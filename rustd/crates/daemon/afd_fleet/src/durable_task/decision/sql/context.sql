@@ -11,11 +11,29 @@ WITH RECURSIVE held AS MATERIALIZED (
            l.fencing_token AS fence, s.fencing_token AS live_fence,
            f.status AS fleet_status, f.name AS fleet_name,
            l.decision_snapshot, COALESCE(r.capability_report @> jsonb_build_object($4::text, true), false) AS capable,
-           l.run_expires_at, s.run_expires_at AS thread_expires_at
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN lc.closed_at IS NULL THEN LEAST(
+                 lc.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+             )
+             ELSE LEAST(
+                 lc.closed_at,
+                 lc.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+             )
+           END AS run_expires_at,
+           CASE
+             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
+             ELSE LEAST(tc.closed_at, tc.lease_expires_at)
+           END AS thread_expires_at
     FROM thread.runs l
     JOIN runner.runners r ON r.id = l.runner_id
     JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
     JOIN fleet.fleets f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
+    LEFT JOIN runner.connections tc ON tc.id = s.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND s.last_runner_id = l.runner_id
 ), asked AS (

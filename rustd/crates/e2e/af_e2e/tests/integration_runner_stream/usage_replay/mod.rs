@@ -67,10 +67,7 @@ async fn replay(
     // Start the sibling at a different cursor using a real acknowledged renewal.
     let prefix = RequestLines(meters[1].unrecorded().0.into_iter().take(8).collect());
     let warm = session
-        .renew(
-            &held[1].run,
-            &af_wire::report::RenewRequest { requests: prefix },
-        )
+        .usage_report(&held[1].run, held[1].fence, 7, prefix)
         .await
         .expect("warm sibling cursor");
     assert_eq!(warm.recorded_through, Some(7));

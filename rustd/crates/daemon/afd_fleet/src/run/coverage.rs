@@ -133,7 +133,11 @@ mod tests {
             provider: "anthropic".to_owned(),
             model: "claude-opus-5".to_owned(),
             status: "active".to_owned(),
+            run_fence: 1,
+            live_fence: 1,
+            lease_live: true,
             is_durable_task: false,
+            host_connection_id: None,
             catalogue_version: None,
         })
     }

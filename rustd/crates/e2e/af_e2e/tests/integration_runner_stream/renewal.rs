@@ -21,9 +21,9 @@ async fn native_renewal_keeps_usage_acknowledgements_and_independent_refusals() 
         let (run, fence) =
             wire::run_and_fence(assignment.pointer("/run").expect("native response field"));
         let report = wire::report_body(&run, &scene.turn_id, fence);
-        mixed_renewal(&mut native, &run, &report).await;
+        mixed_usage_and_lease(&mut native, &run, fence, &report).await;
         empty_folds(&mut native, &run, fence).await;
-        cancellation(&scene, &mut native, &run).await;
+        cancellation(&scene, &mut native, &run, fence).await;
         final_report(&scene, &mut native, &report).await;
         native.close().await;
         supervisor.shutdown().await;
@@ -31,45 +31,70 @@ async fn native_renewal_keeps_usage_acknowledgements_and_independent_refusals() 
     }
 }
 
-async fn mixed_renewal(native: &mut Native, run: &str, report: &serde_json::Value) {
+async fn mixed_usage_and_lease(
+    native: &mut Native,
+    run: &str,
+    fence: u64,
+    report: &serde_json::Value,
+) {
     let missing = afd_db::test_util::mint_id();
     native
         .send(
             StreamKind::Control,
             &json!({
-                "type":"renew_batch", "request_id":4,
-                "runs":[
-                    {"run_id":run,"request":{"requests":(*wire::pointer(report, "/requests"))}},
-                    {"run_id":missing,"request":{"requests":[]}}
-                ]
+                "type":"usage_report",
+                "request_id":4,
+                "attempt_id":run,
+                "fencing_token":fence,
+                "seq":1,
+                "lines":(*wire::pointer(report, "/requests"))
             }),
         )
         .await;
-    let renewed = native.expect(StreamKind::Control, "renewed").await;
-    let answers = (*wire::pointer(&renewed, "/runs"))
-        .as_array()
-        .expect("one answer per renewal");
-    assert_eq!(answers.len(), 2);
-    let accepted = answers
-        .iter()
-        .find(|answer| (*wire::pointer(answer, "/run_id")) == run)
-        .expect("live run answer");
-    assert_eq!((*wire::pointer(accepted, "/answer/status")), "ok");
+    let ack = native.expect(StreamKind::Control, "usage_ack").await;
+    assert_eq!((*wire::pointer(&ack, "/attempt_id")), run);
+    assert_eq!((*wire::pointer(&ack, "/answer/status")), "ok");
+    assert_eq!((*wire::pointer(&ack, "/answer/response/recorded_through")), 1);
+
+    native
+        .send(
+            StreamKind::Control,
+            &json!({
+                "type":"usage_report",
+                "request_id":41,
+                "attempt_id":missing,
+                "fencing_token":fence,
+                "seq":0,
+                "lines":[]
+            }),
+        )
+        .await;
+    let refused = native.expect(StreamKind::Control, "usage_ack").await;
+    assert_eq!((*wire::pointer(&refused, "/attempt_id")), missing.as_str());
+    assert_eq!((*wire::pointer(&refused, "/answer/status")), "refused");
     assert_eq!(
-        (*wire::pointer(accepted, "/answer/response/recorded_through")),
-        1
-    );
-    assert!((*wire::pointer(accepted, "/answer/response/run_expires_at")).is_string());
-    let refused = answers
-        .iter()
-        .find(|answer| (*wire::pointer(answer, "/run_id")) == missing.as_str())
-        .expect("missing run answer");
-    assert_eq!((*wire::pointer(refused, "/answer/status")), "refused");
-    assert_eq!(
-        (*wire::pointer(refused, "/answer/error_code")),
+        (*wire::pointer(&refused, "/answer/error_code")),
         af_core::error_code::RUN_NOT_FOUND.as_str()
     );
-    assert_eq!((*wire::pointer(refused, "/answer/retryable")), false);
+    assert_eq!((*wire::pointer(&refused, "/answer/retryable")), false);
+
+    native
+        .send(
+            StreamKind::Control,
+            &json!({
+                "type":"lease_heartbeat",
+                "request_id":42,
+                "connection_id":native.owner,
+                "host_facts":wire::capable_beat(),
+                "active_attempts":[run],
+                "parked":[],
+                "closing":false
+            }),
+        )
+        .await;
+    let lease_ack = native.expect(StreamKind::Control, "lease_ack").await;
+    assert_eq!((*wire::pointer(&lease_ack, "/answer/status")), "ok");
+    assert!((*wire::pointer(&lease_ack, "/answer/response/lease_expires_at")).is_string());
 }
 
 async fn empty_folds(native: &mut Native, run: &str, fence: u64) {
@@ -89,7 +114,12 @@ async fn empty_folds(native: &mut Native, run: &str, fence: u64) {
     );
 }
 
-async fn cancellation(scene: &crate::e2e::Scenario, native: &mut Native, run: &str) {
+async fn cancellation(
+    scene: &crate::e2e::Scenario,
+    native: &mut Native,
+    run: &str,
+    fence: u64,
+) {
     sqlx::query("UPDATE thread.runs SET cancel_requested_at=now() WHERE id=$1")
         .bind(af_core::id::Uuid7::parse(run).expect("issued UUIDv7"))
         .execute(
@@ -106,20 +136,21 @@ async fn cancellation(scene: &crate::e2e::Scenario, native: &mut Native, run: &s
         .send(
             StreamKind::Control,
             &json!({
-                "type":"renew_batch", "request_id":6,
-                "runs":[{"run_id":run,"request":{"requests":[]}}]
+                "type":"usage_report",
+                "request_id":6,
+                "attempt_id":run,
+                "fencing_token":fence,
+                "seq":0,
+                "lines":[]
             }),
         )
         .await;
-    let cancelled = native.expect(StreamKind::Control, "renewed").await;
+    let cancelled = native.expect(StreamKind::Control, "usage_ack").await;
     assert_eq!(
-        (*wire::pointer(&cancelled, "/runs/0/answer/error_code")),
+        (*wire::pointer(&cancelled, "/answer/error_code")),
         af_core::error_code::RUN_CANCELLED.as_str()
     );
-    assert_eq!(
-        (*wire::pointer(&cancelled, "/runs/0/answer/retryable")),
-        false
-    );
+    assert_eq!((*wire::pointer(&cancelled, "/answer/retryable")), false);
 }
 
 async fn final_report(

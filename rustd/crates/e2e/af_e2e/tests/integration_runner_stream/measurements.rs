@@ -93,16 +93,20 @@ async fn renew(native: &mut Native, held: &Held, request_id: u64) {
         .send(
             StreamKind::Control,
             &json!({
-                "type":"renew_batch", "request_id":request_id,
-                "runs":[{"run_id":held.id, "request":{"requests":[]}}]
+                "type":"usage_report",
+                "request_id":request_id,
+                "attempt_id":held.id,
+                "fencing_token":held.fence,
+                "seq":0,
+                "lines":[]
             }),
         )
         .await;
-    let response = native.expect(StreamKind::Control, "renewed").await;
+    let response = native.expect(StreamKind::Control, "usage_ack").await;
     assert_eq!(response.get("request_id"), Some(&json!(request_id)));
-    assert_eq!(response.pointer("/runs/0/run_id"), Some(&json!(held.id)));
+    assert_eq!(response.get("attempt_id"), Some(&json!(held.id)));
     assert_eq!(
-        response.pointer("/runs/0/answer/status"),
+        response.pointer("/answer/status"),
         Some(&json!("ok"))
     );
 }

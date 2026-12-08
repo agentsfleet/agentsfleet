@@ -13,10 +13,17 @@ WITH scope AS MATERIALIZED (
     JOIN workspace w ON w.id = f.workspace_id
     FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-    SELECT s.id, s.fencing_token, s.run_expires_at, s.last_runner_id
+    SELECT s.id, s.fencing_token,
+           CASE
+             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN c.closed_at IS NULL THEN c.lease_expires_at
+             ELSE LEAST(c.closed_at, c.lease_expires_at)
+           END AS run_expires_at,
+           s.last_runner_id
     FROM thread.threads s
     JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR NO KEY UPDATE OF s
 ), held AS MATERIALIZED (
@@ -26,11 +33,24 @@ WITH scope AS MATERIALIZED (
            f.status AS fleet_status, f.name AS fleet_name,
            l.decision_snapshot,
            COALESCE(r.capability_report @> jsonb_build_object($4::text, true), false) AS capable,
-           l.run_expires_at, t.run_expires_at AS thread_expires_at
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN LEAST(
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+             ELSE LEAST(
+                 c.closed_at,
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+           END AS run_expires_at,
+           t.run_expires_at AS thread_expires_at
     FROM thread.runs l
     JOIN runner.runners r ON r.id = l.runner_id
     JOIN thread t ON t.id = COALESCE(l.durable_task_id, l.fleet_id)
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND t.last_runner_id = l.runner_id
     FOR NO KEY UPDATE OF l

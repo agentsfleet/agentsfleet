@@ -16,9 +16,12 @@
 -- reading every one would cost a pass more with each fleet or task ever made.
 -- Expired, exhausted, or non-runnable durable tasks are filtered out (`M266_001` §4).
 WITH live AS MATERIALIZED (
-    SELECT s.id FROM thread.threads s
+    SELECT s.id
+    FROM thread.threads s
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     WHERE s.id IN (SELECT COALESCE(u.durable_task_id, u.thread_id) FROM thread.turns u WHERE u.settled_at IS NULL)
-      AND s.run_expires_at > statement_timestamp()
+      AND ((s.active_conn_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
+           OR (s.active_conn_id IS NULL AND s.run_expires_at > statement_timestamp()))
 ), probe AS MATERIALIZED (
     SELECT EXISTS (
         -- An admitted turn with no live run on its queue row.

@@ -34,18 +34,30 @@ WITH fleet AS MATERIALIZED (
     WHERE f.id = (SELECT l.fleet_id FROM thread.runs l WHERE l.id = $1 AND l.runner_id = $2)
     FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-    SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.run_expires_at
+    SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token,
+           CASE
+             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN c.closed_at IS NULL THEN c.lease_expires_at
+             ELSE LEAST(c.closed_at, c.lease_expires_at)
+           END AS run_expires_at
     FROM thread.threads s
     JOIN fleet ON fleet.id = s.id
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     FOR NO KEY UPDATE OF s
 ), run AS MATERIALIZED (
     SELECT l.fleet_id, head.sequence AS head_sequence,
            head.reply_provider, head.reply_address,
-           l.run_expires_at, s.run_expires_at AS thread_expires_at
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN c.lease_expires_at
+             ELSE LEAST(c.closed_at, c.lease_expires_at)
+           END AS run_expires_at,
+           s.run_expires_at AS thread_expires_at
     FROM thread.runs l
     JOIN thread s
       ON s.id = COALESCE(l.durable_task_id, l.fleet_id) AND s.last_runner_id = l.runner_id
      AND s.fencing_token = l.fencing_token
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     -- An admitted turn: a run on a history-only receipt has no conversation.
     JOIN thread.turns head
       ON head.id = l.turn_id AND head.thread_id = l.fleet_id AND head.producer IS NOT NULL

@@ -128,8 +128,8 @@ const SETTLE: &str = "UPDATE thread.turns SET settled_at = clock_timestamp() WHE
 async fn lapse(case: &Case) {
     execute(
         case,
-        "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second', \
-         park_expires_at = NULL WHERE fleet_id = $1",
+        "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE fleet_id = $1",
         &case.held.fleet,
     )
     .await;

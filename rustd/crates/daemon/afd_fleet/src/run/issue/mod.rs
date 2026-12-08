@@ -125,6 +125,7 @@ impl Runs {
             &run_id,
             decision.as_deref(),
             host.run_version(),
+            self.active_connection(),
         );
         let Some(created_at) = row.insert(&mut transaction).await? else {
             let refused = self
@@ -187,6 +188,7 @@ fn run_row<'a>(
     run_id: &'a Uuid7,
     decision_snapshot: Option<&'a DecisionAssignment>,
     run_version: i64,
+    active_conn_id: Option<&'a Uuid7>,
 ) -> sql::run::RunRow<'a> {
     sql::run::RunRow {
         run_id,
@@ -205,6 +207,7 @@ fn run_row<'a>(
         run_version,
         held_until: acquired.held_until,
         durable_task_id: acquired.durable_task_id.as_ref(),
+        active_conn_id,
     }
 }
 

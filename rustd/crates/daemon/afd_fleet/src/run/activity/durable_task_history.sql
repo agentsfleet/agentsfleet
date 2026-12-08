@@ -9,14 +9,29 @@ WITH target AS MATERIALIZED (
 ), held_thread AS MATERIALIZED (
     SELECT s.id, s.fleet_id FROM thread.threads s
     JOIN target t ON s.id = t.row_id
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     WHERE s.last_runner_id = $5 AND s.fencing_token = $6
-      AND s.run_expires_at > statement_timestamp()
+      AND ((s.active_conn_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
+           OR (s.active_conn_id IS NULL AND s.run_expires_at > statement_timestamp()))
     FOR NO KEY UPDATE OF s SKIP LOCKED
 ), run AS MATERIALIZED (
     SELECT l.turn_id FROM thread.runs l
     JOIN held_thread s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     WHERE l.id = $4 AND l.runner_id = $5 AND l.fencing_token = $6
-      AND l.status = $7 AND l.run_expires_at > statement_timestamp()
+      AND l.status = $7
+      AND (CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN LEAST(
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+             ELSE LEAST(
+                 c.closed_at,
+                 c.lease_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+           END) > statement_timestamp()
     FOR UPDATE OF l SKIP LOCKED
 ), held AS MATERIALIZED (
     SELECT e.id, e.durable_task_activity, e.durable_task_activity_sequence

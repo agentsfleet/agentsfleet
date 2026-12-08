@@ -51,14 +51,21 @@ WITH instant AS MATERIALIZED (
          q.read_at, q.tenant_model_id, q.host_platform
   FROM queues q
   LEFT JOIN thread.threads s ON s.id = COALESCE(q.durable_task_id, q.id)
-  WHERE (s.run_expires_at IS NULL OR s.run_expires_at < q.read_at)
+  LEFT JOIN runner.connections c ON c.id = s.active_conn_id
+  LEFT JOIN runner.parks pk ON pk.lane_id = q.id AND q.durable_task_id IS NULL
+  WHERE (s.id IS NULL
+         OR (CASE
+               WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+               WHEN c.closed_at IS NULL THEN c.lease_expires_at
+               ELSE LEAST(c.closed_at, c.lease_expires_at)
+             END) < q.read_at)
     AND (q.durable_task_id IS NOT NULL
-         OR s.park_expires_at IS NULL
-         OR s.park_expires_at <= q.read_at
-         OR s.last_runner_id = $2
+         OR pk.lane_id IS NULL
+         OR pk.expires_at <= q.read_at
+         OR pk.runner_id = $2
          OR NOT EXISTS (
            SELECT 1 FROM runner.runners r
-           WHERE r.id = s.last_runner_id
+           WHERE r.id = pk.runner_id
              AND r.last_seen_at > q.read_at - $4::interval
              AND r.status = $5 AND r.degraded_reason IS NULL))
 )

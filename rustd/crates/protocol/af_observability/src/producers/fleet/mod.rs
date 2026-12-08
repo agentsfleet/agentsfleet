@@ -19,7 +19,9 @@ use std::sync::Arc;
 use crate::error::Result;
 use crate::metrics::declared::fleet as declared;
 use crate::metrics::instrument::Instruments;
-use crate::metrics::label::fleet::{DeliveryStage, ReadyWake, RunStart, SignupFailure};
+use crate::metrics::label::fleet::{
+    AttemptsBucket, ConnectionReapOutcome, DeliveryStage, ReadyWake, RunStart, SignupFailure,
+};
 use crate::producers::installed;
 use crate::runner::RunnerMetrics;
 use crate::semconv;
@@ -50,6 +52,7 @@ pub struct Handles {
     run_folds: Counter<u64>,
     runs_started: Counter<u64>,
     cordon_changes: Counter<u64>,
+    connection_reaps: Counter<u64>,
     delivery_stage: Histogram<f64>,
     ready_wake_failures: Counter<u64>,
     report_answers: Counter<u64>,
@@ -95,6 +98,7 @@ impl Handles {
             run_folds: instruments.counter_u64(&declared::RUN_FOLDS_TOTAL)?,
             runs_started: instruments.counter_u64(&declared::FLEET_RUNS_STARTED_TOTAL)?,
             cordon_changes: instruments.counter_u64(&declared::RUNNER_CORDON_CHANGES_TOTAL)?,
+            connection_reaps: instruments.counter_u64(&declared::CONNECTION_REAPS_TOTAL)?,
             delivery_stage: instruments.histogram_f64(&declared::FLEET_DELIVERY_STAGE_SECONDS)?,
             ready_wake_failures: instruments
                 .counter_u64(&declared::FLEET_READY_WAKE_FAILURES_TOTAL)?,
@@ -211,5 +215,21 @@ pub fn report_answered(answer: crate::metrics::label::fleet::ReportAnswer) {
             .fleet
             .report_answers
             .add(1, &[KeyValue::new(semconv::LABEL_OUTCOME, answer.as_str())]);
+    }
+}
+
+/// Counts one bulk-reaped host connection by outcome and affected attempt bucket.
+pub fn connection_reaped(outcome: ConnectionReapOutcome, attempts: usize) {
+    if let Some(producers) = installed() {
+        producers.fleet.connection_reaps.add(
+            1,
+            &[
+                KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str()),
+                KeyValue::new(
+                    semconv::LABEL_ATTEMPTS_BUCKET,
+                    AttemptsBucket::from_count(attempts).as_str(),
+                ),
+            ],
+        );
     }
 }

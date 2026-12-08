@@ -41,6 +41,6 @@ WITH locked AS MATERIALIZED (
 SELECT EXISTS(SELECT 1 FROM bumped) AS accepted,
        EXISTS(SELECT 1 FROM lifted) AS lifted,
        EXISTS(
-         SELECT 1 FROM thread.threads t
-         WHERE t.last_runner_id = $1 AND t.park_expires_at IS NOT NULL
+         SELECT 1 FROM runner.parks p
+         WHERE p.runner_id = $1
        ) AS has_parked

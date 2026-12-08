@@ -17,14 +17,29 @@ WITH fleet AS MATERIALIZED (
   FOR NO KEY UPDATE OF s SKIP LOCKED
 ), instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM locked_thread) locked
+), prior_park AS MATERIALIZED (
+  SELECT pk.expires_at > instant.checked_at AS parked,
+         pk.runner_id AS keeper
+  FROM runner.parks pk, instant
+  WHERE pk.lane_id = $1 AND $15::uuid IS NULL
 ), won_thread AS (
   INSERT INTO thread.threads AS s
-    (id, fleet_id, last_runner_id, fencing_token, run_expires_at, park_expires_at,
+    (id, fleet_id, last_runner_id, fencing_token, run_expires_at, active_conn_id,
      created_at, updated_at)
-  SELECT COALESCE($15::uuid, $1), $1, $2, 1, instant.checked_at + $3::interval, NULL, now(), now()
+  SELECT COALESCE($15::uuid, $1), $1, $2, 1,
+         COALESCE(
+           (SELECT c.lease_expires_at FROM runner.connections c
+             WHERE c.id = $21::uuid AND c.closed_at IS NULL),
+           instant.checked_at + $3::interval
+         ),
+         $21::uuid, now(), now()
   FROM instant
   WHERE EXISTS (SELECT 1 FROM fleet)
     AND EXISTS (SELECT 1 FROM runner.runners host WHERE host.id = $2 AND host.cordon_reason IS NULL)
+    AND ($21::uuid IS NULL OR EXISTS (
+          SELECT 1 FROM runner.connections c
+          WHERE c.id = $21::uuid AND c.closed_at IS NULL AND c.lease_expires_at > instant.checked_at
+        ))
     -- Invariant 3: a task row is written only for an unsettled turn of this fleet,
     -- which `fk_turns_durable_task_id_scope` ties to the fleet.
     AND ($15::uuid IS NULL OR EXISTS (
@@ -36,23 +51,32 @@ WITH fleet AS MATERIALIZED (
   ON CONFLICT (id) DO UPDATE
     SET last_runner_id = EXCLUDED.last_runner_id,
         fencing_token = s.fencing_token + 1,
-        run_expires_at = clock_timestamp() + $3::interval,
-        park_expires_at = CASE WHEN $15::uuid IS NULL AND s.last_runner_id = EXCLUDED.last_runner_id
-                               THEN s.park_expires_at END,
+        run_expires_at = EXCLUDED.run_expires_at,
+        active_conn_id = $21::uuid,
         updated_at = now()
-    WHERE s.run_expires_at < (SELECT checked_at FROM instant)
+    WHERE (CASE
+             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             ELSE COALESCE(
+               (SELECT CASE WHEN c.closed_at IS NULL THEN c.lease_expires_at
+                            ELSE LEAST(c.closed_at, c.lease_expires_at) END
+                  FROM runner.connections c WHERE c.id = s.active_conn_id),
+               s.run_expires_at
+             )
+           END) < (SELECT checked_at FROM instant)
       AND ($15::uuid IS NOT NULL
-           OR s.park_expires_at IS NULL
-           OR s.park_expires_at <= (SELECT checked_at FROM instant)
-           OR s.last_runner_id = $2
+           OR NOT COALESCE((SELECT parked FROM prior_park), false)
+           OR (SELECT keeper FROM prior_park) = $2
            OR NOT EXISTS (
              SELECT 1 FROM runner.runners r
-             WHERE r.id = s.last_runner_id
+             WHERE r.id = (SELECT keeper FROM prior_park)
                AND r.last_seen_at > (SELECT checked_at FROM instant) - $4::interval
                AND r.status = $5 AND r.degraded_reason IS NULL))
-  RETURNING WITH (OLD AS prior) s.fencing_token, s.run_expires_at,
-            ($15::uuid IS NULL AND prior.park_expires_at > (SELECT checked_at FROM instant)) AS parked,
-            prior.last_runner_id AS keeper
+  RETURNING s.fencing_token, s.run_expires_at
+), cleared_park AS (
+  DELETE FROM runner.parks pk
+  WHERE pk.lane_id = $1 AND $15::uuid IS NULL
+    AND EXISTS (SELECT 1 FROM won_thread)
+    AND (pk.runner_id <> $2 OR pk.expires_at <= (SELECT checked_at FROM instant))
 ), first_head AS MATERIALIZED (
   SELECT a.id, a.durable_task_id, host.platform_owned AS host_platform FROM thread.turns a
   JOIN fleet f ON f.id = a.thread_id AND f.workspace_id = a.workspace_id
@@ -102,9 +126,28 @@ WITH fleet AS MATERIALIZED (
             prior.opened_at IS NULL AS inserted
 ), prior_run AS MATERIALIZED (
   SELECT l.id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
-         l.posture, l.provider, l.model, l.created_at, l.last_metered_at, l.run_expires_at,
-         GREATEST(l.last_metered_at, LEAST((SELECT checked_at FROM instant), l.run_expires_at)) AS metered_until
-  FROM thread.runs l JOIN stamped a ON a.id = l.turn_id
+         l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
+         GREATEST(
+           l.last_metered_at,
+           LEAST(
+             (SELECT checked_at FROM instant),
+             CASE
+               WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+               WHEN c.closed_at IS NULL THEN LEAST(
+                   c.lease_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+               )
+               ELSE LEAST(
+                   c.closed_at,
+                   c.lease_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+               )
+             END
+           )
+         ) AS metered_until
+  FROM thread.runs l
+  JOIN stamped a ON a.id = l.turn_id
+  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
   WHERE l.fleet_id = $1
   ORDER BY l.fencing_token DESC LIMIT 1
   FOR NO KEY UPDATE OF l
@@ -168,7 +211,8 @@ WITH fleet AS MATERIALIZED (
 SELECT a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
        a.request_json, a.created_at AS turn_created_at, a.redelivered,
        won_thread.fencing_token, won_thread.run_expires_at,
-       COALESCE(won_thread.parked, false) AS parked, won_thread.keeper,
+       COALESCE((SELECT parked FROM prior_park), false) AS parked,
+       (SELECT keeper FROM prior_park) AS keeper,
        b.id AS predecessor_run_id, b.id IS NOT NULL AS reassigned,
        -- The lapsed holder whose run this assignment expired, counted once it commits.
        (SELECT runner_id FROM bumped) AS expired_runner_id,

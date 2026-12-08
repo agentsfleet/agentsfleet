@@ -33,7 +33,9 @@ WITH message AS MATERIALIZED (
     -- An admitted turn: a run on a history-only receipt has no conversation.
     JOIN thread.turns head ON head.id = l.turn_id AND head.thread_id = l.fleet_id
      AND head.producer IS NOT NULL
-    WHERE s.run_expires_at > statement_timestamp()
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
+    WHERE ((s.active_conn_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
+           OR (s.active_conn_id IS NULL AND s.run_expires_at > statement_timestamp()))
 )
 SELECT r.run_turn_id,
        COALESCE(r.durable_task, false) AS run_durable_task,

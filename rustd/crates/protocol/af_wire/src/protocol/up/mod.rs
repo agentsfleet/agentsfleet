@@ -4,30 +4,17 @@ use std::borrow::Cow;
 use std::num::NonZeroU64;
 
 use garde::Validate;
-use serde::{Deserialize, Serialize};
+use serde::Serialize;
 
 use super::{RUNS_MAX, StreamKind};
 use crate::activity::ActivityRequest;
 use crate::context::{ContextLoadRequest, ContextSaveRequest};
 use crate::fold::FoldRequest;
-use crate::report::{RenewRequest, ReportRequest};
-use crate::runner::HeartbeatRequest;
+use crate::report::ReportRequest;
+use crate::runner::{HeartbeatRequest, ParkedFleets};
 
 mod decode;
 mod other;
-
-/// One run's usage records in the host's renewal batch.
-#[derive(Debug, Clone, Serialize, Deserialize, Validate)]
-#[serde(deny_unknown_fields)]
-pub struct Renewal<'a> {
-    /// Canonical identifier, resolved by the run service after validation.
-    #[serde(borrow)]
-    #[garde(length(bytes, min = 36, max = 36))]
-    pub run_id: Cow<'a, str>,
-    /// Existing per-provider-request usage and its declared bounds.
-    #[garde(dive)]
-    pub request: RenewRequest,
-}
 
 /// Every message accepted from a runner. Requests use positive correlation ids.
 #[derive(Debug, Clone, Serialize, Validate)]
@@ -38,6 +25,10 @@ pub enum Up<'a> {
         /// Session-local correlation identifier.
         #[garde(skip)]
         request_id: NonZeroU64,
+        /// Existing connection identifier presented on transient reconnect; omitted on clean restart.
+        #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+        #[garde(inner(length(bytes, min = 36, max = 36)))]
+        connection_id: Option<Cow<'a, str>>,
         /// Runs the runner still considers active.
         #[serde(borrow)]
         #[garde(length(max = RUNS_MAX), inner(length(bytes, min = 36, max = 36)))]
@@ -72,15 +63,31 @@ pub enum Up<'a> {
         #[garde(skip)]
         observed_assignments: u64,
     },
-    /// The heartbeat service retains capability and self-test validation.
-    Heartbeat {
+    /// Host-connection lease renewal, capability/self-test facts, active attempts, and parks.
+    LeaseHeartbeat {
         /// Session-local correlation identifier.
         #[garde(skip)]
         request_id: NonZeroU64,
-        /// Existing capability, self-test and parked-sandbox report.
+        /// Active host connection identifier whose lease this heartbeat extends.
+        #[serde(borrow)]
+        #[garde(length(bytes, min = 36, max = 36))]
+        connection_id: Cow<'a, str>,
+        /// Capability, self-test, and host resource facts reported by this runner.
         #[serde(borrow)]
         #[garde(skip)]
-        request: HeartbeatRequest<'a>,
+        host_facts: HeartbeatRequest<'a>,
+        /// Attempts this runner currently holds live on this connection.
+        #[serde(default, borrow)]
+        #[garde(length(max = RUNS_MAX), inner(length(bytes, min = 36, max = 36)))]
+        active_attempts: Vec<Cow<'a, str>>,
+        /// Warm parked sandboxes currently retained on this host.
+        #[serde(default, borrow)]
+        #[garde(skip)]
+        parked: ParkedFleets<'a>,
+        /// True when the runner is shutting down and its parked list is final.
+        #[serde(default)]
+        #[garde(skip)]
+        closing: bool,
     },
     /// Application responsiveness, not merely transport acknowledgement.
     Ping {
@@ -88,15 +95,24 @@ pub enum Up<'a> {
         #[garde(skip)]
         request_id: NonZeroU64,
     },
-    /// Each entry preserves the existing usage request.
-    RenewBatch {
-        /// Echoed by the batch answer.
+    /// Mid-run model completion usage lines acknowledged idempotently without extending attempt rows.
+    UsageReport {
+        /// Echoed by the usage acknowledgement.
         #[garde(skip)]
         request_id: NonZeroU64,
-        /// Independently fenced and acknowledged run requests.
+        /// Attempt identifier these usage lines belong to.
         #[serde(borrow)]
-        #[garde(length(min = 1, max = RUNS_MAX), dive)]
-        runs: Vec<Renewal<'a>>,
+        #[garde(length(bytes, min = 36, max = 36))]
+        attempt_id: Cow<'a, str>,
+        /// Monotonic fencing token proving this runner still holds the lane.
+        #[garde(skip)]
+        fencing_token: u64,
+        /// Highest provider-request sequence number carried in `lines`.
+        #[garde(skip)]
+        seq: u32,
+        /// Per-provider-request usage lines not yet acknowledged by the daemon.
+        #[garde(dive)]
+        lines: crate::usage::RequestLines,
     },
     /// Frame-specific validation remains in the existing activity service.
     Progress {
@@ -186,9 +202,9 @@ impl Up<'_> {
             Self::Hello { .. }
             | Self::Confirm { .. }
             | Self::Ready { .. }
-            | Self::Heartbeat { .. }
+            | Self::LeaseHeartbeat { .. }
             | Self::Ping { .. }
-            | Self::RenewBatch { .. } => StreamKind::Control,
+            | Self::UsageReport { .. } => StreamKind::Control,
         }
     }
 
@@ -198,9 +214,9 @@ impl Up<'_> {
         match self {
             Self::Hello { request_id, .. }
             | Self::Confirm { request_id, .. }
-            | Self::Heartbeat { request_id, .. }
+            | Self::LeaseHeartbeat { request_id, .. }
             | Self::Ping { request_id }
-            | Self::RenewBatch { request_id, .. }
+            | Self::UsageReport { request_id, .. }
             | Self::Report { request_id, .. }
             | Self::TurnCheckpoint { request_id, .. }
             | Self::ContextLoad { request_id, .. }

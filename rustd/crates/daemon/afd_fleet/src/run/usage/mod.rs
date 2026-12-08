@@ -16,7 +16,6 @@ mod slice;
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_wire::usage::{RequestUsage, UsageLine};
-use afd_billing::Nanos;
 use afd_billing::biller::{Account, Attribution, Settlement, WorkKey};
 use afd_billing::price::{PriceBook, Rater, Window};
 use afd_billing::rates::Posture;
@@ -280,16 +279,6 @@ struct Measured {
     runtime_ms: i64,
     started_at: Timestamp,
     checked_at: Timestamp,
-}
-
-/// What one settlement's lines cost, for the caller that reports a charge.
-pub(crate) fn charged(settlement: Option<&Settlement>) -> Nanos {
-    settlement.map_or(Nanos::ZERO, |settled| {
-        settled
-            .lines
-            .iter()
-            .fold(Nanos::ZERO, |sum, line| sum.saturating_add(line.charged))
-    })
 }
 
 /// A non-negative count as the line type holds it, saturating rather than

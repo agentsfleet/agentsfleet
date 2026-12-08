@@ -1,12 +1,16 @@
-//! Renewal: a held run bought more time, tick by tick, until the daemon says
-//! no or the time it granted runs out.
+//! Per-attempt host-lease self-fence watchdog and mid-run `Up::UsageReport` streamer.
+//!
+//! Host-connection heartbeats (`Up::LeaseHeartbeat`) extend the shared lease for
+//! all active runs. This task watches that shared lease deadline (stopping the
+//! local sandbox at `lease_expires_at - EXPIRY_MARGIN` before daemon reap) and
+//! streams every completed model call's usage lines via `Up::UsageReport`.
 
 use std::{sync::Arc, time::Duration};
 
 use af_core::clock::Clock;
 use af_core::error_code::{self, RUN_CANCELLED};
 use af_core::id::Uuid7;
-use af_core::timing::MAX_RUN_SECONDS;
+use af_core::timing::{LEASE_SELF_FENCE_MARGIN, MAX_RUN_SECONDS};
 use af_wire::report::FailureClass;
 use afr_agent::Meter;
 use jiff::Timestamp;
@@ -22,35 +26,43 @@ pub(crate) const EXPIRY_MARGIN: Duration = afr_tools::ENGINE_STOP_GRACE
     .saturating_add(Duration::from_secs(2));
 
 const _: () = assert!(
+    EXPIRY_MARGIN.as_nanos() == LEASE_SELF_FENCE_MARGIN.as_nanos(),
+    "runner self-fence margin must match af_core::timing::LEASE_SELF_FENCE_MARGIN"
+);
+
+const _: () = assert!(
     EXPIRY_MARGIN.as_nanos() + af_core::timing::STREAM_ANSWER_TIMEOUT.as_nanos()
         < af_core::timing::RENEWAL_WINDOW.as_nanos(),
-    "recovery must leave a complete renewal answer and physical cleanup window"
+    "recovery must leave a complete lease answer and physical cleanup window"
 );
+
+/// Retry delay after a transient `Up::UsageReport` failure while unrecorded lines wait.
+const USAGE_RETRY_BACKOFF: Duration = Duration::from_secs(1);
+
 /// The longest one grant can be: the longest run lifetime a daemon may be
-/// configured with. It bounds any deadline a reply can set, however far ahead
-/// it claims; a run itself renews grant after grant with no ceiling.
+/// configured with.
 const LONGEST_GRANT: Duration = Duration::from_secs(MAX_RUN_SECONDS);
 const EVENT_RENEWED: &str = "run_renewed";
 const EVENT_TERMINATED: &str = "run_terminated_by_renewal";
 const EVENT_EXPIRED: &str = "run_timed_out";
 
-/// Renews one run.
+/// Guards one live attempt's self-fence deadline and streams its completed model usage.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Renewal<'a> {
     plane: &'a ControlPlane,
     run_id: &'a Uuid7,
+    fencing_token: u64,
     expires_at: Timestamp,
     clock: &'a dyn Clock,
     meter: &'a Arc<Meter>,
 }
 
 impl<'a> Renewal<'a> {
-    /// Renews `run_id`, granted until `expires_at`, with
-    /// `clock` reading the wall time the daemon's deadlines are written in and
-    /// `meter` the tokens each renewal reports.
+    /// Creates the lease watchdog and usage streamer for `run_id`.
     pub(crate) const fn new(
         plane: &'a ControlPlane,
         run_id: &'a Uuid7,
+        fencing_token: u64,
         expires_at: Timestamp,
         clock: &'a dyn Clock,
         meter: &'a Arc<Meter>,
@@ -58,63 +70,129 @@ impl<'a> Renewal<'a> {
         Self {
             plane,
             run_id,
+            fencing_token,
             expires_at,
             clock,
             meter,
         }
     }
 
-    /// Renews on each round of the runner's clock and returns why the run ended.
-    ///
-    /// A transport failure or a 5xx keeps the run: the daemon may be briefly
-    /// unwell and the next tick may land. A 4xx ends it — revoked, lapsed, or
-    /// the payer out of credits. And whatever the failures were, the run ends once the last
-    /// granted deadline, less [`EXPIRY_MARGIN`], has passed: past it the daemon
-    /// may already have given the event to another runner.
+    /// Watches host-lease extensions, streams model usage completions via
+    /// `Up::UsageReport`, and self-fences locally before daemon reap.
     pub(crate) async fn keep(self) -> FailureClass {
-        let mut registration = match self.plane.stream.renewing.register(
-            self.run_id,
-            Arc::clone(self.meter),
-            self.deadline(self.expires_at),
-        ) {
+        let mut registration = match self
+            .plane
+            .stream
+            .renewing
+            .register(self.run_id, self.deadline(self.expires_at))
+        {
             Ok(registration) => registration,
             Err(error) => return self.terminated(&error),
         };
+        if let Some(existing) = registration.updates.borrow_and_update().clone()
+            && let Some(class) = self.apply_update(&registration.lifetime, existing)
+        {
+            return class;
+        }
+        let mut usage_retry: Option<Instant> = None;
         loop {
             let deadline = registration.lifetime.deadline();
+            let mut notified = std::pin::pin!(self.meter.notified());
+            if notified.as_mut().enable() {
+                notified.set(self.meter.notified());
+                notified.as_mut().enable();
+            }
+            let pending_usage = self.meter.backlog() > 0 && usage_retry.is_none();
+            if pending_usage {
+                match self.flush_usage(deadline).await {
+                    UsageFlush::Acked => continue,
+                    UsageFlush::RetryLater => {
+                        usage_retry = Some(Instant::now() + USAGE_RETRY_BACKOFF);
+                    }
+                    UsageFlush::Stop(class) => return class,
+                }
+            }
             tokio::select! {
                 biased;
                 () = tokio::time::sleep_until(deadline) => return self.expired(),
                 changed = registration.updates.changed() => {
                     if changed.is_err() { return self.expired(); }
-                }
-            }
-            let response = registration.updates.borrow_and_update().clone();
-            match response {
-                Some(crate::uplink::renewals::Renewed::Confirmed(response)) => {
-                    registration
-                        .lifetime
-                        .extend(self.deadline(response.run_expires_at));
-                    if let Some(sequence) = response.recorded_through {
-                        self.meter.recorded_through(sequence);
+                    let update = registration.updates.borrow_and_update().clone();
+                    if let Some(update) = update
+                        && let Some(class) = self.apply_update(&registration.lifetime, update)
+                    {
+                        return class;
                     }
-                    let run_id = self.run_id.as_str();
-                    tracing::debug!(event = EVENT_RENEWED, run_id);
                 }
-                Some(crate::uplink::renewals::Renewed::Refused(code)) => {
-                    let error = crate::error::ErrorKind::StreamRefused {
-                        code,
-                        retryable: false,
+                () = &mut notified => {
+                    usage_retry = None;
+                }
+                () = async {
+                    match usage_retry {
+                        Some(at) => tokio::time::sleep_until(at).await,
+                        None => std::future::pending().await,
                     }
-                    .into();
-                    return self.terminated(&error);
+                } => {
+                    usage_retry = None;
                 }
-                None => {}
             }
         }
     }
 
-    /// When to give the run up, for a grant until `expires_at`.
+    fn apply_update(
+        &self,
+        lifetime: &crate::uplink::renewals::Lifetime,
+        update: crate::uplink::renewals::Renewed,
+    ) -> Option<FailureClass> {
+        match update {
+            crate::uplink::renewals::Renewed::LeaseExtended(lease_expires_at) => {
+                lifetime.extend(self.deadline(lease_expires_at));
+                let run_id = self.run_id.as_str();
+                tracing::debug!(event = EVENT_RENEWED, run_id);
+                None
+            }
+            crate::uplink::renewals::Renewed::Refused(code) => {
+                let error = crate::error::ErrorKind::StreamRefused {
+                    code,
+                    retryable: false,
+                }
+                .into();
+                Some(self.terminated(&error))
+            }
+        }
+    }
+
+    async fn flush_usage(&self, deadline: Instant) -> UsageFlush {
+        let lines = self.meter.unrecorded();
+        let Some(seq) = lines.0.iter().map(|line| line.seq).max() else {
+            return UsageFlush::Acked;
+        };
+        let send = self
+            .plane
+            .usage_report(self.run_id, self.fencing_token, seq, lines);
+        let outcome = tokio::select! {
+            biased;
+            () = tokio::time::sleep_until(deadline) => return UsageFlush::Stop(self.expired()),
+            outcome = send => outcome,
+        };
+        match outcome {
+            Ok(ack) => {
+                if let Some(recorded) = ack.recorded_through {
+                    self.meter.recorded_through(recorded);
+                }
+                UsageFlush::Acked
+            }
+            Err(error) if error.is_retryable() => {
+                let error_code = error.code().as_str();
+                let run_id = self.run_id.as_str();
+                tracing::warn!(event = "usage_report_retry", error_code, run_id);
+                UsageFlush::RetryLater
+            }
+            Err(error) => UsageFlush::Stop(self.terminated(&error)),
+        }
+    }
+
+    /// When to self-fence locally for a host lease expiring at `expires_at`.
     fn deadline(&self, expires_at: Timestamp) -> Instant {
         let left = af_core::clock::elapsed(self.clock.now(), expires_at).min(LONGEST_GRANT);
         Instant::now() + left.saturating_sub(EXPIRY_MARGIN)
@@ -128,8 +206,6 @@ impl<'a> Renewal<'a> {
             let (error_code, message) = (&code, format_args!("the daemon ended the run"));
             tracing::warn!(message, error_code, run_id, event);
         };
-        // A renewal refused for the run's cancel mark is the Stop whose hint
-        // was lost: the run ends as the Cancel would have ended it.
         if refusal.refusal_code() == Some(RUN_CANCELLED) {
             self.plane.stream.running.cancel(self.run_id, true);
         }
@@ -143,12 +219,18 @@ impl<'a> Renewal<'a> {
         {
             let (error_code, message) = (
                 &code,
-                format_args!("the run ran out before a renewal landed"),
+                format_args!("the host lease self-fence elapsed before a lease ack landed"),
             );
             tracing::warn!(message, error_code, run_id, event);
         };
         FailureClass::RenewalTerminate
     }
+}
+
+enum UsageFlush {
+    Acked,
+    RetryLater,
+    Stop(FailureClass),
 }
 
 #[cfg(test)]

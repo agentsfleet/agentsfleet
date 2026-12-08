@@ -1,8 +1,8 @@
-//! A renewal finds its one turn even at the fleet backlog limit.
+//! Mid-run usage lookup finds its one turn by primary key even at the fleet backlog limit.
 
+use afd_fleet::run::sql::renew::ORIGINAL_REQUEST_OWNER as OWNER_SQL;
 use super::{relation_scans, run};
 use crate::report_seed::Held;
-use afd_fleet::run::sql::meter::METER_RUN;
 use sqlx::PgConnection;
 
 const BACKLOG: &str = "INSERT INTO thread.turns \
@@ -11,12 +11,11 @@ const BACKLOG: &str = "INSERT INTO thread.turns \
     SELECT uuidv7(),f.id,f.workspace_id,'steer','meter-plan-'||n,'fixture','fixture', \
     'chat','queued','{}',now(),now() FROM fleet.fleets f,generate_series(1,$2::integer) n \
     WHERE f.id=$1";
-const PREPARE: &str = "PREPARE ledger_meter \
-    (uuid,uuid,bigint,text,interval,text) AS ";
+const PREPARE: &str = "PREPARE ledger_meter (uuid,uuid) AS ";
 
 pub(super) async fn assert_point_lookups(connection: &mut PgConnection, held: &Held) {
     run(connection, super::FORCE_GENERIC).await;
-    run(connection, &format!("{PREPARE}{METER_RUN}")).await;
+    run(connection, &format!("{PREPARE}{OWNER_SQL}")).await;
     for size in [1250, 2500, 5000, 10_000] {
         run(connection, "SAVEPOINT meter_backlog").await;
         sqlx::query(BACKLOG)
@@ -63,14 +62,9 @@ fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {
 
 async fn meter_plan(connection: &mut PgConnection, held: &Held) -> serde_json::Value {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE ledger_meter \
-        ('{run}','{runner}',{ms},'{active}','{ttl} seconds','{running}')",
+        "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE ledger_meter ('{run}','{runner}')",
         run = held.run_key.as_str(),
         runner = held.runner.as_str(),
-        ms = afd_billing::nanos::MS_PER_SEC,
-        active = afd_state::sql::RUN_STATUS_ACTIVE,
-        ttl = afd_runner::timing::RUN_TTL.as_secs_f64(),
-        running = af_wire::durable_task::DurableTaskState::Running.as_str(),
     )))
     .fetch_one(connection)
     .await

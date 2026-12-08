@@ -17,19 +17,34 @@ WITH instant AS MATERIALIZED (
   FROM runner.runners r CROSS JOIN instant i
   WHERE r.id = $2
     AND (SELECT count(*) FROM thread.runs l
+          LEFT JOIN runner.connections c ON c.id = l.active_conn_id
           WHERE l.runner_id = $2 AND l.status = $11
-            AND l.run_expires_at > i.checked_at)
+            AND ((l.active_conn_id IS NOT NULL AND c.closed_at IS NULL
+                  AND c.lease_expires_at > i.checked_at
+                  AND (l.durable_task_execution_deadline_at IS NULL
+                       OR l.durable_task_execution_deadline_at > i.checked_at))
+                 OR (l.active_conn_id IS NULL AND l.run_expires_at > i.checked_at)))
       < r.worker_count
 ), held AS (
-  UPDATE thread.threads
-  SET park_expires_at = CASE WHEN id = fleet_id THEN NULL ELSE park_expires_at END,
-      updated_at = now()
-  WHERE id = COALESCE($16::uuid, $3) AND fleet_id = $3 AND fencing_token = $10
-    AND run_expires_at > (SELECT checked_at FROM instant)
+  UPDATE thread.threads s
+  SET updated_at = now()
+  WHERE s.id = COALESCE($16::uuid, $3) AND s.fleet_id = $3 AND s.fencing_token = $10
+    AND (CASE
+           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+           ELSE COALESCE(
+             (SELECT CASE WHEN c.closed_at IS NULL THEN c.lease_expires_at
+                          ELSE LEAST(c.closed_at, c.lease_expires_at) END
+                FROM runner.connections c WHERE c.id = s.active_conn_id),
+             s.run_expires_at
+           )
+         END) > (SELECT checked_at FROM instant)
     -- The deadline the assignment answered, which a pass that outlived it misses.
     AND $15 > (SELECT checked_at FROM instant)
     AND EXISTS (SELECT 1 FROM host)
-  RETURNING id, fleet_id, run_expires_at
+  RETURNING s.id, s.fleet_id, s.run_expires_at, s.active_conn_id
+), cleared_park AS (
+  DELETE FROM runner.parks pk
+  WHERE pk.lane_id = $3 AND $16::uuid IS NULL AND EXISTS (SELECT 1 FROM held)
 ), after_lock AS MATERIALIZED (
   -- Read once `held` has the thread lock, so a wait on that lock cannot make a
   -- lapsed thread or an assignment whose deadline passed look live.
@@ -54,10 +69,10 @@ WITH instant AS MATERIALIZED (
   INSERT INTO thread.runs
   (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    durable_task_id, posture, provider, model, last_metered_at,
-   fencing_token, run_expires_at, status, decision_snapshot, created_at, updated_at)
+   fencing_token, run_expires_at, active_conn_id, status, decision_snapshot, created_at, updated_at)
   SELECT $1, $2, $3, $4, $5, e.id, $12,
          $16, $7, $8, $9, a.checked_at,
-         $10, h.run_expires_at, $11, $13, a.checked_at, a.checked_at
+         $10, h.run_expires_at, COALESCE($17::uuid, h.active_conn_id), $11, $13, a.checked_at, a.checked_at
   FROM held h
   CROSS JOIN after_lock a
   CROSS JOIN head e

@@ -23,21 +23,35 @@ WITH scope AS MATERIALIZED (
     WHERE r.id = $2
     FOR KEY SHARE OF r
 ), thread AS MATERIALIZED (
-    SELECT s.id, s.fencing_token, s.run_expires_at, s.last_runner_id
+    SELECT s.id, s.fencing_token,
+           CASE
+             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN c.closed_at IS NULL THEN c.lease_expires_at
+             ELSE LEAST(c.closed_at, c.lease_expires_at)
+           END AS run_expires_at,
+           s.last_runner_id
     FROM thread.threads s
     JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
     JOIN host h ON h.id = l.runner_id
+    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR NO KEY UPDATE OF s
 ), held AS MATERIALIZED (
     SELECT l.id, l.runner_id, l.fleet_id, l.workspace_id, l.turn_id,
-           l.fencing_token AS fence, l.run_expires_at, l.model, l.provider,
+           l.fencing_token AS fence,
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN c.lease_expires_at
+             ELSE LEAST(c.closed_at, c.lease_expires_at)
+           END AS run_expires_at,
+           l.model, l.provider,
            t.fencing_token AS thread_fence, t.run_expires_at AS thread_expires_at,
            f.status AS fleet_status, h.host_ok
     FROM thread.runs l
     JOIN thread t ON t.id = COALESCE(l.durable_task_id, l.fleet_id) AND t.last_runner_id = l.runner_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     JOIN host h ON h.id = l.runner_id
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND l.durable_task_id IS NULL AND l.durable_task_generation IS NULL
     FOR UPDATE OF l

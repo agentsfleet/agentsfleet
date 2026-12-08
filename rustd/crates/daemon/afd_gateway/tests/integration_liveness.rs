@@ -369,20 +369,31 @@ async fn verify_silence_wakes_parked_chat(
         .expect("backdate last_seen_at");
     sqlx::query(
         "INSERT INTO thread.threads \
-         (id, fleet_id, last_runner_id, fencing_token, run_expires_at, park_expires_at, \
+         (id, fleet_id, last_runner_id, fencing_token, run_expires_at, \
           created_at, updated_at) \
-         VALUES ($1, $1, $2, 1, now() - interval '10 seconds', now() + interval '10 minutes', \
-                 now(), now()) \
+         VALUES ($1, $1, $2, 1, now() - interval '10 seconds', now(), now()) \
          ON CONFLICT (id) DO UPDATE \
          SET last_runner_id = EXCLUDED.last_runner_id, \
-             run_expires_at = EXCLUDED.run_expires_at, \
-             park_expires_at = EXCLUDED.park_expires_at",
+             run_expires_at = EXCLUDED.run_expires_at",
     )
     .bind(parked_fleet)
     .bind(runner_id)
     .execute(&mut *conn)
     .await
-    .expect("seed 10m parked chat thread");
+    .expect("seed chat thread");
+    sqlx::query(
+        "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+         VALUES ($1, $2, now() + interval '10 minutes', now(), now()) \
+         ON CONFLICT (lane_id) DO UPDATE \
+         SET runner_id = EXCLUDED.runner_id, \
+             expires_at = EXCLUDED.expires_at, \
+             updated_at = EXCLUDED.updated_at",
+    )
+    .bind(parked_fleet)
+    .bind(runner_id)
+    .execute(&mut *conn)
+    .await
+    .expect("seed 10m parked chat row");
     drop(conn);
 
     let mut parked_wake_sub = bus

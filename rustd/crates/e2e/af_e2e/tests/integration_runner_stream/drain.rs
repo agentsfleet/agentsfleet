@@ -24,16 +24,20 @@ async fn draining_sends_go_away_after_an_in_flight_native_renewal_answer() {
         native.heartbeat().await;
         native.ready().await;
         let assignment = native.expect(StreamKind::Work, "run").await;
-        let (run, _) =
+        let (run, fence) =
             wire::run_and_fence(assignment.pointer("/run").expect("native response field"));
-        // The renewal takes no host lock; it waits on its fleet's thread.
+        // The usage report takes no host lock; it waits on its run row lock.
         let (host, blocker) = hold_thread(&scene, &run).await;
         native
             .send(
                 StreamKind::Control,
                 &json!({
-                    "type":"renew_batch", "request_id":4,
-                    "runs":[{"run_id":run,"request":{"requests":[]}}]
+                    "type":"usage_report",
+                    "request_id":4,
+                    "attempt_id":run,
+                    "fencing_token":fence,
+                    "seq":0,
+                    "lines":[]
                 }),
             )
             .await;
@@ -43,15 +47,11 @@ async fn draining_sends_go_away_after_an_in_flight_native_renewal_answer() {
         scene.booted.drain.accepting().cancelled().await;
         host.commit()
             .await
-            .expect("release accepted renewal during drain");
-        let renewed = native.expect(StreamKind::Control, "renewed").await;
-        assert_eq!((*wire::pointer(&renewed, "/request_id")), 4);
-        assert_eq!((*wire::pointer(&renewed, "/runs/0/answer/status")), "ok");
-        assert!(
-            renewed
-                .pointer("/runs/0/answer/response/recorded_through")
-                .is_none()
-        );
+            .expect("release accepted usage report during drain");
+        let ack = native.expect(StreamKind::Control, "usage_ack").await;
+        assert_eq!((*wire::pointer(&ack, "/request_id")), 4);
+        assert_eq!((*wire::pointer(&ack, "/answer/status")), "ok");
+        assert!(ack.pointer("/answer/response/recorded_through").is_none());
         let away = native.expect(StreamKind::Control, "go_away").await;
         assert_eq!(
             (*wire::pointer(&away, "/error_code")),
@@ -84,13 +84,12 @@ async fn hold_thread(scene: &Scenario, run: &str) -> (Transaction<'static, Postg
         .expect("owned blocker identity");
     let run = af_core::id::Uuid7::parse(run).expect("the assignment names a run");
     let _held: af_core::id::Uuid7 = sqlx::query_scalar(
-        "SELECT s.id FROM thread.threads s JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id) \
-         WHERE l.id = $1 FOR UPDATE OF s",
+        "SELECT id FROM thread.runs WHERE id = $1 FOR UPDATE",
     )
     .bind(&run)
     .fetch_one(&mut *host)
     .await
-    .expect("hold the run's thread");
+    .expect("hold the run row");
     (host, blocker)
 }
 

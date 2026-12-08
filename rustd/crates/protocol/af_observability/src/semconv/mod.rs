@@ -225,6 +225,9 @@ pub const LABEL_CACHE: &str = "cache";
 /// Which committed automatic quarantine transition a runner count records.
 pub const LABEL_CHANGE: &str = "change";
 
+/// Coarse bucket for the number of attempts affected by a host-connection reap.
+pub const LABEL_ATTEMPTS_BUCKET: &str = "attempts_bucket";
+
 /// Which product's work a billing count is about: a fleet run or a setup
 /// chat attempt.
 pub const LABEL_WORK_TYPE: &str = "work_type";
@@ -266,6 +269,7 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_CHANGE,
     LABEL_TIMER_TYPE,
     LABEL_EXACT_TIMING,
+    LABEL_ATTEMPTS_BUCKET,
 ];
 
 /// Role of a database connection pool.

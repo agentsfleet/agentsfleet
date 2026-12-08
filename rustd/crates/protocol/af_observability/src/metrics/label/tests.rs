@@ -210,8 +210,13 @@ fn http_products() -> [(&'static str, usize); 2] {
     ]
 }
 
-fn fleet_products() -> [(&'static str, usize); 9] {
+fn fleet_products() -> [(&'static str, usize); 10] {
     [
+        (
+            fleet::CONNECTION_REAPS_TOTAL.wire_name(),
+            fleet_labels::ConnectionReapOutcome::ALL.len()
+                * fleet_labels::AttemptsBucket::ALL.len(),
+        ),
         (
             fleet::RUNNER_CORDON_CHANGES_TOTAL.wire_name(),
             fleet_labels::CordonChange::ALL.len(),

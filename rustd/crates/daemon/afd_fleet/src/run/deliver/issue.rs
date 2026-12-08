@@ -62,9 +62,6 @@ impl RunService {
                 .publish_restarted(&checked.acquired, &issued)
                 .await;
         }
-        self.runs
-            .latest()
-            .observe(checked.acquired.opened.catalogue_version);
         af_observability::producers::fleet::runner::run_taken(runner.as_str());
         super::log_issued(
             runner,

@@ -29,14 +29,13 @@ pub(crate) enum Row<'a> {
     Run(&'a Uuid7),
     /// A fleet's `thread.threads` row, by fleet id.
     Thread(&'a Uuid7),
+    /// A warm-parked sandbox row in `runner.parks`, by lane (fleet) id.
+    Park(&'a Uuid7),
     /// A `thread.turns` row, by its id, which is the logical event id.
     Turn(&'a Uuid7),
     /// A fleet's opened `thread.turns` row, its event, by fleet id and turn
     /// id. The answer column is `answer_text`.
     Event(&'a Uuid7, &'a Uuid7),
-    /// A `model` usage line, by event id and the runner's request number.
-    ModelLine(&'a Uuid7, &'a str),
-    /// A `decision` usage line, by event id and its call's number.
     /// The event's `runtime` usage line, for a run that billed one slice.
     RuntimeLine(&'a Uuid7),
 }
@@ -48,8 +47,6 @@ enum Second<'a> {
     Id(&'a Uuid7),
     /// A usage line's kind, bound as the text `LineKind` spells it.
     Kind(LineKind),
-    /// A usage line's kind, then its number.
-    KindSeq(LineKind, &'a str),
 }
 
 impl Second<'_> {
@@ -57,7 +54,6 @@ impl Second<'_> {
     const fn params(self) -> usize {
         match self {
             Self::Id(_) | Self::Kind(_) => 1,
-            Self::KindSeq(..) => 2,
         }
     }
 }
@@ -70,6 +66,7 @@ impl<'a> Row<'a> {
             Self::Runner(id) => ("runner.runners", "id = $1", id, None),
             Self::Run(id) => ("thread.runs", "id = $1", id, None),
             Self::Thread(id) => ("thread.threads", "id = $1", id, None),
+            Self::Park(id) => ("runner.parks", "lane_id = $1", id, None),
             Self::Turn(id) => ("thread.turns", "id = $1", id, None),
             Self::Event(fleet, event) => (
                 "thread.turns",
@@ -79,12 +76,6 @@ impl<'a> Row<'a> {
             ),
             // The kind is bound from `LineKind`; a line number is unique only
             // within its kind.
-            Self::ModelLine(event, seq) => (
-                "billing.usage_lines",
-                "turn_id = $1 AND kind = $2 AND seq = $3::bigint",
-                event,
-                Some(Second::KindSeq(LineKind::Model, seq)),
-            ),
             Self::RuntimeLine(event) => (
                 "billing.usage_lines",
                 "turn_id = $1 AND kind = $2",
@@ -131,7 +122,6 @@ impl Fixtures {
         let query = match second {
             Some(Second::Id(id)) => query.bind(id),
             Some(Second::Kind(kind)) => query.bind(kind.as_str()),
-            Some(Second::KindSeq(kind, seq)) => query.bind(kind.as_str()).bind(seq),
             None => query,
         };
         let mut connection = self.database.acquire().await.expect("a pooled connection");
@@ -181,7 +171,6 @@ pub(crate) async fn age_on(
     let query = match second {
         Some(Second::Id(id)) => query.bind(id),
         Some(Second::Kind(kind)) => query.bind(kind.as_str()),
-        Some(Second::KindSeq(kind, seq)) => query.bind(kind.as_str()).bind(seq),
         None => query,
     };
     let aged = query

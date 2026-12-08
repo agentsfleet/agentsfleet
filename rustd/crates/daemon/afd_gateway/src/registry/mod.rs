@@ -44,7 +44,6 @@ impl Registry {
             return Err(ErrorKind::Closed.into());
         }
         let runner = connection.runner.clone();
-        let connection_id = connection.connection_id.clone();
         if let Some(old) = self
             .connections
             .insert(runner.clone(), Arc::clone(connection))
@@ -57,7 +56,7 @@ impl Registry {
         Ok(Registration {
             registry: Arc::clone(self),
             runner,
-            connection_id,
+            handle: Arc::clone(connection),
         })
     }
 
@@ -68,25 +67,25 @@ impl Registry {
         }
     }
 
-    /// Wakes every live chat run on a fleet in `fleets` so its next step folds waiting input.
+    /// Wakes every live chat lane on a fleet in `fleets` so its next step folds waiting input.
     pub(crate) fn notify_fold_waits(&self, fleets: &std::collections::HashSet<Uuid7>) {
         if fleets.is_empty() {
             return;
         }
         for connection in &self.connections {
-            let runs = connection.cache.chat_runs_for(fleets);
-            if !runs.is_empty() {
-                connection.notify_fold_waits(runs);
+            let lanes = connection.cache.chat_lanes_for(fleets);
+            if !lanes.is_empty() {
+                connection.notify_fold_waits(lanes);
             }
         }
     }
 
-    /// Wakes every live chat run across connected hosts after a broker gap or recovery pass.
+    /// Wakes every live chat lane across connected hosts after a broker gap or recovery pass.
     pub(crate) fn notify_all_fold_waits(&self) {
         for connection in &self.connections {
-            let runs = connection.cache.live_chat_runs();
-            if !runs.is_empty() {
-                connection.notify_fold_waits(runs);
+            let lanes = connection.cache.live_chat_lanes();
+            if !lanes.is_empty() {
+                connection.notify_fold_waits(lanes);
             }
         }
     }
@@ -169,16 +168,14 @@ impl Registry {
 pub(crate) struct Registration {
     registry: Arc<Registry>,
     runner: Uuid7,
-    connection_id: Uuid7,
+    handle: Arc<ConnectionHandle>,
 }
 
 impl Drop for Registration {
     fn drop(&mut self) {
         self.registry
             .connections
-            .remove_if(&self.runner, |_, current| {
-                current.connection_id == self.connection_id
-            });
+            .remove_if(&self.runner, |_, current| Arc::ptr_eq(current, &self.handle));
     }
 }
 

@@ -10,8 +10,8 @@ use std::borrow::Cow;
 
 use af_core::id::Uuid7;
 use af_wire::memory::{MemoryPushRequest, MemoryRecallRequest};
-use af_wire::report::RenewRequest;
 use af_wire::runner::{AssignedPolicy, HeartbeatRequest, NetworkPolicy, SandboxTier};
+use af_wire::usage::RequestLines;
 use bytes::Bytes;
 
 use super::{Healthy, RUN_ID};
@@ -58,7 +58,10 @@ async fn test_each_route_answers_as_its_verb() {
     };
 
     plane.heartbeat(&beat).await.unwrap();
-    plane.renew(&run, &RenewRequest::default()).await.unwrap();
+    plane
+        .usage_report(&run, 1, 0, RequestLines::default())
+        .await
+        .unwrap();
     plane.load(&run).await.unwrap();
     plane.capture(&run, &push).await.unwrap();
     plane.recall(&run, &recall).await.unwrap();

@@ -138,7 +138,7 @@ async fn a_renewal_completes_during_a_reservation_storm() {
             fixture.dependencies.clone(),
         );
         let input = fixture.call_input().await;
-        let runs = [&case.held.issued.run_id];
+        let plane = case.held.fixtures.plane();
         let mut waits = Vec::new();
         let replies = {
             let mut storm = Box::pin(contend(&fixture, &input, Operations::Same));
@@ -146,9 +146,14 @@ async fn a_renewal_completes_during_a_reservation_storm() {
                 let began = Instant::now();
                 tokio::select! {
                     replies = &mut storm => break replies,
-                    answers = crate::integration_renew_batch::frame(&case.held, &runs, false) => {
-                        let granted = answers.into_iter().next().expect("one answer for one run");
-                        granted.expect("the renewal is granted under the login's lock bound");
+                    recorded = plane.record_usage_report(
+                        &case.held.runner,
+                        &case.held.issued.run_id,
+                        case.held.fence.as_u64(),
+                        &[],
+                        case.held.now,
+                    ) => {
+                        recorded.expect("usage report succeeds under the lock bound");
                         waits.push(began.elapsed());
                     }
                 }

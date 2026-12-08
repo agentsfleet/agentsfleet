@@ -213,7 +213,9 @@ async fn a_tool_record_post_still_waits_on_a_renewal() {
         .await
         .expect("a connection");
     let mut renewing = renewer.begin().await.expect("the renewal's transaction");
-    let cancelled: Option<bool> = sqlx::query_scalar(afd_fleet::run::sql::shared::LOCK_CANCELLED)
+    let cancelled: Option<bool> = sqlx::query_scalar(
+        "SELECT cancel_requested_at IS NOT NULL FROM thread.runs WHERE id = $1 AND runner_id = $2 FOR NO KEY UPDATE",
+    )
         .bind(run)
         .bind(&held.runner)
         .fetch_optional(&mut *renewing)

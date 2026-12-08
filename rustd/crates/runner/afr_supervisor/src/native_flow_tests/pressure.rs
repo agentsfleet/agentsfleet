@@ -148,12 +148,12 @@ async fn simultaneous(
     blocked.assert_pending();
     assert!(poll!(&mut reporting).is_pending());
     daemon.cancel_after_renewal(&run);
-    let renewed = tokio::time::timeout(
+    let acked = tokio::time::timeout(
         Duration::from_secs(5),
-        session.renew(&run, &af_wire::report::RenewRequest::default()),
+        session.usage_report(&run, 1, 2, af_wire::usage::RequestLines::default()),
     )
     .await??;
-    assert_eq!(renewed.run_expires_at, healthy().granted_until);
+    assert_eq!(acked.recorded_through, Some(2));
     tokio::time::timeout(Duration::from_secs(5), cancelled.cancelled()).await?;
     blocked.assert_pending();
     assert!(poll!(&mut reporting).is_pending());

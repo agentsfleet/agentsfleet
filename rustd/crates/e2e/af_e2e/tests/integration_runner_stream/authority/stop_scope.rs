@@ -159,8 +159,8 @@ async fn a_member_of_another_workspace_cannot_stop_a_turn() -> TestResult {
         "the turn keeps running"
     );
     assert!(!marked, "no cancel mark reached the run");
-    let renewed = signals::renew(&mut native, &[&held], 4).await;
-    assert_eq!(wire::pointer(&renewed, "/runs/0/answer/status"), "ok");
+    let renewed = signals::renew(&mut native, &held, 4).await;
+    assert_eq!(wire::pointer(&renewed, "/answer/status"), "ok");
     signals::report(&fixture.scene, &mut native, &held, false).await?;
     stranger.remove(&fixture).await?;
     native.close().await;

@@ -161,3 +161,7 @@ pub const RUNNER_STREAM_NATIVE_RETRANSMITTED_BYTES_TOTAL: Declared<CounterKind> 
 /// Committed automatic quarantine and lift transitions, labelled only by change.
 pub const RUNNER_CORDON_CHANGES_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_runner_cordon_changes_total");
+
+/// Expired or superseded host connections bulk-reaped by outcome and attempt bucket.
+pub const CONNECTION_REAPS_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_connection_reaps_total");

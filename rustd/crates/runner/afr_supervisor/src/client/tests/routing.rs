@@ -6,20 +6,17 @@ use af_wire::{
     activity::ActivityRequest,
     credentials::MintCredentialRequest,
     memory::MemoryPushRequest,
-    report::{RenewRequest, RenewResponse},
+    protocol::UsageAckResponse,
     runner::HeartbeatRequest,
+    usage::RequestLines,
 };
 use bytes::Bytes;
-
-/// The expiry every fake renewal grants.
-const RENEWED_UNTIL: jiff::Timestamp = jiff::Timestamp::constant(7, 0);
 
 #[tokio::test]
 async fn every_verb_goes_to_its_own_path() {
     let (plane, mut calls) = plane(|call| match call.verb {
-        Verb::Renew => json(&RenewResponse {
-            run_expires_at: RENEWED_UNTIL,
-            recorded_through: None,
+        Verb::Renew => json(&UsageAckResponse {
+            recorded_through: Some(1),
         }),
         _other => json(&crate::test_support::healthy().to(Some(call.verb))),
     });
@@ -72,12 +69,12 @@ async fn send_every_verb(plane: &super::super::ControlPlane) {
     plane.heartbeat(&heartbeat).await.unwrap();
     assert_eq!(
         plane
-            .renew(&run, &RenewRequest::default())
+            .usage_report(&run, 1, 1, RequestLines::default())
             .await
             .unwrap()
-            .run_expires_at,
-        RENEWED_UNTIL,
-        "renewal returns its new expiry"
+            .recorded_through,
+        Some(1),
+        "usage report returns recorded cursor"
     );
     plane
         .activity(&run, &ActivityRequest { frames: Vec::new() })
@@ -105,21 +102,20 @@ async fn send_every_verb(plane: &super::super::ControlPlane) {
 #[tokio::test]
 async fn a_reply_decodes_borrowing_or_refuses_as_malformed() {
     let (plane, _calls) = plane(|call| match call.verb {
-        Verb::Renew => json(&RenewResponse {
-            run_expires_at: RENEWED_UNTIL,
-            recorded_through: None,
+        Verb::Renew => json(&UsageAckResponse {
+            recorded_through: Some(1),
         }),
         _other => Answer::Reply(Bytes::from_static(b"[")),
     });
 
     let good = plane
-        .renew(&Uuid7::parse(RUN_ID).unwrap(), &RenewRequest::default())
+        .usage_report(&Uuid7::parse(RUN_ID).unwrap(), 1, 1, RequestLines::default())
         .await
         .unwrap();
     let bad = plane.load(&Uuid7::parse(RUN_ID).unwrap()).await.unwrap();
 
-    assert_eq!(good.run_expires_at, RENEWED_UNTIL);
-    let refused = bad.decode::<RenewResponse>().unwrap_err();
+    assert_eq!(good.recorded_through, Some(1));
+    let refused = bad.decode::<UsageAckResponse>().unwrap_err();
     assert!(
         refused.to_string().contains("load reply did not decode"),
         "{refused}"

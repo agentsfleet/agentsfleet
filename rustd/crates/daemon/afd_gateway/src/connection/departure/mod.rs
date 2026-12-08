@@ -34,7 +34,13 @@ const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 ///   for every parked fleet and triggers `wake.recheck()` immediately.
 pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
     let dependencies = &gateway.inner.dependencies;
-    let first_expiry = cache.first_lapse(dependencies.wall_clock.now());
+    let first_expiry = match (
+        cache.first_lapse(dependencies.wall_clock.now()),
+        *handle.lease_expires_at.lock(),
+    ) {
+        (Some(run_expiry), Some(conn_expiry)) => Some(run_expiry.min(conn_expiry)),
+        (run_expiry, conn_expiry) => run_expiry.or(conn_expiry),
+    };
     let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
     let superseded = handle.is_superseded();
     let draining_connection = handle.drain.is_cancelled();

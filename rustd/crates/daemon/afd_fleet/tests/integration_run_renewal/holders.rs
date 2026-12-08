@@ -6,7 +6,6 @@ use super::{
     replica::{Replica, original},
 };
 use af_core::{clock, id::Uuid7};
-use afd_fleet::run::Renewed;
 use jiff::Timestamp;
 use sqlx::Connection as _;
 
@@ -22,7 +21,6 @@ SELECT r.worker_count::bigint,
      AND l.run_expires_at > clock_timestamp())
 FROM runner.runners r WHERE r.id = $1";
 
-/// The state both replicas left, read back after the race.
 pub(super) struct Outcome<'a> {
     pub(super) order: &'a str,
     pub(super) original_event: &'a Uuid7,
@@ -30,14 +28,13 @@ pub(super) struct Outcome<'a> {
     pub(super) expired: (Timestamp, Timestamp, Timestamp),
 }
 
-/// B alone holds the work, A's row is retired untouched, and the host is full.
-pub(super) async fn assert_one_holder(running: &Running, replica: &Replica, outcome: &Outcome<'_>) {
+pub(super) async fn assert_one_holder(running: &Running, _replica: &Replica, outcome: &Outcome<'_>) {
     let order = outcome.order;
     let after = snapshot(running).await;
     assert_eq!(
         (after.0, after.1),
         (outcome.expired.0, outcome.expired.1),
-        "{order}: the refused renewal moved neither the old deadline nor its meter"
+        "{order}: the refused usage report moved neither the old deadline nor its meter"
     );
     assert_eq!(
         original(running).await,
@@ -58,31 +55,26 @@ pub(super) async fn assert_one_holder(running: &Running, replica: &Replica, outc
         "{order}: one expired and one reassigned run; no third assignment"
     );
     assert_host_full(running, order).await;
-    let pricing = afd_fleet::run::usage::Pricing::load(
-        &running.fixtures.database,
-        afd_billing::Posture::SelfManaged,
-        crate::seed::PROVIDER,
-        crate::seed::MODEL,
-        outcome.readmitted.as_str(),
-    )
-    .await;
-    let renewed = replica
-        .runs
-        .extend(
-            afd_fleet::run::sql::meter::Metering {
-                run_id: outcome.readmitted,
-                runner_id: &running.runner,
-                requests: &[],
-            },
+    let winner_fence: i64 =
+        sqlx::query_scalar("SELECT fencing_token FROM thread.runs WHERE id = $1")
+            .bind(outcome.readmitted)
+            .fetch_one(&mut *running.fixtures.database.acquire().await.expect("read"))
+            .await
+            .expect("winner fence");
+    let accepted = running
+        .fixtures
+        .plane()
+        .record_usage_report(
+            &running.runner,
             outcome.readmitted,
-            &pricing,
+            u64::try_from(winner_fence).expect("positive fence"),
+            &[],
             clock::now(),
         )
-        .await
-        .expect("the winner's renewal is a verdict");
+        .await;
     assert!(
-        matches!(renewed, Renewed::Extended { .. }),
-        "{order}: the winning holder keeps renewing, got {renewed:?}"
+        accepted.is_ok(),
+        "{order}: the winning holder keeps reporting usage, got {accepted:?}"
     );
 }
 
@@ -104,8 +96,6 @@ async fn event_runs(running: &Running, event: &Uuid7) -> i64 {
         .expect("runs for the event")
 }
 
-/// The census both assignment paths lock before assigning — fleet issue and
-/// setup assignment alike — reports a full host that refuses another run.
 pub(super) async fn assert_host_full(running: &Running, order: &str) {
     let mut connection = running.fixtures.database.acquire().await.expect("census");
     let (workers, occupied): (i64, i64) = sqlx::query_as(HOST_OCCUPANCY)

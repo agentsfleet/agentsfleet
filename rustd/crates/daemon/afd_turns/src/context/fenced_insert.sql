@@ -4,7 +4,7 @@
 --
 -- $1 thread · $2 version · $3 document · $4 expected version · $5 run · $6 runner ·
 -- $7 fence · $8 the live run status
--- Lock order is the thread, then the run, as renewal (`renew_batch.sql`) and settlement
+-- Lock order is the thread, then the run, as settlement and usage accounting
 -- (`settle_run.sql`) take them: each is its own `MATERIALIZED` step, so the run is locked
 -- only once the thread is, and a save never waits on a renewal that waits on it.
 WITH locked_thread AS MATERIALIZED (

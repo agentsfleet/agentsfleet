@@ -158,8 +158,8 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
             .expect("the first run ends");
     }
     sqlx::query(
-        "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second', \
-         park_expires_at = NULL WHERE fleet_id = $1",
+        "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second' \
+         WHERE fleet_id = $1",
     )
     .bind(&ready.fleet)
     .execute(&mut *connection)

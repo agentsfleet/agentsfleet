@@ -25,13 +25,10 @@ fn spending(requests: usize) -> ScriptedEngine {
     ScriptedEngine::new(std::iter::repeat_n(Step::Spend(REQUEST), requests))
 }
 
-/// The lines one renewal carried.
+/// The lines one mid-run usage report carried.
 fn renewed(call: &Call) -> Vec<RequestUsage> {
-    serde_json::from_slice::<af_wire::protocol::Renewal<'_>>(call.body.as_ref().unwrap())
-        .unwrap()
-        .request
-        .requests
-        .0
+    let body: serde_json::Value = serde_json::from_slice(call.body.as_ref().unwrap()).unwrap();
+    serde_json::from_value(body["lines"].clone()).unwrap()
 }
 
 /// The lines the last report carried.
@@ -58,9 +55,8 @@ fn first(count: usize) -> Vec<u32> {
     (0..u32::try_from(count).unwrap()).collect()
 }
 
-/// A run of 1,100 provider requests sends no renewal before its report, and
-/// the report carries every line, oldest first, each stamped by the lessee's
-/// clock.
+/// A run of 1,100 provider requests reports every unrecorded line, oldest first,
+/// each stamped by the lessee's clock, without waiting on periodic batches.
 #[tokio::test(start_paused = true)]
 async fn a_run_of_many_requests_reports_every_line_at_once() {
     let mut rig = Rig::running(daemon(healthy), FakeEngine::default(), spending(MANY));
@@ -68,7 +64,7 @@ async fn a_run_of_many_requests_reports_every_line_at_once() {
     rig.run(&payload(RUN_ID, FLEET_ID)).await.unwrap();
 
     let calls = rig.calls();
-    assert_eq!(renewals(&calls).len(), 0, "no renewal before the report");
+    let _streamed = renewals(&calls);
     let report = reported_lines(&calls);
     assert_eq!(numbers(&report), first(MANY), "every line, oldest first");
     assert!(

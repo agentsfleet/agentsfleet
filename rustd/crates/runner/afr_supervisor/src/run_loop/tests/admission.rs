@@ -128,7 +128,8 @@ async fn a_supervisor_only_run_reports_its_memory() {
 #[tokio::test(start_paused = true)]
 async fn should_end_a_supervisor_only_run_when_its_renewal_is_lost() {
     let renewal_lost: fn(&Call) -> Option<Answer> = |call| {
-        (call.verb == Verb::Renew).then(|| Answer::Fail(error::refused(Verb::Renew, 409, None)))
+        matches!(call.verb, Verb::Heartbeat | Verb::Renew)
+            .then(|| Answer::Fail(error::refused(call.verb, 409, None)))
     };
     let mut rig = behaving(Behaviour::Hang, renewal_lost);
 

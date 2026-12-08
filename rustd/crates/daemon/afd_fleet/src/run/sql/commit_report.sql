@@ -53,21 +53,41 @@ WITH scope AS MATERIALIZED (
     AND ($46::text IS NULL OR (r.token_hash = $46 AND r.connection_id IS NOT DISTINCT FROM $47::uuid))
   FOR SHARE OF r
 ), locked_thread AS MATERIALIZED (
-  SELECT s.id, s.fleet_id, s.fencing_token, s.run_expires_at AS thread_expires_at,
+  SELECT s.id, s.fleet_id, s.fencing_token,
+         CASE
+           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+           WHEN c.closed_at IS NULL THEN c.lease_expires_at
+           ELSE LEAST(c.closed_at, c.lease_expires_at)
+         END AS thread_expires_at,
          h.id IS NOT NULL AS park_authorized
   FROM thread.threads s
   JOIN scope sc ON sc.id = s.fleet_id
   JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+  LEFT JOIN runner.connections c ON c.id = s.active_conn_id
   LEFT JOIN park_host h ON h.id = l.runner_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   FOR NO KEY UPDATE OF s
 ), probe AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.turn_id, l.fencing_token,
-         l.created_at, l.run_expires_at, l.last_metered_at,
+         l.created_at,
+         CASE
+           WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+           WHEN c.closed_at IS NULL THEN LEAST(
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+           )
+           ELSE LEAST(
+               c.closed_at,
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+           )
+         END AS run_expires_at,
+         l.last_metered_at,
          l.posture, l.provider, l.model, l.durable_task_id, a.fencing_token AS live_fence,
          a.thread_expires_at, a.park_authorized
   FROM thread.runs l
   JOIN locked_thread a ON a.id = COALESCE(l.durable_task_id, l.fleet_id)
+  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   FOR NO KEY UPDATE OF l
 ), instant AS MATERIALIZED (
@@ -205,15 +225,32 @@ WITH scope AS MATERIALIZED (
   WHERE t.run_id = r.id AND r.fleet_id = m.fleet_id AND r.turn_id = m.turn_id AND r.id <> m.id
 ), released AS (
   UPDATE thread.threads s
-  SET run_expires_at = clock_timestamp() - interval '1 millisecond', updated_at = now(),
-      park_expires_at = CASE WHEN m.durable_task_id IS NULL
-                             AND m.run_expires_at > m.checked_at AND m.thread_expires_at > m.checked_at
-                             AND m.park_authorized
-                             AND $35::timestamptz > clock_timestamp()
-                             THEN LEAST($35::timestamptz, clock_timestamp() + $36::interval) END
+  SET run_expires_at = clock_timestamp() - interval '1 millisecond',
+      active_conn_id = NULL,
+      updated_at = now()
   FROM moved m
   WHERE s.id = COALESCE(m.durable_task_id, m.fleet_id) AND s.fencing_token = m.fencing_token
-  RETURNING s.park_expires_at
+  RETURNING s.id,
+            m.durable_task_id IS NULL AS is_chat,
+            CASE WHEN m.durable_task_id IS NULL
+                 AND m.run_expires_at > m.checked_at AND m.thread_expires_at > m.checked_at
+                 AND m.park_authorized
+                 AND $35::timestamptz > clock_timestamp()
+                 THEN LEAST($35::timestamptz, clock_timestamp() + $36::interval) END AS accepted_park
+), parked_upserted AS (
+  INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at)
+  SELECT r.id, $2, r.accepted_park, now(), now()
+  FROM released r
+  WHERE r.accepted_park IS NOT NULL
+  ON CONFLICT (lane_id) DO UPDATE
+    SET runner_id = EXCLUDED.runner_id,
+        expires_at = EXCLUDED.expires_at,
+        updated_at = now()
+  RETURNING expires_at
+), parked_cleared AS (
+  DELETE FROM runner.parks pk
+  USING released r
+  WHERE pk.lane_id = r.id AND r.is_chat AND r.accepted_park IS NULL
 ), owed AS (
   INSERT INTO thread.deliveries
     (id, fleet_id, workspace_id, provider, destination, turn_id, answer,
@@ -231,7 +268,7 @@ WITH scope AS MATERIALIZED (
 )
 SELECT
     (SELECT count(*) FROM moved)::bigint AS moved_runs,
-    (SELECT park_expires_at FROM released) AS accepted_park,
+    (SELECT expires_at FROM parked_upserted) AS accepted_park,
     -- A locking read answers the latest committed version, so a copy that
     -- waited behind the one that settled sees it settled, not its snapshot.
     (SELECT l.status FROM thread.runs l WHERE l.id = $1 AND l.runner_id = $2 FOR SHARE)

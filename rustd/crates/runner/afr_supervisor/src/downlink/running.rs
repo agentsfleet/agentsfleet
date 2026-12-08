@@ -38,11 +38,13 @@ pub(crate) struct Running {
 #[derive(Debug)]
 struct State {
     runs: HashMap<Uuid7, CancellationToken>,
+    /// Lane (`fleet_id` or task lane) owned by each registered run.
+    lanes: HashMap<Uuid7, Uuid7>,
     /// The registered runs the daemon stopped; each leaves with its registration.
     stopped: HashSet<Uuid7>,
-    /// Registered runs whose inbox received a `FoldWaits` wakeup since their last check.
+    /// Registered runs whose inbox received an `InboxReady` wakeup since their last check.
     fold_waits: HashSet<Uuid7>,
-    /// `FoldWaits` frames that arrived on Control ahead of `Down::Run` on Work.
+    /// `InboxReady` wakeups (keyed by lane or run id) that arrived ahead of `Down::Run`.
     early_fold_waits: HashSet<Uuid7>,
     capacity: usize,
     assignments_seen: u64,
@@ -53,6 +55,7 @@ impl Default for State {
     fn default() -> Self {
         Self {
             runs: HashMap::new(),
+            lanes: HashMap::new(),
             stopped: HashSet::new(),
             fold_waits: HashSet::new(),
             early_fold_waits: HashSet::new(),
@@ -107,7 +110,17 @@ impl Running {
         self.state.lock().runs.keys().cloned().collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn assign(self: &Arc<Self>, run: Uuid7, cancelled: bool) -> Result<RunRegistration> {
+        self.assign_lane(run, None, cancelled)
+    }
+
+    pub(crate) fn assign_lane(
+        self: &Arc<Self>,
+        run: Uuid7,
+        lane: Option<Uuid7>,
+        cancelled: bool,
+    ) -> Result<RunRegistration> {
         let mut state = self.state.lock();
         if state.runs.len() >= RUNS_MAX || state.runs.contains_key(&run) {
             return Err(ErrorKind::StreamProtocol.into());
@@ -121,7 +134,12 @@ impl Running {
             stop.cancel();
         }
         state.runs.insert(run.clone(), stop.clone());
-        if state.early_fold_waits.remove(&run) {
+        let mut woke = state.early_fold_waits.remove(&run);
+        if let Some(lane_id) = lane {
+            woke |= state.early_fold_waits.remove(&lane_id);
+            state.lanes.insert(run.clone(), lane_id);
+        }
+        if woke {
             state.fold_waits.insert(run.clone());
         }
         drop(state);
@@ -152,19 +170,25 @@ impl Running {
         self.state.lock().stopped.contains(run)
     }
 
-    /// Records that a foldable turn arrived for `run`. Frames that overtake
-    /// `Down::Run` on the control lane are retained up to `RUNS_MAX` until
-    /// `assign` registers the run.
-    pub(crate) fn mark_fold_waits(&self, run: &Uuid7) {
+    /// Records that a foldable turn arrived for `lane_id` (matching any active run
+    /// on that lane, or retained up to `RUNS_MAX` until `assign_lane` registers it).
+    pub(crate) fn mark_inbox_ready(&self, lane_id: &Uuid7) {
         let mut state = self.state.lock();
-        if state.runs.contains_key(run) {
-            state.fold_waits.insert(run.clone());
+        let matching: Vec<Uuid7> = state
+            .lanes
+            .iter()
+            .filter_map(|(run, lane)| (lane == lane_id).then(|| run.clone()))
+            .collect();
+        if !matching.is_empty() {
+            state.fold_waits.extend(matching);
+        } else if state.runs.contains_key(lane_id) {
+            state.fold_waits.insert(lane_id.clone());
         } else if state.early_fold_waits.len() < RUNS_MAX {
-            state.early_fold_waits.insert(run.clone());
+            state.early_fold_waits.insert(lane_id.clone());
         }
     }
 
-    /// Consumes a pending `FoldWaits` wakeup for `run`.
+    /// Consumes a pending `InboxReady` wakeup for `run`.
     pub(crate) fn take_fold_waits(&self, run: &Uuid7) -> bool {
         self.state.lock().fold_waits.remove(run)
     }
@@ -212,6 +236,7 @@ impl Drop for RunRegistration {
     fn drop(&mut self) {
         let mut state = self.running.state.lock();
         state.runs.remove(&self.run);
+        state.lanes.remove(&self.run);
         state.stopped.remove(&self.run);
         state.fold_waits.remove(&self.run);
         drop(state);
@@ -315,7 +340,7 @@ mod tests {
     fn early_fold_waits_carried_into_assign_and_taken_once() {
         let running = Arc::new(Running::default());
         let run = Uuid7::parse(RUN_ID).unwrap();
-        running.mark_fold_waits(&run);
+        running.mark_inbox_ready(&run);
         let _registration = running.assign(run.clone(), false).unwrap();
         assert!(running.take_fold_waits(&run));
         assert!(!running.take_fold_waits(&run));

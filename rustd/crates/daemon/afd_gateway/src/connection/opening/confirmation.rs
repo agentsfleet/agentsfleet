@@ -16,7 +16,8 @@ impl ConnectionOpening {
     pub(in super::super) async fn confirm(mut self) -> Result<ConfirmedConnection> {
         self.send_prepared().await?;
         self.receive_confirmation().await?;
-        let authority = within(
+        let credits = i32::try_from(self.hello.credits).unwrap_or(i32::MAX);
+        let confirmed = within(
             &self.context.native.stop,
             self.deadline,
             Operation::Opening,
@@ -26,12 +27,48 @@ impl ConnectionOpening {
                         .inner
                         .dependencies
                         .runners
-                        .confirm_connection(self.prepared)
+                        .confirm_lease(self.prepared, credits)
                         .await?,
                 )
             },
         )
         .await?;
+        if !confirmed.superseded_connections.is_empty() {
+            let reaped = within(
+                &self.context.native.stop,
+                self.deadline,
+                Operation::Opening,
+                async {
+                    Ok(self
+                        .gateway
+                        .inner
+                        .dependencies
+                        .runners
+                        .reap_superseded_connections(
+                            &confirmed.superseded_connections,
+                            afd_billing::RUN_NANOS_PER_SEC,
+                        )
+                        .await?)
+                },
+            )
+            .await?;
+            for fleet_id in &reaped.fleets {
+                let subject = afd_bus::Subject::ThreadWake(fleet_id.clone());
+                let result = self
+                    .gateway
+                    .inner
+                    .dependencies
+                    .bus
+                    .publish(&subject, "")
+                    .await;
+                afd_bus::observe_notification(&subject, result);
+            }
+            if !reaped.fleets.is_empty() {
+                self.gateway.inner.dependencies.wake.recheck();
+            }
+        }
+        let authority = confirmed.authority;
+        let lease_expires_at = confirmed.lease_expires_at;
         let cache = within(
             &self.context.native.stop,
             self.deadline,
@@ -54,6 +91,7 @@ impl ConnectionOpening {
             runner: self.runner,
             hello: self.hello,
             authority,
+            lease_expires_at,
             cache: std::sync::Arc::new(cache),
             attachments: receiver,
             io: self.io,

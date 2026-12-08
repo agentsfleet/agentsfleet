@@ -10,10 +10,28 @@ JOIN model.platform_models m ON m.id = c.platform_model_id
                             AND m.decision_enabled
 JOIN model.decision_revisions d ON d.id = c.decision_revision_id
                                AND d.platform_model_id = m.id
+LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
+LEFT JOIN runner.connections tc ON tc.id = s.active_conn_id
 WHERE c.id = $1 AND l.fleet_id = f.id AND l.workspace_id = f.workspace_id
   AND l.status = $2 AND f.status = $3
   AND l.fencing_token = c.fencing_token AND s.fencing_token = c.fencing_token
-  AND l.run_expires_at > clock_timestamp() AND s.run_expires_at > clock_timestamp()
+  AND (CASE
+         WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+         WHEN lc.closed_at IS NULL THEN LEAST(
+             lc.lease_expires_at,
+             COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+         )
+         ELSE LEAST(
+             lc.closed_at,
+             lc.lease_expires_at,
+             COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+         )
+       END) > clock_timestamp()
+  AND (CASE
+         WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+         WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
+         ELSE LEAST(tc.closed_at, tc.lease_expires_at)
+       END) > clock_timestamp()
   AND (
     (a.settled_at IS NULL AND (l.turn_id = c.source_turn_id
          OR (a.input_run_id = l.id AND a.input_fence = c.fencing_token)))

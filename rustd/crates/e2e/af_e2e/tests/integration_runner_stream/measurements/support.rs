@@ -45,15 +45,21 @@ pub(super) async fn healthy(native: &mut Native, request_id: u64) {
         .send(
             StreamKind::Control,
             &json!({
-                "type":"heartbeat", "request_id":request_id, "request":wire::capable_beat()
+                "type":"lease_heartbeat",
+                "request_id":request_id,
+                "connection_id":native.owner,
+                "host_facts":wire::capable_beat(),
+                "active_attempts":[],
+                "parked":[],
+                "closing":false
             }),
         )
         .await;
-    let response = native.expect(StreamKind::Control, "heartbeat").await;
+    let response = native.expect(StreamKind::Control, "lease_ack").await;
     assert_eq!(response.get("request_id"), Some(&json!(request_id)));
     assert_eq!(response.pointer("/answer/status"), Some(&json!("ok")));
     assert_eq!(
-        response.pointer("/answer/response/degraded"),
+        response.pointer("/answer/response/policy/degraded"),
         Some(&json!(false))
     );
 }

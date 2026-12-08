@@ -128,8 +128,4 @@ fn a_cumulative_report_body_is_refused() {
             .is_some_and(|reason| reason.contains("input_tokens")),
         "{refused:?}"
     );
-    let renew = serde_json::from_str::<super::RenewRequest>(
-        r#"{"input_tokens":1,"cached_input_tokens":0,"output_tokens":2}"#,
-    );
-    assert!(renew.is_err(), "a cumulative renewal is refused");
 }

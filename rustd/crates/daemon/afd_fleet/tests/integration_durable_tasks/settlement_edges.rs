@@ -8,8 +8,8 @@ use af_wire::{
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
     },
-    report::{Outcome, RenewRequest},
-    usage::{RequestLines, RequestUsage},
+    report::Outcome,
+    usage::RequestUsage,
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use sqlx::Connection as _;
@@ -194,24 +194,28 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
     .expect("expire task thread");
     drop(conn);
     let at = af_core::clock::after(case.held.now, Duration::from_secs(5));
-    let renew = RenewRequest {
-        requests: RequestLines(vec![RequestUsage {
-            seq: 1,
-            at,
-            input_tokens: 1_000,
-            cached_input_tokens: 0,
-            cache_write_tokens: 0,
-            cache_write_5m_tokens: 0,
-            cache_write_1h_tokens: 0,
-            output_tokens: 500,
-        }]),
-    };
+    let lines = [RequestUsage {
+        seq: 1,
+        at,
+        input_tokens: 1_000,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: 0,
+        output_tokens: 500,
+    }];
     case.held
         .fixtures
         .plane()
-        .renew(&case.held.runner, &case.held.run_key, renew, at)
+        .record_usage_report(
+            &case.held.runner,
+            &case.held.run_key,
+            case.held.fence.as_u64(),
+            &lines,
+            at,
+        )
         .await
-        .expect_err("expired task run refuses lease extension");
+        .expect_err("expired task run refuses continuation");
     assert_eq!(
         case.tasks
             .read(&case.scope, &task)

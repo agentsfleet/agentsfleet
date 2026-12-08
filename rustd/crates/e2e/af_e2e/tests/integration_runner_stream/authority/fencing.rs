@@ -82,22 +82,44 @@ async fn stale_renewal(
     old.heartbeat().await;
     old.ready().await;
     let held = signals::assign(&mut old).await?;
+    let before_lease: jiff_sqlx::Timestamp = sqlx::query_scalar(
+        "SELECT lease_expires_at FROM runner.connections WHERE id = $1",
+    )
+    .bind(af_core::id::Uuid7::parse(&old.owner)?)
+    .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+    .await?;
     let locked = HostLock::hold(&fixture.scene).await?;
     old.send(
         StreamKind::Control,
-        &json!({"type":"renew_batch","request_id":4,
-        "runs":[{"run_id":held.run,"request":{"requests":[]}}]}),
+        &json!({
+            "type":"lease_heartbeat",
+            "request_id":4,
+            "connection_id":old.owner,
+            "host_facts":wire::capable_beat(),
+            "active_attempts":[held.run],
+            "parked":[],
+            "closing":false
+        }),
     )
     .await;
     locked.blocked(&fixture.scene).await?;
     let token = locked.replace(&fixture.scene, replacement).await?;
-    assert_stale_renewal(fixture, &mut old, &held).await?;
-    let mut current =
-        Native::connect_at(fixture.peer.runner_stream_address, &token, transport).await;
-    let renewed = signals::renew(&mut current, &[&held], 4).await;
-    assert_eq!(wire::pointer(&renewed, "/runs/0/answer/status"), "ok");
-    signals::report(&fixture.scene, &mut current, &held, false).await?;
-    current.close().await;
+    assert_stale_renewal(fixture, &mut old, before_lease.to_jiff()).await?;
+    let run_uuid = af_core::id::Uuid7::parse(&held.run)?;
+    if matches!(replacement, Replacement::Rotate) {
+        let mut current = Native::connect_resuming(
+            fixture.peer.runner_stream_address,
+            &token,
+            transport,
+            &[run_uuid],
+            &old.owner,
+        )
+        .await;
+        let ack = signals::renew(&mut current, &held, 4).await;
+        assert_eq!(wire::pointer(&ack, "/answer/status"), "ok");
+        signals::report(&fixture.scene, &mut current, &held, false).await?;
+        current.close().await;
+    }
     old.close().await;
     Ok(())
 }
@@ -105,22 +127,20 @@ async fn stale_renewal(
 async fn assert_stale_renewal(
     fixture: &Fixture,
     old: &mut Native,
-    held: &signals::Held,
+    before_lease: jiff::Timestamp,
 ) -> TestResult {
-    let denied = old.expect(StreamKind::Control, "renewed").await;
+    let denied = old.expect(StreamKind::Control, "lease_ack").await;
+    assert_eq!(wire::pointer(&denied, "/answer/status"), "refused");
+    let after_lease: jiff_sqlx::Timestamp = sqlx::query_scalar(
+        "SELECT lease_expires_at FROM runner.connections WHERE id = $1",
+    )
+    .bind(af_core::id::Uuid7::parse(&old.owner)?)
+    .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+    .await?;
     assert_eq!(
-        wire::pointer(&denied, "/runs/0/answer/error_code"),
-        af_core::error_code::RUN_LOST.as_str()
-    );
-    let expiry: jiff_sqlx::Timestamp =
-        sqlx::query_scalar("SELECT run_expires_at FROM thread.runs WHERE id=$1")
-            .bind(af_core::id::Uuid7::parse(&held.run)?)
-            .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
-            .await?;
-    assert_eq!(
-        expiry.to_jiff(),
-        held.expires,
-        "a stale renewal advanced authority"
+        after_lease.to_jiff(),
+        before_lease,
+        "a stale lease heartbeat advanced authority"
     );
     Ok(())
 }

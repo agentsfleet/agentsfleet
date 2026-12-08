@@ -24,6 +24,7 @@ use queues::{Outbound, Queues};
 /// Bound to one physical session; stale handles cannot send through its replacement.
 #[derive(Debug)]
 pub(crate) struct SessionSender {
+    pub(crate) connection_id: af_core::id::Uuid7,
     pub(crate) requests: Arc<Requests>,
     pub(crate) queues: Queues,
     pub(crate) budget: Budget,
@@ -87,6 +88,10 @@ impl StreamHandle {
             .ok_or_else(|| ErrorKind::Disconnected.into())
     }
 
+    pub(crate) fn connection_id(&self) -> Result<af_core::id::Uuid7> {
+        Ok(self.connected()?.connection_id.clone())
+    }
+
     pub(crate) async fn request<'a, F>(
         &self,
         expected: Expected,
@@ -135,7 +140,10 @@ impl SessionSender {
         let kind = message.stream_kind();
         let priority = matches!(
             message,
-            Up::Ping { .. } | Up::RenewBatch { .. } | Up::Ready { .. }
+            Up::Ping { .. }
+                | Up::LeaseHeartbeat { .. }
+                | Up::UsageReport { .. }
+                | Up::Ready { .. }
         );
         let frame = af_stream::encode_within(
             message,

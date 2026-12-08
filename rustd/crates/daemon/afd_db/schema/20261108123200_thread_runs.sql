@@ -8,6 +8,7 @@
 CREATE TABLE thread.runs (
     id                          UUID PRIMARY KEY,
     runner_id                   UUID    REFERENCES runner.runners(id) ON DELETE SET NULL,
+    active_conn_id              UUID    REFERENCES runner.connections(id) ON DELETE SET NULL,
     fleet_id                    UUID    NOT NULL,
     workspace_id                UUID    NOT NULL,
     tenant_id                   UUID    NOT NULL,
@@ -68,5 +69,10 @@ CREATE INDEX idx_runs_runner_id_unbilled
 CREATE INDEX idx_runs_runner_id_settled_at_id
     ON thread.runs (runner_id, settled_at DESC, id DESC)
     WHERE settled_at IS NOT NULL;
+
+-- Serves bulk reap when a host connection lapses or is superseded by a clean restart.
+CREATE INDEX idx_runs_active_conn_id
+    ON thread.runs (active_conn_id)
+    WHERE active_conn_id IS NOT NULL AND settled_at IS NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON thread.runs TO api_runtime;

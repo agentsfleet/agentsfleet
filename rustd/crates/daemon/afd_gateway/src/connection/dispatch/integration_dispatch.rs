@@ -123,45 +123,74 @@ async fn an_opening_frame_on_an_open_connection_is_a_protocol_error() -> TestRes
 }
 
 #[tokio::test]
-async fn a_renewal_answers_each_run_it_names_on_its_own() -> TestResult {
+async fn a_usage_report_validates_id_and_run_ownership_and_heartbeat_extends_lease() -> TestResult {
     let mut live = Live::connect().await?;
     let unknown = mint_id();
-    let renewed = live
-        .ask(&json!({"type":"renew_batch","request_id":4,"runs":[
-            {"run_id":"zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz","request":{"requests":[]}},
-            {"run_id":unknown,"request":{"requests":[]}}
-        ]}))
+    let malformed = live
+        .ask(&json!({
+            "type": "usage_report",
+            "request_id": 4,
+            "attempt_id": "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz",
+            "fencing_token": 1,
+            "seq": 0,
+            "lines": []
+        }))
         .await?;
-    assert_eq!(renewed["type"], "renewed");
+    assert_eq!(malformed["type"], "usage_ack");
     assert_eq!(
-        renewed["runs"][0]["run_id"],
+        malformed["attempt_id"],
         "zzzzzzzz-zzzz-zzzz-zzzz-zzzzzzzzzzzz"
     );
-    assert_eq!(renewed["runs"][0]["answer"]["status"], "refused");
+    assert_eq!(malformed["answer"]["status"], "refused");
     assert_eq!(
-        renewed["runs"][0]["answer"]["error_code"],
+        malformed["answer"]["error_code"],
         error_code::UUIDV7_INVALID_ID_SHAPE.as_str()
     );
-    assert_eq!(renewed["runs"][0]["answer"]["retryable"], false);
-    assert_eq!(renewed["runs"][1]["run_id"], unknown.as_str());
+    assert_eq!(malformed["answer"]["retryable"], false);
+
+    let missing = live
+        .ask(&json!({
+            "type": "usage_report",
+            "request_id": 5,
+            "attempt_id": unknown,
+            "fencing_token": 1,
+            "seq": 0,
+            "lines": []
+        }))
+        .await?;
+    assert_eq!(missing["type"], "usage_ack");
+    assert_eq!(missing["attempt_id"], unknown.as_str());
     assert_eq!(
-        renewed["runs"][1]["answer"]["error_code"],
+        missing["answer"]["error_code"],
         error_code::RUN_NOT_FOUND.as_str()
     );
-    let malformed_only = live
-        .ask(&json!({"type":"renew_batch","request_id":5,"runs":[
-            {"run_id":"yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy","request":{"requests":[]}}
-        ]}))
+
+    let host_facts = af_wire::runner::HeartbeatRequest {
+        capability_report: None,
+        selftest: None,
+        parked: af_wire::runner::ParkedFleets::default(),
+        closing: false,
+        host: af_wire::runner::HostFacts::default(),
+    };
+    let ack = live
+        .ask(&json!({
+            "type": "lease_heartbeat",
+            "request_id": 6,
+            "connection_id": live.connection.services().handle.connection_id,
+            "host_facts": host_facts,
+            "active_attempts": [],
+            "parked": [],
+            "closing": false
+        }))
         .await?;
-    assert_eq!(
-        malformed_only["runs"],
-        json!([{"run_id":"yyyyyyyy-yyyy-yyyy-yyyy-yyyyyyyyyyyy","answer":renewed["runs"][0]["answer"]}])
-    );
+    assert_eq!(ack["type"], "lease_ack");
+    assert_eq!(ack["answer"]["status"], "ok");
+    assert!(ack["answer"]["response"]["lease_expires_at"].is_string());
     live.close().await
 }
 
 #[tokio::test]
-async fn a_renewal_that_misses_its_deadline_refuses_every_run_retryably() -> TestResult {
+async fn a_usage_report_that_misses_its_deadline_refuses_retryably() -> TestResult {
     // One pooled connection, and an acquire that outwaits the frame's deadline.
     let mut live = Live::over(&[
         ("DATABASE_POOL_SIZE", "1"),
@@ -170,27 +199,31 @@ async fn a_renewal_that_misses_its_deadline_refuses_every_run_retryably() -> Tes
     ])
     .await?;
     let held = live.database.acquire().await?;
-    let (first, second) = (mint_id(), mint_id());
-    let renewed = live
-        .ask(&json!({"type":"renew_batch","request_id":9,"runs":[
-            {"run_id":first,"request":{"requests":[]}},
-            {"run_id":second,"request":{"requests":[]}}
-        ]}))
+    let attempt = mint_id();
+    let ack = live
+        .ask(&json!({
+            "type": "usage_report",
+            "request_id": 9,
+            "attempt_id": attempt,
+            "fencing_token": 1,
+            "seq": 0,
+            "lines": []
+        }))
         .await?;
     drop(held);
-    let timed_out = json!({"status":"refused",
-        "error_code":error_code::INTERNAL_OPERATION_FAILED.as_str(),
-        "detail":"The stream timed out while renewing work. Retain the last confirmed run deadline.",
-        "retryable":true});
-    for (index, run) in [first, second].iter().enumerate() {
-        assert_eq!(renewed["runs"][index]["run_id"], run.as_str());
-        assert_eq!(renewed["runs"][index]["answer"], timed_out, "run {index}");
-    }
+    assert_eq!(ack["type"], "usage_ack");
+    assert_eq!(ack["attempt_id"], attempt.as_str());
+    assert_eq!(ack["answer"]["status"], "refused");
+    assert_eq!(
+        ack["answer"]["error_code"],
+        error_code::INTERNAL_OPERATION_FAILED.as_str()
+    );
+    assert_eq!(ack["answer"]["retryable"], true);
     live.close().await
 }
 
 #[tokio::test]
-async fn a_renewal_the_datastore_cannot_take_now_keeps_each_run_for_a_retry() -> TestResult {
+async fn a_usage_report_when_datastore_unavailable_refuses_retryably() -> TestResult {
     // One pooled connection, held, and an acquire that gives up well inside the frame.
     let mut live = Live::over(&[
         ("DATABASE_POOL_SIZE", "1"),
@@ -199,20 +232,26 @@ async fn a_renewal_the_datastore_cannot_take_now_keeps_each_run_for_a_retry() ->
     ])
     .await?;
     let held = live.database.acquire().await?;
-    let run = mint_id();
-    let renewed = live
-        .ask(&json!({"type":"renew_batch","request_id":10,"runs":[
-            {"run_id":run,"request":{"requests":[]}}
-        ]}))
+    let attempt = mint_id();
+    let ack = live
+        .ask(&json!({
+            "type": "usage_report",
+            "request_id": 10,
+            "attempt_id": attempt,
+            "fencing_token": 1,
+            "seq": 0,
+            "lines": []
+        }))
         .await?;
     drop(held);
-    assert_eq!(renewed["runs"][0]["run_id"], run.as_str());
-    assert_eq!(renewed["runs"][0]["answer"]["status"], "refused");
+    assert_eq!(ack["type"], "usage_ack");
+    assert_eq!(ack["attempt_id"], attempt.as_str());
+    assert_eq!(ack["answer"]["status"], "refused");
     assert_eq!(
-        renewed["runs"][0]["answer"]["error_code"],
+        ack["answer"]["error_code"],
         error_code::INTERNAL_DB_UNAVAILABLE.as_str()
     );
-    assert_eq!(renewed["runs"][0]["answer"]["retryable"], true);
+    assert_eq!(ack["answer"]["retryable"], true);
     live.close().await
 }
 
@@ -298,19 +337,14 @@ async fn fleet_progress_the_datastore_cannot_retain_is_observed_not_returned() -
     let observed: Vec<_> = capture
         .events()
         .into_iter()
-        .filter(|event| {
-            event.field("event") == Some("runner_stream_operation_failed")
-                && event.field("operation") == Some("progress")
+        .filter(|e| {
+            e.field("event") == Some("runner_stream_operation_failed")
+                && e.field("operation") == Some("progress")
         })
         .collect();
-    // The operation wrapper observes the failure once; the handler adds none.
     assert_eq!(observed.len(), 1, "{observed:?}");
-    assert!(
-        observed
-            .iter()
-            .all(|event| event.level == tracing::Level::WARN
-                && event.field("error_code") == Some(error_code::INTERNAL_DB_UNAVAILABLE.as_str())
-                && event.field("retryable") == Some("true"))
-    );
+    assert!(observed.iter().all(|e| e.level == tracing::Level::WARN
+        && e.field("error_code") == Some(error_code::INTERNAL_DB_UNAVAILABLE.as_str())
+        && e.field("retryable") == Some("true")));
     live.close().await
 }

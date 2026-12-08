@@ -32,15 +32,35 @@ WITH RECURSIVE workspace AS MATERIALIZED (
   WHERE f.id = $5 AND f.tenant_id = $7 AND f.status = $31
   FOR KEY SHARE OF f
 ), thread AS MATERIALIZED (
-  SELECT s.id, s.fleet_id, s.run_expires_at
+  SELECT s.id, s.fleet_id,
+         CASE
+           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+           WHEN c.closed_at IS NULL THEN c.lease_expires_at
+           ELSE LEAST(c.closed_at, c.lease_expires_at)
+         END AS run_expires_at
   FROM thread.threads s
   JOIN fleet ON fleet.id = s.fleet_id
+  LEFT JOIN runner.connections c ON c.id = s.active_conn_id
   WHERE s.id = COALESCE($34::uuid, $5) AND s.last_runner_id = $2 AND s.fencing_token = $10
   FOR SHARE OF s
 ), run AS MATERIALIZED (
-  SELECT l.id, l.turn_id, l.run_expires_at, l.durable_task_stop_generation
+  SELECT l.id, l.turn_id,
+         CASE
+           WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+           WHEN c.closed_at IS NULL THEN LEAST(
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+           )
+           ELSE LEAST(
+               c.closed_at,
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+           )
+         END AS run_expires_at,
+         l.durable_task_stop_generation
   FROM thread.runs l
   JOIN thread ON thread.id = COALESCE(l.durable_task_id, l.fleet_id)
+  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
   WHERE l.id = $3 AND l.runner_id = $2 AND l.status = $30 AND l.fencing_token = $10
     AND l.decision_snapshot = $41::jsonb
     AND l.durable_task_id IS NOT DISTINCT FROM $34::uuid

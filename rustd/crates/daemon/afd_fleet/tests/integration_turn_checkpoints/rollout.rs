@@ -60,6 +60,7 @@ async fn a_configured_clock_changes_new_grants_and_preserves_existing_deadlines(
     let original = run_deadline(&case).await?;
     let settings = garde::Unvalidated::new(RunSettings {
         ttl_seconds: 40,
+        heartbeat_interval_seconds: 10,
         ..RunSettings::default()
     })
     .validate()?;

@@ -135,6 +135,12 @@ async fn assignment_on_archived_fleet_takes_nothing() {
         .bind(true)
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
         .bind(None::<&Uuid7>)
+        .bind(afd_billing::nanos::MS_PER_SEC)
+        .bind(afd_billing::RUN_NANOS_PER_SEC)
+        .bind(af_wire::usage::LineKind::Runtime.as_str())
+        .bind(i64::from(u32::MAX))
+        .bind(afd_db::test_util::mint_id())
+        .bind(None::<&Uuid7>)
         .fetch_optional(&mut *fixtures.database.acquire().await.expect("contender"))
         .await
         .expect("the assignment statement runs");

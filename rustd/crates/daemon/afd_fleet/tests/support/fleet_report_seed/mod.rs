@@ -148,15 +148,6 @@ async fn issue_received(
     .expect("the assignment is still held")
 }
 
-/// Another fleet's run, held by the same runner as a [`Held`].
-pub(crate) struct Other {
-    pub(crate) run: Uuid7,
-    pub(crate) fleet: Uuid7,
-}
-
-/// Room for every run a test hands one host.
-const HOST_WORKERS: i32 = 8;
-
 impl Held {
     /// The target a gateway session holds for this run, read from the run
     /// row as a test has aged it: whether the run is still the live holder
@@ -196,59 +187,6 @@ impl Held {
             turn_created_at: turn_created_at.to_jiff(),
             timing_eligible: live,
             fence: self.fence.as_i64(),
-        }
-    }
-
-    /// Another fleet's run, assigned and issued by this runner, in the same
-    /// database: one host's renewal frame names every run it holds.
-    pub(crate) async fn hold_another(&self) -> Other {
-        sqlx::query("UPDATE runner.runners SET worker_count = $2 WHERE id = $1")
-            .bind(&self.runner)
-            .bind(HOST_WORKERS)
-            .execute(
-                &mut *self
-                    .fixtures
-                    .database
-                    .acquire()
-                    .await
-                    .expect("a pooled connection"),
-            )
-            .await
-            .expect("the host takes several runs");
-        let Seeded { fleet, tenant, .. } =
-            seeded_for::<2>(&self.fixtures, ACTOR, REQUEST_JSON).await;
-        // The first fleet's placement tag, so this runner may place the second.
-        sqlx::query(
-            "UPDATE fleet.fleets SET required_tags = \
-             (SELECT required_tags FROM fleet.fleets WHERE id = $2) WHERE id = $1",
-        )
-        .bind(&fleet)
-        .bind(&self.fleet)
-        .execute(
-            &mut *self
-                .fixtures
-                .database
-                .acquire()
-                .await
-                .expect("a pooled connection"),
-        )
-        .await
-        .expect("the second fleet takes the first's placement tag");
-        self.fixtures.seed_wallet(&tenant, DEEP_POOL).await;
-        let acquired = crate::seed::select_fleet(&self.runs, &self.runner, &fleet)
-            .await
-            .expect("the second fleet is leasable");
-        let issued = issue_received(
-            &self.runs,
-            &self.runner,
-            &acquired,
-            &tenant,
-            self.fixtures.enrolled_at(),
-        )
-        .await;
-        Other {
-            run: issued.run_id,
-            fleet,
         }
     }
 }

@@ -31,8 +31,15 @@ WITH held AS MATERIALIZED (
     RETURNING t.id AS thread_id
 ), freed AS (
     UPDATE thread.threads s
-    SET run_expires_at = clock_timestamp() - interval '1 millisecond', updated_at = now(),
-        last_runner_id = CASE WHEN s.park_expires_at > clock_timestamp() THEN s.last_runner_id END
+    SET run_expires_at = clock_timestamp() - interval '1 millisecond',
+        active_conn_id = NULL,
+        updated_at = now(),
+        last_runner_id = CASE
+            WHEN EXISTS (
+                SELECT 1 FROM runner.parks pk
+                WHERE pk.lane_id = s.id AND pk.expires_at > clock_timestamp()
+            ) THEN s.last_runner_id
+        END
     FROM released r
     WHERE s.id = r.thread_id AND s.fencing_token = $3
     RETURNING s.id

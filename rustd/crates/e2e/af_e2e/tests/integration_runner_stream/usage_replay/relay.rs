@@ -197,7 +197,7 @@ impl Peer {
             let next = reader.next().await?;
             let Some(frame) = next else { break };
             let message: Down<'_> = frame.decode()?;
-            if matches!(message, Down::Renewed { .. })
+            if matches!(message, Down::UsageAck { .. })
                 && self.answers.armed.swap(false, Ordering::SeqCst)
             {
                 // Receiving this answer proves both real run transactions completed; transport acknowledgements stayed available for the large request.

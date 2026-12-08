@@ -1,7 +1,7 @@
-//! A missed cancel notification cannot renew either execution deadline.
+//! A missed cancel notification ends continuation on the next usage report.
 
 use super::{expiry::snapshot, fixture::Running};
-use afd_fleet::run::Renewed;
+use af_core::error_code;
 use sqlx::Connection as _;
 
 type TestResult<T = ()> = afd_fleet::Result<T, Box<dyn std::error::Error + Send + Sync>>;
@@ -14,7 +14,11 @@ async fn a_cancel_whose_push_is_lost_ends_at_the_next_renewal() -> TestResult {
         .bind(&running.run)
         .execute(&mut *running.fixtures.database.acquire().await?)
         .await?;
-    assert_eq!(running.renew_from_old_request().await, Renewed::Cancelled);
+    let err = running
+        .renew_from_old_request()
+        .await
+        .expect_err("cancelled run refuses continuation");
+    assert_eq!(err.code(), error_code::RUN_CANCELLED);
     assert_eq!(snapshot(&running).await, before);
     running.cleanup().await;
     Ok(())
@@ -42,7 +46,10 @@ async fn a_cancel_committed_while_renewal_waits_cannot_be_overwritten() -> TestR
     };
     let (verdict, cancelled) = tokio::join!(running.renew_from_old_request(), cancelling);
     cancelled?;
-    assert_eq!(verdict, Renewed::Cancelled);
+    assert_eq!(
+        verdict.expect_err("cancelled").code(),
+        error_code::RUN_CANCELLED
+    );
     assert_eq!(snapshot(&running).await, before);
     drop(connection);
     running.cleanup().await;
@@ -56,9 +63,16 @@ async fn wait_for_blocker(running: &Running, blocker: i32) -> TestResult {
         let mut tick = tokio::time::interval(Duration::from_millis(10));
         loop {
             tick.tick().await;
-            let waiting: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))")
-                .bind(blocker).fetch_one(&mut *connection).await?;
-            if waiting { return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(()); }
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+            )
+            .bind(blocker)
+            .fetch_one(&mut *connection)
+            .await?;
+            if waiting {
+                return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(());
+            }
         }
-    }).await?
+    })
+    .await?
 }

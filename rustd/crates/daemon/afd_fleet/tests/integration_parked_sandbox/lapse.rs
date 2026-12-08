@@ -30,7 +30,7 @@ async fn lapse_park(fixtures: &Fixtures, fleet: &Uuid7, keeper: &Uuid7, lapse: L
         Lapse::Deadline => {
             let past = SANDBOX_PARK_IDLE.saturating_mul(2);
             fixtures
-                .age(Row::Thread(fleet), "park_expires_at", past)
+                .age(Row::Park(fleet), "expires_at", past)
                 .await;
         }
         Lapse::Silence => {

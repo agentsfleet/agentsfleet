@@ -192,7 +192,7 @@ async fn thread(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, String, Option<Uuid
 /// Lapses `fleet`'s assignment, as an expired run leaves it.
 async fn lapse(fixtures: &Fixtures, fleet: &Uuid7) {
     sqlx::query(
-        "UPDATE thread.threads SET run_expires_at = now() - interval '1 hour', park_expires_at = NULL WHERE fleet_id = $1",
+        "UPDATE thread.threads SET run_expires_at = now() - interval '1 hour' WHERE fleet_id = $1",
     )
     .bind(fleet)
     .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
@@ -221,6 +221,12 @@ async fn assign_head(fixtures: &Fixtures, fleet: &Uuid7, runner: &Uuid7) -> bool
         .bind(af_core::turn::status::RECEIVED)
         .bind(true)
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
+        .bind(None::<&Uuid7>)
+        .bind(afd_billing::nanos::MS_PER_SEC)
+        .bind(afd_billing::RUN_NANOS_PER_SEC)
+        .bind(af_wire::usage::LineKind::Runtime.as_str())
+        .bind(i64::from(u32::MAX))
+        .bind(mint_id())
         .bind(None::<&Uuid7>)
         .fetch_optional(&mut *transaction)
         .await

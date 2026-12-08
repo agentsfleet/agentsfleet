@@ -1,6 +1,7 @@
 //! Live runner plane regression suite.
 
 mod integration_capacity;
+mod integration_host_leases;
 
 #[path = "integration_park_plans.rs"]
 mod integration_park_plans;

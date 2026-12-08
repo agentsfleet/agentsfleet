@@ -187,7 +187,6 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
     afd_fleet::run::RunLimits {
         max_runs_per_turn: tuning.turns.max_runs_per_turn,
         assign_batch_size: tuning.runners.turns_per_assignment_pass,
-        fallback_renewals_in_flight: tuning.runners.fallback_renewals_in_flight,
         price_book_cache_count: tuning.billing.price_book_cache_count,
         turn_checkpoints: afd_fleet::run::TurnCheckpointLimits {
             retention: days(checkpoints.retention_days),

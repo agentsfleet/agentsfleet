@@ -22,8 +22,12 @@ async fn http3_is_reselected_only_when_the_http2_session_ends() {
     relay.enable_udp();
     hold_healthy_http2(&scene, &runner, &relay, &first).await;
     relay.end_tcp();
-    reconnect_heartbeat(&scene, &runner, &first).await;
-    assert_ne!(owner(&scene).await, first);
+    reconnect_heartbeat(&scene, &runner, &relay).await;
+    assert_eq!(
+        owner(&scene).await,
+        first,
+        "reconnecting within the recovery budget reuses the live host-connection lease"
+    );
     assert_eq!(
         relay.connections(),
         (1, 1),
@@ -64,12 +68,15 @@ async fn hold_healthy_http2(
 async fn reconnect_heartbeat(
     scene: &crate::e2e::Scenario,
     runner: &Session,
-    first: &af_core::id::Uuid7,
+    relay: &Relay,
 ) {
     tokio::time::timeout(RECOVERY_SLACK + STREAM_RECOVERY_BUDGET, async {
         loop {
             match heartbeat(runner).await {
-                Ok(_) if owner(scene).await != *first => return,
+                Ok(_) if relay.connections() == (1, 1) => {
+                    let _ = owner(scene).await;
+                    return;
+                }
                 Ok(_) => tokio::task::yield_now().await,
                 Err(error) if error.is_retryable() => tokio::task::yield_now().await,
                 Err(error) => panic!("normal connection loss became terminal: {error}"),

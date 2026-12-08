@@ -119,6 +119,7 @@ pub(crate) struct ConnectionHandle {
     pub(crate) rechecks: Notify,
     pub(crate) commands: mpsc::Sender<afd_bus::Command>,
     pub(crate) cache: Arc<cache::RunCache>,
+    pub(crate) lease_expires_at: Mutex<Option<jiff::Timestamp>>,
     pub(crate) fold_waits: Mutex<HashSet<Uuid7>>,
     pub(crate) fold_wake: Notify,
 }
@@ -182,6 +183,7 @@ impl ConnectionHandle {
 /// Parsed opening data owns its identifiers after the charged input frame drops.
 struct Hello {
     request_id: NonZeroU64,
+    connection_id: Option<Uuid7>,
     running: Vec<Uuid7>,
     credits: usize,
     unconfirmed: Option<Uuid7>,
@@ -206,6 +208,7 @@ struct ConfirmedConnection {
     runner: Runner,
     hello: Hello,
     authority: Authority,
+    lease_expires_at: jiff::Timestamp,
     cache: Arc<cache::RunCache>,
     attachments: mpsc::Receiver<StreamAttachment>,
     io: StreamIo,
@@ -221,9 +224,6 @@ pub(crate) struct ConnectionServices {
     runs: afd_fleet::run::RunService,
     cache: Arc<cache::RunCache>,
     output: StreamWriters,
-    /// Renewal frames this connection has answered, for
-    /// [`afd_fleet::run::renew::funds_due`]'s cadence.
-    renewal_ticks: std::sync::atomic::AtomicU64,
 }
 
 pub(crate) async fn open(
@@ -286,6 +286,7 @@ impl ConnectionHandle {
             rechecks: Notify::new(),
             commands,
             cache: Arc::new(cache::RunCache::default()),
+            lease_expires_at: Mutex::new(None),
             fold_waits: Mutex::new(HashSet::new()),
             fold_wake: Notify::new(),
         });

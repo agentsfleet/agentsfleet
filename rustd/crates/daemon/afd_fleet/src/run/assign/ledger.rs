@@ -189,6 +189,7 @@ impl Runs {
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
             .bind(&runtime_line_id)
+            .bind(self.active_connection())
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;

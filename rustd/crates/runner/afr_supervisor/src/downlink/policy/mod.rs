@@ -117,8 +117,19 @@ impl<'a> Heartbeat<'a> {
             closing: self.closed,
             host,
         };
-        let body = self.plane.heartbeat(&request).await?;
-        self.apply(&body.decode::<HeartbeatResponse<'_>>()?)
+        let ack = self.plane.lease_heartbeat(&request).await?;
+        self.plane
+            .stream
+            .renewing
+            .extend_host_lease(ack.lease_expires_at);
+        for attempt_id in &ack.cancel_attempts {
+            self.plane.stream.running.cancel(attempt_id, true);
+            self.plane
+                .stream
+                .renewing
+                .refuse(attempt_id, af_core::error_code::RUN_CANCELLED);
+        }
+        self.apply(&ack.policy.decode::<HeartbeatResponse<'_>>()?)
     }
 
     fn apply(&mut self, reply: &HeartbeatResponse<'_>) -> Result<Assignment> {

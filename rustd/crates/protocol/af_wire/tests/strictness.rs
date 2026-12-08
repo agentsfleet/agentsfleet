@@ -9,9 +9,9 @@
 use af_wire::activity::ActivityRequest;
 use af_wire::credentials::{MintCredentialRequest, MintCredentialResponse};
 use af_wire::memory::{MemoryCaptureResponse, MemoryLoadResponse, MemoryPushRequest};
-use af_wire::report::{
-    RenewRequest, RenewResponse, ReportRequest, ReportResponse, ReportTelemetry,
-};
+use af_wire::protocol::{LeaseAckResponse, UsageAckResponse};
+use af_wire::report::{ReportRequest, ReportResponse, ReportTelemetry};
+use af_wire::usage::RequestLines;
 use af_wire::runner::{AssignedPolicy, HeartbeatRequest, HeartbeatResponse, SelfResponse};
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
 use af_wire::{protocol::Down, run::TaggedRun};
@@ -67,14 +67,14 @@ fn test_wire_rejects_malformed() {
 /// A field carrying the wrong JSON type is rejected rather than coerced.
 #[test]
 fn should_reject_a_field_of_the_wrong_type() {
-    let ok = r#"{"requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]}"#;
-    let string = r#"{"requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":"1","cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]}"#;
-    let null = r#"{"requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":null,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]}"#;
-    let fractional = r#"{"requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1.5,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]}"#;
-    let _ = serde_json::from_str::<RenewRequest>(string).unwrap_err();
-    let _ = serde_json::from_str::<RenewRequest>(null).unwrap_err();
-    let _ = serde_json::from_str::<RenewRequest>(fractional).unwrap_err();
-    let _ = serde_json::from_str::<RenewRequest>(ok).unwrap();
+    let ok = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let string = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":"1","cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let null = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":null,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let fractional = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":1.5,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let _ = serde_json::from_str::<RequestLines>(string).unwrap_err();
+    let _ = serde_json::from_str::<RequestLines>(null).unwrap_err();
+    let _ = serde_json::from_str::<RequestLines>(fractional).unwrap_err();
+    let _ = serde_json::from_str::<RequestLines>(ok).unwrap();
 }
 
 /// An unknown ENUM value is refused rather than silently defaulting, which is
@@ -109,11 +109,11 @@ fn should_reject_an_unknown_enum_value() {
 /// be refused, which fails the moment a field is widened.
 #[test]
 fn should_refuse_values_past_each_declared_integer_width() {
-    // u32 — a renewal's per-request token counts.
-    let at_max = r#"{"requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":4294967295,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]}"#;
-    let past = r#"{"requests":[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":4294967296,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]}"#;
-    let _ = serde_json::from_str::<RenewRequest>(at_max).unwrap();
-    let _ = serde_json::from_str::<RenewRequest>(past).unwrap_err();
+    // u32 — a usage report's per-request token counts.
+    let at_max = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":4294967295,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let past = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":4294967296,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let _ = serde_json::from_str::<RequestLines>(at_max).unwrap();
+    let _ = serde_json::from_str::<RequestLines>(past).unwrap_err();
 
     // u32 alongside u64 on the same struct: the narrow field must stay narrow
     // even though its neighbour is wide.
@@ -123,8 +123,8 @@ fn should_refuse_values_past_each_declared_integer_width() {
     let _ = serde_json::from_str::<ReportTelemetry>(wide_neighbour).unwrap();
 
     // A negative value in an unsigned field is refused, not wrapped.
-    let negative = r#"{"input_tokens":-1,"cached_input_tokens":0,"output_tokens":0}"#;
-    let _ = serde_json::from_str::<RenewRequest>(negative).unwrap_err();
+    let negative = r#"[{"seq":0,"at":"2026-10-19T10:00:00Z","input_tokens":-1,"cached_input_tokens":0,"cache_write_tokens":0,"cache_write_5m_tokens":0,"cache_write_1h_tokens":0,"output_tokens":0}]"#;
+    let _ = serde_json::from_str::<RequestLines>(negative).unwrap_err();
 }
 
 /// A required field left out is an error, not a default. Only the fields
@@ -214,11 +214,14 @@ fn test_every_runner_bound_reply_accepts_an_unknown_field() {
     }
 }
 
-/// The two replies that carry the assigned policy, grown at both levels by
+/// The replies that carry the assigned policy, grown at both levels by
 /// [`GROWN_POLICY`] as well as at their own.
-fn policy_carrying_replies() -> [(&'static str, String, Decodes); 2] {
+fn policy_carrying_replies() -> [(&'static str, String, Decodes); 3] {
     let heartbeat = format!(
         r#"{{"status":"ok","assigned_policy":{GROWN_POLICY},"degraded":false,"degraded_reason":null,"selftest_requested":false,"release_parked":[],"future":1}}"#
+    );
+    let lease_ack = format!(
+        r#"{{"lease_expires_at":"1970-01-01T00:00:45.000Z","cancel_attempts":[],"policy":{heartbeat},"future":1}}"#
     );
     let own = format!(
         r#"{{"id":"r","status":"active","host_id":"h","sandbox_tier":"firecracker","last_seen_at":"1970-01-01T00:00:00.001Z","assigned_policy":{GROWN_POLICY},"achievable":null,"degraded":false,"degraded_reason":null,"future":1}}"#
@@ -226,6 +229,9 @@ fn policy_carrying_replies() -> [(&'static str, String, Decodes); 2] {
     [
         ("heartbeat", heartbeat, |b| {
             serde_json::from_slice::<HeartbeatResponse<'_>>(b).is_ok()
+        }),
+        ("lease_ack", lease_ack, |b| {
+            serde_json::from_slice::<LeaseAckResponse<'_>>(b).is_ok()
         }),
         ("self", own, |b| {
             serde_json::from_slice::<SelfResponse<'_>>(b).is_ok()
@@ -253,9 +259,9 @@ fn run_verb_replies() -> [(&'static str, String, Decodes); 6] {
             |b| serde_json::from_slice::<MintCredentialResponse<'_>>(b).is_ok(),
         ),
         (
-            "renew",
-            r#"{"run_expires_at":"1970-01-01T00:00:00.009Z","future":1}"#.to_owned(),
-            |b| serde_json::from_slice::<RenewResponse>(b).is_ok(),
+            "usage_ack",
+            r#"{"recorded_through":4,"future":1}"#.to_owned(),
+            |b| serde_json::from_slice::<UsageAckResponse>(b).is_ok(),
         ),
         ("report", r#"{"ok":true,"future":1}"#.to_owned(), |b| {
             serde_json::from_slice::<ReportResponse>(b).is_ok()
@@ -273,14 +279,9 @@ fn run_verb_replies() -> [(&'static str, String, Decodes); 6] {
 #[test]
 fn test_runner_written_bodies_still_refuse_an_unknown_field() {
     let body = br#"{"future":1}"#;
-    let refusals: [(&str, Refusal); 7] = [
+    let refusals: [(&str, Refusal); 6] = [
         ("report", |b| {
             serde_json::from_slice::<ReportRequest<'_>>(b)
-                .err()
-                .map(|e| e.to_string())
-        }),
-        ("renew", |b| {
-            serde_json::from_slice::<RenewRequest>(b)
                 .err()
                 .map(|e| e.to_string())
         }),

@@ -73,8 +73,11 @@ fn session(
 ) -> (Arc<SessionSender>, Receivers) {
     let (queues, receivers) = Queues::new();
     let (budget, _) = Budget::duplex(MemoryLimits::default());
+    let connection_id = af_core::id::Uuid7::parse(crate::test_util::RUNNER_ID)
+        .expect("test fixture runner id is a valid Uuid7");
     (
         Arc::new(SessionSender {
+            connection_id,
             queues,
             budget,
             requests: Requests::new(),
@@ -189,11 +192,24 @@ async fn respond(
 
 async fn response(api: &dyn RunnerApi, frame: &OwnedFrame) -> Result<Option<Value>> {
     let reply = match frame.decode::<Up<'_>>()? {
-        Up::Heartbeat {
+        Up::LeaseHeartbeat {
             request_id,
-            request,
-        } => json!({"type":"heartbeat", "request_id":request_id,
-            "answer": answer(api, Verb::Heartbeat, &request).await?}),
+            mut host_facts,
+            parked,
+            closing,
+            ..
+        } => {
+            host_facts.parked = parked;
+            host_facts.closing = closing;
+            lease_heartbeat_reply(api, request_id, &host_facts).await?
+        }
+        Up::UsageReport {
+            request_id,
+            attempt_id,
+            fencing_token,
+            seq,
+            lines,
+        } => usage_report_reply(api, request_id, &attempt_id, fencing_token, seq, &lines).await?,
         Up::Report {
             request_id,
             request,
@@ -208,7 +224,6 @@ async fn response(api: &dyn RunnerApi, frame: &OwnedFrame) -> Result<Option<Valu
             run_id,
             request,
         } => checkpoint_reply(api, request_id, &run_id, request.as_ref()).await?,
-        Up::RenewBatch { request_id, runs } => renewals(api, request_id, runs).await?,
         Up::ContextLoad {
             request_id,
             run_id,
@@ -281,16 +296,33 @@ async fn activity_reply(
     Ok(None)
 }
 
-async fn renewals(
+async fn lease_heartbeat_reply(
     api: &dyn RunnerApi,
     request_id: std::num::NonZeroU64,
-    runs: Vec<af_wire::protocol::Renewal<'_>>,
+    request: &af_wire::runner::HeartbeatRequest<'_>,
 ) -> Result<Value> {
-    let mut answers = Vec::new();
-    for run in runs {
-        answers.push(json!({"run_id":run.run_id, "answer":answer(api, Verb::Renew, &run).await?}));
-    }
-    Ok(json!({"type":"renewed", "request_id":request_id, "runs":answers}))
+    let raw = answer(api, Verb::Heartbeat, request).await?;
+    let wrapped = match raw.get("status").and_then(Value::as_str) {
+        Some("ok") if raw.pointer("/response/lease_expires_at").is_none() => {
+            let policy = raw.get("response").cloned().unwrap_or(Value::Null);
+            json!({"status": "ok", "response": {"lease_expires_at": "2030-01-01T00:00:00Z", "cancel_attempts": [], "policy": policy}})
+        }
+        _ => raw,
+    };
+    Ok(json!({"type":"lease_ack", "request_id":request_id, "answer":wrapped}))
+}
+
+async fn usage_report_reply(
+    api: &dyn RunnerApi,
+    request_id: std::num::NonZeroU64,
+    attempt_id: &str,
+    fencing_token: u64,
+    seq: u32,
+    lines: &af_wire::usage::RequestLines,
+) -> Result<Value> {
+    let payload = json!({"attempt_id": attempt_id, "fencing_token": fencing_token, "seq": seq, "lines": lines});
+    let raw = answer(api, Verb::Renew, &payload).await?;
+    Ok(json!({"type":"usage_ack", "request_id":request_id, "attempt_id":attempt_id, "answer":raw}))
 }
 
 async fn report_reply(

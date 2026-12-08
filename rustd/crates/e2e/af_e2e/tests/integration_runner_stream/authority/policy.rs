@@ -126,11 +126,18 @@ async fn heartbeat_refused(native: &mut Native) -> TestResult {
     native
         .send(
             StreamKind::Control,
-            &json!({"type":"heartbeat","request_id":4,
-        "request":wire::capable_beat()}),
+            &json!({
+                "type":"lease_heartbeat",
+                "request_id":4,
+                "connection_id":native.owner,
+                "host_facts":wire::capable_beat(),
+                "active_attempts":[],
+                "parked":[],
+                "closing":false
+            }),
         )
         .await;
-    let refused = native.expect(StreamKind::Control, "heartbeat").await;
+    let refused = native.expect(StreamKind::Control, "lease_ack").await;
     assert_eq!(
         wire::pointer(&refused, "/answer/error_code"),
         RUN_ADMIN_STATE_BLOCKED.as_str()

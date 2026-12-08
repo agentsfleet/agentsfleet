@@ -25,7 +25,8 @@ use af_wire::memory::{MemoryCaptureResponse, MemoryLoadResponse, MemoryRecallRes
 use af_wire::paths::{
     RUN_ITEMS_SUFFIX, RUN_MEMORY_SUFFIX, RUNNER_MEMORY_RECALL_SUFFIX, RUNNER_RUNS, RUNNER_SELF,
 };
-use af_wire::report::{RenewResponse, ReportResponse};
+use af_wire::protocol::UsageAckResponse;
+use af_wire::report::ReportResponse;
 use af_wire::runner::{AssignedPolicy, HeartbeatResponse, HeartbeatStatus, SelfResponse};
 use af_wire::tool_detail::ToolCallRecordsStored;
 use serde::Serialize;
@@ -153,10 +154,9 @@ impl Healthy {
         }
     }
 
-    /// A renewal: the instant this daemon granted, with nothing recorded.
+    /// A usage acknowledgement: nothing recorded yet.
     fn renewed(&self) -> Value {
-        value(&RenewResponse {
-            run_expires_at: self.granted_until,
+        value(&UsageAckResponse {
             recorded_through: None,
         })
     }

@@ -8,8 +8,8 @@ use af_wire::{
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
     },
-    report::{Outcome, RenewRequest, ReportRequest},
-    usage::{RequestLines, RequestUsage},
+    report::{Outcome, ReportRequest},
+    usage::RequestUsage,
 };
 use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _};
 use afd_turns::Producer;
@@ -148,24 +148,28 @@ async fn verify_metering_exhausted(case: &Case) {
         .await
         .expect("set low model budget");
     let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
-    let renew = RenewRequest {
-        requests: RequestLines(vec![RequestUsage {
-            seq: 1,
-            at,
-            input_tokens: 1_000,
-            cached_input_tokens: 0,
-            cache_write_tokens: 0,
-            cache_write_5m_tokens: 0,
-            cache_write_1h_tokens: 0,
-            output_tokens: 500,
-        }]),
-    };
+    let lines = [RequestUsage {
+        seq: 1,
+        at,
+        input_tokens: 1_000,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: 0,
+        output_tokens: 500,
+    }];
     let captured = Capture::install();
     let outcome = case
         .held
         .fixtures
         .plane()
-        .renew(&case.held.runner, &case.held.run_key, renew, at)
+        .record_usage_report(
+            &case.held.runner,
+            &case.held.run_key,
+            case.held.fence.as_u64(),
+            &lines,
+            at,
+        )
         .await;
     let event = captured.only(WRITTEN);
     drop(captured);

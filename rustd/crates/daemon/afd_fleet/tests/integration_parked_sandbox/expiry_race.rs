@@ -24,11 +24,11 @@ struct Next {
 const PARK_TRIGGER: &str = "
 CREATE FUNCTION runner.pause_park_fixture() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.fleet_id::text, 0));
+    PERFORM pg_advisory_xact_lock(hashtextextended(NEW.lane_id::text, 0));
     RETURN NEW;
 END $$;
-CREATE TRIGGER pause_park_fixture BEFORE UPDATE OF park_expires_at ON thread.threads
-FOR EACH ROW WHEN (NEW.park_expires_at IS NOT NULL)
+CREATE TRIGGER pause_park_fixture BEFORE INSERT OR UPDATE OF expires_at ON runner.parks
+FOR EACH ROW WHEN (NEW.expires_at IS NOT NULL)
 EXECUTE FUNCTION runner.pause_park_fixture()";
 
 #[tokio::test]

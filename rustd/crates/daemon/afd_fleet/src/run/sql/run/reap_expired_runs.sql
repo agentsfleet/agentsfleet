@@ -1,23 +1,41 @@
--- Reaps overdue active runs, meters their tail runtime up to `LEAST(checked_at, run_expires_at)`,
--- and stamps `billed_at` so revoked runners delete cleanly (`M266_001` §4).
+-- Reaps overdue connectionless runs, runs on closed connections, or durable-task
+-- runs past their slice deadline; meters tail runtime and stamps `billed_at`.
+-- Open expired host connections are bulk-reaped by `afd_runner::connections`.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
 -- $5 runtime line kind · $6 max runtime ms · $7 pre-minted line UUIDs (len = batch limit)
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
 ), due_locked AS MATERIALIZED (
     SELECT l.id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
-           l.posture, l.provider, l.model, l.created_at, l.last_metered_at, l.run_expires_at,
-           GREATEST(l.last_metered_at, LEAST(i.checked_at, l.run_expires_at)) AS metered_until
+           l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
+           CASE
+             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN c.closed_at IS NULL THEN COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             ELSE LEAST(
+               c.closed_at,
+               c.lease_expires_at,
+               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             )
+           END AS effective_expires_at
     FROM thread.runs l
+    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     CROSS JOIN instant i
     WHERE l.status = $1
-      AND l.run_expires_at <= i.checked_at
+      AND (
+        (l.active_conn_id IS NULL AND l.run_expires_at <= i.checked_at)
+        OR (l.active_conn_id IS NOT NULL AND (
+          c.closed_at IS NOT NULL
+          OR (l.durable_task_execution_deadline_at IS NOT NULL
+              AND l.durable_task_execution_deadline_at <= i.checked_at)
+        ))
+      )
     ORDER BY l.run_expires_at ASC, l.id ASC
     LIMIT COALESCE(array_length($7::uuid[], 1), 0)
     FOR NO KEY UPDATE OF l SKIP LOCKED
 ), due AS MATERIALIZED (
     SELECT d.*,
-           row_number() OVER (ORDER BY d.run_expires_at ASC, d.id ASC) AS rn
+           GREATEST(d.last_metered_at, LEAST((SELECT checked_at FROM instant), d.effective_expires_at)) AS metered_until,
+           row_number() OVER (ORDER BY d.effective_expires_at ASC, d.id ASC) AS rn
     FROM due_locked d
 ), reaped AS (
     UPDATE thread.runs l

@@ -31,7 +31,10 @@ async fn conn(case: &Case) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
 
 pub(super) async fn thread_row(case: &Case, id: &Uuid7) -> Option<ThreadSnapshot> {
     sqlx::query_as(
-        "SELECT fencing_token, run_expires_at, park_expires_at FROM thread.threads WHERE id = $1",
+        "SELECT s.fencing_token, s.run_expires_at, p.expires_at \
+         FROM thread.threads s \
+         LEFT JOIN runner.parks p ON p.lane_id = s.id \
+         WHERE s.id = $1",
     )
     .bind(id)
     .fetch_optional(&mut *conn(case).await)
@@ -129,28 +132,39 @@ async fn integration_two_rows_of_one_fleet_move_apart() {
         assert_eq!(task_acquired.fence, case.held.fence);
 
         let chat_park = af_core::clock::after(af_core::clock::now(), Duration::from_mins(5));
-        sqlx::query("UPDATE thread.threads SET park_expires_at = $2 WHERE id = $1")
-            .bind(&case.held.fleet)
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(chat_park))
-            .execute(&mut *conn(case).await)
-            .await
-            .expect("seed chat park");
+        sqlx::query(
+            "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+             VALUES ($1, $2, $3, now(), now()) \
+             ON CONFLICT (lane_id) DO UPDATE \
+             SET runner_id = EXCLUDED.runner_id, expires_at = EXCLUDED.expires_at, updated_at = now()",
+        )
+        .bind(&case.held.fleet)
+        .bind(&case.held.runner)
+        .bind(jiff_sqlx::ToSqlx::to_sqlx(chat_park))
+        .execute(&mut *conn(case).await)
+        .await
+        .expect("seed chat park");
         let chat_before = thread_row(case, &case.held.fleet).await.expect("chat row");
         let task_before = thread_row(case, &task_id).await.expect("task row");
 
-        let renewed = case
+        let recorded = case
             .held
             .fixtures
             .plane()
-            .renew(
+            .record_usage_report(
                 &case.held.runner,
                 &task_issued.run_id,
-                af_wire::report::RenewRequest::default(),
+                task_acquired.fence.as_u64(),
+                &[],
                 af_core::clock::after(af_core::clock::now(), Duration::from_secs(2)),
             )
             .await
-            .expect("task run renews");
-        assert!(renewed.0 > task_before.1.to_jiff());
+            .expect("task run records usage");
+        assert_eq!(recorded, None);
+        assert_eq!(
+            thread_row(case, &task_id).await.expect("task row"),
+            task_before
+        );
         assert_eq!(
             thread_row(case, &case.held.fleet).await.expect("chat row"),
             chat_before
@@ -300,6 +314,12 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
             .bind(false)
             .bind(Producer::QuestionAnswer.as_str())
             .bind(Some(&bogus))
+            .bind(afd_billing::nanos::MS_PER_SEC)
+            .bind(afd_billing::RUN_NANOS_PER_SEC)
+            .bind(af_wire::usage::LineKind::Runtime.as_str())
+            .bind(i64::from(u32::MAX))
+            .bind(afd_db::test_util::mint_id())
+            .bind(None::<&Uuid7>)
             .fetch_optional(&mut *conn(&other).await)
             .await
             .expect("query succeeds");

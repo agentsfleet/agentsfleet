@@ -228,4 +228,29 @@ mod tests {
         }
         Ok(())
     }
+
+    #[test]
+    fn test_rejects_protocol_mismatch_with_uz_run_023() -> TestResult {
+        let mut map = HeaderMap::new();
+        map.append(
+            protocol::VERSION_HEADER,
+            HeaderValue::from_static("agentsfleet.runner.v10"),
+        );
+        map.append(
+            protocol::STREAM_KIND_HEADER,
+            HeaderValue::from_static("control"),
+        );
+        map.append(
+            "authorization",
+            HeaderValue::from_static("Bearer agt_r_fixture"),
+        );
+        let error = StreamHeaders::try_from(&map)
+            .err()
+            .ok_or("mismatched protocol version must be refused")?;
+        assert!(matches!(error.kind(), ErrorKind::UnsupportedVersion));
+        assert_eq!(error.code(), af_core::error_code::RUN_PROTOCOL_UNSUPPORTED);
+        assert_eq!(error.code().as_str(), "UZ-RUN-023");
+        assert!(!error.retryable());
+        Ok(())
+    }
 }

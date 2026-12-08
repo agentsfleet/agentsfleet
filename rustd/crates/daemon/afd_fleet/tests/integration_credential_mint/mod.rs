@@ -186,9 +186,9 @@ async fn supersede(fixtures: &Fixtures, fleet: &Uuid7) {
         .expect("a pooled connection");
     sqlx::query(
         "INSERT INTO thread.threads
-           (id, fleet_id, last_runner_id, fencing_token, run_expires_at, park_expires_at,
+           (id, fleet_id, last_runner_id, fencing_token, run_expires_at,
             created_at, updated_at)
-         VALUES ($1, $1, NULL, $2, now() + $3::interval, NULL, now(), now())
+         VALUES ($1, $1, NULL, $2, now() + $3::interval, now(), now())
          ON CONFLICT (id) DO UPDATE SET fencing_token = EXCLUDED.fencing_token,
              run_expires_at = EXCLUDED.run_expires_at",
     )
