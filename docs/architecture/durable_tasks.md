@@ -271,6 +271,8 @@ The root logs `task_publication_offered` with the task, `offered`, `target_kind`
 
 Several tasks may share one pull request.
 When another task or person advances the branch head, the daemon updates the stored head and tree without touching the checkpoint.
+A run that reads the moved head mid-run stops and saves nothing, since its files still sit on the old head.
+It logs `task_save_skipped` with `reason` `head_moved`.
 
 The next run detects the moved head, checks out fresh, and restores only conversation history with a note about dropped edits.
 If GitHub is unreachable during head refresh, the task stays `ready` with its stored head unchanged.

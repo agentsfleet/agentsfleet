@@ -260,5 +260,20 @@ async fn continue_requires_another_action_group_and_a_fresh_goal_receipt() -> cr
     Ok(())
 }
 
+/// The pull request a task is bound to, at `head` and `tree`: each one
+/// character, repeated to a commit's length.
+fn pull_request(head: &str, tree: &str) -> DurableTaskTarget {
+    DurableTaskTarget::ExistingPr {
+        repository: "acme/shop".to_owned(),
+        repository_id: 101,
+        number: 88,
+        url: "https://github.com/acme/shop/pull/88".to_owned(),
+        branch: "fix".to_owned(),
+        base: "main".to_owned(),
+        head: head.repeat(40),
+        tree: tree.repeat(40),
+    }
+}
+
 mod decision_fixture;
 use decision_fixture::{assignment, choice_answer, choice_question};
