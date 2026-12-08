@@ -66,7 +66,7 @@ describe("FleetToolOutput", () => {
       output: "Plan updated",
     });
     render(<FleetScopeProvider {...SCOPE}>
-      <ToolCallContent name={TOOL_NAME.UPDATE_PLAN} args={{plan: [{step: clippedStep, status: "completed"}]}}
+      <ToolCallContent kind="task" name={TOOL_NAME.UPDATE_PLAN} args={{plan: [{step: clippedStep, status: "completed"}]}}
         argsText="" outcome={SAVED} state={TOOL_CALL_STATUS.SUCCEEDED} settled turnId={TURN_ID} />
     </FleetScopeProvider>);
     expect(screen.getByText(preview)).toBeTruthy();
@@ -95,7 +95,7 @@ describe("FleetToolOutput", () => {
   ])("only offers a full read when the recorded plan may contain more text", ({explanation, lineCount, expands}) => {
     const step = "Check recorded paths";
     render(<FleetScopeProvider {...SCOPE}>
-      <ToolCallContent name={TOOL_NAME.UPDATE_PLAN} args={{explanation: explanation ?? null, plan: [{step, status: "completed"}]}}
+      <ToolCallContent kind="task" name={TOOL_NAME.UPDATE_PLAN} args={{explanation: explanation ?? null, plan: [{step, status: "completed"}]}}
         argsText="" outcome={{...SAVED, outputLineCount: lineCount}} state={TOOL_CALL_STATUS.SUCCEEDED} settled turnId={TURN_ID} />
     </FleetScopeProvider>);
     expect(screen.getByText(step)).toBeTruthy();

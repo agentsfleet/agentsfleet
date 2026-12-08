@@ -38,28 +38,31 @@ it("counts confirmed writes in the read-only flap and opens repository files inl
   expect(flap.getByText("−3")).toBeTruthy();
   expect(flap.queryByRole("button")).toBeNull();
   const summary = within(screen.getByRole("region", {name: "Changes"}));
-  expect(summary.getByText("web").parentElement?.textContent).toBe("web · 4 files changed+248−3");
-  expect(summary.getAllByRole("listitem")).toHaveLength(3);
-  expect(summary.queryByText("docs")).toBeNull();
+  expect(summary.getByText("web").parentElement?.textContent).toBe("web · 4 files changed+248 −3");
+  expect(summary.getAllByRole("listitem")).toHaveLength(5);
+  expect(summary.getByText("docs")).toBeTruthy();
   fireEvent.click(summary.getByRole("button", {name: "View all 6 files"}));
-  const dialog = within(screen.getByRole("dialog", {name: "6 files changed"}));
-  expect(dialog.getByText("reference/docs").parentElement?.textContent).toBe("reference/docs · 2 files changed+23");
-  for (const {path} of repositories) expect(dialog.getByText(path)).toBeTruthy();
-  expect(dialog.getByText("+124").className).toContain("text-success");
+  expect(summary.getByText("reference/docs").parentElement?.textContent).toBe("reference/docs · 2 files changed+23");
+  for (const {path} of repositories) expect(summary.getByText(path)).toBeTruthy();
+  expect(summary.getByText("+124").className).toContain("text-success");
 });
 
-it("previews three paths across repositories and opens all 32", () => {
+it("previews five paths across repositories and opens all 32", () => {
   const changes = Array.from({length: 32}, (_, i) => ({path: `src/${i}/index.ts`, running: false,
     repository: {id: i < 16 ? "a" : "b", label: i < 16 ? "one" : "two", fullName: i < 16 ? "org/one" : "org/two"},
     lines: {kind: "unknown" as const}}));
   render(<ChangesSummary changes={changes} />);
   const preview = screen.getAllByRole("listitem");
-  expect(preview).toHaveLength(3);
+  expect(preview).toHaveLength(5);
   fireEvent.click(screen.getByRole("button", {name: "View all 32 files"}));
-  const dialog = within(screen.getByRole("dialog", {name: "32 files changed"}));
-  expect(dialog.getAllByRole("listitem")).toHaveLength(32);
-  for (const change of changes) expect(dialog.getByText(change.path)).toBeTruthy();
-  fireEvent.click(dialog.getByRole("button", {name: "Close"}));
+  const list = within(screen.getByRole("region", {name: "Changed file paths"}));
+  expect(list.getAllByRole("listitem")).toHaveLength(32);
+  for (const change of changes) expect(list.getByText(change.path)).toBeTruthy();
+  const toggle = screen.getByRole("button", {name: "Show fewer files"});
+  expect(toggle.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.click(toggle);
+  expect(toggle.getAttribute("aria-expanded")).toBe("false");
+  expect(list.getAllByRole("listitem")).toHaveLength(5);
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -109,14 +112,14 @@ it("shows unfinished writes inline without claiming a completed file count", () 
 
 it("keeps a pending write separate from confirmed counts in the full list", () => {
   const repository = {id: "web", label: "web", fullName: "org/web"};
-  const changes = Array.from({length: 5}, (_, index) => ({path: `file-${index}.ts`, running: index === 1,
+  const changes = Array.from({length: 6}, (_, index) => ({path: `file-${index}.ts`, running: index === 1,
     repository: index < 3 ? repository : undefined, lines: {kind: "unknown" as const}}));
   render(<ChangesSummary changes={changes} />);
-  fireEvent.click(screen.getByRole("button", {name: "View all 5 files"}));
-  const dialog = within(screen.getByRole("dialog", {name: "5 files"}));
-  expect(dialog.getByText("org/web").parentElement?.textContent).toBe("org/web · 3 files");
-  expect(dialog.getByText("Write in progress")).toBeTruthy();
-  expect(dialog.getByText("file-4.ts")).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", {name: "View all 6 files"}));
+  const list = within(screen.getByRole("region", {name: "Changed file paths"}));
+  expect(list.getByText("org/web").parentElement?.textContent).toBe("org/web · 3 files");
+  expect(list.getByText("Write in progress")).toBeTruthy();
+  expect(list.getByText("file-4.ts")).toBeTruthy();
 });
 
 it("preserves partial counts and distinguishes a known zero from unknown totals", () => {

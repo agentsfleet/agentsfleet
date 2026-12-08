@@ -283,7 +283,7 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const screenshot = info.outputPath("chat-tool-activity-fixture.png");
   await page.screenshot({path: screenshot, scale: "css", animations: "disabled"});
   await info.attach("chat-tool-activity-fixture", {path: screenshot, contentType: "image/png"});
-  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(194, 199, 208)"], ["failed", "Failed: opening pull request", "rgb(255, 179, 182)"],
+  for (const [state, wording, color] of [["succeeded", "Opened pull request", "rgb(133, 139, 149)"], ["failed", "Failed: opening pull request", "rgb(255, 179, 182)"],
     ["interrupted", "Interrupted: opening pull request", "rgb(243, 203, 135)"], ["unconfirmed", "Outcome unavailable: opening pull request", "rgb(163, 171, 183)"]] as const) {
     await page.getByRole("button", {name: `Show ${state}`, exact: true}).click();
     await expect(pull.locator("[data-command-heading]")).toContainText(wording);
@@ -295,7 +295,11 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
 });
 
 async function expectActivityGeometry(page: Page, action: Locator, tools: Locator, mobile: boolean) {
-  for (const icon of await page.locator('[data-tool-bullet], [role="status"] > svg:has(.page-loading-stroke)').all()) {
+  for (const icon of await page.locator("[data-tool-bullet]").all()) {
+    await expect(icon).toHaveCSS("width", "18px");
+    await expect(icon).toHaveCSS("height", "18px");
+  }
+  for (const icon of await page.locator('[role="status"] > svg:has(.page-loading-stroke)').all()) {
     await expect(icon).toHaveCSS("width", "16px");
     await expect(icon).toHaveCSS("height", "16px");
   }
@@ -307,8 +311,8 @@ async function expectActivityGeometry(page: Page, action: Locator, tools: Locato
   await expect(action).toHaveCSS("--tw-ring-offset-width", "4px");
   await expect(action).toHaveCSS("box-shadow", /0px 0px 0px 6px/);
   await expect(action).toHaveCSS("border-top-width", "0px");
-  await expect(action).toHaveCSS("padding-left", "8px");
-  await expect(action).toHaveCSS("padding-right", "8px");
+  await expect(action).toHaveCSS("padding-left", "0px");
+  await expect(action).toHaveCSS("padding-right", "0px");
   for (const button of await tools.locator("[data-command-heading]").all()) {
     expect((await button.locator("..").boundingBox())?.height).toBeGreaterThanOrEqual(mobile ? 44 : 36);
   }

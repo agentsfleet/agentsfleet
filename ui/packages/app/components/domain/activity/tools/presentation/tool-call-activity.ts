@@ -45,6 +45,10 @@ export function recordedToolState(name: string, outcome: ToolResult | undefined,
 /** Interpret the tool's own receipt separately from the action it attempted. */
 export function receiptActivity(name: string, args: ToolArgs | undefined, state: CellState, outcome: ToolResult | undefined): ToolActivity {
   const activity = toolActivity(name, args, state);
+  if (name === TOOL_NAME.REQUEST_ACCESS && outcome?.status === CELL_STATE.SUCCEEDED && typeof args?.name === "string"
+    && outcome.outputHead === `${args.name} is already approved for this fleet, and this run holds it.`) {
+    return {...activity, kind: "approved-access"};
+  }
   if (name === TOOL_NAME.EXEC_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined)
     return {...activity, label: "Started command", sessionOpen: true};
   if (name === TOOL_NAME.WRITE_STDIN && outcome?.status === CELL_STATE.SUCCEEDED)

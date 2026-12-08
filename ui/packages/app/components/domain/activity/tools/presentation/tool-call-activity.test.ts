@@ -2,7 +2,7 @@ import type { MessageState } from "@assistant-ui/react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
 import { describe, expect, it } from "vitest";
 import { CELL_STATE } from "../copy/tool-call-copy";
-import { recordedToolState, toolActivity, toolGroupActivity } from "./tool-call-activity";
+import { receiptActivity, recordedToolState, toolActivity, toolGroupActivity } from "./tool-call-activity";
 import { ARGS_NOT_RECORDED, TOOL_NAME } from "./tool-call-shape";
 
 const GITHUB = "https://api.github.com/repos/agentsfleet/linkwarden";
@@ -10,6 +10,15 @@ const SUCCESS = CELL_STATE.SUCCEEDED;
 const RUNNING = CELL_STATE.RUNNING;
 
 describe("recorded tool activity", () => {
+  it("shows the approved-access glyph only for a successful receipt naming the held grant", () => {
+    const held = {status: SUCCESS, outputHead: "github is already approved for this fleet, and this run holds it."};
+    const args = {name: "github"};
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, SUCCESS, held).kind).toBe("approved-access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, {name: "other"}, SUCCESS, held).kind).toBe("access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, undefined, SUCCESS, held).kind).toBe("access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, RUNNING, undefined).kind).toBe("access");
+    expect(receiptActivity(TOOL_NAME.REQUEST_ACCESS, args, CELL_STATE.FAILED, {...held, status: CELL_STATE.FAILED}).kind).toBe("access");
+  });
   it.each([
     [TOOL_NAME.FLEET_ACTIVITY, {}, "Reading fleet activity", "Read fleet activity", ""],
     [TOOL_NAME.FLEET_STEER, {fleet_id: "bob-id"}, "Sending fleet message", "Sent fleet message", ""],

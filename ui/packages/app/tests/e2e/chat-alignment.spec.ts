@@ -59,7 +59,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
     }
     expect(Math.abs(prose.x - icon.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(prose.x - form.x)).toBeLessThanOrEqual(1);
-    expect(icon.width).toBe(16);
+    expect(icon.width).toBe(18);
     expect(Math.abs(railHeading.x - sources.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(grant.x - source.x)).toBeLessThanOrEqual(1);
     expect(Math.abs(task.x - source.x)).toBeLessThanOrEqual(1);

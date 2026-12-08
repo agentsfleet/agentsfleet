@@ -11,7 +11,10 @@ import { FleetCommandResult } from "./FleetCommandResult";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
 import { clipMarked, pathArg, stringArg } from "./presentation/tool-call-text";
 
+import type { ActivityKind } from "./presentation/tool-catalog-activity";
+
 type Props = {
+  kind: ActivityKind;
   name: string; args: ToolArgs | undefined; argsText: string; outcome: ToolResult | undefined;
   state: CellState; settled: boolean; turnId: string;
 };
@@ -21,7 +24,7 @@ const FleetToolOutput = lazy(() => import("./FleetToolOutput").then(module => ({
 const FULL_OUTPUT_LOADING = <Spinner className="gap-xs px-lg py-sm" label="Loading full output…" aria-busy={false} />;
 
 /** The disclosure owns this subtree. Closed calls never prepare a diff or subscribe to the full-output scope. */
-export function ToolCallContent({name, args, argsText, outcome, state, settled, turnId}: Props) {
+export function ToolCallContent({kind, name, args, argsText, outcome, state, settled, turnId}: Props) {
   const command = name === TOOL_NAME.EXEC_COMMAND || name === TOOL_NAME.SHELL;
   const changes = outcome?.changes ?? NO_CHANGES;
   const card = useMemo(() => command ? null : toolCopy(name, args, changes), [command, name, args, changes]);
@@ -55,7 +58,7 @@ export function ToolCallContent({name, args, argsText, outcome, state, settled, 
   }
   return <>
     {rows && rows.length > 0 ? <DiffRows rows={rows} changes={NO_CHANGES} filename={pathArg(args)} confirmed={false} /> : null}
-    <ToolCallDetails name={name} args={args} argsText={args === undefined ? undefined : argsText} outcome={outcome}
+    <ToolCallDetails kind={kind} name={name} args={args} argsText={args === undefined ? undefined : argsText} outcome={outcome}
       state={state} card={card} fullOutput={fullOutput} toggleOutput={toggleOutput} />
   </>;
 }

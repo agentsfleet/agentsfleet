@@ -13,7 +13,7 @@ export function FleetWorkSidebar({children}: {children: ReactNode}) {
   if (!children) return null;
   return <Card asChild className={cn("fleet-summary -order-1 m-lg min-h-0 max-h-none shrink-0 overflow-visible rounded-lg p-xl hover:border-border",
     "summary:sticky summary:top-2xl summary:order-none summary:col-start-2 summary:row-start-1 summary:row-span-2 summary:mx-0 summary:my-2xl summary:max-h-[calc(100dvh_-_8rem)] summary:w-[var(--summary-width)] summary:self-start summary:overflow-y-auto",
-    currentWork && "summary:p-lg summary-medium:p-5")}>
+    currentWork && "summary:mb-md summary:max-h-[calc(100cqh_-_var(--sp-2xl)_-_var(--sp-md))] summary:p-lg summary-medium:p-5")}>
     <aside aria-label="Summary">
       {children}
     </aside>

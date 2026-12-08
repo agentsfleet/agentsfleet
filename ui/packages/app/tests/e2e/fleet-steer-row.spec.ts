@@ -37,7 +37,7 @@ test("the chief's conversation shows the requested check, the specialist's repor
   await expect(page.getByText(/answer with fleet_steer/)).toHaveCount(0);
   for (const theme of ["dark", "light"]) {
     await page.evaluate(value => document.documentElement.setAttribute("data-theme", value), theme);
-    for (const [seconds, action, tool] of [[3, "Sent fleet message", "fleet_steer"], [2, "Read fleet activity", "fleet_activity"]] as const) {
+    for (const [seconds, action, tool, panel] of [[3, "Sent fleet message", "fleet_steer", "Message or activity"], [2, "Read fleet activity", "fleet_activity", "Fleet activity"]] as const) {
       const group = page.getByRole("button", {name: `Tool activity: Worked for ${seconds}s · 1 tool`});
       await expect(group).toHaveAttribute("aria-expanded", "false");
       const work = group.locator("xpath=ancestor::*[@data-activity-group][1]/parent::*");
@@ -47,7 +47,7 @@ test("the chief's conversation shows the requested check, the specialist's repor
       await group.click();
       const step = page.getByRole("button", {name: `${action} Success`});
       await step.click();
-      await expect(page.getByText(`Action · ${tool}`, {exact: true})).toBeVisible();
+      await expect(work.getByTitle(tool,{exact:true})).toContainText(panel);
       const details = page.getByRole("region", {name: `${action} Success`});
       await expect(details.getByRole("heading", {name: "Output", exact: true})).toBeVisible();
       await step.click();

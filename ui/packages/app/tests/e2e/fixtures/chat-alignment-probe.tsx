@@ -71,11 +71,16 @@ const SCALE_CHANGES: readonly RecordedChange[] = Array.from({length: 240}, (_, i
   running: false, lines: {kind: "complete", added: 1, removed: 0},
 }));
 
+const recoveryActivity = {items: (["preparing", "scanning", "verifying", "saved"] as const).map((phase, index) => ({
+  kind: "durable_task_transfer_progress" as const, progress: {activity_id: FLEET_ID, durable_task_id: null, source_turn_id: null,
+    operation: "capture" as const, phase, provider: null, model: null, completed: index === 3 ? 128 : 0, total: null},
+}))};
+
 function toolReceiptTurn(scenario: string) {
   const tools = scenario === "linkwarden" ? linkwardenToolCases : catalogToolCases;
   const record = row({tool_calls: scenario === "title-comparison" ? titleComparisonTrace()
     : scenario === "title-code" ? titleComparisonTrace("Check `Research: notes`.") : savedToolTrace(tools), wall_ms: 3_000, response_text: "The recorded results are ready to review."});
-  return rowToTurn(record);
+  return scenario === "linkwarden" ? {...rowToTurn(record), durableTaskActivity: recoveryActivity} : rowToTurn(record);
 }
 
 /** Production header, transcript, composer and task reader; only API data is simulated. */

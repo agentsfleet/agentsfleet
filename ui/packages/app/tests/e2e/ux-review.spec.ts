@@ -118,20 +118,22 @@ test("the four Linkwarden destinations stay in the conversation navigation and s
   await expect(page.locator("#restore-task-details > summary")).toBeFocused();
 });
 
-test("three files preview the full list and closing it returns focus to the conversation", async ({page}) => {
+test("five files preview an inline list with a stable toggle", async ({page}) => {
   await page.goto(review("linkwarden-tools"));
   await page.getByRole("group", {name: "Files and patches", exact: true}).locator(":scope > summary").click();
   const example = page.getByRole("region", {name: "Changed files", exact: true});
-  await expect(example.locator(".file-path:visible")).toHaveCount(3);
+  await expect(example.locator(".file-path:visible")).toHaveCount(5);
   const all = example.getByRole("button", {name: "View all 32 files"});
   await all.press("Enter");
-  const dialog = page.getByRole("dialog", {name: "32 files changed"});
-  await expect(dialog.locator(".file-path")).toHaveCount(32);
-  await expect(dialog.getByText("ui/packages/app/tests/task-read-transport.test.ts", {exact: true})).toHaveCount(1);
-  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
-  await page.keyboard.press("Escape");
+  const list = example.getByRole("region", {name: "Changed file paths"});
+  await expect(list.locator(".file-path")).toHaveCount(32);
+  await expect(list.locator(".changed-file > i[aria-hidden=true] > svg")).toHaveCount(32);
+  await expect(list.getByText("ui/packages/app/tests/task-read-transport.test.ts", {exact: true})).toHaveCount(1);
+  expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await example.getByRole("button", {name: "Show fewer files"}).press("Enter");
   await expect(all).toBeFocused();
-  await expect(example.locator(".file-path:visible")).toHaveCount(3);
+  await expect(example.locator(".file-path:visible")).toHaveCount(5);
 });
 
 test("the task disclosure keeps keyboard focus when the fleet needs a decision", async ({page}) => {
@@ -243,7 +245,8 @@ test("Linkwarden shows its sections immediately and opens task details in the co
   await page.goto(url.href);
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(summary.getByRole("heading")).toHaveText(["Durable tasks", "Changes", "Pull requests", "Subagents", "Background processes", "Can access", "Wakes on", "Output", "Sources"]);
+  expect(await summary.locator(":scope > section").evaluateAll(sections => sections.map(section => section.getAttribute("aria-label"))))
+    .toEqual(["Durable tasks", "Changes", "Pull requests", "Subagents", "Background processes", "Can access", "Wakes on", "Output", "Sources"]);
   await expect(summary.getByText("Fleet details", {exact: true})).toHaveCount(0);
   await expect(summary.getByRole("region", {name: "Pull requests"}).getByRole("link")).toBeVisible();
   await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();

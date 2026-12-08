@@ -43,8 +43,8 @@ export const ToolCallRow = memo(function ToolCallRow({name, args, argsText, resu
             <span className="text-success">+{counts.added}</span>{" "}<span className="text-destructive">−{counts.removed}</span>
           </span> : null}
         </AccordionTrigger>
-        <AccordionContent className="space-y-sm px-md pb-md pt-xs">
-          {open === CALL ? <ToolCallContent name={name} args={named} argsText={argsText} outcome={outcome} state={state}
+        <AccordionContent className="mb-md space-y-md border-s border-border ps-md pe-xl pt-5 pb-lg summary:ms-md summary:ps-2xl">
+          {open === CALL ? <ToolCallContent kind={activity.kind} name={name} args={named} argsText={argsText} outcome={outcome} state={state}
             settled={settled} turnId={turnId} /> : null}
         </AccordionContent>
       </AccordionItem>

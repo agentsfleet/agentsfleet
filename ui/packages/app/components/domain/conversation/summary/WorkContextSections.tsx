@@ -2,9 +2,9 @@ import type { FleetSources } from "@/lib/fleet-sources";
 import type { WebSource } from "@/lib/api/turns";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import type { DurableTaskDetails } from "../../tasks/use-task-details";
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, Dialog, DialogContent, DialogHeader, DialogTitle, DialogTrigger, List, ListItem, cn } from "@agentsfleet/design-system";
+import { Button, List, ListItem, cn } from "@agentsfleet/design-system";
 import { ArrowUpRightIcon, CaretDownIcon, GitBranchIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
@@ -70,36 +70,38 @@ export function WorkChanges({turns, repositories}: {turns: readonly FleetTurn[];
 
 /** Explicit repository metadata is required for repository labels. */
 export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) {
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
   if (!changes.length) return null;
   const groups = groupRecordedChanges(changes);
   const count = changes.length;
+  const canExpand = count > FILE_PREVIEW_LIMIT;
+  const showAll = canExpand && expanded;
   return <WorkSection title="Changes">
-    <ChangeGroups groups={groups} preview />
-    {count > FILE_PREVIEW_LIMIT && <Dialog>
-      <DialogTrigger asChild><Button variant="ghost" size="compact" className="min-h-11">
-        View all {count} files
-      </Button></DialogTrigger>
-      <DialogContent aria-describedby={undefined} className="flex max-h-[85dvh] flex-col sm:max-w-[45rem]">
-        <DialogHeader><DialogTitle>{count} {changes.some(change => change.running) ? "files" : "files changed"}</DialogTitle></DialogHeader>
-        <section className="min-h-0 overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring" aria-label="All changed files"><ChangeGroups groups={groups} /></section>
-      </DialogContent>
-    </Dialog>}
+    <section id={listId} aria-label="Changed file paths" className={cn(showAll &&
+      "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
+      <ChangeGroups groups={groups} preview={!showAll} />
+    </section>
+    {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-1 px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
+      aria-expanded={showAll} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
+      <CaretDownIcon aria-hidden="true" className={cn("size-4", showAll && "rotate-180")} />
+      {showAll ? "Show fewer files" : `View all ${count} files`}
+    </Button>}
   </WorkSection>;
 }
 
-const FILE_PREVIEW_LIMIT = 3;
+const FILE_PREVIEW_LIMIT = 5;
 
-function ChangeGroups({groups, preview = false}: {groups: ChangeGroup[]; preview?: boolean}) {
-  let offset = 0;
+function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolean}) {
+  let remaining = preview ? FILE_PREVIEW_LIMIT : Infinity;
   return groups.map(group => {
-    const start = offset;
-    offset += group.changes.length;
-    const files = preview ? group.changes.slice(0, Math.max(0, FILE_PREVIEW_LIMIT - start)) : group.changes;
-    if (!files.length) return null;
+    if (remaining === 0) return null;
+    const files = group.changes.slice(0, remaining);
+    remaining -= files.length;
     const repository = preview ? groups.length > 1 && group.label : group.repository?.fullName;
     return <div key={group.repository?.id ?? "unbound"}>
-      {repository && <p className="my-xs flex flex-wrap items-baseline gap-xs text-eyebrow text-muted-foreground">
-        <strong className="wrap-anywhere">{repository}</strong>
+      {repository && <p className="my-md flex flex-wrap items-center gap-md text-label leading-label text-muted-foreground [&>span]:ml-auto">
+        <strong className="wrap-anywhere font-medium">{repository}</strong>
         {group.changes.length > 1 && <> · {group.changes.length} files{group.changes.some(change => change.running) ? "" : " changed"}
           {group.lines.kind !== "unknown" && <RecordedChangeCounts lines={group.lines} />}</>}
       </p>}

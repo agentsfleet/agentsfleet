@@ -280,7 +280,7 @@ Summary remains inline and visible without clicking. Show the current decision, 
 
 In the conversation prototype, the rail opens directly on its sections. Its accessible landmark is “Fleet summary”. Pull requests, access, wake-ups, output and sources appear under their own headings.
 
-Show up to three changed paths across repositories on every screen. When more files are available, **View all N files** opens a scrollable dialog grouped by repository. Full paths wrap, and closing it returns the reader to the same control in the conversation.
+Show up to five changed paths across repositories on every screen. When more files changed, place **View all N files** below the fifth path. Expand the list inside Changes and keep the collapse action below the list. Group paths by repository and wrap full paths.
 
 Insert pending approval or blocked work first. Other sections appear only for recorded content. Do not infer an Environment inventory, live background processes or child-agent state from tool calls.
 

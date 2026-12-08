@@ -1,5 +1,6 @@
 import {expect, type Locator} from "@playwright/test";
 import {test} from "./fixtures/chat-probe";
+import {changedFileSelectors, expectSummaryFonts, expectSummaryRows} from "./fixtures/summary-appearance";
 import {expectSummaryColumns} from "./fixtures/summary-columns";
 
 test("the launch review Summary shows the recorded output, people, processes and attached sources", async ({page, chatProbe}, info) => {
@@ -42,10 +43,9 @@ test("a current preview process has a running status and both repositories agree
   await expect(changes.locator("p").filter({hasText: "web"})).toContainText("−3");
   const allFiles = changes.getByRole("button", {name: "View all 6 files"});
   await allFiles.click();
-  const dialog = page.getByRole("dialog", {name: "6 files changed"});
-  await expect(dialog.getByRole("listitem")).toHaveCount(6);
-  await expect(dialog.locator("p").filter({hasText: "docs"})).toContainText("+23");
-  await page.keyboard.press("Escape");
+  await expect(changes.getByRole("listitem")).toHaveCount(6);
+  await expect(changes.locator("p").filter({hasText: "docs"})).toContainText("+23");
+  await changes.getByRole("button", {name: "Show fewer files"}).press("Enter");
   await expect(allFiles).toBeFocused();
   await expect(summary.locator("summary").filter({hasText: "Preview server"})).toHaveText(/Preview serverRunning/);
   const flap = page.locator("[data-changes-strip]");
@@ -60,35 +60,80 @@ test("a current preview process has a running status and both repositories agree
   }
 });
 
-test("Summary geometry and colors match human_app.html on desktop and mobile in both themes", async ({page, chatProbe}, info) => {
-  await page.goto(chatProbe + "?visual=1&state=activity");
-  const summary = page.getByRole("complementary", {name: "Summary"});
-  const groupLabels = ["Subagents", "Background processes"];
-  for (const name of groupLabels) await expect(summary.getByRole("heading", {name})).toBeVisible();
+test("Summary geometry and colors match human_app.html on desktop and mobile in both themes", async ({page, chatProbe, isMobile}, info) => {
   const reference = await page.context().newPage();
-  await reference.goto(new URL("../../../../../docs/human_app.html#activity", import.meta.url).href);
-  const design = reference.locator("aside.summary");
-  const labels = ["Changes", "Output", "Sources"];
-  await expectSummaryColumns(summary, labels.map(label => summary.getByText(label, {exact: true})), [
-    summary.getByRole("region", {name: "Changes"}).getByRole("listitem").first(),
-    summary.getByRole("link", {name: "Launch preview"}),
-    summary.locator("summary").filter({hasText: "2 attached files"}),
+  await Promise.all([
+    page.goto(chatProbe + "?visual=1&state=activity&openSession=1"),
+    reference.goto(new URL("../../../../../docs/human_app.html#activity", import.meta.url).href),
   ]);
-  const designRows = [design.locator(".changed-file").first(), ...["Launch preview", "2 attached files"].map(label => design.locator(".summary-row").filter({hasText: label}))];
-  await expectSummaryColumns(design, labels.map(label => design.getByText(label, {exact: true})), designRows);
-  const visibleFiles = (node: Locator) => node.locator('li:visible').allTextContents();
-  const appChanges = summary.getByRole("region", {name: "Changes"});
-  const designChanges = design.getByRole("region", {name: "Changes"});
-  expect((await visibleFiles(appChanges)).length).toBe((await visibleFiles(designChanges)).length);
-  for (const appearance of ["dark", "light"]) {
-    for (const surface of [page, reference]) await surface.evaluate(theme => { document.documentElement.dataset.theme = theme; }, appearance);
-    const pairs = [[summary, design], ...groupLabels.map(name => [
-      summary.getByRole("heading", {name}), design.getByText(name, {exact: true}),
-    ] as const)] as const;
-    for (const [actual, expected] of pairs) {
-      await expect.poll(() => geometry(actual)).toEqual(await geometry(expected));
+  const summary = page.getByRole("complementary", {name: "Summary"});
+  const design = reference.locator("aside.summary");
+  const changes = (panel: Locator) => panel.getByRole("region", {name: "Changes", exact: true});
+  await expect(changes(summary).getByRole("listitem")).toHaveCount(5);
+  if (!isMobile) {
+    const insets = (panel: Locator) => panel.evaluate(element => {
+      const viewport = element.closest(".fleet-thread-viewport,.workspace")!.getBoundingClientRect();
+      const card = element.getBoundingClientRect();
+      return [card.top - viewport.top, viewport.bottom - card.bottom].map(Math.round);
+    });
+    await expect.poll(() => insets(design)).toEqual([24, 8]);
+    await expect.poll(() => insets(summary)).toEqual([24, 8]);
+  }
+  const labels = ["Changes", "Output", "Sources"];
+  for (const panel of [summary, design]) {
+    await expectSummaryFonts(panel);
+    await expectSummaryColumns(panel, labels.map(label => panel.getByRole("heading", {name: label})), [
+      changes(panel).getByRole("listitem").first(),
+      panel.getByRole("region", {name: "Output"}).locator("a,button").first(),
+      panel.getByRole("region", {name: "Sources"}).locator("summary"),
+    ]);
+  }
+  for (const theme of ["dark", "light"]) {
+    for (const surface of [page, reference]) await surface.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expect.poll(() => geometry(summary)).toEqual(await geometry(design));
+    await expectSummaryRows(changes(summary), changes(design), [
+      ...changedFileSelectors, ["p"], ["p strong"], ["p > span", "p > .diff-stat"],
+      ["p > span > .text-destructive", "p > .diff-stat > b"], ["button"], ["button > svg", "button > i"],
+    ]);
+    const names = ["Output", "Subagents", "Background processes", "Sources"];
+    for (const name of names) {
+      const region = (panel: Locator) => panel.getByRole("region", {name, exact: true});
+      const row = name === "Output" ? "a" : "summary";
+      const prototypeRow = name === "Output" ? "button" : "summary";
+      await expectSummaryRows(region(summary), region(design), [
+        ["h2"], [row, prototypeRow],
+        ...[1, 2, 3].map(column => [`${row} > :nth-child(${column})`, `${prototypeRow} > :nth-child(${column})`] as const),
+      ]);
+      if (name === "Subagents" || name === "Background processes") {
+        await expect(region(summary).getByRole("heading")).toHaveText(name + "1");
+        await expectSummaryRows(region(summary), region(design), [["h2 > span"]]);
+      }
     }
-    await design.screenshot({path: info.outputPath(`reference-activity-${appearance}.png`), animations: "disabled", scale: "css"});
+    for (const [side, panel] of [["app", summary], ["reference", design]] as const) {
+      // A phone panel can exceed the native viewport. Capture its file list without resizing the viewport.
+      const subject = isMobile ? changes(panel) : panel;
+      if (isMobile) await subject.evaluate(element => element.scrollIntoView({block: "start", behavior: "instant"}));
+      await subject.screenshot({path: info.outputPath(`${side}-activity-${theme}.png`), animations: "disabled", scale: "css"});
+    }
+  }
+  await reference.close();
+});
+
+test("the Linkwarden file row matches the recorded path and line delta in the prototype", async ({page, chatProbe}) => {
+  const reference = await page.context().newPage();
+  await Promise.all([
+    page.goto(chatProbe + "?alignment=1&toolCases=linkwarden"),
+    reference.goto(new URL("../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href),
+  ]);
+  const app = page.getByRole("complementary", {name: "Summary"}), design = reference.locator("aside.summary");
+  const changes = (panel: Locator) => panel.getByRole("region", {name: "Changes", exact: true});
+  for (const panel of [app, design]) {
+    await expect(changes(panel).getByRole("listitem")).toHaveText("CAUSE.md+2");
+    await expectSummaryFonts(panel);
+  }
+  for (const theme of ["dark", "light"]) {
+    for (const surface of [page, reference]) await surface.evaluate(value => { document.documentElement.dataset.theme = value; }, theme);
+    await expectSummaryRows(changes(app), changes(design), changedFileSelectors);
   }
   await reference.close();
 });
@@ -210,27 +255,29 @@ test("long repository names and file paths are readable without hover or horizon
   expect(await changes.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
 });
 
-test("32 confirmed paths open in one scrollable dialog and return focus to their trigger", async ({page, chatProbe}, info) => {
+test("32 confirmed paths expand in place and keep the conversation available", async ({page, chatProbe}, info) => {
   await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
   const changes = page.getByRole("region", {name: "Changes", exact: true});
-  await expect(changes.getByRole("listitem")).toHaveCount(3);
+  await expect(changes.getByRole("listitem")).toHaveCount(5);
   const trigger = changes.getByRole("button", {name: "View all 32 files"});
   await trigger.focus();
   await page.keyboard.press("Enter");
-  const dialog = page.getByRole("dialog", {name: "32 files changed"});
-  await expect(dialog.getByRole("listitem")).toHaveCount(32);
-  await expect(dialog.getByText("Line totals unavailable", {exact: true})).toHaveCount(1);
-  await expect(dialog.getByRole("button")).toHaveCount(1);
-  await expect(dialog.getByRole("button", {name: "Close"})).toBeVisible();
-  const body = dialog.getByRole("region", {name: "All changed files"});
+  const collapse = changes.getByRole("button", {name: "Show fewer files"});
+  await expect(collapse).toBeFocused();
+  await expect(collapse).toHaveAttribute("aria-expanded", "true");
+  await expect(changes.getByRole("listitem")).toHaveCount(32);
+  await expect(changes.getByText("Line totals unavailable", {exact: true})).toHaveCount(1);
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const body = changes.getByRole("region", {name: "Changed file paths"});
   expect(await body.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth)).toBe(true);
-  await page.screenshot({path: info.outputPath("changed-files-dialog.png"), animations: "disabled", scale: "css"});
+  await page.screenshot({path: info.outputPath("changed-files-inline.png"), animations: "disabled", scale: "css"});
   await body.focus();
   await page.keyboard.press("End");
   await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
-  await page.keyboard.press("Escape");
-  await expect(trigger).toBeFocused();
-  await trigger.press("Enter");
-  await dialog.getByRole("button", {name: "Close"}).press("Enter");
+  const composer = page.getByRole("textbox", {name: /Message your fleet/});
+  await composer.fill("Keep this draft while I review the files.");
+  await collapse.press("Enter");
+  await expect(composer).toHaveValue("Keep this draft while I review the files.");
+  await expect(changes.getByRole("listitem")).toHaveCount(5);
   await expect(trigger).toBeFocused();
 });

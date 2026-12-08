@@ -151,6 +151,9 @@ The reviewed Fleet Conversation, Team invites, and terminal changes in PR #905 a
 | `ui/packages/app/tests/{helpers/subagent-title-comparison.ts,helpers/task-reads.ts,invites-server.test.ts,loading-states.test.ts,members-server.test.ts,native-task-pr-badge.test.tsx,task-change-transport.test.ts,task-controls.test.tsx}` | EDIT, CREATE | Verify task controls, turn history, invitation routes, and readable receipts. |
 | `ui/packages/app/tests/{task-detail-controls.test.tsx,task-history-sidebar.test.tsx,task-read-transport.test.ts,task-repository-progress.test.tsx,work-context-sections.test.tsx,work-context.test.tsx}` | EDIT | Verify task controls, turn history, invitation routes, and readable receipts. |
 | `ui/packages/design-system/{src/design-system/Spinner.test.tsx,src/design-system/Spinner.tsx,src/interactions.css,src/tokens.css}` | EDIT | Implement the approved Signal tiles and test loading accessibility. |
+| `ui/packages/app/components/assistant-ui/TerminalBlock.tsx`, `ui/packages/app/components/domain/shared/{chat/{ChatComposerFrame.tsx,ChatMessageRow.tsx,FleetMarkdown.tsx},identity/FleetTimestamp.tsx}` | EDIT | Match the approved Conversation typography, spacing, and expanded output. |
+| `ui/packages/design-system/src/design-system/DashboardPanel.tsx` | EDIT | Align the inline output frame and header with the reference. |
+| `ui/packages/app/tests/e2e/{acceptance/fleet-reply-parts.spec.ts,fixtures/summary-appearance.ts,fleet-steer-row.spec.ts,tool-row-parity.spec.ts,turn-surfaces.spec.ts,ux-review.spec.ts}` | EDIT, CREATE | Compare the rendered Conversation and five-file overview with the approved prototype in both themes. |
 | `scripts/toolbox/guest.txt` | EDIT | Advance the guest kernel to the approved fix for CVE-2026-74752. |
 
 ## Applicable Rules

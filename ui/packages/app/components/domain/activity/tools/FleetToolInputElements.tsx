@@ -21,15 +21,16 @@ export function ToolCallInputPreview({copy}: {copy: ToolCopy}) {
 export function PlanChecklist({explanation, steps, running = false, showStatus = false}: {
   explanation: string | null; steps: readonly PlanStep[]; running?: boolean; showStatus?: boolean;
 }) {
-  return <div className="font-sans text-body-sm">
+  return <div className="font-sans">
     {explanation ? <p className="mt-xs whitespace-pre-wrap wrap-anywhere text-muted-foreground">{explanation}</p> : null}
-    <ol className="mt-sm space-y-xs">
+    <ol className="my-md">
       {steps.map(({step, status}, index) => {
         const {label, icon: Icon, tone} = PLAN_STEP[status];
-        return <li key={index} data-plan-step={status} className="flex items-start gap-sm">
-          <Icon aria-hidden="true" size={16} className={cn("mt-0.5 shrink-0", tone, running && status === "in_progress" && "motion-safe:animate-spin")} />
-          <span className={cn("min-w-0 whitespace-pre-wrap wrap-anywhere", status === "in_progress" ? "font-medium text-foreground" : "text-muted-foreground")}>{step}</span>
-          <span className={showStatus ? "ml-auto shrink-0 text-label text-muted-foreground" : "sr-only"}>{showStatus ? label : ` (${label})`}</span>
+        return <li key={index} data-plan-step={status} className="flex items-center gap-md py-sm">
+          {status === "pending" ? <span aria-hidden="true" className="mx-xs size-3 shrink-0 rounded-full border border-current text-text-dim" />
+            : <Icon aria-hidden="true" size={16} className={cn("shrink-0", tone, running && status === "in_progress" && "motion-safe:animate-spin")} />}
+          <span className="min-w-0 whitespace-pre-wrap wrap-anywhere">{step}</span>
+          <span className={showStatus ? "ml-auto shrink-0 text-eyebrow text-text-dim" : "sr-only"}>{showStatus ? label : ` (${label})`}</span>
         </li>;
       })}
     </ol>

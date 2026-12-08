@@ -1,6 +1,6 @@
 import { TOOL_NAME } from "./tool-call-shape";
 
-export type ActivityKind = "read" | "write" | "list" | "command" | "request" | "pull-request" | "check" | "tool" | "access" | "message" | "schedule" | "task" | "agent" | "image";
+export type ActivityKind = "read" | "write" | "list" | "command" | "request" | "pull-request" | "check" | "tool" | "access" | "approved-access" | "message" | "schedule" | "task" | "agent" | "image";
 
 /** Named operations whose arguments do not need to be opened to identify them. */
 export const CATALOG_ACTIVITY: ReadonlyMap<string, readonly [running: string, done: string, kind: ActivityKind]> = new Map([

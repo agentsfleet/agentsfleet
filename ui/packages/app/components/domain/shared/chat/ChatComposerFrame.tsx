@@ -32,7 +32,7 @@ type Props = {
 /** Both chat purposes use the same input, focus lifecycle and height limits. */
 export function ChatComposerFrame({id, label, inputRef, disabled, children, toolbar, actions, input}: Props) {
   useComposerFocus(inputRef, disabled);
-  return <DashboardPanel asChild padding="none" className="fleet-composer-surface relative min-h-0 shrink-0 rounded-lg bg-card px-sm pt-xl pb-lg transition-colors duration-snap ease-snap has-[textarea:focus-visible]:outline-2 has-[textarea:focus-visible]:outline-ring motion-reduce:transition-none sm:px-xl">
+  return <DashboardPanel asChild padding="none" className="fleet-composer-surface relative min-h-0 shrink-0 rounded-lg bg-card px-sm pt-xl pb-lg transition-colors duration-snap ease-snap focus-within:border-muted-foreground motion-reduce:transition-none summary:px-xl">
     <ComposerPrimitive.Root id={id} className="flex min-h-0 flex-col gap-sm" aria-label={label}>
       <ComposerQuote />
       {children}

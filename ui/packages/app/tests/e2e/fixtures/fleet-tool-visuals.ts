@@ -1,9 +1,18 @@
-import { expect, type Page, type TestInfo } from "@playwright/test";
+import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import { catalogToolCases, linkwardenToolCases } from "../../../../../../tests/fixtures/fleet-tool-cases";
 import { captureFleetReceipt } from "./fleet-receipt-screenshot";
 
 const screenshotTools = new Set(["request_access", "exec_command", "file_write", "http_request", "update_plan", "trigger_list", "wait_agent", "propose_change"]);
 const toolCases = {catalog: catalogToolCases, linkwarden: linkwardenToolCases};
+
+async function iconGeometry(icon: Locator) {
+  return icon.evaluate(node => {
+    const svg = node.matches("svg") ? node : node.querySelector("svg");
+    const style = getComputedStyle(node);
+    return {paths: Array.from(svg?.querySelectorAll("path") ?? [], path => path.getAttribute("d")),
+      width: style.width, height: style.height};
+  });
+}
 
 /** Use the same application-rendered fixtures in local and deployed acceptance runs. */
 export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info: TestInfo, scenario: keyof typeof toolCases) {
@@ -27,15 +36,23 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
   const rows = column.locator("li[data-tool]");
   await expect(rows).toHaveCount(tools.length);
   await expect(rows.locator("[data-tool-duration]")).toHaveCount(0);
-  const design = scenario === "catalog" ? await page.context().newPage() : null;
-  await design?.goto(new URL("../../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
+  const design = await page.context().newPage();
+  await design.goto(new URL("../../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
   for (const [index, tool] of tools.entries()) {
     const cell = rows.nth(index);
     const control = cell.getByRole("button", {expanded: false}).first();
     await expect(cell).toHaveAttribute("data-tool", tool.name);
     await expect(control).toContainText(tool.label);
-    const sample = design?.locator(`#tool-case-${tool.name}`);
-    if (sample) await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
+    const sample = scenario === "catalog" ? design.locator(`#tool-case-${tool.name}`) : null;
+    if (sample) {
+      await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
+      const glyph = sample.locator(":scope > summary > i:first-child");
+      expect(await iconGeometry(control.locator("[data-tool-bullet]")), tool.name).toEqual(await iconGeometry(glyph));
+    }
+    if (scenario === "linkwarden" && tool.name === "request_access") {
+      const glyph = design.locator("#live-request-access > summary > i:first-child");
+      expect(await iconGeometry(control.locator("[data-tool-bullet]"))).toEqual(await iconGeometry(glyph));
+    }
     await expect(control.locator("[data-tool-bullet]")).toBeVisible();
     if (scenario === "catalog") {
       if (tool.name === "write_stdin") await expect(control).toContainText("session 67");
@@ -65,6 +82,6 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     if (screenshotTools.has(tool.name)) await captureFleetReceipt(cell, info, `${scenario}-${index}-${tool.name}`);
     await cell.getByRole("button", {expanded: true}).first().click();
   }
-  await design?.close();
+  await design.close();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }

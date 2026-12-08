@@ -20,7 +20,7 @@ test("keeps a large tool group collapsed and previews the changed-file list befo
   await rows.first().getByRole("button").click();
   await expect(page.locator('[data-diff="added"]')).toHaveCount(1);
   const preview = page.getByRole("region", {name: "Changes"}).getByRole("listitem");
-  await expect(preview).toHaveCount(3);
+  await expect(preview).toHaveCount(5);
   const count = page.getByRole("button", {name: "View all 240 files"});
   await count.focus();
   const changesMs = await count.evaluate(async button => {
@@ -30,8 +30,8 @@ test("keeps a large tool group collapsed and previews the changed-file list befo
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return performance.now() - start;
   });
-  const dialog = page.getByRole("dialog", {name: "240 files changed"});
-  const files = dialog.getByRole("region", {name: "All changed files"});
+  const files = page.getByRole("region", {name: "Changed file paths"});
+  await expect(page.getByRole("dialog")).toHaveCount(0);
   await expect(files.getByRole("listitem")).toHaveCount(240);
   await expect(files.getByRole("button")).toHaveCount(0);
   expect(await files.evaluate(node => node.clientHeight < node.scrollHeight && node.scrollWidth === node.clientWidth)).toBe(true);
@@ -39,8 +39,10 @@ test("keeps a large tool group collapsed and previews the changed-file list befo
   await page.keyboard.press("End");
   await expect.poll(() => files.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await expect(files.getByText("src/receipt-239.ts")).toBeVisible();
-  await page.keyboard.press("Escape");
+  const collapse = page.getByRole("button", {name: "Show fewer files"});
+  await collapse.press("Enter");
   await expect(count).toBeFocused();
+  await expect(preview).toHaveCount(5);
   await info.attach("scale-interactions", {body: JSON.stringify({toolGroupMs, changesMs}), contentType: "application/json"});
 });
 

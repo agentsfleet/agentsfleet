@@ -110,7 +110,7 @@ it("groups interleaved session and child receipts by kind, preserving order and 
   ];
   const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
   const view = render(<RunResources rows={rows} />);
-  expect(screen.getAllByRole("heading").map(node => node.textContent)).toEqual(["Subagents", "Background processes"]);
+  expect(screen.getAllByRole("heading").map(node => node.textContent)).toEqual(["Subagents2", "Background processes2"]);
   const labels = (name: string) => Array.from(screen.getByRole("region", {name}).querySelectorAll("summary [title]"), node => node.getAttribute("title"));
   expect(labels("Subagents")).toEqual(["worker", "Second helper"]);
   expect(labels("Background processes")).toEqual(["worker", "Preview server"]);

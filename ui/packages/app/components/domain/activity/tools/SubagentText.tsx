@@ -1,5 +1,5 @@
 import { useId, useState } from "react";
-import { Button } from "@agentsfleet/design-system";
+import { CaretDownIcon } from "@phosphor-icons/react/ssr";
 import { useFleetScope, type FleetScope } from "../../conversation/stream/FleetScope";
 import { FleetMarkdown } from "../../shared/chat/FleetMarkdown";
 import { useToolCallRead } from "./use-tool-call-read";
@@ -15,12 +15,13 @@ export function SubagentText({text, field, turnId, callId}: Props) {
   const key = scope && turnId && callId ? JSON.stringify([scope.workspaceId, scope.fleetId, turnId, callId]) : "";
   const preview = field === "assignment" ? clipMarked(text) : text;
   const expanded = !!key && selection === key;
-  return <><div id={id}>{expanded && scope && turnId && callId
+  return <><div className={field === "assignment" ? "mb-xl" : undefined} id={id}>{expanded && scope && turnId && callId
     ? <FullSubagentText scope={scope} turnId={turnId} callId={callId} preview={preview} field={field} />
     : <SubagentProse text={preview} />}</div>
-    {key && <Button size="compact" variant="ghost" aria-expanded={expanded} aria-controls={id} onClick={() => setSelection(expanded ? "" : key)}>
+    {key && <button type="button" className="flex min-h-11 w-full items-center justify-between gap-md text-start text-activity-caption hover:text-muted-foreground focus-visible:text-muted-foreground summary:min-h-9 pointer-coarse:min-h-11" aria-expanded={expanded} aria-controls={id} onClick={() => setSelection(expanded ? "" : key)}>
     {expanded ? "Show preview" : field === "assignment" ? "Read full assignment" : "Read full report"}
-  </Button>}</>;
+    <CaretDownIcon size={16} aria-hidden="true" className={expanded ? "rotate-180" : undefined} />
+  </button>}</>;
 }
 
 function FullSubagentText({scope, turnId, callId, preview, field}: {scope: FleetScope; turnId: string; callId: string; preview: string; field: Props["field"]}) {

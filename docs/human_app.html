@@ -972,21 +972,20 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .changed-file-list { margin: 0; padding: 0; list-style: none; }
 .changed-file { display: flex; gap: var(--s2); align-items: baseline; padding-block: var(--s1); font-size: var(--fs-control); }
 .changed-file + .changed-file { border-top: 1px solid var(--soft-line); }
-.changed-file .file-path { flex: 1; min-width: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.changed-file .file-path { flex: 1; min-width: 0; font-family: "Commit Mono", ui-monospace, monospace; overflow-wrap: anywhere; }
 .changed-file .diff-stat { flex: none; white-space: nowrap; }
-.all-changed-files .diff-stat, .large-file-example .diff-stat { color: var(--success); }
-.all-changed-files .diff-stat b, .large-file-example .diff-stat b { color: var(--error); font-weight: 500; }
+.changed-file .diff-stat, .file-group-heading .diff-stat { color: var(--success); font-size: var(--fs-meta); line-height: var(--lh-meta); }
+.changed-file .diff-stat b, .file-group-heading .diff-stat b { color: var(--error); font-weight: 500; }
 .changed-file i { width: 16px; height: 16px; flex: none; align-self: flex-start; margin-block-start: 2px; color: var(--secondary); }
 .file-group-heading { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0 var(--s1); color: var(--secondary); font-size: var(--fs-meta); overflow-wrap: anywhere; }
 .file-group-heading .diff-stat { margin-inline-start: auto; white-space: nowrap; }
-.file-list-action { display: inline-flex; align-items: center; min-height: 36px; padding-inline: 0; color: var(--accent); }
+.summary .file-list-action, .large-file-example .file-list-action { display: inline-flex; align-items: center; gap: var(--s1); min-height: 36px; padding-inline: 0; color: var(--accent); }
+.file-list-action[aria-expanded="true"] > i { transform: rotate(180deg); }
 .large-file-example { margin-block: var(--s3); padding-inline-start: var(--s3); border-inline-start: 1px solid var(--soft-line); }
 .large-file-example h3 { margin: 0; font-size: var(--fs-control); }
 .large-file-example > p { margin: var(--s1) 0 var(--s2); }
-#modal:has(.all-changed-files) { width: min(720px,calc(100% - 24px)); padding: 0; overflow: hidden; }
-#modal:has(.all-changed-files) .modal-heading { margin: 0; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--soft-line); }
-.all-changed-files { max-height: min(65dvh,38rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s2) var(--s4) var(--s4); }
-@media (max-width:680px), (pointer:coarse) { .file-list-action { min-height: 44px; } }
+.all-changed-files { max-height: min(55dvh,32rem); overflow-y: auto; overscroll-behavior: contain; }
+@media (max-width:680px), (pointer:coarse) { .summary-section > .file-list-action, .large-file-example > .file-list-action { min-height: 44px; } }
 .tool-reference { margin-block: var(--s4); border-top: 1px solid var(--soft-line); }
 .tool-example-row .tool-target { color: inherit; }
 .tool-example-group > summary > .overflow-label { flex: 1; }
@@ -1837,12 +1836,12 @@ const conversationChanges = {
   ]}],
   activity: [
     {repository: 'web', files: [
-      {path: 'src/components/LaunchPage.tsx'}, {path: 'src/styles/theme.css'},
-      {path: 'src/components/MobileNav.tsx'}, {path: 'src/components/UsageTable.tsx'},
-    ], totals: {added: 248, removed: 3}},
+      {path: 'src/components/UsageTable.tsx', added: 40, removed: 0}, {path: 'src/components/MobileNav.tsx', added: 83, removed: 1},
+      {path: 'src/styles/theme.css', added: 1, removed: 1}, {path: 'src/components/LaunchPage.tsx', added: 124, removed: 1},
+    ]},
     {repository: 'docs', files: [
-      {path: 'design-review.md'}, {path: 'launch-checklist.md'},
-    ], totals: {added: 23, removed: 0}},
+      {path: 'launch-checklist.md', added: 9, removed: 0}, {path: 'design-review.md', added: 14, removed: 0},
+    ]},
   ],
 };
 function changeCount(count) {
@@ -1862,7 +1861,7 @@ function changeTotals(groups) {
     partial: counted.length < records.length,
   };
 }
-const filePreviewLimit = 3;
+const filePreviewLimit = 5;
 function fileGroupList(groups, preview) {
   let offset = 0;
   return groups.map(group => {
@@ -1886,9 +1885,10 @@ function inlineChangedFiles(source, placement) {
   const count = groups.reduce((total, group) => total + group.files.length, 0);
   if (placement === 'composer') return `<div class="changed-files"><div class="work-flap">
     ${icon('git-diff')}<span>${changeCount(count)}</span></div></div>`;
-  const all = count > filePreviewLimit ? `<button type="button" class="text-button file-list-action"
-      data-all-changes="${esc(source)}" aria-haspopup="dialog">View all ${count} files</button>` : '';
-  return fileGroupList(groups, true) + all;
+  const id = `changed-paths-${esc(source)}`;
+  const toggle = count > filePreviewLimit ? `<button type="button" class="text-button file-list-action"
+      data-all-changes="${esc(source)}" aria-controls="${id}" aria-expanded="false">${icon('caret-down')}<span>View all ${count} files</span></button>` : '';
+  return `<section id="${id}" aria-label="Changed file paths">${fileGroupList(groups, true)}</section>` + toggle;
 }
 function recordedWorkSections({subagents = [], processes = []}) {
   function section(title, glyph, records) {
@@ -1896,7 +1896,7 @@ function recordedWorkSections({subagents = [], processes = []}) {
     const rows = records.map(([label, state, detail]) =>
       `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${esc(state)}">${esc(state)}</small></summary>
         <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
-    return summarySection(title, rows);
+    return summarySection(title, rows, '', records.length);
   }
   return section('Subagents', 'users', subagents) + section('Background processes', 'terminal-window', processes);
 }
@@ -3165,7 +3165,7 @@ function chatComponentReview() {
     ['ToolCallRow, ToolCallHeader, toolActivity', 'Build a cheap heading from the recorded action, subject and state. Surface waits, failures and uncertain outcomes. A helper can still be running after its launch call succeeds. Each tool supplies data to the shared presenter.'],
     ['ToolCallDetails, FleetToolOutput', 'Prepare patch rows and structured result bodies only when the individual call opens. Show only additional input fields. Full output uses the existing scoped loader when the reader asks for it. Keep truncated, absent and confirmed empty evidence distinct.'],
     ['FleetCommandResult, TerminalBlock, DurableTaskActivityTimeline, OutputPanel', 'Reuse the same panel for commands and task logs. Each body formats its own data. An exit code, HTTP status or process handle appears only when the record supports it. A missing exit code alone cannot establish a running process.'],
-    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. Preview up to three paths on every screen. When more files changed, View all opens the complete list and regains focus when it closes. When Changes comes first, its heading starts without a divider.'],
+    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. Preview up to five paths on every screen. View all appears below the fifth file when more are available and expands the list in place. When Changes comes first, its heading starts without a divider.'],
     ['Current work', 'Durable tasks preserve work and recovery state across attempts. Subagents show delegated work and its latest recorded status. Background processes show command sessions and their recorded outcomes. Each section appears when it has records.'],
     ['WorkOutputs', 'Keep deliverable links and their empty, loading and unavailable states in Summary. The transcript continues to own individual tool results.'],
     ['fleetChatElements, IntegrationActivityElement', 'Show the source and its recorded message or outcome directly in the conversation. Link the source record when available. Expand raw event details only on request.'],
@@ -3353,8 +3353,13 @@ document.addEventListener('click', e=>{
   if (b.dataset.allChanges) {
     const groups = conversationChanges[b.dataset.allChanges];
     const count = groups.reduce((total, group) => total + group.files.length, 0);
-    b.focus({preventScroll:true});
-    dialog(changeCount(count), `<div class="all-changed-files" role="region" aria-label="All changed files" tabindex="0">${fileGroupList(groups, false)}</div>`);
+    const expand = b.getAttribute('aria-expanded') === 'false';
+    const files = document.getElementById(b.getAttribute('aria-controls'));
+    b.setAttribute('aria-expanded', String(expand));
+    $('span', b).textContent = expand ? 'Show fewer files' : `View all ${count} files`;
+    files.classList.toggle('all-changed-files', expand);
+    files.innerHTML = fileGroupList(groups, !expand);
+    icons(files);
     return;
   }
   if (b.dataset.copyToolText) {
