@@ -7,7 +7,8 @@ use af_wire::run::EarlierCall;
 use af_wire::tool_detail::ItemStatus;
 use serde_json::json;
 
-use super::recovery_boundary::finished_note;
+use super::recovery_notes::{daemon_stopped_note, finished_note};
+use crate::engine::StoppedDaemon;
 
 /// The dead run's one post, as `agentsfleetd` hands it back.
 fn post() -> EarlierCall<'static> {
@@ -37,4 +38,15 @@ fn the_note_names_each_post_the_dead_run_finished() {
 #[test]
 fn a_first_run_reads_no_note() {
     assert_eq!(finished_note(&[]), "");
+    assert_eq!(daemon_stopped_note(&[]), "");
+}
+
+#[test]
+fn daemon_stopped_note_lists_stopped_daemons() {
+    let note = daemon_stopped_note(&[StoppedDaemon {
+        process_id: 7,
+        command_line: "npm run dev".to_owned(),
+    }]);
+    assert!(note.contains("[daemon_stopped_on_migrate]"), "{note}");
+    assert!(note.contains("process_id 7: npm run dev"), "{note}");
 }

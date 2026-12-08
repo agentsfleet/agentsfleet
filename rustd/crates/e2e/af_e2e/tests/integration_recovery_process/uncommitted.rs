@@ -18,7 +18,7 @@ use super::{
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
-use afr_tools::catalog::{FILE_READ, FILE_WRITE, SHELL};
+use afr_tools::catalog::{FILE_READ, FILE_WRITE, RUN_COMMAND};
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::json;
 use sqlx::Connection as _;
@@ -51,7 +51,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
         step,
         &mut first,
         &mut model,
-        (SHELL.name(), &json!({"command": TREE})),
+        (RUN_COMMAND.name(), &json!({"command_line": TREE})),
     )
     .await?;
     let mut connection = scene.booted.database.acquire().await?;
@@ -82,7 +82,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
         resumed,
         &mut second,
         &mut model,
-        (SHELL.name(), &json!({"command": TREE})),
+        (RUN_COMMAND.name(), &json!({"command_line": TREE})),
     )
     .await?;
     assert_eq!(after, before, "the replacement holds the committed tree");

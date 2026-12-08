@@ -883,66 +883,53 @@
     }
   },
   {
-    "name": "shell",
-    "description": "Run one shell command in the working directory and read back its output and exit code. The command is killed once timeout_ms passes. To keep a process running across calls, use exec_command.",
+    "name": "run_command",
+    "description": "Execute a shell command in the working directory. Commands that finish within wait_ms_before_async return their output and exit code inline. Commands still running after wait_ms_before_async continue in the background and return a process_id; the runtime pushes ProcessEvent notifications when they stall or exit so you do not need to poll manage_process(status). Set daemon=true for long-running servers.\nExample arguments\n{\"command_line\":\"cargo test\",\"wait_ms_before_async\":5000,\"notification_timeout_ms\":60000}\nExample arguments\n{\"command_line\":\"npm run dev\",\"wait_ms_before_async\":2000,\"daemon\":true}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "command": {
+        "command_line": {
           "type": "string",
-          "description": "The command, as `sh -c` runs it in the working directory."
+          "description": "Shell command executed via `/bin/sh -c`."
         },
-        "timeout_ms": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0,
-          "description": "How long it may run, in milliseconds: 10000 when absent.",
-          "default": null
-        }
-      },
-      "required": [
-        "command"
-      ],
-      "description": "`shell`'s arguments."
-    }
-  },
-  {
-    "name": "exec_command",
-    "description": "Start a shell command in the working directory and keep it running across calls. Answers with the output that arrived within yield_time_ms and, while the process runs, its session ID; use write_stdin to send it input or read more. The session ends when the process exits or the run ends.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cmd": {
-          "type": "string",
-          "description": "The command, as `sh -c` runs it."
-        },
-        "workdir": {
+        "cwd": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The directory to run it in, relative to the working directory; the\nworking directory itself when absent.",
+          "description": "Working directory relative to the root working directory.",
           "default": null
         },
-        "tty": {
-          "type": "boolean",
-          "description": "Whether to run it on a pseudo-terminal, for a program that needs one;\npipes when absent.",
-          "default": false
-        },
-        "yield_time_ms": {
+        "wait_ms_before_async": {
           "type": [
             "integer",
             "null"
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "How long to wait for output before answering, in milliseconds: 10000 when absent, between 250 and 30000.",
+          "description": "Milliseconds to wait for inline completion before auto-backgrounding: 5000 when absent, up to 30000.",
           "default": null
+        },
+        "notification_timeout_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Optional milliseconds after auto-backgrounding before pushing a\n`StillRunning` notification (suppressed when `daemon` is true).",
+          "default": null
+        },
+        "daemon": {
+          "type": "boolean",
+          "description": "Whether this command is a long-running background server (suppresses\nstall alerts and allows mid-run checkpoints).",
+          "default": false
+        },
+        "tty": {
+          "type": "boolean",
+          "description": "Whether to allocate a pseudo-terminal instead of pipes.",
+          "default": false
         },
         "max_output_tokens": {
           "type": [
@@ -951,59 +938,71 @@
           ],
           "format": "uint",
           "minimum": 0,
-          "description": "The most output tokens to read back: 10000 when absent, at most\n262144.",
+          "description": "Maximum output tokens returned inline (default 10000).",
           "default": null
         }
       },
       "required": [
-        "cmd"
+        "command_line"
       ],
-      "description": "`exec_command`'s arguments."
+      "description": "`run_command` arguments."
     }
   },
   {
-    "name": "write_stdin",
-    "description": "Write to a session exec_command started and read back what it printed within yield_time_ms. Send empty chars to only read. Answers the exit code once the process has ended.",
+    "name": "manage_process",
+    "description": "Inspect, feed input to, or kill background processes started by run_command. Use action='list' to view processes, 'status' to read a process's state and tail, 'send_input' to deliver stdin, or 'kill' to terminate its entire process tree.\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"status\",\"process_id\":1}\nExample arguments\n{\"action\":\"kill\",\"process_id\":1}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "session_id": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The session id an earlier `exec_command` answered with."
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "list",
+              "description": "List all tracked running and recently exited background processes."
+            },
+            {
+              "type": "string",
+              "const": "status",
+              "description": "Inspect status and recent output tail for one `process_id`."
+            },
+            {
+              "type": "string",
+              "const": "send_input",
+              "description": "Write `input` bytes to a running `process_id`'s standard input."
+            },
+            {
+              "type": "string",
+              "const": "kill",
+              "description": "Terminate `process_id` and its entire sub-cgroup tree."
+            }
+          ],
+          "description": "Action to perform: `list`, `status`, `send_input`, or `kill`."
         },
-        "chars": {
-          "type": "string",
-          "description": "What to write to the process's input; empty to only read what arrived.",
-          "default": ""
-        },
-        "yield_time_ms": {
+        "process_id": {
           "type": [
             "integer",
             "null"
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "How long to wait for output before answering, in milliseconds: 10000 when absent, between 250 and 30000; an empty write waits at least 5000.",
+          "description": "Target `process_id` returned by an earlier `run_command` call.\nRequired for `status`, `send_input`, and `kill`.",
           "default": null
         },
-        "max_output_tokens": {
+        "input": {
           "type": [
-            "integer",
+            "string",
             "null"
           ],
-          "format": "uint",
-          "minimum": 0,
-          "description": "The most output tokens to read back: 10000 when absent, at most\n262144.",
+          "description": "Input text to write to standard input. Required for `send_input`.",
           "default": null
         }
       },
       "required": [
-        "session_id"
+        "action"
       ],
-      "description": "`write_stdin`'s arguments."
+      "description": "`manage_process` arguments."
     }
   },
   {

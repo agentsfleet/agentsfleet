@@ -36,6 +36,11 @@ fn every_tenant_process_is_placed_in_a_leaf_whose_memory_is_counted_and_processe
         "37",
         "the tenant leaf holds the run's process cap"
     );
+    assert_eq!(
+        fs::read_to_string(made.join(SUBTREE_CONTROL)).unwrap(),
+        "+memory +pids",
+        "the tenant leaf delegates controllers to per-process sub-cgroups"
+    );
     fs::write(made.join(CGROUP_PROCS), "").unwrap();
     fs::write(made.join(MEMORY_EVENTS), "oom 0\noom_kill 0\n").unwrap();
     fs::write(made.join(PIDS_EVENTS), "max 0\n").unwrap();

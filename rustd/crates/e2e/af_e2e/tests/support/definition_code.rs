@@ -25,7 +25,7 @@ const SUITE: &str = "got=\"$(sh ./greet.sh)\"\n\
 /// What the suite prints when it fails, and when it passes.
 pub(crate) const FAILED: &str = "FAIL: got helo";
 pub(crate) const PASSED: &str = "PASS";
-/// The suite, run from the workspace root, where `shell` starts.
+/// The suite, run from the workspace root, where `run_command` starts.
 const RUN_SUITE: &str = "cd greeter && sh test.sh";
 /// The patch that fixes the script, by its path from the workspace root.
 pub(crate) const FIX: &str = "*** Begin Patch\n\
@@ -106,9 +106,9 @@ pub(crate) fn greeter_origin(origins: &Path) -> String {
 /// the suite again, the commit, the answer.
 pub(crate) fn fixer_turns() -> Vec<Vec<Chunk>> {
     vec![
-        vec![call("suite", "shell", json!({"command": RUN_SUITE}))],
+        vec![call("suite", "run_command", json!({"command_line": RUN_SUITE}))],
         vec![call("fix", "apply_patch", json!({"patch": FIX}))],
-        vec![call("again", "shell", json!({"command": RUN_SUITE}))],
+        vec![call("again", "run_command", json!({"command_line": RUN_SUITE}))],
         vec![call(
             "commit",
             "git",

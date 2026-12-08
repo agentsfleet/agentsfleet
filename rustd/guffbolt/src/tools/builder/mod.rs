@@ -4,9 +4,9 @@
 //!
 //! ```text
 //!  Tools::builder()
-//!    .with_env(&env)            shell, files, git
+//!    .with_env(&env)            files, git
 //!    .with_browser(&browser)   browser_open, browser, screenshot
-//!    .with_sessions(&sessions)  exec_command, write_stdin (with the env)
+//!    .with_sessions(&sessions)  run_command, manage_process (with the env)
 //!    .with_outbound(&outbound)  http_request, web_fetch
 //!    .with_memory(&memory)      memory_*
 //!    .with_scheduler(&jobs)     cron_*, schedule
@@ -176,8 +176,8 @@ impl<'run> ToolsBuilder<'run> {
         self
     }
 
-    /// The builder, `exec_command` and `write_stdin` keeping their
-    /// processes in `sessions`, which the embedder closes when the run ends.
+    /// The builder, `run_command` and `manage_process` keeping their
+    /// background processes in `sessions`, which the embedder closes when the run ends.
     #[must_use]
     pub const fn with_sessions(mut self, sessions: &'run Sessions) -> Self {
         self.given.sessions = Some(sessions);

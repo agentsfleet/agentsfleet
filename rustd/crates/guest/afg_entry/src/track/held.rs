@@ -19,6 +19,7 @@ use std::io;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
 
+use af_cgroup::{CGROUP_PROCS, PROC_PREFIX};
 use procfs_core::process::{MMPermissions, MemoryMaps};
 use procfs_core::{FromRead as _, ProcError};
 
@@ -27,25 +28,60 @@ use crate::error::Result;
 /// Where the kernel lists processes.
 const PROC: &str = "/proc";
 
-/// A `/proc` link to each file on `device` that a process listed in `leaf`,
-/// a cgroup's `cgroup.procs`, holds open or mapped shared: one per inode.
+/// A `/proc` link to each file on `device` that a process listed in `leaf`
+/// (either a tenant `cgroup.procs` file or directory plus every `proc-*`
+/// child sub-cgroup) holds open or mapped shared: one per inode.
 pub(super) fn held(leaf: &Path, device: u64) -> Result<Vec<PathBuf>> {
     let mut inodes = BTreeSet::new();
     let mut links = Vec::new();
-    for process in fs::read_to_string(leaf)?.lines() {
-        let Some(task) = task(&Path::new(PROC).join(process))? else {
+    for procs_file in procs_files(leaf)? {
+        let Some(contents) = gone_is_none(fs::read_to_string(&procs_file))? else {
             continue;
         };
-        let found = mapped(&task, device)?
-            .into_iter()
-            .chain(open(&task, device)?);
-        for (inode, link) in found {
-            if inodes.insert(inode) {
-                links.push(link);
+        for process in contents.lines() {
+            let Some(task) = task(&Path::new(PROC).join(process))? else {
+                continue;
+            };
+            let found = mapped(&task, device)?
+                .into_iter()
+                .chain(open(&task, device)?);
+            for (inode, link) in found {
+                if inodes.insert(inode) {
+                    links.push(link);
+                }
             }
         }
     }
     Ok(links)
+}
+
+/// Collects `cgroup.procs` under `leaf` and every `proc-*` child directory so
+/// non-recursive cgroup v2 `cgroup.procs` files never miss isolated processes.
+fn procs_files(leaf: &Path) -> Result<Vec<PathBuf>> {
+    let mut files = Vec::new();
+    let parent = if leaf.is_dir() {
+        files.push(leaf.join(CGROUP_PROCS));
+        Some(leaf)
+    } else {
+        files.push(leaf.to_owned());
+        leaf.parent()
+    };
+    if let Some(dir) = parent {
+        for entry in gone_is_none(fs::read_dir(dir))?.into_iter().flatten() {
+            let entry = entry?;
+            if entry
+                .file_name()
+                .to_str()
+                .is_some_and(|name| name.starts_with(PROC_PREFIX))
+            {
+                let child = entry.path().join(CGROUP_PROCS);
+                if child.exists() {
+                    files.push(child);
+                }
+            }
+        }
+    }
+    Ok(files)
 }
 
 /// The `/proc` directory of a thread of `process` that still has its

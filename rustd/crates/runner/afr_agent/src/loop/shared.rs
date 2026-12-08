@@ -8,6 +8,7 @@
 //! tools and stop; this run lends it the loop a child's turn runs as
 //! ([`Raise`]).
 
+use std::sync::Arc;
 use std::time::Instant;
 
 use af_core::clock::SystemClock;
@@ -19,10 +20,12 @@ use af_secrets::Scrub;
 use af_wire::policy::ContextBudget;
 use afr_guest_client::AgentSource;
 use afr_memory::Loaded;
+use afr_telemetry::labels::BackgroundProcessExitKind;
 use afr_tools::sandbox::checkouts;
 use afr_tools::{Run, RunTools, Selection};
 use guffbolt::agents::{Agents, Caps, Raise, Seat};
 use guffbolt::tools::Limits;
+use guffbolt::tools::process::ProcessExitKind;
 use guffbolt::tools::process::sessions::SESSIONS_PER_RUN_MAX;
 use tokio_util::sync::CancellationToken;
 
@@ -147,6 +150,14 @@ pub(crate) fn run_state<'run>(
     .with_image_input(provider.accepts_images())
     .with_browser(run.browser)
     .with_limits(limits.tools, limits.max_sessions)
+    .with_process_observer(Arc::new(|daemon, kind| {
+        let exit_kind = match kind {
+            ProcessExitKind::Exited => BackgroundProcessExitKind::Exited,
+            ProcessExitKind::Killed => BackgroundProcessExitKind::Killed,
+            ProcessExitKind::Migrated => BackgroundProcessExitKind::Migrated,
+        };
+        afr_telemetry::record::background_process(daemon, exit_kind);
+    }))
     .with_sizes(limits.sizes)
 }
 

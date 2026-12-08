@@ -59,9 +59,9 @@ async fn late_unacknowledged_reply_revokes_goal_report_and_retains_recovery() ->
         replies,
         reads: AtomicUsize::new(0),
     };
-    let tool = &afr_tools::catalog::EXEC_COMMAND;
+    let tool = &afr_tools::catalog::RUN_COMMAND;
     let script = Script::new([vec![
-        call("inspect", tool.name(), serde_json::json!({"cmd":"true"})),
+        call("inspect", tool.name(), serde_json::json!({"command_line":"true"})),
         ended(false),
     ]]);
     let engine =

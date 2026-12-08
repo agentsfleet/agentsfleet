@@ -22,7 +22,9 @@ use tokio::process::Child;
 use tokio::sync::mpsc;
 use tokio_util::task::AbortOnDropHandle;
 
-use super::{OUTPUT_BACKLOG, Placement, Plan, Spawned, ending_of, feed, leader, pump, tenant};
+use super::{
+    OUTPUT_BACKLOG, Plan, ProcessPlacement, Spawned, ending_of, feed, leader, pump, tenant,
+};
 use af_guest_wire::Stream;
 use af_guest_wire::error::Result;
 
@@ -48,7 +50,7 @@ const END_FLAGS: OpenptFlags = OpenptFlags::RDWR.union(OpenptFlags::NOCTTY);
 /// waited for, its leader is killed and reaped, as a pipe leader is.
 pub(super) fn launch(
     plan: &Plan,
-    placement: &Arc<dyn Placement>,
+    placement: &Arc<dyn ProcessPlacement>,
     input: mpsc::Receiver<Bytes>,
 ) -> Result<Spawned> {
     let (near, far) = open_terminal()?;
@@ -108,7 +110,7 @@ fn far_end(near: &OwnedFd) -> io::Result<OwnedFd> {
 /// the leader of a new session the terminal controls. Every copy of `far`
 /// this process holds is closed on return, or reading the near end would
 /// never see the process finish.
-fn start(plan: &Plan, placement: &Arc<dyn Placement>, far: OwnedFd) -> Result<Child> {
+fn start(plan: &Plan, placement: &Arc<dyn ProcessPlacement>, far: OwnedFd) -> Result<Child> {
     let controlling = far.try_clone()?;
     let mut command = Command::new(&plan.program);
     command

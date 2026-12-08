@@ -123,9 +123,7 @@ impl Harness<'_, '_> {
         &str,
         &str,
     )> {
-        if self.depth != 0
-            || !(self.selection.offers("shell") || self.selection.offers("exec_command"))
-        {
+        if self.depth != 0 || !self.selection.offers("run_command") {
             return None;
         }
         let prepared = self.task.as_ref()?;

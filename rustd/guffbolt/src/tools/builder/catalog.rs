@@ -12,7 +12,7 @@ use crate::tools::memory::{MemoryForget, MemoryList, MemoryRecall, MemoryStoreTo
 use crate::tools::message::Message;
 use crate::tools::notify::NotifyTool;
 use crate::tools::plan::UpdatePlan;
-use crate::tools::process::{ExecCommand, Git, Shell, WriteStdin};
+use crate::tools::process::{Git, ManageProcess, RunCommand};
 use crate::tools::schedule::Schedule;
 use crate::tools::web::{HttpRequest, WebFetch, WebSearch};
 use crate::tools::{ContextTool, Handler, Limits, Typed};
@@ -30,10 +30,9 @@ const fn over(name: &'static str, needs: &'static [Backend]) -> BuiltIn {
 }
 
 /// Every built-in tool, in the order `*` offers them.
-pub(super) const TOOLS: [BuiltIn; 36] = [
-    over("shell", ENV),
-    over("exec_command", SESSIONS),
-    over("write_stdin", SESSIONS),
+pub(super) const TOOLS: [BuiltIn; 35] = [
+    over("run_command", SESSIONS),
+    over("manage_process", SESSIONS),
     over("git", ENV),
     over("file_read", ENV),
     over("file_write", ENV),
@@ -88,15 +87,11 @@ pub(super) fn tool<'run>(given: &Given<'run>, name: &str) -> Option<Box<ContextT
 fn env_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let env = given.env?;
     let limits = given.limits;
-    let (min_yield, max_yield) = (limits.min_yield, limits.max_yield);
     Some(match name {
-        "shell" => boxed(Shell::new(env).with_default_timeout(limits.default_timeout)),
-        "exec_command" => {
-            boxed(ExecCommand::new(env, given.sessions?).with_yields(min_yield, max_yield))
+        "run_command" => {
+            boxed(RunCommand::new(env, given.sessions?).with_max_wait(limits.max_yield))
         }
-        "write_stdin" => {
-            boxed(WriteStdin::new(env, given.sessions?).with_yields(min_yield, max_yield))
-        }
+        "manage_process" => boxed(ManageProcess::new(env, given.sessions?)),
         "git" => {
             boxed(Git::new(env, given.repository).with_default_timeout(limits.default_timeout))
         }

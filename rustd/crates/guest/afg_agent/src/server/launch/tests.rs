@@ -15,7 +15,10 @@ use jsonrpsee_types::error::INTERNAL_ERROR_CODE;
 use tokio::io::AsyncReadExt as _;
 use tokio::sync::mpsc;
 
-use super::{Entry, Inherit, InnerEnvironment, Placement, Plan, feed, launch, leader, pump};
+use super::{
+    Entry, Inherit, InnerEnvironment, Placement, Plan, ProcessPlacement, feed, launch, leader,
+    prepare_process, pump,
+};
 use crate::server::files::Workspace;
 use af_guest_wire::protocol::SpawnParams;
 use af_guest_wire::{Ending, Stream};
@@ -59,14 +62,16 @@ fn plan(root: &Path, argv: &[&str], terminal: bool) -> Plan {
         cwd: None,
         env: Cow::Owned(BTreeMap::new()),
         pty: terminal,
+        daemon: false,
         timeout_ms: None,
     };
     Plan::new(params, &Workspace::open(root).unwrap()).unwrap()
 }
 
 /// A placement that leaves a process where the guest agent runs.
-fn unplaced() -> Arc<dyn Placement> {
-    Arc::new(Inherit)
+fn unplaced() -> Arc<dyn ProcessPlacement> {
+    let base: Arc<dyn Placement> = Arc::new(Inherit);
+    prepare_process(&base, 0, false).unwrap()
 }
 
 #[tokio::test]
@@ -217,6 +222,7 @@ fn a_spawn_names_a_program_and_keeps_the_search_path_its_caller_gave() {
                 .collect(),
         ),
         pty: false,
+        daemon: false,
         timeout_ms: None,
     };
 

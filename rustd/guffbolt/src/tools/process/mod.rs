@@ -1,27 +1,29 @@
 //! The tools that run a process through the environment, none of which
 //! starts one on the host itself.
 //!
-//! `shell` runs one command to its end; `exec_command` starts a process the
-//! model drives across calls and `write_stdin` feeds it. What the three
-//! share lives here and beside them: the shell and the environment every
-//! command starts with, how output and endings read (`output`), a command
-//! run to its end (`oneshot`) and the processes a run keeps open
-//! (`sessions`). `git` runs the environment's git.
+//! `run_command` executes a shell command inline if it finishes within
+//! `wait_ms_before_async`, or auto-backgrounds it into [`Sessions`] and emits
+//! reactive [`ProcessEvent`] notifications; `manage_process` lists, inspects,
+//! feeds input to, or kills background processes. `git` runs the environment's
+//! git.
 
 use crate::tool::ToolOutput;
 use crate::tools::code;
 use crate::tools::env::{EnvError, Spawn};
 
-pub mod exec_session;
 pub mod git;
+pub mod manage_process;
 pub mod oneshot;
 pub mod output;
+pub mod run_command;
 pub mod sessions;
-pub mod shell;
 
-pub use self::exec_session::{ExecCommand, WriteStdin};
 pub use self::git::Git;
-pub use self::shell::Shell;
+pub use self::manage_process::{ManageProcess, ManageProcessArgs, ProcessAction};
+pub use self::run_command::{RunCommand, RunCommandArgs};
+pub use self::sessions::{
+    DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord, Sessions,
+};
 
 /// The shell every command runs under.
 const SHELL_PROGRAM: &str = "/bin/sh";

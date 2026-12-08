@@ -11,7 +11,7 @@ pub use meter::Meter;
 mod recovery;
 mod root_recovery;
 pub(crate) use af_wire::run::FoldRef;
-pub(crate) use root_recovery::RootRecovery;
+pub(crate) use root_recovery::{RootRecovery, StoppedDaemon};
 mod turn_recovery;
 pub use turn_recovery::{TurnRecovery, TurnSnapshot};
 #[cfg(test)]

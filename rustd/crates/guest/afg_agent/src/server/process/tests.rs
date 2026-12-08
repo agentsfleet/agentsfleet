@@ -66,10 +66,11 @@ fn started_placed(
         cwd: None,
         env: Cow::Owned(BTreeMap::new()),
         pty: false,
+        daemon: false,
         timeout_ms,
     };
     let (run, _input) =
-        ProcessRun::start(&Plan::new(params, &workspace).unwrap(), placement).unwrap();
+        ProcessRun::start(1, &Plan::new(params, &workspace).unwrap(), placement).unwrap();
     (run, root)
 }
 
@@ -157,7 +158,7 @@ async fn output_no_one_takes_holds_the_process_until_the_writer_goes() {
     stop.cancel();
     drop(untaken);
     let ended = tokio::time::timeout(PATIENCE, driving).await.unwrap();
-    assert_eq!(ended.unwrap(), 7, "the writer gone, the stop lands");
+    assert_eq!(ended.unwrap().0, 7, "the writer gone, the stop lands");
 }
 
 #[test]
@@ -271,7 +272,8 @@ async fn leftover_output_reaches_a_slow_writer_whole() {
         tokio::time::timeout(PATIENCE, driving)
             .await
             .unwrap()
-            .unwrap(),
+            .unwrap()
+            .0,
         3
     );
 }
@@ -328,7 +330,7 @@ async fn a_process_whose_output_closes_is_not_logged_abandoned() {
     let (run, _root) = started(&[SH, "-c", "exit 0"]);
     let (lines, _written) = mpsc::channel(4);
 
-    let ended = run.drive(4, CancellationToken::new(), lines).await;
+    let (ended, _) = run.drive(4, CancellationToken::new(), lines).await;
 
     assert_eq!(ended, 4);
     assert_eq!(

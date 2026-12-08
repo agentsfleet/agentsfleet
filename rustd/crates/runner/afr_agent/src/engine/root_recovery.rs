@@ -13,6 +13,15 @@ use crate::Result;
 use crate::error::recovery_invalid;
 use crate::harness::shared::CAPS;
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
+#[serde(deny_unknown_fields)]
+pub(crate) struct StoppedDaemon {
+    #[garde(skip)]
+    pub(crate) process_id: u64,
+    #[garde(length(bytes, min = 1, max = 4096))]
+    pub(crate) command_line: String,
+}
+
 #[derive(Default, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
 pub(crate) struct RootRecovery {
@@ -31,6 +40,9 @@ pub(crate) struct RootRecovery {
     #[garde(dive)]
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub(crate) task_source: Option<af_wire::run::TaskSource>,
+    #[garde(dive)]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub(crate) stopped_daemons: Vec<StoppedDaemon>,
 }
 
 impl RootRecovery {
@@ -78,6 +90,9 @@ impl RootRecovery {
             child
                 .state
                 .map_answers(|answer| scrub.text(answer).into_owned());
+        }
+        for daemon in &mut self.stopped_daemons {
+            daemon.command_line = scrub.text(&daemon.command_line).into_owned();
         }
         Ok(())
     }

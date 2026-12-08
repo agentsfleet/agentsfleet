@@ -2,17 +2,15 @@
 //! together: the children ride the root's drive state.
 
 use af_secrets::Scrub;
-use af_wire::{
-    durable_task::DurableTaskContext,
-    run::{EarlierCall, TurnWorkspace},
-};
+use af_wire::{durable_task::DurableTaskContext, run::TurnWorkspace};
 use afr_memory::Loaded;
 use guffbolt::{DriveState, Message, agents::Pause};
 
+use super::recovery_notes::{daemon_stopped_note, finished_note};
 use super::{Ending, Harness, recovery_receipt::Owner};
 use crate::{
     DurableTaskRecovery, RecoverySkip, RecoverySnapshot, RecoveryState, Result, TurnSnapshot,
-    engine::{AgentRun, RootRecovery},
+    engine::{AgentRun, RootRecovery, StoppedDaemon},
     error::recovery_invalid,
 };
 
@@ -59,6 +57,9 @@ pub(super) fn prepare_root<'run>(
         .into_owned();
     let memory = if let Some(saved) = &mut state {
         opening = std::mem::take(&mut saved.messages);
+        let daemons = scrub
+            .text(&daemon_stopped_note(&saved.stopped_daemons))
+            .into_owned();
         // An answer resumes at the asking call: its result is the next message.
         if run.run.event.question_answer().is_none() {
             let moved = run.recovered_durable_task.and_then(|r| r.moved_head.as_deref()).map_or_else(
@@ -66,8 +67,10 @@ pub(super) fn prepare_root<'run>(
                 |c| format!(" The pull request head moved to commit {c}; this run starts on a fresh checkout of that commit and your unpublished edits were not carried."),
             );
             opening.push(Message::User(format!(
-                "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{finished}"
+                "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{daemons}{finished}"
             )));
+        } else if !daemons.is_empty() {
+            opening.push(Message::User(daemons.trim_start().to_owned()));
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
@@ -88,23 +91,6 @@ pub(super) fn prepare_root<'run>(
         state,
         memory,
     })
-}
-
-/// Each call an earlier run of the turn finished, one line apiece: its tool,
-/// what it was called with and what it answered. Empty when there were none.
-pub(super) fn finished_note(calls: &[EarlierCall<'_>]) -> String {
-    use std::fmt::Write as _;
-    if calls.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from(
-        "\n\nAn earlier run of this turn died after finishing these calls; their effects stand, so do not repeat them:",
-    );
-    for call in calls {
-        let args = serde_json::Value::Object(call.arguments.clone());
-        let _written = write!(out, "\n- {} {args} -> {}", call.tool, call.output).is_ok();
-    }
-    out
 }
 
 impl<'run> Harness<'_, 'run> {
@@ -133,6 +119,17 @@ impl<'run> Harness<'_, 'run> {
                 "the child capture permit belongs to another run",
             ));
         }
+        let stopped_daemons = self
+            .shared
+            .run
+            .sessions
+            .running_daemons()
+            .into_iter()
+            .map(|daemon| StoppedDaemon {
+                process_id: daemon.process_id,
+                command_line: daemon.command_line,
+            })
+            .collect();
         let root = RootRecovery {
             messages: self.transcript.messages().to_vec(),
             driver,
@@ -140,6 +137,7 @@ impl<'run> Harness<'_, 'run> {
             pinned: self.context.pinned,
             folds: self.folded_inputs.clone(),
             task_source: self.shared.run.task_source.lock().await.clone(),
+            stopped_daemons,
         };
         // Checked as a restore will check it, so a checkpoint whose children
         // could not come back is skipped rather than saved.

@@ -237,6 +237,7 @@ fn spawn_true() -> SpawnParams<'static> {
         cwd: None,
         env: Cow::Owned(BTreeMap::new()),
         pty: false,
+        daemon: false,
         timeout_ms: None,
     }
 }

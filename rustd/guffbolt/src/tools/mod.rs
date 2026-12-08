@@ -13,9 +13,9 @@
 //!                 ▲
 //!  embedder ──► Context { call_ref, run_id, wake } lent per call
 //!
-//!   env:       shell, git, file_*, apply_patch, image, ls, find, grep
+//!   env:       git, file_*, apply_patch, image, ls, find, grep
 //!   browser:   browser_open, browser, screenshot
-//!   env and sessions: exec_command, write_stdin
+//!   env and sessions: run_command, manage_process
 //!   outbound:  http_request, web_fetch
 //!   memory:    memory_store, memory_recall, memory_list, memory_forget
 //!   scheduler: cron_add, cron_list, cron_update, cron_remove, cron_run,

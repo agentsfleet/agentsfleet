@@ -668,9 +668,9 @@ A backend is what a tool calls to do its work. Each tool takes its backend when 
 
 | Backend | Setter | Tools | Local default |
 |---|---|---|---|
-| `Env` | `with_env` | `shell`, `git`, `file_read`, `file_write`, `file_edit`, `apply_patch`, `image`, `ls`, `find`, `grep` | `LocalEnv`: this host's processes, the files under one directory |
+| `Env` | `with_env` | `git`, `file_read`, `file_write`, `file_edit`, `apply_patch`, `image`, `ls`, `find`, `grep` | `LocalEnv`: this host's processes, the files under one directory |
 | `Browser` | `with_browser` | `browser_open`, `browser`, `screenshot` | The embedder's browser for the run |
-| `Env` and `Sessions` | `with_env`, `with_sessions` | `exec_command`, `write_stdin` | `Sessions`: the processes a run keeps open |
+| `Env` and `Sessions` | `with_env`, `with_sessions` | `run_command`, `manage_process` | `Sessions`: the background processes a run keeps open |
 | `SearchBackend` | `with_search` | `web_search` and policy-routed reads for `web_fetch` | Supplied by the embedder |
 | `Outbound` | `with_outbound` | `http_request`, `web_fetch`, MCP servers over HTTP | `LocalOutbound`: HTTPS only, to the public hosts an `Allowlist` names |
 | `MemoryStore` | `with_memory` | `memory_store`, `memory_recall`, `memory_list`, `memory_forget` | `LocalMemory`: one process's map |
@@ -688,7 +688,7 @@ The builder's other knobs:
 |---|---|
 | `with_repository(dir)` | the directory `git` runs in |
 | `with_image_input(bool)` | whether the model's wire takes the picture `image` reads |
-| `with_limits(Limits)` | the tools' bounds, such as `file_read`'s default of 2,000 lines and `shell`'s default 10-second timeout |
+| `with_limits(Limits)` | the tools' bounds, such as `file_read`'s default of 2,000 lines and `git`'s default 10-second timeout |
 | `with_tool(tool)` | a tool of your own, offered when the config names it, ahead of a built-in of the same name |
 
 `Local` holds a local environment, sessions, network and memory, and `Local::builder` starts a builder over them.
@@ -732,7 +732,7 @@ Four tools read and change files under the `Env`'s root, and every path is relat
 
 ```rust
 use guffbolt::tools::env::LocalEnv;
-use guffbolt::tools::{Context, ToolsConfig, code};
+use guffbolt::tools::{Context, Sessions, ToolsConfig, code};
 use guffbolt::{CallRef, Tools};
 use serde_json::json;
 
@@ -742,7 +742,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let root = std::env::temp_dir().join(format!("guffbolt-files-{}", std::process::id()));
     std::fs::create_dir_all(&root)?;
     let env = LocalEnv::new(&root)?;
-    let tools = Tools::builder().with_env(&env).build(&ToolsConfig::coding())?;
+    let sessions = Sessions::default();
+    let tools = Tools::builder()
+        .with_env(&env)
+        .with_sessions(&sessions)
+        .build(&ToolsConfig::coding())?;
     let at = CallRef { step: 1, index: 0, call_id: "call-1".to_owned() };
     let cx = Context { call_ref: &at, run_id: "run-1", wake: None };
 
@@ -772,11 +776,11 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 `file_edit` and an `apply_patch` update refuse a file that is not text or does not fit one read. A successful write, edit or patch ends its answer with `Lines changed:` and each file's `+added -removed`.
 
-Two sets come named, and both run over the environment alone, so a builder given `with_env` builds either whole:
+Two sets come named: `ToolsConfig::read_only()` needs only `with_env`, while `ToolsConfig::coding()` also takes `with_sessions`:
 
 | Set | Tools |
 |---|---|
-| `ToolsConfig::coding()` | `file_read`, `file_write`, `file_edit`, `apply_patch`, `shell`, `ls`, `find`, `grep` |
+| `ToolsConfig::coding()` | `file_read`, `file_write`, `file_edit`, `apply_patch`, `run_command`, `manage_process`, `ls`, `find`, `grep` |
 | `ToolsConfig::read_only()` | `file_read`, `ls`, `find`, `grep`; it changes nothing |
 
 ### Built-in tools in a loop
@@ -1005,7 +1009,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
 
 On a Unix host each command leads its own process group. A stop, a timeout, or a runtime that shuts down kills the whole group. A spawn that asks for a terminal runs on a pseudo-terminal.
 
-`exec_command` and `write_stdin` keep a process open across calls in the run's `Sessions`. Close them with `Sessions::close_all` when the run ends.
+`run_command` and `manage_process` keep auto-backgrounded processes open across calls in the run's `Sessions`, pushing reactive `ProcessEvent` notifications on stall or exit. Close them with `Sessions::close_all` when the run ends.
 
 ### Outbound
 

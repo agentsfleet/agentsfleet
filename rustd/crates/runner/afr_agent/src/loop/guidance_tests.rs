@@ -99,7 +99,7 @@ async fn a_child_given_fewer_tools_is_told_about_fewer() {
         vec![call(
             "spawn",
             SPAWN_AGENT,
-            json!({"message":task, "tools":["shell"], "fork_turns":"none"}),
+            json!({"message":task, "tools":["run_command"], "fork_turns":"none"}),
         )],
         vec![call("wait", WAIT_AGENT, json!({"target":1}))],
         vec![say("finished")],
@@ -109,7 +109,7 @@ async fn a_child_given_fewer_tools_is_told_about_fewer() {
         &[
             SPAWN_AGENT,
             WAIT_AGENT,
-            "shell",
+            "run_command",
             "memory_store",
             "task_start",
         ],
@@ -131,7 +131,8 @@ async fn a_child_given_fewer_tools_is_told_about_fewer() {
     .await;
     let sent = script.sent();
     let (child, root): (Vec<_>, Vec<_>) =
-        sent.iter().partition(|request| request.tools == ["shell"]);
+        sent.iter()
+            .partition(|request| request.tools == ["run_command"]);
     assert_eq!(child.len(), 1);
     assert_eq!(root.len(), 3);
     assert!(root.iter().all(|request| matches!(

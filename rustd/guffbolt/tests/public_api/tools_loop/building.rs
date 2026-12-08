@@ -7,9 +7,9 @@ use super::*;
 #[test]
 fn a_missing_backend_refuses_at_build() {
     let cases = [
-        ("shell", Backend::Env),
+        ("git", Backend::Env),
         ("file_read", Backend::Env),
-        ("exec_command", Backend::Env),
+        ("run_command", Backend::Env),
         ("http_request", Backend::Outbound),
         ("web_fetch", Backend::Outbound),
         ("web_search", Backend::Search),
@@ -42,7 +42,7 @@ fn a_missing_backend_refuses_at_build() {
 fn a_missing_backend_names_the_tool_and_backend_in_words() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let env = LocalEnv::new(directory.path()).expect("the directory exists");
-    let config = ToolsConfig::new(["shell", "exec_command"]).expect("two names");
+    let config = ToolsConfig::new(["git", "run_command"]).expect("two names");
 
     let missing = Tools::builder()
         .with_env(&env)
@@ -51,11 +51,11 @@ fn a_missing_backend_names_the_tool_and_backend_in_words() {
 
     assert_eq!(
         (missing.tool(), missing.backend()),
-        ("exec_command", Backend::Sessions)
+        ("run_command", Backend::Sessions)
     );
     assert_eq!(
         missing.to_string(),
-        "exec_command needs a sessions backend, and the builder was given none"
+        "run_command needs a sessions backend, and the builder was given none"
     );
     assert_eq!(Backend::Sessions.to_string(), "sessions");
     let config = ToolsConfig::new(["web_search"]).expect("a tool name");
@@ -84,14 +84,14 @@ fn a_pattern_offers_only_what_the_builder_can_build() {
         .with_scheduler(&scheduler)
         .with_channel(&channel)
         .with_sessions(&sessions)
-        .build(&ToolsConfig::new(["schedule*", "message", "write_*"]).expect("three entries"))
+        .build(&ToolsConfig::new(["schedule*", "message", "manage_*"]).expect("three entries"))
         .expect("built");
 
     assert_eq!(none.names().count(), 0);
     assert_eq!(
         given.names().collect::<Vec<_>>(),
         ["schedule", "message"],
-        "write_stdin needs an env too, so the pattern passes over it"
+        "manage_process needs an env too, so the pattern passes over it"
     );
 }
 
@@ -131,7 +131,7 @@ fn a_config_entry_that_is_no_name_or_pattern_is_refused() {
     let refused: Vec<String> = ["", "memory_**", "*_*"]
         .iter()
         .map(|entry| {
-            ToolsConfig::new(["shell", entry])
+            ToolsConfig::new(["git", entry])
                 .expect_err("not an entry")
                 .entry()
                 .to_owned()
@@ -149,12 +149,12 @@ fn a_config_entry_that_is_no_name_or_pattern_is_refused() {
 
 #[test]
 fn built_in_names_each_tool_the_builder_builds_and_what_it_needs() {
-    let shell = built_in("shell").expect("shell is built in");
-    let exec = built_in("exec_command").expect("exec_command is built in");
+    let git = built_in("git").expect("git is built in");
+    let run_cmd = built_in("run_command").expect("run_command is built in");
     let clock = built_in("current_time").expect("current_time is built in");
 
-    assert_eq!((shell.name, shell.needs), ("shell", &[Backend::Env][..]));
-    assert_eq!(exec.needs, [Backend::Env, Backend::Sessions]);
+    assert_eq!((git.name, git.needs), ("git", &[Backend::Env][..]));
+    assert_eq!(run_cmd.needs, [Backend::Env, Backend::Sessions]);
     assert!(clock.needs.is_empty(), "{clock:?}");
     assert_eq!(built_in("teleport"), None);
     assert_eq!(built_in(""), None);

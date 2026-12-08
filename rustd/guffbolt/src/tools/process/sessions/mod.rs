@@ -1,0 +1,332 @@
+//! Background process registry, bounded host-side output tails, and reactive
+//! [`ProcessEvent`] notifications for a run.
+
+mod book;
+mod lifecycle;
+mod tail;
+mod types;
+mod watcher;
+
+use std::collections::VecDeque;
+use std::fmt;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
+
+use tokio::sync::Notify;
+
+pub use self::types::{
+    DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord,
+};
+use self::book::{
+    AbortGuard, Book, LiveState, ProcessLifecycle, SessionEntry, StopIntent, render_tail,
+    snapshot_finished, snapshot_open,
+};
+use self::tail::TailBuffer;
+use self::watcher::{WatchTarget, spawn_watcher};
+use crate::tools::env::{Env, Process, ProcessId};
+use crate::tools::process::saturating_millis;
+
+/// Maximum concurrent open background processes per run unless overridden.
+pub const SESSIONS_PER_RUN_MAX: usize = 64;
+/// Most recently used open processes protected from capacity pruning.
+pub const SESSIONS_PROTECTED: usize = 8;
+/// Event emitted when a background process opens.
+pub const EVENT_STARTED: &str = "exec_session_started";
+/// Event emitted when a background process leaves the open table.
+pub const EVENT_COMPLETED: &str = "exec_session_completed";
+/// Event emitted when killing a session is refused by the environment.
+pub const EVENT_KILL_REFUSED: &str = "exec_session_kill_refused";
+
+/// The background processes a run keeps open across calls.
+pub struct Sessions {
+    book: Arc<Mutex<Book>>,
+    max: usize,
+    events: Arc<Mutex<VecDeque<ProcessEvent>>>,
+    event_notify: Arc<Notify>,
+    observer: Option<ProcessExitObserver>,
+}
+
+impl fmt::Debug for Sessions {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Sessions")
+            .field("max", &self.max)
+            .finish_non_exhaustive()
+    }
+}
+
+impl Default for Sessions {
+    fn default() -> Self {
+        Self::new(SESSIONS_PER_RUN_MAX)
+    }
+}
+
+/// Held reservation slot until its process is registered or dropped.
+#[derive(Debug)]
+pub struct Slot<'a>(Option<&'a Sessions>);
+
+impl Drop for Slot<'_> {
+    fn drop(&mut self) {
+        if let Some(sessions) = self.0.take() {
+            let mut book = sessions.lock_book();
+            book.reserved = book.reserved.saturating_sub(1);
+        }
+    }
+}
+
+impl Sessions {
+    /// Creates a registry holding at most `max` concurrent open processes.
+    #[must_use]
+    pub fn new(max: usize) -> Self {
+        Self {
+            book: Arc::default(),
+            max,
+            events: Arc::default(),
+            event_notify: Arc::new(Notify::new()),
+            observer: None,
+        }
+    }
+
+    /// Installs an observer notified once per backgrounded process termination.
+    #[must_use]
+    pub fn with_exit_observer(mut self, observer: ProcessExitObserver) -> Self {
+        self.observer = Some(observer);
+        self
+    }
+
+    /// True when no slot is reserved and zero non-daemon processes are open.
+    /// Running `daemon = true` processes allow mid-run boundary checkpoints.
+    #[must_use]
+    pub fn is_quiescent(&self) -> bool {
+        let book = self.lock_book();
+        book.reserved == 0 && book.open.values().all(|entry| entry.daemon)
+    }
+
+    /// True when at least one non-daemon background process is currently live.
+    #[must_use]
+    pub fn has_active_ephemeral(&self) -> bool {
+        let book = self.lock_book();
+        book.open.values().any(|entry| !entry.daemon)
+    }
+
+    /// Lists running `daemon = true` processes so checkpoints record them.
+    #[must_use]
+    pub fn running_daemons(&self) -> Vec<DaemonRecord> {
+        let book = self.lock_book();
+        book.open
+            .iter()
+            .filter(|(_id, entry)| entry.daemon)
+            .map(|(id, entry)| DaemonRecord {
+                process_id: id.get(),
+                command_line: entry.command_line.clone(),
+            })
+            .collect()
+    }
+
+    /// Drains all queued [`ProcessEvent`] notifications without blocking.
+    #[must_use]
+    pub fn drain_events(&self) -> Vec<ProcessEvent> {
+        let mut queue = self.events.lock().unwrap_or_else(PoisonError::into_inner);
+        queue.drain(..).collect()
+    }
+
+    /// Waits cancel-safely until the next [`ProcessEvent`] arrives.
+    pub async fn next_event(&self) -> ProcessEvent {
+        loop {
+            let notified = self.event_notify.notified();
+            let event = self
+                .events
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .pop_front();
+            if let Some(event) = event {
+                return event;
+            }
+            notified.await;
+        }
+    }
+
+    /// Reserves capacity for one process, pruning an older unprotected one if full.
+    pub async fn make_room(&self, env: &dyn Env) -> Slot<'_> {
+        let pruned = {
+            let mut book = self.lock_book();
+            book.reserved += 1;
+            let full = book.open.len() + book.reserved > self.max;
+            full.then(|| book.prune_candidate()).flatten()
+        };
+        let slot = Slot(Some(self));
+        if let Some((id, entry)) = pruned {
+            self.terminate_entry(env, id, entry, false).await;
+        }
+        slot
+    }
+
+    /// Registers a freshly spawned process before its inline wait begins so
+    /// cancellation mid-wait still cleans it up via [`Sessions::close_all`].
+    pub fn register_starting(
+        &self,
+        mut slot: Slot<'_>,
+        id: ProcessId,
+        command_line: &str,
+        daemon: bool,
+        edge_bytes: usize,
+    ) {
+        let mut book = self.lock_book();
+        slot.0 = None;
+        book.reserved = book.reserved.saturating_sub(1);
+        let used = book.used();
+        let state = Arc::new(Mutex::new(LiveState {
+            tail: TailBuffer::new(edge_bytes),
+            lifecycle: ProcessLifecycle::Running {
+                stop: StopIntent::None,
+            },
+            status_polls_since_event: 0,
+        }));
+        book.open.insert(
+            id,
+            SessionEntry {
+                command_line: command_line.to_owned(),
+                daemon,
+                used,
+                started_at: Instant::now(),
+                backgrounded: false,
+                state,
+                exit_done: Arc::new(Notify::new()),
+                watcher: None,
+            },
+        );
+    }
+
+    /// Removes a process that finished inline before auto-backgrounding.
+    pub fn finish_inline(&self, id: ProcessId) {
+        self.lock_book().open.remove(&id);
+    }
+
+    /// Promotes a still-running process into a tracked background session with
+    /// a dedicated host-side event reader and bounded output tail.
+    pub fn promote_background(
+        &self,
+        id: ProcessId,
+        process: Process,
+        initial_output: &[u8],
+        notification_timeout: Option<Duration>,
+    ) {
+        let session_id = id.get();
+        tracing::debug!(session_id, event = EVENT_STARTED);
+        let mut book = self.lock_book();
+        let Some(entry) = book.open.get_mut(&id) else {
+            return;
+        };
+        entry.backgrounded = true;
+        if !initial_output.is_empty() {
+            entry
+                .state
+                .lock()
+                .unwrap_or_else(PoisonError::into_inner)
+                .tail
+                .push(initial_output);
+        }
+        let target = WatchTarget {
+            id,
+            command_line: entry.command_line.clone(),
+            daemon: entry.daemon,
+            started_at: entry.started_at,
+            state: Arc::clone(&entry.state),
+            exit_done: Arc::clone(&entry.exit_done),
+            book: Arc::clone(&self.book),
+            events: Arc::clone(&self.events),
+            event_notify: Arc::clone(&self.event_notify),
+            observer: self.observer.clone(),
+        };
+        entry.watcher = Some(AbortGuard(spawn_watcher(
+            target,
+            process,
+            notification_timeout,
+        )));
+    }
+
+    /// Lists all backgrounded open and recently finished processes in ID order.
+    #[must_use]
+    pub fn list(&self) -> Vec<ProcessRecord> {
+        let book = self.lock_book();
+        let mut out: Vec<ProcessRecord> = book
+            .open
+            .iter()
+            .filter(|(_id, entry)| entry.backgrounded)
+            .map(|(id, entry)| snapshot_open(*id, entry, 0))
+            .chain(
+                book.finished
+                    .iter()
+                    .map(|(id, entry)| snapshot_finished(*id, entry, 0)),
+            )
+            .collect();
+        out.sort_unstable_by_key(|record| record.process_id);
+        out
+    }
+
+    /// Returns status and bounded output tail for one process, incrementing its
+    /// consecutive-poll counter when still running.
+    #[must_use]
+    pub fn status(&self, id: ProcessId, max_tail_bytes: usize) -> Option<ProcessRecord> {
+        let mut book = self.lock_book();
+        let used = book.used();
+        if let Some(entry) = book.open.get_mut(&id) {
+            entry.used = used;
+            let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+            let running = guard.lifecycle.is_running();
+            if running {
+                guard.status_polls_since_event = guard.status_polls_since_event.saturating_add(1);
+            }
+            let polls = guard.status_polls_since_event;
+            let output_tail = render_tail(&guard.tail, max_tail_bytes);
+            return Some(ProcessRecord {
+                process_id: id,
+                command_line: entry.command_line.clone(),
+                daemon: entry.daemon,
+                running,
+                elapsed_ms: saturating_millis(entry.started_at.elapsed()),
+                exit_code: guard.lifecycle.exit_code(),
+                exit_kind: guard.lifecycle.exit_kind(),
+                output_tail,
+                status_polls_since_event: polls,
+            });
+        }
+        book.finished
+            .get(&id)
+            .map(|entry| snapshot_finished(id, entry, max_tail_bytes))
+    }
+
+    /// Returns `Some(true)` if `id` is running, `Some(false)` if exited, or `None` if unknown.
+    #[must_use]
+    pub fn is_running(&self, id: ProcessId) -> Option<bool> {
+        let book = self.lock_book();
+        if let Some(entry) = book.open.get(&id) {
+            return Some(
+                entry
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .lifecycle
+                    .is_running(),
+            );
+        }
+        book.finished.contains_key(&id).then_some(false)
+    }
+
+    /// Marks `id` as explicitly killed before calling `env.kill(id)`.
+    pub fn mark_kill_requested(&self, id: ProcessId) -> Option<Arc<Notify>> {
+        let mut book = self.lock_book();
+        let used = book.used();
+        let entry = book.open.get_mut(&id)?;
+        entry.used = used;
+        let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let ProcessLifecycle::Running { stop } = &mut guard.lifecycle {
+            *stop = StopIntent::Kill;
+        }
+        drop(guard);
+        Some(Arc::clone(&entry.exit_done))
+    }
+
+    fn lock_book(&self) -> MutexGuard<'_, Book> {
+        self.book.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}

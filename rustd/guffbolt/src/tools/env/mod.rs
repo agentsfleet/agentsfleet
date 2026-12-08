@@ -2,10 +2,9 @@
 //! commands and files live on.
 //!
 //! ```text
-//!  shell ─┐                         ┌─► LocalEnv: this host's processes and files
-//!  exec_command, write_stdin ─┼─► Env ─┤
-//!  file_*, apply_patch, ls ──┤         └─► an embedder's sandbox, such as a
-//!  find, grep: one search ──┘              microVM's guest agent over a socket
+//!  run_command, manage_process ─┼─► Env ─┤ LocalEnv: this host's processes and files
+//!  file_*, apply_patch, ls ─────┤         └─► an embedder's sandbox, such as a
+//!  find, grep: one search ──────┘             microVM's guest agent over a socket
 //! ```
 //!
 //! A tool never starts a process or opens a file itself: it asks its

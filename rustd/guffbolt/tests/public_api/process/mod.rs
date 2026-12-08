@@ -1,5 +1,5 @@
 //! The process tools and the environment they run in, through the public
-//! API: `shell`, `git`, `exec_command` and `write_stdin` built with
+//! API: `run_command`, `manage_process`, and `git` built with
 //! `Tools::builder()`, the run's `Sessions`, `LocalEnv` on this host, and the
 //! event pipe an environment feeds.
 //!
@@ -193,8 +193,7 @@ fn tools<'r>(
         Some(repository) => builder.with_repository(repository),
         None => builder,
     };
-    let config =
-        ToolsConfig::new(["shell", "git", "exec_command", "write_stdin"]).expect("four names");
+    let config = ToolsConfig::new(["run_command", "manage_process", "git"]).expect("three names");
     builder
         .build(&config)
         .expect("the env and sessions are given")
@@ -222,8 +221,7 @@ fn local() -> (tempfile::TempDir, LocalEnv) {
     (directory, env)
 }
 
-/// What the model reads of a process that ended as `ending`, after `text`.
-const EXITED_0: &str = "Process exited with code 0";
+/// What the model reads of a process that ended abnormally.
 const INTERRUPTED: &str = "Process interrupted before its ending arrived";
 const ABANDONED: &str =
     "... the process ended with its output still open; what was written after is not shown ...";

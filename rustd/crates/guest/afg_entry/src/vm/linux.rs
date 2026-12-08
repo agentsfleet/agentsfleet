@@ -39,19 +39,17 @@ use std::ffi::CString;
 use std::fs::{self, DirBuilder, Permissions};
 use std::io;
 use std::os::unix::fs::{DirBuilderExt as _, PermissionsExt as _, symlink};
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::sync::Arc;
 
-use af_cgroup::{
-    CGROUP_PROCS, CGROUP_ROOT, Freezer, MEMORY_EVENTS, PIDS_EVENTS, PIDS_MAX, SUBTREE_CONTROL,
-    TENANT_LEAF,
-};
+use af_cgroup::{CGROUP_PROCS, CGROUP_ROOT};
 use af_guest_wire::{AGENT_PORT, GUEST_USER, GuestEntry, WORKSPACE_ROOT};
-use afg_agent::{InnerEnvironment, Tenant};
+use afg_agent::InnerEnvironment;
 use rustix::fs::{Gid, Uid};
 use rustix::mount::{MountFlags, MountPropagationFlags, mount, mount_bind, mount_change};
 use tokio_vsock::{VMADDR_CID_ANY, VsockAddr, VsockListener};
 
+use super::cgroup::{leaf, tenant};
 use super::tracker::tracker;
 use super::{host_connection, loopback, run};
 use crate::confine::{DEV_SHM, Namespaced};
@@ -99,11 +97,6 @@ const OVERCOMMIT_MEMORY: &str = "/proc/sys/vm/overcommit_memory";
 /// ended by the out-of-memory killer as it fills it, which is what the
 /// tenant leaf counts and a run reports as out of memory.
 const ALWAYS: &str = "1";
-/// The controllers the tenant leaf needs: memory, for its `oom_kill` count,
-/// and pids, for its process cap. The guest's root cgroup may hold the
-/// guest agent beside it, as the root is exempt from cgroup v2's rule that an
-/// inner node holds no process.
-const TENANT_CONTROLLERS: &str = "+memory +pids";
 
 /// Mounts the guest's file systems, starts the guest agent in a process of its
 /// own and reaps every orphan until it ends, then powers the guest off.
@@ -281,36 +274,6 @@ fn reap_until(agent: libc::pid_t) {
             return;
         }
     }
-}
-
-/// Makes the tenant leaf under the cgroup v2 mount `root`, its memory
-/// counted and its processes capped at `pids_max`, and answers it.
-fn leaf(root: &Path, pids_max: u32) -> Result<PathBuf> {
-    fs::write(root.join(SUBTREE_CONTROL), TENANT_CONTROLLERS)?;
-    let leaf = root.join(TENANT_LEAF);
-    fs::create_dir(&leaf)?;
-    fs::write(leaf.join(PIDS_MAX), pids_max.to_string())?;
-    Ok(leaf)
-}
-
-/// The tenant leaf `leaf`, its three files and its freezer's two opened
-/// while the guest agent still acts on files as user 0: the kernel checks each
-/// move into it against these open-time credentials, and each freeze file's
-/// access at its open.
-fn tenant(leaf: &Path) -> Result<Tenant> {
-    let procs = fs::OpenOptions::new()
-        .read(true)
-        .write(true)
-        .open(leaf.join(CGROUP_PROCS))?;
-    let events = fs::File::open(leaf.join(MEMORY_EVENTS))?;
-    let pids_events = fs::File::open(leaf.join(PIDS_EVENTS))?;
-    let freezer = Freezer::opened(leaf)?;
-    Ok(Tenant::new(
-        procs.into(),
-        events.into(),
-        pids_events.into(),
-        freezer,
-    )?)
 }
 
 /// The guest agent: outside the inner environment it builds before any thread

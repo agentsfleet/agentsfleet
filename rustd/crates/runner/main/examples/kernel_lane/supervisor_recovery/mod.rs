@@ -102,7 +102,7 @@ fn exercise(lane: &Lane, mode: Mode) -> Result<(), Failed> {
     let observed = crate::supervisor::run(
         lane,
         Case {
-            calls: vec![call("progress", "shell", json!({"command":command}))],
+            calls: vec![call("progress", "run_command", json!({"command_line": command}))],
             repository: mode != Mode::Api,
             recovery: Some(mode),
             ..Case::default()

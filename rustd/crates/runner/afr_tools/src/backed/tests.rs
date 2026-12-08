@@ -19,10 +19,10 @@ fn a_run_builds_only_the_backed_tools_its_policy_names() {
     let backends = Backends::new(&run, &slot, None);
 
     let tools = backends
-        .tools(&["memory_recall", "shell", "notify", "web_search", "teleport"])
+        .tools(&["memory_recall", "run_command", "notify", "web_search", "teleport"])
         .expect("every backend is given");
 
-    for built in ["memory_recall", "shell", "notify", "web_search"] {
+    for built in ["memory_recall", "run_command", "notify", "web_search"] {
         assert!(tools.tool(built).is_some(), "{built} is built by the run");
     }
     for hosted_elsewhere in ["teleport", "memory_store"] {
@@ -130,11 +130,11 @@ fn the_debug_view_names_the_built_tools() {
     let backends = Backends::new(&run, &slot, None);
 
     let tools = backends
-        .tools(&["memory_recall", "shell"])
+        .tools(&["memory_recall", "run_command"])
         .expect("every backend is given");
 
     assert_eq!(
         format!("{tools:?}"),
-        r#"RunTools { tools: ["memory_recall", "shell"] }"#
+        r#"RunTools { tools: ["memory_recall", "run_command"] }"#
     );
 }

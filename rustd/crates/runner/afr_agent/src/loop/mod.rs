@@ -265,6 +265,7 @@ mod message_images;
 mod observe;
 mod publication;
 mod recovery_boundary;
+mod recovery_notes;
 mod recovery_receipt;
 pub(crate) mod shared;
 mod summary;

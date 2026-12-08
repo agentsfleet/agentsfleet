@@ -2,8 +2,8 @@
 //! holds, through `guffbolt`'s one builder.
 //!
 //! ```text
-//!  Run ─┬─ guest agent source ─► LazySandboxEnv ─► with_env ─┬► shell, files, git, browser
-//!       ├─ sessions ─────────────────────────► with_sessions ┴► exec_command, write_stdin
+//!  Run ─┬─ guest agent source ─► LazySandboxEnv ─► with_env ─┬► files, git, browser
+//!       ├─ sessions ─────────────────────────► with_sessions ┴► run_command, manage_process
 //!       ├─ guard, transport ─► Egressed ──────► with_outbound ─► http_request, web_fetch
 //!       ├─ memory ────────────────────────────► with_memory ───► memory_*
 //!       ├─ verbs, guard ─► Fenced ────────────► with_scheduler ─► cron_*, schedule

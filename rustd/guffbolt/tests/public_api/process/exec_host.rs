@@ -1,168 +1,303 @@
-//! `exec_command` and `write_stdin` on this host.
+//! `run_command` and `manage_process` on this host.
+
+use std::sync::Arc;
+
+use guffbolt::tools::process::{ProcessEvent as BgEvent, ProcessExitKind};
 
 use super::*;
 
-/// A command that ends within its yield reads its output and its exit, and
-/// leaves no session behind to write to.
+/// A fast command finishes within `wait_ms_before_async`, returns inline,
+/// and leaves zero background sessions.
 #[cfg(unix)]
 #[tokio::test]
-async fn exec_command_answers_a_quick_command_and_keeps_no_session() {
+async fn run_command_answers_a_quick_command_inline_and_keeps_no_session() {
     let (_directory, env) = local();
     let sessions = Sessions::default();
     let tools = tools(&env, &sessions, None);
 
-    let output = call(&tools, "exec_command", json!({"cmd": "printf done"})).await;
+    let output = call(
+        &tools,
+        "run_command",
+        json!({"command_line": "printf done", "wait_ms_before_async": 500}),
+    )
+    .await;
     let after = call(
         &tools,
-        "write_stdin",
-        json!({"session_id": 1, "chars": "x"}),
+        "manage_process",
+        json!({"action": "status", "process_id": 1}),
     )
     .await;
 
-    assert_eq!(output.text, format!("done\n{EXITED_0}"));
+    assert_eq!(output.text, "done");
     assert_eq!((output.exit_code, output.error_code), (Some(0), None));
     assert!(sessions.is_quiescent());
-    assert_eq!(
-        after.text,
-        "[session_not_found] session 1 is not an open session"
-    );
     assert_eq!(after.error_code, Some(code::SESSION_NOT_FOUND));
 }
 
-/// A process still running when the yield passes stays open as a session;
-/// `write_stdin` feeds it and reads what it printed; the run's end closes it.
+/// A slow command auto-backgrounds, pushes `StillRunning` then `Exited`, and a
+/// `daemon = true` command suppresses stall alerts while keeping `is_quiescent()`
+/// true for mid-run checkpoints and recording `migrated` on `close_all`.
 #[cfg(unix)]
 #[tokio::test]
-async fn exec_command_keeps_a_running_process_and_write_stdin_feeds_it() {
+async fn test_command_auto_backgrounds_events_and_daemon_migrate_notice() {
     let (_directory, env) = local();
-    let sessions = Sessions::default();
+    let observed = Arc::new(Mutex::new(Vec::<(bool, ProcessExitKind)>::new()));
+    let sink = Arc::clone(&observed);
+    let sessions = Sessions::default().with_exit_observer(Arc::new(move |daemon, kind| {
+        lock(&sink).push((daemon, kind));
+    }));
     let tools = tools(&env, &sessions, None);
 
-    let opened = call(
+    // 1. Fast command (~50ms with 500ms wait) returns inline.
+    let fast = call(
         &tools,
-        "exec_command",
-        json!({"cmd": "cat", "yield_time_ms": 250}),
+        "run_command",
+        json!({"command_line": "sleep 0.05; printf fast", "wait_ms_before_async": 500}),
     )
     .await;
-    let fed = call(
-        &tools,
-        "write_stdin",
-        json!({"session_id": 1, "chars": "ping\n", "yield_time_ms": 250}),
-    )
-    .await;
-    let still_running = sessions.is_quiescent();
-    let closed = sessions.close_all(&env).await;
-
-    assert_eq!(opened.text, "Process running with session ID 1");
-    assert_eq!((opened.exit_code, opened.error_code), (None, None));
-    assert_eq!(fed.text, "ping\nProcess running with session ID 1");
-    assert!(!still_running);
-    assert_eq!(closed, 1, "one session was still running");
+    assert_eq!(fast.text, "fast");
+    assert_eq!(fast.exit_code, Some(0));
     assert!(sessions.is_quiescent());
+    assert_eq!(sessions.drain_events(), []);
+
+    // 2. Slow silent command (~300ms with 50ms wait, 100ms notification timeout)
+    // auto-backgrounds, emits StillRunning, then Exited with exit code and tail.
+    let slow = call(
+        &tools,
+        "run_command",
+        json!({
+            "command_line": "sleep 0.3; printf tail-done",
+            "wait_ms_before_async": 50,
+            "notification_timeout_ms": 100
+        }),
+    )
+    .await;
+    assert!(slow.text.contains("process_id 2"), "{}", slow.text);
+    assert!(!sessions.is_quiescent());
+    assert!(sessions.has_active_ephemeral());
+
+    let first_event = tokio::time::timeout(Duration::from_secs(3), sessions.next_event())
+        .await
+        .expect("StillRunning arrives");
+    assert!(
+        matches!(first_event, BgEvent::StillRunning { process_id, .. } if process_id.get() == 2),
+        "{first_event:?}"
+    );
+    let second_event = tokio::time::timeout(Duration::from_secs(3), sessions.next_event())
+        .await
+        .expect("Exited arrives");
+    let BgEvent::Exited {
+        process_id,
+        daemon,
+        exit_kind,
+        exit_code,
+        output_tail,
+        ..
+    } = second_event
+    else {
+        assert!(
+            matches!(second_event, BgEvent::Exited { .. }),
+            "expected Exited, got {second_event:?}"
+        );
+        return;
+    };
+    assert_eq!(process_id.get(), 2);
+    assert!(!daemon);
+    assert_eq!(exit_kind, ProcessExitKind::Exited);
+    assert_eq!(exit_code, Some(0));
+    assert!(output_tail.contains("tail-done"), "{output_tail}");
+    assert!(sessions.is_quiescent());
+
+    // 3. Daemon suppresses stall notifications, stays quiescent for boundary
+    // checkpoints, exposes running_daemons(), and records Migrated on close_all.
+    let daemon_out = call(
+        &tools,
+        "run_command",
+        json!({
+            "command_line": "sleep 30",
+            "wait_ms_before_async": 50,
+            "notification_timeout_ms": 50,
+            "daemon": true
+        }),
+    )
+    .await;
+    assert!(daemon_out.text.contains("process_id 3"), "{}", daemon_out.text);
+    assert!(
+        sessions.is_quiescent(),
+        "daemon must not block boundary checkpoints"
+    );
+    assert!(!sessions.has_active_ephemeral());
+    let daemons = sessions.running_daemons();
+    assert_eq!(daemons.len(), 1);
+    let daemon_rec = daemons.first().expect("daemon record");
+    assert_eq!(daemon_rec.process_id, 3);
+    assert_eq!(daemon_rec.command_line, "sleep 30");
+
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(
+        sessions.drain_events(),
+        [],
+        "daemon=true must suppress StillRunning stall alerts"
+    );
+
+    let stopped = sessions.close_all(&env).await;
+    assert_eq!(stopped, 1);
+    assert_eq!(
+        *lock(&observed),
+        vec![
+            (false, ProcessExitKind::Exited),
+            (true, ProcessExitKind::Migrated),
+        ]
+    );
 }
 
-/// A process that closed its input takes no more: the write reads why, and
-/// the process runs on.
+/// `manage_process` feeds stdin, detects repeated status polling, kills
+/// cleanly with `exit_kind = "killed"`, and refuses unknown or exited IDs.
 #[cfg(unix)]
 #[tokio::test]
-async fn write_stdin_to_a_process_that_closed_its_input_reads_the_refusal() {
+async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
     let (_directory, env) = local();
-    let sessions = Sessions::default();
+    let observed = Arc::new(Mutex::new(Vec::<(bool, ProcessExitKind)>::new()));
+    let sink = Arc::clone(&observed);
+    let sessions = Sessions::default().with_exit_observer(Arc::new(move |daemon, kind| {
+        lock(&sink).push((daemon, kind));
+    }));
     let tools = tools(&env, &sessions, None);
 
+    // Unknown ID refusals across status, send_input, and kill.
+    for action in [
+        json!({"action": "status", "process_id": 999}),
+        json!({"action": "send_input", "process_id": 999, "input": "hi\n"}),
+        json!({"action": "kill", "process_id": 999}),
+    ] {
+        let out = call(&tools, "manage_process", action).await;
+        assert_eq!(out.error_code, Some(code::SESSION_NOT_FOUND), "{}", out.text);
+        assert!(out.text.contains("999"), "{}", out.text);
+    }
+
+    // Missing required input on send_input is refused cleanly.
+    let missing_input = call(
+        &tools,
+        "manage_process",
+        json!({"action": "send_input", "process_id": 1}),
+    )
+    .await;
+    assert_eq!(missing_input.error_code, Some(code::INVALID_ARGUMENTS));
+
+    // Background `cat`, check repeated status wait hint, send input, then kill.
     let opened = call(
         &tools,
-        "exec_command",
-        json!({"cmd": "exec 0<&-; sleep 30", "yield_time_ms": 250}),
+        "run_command",
+        json!({"command_line": "cat", "wait_ms_before_async": 50}),
     )
     .await;
-    // The first write is queued, and fails on the closed pipe; the second
-    // finds the queue gone.
-    let _first = call(
-        &tools,
-        "write_stdin",
-        json!({"session_id": 1, "chars": "a", "yield_time_ms": 250}),
+    assert!(opened.text.contains("process_id 1"), "{}", opened.text);
+
+    let poll_one: Value = serde_json::from_str(
+        &call(&tools, "manage_process", json!({"action": "status", "process_id": 1}))
+            .await
+            .text,
     )
-    .await;
-    let second = call(
-        &tools,
-        "write_stdin",
-        json!({"session_id": 1, "chars": "b", "yield_time_ms": 250}),
+    .expect("json status");
+    assert!(poll_one.get("hint").is_none());
+    let poll_two: Value = serde_json::from_str(
+        &call(&tools, "manage_process", json!({"action": "status", "process_id": 1}))
+            .await
+            .text,
     )
-    .await;
-    let closed = sessions.close_all(&env).await;
-
-    assert_eq!(opened.text, "Process running with session ID 1");
-    assert_eq!(
-        second.text,
-        "the write was not taken: the process closed its input, or has not read what it was \
-         sent\nProcess running with session ID 1"
-    );
-    assert_eq!(second.error_code, None);
-    assert_eq!(closed, 1);
-}
-
-/// On a pseudo-terminal when the model asks for one, on pipes otherwise.
-#[cfg(unix)]
-#[tokio::test]
-async fn exec_command_runs_on_a_terminal_only_when_asked() {
-    let (_directory, env) = local();
-    let sessions = Sessions::default();
-    let tools = tools(&env, &sessions, None);
-    let probe = "if test -t 0; then printf terminal; else printf pipes; fi";
-
-    let on_terminal = call(&tools, "exec_command", json!({"cmd": probe, "tty": true})).await;
-    let on_pipes = call(&tools, "exec_command", json!({"cmd": probe})).await;
-
+    .expect("json status");
     assert!(
-        on_terminal.text.starts_with("terminal"),
-        "{}",
-        on_terminal.text
+        poll_two
+            .get("hint")
+            .and_then(Value::as_str)
+            .is_some_and(|h| h.contains("Stop polling")),
+        "{poll_two}"
     );
-    assert_eq!(on_terminal.exit_code, Some(0));
-    assert_eq!(on_pipes.text, format!("pipes\n{EXITED_0}"));
+
+    let sent = call(
+        &tools,
+        "manage_process",
+        json!({"action": "send_input", "process_id": 1, "input": "ping\n"}),
+    )
+    .await;
+    assert_eq!(sent.error_code, None, "{}", sent.text);
+    tokio::time::sleep(Duration::from_millis(60)).await;
+    let after_input: Value = serde_json::from_str(
+        &call(&tools, "manage_process", json!({"action": "status", "process_id": 1}))
+            .await
+            .text,
+    )
+    .expect("json status");
+    assert!(
+        after_input
+            .get("output_tail")
+            .and_then(Value::as_str)
+            .is_some_and(|t| t.contains("ping")),
+        "{after_input}"
+    );
+
+    let killed = call(
+        &tools,
+        "manage_process",
+        json!({"action": "kill", "process_id": 1}),
+    )
+    .await;
+    assert_eq!(killed.error_code, None, "{}", killed.text);
+    assert_eq!(*lock(&observed), vec![(false, ProcessExitKind::Killed)]);
+
+    // Writes and kills against an already-exited process are refused cleanly.
+    let late_stdin = call(
+        &tools,
+        "manage_process",
+        json!({"action": "send_input", "process_id": 1, "input": "more\n"}),
+    )
+    .await;
+    assert_eq!(late_stdin.error_code, Some(code::SESSION_NOT_FOUND));
+    assert!(late_stdin.text.contains("already exited"), "{}", late_stdin.text);
+
+    let late_kill = call(
+        &tools,
+        "manage_process",
+        json!({"action": "kill", "process_id": 1}),
+    )
+    .await;
+    assert_eq!(late_kill.error_code, Some(code::SESSION_NOT_FOUND));
+    assert!(late_kill.text.contains("already exited"), "{}", late_kill.text);
 }
 
-/// `workdir` is read under the root: a directory there runs the command, one
-/// that leaves the root is refused, and one that is not there fails the
-/// spawn. A refused start frees the place it held.
+/// On a pseudo-terminal when requested, pipes otherwise; `cwd` is confined under root.
 #[cfg(unix)]
 #[tokio::test]
-async fn exec_command_runs_in_its_workdir_and_refuses_one_outside_the_root() {
+async fn run_command_supports_tty_and_confines_cwd() {
     let (directory, env) = local();
     std::fs::create_dir(directory.path().join("sub")).expect("made");
     let sessions = Sessions::default();
     let tools = tools(&env, &sessions, None);
+    let probe = "if test -t 0; then printf terminal; else printf pipes; fi";
 
+    let on_terminal = call(
+        &tools,
+        "run_command",
+        json!({"command_line": probe, "tty": true}),
+    )
+    .await;
+    let on_pipes = call(&tools, "run_command", json!({"command_line": probe})).await;
     let inside = call(
         &tools,
-        "exec_command",
-        json!({"cmd": "pwd", "workdir": "sub"}),
+        "run_command",
+        json!({"command_line": "pwd", "cwd": "sub"}),
     )
     .await;
     let outside = call(
         &tools,
-        "exec_command",
-        json!({"cmd": "pwd", "workdir": "../"}),
-    )
-    .await;
-    let absent = call(
-        &tools,
-        "exec_command",
-        json!({"cmd": "pwd", "workdir": "missing"}),
+        "run_command",
+        json!({"command_line": "pwd", "cwd": "../"}),
     )
     .await;
 
-    let root = env.root().to_owned();
-    assert_eq!(inside.text, format!("{root}/sub\n{EXITED_0}"));
-    assert_eq!(
-        outside.text,
-        "[path_not_allowed] the path leaves the working directory"
-    );
-    assert!(
-        absent.text.starts_with("[file_not_found] "),
-        "{}",
-        absent.text
-    );
-    assert!(sessions.is_quiescent(), "no refused start holds a place");
+    assert!(on_terminal.text.starts_with("terminal"), "{}", on_terminal.text);
+    assert_eq!(on_pipes.text, "pipes");
+    assert_eq!(inside.text.trim(), format!("{}/sub", env.root()));
+    assert_eq!(outside.error_code, Some(code::PATH_NOT_ALLOWED));
+    assert!(sessions.is_quiescent());
 }

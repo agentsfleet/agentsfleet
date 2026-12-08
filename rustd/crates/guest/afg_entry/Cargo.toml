@@ -74,9 +74,15 @@ af_core = { workspace = true, features = ["test-util"] }
 tokio = { workspace = true, features = ["io-util", "macros", "rt"] }
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
+# In-process guest agent server helper (`streamed`) for sub-cgroup integration tests.
+afg_agent = { workspace = true, features = ["test-util"] }
 # The workspace handle a save's walk reads through, as the guest agent opens
 # one.
 cap-std.workspace = true
 # Random changes to a workspace on a real kernel, over which a walk of what
 # the watch reports is proved equal to a walk of every entry.
 proptest.workspace = true
+# JSON-RPC wire inspection in Linux cgroup integration tests.
+serde.workspace = true
+serde_json.workspace = true
+tokio = { workspace = true, features = ["net", "time"] }

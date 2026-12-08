@@ -3,7 +3,7 @@
 //! the workspace is refused by the guest agent's handle inside it.
 
 use afr_engine::Engine as _;
-use afr_tools::catalog::{APPLY_PATCH, FILE_EDIT, FILE_READ, FILE_WRITE, IMAGE, SHELL};
+use afr_tools::catalog::{APPLY_PATCH, FILE_EDIT, FILE_READ, FILE_WRITE, IMAGE, RUN_COMMAND};
 use afr_tools::{Run, ToolErrorCode};
 use guffbolt::ToolOutput;
 use libtest_mimic::Failed;
@@ -16,7 +16,7 @@ use crate::tools::called;
 /// The argument names the calls spell.
 const PATH: &str = "path";
 const CONTENT: &str = "content";
-const COMMAND: &str = "command";
+const COMMAND: &str = "command_line";
 const EDITS: &str = "edits";
 const OLD_TEXT: &str = "old_text";
 const NEW_TEXT: &str = "new_text";
@@ -58,7 +58,7 @@ type Step = fn(&[ToolOutput]) -> (&'static str, Value);
 
 /// The tools the trials call: each one a run builds over the sandbox.
 const NAMES: [&str; 6] = [
-    SHELL.name(),
+    RUN_COMMAND.name(),
     FILE_READ.name(),
     FILE_WRITE.name(),
     FILE_EDIT.name(),
@@ -135,11 +135,11 @@ fn inside_steps() -> [Step; 9] {
         },
         |_before| (APPLY_PATCH.name(), json!({PATCH_FIELD: PATCH})),
         |_before| (FILE_READ.name(), json!({PATH: TODO})),
-        |_before| (SHELL.name(), json!({COMMAND: OWNED})),
-        |_before| (SHELL.name(), json!({COMMAND: WRITE_PNG})),
+        |_before| (RUN_COMMAND.name(), json!({COMMAND: OWNED})),
+        |_before| (RUN_COMMAND.name(), json!({COMMAND: WRITE_PNG})),
         |_before| (IMAGE.name(), json!({PATH: SHOT})),
         |_before| (APPLY_PATCH.name(), json!({PATCH_FIELD: DELETE_EXTRA})),
-        |_before| (SHELL.name(), json!({COMMAND: "ls notes"})),
+        |_before| (RUN_COMMAND.name(), json!({COMMAND: "ls notes"})),
     ]
 }
 
@@ -196,7 +196,7 @@ pub(crate) fn file_tools_run_inside(lane: &Lane) -> Result<(), Failed> {
 /// and a path that climbs out by name never reaches it.
 pub(crate) fn file_tools_refuse_link_out(lane: &Lane) -> Result<(), Failed> {
     let steps: [Step; 4] = [
-        |_before| (SHELL.name(), json!({COMMAND: LINK_OUT})),
+        |_before| (RUN_COMMAND.name(), json!({COMMAND: LINK_OUT})),
         |_before| (FILE_READ.name(), json!({PATH: "link/passwd"})),
         |_before| {
             (

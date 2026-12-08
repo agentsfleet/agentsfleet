@@ -1,0 +1,137 @@
+//! Session teardown, kill finalization, and run-end `close_all`.
+
+use std::sync::{Mutex, PoisonError};
+
+use super::book::{
+    LiveState, ProcessLifecycle, SessionEntry, StopIntent, completed, push_event, render_tail,
+};
+use super::watcher::EVENT_TAIL_BYTES;
+use super::{EVENT_KILL_REFUSED, ProcessEvent, ProcessExitKind, Sessions};
+use crate::tools::env::{Ending, Env, ProcessId};
+use crate::tools::process::saturating_millis;
+
+impl Sessions {
+    /// Finalizes `id` immediately if the environment never emitted `Ended` after `kill`.
+    pub fn force_finish(&self, id: ProcessId, ending: Ending, exit_kind: ProcessExitKind) {
+        let Some(entry) = self.lock_book().open.remove(&id) else {
+            return;
+        };
+        let elapsed_ms = saturating_millis(entry.started_at.elapsed());
+        let (emit, tail) = mark_recorded(&entry.state, ending, exit_kind);
+        if !emit {
+            return;
+        }
+        self.lock_book().insert_finished(
+            id,
+            entry.command_line.clone(),
+            entry.daemon,
+            elapsed_ms,
+            ending.exit_code(),
+            exit_kind,
+            entry.state,
+        );
+        completed(id, ending);
+        if entry.backgrounded {
+            if let Some(observer) = &self.observer {
+                observer(entry.daemon, exit_kind);
+            }
+            push_event(
+                &self.events,
+                &self.event_notify,
+                ProcessEvent::Exited {
+                    process_id: id,
+                    command_line: entry.command_line,
+                    daemon: entry.daemon,
+                    exit_kind,
+                    exit_code: ending.exit_code(),
+                    ending,
+                    elapsed_ms,
+                    output_tail: tail,
+                },
+            );
+        }
+        entry.exit_done.notify_waiters();
+    }
+
+    /// Kills every open session at run end and returns how many were running.
+    pub async fn close_all(&self, env: &dyn Env) -> usize {
+        let open = std::mem::take(&mut self.lock_book().open);
+        let mut running = 0;
+        for (id, entry) in open {
+            if self.terminate_entry(env, id, entry, true).await {
+                running += 1;
+            }
+        }
+        running
+    }
+
+    pub(super) async fn terminate_entry(
+        &self,
+        env: &dyn Env,
+        id: ProcessId,
+        entry: SessionEntry,
+        on_run_end: bool,
+    ) -> bool {
+        let still_running = {
+            let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+            match &mut guard.lifecycle {
+                ProcessLifecycle::Running { stop } => {
+                    *stop = if on_run_end && entry.daemon {
+                        StopIntent::Migrate
+                    } else {
+                        StopIntent::Kill
+                    };
+                    true
+                }
+                ProcessLifecycle::Finished { .. } => false,
+            }
+        };
+        if !still_running {
+            return false;
+        }
+        if let Err(refused) = env.kill(id).await {
+            let session_id = id.get();
+            let (error_code, reason) = (refused.log_code(), refused.log_reason());
+            tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
+        }
+        let exit_kind = if on_run_end && entry.daemon {
+            ProcessExitKind::Migrated
+        } else {
+            ProcessExitKind::Killed
+        };
+        let elapsed_ms = saturating_millis(entry.started_at.elapsed());
+        let (emit, _) = mark_recorded(&entry.state, Ending::Interrupted, exit_kind);
+        if emit {
+            completed(id, Ending::Interrupted);
+            if entry.backgrounded
+                && let Some(observer) = &self.observer
+            {
+                observer(entry.daemon, exit_kind);
+            }
+            self.lock_book().insert_finished(
+                id,
+                entry.command_line,
+                entry.daemon,
+                elapsed_ms,
+                None,
+                exit_kind,
+                entry.state,
+            );
+        }
+        entry.exit_done.notify_waiters();
+        true
+    }
+}
+
+fn mark_recorded(
+    state: &Mutex<LiveState>,
+    ending: Ending,
+    exit_kind: ProcessExitKind,
+) -> (bool, String) {
+    let mut guard = state.lock().unwrap_or_else(PoisonError::into_inner);
+    if !guard.lifecycle.is_running() {
+        return (false, String::new());
+    }
+    guard.lifecycle = ProcessLifecycle::Finished { ending, exit_kind };
+    (true, render_tail(&guard.tail, EVENT_TAIL_BYTES))
+}

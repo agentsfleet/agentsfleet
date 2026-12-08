@@ -22,7 +22,7 @@ fn each_backend_a_named_tool_lacks_is_named() {
     let fake = Fake::answering(Ok(String::new()));
     let cases = [
         ("file_read", Backend::Env),
-        ("shell", Backend::Env),
+        ("git", Backend::Env),
         ("web_fetch", Backend::Outbound),
         ("web_search", Backend::Search),
         ("memory_store", Backend::Memory),
@@ -30,7 +30,7 @@ fn each_backend_a_named_tool_lacks_is_named() {
         ("message", Backend::Channel),
         ("notify", Backend::Notifier),
         ("spawn_agent", Backend::Agents),
-        ("exec_command", Backend::Env),
+        ("run_command", Backend::Env),
     ];
 
     for (tool, backend) in cases {
@@ -73,14 +73,14 @@ fn an_entry_with_no_name_or_two_stars_is_refused() {
     );
 }
 
-/// `exec_command` and `write_stdin` keep their processes in the run's
-/// sessions, so an environment alone does not build them.
+/// `run_command` and `manage_process` keep their background processes in the
+/// run's sessions, so an environment alone does not build them.
 #[test]
 fn a_session_tool_names_the_sessions_it_lacks() {
     let root = tempfile::tempdir().expect("a scratch directory");
     let local = local_at(root.path());
 
-    for tool in ["exec_command", "write_stdin"] {
+    for tool in ["run_command", "manage_process"] {
         let refused = Tools::builder()
             .with_env(&local.env)
             .build(&config(&[tool]))
@@ -92,9 +92,9 @@ fn a_session_tool_names_the_sessions_it_lacks() {
     }
     let built = local
         .builder()
-        .build(&config(&["exec_command", "write_stdin"]))
+        .build(&config(&["run_command", "manage_process"]))
         .expect("the environment and sessions are given");
-    assert_eq!(names(&built), ["exec_command", "write_stdin"]);
+    assert_eq!(names(&built), ["run_command", "manage_process"]);
 }
 
 /// A name no built-in has builds nothing, even past every family the chain
@@ -173,10 +173,9 @@ fn the_builders_limits_are_what_the_model_reads() {
         .with_agents(&agents)
         .with_limits(limits)
         .build(&config(&[
-            "shell",
             "git",
-            "exec_command",
-            "write_stdin",
+            "run_command",
+            "manage_process",
             "file_read",
             "image",
             "sleep",
@@ -192,13 +191,8 @@ fn the_builders_limits_are_what_the_model_reads() {
     };
 
     for (tool, figure) in [
-        ("shell", "4321 when absent"),
         ("git", "4321 when absent"),
-        ("exec_command", "7777 when absent, between 111 and 7777"),
-        (
-            "write_stdin",
-            "between 111 and 7777; an empty write waits at least 5000",
-        ),
+        ("run_command", "5000 when absent, up to 7777"),
         ("file_read", "1234 when absent"),
         ("image", "longer than 999 pixels"),
         ("sleep", "at most 10800000 milliseconds (3 hours)"),

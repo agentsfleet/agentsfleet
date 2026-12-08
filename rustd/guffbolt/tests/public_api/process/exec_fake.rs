@@ -1,127 +1,111 @@
-//! `exec_command` and `write_stdin` on the fake, on tokio's paused clock.
+//! `run_command` and `manage_process` on the fake environment with paused clock.
 
 use super::*;
 use guffbolt::tools::Limits;
 
-/// A process that ended between calls answers the next write with its
-/// ending, and the write is never sent.
 #[tokio::test(start_paused = true)]
-async fn write_stdin_reads_the_ending_of_a_process_that_ended_between_calls() {
+async fn manage_process_send_input_refuses_exited_and_reports_write_errors() {
     let fake = Fake::default();
     let sessions = Sessions::default();
     let tools = tools(&fake, &sessions, None);
 
     let opened = call(
         &tools,
-        "exec_command",
-        json!({"cmd": "job", "yield_time_ms": 250}),
+        "run_command",
+        json!({"command_line": "job", "wait_ms_before_async": 50}),
     )
     .await;
+    assert!(opened.text.contains("process_id 1"), "{}", opened.text);
+
     fake.say(1, "bye");
     fake.end(1, Ending::Exited(4));
+    tokio::task::yield_now().await;
+    let _ev = tokio::time::timeout(Duration::from_secs(1), sessions.next_event())
+        .await
+        .expect("exited event");
+
     let late = call(
         &tools,
-        "write_stdin",
-        json!({"session_id": 1, "chars": "late"}),
+        "manage_process",
+        json!({"action": "send_input", "process_id": 1, "input": "late"}),
     )
     .await;
-
-    assert_eq!(opened.text, "Process running with session ID 1");
-    assert_eq!(late.text, "bye\nProcess exited with code 4");
-    assert_eq!(late.exit_code, Some(4));
+    assert_eq!(late.error_code, Some(code::SESSION_NOT_FOUND));
     assert_eq!(lock(&fake.written).len(), 0, "the write was never sent");
     assert!(sessions.is_quiescent());
 }
 
-/// Each way an environment refuses a write reads as the session's own
-/// answer, and a session the write could not reach stays open.
 #[tokio::test(start_paused = true)]
-async fn write_stdin_reads_each_way_a_write_is_refused() {
+async fn manage_process_reports_each_write_refusal_kind() {
     let cases = [
-        (
-            EnvErrorKind::UnknownProcess,
-            "the write was not delivered: the process had already ended, and its ending \
-             follows\nProcess running with session ID 1",
-        ),
-        (
-            EnvErrorKind::InputRefused,
-            "the write was not taken: the process closed its input, or has not read what it \
-             was sent\nProcess running with session ID 1",
-        ),
-        (
-            EnvErrorKind::Unavailable,
-            "[sandbox_unavailable] the fake refused the write",
-        ),
+        (EnvErrorKind::UnknownProcess, code::SESSION_NOT_FOUND),
+        (EnvErrorKind::InputRefused, code::SANDBOX_UNAVAILABLE),
+        (EnvErrorKind::Unavailable, code::SANDBOX_UNAVAILABLE),
     ];
-    let mut read = Vec::new();
-    for (kind, _) in &cases {
+    for (kind, expected_code) in cases {
         let fake = Fake {
-            refuse_write: Some(*kind),
+            refuse_write: Some(kind),
             ..Fake::default()
         };
         let sessions = Sessions::default();
         let tools = tools(&fake, &sessions, None);
-        let _opened = call(&tools, "exec_command", json!({"cmd": "job"})).await;
-        let output = call(
+        let _opened = call(
             &tools,
-            "write_stdin",
-            json!({"session_id": 1, "chars": "x"}),
+            "run_command",
+            json!({"command_line": "job", "wait_ms_before_async": 50}),
         )
         .await;
-        read.push((
-            output.text,
-            sessions.is_quiescent(),
-            lock(&fake.written).len(),
-        ));
+        let output = call(
+            &tools,
+            "manage_process",
+            json!({"action": "send_input", "process_id": 1, "input": "x"}),
+        )
+        .await;
+        assert_eq!(output.error_code, Some(expected_code), "{}", output.text);
+        assert_eq!(lock(&fake.written).len(), 1);
     }
-
-    let expected: Vec<(String, bool, usize)> = cases
-        .iter()
-        .map(|(_, text)| ((*text).to_owned(), false, 1))
-        .collect();
-    assert_eq!(read, expected);
 }
 
-/// A call waits its yield, held between the default limits' shortest and
-/// longest; an empty write, which only reads, waits at least 5 s.
 #[tokio::test(start_paused = true)]
-async fn a_calls_yield_is_held_between_its_floor_and_thirty_seconds() {
+async fn run_command_clamps_wait_ms_before_async_to_max_yield() {
     let fake = Fake::default();
     let sessions = Sessions::default();
     let tools = tools(&fake, &sessions, None);
-    let timed = |name: &'static str, arguments: Value| {
-        let tools = &tools;
-        async move {
-            let started = tokio::time::Instant::now();
-            let _output = call(tools, name, arguments).await;
-            started.elapsed()
-        }
-    };
 
-    let short = timed("exec_command", json!({"cmd": "a", "yield_time_ms": 1})).await;
-    let default = timed("exec_command", json!({"cmd": "b"})).await;
-    let long = timed("exec_command", json!({"cmd": "c", "yield_time_ms": 99_999})).await;
-    let empty = timed("write_stdin", json!({"session_id": 1, "yield_time_ms": 1})).await;
-    let written = timed(
-        "write_stdin",
-        json!({"session_id": 1, "chars": "x", "yield_time_ms": 1}),
+    let started = tokio::time::Instant::now();
+    let _short = call(
+        &tools,
+        "run_command",
+        json!({"command_line": "a", "wait_ms_before_async": 25}),
     )
     .await;
+    let short_elapsed = started.elapsed();
+
+    let started = tokio::time::Instant::now();
+    let _default = call(&tools, "run_command", json!({"command_line": "b"})).await;
+    let default_elapsed = started.elapsed();
+
+    let started = tokio::time::Instant::now();
+    let _clamped = call(
+        &tools,
+        "run_command",
+        json!({"command_line": "c", "wait_ms_before_async": 99_999}),
+    )
+    .await;
+    let clamped_elapsed = started.elapsed();
 
     assert_eq!(
-        [short, default, long, empty, written],
+        [short_elapsed, default_elapsed, clamped_elapsed],
         [
-            Limits::DEFAULT.min_yield,
-            Duration::from_secs(10),
-            Limits::DEFAULT.max_yield,
+            Duration::from_millis(25),
             Duration::from_secs(5),
-            Limits::DEFAULT.min_yield,
+            Limits::DEFAULT.max_yield,
         ]
     );
 }
 
 #[tokio::test(start_paused = true)]
-async fn exec_command_reads_an_out_of_memory_kill_and_closes_the_session() {
+async fn run_command_reports_oom_and_frees_slot_on_refused_spawn() {
     let fake = Fake::acting([Act::End {
         said: "half",
         ending: Ending::OutOfMemory,
@@ -130,28 +114,29 @@ async fn exec_command_reads_an_out_of_memory_kill_and_closes_the_session() {
     let sessions = Sessions::default();
     let tools = tools(&fake, &sessions, None);
 
-    let output = call(&tools, "exec_command", json!({"cmd": "big", "tty": true})).await;
-
+    let output = call(
+        &tools,
+        "run_command",
+        json!({"command_line": "big", "tty": true, "daemon": true}),
+    )
+    .await;
     assert_eq!(output.text, "half\nProcess killed: out of memory");
     assert_eq!(
         (output.exit_code, output.error_code),
         (Some(137), Some(code::OUT_OF_MEMORY))
     );
     assert!(sessions.is_quiescent());
-    assert!(lock(&fake.spawned).first().is_some_and(Spawn::on_terminal));
-}
+    let first = lock(&fake.spawned).first().cloned().expect("spawned");
+    assert!(first.on_terminal());
+    assert!(first.is_daemon());
 
-#[tokio::test]
-async fn exec_command_on_an_env_that_refuses_the_spawn_holds_no_place() {
-    let fake = Fake {
+    let refused_fake = Fake {
         refuse_spawn: Some(EnvError::new(EnvErrorKind::Unavailable, "no room")),
         ..Fake::default()
     };
     let sessions = Sessions::default();
-    let tools = tools(&fake, &sessions, None);
-
-    let output = call(&tools, "exec_command", json!({"cmd": "x"})).await;
-
-    assert_eq!(output.text, "[sandbox_unavailable] no room");
+    let refused_tools = super::tools(&refused_fake, &sessions, None);
+    let out = call(&refused_tools, "run_command", json!({"command_line": "x"})).await;
+    assert_eq!(out.text, "[sandbox_unavailable] no room");
     assert!(sessions.is_quiescent());
 }

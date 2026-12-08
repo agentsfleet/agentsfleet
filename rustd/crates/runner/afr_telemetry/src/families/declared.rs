@@ -91,3 +91,7 @@ pub const MODEL_CACHE_WRITE: Declared<CounterKind> =
 /// Inline windows and load fallback choices, counted once per working run.
 pub const MEMORY_SOURCES: Declared<CounterKind> =
     Declared::new("agentsfleet_runner_memory_sources_total");
+
+/// Auto-backgrounded commands counted by daemon flag and closed exit kind.
+pub const BACKGROUND_PROCESSES: Declared<CounterKind> =
+    Declared::new("agentsfleet_background_processes_total");

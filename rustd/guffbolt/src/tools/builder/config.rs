@@ -5,20 +5,20 @@ use std::fmt;
 
 use crate::tools::Handler;
 use crate::tools::files::{ApplyPatch, FileEdit, FileRead, FileWrite, Find, Grep, Ls};
-use crate::tools::process::Shell;
+use crate::tools::process::{ManageProcess, RunCommand};
 
 /// The one character a pattern may hold to match a family of names.
 const WILDCARD: char = '*';
 
-/// [`ToolsConfig::coding`]'s tools: read, write, edit and patch files, run a
-/// command, and look around. Each needs only the environment, so a builder
-/// given one builds them all.
-const CODING: [&str; 8] = [
+/// [`ToolsConfig::coding`]'s tools: read, write, edit and patch files, run and
+/// manage commands, and look around. Needs the environment and sessions.
+const CODING: [&str; 9] = [
     FileRead::NAME,
     FileWrite::NAME,
     FileEdit::NAME,
     ApplyPatch::NAME,
-    Shell::NAME,
+    RunCommand::NAME,
+    ManageProcess::NAME,
     Ls::NAME,
     Find::NAME,
     Grep::NAME,
@@ -110,9 +110,9 @@ impl ToolsConfig {
     }
 
     /// The set a coding run starts with: `file_read`, `file_write`,
-    /// `file_edit`, `apply_patch`, `shell`, `ls`, `find` and `grep`. Every
-    /// one runs over the environment alone, so a builder given
-    /// [`with_env`](super::ToolsBuilder::with_env) builds it whole.
+    /// `file_edit`, `apply_patch`, `run_command`, `manage_process`, `ls`,
+    /// `find` and `grep`. Needs [`with_env`](super::ToolsBuilder::with_env) and
+    /// [`with_sessions`](super::ToolsBuilder::with_sessions).
     #[must_use]
     pub fn coding() -> Self {
         Self::named(&CODING)

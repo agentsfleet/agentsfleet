@@ -57,7 +57,8 @@ async fn a_deadline_lands_while_the_writer_is_behind() {
         tokio::time::timeout(PATIENCE, driving)
             .await
             .unwrap()
-            .unwrap(),
+            .unwrap()
+            .0,
         9
     );
 }
@@ -104,7 +105,8 @@ async fn a_stop_lands_while_the_writer_is_behind() {
         tokio::time::timeout(PATIENCE, driving)
             .await
             .unwrap()
-            .unwrap(),
+            .unwrap()
+            .0,
         7
     );
 }
