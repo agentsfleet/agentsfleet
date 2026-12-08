@@ -1,36 +1,87 @@
-//! A connection that ends with no successor and no replica drain schedules two
-//! one-shot effects for the runner it served; neither repeats.
-//!
-//! The runs it held lapse at their deadlines, and the candidate reads judge a
-//! lapse when they run, so one pass at the latest deadline reissues every turn
-//! it left. Its silence is judged once, at its last beat plus the offline
-//! window. A runner that came back and renewed or beat leaves both with nothing
-//! to do, so neither is cancelled. A replica drain ends both; the next boot's
-//! read covers the pass.
+//! Connection departure liveness: earliest-deadline lease reaping across normal
+//! disconnects, immediate runner reconnect supersedes, and replica drains, plus
+//! immediate wake of parked chats when a runner goes silent (`M266_001` §4).
 
-use af_core::{clock, id::Uuid7};
+use std::time::Duration;
+
+use af_core::{
+    clock,
+    error_code::{Coded as _, Logged},
+    id::Uuid7,
+};
+use af_crypto::entropy::Entropy;
+use afd_cron::{TimerStore, TimerType};
+use jiff::Timestamp;
 use tokio::time::Instant;
 
 use super::{ConnectionHandle, cache::RunCache};
 use crate::{Gateway, Operation, Result, scheduler};
 
+/// Upper bound on the durable `lease_reaper` handoff write when a replica is draining.
+const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
+
 /// Called once the connection's jobs have stopped, so no renewal can still
 /// move the deadlines `cache` holds.
-pub(super) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
-    // A successor owns the runner, or the replica is stopping.
-    if handle.is_superseded() || handle.drain.is_cancelled() {
+///
+/// - **Draining replica:** arms/advances the durable PostgreSQL `lease_reaper` timer
+///   at `first_lapse` so a surviving replica reaps any abandoned runs without waiting
+///   for another boot.
+/// - **Superseded runner connection:** skips the offline silence timer (a successor
+///   owns the runner), but keeps the earliest-lapse reaper active both locally and in
+///   PostgreSQL in case the restarted runner sent `running = []`.
+/// - **Normal departure:** runs earliest-lapse reaping and the offline silence visit;
+///   when `record_silence` marks the runner offline, publishes `Subject::ThreadWake`
+///   for every parked fleet and triggers `wake.recheck()` immediately.
+pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
+    let dependencies = &gateway.inner.dependencies;
+    let first_expiry = cache.first_lapse(dependencies.wall_clock.now());
+    let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
+    let superseded = handle.is_superseded();
+    let draining_connection = handle.drain.is_cancelled();
+
+    if draining_connection {
+        if let Some(at) = first_expiry {
+            let owner = gateway.clone();
+            gateway.inner.tasks.spawn(async move {
+                let _ = tokio::time::timeout(
+                    DRAIN_HANDOFF_TIMEOUT,
+                    arm_lease_reaper(&owner, at),
+                )
+                .await;
+            });
+        }
         return;
     }
-    let dependencies = &gateway.inner.dependencies;
-    let lapse = cache
-        .last_lapse(dependencies.wall_clock.now())
-        .map(|at| scheduler::deadline(dependencies, at));
+
+    if superseded {
+        if let (Some(at), Some(deadline)) = (first_expiry, lapse) {
+            let draining = gateway.inner.registry.draining();
+            let owner = gateway.clone();
+            gateway.inner.tasks.spawn(async move {
+                let scheduled = async {
+                    tokio::join!(arm_lease_reaper(&owner, at), lapsed(&owner, Some(deadline)));
+                };
+                tokio::select! {
+                    biased;
+                    () = draining.cancelled() => {}
+                    () = scheduled => {}
+                }
+            });
+        }
+        return;
+    }
+
     let runner = handle.runner.clone();
     let draining = gateway.inner.registry.draining();
     let owner = gateway.clone();
     gateway.inner.tasks.spawn(async move {
+        let arm = async {
+            if let Some(at) = first_expiry {
+                arm_lease_reaper(&owner, at).await;
+            }
+        };
         let scheduled = async {
-            tokio::join!(lapsed(&owner, lapse), silent(&owner, &runner));
+            tokio::join!(arm, lapsed(&owner, lapse), silent(&owner, &runner));
         };
         tokio::select! {
             biased;
@@ -38,6 +89,23 @@ pub(super) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCa
             () = scheduled => {}
         }
     });
+}
+
+async fn arm_lease_reaper(gateway: &Gateway, at: Timestamp) {
+    let dependencies = &gateway.inner.dependencies;
+    let store = TimerStore::new(
+        dependencies.database.clone(),
+        dependencies.bus.clone(),
+        Entropy::new(),
+    );
+    if let Err(error) = store.ensure_system_timer(TimerType::LeaseReaper, at).await {
+        let Logged { error_code, reason } = error.logged();
+        tracing::warn!(
+            event = "gateway_lease_reaper_arm_failed",
+            error_code,
+            reason
+        );
+    }
 }
 
 async fn lapsed(gateway: &Gateway, lapse: Option<Instant>) {
@@ -53,18 +121,27 @@ async fn silent(gateway: &Gateway, runner: &Uuid7) {
 }
 
 /// The beat is read now and the visit compares against it, so a beat that
-/// lands in between leaves the runner untouched.
-async fn visit(gateway: &Gateway, runner: &Uuid7) -> Result<()> {
+/// lands in between leaves the runner untouched. When the runner is recorded
+/// offline, every parked fleet on that runner is woken immediately (`M266_001` §4).
+pub(crate) async fn visit(gateway: &Gateway, runner: &Uuid7) -> Result<()> {
     let dependencies = &gateway.inner.dependencies;
     let Some(seen) = dependencies.runners.last_seen(runner).await? else {
         return Ok(());
     };
     let offline = clock::after(seen, dependencies.runners.offline_after());
     tokio::time::sleep_until(scheduler::deadline(dependencies, offline)).await;
-    dependencies
+    let outcome = dependencies
         .runners
         .record_silence(runner, seen, dependencies.wall_clock.now())
         .await?;
+    if outcome.recorded_offline {
+        for fleet_id in &outcome.parked_fleets {
+            let subject = afd_bus::Subject::ThreadWake(fleet_id.clone());
+            let result = dependencies.bus.publish(&subject, "").await;
+            afd_bus::observe_notification(&subject, result);
+        }
+        dependencies.wake.recheck();
+    }
     Ok(())
 }
 

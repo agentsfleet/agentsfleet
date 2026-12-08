@@ -201,6 +201,81 @@ impl Drop for RunnerConnection {
     }
 }
 
+/// Reads the earliest active run expiry via the production boot query (`M266_001` §4).
+///
+/// # Errors
+/// Propagates datastore failures.
+pub async fn earliest_outstanding_run_expiry(
+    database: &afd_db::Db,
+) -> Result<Option<jiff::Timestamp>> {
+    crate::scheduler::lapse::latest(database).await
+}
+
+/// Triggers the production departure hook for a connection holding `runs` (`M266_001` §4).
+///
+/// # Errors
+/// Propagates cache insertion bounds failures.
+pub fn depart_with_runs(
+    gateway: &Gateway,
+    runner: Uuid7,
+    connection_id: Uuid7,
+    runs: Vec<afd_fleet::run::AssignedRun>,
+    superseded: bool,
+    draining: bool,
+) -> Result<()> {
+    let cache = Arc::new(RunCache::default());
+    let now = gateway.inner.dependencies.wall_clock.now();
+    for run in runs {
+        cache.insert(run, now)?;
+    }
+    let (commands, _) = mpsc::channel(1);
+    let (passes, _) = mpsc::channel(1);
+    let handle = ConnectionHandle {
+        runner,
+        connection_id,
+        stop: CancellationToken::new(),
+        drain: CancellationToken::new(),
+        liveness: Liveness::default(),
+        superseded: CancellationToken::new(),
+        assignments: Notify::new(),
+        passes,
+        recovery_scan: parking_lot::Mutex::default(),
+        rechecks: Notify::new(),
+        commands,
+        cache: Arc::clone(&cache),
+        fold_waits: parking_lot::Mutex::default(),
+        fold_wake: Notify::new(),
+        snapshot: parking_lot::Mutex::new(SchedulingState {
+            ready: false,
+            degraded: false,
+            credits: 0,
+            assignments_sent: 0,
+            assignments_seen: 0,
+            ready_revision: None,
+            parked: Vec::new(),
+            last_assignment: Instant::now(),
+            recovery_pending: None,
+        }),
+    };
+    if superseded {
+        handle.supersede();
+    }
+    if draining {
+        handle.drain.cancel();
+    }
+    crate::connection::departure::depart(gateway, &handle, &cache);
+    Ok(())
+}
+
+/// Runs the production silence visit for `runner`, publishing `Subject::ThreadWake`
+/// for parked fleets and calling `wake.recheck()` when recorded offline (`M266_001` §4).
+///
+/// # Errors
+/// Propagates datastore failures.
+pub async fn run_silence_visit(gateway: &Gateway, runner: &Uuid7) -> Result<()> {
+    crate::connection::departure::visit(gateway, runner).await
+}
+
 /// No registry runs in this measurement; the connection still owns its bounded writers.
 struct Pipes {
     readers: BTreeMap<StreamKind, Reader<DuplexStream>>,

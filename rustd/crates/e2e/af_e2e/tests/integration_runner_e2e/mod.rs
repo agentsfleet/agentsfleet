@@ -57,7 +57,7 @@ async fn test_runner_suite_vs_rust_daemon() {
     refusals::assert_unknown_credential_is_refused(&http, &scene).await;
     prove_runner_ready(&http, &scene).await;
     let (run_id, fence) = assigned_seeded_run(&scene).await;
-    prove_live_run_satellites(&http, &scene, &run_id).await;
+    prove_live_run_satellites(&http, &scene, &run_id, fence).await;
     capture_memory(&http, &scene, &run_id, fence).await;
     settle_report(&scene, &run_id, fence).await;
     refusals::assert_unsupported_event_ends(&scene).await;
@@ -136,11 +136,16 @@ async fn settle_report(scene: &Scenario, run_id: &str, fence: u64) {
 }
 
 /// The side-channel verbs operate on the same live run and identity.
-async fn prove_live_run_satellites(http: &reqwest::Client, scene: &Scenario, run_id: &str) {
+async fn prove_live_run_satellites(
+    http: &reqwest::Client,
+    scene: &Scenario,
+    run_id: &str,
+    fence: u64,
+) {
     assert_memory_loads(http, scene, run_id).await;
     assert_run_renews(scene, run_id).await;
     assert_activity_degrades_gracefully(scene, run_id).await;
-    refusals::assert_credential_and_duplicate_refusals(http, scene, run_id).await;
+    refusals::assert_credential_and_duplicate_refusals(http, scene, run_id, fence).await;
 }
 
 async fn assert_memory_loads(http: &reqwest::Client, scene: &Scenario, run_id: &str) {

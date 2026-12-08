@@ -26,7 +26,8 @@ fn app_scope(access: &str) -> Value {
 /// approved scope it reads at the mint. `None` mints no repository.
 async fn mint_reach(fixtures: &Fixtures, live: &Live) -> Option<Access> {
     let run = live.run_id();
-    let request = crate::requests::mint(run.as_str(), GITHUB);
+    let fence = live.fencing_token();
+    let request = crate::requests::mint(run.as_str(), fence, GITHUB);
     let refused = fixtures
         .plane()
         .mint(&live.ready.runner, &request, fixtures.enrolled_at())
@@ -39,7 +40,7 @@ async fn mint_reach(fixtures: &Fixtures, live: &Live) -> Option<Access> {
     );
     let scope = fixtures
         .runs()
-        .mint_scope(&live.ready.runner, &run)
+        .mint_scope(&live.ready.runner, &run, fence)
         .await
         .expect("the mint scope reads")
         .expect("the live run authorises a mint");

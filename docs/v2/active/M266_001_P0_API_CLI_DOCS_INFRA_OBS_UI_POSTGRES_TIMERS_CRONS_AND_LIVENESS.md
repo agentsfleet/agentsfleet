@@ -88,48 +88,32 @@ SPEC AUTHORING RULES (the one comment that survives):
 | `rustd/crates/daemon/afd_bus/src/nats/mod.rs` | EDIT | wire `af.timers.wake` publish and subscribe |
 | `rustd/crates/daemon/afd_bus/src/nats/tuning.rs` | EDIT | raise default NATS broadcast capacity from 256 to 4,096 |
 | `rustd/crates/daemon/afd_bus/src/wake/config.rs` | EDIT | raise default `WakeQueue` capacity from 64 to 1,024 |
-| `rustd/crates/daemon/afd_runner/src/capacity/mod.rs` | EDIT | expose `FOR KEY SHARE` (`share_host.sql`) helper for renewals while keeping `FOR UPDATE` for new assignments |
-| `rustd/crates/daemon/afd_runner/src/silence.rs` | EDIT | return affected runner and parked-fleet outcome to caller without depending on `afd_bus` |
+| `rustd/crates/daemon/afd_runner/src/` | EDIT | expose `FOR KEY SHARE` (`share_host.sql`) helper for renewals and return `SilenceOutcome` with parked fleets |
 | `rustd/crates/daemon/afd_turns/src/incoming.rs` | EDIT | add optional `sender_id: Option<Uuid7>` for `sender` early-cancel matching |
 | `rustd/crates/daemon/afd_turns/src/sql/admit_one.sql` | EDIT | atomically cancel matching `thread.timers` rows via Common Table Expression (CTE) |
 | `rustd/crates/daemon/afd_turns/src/admit.rs` | EDIT | bind `sender_id` and emit `timer_early_cancelled` log on cancelled count > 0 |
 | `rustd/crates/daemon/afd_turns/src/stage/` | EDIT | cancel matching timers on staged durable-task turns |
-| `rustd/crates/daemon/afd_fleet/src/run/sql/renew_batch.sql` | EDIT | downgrade `runner.runners` lock from `FOR SHARE` to `FOR KEY SHARE` |
-| `rustd/crates/daemon/afd_fleet/src/run/store.rs` | EDIT | route `Work::Existing` renewal lock to `FOR KEY SHARE` |
-| `rustd/crates/daemon/afd_fleet/src/run/renew/extend.rs` | EDIT | acquire `FOR KEY SHARE` instead of `FOR UPDATE` on `runner.runners` |
-| `rustd/crates/daemon/afd_fleet/src/run/renew/batch/rows.rs` | EDIT | keep sibling chat `RunCache` entries intact when durable tasks have `reported: None` |
-| `rustd/crates/daemon/afd_fleet/src/run/renew/batch/frame.rs` | EDIT | partition cache-missed durable tasks to `Answer::PerRun` without returning `RUN_NOT_FOUND` |
-| `rustd/crates/daemon/afd_fleet/src/run/sql/run/select_waiting_work.sql` | EDIT | exclude expired or run-exhausted durable tasks from wake probes |
-| `rustd/crates/daemon/afd_fleet/src/run/sql/run/assign_turn_head.sql` | EDIT | meter and stamp `billed_at` when reaping expired predecessor runs |
-| `rustd/crates/daemon/afd_fleet/src/run/deliver/mod.rs` | EDIT | schedule exponential `head_refresh_retry` timer on `HeadRefresh::Unavailable` |
-| `rustd/crates/daemon/afd_fleet/src/run/mint/mod.rs` | EDIT | enforce `fencing_token` match before minting upstream credentials |
-| `rustd/crates/daemon/afd_fleet/src/run/scope.rs` | EDIT | return stale-fence conflict (`UZ-RUN-004`, 409) distinct from missing run (404) |
-| `rustd/crates/daemon/afd_fleet/src/run/sql/run/select_run_scope_for_mint.sql` | EDIT | fetch active `fencing_token` for credential-mint validation |
-| `rustd/crates/daemon/afd_fleet/src/durable_task/control.rs` | EDIT | stamp `thread.runs.cancel_requested_at` and publish `Command::Cancel` on pause/cancel |
-| `rustd/crates/daemon/afd_fleet/src/durable_task/waits/wake.rs` | EDIT | aggregate PR checks in `wait_checks` JSONB and wire out-of-tx `wait_recheck` handler |
+| `rustd/crates/daemon/afd_fleet/` | EDIT | hot-lock downgrade, `RunCache` isolation, expired-work filter, lapsed-run metering/reaping, head-refresh backoff, immediate cancel, fenced credential mint (`UZ-RUN-005`), PR check aggregation, out-of-tx `wait_recheck`, and Dimension tests |
 | `rustd/crates/daemon/afd_approval/src/` | EDIT | expose expired approval-gate sweep handler for `TimerDispatcher` |
 | `rustd/crates/daemon/afd_fleet_lifecycle/src/` | EDIT | replace QStash `release_fleet_on` with transactional `fleet.schedules` + `thread.timers` cascade |
 | `rustd/crates/daemon/afd_cron/Cargo.toml` | EDIT | drop QStash HTTP/JSON Web Token (JWT) dependencies |
 | `rustd/crates/daemon/afd_cron/src/` | EDIT / DELETE | delete `qstash/` and `verifier.rs`; add `TimerDispatcher`, `TimerHandler` trait, Blake3 jitter, and caps |
-| `rustd/crates/daemon/afd_gateway/src/scheduler/lapse/select_outstanding_run_expiry.sql` | EDIT | query `MIN(run_expires_at)` instead of `MAX(run_expires_at)` |
-| `rustd/crates/daemon/afd_gateway/src/connection/departure/mod.rs` | EDIT | keep lapse/silence wake active on supersede and drain; publish `ThreadWake` after `record_silence` |
-| `rustd/crates/daemon/afd_gateway/src/connection/dispatch/renewal.rs` | EDIT | align `RunCache` miss partitioning with `frame.rs` |
-| `rustd/crates/daemon/afd_gateway/src/connection/cache/mod.rs` | EDIT | preserve chat run cache entries across mixed durable-task batches |
+| `rustd/crates/daemon/afd_gateway/` | EDIT | `MIN(run_expires_at)`, supersede/drain `lease_reaper`, `record_silence` wake, `RunCache` miss partitioning, and Dimension 4.1 test |
 | `rustd/crates/daemon/afd_http/src/route/webhook.rs` | EDIT | remove `/v1/ingress/qstash/schedules` route |
 | `rustd/crates/daemon/afd_http/src/route/fleet.rs` | EDIT | remove `POST .../schedules/{id}/sync` route |
 | `rustd/crates/daemon/afd_http/src/route/runner.rs` | EDIT | mount `POST/GET/DELETE /v1/runners/me/runs/{run_id}/timers` |
 | `rustd/crates/daemon/afd_api/src/router/mount.rs` | EDIT | drop QStash ingress mount and wire runner timer mount |
-| `rustd/crates/daemon/afd_api/tests/route_inventory.rs` | EDIT | update route inventory for retired QStash/sync and new timer routes |
-| `rustd/crates/daemon/afd_api/tests/route_meta_total.rs` | EDIT | update route total counts (`LOCAL.md`) |
+| `rustd/crates/daemon/afd_api/tests/` | EDIT | update route inventory/totals and add Dimension 4.4 stale-fence mint test |
 | `rustd/crates/daemon/afd_api_wire/src/schedule/view.rs` | EDIT | remove QStash `sync`, `last_error`, `ActivationPending`; add `exact_timing`, `max_iterations`, `daemon` |
 | `rustd/crates/daemon/afd_api_wire/src/schedule/patch.rs` | EDIT | expose `exact_timing`, `max_iterations`, `daemon` on create/patch |
 | `rustd/crates/daemon/afd_api_wire/src/ingress.rs` | EDIT | remove QStash ingress wire types |
-| `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/qstash_route/mod.rs` | DELETE | retire QStash webhook ingress handler |
+| `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/` | EDIT / DELETE | retire QStash webhook ingress handler and pass delivered PR check details to wait aggregation |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/schedule/` | EDIT | drop `:sync` handler; validate new native schedule fields via `garde` |
 | `rustd/crates/daemon/afd_api_runner/src/handler/runner/` | EDIT | add fenced `timers` handlers; wire `MintCredentialRequest.fencing_token` |
-| `rustd/crates/daemon/main/src/` | EDIT | wire `TimerDispatcher` + domain `TimerHandler` callbacks; drop `[connectors.qstash]` config and preflight |
+| `rustd/Cargo.lock` | EDIT | sync workspace dependency graph for `afd_gateway`/`agentsfleetd` timer wiring |
+| `rustd/crates/daemon/main/` | EDIT | wire `TimerDispatcher` + domain `TimerHandler` callbacks; drop `[connectors.qstash]` config and preflight |
 | `rustd/crates/runner/afr_tools/src/verbs/` | EDIT | update runner `schedule` verb to call `/timers` with snake_case schema |
-| `rustd/crates/runner/afr_supervisor/src/credentials/mod.rs` | EDIT | attach active `fencing_token` to `MintCredentialRequest` |
+| `rustd/crates/runner/afr_supervisor/src/` | EDIT | attach active `fencing_token` to `MintCredentialRequest` across checkout and drive loops |
 | `rustd/guffbolt/src/drive/mod.rs` | EDIT | support `Ending::Sleeping` for zero-token timer yield |
 | `rustd/guffbolt/src/step/mod.rs` | EDIT | record sleeping step settlement cleanly |
 | `rustd/guffbolt/src/tool/output.rs` | EDIT | add `ToolOutput::yield_turn` variant |
@@ -233,14 +217,14 @@ Close all ten failover and stranding defects through PostgreSQL and `TimerDispat
 6. On `HeadRefresh::Unavailable` in `afd_fleet/src/run/deliver/mod.rs`, schedule `head_refresh_retry` via `thread.timers` with bounded exponential backoff (2s initial, 2x factor, 60s max, 5 retries before `blocked`).
 7. In `durable_task/control.rs`, stamp active `thread.runs.cancel_requested_at` in the control transaction and emit `Command::Cancel` post-commit.
 8. In `assign_turn_head.sql`, meter lapsed predecessor runtime up to `LEAST(statement_timestamp(), run_expires_at)` and stamp `billed_at` so revoked runners delete cleanly.
-9. Require `fencing_token: u64` on `MintCredentialRequest` and reject stale tokens with HTTP 409 `UZ-RUN-004` (`current_state: "superseded"`) in `afd_fleet/src/run/mint/mod.rs` + `scope.rs`.
+9. Require `fencing_token: u64` on `MintCredentialRequest` and reject stale tokens with HTTP 409 `UZ-RUN-005` (`af_core::error_code::RUN_STALE_FENCING_TOKEN`, `current_state: "superseded"`) in `afd_fleet/src/run/mint/mod.rs` + `scope.rs`.
 10. Aggregate PR checks in `fleet.durable_tasks.wait_checks` JSONB: wake immediately on any failing conclusion or once all required checks on `wait_expected_head` succeed. Back waits with `wait_recheck` (30s): claim and advance `fire_at` in a short tx and commit first, call GitHub HTTP with zero database connection held (`CNX`), then open a second short tx to wake or clear.
 
-- **Dimension 4.1** — `MIN(run_expires_at)`, reconnect supersede, replica drain, and `record_silence` wake never strand runs or parked chats → Test `integration_liveness_min_expiry_supersede_drain_and_silence_wake` (integration, `afd_gateway`): seed +3s and +38s runs, supersede runner with `running = []`, drain replica, and silence a parked-chat runner → dead run reaps at +3s with `billed_at` stamped and parked chat wakes immediately without waiting 10 minutes. False pass rejected: waiting 38s or 10m.
-- **Dimension 4.2** — expired tasks and approval gates sweep cleanly and revoked runners delete with 204 → Test `integration_expired_tasks_approval_gates_and_runner_delete` (integration, `afd_fleet`): expire a durable task, an approval gate, and a runner lease → `select_waiting_work` returns `false`, sweep transitions both expired records cleanly, and deleting the revoked runner returns 204. False pass rejected: skipping approval-gate expiry or runner `DELETE`.
-- **Dimension 4.3** — `HeadRefresh::Unavailable` retries with bounded backoff and `Pause`/`Cancel` sends immediate `Command::Cancel` → Test `integration_head_refresh_backoff_and_immediate_task_cancel` (integration, `afd_fleet`): inject `HeadRefresh::Unavailable` → retries schedule at 2s, 4s, ..., stopping at 5 retries (`blocked`); call `Pause`/`Cancel` on running task → `cancel_requested_at` updates and `Command::Cancel` publishes immediately. False pass rejected: dropping ready tasks silently or waiting 10s for cancel.
-- **Dimension 4.4** — stale `fencing_token` on `MintCredentialRequest` returns HTTP 409 `UZ-RUN-004` → Test `integration_mint_credential_rejects_stale_fencing_token` (integration, `afd_api_runner`): issue fence 2, submit fence 1 → 409 `UZ-RUN-004` (`current_state: "superseded"`) with zero provider call. False pass rejected: returning 404 or ignoring fence.
-- **Dimension 4.5** — PR check aggregation avoids `used_runs` thrashing and out-of-tx `wait_recheck` recovers dropped webhooks → Test `integration_pr_wait_aggregates_checks_and_recovers_out_of_tx` (integration, `afd_fleet`): deliver 1 of 3 passing checks → task stays `Waiting` (`used_runs` unchanged); drop final webhook and run `wait_recheck` while verifying zero pool connection held during GitHub HTTP → task wakes once. False pass rejected: holding a database connection across GitHub HTTP.
+- **Dimension 4.1** (`DONE`) — `MIN(run_expires_at)`, reconnect supersede, replica drain, and `record_silence` wake never strand runs or parked chats → Test `integration_liveness_min_expiry_supersede_drain_and_silence_wake` (integration, `afd_gateway`): seed +3s and +38s runs, supersede runner with `running = []`, drain replica, and silence a parked-chat runner → dead run reaps at +3s with `billed_at` stamped and parked chat wakes immediately without waiting 10 minutes. False pass rejected: waiting 38s or 10m.
+- **Dimension 4.2** (`DONE`) — expired tasks and approval gates sweep cleanly and revoked runners delete with 204 → Test `integration_expired_tasks_approval_gates_and_runner_delete` (integration, `afd_fleet`): expire a durable task, an approval gate, and a runner lease → `select_waiting_work` returns `false`, sweep transitions both expired records cleanly, and deleting the revoked runner returns 204. False pass rejected: skipping approval-gate expiry or runner `DELETE`.
+- **Dimension 4.3** (`DONE`) — `HeadRefresh::Unavailable` retries with bounded backoff and `Pause`/`Cancel` sends immediate `Command::Cancel` → Test `integration_head_refresh_backoff_and_immediate_task_cancel` (integration, `afd_fleet`): inject `HeadRefresh::Unavailable` → retries schedule at 2s, 4s, ..., stopping at 5 retries (`blocked`); call `Pause`/`Cancel` on running task → `cancel_requested_at` updates and `Command::Cancel` publishes immediately. False pass rejected: dropping ready tasks silently or waiting 10s for cancel.
+- **Dimension 4.4** (`DONE`) — stale `fencing_token` on `MintCredentialRequest` returns HTTP 409 `UZ-RUN-005` (`RUN_STALE_FENCING_TOKEN`) → Test `integration_mint_credential_rejects_stale_fencing_token` (integration, `afd_api_runner`): issue fence 2, submit fence 1 → 409 `UZ-RUN-005` (`current_state: "superseded"`) with zero provider call. False pass rejected: returning 404 or ignoring fence.
+- **Dimension 4.5** (`DONE`) — PR check aggregation avoids `used_runs` thrashing and out-of-tx `wait_recheck` recovers dropped webhooks → Test `integration_pr_wait_aggregates_checks_and_recovers_out_of_tx` (integration, `afd_fleet`): deliver 1 of 3 passing checks → task stays `Waiting` (`used_runs` unchanged); drop final webhook and run `wait_recheck` while verifying zero pool connection held during GitHub HTTP → task wakes once. False pass rejected: holding a database connection across GitHub HTTP.
 
 ### §5 — End-to-end verification and OpenAPI/documentation sync
 
@@ -252,7 +236,7 @@ Run an end-to-end test against live daemon, PostgreSQL, NATS, runner, and built 
 
 - **PostgreSQL `thread.timers`:** primary key `id` (`UUIDv7`), nullable `workspace_id`/`fleet_id`/`thread_id`/`schedule_id` (`UUID`), `timer_type` (`one_shot` | `cron` | `wait_recheck` | `lease_reaper` | `expired_task_sweep` | `approval_sweep` | `head_refresh_retry`), `cancel_condition` (`never` | `any` | `sender`), `cancel_sender_id` (`UUID`), `exact_timing` (`BOOLEAN`), `max_iterations` (`INTEGER`), `fired_count` (`INTEGER`), `daemon` (`BOOLEAN`), `fire_at`, `cancelled_at`, `fired_at`, `created_at`, `updated_at`.
 - **Runner timers (`POST/GET/DELETE /v1/runners/me/runs/{run_id}/timers`):** `POST` accepts `fencing_token: u64`, `item_id`, `call_number`, `prompt`, either `duration_seconds` (+ `timer_condition`, optional `cancel_sender_id: Uuid7`) or `cron_expression` (+ optional `timezone`, `exact_timing`, `max_iterations`, `daemon`), returning `201 Created { timer_id, fire_at }`.
-- **Fenced credential mint (`POST /v1/runners/me/credentials/mint`):** requires `fencing_token: u64`; stale fence returns HTTP 409 `UZ-RUN-004` (`current_state: "superseded"`).
+- **Fenced credential mint (`POST /v1/runners/me/credentials/mint`):** requires `fencing_token: u64`; stale fence returns HTTP 409 `UZ-RUN-005` (`RUN_STALE_FENCING_TOKEN`, `current_state: "superseded"`).
 - **Tenant schedules (`POST/PATCH /v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules`):** adds optional `exact_timing`, `max_iterations`, `daemon`; drops `sync`, `last_error`, `ActivationPending`, `POST .../schedules/{id}/sync`, and `POST /v1/ingress/qstash/schedules`.
 
 ## Failure Modes
@@ -263,7 +247,7 @@ Run an end-to-end test against live daemon, PostgreSQL, NATS, runner, and built 
 | Race between intake and timer fire | failure | Matching message arrives at `fire_at` | Admission CTE and claim contend on timer row; winner commits, loser emits nothing | `integration_admit_cancels_matching_timer_atomically` |
 | Dropped NATS wake hint | failure | NATS unreachable during timer insert | Dispatcher falls back to 30-second indexed `MIN(fire_at)` poll | `integration_timer_dispatcher_recovers_when_nats_wake_is_dropped` |
 | Invalid timer input, stale fence, or archived fleet | security | Bad duration, missing sender UUID, stale fence, or deleted fleet | 400 or 409 `UZ-*` RFC 7807 error; archived fire stamps `cancelled_at` | `integration_timer_verb_rejects_invalid_input_stale_fence_and_archived_fleet` |
-| Stale runner mints upstream credential | security | Superseded runner calls mint after failover | HTTP 409 `UZ-RUN-004` before contacting upstream provider | `integration_mint_credential_rejects_stale_fencing_token` |
+| Stale runner mints upstream credential | security | Superseded runner calls mint after failover | HTTP 409 `UZ-RUN-005` before contacting upstream provider | `integration_mint_credential_rejects_stale_fencing_token` |
 | Runaway agent schedule creation | capacity | Fleet exceeds schedule cap | HTTP 409 `UZ-SCHED-009` (fleet-authored) or `UZ-SCHED-003` (total) | `integration_schedule_caps_and_fleet_delete_cascade` |
 | Heartbeat vs renewal lock collision | capacity | Concurrent `Up::Heartbeat` and renewal on same runner | Compatible `FOR NO KEY UPDATE` vs `FOR KEY SHARE` locks; zero wait | `integration_heartbeat_and_renew_do_not_block_each_other` |
 | Dropped GitHub webhook or slow GitHub API | failure | Missed check webhook or 10s GitHub latency | `wait_recheck` commits lease before HTTP I/O (`CNX`) and wakes once settled | `integration_pr_wait_aggregates_checks_and_recovers_out_of_tx` |

@@ -23,19 +23,24 @@ const UNREACHED: &str = "the daemon could not be reached to mint the credential"
 pub(crate) struct RunMint<'a> {
     plane: &'a ControlPlane,
     run_id: &'a Uuid7,
+    fencing_token: u64,
 }
 
 impl<'a> RunMint<'a> {
-    /// The mint of the run `run_id`, asking through `plane`.
-    pub(crate) const fn new(plane: &'a ControlPlane, run_id: &'a Uuid7) -> Self {
-        Self { plane, run_id }
+    /// The mint of the run `run_id` at `fencing_token`, asking through `plane`.
+    pub(crate) const fn new(plane: &'a ControlPlane, run_id: &'a Uuid7, fencing_token: u64) -> Self {
+        Self {
+            plane,
+            run_id,
+            fencing_token,
+        }
     }
 }
 
 #[async_trait::async_trait]
 impl Mint for RunMint<'_> {
     async fn mint(&self, integration: &str) -> af_egress::Result<Minted> {
-        mint(self.plane, self.run_id, integration, None)
+        mint(self.plane, self.run_id, self.fencing_token, integration, None)
             .await
             .map_err(|refused| af_egress::Error::mint_refused(refused.code(), detail(&refused)))
     }
@@ -53,19 +58,21 @@ fn detail(refused: &Error) -> String {
     }
 }
 
-/// Mints a credential for `integration` under the held run.
+/// Mints a credential for `integration` under the held run and its current fence.
 ///
 /// # Errors
-/// A refusal — an ungranted integration, a run no longer held — or a
+/// A refusal — an ungranted integration, a run no longer held, a stale fence — or a
 /// transport failure. Minting is not retried: the caller decides.
 pub(crate) async fn mint(
     plane: &ControlPlane,
     run_id: &Uuid7,
+    fencing_token: u64,
     integration: &str,
     scope: Option<&str>,
 ) -> Result<Minted> {
     let request = MintCredentialRequest {
         run_id: Cow::Borrowed(run_id.as_str()),
+        fencing_token,
         integration: Cow::Borrowed(integration),
         scope: scope.map(Cow::Borrowed),
     };

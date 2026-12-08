@@ -2,6 +2,7 @@
 
 mod fixture;
 mod head_edges;
+mod liveness_sweeps;
 mod report_edges;
 mod shared_base;
 

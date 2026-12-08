@@ -20,3 +20,5 @@ pub const ASSIGN_HEAD: &str = include_str!("run/assign_turn_head.sql");
 pub(crate) const LOCK_TURN: &str = include_str!("run/lock_turn.sql");
 /// Refusals and terminal redeliveries settle only a row with a durable ending.
 pub(crate) const SETTLE_TERMINAL: &str = include_str!("run/settle_terminal.sql");
+/// Reap overdue active runs, meter their tail runtime, and stamp `billed_at` (`M266_001` §4).
+pub(crate) const REAP_EXPIRED_RUNS: &str = include_str!("run/reap_expired_runs.sql");

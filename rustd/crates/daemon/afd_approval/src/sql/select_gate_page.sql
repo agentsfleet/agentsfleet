@@ -12,9 +12,10 @@ CROSS JOIN LATERAL (SELECT CASE WHEN g.resolved_at IS NULL
                                 THEN $9 ELSE g.status END AS status) d
 WHERE g.workspace_id = $1
   -- The stored word, so an index can decide it: an unanswered gate past its deadline is
-  -- still `pending`, and `$10` keeps only those.
-  AND ($2 = '' OR g.status = $2)
-  AND ($10 = false OR g.expires_at <= statement_timestamp())
+  -- still `pending` until swept, and `$10` includes both swept `timed_out` rows and
+  -- overdue `pending` rows.
+  AND ($2 = '' OR g.status = $2 OR ($10 = true AND g.status = $9))
+  AND ($10 = false OR g.status = $9 OR g.expires_at <= statement_timestamp())
   AND (g.fleet_id = $3 OR $3 IS NULL)
   AND ($4 = '' OR g.gate_type = $4)
   AND ($5 = false OR (g.created_at, g.id) < ($6::timestamptz, $7::uuid))

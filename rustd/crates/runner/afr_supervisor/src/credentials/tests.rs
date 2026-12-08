@@ -22,6 +22,7 @@ async fn a_mint_names_the_run_and_never_prints_its_token() {
     let minted = mint(
         &plane,
         &Uuid7::parse(RUN_ID).unwrap(),
+        7,
         "github",
         Some("contents:read"),
     )
@@ -35,7 +36,7 @@ async fn a_mint_names_the_run_and_never_prints_its_token() {
         serde_json::from_slice(&drain(&mut calls).remove(0).body.unwrap()).unwrap();
     assert_eq!(
         sent,
-        serde_json::json!({"run_id": RUN_ID, "integration": "github", "scope": "contents:read"})
+        serde_json::json!({"run_id": RUN_ID, "fencing_token": 7, "integration": "github", "scope": "contents:read"})
     );
 }
 
@@ -43,7 +44,7 @@ async fn a_mint_names_the_run_and_never_prints_its_token() {
 async fn a_refused_mint_is_not_retried() {
     let (plane, mut calls) = plane(|_call| Answer::Fail(error::refused(Verb::Mint, 403, None)));
 
-    let refused = mint(&plane, &Uuid7::parse(RUN_ID).unwrap(), "github", None)
+    let refused = mint(&plane, &Uuid7::parse(RUN_ID).unwrap(), 1, "github", None)
         .await
         .unwrap_err();
 
@@ -58,7 +59,7 @@ async fn a_run_mint_hands_the_model_the_daemons_code_first() {
     let (plane, _calls) =
         plane(move |_call| Answer::Fail(error::refused(Verb::Mint, 403, Some(drift))));
 
-    let refused = RunMint::new(&plane, &run_id)
+    let refused = RunMint::new(&plane, &run_id, 1)
         .mint("github")
         .await
         .unwrap_err();
@@ -76,7 +77,10 @@ async fn a_run_mint_answers_the_minted_token() {
     let (plane, _calls) =
         plane(|_call| json(&serde_json::json!({"token": "ghs_secret", "expires_at": EXPIRES_AT})));
 
-    let minted = RunMint::new(&plane, &run_id).mint("github").await.unwrap();
+    let minted = RunMint::new(&plane, &run_id, 1)
+        .mint("github")
+        .await
+        .unwrap();
 
     assert_eq!(
         (minted.expose(), minted.expires_at().to_string()),
@@ -104,7 +108,7 @@ async fn a_run_mint_names_the_status_or_the_unreached_daemon() {
 
     for (failure, detail) in cases {
         let (plane, _calls) = plane(move |_call| Answer::Fail(failure()));
-        let refused = RunMint::new(&plane, &run_id)
+        let refused = RunMint::new(&plane, &run_id, 1)
             .mint("github")
             .await
             .unwrap_err();

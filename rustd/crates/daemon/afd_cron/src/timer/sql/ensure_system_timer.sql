@@ -8,4 +8,6 @@ VALUES (
 )
 ON CONFLICT (timer_type)
     WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL
-DO NOTHING
+DO UPDATE SET
+    fire_at = LEAST(thread.timers.fire_at, EXCLUDED.fire_at),
+    updated_at = statement_timestamp()

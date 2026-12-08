@@ -33,6 +33,9 @@ pub const HOST: &str = "api.github.com";
 /// request carries unless the server was started [`Server::bearing`] another.
 pub const TOKEN: &str = "native-test-read-token";
 
+/// Optional hook invoked for each incoming HTTP request on the scripted TLS listener.
+type RequestHook = Box<dyn Fn(&str, &str) + Send>;
+
 /// A scripted `api.github.com` on an ephemeral loopback listener.
 pub struct Server {
     /// A client pinned to this server: its CA trusted, its host resolved here.
@@ -43,6 +46,7 @@ pub struct Server {
     /// Every request read, as `METHOD path`, in arrival order.
     received: Arc<Mutex<Vec<String>>>,
     exchange: Arc<Mutex<Option<exchange::Exchange>>>,
+    on_request: Arc<Mutex<Option<RequestHook>>>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
 }
@@ -89,6 +93,8 @@ impl Server {
         let heard = Arc::clone(&received);
         let exchange = Arc::new(Mutex::new(None));
         let app = Arc::clone(&exchange);
+        let on_request: Arc<Mutex<Option<RequestHook>>> = Arc::new(Mutex::new(None));
+        let hook = Arc::clone(&on_request);
         let (stop, mut stopped) = oneshot::channel();
         let worker = tokio::spawn(async move {
             loop {
@@ -98,7 +104,7 @@ impl Server {
                 };
                 let (socket, _) = accepted.expect("native reader connects");
                 let mut stream = tls.accept(socket).await.expect("verified TLS handshake");
-                respond(&mut stream, (&owned, &heard), &app, token).await;
+                respond(&mut stream, (&owned, &heard), &app, &hook, token).await;
             }
         });
         Self {
@@ -108,9 +114,15 @@ impl Server {
             replies,
             received,
             exchange,
+            on_request,
             stop: Some(stop),
             worker: Some(worker),
         }
+    }
+
+    /// Registers a hook invoked inside the TLS server as each HTTP request arrives.
+    pub fn observe_requests(&self, hook: impl Fn(&str, &str) + Send + 'static) {
+        *self.on_request.lock().expect("request hook") = Some(Box::new(hook));
     }
     /// `builder`, pinned to this server as [`Self::client`] is: for a caller
     /// that brings its own client's bounds, such as a booted daemon's.

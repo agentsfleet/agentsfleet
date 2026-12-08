@@ -33,6 +33,7 @@ pub(crate) mod sql;
 mod statements;
 pub(crate) mod stop_report;
 pub mod storage;
+mod sweep;
 #[cfg(feature = "test-util")]
 mod test_util;
 mod transaction;
@@ -55,7 +56,10 @@ pub use decision::LOCKED_DECISION_CALL_STATEMENT;
 pub use decision::ReservedDecision;
 pub use dependencies::DurableTaskDependencies;
 pub use github::Github;
-pub use head::HeadRefresh;
+pub use head::{
+    HEAD_REFRESH_MAX_RETRIES, HEAD_REFRESH_RETRY_INITIAL_SECS, HEAD_REFRESH_RETRY_MAX_SECS,
+    HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
+};
 use prepared::PreparedItem;
 pub use refusal::DurableTaskRefusal;
 pub use types::{
@@ -64,7 +68,7 @@ pub use types::{
     DurableTaskSnapshot, DurableTaskStatements, DurableTaskSummary, PreparedDurableTask,
     PreparedPlan,
 };
-pub use waits::DurableTaskCheck;
+pub use waits::{DeliveredCheck, DurableTaskCheck};
 
 pub use lifecycle::{DurableTaskFuture, DurableTaskLifecycle};
 pub(crate) use report::SettledTask;
@@ -140,6 +144,28 @@ impl DurableTasks {
         let subject = afd_bus::Subject::ThreadItems(scope.fleet_id.clone());
         let publication = self.runs.streams().publish_frame(&subject, &frame).await;
         afd_bus::observe_notification(&subject, publication);
+    }
+
+    /// Executes an out-of-transaction `wait_recheck` timer for a waiting PR task (`M266_001` §4).
+    ///
+    /// # Errors
+    /// Propagates datastore or GitHub read failures.
+    pub async fn recheck_wait(
+        &self,
+        timer: &afd_cron::ClaimedTimer,
+    ) -> Result<afd_cron::TimerOutcome> {
+        waits::recheck_wait(self, timer).await
+    }
+
+    /// Executes a claimed `head_refresh_retry` timer, waking the task's fleet if still ready.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn handle_head_refresh_retry(
+        &self,
+        timer: &afd_cron::ClaimedTimer,
+    ) -> Result<afd_cron::TimerOutcome> {
+        head::handle_retry_timer(self, timer).await
     }
 }
 

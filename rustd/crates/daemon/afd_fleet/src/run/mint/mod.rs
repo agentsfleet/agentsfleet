@@ -144,7 +144,11 @@ impl RunService {
     ) -> Result<Minted> {
         let mut scope = self
             .runs
-            .mint_scope(runner_id, &crate::error::wire_run(&request.run_id)?)
+            .mint_scope(
+                runner_id,
+                &crate::error::wire_run(&request.run_id)?,
+                request.fencing_token,
+            )
             .await?
             .ok_or_else(run_not_found)?;
         // A run mints only what a person approved for its fleet. Refused

@@ -101,18 +101,52 @@ WITH fleet AS MATERIALIZED (
             prior.run_fence IS NOT NULL AS redelivered,
             prior.opened_at IS NULL AS inserted
 ), prior_run AS MATERIALIZED (
-  SELECT l.id, l.runner_id, l.tenant_id, l.posture, l.model
+  SELECT l.id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+         l.posture, l.provider, l.model, l.created_at, l.last_metered_at, l.run_expires_at,
+         GREATEST(l.last_metered_at, LEAST((SELECT checked_at FROM instant), l.run_expires_at)) AS metered_until
   FROM thread.runs l JOIN stamped a ON a.id = l.turn_id
   WHERE l.fleet_id = $1
   ORDER BY l.fencing_token DESC LIMIT 1
   FOR NO KEY UPDATE OF l
 ), bumped AS (
-  UPDATE thread.runs l SET status = $7, updated_at = now()
-  FROM prior_run p WHERE l.id = p.id AND l.status = $6
-  RETURNING l.runner_id
+  UPDATE thread.runs l
+  SET status = $7,
+      last_metered_at = p.metered_until,
+      settled_at = COALESCE(l.settled_at, (SELECT checked_at FROM instant)),
+      billed_at = COALESCE(l.billed_at, (SELECT checked_at FROM instant)),
+      updated_at = now()
+  FROM prior_run p
+  WHERE l.id = p.id AND l.status = $6
+  RETURNING l.id, l.runner_id, p.tenant_id, p.workspace_id, p.fleet_id, p.turn_id,
+            p.posture, p.provider, p.model, p.created_at, p.last_metered_at, p.metered_until
+), bumped_measured AS MATERIALIZED (
+  SELECT b.*,
+         LEAST((EXTRACT(EPOCH FROM b.metered_until - b.last_metered_at) * $16::bigint)::bigint,
+               $19::bigint) AS d_ms
+  FROM bumped b
+), bumped_runtime AS (
+  INSERT INTO billing.usage_lines
+      (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
+       provider, model, posture, requested_at, input_token_count,
+       cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
+       cache_write_1h_token_count, output_token_count, runtime_ms, platform_model_price_id,
+       unpriced_token_count, charged_nanos, created_at)
+  SELECT $20::uuid, m.id, $18::text,
+         GREATEST(0::bigint, (EXTRACT(EPOCH FROM m.last_metered_at - m.created_at) * $16::bigint)::bigint),
+         m.tenant_id, m.workspace_id, m.fleet_id, f.name, m.turn_id,
+         m.provider, m.model, m.posture, m.metered_until,
+         0, 0, 0, 0, 0, 0, m.d_ms, NULL, 0,
+         (m.d_ms * $17::bigint + $16::bigint - 1) / $16::bigint,
+         now()
+  FROM bumped_measured m
+  JOIN fleet f ON f.id = m.fleet_id
+  WHERE m.d_ms > 0
+  ON CONFLICT (run_id, kind, seq) DO NOTHING
+  RETURNING charged_nanos
 ), counters AS (
   SELECT COALESCE(k.event_count, 0) + CASE WHEN a.inserted THEN 1 ELSE 0 END AS event_count,
-         COALESCE(k.budget_used_nanos, 0) AS budget_used_nanos
+         COALESCE(k.budget_used_nanos, 0)
+           + COALESCE((SELECT sum(charged_nanos) FROM bumped_runtime), 0)::bigint AS budget_used_nanos
   FROM stamped a
   LEFT JOIN fleet.activity_counters k ON k.fleet_id = $1
 ), catalogue AS MATERIALIZED (

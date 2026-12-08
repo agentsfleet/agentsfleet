@@ -257,6 +257,8 @@ mod integration_schedule_guard;
 
 mod integration_timers;
 
+mod integration_mint_fence;
+
 mod durable_task_bounds;
 
 mod integration_durable_task_routes;

@@ -9,10 +9,12 @@
 -- `pending` check narrowed to that tenant, and stops at its first match.
 --
 -- $1 the probed runners · $2 whether a checkpointed turn may be reassigned
+-- $3 durable task ready status · $4 durable task running status
 -- Live rows are read once. An anti-join per waiting turn rescans them, which is
 -- quadratic in concurrent runs; each queue maps to `COALESCE(durable_task_id, thread_id)`.
 -- Only rows with an unsettled turn are read: a row outlives its work, so
 -- reading every one would cost a pass more with each fleet or task ever made.
+-- Expired, exhausted, or non-runnable durable tasks are filtered out (`M266_001` §4).
 WITH live AS MATERIALIZED (
     SELECT s.id FROM thread.threads s
     WHERE s.id IN (SELECT COALESCE(u.durable_task_id, u.thread_id) FROM thread.turns u WHERE u.settled_at IS NULL)
@@ -28,6 +30,19 @@ WITH live AS MATERIALIZED (
                 AND saved.settled_at IS NULL AND saved.durable_task_id IS NULL
                 AND saved.durable_task_generation IS NULL
                 AND saved.head_checkpoint_id IS NOT NULL
+          ))
+          AND (a.durable_task_id IS NULL OR EXISTS (
+              SELECT 1 FROM fleet.durable_tasks t
+              WHERE t.id = a.durable_task_id
+                AND t.generation = a.durable_task_generation
+                AND t.fleet_id = a.thread_id
+                AND t.workspace_id = a.workspace_id
+                AND t.status IN ($3, $4)
+                AND t.terminal_at IS NULL
+                AND t.expires_at > statement_timestamp()
+                AND t.used_runs < t.max_runs
+                AND t.used_model_nanos < t.max_model_nanos
+                AND t.used_running_nanos < t.max_running_nanos
           ))
           AND COALESCE(a.durable_task_id, a.thread_id) NOT IN (SELECT id FROM live)
     ) AS pending
@@ -47,6 +62,19 @@ SELECT
                     AND saved.settled_at IS NULL AND saved.durable_task_id IS NULL
                     AND saved.durable_task_generation IS NULL
                     AND saved.head_checkpoint_id IS NOT NULL
+              ))
+              AND (a.durable_task_id IS NULL OR EXISTS (
+                  SELECT 1 FROM fleet.durable_tasks t
+                  WHERE t.id = a.durable_task_id
+                    AND t.generation = a.durable_task_generation
+                    AND t.fleet_id = a.thread_id
+                    AND t.workspace_id = a.workspace_id
+                    AND t.status IN ($3, $4)
+                    AND t.terminal_at IS NULL
+                    AND t.expires_at > statement_timestamp()
+                    AND t.used_runs < t.max_runs
+                    AND t.used_model_nanos < t.max_model_nanos
+                    AND t.used_running_nanos < t.max_running_nanos
               ))
                 AND COALESCE(a.durable_task_id, a.thread_id) NOT IN (SELECT id FROM live)
           )

@@ -62,6 +62,14 @@ impl Live {
         Uuid7::parse(run.expect("the run's id")).expect("an issued run id")
     }
 
+    /// The issued run's fencing token.
+    pub(super) fn fencing_token(&self) -> u64 {
+        self.payload
+            .get("fencing_token")
+            .and_then(Value::as_u64)
+            .expect("an issued fencing token")
+    }
+
     /// The run's request for `name`, at `scope`.
     pub(super) async fn ask(
         &self,

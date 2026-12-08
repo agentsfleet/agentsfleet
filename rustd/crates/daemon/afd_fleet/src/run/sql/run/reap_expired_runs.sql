@@ -1,0 +1,61 @@
+-- Reaps overdue active runs, meters their tail runtime up to `LEAST(checked_at, run_expires_at)`,
+-- and stamps `billed_at` so revoked runners delete cleanly (`M266_001` §4).
+-- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
+-- $5 runtime line kind · $6 max runtime ms · $7 pre-minted line UUIDs (len = batch limit)
+WITH instant AS MATERIALIZED (
+    SELECT clock_timestamp() AS checked_at
+), due_locked AS MATERIALIZED (
+    SELECT l.id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+           l.posture, l.provider, l.model, l.created_at, l.last_metered_at, l.run_expires_at,
+           GREATEST(l.last_metered_at, LEAST(i.checked_at, l.run_expires_at)) AS metered_until
+    FROM thread.runs l
+    CROSS JOIN instant i
+    WHERE l.status = $1
+      AND l.run_expires_at <= i.checked_at
+    ORDER BY l.run_expires_at ASC, l.id ASC
+    LIMIT COALESCE(array_length($7::uuid[], 1), 0)
+    FOR NO KEY UPDATE OF l SKIP LOCKED
+), due AS MATERIALIZED (
+    SELECT d.*,
+           row_number() OVER (ORDER BY d.run_expires_at ASC, d.id ASC) AS rn
+    FROM due_locked d
+), reaped AS (
+    UPDATE thread.runs l
+    SET status = $2,
+        last_metered_at = d.metered_until,
+        settled_at = COALESCE(l.settled_at, (SELECT checked_at FROM instant)),
+        billed_at = COALESCE(l.billed_at, (SELECT checked_at FROM instant)),
+        updated_at = now()
+    FROM due d
+    WHERE l.id = d.id AND l.status = $1
+    RETURNING d.id, d.runner_id, d.tenant_id, d.workspace_id, d.fleet_id, d.turn_id,
+              d.posture, d.provider, d.model, d.created_at, d.last_metered_at, d.metered_until,
+              d.rn
+), measured AS MATERIALIZED (
+    SELECT r.*,
+           LEAST((EXTRACT(EPOCH FROM r.metered_until - r.last_metered_at) * $3::bigint)::bigint,
+                 $6::bigint) AS d_ms
+    FROM reaped r
+), lines AS (
+    INSERT INTO billing.usage_lines
+        (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
+         provider, model, posture, requested_at, input_token_count,
+         cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
+         cache_write_1h_token_count, output_token_count, runtime_ms, platform_model_price_id,
+         unpriced_token_count, charged_nanos, created_at)
+    SELECT ($7::uuid[])[m.rn], m.id, $5::text,
+           GREATEST(0::bigint, (EXTRACT(EPOCH FROM m.last_metered_at - m.created_at) * $3::bigint)::bigint),
+           m.tenant_id, m.workspace_id, m.fleet_id, f.name, m.turn_id,
+           m.provider, m.model, m.posture, m.metered_until,
+           0, 0, 0, 0, 0, 0, m.d_ms, NULL, 0,
+           (m.d_ms * $4::bigint + $3::bigint - 1) / $3::bigint,
+           now()
+    FROM measured m
+    LEFT JOIN fleet.fleets f ON f.id = m.fleet_id
+    WHERE m.d_ms > 0
+    ON CONFLICT (run_id, kind, seq) DO NOTHING
+    RETURNING run_id
+)
+SELECT r.fleet_id, r.runner_id
+FROM reaped r
+LEFT JOIN lines li ON li.run_id = r.id

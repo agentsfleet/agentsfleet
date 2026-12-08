@@ -291,6 +291,13 @@ async fn start_workers(
         runtime.outbound_client.clone(),
     )
     .await?;
+    crate::timers::spawn(
+        supervisor,
+        &runtime.database,
+        runtime.bus.clone(),
+        &runtime.plane,
+    )
+    .await?;
     crate::checkpoint_maintenance::spawn(supervisor, runtime.plane.durable_tasks().clone());
     report_workers(supervisor, analytics);
     Ok(())

@@ -131,9 +131,17 @@ pub(crate) async fn apply(
     }
     transition(connection, &current, state, reason).await?;
     // Only a WAIT and a published task's stop read the head. Either waits on
-    // it while it is open there: its next finished check wakes the task once.
+    // it while it is open there: its next settled check wakes the task once.
     if let Some((status, target)) = settlement.plan.open_at_head() {
-        waits::arm(connection, &current.durable_task_id, target, status).await?;
+        waits::arm(
+            connection,
+            settlement.plan.tasks.runs.entropy(),
+            &settlement.plan.scope,
+            &current.durable_task_id,
+            target,
+            status,
+        )
+        .await?;
     }
     Ok(SettledTask {
         notice: None,

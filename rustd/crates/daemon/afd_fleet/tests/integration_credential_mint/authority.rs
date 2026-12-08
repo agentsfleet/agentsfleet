@@ -12,7 +12,7 @@ async fn mint_static(
         .plane()
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_STATIC),
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_STATIC),
             fixtures.enrolled_at(),
         )
         .await

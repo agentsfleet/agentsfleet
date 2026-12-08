@@ -87,7 +87,13 @@ impl Run<'_> {
         plan: &Plan<'_>,
         stop: &CancellationToken,
     ) -> Result<(), Ended> {
-        let minting = credentials::mint(&self.lessee.plane, &self.ids.run, CREDENTIAL_GITHUB, None);
+        let minting = credentials::mint(
+            &self.lessee.plane,
+            &self.ids.run,
+            self.payload.fencing_token,
+            CREDENTIAL_GITHUB,
+            None,
+        );
         // A mint dropped mid-call leaves a short-lived token unused; it lapses.
         let token = tokio::select! {
             minted = minting => minted.map_err(|failure| unfinished(&failure))?,

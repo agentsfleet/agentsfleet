@@ -1,6 +1,6 @@
-//! A departed connection asks for one pass at the last lapse of the runs it
-//! still held, and only a connection with no successor and no replica drain
-//! asks at all.
+//! A departed connection requests a pass at the earliest lapse of the runs it
+//! held, keeps lease reaping active across runner reconnect supersedes, and
+//! hands off a durable `lease_reaper` timer on replica drain (`M266_001` §4).
 
 use std::{sync::Arc, time::Duration};
 
@@ -71,34 +71,32 @@ async fn advance(span: Duration) {
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_connection_that_ends_holding_live_runs_requests_one_pass_at_the_last_lapse() -> TestResult
-{
+async fn a_connection_that_ends_holding_live_runs_requests_a_pass_at_the_earliest_lapse()
+-> TestResult {
     let wake = Wake::default();
     let gateway = gateway(&wake)?;
     let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
     let cache = RunCache::default();
     hold(&cache, 3, Duration::from_secs(20))?;
-    hold(&cache, 4, Duration::from_secs(30))?;
-    let cancelled = hold(&cache, 5, Duration::from_secs(90))?;
+    hold(&cache, 4, Duration::from_secs(38))?;
+    let cancelled = hold(&cache, 5, Duration::from_secs(10))?;
     cache.cancel(&cancelled);
     let mut generations = wake.generations();
     generations.borrow_and_update();
 
     depart(&gateway, &handle, &cache);
-    advance(Duration::from_secs(20)).await;
-    assert!(
-        !requested(&mut generations)?,
-        "the earlier lapse leaves the later run held"
-    );
-    advance(Duration::from_millis(9_999)).await;
-    assert!(!requested(&mut generations)?, "no pass before the lapse");
+    advance(Duration::from_millis(19_999)).await;
+    assert!(!requested(&mut generations)?, "no pass before earliest lapse");
     advance(ONE_MILLISECOND).await;
-    assert!(requested(&mut generations)?, "one pass at the lapse");
+    assert!(
+        requested(&mut generations)?,
+        "pass fires at the earliest (+20s) lapse rather than waiting +38s"
+    );
     assert!(wake.recovery().is_some(), "the pass is a full recheck");
     advance(Duration::from_secs(600)).await;
     assert!(
         !requested(&mut generations)?,
-        "the cancelled run's later deadline asks for nothing"
+        "the cancelled run asks for nothing"
     );
     Ok(())
 }
@@ -131,8 +129,6 @@ async fn a_connection_whose_runs_already_lapsed_requests_no_pass() -> TestResult
     let mut generations = wake.generations();
     generations.borrow_and_update();
 
-    // A run whose deadline is the departure instant is not live: the
-    // assignment that lapsed it was already free to run.
     depart(&gateway, &handle, &cache);
     advance(Duration::from_secs(600)).await;
     assert!(!requested(&mut generations)?);
@@ -140,25 +136,52 @@ async fn a_connection_whose_runs_already_lapsed_requests_no_pass() -> TestResult
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_superseded_connection_schedules_nothing() -> TestResult {
+async fn a_superseded_connection_keeps_earliest_lapse_reaper_active() -> TestResult {
     let wake = Wake::default();
     let gateway = gateway(&wake)?;
     let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
     let cache = RunCache::default();
-    hold(&cache, 3, Duration::from_secs(30))?;
+    hold(&cache, 3, Duration::from_secs(3))?;
+    hold(&cache, 4, Duration::from_secs(38))?;
     let mut generations = wake.generations();
     generations.borrow_and_update();
 
     handle.supersede();
     depart(&gateway, &handle, &cache);
-    assert_eq!(gateway.in_flight(), 0, "a successor owns the runner");
+    assert_eq!(
+        gateway.in_flight(),
+        1,
+        "supersede retains the earliest-lapse reaper in case the runner reconnected empty"
+    );
+    advance(Duration::from_millis(2_999)).await;
+    assert!(!requested(&mut generations)?);
+    advance(ONE_MILLISECOND).await;
+    assert!(
+        requested(&mut generations)?,
+        "earliest +3s lapse fires even after supersede"
+    );
+    Ok(())
+}
+
+#[tokio::test(start_paused = true)]
+async fn a_superseded_connection_with_no_live_runs_schedules_nothing() -> TestResult {
+    let wake = Wake::default();
+    let gateway = gateway(&wake)?;
+    let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
+    let cache = RunCache::default();
+    let mut generations = wake.generations();
+    generations.borrow_and_update();
+
+    handle.supersede();
+    depart(&gateway, &handle, &cache);
+    assert_eq!(gateway.in_flight(), 0);
     advance(Duration::from_secs(600)).await;
     assert!(!requested(&mut generations)?);
     Ok(())
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_connection_closed_by_a_drain_schedules_nothing() -> TestResult {
+async fn a_connection_closed_by_a_drain_hands_off_without_blocking_shutdown() -> TestResult {
     let wake = Wake::default();
     let gateway = gateway(&wake)?;
     let handle = ConnectionHandle::fixture(id(1)?, id(2)?);
@@ -169,7 +192,12 @@ async fn a_connection_closed_by_a_drain_schedules_nothing() -> TestResult {
 
     handle.drain.cancel();
     depart(&gateway, &handle, &cache);
-    assert_eq!(gateway.in_flight(), 0, "the replica is stopping");
+    // Handoff task runs a bounded DB upsert for `lease_reaper` (fails fast on unreachable DB)
+    // and never lingers waiting 30s on local sleep.
+    gateway
+        .drain(tokio::time::Instant::now() + Duration::from_secs(5))
+        .await?;
+    assert_eq!(gateway.in_flight(), 0);
     advance(Duration::from_secs(600)).await;
     assert!(!requested(&mut generations)?);
     Ok(())
@@ -198,7 +226,7 @@ async fn a_replica_drain_ends_a_waiting_pass_without_waiting_for_it() -> TestRes
     advance(Duration::from_secs(600)).await;
     assert!(
         !requested(&mut generations)?,
-        "the next boot's read owns the pass"
+        "the durable lease_reaper timer owns the pass across drain"
     );
     Ok(())
 }

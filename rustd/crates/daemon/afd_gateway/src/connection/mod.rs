@@ -5,7 +5,7 @@ mod assignments;
 pub(crate) mod cache;
 mod commands;
 mod context;
-mod departure;
+pub(crate) mod departure;
 mod dispatch;
 mod events;
 pub(crate) mod io;

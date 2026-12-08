@@ -87,6 +87,18 @@ impl ServingPlane {
         &self.tasks
     }
 
+    /// The run service shared by the runner plane and the lease reaper timer.
+    #[must_use]
+    pub const fn runs(&self) -> &RunService {
+        &self.runs
+    }
+
+    /// The approval inbox whose expired gates the timer dispatcher sweeps.
+    #[must_use]
+    pub const fn approvals(&self) -> &afd_approval::Inbox {
+        &self.activity.approvals
+    }
+
     /// Keeps a daemon integration lane's connector calls on its local vendor.
     #[cfg(feature = "test-util")]
     #[must_use]

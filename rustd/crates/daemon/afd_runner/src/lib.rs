@@ -60,6 +60,7 @@ pub use self::policy::{AssignmentColumns, StoredVerdict};
 pub use self::reconcile::{Verdict, reconcile};
 pub use self::record::SelfRow;
 pub use self::scope::RunnerScope;
+pub use self::silence::SilenceOutcome;
 pub use self::store::{Enrolled, Runners};
 pub use self::view::{
     KeysetCursor, RunnerDetail, RunnerHistoryFilter, RunnerHistoryPage, RunnerItem, RunnerPage,

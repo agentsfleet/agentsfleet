@@ -55,7 +55,7 @@ async fn mint_code(
         .plane()
         .mint(
             &live.ready.runner,
-            &crate::requests::mint(run, crate::grants::GITHUB),
+            &crate::requests::mint(run, live.fencing_token(), crate::grants::GITHUB),
             fixtures.enrolled_at(),
         )
         .await

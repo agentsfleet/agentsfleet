@@ -44,6 +44,8 @@ pub async fn waiting(
     sqlx::query_as::<_, Waiting>(sql::queue::SELECT_WAITING_WORK)
         .bind(runners)
         .bind(resume_from_checkpoint)
+        .bind(af_wire::durable_task::DurableTaskState::Ready.as_str())
+        .bind(af_wire::durable_task::DurableTaskState::Running.as_str())
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT_WAITING))

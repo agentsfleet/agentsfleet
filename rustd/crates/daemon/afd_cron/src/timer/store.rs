@@ -190,6 +190,61 @@ impl TimerStore {
         Ok(done.rows_affected())
     }
 
+    /// Cancels active timers of `timer_type` owned by `durable_task_id` on the caller's transaction.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn cancel_for_task_by_type(
+        conn: &mut PgConnection,
+        durable_task_id: &Uuid7,
+        timer_type: TimerType,
+    ) -> Result<u64> {
+        let done = sqlx::query(queries::CANCEL_TASK_TIMERS_BY_TYPE)
+            .bind(durable_task_id)
+            .bind(timer_type.as_str())
+            .execute(conn)
+            .await
+            .map_err(query(CONTEXT_CANCEL_TASK))?;
+        Ok(done.rows_affected())
+    }
+
+    /// Returns `(total, active)` counts of timers matching `(durable_task_id, timer_type, prompt)`.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn count_for_task_prompt(
+        conn: &mut PgConnection,
+        durable_task_id: &Uuid7,
+        timer_type: TimerType,
+        prompt: &str,
+    ) -> Result<(u32, u32)> {
+        let (total, active): (i64, i64) =
+            sqlx::query_as(queries::COUNT_TASK_TIMERS_BY_TYPE_PROMPT)
+                .bind(durable_task_id)
+                .bind(timer_type.as_str())
+                .bind(prompt)
+                .fetch_one(conn)
+                .await
+                .map_err(query(CONTEXT_LIST))?;
+        Ok((
+            u32::try_from(total).unwrap_or(u32::MAX),
+            u32::try_from(active).unwrap_or(u32::MAX),
+        ))
+    }
+
+    /// Cancels a single active timer by id on the caller's connection.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn cancel_by_id(conn: &mut PgConnection, timer_id: &Uuid7) -> Result<bool> {
+        let cancelled: Option<Uuid7> = sqlx::query_scalar(queries::CANCEL_TIMER_BY_ID)
+            .bind(timer_id)
+            .fetch_optional(conn)
+            .await
+            .map_err(query(CONTEXT_CANCEL))?;
+        Ok(cancelled.is_some())
+    }
+
     /// Ensures a single active cluster-wide system timer (`workspace_id IS NULL`) exists
     /// for `timer_type`, deduplicated via `uq_timers_cluster_system_active`.
     ///

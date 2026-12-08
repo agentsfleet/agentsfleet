@@ -3653,7 +3653,7 @@
           "Runners"
         ],
         "summary": "Create a tool credential",
-        "description": "Creates a tool credential limited to the runner's current work assignment. The request cannot select another workspace. A removed or revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`; reconnect GitHub before retrying.",
+        "description": "Creates a tool credential limited to the runner's current work assignment and lease fence. A superseded fence returns 409 `UZ-RUN-005` with `superseded`. A removed or revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`.",
         "operationId": "runner_mint_credential",
         "requestBody": {
           "content": {
@@ -25959,9 +25959,16 @@
         "description": "Requests a tool credential for the current work assignment. `run_id` determines\nworkspace access; the body cannot select another workspace and contains no token.",
         "required": [
           "run_id",
+          "fencing_token",
           "integration"
         ],
         "properties": {
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current lease fence proving the run still owns its fleet thread.",
+            "minimum": 0
+          },
           "integration": {
             "type": "string",
             "description": "Connected integration that needs a credential."

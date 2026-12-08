@@ -53,22 +53,26 @@ pub struct MintScope {
 }
 
 impl Runs {
-    /// The scope `run_id` authorises, for the runner presenting it.
+    /// The scope `run_id` authorises, for the runner and `fencing_token` presenting it.
     ///
-    /// `None` is every way a run fails to authorise — belonging to another
-    /// runner, expired, cancelled, or never existing — and they are one answer
-    /// on purpose: telling them apart would tell a caller holding a foreign
-    /// run id that it exists.
+    /// Returns `Ok(None)` when the run does not exist, belongs to another runner, or
+    /// ended without being superseded. Returns `Err(stale_fence)` (HTTP 409
+    /// `RUN_STALE_FENCING_TOKEN`) when the presented `fencing_token` does not match
+    /// the run or the thread's current lease fence has superseded it (`M266_001` §4).
     ///
     /// # Errors
-    /// Reports a datastore that would not answer, and a stored identifier that
-    /// is not one. An approved scope that will not parse is NOT an error — it
-    /// is a scope with no binding, which refuses a repository mint one step
+    /// Reports a stale fencing token, a datastore that would not answer, and a stored
+    /// identifier that is not one. An approved scope that will not parse is NOT an
+    /// error — it is a scope with no binding, which refuses a repository mint one step
     /// later.
-    pub async fn mint_scope(&self, runner_id: &Uuid7, run_id: &Uuid7) -> Result<Option<MintScope>> {
+    pub async fn mint_scope(
+        &self,
+        runner_id: &Uuid7,
+        run_id: &Uuid7,
+        fencing_token: u64,
+    ) -> Result<Option<MintScope>> {
         let mut connection = self.pool().acquire().await?;
-        // The run's workspace, fleet, turn and task flag, in the statement's column order.
-        let found: Option<(Uuid7, Uuid7, Uuid7, bool)> =
+        let found: Option<(Uuid7, Uuid7, Uuid7, bool, i64, i64, bool)> =
             sqlx::query_as(sql::run::SELECT_RUN_SCOPE_FOR_MINT)
                 .bind(run_id)
                 .bind(runner_id)
@@ -76,9 +80,19 @@ impl Runs {
                 .fetch_optional(&mut *connection)
                 .await
                 .map_err(query(CONTEXT_SCOPE))?;
-        let Some((workspace_id, fleet_id, turn_id, tasked)) = found else {
+        let Some((workspace_id, fleet_id, turn_id, tasked, run_fence, live_fence, live)) = found
+        else {
             return Ok(None);
         };
+        let Ok(presented) = i64::try_from(fencing_token) else {
+            return Err(crate::error::stale_fence());
+        };
+        if presented != run_fence || live_fence > presented {
+            return Err(crate::error::stale_fence());
+        }
+        if !live {
+            return Ok(None);
+        }
         let approved = Approved::read_on(&mut connection, &fleet_id).await?;
         let integrations = approved
             .names()

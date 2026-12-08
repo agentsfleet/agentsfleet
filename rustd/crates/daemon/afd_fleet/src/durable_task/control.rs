@@ -145,9 +145,22 @@ async fn commit(
         control,
     )
     .await?;
+    let mut cancelled_runs: Vec<(Uuid7, Option<Uuid7>)> = Vec::new();
     if changed {
         super::waits::cancel(&mut transaction, durable_task_id).await?;
         super::continuation::retire(&mut transaction, durable_task_id).await?;
+        if matches!(
+            control,
+            DurableTaskControl::Pause | DurableTaskControl::Cancel
+        ) {
+            cancelled_runs = sqlx::query_as(sql::CANCEL_ACTIVE_TASK_RUNS)
+                .bind(durable_task_id)
+                .bind(&scope.fleet_id)
+                .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+                .fetch_all(&mut *transaction)
+                .await
+                .map_err(query(CONTEXT))?;
+        }
         if control == DurableTaskControl::Cancel {
             afd_cron::TimerStore::cancel_for_task(&mut transaction, durable_task_id).await?;
         }
@@ -182,6 +195,15 @@ async fn commit(
     };
     transaction.commit().await.map_err(query(CONTEXT))?;
     super::transaction::recycle(connection);
+    for (run_id, runner_id) in cancelled_runs {
+        if let Some(runner_id) = runner_id {
+            let subject = afd_bus::Subject::RunnerCommand(runner_id.clone());
+            let publication = afd_bus::Command::Cancel { run_id }
+                .publish(&tasks.runs.streams(), &runner_id)
+                .await;
+            afd_bus::observe_notification(&subject, publication);
+        }
+    }
     if let Some(report) = stop {
         report.confirm(&tasks.turns, stop_inserted).await;
     }

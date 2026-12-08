@@ -1,8 +1,12 @@
 //! Live pull-request head refresh for ready tasks and moved-head target updates.
 
-use af_core::id::Uuid7;
+use std::time::Duration;
+
+use af_core::{clock, id::Uuid7};
 use af_wire::durable_task::DurableTaskState;
+use afd_cron::{CancelCondition, ClaimedTimer, NewTimer, TimerOutcome, TimerStore, TimerType};
 use afd_gate::policy::approved::Approved;
+use jiff::Timestamp;
 use sqlx::{PgConnection, types::Json};
 
 use super::{
@@ -11,6 +15,55 @@ use super::{
     read, sql, transaction,
 };
 use crate::{Result, error::query};
+
+/// Initial backoff delay after transient `HeadRefresh::Unavailable` (`M266_001` §4).
+pub const HEAD_REFRESH_RETRY_INITIAL_SECS: u64 = 2;
+
+/// Maximum backoff delay for `head_refresh_retry` timers (`M266_001` §4).
+pub const HEAD_REFRESH_RETRY_MAX_SECS: u64 = 60;
+
+/// Maximum retry timers armed for one generation before transitioning the task to `blocked`.
+pub const HEAD_REFRESH_MAX_RETRIES: u32 = 5;
+
+/// Computes bounded exponential backoff (`2s, 4s, 8s, 16s, 32s`, capped at `60s`) for
+/// zero-based `attempt`.
+#[must_use]
+pub const fn head_refresh_retry_delay(attempt: u32) -> Duration {
+    let factor = match 1u64.checked_shl(attempt) {
+        Some(v) => v,
+        None => u64::MAX,
+    };
+    let secs = HEAD_REFRESH_RETRY_INITIAL_SECS.saturating_mul(factor);
+    Duration::from_secs(if secs > HEAD_REFRESH_RETRY_MAX_SECS {
+        HEAD_REFRESH_RETRY_MAX_SECS
+    } else {
+        secs
+    })
+}
+
+/// Outcome of scheduling a bounded retry after `HeadRefresh::Unavailable`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum HeadRefreshRetryOutcome {
+    /// Armed a new `head_refresh_retry` timer for `attempt` (1-based) at `fire_at`.
+    Scheduled {
+        /// One-based retry attempt number (`1..=HEAD_REFRESH_MAX_RETRIES`).
+        attempt: u32,
+        /// Scheduled fire instant.
+        fire_at: Timestamp,
+    },
+    /// An active retry timer was already armed for this generation.
+    AlreadyScheduled,
+    /// Retries reached `HEAD_REFRESH_MAX_RETRIES`; task transitioned to `blocked`.
+    Blocked,
+    /// Task was no longer `ready` when acquiring the row lock.
+    Skipped,
+}
+
+#[derive(sqlx::FromRow)]
+struct LockedReady {
+    state: String,
+    generation: i64,
+}
 
 /// Outcome of checking a ready pull-request task's live head before run issuance.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -174,6 +227,149 @@ const fn is_target_refusal(fault: &crate::Error) -> bool {
             reason: DurableTaskRefusal::InvalidTarget | DurableTaskRefusal::StaleState
         }
     )
+}
+
+/// Schedules a bounded exponential retry (`2s, 4s, 8s, 16s, 32s`, capped at `60s`) via
+/// `thread.timers` after transient `HeadRefresh::Unavailable`, or transitions the task to
+/// `blocked` once `HEAD_REFRESH_MAX_RETRIES` attempts have elapsed (`M266_001` §4).
+pub(super) async fn schedule_retry(
+    tasks: &DurableTasks,
+    scope: &DurableTaskScope,
+    durable_task_id: &Uuid7,
+    now: Timestamp,
+) -> Result<HeadRefreshRetryOutcome> {
+    const CONTEXT: &str = "schedule head refresh retry";
+    let mut connection = transaction::acquire(tasks.runs.pool()).await?;
+    let mut tx = transaction::begin(&mut connection).await?;
+    let _parent: Option<Uuid7> = sqlx::query_scalar(sql::LOCK_SCOPE)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query(CONTEXT))?;
+    sqlx::query(sql::LOCK_SCOPE_THREAD)
+        .bind(&scope.fleet_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(query(CONTEXT))?;
+    let locked: Option<LockedReady> = sqlx::query_as(sql::LOCK_DURABLE_TASK)
+        .bind(durable_task_id)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query(CONTEXT))?;
+    let Some(locked) = locked else {
+        tx.commit().await.map_err(query(CONTEXT))?;
+        transaction::recycle(connection);
+        return Ok(HeadRefreshRetryOutcome::Skipped);
+    };
+    if locked.state != DurableTaskState::Ready.as_str() {
+        tx.commit().await.map_err(query(CONTEXT))?;
+        transaction::recycle(connection);
+        return Ok(HeadRefreshRetryOutcome::Skipped);
+    }
+    let prompt = format!("head_refresh_retry:{}", locked.generation);
+    let (total, active) = TimerStore::count_for_task_prompt(
+        &mut tx,
+        durable_task_id,
+        TimerType::HeadRefreshRetry,
+        &prompt,
+    )
+    .await?;
+    if active > 0 {
+        tx.commit().await.map_err(query(CONTEXT))?;
+        transaction::recycle(connection);
+        return Ok(HeadRefreshRetryOutcome::AlreadyScheduled);
+    }
+    if total >= HEAD_REFRESH_MAX_RETRIES {
+        sqlx::query(include_str!("report/sql/transition.sql"))
+            .bind(durable_task_id)
+            .bind(DurableTaskState::Blocked.as_str())
+            .bind(false)
+            .bind(afd_turns::Producer::DurableTaskContinuation.as_str())
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT))?;
+        TimerStore::cancel_for_task_by_type(&mut tx, durable_task_id, TimerType::HeadRefreshRetry)
+            .await?;
+        tx.commit().await.map_err(query(CONTEXT))?;
+        transaction::recycle(connection);
+        if let Ok(snapshot) = read::read(tasks, scope, durable_task_id).await {
+            tasks
+                .publish_changed(scope, durable_task_id, snapshot.resource_version)
+                .await;
+        }
+        let (event, durable_task_id, state, reason) = (
+            "dt_transition",
+            durable_task_id.as_str(),
+            DurableTaskState::Blocked.as_str(),
+            "head_refresh_unavailable",
+        );
+        tracing::warn!(event, durable_task_id, state, reason);
+        return Ok(HeadRefreshRetryOutcome::Blocked);
+    }
+    let delay = head_refresh_retry_delay(total);
+    let fire_at = clock::after(now, delay);
+    TimerStore::insert_on(
+        &mut tx,
+        tasks.runs.entropy(),
+        NewTimer {
+            id: None,
+            workspace_id: Some(&scope.workspace_id),
+            fleet_id: Some(&scope.fleet_id),
+            thread_id: Some(&scope.fleet_id),
+            schedule_id: None,
+            durable_task_id: Some(durable_task_id),
+            timer_type: TimerType::HeadRefreshRetry,
+            prompt: &prompt,
+            fire_at,
+            cancel_condition: CancelCondition::Never,
+            cancel_sender_id: None,
+            cron_expression: None,
+            timezone: None,
+            exact_timing: true,
+            max_iterations: None,
+            daemon: false,
+            created_by_run_id: None,
+        },
+    )
+    .await?;
+    tx.commit().await.map_err(query(CONTEXT))?;
+    transaction::recycle(connection);
+    let _ = tasks
+        .runs
+        .streams()
+        .publish(&afd_bus::Subject::TimersWake, "")
+        .await;
+    Ok(HeadRefreshRetryOutcome::Scheduled {
+        attempt: total + 1,
+        fire_at,
+    })
+}
+
+/// Handles a claimed `head_refresh_retry` timer by waking the owning fleet if the task is still `ready`.
+pub(super) async fn handle_retry_timer(
+    tasks: &DurableTasks,
+    timer: &ClaimedTimer,
+) -> Result<TimerOutcome> {
+    let (Some(workspace_id), Some(fleet_id), Some(task_id)) = (
+        timer.workspace_id.as_ref(),
+        timer.fleet_id.as_ref(),
+        timer.durable_task_id.as_ref(),
+    ) else {
+        return Ok(TimerOutcome::CancelledRace);
+    };
+    let scope = DurableTaskScope {
+        workspace_id: workspace_id.clone(),
+        fleet_id: fleet_id.clone(),
+    };
+    let still_ready = ready_pr_target(tasks, &scope, task_id).await?.is_some();
+    if !still_ready {
+        return Ok(TimerOutcome::CancelledRace);
+    }
+    afd_bus::wake::publish(&tasks.runs.streams(), fleet_id.clone()).await;
+    Ok(TimerOutcome::Fired)
 }
 
 fn log_unavailable(durable_task_id: &Uuid7, fault: &crate::Error) {

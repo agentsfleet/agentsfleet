@@ -77,7 +77,7 @@ impl Run<'_> {
         recovered: Recovered<'_>,
         recovery: &dyn afr_agent::RecoveryBoundarySink,
     ) -> Ending {
-        let mint = RunMint::new(&self.lessee.plane, &self.ids.run);
+        let mint = RunMint::new(&self.lessee.plane, &self.ids.run, self.payload.fencing_token);
         let browser = browser.then(|| {
             RunBrowser::new(
                 agent,

@@ -18,9 +18,13 @@ pub(super) async fn respond(
     stream: &mut TlsStream<tokio::net::TcpStream>,
     (replies, received): (&Mutex<VecDeque<Value>>, &Mutex<Vec<String>>),
     exchange: &Mutex<Option<super::exchange::Exchange>>,
+    on_request: &Mutex<Option<super::RequestHook>>,
     token: &str,
 ) {
     let request = read(stream).await;
+    if let Some(hook) = on_request.lock().expect("request hook").as_ref() {
+        hook(&request.method, &request.path);
+    }
     received
         .lock()
         .expect("received")

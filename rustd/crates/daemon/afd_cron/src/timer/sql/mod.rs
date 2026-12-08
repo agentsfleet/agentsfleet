@@ -6,6 +6,10 @@ pub(super) const LIST_FLEET_TIMERS: &str = include_str!("list_fleet_timers.sql")
 pub(super) const CANCEL_FLEET_TIMER: &str = include_str!("cancel_fleet_timer.sql");
 pub(super) const CANCEL_SCHEDULE_TIMERS: &str = include_str!("cancel_schedule_timers.sql");
 pub(super) const CANCEL_TASK_TIMERS: &str = include_str!("cancel_task_timers.sql");
+pub(super) const CANCEL_TASK_TIMERS_BY_TYPE: &str = include_str!("cancel_task_timers_by_type.sql");
+pub(super) const COUNT_TASK_TIMERS_BY_TYPE_PROMPT: &str =
+    include_str!("count_task_timers_by_type_prompt.sql");
+pub(super) const CANCEL_TIMER_BY_ID: &str = include_str!("cancel_timer_by_id.sql");
 pub(super) const CLAIM_DUE_TIMERS: &str = include_str!("claim_due_timers.sql");
 pub(super) const STAMP_FIRED: &str = include_str!("stamp_fired.sql");
 pub(super) const RESCHEDULE_CLAIMED: &str = include_str!("reschedule_claimed.sql");

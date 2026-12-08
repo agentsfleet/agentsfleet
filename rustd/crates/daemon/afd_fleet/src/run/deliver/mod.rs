@@ -104,10 +104,13 @@ impl RunService {
                 workspace_id: checked.acquired.workspace_id.clone(),
             };
             if owner
-                .refresh_head(scope, durable_task_id.clone(), &approved)
+                .refresh_head(scope.clone(), durable_task_id.clone(), &approved)
                 .await?
                 == crate::durable_task::HeadRefresh::Unavailable
             {
+                owner
+                    .schedule_head_refresh_retry(scope, durable_task_id.clone(), now)
+                    .await?;
                 return Ok(Step::Stop);
             }
         }

@@ -111,7 +111,7 @@ impl RunCache {
     }
 
     /// The durable issuer enforces capacity; a run past the host bound is an explicit error.
-    pub(super) fn insert(&self, assigned: AssignedRun, now: Timestamp) -> Result<()> {
+    pub(crate) fn insert(&self, assigned: AssignedRun, now: Timestamp) -> Result<()> {
         self.0.write().insert(RunRecord::from(assigned), now)
     }
 
@@ -193,16 +193,16 @@ impl RunCache {
         }
     }
 
-    /// The latest deadline among the runs still held at `now`: neither
-    /// cancelled nor expired. A reported run is already forgotten.
-    pub(super) fn last_lapse(&self, now: Timestamp) -> Option<Timestamp> {
+    /// The earliest deadline among the runs still held at `now`: neither
+    /// cancelled nor expired. A reported run is already forgotten (`M266_001` §4).
+    pub(super) fn first_lapse(&self, now: Timestamp) -> Option<Timestamp> {
         self.0
             .read()
             .records
             .values()
             .filter(|record| !record.cancelled && record.expires_at > now)
             .map(|record| record.expires_at)
-            .max()
+            .min()
     }
 
     /// Only the runner's opening list needs reconciliation; absent database runs are never replayed.

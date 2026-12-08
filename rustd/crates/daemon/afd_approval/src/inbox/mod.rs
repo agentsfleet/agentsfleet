@@ -53,6 +53,10 @@ pub(super) const NO_FILTER: &str = "";
 
 const CONTEXT_PAGE: &str = "gate.inbox.page";
 const CONTEXT_ONE: &str = "gate.inbox.one";
+const CONTEXT_SWEEP: &str = "gate.inbox.sweep_expired";
+const SWEEP_BATCH_LIMIT: i64 = 64;
+const SWEEP_RESOLVER: &str = "system:approval_sweep";
+const SWEEP_DETAIL: &str = "approval gate expired";
 
 /// The operator's queue over one workspace's gates.
 #[derive(Debug, Clone)]
@@ -143,5 +147,27 @@ impl Inbox {
             .map_err(error::query(CONTEXT_ONE))?;
 
         Ok(row.map(GateRow::from))
+    }
+
+    /// Transitions a bounded batch of overdue unanswered approval gates to `timed_out`
+    /// with `resolved_at` stamped so expired cards stop blocking grant requests (`M266_001` §4).
+    ///
+    /// # Errors
+    /// Reports a datastore that would not answer.
+    pub async fn sweep_expired(&self) -> Result<usize> {
+        let mut connection = self.database.acquire().await?;
+        let swept: Vec<Uuid7> = sqlx::query_scalar(sql::SWEEP_EXPIRED_GATES)
+            .bind(SWEEP_BATCH_LIMIT)
+            .bind(GateStatus::TimedOut.as_str())
+            .bind(SWEEP_RESOLVER)
+            .bind(SWEEP_DETAIL)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(error::query(CONTEXT_SWEEP))?;
+        let count = swept.len();
+        if count > 0 {
+            tracing::info!(event = "approval_gates_expired_swept", count);
+        }
+        Ok(count)
     }
 }

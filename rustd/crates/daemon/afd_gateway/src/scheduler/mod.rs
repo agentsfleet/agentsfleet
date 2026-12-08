@@ -1,6 +1,6 @@
 //! Notifications schedule assignments; no timer probes for work a lost notification left waiting.
 
-mod lapse;
+pub(crate) mod lapse;
 mod recovery;
 mod subscriptions;
 

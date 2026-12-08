@@ -223,6 +223,7 @@ async fn heard(
             repository_id: u64::try_from(repository).expect("a repository identity"),
             head,
             delivery,
+            check: None,
         })
         .await
         .expect("a wake")

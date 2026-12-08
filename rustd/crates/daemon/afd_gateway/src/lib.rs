@@ -138,6 +138,11 @@ impl Gateway {
         self.inner.tasks.len()
     }
 
+    /// Requests one full scheduler recheck pass on this replica (`M266_001` §4).
+    pub fn recheck(&self) {
+        self.inner.dependencies.wake.recheck();
+    }
+
     /// Share immutable domain handles and one replica-wide frame budget.
     #[must_use]
     pub fn new(dependencies: GatewayDependencies) -> Self {

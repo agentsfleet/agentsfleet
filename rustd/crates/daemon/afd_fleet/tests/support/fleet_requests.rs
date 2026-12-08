@@ -89,10 +89,12 @@ pub(crate) fn capable() -> CapabilityReport<'static> {
 /// that looks like a real one.
 pub(crate) fn mint<'a>(
     run_id: &'a str,
+    fencing_token: u64,
     integration: &'a str,
 ) -> af_wire::credentials::MintCredentialRequest<'a> {
     af_wire::credentials::MintCredentialRequest {
         run_id: run_id.into(),
+        fencing_token,
         integration: integration.into(),
         // No narrowing: the fleet's binding is what scopes a mint, and a scope
         // on the wire would be a second opinion about reach.

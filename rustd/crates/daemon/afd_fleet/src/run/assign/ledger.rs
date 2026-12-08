@@ -166,6 +166,7 @@ impl Runs {
         durable_task_id: Option<&Uuid7>,
         runner: &Uuid7,
     ) -> Result<Option<Acquired>> {
+        let runtime_line_id = self.entropy().uuid7(af_core::clock::now())?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT))?;
         let row: Option<HeadTurn> = sqlx::query_as(queue::ASSIGN_HEAD)
             .bind(fleet)
@@ -183,6 +184,11 @@ impl Runs {
             .bind(self.checkpoint_resume_enabled())
             .bind(afd_turns::Producer::QuestionAnswer.as_str())
             .bind(durable_task_id)
+            .bind(afd_billing::nanos::MS_PER_SEC)
+            .bind(afd_billing::RUN_NANOS_PER_SEC)
+            .bind(af_wire::usage::LineKind::Runtime.as_str())
+            .bind(i64::from(u32::MAX))
+            .bind(&runtime_line_id)
             .fetch_optional(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;
@@ -213,6 +219,44 @@ impl Runs {
             producers::fleet::park::assigned(ParkedAssignment::OtherAfterLapse);
         }
         Ok(Some(acquired))
+    }
+
+    /// Reaps a bounded batch of overdue active runs, meters their tail runtime up to
+    /// `LEAST(clock_timestamp(), run_expires_at)`, and stamps `billed_at` so revoked
+    /// runners delete cleanly (`M266_001` §4). Returns the unique fleets that had runs reaped.
+    ///
+    /// # Errors
+    /// Propagates entropy or datastore failures.
+    pub async fn reap_expired_runs(&self, now: Timestamp) -> Result<Vec<Uuid7>> {
+        const REAP_BATCH_LIMIT: usize = 64;
+        const CONTEXT_REAP: &str = "reap expired runs";
+        let mut line_ids = Vec::with_capacity(REAP_BATCH_LIMIT);
+        for _ in 0..REAP_BATCH_LIMIT {
+            line_ids.push(self.entropy().uuid7(now)?);
+        }
+        let mut connection = self.pool().acquire().await?;
+        let rows: Vec<(Uuid7, Option<Uuid7>)> = sqlx::query_as(queue::REAP_EXPIRED_RUNS)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(sql::RUN_STATUS_EXPIRED)
+            .bind(afd_billing::nanos::MS_PER_SEC)
+            .bind(afd_billing::RUN_NANOS_PER_SEC)
+            .bind(af_wire::usage::LineKind::Runtime.as_str())
+            .bind(i64::from(u32::MAX))
+            .bind(&line_ids)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_REAP))?;
+        drop(connection);
+        let mut fleets = Vec::new();
+        for (fleet_id, runner_id) in rows {
+            if let Some(runner_id) = runner_id {
+                runner_runs::expired(&runner_id);
+            }
+            if !fleets.contains(&fleet_id) {
+                fleets.push(fleet_id);
+            }
+        }
+        Ok(fleets)
     }
 }
 

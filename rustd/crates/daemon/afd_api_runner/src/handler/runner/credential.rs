@@ -43,6 +43,9 @@ const DETAIL_MALFORMED: &str = "Malformed mint request body";
 /// revoked: no token can be minted until the workspace reconnects GitHub.
 const STATE_RECONNECT_REQUIRED: &str = "reconnect_required";
 
+/// The `current_state` a mint names when a newer run holds the fleet thread fence.
+const STATE_SUPERSEDED: &str = "superseded";
+
 /// Mints one short-lived credential for the child behind this runner.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
@@ -51,9 +54,9 @@ const STATE_RECONNECT_REQUIRED: &str = "reconnect_required";
     operation_id = "runner_mint_credential",
     summary = "Create a tool credential",
     description = concat!(
-        "Creates a tool credential limited to the runner's current work assignment. The ",
-        "request cannot select another workspace. A removed or revoked GitHub App returns ",
-        "409 `UZ-GH-001` with `reconnect_required`; reconnect GitHub before retrying.",
+        "Creates a tool credential limited to the runner's current work assignment and lease ",
+        "fence. A superseded fence returns 409 `UZ-RUN-005` with `superseded`. A removed or ",
+        "revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`.",
     ),
     request_body = MintCredentialRequest<'_>,
     responses(
@@ -103,20 +106,29 @@ pub(crate) async fn handle<D: RunnerPlane>(
 
 /// The state a refused mint is in, when the refusal is a conflict.
 fn conflict_state(error: &afd_fleet::Error) -> Option<&'static str> {
-    (error.code() == error_code::GH_RECONNECT_REQUIRED).then_some(STATE_RECONNECT_REQUIRED)
+    if error.code() == error_code::GH_RECONNECT_REQUIRED {
+        Some(STATE_RECONNECT_REQUIRED)
+    } else if error.code() == error_code::RUN_STALE_FENCING_TOKEN {
+        Some(STATE_SUPERSEDED)
+    } else {
+        None
+    }
 }
 
 #[cfg(all(test, feature = "test-util"))]
 mod tests {
-    use super::{STATE_RECONNECT_REQUIRED, conflict_state};
+    use super::{STATE_RECONNECT_REQUIRED, STATE_SUPERSEDED, conflict_state};
 
-    /// The reconnect refusal is a conflict naming its state; a refusal that is
-    /// not a conflict names none, and renders as every other refusal does.
+    /// Both conflict refusals name their state; non-conflict refusals name none.
     #[test]
-    fn only_the_reconnect_refusal_names_a_conflict_state() {
+    fn conflict_refusals_name_their_conflict_state() {
         assert_eq!(
             conflict_state(&afd_fleet::Error::github_reconnect_required()),
             Some(STATE_RECONNECT_REQUIRED)
+        );
+        assert_eq!(
+            conflict_state(&afd_fleet::Error::stale_fence()),
+            Some(STATE_SUPERSEDED)
         );
         assert_eq!(conflict_state(&afd_fleet::Error::mint_unconfigured()), None);
         assert_eq!(conflict_state(&afd_fleet::Error::run_not_found()), None);

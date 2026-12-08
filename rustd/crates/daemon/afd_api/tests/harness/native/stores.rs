@@ -16,6 +16,11 @@ impl Fleet {
         self
     }
 
+    pub(crate) fn with_live_run_service(mut self, service: RunService) -> Self {
+        self.runs = NoWork::live(service);
+        self
+    }
+
     fn native_run_service(&self, database: Db) -> RunService {
         let bus = self.runner_commands.clone();
         let biller = Arc::new(afd_billing::ledger::LedgerBiller::new(database.clone()));

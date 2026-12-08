@@ -165,7 +165,6 @@ pub(super) async fn spawn_background(
     outbound_client: reqwest::Client,
 ) -> Result<(), BootFailure> {
     let outbound_bus = bus.clone();
-    let timer_bus = bus.clone();
     supervisor.spawn(crate::BUS_SHUTDOWN, async move |token| {
         token.cancelled().await;
         if let Err(error) = bus.shutdown().await {
@@ -196,7 +195,6 @@ pub(super) async fn spawn_background(
         &config.runtime.operations,
     )
     .await?;
-    crate::timers::spawn(supervisor, database, timer_bus).await?;
     Ok(())
 }
 
