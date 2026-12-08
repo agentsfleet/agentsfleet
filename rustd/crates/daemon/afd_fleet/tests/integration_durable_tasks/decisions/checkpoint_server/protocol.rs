@@ -62,7 +62,8 @@ fn headers(bytes: &[u8]) -> (usize, String, String, bool, Option<String>) {
     let length = headers
         .get("content-length")
         .map_or(0, |value| value.parse::<usize>().expect("body size"));
-    assert!(length < 8192, "small real transport fixture");
+    // A full `DeleteObjects` document names 1,000 keys of about 90 bytes each.
+    assert!(length < 256 * 1024, "small real transport fixture");
     (
         length,
         first.first().expect("request method").to_string(),

@@ -321,7 +321,11 @@ fn checkpoint_storage_refuses_invalid_locations_and_unknown_fields() {
         VALID.replace("https://", "http://"),
         VALID.replace(
             "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
-            "public.r2.dev",
+            "169.254.169.254",
+        ),
+        VALID.replace(
+            "0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+            "t3.storage.dev/checkpoints",
         ),
         VALID.replace("checkpoints", "../outside"),
         VALID.replace("private-r2", ""),

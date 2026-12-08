@@ -1,4 +1,4 @@
-//! Private immutable R2 custody; the task lifecycle owns every authorization.
+//! Private immutable custody on Cloudflare R2 or Tigris; the task lifecycle owns every authorization.
 
 mod backend;
 mod bounded;
@@ -9,7 +9,7 @@ mod transfer;
 
 pub use keys::{CheckpointKeys, RetiredCheckpoints, chunk_cipher};
 pub(crate) use keys::{Held, WorkspaceKey, recorded};
-pub(crate) use transfer::StorageSession;
+pub(crate) use transfer::{DELETE_OBJECTS_KEYS, StorageSession};
 
 use af_core::id::Uuid7;
 use garde::Validate;
@@ -19,11 +19,11 @@ use std::sync::Arc;
 #[derive(Debug, Clone, Validate, serde::Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct CheckpointStorageConfig {
-    /// Exact account endpoint; public bucket URLs and arbitrary hosts are refused.
-    #[garde(
-        length(bytes, max = 160),
-        pattern(r"^https://[a-f0-9]{32}(\.(eu|fedramp))?\.r2\.cloudflarestorage\.com/?$")
-    )]
+    /// The S3 endpoint as an HTTPS origin; a Cloudflare R2 account endpoint,
+    /// Tigris, or any S3 service. The operator names it, never a fleet, and
+    /// `verify_bucket` proves create-only writes and bound checksums before
+    /// the first checkpoint, so the shape is all this checks.
+    #[garde(length(bytes, max = 160), custom(af_validate::https_origin))]
     pub endpoint: String,
     /// Deployment's private bucket.
     #[garde(

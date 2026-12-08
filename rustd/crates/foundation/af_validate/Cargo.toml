@@ -21,3 +21,6 @@ garde.workspace = true
 # Measures complete serialized request bounds without retaining a second buffer.
 serde.workspace = true
 serde_json.workspace = true
+# Parses an endpoint the way the HTTP client will, so `https_origin` judges the
+# same scheme, host and path the request uses.
+url.workspace = true

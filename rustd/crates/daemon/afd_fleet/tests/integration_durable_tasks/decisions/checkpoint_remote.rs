@@ -24,7 +24,7 @@ mod incremental;
 mod keys;
 mod reuse;
 mod signature;
-pub(super) use config::configured;
+pub(super) use config::{configured, configured_at, store_at};
 use encryption::encrypt;
 
 #[tokio::test]

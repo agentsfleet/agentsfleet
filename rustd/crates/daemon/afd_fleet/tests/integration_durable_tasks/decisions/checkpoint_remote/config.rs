@@ -17,6 +17,15 @@ pub(super) const ACCESS_KEY: &str = "synthetic-checkpoint-key";
 pub(super) const SECRET_KEY: &str = "synthetic-checkpoint-secret";
 
 pub(crate) async fn configured(fixture: &Decisions<'_>, server: &Server) -> DurableTasks {
+    configured_at(fixture, server, HOST).await
+}
+
+/// [`configured`], with the storage endpoint at `host`.
+pub(crate) async fn configured_at(
+    fixture: &Decisions<'_>,
+    server: &Server,
+    host: &str,
+) -> DurableTasks {
     let case = fixture.case;
     let secret = RawValue::from_string(
         serde_json::json!({"access_key_id": ACCESS_KEY, "secret_access_key": SECRET_KEY})
@@ -34,15 +43,20 @@ pub(crate) async fn configured(fixture: &Decisions<'_>, server: &Server) -> Dura
         .await
         .expect("encrypted storage secret");
     let mut dependencies = fixture.dependencies.clone();
-    dependencies.storage = Some(R2CheckpointStore::new(
+    dependencies.storage = Some(store_at(fixture, server, host));
+    DurableTasks::new(case.held.runs.clone(), case.turns.clone(), dependencies)
+}
+
+/// The storage [`configured_at`] wires, reading the credential it stored.
+pub(crate) fn store_at(fixture: &Decisions<'_>, server: &Server, host: &str) -> R2CheckpointStore {
+    R2CheckpointStore::new(
         valid(CheckpointStorageConfig {
-            endpoint: format!("https://{HOST}"),
+            endpoint: format!("https://{host}"),
             bucket: "checkpoint-test".into(),
             credential_name: "checkpoint-test".into(),
         }),
-        case.scope.workspace_id.clone(),
+        fixture.case.scope.workspace_id.clone(),
         fixture.keys(),
         server.client.clone(),
-    ));
-    DurableTasks::new(case.held.runs.clone(), case.turns.clone(), dependencies)
+    )
 }

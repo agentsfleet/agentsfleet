@@ -220,6 +220,8 @@ one transaction
 answer: retired_generations, retired_objects      the next save uploads everything again
 ```
 
+Maintenance purges recorded deletes in batches. Each round claims up to 1,000 due rows, the most one S3 `DeleteObjects` request names, and sends them in one request. A row clears only when the bucket confirms its key; a key the reply lists under `<Errors>`, or every key of a request that failed whole, stays claimed and is due again one maintenance period later ([purge](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs)).
+
 A key row that is missing, will not open or did not seal the head ends the same way. The daemon finds it when it assigns the replacement run, and no byte of the old checkpoint is served ([resume](../../rustd/crates/daemon/afd_fleet/src/run/turn_checkpoint/head.rs)).
 
 Restore checks the ciphertext digest, the authentication tag and the plaintext identity before writing any file. A mismatch keeps the previous checkpoint and blocks that restore.

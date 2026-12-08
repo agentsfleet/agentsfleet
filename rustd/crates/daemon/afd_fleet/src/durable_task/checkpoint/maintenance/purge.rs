@@ -1,13 +1,25 @@
-//! Idempotent remote DELETE and its exact-once receipt survive lost replies.
+//! Batched remote deletion and its exact-once receipt survive lost replies.
+//!
+//! Each round claims up to one S3 `DeleteObjects` request's worth of due
+//! purges and names them all in that request. Only a key the bucket confirmed
+//! clears its Postgres row; a key listed under the reply's `<Errors>`, or every
+//! key of a request that failed whole, stays claimed and is due again one
+//! maintenance period later.
 
 use crate::{
-    Result,
-    durable_task::{DurableTaskRefusal, DurableTasks, storage::R2CheckpointStore, transaction},
+    Error, Result,
+    durable_task::{
+        DurableTaskRefusal, DurableTasks,
+        storage::{DELETE_OBJECTS_KEYS, R2CheckpointStore, StorageSession},
+        transaction,
+    },
     error::query,
 };
 use af_core::id::Uuid7;
-use futures_util::{StreamExt as _, stream};
 use std::collections::BTreeMap;
+
+/// What the purge pass logs for an attempt it leaves for later.
+const EVENT_DEFERRED: &str = "dt_storage_purge_deferred";
 
 #[derive(sqlx::FromRow)]
 struct Purge {
@@ -17,57 +29,92 @@ struct Purge {
     bucket_reference: String,
 }
 
+/// Purges up to the policy's batch of due objects; how many completed and
+/// how many were deferred.
 pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Result<(u64, u64)> {
     let session = storage.session().await?;
     let (mut completed, mut deferred, mut attempted) = (0, 0, 0_i64);
     let batch = tasks.times().gc_batch();
+    let request = i64::try_from(DELETE_OBJECTS_KEYS).unwrap_or(i64::MAX);
     while attempted < batch {
-        let purges = claim(tasks, (batch - attempted).min(4)).await?;
+        let purges = claim(tasks, (batch - attempted).min(request)).await?;
         if purges.is_empty() {
             break;
         }
         attempted +=
             i64::try_from(purges.len()).map_err(|_overflow| DurableTaskRefusal::LimitExhausted)?;
-        let session = &session;
-        let mut work = stream::iter(purges.into_iter().map(async |purge| {
-            let result = async {
-                if purge.bucket_reference != storage.bucket_reference() {
-                    return Err(DurableTaskRefusal::StorageUnavailable.into());
-                }
-                session.delete(&purge.workspace_id, &purge.object_id).await
-            }
-            .await;
-            (purge.workspace_id, purge.object_id, result)
-        }))
-        .buffer_unordered(4);
-        let mut deleted_by_workspace: BTreeMap<Uuid7, Vec<Uuid7>> = BTreeMap::new();
-        while let Some((workspace_id, object_id, result)) = work.next().await {
-            match result {
-                Ok(()) => deleted_by_workspace
-                    .entry(workspace_id)
-                    .or_default()
-                    .push(object_id),
-                Err(error) => {
-                    deferred += 1;
-                    tracing::warn!(event = "dt_storage_purge_deferred", object_id = %object_id, error_code = %error.code());
+        let (ours, foreign): (Vec<_>, Vec<_>) = purges
+            .into_iter()
+            .partition(|purge| purge.bucket_reference == storage.bucket_reference());
+        for purge in &foreign {
+            defer(
+                &mut deferred,
+                &purge.object_id,
+                &DurableTaskRefusal::StorageUnavailable.into(),
+            );
+        }
+        let deleted = delete(&session, ours, &mut deferred).await;
+        completed += acknowledge_all(tasks, deleted, &mut deferred).await;
+    }
+    Ok((completed, deferred))
+}
+
+/// Deletes `purges` in one request; the confirmed ones, by workspace.
+async fn delete(
+    session: &StorageSession<'_>,
+    purges: Vec<Purge>,
+    deferred: &mut u64,
+) -> BTreeMap<Uuid7, Vec<Uuid7>> {
+    let mut deleted: BTreeMap<Uuid7, Vec<Uuid7>> = BTreeMap::new();
+    if purges.is_empty() {
+        return deleted;
+    }
+    let keys: Vec<(Uuid7, Uuid7)> = purges
+        .into_iter()
+        .map(|purge| (purge.workspace_id, purge.object_id))
+        .collect();
+    match session.delete_batch(&keys).await {
+        Ok(outcomes) => {
+            for ((workspace_id, object_id), outcome) in keys.into_iter().zip(outcomes) {
+                match outcome {
+                    Ok(()) => deleted.entry(workspace_id).or_default().push(object_id),
+                    Err(error) => defer(deferred, &object_id, &error),
                 }
             }
         }
-        for (workspace_id, object_ids) in deleted_by_workspace {
-            match acknowledge(tasks, &workspace_id, &object_ids).await {
-                Ok(()) => {
-                    completed += u64::try_from(object_ids.len()).unwrap_or(u64::MAX);
-                }
-                Err(error) => {
-                    for object_id in object_ids {
-                        deferred += 1;
-                        tracing::warn!(event = "dt_storage_purge_deferred", object_id = %object_id, error_code = %error.code());
-                    }
+        Err(error) => {
+            for (_workspace_id, object_id) in &keys {
+                defer(deferred, object_id, &error);
+            }
+        }
+    }
+    deleted
+}
+
+/// Clears each workspace's confirmed rows; how many cleared.
+async fn acknowledge_all(
+    tasks: &DurableTasks,
+    deleted: BTreeMap<Uuid7, Vec<Uuid7>>,
+    deferred: &mut u64,
+) -> u64 {
+    let mut completed = 0;
+    for (workspace_id, object_ids) in deleted {
+        match acknowledge(tasks, &workspace_id, &object_ids).await {
+            Ok(()) => completed += u64::try_from(object_ids.len()).unwrap_or(u64::MAX),
+            Err(error) => {
+                for object_id in &object_ids {
+                    defer(deferred, object_id, &error);
                 }
             }
         }
     }
-    Ok((completed, deferred))
+    completed
+}
+
+/// Counts and logs one purge left for a later pass.
+fn defer(deferred: &mut u64, object_id: &Uuid7, error: &Error) {
+    *deferred += 1;
+    tracing::warn!(event = EVENT_DEFERRED, object_id = %object_id, error_code = %error.code());
 }
 
 async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
@@ -77,7 +124,7 @@ async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
         .bind(super::CHECKPOINT_MAINTENANCE_PERIOD.as_secs_f64())
         .fetch_all(&mut **connection)
         .await
-        .map_err(query("claim a worker-sized due storage purge batch"))?;
+        .map_err(query("claim a request-sized due storage purge batch"))?;
     transaction::recycle(connection);
     Ok(purges)
 }

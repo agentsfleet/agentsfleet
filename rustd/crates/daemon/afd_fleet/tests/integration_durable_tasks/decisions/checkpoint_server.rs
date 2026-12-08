@@ -1,7 +1,7 @@
 //! A private S3-compatible HTTPS fixture, reached through production SDK requests.
 
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -12,6 +12,8 @@ mod delete;
 mod protocol;
 
 pub(crate) const HOST: &str = "00000000000000000000000000000000.r2.cloudflarestorage.com";
+/// Tigris's global S3 endpoint, which the storage allowlist admits beside R2.
+pub(crate) const TIGRIS_HOST: &str = "t3.storage.dev";
 
 /// What a fixture bucket honours of what a request binds.
 #[derive(Clone, Copy)]
@@ -27,36 +29,66 @@ pub(crate) struct Server {
     pub requests: Arc<Mutex<Vec<(String, String)>>>,
     /// How many PUTs from now the refused one is; none is refused when unset.
     refused: Arc<Mutex<Option<usize>>>,
+    /// Keys a `DeleteObjects` reply lists under `<Errors>` instead of deleting.
+    undeletable: Arc<Mutex<BTreeSet<String>>>,
     stop: Option<oneshot::Sender<()>>,
     worker: Option<JoinHandle<()>>,
 }
 
 impl Server {
     pub(crate) async fn start() -> Self {
-        Self::serving(Honours {
-            create_only: true,
-            checksum: true,
-        })
+        Self::start_at(HOST).await
+    }
+
+    /// A bucket served under `host`, honouring every bound.
+    pub(crate) async fn start_at(host: &'static str) -> Self {
+        Self::serving(
+            host,
+            Honours {
+                create_only: true,
+                checksum: true,
+            },
+        )
         .await
     }
 
     /// A backend that silently replaces an object a create-only write names.
     pub(crate) async fn replacing() -> Self {
-        Self::serving(Honours {
-            create_only: false,
-            checksum: true,
-        })
+        Self::serving(
+            HOST,
+            Honours {
+                create_only: false,
+                checksum: true,
+            },
+        )
         .await
     }
 
     /// A backend that refuses a second create but stores a body unlike the
     /// checksum its request binds.
     pub(crate) async fn ignoring_checksum() -> Self {
-        Self::serving(Honours {
-            create_only: true,
-            checksum: false,
-        })
+        Self::ignoring_checksum_at(HOST).await
+    }
+
+    /// [`Self::ignoring_checksum`], served under `host`.
+    pub(crate) async fn ignoring_checksum_at(host: &'static str) -> Self {
+        Self::serving(
+            host,
+            Honours {
+                create_only: true,
+                checksum: false,
+            },
+        )
         .await
+    }
+
+    /// Lists `key`, a bucket-relative object key, under `<Errors>` in every
+    /// `DeleteObjects` reply that names it, and keeps the object.
+    pub(crate) fn refuse_delete(&self, key: String) {
+        self.undeletable
+            .lock()
+            .expect("undeletable keys")
+            .insert(key);
     }
 
     /// Answers the `ordinal`th PUT from now, counted from one, with `503` and
@@ -75,12 +107,12 @@ impl Server {
             .count()
     }
 
-    async fn serving(honours: Honours) -> Self {
+    async fn serving(host: &'static str, honours: Honours) -> Self {
         let socket = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("private object listener");
         let address = socket.local_addr().expect("listener address");
-        let (root, tls) = afd_fleet::test_util::tls::server(HOST);
+        let (root, tls) = afd_fleet::test_util::tls::server(host);
         #[expect(
             clippy::disallowed_methods,
             reason = "fixture pins a generated CA hostname to its own ephemeral listener"
@@ -91,16 +123,18 @@ impl Server {
             .retry(reqwest::retry::never())
             .timeout(Duration::from_secs(5))
             .add_root_certificate(root)
-            .resolve(HOST, address)
+            .resolve(host, address)
             .build()
             .expect("pinned HTTPS client");
         let objects = Arc::new(Mutex::new(BTreeMap::new()));
         let requests = Arc::new(Mutex::new(Vec::new()));
         let refused = Arc::new(Mutex::new(None));
+        let undeletable = Arc::new(Mutex::new(BTreeSet::new()));
         let state = State {
             objects: Arc::clone(&objects),
             requests: Arc::clone(&requests),
             refused: Arc::clone(&refused),
+            undeletable: Arc::clone(&undeletable),
             honours,
         };
         let (stop, stopped) = oneshot::channel();
@@ -110,6 +144,7 @@ impl Server {
             objects,
             requests,
             refused,
+            undeletable,
             stop: Some(stop),
             worker: Some(worker),
         }
@@ -141,6 +176,7 @@ struct State {
     objects: Arc<Mutex<BTreeMap<String, Vec<u8>>>>,
     requests: Arc<Mutex<Vec<(String, String)>>>,
     refused: Arc<Mutex<Option<usize>>>,
+    undeletable: Arc<Mutex<BTreeSet<String>>>,
     honours: Honours,
 }
 
@@ -166,7 +202,7 @@ async fn serve(
         let (status, body) = if request.method == "PUT" && refused(&state.refused) {
             (503, vec![])
         } else {
-            respond(request, &state.objects, state.honours)
+            respond(request, &state)
         };
         let header = format!(
             "HTTP/1.1 {status} Result\r\nContent-Length: {}\r\nETag: \"fixture-etag\"\r\nLast-Modified: Wed, 04 Nov 2026 00:00:00 GMT\r\nConnection: close\r\n\r\n",
@@ -191,12 +227,9 @@ fn refused(countdown: &Mutex<Option<usize>>) -> bool {
     now
 }
 
-fn respond(
-    request: protocol::Request,
-    owned: &Mutex<BTreeMap<String, Vec<u8>>>,
-    honours: Honours,
-) -> (u16, Vec<u8>) {
-    let mut objects = owned.lock().expect("object state");
+fn respond(request: protocol::Request, state: &State) -> (u16, Vec<u8>) {
+    let honours = state.honours;
+    let mut objects = state.objects.lock().expect("object state");
     let response = match request.method.as_str() {
         "PUT"
             if honours.create_only
@@ -221,7 +254,10 @@ fn respond(
             objects.remove(&request.path);
             Some((204, vec![]))
         }
-        "POST" => Some((200, delete::objects(&request, &mut objects))),
+        "POST" => {
+            let undeletable = state.undeletable.lock().expect("undeletable keys");
+            Some((200, delete::objects(&request, &mut objects, &undeletable)))
+        }
         _ => None,
     };
     response.expect("unexpected SDK method")
