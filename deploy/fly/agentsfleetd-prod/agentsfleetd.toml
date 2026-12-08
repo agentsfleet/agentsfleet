@@ -25,7 +25,7 @@ max_page_size = 100
 [database.api]
 # Raise it when requests wait for a database connection and Postgres has free slots;
 # keep the sum across every replica under Postgres max_connections.
-max_connections = 5
+max_connections = 100
 # Raise it when the first requests after a quiet spell are slow;
 # lower it when idle connections crowd Postgres.
 min_connections = 1
@@ -133,7 +133,7 @@ credential_name = "cloudflare-r2"
 [nats]
 # Raise it when agentsfleet_fleet_ready_wake_queue_events_total shows evicted wake-ups;
 # lower it to hold less in memory. Evicted work is not lost: it stays in Postgres.
-wake_queue_capacity_fleets = 64
+wake_queue_capacity_fleets = 1024
 
 [identity]
 audience = "https://api.agentsfleet.net"

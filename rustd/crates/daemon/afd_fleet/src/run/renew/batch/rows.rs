@@ -49,36 +49,51 @@ impl Found {
     }
 }
 
+/// Partitioned cached frame: plain chat runs stay in the batch statement,
+/// while durable tasks (`facts.durable_task` or `reported: None` after a cache
+/// rebuild) route to `Answer::PerRun` without evicting sibling chat runs.
+pub(super) struct KeptPartition {
+    pub(super) found: Vec<Found>,
+    pub(super) uncached: Vec<Uuid7>,
+}
+
 impl RunService {
-    /// The frame's rows from what the session kept and the catalogue version
-    /// the replica last read, or `None` when any run lacks its facts or the
-    /// version is unknown: the statement guards every fact taken here, and
-    /// reads status and the cancel mark itself under its locks.
+    /// Partitions the frame from what the session kept and the catalogue
+    /// version the replica last read, or returns `None` when the catalogue
+    /// version is unknown or no plain chat run is cached (forcing a single
+    /// pre-read). The batch statement guards every fact taken here and reads
+    /// status and cancel marks under its locks.
     pub(super) fn kept_rows(
         &self,
         runs: &[(Uuid7, RenewRequest)],
         kept: &HashMap<Uuid7, crate::run::Reported>,
-    ) -> Option<Vec<Found>> {
+    ) -> Option<KeptPartition> {
         let catalogue_version = self.runs.latest().known()?;
-        let mut rows = Vec::with_capacity(runs.len());
+        let mut found = Vec::with_capacity(runs.len());
+        let mut uncached = Vec::new();
         for (run_id, _request) in runs {
-            let facts = kept.get(run_id)?;
-            rows.push(Found {
-                id: run_id.clone(),
-                status: sql::RUN_STATUS_ACTIVE.to_owned(),
-                cancelled: false,
-                tenant_id: facts.tenant_id.clone(),
-                workspace_id: facts.workspace_id.clone(),
-                fleet_id: facts.fleet_id.clone(),
-                posture: facts.posture.clone(),
-                provider: facts.provider.clone(),
-                model: facts.model.clone(),
-                durable_task_id: None,
-                created_at: facts.run_created_at,
-                catalogue_version,
-            });
+            match kept.get(run_id) {
+                Some(facts) if !facts.durable_task => found.push(Found {
+                    id: run_id.clone(),
+                    status: sql::RUN_STATUS_ACTIVE.to_owned(),
+                    cancelled: false,
+                    tenant_id: facts.tenant_id.clone(),
+                    workspace_id: facts.workspace_id.clone(),
+                    fleet_id: facts.fleet_id.clone(),
+                    posture: facts.posture.clone(),
+                    provider: facts.provider.clone(),
+                    model: facts.model.clone(),
+                    durable_task_id: None,
+                    created_at: facts.run_created_at,
+                    catalogue_version,
+                }),
+                Some(_) | None => uncached.push(run_id.clone()),
+            }
         }
-        Some(rows)
+        if found.is_empty() {
+            return None;
+        }
+        Some(KeptPartition { found, uncached })
     }
 
     /// The frame's rows as the pre-read answers them, which also tells the

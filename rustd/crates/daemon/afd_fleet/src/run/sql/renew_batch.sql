@@ -6,12 +6,12 @@
 -- names, extended and metered together, each under its own fence. A run that
 -- fails a check extends nothing and changes no other run's answer.
 --
--- Lock order is a renewal's and a report's: the host row shared, then the thread,
+-- Lock order is a renewal's and a report's: the host row key-shared, then the thread,
 -- then the run, taken in fleet order so two statements never wait on each
--- other in a cycle. The host row is read FOR SHARE, never exclusively: renewals
--- never wait on each other, but a credential rotation or supersession updating
--- the row fences every renewal behind it, which re-reads the new credential and
--- refuses the old connection, as `lock_host.sql` does under its exclusive lock.
+-- other in a cycle. The host row is read FOR KEY SHARE, never exclusively: renewals
+-- and heartbeats (FOR NO KEY UPDATE) never wait on each other, while a credential
+-- rotation or supersession taking FOR UPDATE fences every renewal behind it, which
+-- re-reads the new credential and refuses the old connection.
 -- A renewal adds no occupancy, so a census read beside an assignment is harmless. A
 -- run runs a durable task only on the per-run path, so this refuses one.
 --
@@ -43,7 +43,7 @@ WITH asked AS (
     -- trusted call was proven upstream. A stream call without its proof is refused.
     AND (NOT $32::boolean
          OR (r.token_hash = $30::text AND r.connection_id IS NOT DISTINCT FROM $31::uuid))
-  FOR SHARE OF r
+  FOR KEY SHARE OF r
 ), census AS MATERIALIZED (
   -- Live runs are counted against a clock read once the host row is held, so
   -- a wait on a credential rotation cannot count a lapsed run as live.

@@ -59,7 +59,7 @@ CREATE TABLE fleet.durable_tasks (
     CONSTRAINT ck_durable_tasks_wait_all_or_none CHECK (num_nulls(wait_sequence,
         wait_expected_head, wait_checks, wait_updated_at) IN (0, 4)
         AND (wait_cancelled_at IS NULL OR wait_sequence IS NOT NULL))
-);
+) WITH (fillfactor = 70);
 
 -- A check result finds the tasks waiting on its head (`durable_task/waits/sql/waiting_on_head.sql`).
 CREATE INDEX idx_durable_tasks_live_wait_head ON fleet.durable_tasks (workspace_id, wait_expected_head)

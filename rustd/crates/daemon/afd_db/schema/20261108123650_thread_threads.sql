@@ -13,7 +13,7 @@ CREATE TABLE thread.threads (
     park_expires_at             TIMESTAMPTZ(3),
     created_at                  TIMESTAMPTZ(3) NOT NULL,
     updated_at                  TIMESTAMPTZ(3) NOT NULL
-);
+) WITH (fillfactor = 70);
 
 -- Serves the fleet's ON DELETE CASCADE. The column never changes after insert, so the index
 -- does not block the heap-only update every renewal makes.

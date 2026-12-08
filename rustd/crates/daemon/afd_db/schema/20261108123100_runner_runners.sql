@@ -61,7 +61,7 @@ CREATE TABLE runner.runners (
     -- host its tenant holds root on.
     CONSTRAINT ck_runners_tenant_no_decision_model
         CHECK (platform_owned OR decision_platform_model_id IS NULL)
-);
+) WITH (fillfactor = 70);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.runners TO api_runtime;
 

@@ -109,3 +109,64 @@ async fn a_waiting_renewal_holds_no_thread() {
     owner.close().await;
     held.fixtures.cleanup().await;
 }
+
+/// What a heartbeat holds on `runner.runners`: FOR NO KEY UPDATE.
+const HOLD_HEARTBEAT: &str = "SELECT id FROM runner.runners WHERE id = $1 FOR NO KEY UPDATE";
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_heartbeat_and_renew_do_not_block_each_other() {
+    let held = held().await;
+    let heartbeat_pool = held.fixtures.open(DbRole::Migrator).await;
+    let mut heartbeat_conn = heartbeat_pool.acquire().await.expect("heartbeat holder");
+    let mut heartbeat_tx = heartbeat_conn
+        .begin()
+        .await
+        .expect("open heartbeat transaction");
+    sqlx::query(HOLD_HEARTBEAT)
+        .bind(&held.runner)
+        .execute(&mut *heartbeat_tx)
+        .await
+        .expect("acquire FOR NO KEY UPDATE on runner.runners");
+
+    let plane = held.fixtures.plane();
+    let batch_answers = tokio::time::timeout(
+        Duration::from_secs(3),
+        plane.renew_batch(Renewals {
+            runner_id: &held.runner,
+            runs: vec![(held.issued.run_id.clone(), RenewRequest::default())],
+            funds_due: false,
+            now: held.now,
+            kept: std::collections::HashMap::new(),
+        }),
+    )
+    .await
+    .expect("renew_batch must not block behind heartbeat FOR NO KEY UPDATE");
+    assert!(
+        batch_answers.iter().all(Result::is_ok),
+        "renew_batch extends while heartbeat holds FOR NO KEY UPDATE: {batch_answers:?}"
+    );
+
+    let per_run = tokio::time::timeout(
+        Duration::from_secs(3),
+        plane.renew(
+            &held.runner,
+            &held.issued.run_id,
+            RenewRequest::default(),
+            held.now,
+        ),
+    )
+    .await
+    .expect("per-run extend must not block behind heartbeat FOR NO KEY UPDATE");
+    assert!(
+        per_run.is_ok(),
+        "per-run extend commits while heartbeat holds FOR NO KEY UPDATE: {per_run:?}"
+    );
+
+    heartbeat_tx
+        .rollback()
+        .await
+        .expect("release heartbeat hold");
+    drop(heartbeat_conn);
+    heartbeat_pool.close().await;
+    held.fixtures.cleanup().await;
+}

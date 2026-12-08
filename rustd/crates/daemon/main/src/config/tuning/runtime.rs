@@ -53,6 +53,9 @@ pub(crate) struct RunnersTuning {
     /// Waiting turns considered per assignment pass.
     #[garde(range(min = 1))]
     pub turns_per_assignment_pass: usize,
+    /// Concurrent per-run fallback renewals inside one renewal frame.
+    #[garde(range(min = 1))]
+    pub fallback_renewals_in_flight: usize,
     /// Longest wait between two repairs of the daemon's bus subscriptions.
     #[garde(range(min = 1))]
     pub max_subscription_repair_backoff_seconds: u32,
@@ -79,6 +82,8 @@ impl Default for RunnersTuning {
             max_message_mib: MESSAGE_MIB_MAX,
             max_control_message_mib: CONTROL_MESSAGE_MIB_MAX,
             turns_per_assignment_pass: afd_fleet::run::RunLimits::default().assign_batch_size,
+            fallback_renewals_in_flight: afd_fleet::run::RunLimits::default()
+                .fallback_renewals_in_flight,
             max_subscription_repair_backoff_seconds: whole(
                 afd_gateway::RecoverySettings::default().max_repair_backoff,
                 SECOND,

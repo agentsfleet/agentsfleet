@@ -12,6 +12,8 @@ pub struct RunLimits {
     pub max_runs_per_turn: u32,
     /// Waiting turns one assignment pass considers.
     pub assign_batch_size: usize,
+    /// Concurrent per-run fallback renewals inside one renewal frame.
+    pub fallback_renewals_in_flight: usize,
     /// Model price books the replica holds.
     pub price_book_cache_count: u64,
     /// Turn checkpoint lifetimes.
@@ -29,6 +31,7 @@ impl Default for RunLimits {
         Self {
             max_runs_per_turn: af_core::limits::DEFAULT_MAX_RUNS_PER_TURN,
             assign_batch_size: super::assign::MAX_CANDIDATES_PER_POLL,
+            fallback_renewals_in_flight: super::renew::FALLBACK_RENEWALS_IN_FLIGHT,
             price_book_cache_count: super::cache::PRICE_BOOK_CAPACITY,
             turn_checkpoints: TurnCheckpointLimits::default(),
             tasks: crate::durable_task::policy::DurableTaskTimes::default(),

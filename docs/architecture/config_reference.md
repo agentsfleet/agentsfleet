@@ -62,7 +62,7 @@ Each row reads as: what you see, the key, which way to move it, and what the mov
 | Short load spikes fail with `UZ-INTERNAL-001` | `[database] acquire_timeout_seconds` (5) | Raise | Callers wait longer before they see a failure |
 | Turns wait while runners sit idle | `[runners] turns_per_assignment_pass` (64) | Raise | Each assignment pass reads more rows |
 | After a NATS wake link restart or a garbled wake-up, waiting work reaches runners slowly | `[runner.scheduling] max_concurrent_recovery_assignments` (8) | Raise | That catch-up puts more load on the database at once |
-| `agentsfleet_fleet_ready_wake_queue_events_total` shows `evicted` wake-ups | `[nats] wake_queue_capacity_fleets` (unset: `default_wake_queue_size`, 64) | Raise | More memory per daemon; evicted work is not lost, it stays in Postgres |
+| `agentsfleet_fleet_ready_wake_queue_events_total` shows `evicted` wake-ups | `[nats] wake_queue_capacity_fleets` (unset: `default_wake_queue_size`, 1,024) | Raise | More memory per daemon; evicted work is not lost, it stays in Postgres |
 | New messages are refused during a burst that runners can absorb | `[turns] max_queued_turns` (100,000) | Raise | A larger backlog waits longer for a runner |
 | Clients page through long lists one small page at a time | `[api] default_page_size` (50) | Raise | Each list read returns more rows |
 | One large list read slows the API or the database | `[api] max_page_size` (100) | Lower | Clients need more requests for a full list |
@@ -177,6 +177,7 @@ Each key overrides `[database]` and the environment for that role only.
 | `max_message_mib` | 32 | You want runners to frame smaller messages; it cannot go above 32 |
 | `max_control_message_mib` | 2 | You want runners to frame smaller control messages; it cannot go above 2 |
 | `turns_per_assignment_pass` | 64 | Turns wait while runners sit idle, or each pass reads slowly |
+| `fallback_renewals_in_flight` | 8 | Per-run fallback renewals time out inside a renewal frame under durable-task load |
 | `max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
 
 The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
@@ -187,7 +188,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 |---|---|---|
 | `dev_namespace` | `AGENTSFLEET_DEV_NAMESPACE` | Several developers share one NATS cluster |
 | `wake_queue_capacity_fleets` | `AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY`, then `default_wake_queue_size` | Wake-ups are evicted under load |
-| `default_wake_queue_size` | 64 | You want another queue size when neither of the above names one |
+| `default_wake_queue_size` | 1,024 | You want another queue size when neither of the above names one |
 | `max_wake_queue_size` | 65,536 | You need a wake queue larger than 65,536 |
 
 #### `[turns]` and `[turns.checkpoints]`

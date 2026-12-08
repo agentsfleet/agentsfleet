@@ -8,7 +8,7 @@ use crate::Result;
 /// Per-daemon capacity; independent of runner concurrency and durable backlog.
 pub const ENV_WAKE_QUEUE_CAPACITY: &str = "AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY";
 /// Default scheduling look-ahead, rather than an admission or runner limit.
-pub const DEFAULT_WAKE_QUEUE_CAPACITY: usize = 64;
+pub const DEFAULT_WAKE_QUEUE_CAPACITY: usize = 1_024;
 /// Keeps a mistaken deployment setting from allocating an unbounded queue.
 pub const MAX_WAKE_QUEUE_CAPACITY: usize = 65_536;
 

@@ -72,6 +72,21 @@ fn a_thousand_fleet_notifications_remain_bounded_and_consumed_fleets_can_ring_ag
 }
 
 #[test]
+fn test_wake_queue_retains_thousand_fleet_burst() -> TestResult {
+    let wake = Wake::default();
+    for id in 0..1_000 {
+        wake.ring(fleet(id)?);
+    }
+    assert_eq!(wake.fleets().len(), 1_000);
+    for id in 0..1_000 {
+        assert_eq!(wake.take(), Some(fleet(id)?));
+    }
+    assert_eq!(wake.take(), None);
+    assert!(wake.fleets().is_empty());
+    Ok(())
+}
+
+#[test]
 fn a_poisoned_wake_queue_is_reset_before_reuse() -> TestResult {
     let wake = Wake::bounded(2);
     wake.ring(fleet(1)?);

@@ -74,7 +74,7 @@ CREATE TABLE thread.turns (
     CONSTRAINT ck_turns_durable_task_activity_sequence_nonnegative CHECK (durable_task_activity_sequence >= 0),
     -- jsonb_array_length rejects anything but an array; nothing caps how long one is.
     CONSTRAINT ck_turns_durable_task_activity_array CHECK (jsonb_array_length(durable_task_activity) >= 0)
-);
+) WITH (fillfactor = 70);
 
 -- History pages, newest first: a thread's, one actor's on a thread, one kind's on a thread,
 -- and the workspace's, which also serves the workspace foreign key.

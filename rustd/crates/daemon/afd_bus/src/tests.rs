@@ -69,11 +69,14 @@ async fn reconnect_and_lag_cross_the_object_boundary_without_backend_types() -> 
     server.gap(&subject);
     assert_eq!(first.recv().await?, Received::Gap);
     assert_eq!(second.recv().await?, Received::Gap);
-    for _ in 0..513 {
+    let capacity = crate::nats::Tuning::default().channel_capacity;
+    let overflow = 257usize;
+    for _ in 0..(capacity + overflow) {
         server.publish(&subject, "fixture-message");
     }
-    assert_eq!(first.recv().await?, Received::Lagged(257));
-    assert_eq!(second.recv().await?, Received::Lagged(257));
+    let expected = u64::try_from(overflow)?;
+    assert_eq!(first.recv().await?, Received::Lagged(expected));
+    assert_eq!(second.recv().await?, Received::Lagged(expected));
     bus.publish_batch(&subject, &[]).await?;
     bus.shutdown().await?;
     Ok(())

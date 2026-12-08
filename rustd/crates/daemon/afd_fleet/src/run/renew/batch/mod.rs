@@ -50,7 +50,7 @@ pub const fn funds_due(tick: u64) -> bool {
 /// has. Walking them one by one could miss it and fail every run at once, so
 /// up to this many run together; the answers still come back in the frame's
 /// order.
-const FALLBACK_RENEWALS_IN_FLIGHT: usize = 8;
+pub const FALLBACK_RENEWALS_IN_FLIGHT: usize = 8;
 
 /// Logged when the frame's pre-read or statement failed.
 const EVENT_FRAME_FAILED: &str = "renew_batch_failed";
@@ -112,7 +112,8 @@ impl RunService {
                 HashMap::new()
             }
         };
-        in_order(runs, FALLBACK_RENEWALS_IN_FLIGHT, |(run_id, request)| {
+        let concurrency = self.runs.limits().fallback_renewals_in_flight.max(1);
+        in_order(runs, concurrency, |(run_id, request)| {
             let done = answers.remove(&run_id);
             async move {
                 match done {

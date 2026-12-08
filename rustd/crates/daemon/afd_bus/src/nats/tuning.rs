@@ -40,7 +40,7 @@ pub struct Tuning {
 impl Default for Tuning {
     fn default() -> Self {
         Self {
-            channel_capacity: 256,
+            channel_capacity: 4_096,
             subscription_capacity: 4_096,
             connect_timeout_ms: 5_000,
             publish_deadline_ms: 250,
@@ -103,7 +103,7 @@ mod tests {
         assert_eq!(tuning.channel_capacity, 512);
         assert_eq!(
             Tuning {
-                channel_capacity: 256,
+                channel_capacity: 4_096,
                 ..tuning
             },
             Tuning::default()

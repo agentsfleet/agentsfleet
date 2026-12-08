@@ -7,6 +7,6 @@ CREATE TABLE billing.wallets (
     exhausted_at   TIMESTAMPTZ(3),
     created_at     TIMESTAMPTZ(3) NOT NULL,
     updated_at     TIMESTAMPTZ(3) NOT NULL
-);
+) WITH (fillfactor = 70);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON billing.wallets TO api_runtime;

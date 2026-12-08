@@ -236,3 +236,58 @@ async fn the_fallback_walk_is_bounded_and_keeps_the_frames_order() {
         "the walk runs the bound together, and no more"
     );
 }
+
+#[tokio::test]
+async fn test_durable_task_does_not_evict_sibling_chat_run_cache() {
+    use std::collections::{HashMap, HashSet};
+
+    let service = test_dead::plane();
+    service.runs.latest().observe(7);
+
+    let chat_ids = [test_dead::id(1), test_dead::id(2), test_dead::id(3)];
+    let task_id = test_dead::id(4);
+    let mut kept = HashMap::new();
+    for (idx, id) in chat_ids.iter().enumerate() {
+        let offset = u8::try_from(idx).unwrap_or(0);
+        kept.insert(
+            id.clone(),
+            crate::run::Reported {
+                tenant_id: test_dead::id(10),
+                workspace_id: test_dead::id(11),
+                fleet_id: test_dead::id(20 + offset),
+                turn_id: test_dead::id(30 + offset),
+                actor: "user".to_owned(),
+                posture: "platform".to_owned(),
+                provider: "anthropic".to_owned(),
+                model: "claude-opus-5".to_owned(),
+                fence: crate::run::Fence::from_i64(1),
+                run_created_at: test_dead::AT,
+                turn_created_at: test_dead::AT,
+                durable_task: false,
+                catalogue_version: Some(7),
+            },
+        );
+    }
+    let runs: Vec<_> = chat_ids
+        .iter()
+        .cloned()
+        .chain(std::iter::once(task_id.clone()))
+        .map(|id| (id, RenewRequest::default()))
+        .collect();
+
+    let partition = service
+        .kept_rows(&runs, &kept)
+        .expect("sibling chat runs stay cached when a durable task has reported: None");
+    assert_eq!(partition.found.len(), 3);
+    assert_eq!(partition.uncached, vec![task_id.clone()]);
+
+    let by_id: HashMap<_, _> = partition.found.iter().map(|row| (&row.id, row)).collect();
+    let uncached: HashSet<_> = partition.uncached.iter().collect();
+    let mut answers = HashMap::new();
+    let batch = super::frame::triage(&runs, &by_id, &uncached, &mut answers);
+    assert_eq!(batch.len(), 3, "all three sibling chat runs stay in batch");
+    assert!(
+        matches!(answers.get(&task_id), Some(super::verdict::Answer::PerRun)),
+        "durable task routes to Answer::PerRun, never RUN_NOT_FOUND"
+    );
+}

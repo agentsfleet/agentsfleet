@@ -23,7 +23,7 @@ CREATE TABLE billing.usage_daily (
         CHECK (charged_nanos >= 0 AND input_token_count >= 0 AND output_token_count >= 0
             AND runtime_ms >= 0 AND line_count > 0 AND run_count >= 0
             AND unpriced_token_count >= 0)
-);
+) WITH (fillfactor = 70);
 
 -- One statement trigger settles every derived billing table in fixed lock order:
 -- 1. `billing.usage_daily` (with opening-slice `run_count` and non-NULL `fleet_name` preservation),

@@ -1,7 +1,7 @@
 //! One frame: which runs the statement renews, which are refused before it
 //! runs, and what its rows decided.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use af_core::id::Uuid7;
 use af_wire::report::RenewRequest;
@@ -29,14 +29,15 @@ impl RunService {
         funds_due: bool,
         now: Timestamp,
     ) -> Result<HashMap<Uuid7, Answer>> {
-        let found = match self.kept_rows(runs, kept) {
-            Some(found) => found,
-            None => self.read_renewals(runner_id, runs).await?,
+        let (found, uncached) = match self.kept_rows(runs, kept) {
+            Some(partition) => (partition.found, partition.uncached),
+            None => (self.read_renewals(runner_id, runs).await?, Vec::new()),
         };
         let found: HashMap<&Uuid7, &Found> = found.iter().map(|row| (&row.id, row)).collect();
+        let uncached: HashSet<&Uuid7> = uncached.iter().collect();
 
         let mut answers = HashMap::new();
-        let batch = triage(runs, &found, &mut answers);
+        let batch = triage(runs, &found, &uncached, &mut answers);
         let bound = self
             .admit(runner_id, batch, funds_due, now, &mut answers)
             .await;
@@ -178,16 +179,22 @@ impl RunService {
     }
 }
 
-/// Splits the frame: a run the pre-read did not find is not this host's, a
-/// run with a task keeps the per-run path, and the rest go to the
-/// statement.
-fn triage<'a>(
+/// Splits the frame: an uncached run from a partially cached frame routes to
+/// the per-run path rather than `run_not_found`, a run the pre-read did not
+/// find is not this host's, a run with a task keeps the per-run path, and the
+/// rest go to the batch statement.
+pub(super) fn triage<'a>(
     runs: &'a [(Uuid7, RenewRequest)],
     found: &HashMap<&Uuid7, &'a Found>,
+    uncached: &HashSet<&Uuid7>,
     answers: &mut HashMap<Uuid7, Answer>,
 ) -> Vec<(&'a Found, &'a RenewRequest)> {
     let mut batch = Vec::new();
     for (run_id, request) in runs {
+        if uncached.contains(run_id) {
+            answers.insert(run_id.clone(), Answer::PerRun);
+            continue;
+        }
         let Some(row) = found.get(run_id) else {
             answers.insert(run_id.clone(), Answer::Done(Err(run_not_found())));
             continue;

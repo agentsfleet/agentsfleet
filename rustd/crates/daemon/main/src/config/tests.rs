@@ -104,6 +104,7 @@ fn malformed_unknown_and_unsafe_settings_refuse_without_echoing_values() -> Test
         "[server]\nunknown = 'private-invalid-value'",
         "[runner.run]\nttl_seconds = 28",
         "[runner.scheduling]\nmax_concurrent_recovery_assignments = 0",
+        "[runners]\nfallback_renewals_in_flight = 0",
         "[runner.stream.data]\nmax_buffered_bytes = 1",
         "[runner.stream.data]\nmax_buffered_bytes = 67_108_863",
         "[runner.listener]\nmax_udp_payload_bytes = 1199",
@@ -153,6 +154,15 @@ fn every_supported_file_section_reuses_its_existing_startup_input() -> TestResul
         Some("40")
     );
     assert_eq!(source.api_pool.max_connections, 8);
+    assert_eq!(
+        source
+            .runtime
+            .operations
+            .tuning
+            .runners
+            .fallback_renewals_in_flight,
+        12
+    );
     assert_eq!(
         source.runtime.operations.telemetry.export_timeout_seconds,
         Some(3)
@@ -221,6 +231,8 @@ resume_from_checkpoint = false
 
 [runner.scheduling]
 max_concurrent_recovery_assignments = 4
+[runners]
+fallback_renewals_in_flight = 12
 [nats]
 dev_namespace = "dev-fixture"
 wake_queue_capacity_fleets = 128
