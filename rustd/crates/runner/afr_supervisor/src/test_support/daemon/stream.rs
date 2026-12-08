@@ -73,6 +73,7 @@ fn session(
 ) -> (Arc<SessionSender>, Receivers) {
     let (queues, receivers) = Queues::new();
     let (budget, _) = Budget::duplex(MemoryLimits::default());
+    #[expect(clippy::expect_used, reason = "constant test fixture id is valid")]
     let connection_id = af_core::id::Uuid7::parse(crate::test_util::RUNNER_ID)
         .expect("test fixture runner id is a valid Uuid7");
     (

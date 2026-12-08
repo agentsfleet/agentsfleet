@@ -9740,7 +9740,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v10"
+            "example": "agentsfleet.runner.v11"
           },
           {
             "name": "agentsfleet-runner-kind",

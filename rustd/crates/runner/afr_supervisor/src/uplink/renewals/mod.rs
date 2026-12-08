@@ -23,7 +23,7 @@ use tokio_util::sync::CancellationToken;
 use super::StreamHandle;
 use crate::{Result, error::ErrorKind};
 
-#[derive(Clone, Debug)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Renewed {
     LeaseExtended(Timestamp),
     Refused(ErrorCode),
@@ -106,13 +106,12 @@ impl Renewals {
 
     /// Broadcasts a confirmed host-connection lease extension to every active run.
     pub(crate) fn extend_host_lease(&self, lease_expires_at: Timestamp) {
-        {
-            let mut current = self.host_lease.lock();
-            if current.is_some_and(|existing| existing >= lease_expires_at) {
-                return;
-            }
-            *current = Some(lease_expires_at);
+        let mut current = self.host_lease.lock();
+        if current.is_some_and(|existing| existing >= lease_expires_at) {
+            return;
         }
+        *current = Some(lease_expires_at);
+        drop(current);
         let targets: Vec<Arc<Run>> = self
             .runs
             .iter()

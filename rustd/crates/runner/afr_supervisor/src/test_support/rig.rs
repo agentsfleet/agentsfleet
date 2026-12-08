@@ -47,7 +47,8 @@ pub(crate) struct Rig {
     /// empty for an engine that is not the fake agent.
     lent: mpsc::UnboundedReceiver<Option<Unavailable>>,
     /// Drives host lease heartbeats for active runs inside the test rig.
-    _heartbeat: tokio_util::task::AbortOnDropHandle<()>,
+    #[expect(dead_code, reason = "aborts rig heartbeat loop on drop")]
+    heartbeat: tokio_util::task::AbortOnDropHandle<()>,
 }
 
 impl Rig {
@@ -155,7 +156,7 @@ impl Rig {
             whoami: Whoami::default(),
             recovery: crate::recovery::RecoveryResources::new().unwrap(),
         });
-        let _heartbeat = spawn_rig_heartbeat(lessee.plane.stream.clone(), shutdown.clone());
+        let heartbeat = spawn_rig_heartbeat(lessee.plane.stream.clone(), shutdown.clone());
         let (runs, peak, prepared, destroyed) = counters;
         // No agent lends through this one: its sender is gone, so it reads
         // back empty.
@@ -171,7 +172,7 @@ impl Rig {
             prepared,
             destroyed,
             lent,
-            _heartbeat,
+            heartbeat,
         }
     }
 
@@ -329,7 +330,7 @@ fn spawn_rig_heartbeat(
                     }
                 }
                 Err(failure) if !failure.is_retryable() => {
-                    let code = failure.refusal_code().unwrap_or(failure.code());
+                    let code = failure.refusal_code().unwrap_or_else(|| failure.code());
                     for id in &active {
                         stream.renewing.refuse(id, code);
                     }

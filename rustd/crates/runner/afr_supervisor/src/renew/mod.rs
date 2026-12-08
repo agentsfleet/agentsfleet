@@ -89,7 +89,8 @@ impl<'a> Renewal<'a> {
             Ok(registration) => registration,
             Err(error) => return self.terminated(&error),
         };
-        if let Some(existing) = registration.updates.borrow_and_update().clone()
+        let existing = *registration.updates.borrow_and_update();
+        if let Some(existing) = existing
             && let Some(class) = self.apply_update(&registration.lifetime, existing)
         {
             return class;
@@ -117,7 +118,7 @@ impl<'a> Renewal<'a> {
                 () = tokio::time::sleep_until(deadline) => return self.expired(),
                 changed = registration.updates.changed() => {
                     if changed.is_err() { return self.expired(); }
-                    let update = registration.updates.borrow_and_update().clone();
+                    let update = *registration.updates.borrow_and_update();
                     if let Some(update) = update
                         && let Some(class) = self.apply_update(&registration.lifetime, update)
                     {

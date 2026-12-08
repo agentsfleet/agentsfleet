@@ -177,7 +177,8 @@ impl Running {
         let matching: Vec<Uuid7> = state
             .lanes
             .iter()
-            .filter_map(|(run, lane)| (lane == lane_id).then(|| run.clone()))
+            .filter(|(_, lane)| *lane == lane_id)
+            .map(|(run, _)| run.clone())
             .collect();
         if !matching.is_empty() {
             state.fold_waits.extend(matching);

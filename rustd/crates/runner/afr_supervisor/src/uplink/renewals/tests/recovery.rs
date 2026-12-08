@@ -72,10 +72,9 @@ async fn recovered(connected: Duration, answer_delay: Duration) -> crate::Result
     let started = Instant::now();
     tokio::time::advance(ROUND).await;
     assert!(poll!(&mut renewing).is_pending());
-    assert!(
-        tokio::time::timeout(Duration::ZERO, registry.beats().notified())
-            .await
-            .is_ok()
+    assert_eq!(
+        tokio::time::timeout(Duration::ZERO, registry.beats().notified()).await,
+        Ok(())
     );
     tokio::time::advance(STREAM_ANSWER_TIMEOUT).await;
     assert!(poll!(&mut renewing).is_pending());

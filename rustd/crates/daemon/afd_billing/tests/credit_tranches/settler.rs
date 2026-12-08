@@ -42,7 +42,7 @@ async fn integration_async_settler_crash_recovery_and_activity_counters() {
     let settled = settler::settle_all(&scene.db, clock::now())
         .await
         .expect("restarted settler drains");
-    assert!(settled.settled_events >= u64::from(MODEL_EVENTS) + 1);
+    assert!(settled.settled_events > u64::from(MODEL_EVENTS));
     assert_eq!(queued_for_attempt(&scene, &attempt).await, 0);
 
     let total_spend = OPENING_SPEND + i64::from(MODEL_EVENTS) * MODEL_SPEND;
@@ -109,7 +109,7 @@ async fn simulate_crash_rollback(
     let rolled = settler::settle_batch_on(&mut tx, settler::DEFAULT_BATCH_LIMIT, now)
         .await
         .expect("settle inside tx");
-    assert!(rolled.settled_events >= u64::from(MODEL_EVENTS) + 1);
+    assert!(rolled.settled_events > u64::from(MODEL_EVENTS));
     tx.rollback().await.expect("simulate mid-batch crash");
     drop(conn);
 

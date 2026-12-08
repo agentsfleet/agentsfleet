@@ -113,7 +113,7 @@ impl Healthy {
                 checkpoint: None,
             }),
             Some(Verb::Heartbeat) => self.heartbeat(),
-            Some(Verb::Renew) => self.renewed(),
+            Some(Verb::Renew) => Self::renewed(),
             Some(Verb::Load) => value(&MemoryLoadResponse {
                 memory: Vec::new(),
                 shared: Vec::new(),
@@ -155,7 +155,7 @@ impl Healthy {
     }
 
     /// A usage acknowledgement: nothing recorded yet.
-    fn renewed(&self) -> Value {
+    fn renewed() -> Value {
         value(&UsageAckResponse {
             recorded_through: None,
         })

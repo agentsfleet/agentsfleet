@@ -184,6 +184,7 @@ mod integration_tool_call_details_lifecycle;
 mod integration_tool_call_refusals;
 #[path = "integration_tool_trace.rs"]
 mod integration_tool_trace;
+mod integration_unified_lanes_failover;
 #[path = "support/e2e_reads.rs"]
 mod reads;
 #[cfg(target_os = "linux")]

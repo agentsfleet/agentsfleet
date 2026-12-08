@@ -177,7 +177,7 @@ pub(crate) async fn event_column_of(
 /// The scenario tenant's settled balance, waiting for the booted daemon's
 /// 2-second async settler when queued usage events exist for the tenant.
 pub(crate) async fn balance(scene: &Scenario) -> Option<i64> {
-    let _ = tokio::time::timeout(std::time::Duration::from_secs(6), async {
+    let _settled = tokio::time::timeout(std::time::Duration::from_secs(6), async {
         loop {
             let mut conn = scene
                 .booted

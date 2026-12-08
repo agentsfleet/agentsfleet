@@ -85,7 +85,11 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
     );
     let (has_lane_fk, has_xor_check, lane_not_null): (bool, bool, bool) = sqlx::query_as(
         "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_durable_tasks_lane'), \
-                EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'ck_checkpoints_one_owner'), \
+                EXISTS (SELECT 1 FROM pg_constraint \
+                         WHERE conrelid = 'runner.checkpoints'::regclass \
+                           AND contype = 'c' \
+                           AND pg_get_constraintdef(oid) LIKE '%turn_id%' \
+                           AND pg_get_constraintdef(oid) LIKE '%durable_task_id%'), \
                 (SELECT attnotnull FROM pg_attribute \
                   WHERE attrelid = 'runner.checkpoints'::regclass AND attname = 'lane_id')",
     )

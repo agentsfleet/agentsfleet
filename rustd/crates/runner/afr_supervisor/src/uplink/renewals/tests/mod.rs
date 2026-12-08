@@ -73,7 +73,7 @@ async fn host_lease_extension_broadcasts_to_all_registered_runs() -> crate::Resu
     let extended = Timestamp::constant(60, 0);
     registry.extend_host_lease(extended);
     for registration in &registrations {
-        let Some(Renewed::LeaseExtended(seen)) = registration.updates.borrow().clone() else {
+        let Some(Renewed::LeaseExtended(seen)) = *registration.updates.borrow() else {
             return Err(crate::error::ErrorKind::StreamProtocol.into());
         };
         assert_eq!(seen, extended);
@@ -84,7 +84,7 @@ async fn host_lease_extension_broadcasts_to_all_registered_runs() -> crate::Resu
 struct RenewalPeer {
     sender: Arc<super::super::SessionSender>,
     current: tokio::sync::watch::Sender<Option<Arc<super::super::SessionSender>>>,
-    _outgoing: super::super::queues::Receivers,
+    outgoing: super::super::queues::Receivers,
     _policies: tokio::sync::watch::Sender<Option<Arc<af_stream::OwnedFrame>>>,
 }
 
@@ -107,7 +107,7 @@ impl RenewalPeer {
             Self {
                 sender,
                 current,
-                _outgoing: outgoing,
+                outgoing,
                 _policies: policies,
             },
         )
@@ -121,7 +121,8 @@ impl RenewalPeer {
     ) {
         let (queues, outgoing) = super::super::queues::Queues::new();
         let (_, output) = af_stream::Budget::duplex(af_stream::MemoryLimits::default());
-        let connection_id = Uuid7::parse(crate::test_util::RUNNER_ID).unwrap();
+        #[expect(clippy::expect_used, reason = "constant test fixture id is valid")]
+        let connection_id = Uuid7::parse(crate::test_util::RUNNER_ID).expect("valid runner id");
         let sender = Arc::new(super::super::SessionSender {
             connection_id,
             requests: crate::downlink::pending::Requests::new(),
@@ -141,7 +142,7 @@ impl RenewalPeer {
     fn reconnect(&mut self, interval: Duration) {
         let (sender, outgoing) = Self::session(interval);
         self.sender = Arc::clone(&sender);
-        self._outgoing = outgoing;
+        self.outgoing = outgoing;
         self.current.send_replace(Some(sender));
     }
 }

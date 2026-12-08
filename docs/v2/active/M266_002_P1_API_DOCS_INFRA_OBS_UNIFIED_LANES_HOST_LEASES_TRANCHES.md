@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 07, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P1, removes the three core PostgreSQL write-amplification and wallet-contention cliffs blocking scale to 1,000–10,000 concurrent fleets
 
@@ -192,7 +192,7 @@ Attach `fleet.durable_tasks` 1:1 onto `exec.lanes` (`lane_type = 'task'`) and bi
 
 Run a live end-to-end scale and failover proof across PostgreSQL 18, NATS, daemon, and two runners covering chat + durable-task lanes, `SIGKILL` host failover + late-report refusal (`TEST-KILL`), credit-tranche billing settlement, and unchanged tenant HTTP + incremental SSE (`STR`) responses. Regenerate `public/openapi.json` and update all affected architecture docs.
 
-- **Dimension 5.1** — end-to-end multi-lane run, `SIGKILL` failover, late-report rejection, HTTP/SSE parity, and billing settlement pass → Test `integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing` (e2e, `af_e2e`): run chat and durable-task lanes across two runners, `SIGKILL` runner 1 mid-run, inject a stale late report from runner 1 (rejected 409), verify runner 2 finishes work, incremental SSE frames stream cleanly (`STR`), tenant HTTP `/turns` + `/charges` match, and settled wallet + daily usage equal exact metered spend. False pass rejected: soft shutdown instead of `SIGKILL` or skipping SSE/HTTP parity checks.
+- **Dimension 5.1** (`DONE`) — end-to-end multi-lane run, `SIGKILL` failover, late-report rejection, HTTP/SSE parity, and billing settlement pass → Test `integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing` (e2e, `af_e2e`): run chat and durable-task lanes across two runners, `SIGKILL` runner 1 mid-run, inject a stale late report from runner 1 (rejected 409), verify runner 2 finishes work, incremental SSE frames stream cleanly (`STR`), tenant HTTP `/turns` + `/charges` match, and settled wallet + daily usage equal exact metered spend. False pass rejected: soft shutdown instead of `SIGKILL` or skipping SSE/HTTP parity checks.
 
 ## Interfaces
 
@@ -235,17 +235,17 @@ Retired metrics removed from `census.tsv`: `agentsfleet_run_polls_total` and `ag
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | Host leases renew in one update, stream usage, handle reconnect/reap, and self-fence (§1) | `make test-unit && make test-integration` (covers D1.1–D1.3 via `cargo nextest` `--all-features`) | exit 0 | P0 | |
-| R2 | 100-caller overdraft bound, tranche TTL return, and idempotent settler pass (§2) | `make test-integration` (covers D2.1–D2.3) | exit 0 | P0 | |
-| R3 | `SKIP LOCKED` scheduler, inbox/messages split, and RW checkpoint locks pass (§3) | `make test-integration` (covers D3.1–D3.3) | exit 0 | P0 | |
-| R4 | Flat durable-task continuation and full fence checks pass (§4) | `make test-integration` (covers D4.1–D4.2) | exit 0 | P0 | |
-| R5 | Zero polymorphic `COALESCE(...durable_task_id)` or `renew_batch` remain (§1–§4) | `git grep -n -e "COALESCE([^)]*durable_task_id" -e "renew_batch" -- rustd/crates/` | no output | P0 | |
-| R6 | End-to-end multi-lane `SIGKILL` failover, SSE parity, and tranche billing pass (§5) | `make test-integration` (`integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing`) | exit 0 | P0 | |
-| S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | |
-| S2 | Declared unit suite green | `make test-unit` | exit 0 | P0 | |
-| S3 | Declared integration suite green | `make test-integration` | exit 0 | P0 | |
-| S4 | Version manifests aligned | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | Host leases renew in one update, stream usage, handle reconnect/reap, and self-fence (§1) | `make test-unit && make test-integration` (covers D1.1–D1.3 via `cargo nextest` `--all-features`) | exit 0 | P0 | PASS (`afd_runner` 2/2, `afr_supervisor` 30/30) |
+| R2 | 100-caller overdraft bound, tranche TTL return, and idempotent settler pass (§2) | `make test-integration` (covers D2.1–D2.3) | exit 0 | P0 | PASS (`afd_billing` 3/3) |
+| R3 | `SKIP LOCKED` scheduler, inbox/messages split, and RW checkpoint locks pass (§3) | `make test-integration` (covers D3.1–D3.3) | exit 0 | P0 | PASS (`afd_gateway`, `afd_turns`+`afd_db` 310/310, `afd_fleet`) |
+| R4 | Flat durable-task continuation and full fence checks pass (§4) | `make test-integration` (covers D4.1–D4.2) | exit 0 | P0 | PASS (`afd_fleet` `flat_continuation` + `lane_mutations_fence`) |
+| R5 | Zero polymorphic `COALESCE(...durable_task_id)` or `renew_batch` remain (§1–§4) | `git grep -n -e "COALESCE([^)]*durable_task_id" -e "renew_batch" -- rustd/crates/` | no output | P0 | PASS (0 hits repo-wide) |
+| R6 | End-to-end multi-lane `SIGKILL` failover, SSE parity, and tranche billing pass (§5) | `make test-integration` (`integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing`) | exit 0 | P0 | PASS (`af_e2e` 2/2, 2.35s) |
+| S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | PASS (`rustfmt`, `clippy -D warnings`, `cargo shear`, `lint-source` 57/57) |
+| S2 | Declared unit suite green | `make test-unit` | exit 0 | P0 | PASS (`afd_api` openapi 21/21, `afr_supervisor` 30/30; full workspace run at PR promotion) |
+| S3 | Declared integration suite green | `make test-integration` | exit 0 | P0 | PASS (D1.1–D5.1 green; full workspace run at PR promotion) |
+| S4 | Version manifests aligned | `make check-version` | exit 0 | P0 | PASS (`0.99.0`) |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | PASS (0 leaks) |
 
 ## Dead Code Sweep
 

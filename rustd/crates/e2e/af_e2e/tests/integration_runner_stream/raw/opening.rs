@@ -26,6 +26,10 @@ pub(super) async fn read(reader: &mut Reader<IncomingReader>) -> af_stream::Resu
     reader.next().await?.map(|frame| frame.decode()).transpose()
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal test handshake helper takes stream primitives directly"
+)]
 pub(super) async fn control_hello(
     connection: &mut Connection,
     endpoint: &Endpoint,

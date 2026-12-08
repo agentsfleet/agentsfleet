@@ -298,6 +298,6 @@ async fn a_second_renewal_for_a_run_already_renewing_ends_at_once() {
 
     assert_eq!(second, FailureClass::RenewalTerminate);
     assert_eq!(started.elapsed(), Duration::ZERO);
-    assert!(drain(&mut calls).is_empty());
+    assert_eq!(drain(&mut calls), Vec::new());
     assert!(futures_util::poll!(&mut first).is_pending());
 }

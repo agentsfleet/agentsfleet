@@ -2,6 +2,7 @@
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
+    clippy::panic,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
@@ -22,10 +23,42 @@ use self::fixture::LeaseFixture;
 #[tokio::test]
 async fn integration_host_connection_lease_renews_in_one_update_and_streams_usage() {
     let fixture = LeaseFixture::create(16).await;
-    let now = clock::now();
+    let confirmed = open_connection(&fixture, None, 16).await;
+    let attempts = fixture
+        .seed_attempts(confirmed.authority.connection(), 16, 1)
+        .await;
+    let attempt_ids: Vec<Uuid7> = attempts.iter().map(|(_, run)| run.clone()).collect();
+    let before_attempts = snapshot_attempts(&fixture, &attempt_ids).await;
+    assert_eq!(before_attempts.len(), 16);
+
+    verify_three_heartbeats(&fixture, &confirmed, &attempt_ids).await;
+
+    // Zero mid-run updates on any of the 16 active attempts (ctid + updated_at unchanged).
+    let after_attempts = snapshot_attempts(&fixture, &attempt_ids).await;
+    assert_eq!(
+        before_attempts, after_attempts,
+        "host lease heartbeats must issue zero updates on active attempt rows"
+    );
+
+    let (fleet_0, run_0) = attempts.first().expect("16 attempts").clone();
+    verify_idempotent_usage_stream(&fixture, &fleet_0, &run_0).await;
+    fixture.cleanup().await;
+}
+
+async fn open_connection(
+    fixture: &LeaseFixture,
+    previous: Option<&Uuid7>,
+    credits: i32,
+) -> afd_runner::capacity::authority::Confirmed {
     let Decision::Allowed(prepared) = fixture
         .runners
-        .prepare_connection(&fixture.runner_id, fixture.digest.clone(), None, None, now)
+        .prepare_connection(
+            &fixture.runner_id,
+            fixture.digest.clone(),
+            previous,
+            None,
+            clock::now(),
+        )
         .await
         .expect("prepare connection")
     else {
@@ -33,29 +66,33 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
     };
     let Decision::Allowed(confirmed) = fixture
         .runners
-        .confirm_lease(prepared, 16)
+        .confirm_lease(prepared, credits)
         .await
         .expect("confirm connection")
     else {
         panic!("expected confirmed connection");
     };
-    let attempts = fixture
-        .seed_attempts(confirmed.authority.connection(), 16, 1)
-        .await;
-    let attempt_ids: Vec<Uuid7> = attempts.iter().map(|(_, run)| run.clone()).collect();
+    confirmed
+}
 
-    let snapshot_attempts = async || -> Vec<(Uuid7, String, jiff_sqlx::Timestamp)> {
-        sqlx::query_as(
-            "SELECT id, ctid::text, updated_at FROM exec.attempts WHERE id = ANY($1) ORDER BY id",
-        )
-        .bind(&attempt_ids)
-        .fetch_all(&mut *fixture.db.acquire().await.expect("pooled conn"))
-        .await
-        .expect("read attempts snapshot")
-    };
-    let before_attempts = snapshot_attempts().await;
-    assert_eq!(before_attempts.len(), 16);
+async fn snapshot_attempts(
+    fixture: &LeaseFixture,
+    attempt_ids: &[Uuid7],
+) -> Vec<(Uuid7, String, jiff_sqlx::Timestamp)> {
+    sqlx::query_as(
+        "SELECT id, ctid::text, updated_at FROM exec.attempts WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(attempt_ids)
+    .fetch_all(&mut *fixture.db.acquire().await.expect("pooled conn"))
+    .await
+    .expect("read attempts snapshot")
+}
 
+async fn verify_three_heartbeats(
+    fixture: &LeaseFixture,
+    confirmed: &afd_runner::capacity::authority::Confirmed,
+    attempt_ids: &[Uuid7],
+) {
     let mut prev_expiry = confirmed.lease_expires_at;
     for beat_idx in 0..3 {
         tokio::time::sleep(Duration::from_millis(20)).await;
@@ -65,7 +102,7 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
                 &confirmed.authority,
                 &NO_REPORT,
                 None,
-                &attempt_ids,
+                attempt_ids,
                 Some(0),
                 clock::now(),
             )
@@ -85,16 +122,9 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
         );
         prev_expiry = next_expiry;
     }
+}
 
-    // Zero mid-run updates on any of the 16 active attempts (ctid + updated_at unchanged).
-    let after_attempts = snapshot_attempts().await;
-    assert_eq!(
-        before_attempts, after_attempts,
-        "host lease heartbeats must issue zero updates on active attempt rows"
-    );
-
-    // Stream two Up::UsageReport frames (including an idempotent replay) and verify Down::UsageAck.
-    let (fleet_0, run_0) = attempts.first().expect("16 attempts").clone();
+async fn verify_idempotent_usage_stream(fixture: &LeaseFixture, fleet_0: &Uuid7, run_0: &Uuid7) {
     for (req_id, seq, input_tokens) in [(10u64, 0u32, 120u32), (11, 1, 240), (12, 1, 240)] {
         let up = Up::UsageReport {
             request_id: std::num::NonZeroU64::new(req_id).expect("nonzero"),
@@ -124,28 +154,7 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
         };
         let mut recorded_through = None;
         for line in &lines.0 {
-            sqlx::query(
-                "INSERT INTO billing.usage_events \
-                 (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
-                  provider, model, posture, requested_at, input_token_count, \
-                  cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \
-                  cache_write_1h_token_count, output_token_count, runtime_ms, \
-                  platform_model_price_id, unpriced_token_count, charged_nanos, created_at) \
-                 VALUES (uuidv7(), $1, 'model', $2, $3, $4, $5, 'lease-fleet-0', NULL, \
-                         'openai', 'gpt-4o-mini', 'platform', now(), $6, 0, 0, 0, 0, $7, 0, \
-                         NULL, 0, 1000, now()) \
-                 ON CONFLICT (run_id, kind, seq) DO NOTHING",
-            )
-            .bind(&run_0)
-            .bind(i64::from(line.seq))
-            .bind(&fixture.tenant)
-            .bind(&fixture.workspace)
-            .bind(&fleet_0)
-            .bind(i64::from(line.input_tokens))
-            .bind(i64::from(line.output_tokens))
-            .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
-            .await
-            .expect("upsert usage line");
+            insert_usage_event(fixture, fleet_0, run_0, line).await;
             recorded_through =
                 Some(recorded_through.map_or(line.seq, |cur: u32| cur.max(line.seq)));
         }
@@ -169,11 +178,39 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
 
     let line_count: i64 =
         sqlx::query_scalar("SELECT count(*) FROM billing.usage_events WHERE run_id = $1")
-            .bind(&run_0)
+            .bind(run_0)
             .fetch_one(&mut *fixture.db.acquire().await.expect("pooled conn"))
             .await
             .expect("count usage lines");
     assert_eq!(line_count, 2, "duplicate seq 1 replay must stay idempotent");
+}
 
-    fixture.cleanup().await;
+async fn insert_usage_event(
+    fixture: &LeaseFixture,
+    fleet_0: &Uuid7,
+    run_0: &Uuid7,
+    line: &RequestUsage,
+) {
+    sqlx::query(
+        "INSERT INTO billing.usage_events \
+         (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, \
+          provider, model, posture, requested_at, input_token_count, \
+          cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \
+          cache_write_1h_token_count, output_token_count, runtime_ms, \
+          platform_model_price_id, unpriced_token_count, charged_nanos, created_at) \
+         VALUES (uuidv7(), $1, 'model', $2, $3, $4, $5, 'lease-fleet-0', NULL, \
+                 'openai', 'gpt-4o-mini', 'platform', now(), $6, 0, 0, 0, 0, $7, 0, \
+                 NULL, 0, 1000, now()) \
+         ON CONFLICT (run_id, kind, seq) DO NOTHING",
+    )
+    .bind(run_0)
+    .bind(i64::from(line.seq))
+    .bind(&fixture.tenant)
+    .bind(&fixture.workspace)
+    .bind(fleet_0)
+    .bind(i64::from(line.input_tokens))
+    .bind(i64::from(line.output_tokens))
+    .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
+    .await
+    .expect("upsert usage line");
 }

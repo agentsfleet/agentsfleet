@@ -47,14 +47,16 @@ async fn integration_low_balance_hundred_parallel_assignments_zero_overdraft() {
 
     let mut admitted = Vec::new();
     let mut rejected = 0_usize;
+    let mut unconfirmed = 0_usize;
     while let Some(joined) = set.join_next().await {
         let (attempt, verdict) = joined.expect("task finishes");
         match verdict {
             Funds::Covered => admitted.push(attempt),
             Funds::Short { .. } => rejected += 1,
-            Funds::Unconfirmed => panic!("reserve must never return Unconfirmed"),
+            Funds::Unconfirmed => unconfirmed += 1,
         }
     }
+    assert_eq!(unconfirmed, 0, "reserve must never return Unconfirmed");
 
     assert_eq!(admitted.len(), 1, "at most one bounded hold may succeed");
     assert_eq!(
@@ -68,7 +70,8 @@ async fn integration_low_balance_hundred_parallel_assignments_zero_overdraft() {
     assert!(reserved > 0 && reserved <= ONE_CENT_NANOS);
     assert!(balance - reserved >= 0, "zero overdraft on reserved_nanos");
 
-    verify_hold_settlement_and_postures(&scene, biller.as_ref(), &admitted[0]).await;
+    let winner = admitted.first().expect("one admitted winner");
+    verify_hold_settlement_and_postures(&scene, biller.as_ref(), winner).await;
     scene.close().await;
 }
 

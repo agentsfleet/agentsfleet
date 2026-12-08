@@ -46,6 +46,15 @@ impl Native {
         Self::connect_running(address, token, transport, &[]).await
     }
 
+    pub(crate) async fn connect_at_with_trust(
+        address: std::net::SocketAddr,
+        token: &str,
+        transport: Transport,
+        trust: &af_stream::tls::Trust,
+    ) -> Self {
+        Self::connect_with_trust(address, token, transport, &[], None, trust).await
+    }
+
     pub(crate) async fn connect_running(
         address: std::net::SocketAddr,
         token: &str,
@@ -79,19 +88,33 @@ impl Native {
         running: &[af_core::id::Uuid7],
         previous_connection_id: Option<&str>,
     ) -> Self {
+        let trust = agentsfleetd::test_util::runner_stream::trust();
+        Self::connect_with_trust(
+            address,
+            token,
+            transport,
+            running,
+            previous_connection_id,
+            &trust,
+        )
+        .await
+    }
+
+    async fn connect_with_trust(
+        address: std::net::SocketAddr,
+        token: &str,
+        transport: Transport,
+        running: &[af_core::id::Uuid7],
+        previous_connection_id: Option<&str>,
+        trust: &af_stream::tls::Trust,
+    ) -> Self {
         let stop = CancellationToken::new();
         let deadline = Instant::now() + STREAM_ANSWER_TIMEOUT;
         let endpoint = Endpoint::parse(&format!("https://localhost:{}", address.port()))
             .expect("native fixture origin");
-        let mut connection = Connection::connect(
-            transport,
-            &endpoint,
-            &agentsfleetd::test_util::runner_stream::trust(),
-            &stop,
-            deadline,
-        )
-        .await
-        .expect("native transport connects");
+        let mut connection = Connection::connect(transport, &endpoint, trust, &stop, deadline)
+            .await
+            .expect("native transport connects");
         let budget = Budget::default();
         let mut control = control_hello(
             &mut connection,
