@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 07, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P1, removes the three core PostgreSQL write-amplification and wallet-contention cliffs blocking scale to 1,000–10,000 concurrent fleets
 
