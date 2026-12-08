@@ -19,7 +19,8 @@ it("keeps one authenticated approval in chat and links to it from Summary", asyn
     <FleetConversationApproval /><DurableTaskPanel {...scope} approvalsInChat />
   </FleetDurableTaskProvider>;
   const view = render(room(1));
-  expect(screen.getByRole("link", {name: "Review in chat"}).getAttribute("href")).toBe("#fleet-approvals");
+  const summary = within(screen.getByRole("region", {name: "Needs a response"}));
+  expect(summary.getByRole("link", {name: "Review in chat"}).getAttribute("href")).toBe("#fleet-approvals");
   const request = view.container.querySelector("#fleet-approvals");
   if (!(request instanceof HTMLElement)) throw new Error("Expected the active approval in chat");
   expect(request.classList.contains("ph-no-capture")).toBe(true);

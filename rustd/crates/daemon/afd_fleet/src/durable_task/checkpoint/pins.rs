@@ -4,9 +4,10 @@ use super::row::{Pin, Plan};
 use crate::{
     Result,
     durable_task::{
-        DurableTaskRefusal, DurableTaskRun, DurableTasks, execution, row::sql_counter, transaction,
+        DurableTaskRefusal, DurableTaskRun, DurableTasks, execution, guard, row::sql_counter,
+        transaction,
     },
-    error::query,
+    error::{query, stale_fence},
 };
 use af_core::{clock, id::Uuid7};
 use af_wire::durable_task::{CheckpointPin, CheckpointPinInput, CheckpointTransferPurpose};
@@ -132,4 +133,47 @@ pub(in crate::durable_task) async fn renew(
         .map_err(query("commit recovery pin renewal"))?;
     transaction::recycle(connection);
     current.wire()
+}
+
+/// Releases `pin`, a restore's reader pin that `run` owns at its current
+/// fence, so the objects it held become collectable before it would expire.
+/// A pin already released answers the same success, so a lost reply is safe
+/// to repeat; a pin another run or an older fence owns is a stale fence.
+pub(in crate::durable_task) async fn release(
+    tasks: &DurableTasks,
+    run: DurableTaskRun<'_>,
+    checkpoint: &Uuid7,
+    pin: &Uuid7,
+) -> Result<()> {
+    let fence = i64::try_from(run.fencing_token).map_err(|_overflow| stale_fence())?;
+    let mut connection = transaction::acquire(tasks.runs.pool()).await?;
+    let mut tx = transaction::begin(&mut connection).await?;
+    guard::run(&mut tx, run).await?;
+    let current: Pin = sqlx::query_as(include_str!("sql/pin.sql"))
+        .bind(pin)
+        .bind(checkpoint)
+        .fetch_optional(&mut *tx)
+        .await
+        .map_err(query("lock pin release"))?
+        .ok_or(DurableTaskRefusal::NotFound)?;
+    if current.kind != "reader" {
+        return Err(DurableTaskRefusal::CheckpointIncompatible.into());
+    }
+    if current.owner_run_id != *run.run_id || current.owner_fence != fence {
+        return Err(stale_fence());
+    }
+    if !current.released {
+        sqlx::query(include_str!("sql/pin_release.sql"))
+            .bind(pin)
+            .bind(run.run_id)
+            .bind(fence)
+            .execute(&mut *tx)
+            .await
+            .map_err(query("release restore pin"))?;
+    }
+    tx.commit()
+        .await
+        .map_err(query("commit restore pin release"))?;
+    transaction::recycle(connection);
+    Ok(())
 }

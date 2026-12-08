@@ -22,12 +22,12 @@ export function ChatFailure({title, description, details, onRetry, disabled}: {
     try { await send(); } catch { setRetryError(true); }
     finally { pending.current = false; setRetrying(false); }
   };
-  return <Alert variant="destructive" aria-labelledby={titleId} className="my-lg block border-0 bg-transparent p-0 text-label text-muted-foreground">
+  return <Alert variant="destructive" aria-labelledby={titleId} className="mt-md mb-5 block border-0 bg-transparent p-0 text-label text-muted-foreground">
     <span id={titleId} className="sr-only">{title}</span>
-    <div className="flex flex-wrap items-center gap-x-lg gap-y-sm">
-      <WarningCircleIcon className="size-3.5 shrink-0 text-destructive" aria-hidden="true" />
-      <p>{description}</p>
-      {onRetry ? <Button variant="link" size="sm" className="min-h-8 px-sm text-primary pointer-coarse:min-h-11"
+    <div className="grid grid-cols-[auto_minmax(0,1fr)] items-baseline gap-x-lg gap-y-sm sm:flex sm:items-center">
+      <WarningCircleIcon className="size-3.5 shrink-0 self-baseline text-destructive sm:self-center" aria-hidden="true" />
+      <span className="min-w-0 wrap-anywhere">{description}</span>
+      {onRetry ? <Button variant="link" size="sm" className="col-start-2 min-h-8 w-fit shrink-0 px-sm text-primary pointer-coarse:min-h-11"
         disabled={disabled || retrying} onClick={() => {void retry(onRetry);}}>
         <ClockClockwiseIcon size={16} aria-hidden="true" />{retrying ? "Trying again…" : "Try again"}
       </Button> : null}

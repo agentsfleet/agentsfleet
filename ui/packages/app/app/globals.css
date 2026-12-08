@@ -109,10 +109,16 @@ code, pre, kbd { font-family: var(--ff-mono); }
   scrollbar-gutter: auto;
   overflow: hidden;
 }
-.app-shell:has([data-fleet-workspace]) .app-dashboard-canvas > div {
+.app-shell:has([data-fleet-workspace]) .app-dashboard-canvas > div:not([data-resource-header]) {
   height: 100%;
   min-height: 0;
 }
+/* Current work can finish loading with no rows before the configuration sections. */
+.fleet-summary > section:nth-child(1 of :not(:empty, [hidden])) {
+  border-block-start-width: 0;
+  padding-block-start: 0;
+}
+
 /* Resource chrome and content follow the approved title-bar/body hierarchy. */
 .app-dashboard-canvas:has(> [data-resource-header]) {
   display: flex;
@@ -143,4 +149,10 @@ code, pre, kbd { font-family: var(--ff-mono); }
 }
 @media (min-width: 48rem) and (max-width: 50rem) {
   .app-dashboard-canvas:has(> [data-resource-header]) > div:not([data-resource-header]) { padding: var(--sp-2xl); }
+}
+/* The new-fleet chat owns its insets and scrolls beneath the shared title bar. */
+.app-dashboard-canvas:has(> [data-resource-header="fleets/new"]) > div:not([data-resource-header]) {
+  padding: 0;
+  overflow: hidden;
+  scrollbar-gutter: auto;
 }

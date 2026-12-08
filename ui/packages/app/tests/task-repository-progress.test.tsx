@@ -25,6 +25,11 @@ it("distinguishes active dependency, consumed check evidence, and confirmed publ
   expect(screen.getByText("Saved check results")).toBeTruthy();
   expect(screen.getByText(PUBLISHED)).toBeTruthy();
   expect(screen.getByText(/completed · success/)).toBeTruthy();
+  rerender(<DurableTaskRepositoryProgress detail={{...task, context: {...task.context, state: "done"},
+    publication: {...task.publication, state: "confirmed", pull_request_url: "https://github.com/agentsfleet/agentsfleet/pull/804"}}} />);
+  expect(screen.queryByText(PUBLISHED)).toBeNull();
+  expect(screen.queryByText("Waiting for checks")).toBeNull();
+  expect(screen.getByText("Saved check results")).toBeTruthy();
 });
 
 it("keeps absent and incomplete repository evidence explicit", () => {

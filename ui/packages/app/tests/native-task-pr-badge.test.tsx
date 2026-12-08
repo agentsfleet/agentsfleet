@@ -84,7 +84,7 @@ it("marks retained PR evidence stale during a failed refresh, then clears the ca
   const content = <><NativeDurableTaskPrBadge activity={activity([DURABLE_TASK_IDS[0]])} /><DurableTaskPanel {...SCOPE} /></>;
   const view = render(<FleetDurableTaskProvider {...SCOPE}>{content}</FleetDurableTaskProvider>);
   expect((await screen.findByRole("link", {name: "Pull request #803 · a/b · Repair login redirect"})).textContent).not.toContain("last confirmed");
-  const taskSection = await screen.findByRole("region", {name: "Background Tasks"});
+  const taskSection = await screen.findByRole("region", {name: "Durable tasks"});
   fireEvent.click(within(taskSection).getByRole("button", {expanded: false}));
   let status = 503;
   fetcher.mockImplementation(async input => {

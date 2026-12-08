@@ -19,7 +19,7 @@ export function ApprovalRequestDetails({inline, gate, pending, decided, reason, 
     {gate.detail ? <p className="wrap-anywhere">{gate.detail}</p> : null}
     {!decided && gate.expires_at ? <p className="text-eyebrow text-muted-foreground">{gate.hostAccess ? "Respond by" : "Deadline"} <Time value={gate.expires_at} /></p> : null}
     {gate.evidence && Object.keys(gate.evidence).length > 0 ? <FleetPayloadDisclosure json={JSON.stringify(gate.evidence)} inline /> : null}
-    {!decided && (access || gate.gate_type === APPROVAL_GATE_TYPE.QUESTION) ? <div className="space-y-md">
+    {!decided && access ? <div className="space-y-md">
       <Label htmlFor={reasonId}>Reason (optional)</Label>
       <Textarea id={reasonId} value={reason} onChange={event => onReasonChange(event.currentTarget.value)} rows={2} disabled={pending} />
     </div> : null}

@@ -39,15 +39,15 @@ for (const route of AUTH_ROUTES) {
       await page.goto(route, { waitUntil: "domcontentloaded" });
       const loading = page.getByRole("status", { name: `Loading ${route.slice(1)}…` });
       await expect(loading).toBeVisible();
-      const strokes = loading.locator(".page-loading-stroke");
-      await expect(strokes).toHaveCount(8);
-      await expect(strokes.first()).toHaveCSS("animation-name", "page-loading-form");
+      const tiles = loading.locator(".page-loading-tile");
+      await expect(tiles).toHaveCount(15);
+      await expect(tiles.first()).toHaveCSS("animation-name", "page-loading-scan");
     } finally {
       release.resolve();
     }
 
     await expect(page.locator(INPUT_SELECTOR).first()).toBeVisible({ timeout: RENDER_TIMEOUT });
-    await expect(page.locator(".page-loading-stroke")).toHaveCount(0);
+    await expect(page.locator(".page-loading-tile")).toHaveCount(0);
   });
 
   test(`${route} renders shared fonts, solid surfaces, and visible input states`, async ({ page }) => {

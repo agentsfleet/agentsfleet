@@ -133,6 +133,8 @@ pub(crate) enum Verb {
     DurableTaskCheckpointAuthorizations,
     /// Versioned native reader or writer pin renewal.
     DurableTaskCheckpointPin,
+    /// A restore's reader pin, released when the restore ends.
+    DurableTaskCheckpointPinRelease,
 }
 
 impl Verb {
@@ -153,7 +155,9 @@ impl Verb {
             Self::DurableTaskDecisionRecord
             | Self::DurableTaskCheckpointCommit
             | Self::DurableTaskCheckpointPin => Method::Patch,
-            Self::TimerCancel | Self::TriggerRemove => Method::Delete,
+            Self::TimerCancel | Self::TriggerRemove | Self::DurableTaskCheckpointPinRelease => {
+                Method::Delete
+            }
             Self::Open
             | Self::Heartbeat
             | Self::Renew
@@ -236,6 +240,7 @@ impl Verb {
             Self::DurableTaskCheckpointUploads => "durable_task_checkpoint_uploads",
             Self::DurableTaskCheckpointAuthorizations => "durable_task_checkpoint_authorizations",
             Self::DurableTaskCheckpointPin => "task_checkpoint_pin",
+            Self::DurableTaskCheckpointPinRelease => "task_checkpoint_pin_release",
         }
     }
 
@@ -284,7 +289,8 @@ impl Verb {
             | Self::DurableTaskCheckpointObjectsRegister
             | Self::DurableTaskCheckpointUploads
             | Self::DurableTaskCheckpointAuthorizations
-            | Self::DurableTaskCheckpointPin => error_code::INTERNAL_OPERATION_FAILED,
+            | Self::DurableTaskCheckpointPin
+            | Self::DurableTaskCheckpointPinRelease => error_code::INTERNAL_OPERATION_FAILED,
         }
     }
 }

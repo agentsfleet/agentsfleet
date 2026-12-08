@@ -9,17 +9,20 @@ const ANSWER = "Run the scans before publishing.";
 const MESSAGES: ThreadMessageLike[] = [{id: "answer", role: "assistant", content: ANSWER}];
 function Chat({onNew, disabled = false}: {onNew: (message: AppendMessage) => Promise<void>; disabled?: boolean}) {
   const runtime = useExternalStoreRuntime({messages: MESSAGES, isRunning: false, isDisabled: disabled, onNew, convertMessage: (message: ThreadMessageLike) => message});
-  return <AssistantRuntimeProvider runtime={runtime}>
+  return <AssistantRuntimeProvider runtime={runtime}><ThreadPrimitive.Root>
     <ThreadPrimitive.Messages components={{Message: () => <QuoteReply text={ANSWER} />}} />
     <ComposerPrimitive.Root><ComposerQuote /><ComposerPrimitive.Input aria-label="Message" /><ComposerPrimitive.Send>Send</ComposerPrimitive.Send></ComposerPrimitive.Root>
-  </AssistantRuntimeProvider>;
+  </ThreadPrimitive.Root></AssistantRuntimeProvider>;
 }
 
 it("uses the native composer quote state for preview, dismissal and the submitted message", async () => {
   const sent: string[] = [];
   render(<Chat onNew={async message => {sent.push(fleetMessageText(message));}} />);
   expect(screen.queryByRole("button", {name: "Remove quote"})).toBeNull();
-  fireEvent.click(screen.getByRole("button", {name: "Quote reply"}));
+  const quote = screen.getByRole("button", {name: "Quote reply"});
+  quote.focus();
+  fireEvent.click(quote);
+  expect(document.activeElement).toBe(screen.getByRole("textbox", {name: "Message"}));
   expect(await screen.findByText(ANSWER)).toBeTruthy();
   fireEvent.click(screen.getByRole("button", {name: "Remove quote"}));
   expect(screen.queryByText(ANSWER)).toBeNull();

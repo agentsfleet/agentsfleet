@@ -119,6 +119,22 @@ describe("fleets routes — detail views", () => {
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes("/memories"))).toBe(false);
   });
 
+  it("passes the history cursor to chat without a separate navigation row", async () => {
+    mockFetchBilling(happyBilling);
+    const cursor = "earlier+page";
+    const read = vi.spyOn(await import("@/lib/api/turns"), "listFleetMessages")
+      .mockResolvedValueOnce({items: [], total: null, next_cursor: cursor});
+    try {
+      const {default: Page} = await import("../../app/(dashboard)/w/[workspaceId]/fleets/[id]/page");
+      const params = Promise.resolve({workspaceId: "ws_1", id: FLEET_ID});
+      const page = await Page({params});
+      expect(chatProps(page).historyCursor).toBe(cursor);
+      expect(renderToStaticMarkup(page)).not.toContain('aria-label="Conversation history"');
+    } finally {
+      read.mockRestore();
+    }
+  });
+
   it("fleets detail page renders without badge when not exhausted", async () => {
     mockFetchBilling(happyBilling);
     const { default: Page } =

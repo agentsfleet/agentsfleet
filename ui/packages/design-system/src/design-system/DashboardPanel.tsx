@@ -103,11 +103,11 @@ export function DashboardPanelContent({
 export function OutputPanel({header, footer, children, className, ...props}: ComponentProps<"div"> & {header: ReactNode; footer?: ReactNode}) {
   return (
     <DashboardPanel {...props} padding="none" className={cn("w-full min-w-0 overflow-hidden rounded-sm bg-surface-deep font-mono text-label", className)}>
-      <div className="flex min-w-0 flex-wrap items-center gap-sm border-b border-border px-lg py-sm font-sans text-label text-muted-foreground">
+      <div className="flex min-w-0 flex-wrap items-center gap-md border-b border-border px-lg py-md font-sans text-eyebrow leading-inherit text-text-dim [&>button]:ml-auto [&>button]:size-10 [&>button]:min-h-10 [&>button]:min-w-10 [&>button_svg]:size-4">
         {header}
       </div>
       {children}
-      {footer ? <div className="border-t border-border px-lg py-xs text-right font-sans text-eyebrow text-muted-foreground">{footer}</div> : null}
+      {footer ? <div className="border-t border-border-subtle px-lg py-sm text-right font-sans text-eyebrow leading-inherit text-text-dim">{footer}</div> : null}
     </DashboardPanel>
   );
 }

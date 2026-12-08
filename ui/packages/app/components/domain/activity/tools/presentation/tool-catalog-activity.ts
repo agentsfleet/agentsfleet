@@ -1,6 +1,6 @@
 import { TOOL_NAME } from "./tool-call-shape";
 
-export type ActivityKind = "read" | "write" | "list" | "command" | "request" | "pull-request" | "check" | "tool" | "access" | "message" | "schedule" | "task" | "agent" | "image";
+export type ActivityKind = "read" | "write" | "list" | "command" | "request" | "pull-request" | "check" | "tool" | "access" | "approved-access" | "message" | "schedule" | "task" | "agent" | "image";
 
 /** Named operations whose arguments do not need to be opened to identify them. */
 export const CATALOG_ACTIVITY: ReadonlyMap<string, readonly [running: string, done: string, kind: ActivityKind]> = new Map([
@@ -10,7 +10,8 @@ export const CATALOG_ACTIVITY: ReadonlyMap<string, readonly [running: string, do
   [TOOL_NAME.TRIGGER_LIST, ["Listing triggers", "Listed triggers", "schedule"]],
   [TOOL_NAME.TRIGGER_REMOVE, ["Removing trigger", "Removed trigger", "schedule"]],
   [TOOL_NAME.TASK_START, ["Starting background task", "Started background task", "task"]],
-  [TOOL_NAME.TASK_INPUT, ["Giving task input", "Gave task input", "task"]],
+  [TOOL_NAME.TASK_INPUT, ["Steering background task", "Steered background task", "task"]],
+  [TOOL_NAME.TASK_CONTROL, ["Requesting task control", "Requested task control", "task"]],
   [TOOL_NAME.SPAWN_AGENT, ["Starting helper", "Started helper", "agent"]],
   [TOOL_NAME.SEND_INPUT, ["Sending helper input", "Sent helper input", "agent"]],
   [TOOL_NAME.FOLLOWUP_TASK, ["Starting helper follow-up", "Started helper follow-up", "agent"]],

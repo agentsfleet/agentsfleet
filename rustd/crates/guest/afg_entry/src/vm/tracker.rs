@@ -54,14 +54,13 @@ mod tests {
 
     use std::fs;
     use std::path::Path;
-    use std::sync::PoisonError;
 
     use af_core::test_util::trace::Capture;
     use af_guest_wire::GUEST_USER;
     use af_guest_wire::tree::{Tracked, Whole};
 
     use super::{EVENT_UNTRACKED, tracker};
-    use crate::track::tests::ONE_AT_A_TIME;
+    use crate::track::tests::ScratchDisk;
 
     /// A disk the kernel will not watch leaves a tracker that says, at every
     /// save, that nothing is tracked, and the refusal is logged once with its
@@ -91,8 +90,7 @@ mod tests {
     /// entry.
     #[test]
     fn a_drain_by_the_thread_acting_as_the_guest_user_reports_what_was_touched() {
-        let _alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = ScratchDisk::new();
         let workspace = scratch.path().join("workspace");
         fs::create_dir(&workspace).unwrap();
         let leaf = scratch.path().join("cgroup.procs");

@@ -95,17 +95,22 @@ function spelled(at: Date): string {
 const SERVER_STATUSES: ReadonlySet<string> = new Set(Object.values(TURN_STATUS));
 
 /**
- * The newest server row's figures, as the strip shows them, or null when the
- * timeline holds no server row. Newest by the row's own instant, then by the
+ * The header and conversation Summary use the newest server row.
+ * Choose by the row's own instant, then by the
  * stream entry id — the order the turns list serves, so the strip and the
  * server's first render agree on which row is latest.
  */
-export function latestFigures(turns: readonly FleetTurn[]): RunFigures | null {
+export function latestServerTurn(turns: readonly FleetTurn[]): FleetTurn | undefined {
   let newest: FleetTurn | undefined;
   for (const turn of turns) {
     if (turn.actor === ACTOR.CONFIG_RELOAD || !SERVER_STATUSES.has(turn.status)) continue;
     if (newest === undefined || isNewer(turn, newest)) newest = turn;
   }
+  return newest;
+}
+
+export function latestFigures(turns: readonly FleetTurn[]): RunFigures | null {
+  const newest = latestServerTurn(turns);
   if (newest === undefined) return null;
   return {
     status: newest.status,

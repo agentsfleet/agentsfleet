@@ -115,13 +115,10 @@ async fn an_upload_refused_or_redirected_is_not_accepted_and_never_retried() -> 
     Ok(())
 }
 #[tokio::test]
-async fn downloads_reject_status_length_digest_and_stream_bounds() -> Result<()> {
-    let mut changed = CONTENT.to_vec();
-    *changed.first_mut().ok_or("nonempty ciphertext")? ^= 1;
+async fn downloads_reject_status_length_and_stream_bounds() -> Result<()> {
     for (status, body, chunked) in [
         (StatusCode::TEMPORARY_REDIRECT, CONTENT.to_vec(), false),
         (StatusCode::OK, vec![0; 17], false),
-        (StatusCode::OK, changed, false),
         (StatusCode::OK, vec![0; CONTENT.len() + 1], true),
         (StatusCode::OK, vec![0; 17], true),
     ] {
@@ -145,6 +142,27 @@ async fn downloads_reject_status_length_digest_and_stream_bounds() -> Result<()>
     }
     Ok(())
 }
+/// A download hashes nothing: a body of the right length but changed bytes
+/// arrives, and `af_chunk_store::open` refuses it before decrypting.
+#[tokio::test]
+async fn a_changed_ciphertext_downloads_once_and_opening_refuses_it() -> Result<()> {
+    let mut changed = CONTENT.to_vec();
+    *changed.first_mut().ok_or("nonempty ciphertext")? ^= 1;
+    let mut server = Server::start(StatusCode::OK, changed, false).await?;
+    let mut descriptor = object(&server.url);
+    let downloaded = server.transfers.download(&descriptor).await?;
+    let workspace = af_core::id::Uuid7::parse("019f0000-0000-7000-8000-000000000002")?;
+    let opened = af_chunk_store::open(&workspace, &mut descriptor, downloaded);
+    assert!(opened.is_err(), "a changed ciphertext never opens");
+    assert_request(
+        &server.seen.recv().await.ok_or("missing GET")?,
+        &Method::GET,
+        &[],
+    );
+    server.finish().await?;
+    Ok(())
+}
+
 #[tokio::test]
 async fn absent_or_expired_authority_is_rejected_before_transport() -> Result<()> {
     let transfers = Transfers::new()?;

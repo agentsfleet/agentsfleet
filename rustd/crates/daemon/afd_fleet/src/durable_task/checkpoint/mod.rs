@@ -25,7 +25,7 @@ pub(super) use maintenance::maintain;
 pub(crate) use object_row::Object as StoredObject;
 pub(super) use objects::register;
 pub(super) use page::{read, write};
-pub(super) use pins::renew;
+pub(super) use pins::{release, renew};
 pub(super) use plan::create;
 pub(crate) use retire::{retire, rotate};
 pub(super) use transfer::{authorize, list, uploads};

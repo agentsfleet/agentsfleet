@@ -221,6 +221,8 @@ one transaction
 answer: retired_generations, retired_objects      the next save uploads everything again
 ```
 
+Maintenance purges recorded deletes in batches. Each round claims up to 1,000 due rows, the most one S3 `DeleteObjects` request names, and sends them in one request. A row clears only when the bucket confirms its key; a key the reply lists under `<Errors>`, or every key of a request that failed whole, stays claimed and is due again one maintenance period later ([purge](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs)).
+
 A key row that is missing, will not open or did not seal the head ends the same way. The daemon finds it when it assigns the replacement run, and no byte of the old checkpoint is served ([resume](../../rustd/crates/daemon/afd_fleet/src/run/turn_checkpoint/head.rs)).
 
 Restore checks the ciphertext digest, the authentication tag and the plaintext identity before writing any file. A mismatch keeps the previous checkpoint and blocks that restore.
@@ -240,6 +242,10 @@ Restore checks the ciphertext digest, the authentication tag and the plaintext i
 | Transfer window and restore pin | 15 minutes; pin 2 minutes for turns, 30 for tasks | [configuration reference](config_reference.md) |
 
 A restore window holds up to four 8 MiB chunks and can span files. Two windows hold at most 64 MiB of plaintext before transport overhead ([window](../../rustd/crates/runner/afr_engine/src/file_snapshots/ahead.rs)).
+
+A task restore authorizes ahead of its reads. One authorization names up to 256 objects: the window being read and the objects after it in read order. Downloads stay a window at a time, so the batch size never raises memory. A link that would expire within one object request's 60 seconds is authorized again before its read ([authorized](../../rustd/crates/runner/afr_supervisor/src/recovery/authorized.rs)). Each chunk decrypts on a blocking thread; `af_chunk_store::open` checks the ciphertext digest once, before decryption.
+
+A task restore and a retained-base inspection each hold a reader pin. Both release it when they end, success or failure, with `DELETE /v1/runners/me/runs/{run_id}/durable_tasks/checkpoints/{checkpoint_id}/pins/{pin_id}?fencing_token=`. A release already done answers the same `204`; another run's or an older fence's answers `409`. A release that fails is logged as `checkpoint_pin_release_failed` and left to the pin's expiry.
 
 Remote object reads and writes run outside the database transaction. The daemon rechecks the pin deadline and custody before recording a verified upload.
 

@@ -7,7 +7,6 @@ use super::Mark;
 use crate::agents::Census;
 use crate::step::Waiting;
 use crate::transcript::Transcript;
-use guffbolt_ai::Message;
 
 /// The answers a loop accepted and the steps it completed, carried from one
 /// run of a conversation to the run that resumes it.
@@ -92,11 +91,7 @@ impl DriveState {
         answer: impl Into<String>,
     ) -> Option<Waiting> {
         let waiting = self.waiting.take()?;
-        transcript.push(Message::ToolResult {
-            call_id: waiting.call_id.clone(),
-            output: answer.into(),
-            image: None,
-        });
+        transcript.answer_call(waiting.call_id.clone(), answer.into());
         Some(waiting)
     }
 

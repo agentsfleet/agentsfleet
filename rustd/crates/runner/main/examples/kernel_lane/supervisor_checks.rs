@@ -5,8 +5,6 @@ const POST: &str = "POST";
 const FENCING_FIELD: &str = "fencing_token";
 /// The item a retried effect names, so the daemon lands it once.
 pub(crate) const ITEM_FIELD: &str = "item_id";
-/// The call's number in its run, which the item is keyed on.
-const CALL_FIELD: &str = "call_number";
 
 use af_wire::paths::{RUN_MEMORY_SUFFIX, RUN_TIMERS_SUFFIX, RUNNER_RUNS};
 use afr_supervisor::test_util::{FENCING, RUN_ID};

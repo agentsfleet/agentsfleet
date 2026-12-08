@@ -23,9 +23,9 @@ function Timeline() {
 
 it("keeps the server's verified attention outside a live stream provider", () => {
   const view = render(<FleetHeaderStatus {...PROPS} />);
-  expect(screen.getByText("Needs approval")).toBeTruthy();
+  expect(screen.getByText("Needs a response")).toBeTruthy();
   view.rerender(<FleetHeaderStatus {...PROPS} initial={0} />);
-  expect(screen.queryByText("Needs approval")).toBeNull();
+  expect(screen.queryByText("Needs a response")).toBeNull();
   expect(FakeEventSource.instances).toHaveLength(0);
 });
 
@@ -36,7 +36,7 @@ it("prioritizes approvals and recorded failures over a registered future wake-up
   view.rerender(<FleetHeaderStatus {...props} latestRun={row({status: "fleet_error"})} />);
   expect(screen.getByText("Needs attention")).toBeTruthy();
   view.rerender(<FleetHeaderStatus {...props} initial={1} latestRun={row({status: "fleet_error"})} />);
-  expect(screen.getByText("Needs approval")).toBeTruthy();
+  expect(screen.getByText("Needs a response")).toBeTruthy();
   expect(screen.queryByText("Scheduled")).toBeNull();
   view.rerender(<FleetHeaderStatus {...props} schedules={[{...SCHEDULE, status: "paused", run_state: "paused"}]} />);
   expect(screen.queryByText("Scheduled")).toBeNull();
@@ -46,26 +46,26 @@ it("shares one native stream with a later timeline subscriber without losing ini
   const view = render(<FleetStreamProvider streams={streams}><FleetHeaderStatus {...PROPS} /><Timeline /></FleetStreamProvider>);
   expect(FakeEventSource.instances).toHaveLength(1);
   expect(screen.getByText("Retained answer")).toBeTruthy();
-  expect(screen.getByText("Needs approval")).toBeTruthy();
+  expect(screen.getByText("Needs a response")).toBeTruthy();
   act(() => streams.reconcileServerFacts(PROPS.fleetId, {status: "active", pendingApprovals: 0}));
-  expect(screen.queryByText("Needs approval")).toBeNull();
+  expect(screen.queryByText("Needs a response")).toBeNull();
   act(() => streams.reconcileServerFacts(PROPS.fleetId, {status: "active", pendingApprovals: 1}));
-  expect(screen.getByText("Needs approval")).toBeTruthy();
+  expect(screen.getByText("Needs a response")).toBeTruthy();
   view.unmount();
   expect(FakeEventSource.instances[0]?.closed).toBe(true);
 });
 
 it("uses the server's count for a server render without opening a stream", () => {
-  expect(renderToString(<FleetStreamProvider streams={streams}><FleetHeaderStatus {...PROPS} /></FleetStreamProvider>)).toContain("Needs approval");
+  expect(renderToString(<FleetStreamProvider streams={streams}><FleetHeaderStatus {...PROPS} /></FleetStreamProvider>)).toContain("Needs a response");
   expect(FakeEventSource.instances).toHaveLength(0);
 });
 
 it("clears retained approval attention immediately when the existing stream revokes access", () => {
   render(<FleetStreamProvider streams={streams}><FleetHeaderStatus {...PROPS} /></FleetStreamProvider>);
   act(() => streams.reconcileServerFacts(PROPS.fleetId, {status: "active", pendingApprovals: 2}));
-  expect(screen.getByText("Needs approval")).toBeTruthy();
+  expect(screen.getByText("Needs a response")).toBeTruthy();
   act(() => FakeEventSource.instances[0]?.emitNamed(FRAME_KIND.ACCESS_REVOKED, JSON.stringify({kind: FRAME_KIND.ACCESS_REVOKED})));
-  expect(screen.queryByText("Needs approval")).toBeNull();
+  expect(screen.queryByText("Needs a response")).toBeNull();
   expect(FakeEventSource.instances).toHaveLength(1);
   expect(FakeEventSource.instances[0]?.closed).toBe(true);
 });

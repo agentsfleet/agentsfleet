@@ -223,9 +223,14 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
     .await
     .unwrap_err();
     config_failure(&error, "checkpoint history root mismatch");
+    let seen = drain(&mut calls).await;
+    assert_eq!(phases(&seen).last().map(String::as_str), Some("failed"));
     assert_eq!(
-        phases(&drain(&mut calls).await).last().map(String::as_str),
-        Some("failed")
+        seen.iter()
+            .filter(|call| call.verb == Verb::DurableTaskCheckpointPinRelease)
+            .count(),
+        1,
+        "a restore that fails partway still releases its reader pin, once"
     );
     Ok(())
 }

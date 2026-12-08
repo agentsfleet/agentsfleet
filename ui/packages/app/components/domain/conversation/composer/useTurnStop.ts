@@ -13,6 +13,7 @@ export type TurnStop = {
   visible: boolean;
   /** A Stop for the current turn is in flight. */
   stopping: boolean;
+  notice?: string;
   stop: () => void;
 };
 
@@ -29,27 +30,40 @@ export function useTurnStop(
   reconcileRows: (rows: TurnRow[]) => void,
 ): TurnStop {
   const turnId = useMemo(() => stoppableTurn(turns), [turns]);
-  const [stoppingId, setStoppingId] = useState<string | null>(null);
+  const [operation, setOperation] = useState<{turnId: string; state: "stopping" | "unconfirmed" | "unread"} | null>(null);
+  const current = operation?.turnId === turnId ? operation : null;
+  const stopping = current?.state === "stopping";
   const owner = useRef<AbortController | null>(null);
-  useEffect(() => () => owner.current?.abort(), []);
+  useEffect(() => () => {owner.current?.abort(); owner.current = null;}, []);
   const stop = useCallback(() => {
-    if (turnId === null || stoppingId === turnId) return;
+    if (turnId === null || stopping) return;
     owner.current?.abort();
     const controller = new AbortController();
     owner.current = controller;
-    setStoppingId(turnId);
+    setOperation({turnId, state: "stopping"});
     void (async () => {
       const result = await stopTurn(fleetTurnDetailUrl(workspaceId, fleetId, turnId), controller.signal, readTurnDetail);
+      if (controller.signal.aborted) return;
+      if (result.kind === TURN_STOP_KIND.FAILED) {
+        setOperation({turnId, state: "unconfirmed"});
+        return;
+      }
       if (result.kind === TURN_STOP_KIND.STOPPED) reconcileRows([result.answer]);
       if (result.kind === TURN_STOP_KIND.FINISHED) {
-        const saved = await readTurnDetailRoute(workspaceId, fleetId, turnId);
-        if (saved.ok) reconcileRows([saved.data]);
+        const saved = await readTurnDetailRoute(workspaceId, fleetId, turnId, controller.signal);
+        if (owner.current !== controller) return;
+        if (!saved.ok) {
+          setOperation({turnId, state: "unread"});
+          return;
+        }
+        reconcileRows([saved.data]);
       }
-      if (owner.current === controller) setStoppingId(null);
+      setOperation(null);
     })();
-  }, [workspaceId, fleetId, turnId, stoppingId, reconcileRows]);
+  }, [workspaceId, fleetId, turnId, stopping, reconcileRows]);
   const visible = turnId !== null;
-  const stopping = visible && stoppingId === turnId;
+  const notice = current?.state === "unconfirmed" ? "Couldn’t confirm that the turn stopped. Try Stop again."
+    : current?.state === "unread" ? "The turn already finished. Its latest result couldn’t be loaded." : undefined;
   // One object per change, so the memoised viewport does not redraw on every frame.
-  return useMemo(() => ({ visible, stopping, stop }), [visible, stopping, stop]);
+  return useMemo(() => ({ visible, stopping, stop, notice }), [visible, stopping, stop, notice]);
 }

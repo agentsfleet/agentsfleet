@@ -1,8 +1,9 @@
 import {expect, type Locator} from "@playwright/test";
 
 export async function expectSummaryColumns(panel: Locator, headings: Locator[], rows: Locator[]) {
-  const title = await panel.getByRole("heading", {name: "Summary", exact: true}).boundingBox();
-  if (!title) throw new Error("The Summary heading must be visible");
+  const title = await headings[0]?.boundingBox();
+  if (!title) throw new Error("The first section heading must be visible");
+  await expect(panel.getByRole("heading", {name: "Summary", exact: true})).toHaveCount(0);
   const left = Math.round(title.x);
   for (const heading of headings) {
     const box = await heading.boundingBox();

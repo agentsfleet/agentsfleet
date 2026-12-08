@@ -16,6 +16,29 @@ describe("FleetThread — role rendering: activity groups and traces", () => {
     expect(container.querySelector("pre")).toBeNull();
   });
 
+  it("shows a recorded gate response inline with its continuation and keeps the responding actor unattributed", () => {
+    const parent = "0199a801-1000-7000-8000-000000000008";
+    const actor = `continuation:${parent}`;
+    const text = "Keep the colon in the title.";
+    mockStream([ev({role: "system", actor, text: "continuation received", status: "processed", reply: "Checking punctuation.",
+      custom: {requestJson: JSON.stringify({message: text, asked_turn_id: parent})}})]);
+    renderThread();
+    expect(screen.getByText(text)).toBeTruthy();
+    expect(screen.getByText("Checking punctuation.")).toBeTruthy();
+    expect(screen.getByText("Continuation")).toBeTruthy();
+    expect(screen.queryByText(parent)).toBeNull();
+    expect(screen.queryByText("You")).toBeNull();
+  });
+
+  it("keeps an unrelated parent’s payload in details", () => {
+    const text = "Different request";
+    mockStream([ev({role: "system", actor: "continuation:older", text: "continuation received", status: "processed", reply: "",
+      custom: {requestJson: JSON.stringify({message: text, asked_turn_id: "different"})}})]);
+    renderThread();
+    expect(screen.queryByText(text)).toBeNull();
+    expect(screen.getByRole("button", {name: "View turn"})).toBeTruthy();
+  });
+
   it("keeps grouped Slack messages readable without exposing their envelopes", async () => {
     mockStream(["one", "two"].map(id => ev({id, role: "system", actor: "slack:member", text: "Message received", reply: "", status: "processed",
       custom: {requestJson: JSON.stringify({message: `Inspect ${id}`, channel_id: "private-channel"})}})));

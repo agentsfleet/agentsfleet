@@ -49,6 +49,11 @@ export function RefreshVisualFixture() {
   const turns = useMemo(() => {
     const params = new URLSearchParams(location.search);
     const rows = visualTurns(phase, started, params.has("code"));
+    if (phase === "activity" && params.has("manyChanges")) {
+      const tools = Array.from({length: 32}, (_, i) => ({name: "file_write", args: {path: `src/feature-${i}/index.ts`},
+        done: true, status: "succeeded" as const, startedAtMs: started, ms: 1}));
+      return rows.map(row => ({...row, tools}));
+    }
     // The same receipts just before the run settles still attest to a running session.
     return phase === "activity" && params.has("openSession") ? rows.map(row => ({...row, status: "received" as const})) : rows;
   }, [phase, started]);

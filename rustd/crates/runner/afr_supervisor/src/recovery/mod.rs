@@ -2,6 +2,8 @@
 
 mod activity;
 mod admission;
+mod authorized;
+mod base_paths;
 mod capture;
 mod capture_wait;
 mod catalog;
@@ -69,6 +71,8 @@ pub(super) struct Session<'a> {
     progress: &'a mut progress::Progress,
     transfers: Transfers,
     stop: &'a tokio_util::sync::CancellationToken,
+    /// Restore links fetched ahead of the windows that read them.
+    authorized: authorized::Authorized,
 }
 
 /// The workspace's checkpoint key rides each object; it is wiped on every early

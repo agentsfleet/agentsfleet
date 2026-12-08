@@ -26,9 +26,8 @@ test.describe("auth-shell shared identity", () => {
     await page.waitForLoadState("domcontentloaded");
 
     // Every element with computed background-color === --pulse should be
-    // either a [data-live] dot, or a primary CTA. Anything else is
-    // decoration creep. We assert that decorative-pulse elements (a hover
-    // ring, a focus border, an accent strip) are not present.
+    // signal work in progress or be a primary CTA. Decorative pulse
+    // fills such as an accent strip do not belong in the auth shell.
     const decorativeHits = await page.evaluate(() => {
       const probe = document.createElement("span");
       probe.style.color = "var(--pulse)";
@@ -44,6 +43,8 @@ test.describe("auth-shell shared identity", () => {
         .filter((el) => {
           // Allow [data-live] dots (the wake-pulse primitive).
           if (el.hasAttribute("data-live")) return false;
+          // Signal tiles use mint only while the loading status is busy.
+          if (el.matches('[role="status"][aria-busy="true"] .page-loading-tiles > .page-loading-tile')) return false;
           // Allow primary CTAs — Clerk's formButtonPrimary or design-system Button[variant=default].
           const role = el.getAttribute("role");
           if (role === "button" || el.tagName === "BUTTON") return false;

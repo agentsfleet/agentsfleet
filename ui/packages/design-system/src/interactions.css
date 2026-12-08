@@ -120,7 +120,36 @@
   }
 }
 
-/* The strokes form the brand mark around a fixed center. */
+.page-loading-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, 7px);
+  grid-auto-rows: 7px;
+  place-content: center;
+  gap: 3px;
+  width: 60px;
+  height: 60px;
+  flex: none;
+}
+.page-loading-tile {
+  border-radius: 2px;
+  background: var(--tile-color);
+  opacity: var(--tile-rest);
+}
+@media (forced-colors: active) {
+  .page-loading-tile { forced-color-adjust: none; background: CanvasText; }
+}
+@media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
+  @keyframes page-loading-scan {
+    0%, 44%, 100% { opacity: var(--tile-rest); transform: translateY(0); }
+    16% { opacity: 1; transform: translateY(-2px); }
+  }
+  .page-loading-tile {
+    animation: page-loading-scan 1.65s ease-in-out var(--tile-delay) infinite;
+    animation-play-state: var(--loading-play-state, running);
+  }
+}
+
+/* Inline strokes form the brand mark around a fixed center. */
 @media (prefers-reduced-motion: no-preference) {
   @keyframes page-loading-form {
     0%, 12%, 100% { transform: translate(var(--start-x), var(--start-y)) scaleX(.62); }

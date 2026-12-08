@@ -3,6 +3,7 @@
 import { memo, useMemo } from "react";
 import { useAui, useAuiState, type MessageState } from "@assistant-ui/react";
 import { useCurrentUser } from "@/lib/auth/client";
+import { RETRIED_REQUEST } from "@/lib/chat-message-text";
 import { isSteerBy, parsePayload } from "@/lib/turns/turn-summary";
 import { ChatFailure } from "../../shared/chat/ChatFailure";
 import { messageOutcome } from "../messages/fleetFailureCopy";
@@ -17,7 +18,9 @@ export const FleetReplyFailure = memo(function FleetReplyFailure({message}: {mes
   const actor = message.metadata.custom.requestActor;
   const json = readRequestJson(message);
   const request = useMemo(() => retryText(actor, json, userId), [actor, json, userId]);
-  const retry = useMemo(() => request ? () => aui.thread().append(request) : undefined, [aui, request]);
+  const retry = useMemo(() => request ? () => aui.thread().append({
+    content: [{type: "text", text: request}], metadata: {custom: {[RETRIED_REQUEST]: message.id}},
+  }) : undefined, [aui, request, message.id]);
   const reason = readFailureLabel(message);
   const detail = readFailureDetail(message);
   const outcome = messageOutcome(message);

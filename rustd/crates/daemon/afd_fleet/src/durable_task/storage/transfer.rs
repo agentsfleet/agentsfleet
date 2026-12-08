@@ -161,16 +161,48 @@ impl StorageSession<'_> {
         .await
     }
 
-    pub(crate) async fn delete(&self, workspace: &Uuid7, object: &Uuid7) -> Result<()> {
-        bounded::operation("delete_object", async {
-            match self.backend.delete(&object_path(workspace, object)).await {
-                Ok(()) | Err(object_store::Error::NotFound { .. }) => Ok(()),
-                Err(error) => Err(error.into()),
+    /// Deletes `objects`, each a workspace and its object, in one S3
+    /// `DeleteObjects` request; one outcome per object, in order. A key the
+    /// bucket lists under `<Errors>` is that object's error; a request that
+    /// failed whole is the outer error, and no object counts as deleted.
+    ///
+    /// # Errors
+    /// More objects than one request names, or the request failed whole.
+    pub(crate) async fn delete_batch(&self, objects: &[(Uuid7, Uuid7)]) -> Result<Vec<Result<()>>> {
+        bounded::operation("delete_objects", async {
+            if objects.len() > DELETE_OBJECTS_KEYS {
+                return Err(DurableTaskRefusal::LimitExhausted.into());
             }
+            let paths: Vec<Path> = objects
+                .iter()
+                .map(|(workspace, object)| object_path(workspace, object))
+                .collect();
+            let requested = futures_util::stream::iter(paths.clone().into_iter().map(Ok)).boxed();
+            let outcomes: Vec<_> = self.backend.delete_stream(requested).collect().await;
+            if outcomes.len() != paths.len() {
+                // One request names every key, so a reply short of one
+                // outcome per key is the request's own failure.
+                let failure = outcomes.into_iter().find_map(std::result::Result::err);
+                return Err(failure
+                    .map_or_else(|| DurableTaskRefusal::StorageUnavailable.into(), Into::into));
+            }
+            Ok(outcomes
+                .into_iter()
+                .zip(&paths)
+                .map(|(outcome, path)| match outcome {
+                    Ok(deleted) if &deleted == path => Ok(()),
+                    Ok(_other) => Err(DurableTaskRefusal::StorageUnavailable.into()),
+                    Err(object_store::Error::NotFound { .. }) => Ok(()),
+                    Err(error) => Err(error.into()),
+                })
+                .collect())
         })
         .await
     }
 }
+
+/// The most keys one S3 `DeleteObjects` request may name (the S3 API's limit).
+pub(crate) const DELETE_OBJECTS_KEYS: usize = 1_000;
 
 async fn read_bounded(backend: &AmazonS3, path: &Path, length: u64) -> Result<Option<Vec<u8>>> {
     if length > af_chunk_store::MAX_OBJECT_BYTES {

@@ -90,11 +90,12 @@ impl Transfers {
             }
             bytes.extend_from_slice(&chunk);
         }
-        if crate::byte_count(bytes.len()) != expected
-            || Some(af_core::etag::sha256_hex(&bytes).as_str())
-                != object.ciphertext_sha256.as_deref()
-        {
-            return Err(error::config("checkpoint ciphertext digest mismatch"));
+        // `af_chunk_store::open` checks the ciphertext digest before it
+        // decrypts, so the bytes are hashed once.
+        if crate::byte_count(bytes.len()) != expected {
+            return Err(error::config(
+                "checkpoint download is shorter than its descriptor",
+            ));
         }
         Ok(bytes)
     }

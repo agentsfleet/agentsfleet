@@ -169,12 +169,19 @@ pub(super) async fn refuse(tasks: &DurableTasks, effect: &Effect) -> Result<()> 
     state(tasks, effect, "refused", "prepared").await
 }
 
-/// Refuses a stale publication whose pull-request branch moved and advances the
-/// task's stored head and tree to the live commit while leaving its checkpoint intact.
+/// Refuses an issued publication GitHub definitely did not write.
+pub(super) async fn refuse_issued(tasks: &DurableTasks, effect: &Effect) -> Result<()> {
+    state(tasks, effect, "refused", "issued").await
+}
+
+/// Refuses a stale publication in `previous` state whose pull-request branch
+/// moved and advances the task's stored head and tree to the live commit while
+/// leaving its checkpoint intact.
 pub(super) async fn refuse_moved(
     tasks: &DurableTasks,
     effect: &Effect,
     moved: &super::super::github::LiveHead,
+    previous: &str,
 ) -> Result<()> {
     let scope = DurableTaskScope {
         fleet_id: effect.fleet_id.clone(),
@@ -203,7 +210,7 @@ pub(super) async fn refuse_moved(
     sqlx::query(include_str!("sql/refuse_moved.sql"))
         .bind(&effect.id)
         .bind("refused")
-        .bind("prepared")
+        .bind(previous)
         .bind(&moved.head)
         .bind(&moved.tree)
         .execute(&mut *tx)

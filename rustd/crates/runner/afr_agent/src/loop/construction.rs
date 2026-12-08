@@ -34,6 +34,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             confirmed_effect_watermark: shared
                 .recovered_durable_task
                 .map_or(0, |recovery| recovery.task.confirmed_effect_watermark),
+            off_head: false,
             durable_task_report: None,
             shared,
             id: 0,
@@ -104,6 +105,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             incorporated_input_sequence: 0,
             reconciled_effect_ordinal: 0,
             confirmed_effect_watermark: 0,
+            off_head: false,
             durable_task_report: None,
             shared,
             id,

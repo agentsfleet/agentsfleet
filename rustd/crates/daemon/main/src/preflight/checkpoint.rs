@@ -20,7 +20,7 @@ pub(super) fn read<E: EnvSource + ?Sized>(
     if parsed.is_none() {
         faults.push(Fault::Invalid {
             knob: CHECKPOINT_STORAGE_KNOB,
-            why: "requires a private R2 account endpoint, bucket and existing credential_name"
+            why: "requires a private R2 account or Tigris HTTPS endpoint, bucket and existing credential_name"
                 .to_owned(),
         });
     }

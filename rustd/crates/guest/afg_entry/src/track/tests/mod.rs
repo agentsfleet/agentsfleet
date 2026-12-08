@@ -13,10 +13,11 @@ use std::fs::{self, File, OpenOptions};
 use std::io::Write as _;
 use std::os::unix::fs::MetadataExt as _;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use af_core::test_util::trace::Capture;
 use af_guest_wire::tree::{Touched, Tracked, Tracker as _, Whole};
+use rustix::mount::{MountFlags, UnmountFlags, mount, unmount};
 
 use super::Watch;
 
@@ -28,27 +29,58 @@ mod held;
 /// walk's tick falls after every change before it.
 pub(super) const PAST_A_TICK: Duration = Duration::from_millis(20);
 
-/// One watched workspace at a time: a watch hears its whole file system,
-/// which these tests share, so one test's changes would reach another's
-/// watch and one's flood would overflow them all.
-pub(crate) static ONE_AT_A_TIME: Mutex<()> = Mutex::new(());
+/// A watch marks the entire file system. Give each privileged test its own
+/// mount so Nextest processes cannot mix events or overflow each other's queues.
+pub(crate) struct ScratchDisk {
+    directory: tempfile::TempDir,
+    mounted: bool,
+}
+
+impl ScratchDisk {
+    pub(crate) fn new() -> Self {
+        let directory = tempfile::tempdir().unwrap();
+        let mounted = rustix::process::geteuid().is_root();
+        if mounted {
+            let flags = MountFlags::NOSUID | MountFlags::NODEV | MountFlags::NOEXEC;
+            mount(
+                "tmpfs",
+                directory.path(),
+                "tmpfs",
+                flags,
+                Some(c"mode=0700"),
+            )
+            .unwrap();
+        }
+        Self { directory, mounted }
+    }
+
+    pub(crate) fn path(&self) -> &Path {
+        self.directory.path()
+    }
+}
+
+impl Drop for ScratchDisk {
+    fn drop(&mut self) {
+        if self.mounted {
+            let _detached = unmount(self.path(), UnmountFlags::DETACH);
+        }
+    }
+}
 
 /// A workspace on a scratch directory's file system, watched; none when the
 /// kernel refuses the watch, which it must exactly when not user 0.
 pub(super) struct Watched {
-    pub(super) scratch: tempfile::TempDir,
-    pub(super) workspace: PathBuf,
     pub(super) watch: Watch,
-    _alone: MutexGuard<'static, ()>,
+    pub(super) workspace: PathBuf,
+    pub(super) scratch: ScratchDisk,
 }
 
 impl Watched {
     pub(super) fn start(leaf: Option<&Path>) -> Option<Self> {
-        let alone = ONE_AT_A_TIME.lock().unwrap_or_else(PoisonError::into_inner);
-        let scratch = tempfile::tempdir().unwrap();
+        let scratch = ScratchDisk::new();
         let workspace = scratch.path().join("workspace");
         fs::create_dir(&workspace).unwrap();
-        let watch = Watch::over(&mount_of(scratch.path()), &workspace, leaf);
+        let watch = Watch::over(scratch.path(), &workspace, leaf);
         assert_eq!(
             watch.is_ok(),
             rustix::process::geteuid().is_root(),
@@ -58,16 +90,17 @@ impl Watched {
             watch: watch.ok()?,
             workspace,
             scratch,
-            _alone: alone,
         })
     }
 
     /// Everything reported since the last drain.
     pub(super) fn drained(&self) -> Vec<Touched> {
+        let capture = Capture::install();
         let drained = self.watch.touched();
         assert!(
             matches!(drained, Tracked::Touched(_)),
-            "the watch lost events: {drained:?}"
+            "the watch lost events: {drained:?}; diagnostics: {:?}",
+            capture.events()
         );
         match drained {
             Tracked::Touched(touched) => touched,
@@ -89,16 +122,6 @@ impl Watched {
             )
         })
     }
-}
-
-/// The directory `path`'s file system is mounted at.
-fn mount_of(path: &Path) -> PathBuf {
-    let device = fs::metadata(path).unwrap().dev();
-    path.ancestors()
-        .take_while(|above| fs::metadata(above).is_ok_and(|found| found.dev() == device))
-        .last()
-        .unwrap()
-        .to_owned()
 }
 
 #[test]

@@ -374,13 +374,15 @@ The numbers are Indy's (Nov 28, 2026).
 | `task_base_save_ceiling_bytes` | 17,179,869,184 | A task's retained base grows past 16 GiB |
 | `task_increment_save_ceiling_bytes` | 1,073,741,824 | A task changes more than 1 GiB between saves |
 
-Without `[checkpoint.storage]`, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
+Without `[checkpoint.storage]`, the daemon stores no task checkpoints. Storage is any S3 service: Cloudflare R2, Tigris, or another.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `endpoint` | none | You turn on checkpoint storage; an `r2.cloudflarestorage.com` account address |
+| `endpoint` | none | You turn on checkpoint storage; an `https://` origin named by host, such as an `r2.cloudflarestorage.com` account address or `https://t3.storage.dev` |
 | `bucket` | none | You turn on checkpoint storage |
-| `credential_name` | none | The vault row holding the R2 credentials changes |
+| `credential_name` | none | The vault row holding the bucket's access key pair changes |
+
+The endpoint takes no IP address, credentials, path, query or fragment. Before the first checkpoint, the daemon proves the bucket refuses a second create of one name and a body unlike its bound SHA-256; a bucket that fails either stays unavailable ([verify_bucket](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/transfer.rs)).
 
 ### `agentsfleet-runner` keys
 

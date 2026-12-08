@@ -144,7 +144,8 @@ impl RunnerRoute {
     /// each one appends a fact rather than replacing a resource. The schedules
     /// and triggers are the resources a runner manages: collections it lists
     /// and adds to, and members it removes; a schedule is also edited, and its
-    /// runs read and created.
+    /// runs read and created. A checkpoint pin is renewed, and a restore's is
+    /// released when the restore ends.
     #[must_use]
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
@@ -155,11 +156,9 @@ impl RunnerRoute {
             | Self::Triggers
             | Self::DurableTaskEffects
             | Self::DurableTaskCheckpointObjects => &[Verb::Get, Verb::Post],
-            Self::Schedule => &[Verb::Patch, Verb::Delete],
+            Self::Schedule | Self::DurableTaskCheckpointPin => &[Verb::Patch, Verb::Delete],
             Self::Timer | Self::Trigger => &[Verb::Delete],
-            Self::DurableTaskDecision
-            | Self::DurableTaskCheckpoint
-            | Self::DurableTaskCheckpointPin => &[Verb::Patch],
+            Self::DurableTaskDecision | Self::DurableTaskCheckpoint => &[Verb::Patch],
             Self::SelfRecord
             | Self::MemoryLoad
             | Self::DurableTaskInputs

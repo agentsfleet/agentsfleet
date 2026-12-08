@@ -410,6 +410,7 @@ dependencies = [
  "garde",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]

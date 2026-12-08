@@ -7,7 +7,7 @@ export type SpinnerSize = "sm" | "md" | "lg";
 export interface SpinnerProps extends Omit<ComponentProps<"span">, "children"> {
   /** Inline mark diameter. `sm` for in-button, `lg` for standalone inline waits. */
   size?: SpinnerSize;
-  /** Full-screen waits also display the wordmark beside the forming brand mark. */
+  /** Page waits use signal tiles. Full-screen waits also display the wordmark. */
   variant?: "inline" | "page" | "full-screen";
   /**
    * Visible loading label. The page variant places it below the mark.
@@ -60,7 +60,7 @@ export function Spinner({
     >
       {inline ? <LoadingMark className={MARK_SIZE[size]} /> :
         <span aria-hidden="true" className="inline-flex items-center gap-md">
-          <LoadingMark />
+          <SignalTiles />
           {variant === "full-screen" && <span className="text-wordmark leading-none font-title text-foreground">agentsfleet</span>}
         </span>}
       {label ? <span>{label}</span> : <span className="sr-only">{srLabel}</span>}
@@ -68,7 +68,22 @@ export function Spinner({
   );
 }
 
-function LoadingMark({ className }: { className?: string }) {
+const TILE_COLUMNS = ["var(--pulse)", "var(--pulse)", "var(--success)", "var(--info)", "var(--signal-violet)"];
+
+function SignalTiles() {
+  return <span className="page-loading-tiles" aria-hidden="true">
+    {Array.from({length: 3}, (_, row) => TILE_COLUMNS.map((color, column) => {
+      const style: CSSProperties & Record<`--${string}`, string | number> = {
+        "--tile-color": color,
+        "--tile-delay": `${(row + column) * 95}ms`,
+        "--tile-rest": column === row + 1 ? 0.8 : 0.28,
+      };
+      return <span key={`${row}:${column}`} className="page-loading-tile" style={style} />;
+    }))}
+  </span>;
+}
+
+function LoadingMark({ className }: { className: string }) {
   return <svg viewBox="0 0 30 30" width={60} height={60} fill="none" aria-hidden="true" focusable="false"
     className={cn("shrink-0 text-pulse forced-colors:text-[CanvasText]", className)}>
     <g transform="translate(15 15)" stroke="currentColor" strokeWidth={1.4} strokeLinecap="round">

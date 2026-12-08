@@ -8,7 +8,7 @@ import {
   type ExternalThreadQueueAdapter,
 } from "@assistant-ui/react";
 
-import { chatMessageDraft, fleetComposerText } from "@/lib/chat-message-text";
+import { chatMessageDraft, fleetComposerText, RETRIED_REQUEST } from "@/lib/chat-message-text";
 
 // The fleet's daemon is the queue: its turn ledger orders every steer, so
 // no lane here ever holds a message. Once a runtime has a queue, assistant-ui
@@ -37,7 +37,8 @@ export function useFleetSteerQueue(
   const sends = useRef(0);
   return useMemo(() => {
     const dispatch = (message: AppendMessage): void => {
-      const send = ++sends.current;
+      // A retry from history never emptied the draft. Its refusal belongs to the unsent-message notice.
+      const send = message.metadata.custom[RETRIED_REQUEST] ? undefined : ++sends.current;
       void deliver(message).catch((error: unknown) => {
         // Only a refusal hands the draft back. Any other failure is dropped,
         // as assistant-ui's own send drops it: a throw past the daemon's 202

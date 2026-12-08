@@ -97,6 +97,7 @@ impl Healthy {
                 | Verb::DurableTaskCheckpointUploads
                 | Verb::DurableTaskCheckpointAuthorizations
                 | Verb::DurableTaskCheckpointPin
+                | Verb::DurableTaskCheckpointPinRelease
                 | Verb::TurnCheckpoint
                 // Web fixtures supply their own vendor results.
                 | Verb::WebSearch

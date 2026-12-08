@@ -148,6 +148,22 @@ impl Harness<'_, '_> {
         ending: &mut Ending,
         pause: Option<&Pause>,
     ) -> Option<crate::DurableTaskRecovery> {
+        if self.off_head {
+            // The task's last checkpoint keeps the commit its files sit on,
+            // so its next run sees the head moved and starts on a fresh
+            // checkout with that checkpoint's history. A report judged before
+            // the move names no save, so it is dropped with it.
+            self.durable_task_report = None;
+            let run_id = self.shared.run_id;
+            let durable_task_id = self
+                .task
+                .as_ref()
+                .and_then(|task| task.inputs.current_durable_task.as_ref())
+                .map(|task| task.durable_task_id.as_ref());
+            let (event, reason) = ("task_save_skipped", "head_moved");
+            tracing::info!(event, run_id, durable_task_id, reason);
+            return None;
+        }
         let recovery_durable_task = self
             .task
             .as_ref()

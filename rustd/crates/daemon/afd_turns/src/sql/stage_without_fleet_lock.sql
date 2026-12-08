@@ -1,12 +1,19 @@
--- Stages an internal turn (such as a durable task stop report or continuation) into
--- `exec.inbox` without locking `fleet.fleets`. Cancels matching armed timers and marks
--- the target lane ready when idle in the same statement.
+-- Stages an internal turn (such as a durable task stop report or continuation)
+-- without locking `fleet.fleets`, avoiding lock-order inversions when the caller
+-- already holds `exec.attempts` or `fleet.durable_tasks`.
+--
+-- Queued turns (`$13 IS NULL`) insert into `exec.inbox`, mark the target lane
+-- ready when idle, and cancel matching armed timers atomically. A turn staged
+-- with its answer (`$13 IS NOT NULL`) is already settled and starts no run, so
+-- it inserts directly into `exec.messages` and neither wakes the lane nor
+-- cancels any timer.
 --
 -- $1 row_id · $2 fleet_id · $3 workspace_id · $4 producer · $5 producer_key ·
 -- $6 payload_digest · $7 actor · $8 kind · $9 status · $10 request_json ·
--- $11 reply_provider · $12 reply_address · $13 optional sender_id ·
--- $14 `cancel_condition` spelling for `any` · $15 `cancel_condition` spelling for `sender` ·
--- $16 optional lane_id (defaults to `$2`, the fleet's chat lane)
+-- $11 reply_provider · $12 reply_address · $13 answer already shown on the originating turn ·
+-- $14 optional sender_id · $15 `cancel_condition` spelling for `any` ·
+-- $16 `cancel_condition` spelling for `sender` ·
+-- $17 optional lane_id (defaults to `$2`, the fleet's chat lane)
 WITH already_sent AS MATERIALIZED (
     SELECT id
     FROM (
@@ -20,14 +27,27 @@ WITH already_sent AS MATERIALIZED (
     ) found
     LIMIT 1
 ),
-new_message AS (
+new_inbox_message AS (
     INSERT INTO exec.inbox
         (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
          actor, kind, status, request_json,
          reply_provider, reply_address, created_at, updated_at)
-    SELECT $1, COALESCE($16::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, now(), now()
-    WHERE NOT EXISTS (SELECT 1 FROM already_sent)
+    SELECT $1, COALESCE($17::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, now(), now()
+    WHERE $13::text IS NULL
+      AND NOT EXISTS (SELECT 1 FROM already_sent)
     ON CONFLICT ON CONSTRAINT uq_inbox_lane_id_producer_producer_key DO NOTHING
+    RETURNING id
+),
+new_settled_message AS (
+    INSERT INTO exec.messages
+        (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
+         actor, kind, status, request_json,
+         reply_provider, reply_address, answer_text, settled_at, created_at)
+    SELECT $1, COALESCE($17::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
+           $11, $12, $13, now(), now()
+    WHERE $13::text IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM already_sent)
+    ON CONFLICT ON CONSTRAINT uq_messages_lane_id_producer_producer_key DO NOTHING
     RETURNING id
 ),
 ready_lane AS (
@@ -38,35 +58,39 @@ ready_lane AS (
                         THEN COALESCE(l.ready_at, now())
                         ELSE l.ready_at END,
         updated_at = now()
-    WHERE EXISTS (SELECT 1 FROM new_message)
-      AND l.id = COALESCE($16::uuid, $2)
+    WHERE EXISTS (SELECT 1 FROM new_inbox_message)
+      AND l.id = COALESCE($17::uuid, $2)
     RETURNING l.id
 ),
 cancelled_timers AS (
     UPDATE thread.timers t
     SET cancelled_at = statement_timestamp(),
         updated_at = statement_timestamp()
-    WHERE EXISTS (SELECT 1 FROM new_message)
-      AND t.thread_id = COALESCE($16::uuid, $2)
+    WHERE EXISTS (SELECT 1 FROM new_inbox_message)
+      AND t.thread_id = COALESCE($17::uuid, $2)
       AND t.cancelled_at IS NULL
       AND t.fired_at IS NULL
       AND (
-          t.cancel_condition = $14
+          t.cancel_condition = $15
           OR (
-              t.cancel_condition = $15
-              AND $13::uuid IS NOT NULL
-              AND t.cancel_sender_id = $13::uuid
+              t.cancel_condition = $16
+              AND $14::uuid IS NOT NULL
+              AND t.cancel_sender_id = $14::uuid
           )
       )
     RETURNING t.cancel_condition
 )
-SELECT (SELECT id FROM new_message) AS inserted_id,
+SELECT COALESCE(
+           (SELECT id FROM new_inbox_message),
+           (SELECT id FROM new_settled_message)
+       ) AS inserted_id,
        COALESCE(
-           (SELECT id FROM new_message),
+           (SELECT id FROM new_inbox_message),
+           (SELECT id FROM new_settled_message),
            (SELECT id FROM already_sent),
            (SELECT a.id FROM exec.inbox a
              WHERE $5::text IS NOT NULL
-               AND a.lane_id = COALESCE($16::uuid, $2)
+               AND a.lane_id = COALESCE($17::uuid, $2)
                AND a.producer = $4
                AND a.producer_key = $5
              LIMIT 1),
@@ -76,9 +100,9 @@ SELECT (SELECT id FROM new_message) AS inserted_id,
                AND m.producer_key = $5
              LIMIT 1)
        ) AS id,
-       (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $14)::bigint
-           AS cancelled_any_count,
        (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $15)::bigint
+           AS cancelled_any_count,
+       (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $16)::bigint
            AS cancelled_sender_count
 FROM (SELECT) AS one
 LEFT JOIN ready_lane _rl ON true

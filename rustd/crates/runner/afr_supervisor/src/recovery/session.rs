@@ -135,10 +135,26 @@ impl Session<'_> {
         Ok(accepted)
     }
 
-    async fn restore_objects(&mut self, ids: &[String]) -> Result<Vec<Object>> {
-        if ids.is_empty() || ids.len() > READ_WINDOW {
+    /// The links of `window`'s distinct objects: held from an earlier
+    /// authorization, or fetched now together with the objects read after
+    /// the window, so a restore makes one authorization per batch rather
+    /// than per window.
+    async fn restore_objects(&mut self, window: &[String]) -> Result<Vec<Object>> {
+        if window.is_empty() || window.len() > READ_WINDOW {
             return Err(error::config("checkpoint restore batch exceeds its bound"));
         }
+        let wanted = self.authorized.wanted(window, clock::now());
+        if !wanted.is_empty() {
+            let objects = self.authorize(wanted).await?;
+            self.authorized.hold(objects);
+        }
+        self.authorized.take(window).ok_or_else(|| {
+            error::config("checkpoint restore authorization differs from requested objects")
+        })
+    }
+
+    /// One authorization naming `ids`, distinct and at most one batch.
+    async fn authorize(&mut self, ids: Vec<String>) -> Result<Vec<Object>> {
         self.renew().await?;
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
         let unique: std::collections::BTreeSet<_> = ids.iter().cloned().collect();
@@ -152,7 +168,7 @@ impl Session<'_> {
                     durable_task: self.task.clone(),
                     purpose: CheckpointTransferPurpose::Restore,
                     pin_id: Some(self.plan.pin.id.clone()),
-                    object_ids: unique.iter().cloned().collect(),
+                    object_ids: ids,
                 },
             )
             .await?;
@@ -178,7 +194,8 @@ impl Session<'_> {
         Ok(objects)
     }
 
-    /// Authorizes one window of objects once, then fetches them together.
+    /// Fetches one window of objects together, authorizing ahead when a
+    /// link is missing or about to expire.
     /// The result preserves manifest order, including repeated content chunks.
     pub(super) async fn download_batch(&mut self, ids: &[String]) -> Result<Vec<Chunk>> {
         let objects = self.restore_objects(ids).await?;
@@ -190,10 +207,17 @@ impl Session<'_> {
         .await;
         let transfers = &self.transfers;
         let workspace = self.workspace;
-        let outcomes = stream::iter(objects.into_iter().map(async move |mut object| {
+        let outcomes = stream::iter(objects.into_iter().map(async move |object| {
             let bytes = transfers.download(&object).await?;
-            let bytes = af_chunk_store::open(workspace, &mut object, bytes)?;
-            Ok::<_, crate::Error>((object.object_id.clone(), bytes))
+            // Decrypting and hashing a chunk is CPU work; it runs off the
+            // runtime's workers so concurrent downloads keep moving.
+            let workspace = workspace.clone();
+            tokio::task::spawn_blocking(move || {
+                let mut object = object;
+                let opened = af_chunk_store::open(&workspace, &mut object, bytes)?;
+                Ok::<_, crate::Error>((object.object_id.clone(), opened))
+            })
+            .await?
         }))
         .buffer_unordered(READ_WINDOW)
         .collect::<Vec<_>>()

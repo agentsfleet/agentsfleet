@@ -13,7 +13,7 @@ const RelativeNowContext = createContext<Date | null>(null);
 export function ConversationDate({createdAt, previous}: {createdAt: Date; previous?: Date}) {
   const ready = useClientTimeReady();
   if (!ready || Number.isNaN(createdAt.getTime()) || (previous && sameCalendarDay(createdAt, previous))) return null;
-  return <div data-conversation-date="" className="mb-xl text-center text-eyebrow leading-eyebrow text-text-dim"><Time value={createdAt} format="date" tooltip={false} /></div>;
+  return <div data-conversation-date="" className="mb-2xl text-center text-eyebrow leading-eyebrow text-text-dim"><Time value={createdAt} format="date" tooltip={false} /></div>;
 }
 
 /** The shared "now" every row's relative time reads, refreshed on one timer. */

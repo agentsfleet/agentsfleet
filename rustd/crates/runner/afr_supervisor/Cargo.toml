@@ -109,6 +109,8 @@ tracing.workspace = true
 futures-util.workspace = true
 
 [dev-dependencies]
+# The checkpoint fixtures wait for the filesystem clock to pass their setup writes.
+rustix = { workspace = true, features = ["time"] }
 # The real agent, served in-process on a scratch socket: a dev-dependency
 # only, which the layer rule allows; the shipped runner links no guest crate.
 afg_agent = { workspace = true, features = ["test-util"] }

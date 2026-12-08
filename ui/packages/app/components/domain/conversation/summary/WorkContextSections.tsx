@@ -2,19 +2,20 @@ import type { FleetSources } from "@/lib/fleet-sources";
 import type { WebSource } from "@/lib/api/turns";
 import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import type { DurableTaskDetails } from "../../tasks/use-task-details";
-import { useMemo } from "react";
+import { useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, List, ListItem, cn } from "@agentsfleet/design-system";
-import { ArrowUpRightIcon, CaretDownIcon, GitBranchIcon, GitDiffIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
+import { Button, List, ListItem, Section, cn } from "@agentsfleet/design-system";
+import { ArrowUpRightIcon, CaretDownIcon, GitBranchIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
 import { confirmed } from "../../tasks/use-task-read";
 import { FleetApprovalSummary } from "../../approvals/FleetApprovalSummary";
+import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
 import { useFleetLists } from "../../fleet/FleetListsProvider";
 import { GRANT_STATUS, githubGrantScope } from "@/lib/api/fleet-detail";
 import { AttachedSources, PreviewOutputs, WebSources } from "./RunResources";
 import { WorkSection } from "../../shared/summary/WorkSection";
-import type { RecordedChange, RecordedChangeRepository } from "./recorded-changes";
+import type { ChangeGroup, RecordedChange, RecordedChangeRepository } from "./recorded-changes";
 import { RecordedChangeCounts, RecordedChangeRows } from "./RecordedChangeRows";
 import { groupRecordedChanges, recordedChanges } from "./recorded-changes";
 
@@ -69,28 +70,44 @@ export function WorkChanges({turns, repositories}: {turns: readonly FleetTurn[];
 
 /** Explicit repository metadata is required for repository labels. */
 export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) {
+  const listId = useId();
+  const [expanded, setExpanded] = useState(false);
   if (!changes.length) return null;
+  const groups = groupRecordedChanges(changes);
+  const count = changes.length;
+  const canExpand = count > FILE_PREVIEW_LIMIT;
+  const showAll = canExpand && expanded;
   return <WorkSection title="Changes">
-    {groupRecordedChanges(changes).map(group => {
-      const key = group.repository?.id ?? "unbound";
-      if (group.changes.length === 1) return <div key={key} title={group.repository?.fullName}>
-        {group.label ? <p className="text-eyebrow text-muted-foreground">{group.label}</p> : null}
-        <RecordedChangeRows changes={group.changes} />
-      </div>;
-      return <Accordion key={key} type="single" collapsible>
-        <AccordionItem value={key} className="border-0">
-          <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-11 w-full justify-start whitespace-normal px-0 py-xs text-left text-label summary:min-h-9")}>
-            <GitDiffIcon className={SUMMARY_ICON} aria-hidden="true" />
-            <OverflowLabel className="flex-1 font-medium" title={group.repository?.fullName}>
-              {group.label && `${group.label} · `}{group.changes.length} files{group.changes.some(change => change.running) ? "" : " changed"}
-            </OverflowLabel>
-            {group.lines.kind !== "unknown" ? <RecordedChangeCounts lines={group.lines} /> : null}
-          </AccordionTrigger>
-          <AccordionContent className="pb-xs"><RecordedChangeRows changes={group.changes} scrollable /></AccordionContent>
-        </AccordionItem>
-      </Accordion>;
-    })}
+    <Section id={listId} aria-label="Changed file paths" tabIndex={showAll ? 0 : undefined} className={cn("block", showAll &&
+      "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
+      <ChangeGroups groups={groups} preview={!showAll} />
+    </Section>
+    {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-1 px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
+      aria-expanded={showAll} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
+      <CaretDownIcon aria-hidden="true" className={cn("size-4", showAll && "rotate-180")} />
+      {showAll ? "Show fewer files" : `View all ${count} files`}
+    </Button>}
   </WorkSection>;
+}
+
+const FILE_PREVIEW_LIMIT = 5;
+
+function ChangeGroups({groups, preview}: {groups: ChangeGroup[]; preview: boolean}) {
+  let remaining = preview ? FILE_PREVIEW_LIMIT : Infinity;
+  return groups.map(group => {
+    if (remaining === 0) return null;
+    const files = group.changes.slice(0, remaining);
+    remaining -= files.length;
+    const repository = preview ? groups.length > 1 && group.label : group.repository?.fullName;
+    return <div key={group.repository?.id ?? "unbound"}>
+      {repository && <p className="my-md flex flex-wrap items-center gap-md text-label leading-label text-muted-foreground [&>span]:ml-auto">
+        <strong className="wrap-anywhere font-medium">{repository}</strong>
+        {group.changes.length > 1 && <> · {group.changes.length} files{group.changes.some(change => change.running) ? "" : " changed"}
+          {group.lines.kind !== "unknown" && <RecordedChangeCounts lines={group.lines} />}</>}
+      </p>}
+      <RecordedChangeRows changes={files} />
+    </div>;
+  });
 }
 
 export function WorkSources({sources, files, turns = []}: {turns?: readonly FleetTurn[]; sources?: FleetSources; files?: readonly {id: string; name: string}[]}) {
@@ -133,10 +150,11 @@ function repositoryAccessDescription({access}: FleetSources): string {
   return access === "write" ? "Set up for write access." : "Repository permissions are unspecified.";
 }
 
-export function WorkApprovals({approvals, scope, inline}: {inline?: boolean; approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number}}) {
+export function WorkApprovals({approvals, scope, inline, bindQuestion}: {inline?: boolean; approvals?: {count: number; href: string}; scope?: {workspaceId: string; fleetId: string; subject: string; revision: number};
+  bindQuestion?: BindFleetQuestion}) {
   // An approved or denied access card changes what "Can access" lists.
   const reloadLists = useFleetLists()?.reload;
-  if (scope && approvals) return <FleetApprovalSummary key={`${scope.subject}:${scope.workspaceId}:${scope.fleetId}`} workspaceId={scope.workspaceId} fleetId={scope.fleetId} revision={scope.revision} count={approvals.count} inline={inline} onResolved={reloadLists} />;
+  if (scope && approvals) return <FleetApprovalSummary key={`${scope.subject}:${scope.workspaceId}:${scope.fleetId}`} workspaceId={scope.workspaceId} fleetId={scope.fleetId} revision={scope.revision} count={approvals.count} inline={inline} onResolved={reloadLists} bindQuestion={bindQuestion} />;
   if (!approvals?.count) return null;
   return <WorkSection title="Needs your approval" count={approvals.count} attention>
     <Button asChild size="sm" className="min-h-11 summary:min-h-10"><Link href={approvals.href} aria-label={`Open fleet with ${approvals.count} pending ${approvals.count === 1 ? "approval" : "approvals"}`}>Open fleet</Link></Button>

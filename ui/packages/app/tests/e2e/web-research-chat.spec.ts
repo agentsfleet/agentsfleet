@@ -28,6 +28,12 @@ test("a customer can follow a research question, both actions, and the cited ans
     await expect(actions.getByText(first.url, {exact: true})).toHaveCSS("color", caption);
     await expect(answer.getByText(RESEARCH.answer, {exact: true})).not.toHaveCSS("color", caption);
   }
+  const search = actions.locator('li[data-tool="web_search"]');
+  const receipt = search.getByLabel("Recorded web sources");
+  await search.getByRole("button", {expanded: false}).click();
+  await expect(receipt.getByRole("link")).toHaveCount(RESEARCH.sources.length);
+  for (const source of RESEARCH.sources) await expect(receipt.getByRole("link", {name: source.title})).toHaveAttribute("href", source.url);
+  await search.getByRole("button", {expanded: true}).click();
   await question.scrollIntoViewIfNeeded();
   await page.screenshot({path: info.outputPath("research-chat.png"), scale: "css", animations: "disabled"});
   if (isMobile) {

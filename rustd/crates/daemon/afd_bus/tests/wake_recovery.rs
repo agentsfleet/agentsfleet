@@ -62,8 +62,10 @@ async fn prove_recovery(
     assert_recovery(wake, capture, before + 2)?;
 
     // This current-thread test cannot poll the listener during the synchronous
-    // burst, so the native 256-message broadcast must report a single lag.
-    for _ in 0..513 {
+    // burst, so a burst over twice the broadcast's capacity must report a
+    // single lag.
+    let capacity = afd_bus::nats::Tuning::default().channel_capacity;
+    for _ in 0..=(2 * capacity) {
         server.publish(&subject, fleet.as_str());
     }
     let next = Uuid7::parse("0195b4ba-8d3a-7000-8abc-00000000f002")?;

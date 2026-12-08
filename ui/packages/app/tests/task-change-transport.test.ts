@@ -17,13 +17,14 @@ it("requires confirmed version and generation and never retries uncertain mutati
   expect(network.mock.calls[0]?.[1]).toMatchObject({method: "PATCH", redirect: "manual", cache: "no-store",
     headers: {"If-Match": TAG}, body: JSON.stringify({state: "paused", expected_generation: 1})});
   network.mockResolvedValueOnce(Response.json(task, {headers: {etag: TAG}}));
-  const questions = [{...task.context.questions[0], name: "repair", question: {type: "noul", instructions: "Is PR 88 green? 🦉",
+  const questions = [{name: "goal.goal.repair", question: {type: "noul", instructions: "Is PR 88 green? 🦉",
     criteria: {true: "Every check passed.", false: "A check failed or is pending."}}}] as const;
   expect((await editDurableTaskStatements("w", "f", task, questions, signal)).kind).toBe("confirmed");
   expect(network.mock.calls[1]?.[1]).toMatchObject({method: "PATCH", headers: {"If-Match": TAG}});
   const body = network.mock.calls[1]?.[1]?.body;
   if (typeof body !== "string") throw new Error("Expected a JSON request body");
-  expect(JSON.parse(body)).toEqual({questions, expected_generation: 1});
+  expect(JSON.parse(body)).toEqual({questions: [{id: "goal.repair", question: "Is PR 88 green? 🦉",
+    criteria: {true: "Every check passed.", false: "A check failed or is pending."}}], expected_generation: 1});
 });
 
 it("confirms a change with the daemon's strong tag when a proxy weakens the ETag header", async () => {

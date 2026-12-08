@@ -2,6 +2,9 @@ import type { AppendMessage, QuoteInfo } from "@assistant-ui/react";
 import { parseChatAddress } from "./chat-address";
 import { z } from "zod";
 
+/** A retry repeats an earlier request even when the composer is answering a question. */
+export const RETRIED_REQUEST = "retriedRequest";
+
 type Draft = {text: string; quote?: QuoteInfo};
 const Quote = z.object({text: z.string(), messageId: z.string().optional()});
 

@@ -131,7 +131,7 @@ test("test_live_tool_cell_settles_succeeded", async ({ page }) => {
     await expect(activity).toHaveAttribute("data-chat-loading", "false");
     await expect(activity).toHaveCSS("animation-name", "none");
     await expect(cell).toHaveAttribute("data-state", "succeeded");
-    await expect(bullet).toHaveClass(/\btext-muted-foreground\b/);
+    await expect(bullet).toHaveCSS("color", await cell.locator("[data-command-heading]").evaluate(node => getComputedStyle(node).color));
     await expect.poll(() => bullet.evaluate((el) => getComputedStyle(el).animationName)).toBe("none");
     await expect(cell.getByRole("heading", {name: OUTPUT_LABEL, exact: true})).toBeVisible();
     await expect(cell).toContainText("200 OK");

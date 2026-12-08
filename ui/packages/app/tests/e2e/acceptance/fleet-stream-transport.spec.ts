@@ -27,7 +27,7 @@ const FUTURE_RUN_OFFSET_MS = 60_000;
 const LIVE_TOKENS = 12_345;
 // FleetHeaderStatus's label for any pending approval: the one surface a
 // frame's approval count reaches while no gate exists behind it.
-const NEEDS_APPROVAL = "Needs approval";
+const NEEDS_APPROVAL = "Needs a response";
 
 test("native fleet streaming deduplicates completion and backfills after disconnect within its request budget", async ({ page }, testInfo) => {
   const workspaceId = await getDefaultWorkspaceId(FIXTURE_KEY.regular);

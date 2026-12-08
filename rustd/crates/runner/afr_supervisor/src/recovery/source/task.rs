@@ -40,6 +40,7 @@ impl Custody for TaskReading<'_, '_> {
     async fn tree(&mut self) -> Result<Resolved> {
         let (tree, history, base_paths) = self.session.manifest().await?;
         links_inside(&tree)?;
+        self.session.authorized.expect(read_order(&tree));
         self.session.renew().await?;
         self.history = history;
         self.base_paths = base_paths;
@@ -190,4 +191,20 @@ impl Session<'_> {
         }
         Ok(history)
     }
+}
+
+/// The objects `tree`'s files name, in the order the engine reads them
+/// (`afr_engine`'s `Ahead`: manifest order, each file's objects in turn).
+fn read_order(tree: &Resolved) -> Vec<String> {
+    tree.entries()
+        .values()
+        .filter_map(|entry| match entry {
+            CheckpointEntry::File(file) => Some(&file.objects),
+            CheckpointEntry::Directory { .. }
+            | CheckpointEntry::Symlink { .. }
+            | CheckpointEntry::Remove { .. } => None,
+        })
+        .flatten()
+        .cloned()
+        .collect()
 }

@@ -38,17 +38,13 @@ describe("FleetThread — runner tool cells", () => {
     })]);
     const plan = cell(TOOL_NAME.UPDATE_PLAN);
     expect(plan.textContent).toContain(TOOL_NAME.UPDATE_PLAN);
-    expect(plan.textContent).toContain("└One step left");
-    expect([...plan.querySelectorAll("[data-plan-step]")].map((step) => step.textContent)).toEqual(["✔", "◐", "□"]);
-    // Pin test: the literals are what a screen reader hears for each state.
-    expect(plan.textContent).toContain("Read the logs (done)");
-    expect(plan.textContent).toContain("Open a PR (in progress)");
-    expect(plan.textContent).toContain("Tell the team (to do)");
+    expect(plan.textContent).toContain("One step left");
+    expect([...plan.querySelectorAll("[data-plan-step]")].map(step => [step.getAttribute("data-plan-step"), step.lastElementChild?.textContent]))
+      .toEqual([["completed", "Done"], ["in_progress", "In progress"], ["pending", "Pending"]]);
     cleanup();
 
-    // With no explanation, the first step takes the rail.
     renderCalls([call(TOOL_NAME.UPDATE_PLAN, { plan: [{ step: "Only step", status: "pending" }] })]);
-    expect(cell(TOOL_NAME.UPDATE_PLAN).textContent).toContain("└□ Only step");
+    expect(cell(TOOL_NAME.UPDATE_PLAN).querySelector("[data-plan-step=pending]")?.textContent).toContain("Only step");
     cleanup();
 
     const patched = { patch: "*** Update File: /workspace/a.ts\n-old\n+new\n+more" };
@@ -85,9 +81,14 @@ describe("FleetThread — runner tool cells", () => {
     ]);
     const tools = screen.getByRole("list", {name: TOOL_CALLS_LABEL});
     expect(within(tools).getAllByRole("listitem")).toHaveLength(4);
-    expect(cell(TOOL_NAME.WEB_SEARCH).textContent).toContain("nats cluster");
-    expect(cell(TOOL_NAME.WEB_FETCH).textContent).toContain("https://docs.example/ops");
+    const recorded = (name: string) => {
+      const row = cell(name);
+      fireEvent.click(within(row).getByRole("button", {name: "Recorded input"}));
+      return row.textContent;
+    };
+    expect(recorded(TOOL_NAME.WEB_SEARCH)).toContain("nats cluster");
+    expect(recorded(TOOL_NAME.WEB_FETCH)).toContain("https://docs.example/ops");
     expect(cell(TOOL_NAME.CRON_LIST)).toBeTruthy();
-    expect(cell(TOOL_NAME.NOTIFY).textContent).toContain("Done");
+    expect(recorded(TOOL_NAME.NOTIFY)).toContain("Done");
   });
 });

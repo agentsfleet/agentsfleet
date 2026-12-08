@@ -12,6 +12,7 @@ import {
   keptRows,
 } from "./FleetToolOutput";
 import { TOOL_NAME } from "./presentation/tool-call-shape";
+import { ToolCallContent } from "./FleetToolCallContent";
 import type { ToolResult } from "../replies/fleetReplyMessage";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 
@@ -55,6 +56,64 @@ function renderOutput(over: { name?: string; outcome?: ToolResult; embedded?: bo
 const numbers = () => [...document.querySelectorAll("[data-line-number]")].map((cell) => cell.getAttribute("data-line-number"));
 
 describe("FleetToolOutput", () => {
+  it("expands a settled plan with the complete recorded explanation and step", async () => {
+    const explanation = "Why this matters. ".repeat(24) + "End of explanation.";
+    const step = "Check each recorded file. ".repeat(18) + "Confirm the final path.";
+    const clippedStep = step.slice(0, 256);
+    const preview = clippedStep + "…";
+    const fetchMock = stubRead(200, {
+      arguments: {explanation, plan: [{step, status: "completed"}]},
+      output: "Plan updated",
+    });
+    render(<FleetScopeProvider {...SCOPE}>
+      <ToolCallContent kind="task" name={TOOL_NAME.UPDATE_PLAN} args={{plan: [{step: clippedStep, status: "completed"}]}}
+        argsText="" outcome={SAVED} state={TOOL_CALL_STATUS.SUCCEEDED} settled turnId={TURN_ID} />
+    </FleetScopeProvider>);
+    expect(screen.getByText(preview)).toBeTruthy();
+    expect(fetchMock).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", {name: "Show all"}));
+    expect(await screen.findByText(step)).toBeTruthy();
+    expect(screen.getByText(explanation)).toBeTruthy();
+    expect(screen.queryByText(preview)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Show less"}));
+    expect(screen.getByText(preview)).toBeTruthy();
+  });
+
+  it("keeps recorded output when full plan arguments are missing steps or truncated", async () => {
+    for (const [plan, truncated] of [[[], false], [[{step: "Incomplete", status: "pending"}], true]] as const) {
+      stubRead(200, {arguments: {plan}, output: "Plan result retained", truncated_arguments: truncated});
+      const view = renderOutput({name: TOOL_NAME.UPDATE_PLAN});
+      expect(await screen.findByText("Plan result retained")).toBeTruthy();
+      view.unmount();
+    }
+  });
+
+  it.each([
+    {explanation: "A complete rationale.", lineCount: 2, expands: false},
+    {explanation: "x".repeat(256), lineCount: 2, expands: true},
+    {explanation: undefined, lineCount: 2, expands: true},
+  ])("only offers a full read when the recorded plan may contain more text", ({explanation, lineCount, expands}) => {
+    const step = "Check recorded paths";
+    render(<FleetScopeProvider {...SCOPE}>
+      <ToolCallContent kind="task" name={TOOL_NAME.UPDATE_PLAN} args={{explanation: explanation ?? null, plan: [{step, status: "completed"}]}}
+        argsText="" outcome={{...SAVED, outputLineCount: lineCount}} state={TOOL_CALL_STATUS.SUCCEEDED} settled turnId={TURN_ID} />
+    </FleetScopeProvider>);
+    expect(screen.getByText(step)).toBeTruthy();
+    expect(Boolean(screen.queryByRole("button", {name: "Show all"}))).toBe(expands);
+  });
+
+  it("renders a complete subagent hand-back as multiline text and discloses its JSON on request", async () => {
+    const answer = `First line\n${"Evidence ".repeat(150)}`;
+    stubRead(200, {call_id: CALL_ID, arguments: {target: 1}, output: JSON.stringify({status: "done", answer}), truncated: false});
+    renderOutput({name: TOOL_NAME.WAIT_AGENT});
+    expect(await screen.findByText("Subagent 1 · Done")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name: "Show more"}));
+    expect(screen.getByText(/First line/).textContent?.trimEnd()).toBe(answer.trimEnd());
+    expect(screen.queryByText(/"answer"/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Recorded output"}));
+    expect(screen.getByText(/"answer"/)).toBeTruthy();
+  });
+
   it("test_inline_output_shows_full_output", async () => {
     const output = Array.from({ length: 224 }, (_, index) => `line ${index + 1}`).join("\n");
     const fetchMock = stubRead(200, { call_id: CALL_ID, arguments: { url: "https://api.example/run" }, truncated_arguments: false, output, output_line_count: 224, truncated: false });

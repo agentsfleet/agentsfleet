@@ -102,9 +102,10 @@ function activityElement(input: ActivityInput): ActivityElement {
 }
 
 function activityDetails(actor: string, payload: string | null | undefined): ActivityDetails {
-  const message = actor.startsWith("slack:") ? steerMessageFrom(payload) : "";
-  if (message) return {kind: "message", text: message};
   const record = parsePayload(payload);
+  const gateResponse = typeof record?.asked_turn_id === "string" && actor === `continuation:${record.asked_turn_id}`;
+  const message = actor.startsWith("slack:") || gateResponse ? steerMessageFrom(payload) : "";
+  if (message) return {kind: "message", text: message};
   return payload && (!record || Object.keys(record).length > 0) ? {kind: "payload", json: payload} : {kind: "none"};
 }
 
