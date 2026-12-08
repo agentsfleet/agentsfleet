@@ -12,6 +12,7 @@ use af_wire::runner::{AssignedPolicy, NetworkPolicy, SandboxTier};
 use afr_supervisor::test_util::{FENCING, FLEET_ID, Healthy, RUN_ID, RUN_JSON};
 use axum::extract::State;
 use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use libtest_mimic::Failed;
 use serde_json::{Value, json};
@@ -142,7 +143,7 @@ async fn reply(
     method: Method,
     uri: Uri,
     body: Option<Json<Value>>,
-) -> (StatusCode, Json<Value>) {
+) -> Response {
     let path = uri.path();
     let body = body.map_or(Value::Null, |Json(value)| value);
     plane
@@ -153,16 +154,21 @@ async fn reply(
             body: body.clone(),
         })
         .unwrap_or_else(|_| unreachable!("the trial retains its HTTP transcript"));
+    // The daemon answers a cancelled timer with 204 and no body.
+    if method == Method::DELETE && path.contains("/timers/") {
+        return StatusCode::NO_CONTENT.into_response();
+    }
     if path.contains("/durable_tasks/")
         && let Some(recovery) = &plane.recovery
     {
         let response = recovery.lock().await.reply(&method, &uri, body);
         return match response {
-            Ok(value) => (StatusCode::OK, Json(value)),
+            Ok(value) => (StatusCode::OK, Json(value)).into_response(),
             Err(failure) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"fixture_error":format!("{failure:?}")})),
-            ),
+            )
+                .into_response(),
         };
     }
     let mutation = path.ends_with("/timers") || path.ends_with("/messages");
@@ -170,9 +176,10 @@ async fn reply(
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": "fixture unavailable" })),
-        );
+        )
+            .into_response();
     }
-    (StatusCode::OK, Json(response(&plane, &method, path)))
+    (StatusCode::OK, Json(response(&plane, &method, path))).into_response()
 }
 
 fn response(plane: &Plane, method: &Method, path: &str) -> Value {
@@ -188,7 +195,6 @@ fn response(plane: &Plane, method: &Method, path: &str) -> Value {
             "timer_id": SCHEDULE_ID,
             "fire_at": "2026-12-08T09:00:00Z"
         }),
-        _ if path.contains("/timers/") => Value::Null,
         _ if path.ends_with("/recall") => json!({
             "memory": [{ "key": "prior", "content": "earlier fleet finding", "category": "core" }],
             "shared": []
