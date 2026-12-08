@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 07, 2026
 
-**Status:** PENDING
+**Status:** IN_PROGRESS
 
 **Priority:** P0, closes ten daemon stranding and pool-deadlock defects and retires external QStash scheduling before scaling to thousands of fleets
 
