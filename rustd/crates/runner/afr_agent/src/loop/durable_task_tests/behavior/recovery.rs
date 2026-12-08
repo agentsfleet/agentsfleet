@@ -21,6 +21,41 @@ async fn a_continuation_answers_the_original_call_in_a_restored_task() -> crate:
     verify_resumed_answer(true).await
 }
 
+// Value: protects=a restored task cannot answer its saved question with an unverified steer;
+// fails_when=the restore reports the old question again or calls the provider after a receipt mismatch;
+// seam=the real ask tool, saved task history, and the fenced receipt returned to the runner.
+#[tokio::test]
+async fn a_restored_question_stops_when_the_runner_cannot_verify_the_steer() -> crate::Result<()> {
+    let ask = afr_tools::catalog::ASK_USER.name();
+    let tools = [ask];
+    let first = Script::new([vec![
+        call(
+            "ask-release",
+            ask,
+            serde_json::json!({"question": "Which release should I check?"}),
+        ),
+        ended(false),
+    ]]);
+    let result = execute_with_tools(&first, &receipts(), None, &tools, None).await?;
+    let saved = result.recovery.ok_or_else(crate::decision::unavailable)?;
+
+    let mut native = receipts();
+    native.inputs = vec![accepted(ITEM, 1)];
+    native.wrong_receipt = true;
+    let resumed = Script::new([]);
+    let result = execute_with_tools(&resumed, &native, Some(&saved), &tools, None).await?;
+    assert!(matches!(
+        result.result.outcome,
+        crate::ResultOutcome::Failed(_)
+    ));
+    assert!(result.task.is_none());
+    assert!(resumed.sent().is_empty());
+    let recorded = native.recorded.lock().expect("fixture mutex is unpoisoned");
+    assert_eq!(recorded.len(), 1);
+    assert_eq!(recorded[0].mode, DurableTaskInputMode::ApplyHere);
+    Ok(())
+}
+
 async fn verify_resumed_answer(via_continuation: bool) -> crate::Result<()> {
     let ask = afr_tools::catalog::ASK_USER.name();
     let tools = [ask];
