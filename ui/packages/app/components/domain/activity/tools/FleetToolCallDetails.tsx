@@ -26,7 +26,7 @@ export function ToolCallDetails({name, args, argsText, outcome, state, card, ful
   const schedule = scheduleReceipt(name, outcome);
   const session = name === TOOL_NAME.WRITE_STDIN ? sessionReceipt(outcome) : undefined;
   const web = state === CELL_STATE.SUCCEEDED && (name === TOOL_NAME.WEB_SEARCH || name === TOOL_NAME.WEB_FETCH) && outcome?.sources;
-  const sourcesOnly = web && web.length > 0 && !(outcome?.outputHead || outcome?.outputTail || outcome?.outputLineCount);
+  const sourcesOnly = web && web.length > 0 && !(outcome.outputHead || outcome.outputTail || outcome.outputLineCount);
   const exit = name === TOOL_NAME.WRITE_STDIN ? outcome?.exitCode : undefined;
   const showOutcome = state !== CELL_STATE.SUCCEEDED;
   const structured = state === CELL_STATE.SUCCEEDED ? subagentOutput(name, outcome?.outputHead ?? outcome?.outputTail, args, outcome?.outputTail) : null;
