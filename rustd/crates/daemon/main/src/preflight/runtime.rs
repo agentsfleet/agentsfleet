@@ -25,8 +25,6 @@ pub(crate) struct OperationalSettings {
     pub(crate) outbound_retries: afd_outbound::retry::RetryPolicy,
     pub(crate) telemetry: garde::Valid<af_otlp::PipelineSettings>,
     pub(crate) tasks: afd_fleet::durable_task::policy::DurableTaskPolicy,
-    /// Proven NATS adapter limits from `[nats]`.
-    pub(crate) nats_tuning: afd_bus::nats::Tuning,
     /// Every checked numeric section of the deployment file.
     pub(crate) tuning: crate::config::tuning::Tuning,
     /// `[connectors.qstash]`, proved to end inside its call budget.
@@ -77,7 +75,6 @@ pub(crate) fn operations() -> Result<OperationalSettings, Refusal> {
         telemetry: garde::Unvalidated::new(af_otlp::PipelineSettings::default())
             .validate()
             .map_err(|report| refused("telemetry.otlp", report.to_string()))?,
-        nats_tuning: afd_bus::nats::Tuning::default(),
         tuning: crate::config::tuning::Tuning::default(),
         scheduler_retries: afd_cron::qstash::RetryPolicy::default(),
     })

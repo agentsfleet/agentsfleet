@@ -20,15 +20,10 @@ pub(super) struct Signals {
     pub(super) closed: CancellationToken,
 }
 
-pub(super) async fn bind(
-    config: &RunnerListenerConfig,
-    listener: crate::config::tuning::ListenerTuning,
-) -> Result<Listener, BootFailure> {
+pub(super) async fn bind(config: &RunnerListenerConfig) -> Result<Listener, BootFailure> {
     Ok(Listener::bind(config.address, config.identity.clone())
         .await?
-        .with_max_udp_payload(config.udp_payload_limit)
-        .with_max_connections(listener.max_connections)
-        .with_quic_listen_backlog(listener.quic_listen_backlog))
+        .with_max_udp_payload(config.udp_payload_limit))
 }
 
 pub(super) fn spawn(

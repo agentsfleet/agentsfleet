@@ -77,8 +77,6 @@ af_guest_wire.workspace = true
 # the provider timeout and retry settings, and the providers the loop reaches
 # models through.
 af_providers.workspace = true
-af_otlp.workspace = true
-af_stream.workspace = true
 # The recovery fixture's client trusting the fake provider's TLS listener
 # (`test-util`): a binary links no dev-dependency.
 guffbolt-ai = { workspace = true, optional = true, features = ["test-util"] }
@@ -118,6 +116,8 @@ jiff.workspace = true
 afr_supervisor = { workspace = true, features = ["test-util"] }
 # A fresh sandbox identifier for the host suite's built sandbox.
 afr_engine = { workspace = true, features = ["test-util"] }
+# The knob names the suite reads back, spelled once.
+af_otlp.workspace = true
 # The kernel lane (`examples/kernel_lane`): Firecracker on a real kernel,
 # held to the conformance suite with the supervisor's own checkout, and
 # driven through the runner's real tools and agent loop: the checkpoint

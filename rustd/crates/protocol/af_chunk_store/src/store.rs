@@ -55,13 +55,8 @@ pub trait ChunkSource: Send + Sync + fmt::Debug {
     /// The object is not stored, or failed its check.
     async fn read(&self, object: &str) -> Result<Zeroizing<Vec<u8>>>;
 
-    /// How many objects one restore window may ask for at once.
-    fn read_window_size(&self) -> usize {
-        READ_WINDOW
-    }
-
     /// The plaintext of each of `objects`, in their order, read together: a
-    /// caller names at most [`Self::read_window_size`], so that many reads are in
+    /// caller names at most [`READ_WINDOW`], so that many reads are in
     /// flight at once and no more. A source that authorizes its reads
     /// answers a window under one authorization.
     ///

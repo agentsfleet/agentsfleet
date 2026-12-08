@@ -10,7 +10,7 @@ use tokio_util::sync::CancellationToken;
 
 /// Kept: with none a gated page ends the drain while recovery stays pending,
 /// and unbounded pages can cycle the revisited prefix forever.
-pub(crate) const EXTRA_PAGES_PER_HOST: usize = 4;
+const EXTRA_PAGES_PER_HOST: usize = 4;
 
 struct Host {
     connection: Arc<ConnectionHandle>,
@@ -19,12 +19,12 @@ struct Host {
 }
 
 impl Host {
-    fn new(connection: Arc<ConnectionHandle>, extra_pages: usize) -> Self {
+    fn new(connection: Arc<ConnectionHandle>) -> Self {
         let credits = connection.snapshot.lock().credits;
         Self {
             connection,
             credits,
-            extra_pages,
+            extra_pages: EXTRA_PAGES_PER_HOST,
         }
     }
 
@@ -55,13 +55,9 @@ impl Host {
 pub(super) async fn drain(
     connections: Vec<Arc<ConnectionHandle>>,
     assignments: usize,
-    extra_pages: usize,
     stop: &CancellationToken,
 ) {
-    let mut queue: VecDeque<_> = connections
-        .into_iter()
-        .map(|connection| Host::new(connection, extra_pages))
-        .collect();
+    let mut queue: VecDeque<_> = connections.into_iter().map(Host::new).collect();
     let mut running = FuturesUnordered::new();
     loop {
         while running.len() < assignments {

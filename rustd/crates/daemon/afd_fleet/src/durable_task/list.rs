@@ -67,13 +67,8 @@ pub(super) async fn read(
         .bind(after.map(|boundary| boundary.created_at.to_sqlx()))
         .bind(after.map(|boundary| &boundary.id))
         .bind(i64::from(limit) + 1);
-    let rows: Vec<SummaryRow> = fetch::rows(
-        tasks.runs.pool(),
-        statement,
-        "list current durable tasks",
-        tasks.times().read_timeout,
-    )
-    .await?;
+    let rows: Vec<SummaryRow> =
+        fetch::rows(tasks.runs.pool(), statement, "list current durable tasks").await?;
     if rows.is_empty() {
         return Err(super::DurableTaskRefusal::NotFound.into());
     }

@@ -30,39 +30,13 @@ pub use self::invitation::{
 pub struct Team {
     database: Db,
     entropy: Entropy,
-    invite_valid_days: i64,
 }
 
 impl Team {
     /// A store over `database`, minting identifiers from `entropy`.
     #[must_use]
     pub const fn new(database: Db, entropy: Entropy) -> Self {
-        Self {
-            database,
-            entropy,
-            invite_valid_days: INVITE_VALID_DAYS,
-        }
-    }
-
-    /// Replaces how many days a newly issued invitation can be accepted.
-    #[must_use]
-    pub const fn with_invite_valid_days(mut self, days: i64) -> Self {
-        self.invite_valid_days = days;
-        self
-    }
-
-    /// How many days a newly issued invitation can be accepted.
-    #[must_use]
-    pub const fn invite_valid_days(&self) -> i64 {
-        self.invite_valid_days
-    }
-
-    pub(crate) const fn invite_ttl(&self) -> std::time::Duration {
-        std::time::Duration::from_secs(
-            af_core::timing::DAY
-                .as_secs()
-                .saturating_mul(self.invite_valid_days.unsigned_abs()),
-        )
+        Self { database, entropy }
     }
 }
 

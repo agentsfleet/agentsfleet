@@ -47,10 +47,7 @@ pub(super) async fn open_runtime(
 ) -> Result<Runtime, BootFailure> {
     // First, before a socket opens: a client that will not build is a defect
     // in the build, and nothing below should be opened only to be abandoned.
-    let clients = Clients::open(
-        &config.runtime.operations.tuning,
-        config.runtime.operations.scheduler_retries.call_budget(),
-    )?;
+    let clients = Clients::open()?;
     // A test boot's GitHub stand-in takes the client GitHub and checkpoint
     // storage share, as it would reach them in production.
     #[cfg(feature = "test-util")]
@@ -68,11 +65,7 @@ pub(super) async fn open_runtime(
     let broker = open_broker(config, &database, &kek, clients.broker).await;
     let bus = afd_bus::nats::connect(config.bus()).await?;
     afd_bus::announce_boot(&bus).await;
-    let live = live_over(
-        &bus,
-        config.sse_max_streams(),
-        &config.runtime.operations.tuning.server,
-    );
+    let live = live_over(&bus, config.sse_max_streams());
     let observed = live.clone();
     let plane = plane::build(plane::Inputs {
         config,
@@ -105,17 +98,8 @@ pub(super) async fn open_runtime(
 ///
 /// It always carries a bus: an unreachable one refuses boot as
 /// `UZ-STARTUP-004` before the router exists.
-fn live_over(
-    bus: &afd_bus::Handle,
-    max_streams: usize,
-    server: &crate::config::tuning::ServerTimes,
-) -> afd_sse::Live {
+fn live_over(bus: &afd_bus::Handle, max_streams: usize) -> afd_sse::Live {
     afd_sse::Live::new(bus.clone(), afd_sse::StreamLimit::new(max_streams))
-        .with_keep_alive(server.sse_keep_alive)
-        .with_resubscribe_backoff(
-            server.sse_resubscribe_min_backoff,
-            server.sse_resubscribe_max_backoff,
-        )
 }
 
 /// The database, warmed.
@@ -436,7 +420,7 @@ mod tests {
     #[tokio::test]
     async fn the_live_surface_rides_the_booted_bus_at_its_capacity() -> afd_bus::Result<()> {
         let (bus, _server) = afd_bus::test_util::detached()?;
-        let live = live_over(&bus, 3, &crate::config::tuning::ServerTimes::default());
+        let live = live_over(&bus, 3);
         assert!(live.bus().is_some());
         assert_eq!(live.capacity(), 3);
         Ok(())

@@ -48,18 +48,6 @@ pub(crate) struct AuthTuning {
     /// Signing keys are refetched no more often than this.
     #[garde(range(min = 1, max = DAY_SECONDS))]
     pub jwks_min_refresh_seconds: u32,
-    /// How long fetched OIDC user capability claims are cached fresh.
-    #[garde(range(min = 1, max = self.capability_stale_grace_minutes.saturating_mul(60)))]
-    pub capability_cache_ttl_seconds: u32,
-    /// How long stale user capability claims are served during provider outages.
-    #[garde(range(min = 1, max = DAY_MINUTES))]
-    pub capability_stale_grace_minutes: u32,
-    /// Maximum distinct subjects held in the OIDC user capability cache.
-    #[garde(range(min = 1))]
-    pub capability_cache_count: u64,
-    /// Pending team invitation lifetime, in days.
-    #[garde(range(min = 1, max = 365))]
-    pub invite_ttl_days: u32,
 }
 
 impl Default for AuthTuning {
@@ -76,11 +64,6 @@ impl Default for AuthTuning {
             jwks_cache_hours: whole(identity.key_set_ttl, HOUR),
             jwks_stale_grace_minutes: whole(identity.key_set_stale_grace, MINUTE),
             jwks_min_refresh_seconds: whole(identity.key_set_refresh_min_interval, SECOND),
-            capability_cache_ttl_seconds: whole(identity.capability_ttl, SECOND),
-            capability_stale_grace_minutes: whole(identity.capability_stale_grace, MINUTE),
-            capability_cache_count: identity.capability_cache_count,
-            invite_ttl_days: u32::try_from(afd_tenant::team::invitation::INVITE_VALID_DAYS)
-                .unwrap_or(7),
         }
     }
 }

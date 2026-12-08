@@ -68,7 +68,7 @@ use tower::{BoxError, ServiceBuilder};
 use tower_http::request_id::{PropagateRequestIdLayer, SetRequestIdLayer};
 
 use crate::auth::{Gate, Owner, own, plane_of, prove};
-use crate::in_flight::shed_after;
+use crate::in_flight::shed;
 use crate::route::RouteClass;
 use crate::route::{Route, RouteMeta};
 use afd_api_ingress::services::IngressPlane;
@@ -113,7 +113,6 @@ pub fn build<D: Serving>(
     dependencies: Arc<D>,
     max_in_flight: NonZeroUsize,
     max_request_body: usize,
-    shed_retry_after: i64,
 ) -> Router {
     let (mut api, mut open) = (Router::new(), Router::new());
     let (mounted, merged) = mounted_routes(&dependencies, max_request_body);
@@ -124,7 +123,7 @@ pub fn build<D: Serving>(
             open = open.route(template, handler);
         }
     }
-    let router = open.merge(limited(api, max_in_flight, shed_retry_after));
+    let router = open.merge(limited(api, max_in_flight));
     let tabled = Route::all().count();
     tracing::info!(mounted, tabled, event = "router_built", "router built");
     router
@@ -158,9 +157,8 @@ fn mounted_routes<D: Serving>(
 ) -> (usize, Vec<MountedRoute<D>>) {
     let mut mounted = 0usize;
     let mut merged = Vec::with_capacity(Route::all().count());
-    let max_runner_message = dependencies.runner_frame_bounds().0;
     for route in Route::all() {
-        let Some(handler) = mount::handler_for::<D>(route, max_runner_message) else {
+        let Some(handler) = mount::handler_for::<D>(route) else {
             continue;
         };
         // Outside the mount's own limit, so a route that names a larger one
@@ -220,7 +218,7 @@ fn mounted_routes<D: Serving>(
 #[cfg(feature = "test-util")]
 #[must_use]
 pub fn unlayered_mount<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D>>> {
-    mount::handler_for::<D>(route, afd_api_runner::DEFAULT_MAX_RUNNER_MESSAGE)
+    mount::handler_for::<D>(route)
 }
 
 /// Wraps `handler` in exactly the layers its route's row calls for.
@@ -252,16 +250,14 @@ fn layered<D: Serving>(
 /// authentication, so a shed costs no datastore round trip: tower's
 /// concurrency limit, shedding rather than queueing, with the overload
 /// answered as [`shed`]. Probe and stream routes are never inside it.
-pub fn limited<S>(router: Router<S>, limit: NonZeroUsize, retry_after_seconds: i64) -> Router<S>
+pub fn limited<S>(router: Router<S>, limit: NonZeroUsize) -> Router<S>
 where
     S: Clone + Send + Sync + 'static,
 {
     router.route_layer(
         ServiceBuilder::new()
             .layer(HandleErrorLayer::new(
-                move |uri: Uri, _overloaded: BoxError| {
-                    std::future::ready(shed_after(limit, &uri, retry_after_seconds))
-                },
+                move |uri: Uri, _overloaded: BoxError| std::future::ready(shed(limit, &uri)),
             ))
             .layer(LoadShedLayer::new())
             .layer(GlobalConcurrencyLimitLayer::new(limit.get())),

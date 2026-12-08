@@ -1,8 +1,6 @@
 //! What a worker holds: no more claims than its lanes can start, and nothing
 //! posted for a row it no longer holds.
 
-use std::time::Duration;
-
 use af_core::test_util::trace::Capture;
 use afd_db::test_util::mint_id;
 use afd_outbound::delivery;
@@ -90,42 +88,6 @@ async fn the_opening_count_extends_a_claim_nobody_retook() -> Result<(), &'stati
         .expect("a retaking claim");
     assert!(retake.is_empty(), "the counted claim is live again");
     assert_eq!(ledger.row(&event).await.receipt, job.token);
-    ledger.cleanup().await;
-    Ok(())
-}
-
-/// The opening count writes the configured claim lifetime rather than snapping
-/// back to the 30-second default, so a long renewal interval cannot outlive it.
-#[tokio::test(flavor = "multi_thread")]
-async fn the_opening_count_honours_a_configured_claim_ttl() -> Result<(), &'static str> {
-    let ledger = Ledger::create().await;
-    let lane = ledger.lane().await;
-    let _event = ledger.owe(&lane, "long configured ttl").await;
-    let ttl = Duration::from_secs(120);
-    let claimed = delivery::claim_with_ttl(&ledger.database, 8, &mint_id(), ttl)
-        .await
-        .expect("the claim");
-    let [job] = claimed.as_slice() else {
-        return Err("one row is claimed");
-    };
-
-    let counted = delivery::count_attempt_with_ttl(&ledger.database, job, ttl)
-        .await
-        .expect("the count runs");
-
-    assert_eq!(counted, Some(1), "the holder's token still matches");
-    let beyond_default: bool = sqlx::query_scalar(
-        "SELECT claim_expires_at > clock_timestamp() + interval '90 seconds' \
-         FROM thread.deliveries WHERE id = $1",
-    )
-    .bind(&job.id)
-    .fetch_one(&mut *ledger.database.acquire().await.expect("a connection"))
-    .await
-    .expect("expiry query");
-    assert!(
-        beyond_default,
-        "count_attempt_with_ttl kept the configured 120s claim lifetime"
-    );
     ledger.cleanup().await;
     Ok(())
 }

@@ -167,7 +167,6 @@ fn the_builders_limits_are_what_the_model_reads() {
         max_image_bytes: 1,
         max_sleep: std::time::Duration::from_hours(3),
         max_wait: std::time::Duration::from_millis(9_876),
-        ..crate::tools::Limits::DEFAULT
     };
     let tools = local
         .builder()

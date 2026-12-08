@@ -99,14 +99,28 @@ pub(crate) struct Prepared {
     instruments: af_observability::metrics::instrument::Instruments,
     otlp: af_otlp::OtlpConfig,
     limits: af_observability::producers::Limits,
-    max_sampled_models: u32,
 }
 
 /// Delivers what a boot buffered when that boot is not going to finish.
+///
+/// [`attach_exports`] fills the reload slot before `open_runtime` runs, which
+/// is the entire point of the split — the pool records an operator wants are
+/// emitted inside it. The cost is a window: from that line until
+/// [`open_telemetry`] hands the exporters to the supervised flush, the only
+/// thing holding those records is a `Prepared`, and a failure that drops it
+/// throws them away. Before the split they at least reached stderr; after it,
+/// unflushed, they reach nothing — so the window has to be closed rather than
+/// noted.
+///
+/// `None` is a deployment with no collector, which has nothing to deliver.
+///
+/// [`FLUSH_BUDGET`] is reused rather than given one of its own: this path has
+/// no supervisor join to protect, but an operator waiting on a container that
+/// will not start is owed the same bound, and a second constant would be a
+/// second thing to keep honest.
 pub(crate) async fn flush_unsupervised(prepared: Option<Prepared>) {
     if let Some(prepared) = prepared {
-        let budget = Duration::from_secs(prepared.otlp.pipeline().shutdown_flush_timeout_seconds);
-        crate::telemetry::flush_within(prepared.exports, budget).await;
+        crate::telemetry::flush_within(prepared.exports, FLUSH_BUDGET).await;
     }
 }
 
@@ -157,7 +171,6 @@ pub(crate) fn attach_exports(config: &BootConfig) -> Result<Option<Prepared>, Bo
         instruments,
         otlp: otlp.clone(),
         limits: config.runtime.operations.tuning.metric_limits(),
-        max_sampled_models: config.runtime.operations.tuning.metrics.max_sampled_models,
     }))
 }
 
@@ -182,7 +195,6 @@ pub(crate) fn open_telemetry(
         instruments,
         otlp,
         limits,
-        max_sampled_models,
     }) = prepared
     else {
         return Ok(());
@@ -195,14 +207,16 @@ pub(crate) fn open_telemetry(
 
     let database = database.clone();
     let period = Duration::from_secs(otlp.pipeline().metrics_export_interval_seconds);
-    let flush_budget = Duration::from_secs(otlp.pipeline().shutdown_flush_timeout_seconds);
     supervisor.spawn(crate::OTLP_EXPORT, async move |token| {
-        sample_until_stopped(&database, &token, period, max_sampled_models).await;
+        sample_until_stopped(&database, &token, period).await;
         // The last thing that happens to telemetry. Every signal the process
         // still holds is delivered here, before the pools it described are
         // dropped — which is the same ordering the analytics flush has, and
         // for the same reason.
-        crate::telemetry::flush_within(exports, flush_budget).await;
+        //
+        // On the blocking pool and under a budget, as every flush is: see
+        // `flush_within` and `FLUSH_BUDGET`.
+        crate::telemetry::flush_within(exports, FLUSH_BUDGET).await;
     });
     Ok(())
 }
@@ -212,7 +226,6 @@ async fn sample_until_stopped(
     database: &afd_db::Db,
     token: &tokio_util::sync::CancellationToken,
     period: Duration,
-    max_sampled_models: u32,
 ) {
     // The resident-set sampler, on the reader's own cadence so the gauge
     // the callback loads is never older than one collection.
@@ -227,7 +240,7 @@ async fn sample_until_stopped(
                 );
                 tokio::select! {
                     () = token.cancelled() => break,
-                    () = super::observations::refresh(database, max_sampled_models) => {}
+                    () = super::observations::refresh(database) => {}
                 }
             }
         }

@@ -11,7 +11,6 @@
 #![deny(clippy::self_named_module_files)]
 
 pub mod error;
-mod subnet;
 
 #[cfg(target_os = "linux")]
 mod egress;
@@ -27,7 +26,6 @@ pub use self::egress::{
     enforceable, own_host, remove_namespace, sweep,
 };
 pub use self::error::{Error, Result};
-pub use self::subnet::HostSubnet;
 
 /// No other kernel has `nf_tables`, so no host here holds a sandbox to an
 /// allowlist.

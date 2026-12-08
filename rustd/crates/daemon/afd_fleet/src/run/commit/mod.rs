@@ -216,7 +216,6 @@ impl Runs {
             provider: pricing.provider(),
             model: pricing.model(),
             catalogue_version: pricing.catalogue_version(),
-            run_nanos_per_sec: self.limits().billing_rates.run_nanos_per_sec,
             lines: &lines,
             line_ids: &line_ids,
             runtime_price: pricing.runtime_price(now),

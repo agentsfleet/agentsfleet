@@ -201,26 +201,6 @@ impl Scheme {
         body: &[u8],
         now_unix_seconds: i64,
     ) -> Verdict {
-        self.verify_with_drift(
-            secret,
-            presented,
-            timestamp,
-            body,
-            now_unix_seconds,
-            freshness::MAX_DRIFT_SECONDS,
-        )
-    }
-
-    /// [`Self::verify_at`], with a configured replay-window ceiling in seconds.
-    pub fn verify_with_drift(
-        self,
-        secret: &SecretBytes,
-        presented: Option<&str>,
-        timestamp: Option<&str>,
-        body: &[u8],
-        now_unix_seconds: i64,
-        max_drift_seconds: i64,
-    ) -> Verdict {
         // Defence in depth, and not redundant with the caller's own check: an
         // empty key makes the tag deterministic and attacker-computable, so a
         // vault row that came back blank must never reach a comparison.
@@ -239,7 +219,7 @@ impl Scheme {
             let Some(signed_at) = timestamp else {
                 return Verdict::Refused(Refusal::StaleTimestamp);
             };
-            if !freshness::is_fresh_at(signed_at, now_unix_seconds, max_drift_seconds) {
+            if !freshness::is_fresh_at(signed_at, now_unix_seconds, freshness::MAX_DRIFT_SECONDS) {
                 return Verdict::Refused(Refusal::StaleTimestamp);
             }
         }

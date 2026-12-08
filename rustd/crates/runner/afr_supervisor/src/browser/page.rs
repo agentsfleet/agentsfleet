@@ -1,5 +1,6 @@
 //! Browser input addresses elements in the current snapshot.
 
+use af_guest_wire::timing::CALL_DEADLINE;
 use afr_guest_client::GuestAgent;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -131,7 +132,6 @@ impl Session<'_> {
         guest: &dyn GuestAgent,
         previous: u64,
     ) -> Result<(), Refusal> {
-        let timeout = self.timeout;
         let commit = async {
             while self.document == previous {
                 self.pump(guest).await?;
@@ -141,7 +141,7 @@ impl Session<'_> {
             }
             self.settled(guest).await
         };
-        tokio::time::timeout(timeout, commit)
+        tokio::time::timeout(CALL_DEADLINE, commit)
             .await
             .map_err(|_elapsed| Refusal::new(code::TIMED_OUT, "The page did not finish opening."))?
     }

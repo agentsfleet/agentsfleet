@@ -122,12 +122,7 @@ impl Watched {
             assert_frame(
                 &next_frame(body).await,
                 HELLO_SEQ,
-                &json!({
-                    "kind": "hello",
-                    "fleet_ids": [&self.fixture.fleet],
-                    "counters": {},
-                    "keep_alive_ms": afd_sse::KEEP_ALIVE_INTERVAL.as_millis(),
-                }),
+                &json!({"kind":"hello","fleet_ids":[&self.fixture.fleet],"counters":{}}),
             );
             // Then one `catching_up`, so the client backfills whatever was
             // published before its interest reached the publisher.

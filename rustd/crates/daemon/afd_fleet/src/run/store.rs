@@ -48,9 +48,7 @@ pub struct Runs {
 }
 
 impl Runs {
-    /// Returns the deployment run clock validated before startup.
-    #[must_use]
-    pub const fn clock(&self) -> afd_runner::timing::RunClock {
+    pub(crate) const fn clock(&self) -> afd_runner::timing::RunClock {
         self.clock
     }
 

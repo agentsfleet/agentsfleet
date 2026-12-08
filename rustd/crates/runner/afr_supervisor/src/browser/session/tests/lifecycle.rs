@@ -189,7 +189,7 @@ async fn cleanup_reads_past_stdout_until_it_receives_the_process_ending() {
         }),
         ..Held::default()
     };
-    assert!(held.reap(&guest, crate::config::BROWSER_TIMEOUT).await);
+    assert!(held.reap(&guest).await);
     assert!(held.process.is_none());
     assert_eq!(guest.killed(), [ProcessId::new(1)]);
 }

@@ -40,8 +40,8 @@ pub use self::engine::{
     AdmissionBound, Cap, Capabilities, DEFAULT_CPU_MILLIS, DEFAULT_DISK_BYTES,
     DEFAULT_MEMORY_BYTES, DEFAULT_PIDS, DEFAULT_READY_TIMEOUT, EgressEnforcer, EgressPlan, Engine,
     Environment, Generation, Granted, Killed, Limits, Overcommitted, ParkMode, Parked, Quiescence,
-    Resource, ResourceFacts, Root, SHARED_MEMORY_SHARE, Sandbox, SandboxSpec, SandboxState,
-    SnapshotFormat, SnapshotRef, Snapshots, Sweep, Swept, enforce, until_in_force,
+    Resource, ResourceFacts, Root, Sandbox, SandboxSpec, SandboxState, SnapshotFormat, SnapshotRef,
+    Snapshots, Sweep, Swept, enforce, until_in_force,
 };
 #[cfg(feature = "test-util")]
 pub use self::error::ambiguous;
@@ -54,7 +54,4 @@ pub use self::network::{Allowlist, Network, NetworkKind, RESOLV_CONF};
 pub use self::probe::{
     HostProbe, MECHANISM_NFTABLES, MECHANISM_TOOLBOX_FILESYSTEM, REQUIRED_CONTROLLERS,
 };
-pub use self::warm_slots::{
-    RETRY_MAX_DELAY as WARM_POOL_RETRY_MAX_DELAY, RETRY_MIN_DELAY as WARM_POOL_RETRY_MIN_DELAY,
-    WarmSlots,
-};
+pub use self::warm_slots::WarmSlots;

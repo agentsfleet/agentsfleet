@@ -27,7 +27,6 @@
 use std::collections::VecDeque;
 use std::convert::Infallible;
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
 
 use afd_bus::Message;
 use afd_sse::{Frame, StreamPermit};
@@ -60,18 +59,13 @@ static HEARTBEAT: LazyLock<Bytes> = LazyLock::new(|| {
 });
 
 /// One response body, holding `slot` for as long as it is alive.
-pub(super) fn serve(
-    frames: BoxStream<'static, Frame>,
-    slot: StreamPermit,
-    keep_alive: Duration,
-) -> Response {
+pub(super) fn serve(frames: BoxStream<'static, Frame>, slot: StreamPermit) -> Response {
     let chunks = stream::unfold(
         Wire {
             frames,
             _slot: slot,
             queued: VecDeque::new(),
-            keep_alive,
-            quiet_until: Instant::now() + keep_alive,
+            quiet_until: Instant::now() + afd_sse::KEEP_ALIVE_INTERVAL,
         },
         Wire::next_chunk,
     );
@@ -92,8 +86,6 @@ struct Wire {
     _slot: StreamPermit,
     /// The rest of an event already started on the wire.
     queued: VecDeque<Bytes>,
-    /// How long an idle stream waits before writing a heartbeat.
-    keep_alive: Duration,
     /// When the heartbeat is due if nothing is written first.
     quiet_until: Instant,
 }
@@ -114,7 +106,7 @@ impl Wire {
             frame = self.frames.next() => Some(frame?),
             () = tokio::time::sleep_until(quiet_until) => None,
         };
-        self.quiet_until = Instant::now() + self.keep_alive;
+        self.quiet_until = Instant::now() + afd_sse::KEEP_ALIVE_INTERVAL;
         let Some(frame) = arrived else {
             return Some((Ok(HEARTBEAT.clone()), self));
         };

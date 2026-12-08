@@ -11,7 +11,6 @@
 //! detached surface to prove what a stream does without one.
 
 use std::collections::BTreeMap;
-use std::time::Duration;
 
 use afd_bus::Handle;
 use futures_util::StreamExt as _;
@@ -39,7 +38,6 @@ pub struct Live {
     bus: Option<Handle>,
     stream_limit: StreamLimit,
     resubscribe: Resubscribe,
-    keep_alive: Duration,
 }
 
 impl Live {
@@ -50,28 +48,7 @@ impl Live {
             bus: Some(bus),
             stream_limit,
             resubscribe: Resubscribe::default(),
-            keep_alive: crate::KEEP_ALIVE_INTERVAL,
         }
-    }
-
-    /// Replaces the idle heartbeat interval written on SSE connections.
-    #[must_use]
-    pub const fn with_keep_alive(mut self, interval: Duration) -> Self {
-        self.keep_alive = interval;
-        self
-    }
-
-    /// The idle heartbeat interval written on SSE connections.
-    #[must_use]
-    pub const fn keep_alive(&self) -> Duration {
-        self.keep_alive
-    }
-
-    /// Replaces how a lost tail retries when NATS subscriptions drop.
-    #[must_use]
-    pub const fn with_resubscribe_backoff(mut self, first: Duration, ceiling: Duration) -> Self {
-        self.resubscribe = Resubscribe::between(first, ceiling);
-        self
     }
 
     /// Replaces how a lost tail retries, so a suite need not wait out the
@@ -101,7 +78,6 @@ impl Live {
             bus: None,
             stream_limit,
             resubscribe: Resubscribe::default(),
-            keep_alive: crate::KEEP_ALIVE_INTERVAL,
         }
     }
 
@@ -147,7 +123,7 @@ impl Live {
             .link(afd_bus::Subject::ThreadItems(fleet.clone()))
             .await;
         let opening = [
-            Frame::hello(&[fleet.to_string()], &BTreeMap::new(), self.keep_alive),
+            Frame::hello(&[fleet.to_string()], &BTreeMap::new()),
             Frame::catching_up(0),
         ];
         stream::iter(opening).chain(resilient(link)).boxed()

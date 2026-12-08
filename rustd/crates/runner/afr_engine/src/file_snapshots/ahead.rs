@@ -14,7 +14,7 @@
 use std::collections::VecDeque;
 use std::io;
 
-use af_chunk_store::{ChunkSource, Resolved};
+use af_chunk_store::{ChunkSource, READ_WINDOW, Resolved};
 use af_wire::durable_task::CheckpointEntry;
 use zeroize::Zeroizing;
 
@@ -59,8 +59,7 @@ impl<'a> Ahead<'a> {
     /// for each object, or the tree names no further object.
     pub(super) async fn next(&mut self) -> Result<Zeroizing<Vec<u8>>> {
         if self.read.is_empty() {
-            let size = self.source.read_window_size().max(1);
-            let window: Vec<String> = self.unread.by_ref().take(size).cloned().collect();
+            let window: Vec<String> = self.unread.by_ref().take(READ_WINDOW).cloned().collect();
             let read = self.source.read_window(&window).await?;
             if read.len() != window.len() {
                 return Err(invalid(UNEVEN_WINDOW));

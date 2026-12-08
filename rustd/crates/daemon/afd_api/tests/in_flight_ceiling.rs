@@ -51,12 +51,8 @@ async fn the_request_past_the_ceiling_is_shed_with_a_retry_hint() {
         release: Semaphore::new(0),
     });
     let ceiling = NonZeroUsize::new(CEILING).expect("not zero");
-    let router = afd_api::router::limited(
-        Router::new().route("/metered", get(park)),
-        ceiling,
-        RETRY_AFTER_SECONDS,
-    )
-    .with_state(Arc::clone(&gates));
+    let router = afd_api::router::limited(Router::new().route("/metered", get(park)), ceiling)
+        .with_state(Arc::clone(&gates));
     let held: Vec<_> = (0..CEILING)
         .map(|_| tokio::spawn(send(router.clone())))
         .collect();

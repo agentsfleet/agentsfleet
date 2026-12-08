@@ -119,15 +119,3 @@ async fn test_a_shared_engine_answers_every_call_as_the_engine_it_shares() {
         [NetworkKind::Allowed]
     );
 }
-
-#[test]
-fn shared_memory_bytes_uses_default_share_and_guards_zero() {
-    assert_eq!(
-        Limits::DEFAULT.shared_memory_bytes(),
-        Limits::DEFAULT.shared_memory_bytes_for(super::SHARED_MEMORY_SHARE)
-    );
-    assert_eq!(
-        Limits::DEFAULT.shared_memory_bytes_for(0),
-        Limits::DEFAULT.shared_memory_bytes()
-    );
-}

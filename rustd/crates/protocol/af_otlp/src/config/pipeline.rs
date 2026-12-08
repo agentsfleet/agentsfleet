@@ -31,9 +31,6 @@ pub struct PipelineSettings {
     /// Maximum log records in one export batch.
     #[garde(range(min = 1, max = self.log_queue_capacity))]
     pub log_batch_size: usize,
-    /// Deadline for flushing buffered telemetry on process shutdown.
-    #[garde(range(min = 1, max = 300))]
-    pub shutdown_flush_timeout_seconds: u64,
 }
 
 impl Default for PipelineSettings {
@@ -47,7 +44,6 @@ impl Default for PipelineSettings {
             trace_batch_size: crate::SPAN_BATCH,
             log_queue_capacity: 2048,
             log_batch_size: 512,
-            shutdown_flush_timeout_seconds: 8,
         }
     }
 }

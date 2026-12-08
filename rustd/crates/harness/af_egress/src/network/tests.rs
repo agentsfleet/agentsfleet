@@ -54,8 +54,6 @@ fn a_limited_network_holds_and_reports_the_limits_it_was_given() {
         request_timeout: Duration::from_secs(2),
         max_redirects: 1,
         mask_matcher_bytes: 1024,
-        max_response_bytes: 2 * super::RESPONSE_MAX_BYTES,
-        credential_refresh_margin: Duration::from_secs(15),
     };
     let network = Network::build(Client::builder(), resolver(), limits).unwrap();
     assert_eq!(Transport::limits(&network), limits);

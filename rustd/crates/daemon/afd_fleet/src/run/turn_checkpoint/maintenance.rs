@@ -5,6 +5,8 @@ use crate::{Result, error::query, run::Runs};
 use af_core::id::Uuid7;
 use sqlx::Connection as _;
 
+const CANDIDATE_PAGE: i64 = 100;
+
 #[derive(sqlx::FromRow)]
 struct Candidate {
     #[sqlx(rename = "turn_id")]
@@ -21,20 +23,18 @@ impl Runs {
         &self,
         after: &mut Option<Uuid7>,
     ) -> Result<(u64, u64)> {
-        let limits = self.limits().turn_checkpoints;
-        let retention = limits.retention_seconds();
-        let page_size = limits.maintenance_page_size;
+        let retention = self.limits().turn_checkpoints.retention_seconds();
         let mut connection = transaction::acquire(self.pool()).await?;
         let candidates: Vec<Candidate> =
             sqlx::query_as(include_str!("sql/maintenance_candidates.sql"))
                 .bind(retention)
-                .bind(page_size)
+                .bind(CANDIDATE_PAGE)
                 .bind(after.as_ref())
                 .fetch_all(&mut **connection)
                 .await
                 .map_err(query("page turn checkpoint owners"))?;
         transaction::recycle(connection);
-        let wrapped = candidates.len() < usize::try_from(page_size).unwrap_or(usize::MAX);
+        let wrapped = candidates.len() < usize::try_from(CANDIDATE_PAGE).unwrap_or(usize::MAX);
         let (mut removed, mut deferred) = (0, 0);
         for candidate in candidates {
             *after = Some(candidate.event.clone());

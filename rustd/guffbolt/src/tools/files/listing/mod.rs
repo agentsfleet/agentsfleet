@@ -18,7 +18,7 @@ use super::{Answer, failed, inside, settled};
 use crate::tool::ToolOutput;
 use crate::tools::env::{EntryKind, Env, Found, Hit, Search as Query, glob_matcher};
 use crate::tools::process::output;
-use crate::tools::{Context, Handler, Limits, Schema, code};
+use crate::tools::{Context, Handler, code};
 
 pub use self::grep::{Grep, Lines};
 
@@ -62,32 +62,9 @@ pub struct Search {
     limit: Option<usize>,
 }
 
-/// Lists a directory.
-#[derive(Debug, Clone, Copy)]
-pub struct Ls<'run> {
-    backend: &'run dyn Env,
-    default_limit: usize,
-    default_output_bytes: usize,
-}
-
-impl<'run> Ls<'run> {
-    /// Lists a directory over `backend`.
-    #[must_use]
-    pub const fn new(backend: &'run dyn Env) -> Self {
-        Self {
-            backend,
-            default_limit: LS_DEFAULT,
-            default_output_bytes: Limits::DEFAULT.default_output_bytes,
-        }
-    }
-
-    /// Overrides default entry count and output byte budget from `limits`.
-    #[must_use]
-    pub const fn with_limits(mut self, limits: Limits) -> Self {
-        self.default_limit = limits.default_ls_entries;
-        self.default_output_bytes = limits.default_output_bytes;
-        self
-    }
+backed! {
+    /// Lists a directory.
+    Ls over Env
 }
 
 impl Handler for Ls<'_> {
@@ -97,39 +74,12 @@ impl Handler for Ls<'_> {
         entries (500 when absent).";
     type Arguments = Directory;
 
-    fn schema(&self) -> Schema {
-        let default = self.default_limit;
-        Schema::of::<Directory>(Self::DESCRIPTION)
-            .with_description(format!(
-                "List a directory in the working directory, sorted by name, a directory marked \
-                 with a trailing slash. Dotfiles are listed. At most `limit` entries \
-                 ({default} when absent)."
-            ))
-            .with_argument(
-                "limit",
-                format!("The most entries to list: {default} when absent."),
-            )
-    }
-
     async fn run(&self, arguments: Directory, _context: Context<'_>) -> ToolOutput {
-        settled(
-            list(
-                self.backend,
-                &arguments,
-                self.default_limit,
-                self.default_output_bytes,
-            )
-            .await,
-        )
+        settled(list(self.backend, &arguments).await)
     }
 }
 
-async fn list(
-    env: &dyn Env,
-    arguments: &Directory,
-    default_limit: usize,
-    default_output_bytes: usize,
-) -> Answer {
+async fn list(env: &dyn Env, arguments: &Directory) -> Answer {
     let path = start(env, arguments.path.as_deref())?;
     let listing = env
         .list_dir(path)
@@ -144,43 +94,19 @@ async fn list(
         })
         .collect();
     names.sort_unstable();
-    let limit = arguments.limit.unwrap_or(default_limit);
+    let limit = arguments.limit.unwrap_or(LS_DEFAULT);
     let cut = names.len() > limit || listing.truncated;
     names.truncate(limit);
     Ok(ToolOutput::succeeded(answer(
         env,
         names,
         cut.then_some(LIMIT_REACHED),
-        default_output_bytes,
     )))
 }
 
-/// Finds files by a glob.
-#[derive(Debug, Clone, Copy)]
-pub struct Find<'run> {
-    backend: &'run dyn Env,
-    default_limit: usize,
-    default_output_bytes: usize,
-}
-
-impl<'run> Find<'run> {
-    /// Finds files by glob over `backend`.
-    #[must_use]
-    pub const fn new(backend: &'run dyn Env) -> Self {
-        Self {
-            backend,
-            default_limit: FIND_DEFAULT,
-            default_output_bytes: Limits::DEFAULT.default_output_bytes,
-        }
-    }
-
-    /// Overrides default path count and output byte budget from `limits`.
-    #[must_use]
-    pub const fn with_limits(mut self, limits: Limits) -> Self {
-        self.default_limit = limits.default_find_entries;
-        self.default_output_bytes = limits.default_output_bytes;
-        self
-    }
+backed! {
+    /// Finds files by a glob.
+    Find over Env
 }
 
 impl Handler for Find<'_> {
@@ -190,45 +116,17 @@ impl Handler for Find<'_> {
         `.git` and what `.gitignore` names are skipped. At most `limit` paths (1000 when absent).";
     type Arguments = Search;
 
-    fn schema(&self) -> Schema {
-        let default = self.default_limit;
-        Schema::of::<Search>(Self::DESCRIPTION)
-            .with_description(format!(
-                "Find files in the working directory whose path matches a glob, such as \
-                 `**/*.rs`, and read back their paths relative to the directory searched. \
-                 `.git` and what `.gitignore` names are skipped. At most `limit` paths \
-                 ({default} when absent)."
-            ))
-            .with_argument(
-                "limit",
-                format!("The most paths to answer with: {default} when absent."),
-            )
-    }
-
     async fn run(&self, arguments: Search, _context: Context<'_>) -> ToolOutput {
-        settled(
-            find(
-                self.backend,
-                &arguments,
-                self.default_limit,
-                self.default_output_bytes,
-            )
-            .await,
-        )
+        settled(find(self.backend, &arguments).await)
     }
 }
 
-async fn find(
-    env: &dyn Env,
-    arguments: &Search,
-    default_limit: usize,
-    default_output_bytes: usize,
-) -> Answer {
+async fn find(env: &dyn Env, arguments: &Search) -> Answer {
     let search = Query {
         path: start(env, arguments.path.as_deref())?.to_owned(),
         glob: Some(glob(&arguments.pattern)?),
         pattern: None,
-        limit: arguments.limit.unwrap_or(default_limit),
+        limit: arguments.limit.unwrap_or(FIND_DEFAULT),
     };
     let found = env
         .search(&search)
@@ -239,12 +137,7 @@ async fn find(
     } else {
         found.cut.then_some(WALK_CUT)
     };
-    Ok(ToolOutput::succeeded(answer(
-        env,
-        shown(found, Limits::DEFAULT.default_grep_line_chars),
-        note,
-        default_output_bytes,
-    )))
+    Ok(ToolOutput::succeeded(answer(env, shown(found), note)))
 }
 
 /// The path a call starts from: the model's, checked, or the root.
@@ -271,26 +164,21 @@ fn glob(glob: &str) -> Result<String, ToolOutput> {
 
 /// What a search found, one line each: a file by its path, a line as
 /// `path:line: text`.
-fn shown(found: Found, line_chars: usize) -> Vec<String> {
+fn shown(found: Found) -> Vec<String> {
     found
         .hits
         .into_iter()
         .map(|hit| match hit {
             Hit::File(path) => path,
-            Hit::Line { path, number, text } => grep::shown_line(&path, number, text, line_chars),
+            Hit::Line { path, number, text } => grep::shown_line(&path, number, text),
         })
         .collect()
 }
 
 /// `lines`, one to a line, cut to a command's output budget in `env`, with
 /// `note` last when there is one.
-fn answer(
-    env: &dyn Env,
-    lines: Vec<String>,
-    note: Option<&str>,
-    default_output_bytes: usize,
-) -> String {
-    let budget = output::budget_with_default(None, env.edge_bytes(), default_output_bytes);
+fn answer(env: &dyn Env, lines: Vec<String>, note: Option<&str>) -> String {
+    let budget = output::budget(None, env.edge_bytes());
     let mut said = String::new();
     for line in lines {
         if said.len() + line.len() + 1 > budget {

@@ -8,7 +8,7 @@
 //! tools and stop; this run lends it the loop a child's turn runs as
 //! ([`Raise`]).
 
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
 use af_core::clock::SystemClock;
 use af_egress::Egress;
@@ -36,67 +36,6 @@ use crate::ledger::Ledger;
 /// against this depth, the deepest any run may go.
 pub(crate) const CAPS: Caps = Caps { depth: 2, open: 6 };
 
-/// Compaction window and summary bounds on the runner.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct ContextLimits {
-    /// Safe physical window fill ceiling in integer percent (`91..=99`).
-    pub safe_percent: u32,
-    /// Trailing source groups kept uncompacted verbatim.
-    pub retain_recent_groups: usize,
-    /// Maximum output tokens requested for compaction summaries.
-    pub summary_output_tokens: u32,
-    /// Maximum decoded compaction summary bytes (`1..=32_768`).
-    pub summary_max_bytes: usize,
-}
-
-impl ContextLimits {
-    /// Compiled defaults matching `af_context`.
-    pub const DEFAULT: Self = Self {
-        safe_percent: af_context::SAFE_PERCENT,
-        retain_recent_groups: af_context::RETAIN_RECENT_GROUPS,
-        summary_output_tokens: af_context::SUMMARY_OUTPUT_TOKENS,
-        summary_max_bytes: af_context::SUMMARY_BYTES_MAX,
-    };
-}
-
-/// Bounds on the semantic evidence summary call when an action group exceeds
-/// the decision model's input ceiling.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct EvidenceLimits {
-    /// Maximum output tokens for the evidence summary call.
-    pub max_tokens: u32,
-    /// Timeout for the evidence summary model call.
-    pub timeout: Duration,
-}
-
-impl EvidenceLimits {
-    /// Compiled defaults (`2048` tokens, `30s`).
-    pub const DEFAULT: Self = Self {
-        max_tokens: 2_048,
-        timeout: Duration::from_secs(30),
-    };
-}
-
-/// Bounds on `propose_change` candidate snapshotting and validation commands.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct PublicationLimits {
-    /// Maximum `timeout_seconds` admitted for a validation command.
-    pub max_validation_timeout_seconds: u32,
-    /// Timeout for `candidate.py` pre/post-validation tree capture.
-    pub candidate_snapshot_timeout: Duration,
-    /// Maximum retained validation command output bytes.
-    pub validation_output_max_bytes: usize,
-}
-
-impl PublicationLimits {
-    /// Compiled defaults (`600s` validation cap, `60s` snapshot, `32 KiB` output).
-    pub const DEFAULT: Self = Self {
-        max_validation_timeout_seconds: 600,
-        candidate_snapshot_timeout: Duration::from_secs(60),
-        validation_output_max_bytes: 32 * 1024,
-    };
-}
-
 /// What every run's loop holds it to: its built-in tools' bounds, the
 /// sessions it keeps open and how far its children go.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,12 +50,6 @@ pub struct RunLimits {
     /// What every run's guest agent holds to: the sandbox's guest agent is started
     /// with the same, so the tools word their limits by its figures.
     pub sizes: Sizes,
-    /// Context compaction window and summary bounds.
-    pub context: ContextLimits,
-    /// Durable-task evidence summary bounds.
-    pub evidence: EvidenceLimits,
-    /// Durable-task `propose_change` validation and snapshot bounds.
-    pub publication: PublicationLimits,
 }
 
 impl RunLimits {
@@ -126,9 +59,6 @@ impl RunLimits {
         max_sessions: SESSIONS_PER_RUN_MAX,
         caps: CAPS,
         sizes: Sizes::DEFAULT,
-        context: ContextLimits::DEFAULT,
-        evidence: EvidenceLimits::DEFAULT,
-        publication: PublicationLimits::DEFAULT,
     };
 }
 
@@ -193,8 +123,6 @@ pub(crate) struct Shared<'run> {
     /// runs keeps the thread's saved summary readable.
     pub(crate) fixed: String,
     pub(crate) started: Instant,
-    /// Runner-configured loop, context, evidence and publication limits.
-    pub(crate) limits: RunLimits,
     /// Whether any loop of the run has called a tool that runs in the
     /// sandbox: until one has, the workspace is as the run found it.
     pub(crate) touched: std::sync::atomic::AtomicBool,
@@ -207,14 +135,12 @@ pub(crate) fn run_state<'run>(
     run: &AgentRun<'run>,
     memory: Loaded<'run>,
     provider: &Provider,
-    limits: &RunLimits,
-    refresh_margin: Duration,
+    limits: RunLimits,
 ) -> Run<'run> {
     let policy = &run.run.policy;
     Run::new(
         memory,
-        Egress::new(&run.run.run_id, policy, run.mint, &SystemClock)
-            .with_refresh_margin(refresh_margin),
+        Egress::new(&run.run.run_id, policy, run.mint, &SystemClock),
         run.verbs,
     )
     .with_checkouts(checkouts(policy).unwrap_or_default())
@@ -236,7 +162,7 @@ impl<'run> Shared<'run> {
         scrub: &'run Scrub,
         registry: Agents,
         prompt: crate::prompt::Prompt,
-        (state, limits): (&'run Run<'run>, &RunLimits),
+        state: &'run Run<'run>,
     ) -> Self {
         let policy = &run.run.policy;
         let started = Instant::now();
@@ -286,7 +212,6 @@ impl<'run> Shared<'run> {
             task_context: prompt.task_context,
             fixed: prompt.fixed,
             started,
-            limits: *limits,
             touched: std::sync::atomic::AtomicBool::new(false),
         }
     }

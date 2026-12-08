@@ -94,8 +94,6 @@ fn tuning(initrd: PathBuf) -> FirecrackerTuning {
         disk_overcommit: DISK_OVERCOMMIT,
         monitor_overhead_bytes: MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: WRITE_CACHE_BYTES,
-        warm_pool: 0,
-        ..FirecrackerTuning::default()
     }
 }
 

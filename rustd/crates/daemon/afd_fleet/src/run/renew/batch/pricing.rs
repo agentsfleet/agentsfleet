@@ -74,13 +74,8 @@ impl RunService {
                 Some(row.catalogue_version),
             )
             .await?;
-        afd_billing::Accounts::estimate_from(
-            pricing.book(),
-            posture,
-            now,
-            self.runs.limits().billing_rates,
-        )
-        .map_err(|fault| Arc::new(crate::Error::from(fault)))
+        afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
+            .map_err(|fault| Arc::new(crate::Error::from(fault)))
     }
 
     /// The run's pricing, from the price books by catalogue version.

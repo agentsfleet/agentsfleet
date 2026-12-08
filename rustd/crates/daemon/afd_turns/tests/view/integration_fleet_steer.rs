@@ -82,7 +82,6 @@ async fn a_repeated_fleet_steer_is_answered_its_turn_past_a_spent_ceiling() {
 
     let spent = lane.turns().with_budgets(Budgets {
         deployment_backlog: 0,
-        ..Budgets::default()
     });
     let repeated = Steer::new(spent)
         .append_from_fleet(steer(&lane, &event), &Verdict(true))
@@ -106,7 +105,6 @@ async fn a_new_fleet_steer_past_a_spent_ceiling_is_refused_for_capacity() {
     let before = rows(&lane).await;
     let spent = lane.turns().with_budgets(Budgets {
         deployment_backlog: 0,
-        ..Budgets::default()
     });
 
     let refused = Steer::new(spent)

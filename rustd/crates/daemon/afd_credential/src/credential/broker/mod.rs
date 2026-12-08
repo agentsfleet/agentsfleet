@@ -40,7 +40,6 @@
 
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::time::Duration;
 
 use af_core::id::Uuid7;
 use af_fleet_runtime::config::{Recorded, RepositoryBinding};
@@ -49,7 +48,6 @@ use moka::future::Cache;
 use serde::Serialize;
 use serde_json::Value;
 
-pub use self::cache::EXPIRY_SKEW;
 use self::cache::{Cached, PerToken, Refused};
 pub use self::vendors::{Exchanger, Lifetimes, Vendors};
 use crate::credential::outcome::{Minted, Outcome, Retry};
@@ -132,8 +130,6 @@ pub struct Broker {
     connectors: Arc<dyn Connectors>,
     /// What actually performs an exchange.
     vendors: Arc<dyn Exchanger>,
-    /// Pre-expiry refresh safety margin subtracted before serving a cached token.
-    expiry_skew: Duration,
 }
 
 impl Broker {
@@ -157,15 +153,7 @@ impl Broker {
                 .build(),
             connectors,
             vendors,
-            expiry_skew: EXPIRY_SKEW,
         }
-    }
-
-    /// Replaces the pre-expiry safety skew subtracted when caching and serving tokens.
-    #[must_use]
-    pub const fn with_expiry_skew(mut self, skew: Duration) -> Self {
-        self.expiry_skew = skew;
-        self
     }
 
     /// The connector set this broker resolves every handle through.
@@ -193,7 +181,7 @@ impl Broker {
         };
 
         if let Some(cached) = self.cache.get(&key).await {
-            if cached.is_live(ask.now, self.expiry_skew) {
+            if cached.is_live(ask.now) {
                 return Outcome::Ok(Minted {
                     token: cached.token.clone(),
                     expires_at: cached.expires_at,
@@ -206,13 +194,12 @@ impl Broker {
             self.cache.invalidate(&key).await;
         }
 
-        let skew = self.expiry_skew;
         let minted = self
             .cache
             .entry_by_ref(&key)
             .or_try_insert_with(async {
                 match self.vendors.exchange(connector, ask).await {
-                    Outcome::Ok(minted) => Ok(Cached::new(minted, ask.now, skew)),
+                    Outcome::Ok(minted) => Ok(Cached::new(minted, ask.now)),
                     Outcome::ReconnectRequired => Err(Refused::Reconnect),
                     Outcome::MintFailed(retry) => Err(Refused::Failed(retry)),
                     Outcome::UnknownIntegration => Err(Refused::Unknown),

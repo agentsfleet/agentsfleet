@@ -15,7 +15,7 @@ use af_wire::durable_task::{
 
 pub(in crate::durable_task) use record::PublicationPermit;
 
-pub(super) const PREPARATION_TIMEOUT: std::time::Duration = std::time::Duration::from_secs(90);
+pub(super) const PREPARATION_SECONDS: f64 = 90.0;
 
 pub(super) async fn publish(
     tasks: &DurableTasks,

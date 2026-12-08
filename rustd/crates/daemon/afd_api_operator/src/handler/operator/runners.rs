@@ -147,6 +147,5 @@ fn detail_payload(row: &StoredDetail) -> RunnerDetail<'static> {
         selftest_requested_at: row.selftest_requested_at(),
         selftest_completed_at: row.selftest_completed_at(),
         selftest: row.selftest().cloned(),
-        healthy_before_uncordon_seconds: row.healthy_before_uncordon_seconds(),
     }
 }

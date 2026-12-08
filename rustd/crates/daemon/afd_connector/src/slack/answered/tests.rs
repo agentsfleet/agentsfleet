@@ -88,17 +88,17 @@ fn a_marker_another_author_posted_is_not_ours() {
 #[test]
 fn the_check_reads_from_just_before_the_question() {
     assert_eq!(
-        since("1760000000001-0", CLOCK_SKEW_SECONDS).as_deref(),
+        since("1760000000001-0").as_deref(),
         Some("1759999700.000000")
     );
     assert_eq!(CLOCK_SKEW_SECONDS, 300, "the expectation above is the skew");
     assert_eq!(
-        since("120000-3", CLOCK_SKEW_SECONDS).as_deref(),
+        since("120000-3").as_deref(),
         Some("0.000000"),
         "never negative"
     );
     for unreadable in ["T024BE7LD:Ev01:notice", "1760000000001", "-0", "x-0"] {
-        assert_eq!(since(unreadable, CLOCK_SKEW_SECONDS), None, "{unreadable}");
+        assert_eq!(since(unreadable), None, "{unreadable}");
     }
 }
 

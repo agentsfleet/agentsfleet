@@ -26,7 +26,7 @@ use crate::tools::process::saturating_millis;
 use crate::tools::{Context, Handler, Limits, NoArguments, Schema, code};
 
 /// How long a wait lasts when the model names no timeout.
-pub(crate) const WAIT_DEFAULT: Duration = Duration::from_secs(30);
+const WAIT_DEFAULT: Duration = Duration::from_secs(30);
 /// What a `fork_turns` the tool cannot read answers.
 const FORK_TURNS: &str = "fork_turns must be `none`, `all` or a number of turns";
 
@@ -122,7 +122,6 @@ agent_tool! {
 #[derive(Debug, Clone)]
 pub struct WaitAgent {
     agents: Agents,
-    default_wait: Duration,
     max_wait: Duration,
 }
 
@@ -133,16 +132,8 @@ impl WaitAgent {
     pub fn new(agents: &Agents) -> Self {
         Self {
             agents: agents.clone(),
-            default_wait: Limits::DEFAULT.default_wait,
             max_wait: Limits::DEFAULT.max_wait,
         }
-    }
-
-    /// The same tool, waiting `default_wait` when the model names no timeout.
-    #[must_use]
-    pub const fn with_default_wait(mut self, default_wait: Duration) -> Self {
-        self.default_wait = default_wait;
-        self
     }
 
     /// The same tool, waiting at most `max_wait`.
@@ -254,7 +245,7 @@ impl Handler for WaitAgent {
     type Arguments = Wait;
 
     fn schema(&self) -> Schema {
-        let default = saturating_millis(self.default_wait.min(self.max_wait));
+        let default = saturating_millis(WAIT_DEFAULT.min(self.max_wait));
         let most = saturating_millis(self.max_wait);
         Schema::of::<Wait>(Self::DESCRIPTION).with_argument(
             "timeout_ms",
@@ -274,7 +265,7 @@ impl Handler for WaitAgent {
         // here.
         let timeout = arguments
             .timeout_ms
-            .map_or(self.default_wait, Duration::from_millis)
+            .map_or(WAIT_DEFAULT, Duration::from_millis)
             .min(self.max_wait);
         self.order(Action::Wait {
             target: arguments.target,

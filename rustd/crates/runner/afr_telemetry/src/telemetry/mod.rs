@@ -12,14 +12,12 @@ use tracing::Metadata;
 use tracing_subscriber::filter::filter_fn;
 use tracing_subscriber::{Layer as _, Registry};
 
-use crate::budget::{Limits, Monotonic, RunSampler, Seconds};
+use crate::budget::{Limits, MAX_RUN_SPANS, Monotonic, RunSampler, Seconds};
 use crate::endpoint::Endpoint;
 use crate::error::Result;
 use crate::families::{self, Families};
 use crate::record;
 
-#[cfg(test)]
-mod close_tests;
 #[cfg(test)]
 mod tests;
 
@@ -49,7 +47,7 @@ pub struct Telemetry {
     exports: Exports,
     /// The encoding on the wire, in the knob's spelling.
     protocol: &'static str,
-    /// How long [`Telemetry::close`] waits to flush buffered telemetry before exiting.
+    /// How long [`Telemetry::close`] waits: one export's allowance.
     close_within: Duration,
     /// Whether this pipeline's families are the process recorder.
     recording: bool,
@@ -71,14 +69,19 @@ impl Telemetry {
     /// A census the instrument layer refuses, or a transport that will not
     /// build from the accepted endpoint.
     pub fn install(endpoint: &Endpoint) -> Result<Self> {
-        Self::install_capped(endpoint, Limits::default())
+        Self::install_capped(endpoint, MAX_RUN_SPANS)
     }
 
-    /// [`Self::install`], holding exported spans to `limits` (per run and per second).
+    /// [`Self::install`], one run exporting at most `max_run_spans` spans,
+    /// its root included.
     ///
     /// # Errors
     /// As [`Self::install`].
-    pub fn install_capped(endpoint: &Endpoint, limits: Limits) -> Result<Self> {
+    pub fn install_capped(endpoint: &Endpoint, max_run_spans: u32) -> Result<Self> {
+        let limits = Limits {
+            per_run: max_run_spans,
+            ..Limits::default()
+        };
         Self::install_on(endpoint, Monotonic::start(), limits)
     }
 
@@ -104,7 +107,7 @@ impl Telemetry {
         Ok(Self {
             exports,
             protocol: config.encoding().as_str(),
-            close_within: Duration::from_secs(config.pipeline().shutdown_flush_timeout_seconds),
+            close_within: config.timeout(),
             recording,
         })
     }
@@ -163,7 +166,7 @@ impl Telemetry {
     }
 
     /// Delivers what the pipelines hold and stops them, for a runner that is
-    /// exiting, waiting no longer than `shutdown_flush_timeout_seconds`.
+    /// exiting, waiting no longer than one export's allowance.
     ///
     /// One round of exports on the way out: the shutdown delivers, and the
     /// providers' own `Drop` then finds nothing to do.

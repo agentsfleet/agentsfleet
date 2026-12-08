@@ -29,7 +29,7 @@ pub const CAP_LARGE_TOKENS: u32 = 1_000_000;
 /// The cap at or below which the small tier applies, by default.
 pub const CAP_SMALL_TOKENS: u32 = 200_000;
 
-/// The deployment's context settings: `[context]` in the daemon's file.
+/// The deployment's tool-window tiers: `[context]` in the daemon's file.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ToolWindows {
     /// A model with a window at or below this uses the small tool window.
@@ -42,10 +42,6 @@ pub struct ToolWindows {
     pub default: u32,
     /// Recent tool calls kept for a large model.
     pub large: u32,
-    /// How many turns between memory checkpoints.
-    pub memory_checkpoint_every: u32,
-    /// Context fill percentage at which a stage compacts (1..=95).
-    pub stage_chunk_threshold_percent: u8,
 }
 
 impl Default for ToolWindows {
@@ -56,17 +52,12 @@ impl Default for ToolWindows {
             small: TOOL_WINDOW_SMALL,
             default: DEFAULT_TOOL_WINDOW,
             large: TOOL_WINDOW_LARGE,
-            memory_checkpoint_every: DEFAULT_MEMORY_CHECKPOINT_EVERY,
-            stage_chunk_threshold_percent: DEFAULT_STAGE_CHUNK_THRESHOLD_PERCENT,
         }
     }
 }
 
 /// How often a run checkpoints its memory when it does not say.
 pub const DEFAULT_MEMORY_CHECKPOINT_EVERY: u32 = 5;
-
-/// The fill percentage at which a stage chunks when the deployment does not say.
-pub const DEFAULT_STAGE_CHUNK_THRESHOLD_PERCENT: u8 = 90;
 
 /// The fill fraction at which a stage chunks when the fleet does not say.
 pub const DEFAULT_STAGE_CHUNK_THRESHOLD: f32 = 0.90;
@@ -90,8 +81,8 @@ pub struct Overlay<'a> {
 pub fn resolve(overlay: Overlay<'_>) -> ContextBudget<'_> {
     ContextBudget {
         tool_window: overlay.windows.for_cap(overlay.cap_tokens),
-        memory_checkpoint_every: overlay.windows.memory_checkpoint_every,
-        stage_chunk_threshold: f32::from(overlay.windows.stage_chunk_threshold_percent) / 100.0,
+        memory_checkpoint_every: DEFAULT_MEMORY_CHECKPOINT_EVERY,
+        stage_chunk_threshold: DEFAULT_STAGE_CHUNK_THRESHOLD,
         model: overlay.model.into(),
         context_cap_tokens: overlay.cap_tokens,
     }
@@ -188,7 +179,6 @@ mod tests {
             small: 3,
             default: 4,
             large: 5,
-            ..super::ToolWindows::default()
         };
         for (cap, window) in [(0, 4), (100, 3), (101, 4), (999, 4), (1_000, 5)] {
             let budget = resolve(Overlay {

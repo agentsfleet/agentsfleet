@@ -112,21 +112,9 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         ttl: Duration,
         ceiling: Duration,
     ) -> Self {
-        Self::with_policy(source, clock, ttl, ceiling, MAX_CACHED_SUBJECTS)
-    }
-
-    /// Builds a resolver with explicit freshness windows and subject cache capacity.
-    #[must_use]
-    pub fn with_policy(
-        source: S,
-        clock: Arc<dyn Clock>,
-        ttl: Duration,
-        ceiling: Duration,
-        max_capacity: u64,
-    ) -> Self {
         let cache = || {
             moka::future::Cache::builder()
-                .max_capacity(max_capacity)
+                .max_capacity(MAX_CACHED_SUBJECTS)
                 .time_to_live(ceiling)
                 .build()
         };

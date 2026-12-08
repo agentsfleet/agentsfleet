@@ -39,8 +39,6 @@ pub struct Creations {
     pub(crate) tuning: FleetTuning,
     /// The deployment's list page (`[api]`): what a model list serves.
     pub(crate) list_page: af_validate::Ceiling,
-    /// Per-second active runtime billing rate advertised on model choices.
-    pub(crate) run_nanos_per_sec: i64,
 }
 
 impl Creations {
@@ -56,15 +54,7 @@ impl Creations {
             turns,
             tuning: FleetTuning::default(),
             list_page: af_core::paging::CEILING,
-            run_nanos_per_sec: afd_credential::catalogue::DEFAULT_RUN_NANOS_PER_SEC,
         }
-    }
-
-    /// Replaces the runtime rate advertised in workspace model choices.
-    #[must_use]
-    pub const fn with_run_nanos_per_sec(mut self, run_nanos_per_sec: i64) -> Self {
-        self.run_nanos_per_sec = run_nanos_per_sec;
-        self
     }
 
     /// Serves model lists under the deployment's list page.

@@ -29,19 +29,6 @@ impl Client {
     /// The last attempt's failure once `deadline` passes, or at once for a
     /// failure that waiting cannot fix, such as a refused permission.
     pub async fn connect_within(socket: &Path, deadline: Duration, sizes: Sizes) -> Result<Self> {
-        Self::connect_within_timeout(socket, deadline, CALL_DEADLINE, sizes).await
-    }
-
-    /// As [`Self::connect_within`], applying `call_timeout` to every guest RPC.
-    ///
-    /// # Errors
-    /// As [`Self::connect_within`].
-    pub async fn connect_within_timeout(
-        socket: &Path,
-        deadline: Duration,
-        call_timeout: Duration,
-        sizes: Sizes,
-    ) -> Result<Self> {
         let attempts = deadline
             .as_millis()
             .div_euclid(CONNECT_RETRY_DELAY.as_millis());
@@ -52,7 +39,7 @@ impl Client {
             .retry(policy)
             .when(not_listening_yet)
             .await?;
-        Ok(Self::over(stream, call_timeout, sizes))
+        Ok(Self::over(stream, CALL_DEADLINE, sizes))
     }
 
     /// A client over `stream`, already connected to a guest agent: the engine's
@@ -63,22 +50,10 @@ impl Client {
     /// # Errors
     /// The stream cannot be made non-blocking or join the runtime.
     pub fn connected(stream: std::os::unix::net::UnixStream, sizes: Sizes) -> Result<Self> {
-        Self::connected_with_timeout(stream, CALL_DEADLINE, sizes)
-    }
-
-    /// As [`Self::connected`], applying `call_timeout` to every guest RPC.
-    ///
-    /// # Errors
-    /// As [`Self::connected`].
-    pub fn connected_with_timeout(
-        stream: std::os::unix::net::UnixStream,
-        call_timeout: Duration,
-        sizes: Sizes,
-    ) -> Result<Self> {
         stream.set_nonblocking(true)?;
         Ok(Self::over(
             UnixStream::from_std(stream)?,
-            call_timeout,
+            CALL_DEADLINE,
             sizes,
         ))
     }
@@ -90,23 +65,11 @@ impl Client {
     /// # Errors
     /// The first dial fails.
     pub async fn dial(route: impl AgentRoute + 'static, sizes: Sizes) -> Result<Self> {
-        Self::dial_with_timeout(route, CALL_DEADLINE, sizes).await
-    }
-
-    /// As [`Self::dial`], applying `call_timeout` to every guest RPC.
-    ///
-    /// # Errors
-    /// As [`Self::dial`].
-    pub async fn dial_with_timeout(
-        route: impl AgentRoute + 'static,
-        call_timeout: Duration,
-        sizes: Sizes,
-    ) -> Result<Self> {
         let stream = route.dial().await?;
         Ok(Self::linked(
             stream,
             Some(Box::new(route)),
-            call_timeout,
+            CALL_DEADLINE,
             sizes,
         ))
     }

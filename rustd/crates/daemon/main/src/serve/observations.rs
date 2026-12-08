@@ -9,16 +9,16 @@ struct Snapshot {
     schedules: Option<[u64; 7]>,
 }
 
-pub(super) async fn refresh(database: &Db, max_models: u32) {
-    let snapshot = sample(database, max_models).await;
+pub(super) async fn refresh(database: &Db) {
+    let snapshot = sample(database).await;
     models::catalogue(snapshot.catalogue);
     scheduler::counts(snapshot.schedules);
 }
 
-async fn sample(database: &Db, max_models: u32) -> Snapshot {
+async fn sample(database: &Db) -> Snapshot {
     let catalogue = Models::new(database.clone(), Entropy::new());
     let catalogue = catalogue
-        .bounded(max_models)
+        .bounded(models::MAX_MODELS)
         .await
         .ok()
         .map(|(rows, clipped)| (rows.into_iter().filter_map(model_info).collect(), clipped));
@@ -124,7 +124,7 @@ mod integration_sampling {
             .await
             .expect("owned model");
         drop(connection);
-        let snapshot = sample(&db, models::MAX_MODELS).await;
+        let snapshot = sample(&db).await;
         let (models, clipped) = snapshot.catalogue.expect("successful catalogue snapshot");
         assert!(!clipped);
         let row = models
@@ -134,17 +134,17 @@ mod integration_sampling {
         assert_eq!(row.context_tokens, 128_000);
         assert_eq!(row.output_tokens, Some(1024));
         assert!(snapshot.schedules.is_some());
-        refresh(&db, models::MAX_MODELS).await;
+        refresh(&db).await;
         let mut connection = db.acquire().await.expect("cleanup connection");
         ModelSeed::remove(&mut *connection, &id)
             .await
             .expect("owned cleanup");
         drop(connection);
         db.close().await;
-        let failed = sample(&db, models::MAX_MODELS).await;
+        let failed = sample(&db).await;
         assert!(failed.catalogue.is_none());
         assert!(failed.schedules.is_none());
-        refresh(&db, models::MAX_MODELS).await;
+        refresh(&db).await;
         drop(db);
         lane.cleanup().await;
     }

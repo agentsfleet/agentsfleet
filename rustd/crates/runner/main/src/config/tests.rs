@@ -204,21 +204,18 @@ fn test_the_firecracker_section_overcommits_four_to_one_with_a_pool_of_four() ->
     assert_eq!(chosen.warm_pool, 1);
     assert_eq!(chosen.firecracker.monitor_overhead_bytes, 96 * MIB);
     assert_eq!(chosen.firecracker.write_cache_bytes, 128 * MIB);
-    let cold = profile("[firecracker]\nwarm_pool = 0\n")?;
-    assert_eq!(cold.warm_pool, 0);
-    assert_eq!(cold.firecracker.warm_pool, 0);
-    // A first jail user of 0 would run a monitor as root; warm_pool past MAX_WORKERS is refused.
-    for invalid in [
+    // A first jail user of 0 would run a monitor as root.
+    for zero in [
         "memory_overcommit = 0",
         "disk_overcommit = 0",
-        "warm_pool = 65",
+        "warm_pool = 0",
         "first_jail_id = 0",
         "monitor_overhead_mib = 0",
         "write_cache_mib = 0",
     ] {
         assert!(
-            profile(&format!("[firecracker]\n{invalid}\n")).is_err(),
-            "{invalid}"
+            profile(&format!("[firecracker]\n{zero}\n")).is_err(),
+            "{zero}"
         );
     }
     Ok(())

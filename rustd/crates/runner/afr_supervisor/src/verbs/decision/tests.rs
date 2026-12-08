@@ -125,13 +125,7 @@ async fn assert_status((status, header, expected, retry): StatusCase) -> TestRes
             retry_delay: expected
         }
     );
-    assert_eq!(
-        retry_delay(
-            &DecisionReceipt::Unknown { cause },
-            crate::config::DECISION_RETRY_BACKOFF,
-        ),
-        retry
-    );
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), retry);
     server.finish().await?;
     Ok(())
 }
@@ -153,13 +147,7 @@ async fn an_unusable_success_reply_is_unknown_and_never_qualifies_for_a_status_r
     assert!(!failure.decision_not_sent());
     let cause = unavailable(&failure);
     assert_eq!(cause, DecisionUnavailableCause::Transport);
-    assert_eq!(
-        retry_delay(
-            &DecisionReceipt::Unknown { cause },
-            crate::config::DECISION_RETRY_BACKOFF,
-        ),
-        None
-    );
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), None);
     server.finish().await?;
     Ok(())
 }
@@ -170,11 +158,5 @@ fn a_provider_delay_past_the_budget_buys_no_retry() {
         status: 429,
         retry_delay: DecisionRetryDelay::TooLong,
     };
-    assert_eq!(
-        retry_delay(
-            &DecisionReceipt::Unknown { cause },
-            crate::config::DECISION_RETRY_BACKOFF,
-        ),
-        None
-    );
+    assert_eq!(retry_delay(&DecisionReceipt::Unknown { cause }), None);
 }

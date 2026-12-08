@@ -22,7 +22,7 @@ async fn a_wake_with_nothing_pending_asks_no_connection_to_assign() -> TestResul
         let stop = stop.clone();
         let probes = Arc::clone(&probes);
         async move {
-            notifications(&registry, &wake, 8, EXTRA_PAGES_PER_HOST, stop, |_| {
+            notifications(&registry, &wake, 8, stop, |_| {
                 probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 async { Ok(Probe::Nothing) }
             })
@@ -61,14 +61,9 @@ async fn a_failed_probe_still_runs_the_pass() -> TestResult {
         let wake = wake.clone();
         let stop = stop.clone();
         async move {
-            notifications(
-                &registry,
-                &wake,
-                8,
-                EXTRA_PAGES_PER_HOST,
-                stop,
-                async |_| Err(crate::Error::from(sqlx::Error::RowNotFound)),
-            )
+            notifications(&registry, &wake, 8, stop, async |_| {
+                Err(crate::Error::from(sqlx::Error::RowNotFound))
+            })
             .await;
         }
     });
@@ -220,7 +215,7 @@ fn recording_scheduler(
         let stop = stop.clone();
         let asked = Arc::clone(&asked);
         async move {
-            notifications(&registry, &wake, 8, EXTRA_PAGES_PER_HOST, stop, |runners| {
+            notifications(&registry, &wake, 8, stop, |runners| {
                 asked.lock().push(runners);
                 let named = named.clone();
                 async move { Ok(Probe::Waiting(HashSet::from([named]))) }
@@ -243,7 +238,7 @@ fn idle_scheduler(
         let wake = wake.clone();
         let stop = stop.clone();
         async move {
-            notifications(&registry, &wake, 8, EXTRA_PAGES_PER_HOST, stop, |_| {
+            notifications(&registry, &wake, 8, stop, |_| {
                 probes.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 let idle = idle.clone();
                 async move { Ok(Probe::Waiting(idle)) }
@@ -288,17 +283,7 @@ async fn a_lost_assignment_answer_leaves_the_next_wake_scheduled() -> TestResult
         let registry = Arc::clone(&registry);
         let wake = wake.clone();
         let stop = stop.clone();
-        async move {
-            notifications(
-                &registry,
-                &wake,
-                8,
-                EXTRA_PAGES_PER_HOST,
-                stop,
-                async |_| Ok(everyone()),
-            )
-            .await;
-        }
+        async move { notifications(&registry, &wake, 8, stop, async |_| Ok(everyone())).await }
     });
     tokio::task::yield_now().await;
     wake.ring(connection.handle.runner.clone());

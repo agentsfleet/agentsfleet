@@ -67,12 +67,7 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
     } = parts;
     let upstream = platform::qstash(database, kek, admin, schedule);
     let notices = turns.notices();
-    let schedules = config::schedule_plane(
-        database,
-        Arc::clone(&upstream),
-        turns,
-        tuning.qstash_sync_fence,
-    );
+    let schedules = config::schedule_plane(database, Arc::clone(&upstream), turns);
     let interjector = platform::interjector(
         database,
         kek,

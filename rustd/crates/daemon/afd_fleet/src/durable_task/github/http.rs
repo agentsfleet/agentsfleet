@@ -6,34 +6,12 @@ use futures_util::StreamExt as _;
 use reqwest::{Method, StatusCode};
 use serde::{Serialize, de::DeserializeOwned};
 
-/// Timeout, cooldown, and response size bounds for durable-task GitHub API calls.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct GithubHttpLimits {
-    /// Per-request timeout for GitHub REST calls.
-    pub api_timeout: std::time::Duration,
-    /// Fallback cooldown when GitHub returns 429/403 rate-limit without reset headers.
-    pub rate_limit_fallback_cooldown: std::time::Duration,
-    /// Maximum GitHub REST response body bytes streamed into memory.
-    pub max_response_bytes: usize,
-}
-
-impl Default for GithubHttpLimits {
-    fn default() -> Self {
-        Self {
-            api_timeout: std::time::Duration::from_secs(10),
-            rate_limit_fallback_cooldown: std::time::Duration::from_secs(300),
-            max_response_bytes: 2 * 1024 * 1024,
-        }
-    }
-}
-
 pub(in crate::durable_task) struct Session<'a> {
     client: &'a reqwest::Client,
     credential: Minted,
     pub(super) installation_id: u64,
     read_only: bool,
     deadline: jiff::Timestamp,
-    limits: GithubHttpLimits,
 }
 
 /// A read session's credential, kept past the report that minted it so the
@@ -55,12 +33,8 @@ impl<'a> Session<'a> {
     }
 
     /// A read session over `client` again, from a kept credential.
-    pub(super) fn resumed(
-        client: &'a reqwest::Client,
-        reader: Reader,
-        limits: GithubHttpLimits,
-    ) -> Self {
-        Self::new(client, reader.credential, reader.installation_id, true).with_limits(limits)
+    pub(super) fn resumed(client: &'a reqwest::Client, reader: Reader) -> Self {
+        Self::new(client, reader.credential, reader.installation_id, true)
     }
 
     pub(super) const fn new(
@@ -76,17 +50,7 @@ impl<'a> Session<'a> {
             installation_id,
             read_only,
             deadline,
-            limits: GithubHttpLimits {
-                api_timeout: std::time::Duration::from_secs(10),
-                rate_limit_fallback_cooldown: std::time::Duration::from_secs(300),
-                max_response_bytes: 2 * 1024 * 1024,
-            },
         }
-    }
-
-    pub(super) const fn with_limits(mut self, limits: GithubHttpLimits) -> Self {
-        self.limits = limits;
-        self
     }
 
     pub(in crate::durable_task) fn with_deadline(mut self, deadline: jiff::Timestamp) -> Self {
@@ -152,7 +116,7 @@ impl<'a> Session<'a> {
                 .body(serde_json::to_vec(body).map_err(af_core::json::Unreadable::from)?);
         }
         let remaining = af_core::clock::elapsed(af_core::clock::now(), self.deadline)
-            .min(self.limits.api_timeout);
+            .min(std::time::Duration::from_secs(10));
         if remaining.is_zero() {
             return Err(DurableTaskRefusal::StaleState.into());
         }
@@ -189,7 +153,7 @@ impl<'a> Session<'a> {
                     .max()
                     .filter(|until| *until > now)
                     .unwrap_or_else(|| {
-                        af_core::clock::after(now, self.limits.rate_limit_fallback_cooldown)
+                        af_core::clock::after(now, std::time::Duration::from_secs(300))
                     });
                 return Err(ErrorKind::DurableTaskRemoteCooldown {
                     status: status.as_u16(),
@@ -206,7 +170,7 @@ impl<'a> Session<'a> {
         let mut bytes = Vec::new();
         while let Some(chunk) = stream.next().await {
             let chunk = chunk?;
-            if bytes.len().saturating_add(chunk.len()) > self.limits.max_response_bytes {
+            if bytes.len().saturating_add(chunk.len()) > 2 * 1024 * 1024 {
                 return Err(DurableTaskRefusal::InvalidTarget.into());
             }
             bytes.extend_from_slice(&chunk);

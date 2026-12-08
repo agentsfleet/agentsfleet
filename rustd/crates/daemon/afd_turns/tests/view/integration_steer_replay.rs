@@ -72,7 +72,6 @@ async fn test_operation_ids_are_scoped_to_the_fleet() {
 fn spent(lane: &TurnsLane) -> Steer {
     Steer::new(lane.turns().with_budgets(Budgets {
         deployment_backlog: 0,
-        ..Budgets::default()
     }))
 }
 

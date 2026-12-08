@@ -50,25 +50,12 @@ enum Outcome {
 }
 
 /// Recent UDP failure delays another attempt; a healthy carrier is never interrupted.
-#[derive(Debug)]
+#[derive(Debug, Default)]
 pub(crate) struct Preference {
     retry_http3_after: Option<Instant>,
-    http3_skip: Duration,
-}
-
-impl Default for Preference {
-    fn default() -> Self {
-        Self::new(HTTP3_SKIP)
-    }
 }
 
 impl Preference {
-    pub(crate) const fn new(http3_skip: Duration) -> Self {
-        Self {
-            retry_http3_after: None,
-            http3_skip,
-        }
-    }
     pub(crate) async fn connect(
         &mut self,
         config: &crate::config::StreamConfig,
@@ -114,7 +101,7 @@ impl Preference {
             Outcome::Failed => false,
         };
         if udp_suspect {
-            self.retry_http3_after = Some(now + self.http3_skip);
+            self.retry_http3_after = Some(now + HTTP3_SKIP);
         }
     }
 }
@@ -123,16 +110,14 @@ impl Preference {
 pub(crate) struct Recovery {
     builder: backon::ExponentialBuilder,
     pauses: backon::ExponentialBackoff,
-    max_delay: Duration,
 }
 
 impl Recovery {
-    pub(crate) fn new(builder: backon::ExponentialBuilder, max_delay: Duration) -> Self {
+    pub(crate) fn new(builder: backon::ExponentialBuilder) -> Self {
         let builder = builder.without_max_times();
         Self {
             builder,
             pauses: builder.build(),
-            max_delay,
         }
     }
 
@@ -146,7 +131,7 @@ impl Recovery {
         // Backon's jitter is added after its maximum-delay clamp.
         self.pauses
             .next()
-            .map(|pause| pause.min(self.max_delay))
+            .map(|pause| pause.min(Duration::from_secs(30)))
             .ok_or_else(|| crate::error::ErrorKind::StreamProtocol.into())
     }
 }

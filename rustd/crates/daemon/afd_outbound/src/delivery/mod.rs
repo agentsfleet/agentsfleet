@@ -27,9 +27,7 @@ use crate::error::Result;
 mod outcome;
 pub(crate) mod sql;
 
-pub use self::outcome::{
-    AbandonReason, abandon, count_attempt, count_attempt_with_ttl, stamp_delivered,
-};
+pub use self::outcome::{AbandonReason, abandon, count_attempt, stamp_delivered};
 
 /// How long a claim holds without renewal.
 ///
@@ -161,23 +159,10 @@ pub async fn owe(
 /// # Errors
 /// Reports a database that would not answer.
 pub async fn claim(database: &Db, limit: i64, token: &Uuid7) -> Result<Vec<Claimed>> {
-    claim_with_ttl(database, limit, token, CLAIM_TTL).await
-}
-
-/// [`claim`], holding each claimed lane head for `claim_ttl`.
-///
-/// # Errors
-/// Reports a database that would not answer.
-pub async fn claim_with_ttl(
-    database: &Db,
-    limit: i64,
-    token: &Uuid7,
-    claim_ttl: Duration,
-) -> Result<Vec<Claimed>> {
     let mut transaction = sqlx::Transaction::begin(database.acquire().await?, None)
         .await
         .map_err(crate::error::query(CONTEXT_CLAIM))?;
-    let claimed = claim_in_with_ttl(&mut transaction, limit, token, claim_ttl).await?;
+    let claimed = claim_in(&mut transaction, limit, token).await?;
     transaction
         .commit()
         .await
@@ -205,19 +190,6 @@ pub async fn claim_in(
     limit: i64,
     token: &Uuid7,
 ) -> Result<Vec<Claimed>> {
-    claim_in_with_ttl(transaction, limit, token, CLAIM_TTL).await
-}
-
-/// [`claim_in`], holding each claimed lane head for `claim_ttl`.
-///
-/// # Errors
-/// Reports a database that would not answer.
-pub async fn claim_in_with_ttl(
-    transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    limit: i64,
-    token: &Uuid7,
-    claim_ttl: Duration,
-) -> Result<Vec<Claimed>> {
     let lanes: Vec<(String, Uuid7)> = sqlx::query_as(sql::LOCK_LANES)
         .bind(limit)
         .fetch_all(&mut **transaction)
@@ -230,7 +202,7 @@ pub async fn claim_in_with_ttl(
     let rows = sqlx::query_as::<_, ClaimedRow>(sql::CLAIM_HEADS)
         .bind(limit)
         .bind(token)
-        .bind(claim_ttl)
+        .bind(CLAIM_TTL)
         .bind(&providers)
         .bind(&workspaces)
         .fetch_all(&mut **transaction)
@@ -281,15 +253,7 @@ pub async fn next_lapse(
 /// # Errors
 /// Reports a database that would not answer.
 pub async fn renew(database: &Db, job: &Claimed) -> Result<bool> {
-    renew_with_ttl(database, job, CLAIM_TTL).await
-}
-
-/// Extends `job`'s claim by `claim_ttl`; `false` when it lapsed.
-///
-/// # Errors
-/// Reports a database that would not answer.
-pub async fn renew_with_ttl(database: &Db, job: &Claimed, claim_ttl: Duration) -> Result<bool> {
-    hold(database, sql::RENEW_CLAIM, job, claim_ttl).await
+    hold(database, sql::RENEW_CLAIM, job, CLAIM_TTL).await
 }
 
 /// Gives `job`'s claim back, claimable at once; `false` when it had lapsed.

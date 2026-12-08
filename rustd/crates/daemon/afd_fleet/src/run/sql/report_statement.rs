@@ -39,8 +39,6 @@ pub(crate) struct ReportStatement<'a> {
     pub(crate) provider: &'a str,
     pub(crate) model: &'a str,
     pub(crate) catalogue_version: Option<i64>,
-    /// Per-second active runtime billing rate, in nanos.
-    pub(crate) run_nanos_per_sec: i64,
     /// The runner's request lines, priced, and the id each is written under.
     pub(crate) lines: &'a [RatedLine],
     pub(crate) line_ids: &'a [Uuid7],
@@ -78,7 +76,7 @@ impl<'a> ReportStatement<'a> {
             .bind(crate::run::sql::RUN_STATUS_ACTIVE)
             .bind(settled_status(self.stopped))
             .bind(af_wire::usage::LineKind::Model.as_str())
-            .bind(self.run_nanos_per_sec)
+            .bind(afd_billing::RUN_NANOS_PER_SEC)
             .bind(self.runtime_price.as_ref())
             .bind(self.posture)
             .bind(self.provider)

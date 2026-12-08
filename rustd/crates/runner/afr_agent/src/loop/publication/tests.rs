@@ -13,25 +13,6 @@ fn candidate_preserves_immutable_modes_and_refuses_unsupported_changes() -> std:
     Ok(())
 }
 
-#[test]
-fn invalid_refuses_timeout_above_configured_limit() {
-    let arguments = serde_json::json!({
-        "validation": ["echo", "ok"],
-        "timeout_seconds": 120
-    });
-    assert!(matches!(
-        super::invalid(&arguments, 120),
-        Ok(ref parsed) if parsed.timeout_seconds == 120
-    ));
-    let refused = super::invalid(&arguments, 60)
-        .err()
-        .unwrap_or_else(|| unreachable!("timeout past configured ceiling must be refused"));
-    assert_eq!(
-        refused.error_code,
-        Some(afr_tools::ToolErrorCode::InvalidArguments.into())
-    );
-}
-
 /// Dimension 8.3: capturing a second edit against the first capture's
 /// `tested_tree` lists only the second change while the new tree holds both.
 #[test]

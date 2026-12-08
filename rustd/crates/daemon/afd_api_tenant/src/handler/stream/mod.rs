@@ -91,9 +91,8 @@ const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
     description = concat!(
         "Streams fleet activity using Server-Sent Events (SSE). Each message has `id`, ",
         "`event`, and JSON `data`; `event` matches `data.kind`.\n\n",
-        "The first message is `hello`, with `fleet_ids` containing this fleet, empty ",
-        "`counters`, and `keep_alive_ms` naming the server's heartbeat cadence in ",
-        "milliseconds. It confirms subscription readiness. No `hello` means the live ",
+        "The first message is `hello`, with `fleet_ids` containing this fleet and empty ",
+        "`counters`. It confirms subscription readiness. No `hello` means the live ",
         "subscription is unavailable.\n\n",
         "Activity includes:\n",
         "- `durable_task_changed`: committed `durable_task_id` and `resource_version`. Read the task ",
@@ -126,8 +125,8 @@ const DETAIL_FLEET_NOT_FOUND: &str = "Fleet not found";
         "`catching_up` reports missed messages through `dropped`; zero means the count is ",
         "unknown. Reload saved turns after this signal. Identifiers restart at zero per ",
         "connection; `Last-Event-ID` is ignored. `hello` and `catching_up` use zero ",
-        "without advancing activity identifiers. Heartbeats arrive after `keep_alive_ms` ",
-        "idle milliseconds (15 seconds by default), with `kind: heartbeat` and no identifier.\n\n",
+        "without advancing activity identifiers. Heartbeats arrive after 15 idle seconds, ",
+        "with `kind: heartbeat` and no identifier.\n\n",
         "Access is checked again when the account's members change. `access_revoked` sends ",
         access_revoked_data!(),
         "recover as after a disconnect. At capacity, 503 `UZ-API-002` ",
@@ -165,10 +164,9 @@ pub(crate) async fn fleet<D: TenantPlane>(
         .map_err(Refusal::at(EVENT_FLEET_STREAM))?
         .ok_or_else(|| Refusal::coded(error_code::AGENTSFLEET_NOT_FOUND, DETAIL_FLEET_NOT_FOUND))?;
 
-    let keep_alive = services.live().keep_alive();
     let tail = services.live().tail_of(&fleet).await;
     let frames = guard::guarded(tail, Arc::clone(&services), principal, owned).await;
-    Ok(serve(frames, slot, keep_alive))
+    Ok(serve(frames, slot))
 }
 
 /// `GET /v1/workspaces/{workspace_id}/turns/stream`.
@@ -180,8 +178,7 @@ pub(crate) async fn fleet<D: TenantPlane>(
     summary = "Stream live activity for a whole workspace",
     description = concat!(
         "Streams activity for every fleet you can read using one Server-Sent Events (SSE) ",
-        "connection. The first `hello` contains `kind: hello`, readable `fleet_ids`, ",
-        "`counters`, and `keep_alive_ms`. ",
+        "connection. The first `hello` contains `kind: hello` and readable `fleet_ids`. ",
         "Activity uses the fleet stream's frame kinds, with `fleet_id` added to each ",
         "payload. Fleets join or leave the stream as access changes.\n\n",
         "`catching_up` contains `kind: catching_up` and `dropped`, the number missed ",
@@ -190,7 +187,7 @@ pub(crate) async fn fleet<D: TenantPlane>(
         "history to recover the gap.\n\n",
         "Identifiers restart at zero per connection; `Last-Event-ID` is ignored. `hello` ",
         "and `catching_up` use zero without advancing activity identifiers. Heartbeats ",
-        "arrive after `keep_alive_ms` idle milliseconds (15 seconds by default), with `kind: heartbeat` and no identifier.\n\n",
+        "arrive after 15 idle seconds, with `kind: heartbeat` and no identifier.\n\n",
         "Access and the fleet set are checked again when the account's members or the ",
         "workspace's fleets change. `access_revoked` sends ",
         access_revoked_data!(),
@@ -225,9 +222,8 @@ pub(crate) async fn workspace<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_WORKSPACE_STREAM))?;
 
-    let keep_alive = services.live().keep_alive();
     let frames = wall::frames(services, owned, principal, &fleets).await;
-    Ok(serve(frames, slot, keep_alive))
+    Ok(serve(frames, slot))
 }
 
 /// A slot for one stream, or the refusal a full instance answers.

@@ -179,7 +179,6 @@ async fn configured_ceiling_and_fanout_reach_the_ledger() {
     )
     .with_budgets(Budgets {
         deployment_backlog: 7,
-        ..Budgets::default()
     })
     .with_notice_fanout(3);
     assert_eq!(turns.budgets.deployment_backlog, 7);

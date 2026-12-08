@@ -76,7 +76,7 @@ pub struct Worker<S> {
     wake: Subscription,
     posters: Posters<S>,
     entropy: Entropy,
-    limits: crate::lanes::Limits,
+    renew: Duration,
     retries: crate::retry::RetryPolicy,
 }
 
@@ -84,13 +84,18 @@ impl<S: Deliver + 'static> Worker<S> {
     /// A worker claiming from `database`, pinged on `wake`: the subscription to
     /// [`afd_bus::Subject::DeliveryWake`] its daemon opened at boot.
     #[must_use]
-    pub fn new(database: Db, wake: Subscription, posters: Posters<S>, entropy: Entropy) -> Self {
+    pub const fn new(
+        database: Db,
+        wake: Subscription,
+        posters: Posters<S>,
+        entropy: Entropy,
+    ) -> Self {
         Self {
             database,
             wake,
             posters,
             entropy,
-            limits: crate::lanes::Limits::default(),
+            renew: delivery::CLAIM_RENEW,
             retries: crate::retry::RetryPolicy::DEFAULT,
         }
     }
@@ -102,21 +107,12 @@ impl<S: Deliver + 'static> Worker<S> {
         self
     }
 
-    /// Applies checked concurrency, lane depth, and claim lease settings.
-    #[must_use]
-    pub fn with_limits(mut self, mut limits: crate::lanes::Limits) -> Self {
-        limits.claim_renew = limits.effective_renew();
-        self.limits = limits;
-        self
-    }
-
     /// Replaces how often a delivery renews its claim, capped at
-    /// one third of the configured claim lease so a claim cannot lapse between
-    /// renewals.
+    /// [`delivery::CLAIM_RENEW_MAX`] so a configured interval cannot let a
+    /// claim lapse between two renewals.
     #[must_use]
     pub fn with_claim_renew(mut self, renew: Duration) -> Self {
-        self.limits.claim_renew = renew;
-        self.limits.claim_renew = self.limits.effective_renew();
+        self.renew = renew.min(delivery::CLAIM_RENEW_MAX);
         self
     }
 
@@ -127,12 +123,11 @@ impl<S: Deliver + 'static> Worker<S> {
             wake,
             posters,
             entropy,
-            limits,
+            renew,
             retries,
         } = self;
         let mut wake = Some(wake);
-        let claim_ttl = limits.claim_ttl;
-        let lanes = Lanes::configured(posters, database.clone(), token.clone(), limits, retries);
+        let lanes = Lanes::configured(posters, database.clone(), token.clone(), renew, retries);
         let mut lapse: Option<tokio::time::Instant> = None;
         let mut via = Via::Scan;
         while !token.is_cancelled() {
@@ -140,7 +135,7 @@ impl<S: Deliver + 'static> Worker<S> {
             let room = lanes.room();
             if room > 0 {
                 let claiming = tokio::time::Instant::now();
-                match claim_once(&database, &entropy, &lanes, via, room, claim_ttl).await {
+                match claim_once(&database, &entropy, &lanes, via, room).await {
                     Ok(claimed) if claimed == room => {
                         via = Via::Scan;
                         continue;
@@ -179,14 +174,13 @@ async fn claim_once<S: Deliver + 'static>(
     lanes: &Lanes<S>,
     via: Via,
     room: usize,
-    claim_ttl: Duration,
 ) -> crate::Result<usize> {
     let via_label = via.label().as_str();
     tracing::debug!(via = via_label, event = EVENT_CLAIM_STARTED);
     let token = entropy.uuid7(af_core::clock::now())?;
     // The room is at most the lanes' ceiling, a handful.
     let limit = i64::try_from(room).unwrap_or(i64::MAX);
-    let claimed = delivery::claim_with_ttl(database, limit, &token, claim_ttl).await?;
+    let claimed = delivery::claim(database, limit, &token).await?;
     let count = claimed.len();
     {
         let (via, claimed, event) = (&via_label, &count, &EVENT_CLAIM_COMPLETED);

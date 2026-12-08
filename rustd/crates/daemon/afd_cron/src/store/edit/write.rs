@@ -1,8 +1,8 @@
 //! A committed edit already owns the sync fence before any upstream call.
 
 use super::{EditRequest, input, sql};
-use crate::store::fire_at;
 use crate::store::history::{Fact, Receipt};
+use crate::store::{SYNC_RUN, fire_at};
 use crate::{Result, Schedule, Schedules, SyncStatus, error};
 use af_core::id::Uuid7;
 
@@ -31,7 +31,7 @@ impl Schedules {
             .bind(replaced.status.as_str())
             .bind(SyncStatus::Syncing.as_str())
             .bind(token)
-            .bind(self.sync_fence)
+            .bind(SYNC_RUN)
             .execute(&mut *tx)
             .await
             .map_err(error::query(CONTEXT))?;

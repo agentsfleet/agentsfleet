@@ -1,24 +1,38 @@
 # Runner-local settings. Runner work slots and tenant policy are assigned by agentsfleetd.
 # Secrets and API/private-stream bootstrap addresses remain in /etc/default/agentsfleet-runner.
-# Every value below equals the compiled default; omit any key to keep the default.
-
 [inference]
-# Raise when model calls fail to connect over a slow network; lower to fail over sooner.
+# Raise it when model calls fail to connect over a slow network; lower it to fail over sooner.
 connect_timeout_seconds = 10
-# Raise when long model replies fail mid-stream after a silence; lower to abort stuck providers sooner.
+# Raise it when long model replies fail mid-stream after a silence; lower it to give up on a stuck provider sooner.
 stream_idle_timeout_seconds = 300
 
+# Performance knobs: what each run's sandbox may use. Values are today's compiled defaults.
+[sandbox]
+# Raise it when runs die out of memory; lower it to fit more runs on this host.
+memory_mib = 2_048
+# Raise it when runs fail with a full disk; lower it to fit more runs on this host's disk.
+disk_mib = 4_096
+# Raise it when builds and installs inside runs are slow on disk; lower it when one run starves the others.
+io_mib_per_second = 200
+
+# Performance knobs: what one file read and one command's output may hold. Values are today's compiled defaults.
+[tools]
+# Raise it when file tools refuse files the model needs whole; lower it to hold less memory per read.
+max_file_read_mib = 8
+# Raise it when command output loses the middle the model needs; lower it to hold less memory per running command.
+output_edge_kib = 512
+
+# Performance knobs: the runner's link to each sandbox's guest agent. Values are today's compiled defaults.
+[guest]
+# Raise it when file writes are refused as too long, or after raising max_file_read_mib past three quarters of it; lower it to cap what a sandbox can make the runner buffer. At least 7.
+max_frame_mib = 64
+
+# Performance knobs: decision calls to model providers. Values are today's compiled defaults.
 [provider]
-# Decision calls and native token counting against model providers.
+# Raise it when decision calls fail to connect over a slow network; lower it to fail over sooner.
 decision_connect_timeout_seconds = 3
+# Raise it when decision calls time out on a slow model; lower it to free a stuck run sooner.
 decision_call_timeout_seconds = 12
-decision_max_attempts = 2
-decision_retry_backoff_ms = 250
-evidence_summary_max_tokens = 2_048
-evidence_summary_timeout_seconds = 30
-token_count_timeout_seconds = 10
-max_token_count_reply_kib = 16
-token_count_confirm_percent = 80
 
 # Independent limits: at most 3 generation sends per opening and 3 eligible openings.
 # Native token counting is a separate single-send request for an eligible opening.
@@ -26,7 +40,7 @@ token_count_confirm_percent = 80
 [provider_retries]
 max_attempts = 3
 max_stream_open_attempts = 3
-initial_backoff_ms = 1_000
+initial_backoff_ms = 1000
 max_retry_after_seconds = 60
 
 [supervisor]
@@ -38,135 +52,3 @@ daemon_initial_backoff_ms = 250
 daemon_max_backoff_ms = 30_000
 # One shared admission pool per runner; optional captures skip when both slots are busy.
 max_concurrent_file_operations = 2
-# Soft-shutdown drain window for pending reports before forced stop (keep below systemd TimeoutStopSec).
-shutdown_grace_seconds = 35
-
-[daemon]
-call_timeout_seconds = 20
-max_activity_batches_held = 4
-max_activity_batch_kib = 64
-activity_flush_interval_ms = 250
-activity_drain_timeout_seconds = 5
-http3_skip_seconds = 30
-# Optional QUIC UDP payload ceiling (unset defaults to the 1,232-byte IPv6 minimum).
-# max_udp_payload_bytes = 1_232
-
-[daemon.stream.control]
-# Control-frame buffer across send and receive (at least 12 MiB).
-max_buffered_bytes = 16_777_216
-
-[daemon.stream.data]
-# Work, report, and progress frame buffer across send and receive (at least 64 MiB).
-max_buffered_bytes = 67_108_864
-
-[sandbox]
-# Raise memory_mib when runs die out of memory; lower to fit more runs on this host.
-memory_mib = 2_048
-# Raise disk_mib when runs fail with a full disk; lower to fit more runs on this host's disk.
-disk_mib = 4_096
-# Raise io_mib_per_second when builds inside runs are slow on disk; lower when one run starves others.
-io_mib_per_second = 200
-ready_timeout_seconds = 10
-cpu_millicores = 2_000
-pids_max = 512
-park_resume_timeout_seconds = 2
-build_after_answer_timeout_seconds = 20
-# Set to 0 on single-worker hosts to allow parking one idle sandbox.
-park_free_worker_reserve = 1
-# Guest /dev/shm size is memory_mib / shared_memory_share.
-shared_memory_share = 4
-
-[firecracker]
-firecracker = "/usr/local/bin/firecracker"
-jailer = "/usr/local/bin/jailer"
-kernel = "/usr/local/lib/agentsfleet/vmlinux"
-initrd = "/usr/local/lib/agentsfleet/guest.cpio"
-mke2fs = "/usr/sbin/mke2fs"
-toolbox_keep_releases = 2
-first_jail_id = 600_100_001
-memory_overcommit = 4
-disk_overcommit = 8
-# Set to 0 to boot every microVM cold.
-warm_pool = 4
-warm_pool_retry_min_ms = 100
-warm_pool_retry_max_seconds = 30
-monitor_overhead_mib = 64
-write_cache_mib = 256
-
-[tools]
-default_shell_timeout_seconds = 10
-min_command_output_wait_ms = 250
-max_command_output_wait_ms = 30_000
-default_command_yield_ms = 10_000
-min_empty_stdin_wait_ms = 5_000
-max_shell_processes_per_run = 64
-protected_shell_processes = 8
-default_command_output_bytes = 40_000
-web_fetch_max_bytes = 40_000
-default_file_read_lines = 2_000
-default_grep_matches = 100
-default_grep_line_chars = 500
-default_ls_entries = 500
-default_find_entries = 1_000
-max_image_dimension_px = 2_048
-max_image_mib = 5
-max_sleep_hours = 12
-default_subagent_wait_seconds = 30
-max_subagent_wait_seconds = 3_600
-max_open_subagents = 6
-max_subagent_depth = 2
-# Raise when file tools refuse files the model needs whole; lower to hold less memory per read.
-max_file_read_mib = 8
-# Raise when command output loses the middle the model needs; lower to hold less memory per running command.
-output_edge_kib = 512
-browser_timeout_seconds = 30
-browser_snapshot_max_bytes = 40_000
-max_validation_timeout_seconds = 600
-candidate_snapshot_timeout_seconds = 60
-validation_output_max_kib = 32
-
-[guest]
-# Raise when file writes are refused as too long, or after raising max_file_read_mib past three quarters of it. At least 7.
-max_frame_mib = 64
-call_timeout_seconds = 30
-
-[egress]
-connect_timeout_seconds = 10
-request_timeout_seconds = 30
-max_redirects = 20
-max_secret_mask_mib = 10
-max_response_mib = 1
-# Must be at least request_timeout_seconds so minted tokens do not expire mid-request.
-credential_refresh_margin_seconds = 30
-# Host-side /16 subnet carved into /30 links for sandbox egress (change if colliding with private VPCs).
-host_subnet_cidr = "10.69.0.0/16"
-
-[recovery]
-transfer_timeout_seconds = 60
-transfer_connect_timeout_seconds = 5
-upload_concurrency = 4
-upload_batch_mib = 32
-download_concurrency = 8
-pin_renew_lead_seconds = 90
-
-[context]
-safe_percent = 95
-retain_recent_groups = 2
-summary_output_tokens = 2_048
-summary_max_bytes = 32_768
-
-[telemetry]
-max_spans_per_run = 256
-max_spans_per_second = 128
-
-[telemetry.otlp]
-metrics_export_interval_seconds = 60
-trace_export_interval_seconds = 5
-log_export_interval_seconds = 1
-# Optional override for each OTLP export request timeout (unset uses OTEL_EXPORTER_OTLP_TIMEOUT or 10s).
-# export_timeout_seconds = 10
-trace_queue_capacity = 2_048
-trace_batch_size = 512
-log_queue_capacity = 2_048
-log_batch_size = 512
-shutdown_flush_timeout_seconds = 8

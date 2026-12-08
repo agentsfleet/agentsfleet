@@ -52,7 +52,6 @@ pub(super) async fn accept_loop<A: Acceptor>(
     listener: A,
     router: axum::Router,
     read_timeout: Duration,
-    max_request_header_bytes: usize,
     drain: Drain,
     abort: CancellationToken,
 ) {
@@ -67,14 +66,7 @@ pub(super) async fn accept_loop<A: Acceptor>(
                 continue;
             }
         };
-        spawn_connection(
-            stream,
-            &router,
-            read_timeout,
-            max_request_header_bytes,
-            &drain,
-            &abort,
-        );
+        spawn_connection(stream, &router, read_timeout, &drain, &abort);
     }
     // Dropped HERE, before the signal, not at the end of the function: a
     // waiter woken by `stopped_accepting` must find a port that has already
@@ -130,7 +122,6 @@ fn spawn_connection(
     stream: tokio::net::TcpStream,
     router: &axum::Router,
     read_timeout: Duration,
-    max_request_header_bytes: usize,
     drain: &Drain,
     abort: &CancellationToken,
 ) {
@@ -146,7 +137,7 @@ fn spawn_connection(
         let _guard = guard;
         // Bound to a local, not spelled inline: `serve_connection` BORROWS
         // the builder, where the http1-only one consumed a copy of it.
-        let builder = connection_builder(read_timeout, max_request_header_bytes);
+        let builder = connection_builder(read_timeout);
         let served = builder.serve_connection(
             TokioIo::new(stream),
             hyper::service::service_fn(move |request| {
@@ -173,15 +164,7 @@ pub async fn serve_accepts<A: Acceptor>(
     drain: Drain,
     abort: CancellationToken,
 ) {
-    accept_loop(
-        listener,
-        router,
-        read_timeout,
-        afd_api::MAX_REQUEST_HEADER_BYTES,
-        drain,
-        abort,
-    )
-    .await;
+    accept_loop(listener, router, read_timeout, drain, abort).await;
 }
 
 #[cfg(test)]

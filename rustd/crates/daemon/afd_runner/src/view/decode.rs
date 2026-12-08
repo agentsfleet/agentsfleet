@@ -152,7 +152,6 @@ impl DetailRow {
                 .selftest_completed_at
                 .map(jiff_sqlx::Timestamp::to_jiff),
             selftest,
-            healthy_before_uncordon_seconds: clock.uncordon_after().as_secs(),
         })
     }
 }

@@ -41,7 +41,6 @@ pub const PROBE_TIMEOUT: Duration = Duration::from_secs(2);
 pub struct LiveDependencies {
     database: Db,
     bus: afd_bus::Handle,
-    timeout: Duration,
 }
 
 impl LiveDependencies {
@@ -53,18 +52,7 @@ impl LiveDependencies {
     /// second way to reach a datastore, and the two would drift.
     #[must_use]
     pub const fn new(database: Db, bus: afd_bus::Handle) -> Self {
-        Self {
-            database,
-            bus,
-            timeout: PROBE_TIMEOUT,
-        }
-    }
-
-    /// Replaces the `/readyz` probe timeout (`[server] readyz_probe_timeout_seconds`).
-    #[must_use]
-    pub const fn with_timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = timeout;
-        self
+        Self { database, bus }
     }
 
     /// Whether Postgres will hand out a connection right now.
@@ -74,13 +62,13 @@ impl LiveDependencies {
     /// a datastore that stopped answering all fail here — which is the set of
     /// reasons a request would fail too.
     async fn database_answers(&self) -> bool {
-        let acquired = tokio::time::timeout(self.timeout, self.database.acquire()).await;
+        let acquired = tokio::time::timeout(PROBE_TIMEOUT, self.database.acquire()).await;
         matches!(acquired, Ok(Ok(_connection)))
     }
 
     /// Whether the event bus holds a live connection right now.
     async fn queue_answers(&self) -> bool {
-        let connected = tokio::time::timeout(self.timeout, self.bus.connected()).await;
+        let connected = tokio::time::timeout(PROBE_TIMEOUT, self.bus.connected()).await;
         matches!(connected, Ok(true))
     }
 }

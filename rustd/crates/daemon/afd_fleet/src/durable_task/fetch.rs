@@ -15,18 +15,17 @@ use crate::error::{Result, query};
 /// Includes acquisition and rows.
 ///
 /// Kept: a stalled read otherwise holds its pool permit forever (`tests/integration_durable_tasks/read_deadline.rs`).
-pub(super) const READ_TIMEOUT: Duration = Duration::from_secs(5);
+const READ_TIMEOUT: Duration = Duration::from_secs(5);
 
 pub(super) async fn rows<R>(
     database: &Db,
     statement: QueryAs<'_, Postgres, R, PgArguments>,
     context: &'static str,
-    timeout: Duration,
 ) -> Result<Vec<R>>
 where
     R: for<'row> FromRow<'row, PgRow> + Send + Unpin,
 {
-    let deadline = Instant::now() + timeout;
+    let deadline = Instant::now() + READ_TIMEOUT;
     let mut connection = timeout_at(deadline, database.acquire()).await??;
     // No transaction: every statement here is a read, and a read sees its own
     // snapshot whether or not one is open, so opening one only adds two round trips.

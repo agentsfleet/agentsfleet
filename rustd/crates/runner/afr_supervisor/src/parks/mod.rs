@@ -169,16 +169,10 @@ pub(crate) enum Stowed {
 impl Parks {
     /// Starts the task that owns every park, timing each by `clock`. It parks
     /// nothing until [`Parks::resize`] says how many workers the runner has.
-    #[cfg(test)]
     pub(crate) fn start(clock: Arc<dyn Clock>) -> Self {
-        Self::start_with_reserve(clock, crate::config::PARK_FREE_WORKER_RESERVE)
-    }
-
-    /// As [`Self::start`], keeping `reserve` free workers ahead of parked sandboxes.
-    pub(crate) fn start_with_reserve(clock: Arc<dyn Clock>, reserve: usize) -> Self {
         let (requests, received) = mpsc::unbounded_channel();
         let saturated = Arc::new(Notify::new());
-        tokio::spawn(Keeper::new(clock, Arc::clone(&saturated), reserve).run(received));
+        tokio::spawn(Keeper::new(clock, Arc::clone(&saturated)).run(received));
         Self {
             requests,
             saturated,
@@ -194,12 +188,7 @@ impl Parks {
     ) -> Self {
         let (requests, received) = mpsc::unbounded_channel();
         let saturated = Arc::new(Notify::new());
-        let keeper = Keeper::new(
-            clock,
-            Arc::clone(&saturated),
-            crate::config::PARK_FREE_WORKER_RESERVE,
-        )
-        .run(received);
+        let keeper = Keeper::new(clock, Arc::clone(&saturated)).run(received);
         tokio::spawn(afr_telemetry::testing::scoped(recorder, keeper));
         Self {
             requests,

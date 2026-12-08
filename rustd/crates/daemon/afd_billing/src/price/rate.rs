@@ -51,7 +51,6 @@ pub struct Rater<'a> {
     book: &'a PriceBook,
     posture: Posture,
     window: Window,
-    run_nanos_per_sec: i64,
 }
 
 impl<'a> Rater<'a> {
@@ -62,15 +61,7 @@ impl<'a> Rater<'a> {
             book,
             posture,
             window,
-            run_nanos_per_sec: RUN_NANOS_PER_SEC,
         }
-    }
-
-    /// Replaces the active runtime fee per second, in nanos.
-    #[must_use]
-    pub const fn with_run_nanos_per_sec(mut self, run_nanos_per_sec: i64) -> Self {
-        self.run_nanos_per_sec = run_nanos_per_sec;
-        self
     }
 
     /// `line`, priced.
@@ -87,7 +78,7 @@ impl<'a> Rater<'a> {
         let mut usage = *line;
         usage.at = self.window.clamp(line.at);
         let runtime = ceil_div(
-            i128::from(usage.runtime_ms) * i128::from(self.run_nanos_per_sec),
+            i128::from(usage.runtime_ms) * i128::from(RUN_NANOS_PER_SEC),
             i128::from(MS_PER_SEC),
         );
 

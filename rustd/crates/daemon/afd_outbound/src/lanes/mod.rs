@@ -1,9 +1,64 @@
 //! Per-destination delivery lanes under one in-flight ceiling.
 //!
-//! One lane per destination delivers serially while a global semaphore caps
-//! total concurrent vendor calls (`max_in_flight_deliveries`). Each claimed
-//! row renews on `claim_renew` inside `claim_ttl`; a lapsed or cancelled claim
-//! stops immediately and releases its slot.
+//! # Why the worker does not deliver what it claims
+//!
+//! A delivery is a vendor call with a deadline. A worker that delivered each
+//! claimed job before claiming the next would let one destination that is
+//! slow to answer hold every other workspace's answer behind it. So the worker
+//! hands each job to the LANE for its destination and claims on.
+//!
+//! # What a lane promises
+//!
+//! One lane per destination, and each lane delivers serially, so two answers
+//! to the same workspace leave in the order they were queued — the property
+//! a person reading a thread notices when it breaks. Lanes are independent
+//! of each other, so a slow destination holds only its own lane. What bounds
+//! them together is the ceiling: at most [`IN_FLIGHT_DELIVERIES`] vendor
+//! calls are in flight across every lane, which is what keeps a burst of
+//! answers from opening a connection per workspace at once.
+//!
+//! A lane exists only while it holds work. It retires the moment its queue
+//! is empty, holding the same map entry a dispatch takes to find it — the
+//! map is sharded, so that is one shard's lock rather than the whole map's —
+//! so a job never lands in a lane that is leaving: publication returns the
+//! job and dispatch spawns a fresh lane, and since the old one drained everything
+//! before it left, the order within the destination holds across the
+//! hand-over.
+//!
+//! # How far a slow destination can reach
+//!
+//! A lane holds at most [`LANE_DEPTH`] jobs in memory, and Postgres claims at
+//! most one head per lane at a time, so a lane rarely holds more than one.
+//!
+//! # A job never waits for a delivery slot
+//!
+//! A claimed job renews nothing until its delivery starts, so a job left
+//! waiting for one of the [`IN_FLIGHT_DELIVERIES`] slots past
+//! [`CLAIM_TTL`](crate::delivery::CLAIM_TTL) could lapse to another
+//! replica. The worker therefore claims only into [`Lanes::room`]: every job
+//! the lanes hold has a slot, and a row this replica cannot start stays free
+//! for one that can.
+//!
+//! # A holder renews, and a lapsed holder stops
+//!
+//! A delivery's opening count extends its claim, and finds none when another
+//! holder took the row, in which case nothing is posted. While the delivery
+//! runs it renews its claim every [`CLAIM_RENEW`]. A renewal that finds the
+//! claim gone means another holder may own the row, so the delivery is
+//! abandoned unfinished rather than posting twice.
+//!
+//! # Cancellation gives the claim back
+//!
+//! A lane asked to stop finishes nothing new; a job whose delivery the
+//! shutdown interrupted, or that the lane had taken and not started, releases
+//! its claim at once, so another replica can take it on its next claim.
+//!
+//! # A failed delivery is final
+//!
+//! A delivery whose inline attempts all end retryably is abandoned, the same
+//! as one the destination refused. Nothing reschedules it (Indy, Nov 21, 2026).
+//! One still queued behind it keeps its claim until
+//! [`CLAIM_TTL`](crate::delivery::CLAIM_TTL) lapses.
 
 use std::sync::Arc;
 
@@ -22,10 +77,7 @@ use crate::poster::{Attempt, Deliver, Posters, Verdict, deliver_with_policy};
 
 mod claim;
 mod dispatch;
-mod limits;
 mod retire;
-
-pub use self::limits::Limits;
 
 /// How many vendor calls may be in flight at once, across every lane.
 pub const IN_FLIGHT_DELIVERIES: usize = 8;
@@ -91,15 +143,11 @@ struct Inner<S> {
     /// The delivery ledger, for stamping what a destination actually took.
     database: Db,
     permits: Semaphore,
-    max_in_flight: usize,
-    lane_depth: usize,
     /// Protects lane membership and publication against retirement. Capacity
     /// is reserved before taking a guard; no guard crosses an await.
     lanes: DashMap<Destination, mpsc::Sender<Job>>,
     tasks: TaskTracker,
     token: CancellationToken,
-    /// How long a claim holds without renewal.
-    claim_ttl: Duration,
     /// How often a delivery renews its claim.
     renew: Duration,
     /// Rung after every finished job: a lane's next row may now be claimable.
@@ -133,38 +181,30 @@ impl<S: Deliver + 'static> Lanes<S> {
             posters,
             database,
             token,
-            Limits {
-                claim_renew: renew,
-                ..Limits::default()
-            },
+            renew,
             crate::retry::RetryPolicy::DEFAULT,
         )
     }
 
-    /// Lanes with checked concurrency, claim lease and inline retry budgets.
+    /// Lanes with a checked delivery retry budget and claim renewal cadence.
     #[must_use]
     pub fn configured(
         posters: Posters<S>,
         database: Db,
         token: CancellationToken,
-        limits: Limits,
+        renew: Duration,
         retries: crate::retry::RetryPolicy,
     ) -> Self {
-        let max_in_flight = limits.max_in_flight_deliveries.max(1);
-        let lane_depth = limits.lane_depth.max(1);
         Self {
             inner: Arc::new(Inner {
                 retries,
                 posters,
                 database,
-                permits: Semaphore::new(max_in_flight),
-                max_in_flight,
-                lane_depth,
+                permits: Semaphore::new(IN_FLIGHT_DELIVERIES),
                 lanes: DashMap::new(),
                 tasks: TaskTracker::new(),
                 token,
-                claim_ttl: limits.claim_ttl,
-                renew: limits.claim_renew,
+                renew,
                 finished: Notify::new(),
                 held: dashmap::DashSet::new(),
             }),
@@ -180,9 +220,7 @@ impl<S: Deliver + 'static> Lanes<S> {
     /// no dispatched, unfinished job holds.
     #[must_use]
     pub fn room(&self) -> usize {
-        self.inner
-            .max_in_flight
-            .saturating_sub(self.inner.held.len())
+        IN_FLIGHT_DELIVERIES.saturating_sub(self.inner.held.len())
     }
 
     /// The deliveries this replica holds right now.
@@ -217,7 +255,7 @@ impl<S: Deliver + 'static> Inner<S> {
         match self.lanes.entry(destination.clone()) {
             Entry::Occupied(lane) => lane.get().clone(),
             Entry::Vacant(slot) => {
-                let (sender, receiver) = mpsc::channel(self.lane_depth);
+                let (sender, receiver) = mpsc::channel(LANE_DEPTH);
                 self.tasks
                     .spawn(Arc::clone(self).run_lane(destination.clone(), receiver));
                 slot.insert(sender).clone()
@@ -247,13 +285,7 @@ impl<S: Deliver + 'static> Inner<S> {
             crate::abandon::delivery(&self.database, job, AbandonReason::Unaddressable).await;
             return;
         }
-        let attempts = match crate::delivery::count_attempt_with_ttl(
-            &self.database,
-            job,
-            self.claim_ttl,
-        )
-        .await
-        {
+        let attempts = match crate::delivery::count_attempt(&self.database, job).await {
             Ok(Some(counted)) => Some(counted),
             // Another holder took the row: posting it now would send the
             // answer twice, or beside a later answer to the same workspace.

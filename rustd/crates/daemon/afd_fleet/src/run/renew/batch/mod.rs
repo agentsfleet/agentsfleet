@@ -39,13 +39,7 @@ use crate::run::pull::RunService;
 /// checks at once and a runner cannot dodge the check by reconnecting.
 #[must_use]
 pub const fn funds_due(tick: u64) -> bool {
-    funds_due_every(tick, FUNDS_CHECK_TICKS)
-}
-
-/// [`funds_due`] with a configured cadence of `every` ticks.
-#[must_use]
-pub const fn funds_due_every(tick: u64, every: u64) -> bool {
-    every > 0 && tick.is_multiple_of(every)
+    tick.is_multiple_of(FUNDS_CHECK_TICKS)
 }
 
 /// How many per-run renewals one frame runs together.
@@ -56,7 +50,7 @@ pub const fn funds_due_every(tick: u64, every: u64) -> bool {
 /// has. Walking them one by one could miss it and fail every run at once, so
 /// up to this many run together; the answers still come back in the frame's
 /// order.
-pub const FALLBACK_RENEWALS_IN_FLIGHT: usize = 8;
+const FALLBACK_RENEWALS_IN_FLIGHT: usize = 8;
 
 /// Logged when the frame's pre-read or statement failed.
 const EVENT_FRAME_FAILED: &str = "renew_batch_failed";
@@ -118,8 +112,7 @@ impl RunService {
                 HashMap::new()
             }
         };
-        let fallback_limit = self.runs.limits().fallback_renewals_in_flight.max(1);
-        in_order(runs, fallback_limit, |(run_id, request)| {
+        in_order(runs, FALLBACK_RENEWALS_IN_FLIGHT, |(run_id, request)| {
             let done = answers.remove(&run_id);
             async move {
                 match done {

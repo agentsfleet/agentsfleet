@@ -12,8 +12,8 @@ mod answered;
 mod replies;
 
 pub use self::answered::{
-    ANSWER_CHECK_DEADLINE, ANSWER_EVENT_TYPE, AnswerMarker, CLOCK_SKEW, CLOCK_SKEW_SECONDS, Check,
-    INTERIM_EVENT_TYPE, Part, Stamp, holds_answer,
+    ANSWER_CHECK_DEADLINE, ANSWER_EVENT_TYPE, AnswerMarker, Check, INTERIM_EVENT_TYPE, Part, Stamp,
+    holds_answer,
 };
 pub use self::replies::{Message, READ_DEADLINE, Replies, Unavailable, replies};
 

@@ -79,13 +79,6 @@ impl Outbound for Egressed<'_, '_> {
             .map_or(0, |transport| transport.limits().max_redirects)
     }
 
-    fn max_response_bytes(&self) -> usize {
-        self.transport
-            .map_or(guffbolt::tools::outbound::RESPONSE_MAX_BYTES, |transport| {
-                transport.limits().max_response_bytes
-            })
-    }
-
     fn send<'a>(&'a self, tool: &'a str, request: Request) -> OutboundFuture<'a, Response> {
         Box::pin(async move {
             let Some(transport) = self.transport else {

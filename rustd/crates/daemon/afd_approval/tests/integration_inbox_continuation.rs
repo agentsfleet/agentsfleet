@@ -262,7 +262,6 @@ async fn refuse_continuation(lane: &Lane, action: &Uuid7, before: i64) {
     // A ledger with no room refuses the continuation after the row moved.
     let full = Budgets {
         deployment_backlog: 0,
-        ..Budgets::default()
     };
     let refusing = Inbox::new(
         lane.pool.clone(),

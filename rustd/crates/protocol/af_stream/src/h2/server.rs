@@ -129,7 +129,6 @@ where
 pub(crate) async fn serve<M, S>(
     listener: TcpListener,
     identity: Identity,
-    max_connections: usize,
     make: M,
     accepting: CancellationToken,
     abort: CancellationToken,
@@ -152,7 +151,7 @@ where
             result = workers.join_next(), if !workers.is_empty() => {
                 if let Some(Err(source)) = result { crate::server::observe(Err(source.into()), Transport::H2); }
             }
-            accepted = listener.accept(), if workers.len() < max_connections => {
+            accepted = listener.accept(), if workers.len() < 512 => {
                 let (socket, peer) = match accepted {
                     Ok(accepted) => accepted,
                     Err(source) => break Err(source.into()),

@@ -10,18 +10,18 @@ use std::time::Duration;
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
 
-/// The longest one storage request may take, end to end, by default.
+/// The longest one storage request may take, end to end.
 ///
 /// Kept: `afd_identity::direct` builds no client without one, and it is the
 /// only bound on a storage or GitHub peer that stops answering.
-pub(crate) const TIMEOUT: Duration = Duration::from_secs(300);
+pub(super) const TIMEOUT: Duration = Duration::from_secs(300);
 
-/// Builds the storage client with the configured end-to-end timeout.
+/// Builds the storage client.
 ///
 /// # Errors
 /// Reports a client or TLS initialisation failure.
-pub(super) fn storage_client(timeout: Duration) -> reqwest::Result<reqwest::Client> {
-    afd_identity::direct(timeout)
+pub(super) fn storage_client() -> reqwest::Result<reqwest::Client> {
+    afd_identity::direct(TIMEOUT)
         .redirect(reqwest::redirect::Policy::none())
         .retry(reqwest::retry::never())
         .dns_resolver(Arc::new(Guarded))
@@ -89,6 +89,6 @@ mod tests {
 
     #[test]
     fn the_storage_client_builds_without_a_request() {
-        let _client = storage_client(TIMEOUT).expect("the storage client builds without a request");
+        let _client = storage_client().expect("the storage client builds without a request");
     }
 }

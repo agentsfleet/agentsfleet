@@ -40,13 +40,6 @@ impl<'run> Egress<'run> {
         }
     }
 
-    /// Overrides how long before expiry a minted credential is refreshed.
-    #[must_use]
-    pub fn with_refresh_margin(mut self, margin: std::time::Duration) -> Self {
-        self.vault = self.vault.with_refresh_margin(margin);
-        self
-    }
-
     /// `draft`, allowed and with its credentials in place, ready for a
     /// transport.
     ///

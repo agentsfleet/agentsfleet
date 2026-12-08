@@ -33,27 +33,6 @@ pub const ESTIMATE_FLOOR_INPUT_TOKENS: u32 = 100;
 /// The output-token floor the issue-time estimate is sized against.
 pub const ESTIMATE_FLOOR_OUTPUT_TOKENS: u32 = 100;
 
-/// Deployment billing rates and pre-run credit-gate token floors.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BillingRates {
-    /// Active runtime fee per second, in nanos.
-    pub run_nanos_per_sec: i64,
-    /// Input-token floor for the pre-run wallet admission estimate.
-    pub estimate_floor_input_tokens: u32,
-    /// Output-token floor for the pre-run wallet admission estimate.
-    pub estimate_floor_output_tokens: u32,
-}
-
-impl Default for BillingRates {
-    fn default() -> Self {
-        Self {
-            run_nanos_per_sec: RUN_NANOS_PER_SEC,
-            estimate_floor_input_tokens: ESTIMATE_FLOOR_INPUT_TOKENS,
-            estimate_floor_output_tokens: ESTIMATE_FLOOR_OUTPUT_TOKENS,
-        }
-    }
-}
-
 /// Tokens in the unit a catalogue rate is quoted per.
 ///
 /// The [`Rater`](crate::price::Rater) divides every token category by it.

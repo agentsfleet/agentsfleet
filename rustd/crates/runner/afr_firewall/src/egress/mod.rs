@@ -143,18 +143,6 @@ impl HostScope {
     /// No slot is free, or the kernel refused a step; what the build made is
     /// removed before the refusal returns.
     pub fn guarded(netns: BorrowedFd<'_>, destinations: Destinations<'_>) -> Result<Self> {
-        Self::guarded_in(netns, destinations, crate::HostSubnet::DEFAULT)
-    }
-
-    /// As [`Self::guarded`], addressing the host-side veth pair inside `subnet`.
-    ///
-    /// # Errors
-    /// As [`Self::guarded`].
-    pub fn guarded_in(
-        netns: BorrowedFd<'_>,
-        destinations: Destinations<'_>,
-        subnet: crate::HostSubnet,
-    ) -> Result<Self> {
         let empty;
         let (allowlist, reach) = match destinations {
             Destinations::Listed(allowlist) => (allowlist, rules::Reach::Listed),
@@ -167,7 +155,7 @@ impl HostScope {
             reach,
             reserved_dropped: reach == rules::Reach::Public,
         };
-        Scope::build_held_in(&Host, netns, allowlist, policy, subnet).map(Self)
+        Scope::build_held(&Host, netns, allowlist, policy).map(Self)
     }
 
     /// Holds the scope to `allowlist`'s addresses from now on, in place of

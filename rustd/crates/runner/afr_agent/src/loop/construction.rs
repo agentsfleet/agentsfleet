@@ -190,7 +190,7 @@ pub(super) fn opening(
     mut saved: Option<&mut context::Saved>,
     history: &[Turn<'_>],
     calls: bool,
-    image_input: Option<&guffbolt::tools::Limits>,
+    image_input: bool,
     answered: bool,
 ) -> crate::error::Result<Vec<Message>> {
     let mut messages = Vec::new();
@@ -205,9 +205,10 @@ pub(super) fn opening(
         let ends_at_call = answered && calls && Some(index) == asking && ends_at_access_call(turn);
         let start = messages.len();
         let text = scrub.clean(earlier_message(turn)).into_inner();
-        let images = match image_input {
-            Some(limits) => super::message_images::decode(&turn.images, limits)?,
-            None => Vec::new(),
+        let images = if image_input {
+            super::message_images::decode(&turn.images)?
+        } else {
+            Vec::new()
         };
         messages.push(Message::user_with_images(text, images));
         let mut answer = String::new();

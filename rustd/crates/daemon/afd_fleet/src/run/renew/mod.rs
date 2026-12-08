@@ -41,7 +41,7 @@ const CONTEXT_LOAD: &str = "renew run load";
 mod batch;
 mod extend;
 
-pub use self::batch::{FALLBACK_RENEWALS_IN_FLIGHT, Renewals, funds_due, funds_due_every};
+pub use self::batch::{Renewals, funds_due};
 
 /// The run a renewal is about, as the row holds it.
 #[derive(Debug, Clone)]
@@ -210,13 +210,8 @@ impl RunService {
             Err(run_cancelled())
         } else if run.status == sql::RUN_STATUS_ACTIVE {
             let estimate = match &cached {
-                Ok(pricing) => afd_billing::Accounts::estimate_from(
-                    pricing.book(),
-                    posture,
-                    now,
-                    self.runs.limits().billing_rates,
-                )
-                .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
+                Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
+                    .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
                 Err(fault) => Err(std::sync::Arc::clone(fault)),
             };
             self.funds_cover_at(&run, run_key, run_id.as_str(), estimate)

@@ -56,7 +56,6 @@ pub(super) async fn run_to_end(
     env: &dyn Env,
     spawn: Spawn,
     timeout: Duration,
-    default_output_bytes: usize,
     run_id: &str,
 ) -> ToolOutput {
     let spawn = spawn.timeout(timeout);
@@ -70,11 +69,7 @@ pub(super) async fn run_to_end(
         .until(&mut process, Instant::now() + runner_wait)
         .await
         .unwrap_or_else(|| missing_ending(&mut process, run_id, timeout, runner_wait));
-    let text = collected.text(output::budget_with_default(
-        None,
-        env.edge_bytes(),
-        default_output_bytes,
-    ));
+    let text = collected.text(output::budget(None, env.edge_bytes()));
     let text = match ending {
         Ending::Exited(0) => text,
         Ending::TimedOut => {

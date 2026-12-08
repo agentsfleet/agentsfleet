@@ -2,8 +2,6 @@
 
 mod drain;
 
-pub(crate) use drain::EXTRA_PAGES_PER_HOST;
-
 use crate::registry::Registry;
 use crate::{Gateway, Operation, Result, error::within};
 use af_core::{id::Uuid7, timing::STREAM_ANSWER_TIMEOUT};
@@ -16,7 +14,6 @@ pub(super) async fn notifications(
     registry: &Registry,
     wake: &Wake,
     assignments: usize,
-    extra_pages: usize,
     stop: &CancellationToken,
 ) {
     let mut generations = wake.generations();
@@ -29,7 +26,7 @@ pub(super) async fn notifications(
                 &std::collections::HashSet::new(),
                 &std::collections::HashSet::new(),
             );
-            drain::drain(credited, assignments, extra_pages, stop).await;
+            drain::drain(credited, assignments, stop).await;
             wake.recovered(recovery);
         }
         tokio::select! {

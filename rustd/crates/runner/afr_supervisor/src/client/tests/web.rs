@@ -87,7 +87,7 @@ fn plane(base: &str) -> ControlPlane {
     let (plane, _native) = plane_with_http(Box::new(http), |_| {
         Answer::Fail(crate::error::config("web verb used native stream"))
     });
-    plane.with_tuning(&tuning)
+    plane.with_tuning(tuning)
 }
 
 #[tokio::test]

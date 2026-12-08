@@ -67,8 +67,9 @@ impl Trust {
         }
     }
 
-    /// Advertise `bytes` as the largest datagram this runner accepts; the daemon sends no more
-    /// than the smaller of its own limit and this one.
+    /// Advertise `bytes` as the largest datagram this runner accepts, to model a runner with no
+    /// ceiling of its own: the daemon's limit is then the only one left.
+    #[cfg(feature = "test-util")]
     #[must_use]
     pub const fn with_receive_limit(mut self, bytes: usize) -> Self {
         self.receive = bytes;

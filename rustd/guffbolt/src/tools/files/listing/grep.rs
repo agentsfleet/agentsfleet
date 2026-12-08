@@ -7,7 +7,7 @@ use super::{LIMIT_REACHED, answer, glob, shown, start};
 use crate::tool::ToolOutput;
 use crate::tools::env::{Env, EnvErrorKind, Pattern, Search, line_matcher};
 use crate::tools::files::{Answer, failed, settled};
-use crate::tools::{Context, Handler, Limits, Schema, code};
+use crate::tools::{Context, Handler, code};
 
 /// The matches `grep` answers with when the model names no limit.
 const GREP_DEFAULT: usize = 100;
@@ -41,35 +41,9 @@ pub struct Lines {
     limit: Option<usize>,
 }
 
-/// Finds the lines of files that hold a pattern.
-#[derive(Debug, Clone, Copy)]
-pub struct Grep<'run> {
-    backend: &'run dyn Env,
-    default_limit: usize,
-    line_chars: usize,
-    default_output_bytes: usize,
-}
-
-impl<'run> Grep<'run> {
-    /// Finds matching lines over `backend`.
-    #[must_use]
-    pub const fn new(backend: &'run dyn Env) -> Self {
-        Self {
-            backend,
-            default_limit: GREP_DEFAULT,
-            line_chars: LINE_CHARACTERS,
-            default_output_bytes: Limits::DEFAULT.default_output_bytes,
-        }
-    }
-
-    /// Overrides default match limit, line character cut, and output byte budget from `limits`.
-    #[must_use]
-    pub const fn with_limits(mut self, limits: Limits) -> Self {
-        self.default_limit = limits.default_grep_matches;
-        self.line_chars = limits.default_grep_line_chars;
-        self.default_output_bytes = limits.default_output_bytes;
-        self
-    }
+backed! {
+    /// Finds the lines of files that hold a pattern.
+    Grep over Env
 }
 
 impl Handler for Grep<'_> {
@@ -81,38 +55,19 @@ impl Handler for Grep<'_> {
         surrounding lines. Lines longer than 500 characters are marked where they are cut.";
     type Arguments = Lines;
 
-    fn schema(&self) -> Schema {
-        let default = self.default_limit;
-        let line_chars = self.line_chars;
-        Schema::of::<Lines>(Self::DESCRIPTION)
-            .with_description(format!(
-                "Search the files in the working directory for a pattern, a regular expression \
-                 or, with `literal`, text, and read back each matching line as `path:line: text`. \
-                 `glob` keeps only files whose path matches it. `.git` and what `.gitignore` \
-                 names are skipped. `limit` counts matches ({default} when absent). `context` \
-                 adds surrounding lines. Lines longer than {line_chars} characters are marked \
-                 where they are cut."
-            ))
-            .with_argument(
-                "limit",
-                format!("The most matching lines to answer with: {default} when absent."),
-            )
-    }
-
     async fn run(&self, arguments: Lines, _context: Context<'_>) -> ToolOutput {
-        settled(grep(self, &arguments).await)
+        settled(grep(self.backend, &arguments).await)
     }
 }
 
-async fn grep(tool: &Grep<'_>, arguments: &Lines) -> Answer {
-    let env = tool.backend;
+async fn grep(env: &dyn Env, arguments: &Lines) -> Answer {
     let pattern = Pattern {
         text: arguments.pattern.clone(),
         literal: arguments.literal,
         ignore_case: arguments.ignore_case,
         context: arguments.context,
         // One extra character distinguishes a cut from a line exactly at the limit.
-        line_chars: Some(tool.line_chars.saturating_add(1)),
+        line_chars: Some(LINE_CHARACTERS + 1),
     };
     line_matcher(&pattern)
         .map_err(|refused| ToolOutput::failed(code::INVALID_ARGUMENTS, &refused.to_string()))?;
@@ -120,7 +75,7 @@ async fn grep(tool: &Grep<'_>, arguments: &Lines) -> Answer {
         path: start(env, arguments.path.as_deref())?.to_owned(),
         glob: arguments.glob.as_deref().map(glob).transpose()?,
         pattern: Some(pattern),
-        limit: arguments.limit.unwrap_or(tool.default_limit),
+        limit: arguments.limit.unwrap_or(GREP_DEFAULT),
     };
     let found = match env.search(&search).await {
         Ok(found) => found,
@@ -131,19 +86,14 @@ async fn grep(tool: &Grep<'_>, arguments: &Lines) -> Answer {
         Err(failure) => return Err(failed(&failure)),
     };
     let note = (found.limited || found.cut).then_some(LIMIT_REACHED);
-    Ok(ToolOutput::succeeded(answer(
-        env,
-        shown(found, tool.line_chars),
-        note,
-        tool.default_output_bytes,
-    )))
+    Ok(ToolOutput::succeeded(answer(env, shown(found), note)))
 }
 
 /// A single numbered result, with any shortened content marked at the cut.
-pub(super) fn shown_line(path: &str, number: u64, mut text: String, line_chars: usize) -> String {
-    if let Some((end, _)) = text.char_indices().nth(line_chars) {
+pub(super) fn shown_line(path: &str, number: u64, mut text: String) -> String {
+    if let Some((end, _)) = text.char_indices().nth(LINE_CHARACTERS) {
         text.truncate(end);
-        return format!("{path}:{number}: {text} [line cut at {line_chars} characters]");
+        text.push_str(" [line cut at 500 characters]");
     }
     format!("{path}:{number}: {text}")
 }

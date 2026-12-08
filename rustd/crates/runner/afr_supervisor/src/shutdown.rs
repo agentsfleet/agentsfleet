@@ -4,20 +4,11 @@ use af_core::error_code;
 use afr_tools::ENGINE_STOP_GRACE;
 use tokio::task::JoinSet;
 
-pub(crate) const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
+const SHUTDOWN_GRACE: std::time::Duration = std::time::Duration::from_secs(35);
 
 use crate::halt::Halt;
 
-#[cfg(test)]
 pub(crate) async fn finish(halt: &Halt, duties: impl Future<Output = ()>) {
-    finish_within(halt, SHUTDOWN_GRACE, duties).await;
-}
-
-pub(crate) async fn finish_within(
-    halt: &Halt,
-    grace: std::time::Duration,
-    duties: impl Future<Output = ()>,
-) {
     tokio::pin!(duties);
     tokio::select! {
         biased;
@@ -25,7 +16,10 @@ pub(crate) async fn finish_within(
         () = halt.serving().cancelled() => {},
     }
     if !halt.stopped().is_cancelled() {
-        if tokio::time::timeout(grace, &mut duties).await.is_ok() {
+        if tokio::time::timeout(SHUTDOWN_GRACE, &mut duties)
+            .await
+            .is_ok()
+        {
             return;
         }
         let error_code = error_code::INTERNAL_OPERATION_FAILED.as_str();

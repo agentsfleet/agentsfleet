@@ -280,7 +280,6 @@ impl Fleet {
             Arc::new(self),
             DEFAULT_MAX_IN_FLIGHT,
             afd_http::body::DEFAULT_MAX_REQUEST_BODY_BYTES,
-            afd_http::in_flight::RETRY_AFTER_SECONDS,
         )
     }
 

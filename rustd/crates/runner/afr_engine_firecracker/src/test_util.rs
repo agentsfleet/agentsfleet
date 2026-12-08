@@ -181,8 +181,6 @@ pub fn boot_host() -> Result<KvmHost, String> {
         disk_overcommit: crate::DISK_OVERCOMMIT,
         monitor_overhead_bytes: crate::MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: crate::WRITE_CACHE_BYTES,
-        warm_pool: crate::WARM_POOL,
-        ..FirecrackerTuning::default()
     };
     let state = tempfile::Builder::new()
         .prefix(PREFIX)

@@ -18,7 +18,6 @@ pub(super) async fn read(
         tasks.runs.pool(),
         statement(scope, durable_task_id),
         "read durable task",
-        tasks.times().read_timeout,
     )
     .await?
     .into_iter()

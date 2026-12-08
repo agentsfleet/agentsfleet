@@ -195,7 +195,7 @@ async fn hello<D: TenantPlane>(services: &D, workspace: &Uuid7, carried: Vec<Str
             BTreeMap::new()
         }
     };
-    Frame::hello(&carried, &counters, services.live().keep_alive())
+    Frame::hello(&carried, &counters)
 }
 
 /// A `hello` whose counters did not answer: the set goes out without them.

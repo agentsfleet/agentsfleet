@@ -115,7 +115,7 @@ fn read_every_knob<E: EnvSource + ?Sized>(
     budget: &garde::Valid<afd_db::config::PoolSettings>,
     runtime: &RuntimeSettings,
 ) -> Readings {
-    let (api_pool, bus) = datastores(env, faults, budget, runtime.operations.nats_tuning);
+    let (api_pool, bus) = datastores(env, faults, budget);
     let kek = read_kek(env, faults);
     let session_code_pepper = session_code_pepper(env, faults);
     let optional_url =
@@ -166,7 +166,6 @@ fn datastores<E: EnvSource + ?Sized>(
     env: &E,
     faults: &mut Vec<Fault>,
     budget: &garde::Valid<afd_db::config::PoolSettings>,
-    nats_tuning: afd_bus::nats::Tuning,
 ) -> (Option<PoolConfig>, Option<afd_bus::nats::Config>) {
     let database_knob = DbRole::Api.url_knob();
     let api_pool = classify(
@@ -182,7 +181,7 @@ fn datastores<E: EnvSource + ?Sized>(
         is_set(env, afd_bus::nats::URL_ENV),
         afd_bus::nats::URL_ENV,
         WHY_NATS,
-        afd_bus::nats::Config::from_env(env).and_then(|config| config.with_tuning(nats_tuning)),
+        afd_bus::nats::Config::from_env(env),
     );
     (api_pool, bus)
 }

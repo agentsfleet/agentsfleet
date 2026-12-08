@@ -146,28 +146,15 @@ pub fn verify_at(
     body: &[u8],
     now_unix_seconds: i64,
 ) -> Verdict {
-    verify_with_drift(
-        secret,
-        headers,
-        body,
-        now_unix_seconds,
-        freshness::MAX_DRIFT_SECONDS,
-    )
-}
-
-/// [`verify_at`], with a configured replay-window ceiling in seconds.
-pub fn verify_with_drift(
-    secret: &SvixSecret,
-    headers: SvixHeaders<'_>,
-    body: &[u8],
-    now_unix_seconds: i64,
-    max_drift_seconds: i64,
-) -> Verdict {
     if headers.id.is_empty() || headers.timestamp.is_empty() || headers.signature.is_empty() {
         return Verdict::Refused(Refusal::Signature);
     }
 
-    if !freshness::is_fresh_at(headers.timestamp, now_unix_seconds, max_drift_seconds) {
+    if !freshness::is_fresh_at(
+        headers.timestamp,
+        now_unix_seconds,
+        freshness::MAX_DRIFT_SECONDS,
+    ) {
         return Verdict::Refused(Refusal::StaleTimestamp);
     }
 

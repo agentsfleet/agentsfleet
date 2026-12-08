@@ -57,7 +57,7 @@ pub(in crate::durable_task) async fn publish(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let plan = mark_ready(tasks, &mut tx, &owned, plan, &pin, input).await?;
+    let plan = mark_ready(&mut tx, &owned, plan, &pin, input).await?;
     let response = plan.wire(&pin, false)?;
     let told = resumed(&mut tx, &owned, &plan).await?;
     tx.commit()
@@ -129,7 +129,6 @@ async fn retain_base(
 /// task's recovery pointer to it, and turns the writer pin into durable
 /// references; then reads the plan back as it now stands.
 async fn mark_ready(
-    tasks: &DurableTasks,
     connection: &mut PgConnection,
     owned: &execution::Owned,
     mut plan: Plan,
@@ -138,15 +137,7 @@ async fn mark_ready(
 ) -> Result<Plan> {
     fresh(owned, &plan, input)?;
     accept(connection, &plan, pin, &input.uploaded).await?;
-    let times = tasks.times();
-    verify_manifest(
-        connection,
-        &plan,
-        input,
-        times.max_tree_entries,
-        times.max_history_bytes,
-    )
-    .await?;
+    verify_manifest(connection, &plan, input).await?;
     let covered_input_sequence = sql_counter(input.covered_input_sequence, "input cursor")?;
     let effect_watermark = sql_counter(input.effect_watermark, "effect cursor")?;
     let ready = sqlx::query(include_str!("sql/plan_ready.sql"))

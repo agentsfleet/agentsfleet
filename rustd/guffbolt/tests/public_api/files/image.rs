@@ -68,34 +68,20 @@ fn dimensions(bytes: &[u8], format: ImageFormat) -> (u32, u32) {
 
 #[test]
 fn a_message_attachment_checks_its_declared_format_and_size_before_forwarding() {
-    use guffbolt::tools::{Limits, files::image::message_image};
+    use guffbolt::tools::files::image::message_image;
 
     let png = encoded(&picture(3, 2), ImageKind::Png);
-    let attached = message_image(ImageKind::Png, png.clone().into(), &Limits::DEFAULT)
-        .expect("valid attachment");
+    let attached = message_image(ImageKind::Png, png.clone().into()).expect("valid attachment");
     assert_eq!(attached.data.as_ref(), png.as_slice());
-    let mismatch = message_image(ImageKind::Gif, png.clone().into(), &Limits::DEFAULT)
-        .expect_err("mislabeled PNG");
+    let mismatch = message_image(ImageKind::Gif, png.clone().into()).expect_err("mislabeled PNG");
     assert_eq!(
         mismatch.text,
         "[not_an_image] The attached image does not match its declared media type"
     );
 
-    let custom = Limits {
-        max_image_bytes: 16,
-        ..Limits::DEFAULT
-    };
-    let custom_refused =
-        message_image(ImageKind::Png, png.clone().into(), &custom).expect_err("over custom cap");
-    assert_eq!(
-        custom_refused.text,
-        "[file_too_large] An attached image exceeds 16 bytes"
-    );
-
     let mut oversized = png;
     oversized.resize(IMAGE_MAX + 1, 0);
-    let refused = message_image(ImageKind::Png, oversized.into(), &Limits::DEFAULT)
-        .expect_err("too many bytes");
+    let refused = message_image(ImageKind::Png, oversized.into()).expect_err("too many bytes");
     assert_eq!(
         refused.text,
         "[file_too_large] An attached image exceeds 5 MiB"

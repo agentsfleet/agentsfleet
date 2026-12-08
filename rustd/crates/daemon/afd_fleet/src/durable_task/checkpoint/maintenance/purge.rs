@@ -21,10 +21,8 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
     let session = storage.session().await?;
     let (mut completed, mut deferred, mut attempted) = (0, 0, 0_i64);
     let batch = tasks.times().gc_batch();
-    let concurrency = tasks.times().purge_concurrency.max(1);
-    let chunk = i64::try_from(concurrency).unwrap_or(i64::MAX);
     while attempted < batch {
-        let purges = claim(tasks, (batch - attempted).min(chunk)).await?;
+        let purges = claim(tasks, (batch - attempted).min(4)).await?;
         if purges.is_empty() {
             break;
         }
@@ -41,7 +39,7 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
             .await;
             (purge.workspace_id, purge.object_id, result)
         }))
-        .buffer_unordered(concurrency);
+        .buffer_unordered(4);
         let mut deleted_by_workspace: BTreeMap<Uuid7, Vec<Uuid7>> = BTreeMap::new();
         while let Some((workspace_id, object_id, result)) = work.next().await {
             match result {
@@ -76,7 +74,7 @@ async fn claim(tasks: &DurableTasks, limit: i64) -> Result<Vec<Purge>> {
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let purges = sqlx::query_as(include_str!("../sql/purge_claim.sql"))
         .bind(limit)
-        .bind(tasks.times().maintenance_period.as_secs_f64())
+        .bind(super::CHECKPOINT_MAINTENANCE_PERIOD.as_secs_f64())
         .fetch_all(&mut **connection)
         .await
         .map_err(query("claim a worker-sized due storage purge batch"))?;

@@ -2,13 +2,12 @@
 //! commit.
 
 use super::history::{Fact, Receipt};
-use super::{CONTEXT_WRITE, NewSchedule, Refused, Schedules, admit, fire_at};
+use super::{CONTEXT_WRITE, NewSchedule, Refused, SYNC_RUN, Schedules, admit, fire_at};
 use crate::{DesiredStatus, Result, Schedule, SyncStatus, error, sql};
 use af_core::id::Uuid7;
 use afd_api_wire::activity::ScheduleChange;
 use afd_db::Precondition;
 use jiff::Timestamp;
-use std::time::Duration;
 
 /// A new schedule's fence version: one, never zero.
 ///
@@ -67,16 +66,15 @@ impl Schedules {
         // Before the counts: the row a first attempt wrote is already one of
         // them, and its retry must not be refused for it.
         if keyed.is_some()
-            && let Some(earlier) = self
-                .earlier(
-                    &mut transaction,
-                    workspace,
-                    &schedule_id,
-                    &new,
-                    token,
-                    guard,
-                )
-                .await?
+            && let Some(earlier) = Self::earlier(
+                &mut transaction,
+                workspace,
+                &schedule_id,
+                &new,
+                token,
+                guard,
+            )
+            .await?
         {
             return commit_earlier(transaction, earlier).await;
         }
@@ -94,15 +92,8 @@ impl Schedules {
             return Ok(Err(Refused::Unheld));
         }
 
-        let Some(created) = insert_row(
-            &mut transaction,
-            workspace,
-            &new,
-            &schedule_id,
-            token,
-            self.sync_fence,
-        )
-        .await?
+        let Some(created) =
+            insert_row(&mut transaction, workspace, &new, &schedule_id, token).await?
         else {
             if let Some(refused) = admit::refusal(&mut transaction, workspace, &new).await? {
                 return commit_earlier(transaction, Err(refused)).await;
@@ -111,7 +102,7 @@ impl Schedules {
             // still find its own row behind it.
             let earlier = match keyed {
                 Some(_) => {
-                    self.earlier(
+                    Self::earlier(
                         &mut transaction,
                         workspace,
                         &schedule_id,
@@ -150,7 +141,6 @@ impl Schedules {
     /// syncer holds is answered unclaimed, and the push that follows reads
     /// it as held by another.
     async fn earlier(
-        &self,
         transaction: &mut sqlx::PgConnection,
         workspace: &Uuid7,
         schedule_id: &Uuid7,
@@ -193,7 +183,7 @@ impl Schedules {
             .bind(new.fleet)
             .bind(SyncStatus::Syncing.as_str())
             .bind(token)
-            .bind(self.sync_fence)
+            .bind(SYNC_RUN)
             .bind(None::<&Uuid7>)
             .fetch_optional(&mut *transaction)
             .await
@@ -224,7 +214,6 @@ async fn insert_row(
     new: &NewSchedule<'_>,
     schedule_id: &Uuid7,
     token: &Uuid7,
-    sync_fence: Duration,
 ) -> Result<Option<Schedule>> {
     sqlx::query_as::<_, Schedule>(sql::INSERT)
         .bind(schedule_id)
@@ -241,7 +230,7 @@ async fn insert_row(
         .bind(SyncStatus::Syncing.as_str())
         .bind(FIRST_VERSION)
         .bind(token)
-        .bind(sync_fence)
+        .bind(SYNC_RUN)
         .bind(new.once)
         .bind(workspace)
         .fetch_optional(connection)

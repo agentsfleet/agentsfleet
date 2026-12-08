@@ -74,15 +74,7 @@ impl Fixture {
             .await
             .unwrap();
         let guard = Egress::new("browser-test", &self.policy, &self.mint, &SystemClock);
-        let session = Session::start(
-            peer,
-            guard,
-            &self.resolver,
-            &self.guest,
-            crate::config::BROWSER_TIMEOUT,
-            crate::config::BROWSER_SNAPSHOT_MAX_BYTES,
-        )
-        .await;
+        let session = Session::start(peer, guard, &self.resolver, &self.guest).await;
         (session, server)
     }
 }

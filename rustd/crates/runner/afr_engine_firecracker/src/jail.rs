@@ -24,6 +24,7 @@ use std::os::unix::fs::{DirBuilderExt as _, OpenOptionsExt as _, PermissionsExt 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use af_core::limits::MAX_WORKERS;
 use afr_engine::Result;
 use rustix::fs::{FileType, Gid, Mode, Uid};
 
@@ -47,21 +48,19 @@ pub(crate) const FILE_MODE: u32 = 0o600;
 const SECTOR_BYTES: usize = 512;
 
 /// The jail users and groups this host hands out: one per running microVM,
-/// sized for live workers plus any pre-booted warm slots.
+/// as many as a runner runs workers.
 #[derive(Debug)]
 pub(crate) struct JailIds {
     first: u32,
-    count: u32,
     /// The offsets from `first` that a running microVM holds.
     held: Mutex<BTreeSet<u32>>,
 }
 
 impl JailIds {
-    /// The range of `count` users starting at `first`.
-    pub(crate) fn new(first: u32, count: u32) -> Arc<Self> {
+    /// The range starting at `first`.
+    pub(crate) fn new(first: u32) -> Arc<Self> {
         Arc::new(Self {
             first,
-            count,
             held: Mutex::new(BTreeSet::new()),
         })
     }
@@ -69,9 +68,9 @@ impl JailIds {
     /// The lowest id no running microVM holds, held until dropped.
     pub(crate) fn claim(self: &Arc<Self>) -> Result<JailId> {
         let mut held = self.held.lock().unwrap_or_else(PoisonError::into_inner);
-        let offset = (0..self.count)
+        let offset = (0..MAX_WORKERS)
             .find(|offset| !held.contains(offset))
-            .ok_or_else(|| jails_held(self.count))?;
+            .ok_or_else(|| jails_held(MAX_WORKERS))?;
         held.insert(offset);
         Ok(JailId {
             ids: Arc::clone(self),
@@ -275,7 +274,7 @@ mod tests {
     /// and a user freed by its microVM ending is the next one handed out.
     #[test]
     fn test_the_lowest_free_jail_user_is_handed_out_until_every_one_is_held() {
-        let ids = JailIds::new(FIRST, MAX_WORKERS);
+        let ids = JailIds::new(FIRST);
 
         let mut held: Vec<_> = (0..MAX_WORKERS).map(|_| ids.claim().unwrap()).collect();
         let refused = ids.claim().unwrap_err();

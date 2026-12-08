@@ -215,8 +215,6 @@ fn the_sync_deadline_is_the_guests_memory_over_the_drive_rate_and_a_round_trip()
         disk_overcommit: DISK_OVERCOMMIT,
         monitor_overhead_bytes: MONITOR_OVERHEAD_BYTES,
         write_cache_bytes: WRITE_CACHE_BYTES,
-        warm_pool: 0,
-        ..FirecrackerTuning::default()
     };
     let granted = Limits {
         memory_bytes: 2 << 30,

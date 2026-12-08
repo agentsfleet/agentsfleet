@@ -16,21 +16,14 @@ use af_wire::durable_task::{
 use afr_tools::verbs::DecisionEvaluation;
 
 impl FencedVerbs<'_> {
-    fn max_decision_attempts(&self) -> usize {
-        self.plane
-            .tuning
-            .decision_max_attempts
-            .clamp(1, crate::config::DECISION_MAX_ATTEMPTS)
-    }
-
     pub(super) async fn evaluate(
         &self,
         mut input: DecisionReservationInput,
     ) -> Result<DecisionEvaluation> {
         input.fencing_token = self.fencing_token;
-        let max_attempts = self.max_decision_attempts();
-        let may_retry = input.retry_of.is_none();
-        for attempt in 0..max_attempts {
+        // Native code permits only one 429/529 retry and retains the original
+        // quote, evidence and 30-second logical deadline across both attempts.
+        for attempt in 0..2 {
             let body = self
                 .plane
                 .durable_task_decision_reserve(self.run_id, &input)
@@ -52,7 +45,7 @@ impl FencedVerbs<'_> {
                 }
             };
             let Some((delay, expires_at)) =
-                retry.filter(|_| attempt + 1 < max_attempts && may_retry)
+                retry.filter(|_| attempt == 0 && input.retry_of.is_none())
             else {
                 return Ok(evaluated);
             };
@@ -114,14 +107,24 @@ impl FencedVerbs<'_> {
         let expires_at = dispatch.expires_at;
         let attempt = dispatch.attempt;
         let receipt = physical(dispatch, self.plane.tuning.decision, self.stop).await;
-        let retry = retry_delay(&receipt, self.plane.tuning.decision_retry_backoff)
-            .filter(|_| usize::from(attempt) + 1 < self.max_decision_attempts())
+        let retry = retry_delay(&receipt)
+            .filter(|_| attempt == 0)
             .map(|delay| (delay, expires_at));
         let recorded = match &receipt {
             DecisionReceipt::Provider { result } => Some(result.clone()),
             DecisionReceipt::Unknown { .. } | DecisionReceipt::NotSent { .. } => None,
         };
-        let result = self.record_receipt(&call, receipt).await?;
+        let input = garde::Unvalidated::new(af_wire::durable_task::DecisionReceiptInput {
+            fencing_token: self.fencing_token,
+            receipt,
+        })
+        .validate()?
+        .into_inner();
+        let input = self.decisions.retain(call.clone(), input)?;
+        let result = self
+            .decisions
+            .record(self.plane, self.halt, self.run_id, &call, &input)
+            .await?;
         progress.phase = if result.state == DecisionCallState::Known {
             af_wire::activity::DurableTaskActivityPhase::Recorded
         } else {
@@ -148,23 +151,6 @@ impl FencedVerbs<'_> {
             },
             retry,
         ))
-    }
-
-    async fn record_receipt(
-        &self,
-        call: &Uuid7,
-        receipt: DecisionReceipt,
-    ) -> Result<af_wire::durable_task::DecisionReceiptResult> {
-        let input = garde::Unvalidated::new(af_wire::durable_task::DecisionReceiptInput {
-            fencing_token: self.fencing_token,
-            receipt,
-        })
-        .validate()?
-        .into_inner();
-        let input = self.decisions.retain(call.clone(), input)?;
-        self.decisions
-            .record(self.plane, self.halt, self.run_id, call, &input)
-            .await
     }
 }
 
@@ -281,10 +267,7 @@ fn unavailable(failure: &af_providers::Error) -> DecisionUnavailableCause {
         })
 }
 
-fn retry_delay(
-    receipt: &DecisionReceipt,
-    fallback_backoff: std::time::Duration,
-) -> Option<std::time::Duration> {
+fn retry_delay(receipt: &DecisionReceipt) -> Option<std::time::Duration> {
     let DecisionReceipt::Unknown {
         cause:
             DecisionUnavailableCause::ProviderStatus {
@@ -296,7 +279,7 @@ fn retry_delay(
         return None;
     };
     match retry_delay {
-        DecisionRetryDelay::Unspecified => Some(fallback_backoff),
+        DecisionRetryDelay::Unspecified => Some(std::time::Duration::from_millis(250)),
         DecisionRetryDelay::WithinBudget { milliseconds } => {
             Some(std::time::Duration::from_millis(u64::from(*milliseconds)))
         }

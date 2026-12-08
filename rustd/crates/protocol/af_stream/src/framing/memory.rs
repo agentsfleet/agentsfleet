@@ -64,7 +64,7 @@ impl Default for MemorySettings {
 }
 
 /// Private fields guarantee that every allocation consumes already-validated limits.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy)]
 pub struct MemoryLimits {
     pub(super) control_bytes: usize,
     pub(super) data_bytes: usize,
@@ -72,7 +72,10 @@ pub struct MemoryLimits {
 
 impl Default for MemoryLimits {
     fn default() -> Self {
-        Self::DEFAULT
+        Self {
+            control_bytes: DEFAULT_CONTROL_MIB * MIB,
+            data_bytes: DEFAULT_DATA_MIB * MIB,
+        }
     }
 }
 
@@ -89,45 +92,12 @@ impl TryFrom<MemorySettings> for MemoryLimits {
 }
 
 impl MemoryLimits {
-    /// Compiled defaults: 16 MiB control and 64 MiB data duplex buffers.
-    pub const DEFAULT: Self = Self {
-        control_bytes: DEFAULT_CONTROL_MIB * MIB,
-        data_bytes: DEFAULT_DATA_MIB * MIB,
-    };
     /// Smallest control budget that holds a maximum control frame in each direction.
     pub const MIN_CONTROL_BUFFER_BYTES: usize = CONTROL_MIN_BYTES;
     /// Smallest data budget that holds a maximum work or report frame in each direction.
     pub const MIN_DATA_BUFFER_BYTES: usize = DATA_MIN_BYTES;
     /// Largest frame-buffer budget a tokio semaphore holds.
     pub const MAX_BUFFER_BYTES: usize = MAX_BYTES;
-
-    /// Construct validated limits directly from already-checked byte counts.
-    #[must_use]
-    pub const fn new(control_bytes: usize, data_bytes: usize) -> Option<Self> {
-        if control_bytes < CONTROL_MIN_BYTES
-            || control_bytes > MAX_BYTES
-            || data_bytes < DATA_MIN_BYTES
-            || data_bytes > MAX_BYTES
-        {
-            return None;
-        }
-        Some(Self {
-            control_bytes,
-            data_bytes,
-        })
-    }
-
-    /// Configured duplex control-frame buffer budget in bytes.
-    #[must_use]
-    pub const fn control_bytes(&self) -> usize {
-        self.control_bytes
-    }
-
-    /// Configured duplex data-frame buffer budget in bytes.
-    #[must_use]
-    pub const fn data_bytes(&self) -> usize {
-        self.data_bytes
-    }
 
     /// Resolve once at boot; an invalid configured value is a startup fault.
     ///

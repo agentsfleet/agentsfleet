@@ -54,7 +54,7 @@ pub(super) async fn allocate(
         operation: guard::wire(&input.operation_id)?,
         digest: digest(input)?,
     };
-    if let Some(call) = row::peek(tasks, request.operation()).await? {
+    if let Some(call) = row::peek(tasks.runs.pool(), request.operation()).await? {
         return request.replay(call).await;
     }
     let call_id = tasks.runs.entropy().uuid7(clock::now())?;
@@ -188,13 +188,7 @@ impl Reservation<'_> {
             prepared.task.as_ref().map(|task| &task.snapshot),
         )
         .await?;
-        fund::proposed(
-            connection,
-            self.run,
-            self.tasks.times().decision_reserve_nanos,
-            self.tasks.runs.limits().billing_rates,
-        )
-        .await
+        fund::proposed(connection, self.run).await
     }
 
     /// A money refusal may have counted a twin of this very reservation that issued

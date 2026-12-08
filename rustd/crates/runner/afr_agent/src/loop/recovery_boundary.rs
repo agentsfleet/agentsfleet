@@ -27,7 +27,7 @@ pub(super) fn prepare_root<'run>(
     scrub: &Scrub,
     mut opening: Vec<Message>,
     message: &str,
-    image_input: (bool, &guffbolt::tools::Limits),
+    image_input: bool,
 ) -> Result<RootSetup<'run>> {
     if (run.recovered_durable_task.is_some() && run.recovered_turn.is_some())
         || (run.run.turn_resume.is_some() && run.recovered_turn.is_none())
@@ -75,7 +75,7 @@ pub(super) fn prepare_root<'run>(
         // it is the decision, and a message after it would read as a request.
         let at_call = matches!(opening.last(), Some(Message::ToolResult { .. }));
         if !(at_call && run.run.event.question_answer().is_some()) {
-            let images = super::message_images::current(run.run, image_input.0, image_input.1)?;
+            let images = super::message_images::current(run.run, image_input)?;
             let text = format!("{}{finished}", scrub.text(message));
             opening.push(Message::user_with_images(text, images));
         } else if !finished.is_empty() {

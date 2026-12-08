@@ -70,14 +70,6 @@ impl Timeouts {
         self
     }
 
-    /// The same timeouts, triggering native provider token confirmation once
-    /// local fill reaches `percent` (1..=100) of context capacity.
-    #[must_use]
-    pub const fn with_count_confirm_percent(mut self, percent: u64) -> Self {
-        self.wire = self.wire.with_count_confirm_percent(percent);
-        self
-    }
-
     /// How long a native token count may take.
     #[must_use]
     pub const fn count(self) -> Duration {
@@ -88,12 +80,6 @@ impl Timeouts {
     #[must_use]
     pub const fn count_reply_bytes(self) -> usize {
         self.wire.count_reply_bytes()
-    }
-
-    /// Local fill percent triggering native provider token confirmation.
-    #[must_use]
-    pub const fn count_confirm_percent(self) -> u64 {
-        self.wire.count_confirm_percent()
     }
 
     /// Physical connection establishment limit.

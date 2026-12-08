@@ -266,12 +266,7 @@ impl RunService {
                 Some(acquired.opened.catalogue_version),
             )
             .await?;
-        Accounts::estimate_from(
-            pricing.book(),
-            resolved.posture,
-            now,
-            self.runs.limits().billing_rates,
-        )
-        .map_err(|fault| Arc::new(crate::Error::from(fault)))
+        Accounts::estimate_from(pricing.book(), resolved.posture, now)
+            .map_err(|fault| Arc::new(crate::Error::from(fault)))
     }
 }

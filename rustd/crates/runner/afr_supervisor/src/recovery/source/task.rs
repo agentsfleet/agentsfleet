@@ -57,10 +57,6 @@ impl Custody for TaskReading<'_, '_> {
             .map(|chunk| Zeroizing::new(chunk.expose().to_vec()))
             .collect())
     }
-
-    fn download_concurrency(&self) -> usize {
-        self.session.transfers.tuning.download_concurrency
-    }
 }
 
 impl Session<'_> {

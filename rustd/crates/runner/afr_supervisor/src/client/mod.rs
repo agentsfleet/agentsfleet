@@ -142,8 +142,8 @@ impl ControlPlane {
         }
     }
 
-    pub(crate) const fn with_tuning(mut self, tuning: &crate::config::Tuning) -> Self {
-        self.tuning = *tuning;
+    pub(crate) const fn with_tuning(mut self, tuning: crate::config::Tuning) -> Self {
+        self.tuning = tuning;
         self
     }
 

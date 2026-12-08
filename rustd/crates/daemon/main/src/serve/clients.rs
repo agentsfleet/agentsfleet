@@ -10,9 +10,6 @@
 //! proxy, as its default client did. One that will not build refuses boot here, before a socket is
 //! opened or a worker started, rather than standing in a default client.
 
-use std::time::Duration;
-
-use crate::config::tuning::{Tuning, seconds};
 use crate::error::BootFailure;
 
 /// Every outbound client boot hands on, one pool per surface.
@@ -22,7 +19,7 @@ pub(super) struct Clients {
     pub(super) storage: reqwest::Client,
     /// The credential broker's vendor token exchanges.
     pub(super) broker: reqwest::Client,
-    /// The plane's connector token exchange, site listing and interim Slack posts.
+    /// The plane's connector token exchange and site listing.
     pub(super) plane: reqwest::Client,
     /// The answer-delivery worker's vendor calls.
     pub(super) outbound: reqwest::Client,
@@ -35,15 +32,8 @@ impl Clients {
     ///
     /// # Errors
     /// [`BootFailure::HttpClient`] when any of them will not build.
-    pub(super) fn open(tuning: &Tuning, schedule_timeout: Duration) -> Result<Self, BootFailure> {
-        let exchange_timeout = seconds(tuning.credentials.exchange_timeout_seconds);
-        let slack = tuning.slack_deadlines();
-        let outbound_timeout = exchange_timeout.max(slack.post).max(slack.answer_check);
+    pub(super) fn open() -> Result<Self, BootFailure> {
         Self::open_with(
-            tuning.checkpoint.http_client_timeout,
-            exchange_timeout,
-            outbound_timeout,
-            schedule_timeout,
             crate::credentials::vendor_exchange_client,
             crate::credentials::schedule_client,
         )
@@ -52,19 +42,15 @@ impl Clients {
     /// [`Self::open`] over the two builders, so a test can hand in one that
     /// refuses without breaking a real TLS backend.
     fn open_with(
-        storage_timeout: Duration,
-        exchange_timeout: Duration,
-        outbound_timeout: Duration,
-        schedule_timeout: Duration,
-        vendor: impl Fn(Duration) -> reqwest::Result<reqwest::Client>,
-        schedule: impl FnOnce(Duration) -> reqwest::Result<reqwest::Client>,
+        vendor: impl Fn() -> reqwest::Result<reqwest::Client>,
+        schedule: impl FnOnce() -> reqwest::Result<reqwest::Client>,
     ) -> Result<Self, BootFailure> {
         Ok(Self {
-            storage: super::guarded::storage_client(storage_timeout)?,
-            broker: vendor(exchange_timeout)?,
-            plane: vendor(outbound_timeout)?,
-            outbound: vendor(outbound_timeout)?,
-            schedule: schedule(schedule_timeout)?,
+            storage: super::guarded::storage_client()?,
+            broker: vendor()?,
+            plane: vendor()?,
+            outbound: vendor()?,
+            schedule: schedule()?,
         })
     }
 }
@@ -76,15 +62,12 @@ mod tests {
         reason = "a test asserts by panicking; the restriction set is for the daemon"
     )]
 
-    use std::time::Duration;
-
     use super::Clients;
-    use crate::config::tuning::Tuning;
     use crate::error::BootFailure;
 
     /// A builder failure, raised the way a refused build raises one: a request
     /// whose URL will not parse fails in the same `reqwest::Error` type.
-    fn refused(_timeout: Duration) -> reqwest::Result<reqwest::Client> {
+    fn refused() -> reqwest::Result<reqwest::Client> {
         #[expect(
             clippy::disallowed_methods,
             reason = "the client only builds a request that fails to parse; it never sends"
@@ -98,16 +81,8 @@ mod tests {
 
     #[test]
     fn a_vendor_client_that_cannot_build_refuses_boot() {
-        let timeout = Duration::from_secs(10);
-        let refusal = Clients::open_with(
-            timeout,
-            timeout,
-            timeout,
-            timeout,
-            refused,
-            crate::credentials::schedule_client,
-        )
-        .expect_err("a vendor client that will not build refuses boot");
+        let refusal = Clients::open_with(refused, crate::credentials::schedule_client)
+            .expect_err("a vendor client that will not build refuses boot");
 
         assert!(matches!(refusal, BootFailure::HttpClient(_)), "{refusal:?}");
         assert_eq!(refusal.phase(), "http_client");
@@ -123,25 +98,14 @@ mod tests {
 
     #[test]
     fn a_scheduler_client_that_cannot_build_refuses_boot() {
-        let timeout = Duration::from_secs(10);
-        let refusal = Clients::open_with(
-            timeout,
-            timeout,
-            timeout,
-            timeout,
-            crate::credentials::vendor_exchange_client,
-            refused,
-        )
-        .expect_err("a scheduler client that will not build refuses boot");
+        let refusal = Clients::open_with(crate::credentials::vendor_exchange_client, refused)
+            .expect_err("a scheduler client that will not build refuses boot");
 
         assert!(matches!(refusal, BootFailure::HttpClient(_)), "{refusal:?}");
     }
 
     #[test]
     fn the_real_builders_build_every_client() {
-        assert!(
-            Clients::open(&Tuning::default(), afd_cron::qstash::CALL_BUDGET).is_ok(),
-            "the real builders build"
-        );
+        assert!(Clients::open().is_ok(), "the real builders build");
     }
 }

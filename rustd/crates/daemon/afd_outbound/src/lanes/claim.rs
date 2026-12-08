@@ -8,7 +8,7 @@ use super::{
     EVENT_CLAIM_LAPSED, EVENT_DELIVERY_EXHAUSTED, EVENT_RELEASE_FAILED, EVENT_RENEW_FAILED,
     EVENT_REQUEUED_AT_SHUTDOWN, Inner,
 };
-use crate::delivery::{self, AbandonReason, Claimed};
+use crate::delivery::{self, AbandonReason, CLAIM_TTL, Claimed};
 use crate::poster::Deliver;
 
 impl<S: Deliver + 'static> Inner<S> {
@@ -17,10 +17,7 @@ impl<S: Deliver + 'static> Inner<S> {
     /// landed for so long that the claim may lapse before the next one.
     /// Never returns while the claim is known to hold.
     pub(super) async fn renewing(&self, job: &Claimed) -> &'static str {
-        hold_claim(self.renew, self.claim_ttl, || {
-            delivery::renew_with_ttl(&self.database, job, self.claim_ttl)
-        })
-        .await
+        hold_claim(self.renew, || delivery::renew(&self.database, job)).await
     }
 
     /// A cycle whose every inline attempt ended retryably: the delivery is
@@ -73,7 +70,7 @@ impl<S: Deliver + 'static> Inner<S> {
 /// sent. Each renewal races a deadline half an interval before the claim could
 /// lapse, so a database that stops answering mid-call cannot keep a delivery
 /// posting past the point another replica may retake the row.
-async fn hold_claim<F, Fut>(every: Duration, claim_ttl: Duration, mut renew: F) -> &'static str
+async fn hold_claim<F, Fut>(every: Duration, mut renew: F) -> &'static str
 where
     F: FnMut() -> Fut,
     Fut: Future<Output = crate::error::Result<bool>>,
@@ -82,7 +79,7 @@ where
     loop {
         tokio::time::sleep(every).await;
         let sent = tokio::time::Instant::now();
-        let give_up_at = held_at + claim_ttl.saturating_sub(every / 2);
+        let give_up_at = held_at + CLAIM_TTL.saturating_sub(every / 2);
         match tokio::time::timeout_at(give_up_at, renew()).await {
             Err(_unanswered) => return "renew_unanswered",
             Ok(Ok(true)) => held_at = sent,
@@ -91,7 +88,7 @@ where
                 crate::worker::report(EVENT_RENEW_FAILED, &failure);
                 // Stop before the claim can lapse: a replica may retake
                 // the row, and two holders would both post it.
-                if held_at.elapsed() + every >= claim_ttl {
+                if held_at.elapsed() + every >= CLAIM_TTL {
                     return "renew_unanswered";
                 }
             }

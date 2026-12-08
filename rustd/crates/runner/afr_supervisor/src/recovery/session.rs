@@ -5,6 +5,7 @@ use super::{
     uploads::{self, UploadBatch},
 };
 use crate::{Result, error};
+use af_chunk_store::READ_WINDOW;
 use af_core::{clock, id::Uuid7};
 use af_wire::durable_task::{
     CheckpointAuthorizationInput, CheckpointObjectsInput, CheckpointPinInput, CheckpointPlaintext,
@@ -23,7 +24,7 @@ impl Session<'_> {
             return Err(error::config("checkpoint custody ended"));
         }
         if clock::elapsed(clock::now(), self.plan.pin.expires_at)
-            > self.transfers.tuning.pin_renew_lead
+            > std::time::Duration::from_secs(90)
         {
             return Ok(());
         }
@@ -102,11 +103,8 @@ impl Session<'_> {
     ) -> Result<Vec<String>> {
         self.renew().await?;
         let workspace = self.workspace.clone();
-        let max_batch_bytes = self.transfers.tuning.upload_batch_bytes;
-        let mut batch = tokio::task::spawn_blocking(move || {
-            UploadBatch::seal_within(&workspace, pending, max_batch_bytes)
-        })
-        .await??;
+        let mut batch =
+            tokio::task::spawn_blocking(move || UploadBatch::seal(&workspace, pending)).await??;
         self.renew().await?;
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
         let response = self
@@ -138,8 +136,7 @@ impl Session<'_> {
     }
 
     async fn restore_objects(&mut self, ids: &[String]) -> Result<Vec<Object>> {
-        let max_window = self.transfers.tuning.download_concurrency.max(1);
-        if ids.is_empty() || ids.len() > max_window {
+        if ids.is_empty() || ids.len() > READ_WINDOW {
             return Err(error::config("checkpoint restore batch exceeds its bound"));
         }
         self.renew().await?;
@@ -193,13 +190,12 @@ impl Session<'_> {
         .await;
         let transfers = &self.transfers;
         let workspace = self.workspace;
-        let concurrency = self.transfers.tuning.download_concurrency.max(1);
         let outcomes = stream::iter(objects.into_iter().map(async move |mut object| {
             let bytes = transfers.download(&object).await?;
             let bytes = af_chunk_store::open(workspace, &mut object, bytes)?;
             Ok::<_, crate::Error>((object.object_id.clone(), bytes))
         }))
-        .buffer_unordered(concurrency)
+        .buffer_unordered(READ_WINDOW)
         .collect::<Vec<_>>()
         .await;
         let mut restored = BTreeMap::new();
@@ -272,9 +268,5 @@ impl uploads::Publisher for Session<'_> {
         pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
     ) -> Result<Vec<String>> {
         self.upload_sealed(pending).await
-    }
-
-    fn upload_tuning(&self) -> crate::config::RecoveryTuning {
-        self.transfers.tuning
     }
 }

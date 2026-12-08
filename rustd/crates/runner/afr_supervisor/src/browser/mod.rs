@@ -6,9 +6,8 @@ mod peer;
 mod session;
 mod snapshot;
 
-use std::time::Duration;
-
 use af_egress::{Egress, Mint, Resolve};
+use af_guest_wire::timing::CALL_DEADLINE;
 use af_wire::policy::ExecutionPolicy;
 use afr_guest_client::{AgentSource, GuestAgent, Process};
 use bytes::Bytes;
@@ -17,7 +16,6 @@ use guffbolt::tools::{Refusal, code};
 use tokio::sync::Mutex;
 
 use self::session::Session;
-use crate::config::{BROWSER_SNAPSHOT_MAX_BYTES, BROWSER_TIMEOUT};
 
 /// One lazily started browser, serialized across the run's loops.
 #[derive(Debug)]
@@ -27,9 +25,6 @@ pub(crate) struct RunBrowser<'run> {
     policy: &'run ExecutionPolicy<'run>,
     mint: &'run dyn Mint,
     run_id: &'run str,
-    timeout: Duration,
-    snapshot_max_bytes: usize,
-    refresh_margin: Duration,
     held: Mutex<Held<'run>>,
 }
 
@@ -54,23 +49,8 @@ impl<'run> RunBrowser<'run> {
             policy,
             mint,
             run_id,
-            timeout: BROWSER_TIMEOUT,
-            snapshot_max_bytes: BROWSER_SNAPSHOT_MAX_BYTES,
-            refresh_margin: af_egress::CREDENTIAL_REFRESH_MARGIN,
             held: Mutex::new(Held::default()),
         }
-    }
-
-    pub(crate) const fn with_limits(
-        mut self,
-        timeout: Duration,
-        snapshot_max_bytes: usize,
-        refresh_margin: Duration,
-    ) -> Self {
-        self.timeout = timeout;
-        self.snapshot_max_bytes = snapshot_max_bytes;
-        self.refresh_margin = refresh_margin;
-        self
     }
 
     async fn agent(&self) -> Result<&dyn GuestAgent, Refusal> {
@@ -81,7 +61,7 @@ impl<'run> RunBrowser<'run> {
     }
 
     async fn start(&self, agent: &dyn GuestAgent, held: &mut Held<'run>) -> Result<(), Refusal> {
-        if !held.reap(agent, self.timeout).await {
+        if !held.reap(agent).await {
             return Err(unavailable("The previous browser process has not exited."));
         }
         // Cancellation can drop the launch before its process ID arrives.
@@ -96,19 +76,10 @@ impl<'run> RunBrowser<'run> {
                 self.policy,
                 self.mint,
                 &af_core::clock::SystemClock,
-            )
-            .with_refresh_margin(self.refresh_margin);
-            Session::start(
-                peer,
-                guard,
-                self.resolver,
-                agent,
-                self.timeout,
-                self.snapshot_max_bytes,
-            )
-            .await
+            );
+            Session::start(peer, guard, self.resolver, agent).await
         };
-        let session = tokio::time::timeout(self.timeout, ready)
+        let session = tokio::time::timeout(CALL_DEADLINE, ready)
             .await
             .map_err(|_elapsed| {
                 Refusal::new(code::TIMED_OUT, "The browser did not become ready.")
@@ -126,12 +97,12 @@ impl<'run> RunBrowser<'run> {
         let Some(agent) = self.agent.peek() else {
             return false;
         };
-        held.reap(agent, self.timeout).await
+        held.reap(agent).await
     }
 }
 
 impl Held<'_> {
-    async fn reap(&mut self, agent: &dyn GuestAgent, timeout: Duration) -> bool {
+    async fn reap(&mut self, agent: &dyn GuestAgent) -> bool {
         self.session = None;
         let Some(process) = self.process.as_mut() else {
             return !self.spawn_in_doubt;
@@ -146,7 +117,9 @@ impl Held<'_> {
             }
             false
         };
-        let reaped = tokio::time::timeout(timeout, ending).await.unwrap_or(false);
+        let reaped = tokio::time::timeout(CALL_DEADLINE, ending)
+            .await
+            .unwrap_or(false);
         if reaped {
             self.process = None;
         }

@@ -24,9 +24,6 @@ pub(in crate::config) struct Telemetry {
     /// A metric not updated within this is dropped.
     #[garde(range(min = 1))]
     pub metric_max_age_seconds: u32,
-    /// Maximum model catalogue rows sampled into metrics gauges per export tick.
-    #[garde(range(min = 1))]
-    pub max_sampled_models: u32,
 }
 
 impl Default for Telemetry {
@@ -40,7 +37,6 @@ impl Default for Telemetry {
             otlp_protocol: None,
             max_metric_series: metrics.max_runner_series,
             metric_max_age_seconds: seconds(metrics.model_snapshot_max_age),
-            max_sampled_models: af_observability::producers::models::MAX_MODELS,
         }
     }
 }

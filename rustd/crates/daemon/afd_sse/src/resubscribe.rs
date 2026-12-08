@@ -27,11 +27,6 @@ use tokio::time::Instant;
 use crate::frame::Frame;
 use crate::live::{Live, Subscribed};
 
-/// Initial backoff delay before re-opening a broken SSE bus subscription.
-pub const RESUBSCRIBE_MIN_DELAY: Duration = Duration::from_millis(250);
-/// Maximum backoff delay between retries of a broken SSE bus subscription.
-pub const RESUBSCRIBE_MAX_DELAY: Duration = Duration::from_secs(5);
-
 /// How a lost subscription retries: doubling from the first wait to the
 /// ceiling, for as long as the stream lives.
 #[derive(Debug, Clone, Copy)]
@@ -39,7 +34,7 @@ pub(crate) struct Resubscribe(ExponentialBuilder);
 
 impl Default for Resubscribe {
     fn default() -> Self {
-        Self::between(RESUBSCRIBE_MIN_DELAY, RESUBSCRIBE_MAX_DELAY)
+        Self::between(Duration::from_millis(250), Duration::from_secs(5))
     }
 }
 

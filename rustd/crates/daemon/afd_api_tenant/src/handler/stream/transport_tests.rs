@@ -36,7 +36,6 @@ fn quiet_body(ceiling: &StreamLimit) -> BodyDataStream {
     serve(
         stream::pending().boxed(),
         ceiling.admit().expect(ADMISSION_PRECONDITION),
-        afd_sse::KEEP_ALIVE_INTERVAL,
     )
     .into_body()
     .into_data_stream()
@@ -88,7 +87,6 @@ async fn heartbeats_neither_consume_activity_ids_nor_delay_ready_activity() {
     let mut body = serve(
         frames.boxed(),
         ceiling.admit().expect(ADMISSION_PRECONDITION),
-        afd_sse::KEEP_ALIVE_INTERVAL,
     )
     .into_body()
     .into_data_stream();
@@ -149,7 +147,6 @@ async fn a_finished_stream_does_not_emit_a_posthumous_heartbeat() {
     let mut body = serve(
         stream::empty().boxed(),
         ceiling.admit().expect(ADMISSION_PRECONDITION),
-        afd_sse::KEEP_ALIVE_INTERVAL,
     )
     .into_body()
     .into_data_stream();
@@ -173,11 +170,7 @@ async fn the_body_writes_what_axum_would() {
         Frame::activity(2, published("")),
         Frame::tagged(3, FLEET, published(ACTIVITY)).expect("an object takes a tag"),
         Frame::tagged(4, FLEET, published("{}")).expect("an empty object takes a tag"),
-        Frame::hello(
-            &[FLEET.to_owned()],
-            &BTreeMap::new(),
-            afd_sse::KEEP_ALIVE_INTERVAL,
-        ),
+        Frame::hello(&[FLEET.to_owned()], &BTreeMap::new()),
         Frame::catching_up(0),
     ];
     let events: Vec<Result<Event, Infallible>> = frames
@@ -193,7 +186,6 @@ async fn the_body_writes_what_axum_would() {
     let ours = serve(
         stream::iter(frames).boxed(),
         ceiling.admit().expect(ADMISSION_PRECONDITION),
-        afd_sse::KEEP_ALIVE_INTERVAL,
     )
     .into_body();
     let axums = Sse::new(stream::iter(events)).into_response().into_body();
@@ -221,7 +213,6 @@ async fn test_the_body_shares_one_payload_across_viewers() {
         let mut body = serve(
             stream::iter([frame]).boxed(),
             ceiling.admit().expect(ADMISSION_PRECONDITION),
-            afd_sse::KEEP_ALIVE_INTERVAL,
         )
         .into_body()
         .into_data_stream();

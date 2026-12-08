@@ -34,7 +34,6 @@ use tokio_util::sync::CancellationToken;
 use crate::{ConnectionContext, Gateway};
 
 pub(crate) use assignments::{AssignMode, AssignOutcome, PassRequest};
-pub(crate) use commands::{COMMAND_RESUBSCRIBE_MAX, COMMAND_RESUBSCRIBE_MIN};
 pub(crate) use io::{StreamAttachment, StreamAttachmentSender};
 use io::{StreamIo, StreamWriters};
 

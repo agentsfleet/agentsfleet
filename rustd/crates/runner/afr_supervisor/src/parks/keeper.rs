@@ -37,7 +37,6 @@ pub(super) struct Keeper {
     clock: Arc<dyn Clock>,
     parked: Vec<Entry>,
     workers: usize,
-    reserve: usize,
     busy: BTreeMap<Uuid7, Uuid7>,
     /// Set once the runner takes no new run; nothing is parked after.
     closed: bool,
@@ -47,12 +46,11 @@ pub(super) struct Keeper {
 }
 
 impl Keeper {
-    pub(super) fn new(clock: Arc<dyn Clock>, saturated: Arc<Notify>, reserve: usize) -> Self {
+    pub(super) fn new(clock: Arc<dyn Clock>, saturated: Arc<Notify>) -> Self {
         Self {
             clock,
             parked: Vec::new(),
             workers: 0,
-            reserve,
             busy: BTreeMap::new(),
             closed: false,
             destroying: JoinSet::new(),
@@ -155,10 +153,7 @@ impl Keeper {
         // Its guard may still be alive while the report awaits acknowledgement.
         let transfers = self.busy.get(&run) == Some(&key.fleet);
         let busy = self.busy.len() - usize::from(transfers);
-        let room = self
-            .workers
-            .saturating_sub(busy)
-            .saturating_sub(self.reserve);
+        let room = self.workers.saturating_sub(busy).saturating_sub(1);
         if room == 0 {
             released(&key.fleet, Release::Capped);
             return Stowed::Refused(sandbox);
@@ -191,7 +186,7 @@ impl Keeper {
     fn room(&self) -> usize {
         self.workers
             .saturating_sub(self.busy.len())
-            .saturating_sub(self.reserve)
+            .saturating_sub(1)
     }
 
     fn release(&mut self, fleet: &Uuid7, reason: Release) {

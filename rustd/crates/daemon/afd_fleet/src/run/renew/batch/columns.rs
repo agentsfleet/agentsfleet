@@ -85,7 +85,6 @@ impl<'a> Columns<'a> {
         &self,
         runner_id: &'a Uuid7,
         clock: afd_runner::timing::RunClock,
-        run_nanos_per_sec: i64,
     ) -> Query<'a> {
         sqlx::query_as(sql::renew::RENEW_BATCH)
             .bind(runner_id)
@@ -131,7 +130,7 @@ impl<'a> Columns<'a> {
             .bind(self.line_column(|line| line.charged.as_i64()))
             .bind(sql::RUN_STATUS_ACTIVE)
             .bind(afd_billing::nanos::MS_PER_SEC)
-            .bind(run_nanos_per_sec)
+            .bind(afd_billing::RUN_NANOS_PER_SEC)
             .bind(clock.ttl())
             .bind(LineKind::Model.as_str())
             .bind(LineKind::Runtime.as_str())

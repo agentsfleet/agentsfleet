@@ -12,9 +12,6 @@ pub use self::types::{
     ModelEligibility, ModelPricing, ModelPurpose, ModelsQuery, Page, WorkspaceModel,
 };
 
-/// Default per-second active runtime billing rate advertised on workspace model choices.
-pub const DEFAULT_RUN_NANOS_PER_SEC: i64 = afd_billing::RUN_NANOS_PER_SEC;
-
 use af_core::{id::Uuid7, paging::Cursor};
 use sqlx::PgConnection;
 
@@ -25,8 +22,7 @@ use crate::provider::PLATFORM_MODEL_REF;
 const CONTEXT: &str = "list workspace owner's model choices";
 
 /// One page of `owner`'s model choices for `request`, at most `limit` rows
-/// scanned, continuing only a walk bound to `binding`, reporting
-/// `run_nanos_per_sec` as each choice's runtime fee.
+/// scanned, continuing only a walk bound to `binding`.
 ///
 /// # Errors
 /// A continuation bound to another walk (`UZ-MODELS-005`), and datastore
@@ -37,7 +33,6 @@ pub async fn page(
     binding: &str,
     request: &garde::Valid<ModelsQuery>,
     limit: u32,
-    run_nanos_per_sec: i64,
 ) -> Result<Page<WorkspaceModel>> {
     let after = boundary(request.starting_after.as_deref(), binding)?;
     let rows: Vec<project::Row> = sqlx::query_as(sql::PAGE)
@@ -48,13 +43,7 @@ pub async fn page(
         .fetch_all(connection)
         .await
         .map_err(query(CONTEXT))?;
-    Ok(paged(
-        rows,
-        limit,
-        request.purpose,
-        binding,
-        run_nanos_per_sec,
-    ))
+    Ok(paged(rows, limit, request.purpose, binding))
 }
 
 fn boundary(raw: Option<&str>, binding: &str) -> Result<Option<String>> {
@@ -72,7 +61,6 @@ fn paged(
     limit: u32,
     purpose: Option<ModelPurpose>,
     binding: &str,
-    run_nanos_per_sec: i64,
 ) -> Page<WorkspaceModel> {
     let more = rows.len() > usize::try_from(limit).unwrap_or(usize::MAX);
     let mut items = Vec::new();
@@ -88,7 +76,7 @@ fn paged(
             }
             .to_string(),
         );
-        if let Some(item) = project::eligible(row, purpose, run_nanos_per_sec) {
+        if let Some(item) = project::eligible(row, purpose) {
             items.push(item);
         }
     }

@@ -60,10 +60,6 @@ impl Shared for ServingPlane {
     fn pages(&self) -> afd_http::paging::Pages {
         self.pages
     }
-
-    fn runner_frame_bounds(&self) -> (usize, usize) {
-        self.runner_frame_bounds
-    }
 }
 
 impl TenantPlane for ServingPlane {
@@ -335,9 +331,5 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
 
     fn identity_webhook_secret(&self) -> Option<&af_crypto::secret::SecretBytes> {
         self.identity_webhook_secret.as_ref()
-    }
-
-    fn webhook_max_drift_seconds(&self) -> i64 {
-        self.webhook_max_drift_seconds
     }
 }

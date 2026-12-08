@@ -116,7 +116,7 @@ async fn opening_reconciles_retained_missing_and_cancelled_work_without_reassign
 }
 
 async fn reconcile(transport: Transport) -> Proof {
-    let case = Box::pin(Case::open()).await?;
+    let case = Case::open().await?;
     let listed = case.run(&case.scene.turn_id)?;
     let [(omitted_fleet, omitted_event), (_, marked_event)] = &case.siblings;
     let omitted = case.run(omitted_event)?;

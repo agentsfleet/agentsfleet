@@ -25,15 +25,12 @@ const _: () = assert!(
 pub struct Budgets {
     /// Estimated unsettled turns across the deployment.
     pub deployment_backlog: u64,
-    /// Sampling cadence for the deployment backlog estimate.
-    pub sampling: BacklogSampling,
 }
 
 impl Default for Budgets {
     fn default() -> Self {
         Self {
             deployment_backlog: DEPLOYMENT_BACKLOG_BUDGET,
-            sampling: BacklogSampling::default(),
         }
     }
 }
@@ -43,10 +40,7 @@ impl Turns {
     pub(crate) async fn deployment_estimate(&self, now: Timestamp) -> u64 {
         let budget = self.budgets.deployment_backlog;
         let estimate = self.ceiling.estimate();
-        if !self
-            .ceiling
-            .due(now, estimate, budget, self.budgets.sampling)
-        {
+        if !self.ceiling.due(now, estimate, budget) {
             return estimate;
         }
         let claim = self.ceiling.claim();
@@ -70,4 +64,3 @@ impl Turns {
 mod ceiling;
 
 pub(crate) use self::ceiling::Ceiling;
-pub use self::ceiling::{BacklogSampling, REFUSING_INTERVAL, SAMPLE_EVERY, SAMPLE_INTERVAL};

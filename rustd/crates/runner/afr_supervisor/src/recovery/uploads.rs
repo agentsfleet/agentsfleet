@@ -17,6 +17,9 @@ use futures_util::{StreamExt as _, stream};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
+const CONCURRENT_PUTS: usize = 4;
+pub(super) const BATCH_BYTES: u64 = CONCURRENT_PUTS as u64 * af_chunk_store::MAX_OBJECT_BYTES;
+
 /// The most `object` can store as, before its chunk is compressed and sealed.
 pub(super) fn ciphertext_size(object: &af_wire::durable_task::CheckpointObject) -> u64 {
     af_chunk_store::stored_ceiling(object.plaintext.size, object.cipher)
@@ -33,7 +36,7 @@ pub(super) fn logged<T>(
     match published {
         Ok(committed) => {
             let generation = generation(committed);
-            let publish_ms = millis(started.elapsed());
+            let publish_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
             tracing::info!(
                 event = "checkpoint_published",
                 owner_kind,
@@ -63,11 +66,6 @@ pub(super) trait Publisher {
         &mut self,
         pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
     ) -> Result<Vec<String>>;
-
-    /// Upload batch ceiling and PUT concurrency applied to this publisher.
-    fn upload_tuning(&self) -> crate::config::RecoveryTuning {
-        crate::config::RecoveryTuning::DEFAULT
-    }
 }
 
 /// What a save registered and uploaded.
@@ -90,16 +88,10 @@ pub(super) async fn publish(
     source: Option<&dyn ChangeSource>,
 ) -> Result<Published> {
     let started = tokio::time::Instant::now();
-    let tuning = publisher.upload_tuning();
     let (ids, mut missing) = register(publisher, catalog).await?;
     let register_ms = millis(started.elapsed());
     let to_upload = missing.len();
-    let mut pending = Pending {
-        batch_bytes: tuning
-            .upload_batch_bytes
-            .max(af_chunk_store::MAX_OBJECT_BYTES),
-        ..Pending::default()
-    };
+    let mut pending = Pending::default();
     for (key, bytes) in catalog.history() {
         if let Some(object) = missing.remove(key) {
             pending.push(publisher, object, bytes).await?;
@@ -138,7 +130,7 @@ pub(super) async fn publish(
         uploaded = pending.uploaded.len(),
         uploaded_ceiling_bytes = pending.ceiling_bytes,
         batches = pending.batches,
-        concurrent_puts = tuning.upload_concurrency,
+        concurrent_puts = CONCURRENT_PUTS,
         register_ms,
         put_ms = millis(pending.put),
         total_ms = millis(started.elapsed()),
@@ -192,8 +184,10 @@ async fn register(publisher: &mut impl Publisher, catalog: &Catalog) -> Result<R
 struct Pending {
     batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
     bytes: u64,
-    batch_bytes: u64,
     uploaded: Vec<String>,
+    /// The batches' stored-size ceilings (before compression, so at least
+    /// the bytes sent), batches and time spent sealing and uploading, for
+    /// the save's measurement.
     ceiling_bytes: u64,
     batches: u64,
     put: std::time::Duration,
@@ -210,7 +204,7 @@ impl Pending {
         // A batch is sealed at whichever bound it reaches first: the bytes it
         // stores as, or the daemon's per-upload count, `CHECKPOINT_BATCH`.
         if !self.batch.is_empty()
-            && (self.bytes + size > self.batch_bytes || self.batch.len() >= CHECKPOINT_BATCH)
+            && (self.bytes + size > BATCH_BYTES || self.batch.len() >= CHECKPOINT_BATCH)
         {
             self.flush(publisher).await?;
         }
@@ -242,25 +236,14 @@ pub(super) struct UploadBatch {
 }
 
 impl UploadBatch {
-    #[cfg(test)]
     pub(super) fn seal(
         workspace: &Uuid7,
         pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
     ) -> Result<Self> {
-        let cap = crate::config::RecoveryTuning::DEFAULT.upload_batch_bytes;
-        Self::seal_within(workspace, pending, cap)
-    }
-
-    pub(super) fn seal_within(
-        workspace: &Uuid7,
-        pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
-        max_batch_bytes: u64,
-    ) -> Result<Self> {
         let bytes = pending.iter().fold(0_u64, |sum, (object, _)| {
             sum.saturating_add(ciphertext_size(object))
         });
-        let ceiling = max_batch_bytes.max(af_chunk_store::MAX_OBJECT_BYTES);
-        if pending.is_empty() || pending.len() > CHECKPOINT_BATCH || bytes > ceiling {
+        if pending.is_empty() || pending.len() > CHECKPOINT_BATCH || bytes > BATCH_BYTES {
             return Err(error::config("checkpoint physical batch exceeds its bound"));
         }
         let mut ciphertexts = BTreeMap::new();
@@ -290,8 +273,8 @@ impl UploadBatch {
         })
     }
 
-    /// PUTs each sealed chunk through the daemon-authorized link up to the
-    /// configured upload concurrency; returns accepted object IDs.
+    /// PUTs each sealed chunk through the link the daemon answered for it,
+    /// four at once; the objects the bucket accepted.
     ///
     /// # Errors
     /// A link is missing or names other bytes, or a PUT was not accepted.
@@ -310,7 +293,7 @@ impl UploadBatch {
             let descriptor = self
                 .descriptors
                 .iter()
-                .find(|d| d.object_id == object.object_id)
+                .find(|descriptor| descriptor.object_id == object.object_id)
                 .ok_or_else(|| error::config("checkpoint upload names another object"))?;
             if !matches_descriptor(&object, descriptor, namespace) {
                 return Err(error::config("checkpoint ciphertext authorization differs"));
@@ -323,20 +306,19 @@ impl UploadBatch {
                 sends.push((object, bytes));
             }
         }
-        let concurrency = transfers.tuning.upload_concurrency.max(1);
-        stream::iter(sends.into_iter().map(async move |(object, bytes)| {
-            let transfer = object
-                .transfer
-                .as_ref()
-                .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
-            transfers.upload(transfer, bytes).await?;
-            Ok(object.object_id.clone())
-        }))
-        .buffer_unordered(concurrency)
-        .collect::<Vec<Result<String>>>()
-        .await
-        .into_iter()
-        .collect()
+        let outcomes: Vec<Result<String>> =
+            stream::iter(sends.into_iter().map(async move |(object, bytes)| {
+                let transfer = object
+                    .transfer
+                    .as_ref()
+                    .ok_or_else(|| error::config("checkpoint upload transfer is absent"))?;
+                transfers.upload(transfer, bytes).await?;
+                Ok(object.object_id.clone())
+            }))
+            .buffer_unordered(CONCURRENT_PUTS)
+            .collect()
+            .await;
+        outcomes.into_iter().collect()
     }
 }
 

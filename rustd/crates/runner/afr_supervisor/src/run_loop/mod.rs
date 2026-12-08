@@ -259,9 +259,12 @@ impl Run<'_> {
         reporting.stop();
         // The disk goes after the report, beside the tail's drain, so neither
         // waits on the other; the run returns only once both are done.
-        let drain_wait = self.lessee.plane.tuning.activity_drain_timeout;
-        let drained =
-            async { !live.pumping || tokio::time::timeout(drain_wait, &mut pumping).await.is_ok() };
+        let drained = async {
+            !live.pumping
+                || tokio::time::timeout(ACTIVITY_DRAIN_WAIT, &mut pumping)
+                    .await
+                    .is_ok()
+        };
         let ((), drained) = tokio::join!(self.release(fate), drained);
         if !drained {
             let code = error_code::INTERNAL_OPERATION_FAILED.as_str();

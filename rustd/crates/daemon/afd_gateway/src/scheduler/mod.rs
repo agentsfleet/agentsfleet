@@ -5,8 +5,7 @@ mod recovery;
 mod subscriptions;
 
 pub(crate) use lapse::{deadline, recheck_at};
-pub(crate) use recovery::EXTRA_PAGES_PER_HOST;
-pub(crate) use subscriptions::{REPAIR_BACKOFF_MAX, REPAIR_BACKOFF_MIN};
+pub(crate) use subscriptions::REPAIR_BACKOFF_MAX;
 
 use crate::{
     Gateway, Result,
@@ -36,7 +35,6 @@ pub(crate) async fn run(gateway: Gateway, stop: CancellationToken) {
                 .recovery
                 .max_concurrent_assignments
                 .get(),
-            gateway.inner.dependencies.recovery.extra_pages_per_host,
             stop.clone(),
             |runners| {
                 let (gateway, stop) = (&gateway, &stop);
@@ -66,13 +64,12 @@ async fn notifications<F: Future<Output = Result<Probe>>>(
     registry: &Registry,
     wake: &Wake,
     assignments: usize,
-    extra_pages: usize,
     stop: CancellationToken,
     pending: impl FnMut(Vec<Uuid7>) -> F,
 ) {
     tokio::join!(
         ordinary_notifications(registry, wake, &stop, pending),
-        recovery::notifications(registry, wake, assignments, extra_pages, &stop),
+        recovery::notifications(registry, wake, assignments, &stop),
     );
 }
 

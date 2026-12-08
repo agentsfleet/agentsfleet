@@ -19,11 +19,7 @@ pub(super) struct Row {
     output: i64,
 }
 
-pub(super) fn eligible(
-    row: Row,
-    purpose: Option<ModelPurpose>,
-    run_nanos_per_sec: i64,
-) -> Option<WorkspaceModel> {
+pub(super) fn eligible(row: Row, purpose: Option<ModelPurpose>) -> Option<WorkspaceModel> {
     let eligible = ModelFacts {
         inference: row.inference.as_ref().map(|settings| &settings.0),
         endpoint: row.base_url.as_deref(),
@@ -52,7 +48,7 @@ pub(super) fn eligible(
         pricing: ModelPricing {
             input_nanos_per_million: row.input.to_string(),
             output_nanos_per_million: row.output.to_string(),
-            runtime_nanos_per_second: run_nanos_per_sec.to_string(),
+            runtime_nanos_per_second: afd_billing::RUN_NANOS_PER_SEC.to_string(),
         },
     })
 }

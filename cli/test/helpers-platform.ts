@@ -19,7 +19,6 @@ export const RUNNER = {
 export const RUNNER_DETAIL = {
   ...RUNNER, active_run_count: 0, active_fleet_count: 0,
   selftest_requested_at: null, selftest_completed_at: null, selftest: null,
-  healthy_before_uncordon_seconds: 30,
 };
 export const MODEL = {
   id: RUNNER_ID, provider: "example", model_id: "reasoning-model", metadata: {

@@ -2,7 +2,6 @@
 //! unsafe value refuses startup.
 
 mod reach_core;
-mod reach_extended;
 mod reach_services;
 mod refusals;
 

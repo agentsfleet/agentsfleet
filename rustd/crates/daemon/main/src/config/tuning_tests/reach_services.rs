@@ -157,10 +157,8 @@ fn qstash_values_reach_the_scheduler_retry_policy() -> Checked {
         afd_cron::qstash::RetryPolicy::new(
             2,
             Duration::from_millis(900),
-            afd_cron::qstash::FIRST_DELAY,
             Duration::from_millis(300),
             Duration::from_secs(5),
-            afd_cron::SYNC_RUN,
         )
     );
     let empty = written("")?;

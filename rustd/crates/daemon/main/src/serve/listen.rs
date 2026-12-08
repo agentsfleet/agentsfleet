@@ -52,7 +52,6 @@ pub(super) async fn listen(
     port: u16,
     router: axum::Router,
     read_timeout: std::time::Duration,
-    max_request_header_bytes: usize,
     supervisor: &mut Supervisor,
     drain: Drain,
 ) -> Result<SocketAddr, BootFailure> {
@@ -61,14 +60,7 @@ pub(super) async fn listen(
     // `token` is the supervisor's: the loop passes it to each connection as the
     // ABORT signal, which fires only after the drain's bound has expired.
     supervisor.spawn(ACCEPT_LOOP, move |token| {
-        accept_loop(
-            listener,
-            router,
-            read_timeout,
-            max_request_header_bytes,
-            drain,
-            token,
-        )
+        accept_loop(listener, router, read_timeout, drain, token)
     });
     Ok(address)
 }

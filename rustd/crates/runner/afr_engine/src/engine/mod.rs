@@ -42,13 +42,12 @@ pub const DEFAULT_DISK_BYTES: u64 = 4 * 1024 * 1024 * 1024;
 /// How long a new sandbox may take to answer before its run is refused, by
 /// default: long enough that it ends only a sandbox that will never answer.
 pub const DEFAULT_READY_TIMEOUT: Duration = Duration::from_secs(10);
-/// The share of a sandbox's memory its `/dev/shm` may fill: one part in this many.
-///
-/// Shared memory is a `tmpfs`, so its pages stay charged to the tenant after
-/// the process that wrote them dies; uncapped, one full `/dev/shm` leaves every
-/// later command in the run, and in a parked sandbox the next run too, killed
-/// for memory at its first allocation.
-pub const SHARED_MEMORY_SHARE: u64 = 4;
+/// The share of a sandbox's memory its `/dev/shm` may fill: one part in this
+/// many. Shared memory is a `tmpfs`, so its pages stay charged to the tenant
+/// after the process that wrote them dies; uncapped, one full `/dev/shm`
+/// leaves every later command in the run, and in a parked sandbox the next
+/// run too, killed for memory at its first allocation.
+const SHARED_MEMORY_SHARE: u64 = 4;
 
 /// What one run's sandbox enforces.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -82,19 +81,7 @@ impl Limits {
     /// `ENOSPC` while the tenant keeps the rest of its memory.
     #[must_use]
     pub const fn shared_memory_bytes(&self) -> u64 {
-        self.shared_memory_bytes_for(SHARED_MEMORY_SHARE)
-    }
-
-    /// What the sandbox's `/dev/shm` may hold when bounded to `1 / share` of
-    /// guest memory.
-    #[must_use]
-    pub const fn shared_memory_bytes_for(&self, share: u64) -> u64 {
-        let share = if share == 0 {
-            SHARED_MEMORY_SHARE
-        } else {
-            share
-        };
-        self.memory_bytes.div_euclid(share)
+        self.memory_bytes.div_euclid(SHARED_MEMORY_SHARE)
     }
 }
 

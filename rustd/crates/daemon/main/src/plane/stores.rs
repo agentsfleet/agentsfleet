@@ -60,15 +60,13 @@ pub(super) fn tenant(
     kek: &Arc<Kek>,
     providers: &Providers,
     notices: &afd_turns::view::activity::Notices,
-    tuning: &crate::config::tuning::Tuning,
+    mail_deadline: std::time::Duration,
 ) -> Tenant {
-    let mail_deadline = crate::config::tuning::seconds(tuning.mail.send_timeout_seconds);
     Tenant {
         workspaces: Workspaces::new(database.clone(), Entropy::new()),
         fleets: Fleets::new(database.clone()),
         api_keys: ApiKeys::new(database.clone(), Entropy::new()),
-        team: Team::new(database.clone(), Entropy::new())
-            .with_invite_valid_days(i64::from(tuning.auth.invite_ttl_days)),
+        team: Team::new(database.clone(), Entropy::new()),
         invite_mail: platform::invite_mailer(database, kek, mail_deadline),
         cli_credentials: CliCredentials::new(database.clone(), Entropy::new()),
         billing: Billing::new(database.clone()),
@@ -77,8 +75,7 @@ pub(super) fn tenant(
         secrets: SecretVault::new(database.clone(), Arc::clone(kek), Entropy::new())
             .with_activity_notices(notices.clone()),
         onboarding: Onboarding::new(database.clone()),
-        signups: Signups::new(database.clone(), Entropy::new())
-            .with_starter_credit(tuning.billing.starter_credit_nanodollars),
+        signups: Signups::new(database.clone(), Entropy::new()),
     }
 }
 

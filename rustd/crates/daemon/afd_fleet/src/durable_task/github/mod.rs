@@ -15,7 +15,6 @@ use af_core::clock;
 use af_wire::credentials::MintCredentialRequest;
 use std::borrow::Cow;
 
-pub use http::GithubHttpLimits;
 pub(in crate::durable_task) use http::Reader;
 pub(in crate::durable_task) use preflight::LiveHead;
 pub(super) use publish::Reconciled;
@@ -27,7 +26,6 @@ pub(in crate::durable_task) use types::StoredTarget;
 pub struct Github {
     plane: RunService,
     client: reqwest::Client,
-    limits: GithubHttpLimits,
 }
 
 impl Github {
@@ -56,19 +54,8 @@ impl Github {
     }
     /// Reuses the daemon's guarded client and current credential plane.
     #[must_use]
-    pub fn new(plane: RunService, client: reqwest::Client) -> Self {
-        Self {
-            plane,
-            client,
-            limits: GithubHttpLimits::default(),
-        }
-    }
-
-    /// Replaces the GitHub REST timeout, rate-limit fallback cooldown, and response cap.
-    #[must_use]
-    pub const fn with_limits(mut self, limits: GithubHttpLimits) -> Self {
-        self.limits = limits;
-        self
+    pub const fn new(plane: RunService, client: reqwest::Client) -> Self {
+        Self { plane, client }
     }
 
     pub(super) async fn session(&self, run: DurableTaskRun<'_>) -> Result<http::Session<'_>> {
@@ -77,7 +64,7 @@ impl Github {
 
     /// A read session from a credential an earlier read kept.
     pub(super) fn resumed_read(&self, reader: Reader) -> http::Session<'_> {
-        http::Session::resumed(&self.client, reader, self.limits)
+        http::Session::resumed(&self.client, reader)
     }
 
     pub(super) async fn read_session(
@@ -100,10 +87,12 @@ impl Github {
             .mint_durable_task_reader_for_scope(scope, approved, repository, clock::now())
             .await?;
         let installation = self.workspace_installation(&scope.workspace_id).await?;
-        Ok(
-            http::Session::new(&self.client, credential, installation, true)
-                .with_limits(self.limits),
-        )
+        Ok(http::Session::new(
+            &self.client,
+            credential,
+            installation,
+            true,
+        ))
     }
 
     async fn session_with(
@@ -132,10 +121,12 @@ impl Github {
             .await?
             .ok_or(super::DurableTaskRefusal::StaleState)?;
         let installation = self.workspace_installation(&scope.workspace_id).await?;
-        Ok(
-            http::Session::new(&self.client, credential, installation, repository.is_some())
-                .with_limits(self.limits),
-        )
+        Ok(http::Session::new(
+            &self.client,
+            credential,
+            installation,
+            repository.is_some(),
+        ))
     }
 
     async fn workspace_installation(&self, workspace_id: &af_core::id::Uuid7) -> Result<u64> {

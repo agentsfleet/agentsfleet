@@ -180,7 +180,6 @@ async fn ask_docs(fixtures: &Fixtures, live: &Live, run: Uuid7, fence: u64) -> A
 async fn lose_the_answer_turn(fixtures: &Fixtures, live: &Live, action: &Uuid7) {
     let refusing_turns = turns(fixtures).with_budgets(afd_turns::Budgets {
         deployment_backlog: 0,
-        ..afd_turns::Budgets::default()
     });
     let refusing = inbox(fixtures, refusing_turns);
     let _ = refusing

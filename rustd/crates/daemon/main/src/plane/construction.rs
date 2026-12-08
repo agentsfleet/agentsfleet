@@ -26,34 +26,24 @@ pub(super) struct Common {
 
 impl Common {
     pub(super) fn new(parts: &PlaneParts) -> Self {
-        let tuning = parts.runtime.operations.tuning;
         let providers = Providers::new(
             parts.database.clone(),
             Arc::clone(&parts.kek),
             Entropy::new(),
         )
-        .with_platform_key_cache(
-            tuning.credentials.platform_key_cache_count,
-            crate::config::tuning::minutes(tuning.credentials.platform_key_cache_minutes),
-        );
+        .with_platform_key_ttl(crate::config::tuning::minutes(
+            parts
+                .runtime
+                .operations
+                .tuning
+                .credentials
+                .platform_key_cache_minutes,
+        ));
         let github_client = parts.storage_client.clone();
-        let sample_every = tuning
-            .turns
-            .backlog_sample_every_turns
-            .unwrap_or(afd_turns::budget::SAMPLE_EVERY)
-            .min(tuning.turns.max_queued_turns);
+        let tuning = parts.runtime.operations.tuning;
         let turns = Turns::new(parts.database.clone(), parts.bus.clone(), Entropy::new())
             .with_budgets(afd_turns::budget::Budgets {
                 deployment_backlog: tuning.turns.max_queued_turns,
-                sampling: afd_turns::budget::BacklogSampling {
-                    sample_every,
-                    sample_interval: crate::config::tuning::seconds(
-                        tuning.turns.backlog_sample_interval_seconds,
-                    ),
-                    refusing_interval: std::time::Duration::from_millis(u64::from(
-                        tuning.turns.backlog_refusing_sample_interval_ms,
-                    )),
-                },
             })
             .with_notice_fanout(tuning.server.max_live_activity_notices);
         let biller = crate::billing::biller(parts.database.clone());
@@ -63,8 +53,7 @@ impl Common {
             turns.clone(),
         )
         .with_tuning(create_tuning(tuning.fleet_create))
-        .with_list_page(pages(&tuning.api).list)
-        .with_run_nanos_per_sec(tuning.billing.run_nanos_per_sec);
+        .with_list_page(pages(&tuning.api).list);
         Self {
             providers,
             github_client,
@@ -133,7 +122,6 @@ impl NativeInputs<'_> {
                 i64::from(self.runtime.operations.tuning.turns.history_turns_per_page),
             ),
         );
-        let tuning = self.runtime.operations.tuning;
         let tasks = durable_task_plane(
             &mut runs,
             self.turns,
@@ -141,25 +129,18 @@ impl NativeInputs<'_> {
             self.storage_config,
             self.client,
             self.runtime.operations.tasks,
-            &tuning,
         );
         let runners =
             Runners::new(self.database.clone(), Entropy::new()).with_clock(self.runtime.clock);
         let streams = afd_gateway::Gateway::new(afd_gateway::GatewayDependencies {
             recovery: afd_gateway::RecoverySettings {
                 max_concurrent_assignments: self.runtime.assignments,
-                min_repair_backoff: std::time::Duration::from_millis(u64::from(
-                    tuning.runners.subscription_repair_min_backoff_ms,
-                )),
                 max_repair_backoff: std::time::Duration::from_secs(u64::from(
-                    tuning.runners.max_subscription_repair_backoff_seconds,
-                )),
-                extra_pages_per_host: tuning.listener.recovery_extra_pages_per_host,
-                command_resubscribe_min_backoff: std::time::Duration::from_millis(u64::from(
-                    tuning.runners.command_resubscribe_min_backoff_ms,
-                )),
-                command_resubscribe_max_backoff: std::time::Duration::from_secs(u64::from(
-                    tuning.runners.command_resubscribe_max_backoff_seconds,
+                    self.runtime
+                        .operations
+                        .tuning
+                        .runners
+                        .max_subscription_repair_backoff_seconds,
                 )),
             },
             database: self.database.clone(),
@@ -172,8 +153,14 @@ impl NativeInputs<'_> {
             wall_clock: Arc::new(af_core::clock::SystemClock),
             analytics: self.analytics,
             frames: afd_gateway::FrameCeilings {
-                message_bytes: mib_bytes(tuning.runners.max_message_mib),
-                control_message_bytes: mib_bytes(tuning.runners.max_control_message_mib),
+                message_bytes: mib_bytes(self.runtime.operations.tuning.runners.max_message_mib),
+                control_message_bytes: mib_bytes(
+                    self.runtime
+                        .operations
+                        .tuning
+                        .runners
+                        .max_control_message_mib,
+                ),
             },
         });
         Native {
@@ -193,8 +180,7 @@ const fn mib_bytes(mib: u32) -> u32 {
 /// The run plane's settings from the deployment file's `[runners]`,
 /// `[turns]`, `[billing]` and `[durable_tasks]` sections.
 fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimits {
-    let secs = crate::config::tuning::seconds;
-    let mins = crate::config::tuning::minutes;
+    let minutes = |value: u32| std::time::Duration::from_secs(u64::from(value) * 60);
     let days = |value: u32| af_core::timing::DAY.saturating_mul(value);
     let checkpoints = tuning.turns.checkpoints;
     let tasks = tuning.tasks;
@@ -204,45 +190,26 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
         price_book_cache_count: tuning.billing.price_book_cache_count,
         turn_checkpoints: afd_fleet::run::TurnCheckpointLimits {
             retention: days(checkpoints.retention_days),
-            transfer_window: mins(checkpoints.transfer_window_minutes),
-            restore_pin: mins(checkpoints.restore_pin_minutes),
-            orphan_after: mins(checkpoints.orphan_after_minutes),
-            keep_generations: i64::from(checkpoints.keep_generations),
-            link_ttl: mins(checkpoints.link_ttl_minutes),
-            maintenance_page_size: i64::from(checkpoints.maintenance_page_size),
-            signing_concurrency: tuning.checkpoint.signing_concurrency,
+            transfer_window: minutes(checkpoints.transfer_window_minutes),
+            restore_pin: minutes(checkpoints.restore_pin_minutes),
+            orphan_after: minutes(checkpoints.orphan_after_minutes),
         },
         tasks: afd_fleet::durable_task::policy::DurableTaskTimes {
-            slice: secs(tasks.slice_seconds),
-            operation_timeout: secs(tasks.operation_timeout_seconds),
+            slice: std::time::Duration::from_secs(u64::from(tasks.slice_seconds)),
+            operation_timeout: std::time::Duration::from_secs(u64::from(
+                tasks.operation_timeout_seconds,
+            )),
             terminal_retention: days(tasks.terminal_retention_days),
             keep_generations: tasks.checkpoints.keep_generations,
-            upload_link_ttl: mins(tasks.checkpoints.upload_link_ttl_minutes),
-            download_link_ttl: mins(tasks.checkpoints.download_link_ttl_minutes),
-            transfer_window: mins(tasks.checkpoints.transfer_window_minutes),
-            restore_pin: mins(tasks.checkpoints.restore_pin_minutes),
-            orphan_after: mins(tasks.checkpoints.orphan_after_minutes),
+            upload_link_ttl: minutes(tasks.checkpoints.upload_link_ttl_minutes),
+            download_link_ttl: minutes(tasks.checkpoints.download_link_ttl_minutes),
+            transfer_window: minutes(tasks.checkpoints.transfer_window_minutes),
+            restore_pin: minutes(tasks.checkpoints.restore_pin_minutes),
+            orphan_after: minutes(tasks.checkpoints.orphan_after_minutes),
             delete_batch_size: tasks.checkpoints.objects_per_delete_call,
-            maintenance_period: tuning.checkpoint.maintenance_period,
-            purge_concurrency: tuning.checkpoint.purge_concurrency,
-            signing_concurrency: tuning.checkpoint.signing_concurrency,
-            restore_page_size: tasks.checkpoints.restore_page_size,
-            max_tree_entries: tuning.checkpoint.max_tree_entries,
-            max_history_bytes: tasks.checkpoints.max_history_bytes,
-            read_timeout: secs(tasks.read_timeout_seconds),
-            decision_reserve_nanos: tasks.decisions.reserve_nanodollars,
-            decision_logical_expiry: secs(tasks.decisions.logical_expiry_seconds),
-            effect_preparation_timeout: secs(tasks.effects.preparation_timeout_seconds),
         },
         tool_windows: tool_windows(&tuning.context),
         save_ceilings: tuning.save_ceilings,
-        max_message_bytes: tuning.runner_frame_bounds().0,
-        fallback_renewals_in_flight: tuning.runners.fallback_renewals_in_flight,
-        billing_rates: afd_billing::BillingRates {
-            run_nanos_per_sec: tuning.billing.run_nanos_per_sec,
-            estimate_floor_input_tokens: tuning.billing.estimate_floor_input_tokens,
-            estimate_floor_output_tokens: tuning.billing.estimate_floor_output_tokens,
-        },
     }
 }
 
@@ -256,8 +223,6 @@ const fn tool_windows(
         small: context.small_tool_window_count,
         default: context.default_tool_window_count,
         large: context.large_tool_window_count,
-        memory_checkpoint_every: context.memory_checkpoint_every,
-        stage_chunk_threshold_percent: context.stage_chunk_threshold_percent,
     }
 }
 

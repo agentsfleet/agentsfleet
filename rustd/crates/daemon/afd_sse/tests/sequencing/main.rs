@@ -120,7 +120,7 @@ async fn test_fleet_stream_opens_with_hello_before_any_activity() {
     let fleet_id = fleet(FLEET);
     let activity = Subject::ThreadItems(fleet_id.clone());
 
-    let live = Live::new(bus.clone(), StreamLimit::new(1)).with_keep_alive(Duration::from_secs(9));
+    let live = Live::new(bus.clone(), StreamLimit::new(1));
     let mut stream = Box::pin(live.tail_of(&fleet_id).await);
 
     // Nothing is published before this read. The frame must arrive anyway --
@@ -137,13 +137,6 @@ async fn test_fleet_stream_opens_with_hello_before_any_activity() {
         hello.data.text().contains(FLEET),
         "the opening frame names the fleet it carries: {}",
         hello.data
-    );
-    let parsed_hello: serde_json::Value =
-        serde_json::from_str(&hello.data.text()).expect("hello payload is JSON");
-    assert_eq!(
-        parsed_hello.pointer("/keep_alive_ms"),
-        Some(&serde_json::json!(9000)),
-        "hello advertises the configured keep-alive interval in milliseconds"
     );
     assert_eq!(
         hello.seq, 0,

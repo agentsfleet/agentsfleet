@@ -84,15 +84,12 @@ pub fn tenant_handler_for<D: TenantPlane>(verb: TenantRoute) -> Option<MethodRou
 }
 
 /// Selects the handler for a workspace collection or item route.
-pub fn workspace_handler_for<D: TenantPlane>(
-    verb: WorkspaceRoute,
-    max_runner_message: usize,
-) -> Option<MethodRouter<Arc<D>>> {
+pub fn workspace_handler_for<D: TenantPlane>(verb: WorkspaceRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
         WorkspaceRoute::Models => Some(handler::models::private(get(handler::models::list::<D>))),
         WorkspaceRoute::Fleets => Some(reading(
             get(fleet::list::<D>).post(fleet::native::create::create::<D>),
-            max_runner_message,
+            af_wire::protocol::MESSAGE_BYTES_MAX,
         )),
         WorkspaceRoute::Secrets => Some(get(secret::list::<D>).post(secret::store::<D>)),
         WorkspaceRoute::Secret => Some(put(secret::replace::<D>).delete(secret::remove::<D>)),
@@ -107,10 +104,7 @@ pub fn workspace_handler_for<D: TenantPlane>(
 }
 
 /// Selects the handler for a route scoped to one fleet.
-pub fn fleet_handler_for<D: TenantPlane>(
-    verb: FleetRoute,
-    max_runner_message: usize,
-) -> Option<MethodRouter<Arc<D>>> {
+pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
         FleetRoute::Detail => Some(reading(
             get(fleet::native::read::one::<D>)
@@ -136,7 +130,7 @@ pub fn fleet_handler_for<D: TenantPlane>(
         FleetRoute::MemoryAccess => Some(patch(fleet::memory_access::set::<D>)),
         FleetRoute::Messages => Some(reading(
             get(fleet::message::thread::<D>).post(fleet::message_steer::steer::<D>),
-            max_runner_message,
+            af_wire::protocol::MESSAGE_BYTES_MAX,
         )),
         FleetRoute::TurnsStream => Some(get(handler::stream::fleet::<D>)),
         // No PUT beside the PATCH: a schedule is edited field by field, and a

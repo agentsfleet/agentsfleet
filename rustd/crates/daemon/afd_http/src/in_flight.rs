@@ -41,13 +41,6 @@ pub const HEADER_RATELIMIT_RESET: HeaderName = HeaderName::from_static("x-rateli
 /// `HandleErrorLayer` answers for `LoadShedLayer`'s overload error.
 #[must_use]
 pub fn shed(limit: NonZeroUsize, uri: &Uri) -> Response {
-    shed_after(limit, uri, RETRY_AFTER_SECONDS)
-}
-
-/// [`shed`], advertising `retry_after_seconds` in `Retry-After` and
-/// `x-ratelimit-reset`.
-#[must_use]
-pub fn shed_after(limit: NonZeroUsize, uri: &Uri, retry_after_seconds: i64) -> Response {
     af_observability::producers::http::request_shed();
     let request_id = RequestId::current();
     let (limit, path) = (limit.get(), uri.path());
@@ -62,12 +55,12 @@ pub fn shed_after(limit: NonZeroUsize, uri: &Uri, retry_after_seconds: i64) -> R
     );
     (
         [
-            (header::RETRY_AFTER, HeaderValue::from(retry_after_seconds)),
+            (header::RETRY_AFTER, HeaderValue::from(RETRY_AFTER_SECONDS)),
             (HEADER_RATELIMIT_LIMIT, HeaderValue::from(limit)),
             (HEADER_RATELIMIT_REMAINING, HeaderValue::from_static("0")),
             (
                 HEADER_RATELIMIT_RESET,
-                HeaderValue::from(clock::now().as_second().saturating_add(retry_after_seconds)),
+                HeaderValue::from(clock::now().as_second().saturating_add(RETRY_AFTER_SECONDS)),
             ),
         ],
         ProblemResponse::new(error_code::API_BACKPRESSURE, SHED_DETAIL, request_id),

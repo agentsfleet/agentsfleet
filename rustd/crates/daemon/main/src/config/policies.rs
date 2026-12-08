@@ -6,25 +6,9 @@ use crate::preflight::runtime::OperationalSettings;
 pub(super) fn read(
     settings: &garde::Valid<ConfigToml>,
 ) -> Result<OperationalSettings, crate::preflight::Refusal> {
-    let _storage = settings.checkpoint.storage.location().map_err(invalid)?;
     let tasks = garde::Unvalidated::new(settings.fleet.durable_tasks)
         .validate()
         .map_err(|report| invalid(format!("fleet.durable_tasks: {report}")))?;
-    let telemetry = garde::Unvalidated::new(settings.telemetry.otlp)
-        .validate()
-        .map_err(|report| invalid(format!("telemetry.otlp: {report}")))?;
-    if u64::from(settings.server.background_task_join_timeout_seconds)
-        <= telemetry.shutdown_flush_timeout_seconds
-    {
-        return Err(invalid(
-            "server.background_task_join_timeout_seconds must exceed telemetry.otlp.shutdown_flush_timeout_seconds"
-                .to_owned(),
-        ));
-    }
-    let nats_tuning = garde::Unvalidated::new(settings.nats.tuning())
-        .validate()
-        .map_err(|report| invalid(format!("nats: {report}")))?
-        .into_inner();
     Ok(OperationalSettings {
         outbound_retries: afd_outbound::retry::RetryPolicy::new(
             &garde::Unvalidated::new(settings.outbound.retries)
@@ -32,13 +16,14 @@ pub(super) fn read(
                 .map_err(|report| invalid(format!("outbound.retries: {report}")))?,
         ),
         tasks: afd_fleet::durable_task::policy::DurableTaskPolicy::new(&tasks),
-        telemetry,
-        nats_tuning,
+        telemetry: garde::Unvalidated::new(settings.telemetry.otlp)
+            .validate()
+            .map_err(|report| invalid(format!("telemetry.otlp: {report}")))?,
         tuning: super::tuning::Tuning::from(&**settings),
         scheduler_retries: settings.connectors.qstash.policy().ok_or_else(|| {
             invalid(
                 "connectors.qstash: every attempt and wait must end inside call_budget_seconds, \
-                 the budget under sync_fence_seconds, and max_retry_delay_ms at least initial_backoff_ms"
+                 the budget under 30 seconds, and max_retry_delay_ms at least 200"
                     .to_owned(),
             )
         })?,

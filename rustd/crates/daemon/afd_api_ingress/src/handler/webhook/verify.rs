@@ -94,12 +94,7 @@ pub(crate) async fn verified<D: IngressPlane>(
 
     let proof = proof_for(family, &binding, headers, &body);
     let id = proof.id;
-    match family.verify_with_drift(
-        &secret,
-        proof,
-        services.now().as_second(),
-        services.webhook_max_drift_seconds(),
-    ) {
+    match family.verify_at(&secret, proof, services.now().as_second()) {
         Verdict::Verified => {
             // Svix signs this identifier. Other recipes authenticate the body.
             let replay_id = if family == Family::SvixV1 {

@@ -27,7 +27,6 @@ pub struct Fetch {
 pub struct WebFetch<'a> {
     outbound: &'a dyn Outbound,
     search: Option<&'a dyn SearchBackend>,
-    max_bytes: usize,
 }
 
 impl<'a> WebFetch<'a> {
@@ -37,15 +36,7 @@ impl<'a> WebFetch<'a> {
         Self {
             outbound,
             search: None,
-            max_bytes: DEFAULT_BYTES,
         }
-    }
-
-    /// Overrides the maximum returned page bytes.
-    #[must_use]
-    pub const fn with_max_bytes(mut self, max_bytes: usize) -> Self {
-        self.max_bytes = max_bytes;
-        self
     }
 
     pub(crate) const fn with_search(mut self, search: Option<&'a dyn SearchBackend>) -> Self {
@@ -115,10 +106,7 @@ impl Handler for WebFetch<'_> {
             Ok(text) => text,
             Err(refusal) => return refusal.into(),
         };
-        let output = answered(
-            status,
-            bounded_within(cleaned(text), arguments.max_chars, self.max_bytes),
-        );
+        let output = answered(status, bounded(cleaned(text), arguments.max_chars));
         if output.error_code.is_some() {
             return output;
         }
@@ -191,12 +179,7 @@ fn text_media(media: &str) -> bool {
 
 /// Keep whole characters within the requested character and default byte budgets.
 pub(super) fn bounded(text: String, chars: Option<usize>) -> String {
-    bounded_within(text, chars, DEFAULT_BYTES)
-}
-
-/// Keep whole characters within the requested character and byte budgets.
-pub(super) fn bounded_within(text: String, chars: Option<usize>, max_bytes: usize) -> String {
-    let bytes = text.floor_char_boundary(max_bytes.min(text.len()));
+    let bytes = text.floor_char_boundary(DEFAULT_BYTES.min(text.len()));
     let cut = chars
         .and_then(|limit| text.char_indices().nth(limit))
         .map_or(bytes, |(offset, _)| offset.min(bytes));

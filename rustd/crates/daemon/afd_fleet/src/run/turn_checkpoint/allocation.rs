@@ -51,9 +51,7 @@ pub(super) async fn room(owner: &mut TurnRunGuard<'_>, head: Option<&Uuid7>) -> 
         .await
         .map_err(query("count retained ready turn generations"))?;
     // A chain a full manifest superseded is retired a generation at a time.
-    // Keep at least two generations so the live head stays pinned while a replacement commits.
-    let keep = owner.limits.keep_generations.max(super::READY_GENERATIONS);
-    while ready >= keep {
+    while ready >= super::READY_GENERATIONS {
         let retired: Option<Uuid7> = sqlx::query_scalar(include_str!("sql/retire_ready.sql"))
             .bind(&owner.current.turn_id)
             .bind(head)

@@ -92,7 +92,8 @@ pub struct Input {
 struct Held<'run> {
     env: &'run dyn Env,
     sessions: &'run Sessions,
-    limits: Limits,
+    /// The shortest and longest a call waits for output.
+    yields: (Duration, Duration),
 }
 
 impl<'run> Held<'run> {
@@ -100,20 +101,15 @@ impl<'run> Held<'run> {
         Self {
             env,
             sessions,
-            limits: Limits::DEFAULT,
+            yields: (Limits::DEFAULT.min_yield, Limits::DEFAULT.max_yield),
         }
-    }
-
-    fn deadline(self, asked: Option<u64>, floor: Duration) -> Instant {
-        let lim = self.limits;
-        Instant::now() + yield_of(asked, lim.default_yield, floor, lim.max_yield)
     }
 
     /// `schema` with its `yield_time_ms` argument stating this tool's
     /// default and bounds, and `then` after them.
     fn told(self, schema: Schema, then: &str) -> Schema {
-        let (min, max) = (self.limits.min_yield, self.limits.max_yield);
-        let default = saturating_millis(yield_of(None, self.limits.default_yield, min, max));
+        let (min, max) = self.yields;
+        let default = saturating_millis(yield_of(None, min, max));
         let (min, max) = (saturating_millis(min.min(max)), saturating_millis(max));
         schema.with_argument(
             "yield_time_ms",
@@ -122,40 +118,6 @@ impl<'run> Held<'run> {
                  when absent, between {min} and {max}{then}."
             ),
         )
-    }
-
-    fn reply(
-        self,
-        run_id: &str,
-        id: ProcessId,
-        collected: &Collected,
-        ended: Option<Ending>,
-        max_output_tokens: Option<usize>,
-        refused: Option<&str>,
-    ) -> ToolOutput {
-        let budget = output::budget_with_default(
-            max_output_tokens,
-            self.env.edge_bytes(),
-            self.limits.default_output_bytes,
-        );
-        let state = ended.map_or_else(
-            || format!("{} {}", output::RUNNING, id.get()),
-            |ending| {
-                if ending == Ending::OutOfMemory {
-                    oneshot::out_of_memory(run_id);
-                }
-                self.sessions.close(id, ending);
-                output::status(ending)
-            },
-        );
-        let mut text = collected.text(budget);
-        if let Some(why) = refused {
-            text = output::with_line(text, why);
-        }
-        let mut answered = ToolOutput::succeeded(output::with_line(text, &state));
-        answered.exit_code = ended.and_then(Ending::exit_code);
-        answered.error_code = ended.and_then(output::error_code);
-        answered
     }
 }
 
@@ -174,15 +136,7 @@ impl<'run> ExecCommand<'run> {
     /// output; `max` wins where the two cross.
     #[must_use]
     pub const fn with_yields(mut self, min: Duration, max: Duration) -> Self {
-        self.0.limits.min_yield = min;
-        self.0.limits.max_yield = max;
-        self
-    }
-
-    /// Applies full yield and default output bounds from `limits`.
-    #[must_use]
-    pub const fn with_limits(mut self, limits: Limits) -> Self {
-        self.0.limits = limits;
+        self.0.yields = (min, max);
         self
     }
 }
@@ -200,26 +154,31 @@ impl Handler for ExecCommand<'_> {
     }
 
     async fn run(&self, arguments: Open, context: Context<'_>) -> ToolOutput {
-        let held = self.0;
-        let slot = held.sessions.make_room(held.env).await;
-        let process = match held.env.spawn(&spawn_of(&arguments)).await {
+        let Held {
+            env,
+            sessions,
+            yields: (min, max),
+        } = self.0;
+        let slot = sessions.make_room(env).await;
+        let spawn = spawn_of(&arguments);
+        let process = match env.spawn(&spawn).await {
             Ok(process) => process,
             Err(failure) => return failed(&failure),
         };
         let id = process.id;
-        let shared = held.sessions.open(slot, process);
+        // Registered before it is read, so a call the run stops mid-wait
+        // still leaves the process where the run's end finds it.
+        let shared = sessions.open(slot, process);
         let mut process = shared.lock().await;
         let mut collected = Collected::default();
-        let deadline = held.deadline(arguments.yield_time_ms, held.limits.min_yield);
+        let deadline = Instant::now() + yield_of(arguments.yield_time_ms, min, max);
         let ended = collected.until(&mut process, deadline).await;
-        held.reply(
-            context.run_id,
-            id,
-            &collected,
-            ended,
-            arguments.max_output_tokens,
-            None,
-        )
+        let budget = output::budget(arguments.max_output_tokens, env.edge_bytes());
+        let run_id = context.run_id;
+        // `process` stays locked through the close inside `reply`: a call that
+        // locked a finished process before then would find its ending already
+        // taken and answer `Interrupted`.
+        reply(sessions, run_id, id, &collected, ended, budget, None)
     }
 }
 
@@ -238,15 +197,7 @@ impl<'run> WriteStdin<'run> {
     /// output; `max` wins where the two cross.
     #[must_use]
     pub const fn with_yields(mut self, min: Duration, max: Duration) -> Self {
-        self.0.limits.min_yield = min;
-        self.0.limits.max_yield = max;
-        self
-    }
-
-    /// Applies full yield and default output bounds from `limits`.
-    #[must_use]
-    pub const fn with_limits(mut self, limits: Limits) -> Self {
-        self.0.limits = limits;
+        self.0.yields = (min, max);
         self
     }
 }
@@ -259,54 +210,63 @@ impl Handler for WriteStdin<'_> {
     type Arguments = Input;
 
     fn schema(&self) -> Schema {
-        let lim = self.0.limits;
-        let empty = saturating_millis(lim.min_empty_stdin_yield.min(lim.max_yield));
+        let empty = saturating_millis(EMPTY_WRITE_YIELD_MIN.min(self.0.yields.1));
         let then = format!("; an empty write waits at least {empty}");
         self.0.told(Schema::of::<Input>(Self::DESCRIPTION), &then)
     }
 
     async fn run(&self, arguments: Input, context: Context<'_>) -> ToolOutput {
-        let held = self.0;
+        let Held {
+            env,
+            sessions,
+            yields: (min, max),
+        } = self.0;
         let id = ProcessId::new(arguments.session_id);
-        let Some(shared) = held.sessions.get(id) else {
+        let Some(shared) = sessions.get(id) else {
             return not_open(id);
         };
+        // Held across the yield: a second call on this session waits its
+        // step, and a call on another session never waits on this one.
         let mut process = shared.lock().await;
         let mut collected = Collected::default();
         let mut refused: Option<&'static str> = None;
+        // A process that ended since the last call answers with its ending,
+        // never with a write the environment would refuse.
         let ended = if let Some(ending) = collected.arrived(&mut process) {
             Some(ending)
         } else {
             let floor = if arguments.chars.is_empty() {
-                held.limits.min_empty_stdin_yield
+                EMPTY_WRITE_YIELD_MIN
             } else {
-                match held.env.write(id, Bytes::from(arguments.chars)).await {
-                    Ok(()) => held.limits.min_yield,
+                match env.write(id, Bytes::from(arguments.chars)).await {
+                    Ok(()) => min,
+                    // Ended between the look above and the write: its ending
+                    // is on its way, behind whatever it left to say. The call
+                    // waits its yield for it and reads the session as running
+                    // until it lands; an environment that is gone ends the events.
                     Err(failure) if failure.is_unknown_process() => {
                         refused = Some(WRITE_UNDELIVERED);
-                        held.limits.min_yield
+                        min
                     }
+                    // The process would not take it: it closed its input, or
+                    // has not read what it was sent. It runs on.
                     Err(failure) if failure.is_input_refused() => {
                         let session_id = id.get();
                         let event = EVENT_WRITE_REFUSED;
                         tracing::debug!(session_id, event);
                         refused = Some(INPUT_REFUSED);
-                        held.limits.min_yield
+                        min
                     }
                     Err(failure) => return unavailable(&failure),
                 }
             };
-            let deadline = held.deadline(arguments.yield_time_ms, floor);
+            let deadline = Instant::now() + yield_of(arguments.yield_time_ms, floor, max);
             collected.until(&mut process, deadline).await
         };
-        held.reply(
-            context.run_id,
-            id,
-            &collected,
-            ended,
-            arguments.max_output_tokens,
-            refused,
-        )
+        let budget = output::budget(arguments.max_output_tokens, env.edge_bytes());
+        let run_id = context.run_id;
+        // Locked through the close inside `reply`, as in `ExecCommand::run`.
+        reply(sessions, run_id, id, &collected, ended, budget, refused)
     }
 }
 
@@ -320,12 +280,50 @@ fn spawn_of(open: &Open) -> Spawn {
     if open.tty { spawn.terminal() } else { spawn }
 }
 
-/// How long a call waits: what the model asked, or `default`, held between
+/// How long a call waits: what the model asked, or the default, held between
 /// `floor` and `max`; `max` wins where the two cross.
-fn yield_of(asked: Option<u64>, default: Duration, floor: Duration, max: Duration) -> Duration {
+///
+/// `asked` is the model's `yield_time_ms` argument, a count of milliseconds
+/// because that is the name and unit the tool schema publishes; it becomes a
+/// `Duration` here, the one place the count is read.
+fn yield_of(asked: Option<u64>, floor: Duration, max: Duration) -> Duration {
     asked
-        .map_or(default, Duration::from_millis)
+        .map_or(YIELD_DEFAULT, Duration::from_millis)
         .clamp(floor.min(max), max)
+}
+
+/// One call's answer on session `id` of run `run_id`: what arrived, why a
+/// write was refused when it was, then the session's state. A process that
+/// ended leaves the registry here, logged as a one-shot command is when the
+/// kernel killed it for memory.
+fn reply(
+    sessions: &Sessions,
+    run_id: &str,
+    id: ProcessId,
+    collected: &Collected,
+    ended: Option<Ending>,
+    budget: usize,
+    refused: Option<&str>,
+) -> ToolOutput {
+    let state = ended.map_or_else(
+        || format!("{} {}", output::RUNNING, id.get()),
+        |ending| {
+            if ending == Ending::OutOfMemory {
+                oneshot::out_of_memory(run_id);
+            }
+            sessions.close(id, ending);
+            output::status(ending)
+        },
+    );
+    let text = collected.text(budget);
+    let text = match refused {
+        Some(why) => output::with_line(text, why),
+        None => text,
+    };
+    let mut answered = ToolOutput::succeeded(output::with_line(text, &state));
+    answered.exit_code = ended.and_then(Ending::exit_code);
+    answered.error_code = ended.and_then(output::error_code);
+    answered
 }
 
 /// What a call naming session `id`, which is not open, reads back.

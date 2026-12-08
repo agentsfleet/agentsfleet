@@ -15,7 +15,7 @@ use af_core::id::Uuid7;
 use af_observability::{InviteEmailOutcome, Telemetry};
 use afd_api_wire::team::InviteEmailResponse;
 use afd_mail::{InviteLetter, InviteSend};
-use afd_tenant::team::{EmailAttempt, EmailStatus, Invitation};
+use afd_tenant::team::{EmailAttempt, EmailStatus, INVITE_VALID_DAYS, Invitation};
 use axum::Json;
 use axum::extract::State;
 use axum::response::{IntoResponse as _, Response};
@@ -84,7 +84,7 @@ pub(super) async fn email_invite<D: TenantPlane>(
         .invite_mail()
         .send(
             services.platform_admin_workspace(),
-            &send_of(invite, &attempt, link, services.team().invite_valid_days()),
+            &send_of(invite, &attempt, link),
         )
         .await;
     let status = status_of(outcome);
@@ -121,12 +121,7 @@ pub(super) async fn email_invite<D: TenantPlane>(
 /// The names arrive as the store resolved them — an inviter with no display
 /// name is named by their address, and the account by its owner's display
 /// name or else its own name — and go into the letter unchanged.
-fn send_of<'a>(
-    invite: &'a Uuid7,
-    attempt: &'a EmailAttempt,
-    link: &'a str,
-    valid_days: i64,
-) -> InviteSend<'a> {
+fn send_of<'a>(invite: &'a Uuid7, attempt: &'a EmailAttempt, link: &'a str) -> InviteSend<'a> {
     InviteSend {
         invite_id: invite,
         attempt: attempt.attempt,
@@ -135,7 +130,7 @@ fn send_of<'a>(
             inviter_name: &attempt.inviter_name,
             owner_name: &attempt.owner_name,
             invite_url: link,
-            valid_days,
+            valid_days: INVITE_VALID_DAYS,
         },
     }
 }
@@ -231,7 +226,7 @@ mod tests {
             inviter_name: "john@example.test".to_owned(),
             owner_name: "john-account".to_owned(),
         };
-        let send = send_of(&invite, &attempt, LINK, afd_tenant::team::INVITE_VALID_DAYS);
+        let send = send_of(&invite, &attempt, LINK);
         assert_eq!(
             (send.letter.inviter_name, send.letter.owner_name),
             ("john@example.test", "john-account")

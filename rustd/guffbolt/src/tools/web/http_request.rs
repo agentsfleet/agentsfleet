@@ -12,7 +12,9 @@ use serde::Deserialize;
 
 use super::answered;
 use crate::tool::ToolOutput;
-use crate::tools::outbound::{Outbound, Placement, Redirects, Request as Draft, Response};
+use crate::tools::outbound::{
+    Outbound, Placement, RESPONSE_MAX_BYTES, Redirects, Request as Draft, Response,
+};
 use crate::tools::{Context, Handler, Schema};
 
 /// The method a request that names none is sent with.
@@ -82,10 +84,7 @@ impl Handler for HttpRequest<'_> {
             redirects,
         };
         match self.backend.send(Self::NAME, draft).await {
-            Ok(inbound) => answered(
-                inbound.status,
-                render(&inbound, self.backend.max_response_bytes()),
-            ),
+            Ok(inbound) => answered(inbound.status, render(&inbound)),
             Err(refused) => refused.into(),
         }
     }
@@ -94,13 +93,13 @@ impl Handler for HttpRequest<'_> {
 /// What the model reads back: the status, where a redirect points, and the
 /// body. A truncated body is unusable as a complete source; do not spend the
 /// model's context on its potentially megabyte-sized prefix.
-fn render(inbound: &Response, max_response_bytes: usize) -> String {
+fn render(inbound: &Response) -> String {
     let location = inbound
         .location
         .as_deref()
         .map_or_default(|origin| format!("Location: {origin}\n"));
     let cut = if inbound.truncated {
-        format!("[Response truncated at {max_response_bytes} bytes]\n")
+        format!("[Response truncated at {RESPONSE_MAX_BYTES} bytes]\n")
     } else {
         String::new()
     };

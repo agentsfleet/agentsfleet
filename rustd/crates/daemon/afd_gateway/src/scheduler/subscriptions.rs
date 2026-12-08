@@ -6,17 +6,13 @@ use af_core::timing::STREAM_ANSWER_TIMEOUT;
 use backon::{BackoffBuilder as _, ExponentialBuilder};
 use tokio_util::sync::CancellationToken;
 
-/// Initial wait between two subscription repairs when the deployment names no other.
-pub(crate) const REPAIR_BACKOFF_MIN: std::time::Duration = std::time::Duration::from_millis(100);
-
 /// The longest wait between two subscription repairs, when the deployment's
-/// `[runners] max_subscription_repair_backoff_seconds` names no other.
+/// `[runners] max_repair_backoff_seconds` names no other.
 pub(crate) const REPAIR_BACKOFF_MAX: std::time::Duration = std::time::Duration::from_secs(5);
 
 pub(super) async fn run(gateway: Gateway, stop: CancellationToken) {
     let wake = &gateway.inner.dependencies.wake;
-    let recovery = &gateway.inner.dependencies.recovery;
-    let schedule = repair_schedule(recovery.min_repair_backoff, recovery.max_repair_backoff);
+    let schedule = repair_schedule(gateway.inner.dependencies.recovery.max_repair_backoff);
     let mut pauses = schedule.build();
     let mut lost = false;
     loop {
@@ -59,15 +55,12 @@ pub(super) async fn run(gateway: Gateway, stop: CancellationToken) {
     }
 }
 
-/// Repair waits: starting at `floor` and doubling to `ceiling` while the
-/// scheduler runs.
-const fn repair_schedule(
-    floor: std::time::Duration,
-    ceiling: std::time::Duration,
-) -> ExponentialBuilder {
+/// Repair waits: 100 ms, doubling to the deployment's `ceiling`, for as long
+/// as the scheduler runs.
+const fn repair_schedule(ceiling: std::time::Duration) -> ExponentialBuilder {
     ExponentialBuilder::new()
         .with_factor(2.0)
-        .with_min_delay(floor)
+        .with_min_delay(std::time::Duration::from_millis(100))
         .with_max_delay(ceiling)
         .without_max_times()
 }
@@ -185,7 +178,7 @@ mod tests {
     fn a_configured_ceiling_bounds_the_repair_backoff() {
         // Backon doubles in `f32` seconds, so a wait is whole milliseconds
         // plus a few nanoseconds.
-        let waits: Vec<_> = repair_schedule(super::REPAIR_BACKOFF_MIN, Duration::from_secs(2))
+        let waits: Vec<_> = repair_schedule(Duration::from_secs(2))
             .build()
             .take(7)
             .map(|wait| wait.as_millis())

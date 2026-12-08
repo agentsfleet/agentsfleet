@@ -107,7 +107,7 @@ fn run(args: RunArgs) -> ExitCode {
         Ok(settings) => settings,
         Err(refused) => return refused,
     };
-    let telemetry = match exporting(&ProcessEnv, settings.span_limits, &settings.telemetry) {
+    let telemetry = match exporting(&ProcessEnv, settings.max_run_spans) {
         Ok(telemetry) => telemetry,
         Err(refused) => return refused,
     };
@@ -125,16 +125,11 @@ fn run(args: RunArgs) -> ExitCode {
 /// run, and before the subscriber so the subscriber carries the export's
 /// layer from its first record. A refusal is logged through a subscriber
 /// without it, naming the knob and never its value.
-fn exporting(
-    env: &impl EnvSource,
-    span_limits: afr_telemetry::budget::Limits,
-    pipeline: &garde::Valid<af_otlp::PipelineSettings>,
-) -> Result<Option<Telemetry>, ExitCode> {
+fn exporting(env: &impl EnvSource, max_run_spans: u32) -> Result<Option<Telemetry>, ExitCode> {
     let resolved = Endpoint::from_env(env).and_then(|endpoint| {
         endpoint
-            .map(|endpoint| {
-                Telemetry::install_capped(&endpoint.with_pipeline(pipeline), span_limits)
-            })
+            .as_ref()
+            .map(|endpoint| Telemetry::install_capped(endpoint, max_run_spans))
             .transpose()
     });
     let telemetry = match resolved {
@@ -191,29 +186,24 @@ fn serve_host(
     // sandbox is gone before its toolbox is unmounted.
     let _resources = host.resources;
     let (engine, probe, warm_pool) = (host.engine, host.probe, host.warm_pool);
-    let pool = host::WarmPoolConfig {
-        slots: warm_pool,
-        retry_min: settings.warm_pool_retry.0,
-        retry_max: settings.warm_pool_retry.1,
-    };
     let agent = host::agent(settings)?;
     let runtime = tokio::runtime::Runtime::new().map_err(|error| host::io_failed(&error))?;
     runtime
-        .block_on(serve(config, home, engine, agent, probe, pool))
+        .block_on(serve(config, home, engine, agent, probe, warm_pool))
         .map(|()| ExitCode::SUCCESS)
         .or_exit()
 }
 
-/// Serves runs, `pool.slots` sandboxes started ahead, until a signal or the daemon says stop.
+/// Serves runs, `warm_pool` sandboxes started ahead, until a signal or the daemon says stop.
 async fn serve(
     config: &afr_supervisor::Config,
     home: StorageHome,
     engine: Box<dyn afr_engine::Engine>,
     agent: afr_agent::Loop,
     probe: afr_engine::HostProbe,
-    pool: host::WarmPoolConfig,
+    warm_pool: usize,
 ) -> afr_supervisor::Result<()> {
-    let (engine, pool) = host::pooled(engine, pool, config.tuning().limits);
+    let (engine, pool) = host::pooled(engine, warm_pool, config.tuning().limits);
     let shutdown = CancellationToken::new();
     let stopping = tokio::spawn({
         let shutdown = shutdown.clone();
