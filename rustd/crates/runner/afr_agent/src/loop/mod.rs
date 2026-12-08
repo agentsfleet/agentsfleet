@@ -194,6 +194,9 @@ pub(crate) struct Harness<'s, 'run> {
     incorporated_input_sequence: u64,
     reconciled_effect_ordinal: u64,
     confirmed_effect_watermark: u64,
+    /// Whether another writer moved the pull request head under this run. Its
+    /// files no longer sit on the task's head, so its end saves nothing.
+    off_head: bool,
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
     pub(crate) shared: &'s Shared<'run>,
     /// The child this loop is a turn of: zero for the root.
@@ -232,20 +235,6 @@ pub(crate) struct Harness<'s, 'run> {
 }
 
 impl Harness<'_, '_> {
-    /// Gives a person's answer to the question the run asked as the asking
-    /// call's result. A run restored with no question waiting reads the
-    /// answer as the person's next message instead.
-    fn answered(&mut self, answer: &str) {
-        let answer = self.shared.scrub.text(answer).into_owned();
-        if self
-            .driver
-            .resume(&mut self.transcript, answer.clone())
-            .is_none()
-        {
-            self.transcript.push(guffbolt::Message::User(answer));
-        }
-    }
-
     /// Runs the root's turns to their end, with a durable task's additions
     /// when it is one; `guffbolt` drives every child's.
     pub(crate) async fn drive(&mut self) -> Ending {

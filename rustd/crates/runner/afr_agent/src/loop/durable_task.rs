@@ -206,17 +206,18 @@ impl Harness<'_, '_> {
             )
             .await?;
         }
-        let moved_away = target_head(prepared.inputs.current_durable_task.as_ref())
-            .zip(target_head(inputs.current_durable_task.as_ref()))
-            .is_some_and(|(before, after)| {
-                before != after
-                    && inputs.current_durable_task.as_ref().is_some_and(|task| {
-                        task.confirmed_effect_watermark == self.confirmed_effect_watermark
-                    })
+        // A head that moved with no new confirmed publication of this
+        // task's was moved by another writer.
+        let fresh = inputs.current_durable_task.as_ref();
+        let moved_away = changed_head(prepared.inputs.current_durable_task.as_ref(), fresh)
+            .is_some()
+            && fresh.is_some_and(|task| {
+                task.confirmed_effect_watermark == self.confirmed_effect_watermark
             });
         prepared.execution_deadline = inputs.execution_deadline;
         prepared.inputs = inputs;
         if moved_away {
+            self.off_head = true;
             return Err(crate::decision::unavailable());
         }
         if let Some(task) = prepared.inputs.current_durable_task.as_mut() {
@@ -228,6 +229,15 @@ impl Harness<'_, '_> {
         }
         Ok(())
     }
+}
+
+/// The pull request head `fresh` names, when it is not the one `before` names.
+pub(super) fn changed_head<'a>(
+    before: Option<&af_wire::durable_task::DurableTaskContext<'_>>,
+    fresh: Option<&'a af_wire::durable_task::DurableTaskContext<'_>>,
+) -> Option<&'a str> {
+    let (before, now) = target_head(before).zip(target_head(fresh))?;
+    (before != now).then_some(now)
 }
 
 fn target_head<'a>(

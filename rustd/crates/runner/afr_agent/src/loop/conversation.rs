@@ -11,6 +11,20 @@ use super::{EVENT_CHECKPOINT_FAILED, Harness};
 use crate::router::Lent;
 
 impl Harness<'_, '_> {
+    /// Gives a person's answer to the question the run asked as the asking
+    /// call's result. A run restored with no question waiting reads the
+    /// answer as the person's next message instead.
+    pub(super) fn answered(&mut self, answer: &str) {
+        let answer = self.shared.scrub.text(answer).into_owned();
+        if self
+            .driver
+            .resume(&mut self.transcript, answer.clone())
+            .is_none()
+        {
+            self.transcript.push(guffbolt::Message::User(answer));
+        }
+    }
+
     /// The messages a person sent the fleet since the root's last
     /// assignment, assigned to this run, each marked with its turn; a stopped
     /// loop is assigned none, and neither is an ask the run's assignment

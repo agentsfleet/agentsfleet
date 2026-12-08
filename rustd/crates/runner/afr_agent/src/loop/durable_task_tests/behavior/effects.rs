@@ -66,3 +66,40 @@ async fn a_gap_in_publication_ordinals_or_a_disagreeing_task_cursor_blocks_every
     }
     Ok(())
 }
+
+// Value: protects=a refusal that moved the head between a run's two reads
+// stops the run with nothing to save, and the run's own confirmed commit does
+// not; fails_when=the record read after the page is saved over files on the
+// old head, or a run stops for its own publication; seam=the read after the
+// publication page.
+#[tokio::test]
+async fn a_head_the_page_did_not_confirm_stops_the_run_and_saves_nothing() -> crate::Result<()> {
+    for (effect, another_writer) in [
+        (refused_effect(1), true),
+        // Its commit is the head the task moves to.
+        (publication_fixture::Publisher::receipt(), false),
+    ] {
+        let mut native = receipts();
+        if let Some(task) = native.goals.inputs.current_durable_task.as_mut() {
+            task.target = pull_request("a", "b");
+        }
+        native.effects = vec![effect];
+        native.moved_after_first_read = Some(pull_request("c", "d"));
+        let script = Script::new([vec![say("Awaiting checks."), ended(false)]]);
+
+        let output = execute(&script, &native, None).await?;
+
+        assert_eq!(
+            output.recovery.is_none(),
+            another_writer,
+            "{another_writer}"
+        );
+        assert_eq!(output.task.is_none(), another_writer, "{another_writer}");
+        assert_eq!(
+            script.sent().len(),
+            usize::from(!another_writer),
+            "{another_writer}"
+        );
+    }
+    Ok(())
+}
