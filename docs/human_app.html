@@ -3358,6 +3358,8 @@ document.addEventListener('click', e=>{
     b.setAttribute('aria-expanded', String(expand));
     $('span', b).textContent = expand ? 'Show fewer files' : `View all ${count} files`;
     files.classList.toggle('all-changed-files', expand);
+    if (expand) files.tabIndex = 0;
+    else files.removeAttribute('tabindex');
     files.innerHTML = fileGroupList(groups, !expand);
     icons(files);
     return;

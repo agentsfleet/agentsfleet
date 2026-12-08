@@ -131,7 +131,13 @@ test("five files preview an inline list with a stable toggle", async ({page}) =>
   await expect(list.getByText("ui/packages/app/tests/task-read-transport.test.ts", {exact: true})).toHaveCount(1);
   expect(await list.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
   await expect(page.getByRole("dialog")).toHaveCount(0);
-  await example.getByRole("button", {name: "Show fewer files"}).press("Enter");
+  await expect(list).toHaveAttribute("tabindex", "0");
+  await page.keyboard.press("Shift+Tab");
+  await expect(list).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(example.getByRole("button", {name: "Show fewer files"})).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(list).not.toHaveAttribute("tabindex");
   await expect(all).toBeFocused();
   await expect(example.locator(".file-path:visible")).toHaveCount(5);
 });

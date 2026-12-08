@@ -4,13 +4,13 @@ import { useToolCallElapsed } from "@assistant-ui/react";
 import { formatMs } from "@/lib/utils";
 import type { ReactNode } from "react";
 import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
-import { CopyButton, OutputPanel, cn } from "@agentsfleet/design-system";
-import { ToolCallBody } from "./FleetToolCallBody";
+import { OutputPanel, cn } from "@agentsfleet/design-system";
+import { ToolCallBody, ToolPreviewCopy } from "./FleetToolCallBody";
 import { ToolCallInputPreview } from "./FleetToolInputElements";
-import { CELL_STATE } from "./copy/tool-call-copy";
+import { CELL_STATE, outputPreview } from "./copy/tool-call-copy";
 import { TOOL_BODY, TOOL_NAME, type ToolCopy } from "./presentation/tool-call-shape";
 import type { ActivityKind } from "./presentation/tool-catalog-activity";
-import { CELL_COPY, receiptIcon } from "./presentation/tool-call-presentation";
+import { CELL_COPY, receiptIcon, receiptPanelTitle } from "./presentation/tool-call-presentation";
 import { WebSources } from "../../conversation/summary/RunResources";
 import { httpReceipt, sessionReceipt, scheduleReceipt } from "./presentation/tool-receipts";
 import { subagentOutput } from "./SubagentOutput";
@@ -40,6 +40,7 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
   );
   const taskText = name === TOOL_NAME.TASK_INPUT ? stringArg(args, "text") : name === TOOL_NAME.TASK_START ? stringArg(args, "title") : undefined;
   let body: ReactNode = null;
+  let copy: ReactNode = null;
   if (plan || structured) {
     body = <div className="space-y-xs font-sans">
       {structured}
@@ -53,8 +54,11 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
       <FleetPayloadDisclosure json={schedule.raw} label="Recorded output" />
     </>;
   } else if (state !== CELL_STATE.RUNNING && !sourcesOnly) {
+    const output = http?.output ?? session?.output ?? outcome;
+    const preview = outputPreview(output?.outputHead, output?.outputLineCount, output?.status, output?.outputTail);
+    copy = fullOutput ? null : <ToolPreviewCopy preview={preview} />;
     body = <><h4 className="font-sans text-muted-foreground">{state === CELL_STATE.FAILED ? "Error" : "Output"}</h4>
-      <ToolCallBody outcome={http?.output ?? session?.output ?? outcome} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
+      <ToolCallBody preview={preview} fullOutput={fullOutput} toggleOutput={toggleOutput} /></>;
   }
   const footer = showOutcome || http || exit !== undefined ? <span className={cn("inline-flex items-center gap-sm", showOutcome && status.tone)} data-command-outcome="">
     {session ? <span>Process running when recorded · session {session.id}</span> : showOutcome ? <>{status.icon}<span>{status.label}</span>{" "}
@@ -62,10 +66,9 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     {!showOutcome && exit !== undefined ? <span>exit {exit}</span> : null}
     {http ? <span>{http.status}</span> : null}
   </span> : null;
-  const title = PANEL_TITLES.get(name) ?? (name.startsWith("mcp__") ? "Result" : undefined);
-  const savedOutput = (http?.output ?? session?.output ?? outcome)?.outputHead;
+  const title = receiptPanelTitle(name);
   return <><OutputPanel header={<><Icon size={16} weight={weight} aria-hidden="true" /><span title={name}>{title ?? `Action · ${name}`}{title && <span className="sr-only"> ({name})</span>}</span>
-    {savedOutput && !plan && !structured && !schedule ? <CopyButton value={savedOutput} label="Copy saved output" /> : null}</>} footer={footer}>
+    {copy}</>} footer={footer}>
       <div className={cn("space-y-sm px-lg font-mono text-label text-muted-foreground", plan ? "leading-label" : "py-lg leading-[1.65]")}>
         <CallDuration running={state === CELL_STATE.RUNNING} />
         {taskText ? <p className="font-sans whitespace-pre-wrap wrap-anywhere">{clipMarked(taskText)}</p> : null}
@@ -76,27 +79,6 @@ export function ToolCallDetails({name, kind, args, argsText, outcome, state, car
     </OutputPanel>
     {argsText === undefined ? null : <FleetPayloadDisclosure json={argsText} label="Recorded input" />}</>;
 }
-
-
-const PANEL_TITLES = new Map<string, string>([
-  [TOOL_NAME.HTTP_REQUEST, "Response"], [TOOL_NAME.UPDATE_PLAN, "Plan"], [TOOL_NAME.REQUEST_ACCESS, "Access request"],
-  [TOOL_NAME.ASK_USER, "Question"], [TOOL_NAME.FILE_READ, "File result"], [TOOL_NAME.FILE_WRITE, "File result"],
-  [TOOL_NAME.FILE_EDIT, "File result"], [TOOL_NAME.APPLY_PATCH, "File result"], [TOOL_NAME.GIT, "Command output"],
-  [TOOL_NAME.WRITE_STDIN, "Command output"], [TOOL_NAME.WAIT_AGENT, "Subagent result"], [TOOL_NAME.PROPOSE_CHANGE, "Publication"],
-  [TOOL_NAME.SCREENSHOT, "Browser screenshot"], [TOOL_NAME.IMAGE, "Image"], [TOOL_NAME.WEB_FETCH, "Page"],
-  [TOOL_NAME.BROWSER, "Page"], [TOOL_NAME.BROWSER_OPEN, "Result"], [TOOL_NAME.WEB_SEARCH, "Result"],
-  [TOOL_NAME.SCHEDULE, "Schedule or trigger"], [TOOL_NAME.CRON_ADD, "Schedule or trigger"], [TOOL_NAME.CRON_LIST, "Schedule or trigger"],
-  [TOOL_NAME.CRON_UPDATE, "Schedule or trigger"], [TOOL_NAME.CRON_RUN, "Schedule or trigger"], [TOOL_NAME.CRON_RUNS, "Schedule or trigger"],
-  [TOOL_NAME.CRON_REMOVE, "Schedule or trigger"], [TOOL_NAME.TRIGGER_ADD, "Trigger"], [TOOL_NAME.TRIGGER_REMOVE, "Trigger"],
-  [TOOL_NAME.TRIGGER_LIST, "Triggers"], [TOOL_NAME.MESSAGE, "Message or activity"], [TOOL_NAME.FLEET_STEER, "Message or activity"],
-  [TOOL_NAME.FLEET_ACTIVITY, "Fleet activity"], [TOOL_NAME.NOTIFY, "Notification"], [TOOL_NAME.SPAWN_AGENT, "Subagent result"],
-  [TOOL_NAME.SEND_INPUT, "Subagent result"], [TOOL_NAME.FOLLOWUP_TASK, "Subagent result"], [TOOL_NAME.LIST_AGENTS, "Subagent result"],
-  [TOOL_NAME.INTERRUPT_AGENT, "Subagent result"], [TOOL_NAME.CLOSE_AGENT, "Subagent result"], [TOOL_NAME.TASK_START, "Task result"],
-  [TOOL_NAME.TASK_INPUT, "Task result"], [TOOL_NAME.TASK_CONTROL, "Task result"], [TOOL_NAME.LS, "Result"],
-  [TOOL_NAME.FIND, "Files"], [TOOL_NAME.GREP, "Matches"], [TOOL_NAME.CURRENT_TIME, "Time"], [TOOL_NAME.SLEEP, "Wait"],
-  [TOOL_NAME.TOOL_SEARCH, "Result"], [TOOL_NAME.LIST_MCP_RESOURCES, "Result"], [TOOL_NAME.LIST_MCP_RESOURCE_TEMPLATES, "Result"],
-  [TOOL_NAME.READ_MCP_RESOURCE, "Result"],
-]);
 
 /** The native part clock only runs while its details are mounted. */
 function CallDuration({running}: {running: boolean}) {

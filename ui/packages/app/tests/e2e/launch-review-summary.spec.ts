@@ -271,7 +271,9 @@ test("32 confirmed paths expand in place and keep the conversation available", a
   const body = changes.getByRole("region", {name: "Changed file paths"});
   expect(await body.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth)).toBe(true);
   await page.screenshot({path: info.outputPath("changed-files-inline.png"), animations: "disabled", scale: "css"});
-  await body.focus();
+  await expect(body).toHaveAttribute("tabindex", "0");
+  await page.keyboard.press("Shift+Tab");
+  await expect(body).toBeFocused();
   await page.keyboard.press("End");
   await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   const composer = page.getByRole("textbox", {name: /Message your fleet/});
@@ -279,5 +281,6 @@ test("32 confirmed paths expand in place and keep the conversation available", a
   await collapse.press("Enter");
   await expect(composer).toHaveValue("Keep this draft while I review the files.");
   await expect(changes.getByRole("listitem")).toHaveCount(5);
+  await expect(body).not.toHaveAttribute("tabindex");
   await expect(trigger).toBeFocused();
 });

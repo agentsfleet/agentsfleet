@@ -1,6 +1,6 @@
 import { ev, mockStream, renderThread as renderToolThread, threadElement } from "./fleet-thread/harness";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { act, cleanup, fireEvent, screen, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, screen, waitFor, within } from "@testing-library/react";
 
 import { OUTPUT_CUT_LABEL } from "@/components/domain/activity/tools/FleetToolCallBody";
 import { SHOW_ALL_LABEL, SHOW_LESS_LABEL } from "@/components/domain/shared/chat/InlineOutputToggle";
@@ -227,6 +227,28 @@ describe("FleetThread — tool cells", () => {
     // An edit the runner recorded no change for draws no lines and no counts.
     expect(headerOf(unrecorded!)).toMatch(/^Edited file big.md Success$/);
     expect(unrecorded!.querySelector("[data-diff], [data-changed-file]")).toBeNull();
+  });
+
+  it("copies the displayed preview or the complete output after expansion", async () => {
+    vi.useRealTimers();
+    const output = "first\nsecond\nthird\nfourth\nfinal diagnostic";
+    const writeText = vi.spyOn(navigator.clipboard, "writeText").mockResolvedValue(undefined);
+    vi.stubGlobal("fetch", vi.fn(async () => Response.json({arguments: {}, output, truncated: false})));
+    try {
+      renderCalls([call({name: TOOL_NAME.HTTP_REQUEST, args: {url: "https://x"}, callId: CALL_ID,
+        outputHead: "first\nsecond\nthird\nfourth", outputTail: "final diagnostic", outputLineCount: 5})]);
+      fireEvent.click(screen.getByRole("button", {name: "Copy output preview"}));
+      await waitFor(() => expect(writeText).toHaveBeenNthCalledWith(1, "first\nsecond\nthird"));
+
+      fireEvent.click(screen.getByRole("button", {name: SHOW_ALL_LABEL}));
+      const copy = await screen.findByRole("button", {name: "Copy output"});
+      expect(screen.queryByRole("button", {name: "Copy output preview"})).toBeNull();
+      fireEvent.click(copy);
+      await waitFor(() => expect(writeText).toHaveBeenNthCalledWith(2, output));
+    } finally {
+      writeText.mockRestore();
+      vi.unstubAllGlobals();
+    }
   });
 
   it("expands the full call in place and collapses it again", async () => {

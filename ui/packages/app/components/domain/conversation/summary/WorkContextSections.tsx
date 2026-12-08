@@ -4,7 +4,7 @@ import type { FleetTurn } from "@/lib/streaming/fleet-stream-row";
 import type { DurableTaskDetails } from "../../tasks/use-task-details";
 import { useId, useMemo, useState } from "react";
 import Link from "next/link";
-import { Button, List, ListItem, cn } from "@agentsfleet/design-system";
+import { Button, List, ListItem, Section, cn } from "@agentsfleet/design-system";
 import { ArrowUpRightIcon, CaretDownIcon, GitBranchIcon, GitPullRequestIcon } from "@phosphor-icons/react/ssr";
 import { SUMMARY_ICON, SUMMARY_ROW } from "@/components/domain/shared/summary/summary-row";
 import { OverflowLabel, panOverflowLabel } from "@/components/shared/OverflowLabel";
@@ -78,10 +78,10 @@ export function ChangesSummary({changes}: {changes: readonly RecordedChange[]}) 
   const canExpand = count > FILE_PREVIEW_LIMIT;
   const showAll = canExpand && expanded;
   return <WorkSection title="Changes">
-    <section id={listId} aria-label="Changed file paths" className={cn(showAll &&
+    <Section id={listId} aria-label="Changed file paths" tabIndex={showAll ? 0 : undefined} className={cn("block", showAll &&
       "max-h-[min(55dvh,32rem)] overflow-y-auto overscroll-contain rounded-chip focus-visible:outline-2 focus-visible:outline-ring")}>
       <ChangeGroups groups={groups} preview={!showAll} />
-    </section>
+    </Section>
     {canExpand && <Button variant="ghost" size="compact" className="min-h-9 gap-1 px-0 text-pulse hover:bg-transparent hover:text-pulse max-summary:min-h-11 pointer-coarse:min-h-11"
       aria-expanded={showAll} aria-controls={listId} onClick={() => setExpanded(value => !value)}>
       <CaretDownIcon aria-hidden="true" className={cn("size-4", showAll && "rotate-180")} />
