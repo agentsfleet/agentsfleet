@@ -18,6 +18,9 @@ pub(super) struct Receipts {
     pub(super) wrong_receipt: bool,
     /// Every effects page names a later one, past the walk's page bound.
     pub(super) endless: bool,
+    /// Where the task's pull request is from the second read of its inputs.
+    pub(super) moved_after_first_read: Option<DurableTaskTarget>,
+    pub(super) input_reads: AtomicUsize,
 }
 
 #[async_trait::async_trait]
@@ -49,7 +52,11 @@ impl RunVerbs for Receipts {
             .filter(|receipt| receipt.mode == DurableTaskInputMode::ApplyHere)
             .count();
         let covered = u64::try_from(applied).expect("a receipt count fits a u64");
+        let reread = self.input_reads.fetch_add(1, Ordering::SeqCst) > 0;
         if let Some(task) = input.current_durable_task.as_mut() {
+            if let Some(moved) = self.moved_after_first_read.as_ref().filter(|_| reread) {
+                task.target = moved.clone();
+            }
             task.input_sequence = self.inputs.last().map_or(0, |item| item.sequence);
             task.covered_input_sequence = self
                 .inputs
@@ -144,6 +151,8 @@ pub(super) fn receipts() -> Receipts {
         reads: Mutex::new(vec![]),
         wrong_receipt: false,
         endless: false,
+        moved_after_first_read: None,
+        input_reads: AtomicUsize::new(0),
     }
 }
 
