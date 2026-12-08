@@ -111,13 +111,18 @@ async function expectCompactTask(panel: Locator, longTitle: string, testPointerA
   const card = log.getByRole("button", {name: /PR #123 repair.*Waiting/});
   await expect(card).toBeFocused();
   const selectedDetail = log.getByLabel(`${longTitle} details`, {exact: true});
-  const goal = selectedDetail.locator("summary").filter({hasText: "Goal and checks"});
-  await goal.press("Enter");
+  const goal = selectedDetail.locator("details").filter({has: page.locator("summary").filter({hasText: "Goal and checks"})});
+  const goalToggle = goal.locator("summary");
+  await expect(goal).toHaveJSProperty("open", false);
+  await goalToggle.press("Enter");
   await expect(selectedDetail.getByText("Completion checks", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("Repair the callback redirect without weakening the check.", {exact: true})).toBeVisible();
   await expect(selectedDetail.getByText("No:", {exact: true})).toBeVisible();
-  await selectedDetail.getByText("Progress and recovery", {exact: true}).click();
+  const progress = selectedDetail.getByText("Progress and recovery", {exact: true});
+  await progress.click();
   await expect(selectedDetail.getByText("Attempts used", {exact: true})).toBeVisible();
+  await progress.click();
+  await goalToggle.press("Enter");
   await card.click();
 }
 

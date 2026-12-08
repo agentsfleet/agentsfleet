@@ -13,6 +13,15 @@ use super::*;
 // saved task history, fenced input receipts, and the first resumed provider request.
 #[tokio::test]
 async fn a_waiting_task_reads_the_answer_handed_to_it_and_resumes() -> crate::Result<()> {
+    verify_resumed_answer(false).await
+}
+
+#[tokio::test]
+async fn a_continuation_answers_the_original_call_in_a_restored_task() -> crate::Result<()> {
+    verify_resumed_answer(true).await
+}
+
+async fn verify_resumed_answer(via_continuation: bool) -> crate::Result<()> {
     let ask = afr_tools::catalog::ASK_USER.name();
     let tools = [ask];
     let call_id = "ask-shipping";
@@ -25,16 +34,25 @@ async fn a_waiting_task_reads_the_answer_handed_to_it_and_resumes() -> crate::Re
         ),
         ended(false),
     ]]);
-    let result = execute_with_tools(&first, &receipts(), None, &tools).await?;
+    let result = execute_with_tools(&first, &receipts(), None, &tools, None).await?;
     assert_eq!(result.result.content, "What is the shipping charge?");
     let saved = result.recovery.ok_or_else(crate::decision::unavailable)?;
 
     let mut native = receipts();
-    let mut input = accepted(ITEM, 1);
-    input.accepted_text = answer.to_owned();
-    native.inputs = vec![input];
+    if !via_continuation {
+        let mut input = accepted(ITEM, 1);
+        input.accepted_text = answer.to_owned();
+        native.inputs = vec![input];
+    }
     let resumed = Script::new([vec![say("The order total is 67 credits."), ended(false)]]);
-    let result = execute_with_tools(&resumed, &native, Some(&saved), &tools).await?;
+    let result = execute_with_tools(
+        &resumed,
+        &native,
+        Some(&saved),
+        &tools,
+        via_continuation.then_some(answer),
+    )
+    .await?;
     let sent = resumed.sent();
     let messages = &sent
         .first()
@@ -49,7 +67,7 @@ async fn a_waiting_task_reads_the_answer_handed_to_it_and_resumes() -> crate::Re
             .task
             .ok_or_else(crate::decision::unavailable)?
             .covered_input_sequence,
-        1
+        u64::from(!via_continuation)
     );
     Ok(())
 }

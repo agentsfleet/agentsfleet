@@ -17,9 +17,10 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   const terminal = ["done", "cancelled", "exhausted"].includes(detail.context.state);
   if (terminal) return null;
   const cancel: Action = {state: "cancelled", label: "Cancel"};
-  const actions: Action[] = detail.context.state === "paused"
+  const canResume = detail.context.state === "paused" || detail.context.state === "blocked";
+  const actions: Action[] = canResume
     ? [{state: "ready", label: "Resume"}, cancel]
-    : detail.context.state === "blocked" ? [cancel] : [{state: "paused", label: "Pause"}];
+    : [{state: "paused", label: "Pause"}];
   const change = async (action: Action, button: HTMLButtonElement): Promise<void> => {
     if (active.current || !enabled || !detail.etag || status.kind !== "idle") return;
     const pending = new AbortController();
@@ -42,7 +43,7 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
       {actions.map(action => {
         const Glyph = action.state === "ready" ? PlayIcon : StopIcon;
         return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
-          className={`size-9 max-sm:size-11 pointer-coarse:size-11 ${detail.context.state === "paused" ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
+          className={`size-9 max-sm:size-11 pointer-coarse:size-11 ${canResume ? "" : "pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"}`}
           disabled={!enabled || !detail.etag || status.kind === "failed" || status.kind === "confirmed"} aria-disabled={status.kind === "sending" || undefined}
           onClick={event => {void change(action, event.currentTarget);}}>
           <Glyph size={14} weight="fill" aria-hidden="true" />

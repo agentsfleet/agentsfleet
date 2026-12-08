@@ -169,7 +169,7 @@ pub(super) async fn execute(
     native: &Receipts,
     recovered: Option<&crate::DurableTaskRecovery>,
 ) -> crate::Result<crate::RunOutput> {
-    execute_with_tools(script, native, recovered, &[]).await
+    execute_with_tools(script, native, recovered, &[], None).await
 }
 
 pub(super) async fn execute_with_tools(
@@ -177,9 +177,19 @@ pub(super) async fn execute_with_tools(
     native: &Receipts,
     recovered: Option<&crate::DurableTaskRecovery>,
     tools: &[&str],
+    answer: Option<&str>,
 ) -> crate::Result<crate::RunOutput> {
     let engine = super::super::super::tests::engine(vec![], script);
-    let this_run = assigned_run(tools, 16_384);
+    let mut this_run = assigned_run(tools, 16_384);
+    if let Some(answer) = answer {
+        this_run.event.event_type = af_wire::turn::TurnKind::Continuation;
+        this_run.event.request_json = serde_json::json!({
+            "message": answer,
+            "asked_turn_id": SOURCE,
+        })
+        .to_string()
+        .into();
+    }
     let prepared = PreparedDurableTask {
         execution_deadline: native.goals.inputs.execution_deadline,
         inputs: native.goals.inputs.clone(),

@@ -10,7 +10,7 @@ const props = () => ({workspaceId: "w", fleetId: "f", detail: task(), enabled: t
 afterEach(cleanup);
 beforeEach(() => change.mockReset());
 
-it("serializes pause and resumes only after confirmed refresh", async () => {
+it.each(["paused", "blocked"] as const)("serializes pause and resumes from %s after confirmed refresh", async state => {
   let finish!: (result: DurableTaskChange) => void;
   change.mockImplementationOnce(() => new Promise(resolve => {finish = resolve;}));
   const p = props();
@@ -22,7 +22,7 @@ it("serializes pause and resumes only after confirmed refresh", async () => {
   expect(change).toHaveBeenCalledTimes(1);
   await act(async () => finish({kind: "confirmed", value: p.detail}));
   expect(p.onChanged).toHaveBeenCalledTimes(1);
-  view.rerender(<DurableTaskControls {...p} detail={{...p.detail, context: {...p.detail.context, state: "paused"}}} />);
+  view.rerender(<DurableTaskControls {...p} detail={{...p.detail, context: {...p.detail.context, state}}} />);
   change.mockResolvedValueOnce({kind: "confirmed", value: p.detail});
   fireEvent.click(screen.getByRole("button", {name: "Resume"}));
   await act(async () => {});
