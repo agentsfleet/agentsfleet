@@ -14,7 +14,6 @@ fn a_missing_backend_refuses_at_build() {
         ("web_fetch", Backend::Outbound),
         ("web_search", Backend::Search),
         ("memory_store", Backend::Memory),
-        ("cron_add", Backend::Scheduler),
         ("schedule", Backend::Scheduler),
         ("message", Backend::Channel),
         ("notify", Backend::Notifier),
@@ -79,27 +78,19 @@ fn a_pattern_offers_only_what_the_builder_can_build() {
     let sessions = Sessions::default();
 
     let none = Tools::builder()
-        .build(&ToolsConfig::new(["memory_*", "cron_*"]).expect("two patterns"))
+        .build(&ToolsConfig::new(["memory_*", "schedule*"]).expect("two patterns"))
         .expect("a pattern never refuses");
     let given = Tools::builder()
         .with_scheduler(&scheduler)
         .with_channel(&channel)
         .with_sessions(&sessions)
-        .build(&ToolsConfig::new(["cron_*", "message", "write_*"]).expect("three entries"))
+        .build(&ToolsConfig::new(["schedule*", "message", "write_*"]).expect("three entries"))
         .expect("built");
 
     assert_eq!(none.names().count(), 0);
     assert_eq!(
         given.names().collect::<Vec<_>>(),
-        [
-            "cron_add",
-            "cron_list",
-            "cron_update",
-            "cron_remove",
-            "cron_run",
-            "cron_runs",
-            "message"
-        ],
+        ["schedule", "message"],
         "write_stdin needs an env too, so the pattern passes over it"
     );
 }

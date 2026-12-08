@@ -99,6 +99,12 @@ impl Fire {
         Self { turns }
     }
 
+    /// The turn ledger beneath this fire appender.
+    #[must_use]
+    pub const fn turns(&self) -> &Turns {
+        &self.turns
+    }
+
     /// Admits one verified fire, at most once however often it arrives. A
     /// `once` target is admitted at most once at all, under [`ONCE_FIRE`].
     ///
@@ -133,6 +139,7 @@ impl Fire {
                 request_json: &request_json,
                 // A schedule has no one to answer.
                 reply: Reply::None,
+                sender_id: None,
             })
             .await?;
 

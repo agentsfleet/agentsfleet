@@ -247,6 +247,7 @@ fn a_dropped_notification_names_its_subject_kind_and_only_items_name_their_threa
         Subject::ThreadWake(thread.clone()),
         Subject::RunnerCommand(thread.clone()),
         Subject::DeliveryWake,
+        Subject::TimersWake,
         Subject::Gap,
     ] {
         crate::observe_notification(&subject, Err(ErrorKind::NatsDisconnected.into()));
@@ -264,6 +265,7 @@ fn a_dropped_notification_names_its_subject_kind_and_only_items_name_their_threa
             Some("thread_wake"),
             Some("runner_command"),
             Some("delivery_wake"),
+            Some("timers_wake"),
             Some("gap"),
         ],
         "one line per failed notification, none for a delivered one"
@@ -273,7 +275,7 @@ fn a_dropped_notification_names_its_subject_kind_and_only_items_name_their_threa
             .iter()
             .map(|event| event.field("thread_id"))
             .collect::<Vec<_>>(),
-        [Some(THREAD), None, None, None, None]
+        [Some(THREAD), None, None, None, None, None]
     );
     for event in &events {
         assert_eq!(event.level, tracing::Level::WARN);

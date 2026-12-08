@@ -1,0 +1,189 @@
+//! Multi-replica PostgreSQL timer dispatcher with adaptive `MIN(fire_at)` sleep,
+//! debounced NATS `af.timers.wake` hints, and `FOR UPDATE SKIP LOCKED` claims.
+
+use std::sync::Arc;
+use std::time::Duration;
+
+use af_core::error_code::{Coded as _, Logged};
+use af_observability::producers::scheduler as metrics;
+use afd_bus::Subscription;
+use afd_db::Db;
+use tokio_util::sync::CancellationToken;
+
+use super::claim::{self, CLAIM_BATCH_LIMIT};
+use super::handler::{TimerHandler, TimerOutcome};
+use super::model::{ClaimedTimer, TimerType};
+use crate::error::Result;
+
+/// Upper bound on adaptive sleep between PostgreSQL `MIN(fire_at)` polls.
+pub const DEFAULT_MAX_POLL: Duration = Duration::from_secs(30);
+
+/// Coalescing window applied to bursty `af.timers.wake` hints.
+pub const DEFAULT_WAKE_DEBOUNCE: Duration = Duration::from_millis(100);
+
+const EVENT_CLAIM_FAILED: &str = "timer_claim_failed";
+const EVENT_DISPATCH_FAILED: &str = "timer_dispatch_failed";
+const EVENT_NEXT_DUE_FAILED: &str = "timer_next_due_failed";
+const EVENT_WAKE_CLOSED: &str = "timer_wake_closed";
+
+/// Multi-replica PostgreSQL timer dispatcher.
+#[derive(Debug)]
+pub struct TimerDispatcher {
+    database: Db,
+    handler: Arc<dyn TimerHandler>,
+    max_poll: Duration,
+    wake_debounce: Duration,
+}
+
+impl TimerDispatcher {
+    /// Builds a dispatcher with the default 30-second poll ceiling and 100ms wake debounce.
+    #[must_use]
+    pub fn new(database: Db, handler: Arc<dyn TimerHandler>) -> Self {
+        Self {
+            database,
+            handler,
+            max_poll: DEFAULT_MAX_POLL,
+            wake_debounce: DEFAULT_WAKE_DEBOUNCE,
+        }
+    }
+
+    /// Overrides the maximum poll ceiling (used by tests to verify fallback polling quickly).
+    #[must_use]
+    pub const fn with_max_poll(mut self, max_poll: Duration) -> Self {
+        self.max_poll = max_poll;
+        self
+    }
+
+    /// Overrides the NATS wake debounce window.
+    #[must_use]
+    pub const fn with_wake_debounce(mut self, wake_debounce: Duration) -> Self {
+        self.wake_debounce = wake_debounce;
+        self
+    }
+
+    /// Claims up to 64 due timers in one short transaction, then dispatches each through
+    /// the configured [`TimerHandler`] and records metrics.
+    ///
+    /// Returns the number of claimed timers.
+    ///
+    /// # Errors
+    /// Propagates database errors encountered during the claim transaction.
+    pub async fn claim_and_dispatch_once(&self) -> Result<usize> {
+        let claimed = claim::claim_batch(&self.database).await?;
+        let count = claimed.len();
+        for timer in claimed {
+            self.dispatch_one(&timer).await;
+        }
+        Ok(count)
+    }
+
+    /// Runs the adaptive claim/sleep loop until `token` is cancelled.
+    pub async fn run(self, mut wake: Option<Subscription>, token: CancellationToken) {
+        let full_batch = usize::try_from(CLAIM_BATCH_LIMIT).unwrap_or(64);
+        while !token.is_cancelled() {
+            match self.claim_and_dispatch_once().await {
+                Ok(claimed) if claimed >= full_batch => continue,
+                Ok(_) => {}
+                Err(failure) => log_error(EVENT_CLAIM_FAILED, &failure),
+            }
+            let delay = match claim::next_due_delay(&self.database, self.max_poll).await {
+                Ok(delay) => delay,
+                Err(failure) => {
+                    log_error(EVENT_NEXT_DUE_FAILED, &failure);
+                    self.max_poll
+                }
+            };
+            tokio::select! {
+                biased;
+                () = token.cancelled() => break,
+                () = tokio::time::sleep(delay) => {}
+                () = pinged(&mut wake) => {
+                    debounce(&mut wake, self.wake_debounce, &token).await;
+                }
+            }
+        }
+    }
+
+    async fn dispatch_one(&self, timer: &ClaimedTimer) {
+        let lag = fire_lag(timer);
+        let outcome = match timer.timer_type {
+            TimerType::OneShot => self.handler.handle_one_shot(timer).await,
+            TimerType::Cron => self.handler.handle_cron(timer).await,
+            TimerType::WaitRecheck
+            | TimerType::LeaseReaper
+            | TimerType::ExpiredTaskSweep
+            | TimerType::ApprovalSweep
+            | TimerType::HeadRefreshRetry => self.handler.handle_system(timer).await,
+        };
+        match outcome {
+            Ok(outcome) => {
+                if outcome == TimerOutcome::CancelledRace
+                    && let Err(failure) =
+                        claim::mark_cancelled_race(&self.database, &timer.id).await
+                {
+                    log_error(EVENT_DISPATCH_FAILED, &failure);
+                }
+                let final_outcome = if timer.exhausted && outcome == TimerOutcome::Fired {
+                    TimerOutcome::Exhausted
+                } else {
+                    outcome
+                };
+                let label_type = timer.timer_type.metric_label();
+                metrics::timer_fired(label_type, final_outcome.metric_label());
+                metrics::timer_fire_lag(label_type, timer.exact_timing, lag);
+            }
+            Err(failure) => {
+                let Logged { error_code, reason } = failure.logged();
+                let timer_id = timer.id.as_str();
+                let timer_type = timer.timer_type.as_str();
+                let event = EVENT_DISPATCH_FAILED;
+                tracing::warn!(timer_id, timer_type, error_code, reason, event);
+            }
+        }
+    }
+}
+
+async fn debounce(
+    wake: &mut Option<Subscription>,
+    wake_debounce: Duration,
+    token: &CancellationToken,
+) {
+    if wake_debounce.is_zero() {
+        return;
+    }
+    let deadline = tokio::time::Instant::now() + wake_debounce;
+    loop {
+        tokio::select! {
+            biased;
+            () = token.cancelled() => return,
+            () = tokio::time::sleep_until(deadline) => return,
+            () = pinged(wake) => {}
+        }
+    }
+}
+
+fn fire_lag(timer: &ClaimedTimer) -> Duration {
+    let diff = timer.claimed_at.duration_since(timer.fire_at);
+    if diff.is_negative() {
+        return Duration::ZERO;
+    }
+    Duration::try_from(diff).unwrap_or(Duration::ZERO)
+}
+
+async fn pinged(wake: &mut Option<Subscription>) {
+    let Some(subscription) = wake.as_mut() else {
+        return std::future::pending().await;
+    };
+    if let Err(failure) = subscription.recv().await {
+        let error_code = failure.code().as_str();
+        let reason = failure.reason();
+        let event = EVENT_WAKE_CLOSED;
+        tracing::warn!(error_code, reason, event);
+        *wake = None;
+    }
+}
+
+fn log_error(event: &'static str, failure: &crate::Error) {
+    let Logged { error_code, reason } = failure.logged();
+    tracing::warn!(error_code, reason, event);
+}

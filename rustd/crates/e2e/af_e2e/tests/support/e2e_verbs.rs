@@ -226,6 +226,7 @@ pub(crate) async fn enqueue_from_thread(scene: &Scenario) -> Uuid7 {
                 connector: Provider::Slack.id(),
                 address: &address,
             },
+            sender_id: None,
         })
         .await
         .expect("the ledger must admit the event");

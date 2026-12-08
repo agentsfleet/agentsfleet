@@ -23,7 +23,7 @@ async fn a_question_waits_and_the_answer_resumes_the_loop() {
     let first = drive(&mut chat, &mut Plain, &mut state).await;
     let waiting = match first {
         Ending::Waiting(waiting) => Some(waiting),
-        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped => None,
+        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped | Ending::Sleeping(_) => None,
     }
     .expect("the loop waits on the question");
     assert_eq!(waiting.question, "which shop?");

@@ -99,6 +99,7 @@ async fn first_delivery_finishes_while_a_producer_holds_the_fleet_budget_lock() 
             event_type: TurnKind::Chat,
             request_json: "{}",
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("prepare producer");

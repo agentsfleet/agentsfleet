@@ -109,6 +109,7 @@ impl Harness<'_, '_> {
                 ResultOutcome::Waiting,
                 shared.scrub.text(&waiting.question).into_owned(),
             ),
+            Ending::Sleeping(_) => (ResultOutcome::Sleeping, String::new()),
         };
         let usage = shared.meter.read();
         let (trace, records) = shared.ledger.finish();

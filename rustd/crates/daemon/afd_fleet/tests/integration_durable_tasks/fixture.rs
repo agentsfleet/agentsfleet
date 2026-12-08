@@ -144,6 +144,7 @@ impl Case {
                 event_type: TurnKind::Chat,
                 request_json: &request,
                 reply: Reply::None,
+                sender_id: None,
             })
             .await
             .expect("additional human source");

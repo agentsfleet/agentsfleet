@@ -97,6 +97,12 @@ impl Schedules {
         self
     }
 
+    /// The database pool backing this schedule store.
+    #[must_use]
+    pub const fn database(&self) -> &Db {
+        &self.database
+    }
+
     /// A new schedule's identifier, ordered by the instant it was minted.
     ///
     /// `afd_admin::Models::mint`'s shape: the instant leads so rows sort by

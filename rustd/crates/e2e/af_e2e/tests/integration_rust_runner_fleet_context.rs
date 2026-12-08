@@ -85,6 +85,7 @@ async fn chat(scene: &Scenario, message: &str) -> Uuid7 {
             event_type: TurnKind::Chat,
             request_json: &request,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await
         .expect("the ledger admits the chat")

@@ -15,6 +15,9 @@ pub enum Subject {
     /// An owed delivery was committed; a worker should claim now rather than
     /// at its next pass. Lossy: a missed ping costs one pass.
     DeliveryWake,
+    /// A PostgreSQL timer row was inserted or moved earlier; `TimerDispatcher`
+    /// should check due timers instead of waiting for its bounded poll cap.
+    TimersWake,
     /// An account's members changed; every open stream in the account re-reads
     /// whether its viewer may still watch. Payload-free.
     Members(Uuid7),
@@ -34,6 +37,7 @@ impl Subject {
             Self::ThreadItems(_) => "thread_items",
             Self::RunnerCommand(_) => "runner_command",
             Self::DeliveryWake => "delivery_wake",
+            Self::TimersWake => "timers_wake",
             Self::Members(_) => "members",
             Self::Fleets(_) => "fleets",
             Self::Gap => "gap",

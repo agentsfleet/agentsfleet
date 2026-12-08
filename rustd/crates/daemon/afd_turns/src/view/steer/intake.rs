@@ -38,6 +38,7 @@ pub(super) const fn steer_turn<'a>(
         request_json,
         // A steer is read on the event tail that carried it, never posted to a thread.
         reply: Reply::None,
+        sender_id: None,
     }
 }
 
@@ -69,6 +70,7 @@ pub(super) const fn fleet_steer_turn<'a>(
     actor: &'a str,
     request_json: &'a str,
     key: &'a str,
+    sender_fleet: &'a Uuid7,
     sender_event: &'a Uuid7,
 ) -> IncomingTurn<'a> {
     IncomingTurn {
@@ -82,5 +84,6 @@ pub(super) const fn fleet_steer_turn<'a>(
         reply: Reply::Inherit {
             turn_id: sender_event,
         },
+        sender_id: Some(sender_fleet),
     }
 }

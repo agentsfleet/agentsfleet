@@ -52,6 +52,7 @@ async fn a_refused_turn_reason_carries_no_code_prefix() {
             event_type: TurnKind::Chat,
             request_json: "{}",
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect_err("a pool that will not answer commits nothing");

@@ -50,6 +50,7 @@ pub mod problem;
 #[cfg(feature = "signal")]
 pub mod signal;
 pub mod spelling;
+pub mod timer;
 pub mod turn;
 // The `tracing` capture every crate's suites share. Behind `test-util` so a
 // production build links none of it.

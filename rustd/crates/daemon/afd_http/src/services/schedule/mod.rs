@@ -16,8 +16,8 @@
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_cron::{
-    Change, EditRequest, Fire, FireTarget, Fired, NewSchedule, Reconciled, Refused, Released,
-    Result as CronResult, Schedule, ScheduleService, Schedules,
+    Change, EditRequest, Fire, FireTarget, Fired, NewSchedule, NewTimer, Reconciled, Refused,
+    Released, Result as CronResult, Schedule, ScheduleService, Schedules, Timer, TimerStore,
 };
 use afd_db::Precondition;
 use jiff::Timestamp;
@@ -208,6 +208,37 @@ pub trait FleetSchedules: Send + Sync + std::fmt::Debug + 'static {
         schedule: &Uuid7,
         now: Timestamp,
     ) -> impl Future<Output = CronResult<()>> + Send;
+
+    /// Creates a PostgreSQL timer under the run `guard`, committing before
+    /// publishing a best-effort `af.timers.wake` hint.
+    ///
+    /// # Errors
+    /// Propagates datastore or entropy errors. A superseded run fence returns `Ok(Err(Refused::Unheld))`.
+    fn create_timer_guarded(
+        &self,
+        new: NewTimer<'_>,
+        guard: &dyn Precondition,
+    ) -> impl Future<Output = CronResult<Result<Timer, Refused>>> + Send;
+
+    /// Lists active user-visible (`one_shot`, `cron`) timers for `fleet`.
+    ///
+    /// # Errors
+    /// Propagates datastore errors.
+    fn list_timers(
+        &self,
+        fleet: &Uuid7,
+        limit: i64,
+    ) -> impl Future<Output = CronResult<Vec<Timer>>> + Send;
+
+    /// Cancels an active user-visible timer owned by `fleet`.
+    ///
+    /// # Errors
+    /// Propagates datastore errors.
+    fn cancel_timer(
+        &self,
+        fleet: &Uuid7,
+        timer: &Uuid7,
+    ) -> impl Future<Output = CronResult<bool>> + Send;
 }
 
 mod guarded;
@@ -255,5 +286,15 @@ impl SchedulePlane {
     /// The store beneath the reconciler.
     const fn store(&self) -> &Schedules {
         self.service.store()
+    }
+
+    /// Durable timer store sharing this plane's pool, bus, and entropy.
+    #[must_use]
+    pub fn timers(&self) -> TimerStore {
+        TimerStore::new(
+            self.store().database().clone(),
+            self.fire.turns().streams(),
+            self.entropy.clone(),
+        )
     }
 }

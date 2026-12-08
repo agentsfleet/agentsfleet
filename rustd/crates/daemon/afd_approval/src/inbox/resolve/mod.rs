@@ -227,6 +227,7 @@ impl Inbox {
                 // The run that waited answers where it would have: a thread
                 // that asked before the gate still gets the answer after it.
                 reply: afd_turns::Reply::Inherit { turn_id },
+                sender_id: None,
             })
             .await?;
 

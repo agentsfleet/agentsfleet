@@ -43,6 +43,10 @@ pub enum Verdict<'a> {
     /// The run asked the person a question: the turn settles `waiting`, its
     /// answer is the question, and a `question` gate waits on the person.
     Waiting,
+    /// The run armed a durable timer and yielded the turn: the turn settles
+    /// `sleeping`, releasing the runner slot immediately until the timer fires
+    /// or an early-cancel message wakes the fleet.
+    Sleeping,
 }
 
 impl<'a> Verdict<'a> {
@@ -60,6 +64,7 @@ impl<'a> Verdict<'a> {
             Outcome::FleetError => Self::Failed { class, detail },
             Outcome::Stopped => Self::Stopped,
             Outcome::Waiting => Self::Waiting,
+            Outcome::Sleeping => Self::Sleeping,
         }
     }
 
@@ -89,6 +94,12 @@ impl<'a> Verdict<'a> {
         matches!(self, Self::Waiting)
     }
 
+    /// Whether the run yielded to sleep on an armed timer.
+    #[must_use]
+    pub const fn sleeping(self) -> bool {
+        matches!(self, Self::Sleeping)
+    }
+
     /// The status the event's terminal row takes.
     pub(super) const fn status(self) -> &'static str {
         match self {
@@ -96,6 +107,7 @@ impl<'a> Verdict<'a> {
             Self::Failed { .. } => af_core::turn::status::FLEET_ERROR,
             Self::Stopped => af_core::turn::status::CANCELLED,
             Self::Waiting => af_core::turn::status::WAITING,
+            Self::Sleeping => af_core::turn::status::SLEEPING,
         }
     }
 
@@ -106,9 +118,11 @@ impl<'a> Verdict<'a> {
     /// moment it is declared.
     pub(super) fn label(self) -> Option<String> {
         match self {
-            Self::Succeeded | Self::Stopped | Self::Waiting | Self::Failed { class: None, .. } => {
-                None
-            }
+            Self::Succeeded
+            | Self::Stopped
+            | Self::Waiting
+            | Self::Sleeping
+            | Self::Failed { class: None, .. } => None,
             Self::Failed {
                 class: Some(class), ..
             } => af_core::spelling::to_spelling(&class),
@@ -121,9 +135,11 @@ impl<'a> Verdict<'a> {
             // A clean run has no cause, and a failure that named none stores
             // NULL rather than an empty string — so a consumer testing
             // `IS NULL` cannot be fooled by a runner that sent `""`.
-            Self::Succeeded | Self::Stopped | Self::Waiting | Self::Failed { detail: "", .. } => {
-                None
-            }
+            Self::Succeeded
+            | Self::Stopped
+            | Self::Waiting
+            | Self::Sleeping
+            | Self::Failed { detail: "", .. } => None,
             Self::Failed { detail, .. } => Some(detail),
         }
     }

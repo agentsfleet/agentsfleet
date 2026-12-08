@@ -15,7 +15,7 @@ use super::Mark;
 use crate::agents::{Caller, Me, SPAWN_AGENT};
 use crate::conversation::Conversation;
 use crate::observe::{CallEnd, Observe};
-use crate::step::{Step, Waiting};
+use crate::step::{Sleeping, Step, Waiting};
 use crate::tool::{ErrorCode, ToolFuture, ToolOutput};
 use crate::transcript::CallRef;
 use guffbolt_ai::{Call, Message};
@@ -33,22 +33,32 @@ pub(super) struct Place<'a> {
     pub(super) me: Me,
 }
 
+/// Whether a step's calls paused the loop for a person's answer or yielded to
+/// sleep on an armed timer.
+pub(super) struct CallsOutcome {
+    pub(super) results: Vec<Message>,
+    pub(super) asked: Option<Waiting>,
+    pub(super) sleeping: Option<Sleeping>,
+}
+
 /// Runs the calls of `step`, at `at`, in order, or answers each unrun when
 /// the step was cut, and answers their results: fewer than its calls when
 /// the loop was stopped partway. Each call is dispatched with its
 /// [`CallRef`], and ends carrying the newest input's mark when the step
 /// began. A call that asked the person a question has no result yet: it is
 /// the question the run waits on, and a second question in the same step is
-/// answered that one is asked at a time. A step that starts a child keeps a
-/// copy of the transcript before it, which a child forked from this loop
-/// starts from.
+/// answered that one is asked at a time. A call that yields the turn records
+/// its result in the transcript and settles the loop as [`crate::Ending::Sleeping`]
+/// once the step finishes. A step that starts a child keeps a copy of the
+/// transcript before it, which a child forked from this loop starts from.
 pub(super) async fn run_calls<C: Conversation + ?Sized>(
     conversation: &mut C,
     step: &Step,
     at: Place<'_>,
-) -> (Vec<Message>, Option<Waiting>) {
+) -> CallsOutcome {
     let mut results = Vec::with_capacity(step.calls.len());
     let mut asked: Option<Waiting> = None;
+    let mut sleeping: Option<Sleeping> = None;
     let spawns = step.calls.iter().any(|call| call.name == SPAWN_AGENT);
     let history = if spawns {
         conversation.transcript().messages().to_vec()
@@ -81,6 +91,12 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
             }
             output = ToolOutput::failed(ErrorCode::QUESTION_PENDING, ONE_QUESTION);
         }
+        if output.yields_turn() && sleeping.is_none() {
+            sleeping = Some(Sleeping {
+                call_id: call.id.clone(),
+                summary: output.text.clone(),
+            });
+        }
         // The image a call read rides its result alone.
         results.push(Message::ToolResult {
             call_id: call.id.clone(),
@@ -89,7 +105,11 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
         });
         conversation.called().await;
     }
-    (results, asked)
+    CallsOutcome {
+        results,
+        asked,
+        sleeping,
+    }
 }
 
 /// What one call is run with: where it sits, the newest input's mark when its

@@ -81,16 +81,8 @@ pub const MESSAGE: Entry = Entry::new("message", Runtime::Supervisor);
 pub const FLEET_STEER: Entry = Entry::new("fleet_steer", Runtime::Supervisor);
 /// The workspace's fleets and one fleet's recent events, through a runner verb.
 pub const FLEET_ACTIVITY: Entry = Entry::new("fleet_activity", Runtime::Supervisor);
-/// A one-shot or recurring schedule on the daemon's plane.
+/// A one-shot sleep timer or recurring cron on the daemon's PostgreSQL timers plane.
 pub const SCHEDULE: Entry = Entry::new("schedule", Runtime::Supervisor);
-/// Adds a cron schedule.
-pub const CRON_ADD: Entry = Entry::new("cron_add", Runtime::Supervisor);
-/// Lists the cron schedules.
-pub const CRON_LIST: Entry = Entry::new("cron_list", Runtime::Supervisor);
-/// Removes a cron schedule.
-pub const CRON_REMOVE: Entry = Entry::new("cron_remove", Runtime::Supervisor);
-/// Updates a cron schedule.
-pub const CRON_UPDATE: Entry = Entry::new("cron_update", Runtime::Supervisor);
 /// Adds what may wake the fleet: a webhook, a GitHub App event or a Slack
 /// mention, through a runner verb.
 pub const TRIGGER_ADD: Entry = Entry::new("trigger_add", Runtime::Supervisor);
@@ -107,10 +99,6 @@ pub const TASK_START: Entry = Entry::new("task_start", Runtime::Supervisor);
 pub const TASK_INPUT: Entry = Entry::new("task_input", Runtime::Supervisor);
 /// Pauses, resumes, or cancels one of the fleet's tasks.
 pub const TASK_CONTROL: Entry = Entry::new("task_control", Runtime::Supervisor);
-/// Runs a cron schedule now.
-pub const CRON_RUN: Entry = Entry::new("cron_run", Runtime::Supervisor);
-/// Lists a cron schedule's runs.
-pub const CRON_RUNS: Entry = Entry::new("cron_runs", Runtime::Supervisor);
 /// One shell command, run to its end.
 pub const SHELL: Entry = Entry::new("shell", Runtime::Sandbox);
 /// A process the model drives across calls.
@@ -143,7 +131,7 @@ pub fn is_browser_tool(name: &str) -> bool {
 }
 
 /// Every published tool.
-pub const PUBLISHED: [&Entry; 39] = [
+pub const PUBLISHED: [&Entry; 33] = [
     &HTTP_REQUEST,
     &WEB_FETCH,
     &NOTIFY,
@@ -158,12 +146,6 @@ pub const PUBLISHED: [&Entry; 39] = [
     &FLEET_STEER,
     &FLEET_ACTIVITY,
     &SCHEDULE,
-    &CRON_ADD,
-    &CRON_LIST,
-    &CRON_REMOVE,
-    &CRON_UPDATE,
-    &CRON_RUN,
-    &CRON_RUNS,
     &TRIGGER_ADD,
     &TRIGGER_LIST,
     &TRIGGER_REMOVE,
@@ -198,7 +180,7 @@ pub fn is_task_tool(name: &str) -> bool {
 
 /// Every published tool a run builds over its own backends when it starts:
 /// every tool of `guffbolt`'s this catalog publishes.
-pub const BACKED: [&Entry; 30] = [
+pub const BACKED: [&Entry; 24] = [
     &WEB_SEARCH,
     &HTTP_REQUEST,
     &WEB_FETCH,
@@ -211,12 +193,6 @@ pub const BACKED: [&Entry; 30] = [
     &ASK_USER,
     &MESSAGE,
     &SCHEDULE,
-    &CRON_ADD,
-    &CRON_LIST,
-    &CRON_REMOVE,
-    &CRON_UPDATE,
-    &CRON_RUN,
-    &CRON_RUNS,
     &SHELL,
     &EXEC_COMMAND,
     &WRITE_STDIN,

@@ -50,6 +50,7 @@ async fn integration_reports_arriving_together_fold_into_one_chat_run() {
                     event_type: af_wire::turn::TurnKind::Chat,
                     request_json: &payload,
                     reply: Reply::None,
+                    sender_id: None,
                 })
                 .await
                 .expect("admit report turn");

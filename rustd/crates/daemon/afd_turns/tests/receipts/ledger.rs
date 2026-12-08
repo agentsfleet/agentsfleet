@@ -39,6 +39,7 @@ pub(super) fn steer<'a>(lane: &'a Lane, key: &'a str, reply: ReplyTo<'a>) -> Inc
         event_type: TurnKind::Chat,
         request_json: r#"{"message":"ledger fixture"}"#,
         reply,
+        sender_id: None,
     }
 }
 

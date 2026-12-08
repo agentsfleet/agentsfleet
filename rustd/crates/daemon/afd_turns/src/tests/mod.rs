@@ -18,11 +18,12 @@ use super::{Budgets, IncomingTurn, Key, Producer, Reply};
 /// Written out rather than derived: a variant added without a spelling here
 /// fails to compile at the `match` in [`Producer::as_str`] and fails the
 /// count below, which is two failures naming the same omission.
-const EVERY_PRODUCER: [Producer; 8] = [
+const EVERY_PRODUCER: [Producer; 9] = [
     Producer::Steer,
     Producer::Webhook,
     Producer::WebhookApp,
     Producer::ScheduleFire,
+    Producer::TimerFire,
     Producer::QuestionAnswer,
     Producer::DurableTaskContinuation,
     Producer::DurableTaskReport,
@@ -48,6 +49,7 @@ fn sample() -> IncomingTurn<'static> {
         event_type: TurnKind::Webhook,
         request_json: r#"{"message":"hello"}"#,
         reply: Reply::None,
+        sender_id: None,
     }
 }
 

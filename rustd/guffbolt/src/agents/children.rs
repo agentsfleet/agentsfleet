@@ -235,6 +235,11 @@ where
                 waiting.question
             ))
         }
+        Ending::Sleeping(sleeping) => {
+            let mut text = sleeping.summary;
+            seated.scrub(&mut text, &mut []);
+            Status::Done(text)
+        }
     }
 }
 

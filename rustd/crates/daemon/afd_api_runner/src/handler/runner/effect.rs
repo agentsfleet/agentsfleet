@@ -25,6 +25,9 @@ pub(super) const MESSAGE: &str = "message";
 /// The tool a schedule create's item names.
 pub(super) const SCHEDULE_CREATE: &str = "schedule_create";
 
+/// The tool a timer create's item names.
+pub(super) const TIMER_CREATE: &str = "timer_create";
+
 /// The tool a schedule edit's item names.
 pub(super) const SCHEDULE_UPDATE: &str = "schedule_update";
 

@@ -12,9 +12,7 @@ use af_core::paging::{QUERY_LIMIT, QUERY_STARTING_AFTER};
 use af_crypto::entropy::Entropy;
 use af_wire::message_verb::MessageRequest;
 use af_wire::paths;
-use af_wire::schedule_verb::{
-    QUERY_FENCING_TOKEN, ScheduleCreateRequest, SchedulePatchRequest, ScheduleRunRequest,
-};
+use af_wire::schedule_verb::{QUERY_FENCING_TOKEN, TimerCreateRequest};
 use af_wire::steer_verb::FleetSteerRequest;
 use afr_tools::FleetsCall;
 use afr_tools::ScheduleCall;
@@ -41,76 +39,45 @@ impl ControlPlane {
         fencing_token: u64,
         call: ScheduleCall<'_>,
     ) -> Result<Body> {
-        let collection = run_path(run_id, paths::RUN_SCHEDULES_SUFFIX);
+        let collection = run_path(run_id, paths::RUN_TIMERS_SUFFIX);
         match call {
             ScheduleCall::Create {
                 call_number,
-                cron,
+                prompt,
+                duration_seconds,
+                timer_condition,
+                cancel_sender_id,
+                cron_expression,
                 timezone,
-                message,
-                once,
+                exact_timing,
+                max_iterations,
+                daemon,
             } => {
                 let item_id = minted()?;
-                let item = Item {
-                    fencing_token,
-                    id: &item_id,
-                    call_number,
-                };
-                let body = created(item, cron, timezone, message, once);
-                self.once(Verb::ScheduleCreate, collection, &body).await
-            }
-            ScheduleCall::List => {
-                let path = fenced(&collection, fencing_token, Page::default());
-                self.send(Verb::ScheduleList, path, None).await
-            }
-            ScheduleCall::Update {
-                call_number,
-                schedule,
-                cron,
-                timezone,
-                message,
-                paused,
-            } => {
-                let path = member(&collection, schedule, None);
-                let item_id = minted()?;
-                let item = Item {
-                    fencing_token,
-                    id: &item_id,
-                    call_number,
-                };
-                let body = patched(item, cron, timezone, message, paused);
-                self.once(Verb::ScheduleUpdate, path, &body).await
-            }
-            ScheduleCall::Delete { schedule } => {
-                let path = member(&collection, schedule, None);
-                let path = fenced(&path, fencing_token, Page::default());
-                self.send(Verb::ScheduleDelete, path, None).await
-            }
-            ScheduleCall::Run {
-                call_number,
-                schedule,
-            } => {
-                let path = member(&collection, schedule, Some(paths::SCHEDULE_RUNS_SUFFIX));
-                let item_id = minted()?;
-                let body = ScheduleRunRequest {
+                let body = TimerCreateRequest {
                     fencing_token,
                     item_id: Cow::Borrowed(item_id.as_str()),
                     call_number,
+                    prompt: Cow::Borrowed(prompt),
+                    duration_seconds,
+                    timer_condition,
+                    cancel_sender_id: cancel_sender_id.map(Cow::Borrowed),
+                    cron_expression: cron_expression.map(Cow::Borrowed),
+                    timezone: timezone.map(Cow::Borrowed),
+                    exact_timing,
+                    max_iterations,
+                    daemon,
                 };
-                self.once(Verb::ScheduleRun, path, &body).await
+                self.once(Verb::TimerCreate, collection, &body).await
             }
-            ScheduleCall::Runs {
-                schedule,
-                limit,
-                starting_after,
-            } => {
-                let path = member(&collection, schedule, Some(paths::SCHEDULE_RUNS_SUFFIX));
-                let page = Page {
-                    limit,
-                    starting_after,
-                };
-                let path = fenced(&path, fencing_token, page);
-                self.send(Verb::ScheduleRuns, path, None).await
+            ScheduleCall::List => {
+                let path = fenced(&collection, fencing_token, Page::default());
+                self.send(Verb::TimerList, path, None).await
+            }
+            ScheduleCall::Cancel { timer_id } => {
+                let path = member(&collection, timer_id, None);
+                let path = fenced(&path, fencing_token, Page::default());
+                self.send(Verb::TimerCancel, path, None).await
             }
         }
     }
@@ -247,57 +214,9 @@ fn fenced(path: &str, fencing_token: u64, page: Page<'_>) -> Cow<'static, str> {
     Cow::Owned(format!("{path}?{}", query.finish()))
 }
 
-/// The item one effect names: the run's fence, the item minted for the call,
-/// and the call's number in its run.
-#[derive(Debug, Clone, Copy)]
-struct Item<'a> {
-    fencing_token: u64,
-    id: &'a Uuid7,
-    call_number: u64,
-}
-
 /// A fresh item id for one call, sent again on each of its retries.
 fn minted() -> Result<Uuid7> {
     Ok(Entropy::new().uuid7(af_core::clock::now())?)
-}
-
-/// A create's body, fenced and naming its item.
-fn created<'a>(
-    item: Item<'a>,
-    cron: &'a str,
-    timezone: Option<&'a str>,
-    message: &'a str,
-    once: bool,
-) -> ScheduleCreateRequest<'a> {
-    ScheduleCreateRequest {
-        fencing_token: item.fencing_token,
-        item_id: Cow::Borrowed(item.id.as_str()),
-        call_number: item.call_number,
-        cron: Cow::Borrowed(cron),
-        timezone: timezone.map(Cow::Borrowed),
-        message: Cow::Borrowed(message),
-        once,
-    }
-}
-
-/// A patch's body, fenced and naming its item: each field it names, and
-/// nothing else.
-fn patched<'a>(
-    item: Item<'a>,
-    cron: Option<&'a str>,
-    timezone: Option<&'a str>,
-    message: Option<&'a str>,
-    paused: Option<bool>,
-) -> SchedulePatchRequest<'a> {
-    SchedulePatchRequest {
-        fencing_token: item.fencing_token,
-        item_id: Cow::Borrowed(item.id.as_str()),
-        call_number: item.call_number,
-        cron: cron.map(Cow::Borrowed),
-        timezone: timezone.map(Cow::Borrowed),
-        message: message.map(Cow::Borrowed),
-        paused,
-    }
 }
 
 #[cfg(test)]

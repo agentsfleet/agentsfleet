@@ -164,7 +164,7 @@ fn said(text: &str) -> Message {
 fn answered<E>(ending: &Ending<E>) -> Option<&str> {
     match ending {
         Ending::Answered(text) => Some(text),
-        Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) => None,
+        Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) | Ending::Sleeping(_) => None,
     }
 }
 
@@ -278,7 +278,7 @@ async fn a_question_waits_and_the_next_prompt_answers_it() {
     let first = chat.prompt("Pick a format.").await;
     let question = match &first {
         Ending::Waiting(waiting) => Some(waiting.question.as_str()),
-        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped => None,
+        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped | Ending::Sleeping(_) => None,
     };
     assert_eq!(question, Some("Which format?"));
     let second = chat.prompt("TOML").await;

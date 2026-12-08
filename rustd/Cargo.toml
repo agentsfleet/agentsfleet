@@ -951,6 +951,9 @@ opentelemetry_sdk = { version = "0.33.1", default-features = false, features = [
 # edge-triggered — `cancelled().await` wakes the instant it fires — where a
 # polled flag pays its polling interval on every shutdown.
 tokio-util = { version = "0.7.20", default-features = false }
+# Deterministic cross-platform hashing for jittered native cron firing and
+# content-addressed workspace checkpoint manifests (`M266_001`, `M266_003`).
+blake3 = { version = "1.8.3", default-features = false, features = ["pure"] }
 
 # Stream combinators for the pub/sub pump. `std` only — no executor, no
 # thread pool; the runtime is tokio's.

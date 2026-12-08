@@ -53,3 +53,42 @@ closed_set! {
         OverdueOnce => "overdue_once"
     }
 }
+closed_set! {
+    /// Bounded `thread.timers.timer_type` label spellings.
+    TimerType {
+        /// Agent or user one-shot sleep timer.
+        OneShot => "one_shot",
+        /// Native recurring cron schedule backed by `fleet.schedules`.
+        Cron => "cron",
+        /// Out-of-transaction durable-task external wait recheck.
+        WaitRecheck => "wait_recheck",
+        /// Multi-replica runner lease expiry reaper.
+        LeaseReaper => "lease_reaper",
+        /// Periodic expired durable-task sweeper.
+        ExpiredTaskSweep => "expired_task_sweep",
+        /// Periodic expired approval-gate sweeper.
+        ApprovalSweep => "approval_sweep",
+        /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.
+        HeadRefreshRetry => "head_refresh_retry"
+    }
+}
+closed_set! {
+    /// Bounded resolution outcomes for `agentsfleet_timers_fired_total`.
+    TimerOutcome {
+        /// The claimed timer fired and dispatched its handler.
+        Fired => "fired",
+        /// The owning fleet or task was no longer runnable when the timer fired.
+        CancelledRace => "cancelled_race",
+        /// A bounded recurring cron reached `max_iterations` and retired.
+        Exhausted => "exhausted"
+    }
+}
+closed_set! {
+    /// Bounded `exact_timing` boolean label spellings for timer lag histograms.
+    TimerExactTiming {
+        /// Jittered default schedule timing.
+        False => "false",
+        /// Exact wall-clock boundary without jitter.
+        True => "true"
+    }
+}

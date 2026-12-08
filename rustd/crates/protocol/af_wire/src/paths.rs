@@ -61,6 +61,10 @@ pub const RUN_ITEMS_SUFFIX: &str = "items";
 /// bare segment.
 pub const RUN_SCHEDULES_SUFFIX: &str = "schedules";
 
+/// Trailing segment of the per-run timers sub-resource: durable one-shot
+/// timers and recurring crons armed by the fleet the run runs.
+pub const RUN_TIMERS_SUFFIX: &str = "timers";
+
 /// Trailing segment of the per-run triggers sub-resource: what may wake the
 /// fleet the run runs. See [`RUN_ITEMS_SUFFIX`] for why it is a bare segment.
 pub const RUN_TRIGGERS_SUFFIX: &str = "triggers";
@@ -114,6 +118,12 @@ pub const RUN_SCHEDULE: &str = concatcp!(RUN_SCHEDULES, "/{schedule_id}");
 
 /// `GET`/`POST` — one schedule's runs.
 pub const RUN_SCHEDULE_RUNS: &str = concatcp!(RUN_SCHEDULE, "/", SCHEDULE_RUNS_SUFFIX);
+
+/// `GET`/`POST` — the held fleet's armed PostgreSQL timers and crons.
+pub const RUN_TIMERS: &str = concatcp!(RUN, RUN_TIMERS_SUFFIX);
+
+/// `DELETE` — cancel one armed timer of the held fleet.
+pub const RUN_TIMER: &str = concatcp!(RUN_TIMERS, "/{timer_id}");
 
 /// `GET`/`POST` — the held fleet's triggers.
 pub const RUN_TRIGGERS: &str = concatcp!(RUN, RUN_TRIGGERS_SUFFIX);

@@ -208,6 +208,7 @@ fn delivery<'a>(lane: &'a TurnsLane, key: &'a str, request_json: &'a str) -> Inc
         event_type: TurnKind::Webhook,
         request_json,
         reply: Reply::None,
+        sender_id: None,
     }
 }
 

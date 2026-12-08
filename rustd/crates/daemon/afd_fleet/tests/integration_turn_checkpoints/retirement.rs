@@ -263,6 +263,7 @@ async fn idle_owners(files: &Files, count: usize) -> Checked<Vec<Uuid7>> {
                 event_type: af_wire::turn::TurnKind::Chat,
                 request_json: &body,
                 reply: afd_turns::Reply::None,
+                sender_id: None,
             })
             .await?;
         sqlx::query("UPDATE thread.turns SET next_checkpoint_generation = 1 WHERE id = $1")

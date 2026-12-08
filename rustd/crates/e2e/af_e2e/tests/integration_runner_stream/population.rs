@@ -22,6 +22,7 @@ pub(super) async fn sibling(scene: &Scenario, name: &str) -> (Uuid7, Uuid7) {
             event_type: EVENT_TYPE,
             request_json: REQUEST_JSON,
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("admit sibling event");

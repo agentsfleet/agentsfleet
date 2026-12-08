@@ -264,6 +264,8 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     ATTR_PROVIDER_NAME,
     LABEL_CACHE,
     LABEL_CHANGE,
+    LABEL_TIMER_TYPE,
+    LABEL_EXACT_TIMING,
 ];
 
 /// Role of a database connection pool.
@@ -278,3 +280,7 @@ pub const LABEL_LIMIT: &str = "limit";
 pub const LABEL_CAPABILITY: &str = "capability";
 /// Bounded response class, including cancelled requests.
 pub const LABEL_STATUS_CLASS: &str = "status_class";
+/// Which kind of PostgreSQL timer the dispatcher resolved.
+pub const LABEL_TIMER_TYPE: &str = "timer_type";
+/// Whether a timer opted out of deterministic jitter (`true` or `false`).
+pub const LABEL_EXACT_TIMING: &str = "exact_timing";

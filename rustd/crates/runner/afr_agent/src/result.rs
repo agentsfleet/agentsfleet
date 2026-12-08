@@ -37,6 +37,9 @@ pub enum ResultOutcome<'a> {
     /// the result's `content` is the question, and a checkpoint taken at the
     /// asking call is what the answer resumes.
     Waiting,
+    /// The run armed a durable timer and yielded the turn to sleep until it
+    /// fires or an early-cancel message wakes the fleet.
+    Sleeping,
 }
 
 /// The terminal stage result the runner produces and the report consumes.

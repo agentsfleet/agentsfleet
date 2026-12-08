@@ -5,11 +5,10 @@
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use af_wire::paths::{RUNNER_CREDENTIALS_MINT, RUNNER_STREAM, SCHEDULE_RUNS_SUFFIX};
+use af_wire::paths::{RUNNER_CREDENTIALS_MINT, RUNNER_STREAM};
 use af_wire::policy::{RepositoryAccess, RepositoryBinding};
 use af_wire::run::RunPayload;
 use af_wire::runner::{AssignedPolicy, NetworkPolicy, SandboxTier};
-use af_wire::schedule_verb::ScheduleRun;
 use afr_supervisor::test_util::{FENCING, FLEET_ID, Healthy, RUN_ID, RUN_JSON};
 use axum::extract::State;
 use axum::http::{Method, StatusCode, Uri};
@@ -167,7 +166,7 @@ async fn reply(
             ),
         };
     }
-    let mutation = path.ends_with("/schedules") || path.ends_with("/messages");
+    let mutation = path.ends_with("/timers") || path.ends_with("/messages");
     if mutation && plane.fail_mutations {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
@@ -186,10 +185,11 @@ fn response(plane: &Plane, method: &Method, path: &str) -> Value {
             })
         }
         _ if path.ends_with("/messages") => json!({ "delivered": true }),
-        _ if path.ends_with("/schedules") => json!({ "schedule_id": SCHEDULE_ID }),
-        _ if path.ends_with(&format!("/{SCHEDULE_RUNS_SUFFIX}")) => json!(ScheduleRun {
-            turn_id: SCHEDULE_TURN_ID.into()
+        _ if path.ends_with("/timers") => json!({
+            "timer_id": SCHEDULE_ID,
+            "fire_at": "2026-12-08T09:00:00Z"
         }),
+        _ if path.contains("/timers/") => Value::Null,
         _ if path.ends_with("/recall") => json!({
             "memory": [{ "key": "prior", "content": "earlier fleet finding", "category": "core" }],
             "shared": []

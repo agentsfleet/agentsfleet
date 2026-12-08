@@ -137,12 +137,9 @@ impl Healthy {
                 Verb::Progress
                 | Verb::Report
                 | Verb::Mint
-                | Verb::ScheduleCreate
-                | Verb::ScheduleList
-                | Verb::ScheduleUpdate
-                | Verb::ScheduleDelete
-                | Verb::ScheduleRun
-                | Verb::ScheduleRuns
+                | Verb::TimerCreate
+                | Verb::TimerList
+                | Verb::TimerCancel
                 | Verb::Message
                 | Verb::FleetList
                 | Verb::FleetTurns

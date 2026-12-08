@@ -34,6 +34,10 @@ af_core = { workspace = true, features = ["sqlx"] }
 af_observability.workspace = true
 # The Postgres pool every statement here runs on.
 afd_db.workspace = true
+# Core NATS pub/sub for `Subject::TimersWake` hints on `TimerDispatcher`.
+afd_bus.workspace = true
+# Deterministic Blake3 hashing for jittered recurring cron firing.
+blake3.workspace = true
 # The admin workspace's vault, where the `qstash` bag holds the scheduler's
 # token and signing keys; read on use, as `afd_mail` reads `smtp-relay`.
 afd_vault.workspace = true
@@ -75,6 +79,7 @@ sqlx = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
 # The one limit an activation's registration sweep shares across its schedules.
 tokio.workspace = true
+tokio-util.workspace = true
 tracing.workspace = true
 # A schedule's fields are bounded on `validate::Fields` before the parser and
 # the timezone lookup read them; the report maps back to `Invalid` through a
@@ -112,6 +117,7 @@ tokio = { workspace = true, features = ["net", "rt-multi-thread", "test-util"] }
 # The `tracing` capture `integration_fire.rs` reads the fire's log line back
 # through.
 af_core = { workspace = true, features = ["test-util"] }
+af_observability = { workspace = true, features = ["test-util"] }
 # The fleet purge `integration_release_fleet.rs` proves refuses a fleet whose
 # schedules are still registered.
 afd_fleet_lifecycle.workspace = true

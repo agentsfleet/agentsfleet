@@ -71,6 +71,10 @@ pub enum RunnerRoute {
     Schedule,
     /// One schedule's runs: reading them, and creating one to fire it now.
     ScheduleRuns,
+    /// Armed PostgreSQL timers and recurring crons for the held fleet.
+    Timers,
+    /// One armed timer of the held fleet: cancelling it.
+    Timer,
     /// What may wake the held fleet besides its schedules: listing its
     /// triggers, and the fleet adding one.
     Triggers,
@@ -120,6 +124,8 @@ impl RunnerRoute {
         Self::Schedules,
         Self::Schedule,
         Self::ScheduleRuns,
+        Self::Timers,
+        Self::Timer,
         Self::Triggers,
         Self::Trigger,
         Self::Access,
@@ -145,11 +151,12 @@ impl RunnerRoute {
             Self::DurableTaskCheckpointPage => &[Verb::Get, Verb::Put],
             Self::Schedules
             | Self::ScheduleRuns
+            | Self::Timers
             | Self::Triggers
             | Self::DurableTaskEffects
             | Self::DurableTaskCheckpointObjects => &[Verb::Get, Verb::Post],
             Self::Schedule => &[Verb::Patch, Verb::Delete],
-            Self::Trigger => &[Verb::Delete],
+            Self::Timer | Self::Trigger => &[Verb::Delete],
             Self::DurableTaskDecision
             | Self::DurableTaskCheckpoint
             | Self::DurableTaskCheckpointPin => &[Verb::Patch],
@@ -212,6 +219,8 @@ impl RunnerRoute {
             Self::Schedules => paths::RUN_SCHEDULES,
             Self::Schedule => paths::RUN_SCHEDULE,
             Self::ScheduleRuns => paths::RUN_SCHEDULE_RUNS,
+            Self::Timers => paths::RUN_TIMERS,
+            Self::Timer => paths::RUN_TIMER,
             Self::Triggers => paths::RUN_TRIGGERS,
             Self::Trigger => paths::RUN_TRIGGER,
             Self::Searches => paths::RUN_SEARCHES,

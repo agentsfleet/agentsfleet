@@ -51,6 +51,9 @@ impl Turns {
             .bind(reply.inherited.as_ref())
             .bind(runnable.map(FleetStatus::as_str))
             .bind(af_core::turn::status::QUEUED)
+            .bind(turn.sender_id)
+            .bind(af_core::timer::cancel_condition::ANY)
+            .bind(af_core::timer::cancel_condition::SENDER)
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_ADMIT))?;

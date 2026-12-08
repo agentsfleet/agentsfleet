@@ -52,6 +52,42 @@ impl<'a> From<Reply<'a>> for ReplyBinds<'a> {
     }
 }
 
+/// Counts of armed timers cancelled atomically beside a newly admitted turn.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct CancelledTimers {
+    /// Armed timers cancelled under `cancel_condition = 'any'`.
+    pub(crate) any: u64,
+    /// Armed timers cancelled under `cancel_condition = 'sender'`.
+    pub(crate) sender: u64,
+}
+
+impl CancelledTimers {
+    pub(crate) fn from_counts(any: i64, sender: i64) -> Self {
+        Self {
+            any: u64::try_from(any).unwrap_or(0),
+            sender: u64::try_from(sender).unwrap_or(0),
+        }
+    }
+
+    /// Emits `timer_early_cancelled` with zero message body when any armed timer
+    /// was cancelled by this turn admission.
+    pub(crate) fn log(self, thread_id: &Uuid7) {
+        let cancelled_count = self.any.saturating_add(self.sender);
+        if cancelled_count == 0 {
+            return;
+        }
+        let cancel_condition = match (self.any > 0, self.sender > 0) {
+            (true, false) => af_core::timer::cancel_condition::ANY,
+            (false, true) => af_core::timer::cancel_condition::SENDER,
+            (true, true) => "any,sender",
+            (false, false) => return,
+        };
+        let thread_id = thread_id.as_str();
+        let event = "timer_early_cancelled";
+        tracing::info!(thread_id, cancel_condition, cancelled_count, event);
+    }
+}
+
 /// What the ledger answered for one turn.
 #[derive(Debug)]
 pub(crate) struct Ledger {
@@ -59,6 +95,8 @@ pub(crate) struct Ledger {
     pub(crate) stored: Repeated,
     /// Whether THIS statement created the row.
     pub(crate) inserted: bool,
+    /// Armed timers cancelled atomically in the same statement.
+    pub(crate) cancelled_timers: CancelledTimers,
 }
 
 impl Turns {
@@ -176,6 +214,7 @@ impl Turns {
             };
         }
         self.wake(&ledger.stored.fleet).await;
+        ledger.cancelled_timers.log(&ledger.stored.fleet);
         metrics::admitted(if ledger.inserted {
             IncomingTurnOutcome::Accepted
         } else {

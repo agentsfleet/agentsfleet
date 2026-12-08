@@ -15,7 +15,7 @@ use crate::agents::Me;
 use crate::conversation::Conversation;
 use crate::extension::{Answer, Budget, Extension};
 use crate::observe::{Observe as _, StepEnd, StepOutcome};
-use crate::step::{Ending, Step, Waiting};
+use crate::step::{Ending, Step};
 use crate::window::{Fitted, Window};
 use guffbolt_ai::Model as _;
 use guffbolt_ai::{Message, Request};
@@ -176,7 +176,11 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
             mark: mark.as_ref(),
             me,
         };
-        let (results, asked) = call::run_calls(conversation, &step, at).await;
+        let call::CallsOutcome {
+            results,
+            asked,
+            sleeping,
+        } = call::run_calls(conversation, &step, at).await;
         remember(conversation, step, results);
         state.completed();
         if conversation.stop().is_cancelled() {
@@ -184,7 +188,10 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
         }
         if let Some(waiting) = asked {
             state.waiting = Some(waiting.clone());
-            break quieted(conversation, waiting, me).await;
+            break quieted(conversation, Ending::Waiting(waiting), me).await;
+        }
+        if let Some(sleeping) = sleeping {
+            break quieted(conversation, Ending::Sleeping(sleeping), me).await;
         }
         if let Some(ending) = extension.after_group(conversation).await {
             break ending;
@@ -241,19 +248,18 @@ async fn sample<C: Conversation + ?Sized>(
     read
 }
 
-/// Ends loop `me` waiting on `waiting` once the run's children are quiet
+/// Ends loop `me` with `ending` once the run's children are quiet
 /// ([`crate::agents::quiet`]), so no child's turn is dropped while the run
-/// waits; stopped when the stop comes first. The question stays in the state
-/// either way, so the answer still belongs to its call.
+/// waits or sleeps; stopped when the stop comes first.
 async fn quieted<C: Conversation + ?Sized>(
     conversation: &C,
-    waiting: Waiting,
+    ending: Ending<C::Failure>,
     me: Me,
 ) -> Ending<C::Failure> {
     tokio::select! {
         biased;
         () = conversation.stop().cancelled() => Ending::Stopped,
-        () = crate::agents::quiet(me) => Ending::Waiting(waiting),
+        () = crate::agents::quiet(me) => ending,
     }
 }
 

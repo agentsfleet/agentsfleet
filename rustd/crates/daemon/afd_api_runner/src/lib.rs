@@ -79,6 +79,10 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             .delete(handler::runner::schedule_edit::remove::<D>),
         RunnerRoute::ScheduleRuns => get(handler::runner::schedule_run::runs::<D>)
             .post(handler::runner::schedule_run::run::<D>),
+        RunnerRoute::Timers => {
+            get(handler::runner::timers::list::<D>).post(handler::runner::timers::create::<D>)
+        }
+        RunnerRoute::Timer => delete(handler::runner::timers::cancel::<D>),
         RunnerRoute::Triggers => {
             get(handler::runner::trigger::list::<D>).post(handler::runner::trigger::add::<D>)
         }

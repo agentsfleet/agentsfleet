@@ -13,48 +13,34 @@ use afr_tools::ScheduleCall;
 use crate::client::{Method, Verb};
 use crate::test_support::{FENCING, RUN_ID, drain, json, plane};
 
-/// A schedule id, as `cron_list` names one.
-const SCHEDULE: &str = "01890a5d-ac96-774b-bcce-b302099a80aa";
+/// A timer id, as `schedule(action: "list")` names one.
+const TIMER: &str = "01890a5d-ac96-774b-bcce-b302099a80aa";
 
 /// What one call put on the wire: verb, method, path, and body as JSON.
 type Sent = (Verb, Method, String, Option<serde_json::Value>);
 
-/// Sends every schedules call and the message, and answers what went out.
+/// Sends every timers call and the message, and answers what went out.
 async fn sent() -> Vec<Sent> {
     let (plane, mut calls) = plane(|_call| json(&serde_json::json!({"delivered": true})));
     let run = Uuid7::parse(RUN_ID).unwrap();
-    let schedule = Uuid7::parse(SCHEDULE).unwrap();
-    let schedule_calls = [
+    let timer = Uuid7::parse(TIMER).unwrap();
+    let timer_calls = [
         ScheduleCall::Create {
             call_number: 1,
-            cron: "0 9 * * 1",
+            prompt: "weekly check",
+            duration_seconds: None,
+            timer_condition: None,
+            cancel_sender_id: None,
+            cron_expression: Some("0 9 * * 1"),
             timezone: Some("Asia/Kolkata"),
-            message: "weekly check",
-            once: true,
+            exact_timing: true,
+            max_iterations: Some(3),
+            daemon: true,
         },
         ScheduleCall::List,
-        ScheduleCall::Update {
-            call_number: 2,
-            schedule: &schedule,
-            cron: None,
-            timezone: None,
-            message: Some("daily check"),
-            paused: Some(false),
-        },
-        ScheduleCall::Delete {
-            schedule: &schedule,
-        },
-        ScheduleCall::Run {
-            call_number: 3,
-            schedule: &schedule,
-        },
-        ScheduleCall::Runs {
-            schedule: &schedule,
-            limit: Some(2),
-            starting_after: Some("a b&c=d"),
-        },
+        ScheduleCall::Cancel { timer_id: &timer },
     ];
-    for call in schedule_calls {
+    for call in timer_calls {
         plane.schedules(&run, FENCING, call).await.unwrap();
     }
     plane.message(&run, FENCING, 4, "fix pushed").await.unwrap();
@@ -72,8 +58,8 @@ async fn sent() -> Vec<Sent> {
 
 #[tokio::test]
 async fn every_run_verb_carries_its_method_path_and_fence() {
-    let collection = format!("/v1/runners/me/runs/{RUN_ID}/schedules");
-    let member = format!("{collection}/{SCHEDULE}");
+    let collection = format!("/v1/runners/me/runs/{RUN_ID}/timers");
+    let member = format!("{collection}/{TIMER}");
     let fence = format!("fencing_token={FENCING}");
     let calls = sent().await;
     let routes: Vec<(Verb, Method, &str)> = calls
@@ -83,27 +69,16 @@ async fn every_run_verb_carries_its_method_path_and_fence() {
     assert_eq!(
         routes,
         vec![
-            (Verb::ScheduleCreate, Method::Post, collection.as_str()),
+            (Verb::TimerCreate, Method::Post, collection.as_str()),
             (
-                Verb::ScheduleList,
+                Verb::TimerList,
                 Method::Get,
                 format!("{collection}?{fence}").as_str()
             ),
-            (Verb::ScheduleUpdate, Method::Patch, member.as_str()),
             (
-                Verb::ScheduleDelete,
+                Verb::TimerCancel,
                 Method::Delete,
                 format!("{member}?{fence}").as_str()
-            ),
-            (
-                Verb::ScheduleRun,
-                Method::Post,
-                format!("{member}/runs").as_str()
-            ),
-            (
-                Verb::ScheduleRuns,
-                Method::Get,
-                format!("{member}/runs?{fence}&limit=2&starting_after=a+b%26c%3Dd").as_str()
             ),
             (
                 Verb::Message,
@@ -131,12 +106,13 @@ async fn every_run_verb_body_carries_its_fence_and_fields() {
         }
     }
     let create = calls[0].3.as_ref().unwrap();
-    assert_eq!(create["once"], true);
+    assert_eq!(create["prompt"], "weekly check");
+    assert_eq!(create["cron_expression"], "0 9 * * 1");
     assert_eq!(create["timezone"], "Asia/Kolkata");
-    let update = calls[2].3.as_ref().unwrap();
-    assert_eq!(update["paused"], false);
-    assert_eq!(update["message"], "daily check");
-    assert_eq!(calls[6].3.as_ref().unwrap()["text"], "fix pushed");
+    assert_eq!(create["exact_timing"], true);
+    assert_eq!(create["max_iterations"], 3);
+    assert_eq!(create["daemon"], true);
+    assert_eq!(calls[3].3.as_ref().unwrap()["text"], "fix pushed");
 }
 
 /// A create, an edit, a run-now and a message each name their call's item:
@@ -144,7 +120,7 @@ async fn every_run_verb_body_carries_its_fence_and_fields() {
 #[tokio::test]
 async fn every_effect_body_names_its_item() {
     let calls = sent().await;
-    for (index, call_number) in [(0, 1), (2, 2), (4, 3), (6, 4)] {
+    for (index, call_number) in [(0, 1), (3, 4)] {
         let body = calls[index].3.as_ref().unwrap();
         assert_eq!(body["call_number"], call_number, "{:?}", calls[index].0);
         let item_id = body["item_id"].as_str().unwrap();
@@ -203,7 +179,7 @@ fn every_method_is_sent_as_itself() {
 async fn the_fleet_verbs_reach_their_paths_with_the_fence() {
     let (plane, mut calls) = plane(|_call| json(&serde_json::json!({})));
     let run = Uuid7::parse(RUN_ID).unwrap();
-    let fleet = Uuid7::parse(SCHEDULE).unwrap();
+    let fleet = Uuid7::parse(TIMER).unwrap();
     let list = afr_tools::FleetsCall::List {
         limit: Some(3),
         starting_after: None,
@@ -227,12 +203,12 @@ async fn the_fleet_verbs_reach_their_paths_with_the_fence() {
     assert_eq!(sent[1].verb, Verb::FleetTurns);
     assert_eq!(
         sent[1].path,
-        format!("{root}/fleets/{SCHEDULE}/turns?{fence}&starting_after=c+1")
+        format!("{root}/fleets/{TIMER}/turns?{fence}&starting_after=c+1")
     );
     assert_eq!(sent[2].verb, Verb::FleetSteer);
     assert_eq!(sent[2].path, format!("{root}/steers"));
     let body: serde_json::Value = serde_json::from_slice(sent[2].body.as_ref().unwrap()).unwrap();
     assert_eq!(body["fencing_token"].as_u64(), Some(FENCING));
-    assert_eq!(body["fleet_id"], SCHEDULE);
+    assert_eq!(body["fleet_id"], TIMER);
     assert_eq!(body["text"], "run the check");
 }

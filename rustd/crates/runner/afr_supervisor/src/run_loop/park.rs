@@ -176,7 +176,7 @@ impl Run<'_> {
         let taking_runs = !self.lessee.halt.taking_runs().is_cancelled();
         let durable = recovery.is_some();
         let recoverable = matches!(ending, Ending::Ran { output, .. } if output.recovery.is_some());
-        let ran_out = (ending.processed() || recoverable) && !self.interrupt.is_cancelled();
+        let ran_out = (ending.parkable() || recoverable) && !self.interrupt.is_cancelled();
         if !(ran_out && taking_runs && sandbox.state() == SandboxState::Running) {
             if durable {
                 super::recovery::capture_unavailable(ending);
@@ -194,7 +194,7 @@ impl Run<'_> {
             .await;
         // Durable tasks restore a fresh workspace under their native checkpoint
         // and never overwrite the fleet chat's parked sandbox.
-        if durable || self.payload.durable_task.is_some() || !ending.processed() {
+        if durable || self.payload.durable_task.is_some() || !ending.parkable() {
             return self.kill(sandbox).await;
         }
         let Some(&mode) = self.lessee.engine.capabilities().parks.first() else {

@@ -127,6 +127,14 @@ fn pool_schedule_products() -> Vec<(&'static str, usize)> {
             scheduler_labels::ScheduleState::ALL.len(),
         ),
         (
+            scheduler::TIMERS_FIRED.wire_name(),
+            scheduler_labels::TimerType::ALL.len() * scheduler_labels::TimerOutcome::ALL.len(),
+        ),
+        (
+            scheduler::TIMERS_FIRE_LAG.wire_name(),
+            scheduler_labels::TimerType::ALL.len() * scheduler_labels::TimerExactTiming::ALL.len(),
+        ),
+        (
             database::POOL_CONNECTIONS.wire_name(),
             database_labels::PoolRole::ALL.len() * database_labels::PoolState::ALL.len(),
         ),

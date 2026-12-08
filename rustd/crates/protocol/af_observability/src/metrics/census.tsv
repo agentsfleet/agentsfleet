@@ -134,3 +134,5 @@ agentsfleet_model_cache_write_tokens_total	counter	u64	{token}	cumulative	gen_ai
 agentsfleet_runner_report_answers_total	counter	u64	1	cumulative	outcome	-	fixed:2	no	traffic	successful report responses separated into first settlement and repeated acknowledgement
 agentsfleet_runner_stream_tls_handshakes_total	counter	u64	{handshake}	cumulative	transport,role,key_exchange,outcome	-	fixed:40	no	health	hybrid-only runner TLS decisions on connectors and acceptors; no unbounded identity labels
 agentsfleet_runner_cordon_changes_total	counter	u64	1	cumulative	change	-	fixed:2	no	health	committed automatic quarantine and healthy-return lift transitions
+agentsfleet_timers_fired_total	counter	u64	1	cumulative	timer_type,outcome	-	fixed:21	no	traffic	PostgreSQL timers resolved by the dispatcher by type and outcome
+agentsfleet_timers_fire_lag_seconds	histogram	f64	s	cumulative	timer_type,exact_timing	0.05,0.1,0.25,0.5,1,2,5,10,30,60	fixed:14	no	latency	elapsed seconds between a timer fire_at and its dispatcher claim

@@ -65,6 +65,7 @@ async fn integration_a_chat_turn_is_assigned_while_a_task_run_is_live() {
                 event_type: TurnKind::Chat,
                 request_json: r#"{"message":"report status"}"#,
                 reply: Reply::None,
+                sender_id: None,
             })
             .await
             .expect("admit steer");

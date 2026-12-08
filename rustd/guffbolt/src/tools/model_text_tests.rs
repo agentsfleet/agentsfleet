@@ -53,8 +53,7 @@ fn every_example_a_tool_gives_parses_as_its_arguments() {
     examples_parse::<files::ApplyPatch<'static>>();
     examples_parse::<files::FileEdit<'static>>();
     examples_parse::<files::FileWrite<'static>>();
-    examples_parse::<schedule::CronRemove<'static>>();
-    examples_parse::<schedule::CronUpdate<'static>>();
+    examples_parse::<schedule::Schedule<'static>>();
     examples_parse::<agents::SpawnAgent>();
 }
 
@@ -64,7 +63,7 @@ fn names_sibling<H: super::Handler>(name: &str) {
 
 #[test]
 fn every_tool_names_the_sibling_it_is_confused_with() {
-    use super::{agents, files, memory, message, notify, schedule, web};
+    use super::{agents, files, memory, message, notify, web};
 
     names_sibling::<message::Message<'static>>("notify");
     names_sibling::<notify::NotifyTool<'static>>("message");
@@ -75,8 +74,6 @@ fn every_tool_names_the_sibling_it_is_confused_with() {
     names_sibling::<files::FileEdit<'static>>("file_write");
     names_sibling::<files::FileWrite<'static>>("file_edit");
     names_sibling::<files::ApplyPatch<'static>>("file_edit");
-    names_sibling::<schedule::CronRemove<'static>>("cron_list");
-    names_sibling::<schedule::CronUpdate<'static>>("cron_list");
     names_sibling::<agents::SpawnAgent>("wait_agent");
 }
 
@@ -242,8 +239,8 @@ fn guffbolt_tool_specs_name_no_host_product() {
 
     assert_eq!(
         tools.len(),
-        46,
-        "the 42 built-ins, the seven subagent tools among them, tool_search and the three MCP \
+        40,
+        "the 36 built-ins, the seven subagent tools among them, tool_search and the three MCP \
          resource tools are each checked"
     );
     assert_eq!(

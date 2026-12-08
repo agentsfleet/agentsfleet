@@ -101,7 +101,7 @@ pub use self::conversation::Conversation;
 pub use self::drive::{ANSWER_JOIN, DriveState, HARNESS_TAG, Input, Mark, drive};
 pub use self::extension::{Answer, Budget, Extension, Plain};
 pub use self::observe::{CallEnd, CallOutcome, Observe, StepEnd, StepOutcome, Unobserved};
-pub use self::step::{Ending, Listen, Step, Waiting};
+pub use self::step::{Ending, Listen, Sleeping, Step, Waiting};
 pub use self::tool::{Describe, ErrorCode, Source, Tool, ToolFuture, ToolOutput, Tools};
 pub use self::transcript::{CallRef, Transcript};
 pub use self::window::{Fitted, Window};

@@ -73,8 +73,24 @@ fn a_waiting_run_settles_waiting_and_stores_no_cause() {
 
     assert_eq!(verdict, Verdict::Waiting);
     assert!(verdict.waiting());
-    assert!(!verdict.succeeded() && !verdict.failed() && !verdict.stopped());
+    assert!(!verdict.succeeded() && !verdict.failed() && !verdict.stopped() && !verdict.sleeping());
     assert_eq!(verdict.status(), status::WAITING);
+    assert_eq!(verdict.label(), None);
+    assert_eq!(verdict.detail(), None);
+}
+
+#[test]
+fn a_sleeping_run_settles_sleeping_and_stores_no_cause() {
+    let verdict = Verdict::of(
+        Outcome::Sleeping,
+        Some(FailureClass::RunnerCrash),
+        "must not survive",
+    );
+
+    assert_eq!(verdict, Verdict::Sleeping);
+    assert!(verdict.sleeping());
+    assert!(!verdict.succeeded() && !verdict.failed() && !verdict.stopped() && !verdict.waiting());
+    assert_eq!(verdict.status(), status::SLEEPING);
     assert_eq!(verdict.label(), None);
     assert_eq!(verdict.detail(), None);
 }

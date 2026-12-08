@@ -28,6 +28,12 @@ pub enum Outcome {
     /// `response_text` carries the question. The runner saved a checkpoint at
     /// the asking call, and the answer resumes the run from it.
     Waiting,
+    /// The run armed a durable timer and yielded the turn to sleep until it
+    /// fires.
+    ///
+    /// The daemon releases the thread and runner slot immediately; the runner
+    /// may park its warm sandbox while waiting for the follow-up turn.
+    Sleeping,
 }
 
 impl Outcome {
@@ -44,6 +50,7 @@ impl Outcome {
             Self::FleetError => "fleet_error",
             Self::Stopped => "stopped",
             Self::Waiting => "waiting",
+            Self::Sleeping => "sleeping",
         }
     }
 }

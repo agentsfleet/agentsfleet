@@ -6,7 +6,9 @@
 -- $7 actor · $8 event type · $9 request JSON · $10 deployment ceiling ·
 -- $11 current deployment estimate · $12/$13 reply connector and address ·
 -- $14 earlier turn in this workspace to copy a reply from ·
--- $15 runnable status, or NULL for any · $16 the status a new turn waits in.
+-- $15 runnable status, or NULL for any · $16 the status a new turn waits in ·
+-- $17 optional sender id for `cancel_condition = 'sender'` early-cancel ·
+-- $18 `cancel_condition` spelling for `any` · $19 `cancel_condition` spelling for `sender`.
 
 -- 1. Lock the fleet row. One message per fleet is written at a time, so a
 --    later sender draws a later sequence. MATERIALIZED: runs once, first. The
@@ -44,15 +46,38 @@ new_message AS (
     ON CONFLICT (producer, producer_key) DO UPDATE SET updated_at = EXCLUDED.updated_at
     RETURNING (xmax = 0) AS inserted, id, payload_digest AS digest,
               thread_id AS fleet, created_at
+),
+-- 5. Atomically cancel armed timers matching this newly admitted turn.
+cancelled_timers AS (
+    UPDATE thread.timers t
+    SET cancelled_at = statement_timestamp(),
+        updated_at = statement_timestamp()
+    WHERE EXISTS (SELECT 1 FROM new_message WHERE inserted)
+      AND t.thread_id = $2
+      AND t.cancelled_at IS NULL
+      AND t.fired_at IS NULL
+      AND (
+          t.cancel_condition = $18
+          OR (
+              t.cancel_condition = $19
+              AND $17::uuid IS NOT NULL
+              AND t.cancel_sender_id = $17::uuid
+          )
+      )
+    RETURNING t.cancel_condition
 )
--- 5. Exactly one answer row, whatever happened above.
+-- 6. Exactly one answer row, whatever happened above.
 SELECT EXISTS (SELECT 1 FROM locked_fleet) AS fleet_found,
        (SELECT status FROM locked_fleet) AS status,
        COALESCE(n.inserted, false) AS inserted,
        COALESCE(n.id, s.id) AS id,
        COALESCE(n.digest, s.digest) AS digest,
        COALESCE(n.fleet, s.fleet) AS fleet,
-       COALESCE(n.created_at, s.created_at) AS created_at
+       COALESCE(n.created_at, s.created_at) AS created_at,
+       (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $18)::bigint
+           AS cancelled_any_count,
+       (SELECT count(*) FROM cancelled_timers WHERE cancel_condition = $19)::bigint
+           AS cancelled_sender_count
 FROM (SELECT) AS one
 LEFT JOIN new_message n ON true
 LEFT JOIN already_sent s ON true

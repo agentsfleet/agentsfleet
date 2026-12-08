@@ -19,6 +19,7 @@ fn request(lane: &Lane) -> IncomingTurn<'_> {
         event_type: TurnKind::Chat,
         request_json: r#"{"message":"staged initial run"}"#,
         reply: ReplyTo::None,
+        sender_id: None,
     }
 }
 

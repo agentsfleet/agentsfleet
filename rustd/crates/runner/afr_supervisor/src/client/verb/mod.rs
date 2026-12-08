@@ -65,18 +65,12 @@ pub(crate) enum Verb {
     Items,
     /// The runner's own row: which runner this is, as the daemon names it.
     Me,
-    /// A schedule created for the held fleet.
-    ScheduleCreate,
-    /// The held fleet's schedules.
-    ScheduleList,
-    /// A change to a schedule the fleet made.
-    ScheduleUpdate,
-    /// A schedule the fleet made, deleted.
-    ScheduleDelete,
-    /// A run of a schedule, created now.
-    ScheduleRun,
-    /// A schedule's runs.
-    ScheduleRuns,
+    /// A PostgreSQL timer or recurring cron armed for the held fleet.
+    TimerCreate,
+    /// The held fleet's active timers.
+    TimerList,
+    /// An armed timer of the held fleet, cancelled.
+    TimerCancel,
     /// A line said to the held turn's thread.
     Message,
     /// The held fleet's workspace's fleets.
@@ -147,8 +141,7 @@ impl Verb {
         match self {
             Self::Load
             | Self::Me
-            | Self::ScheduleList
-            | Self::ScheduleRuns
+            | Self::TimerList
             | Self::FleetList
             | Self::FleetTurns
             | Self::TriggerList
@@ -157,11 +150,10 @@ impl Verb {
             | Self::DurableTaskEffect
             | Self::DurableTaskCheckpointPage => Method::Get,
             Self::DurableTaskCheckpointPageWrite => Method::Put,
-            Self::ScheduleUpdate
-            | Self::DurableTaskDecisionRecord
+            Self::DurableTaskDecisionRecord
             | Self::DurableTaskCheckpointCommit
             | Self::DurableTaskCheckpointPin => Method::Patch,
-            Self::ScheduleDelete | Self::TriggerRemove => Method::Delete,
+            Self::TimerCancel | Self::TriggerRemove => Method::Delete,
             Self::Open
             | Self::Heartbeat
             | Self::Renew
@@ -171,8 +163,7 @@ impl Verb {
             | Self::Recall
             | Self::Mint
             | Self::Items
-            | Self::ScheduleCreate
-            | Self::ScheduleRun
+            | Self::TimerCreate
             | Self::Message
             | Self::FleetSteer
             | Self::TriggerAdd
@@ -209,12 +200,9 @@ impl Verb {
             Self::Mint => "mint",
             Self::Items => "items",
             Self::Me => "me",
-            Self::ScheduleCreate => "schedule_create",
-            Self::ScheduleList => "schedule_list",
-            Self::ScheduleUpdate => "schedule_update",
-            Self::ScheduleDelete => "schedule_delete",
-            Self::ScheduleRun => "schedule_run",
-            Self::ScheduleRuns => "schedule_runs",
+            Self::TimerCreate => "timer_create",
+            Self::TimerList => "timer_list",
+            Self::TimerCancel => "timer_cancel",
             Self::Message => "message",
             Self::FleetList => "fleet_list",
             Self::FleetTurns => "fleet_turns",
@@ -263,12 +251,9 @@ impl Verb {
             | Self::Mint
             | Self::Items
             | Self::Me
-            | Self::ScheduleCreate
-            | Self::ScheduleList
-            | Self::ScheduleUpdate
-            | Self::ScheduleDelete
-            | Self::ScheduleRun
-            | Self::ScheduleRuns
+            | Self::TimerCreate
+            | Self::TimerList
+            | Self::TimerCancel
             | Self::Message
             | Self::FleetList
             | Self::FleetTurns

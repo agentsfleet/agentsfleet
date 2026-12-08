@@ -134,6 +134,7 @@ pub(crate) async fn admit_against(lane: &Lane, turns: &Turns) -> Run<afd_turns::
         event_type: TurnKind::Chat,
         request_json: REQUEST_JSON,
         reply: ReplyTo::None,
+        sender_id: None,
     }))
     .await
 }

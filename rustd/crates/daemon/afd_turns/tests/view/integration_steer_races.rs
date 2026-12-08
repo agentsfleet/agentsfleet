@@ -125,6 +125,7 @@ async fn test_a_key_another_fleet_holds_is_refused() {
             event_type: TurnKind::Chat,
             request_json: REQUEST_JSON,
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("the holder's row is admitted");

@@ -27,7 +27,7 @@ fn every_verb_logs_under_its_own_family() {
         "every other verb is internal"
     );
     assert_eq!(Verb::Renew.to_string(), "renew");
-    assert_eq!(Verb::ScheduleCreate.to_string(), "schedule_create");
+    assert_eq!(Verb::TimerCreate.to_string(), "timer_create");
     // Lower snake case, the shape every `event` name in the log already has.
     for verb in Verb::ALL {
         assert_eq!(verb.to_string(), verb.as_str());

@@ -35,6 +35,10 @@ pub const ANALYTICS_FLUSH: &str = "analytics_flush";
 /// It claims rows of `thread.deliveries`; see [`crate::outbound`].
 pub const OUTBOUND_WORKER: &str = crate::outbound::OUTBOUND_WORKER;
 
+/// The task that claims and dispatches due PostgreSQL timers across replicas;
+/// see [`crate::timers`].
+pub const TIMER_DISPATCHER: &str = crate::timers::TIMER_DISPATCHER;
+
 /// The task that collects checkpoint generations and objects nothing names,
 /// and deletes them from the bucket; see [`crate::checkpoint_maintenance`].
 pub const CHECKPOINT_MAINTENANCE: &str = crate::checkpoint_maintenance::CHECKPOINT_MAINTENANCE;
@@ -47,6 +51,7 @@ pub const CHECKPOINT_MAINTENANCE: &str = crate::checkpoint_maintenance::CHECKPOI
 pub const BACKGROUND_TASKS: &[&str] = &[
     BUS_SHUTDOWN,
     OUTBOUND_WORKER,
+    TIMER_DISPATCHER,
     CHECKPOINT_MAINTENANCE,
     OTLP_EXPORT,
     ANALYTICS_FLUSH,

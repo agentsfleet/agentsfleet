@@ -18,13 +18,15 @@ use super::{
 use crate::fixture::{Script, call, decision_assignment, payload, say, unbounded};
 use crate::prompt::Prompt;
 
-const GUIDANCE: [(&str, &str); 8] = [
+const GUIDANCE: [(&str, &str); 7] = [
     (
         "memory_store",
         "Use memory_store with category core for standing guidance",
     ),
-    ("schedule", "Use schedule for a one-time run"),
-    ("cron_add", "Use cron_add for a recurring run"),
+    (
+        "schedule",
+        "Use schedule with duration_seconds instead of sleeping in a shell loop",
+    ),
     (
         "trigger_add",
         "Use trigger_add when the person's newest message asks",

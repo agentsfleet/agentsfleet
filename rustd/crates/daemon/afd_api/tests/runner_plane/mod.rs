@@ -255,6 +255,8 @@ mod satellites;
 
 mod integration_schedule_guard;
 
+mod integration_timers;
+
 mod durable_task_bounds;
 
 mod integration_durable_task_routes;

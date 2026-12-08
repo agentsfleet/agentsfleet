@@ -142,6 +142,7 @@ pub(super) async fn send_as(
             event_type: af_wire::turn::TurnKind::Chat,
             request_json,
             reply,
+            sender_id: None,
         })
         .await?;
     let pattern = format!("{}%", afd_turns::view::ACTOR_PREFIX);

@@ -61,6 +61,7 @@ impl Turns {
             // A later rollback may overcount until the next sample. Counting
             // here keeps concurrent staged inserts from undercounting capacity.
             self.ceiling.admitted();
+            ledger.cancelled_timers.log(&ledger.stored.fleet);
         }
         Ok(Admitted {
             replayed: !ledger.inserted,
@@ -88,7 +89,7 @@ impl Turns {
         let key = turn.key.as_option();
         let digest = turn.payload_digest();
         let reply = crate::admit::ReplyBinds::from(turn.reply);
-        let inserted: Option<Uuid7> = sqlx::query_scalar(crate::sql::STAGE_WITHOUT_FLEET_LOCK)
+        let row: (Option<Uuid7>, i64, i64) = sqlx::query_as(crate::sql::STAGE_WITHOUT_FLEET_LOCK)
             .bind(&row_id)
             .bind(turn.fleet)
             .bind(turn.workspace)
@@ -101,13 +102,17 @@ impl Turns {
             .bind(turn.request_json)
             .bind(reply.connector)
             .bind(reply.address)
-            .fetch_optional(&mut *connection)
+            .bind(turn.sender_id)
+            .bind(af_core::timer::cancel_condition::ANY)
+            .bind(af_core::timer::cancel_condition::SENDER)
+            .fetch_one(&mut *connection)
             .await
             .map_err(crate::error::query(
                 "stage internal turn without fleet lock",
             ))?;
-        if inserted.is_some() {
+        if row.0.is_some() {
             self.ceiling.admitted();
+            crate::admit::CancelledTimers::from_counts(row.1, row.2).log(turn.fleet);
             Ok(true)
         } else {
             Ok(false)

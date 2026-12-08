@@ -310,6 +310,7 @@ async fn a_twin_committed_behind_the_fleet_lock_is_answered_under_a_spent_ceilin
             event_type: af_wire::turn::TurnKind::Chat,
             request_json: REQUEST_JSON,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await
         .expect("prepare the twin");

@@ -1,24 +1,21 @@
-//! `agentsfleetd` as the run's scheduler and channel: `guffbolt`'s cron
-//! tools, `schedule` and `message`, built over the run's verbs.
+//! `agentsfleetd` as the run's timer scheduler and channel: `guffbolt`'s
+//! unified `schedule` tool and `message`, built over the run's verbs.
 //!
 //! ```text
-//!  cron_* / schedule ─► guffbolt::Scheduler ─┐
-//!  message ───────────► guffbolt::Channel ───┴─► Fenced ─► RunVerbs ─► agentsfleetd
+//!  schedule ─► guffbolt::Scheduler ─┐
+//!  message ──► guffbolt::Channel ───┴─► Fenced ─► RunVerbs ─► agentsfleetd
 //! ```
 //!
-//! Each call proves any schedule id is one before it can reach a path, masks
-//! a message for every token the run minted before it leaves, and hands
-//! `agentsfleetd`'s answer back as it came: the schedule's view, the list, the
-//! run, or the refusal with its code. `agentsfleetd` masks the fleet's stored
-//! secrets, holds the channel's credential, and fences every call by the run.
-//! A create, an edit, a run-now and a message carry the number the run's
-//! ledger gave the call, so `agentsfleetd` lands each once per call.
+//! Each call validates any timer identifier before it reaches a path, masks
+//! prompts and messages for every token the run minted before they leave the
+//! runner, and hands `agentsfleetd`'s answer back as it came.
 
 use af_core::id::Uuid7;
+use af_wire::schedule_verb::TimerCancelCondition;
 use guffbolt::CallRef;
 use guffbolt::tools::Refusal;
 use guffbolt::tools::message::{Channel, ChannelFuture, Posted};
-use guffbolt::tools::schedule::{Change, Job, Page, ScheduleFuture, Scheduler};
+use guffbolt::tools::schedule::{ScheduleFuture, Scheduler, TimerCondition, TimerRequest};
 
 use super::{ScheduleCall, Unanswered};
 use crate::egress;
@@ -29,8 +26,11 @@ use crate::runtime::ToolErrorCode;
 /// item to land once under.
 const DETAIL_UNNUMBERED: &str = "the call has no number in its run, so its effect cannot be keyed";
 
-/// What a schedule id that is not one reads back.
-const DETAIL_SCHEDULE_ID: &str = "schedule_id must be a schedule's id, as cron_list names it";
+/// What a timer id that is not a UUIDv7 reads back.
+const DETAIL_TIMER_ID: &str = "timer_id must be a timer's UUIDv7, as schedule list names it";
+
+/// What a `cancel_sender_id` that is not a UUIDv7 reads back.
+const DETAIL_SENDER_ID: &str = "cancel_sender_id must be a valid UUIDv7";
 
 /// The run's verbs, as its scheduler and its channel.
 #[derive(Debug, Clone, Copy)]
@@ -68,23 +68,44 @@ fn refusal(unanswered: Unanswered) -> Refusal {
     Refusal::new(unanswered.tool_code().into(), unanswered.detail())
 }
 
-/// The schedule `raw` names, proved an id before it can reach a path.
-fn schedule_id(raw: &str) -> Result<Uuid7, Refusal> {
+/// The timer `raw` names, proved a UUIDv7 before it can reach a path.
+fn timer_id(raw: &str) -> Result<Uuid7, Refusal> {
     Uuid7::parse(raw)
-        .map_err(|_shape| Refusal::new(ToolErrorCode::InvalidArguments.into(), DETAIL_SCHEDULE_ID))
+        .map_err(|_shape| Refusal::new(ToolErrorCode::InvalidArguments.into(), DETAIL_TIMER_ID))
+}
+
+fn wire_condition(condition: TimerCondition) -> TimerCancelCondition {
+    match condition {
+        TimerCondition::Never => TimerCancelCondition::Never,
+        TimerCondition::Any => TimerCancelCondition::Any,
+        TimerCondition::Sender => TimerCancelCondition::Sender,
+    }
 }
 
 impl Scheduler for Fenced<'_, '_> {
-    fn add<'a>(&'a self, call: &'a CallRef, job: Job<'a>) -> ScheduleFuture<'a> {
+    fn create<'a>(&'a self, call: &'a CallRef, request: TimerRequest<'a>) -> ScheduleFuture<'a> {
         Box::pin(async move {
             let call_number = self.number(call)?;
-            let message = self.masked(job.message).await;
+            if let Some(sender_id) = request.cancel_sender_id
+                && Uuid7::parse(sender_id).is_err()
+            {
+                return Err(Refusal::new(
+                    ToolErrorCode::InvalidArguments.into(),
+                    DETAIL_SENDER_ID,
+                ));
+            }
+            let prompt = self.masked(request.prompt).await;
             let call = ScheduleCall::Create {
                 call_number,
-                cron: job.cron,
-                timezone: job.timezone,
-                message: &message,
-                once: job.once,
+                prompt: &prompt,
+                duration_seconds: request.duration_seconds,
+                timer_condition: request.timer_condition.map(wire_condition),
+                cancel_sender_id: request.cancel_sender_id,
+                cron_expression: request.cron_expression,
+                timezone: request.timezone,
+                exact_timing: request.exact_timing,
+                max_iterations: request.max_iterations,
+                daemon: request.persistent,
             };
             self.schedules(call).await
         })
@@ -94,62 +115,10 @@ impl Scheduler for Fenced<'_, '_> {
         Box::pin(self.schedules(ScheduleCall::List))
     }
 
-    fn update<'a>(
-        &'a self,
-        call: &'a CallRef,
-        id: &'a str,
-        change: Change<'a>,
-    ) -> ScheduleFuture<'a> {
+    fn cancel<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
         Box::pin(async move {
-            let call_number = self.number(call)?;
-            let schedule = schedule_id(id)?;
-            let message = match change.message {
-                Some(text) => Some(self.masked(text).await),
-                None => None,
-            };
-            let call = ScheduleCall::Update {
-                call_number,
-                schedule: &schedule,
-                cron: change.cron,
-                timezone: change.timezone,
-                message: message.as_deref(),
-                paused: change.paused,
-            };
-            self.schedules(call).await
-        })
-    }
-
-    fn remove<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
-        Box::pin(async move {
-            let schedule = schedule_id(id)?;
-            self.schedules(ScheduleCall::Delete {
-                schedule: &schedule,
-            })
-            .await
-        })
-    }
-
-    fn run_now<'a>(&'a self, call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
-        Box::pin(async move {
-            let call_number = self.number(call)?;
-            let schedule = schedule_id(id)?;
-            self.schedules(ScheduleCall::Run {
-                call_number,
-                schedule: &schedule,
-            })
-            .await
-        })
-    }
-
-    fn runs<'a>(&'a self, id: &'a str, page: Page<'a>) -> ScheduleFuture<'a> {
-        Box::pin(async move {
-            let schedule = schedule_id(id)?;
-            let call = ScheduleCall::Runs {
-                schedule: &schedule,
-                limit: page.limit,
-                starting_after: page.starting_after,
-            };
-            self.schedules(call).await
+            let id = timer_id(id)?;
+            self.schedules(ScheduleCall::Cancel { timer_id: &id }).await
         })
     }
 }

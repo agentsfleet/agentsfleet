@@ -116,6 +116,7 @@ impl Ingress {
                 request_json: delivery.request_json,
                 // A delivery's sender owns no reply surface this ledger can post to.
                 reply: Reply::None,
+                sender_id: None,
             })
             .await?;
 

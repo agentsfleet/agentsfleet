@@ -13,9 +13,7 @@ use crate::tools::message::Message;
 use crate::tools::notify::NotifyTool;
 use crate::tools::plan::UpdatePlan;
 use crate::tools::process::{ExecCommand, Git, Shell, WriteStdin};
-use crate::tools::schedule::{
-    CronAdd, CronList, CronRemove, CronRun, CronRuns, CronUpdate, ScheduleOnce,
-};
+use crate::tools::schedule::Schedule;
 use crate::tools::web::{HttpRequest, WebFetch, WebSearch};
 use crate::tools::{ContextTool, Handler, Limits, Typed};
 
@@ -32,7 +30,7 @@ const fn over(name: &'static str, needs: &'static [Backend]) -> BuiltIn {
 }
 
 /// Every built-in tool, in the order `*` offers them.
-pub(super) const TOOLS: [BuiltIn; 42] = [
+pub(super) const TOOLS: [BuiltIn; 36] = [
     over("shell", ENV),
     over("exec_command", SESSIONS),
     over("write_stdin", SESSIONS),
@@ -55,12 +53,6 @@ pub(super) const TOOLS: [BuiltIn; 42] = [
     over("memory_recall", &[Backend::Memory]),
     over("memory_list", &[Backend::Memory]),
     over("memory_forget", &[Backend::Memory]),
-    over("cron_add", &[Backend::Scheduler]),
-    over("cron_list", &[Backend::Scheduler]),
-    over("cron_update", &[Backend::Scheduler]),
-    over("cron_remove", &[Backend::Scheduler]),
-    over("cron_run", &[Backend::Scheduler]),
-    over("cron_runs", &[Backend::Scheduler]),
     over("schedule", &[Backend::Scheduler]),
     over("message", &[Backend::Channel]),
     over("notify", &[Backend::Notifier]),
@@ -151,13 +143,7 @@ fn backed_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<
         "memory_recall" => boxed(MemoryRecall::new(given.memory?)),
         "memory_list" => boxed(MemoryList::new(given.memory?)),
         "memory_forget" => boxed(MemoryForget::new(given.memory?)),
-        "cron_add" => boxed(CronAdd::new(given.scheduler?)),
-        "cron_list" => boxed(CronList::new(given.scheduler?)),
-        "cron_update" => boxed(CronUpdate::new(given.scheduler?)),
-        "cron_remove" => boxed(CronRemove::new(given.scheduler?)),
-        "cron_run" => boxed(CronRun::new(given.scheduler?)),
-        "cron_runs" => boxed(CronRuns::new(given.scheduler?)),
-        "schedule" => boxed(ScheduleOnce::new(given.scheduler?)),
+        "schedule" => boxed(Schedule::new(given.scheduler?)),
         "message" => boxed(Message::new(given.channel?)),
         "notify" => boxed(NotifyTool::new(given.notifier?)),
         _other => return None,

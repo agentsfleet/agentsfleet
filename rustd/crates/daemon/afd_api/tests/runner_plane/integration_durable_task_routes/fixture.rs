@@ -244,6 +244,7 @@ async fn admit(turns: &Turns, owner: &Owner) -> Uuid7 {
             event_type: TurnKind::Chat,
             request_json: &body,
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("a person's message is admitted");

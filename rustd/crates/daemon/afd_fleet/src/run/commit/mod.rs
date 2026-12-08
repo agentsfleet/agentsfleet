@@ -318,7 +318,10 @@ impl Runs {
         if let (Some(stop), Some(turns)) = (stop_report, turns) {
             stop.confirm(&turns, stop_inserted).await;
         }
-        runner_runs::reported(report.runner_id, succeeded);
+        runner_runs::reported(
+            report.runner_id,
+            succeeded || report.outcome.verdict.sleeping(),
+        );
         Ok(Committed::Settled {
             accepted_park: settled.accepted_park,
             charged: settled.charged,

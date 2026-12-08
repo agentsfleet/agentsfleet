@@ -97,6 +97,7 @@ impl Seeded {
                 event_type: TurnKind::Chat,
                 request_json: r#"{"message":"replay fixture"}"#,
                 reply: ReplyTo::None,
+                sender_id: None,
             })
             .await
             .expect("the ledger answers")

@@ -241,6 +241,7 @@ async fn admit_person_message(fixture: &Fixture) -> TestResult<Uuid7> {
                 event_type: TurnKind::Chat,
                 request_json: r#"{"message":"also check staging"}"#,
                 reply: afd_turns::Reply::None,
+                sender_id: None,
             })
             .await?;
     Ok(admitted.stored.id)

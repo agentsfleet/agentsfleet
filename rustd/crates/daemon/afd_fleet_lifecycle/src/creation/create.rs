@@ -124,6 +124,7 @@ impl Creations {
                 event_type: TurnKind::Chat,
                 request_json: &payload,
                 reply: Reply::None,
+                sender_id: None,
             })
             .await?;
         let mut connection = self.database.acquire().await?;

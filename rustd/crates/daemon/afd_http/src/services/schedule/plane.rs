@@ -8,8 +8,8 @@
 
 use af_core::id::Uuid7;
 use afd_cron::{
-    Change, DesiredStatus, EditRequest, FireTarget, Fired, NewSchedule, Reconciled, Refused,
-    Released, Result as CronResult, Schedule,
+    Change, DesiredStatus, EditRequest, FireTarget, Fired, NewSchedule, NewTimer, Reconciled,
+    Refused, Released, Result as CronResult, Schedule, Timer,
 };
 use afd_db::Precondition;
 use jiff::Timestamp;
@@ -186,5 +186,21 @@ impl FleetSchedules for SchedulePlane {
         let error_code = af_core::error_code::SCHEDULE_SYNCING.as_str();
         tracing::warn!(error_code, fleet_id, schedule_id, event = EVENT_RETIRE_HELD);
         Err(afd_cron::error::retire_held())
+    }
+
+    async fn create_timer_guarded(
+        &self,
+        new: NewTimer<'_>,
+        guard: &dyn Precondition,
+    ) -> CronResult<Result<Timer, Refused>> {
+        self.timers().create_guarded(new, guard).await
+    }
+
+    async fn list_timers(&self, fleet: &Uuid7, limit: i64) -> CronResult<Vec<Timer>> {
+        self.timers().list_for_fleet(fleet, limit).await
+    }
+
+    async fn cancel_timer(&self, fleet: &Uuid7, timer: &Uuid7) -> CronResult<bool> {
+        self.timers().cancel_for_fleet(fleet, timer).await
     }
 }

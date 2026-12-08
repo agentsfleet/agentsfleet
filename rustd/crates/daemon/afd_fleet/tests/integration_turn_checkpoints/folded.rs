@@ -224,6 +224,7 @@ async fn incorporate(files: &Files) -> Checked<FoldRef> {
             event_type: af_wire::turn::TurnKind::Chat,
             request_json: &body,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await?;
     let assigned = files

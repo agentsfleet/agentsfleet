@@ -65,6 +65,7 @@ async fn admit(fixture: &Fixture, bus: &Handle, message: &str) -> TestResult<Uui
             event_type: TurnKind::Chat,
             request_json: &request,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await?;
     Ok(admitted.stored.id)

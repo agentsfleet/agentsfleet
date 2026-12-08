@@ -103,6 +103,7 @@ af_context.workspace = true
 async-trait.workspace = true
 # The harness's frozen instant and every stamp a fixture writes.
 jiff.workspace = true
+af_observability = { workspace = true, features = ["test-util"] }
 hex.workspace = true
 # The harness stubs the runner plane, whose request and report types are the
 # shared protocol.

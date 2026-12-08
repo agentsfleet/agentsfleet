@@ -25,6 +25,8 @@ pub enum Producer {
     WebhookApp,
     /// A schedule fire, keyed by the scheduler's message id.
     ScheduleFire,
+    /// A one-shot PostgreSQL timer fire, keyed by `<timer_id>:<fired_count>`.
+    TimerFire,
     /// A person's answer to a run's question, keyed by the question gate's
     /// action. Its runs resume the asking turn's checkpoint.
     QuestionAnswer,
@@ -46,6 +48,7 @@ impl Producer {
             Self::Webhook => "webhook",
             Self::WebhookApp => "webhook_app",
             Self::ScheduleFire => "schedule_fire",
+            Self::TimerFire => "timer_fire",
             Self::QuestionAnswer => "question_answer",
             Self::DurableTaskContinuation => "durable_task_continuation",
             Self::DurableTaskReport => "durable_task_report",
@@ -152,6 +155,9 @@ pub struct IncomingTurn<'a> {
     /// Where the answer goes. No default: every producer states it, so one
     /// added later cannot forget the question.
     pub reply: Reply<'a>,
+    /// Optional sender identifier matched against armed `cancel_condition = 'sender'`
+    /// timers on the same thread during turn admission.
+    pub sender_id: Option<&'a Uuid7>,
 }
 
 /// Opens a stated destination's parts in the payload digest.

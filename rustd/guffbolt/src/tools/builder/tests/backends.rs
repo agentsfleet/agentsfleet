@@ -5,14 +5,14 @@ use super::*;
 #[test]
 fn a_tool_without_its_backend_refuses_to_start() {
     let refused = Tools::builder()
-        .build(&config(&["cron_add"]))
+        .build(&config(&["schedule"]))
         .expect_err("no scheduler was given");
 
-    assert_eq!(refused.tool(), "cron_add");
+    assert_eq!(refused.tool(), "schedule");
     assert_eq!(refused.backend(), Backend::Scheduler);
     assert_eq!(
         refused.to_string(),
-        "cron_add needs a scheduler backend, and the builder was given none"
+        "schedule needs a scheduler backend, and the builder was given none"
     );
 }
 
@@ -54,7 +54,7 @@ fn each_backend_a_named_tool_lacks_is_named() {
 #[test]
 fn a_pattern_passes_over_a_tool_whose_backend_is_missing() {
     let tools = Tools::builder()
-        .build(&config(&["cron_*", "*_time", "teleport"]))
+        .build(&config(&["schedule*", "*_time", "teleport"]))
         .expect("a pattern refuses nothing");
 
     assert_eq!(names(&tools), ["current_time"]);

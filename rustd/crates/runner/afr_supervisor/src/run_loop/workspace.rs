@@ -181,7 +181,7 @@ impl Run<'_> {
                 // Only a sandbox `keep` would park is worth waiting for, and
                 // only while it still would: an interrupt, or running that
                 // stops mid-wait, ends the wait as surely as the deadline.
-                let waits = ending.processed()
+                let waits = ending.parkable()
                     && !self.interrupt.is_cancelled()
                     && !self.lessee.halt.taking_runs().is_cancelled();
                 let built = waits && tokio::select! {

@@ -408,180 +408,147 @@
   },
   {
     "name": "schedule",
-    "description": "Schedule one more run at a given moment, with a message saying what to do then. It is removed after it runs. Call it only when the person's newest message asks for a later run.",
+    "description": "Arm a durable one-shot sleep timer (`duration_seconds`), arm a recurring cron (`cron_expression`), list active timers (`action: \"list\"`), or cancel a timer (`action: \"cancel\"`, `timer_id`). One-shot timers yield the turn by default so you release compute until the timer fires or an early-cancel message arrives.\nExample arguments\n{\"duration_seconds\":120,\"prompt\":\"Check CI status\",\"timer_condition\":\"any\"}\nExample arguments\n{\"cron_expression\":\"0 9 * * 1\",\"timezone\":\"UTC\",\"prompt\":\"Weekly review\"}\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"cancel\",\"timer_id\":\"timer-1\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "at": {
-          "type": "string",
-          "description": "When to run again, as an RFC 3339 instant such as\n`2026-10-06T09:00:00+05:30`, within the next year. Read to the minute."
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "create",
+              "description": "Arm a one-shot timer or recurring cron (default when omitted)."
+            },
+            {
+              "type": "string",
+              "const": "list",
+              "description": "List active timers and schedules."
+            },
+            {
+              "type": "string",
+              "const": "cancel",
+              "description": "Cancel an armed timer by identifier."
+            }
+          ],
+          "description": "Operation to perform: `create` (default), `list`, or `cancel`.",
+          "default": "create"
         },
-        "message": {
-          "type": "string",
-          "description": "What the run is asked to do then."
-        }
-      },
-      "required": [
-        "at",
-        "message"
-      ],
-      "description": "`schedule`'s arguments."
-    }
-  },
-  {
-    "name": "cron_add",
-    "description": "Schedule a run on a recurring cron expression, with a message saying what to do each time it fires. Call it only when the person's newest message asks for a recurring run.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cron": {
-          "type": "string",
-          "description": "Five numeric fields: minute, hour, day of month, month, day of week,\nsuch as `0 9 * * 1` for Mondays at 09:00."
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prompt delivered when the timer or cron fires (required for `create`).",
+          "default": null
+        },
+        "duration_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "One-shot delay in seconds (`1..=31536000`, mutually exclusive with `cron_expression`).",
+          "default": null
+        },
+        "timer_condition": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "const": "never",
+                  "description": "Never cancel early; always fire at the scheduled instant."
+                },
+                {
+                  "type": "string",
+                  "const": "any",
+                  "description": "Cancel early when any incoming message arrives on the thread."
+                },
+                {
+                  "type": "string",
+                  "const": "sender",
+                  "description": "Cancel early when a message from `cancel_sender_id` arrives."
+                }
+              ],
+              "description": "Early-cancel condition evaluated when an incoming message arrives before a\none-shot timer fires."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Early-cancel condition for one-shot timers (`never`, `any`, or `sender`).",
+          "default": null
+        },
+        "cancel_sender_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sender identifier required when `timer_condition` is `sender`.",
+          "default": null
+        },
+        "cron_expression": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Five-field cron expression (mutually exclusive with `duration_seconds`).",
+          "default": null
         },
         "timezone": {
           "type": [
             "string",
             "null"
           ],
-          "description": "An IANA zone such as `Asia/Kolkata`; UTC when absent."
+          "description": "IANA timezone for `cron_expression`; defaults to `UTC`.",
+          "default": null
         },
-        "message": {
-          "type": "string",
-          "description": "What the run is asked to do each time it fires."
-        }
-      },
-      "required": [
-        "cron",
-        "message"
-      ],
-      "description": "`cron_add`'s arguments."
-    }
-  },
-  {
-    "name": "cron_list",
-    "description": "List the schedules, each with its expression, zone, message and who made it.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "`cron_list`'s arguments: none."
-    }
-  },
-  {
-    "name": "cron_remove",
-    "description": "Delete a recurring schedule and return the outcome. Use cron_list to find its schedule_id. Use cron_update to pause it while keeping its definition.\nExample arguments\n{\"schedule_id\":\"review\"}",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "The arguments naming one schedule: `cron_remove`'s and `cron_run`'s."
-    }
-  },
-  {
-    "name": "cron_update",
-    "description": "Change a schedule’s expression, zone or message, or pause or resume it, and return the outcome. Use cron_list to find its schedule_id. Use cron_remove to delete it.\nExample arguments\n{\"schedule_id\":\"review\",\"paused\":true}",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
-        },
-        "cron": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "A new five-field expression."
-        },
-        "timezone": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "A new IANA zone."
-        },
-        "message": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "A new message."
-        },
-        "paused": {
+        "exact_timing": {
           "type": [
             "boolean",
             "null"
           ],
-          "description": "`true` stops it firing, `false` starts it again."
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "`cron_update`'s arguments."
-    }
-  },
-  {
-    "name": "cron_run",
-    "description": "Run a schedule now, as if it had fired; the run is queued behind this one.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "The arguments naming one schedule: `cron_remove`'s and `cron_run`'s."
-    }
-  },
-  {
-    "name": "cron_runs",
-    "description": "List the runs a schedule fired, newest first.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
+          "description": "Disable deterministic jitter on recurring crons; fires on the exact boundary.",
+          "default": null
         },
-        "limit": {
+        "max_iterations": {
           "type": [
             "integer",
             "null"
           ],
           "format": "uint32",
           "minimum": 0,
-          "description": "How many runs to read; one page of the backend's size when absent."
+          "description": "Optional maximum recurring fire count before the cron retires.",
+          "default": null
         },
-        "starting_after": {
+        "persistent": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Keep a recurring cron alive after the current task finishes (default `false`).",
+          "default": null
+        },
+        "yield_turn": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Yield the current turn to sleep after arming (defaults to `true` for one-shot timers, `false` for recurring crons).",
+          "default": null
+        },
+        "timer_id": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The `next_cursor` of the page before, to read further back."
+          "description": "Timer identifier to cancel (required for `cancel`).",
+          "default": null
         }
       },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "`cron_runs`' arguments."
+      "description": "`schedule`'s arguments."
     }
   },
   {

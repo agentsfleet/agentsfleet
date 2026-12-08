@@ -172,6 +172,8 @@ mod integration_rust_runner_reviews;
 mod integration_rust_runner_telemetry;
 #[path = "integration_tenant_registry.rs"]
 mod integration_tenant_registry;
+#[path = "integration_timer_sleep.rs"]
+mod integration_timer_sleep;
 #[path = "integration_tool_call_details.rs"]
 mod integration_tool_call_details;
 #[path = "integration_tool_call_details_lifecycle.rs"]

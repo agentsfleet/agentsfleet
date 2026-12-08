@@ -116,7 +116,10 @@ pub(super) fn finish_plain(
     if settled.owed.is_none() {
         warn_unknown_reply(report.run, settled.reply_provider.as_deref());
     }
-    crate::run::runner_runs::reported(report.runner_id, report.outcome.verdict.succeeded());
+    crate::run::runner_runs::reported(
+        report.runner_id,
+        report.outcome.verdict.succeeded() || report.outcome.verdict.sleeping(),
+    );
     super::Committed::Settled {
         accepted_park: settled.accepted_park,
         charged: settled.charged,

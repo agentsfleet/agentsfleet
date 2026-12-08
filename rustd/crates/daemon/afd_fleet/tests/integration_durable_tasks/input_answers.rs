@@ -99,6 +99,7 @@ async fn source(case: &Case, reply: Reply<'_>) -> Uuid7 {
             event_type: TurnKind::Chat,
             request_json: &request,
             reply,
+            sender_id: None,
         })
         .await
         .expect("separate human source with original reply destination");

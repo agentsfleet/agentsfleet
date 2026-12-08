@@ -257,6 +257,7 @@ const fn input<'a>(fleet: &'a Uuid7, workspace: &'a Uuid7) -> IncomingTurn<'a> {
         event_type: af_wire::turn::TurnKind::Chat,
         request_json: crate::seed::REQUEST_JSON,
         reply: Reply::None,
+        sender_id: None,
     }
 }
 

@@ -73,6 +73,11 @@ pub mod status {
     /// in: the turn's answer is the question, a `question` gate waits on the
     /// person, and the answer continues the work in a new turn.
     pub const WAITING: &str = "waiting";
+
+    /// The status a run that armed a one-shot timer and yielded its turn settles
+    /// in: the runner slot is released immediately and a follow-up turn starts
+    /// when the timer fires or an early-cancelling message arrives.
+    pub const SLEEPING: &str = "sleeping";
 }
 
 /// Why the daemon ended an event itself, as `thread.turns.failure_reason`: a

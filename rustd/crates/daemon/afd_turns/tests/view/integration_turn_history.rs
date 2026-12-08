@@ -31,6 +31,7 @@ fn turn<'a>(lane: &'a TurnsLane, key: &'a str) -> IncomingTurn<'a> {
         event_type: TurnKind::Chat,
         request_json: r#"{"message":"history fixture"}"#,
         reply: afd_turns::Reply::None,
+        sender_id: None,
     }
 }
 

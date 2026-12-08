@@ -66,11 +66,14 @@ impl RunService {
                 }
                 self.announce_folds(&run, run_id.as_str(), folds, answer)
                     .await;
-                if request.outcome == af_wire::report::Outcome::Waiting {
-                    // A connection-approved access request admits the answer turn while
-                    // this run still holds the thread, so its wake can miss. Ring again
-                    // now that the thread is free so the answer run starts without waiting
-                    // for a poll tick.
+                if matches!(
+                    request.outcome,
+                    af_wire::report::Outcome::Waiting | af_wire::report::Outcome::Sleeping
+                ) {
+                    // A connection-approved access request or a short-lived timer that fired
+                    // while this run was still settling admits a follow-up turn while the
+                    // thread is held, so its wake can miss. Ring again now that the thread is
+                    // free so the follow-up starts immediately.
                     afd_bus::wake::publish(&self.runs.streams(), run.fleet_id.clone()).await;
                 }
                 let mut result = reconciled(run, false, tokens, completed_at);

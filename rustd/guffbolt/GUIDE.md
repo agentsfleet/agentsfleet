@@ -58,7 +58,7 @@ async fn main() -> Result<(), guffbolt_ai::Error> {
     match chat.prompt("Which crate parses TOML in Rust?").await {
         Ending::Answered(text) => println!("{text}"),
         Ending::Failed(why) => eprintln!("the model failed: {why}"),
-        Ending::Stopped | Ending::Waiting(_) => {}
+        Ending::Stopped | Ending::Waiting(_) | Ending::Sleeping(_) => {}
     }
     Ok(())
 }
@@ -371,6 +371,7 @@ async fn main() {
         Ending::Failed(why) => panic!("{why}"),
         Ending::Stopped => panic!("nothing stopped this loop"),
         Ending::Waiting(waiting) => panic!("no call asked: {waiting:?}"),
+        Ending::Sleeping(sleeping) => panic!("no call slept: {sleeping:?}"),
     }
     assert_eq!(chat.notes.into_inner().unwrap(), ["Deploy the fix.\n\nUse staging."]);
 }
@@ -673,7 +674,7 @@ A backend is what a tool calls to do its work. Each tool takes its backend when 
 | `SearchBackend` | `with_search` | `web_search` and policy-routed reads for `web_fetch` | Supplied by the embedder |
 | `Outbound` | `with_outbound` | `http_request`, `web_fetch`, MCP servers over HTTP | `LocalOutbound`: HTTPS only, to the public hosts an `Allowlist` names |
 | `MemoryStore` | `with_memory` | `memory_store`, `memory_recall`, `memory_list`, `memory_forget` | `LocalMemory`: one process's map |
-| `Scheduler` | `with_scheduler` | `cron_add`, `cron_list`, `cron_update`, `cron_remove`, `cron_run`, `cron_runs`, `schedule` | `LocalScheduler`: a file under a directory you name |
+| `Scheduler` | `with_scheduler` | `schedule` | `LocalScheduler`: a file under a directory you name |
 | `Channel` | `with_channel` | `message` | `LocalChannel`: each line handed to your callback |
 | `Notifier` | `with_notifier` | `notify` | none: every notifier is a vendor's |
 | `Agents` | `with_agents` | `spawn_agent`, `send_input`, `followup_task`, `wait_agent`, `list_agents`, `close_agent`, `interrupt_agent` | `Agents`: a run's children, under its `Caps` |
@@ -703,7 +704,7 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
     let local = Local::new("run-1", ".", Allowlist::Hosts(vec!["docs.rs".to_owned()]))?;
     let scheduler = LocalScheduler::open(".jobs")?;
     let channel = LocalChannel::new(|line| println!("{line}"));
-    let config = ToolsConfig::new(["shell", "memory_*", "cron_add", "message"])?;
+    let config = ToolsConfig::new(["shell", "memory_*", "schedule", "message"])?;
     let tools = local
         .builder()
         .with_scheduler(&scheduler)
@@ -1906,6 +1907,7 @@ async fn main() {
         Ending::Failed(why) => panic!("{why}"),
         Ending::Stopped => panic!("nothing stopped this run"),
         Ending::Waiting(waiting) => panic!("no call asked: {waiting:?}"),
+        Ending::Sleeping(sleeping) => panic!("no call slept: {sleeping:?}"),
     }
 }
 ```

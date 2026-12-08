@@ -24,6 +24,8 @@ fn open() -> Answer {
         digest: None,
         fleet: None,
         created_at: None,
+        cancelled_any_count: 0,
+        cancelled_sender_count: 0,
     }
 }
 

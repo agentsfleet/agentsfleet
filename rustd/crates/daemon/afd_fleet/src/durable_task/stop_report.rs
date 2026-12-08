@@ -111,6 +111,7 @@ impl StopReport {
             event_type: TurnKind::Chat,
             request_json: &payload,
             reply: self.reply(),
+            sender_id: None,
         };
         Ok(turns.stage_without_fleet_lock(connection, incoming).await?)
     }

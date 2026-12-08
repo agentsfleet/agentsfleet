@@ -211,6 +211,7 @@ async fn preinsert_continuation(lane: &Lane, approved: &Uuid7) -> Uuid7 {
             reply: afd_turns::Reply::Inherit {
                 turn_id: &predecessor,
             },
+            sender_id: None,
         })
         .await
         .expect("the turn ledger accepts the continuation");
