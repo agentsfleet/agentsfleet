@@ -10,15 +10,16 @@ use std::future::ready;
 use futures_util::StreamExt as _;
 use futures_util::stream::BoxStream;
 use tokio_util::sync::CancellationToken;
+use tracing::Span;
 
 use crate::drive::{DriveState, Input, drive};
 use crate::extension::Plain;
-use crate::observe::Unobserved;
-use crate::step::Ending;
+use crate::observe::{CallEnd, Observe};
+use crate::step::{Ending, Listen};
 use crate::tool::{Tool, ToolFuture, Tools};
 use crate::transcript::{CallRef, Transcript};
 use crate::window::Window;
-use guffbolt_ai::{Call, Chunk, Model, Request, ToolSpec};
+use guffbolt_ai::{Call, Chunk, Model, Request, TextKind, ToolSpec};
 
 /// A conversation over model `M`: its instructions, its tools, the
 /// transcript it keeps and its stop.
@@ -26,8 +27,7 @@ use guffbolt_ai::{Call, Chunk, Model, Request, ToolSpec};
 /// [`Chat::prompt`] sends one message and drives the loop with [`Plain`] to
 /// its end. The transcript carries every prompt, so the next one follows the
 /// last answer.
-#[derive(Debug)]
-pub struct Chat<M> {
+pub struct Chat<M, F = fn(&str)> {
     model: Lifted<M>,
     instructions: String,
     /// The tools the model is offered; none until [`Chat::with_tools`].
@@ -40,6 +40,21 @@ pub struct Chat<M> {
     /// its first step.
     inbox: Vec<Input>,
     stop: CancellationToken,
+    callback: F,
+}
+
+impl<M: fmt::Debug, F> fmt::Debug for Chat<M, F> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Chat")
+            .field("model", &self.model)
+            .field("instructions", &self.instructions)
+            .field("tools", &self.tools)
+            .field("transcript", &self.transcript)
+            .field("state", &self.state)
+            .field("inbox", &self.inbox)
+            .field("stop", &self.stop)
+            .finish_non_exhaustive()
+    }
 }
 
 impl<M> Chat<M>
@@ -59,15 +74,43 @@ where
             state: DriveState::default(),
             inbox: Vec::new(),
             stop: CancellationToken::new(),
+            callback: |_| {},
         }
     }
+}
 
+impl<M, F> Chat<M, F>
+where
+    M: Model + 'static,
+    M::Error: Send + 'static,
+    F: Fn(&str) + Send + Sync,
+{
     /// The same chat, offering `tools`. A tool is lent nothing: what its
     /// calls share, it holds itself.
     #[must_use]
     pub fn with_tools(mut self, tools: Tools<dyn Tool<()>>) -> Self {
         self.tools = tools;
         self
+    }
+
+    /// Call `callback` for each piece of answer text as it arrives during
+    /// [`Self::prompt`], including across tool calls and later prompts.
+    /// The callback runs on the stream's task and should return promptly.
+    #[must_use]
+    pub fn on_text<G>(self, callback: G) -> Chat<M, G>
+    where
+        G: Fn(&str) + Send + Sync,
+    {
+        Chat {
+            model: self.model,
+            instructions: self.instructions,
+            tools: self.tools,
+            transcript: self.transcript,
+            state: self.state,
+            inbox: self.inbox,
+            stop: self.stop,
+            callback,
+        }
     }
 
     /// Sends `text` and runs the loop until the model answers, fails, is
@@ -99,16 +142,17 @@ where
     }
 }
 
-impl<M> crate::Conversation for Chat<M>
+impl<M, F> crate::Conversation for Chat<M, F>
 where
     M: Model + 'static,
     M::Error: Send + 'static,
+    F: Fn(&str) + Send + Sync,
 {
     type Failure = ChatFailure<M::Error>;
     // The model as the loop calls it, its failures the chat's. Named as a
     // trait object, so the wrapper stays private.
     type Model = dyn Model<Error = ChatFailure<M::Error>>;
-    type Observer = Unobserved;
+    type Observer = Self;
 
     fn transcript(&mut self) -> &mut Transcript {
         &mut self.transcript
@@ -122,8 +166,8 @@ where
         &self.model
     }
 
-    fn observer(&self) -> &Unobserved {
-        &Unobserved
+    fn observer(&self) -> &Self::Observer {
+        self
     }
 
     fn offered(&self) -> Vec<ToolSpec<'_>> {
@@ -169,6 +213,24 @@ where
     fn silent(&self, cut: bool) -> ChatFailure<M::Error> {
         ChatFailure::Silent { cut }
     }
+}
+
+impl<M, F: Fn(&str)> Listen for Chat<M, F> {
+    fn text(&self, kind: TextKind, text: &str) {
+        if kind == TextKind::Answer {
+            (self.callback)(text);
+        }
+    }
+}
+
+impl<M: Sync, E, F: Fn(&str) + Sync> Observe<E> for Chat<M, F> {
+    type Call = ();
+
+    fn call_started(&self, _call: &Call) -> ((), Span) {
+        ((), Span::none())
+    }
+
+    fn call_ended(&self, (): (), _end: CallEnd<'_>) {}
 }
 
 /// Why a chat's prompt failed: its model's own error, or a first step that

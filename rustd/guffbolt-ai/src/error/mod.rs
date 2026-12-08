@@ -77,8 +77,6 @@ pub(crate) enum ErrorKind {
     Multipart,
     #[error("complete inference input exhausts the model context window")]
     ContextLimit,
-    #[error("the input count belongs to a different prepared request or route")]
-    CountStale,
     #[error("the provider count endpoint does not support this prepared input")]
     CountUnsupported,
     #[error("the provider input count is missing or invalid")]
@@ -145,7 +143,7 @@ pub(crate) enum ErrorKind {
     Catalog {
         provider: Box<str>,
         #[source]
-        source: serde_json::Error,
+        source: std::sync::Arc<serde_json::Error>,
     },
     /// The default transport's client could not be built.
     #[cfg(feature = "reqwest")]
@@ -261,7 +259,6 @@ impl Error {
                 | ErrorKind::OutputLimit
                 | ErrorKind::Multipart
                 | ErrorKind::ContextLimit
-                | ErrorKind::CountStale
                 | ErrorKind::CountUnsupported
                 | ErrorKind::KeyPath { .. }
                 | ErrorKind::KeyUri { .. }

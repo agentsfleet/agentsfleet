@@ -9,20 +9,30 @@
 //! | [`ollama`] | Ollama native | `OLLAMA_API_KEY`, optional |
 //! | [`openrouter`] | Chat, `openrouter` | `OPENROUTER_API_KEY` |
 //! | [`fireworks`] | Chat, gateway | `FIREWORKS_API_KEY` |
+//! | [`blazeinfer`] | Chat, gateway | `BLAZE_API_KEY` |
 //! | [`minimax`] | Messages, `minimax` | `MINIMAX_API_KEY` |
 //! | [`deepseek`], [`groq`], [`mistral`], [`xai`], [`together`] | Chat, rig's of that name | rig's |
 //!
 //! A provider's base URL and key variable are rig's, where rig names them.
 //! Its rows are `catalog/<provider>.json`, compiled in: the tool-calling
 //! models rig-core 0.47's bundled catalogue lists for that provider with a
-//! context window and an output limit, deprecated ones left out. rig's
-//! catalogue has no Fireworks rows, so [`fireworks`] serves only the rows
-//! [`Provider::with_spec`] adds. Gemini's rows follow Google's model and
+//! context window and an output limit, deprecated ones left out. Fireworks
+//! rows come from its model pages. Add `BlazeInfer` deployment IDs and limits
+//! with [`Provider::with_spec`]. Gemini's rows follow Google's model and
 //! deprecation pages instead: they add `gemini-4-neon`, leave out the agent,
 //! Live, image and shut-down models, and stop Gemini 4 output at 65,536 tokens,
 //! the per-request limit of the streamed calls this crate sends.
 
-use crate::models::Provider;
+use crate::models::{Catalog, Provider};
+
+macro_rules! catalog {
+    ($json:expr) => {{
+        static CATALOG: Catalog = Catalog::new($json);
+        &CATALOG
+    }};
+}
+
+pub(crate) const EMPTY_CATALOG: &Catalog = catalog!("[]");
 
 /// Every provider this build compiled in.
 pub(crate) fn compiled() -> Vec<Provider> {
@@ -39,6 +49,8 @@ pub(crate) fn compiled() -> Vec<Provider> {
         openrouter(),
         #[cfg(feature = "fireworks")]
         fireworks(),
+        #[cfg(feature = "blazeinfer")]
+        blazeinfer(),
         #[cfg(feature = "minimax")]
         minimax(),
         #[cfg(feature = "deepseek")]
@@ -65,7 +77,7 @@ pub fn anthropic() -> Provider {
         Some(dialect.name),
         dialect.base_url,
         (dialect.api_key_env, true),
-        include_str!("../../catalog/anthropic.json"),
+        catalog!(include_str!("../../catalog/anthropic.json")),
     )
 }
 
@@ -80,7 +92,7 @@ pub fn openai() -> Provider {
         Some(dialect.name),
         dialect.base_url,
         (dialect.api_key_env, true),
-        include_str!("../../catalog/openai.json"),
+        catalog!(include_str!("../../catalog/openai.json")),
     )
 }
 
@@ -95,7 +107,7 @@ pub fn gemini() -> Provider {
         None,
         BASE_URL,
         (API_KEY_ENV, true),
-        include_str!("../../catalog/gemini.json"),
+        catalog!(include_str!("../../catalog/gemini.json")),
     )
 }
 
@@ -110,7 +122,7 @@ pub fn ollama() -> Provider {
         None,
         "http://localhost:11434",
         ("OLLAMA_API_KEY", false),
-        include_str!("../../catalog/ollama.json"),
+        catalog!(include_str!("../../catalog/ollama.json")),
     )
 }
 
@@ -121,12 +133,11 @@ pub fn openrouter() -> Provider {
     Provider::chat(
         "openrouter",
         &rig_core::providers::openai::wire::OPENROUTER,
-        include_str!("../../catalog/openrouter.json"),
+        catalog!(include_str!("../../catalog/openrouter.json")),
     )
 }
 
-/// Fireworks, on chat completions in rig's gateway dialect. Its catalogue is
-/// empty: add a model with [`Provider::with_spec`].
+/// Fireworks, on chat completions, with a catalogue of open-weight models.
 #[cfg(feature = "fireworks")]
 #[must_use]
 pub fn fireworks() -> Provider {
@@ -136,7 +147,18 @@ pub fn fireworks() -> Provider {
         None,
         "https://api.fireworks.ai/inference/v1",
         ("FIREWORKS_API_KEY", true),
-        include_str!("../../catalog/fireworks.json"),
+        catalog!(include_str!("../../catalog/fireworks.json")),
+    )
+}
+
+/// `BlazeInfer`, on chat completions. Add your deployment with [`Provider::with_spec`].
+#[cfg(feature = "blazeinfer")]
+#[must_use]
+pub fn blazeinfer() -> Provider {
+    Provider::openai_compatible(
+        "blazeinfer",
+        "https://blaze.e2enetworks.net/v1",
+        "BLAZE_API_KEY",
     )
 }
 
@@ -163,7 +185,7 @@ pub fn minimax() -> Provider {
         Some(dialect.name),
         dialect.base_url,
         (dialect.api_key_env, true),
-        include_str!("../../catalog/minimax.json"),
+        catalog!(include_str!("../../catalog/minimax.json")),
     )
 }
 
@@ -174,7 +196,7 @@ pub fn deepseek() -> Provider {
     Provider::chat(
         "deepseek",
         &rig_core::providers::openai::wire::DEEPSEEK,
-        include_str!("../../catalog/deepseek.json"),
+        catalog!(include_str!("../../catalog/deepseek.json")),
     )
 }
 
@@ -185,7 +207,7 @@ pub fn groq() -> Provider {
     Provider::chat(
         "groq",
         &rig_core::providers::openai::wire::GROQ,
-        include_str!("../../catalog/groq.json"),
+        catalog!(include_str!("../../catalog/groq.json")),
     )
 }
 
@@ -196,7 +218,7 @@ pub fn mistral() -> Provider {
     Provider::chat(
         "mistral",
         &rig_core::providers::openai::wire::MISTRAL,
-        include_str!("../../catalog/mistral.json"),
+        catalog!(include_str!("../../catalog/mistral.json")),
     )
 }
 
@@ -207,7 +229,7 @@ pub fn xai() -> Provider {
     Provider::chat(
         "xai",
         &rig_core::providers::xai::DIALECT,
-        include_str!("../../catalog/xai.json"),
+        catalog!(include_str!("../../catalog/xai.json")),
     )
 }
 
@@ -218,6 +240,6 @@ pub fn together() -> Provider {
     Provider::chat(
         "together",
         &rig_core::providers::openai::wire::TOGETHER,
-        include_str!("../../catalog/together.json"),
+        catalog!(include_str!("../../catalog/together.json")),
     )
 }

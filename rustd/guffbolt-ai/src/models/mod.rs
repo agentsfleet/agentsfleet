@@ -14,15 +14,17 @@
 
 mod provider;
 
+pub(crate) use self::provider::Catalog;
 pub use self::provider::{Provider, Spec};
 
-use crate::wire::Connected;
+use crate::wire::{Connected, transport::Reqwest};
 use crate::{Error, Result, error::ErrorKind};
 
 /// A collection of [`Provider`]s, each found by its id.
 #[derive(Debug, Default)]
 pub struct Models {
     providers: Vec<Provider>,
+    transport: Option<Reqwest>,
 }
 
 impl Models {
@@ -31,6 +33,7 @@ impl Models {
     pub const fn new() -> Self {
         Self {
             providers: Vec::new(),
+            transport: None,
         }
     }
 
@@ -52,6 +55,15 @@ impl Models {
         self
     }
 
+    /// Use one client's connection pool for every model connected through this collection.
+    /// Build the client with [`reqwest::redirect::Policy::none`] to keep each
+    /// provider's key on the origin configured for it.
+    #[must_use]
+    pub fn with_client(mut self, client: reqwest::Client) -> Self {
+        self.transport = Some(Reqwest::with_client(client));
+        self
+    }
+
     /// The row `provider` holds for model `id`.
     ///
     /// # Errors
@@ -62,7 +74,7 @@ impl Models {
     }
 
     /// Model `id` of `provider`, its key read from the provider's variable,
-    /// on the default transport.
+    /// on the collection's transport.
     ///
     /// # Errors
     /// As [`get`](Self::get); or the provider's key variable is unset or
@@ -76,14 +88,14 @@ impl Models {
         self.connect_reading(provider, id, |variable| std::env::var(variable).ok())
     }
 
-    /// Model `id` of `provider`, authorized by `key`, on the default
+    /// Model `id` of `provider`, authorized by `key`, on the collection's
     /// transport. [`Connected::with_transport`] replaces it.
     ///
     /// # Errors
     /// As [`get`](Self::get); or the row or the transport cannot be built.
     pub fn connect_with_key(&self, provider: &str, id: &str, key: &str) -> Result<Connected> {
         let provider = self.provider(provider)?;
-        provider.connect(&provider.spec(id)?, key)
+        provider.connect(&provider.spec(id)?, key, self.transport.as_ref())
     }
 
     /// [`connect`](Self::connect), its key looked up through `read`. The
@@ -98,7 +110,7 @@ impl Models {
         let provider = self.provider(provider)?;
         let spec = provider.spec(id)?;
         let key = provider.key().read(read)?;
-        provider.connect(&spec, &key)
+        provider.connect(&spec, &key, self.transport.as_ref())
     }
 
     fn provider(&self, id: &str) -> Result<&Provider> {

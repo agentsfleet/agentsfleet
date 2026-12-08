@@ -1,4 +1,4 @@
-//! A chat over a scripted model: it answers, runs its tools, fails with its
+//! A chat over a scripted model answers, runs its tools, fails with its
 //! model, waits on a question and stops.
 
 use std::collections::VecDeque;
@@ -16,6 +16,8 @@ use crate::conversation::Conversation;
 use crate::step::Ending;
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput, Tools};
 use guffbolt_ai::{Call, Chunk, End, Message, Model, Replay, Request, TextKind, ToolSpec};
+
+mod text;
 
 const INSTRUCTIONS: &str = "Answer in one sentence.";
 const QUESTION: &str = "Which crate parses TOML in Rust?";

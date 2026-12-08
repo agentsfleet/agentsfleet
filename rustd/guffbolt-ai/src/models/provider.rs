@@ -1,6 +1,8 @@
 //! One provider: where its wire is, the variable its key is read from, and
 //! the catalogue rows of the models it serves.
 
+use std::sync::{Arc, OnceLock};
+
 use serde::Deserialize;
 
 use crate::wire::Api;
@@ -19,6 +21,35 @@ pub struct Spec {
     pub max_output_tokens: u32,
     /// Whether the model reads an image a call's result carries.
     pub images: bool,
+}
+
+#[derive(Debug)]
+pub(crate) struct Catalog {
+    json: &'static str,
+    rows: OnceLock<std::result::Result<Vec<Spec>, Arc<serde_json::Error>>>,
+}
+
+impl Catalog {
+    pub(crate) const fn new(json: &'static str) -> Self {
+        Self {
+            json,
+            rows: OnceLock::new(),
+        }
+    }
+
+    fn rows(&self, provider: &str) -> Result<&[Spec]> {
+        self.rows
+            .get_or_init(|| serde_json::from_str(self.json).map_err(Arc::new))
+            .as_ref()
+            .map(Vec::as_slice)
+            .map_err(|source| {
+                ErrorKind::Catalog {
+                    provider: provider.into(),
+                    source: Arc::clone(source),
+                }
+                .into()
+            })
+    }
 }
 
 /// Where a provider's key is read from.
@@ -58,7 +89,7 @@ pub struct Provider {
     dialect: Option<&'static str>,
     base_url: String,
     key: Key,
-    catalog: &'static str,
+    catalog: &'static Catalog,
     added: Vec<Spec>,
 }
 
@@ -66,41 +97,42 @@ impl Provider {
     /// Provider `id` on `api` in rig's `dialect`, at `base_url`, its key
     /// read from `variable` and needed when `required`, its rows the JSON
     /// `catalog`.
-    #[cfg_attr(
-        not(any(
-            test,
-            feature = "anthropic",
-            feature = "openai",
-            feature = "gemini",
-            feature = "ollama",
-            feature = "openrouter",
-            feature = "fireworks",
-            feature = "minimax",
-            feature = "deepseek",
-            feature = "groq",
-            feature = "mistral",
-            feature = "xai",
-            feature = "together",
-        )),
-        expect(dead_code, reason = "only a provider factory builds one")
-    )]
     pub(crate) fn new(
         id: &'static str,
         api: Api,
         dialect: Option<&'static str>,
-        base_url: &'static str,
+        base_url: impl Into<String>,
         (variable, required): (&'static str, bool),
-        catalog: &'static str,
+        catalog: &'static Catalog,
     ) -> Self {
         Self {
             id,
             api,
             dialect,
-            base_url: base_url.to_owned(),
+            base_url: base_url.into(),
             key: Key { variable, required },
             catalog,
             added: Vec::new(),
         }
+    }
+
+    /// A provider serving OpenAI-compatible chat completions at `base_url`.
+    /// The URL includes any path before `/chat/completions`, such as `/v1`.
+    /// Add the models it serves with [`Self::with_spec`].
+    #[must_use]
+    pub fn openai_compatible(
+        id: &'static str,
+        base_url: impl Into<String>,
+        api_key_env: &'static str,
+    ) -> Self {
+        Self::new(
+            id,
+            Api::Chat,
+            None,
+            base_url,
+            (api_key_env, true),
+            crate::providers::EMPTY_CATALOG,
+        )
     }
 
     /// Provider `id` on chat completions in rig's `dialect`, at the dialect's
@@ -116,7 +148,7 @@ impl Provider {
     pub(crate) fn chat(
         id: &'static str,
         dialect: &'static rig_core::providers::openai::wire::Dialect,
-        catalog: &'static str,
+        catalog: &'static Catalog,
     ) -> Self {
         Self::new(
             id,
@@ -168,22 +200,23 @@ impl Provider {
     /// # Errors
     /// The compiled-in catalogue is not the rows it should hold.
     pub fn specs(&self) -> Result<Vec<Spec>> {
-        let mut rows: Vec<Spec> = serde_json::from_str(self.catalog).map_err(|source| {
-            Error::from(ErrorKind::Catalog {
-                provider: self.id.into(),
-                source,
-            })
-        })?;
-        rows.retain(|row| self.added.iter().all(|added| added.id != row.id));
-        rows.extend(self.added.iter().cloned());
-        Ok(rows)
+        let rows = self.catalog.rows(self.id)?;
+        Ok(rows
+            .iter()
+            .filter(|row| self.added.iter().all(|added| added.id != row.id))
+            .chain(&self.added)
+            .cloned()
+            .collect())
     }
 
     /// The row of model `id`.
     pub(crate) fn spec(&self, id: &str) -> Result<Spec> {
-        self.specs()?
-            .into_iter()
+        let rows = self.catalog.rows(self.id)?;
+        self.added
+            .iter()
+            .chain(rows)
             .find(|row| row.id == id)
+            .cloned()
             .ok_or_else(|| {
                 Error::from(ErrorKind::UnknownModel {
                     provider: self.id.into(),
@@ -196,8 +229,13 @@ impl Provider {
         self.key
     }
 
-    /// The model `spec` names, authorized by `key`, on the default transport.
-    pub(crate) fn connect(&self, spec: &Spec, key: &str) -> Result<Connected> {
+    /// The model `spec` names, authorized by `key` and using the selected transport.
+    pub(crate) fn connect(
+        &self,
+        spec: &Spec,
+        key: &str,
+        transport: Option<&Reqwest>,
+    ) -> Result<Connected> {
         let route = Route::new(
             self.api,
             &self.base_url,
@@ -205,7 +243,23 @@ impl Provider {
             spec.max_output_tokens,
             spec.context_tokens,
         )?;
-        let transport = Reqwest::new().map_err(|source| ErrorKind::Client { source })?;
+        let transport = transport
+            .cloned()
+            .map_or_else(Reqwest::new, Ok)
+            .map_err(|source| ErrorKind::Client { source })?;
         Ok(Connected::new(route, &spec.id, key, transport).with_images(spec.images))
     }
+}
+
+#[cfg(test)]
+#[test]
+fn catalogue_reads_share_the_same_parsed_rows() -> Result<()> {
+    let catalog = Catalog::new(
+        r#"[{"id":"sample","context_tokens":128,"max_output_tokens":32,"images":false}]"#,
+    );
+    let first = catalog.rows("pool")?;
+    let second = catalog.rows("pool")?;
+    assert_eq!(first.first().map(|spec| spec.id.as_str()), Some("sample"));
+    assert!(std::ptr::eq(first, second));
+    Ok(())
 }

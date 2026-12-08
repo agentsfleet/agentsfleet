@@ -1,19 +1,9 @@
 # guffbolt
 
-<p align="center"><img src="assets/guffy.webp" width="156" alt="Guffy, the folded paper bird, leads a small flock." /></p>
-<p align="center">Guffy, the folded paper bird.</p>
+`guffbolt` runs a conversation with a model in Rust. It sends messages, runs the tools the model asks for, and gives their results back to the model.
 
-`guffbolt` is the open-source Rust agent harness used by [agentsfleet](../../README.md).
-It calls the model, runs the tools it requests, and sends their results back to the model.
-It keeps the conversation and reports each step to the caller.
+Use `Chat` to send a prompt and stream answer text. Use `drive` when your app needs to store the conversation or control how the loop runs.
 
-Use `Chat` for a conversation with a model and tools. Use `drive` to embed the loop in your own app.
-
-## Get started
-
-- [Add the dependency](GUIDE.md#install)
-- [Send a first message](GUIDE.md#quick-start)
-- [Read the harness guide](GUIDE.md)
-- [Connect a model with `guffbolt-ai`](../guffbolt-ai/README.md)
-
-[MIT license](../../LICENSE)
+- [Install and send a prompt](GUIDE.md#install)
+- [Add tools or save a session](GUIDE.md#tools)
+- [Connect a provider with `guffbolt-ai`](../guffbolt-ai/README.md)

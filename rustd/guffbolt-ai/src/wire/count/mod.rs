@@ -1,49 +1,70 @@
-//! Request-bound measurements; local tokenization remains an estimate of provider framing.
+//! Input counts for admitting a request and measuring the estimate against usage.
 
 mod messages;
 mod native;
 
 pub(crate) use native::{COUNT_REPLY_BYTES, COUNT_TIMEOUT};
 
-use aws_lc_rs::digest::{Context, SHA256, digest};
+use std::time::Instant;
+
+use aws_lc_rs::digest::{SHA256, digest};
 use rig_core::completion::{CompletionRequest, Usage};
 
+use super::budget::measure_encoded;
 use super::observe::Calibration;
 use super::route::{Api, Route};
 use super::stream::TurnControl;
 use super::transport::HttpTransport;
 use crate::error::{ErrorKind, Result};
 
-const REVISION: &str = "rig-0.45.0:tiktoken-rs-0.12.1:request-v3";
-const CONFIRM_PERCENT: u64 = 80;
+// The input estimate uses the fast path below 70% of the model's window.
+const CONFIRM_PERCENT: u64 = 70;
 const MESSAGES: &str = "messages";
 
-/// A measurement is reusable only for its exact selected request and route.
+/// The measurement made while opening one physical attempt.
+#[derive(Debug)]
 pub(crate) struct InputCount {
     tokens: u64,
     method: &'static str,
-    binding: [u8; 32],
     route: String,
     model: String,
     api: &'static str,
     kind: &'static str,
-    /// How long the local measurement took. Logged because a model without a
-    /// library tokenizer is counted with `o200k_base`: a full encoding pass,
-    /// not a length read.
     measure_us: u64,
 }
 
-impl std::fmt::Debug for InputCount {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("InputCount")
-            .field("tokens", &self.tokens)
-            .field("method", &self.method)
-            .field("revision", &REVISION)
-            .finish_non_exhaustive()
-    }
-}
-
 impl InputCount {
+    fn new(
+        route: &Route,
+        model: &str,
+        request: &CompletionRequest,
+        tokens: u64,
+        method: &'static str,
+        started: Instant,
+    ) -> Result<Self> {
+        let measure_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
+        let identity = serde_json::to_vec(&(route.settings(), model, route.context_tokens()))?;
+        Ok(Self {
+            tokens,
+            method,
+            measure_us,
+            route: hex::encode(digest(&SHA256, &identity)),
+            model: hex::encode(digest(&SHA256, model.as_bytes())),
+            api: match route.api() {
+                Api::Chat => "chat",
+                Api::Responses => "responses",
+                Api::Messages => MESSAGES,
+                Api::Gemini => "gemini",
+                Api::Ollama => "ollama",
+            },
+            kind: if request.tools.is_empty() {
+                MESSAGES
+            } else {
+                "tools"
+            },
+        })
+    }
+
     /// Input allowance measured before this physical attempt.
     #[cfg(test)]
     #[must_use]
@@ -68,7 +89,6 @@ impl InputCount {
                 provider_api: self.api,
                 request_kind: self.kind,
                 method: self.method,
-                revision: REVISION,
                 measured_input_tokens: self.tokens,
                 actual_input_tokens,
                 measure_us: self.measure_us,
@@ -82,57 +102,18 @@ impl Route {
     ///
     /// # Errors
     /// The provider wire cannot encode this request.
+    #[cfg(test)]
     pub(crate) fn input_count(
         &self,
         model: &str,
         request: &CompletionRequest,
     ) -> Result<InputCount> {
-        let started = std::time::Instant::now();
+        let started = Instant::now();
         let tokens = self.measure_input(model, request)?;
-        let measure_us = u64::try_from(started.elapsed().as_micros()).unwrap_or(u64::MAX);
-        Ok(InputCount {
-            tokens,
-            measure_us,
-            method: if tiktoken_rs::bpe_for_model(model).is_ok() {
-                "tokenizer_estimate"
-            } else {
-                "o200k_proxy_estimate"
-            },
-            binding: self.count_binding(model, request)?,
-            route: hex::encode(digest(&SHA256, &self.identity(model)?)),
-            model: hex::encode(digest(&SHA256, model.as_bytes())),
-            api: match self.api() {
-                Api::Chat => "chat",
-                Api::Responses => "responses",
-                Api::Messages => MESSAGES,
-                Api::Gemini => "gemini",
-                Api::Ollama => "ollama",
-            },
-            kind: if request.tools.is_empty() {
-                MESSAGES
-            } else {
-                "tools"
-            },
-        })
+        InputCount::new(self, model, request, tokens, local_method(model), started)
     }
 
-    /// Native counting is restricted to documented APIs on the selected origin, near capacity.
-    ///
-    /// `input` is `request`'s local measurement, already taken by the caller:
-    /// with the `o200k_base` estimate a measurement is a full encoding pass, so
-    /// none is repeated here.
-    fn native_count(&self, input: u64, request: &CompletionRequest) -> Option<native::Native> {
-        let output = request
-            .max_tokens
-            .unwrap_or_else(|| u64::from(self.max_output_tokens()));
-        native::native(self).filter(|_| {
-            input.saturating_add(output).saturating_mul(100)
-                >= u64::from(self.context_tokens()).saturating_mul(CONFIRM_PERCENT)
-        })
-    }
-
-    /// Confirms near capacity through the caller's guarded transport and authorized credential.
-    /// No response generation or cross-provider fallback occurs.
+    /// Estimates input from its encoded length, with a second measurement near capacity.
     ///
     /// # Errors
     /// Count failure, cancellation or deadline aborts admission rather than inventing a count.
@@ -144,28 +125,34 @@ impl Route {
         transport: &HttpTransport,
         control: &TurnControl,
     ) -> Result<InputCount> {
-        // The local count just taken decides, rather than a second encoding
-        // pass over the same request.
-        let mut count = self.input_count(model, request)?;
-        if let Some(native) = self.native_count(count.tokens, request) {
-            count.tokens =
-                native::count(native, self, model, key, request, transport, control).await?;
-            count.method = "provider_count";
-        }
-        Ok(count)
+        let started = Instant::now();
+        let body = self.input_bytes(model, request)?;
+        let estimate = u64::try_from(body.len() / 4).unwrap_or(u64::MAX);
+        let (tokens, method) =
+            if estimate.saturating_mul(100) < u64::from(self.context_tokens()) * CONFIRM_PERCENT {
+                (estimate, "byte_estimate")
+            } else if let Some(native) = native::native(self) {
+                let tokens =
+                    native::count(native, self, model, key, request, transport, control).await?;
+                (tokens, "provider_count")
+            } else {
+                (
+                    measure_encoded(model, &body, request.chat_history.len()),
+                    local_method(model),
+                )
+            };
+        InputCount::new(self, model, request, tokens, method, started)
     }
 
-    /// Clips output using a fresh count, then binds the count to the resulting request.
+    /// Clips the output budget to the space left after counting this request's input.
     ///
     /// # Errors
-    /// A changed request/route invalidates the count; exhausted context refuses the call.
+    /// The input already fills the context window.
     pub(crate) fn bound_counted_output(
         &self,
-        model: &str,
         mut request: CompletionRequest,
-        count: &mut InputCount,
+        count: &InputCount,
     ) -> Result<CompletionRequest> {
-        self.verify_count(model, &request, count)?;
         let remaining = u64::from(self.context_tokens()).saturating_sub(count.tokens);
         if remaining == 0 {
             return Err(ErrorKind::ContextLimit.into());
@@ -175,37 +162,14 @@ impl Route {
                 .min(request.max_tokens.unwrap_or(u64::MAX))
                 .min(remaining),
         );
-        count.binding = self.count_binding(model, &request)?;
         Ok(request)
     }
+}
 
-    pub(crate) fn verify_count(
-        &self,
-        model: &str,
-        request: &CompletionRequest,
-        count: &InputCount,
-    ) -> Result<()> {
-        if self.count_binding(model, request)? != count.binding {
-            return Err(ErrorKind::CountStale.into());
-        }
-        Ok(())
-    }
-
-    /// The route's JSON identity for `model`: what the route digest a
-    /// calibration reports and the binding of a count are both taken over.
-    fn identity(&self, model: &str) -> serde_json::Result<Vec<u8>> {
-        serde_json::to_vec(&(self.settings(), model, self.context_tokens(), REVISION))
-    }
-
-    fn count_binding(&self, model: &str, request: &CompletionRequest) -> Result<[u8; 32]> {
-        let encoded = self.encode_stream(model, request.clone())?;
-        let body = super::json::json_request(encoded.request)?.into_body();
-        let mut hash = Context::new(&SHA256);
-        hash.update(&self.identity(model)?);
-        hash.update(&body);
-        let mut binding = [0_u8; 32];
-        // SHA-256 always yields 32 bytes, so the copy is exact.
-        binding.copy_from_slice(hash.finish().as_ref());
-        Ok(binding)
+fn local_method(model: &str) -> &'static str {
+    if tiktoken_rs::bpe_for_model(model).is_ok() {
+        "tokenizer_estimate"
+    } else {
+        "o200k_proxy_estimate"
     }
 }
