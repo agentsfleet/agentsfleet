@@ -91,7 +91,7 @@ function toolDetails(name: string, payload: Record<string, unknown>, status: str
   args: Record<string, unknown> | undefined, showInput: boolean, style: StyleOpts): string[] {
   const head = payload["output_head"];
   const tail = payload["output_tail"];
-  const details = status === SUCCEEDED ? toolReceipt(name, args, head ?? tail, style) : undefined;
+  const details = status === SUCCEEDED ? toolReceipt(name, args, head, style, tail) : undefined;
   if (details !== undefined) return details;
   const edited = fileActivity(name, payload["changes"], status);
   const lines = edited !== undefined ? [edited] : showInput ? toolInput(name, args) : [];

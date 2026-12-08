@@ -1,6 +1,7 @@
 import type { StyleOpts } from "../../output/palette.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
 import { glyph } from "../../output/glyph.ts";
+import { RESOURCE_TOOLS, resourceReceipt } from "./tool-resource-receipts.ts";
 import { activityText } from "./task-activity.ts";
 
 const PLAN = "update_plan";
@@ -19,11 +20,14 @@ const AGENT_STATE = new Map([
 ]);
 
 /** Use the plan's submitted steps and the subagents' confirmed receipts. */
-export function toolReceipt(name: string, args: Record<string, unknown> | undefined, head: unknown, style: StyleOpts): string[] | undefined {
+export function toolReceipt(name: string, args: Record<string, unknown> | undefined, head: unknown, style: StyleOpts, tail?: unknown): string[] | undefined {
   if (name === PLAN) return planReceipt(args, style);
-  if (!SUBAGENT_TOOLS.has(name) || !isString(head)) return undefined;
+  const resource = RESOURCE_TOOLS.has(name);
+  if ((!resource && !SUBAGENT_TOOLS.has(name)) || !isString(head) || isString(tail)) return undefined;
+  if (resource && head === "done") return resourceReceipt(name, head, args)?.map(indent);
   let value: unknown;
   try { value = JSON.parse(head); } catch { return undefined; }
+  if (resource) return resourceReceipt(name, value, args)?.map(indent);
   if (name === "list_agents") return agentsListed(value);
   if (!isRecord(value)) return undefined;
   const id = agentId(name === "spawn_agent" ? value["agent_id"] : args?.["target"]);

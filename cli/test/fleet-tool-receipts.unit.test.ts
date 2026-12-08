@@ -78,3 +78,69 @@ it.each([
 ])("keeps an unrecognized %s receipt available as recorded output", (name, args, output) => {
   expect(toolReceipt(name, args, output, PLAIN)).toBeUndefined();
 });
+
+const scheduled = {schedule_id: "wake-1", fleet_id: "fleet-1", cron: "0 9 9 12 *", timezone: "UTC", message: "Check the Linkwarden title",
+  status: "active", sync: "synced", description: "At 9 AM UTC", run_state: "scheduled",
+  next_run_at: "2026-12-09T09:00:00Z", created_at: "2026-12-08T09:00:00Z", updated_at: "2026-12-08T09:00:00Z"};
+const trigger = {id: "trigger-1", kind: "app_event", source: "github", repositories: ["agentsfleet/linkwarden"],
+  events: ["pull_request"], created_at: scheduled.created_at};
+const turn = {turn_id: "turn-7", status: "processed", created_at: scheduled.created_at, response_excerpt: "Done"};
+
+it("formats set, list, remove and empty receipts through live completion and saved turn history", () => {
+  const calls = [
+    {name: "schedule", arguments: {message: scheduled.message}, output_head: JSON.stringify(scheduled)},
+    {name: "cron_list", arguments: {}, output_head: JSON.stringify({schedules: [scheduled]})},
+    {name: "cron_remove", arguments: {schedule_id: scheduled.schedule_id}, output_head: "done"},
+    {name: "cron_list", arguments: {}, output_head: '{"schedules":[]}'},
+  ].map((call, index) => ({...call, call_id: String(index), ...OK}));
+  const saved: string[] = [], live: string[] = [];
+  new ToolActivityPrinter(line => saved.push(line)).history({calls});
+  const printer = new ToolActivityPrinter(line => live.push(line));
+  for (const call of calls) {
+    printer.frame(START, {name: call.name, call_id: call.call_id, args_redacted: call.arguments});
+    printer.frame(COMPLETE, call);
+  }
+  expect(live.filter(line => line.includes("succeeded"))).toEqual(saved);
+  for (const [index, label] of ["Scheduled · Next run: 2026-12-09T09:00:00Z", scheduled.message, "Schedule removed · wake-1", "No schedules"].entries())
+    expect(saved[index]).toContain(label);
+  expect(saved.join("\n")).not.toContain("{");
+});
+
+it.each([
+  ["cron_add", {...scheduled, sync: "syncing", run_state: "activation_pending"}, "Activation pending"],
+  ["cron_add", {...scheduled, sync: "failed", run_state: "next_run_unavailable", last_error: "Scheduler offline"}, "Registration failed"],
+  ["cron_update", {...scheduled, status: "paused", sync: "syncing"}, "Pause requested"],
+  ["cron_update", {...scheduled, status: "paused", sync: "failed"}, "Pause failed"],
+  ["cron_remove", {...scheduled, status: "deleting", sync: "syncing"}, "Removal requested"],
+  ["cron_remove", {...scheduled, status: "deleting", sync: "failed"}, "Removal failed"],
+  ["cron_remove", {...scheduled, status: "removed"}, "Removed"],
+] as const)("keeps %s in its recorded state without promising another run", (name, value, state) => {
+  const lines = toolReceipt(name, {}, JSON.stringify(value), PLAIN)?.join("\n");
+  expect(lines).toContain(state);
+  expect(lines).not.toContain("Next run:");
+});
+
+it.each([
+  ["cron_run", {turn_id: "turn-7"}, "Queued schedule run · turn-7"],
+  ["cron_runs", {items: [turn]}, "turn-7 · processed"],
+  ["cron_runs", {items: []}, "No schedule runs"],
+  ["trigger_add", trigger, "app_event · github · agentsfleet/linkwarden, pull_request"],
+  ["trigger_list", {items: [trigger]}, "trigger-1"],
+  ["trigger_list", {items: []}, "No triggers"],
+  ["fleet_activity", {items: [{name: "reviewer", fleet_id: "fleet-1", status: "active"}]}, "reviewer · active · fleet-1"],
+  ["fleet_activity", {items: [turn]}, "Done"],
+  ["fleet_activity", {items: []}, "No fleets"],
+] as const)("formats a recorded %s resource", (name, value, expected) => {
+  expect(toolReceipt(name, undefined, JSON.stringify(value), PLAIN)?.join("\n")).toContain(expected);
+});
+
+it("keeps unrecognized and truncated receipts as evidence and neutralizes terminal controls in validated fields", () => {
+  expect(toolReceipt("cron_remove", undefined, "done", PLAIN, "done")).toBeUndefined();
+  expect(toolReceipt("trigger_remove", {}, "done", PLAIN)).toEqual(["  Trigger removed"]);
+  expect(toolReceipt("fleet_activity", {fleet_id: "fleet-1"}, '{"items":[]}', PLAIN)).toEqual(["  No recent turns"]);
+  for (const [name, raw] of [["cron_list", "[]"], ["cron_list", "{}"], ["cron_list", '{"schedules":[{}]}'],
+    ["cron_run", "{}"], ["cron_runs", '{"items":[null]}'], ["trigger_add", "{}"], ["schedule", "done"]] as const) {
+    expect(toolReceipt(name, undefined, raw, PLAIN)).toBeUndefined();
+  }
+  expect(toolReceipt("schedule", {}, JSON.stringify({...scheduled, message: "Check \x1b[2Jtitle"}), PLAIN)?.join("\n")).toContain("Check title");
+});

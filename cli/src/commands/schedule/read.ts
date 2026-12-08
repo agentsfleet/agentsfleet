@@ -6,9 +6,9 @@ import { AGE_KEY } from "../../output/index.ts";
 const text = Schema.String.check(Schema.makeFilter(value => value.length > 0));
 const instant = Schema.String.check(Schema.makeFilter(isInstant));
 // Every consumed field is sent by afd_api_wire::schedule::View, including nullable next_run_at.
-const ScheduleSchema = Schema.Struct({
+export const ScheduleSchema = Schema.Struct({
   schedule_id: text, fleet_id: text, cron: text, timezone: text, message: text,
-  status: text, sync: text, description: text, run_state: text,
+  status: text, sync: text, description: text, run_state: text, last_error: Schema.optionalKey(Schema.NullOr(Schema.String)),
   next_run_at: Schema.NullOr(instant), created_at: instant, updated_at: instant,
 });
 const SchedulePageSchema = Schema.Struct({schedules: Schema.Array(ScheduleSchema)});
@@ -36,6 +36,10 @@ export const decodeSchedules = (value: unknown) => decode(SchedulePageSchema, va
 export const decodeEditBase = (value: unknown) => decode(EditBaseSchema, value);
 
 function scheduleState(row: Schedule): string {
+  if (row.status === "deleting") return row.sync === "failed" ? "Removal failed" : "Removal requested";
+  if (row.status === "removed") return "Removed";
+  if (row.sync === "failed") return row.status === "paused" ? "Pause failed" : "Registration failed";
+  if (row.status === "paused" && row.sync !== "synced") return "Pause requested";
   switch (row.run_state) {
     case RUN_STATE.scheduled: return row.next_run_at === null ? RUN_UNAVAILABLE : "Scheduled";
     case RUN_STATE.paused: return "Paused";
@@ -46,7 +50,7 @@ function scheduleState(row: Schedule): string {
 }
 
 function nextRun(row: Schedule): string | null {
-  return row.run_state === RUN_STATE.scheduled ? row.next_run_at : null;
+  return row.status === SCHEDULE_STATUS.active && row.sync === "synced" && row.run_state === RUN_STATE.scheduled ? row.next_run_at : null;
 }
 
 export function scheduleSummary(row: Schedule): string {
