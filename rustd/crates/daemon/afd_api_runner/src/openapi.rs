@@ -34,6 +34,7 @@ afd_http::plane_collector! {
         crate::handler::runner::durable_task_checkpoints::uploads::handle,
         crate::handler::runner::durable_task_checkpoints::authorize::handle,
         crate::handler::runner::durable_task_checkpoints::pin::handle,
+        crate::handler::runner::durable_task_checkpoints::pin_release::handle,
         crate::handler::runner::durable_task_checkpoints::commit::handle,
         crate::handler::runner::durable_task_input_receipts::handle,
         crate::handler::runner::durable_task_inputs::read,

@@ -251,6 +251,10 @@ pub(crate) fn daemon(
             if call.verb == Verb::Report {
                 return acknowledge_report(call);
             }
+            // A healthy daemon releases a restore's reader pin with no body.
+            if call.verb == Verb::DurableTaskCheckpointPinRelease {
+                return Answer::Reply(bytes::Bytes::new());
+            }
             let body = replies.get(&call.verb).unwrap_or_else(|| {
                 panic!(
                     "unexpected fake daemon request: {} {}",

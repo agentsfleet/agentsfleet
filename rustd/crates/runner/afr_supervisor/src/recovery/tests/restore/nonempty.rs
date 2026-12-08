@@ -141,6 +141,7 @@ fn session<'a>(
         progress,
         transfers: server.transfers(),
         stop,
+        authorized: crate::recovery::authorized::Authorized::default(),
     }
 }
 

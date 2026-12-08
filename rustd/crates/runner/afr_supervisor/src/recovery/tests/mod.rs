@@ -159,6 +159,7 @@ impl Archive {
             Verb::DurableTaskCheckpointAuthorizations => self.authorized(call),
             Verb::DurableTaskCheckpointPage => self.read_page(call),
             Verb::DurableTaskCheckpointPin => self.renewed(call),
+            Verb::DurableTaskCheckpointPinRelease => released(call),
             _ => Answer::Fail(crate::error::config("unexpected recovery request")),
         }
     }
@@ -349,4 +350,15 @@ fn phases(calls: &[Call]) -> Vec<String> {
 
 fn id() -> Uuid7 {
     Uuid7::parse(ID).unwrap()
+}
+
+/// A healthy daemon's answer to a restore's pin release, which names the
+/// run's fence.
+fn released(call: &Call) -> Answer {
+    assert!(
+        call.path.ends_with(&format!("?fencing_token={FENCE}")),
+        "a release names the run's fence: {}",
+        call.path
+    );
+    Answer::Reply(bytes::Bytes::new())
 }

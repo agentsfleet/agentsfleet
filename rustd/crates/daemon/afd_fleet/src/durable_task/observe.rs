@@ -58,6 +58,16 @@ pub(super) async fn measure<T>(
     result
 }
 
+/// What an operation that either did new work or answered a receipt it
+/// already held reports.
+pub(super) const fn fresh(replayed: bool) -> DurableTaskOutcome {
+    if replayed {
+        DurableTaskOutcome::Replayed
+    } else {
+        DurableTaskOutcome::Accepted
+    }
+}
+
 fn failure(error: &Error) -> DurableTaskOutcome {
     if error.durable_task_timeout_reason().is_some()
         || error.decision_failure_reason() == Some("decision_deadline")

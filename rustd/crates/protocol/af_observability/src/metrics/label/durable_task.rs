@@ -37,7 +37,7 @@ closed_set! {
         CheckpointRegister => "checkpoint_register",
         /// Authorize, verify or page private object transfers.
         CheckpointTransfer => "checkpoint_transfer",
-        /// Renew capture or restore ownership.
+        /// Renew capture or restore ownership, or release a restore's.
         CheckpointPin => "checkpoint_pin",
         /// Commit a complete recoverable generation.
         CheckpointCommit => "checkpoint_commit",

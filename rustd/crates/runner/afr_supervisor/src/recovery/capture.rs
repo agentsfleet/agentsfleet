@@ -149,6 +149,7 @@ impl Capture<'_> {
             progress,
             transfers: self.transfers.clone(),
             stop: self.stop,
+            authorized: super::authorized::Authorized::default(),
         };
         let published = uploads::publish(&mut session, &catalog, source).await?;
         session

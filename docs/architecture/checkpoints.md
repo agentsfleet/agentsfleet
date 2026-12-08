@@ -242,6 +242,10 @@ Restore checks the ciphertext digest, the authentication tag and the plaintext i
 
 A restore window holds up to four 8 MiB chunks and can span files. Two windows hold at most 64 MiB of plaintext before transport overhead ([window](../../rustd/crates/runner/afr_engine/src/file_snapshots/ahead.rs)).
 
+A task restore authorizes ahead of its reads. One authorization names up to 256 objects: the window being read and the objects after it in read order. Downloads stay a window at a time, so the batch size never raises memory. A link that would expire within one object request's 60 seconds is authorized again before its read ([authorized](../../rustd/crates/runner/afr_supervisor/src/recovery/authorized.rs)). Each chunk decrypts on a blocking thread; `af_chunk_store::open` checks the ciphertext digest once, before decryption.
+
+A task restore and a retained-base inspection each hold a reader pin. Both release it when they end, success or failure, with `DELETE /v1/runners/me/runs/{run_id}/durable_tasks/checkpoints/{checkpoint_id}/pins/{pin_id}?fencing_token=`. A release already done answers the same `204`; another run's or an older fence's answers `409`. A release that fails is logged as `checkpoint_pin_release_failed` and left to the pin's expiry.
+
 Remote object reads and writes run outside the database transaction. The daemon rechecks the pin deadline and custody before recording a verified upload.
 
 ### Checking recovery on a rig

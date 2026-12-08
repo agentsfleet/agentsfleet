@@ -45,7 +45,9 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::DurableTaskCheckpointAuthorizations => {
             post(checkpoints::authorize::handle::<D>)
         }
-        RunnerRoute::DurableTaskCheckpointPin => patch(checkpoints::pin::handle::<D>),
+        RunnerRoute::DurableTaskCheckpointPin => {
+            patch(checkpoints::pin::handle::<D>).delete(checkpoints::pin_release::handle::<D>)
+        }
         RunnerRoute::DurableTaskInputReceipts => {
             post(handler::runner::durable_task_input_receipts::handle::<D>)
         }

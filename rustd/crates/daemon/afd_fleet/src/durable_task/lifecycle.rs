@@ -78,6 +78,13 @@ pub trait DurableTaskLifecycle: Send + Sync + std::fmt::Debug {
         pin: &'a Uuid7,
         input: &'a garde::Valid<af_wire::durable_task::CheckpointPinInput>,
     ) -> DurableTaskFuture<'a, af_wire::durable_task::CheckpointPin>;
+    /// Release a restore's reader pin; one already released is the same success.
+    fn release_checkpoint_pin<'a>(
+        &'a self,
+        run: DurableTaskRun<'a>,
+        checkpoint: &'a Uuid7,
+        pin: &'a Uuid7,
+    ) -> DurableTaskFuture<'a, ()>;
     /// Publish the saved generation only after native complete-state verification.
     fn commit_checkpoint<'a>(
         &'a self,
