@@ -123,7 +123,7 @@ jobs:
       # change what executes here with no commit in this repository.
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
       # The catalogue seeder's integration test runs the seeder under Bun.
@@ -215,7 +215,7 @@ jobs:
             cargo-kernel-v1-${{ runner.os }}-
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
-      - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
+      - uses: taiki-e/install-action@b5eb9569a29786d1a546d194cfecdb4cb75a3814 # v2.90.14
         with:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
       - name: Install the toolbox builder
@@ -311,7 +311,7 @@ jobs:
       # its environment.
       - name: Load the CI R2 bucket from 1Password
         if: matrix.part.datastores
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+        uses: 1password/load-secrets-action@55bb48c218ea7595f76ba4566718d9d09d9ab9c8 # v5.0.2
         with:
           export-env: true
         env:
