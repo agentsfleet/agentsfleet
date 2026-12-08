@@ -85,9 +85,7 @@ impl Harness<'_, '_> {
         durable_task_id: &str,
         own_head: Option<&str>,
     ) -> Result<()> {
-        let Some(prepared) = self.task.as_mut() else {
-            return Ok(());
-        };
+        let prepared = self.task.as_mut().ok_or_else(unavailable)?;
         let mut inputs = self
             .shared
             .run
