@@ -82,9 +82,8 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
     let resumed: af_wire::run::RunPayload<'_> =
         serde_json::from_slice(&data).expect("runner assignment");
     assert!(resumed.turn_resume.is_none());
-    let [asking] = resumed.history.as_slice() else {
-        panic!("expected one asking turn in the assignment");
-    };
+    let [asking] = <&[_; 1]>::try_from(resumed.history.as_slice())
+        .expect("the assignment carries exactly one asking turn");
     assert_eq!(asking.message, request);
     assert_eq!(asking.answer, question);
     let answer = resumed

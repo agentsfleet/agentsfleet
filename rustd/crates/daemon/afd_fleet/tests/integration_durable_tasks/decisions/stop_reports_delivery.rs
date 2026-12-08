@@ -248,7 +248,7 @@ async fn integration_task_question_keeps_its_original_card_and_delivers_once_wit
         run_report(case, &case.tasks, &waiting).await;
 
         let reports = report_turns_for(case, &task).await;
-        let [report] = reports.as_slice() else { panic!("expected one report, got {}", reports.len()) };
+        let [report] = <&[_; 1]>::try_from(reports.as_slice()).expect("one report for the task generation");
         let state: (String, bool, bool) = sqlx::query_as(
             "SELECT status, settled_at IS NOT NULL, opened_at IS NULL FROM thread.turns WHERE id=$1",
         ).bind(&report.0).fetch_one(&mut *db).await.expect("read notification");
