@@ -1,7 +1,7 @@
 "use client";
 
-import { use, useRef, useState, type ReactNode } from "react";
-import { ThreadPrimitive } from "@assistant-ui/react";
+import { use, useRef, useState, type ReactNode, type SyntheticEvent } from "react";
+import { ThreadPrimitive, useAui } from "@assistant-ui/react";
 import { ArrowDownIcon } from "@phosphor-icons/react/ssr";
 import { Button, Section, cn } from "@agentsfleet/design-system";
 
@@ -25,10 +25,16 @@ export function ChatThread({children, footer, label, testId, centered = false}: 
   const log = useRef<HTMLDivElement>(null);
   const [jumps, setJumps] = useState(0);
   useOpenAtLatest(viewport, log, jumps);
+  const aui = useAui();
+  // The runtime joins in-flight page reads and anchors existing rows on prepend.
+  const readAtStart = ({currentTarget}: SyntheticEvent<HTMLDivElement>) => {
+    if (currentTarget.scrollTop <= 0 && aui.thread.getState().hasEarlier) void aui.thread.loadEarlier();
+  };
   return <ThreadPrimitive.Root asChild data-testid={testId}>
     <Section aria-label={label} className={cn("relative flex min-h-0 flex-1 flex-col overflow-clip bg-background [container-type:size]",
       centered && "[--max-w-chat:var(--max-w-new-fleet)] [--chat-input-height:var(--new-fleet-input-height)] summary:[--chat-inset:var(--sp-3xl)]")}>
       <ThreadPrimitive.Viewport ref={viewport} turnAnchor="top" autoScroll={false} scrollToBottomOnInitialize={false}
+        onScroll={readAtStart} onTouchMove={readAtStart} onWheel={event => {if (event.deltaY < 0) readAtStart(event);}}
         role="presentation" className={cn("fleet-thread-viewport flex min-h-0 flex-1 flex-col overflow-y-auto", summary &&
           "summary:grid summary:grid-cols-[minmax(0,1fr)_var(--summary-width)] summary:grid-rows-[1fr_auto] summary:gap-x-lg summary:pr-lg summary-medium:gap-x-xl summary-medium:pr-xl summary-wide:pr-2xl")}>
         <div className={cn("flex min-w-0 flex-1 flex-col",

@@ -151,7 +151,7 @@ test("draws and removes a pixel court after a graphics acknowledgement", async (
     expect(game.read()).toContain(terminal.cursorAt(3, 1) + "\x1b_Ga=T");
     expect(game.read()).toContain(",c=79,r=20,");
     game.input.write(" ");
-    await appeared(game.read, "Rally x1");
+    await appeared(game.read, "In play");
     expect(game.read().split(`a=T,i=${id},`).length).toBeGreaterThanOrEqual(3);
     game.input.write("q");
     expect((await game.result()).stdout).toContain(`a=d,d=I,i=${id},q=2`);
@@ -169,7 +169,7 @@ test("clears the opening sparks on serve and redraws them on restart", async () 
     await appeared(lastFrame, "Space serve");
     expect(lastFrame()).toMatch(sparks);
     game.input.write(" ");
-    expect(lastFrame()).toContain("Rally x1");
+    expect(lastFrame()).toContain("In play");
     expect(lastFrame()).not.toMatch(sparks);
     game.input.write("r");
     expect(lastFrame()).toMatch(sparks);

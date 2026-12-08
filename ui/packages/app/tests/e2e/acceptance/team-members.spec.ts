@@ -162,11 +162,13 @@ test.describe("teammates join an account", () => {
     const first = ownWorkspaces[0];
     expect(first).toBeDefined();
 
-    // The link lands on the Invites page; accepting opens the owner's first workspace.
+    // The email link leads to the invitation's row on Team.
     const { page } = invitee;
     await page.goto(new URL(invite.link).pathname);
-    await page.getByRole("button", { name: new RegExp(`^accept invite into ${ownerName}'s account$`, "i") }).click();
-    await expect(page).toHaveURL(new RegExp(`/w/${first!.id}/fleets/new(\\?|$)`));
+    const pending = page.getByRole("region", {name: "Pending invitations"});
+    await pending.getByRole("button", {name: "Accept", exact: true}).click();
+    await expect(pending.getByRole("status")).toHaveText(/Invitation accepted/);
+    await expect(page).toHaveURL(/\/settings\/members#pending-invitations$/u);
 
     // The switcher files it under the owner's account, beside the invitee's own.
     const menu = await openWorkspaceMenu(page);

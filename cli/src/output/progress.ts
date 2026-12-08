@@ -5,9 +5,14 @@ import { detectColorMode } from "./capability.ts";
 import { REDUCED_MOTION_ENV } from "../constants/env.ts";
 import { visibleLength } from "./text.ts";
 
-const FRAME_MS = 150;
-const FRAMES = "⣉⢕⠶⠔⠒⠢⠤⡪";
-const activeStreams = new WeakSet<WritableStreamLike>();
+const FRAME_MS = 110;
+const FRAMES = "⠃⠉⠘⠰⢠⣀⡄⠆";
+const activeStreams = new WeakMap<WritableStreamLike, (() => void) | null>();
+
+/** Streamed activity takes the terminal line before the request has settled. */
+export function clearProgress(stream: WritableStreamLike): void {
+  activeStreams.get(stream)?.();
+}
 
 /** The request scope interrupts the animation before clearing its status line. */
 export function startProgress(stream: WritableStreamLike, label: string, enabled: boolean, env: NodeJS.ProcessEnv = process.env) {
@@ -17,7 +22,7 @@ export function startProgress(stream: WritableStreamLike, label: string, enabled
     // outer scope owns the line until it clears or completes.
     const claimed = yield* Effect.acquireRelease(Effect.sync(() => {
       if (activeStreams.has(stream)) return false;
-      activeStreams.add(stream);
+      activeStreams.set(stream, null);
       return true;
     }), acquired => Effect.sync(() => { if (acquired) activeStreams.delete(stream); }));
     if (!claimed) return;
@@ -29,22 +34,25 @@ export function startProgress(stream: WritableStreamLike, label: string, enabled
     }
     const style = {env, stream, mode: detectColorMode(env, stream), warnStream: stream};
     let frameIndex = 0;
-    let reflowed = false;
+    let finished = false;
+    const clear = () => {
+      if (finished) return;
+      finished = true;
+      stream.write(fits() ? `\r${" ".repeat(width)}\r` : "\r\n");
+    };
+    activeStreams.set(stream, clear);
     const draw = Effect.sync(() => {
-      if (reflowed) return;
+      if (finished) return;
       if (!fits()) {
-        reflowed = true;
-        stream.write("\r\n");
+        clear();
         return;
       }
       const frame = FRAMES.charAt(frameIndex);
       stream.write(`\r${palette.pulse(frame, style)} ${label}`);
       frameIndex = (frameIndex + 1) % FRAMES.length;
     });
-    yield* Effect.addFinalizer(() => Effect.sync(() => {
-      if (!reflowed) stream.write(fits() ? `\r${" ".repeat(width)}\r` : "\r\n");
-    }));
+    yield* Effect.addFinalizer(() => Effect.sync(clear));
     yield* draw;
-    yield* Effect.forkScoped(Effect.forever(Effect.sleep(FRAME_MS).pipe(Effect.andThen(draw))));
+    yield* Effect.forkScoped(Effect.repeat(Effect.sleep(FRAME_MS).pipe(Effect.andThen(draw)), {while: () => !finished}));
   });
 }

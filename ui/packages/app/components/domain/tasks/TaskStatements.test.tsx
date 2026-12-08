@@ -1,5 +1,5 @@
 import type { DurableTaskDetail } from "@/lib/api/tasks";
-import { act, cleanup, fireEvent, render, screen, waitFor, within } from "@testing-library/react";
+import { act, cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { DURABLE_TASK_IDS, detail, summary } from "@/tests/helpers/task-reads";
 import { DurableTaskPanel } from "./TaskPanel";
@@ -32,10 +32,11 @@ afterEach(() => {cleanup(); vi.unstubAllGlobals();});
 async function openTask() {
   render(<DurableTaskPanel workspaceId="workspace" fleetId="fleet" subject="person" revision={0} />);
   fireEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
-  await waitFor(() => expect(screen.getByRole("button", {name: "Edit completion checks"})).toHaveProperty("disabled", false));
+  fireEvent.click(await screen.findByText("Goal and checks"));
+  await waitFor(() => expect(screen.getByRole("button", {name: /^Edit completion check 1/})).toHaveProperty("disabled", false));
 }
 function edit(text: string) {
-  fireEvent.click(screen.getByRole("button", {name: "Edit completion checks"}));
+  fireEvent.click(screen.getByRole("button", {name: /^Edit completion check 1/}));
   fireEvent.change(screen.getByRole("textbox", {name: "Check 1"}), {target: {value: text}});
 }
 
@@ -44,20 +45,22 @@ it("a stale statement edit reloads the task", async () => {
   await openTask();
   const before = calls.filter(call => call.method === "GET").length;
   edit(MINE);
-  fireEvent.click(screen.getByRole("button", {name: "Save checks"}));
+  fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 1"}), {key: "Enter"});
   expect(await screen.findByText(/The task changed while you were editing its checks/)).toBeTruthy();
   const patches = calls.filter(call => call.method === "PATCH");
   expect(patches).toHaveLength(1);
   expect(patches[0]).toMatchObject({path: TASK_PATH, headers: expect.objectContaining({"If-Match": TAG})});
-  expect(patches[0]?.body).toEqual({questions: [{...detail().context.questions[0], question: {...detail().context.questions[0]?.question, instructions: MINE}}], expected_generation: 1});
+  expect(patches[0]?.body).toEqual({questions: [{id: "repair", question: MINE, criteria: detail().context.questions[0]?.question.criteria}], expected_generation: 1});
   await waitFor(() => expect(calls.filter(call => call.method === "GET" && call.path.includes("?limit=")).length).toBeGreaterThan(1));
   await waitFor(() => expect(calls.filter(call => call.method === "GET").length).toBeGreaterThanOrEqual(before + 2));
   expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
+  fireEvent.blur(screen.getByRole("textbox"));
+  expect(calls.filter(call => call.method === "PATCH")).toHaveLength(1);
   patch = () => Response.json(detail(), {headers: {etag: TAG}});
-  await waitFor(() => expect(screen.getByRole("button", {name: "Save checks"})).toHaveProperty("disabled", false));
-  fireEvent.click(screen.getByRole("button", {name: "Save checks"}));
+  await waitFor(() => expect(screen.getByRole("textbox", {name: "Check 1"})).toBeTruthy());
+  fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 1"}), {key: "Enter"});
   await waitFor(() => expect(calls.filter(call => call.method === "PATCH")).toHaveLength(2));
-  await waitFor(() => expect(screen.queryByRole("form", {name: "Edit completion checks"})).toBeNull());
+  await waitFor(() => expect(screen.queryByRole("textbox", {name: "Check 1"})).toBeNull());
   expect(calls.filter(call => call.method === "PATCH").map(call => (call.body as {expected_generation: number}).expected_generation)).toEqual([1, 2]);
 });
 
@@ -84,40 +87,71 @@ describe("a task's completion statements", () => {
     {name: "archived", over: {readOnly: true}},
   ])("offers no edit on a $name task", ({over}) => {
     statements(over);
-    expect(screen.queryByRole("button", {name: "Edit completion checks"})).toBeNull();
+    expect(screen.queryByRole("button", {name: /^Edit completion check 1/})).toBeNull();
   });
 
   it("waits for a confirmed read before editing, and saves no blank statement", () => {
     const {view} = statements({enabled: false});
-    expect(screen.getByRole("button", {name: "Edit completion checks"})).toHaveProperty("disabled", true);
+    expect(screen.getByRole("button", {name: /^Edit completion check 1/})).toHaveProperty("disabled", true);
     view.rerender(<DurableTaskStatements workspaceId="workspace" fleetId="fleet" detail={ready} enabled readOnly={false} onChanged={vi.fn()} />);
     edit("   ");
     expect(document.activeElement).toBe(screen.getByRole("textbox", {name: "Check 1"}));
-    expect(screen.getByRole("button", {name: "Save checks"})).toHaveProperty("disabled", true);
-    fireEvent.click(screen.getByRole("button", {name: "Discard edits"}));
-    expect(screen.queryByRole("form", {name: "Edit completion checks"})).toBeNull();
-    expect(document.activeElement).toBe(screen.getByRole("button", {name: "Edit completion checks"}));
+    expect(screen.queryByRole("button", {name: /Save checks|Discard edits/})).toBeNull();
+    fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 1"}), {key: "Escape"});
+    expect(screen.queryByRole("textbox", {name: "Check 1"})).toBeNull();
+    expect(document.activeElement).toBe(screen.getByRole("button", {name: /^Edit completion check 1/}));
     expect(calls).toEqual([]);
+  });
+
+  it("supports F2, multiline input and leaving an unchanged or empty check", () => {
+    statements();
+    const button = screen.getByRole("button", {name: /^Edit completion check 1/});
+    fireEvent.keyDown(button, {key: "Space"});
+    expect(screen.queryByRole("textbox")).toBeNull();
+    fireEvent.keyDown(button, {key: "F2"});
+    const field = screen.getByRole("textbox");
+    fireEvent.keyDown(field, {key: "Enter", shiftKey: true});
+    fireEvent.keyDown(field, {key: "Enter", isComposing: true});
+    fireEvent.keyDown(field, {key: "Enter", keyCode: 229});
+    expect(screen.getByRole("textbox")).toBe(field);
+    fireEvent.blur(field);
+    edit("  ");
+    fireEvent.keyDown(screen.getByRole("textbox"), {key: "Enter"});
+    expect(screen.queryByRole("textbox")).toBeNull();
+    expect(calls).toHaveLength(0);
+  });
+
+  it("preserves a draft while the task detail is refreshing", () => {
+    const {view} = statements();
+    edit(MINE);
+    view.rerender(<DurableTaskStatements workspaceId="workspace" fleetId="fleet" detail={ready}
+      enabled={false} readOnly={false} onChanged={vi.fn()} />);
+    fireEvent.blur(screen.getByRole("textbox"));
+    expect(screen.getByRole<HTMLTextAreaElement>("textbox").value).toBe(MINE);
+    expect(calls).toHaveLength(0);
   });
 
   it("rewords only the statement a person edited", async () => {
     const [first] = ready.context.questions;
     if (!first) throw new Error("the fixture task carries a statement");
-    const second = {...first, name: "green", question: {...first.question, instructions: "Are PR 88's checks green?"}};
+    const second = {...first, name: "goal.green", question: {...first.question, instructions: "Are PR 88's checks green?"}};
     const {onChanged} = statements({detail: {...ready, context: {...ready.context, questions: [first, second]}}});
-    fireEvent.click(screen.getByRole("button", {name: "Edit completion checks"}));
+    fireEvent.click(screen.getByRole("button", {name: /^Edit completion check 2/}));
     fireEvent.change(screen.getByRole("textbox", {name: "Check 2"}), {target: {value: MINE}});
-    fireEvent.click(screen.getByRole("button", {name: "Save checks"}));
+    fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 2"}), {key: "Enter"});
     await waitFor(() => expect(onChanged).toHaveBeenCalledOnce());
-    expect(document.activeElement).toBe(screen.getByRole("button", {name: "Edit completion checks"}));
-    expect(calls.find(call => call.method === "PATCH")?.body).toEqual({questions: [first, {...second, question: {...second.question, instructions: MINE}}], expected_generation: 1});
+    expect(document.activeElement).toBe(screen.getByRole("button", {name: /^Edit completion check 2/}));
+    expect(calls.find(call => call.method === "PATCH")?.body).toEqual({questions: [
+      {id: "repair", question: first.question.instructions, criteria: first.question.criteria},
+      {id: "green", question: MINE, criteria: second.question.criteria},
+    ], expected_generation: 1});
   });
 
   it("keeps the words when a confirmation cannot be read", async () => {
     patch = () => Response.json({wrong: true}, {headers: {etag: TAG}});
     statements();
     edit(MINE);
-    fireEvent.click(screen.getByRole("button", {name: "Save checks"}));
+    fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 1"}), {key: "Enter"});
     expect(await screen.findByText("Couldn’t confirm that the checks were saved. Your edits are still here.")).toBeTruthy();
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
   });
@@ -130,7 +164,7 @@ describe("a task's completion statements", () => {
     patch = () => new Response(null, {status});
     const {onChanged} = statements();
     edit(MINE);
-    fireEvent.click(screen.getByRole("button", {name: "Save checks"}));
+    fireEvent.keyDown(screen.getByRole("textbox", {name: "Check 1"}), {key: "Enter"});
     expect(await screen.findByText(new RegExp(sentence.slice(0, 30)))).toBeTruthy();
     expect(screen.getByRole<HTMLTextAreaElement>("textbox", {name: "Check 1"}).value).toBe(MINE);
     expect(onChanged).not.toHaveBeenCalled();
@@ -141,9 +175,9 @@ describe("a task's completion statements", () => {
     patch = () => held.promise;
     const {onChanged, view} = statements();
     edit(MINE);
-    const form = screen.getByRole("form", {name: "Edit completion checks"});
-    fireEvent.submit(form); fireEvent.submit(form);
-    expect(await within(form).findByText("Saving checks…")).toBeTruthy();
+    const field = screen.getByRole("textbox", {name: "Check 1"});
+    fireEvent.keyDown(field, {key: "Enter"}); fireEvent.blur(field); fireEvent.keyDown(field, {key: "Escape"});
+    expect(await screen.findByText("Saving checks…")).toBeTruthy();
     expect(calls.filter(call => call.method === "PATCH")).toHaveLength(1);
     view.unmount();
     await act(async () => held.resolve(Response.json(detail(), {headers: {etag: TAG}})));

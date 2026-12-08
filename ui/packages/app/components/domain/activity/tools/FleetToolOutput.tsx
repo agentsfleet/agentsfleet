@@ -16,6 +16,7 @@ import { fullDiff } from "./copy/tool-call-copy";
 import { outputLines } from "./presentation/tool-call-text";
 import { FleetOutputLine, type NumberedRow } from "./FleetOutputLine";
 import { FleetVirtualOutput } from "../messages/FleetVirtualOutput";
+import { subagentOutput } from "./SubagentOutput";
 
 // "Show all": one call read in full, its output with line numbers, its edit as
 // a whole diff, and its arguments. When the runner kept no full output, the
@@ -77,10 +78,14 @@ function FullCall({ call, name, embedded }: { call: ToolCallFull; name: string; 
   const diff = useMemo(() => fullDiff(name, call.args), [name, call.args]);
   const changed = call.changes.length === 0 ? null : <ChangedFiles changes={call.changes} />;
   const rows = useMemo(() => outputLines(call.output).map((text, index) => ({ number: index + 1, text })), [call.output]);
+  const report = call.outputTruncated ? null : subagentOutput(name, call.output, call.args);
   return (
     <>
       {diff === null ? changed : <div className="font-mono text-label leading-mono"><DiffRows rows={diff} changes={call.changes} /></div>}
-      <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />
+      {report ? <>
+        <div className="space-y-xs text-body-sm">{report}</div>
+        <FleetPayloadDisclosure json={call.output} label="Recorded output" />
+      </> : <NumberedOutput rows={rows} copyValue={call.output} embedded={embedded} />}
       {call.outputTruncated ? <p className={NOTE_CLASS}>{OUTPUT_CUT_NOTE}</p> : null}
       {call.argsTruncated ? <p className={NOTE_CLASS}>{ARGS_NOT_KEPT_NOTE}</p> : null}
       {call.args === undefined ? null : <FleetPayloadDisclosure json={JSON.stringify(call.args)} />}

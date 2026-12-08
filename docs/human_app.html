@@ -82,6 +82,8 @@ select:where(:not(.fleet-model-choice)){appearance:none;padding-right:40px!impor
 .team-scope>div{flex:1}.team-scope strong{font-size:14px;font-weight:700}.team-scope p{margin:4px 0 0;color:var(--secondary);font-size:14px;line-height:1.6}.team-scope .label-chip{font-size:12px}
 .team-toolbar{display:flex;gap:16px;align-items:center;justify-content:space-between}.team-toolbar>.subtle{font-size:12px}.team-toolbar .search{margin:0;width:340px;max-width:100%;background:var(--panel)}.team-toolbar input{min-height:44px;font-size:14px}
 .team-page .section-title{margin:24px 0 var(--s2)}
+.team-row.team-incoming { grid-template-columns: 36px minmax(0,1fr) auto; }
+@media (max-width: 680px) { .team-row.team-incoming { grid-template-columns: minmax(0,1fr) auto; } }
 .section-title .count-heading{display:flex;align-items:center;gap:var(--s2)}
 .section-count{display:inline-flex;align-items:center;justify-content:center;flex:none;min-width:24px;margin:0;padding:var(--s1) var(--s2);line-height:16px;font-variant-numeric:tabular-nums}
 .team-row{display:grid;grid-template-columns:36px minmax(0,1fr) 76px 148px 36px;align-items:center;gap:16px;padding:18px 20px;border-bottom:1px solid var(--line);font-size:14px}.team-row:last-child{border-bottom:0}
@@ -204,6 +206,13 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .fleet-toggle[aria-expanded=false] .fleet-list-caret{rotate:-90deg}
 .fleet-history .fleet-row{display:flex;align-items:center;gap:var(--s2);min-height:36px;width:100%;text-align:left;padding:var(--s1) var(--rail-row-inset);border-radius:var(--radius);font-size:var(--fs-control);line-height:var(--lh-control);font-weight:600}
 .fleet-history .fleet-row[aria-current=page]{background:var(--raised)}
+.fleet-history .fleet-row[data-current-fleet] { background: var(--raised); }
+.fleet-destinations { display: grid; margin: var(--s1) 0 var(--s2) var(--s3); border-inline-start: 1px solid var(--line); padding-inline-start: var(--s1); }
+.fleet-destinations a { display: flex; align-items: center; gap: var(--s2); min-height: 32px; padding: var(--s1) var(--s2); border-radius: var(--radius-sm); color: var(--muted); font-size: var(--fs-control); line-height: var(--lh-control); text-decoration: none; }
+.fleet-destinations a:is(:hover,:focus-visible) { background: var(--panel); color: var(--text); }
+.fleet-destinations a[aria-current=page] { color: var(--accent); background: color-mix(in oklab,var(--accent) 8%,transparent); }
+.fleet-destinations i { width: 15px; height: 15px; flex: none; }
+@media (max-width:680px), (pointer:coarse) { .fleet-destinations a { min-height: 44px; } }
 .composer{position:relative;container:composer / inline-size}.address-options{position:absolute;bottom:100%;left:0;right:0;z-index:3;max-height:32vh;overflow:auto;padding:var(--s2);background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}.address-options button{display:block;width:100%;min-height:40px;padding:var(--s2);text-align:left}
 @media(max-width:680px){.expanded .fleet-history{position:fixed;z-index:20;top:100px;left:var(--rail);width:min(250px,calc(100vw - var(--rail) - 8px));max-height:60vh;background:var(--panel);border:1px solid var(--line);border-radius:var(--radius)}}
 .fleet-history .fleet-row>.overflow-label{flex:1;min-width:0}
@@ -311,6 +320,30 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   line-height: var(--lh-control);
 }
 .app-loading-mark { display: block; width: 60px; height: 60px; color: var(--accent); }
+.app-loading-tiles {
+  display: grid;
+  grid-template-columns: repeat(5, 7px);
+  grid-auto-rows: 7px;
+  align-content: center;
+  justify-content: center;
+  gap: 3px;
+  width: 60px;
+  height: 60px;
+}
+.app-loading-tile {
+  border-radius: 2px;
+  background: var(--tile-color);
+  opacity: var(--tile-rest);
+}
+.app-loading-braille {
+  display: grid;
+  place-items: center;
+  width: 60px;
+  height: 60px;
+  color: var(--accent);
+  font: 44px/1 ui-monospace, monospace;
+}
+.app-loading-braille::before { content: "⠃"; }
 .app-loading-stroke {
   stroke: currentColor;
   stroke-width: 1.4;
@@ -330,9 +363,17 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
     49%, 73% { transform: translate(var(--ray-x), var(--ray-y)) rotate(var(--ray-angle)); }
   }
   .app-loading-stroke { animation: app-loading-form 2.4s cubic-bezier(.45, 0, .22, 1) var(--delay) infinite backwards; }
+  @keyframes app-loading-scan {
+    0%, 44%, 100% { opacity: var(--tile-rest); transform: translateY(0); }
+    16% { opacity: 1; transform: translateY(-2px); }
+  }
+  .app-loading-tile { animation: app-loading-scan 1.65s ease-in-out var(--tile-delay) infinite; }
+  .app-loading-braille::before { animation: terminal-dots 880ms steps(1, end) infinite; }
 }
 @media (forced-colors: active) {
-  .app-loading-mark { color: CanvasText; }
+  .app-loading-mark, .app-loading-braille { color: CanvasText; }
+  .app-loading-tile { forced-color-adjust: none; background: CanvasText; animation: none; }
+  .app-loading-braille::before { animation: none; }
 }
 .auth-loading-preview { display: flex; min-height: 100%; flex-direction: column; background: var(--surface); }
 .auth-loading-brand { display: flex; align-items: center; gap: 4px; padding: 12px 32px; font-weight: 500; }
@@ -543,7 +584,6 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 @media (min-width: 681px) and (max-width: 800px) {
   .workspace { grid-template-columns: minmax(0, 1fr) 248px; }
 }
-.workspace > .summary > h2,
 .workspace .summary-label {
   color: var(--muted);
   font-size: 0.8125rem;
@@ -551,6 +591,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
   font-weight: 600;
 }
 .workspace .summary-section { border-color: var(--soft-line); }
+.workspace .summary > .summary-section:first-child { border-block-start: 0; padding-block-start: 0; }
 .workspace .summary-section > p { margin: 0; }
 .workspace .access-details > div { display: grid; grid-template-columns: 5.5em minmax(0, 1fr); gap: var(--s2); }
 .workspace .access-details dd { overflow-wrap: anywhere; }
@@ -580,22 +621,35 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary .summary-detail > :not(:first-child) { margin-block-start: var(--s2); }
 .summary .summary-detail :is(ul, dl) { margin-block: var(--s2); }
 .summary-task { min-width: 0; }
-.summary-task-details { padding-block: var(--s2) var(--s3); }
+.summary-task > summary > .task-title { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.summary-task[open] > summary > .task-title { white-space: normal; overflow-wrap: anywhere; }
+.summary-task-details { padding: 0 0 var(--s3) calc(16px + var(--s2)); }
 .summary-task .task-next { color: var(--secondary); }
 @media (max-width: 680px), (pointer: coarse) {
   .summary .summary-row { min-height: 44px; }
 }
+.task-disclosure > summary { display: flex; align-items: center; justify-content: space-between; gap: var(--s2); min-height: 36px; cursor: pointer; list-style: none; }
+.task-disclosure > summary::-webkit-details-marker { display: none; }
+.task-disclosure > summary > i { flex: none; color: var(--muted); }
+.task-disclosure[open] > summary > i { transform: rotate(180deg); }
 .task-detail-sections { display: grid; gap: var(--s3); }
-.task-facts { display: grid; gap: var(--s1); margin: var(--s2) 0 0; color: var(--secondary); font-size: 0.8125rem; line-height: 1.25rem; }
+.task-facts { display: grid; gap: var(--s1); margin: var(--s2) 0 0; color: var(--secondary); font-size: var(--fs-meta); line-height: var(--lh-meta); }
 .task-facts div { display: flex; gap: var(--s2); }
 .task-facts dt { font-weight: 600; flex-shrink: 0; }
 .task-facts dd { margin: 0; }
+.task-facts.compact { display: flex; flex-wrap: wrap; column-gap: var(--s3); margin-top: var(--s1); }
 .task-detail-section h4 { margin: 0 0 var(--s1); color: var(--muted); font-size: 0.8125rem; line-height: 1.25rem; font-weight: 600; }
-.summary-task-details p { margin: 0; color: var(--text); font-size: 0.875rem; line-height: 1.3125rem; }
+.summary-task-details p { margin: 0; color: var(--text); font-size: 0.875rem; line-height: 1.3125rem; overflow-wrap: anywhere; }
 .summary-task-details .text-button { margin-top: var(--s1); min-height: 36px; }
-#completion-text { display: block; width: 100%; margin-top: var(--s2); resize: vertical; }
+.summary-task-details .check-feedback { margin-top: var(--s2); color: var(--success); }
+.summary-task-details .check-feedback[role="alert"] { color: var(--error); }
+.completion-question { color: var(--text); font: inherit; font-size: 0.875rem; line-height: 1.3125rem; overflow-wrap: anywhere; white-space: pre-wrap; }
+button.completion-question { display: block; width: 100%; padding: 0; border: 0; background: transparent; cursor: text; text-align: start; }
+button.completion-question:hover { text-decoration: underline; }
+#completion-text { display: block; field-sizing: content; width: 100%; max-height: 12rem; padding: 0; border: 0; border-bottom: 1px solid var(--accent); border-radius: 0; background: transparent; caret-color: var(--accent); resize: none; }
 @media (max-width: 680px), (pointer: coarse) {
-  .connection-flap .text-button, .summary-task-details .text-button { min-height: 44px; }
+  .connection-flap .text-button, .summary-task-details .text-button, .task-disclosure > summary { min-height: 44px; }
+  button.completion-question { min-height: 44px; }
 }
 .empty-content { position: relative; }
 .saved-key-progress { display: flex; align-items: center; gap: var(--s2); color: var(--secondary); margin: 0; }
@@ -606,24 +660,47 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .sign-in-card p strong { color: var(--text); }
 .sign-in-code { display: block; margin: var(--s5) 0; font: 400 clamp(1.25rem, 15cqi, 1.875rem)/1.2 "Commit Mono",ui-monospace,monospace; letter-spacing: .1em; text-align: center; white-space: nowrap; color: var(--text); }
 .sign-in-actions { display: flex; flex-wrap: wrap; gap: var(--s2); }
-.orbit-preview { margin-top: var(--s4); }
-.terminal-orbit { max-width: none; }
-.orbit-hud { display: flex; gap: var(--s4); align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--s3); }
-.orbit-hud h3 { margin: 0; color: var(--text); font: 700 22px/1.1 Manrope, sans-serif; }
-.orbit-hud dl { display: flex; flex-wrap: wrap; gap: var(--s3) var(--s5); margin: 0; }
+.orbit-preview { margin: var(--s4) auto 0; }
+.page.terminal-orbit { max-width: none; padding-block-start: var(--s5); }
+.terminal-orbit > .page-heading { display: none; }
+.orbit-hud { display: flex; gap: var(--s2) var(--s4); align-items: center; justify-content: space-between; flex-wrap: wrap; margin-bottom: var(--s3); }
+.orbit-hud h2 { margin: 0; color: var(--text); font: 700 22px/1.1 Manrope, sans-serif; }
+.orbit-hud dl { display: flex; flex-wrap: wrap; gap: var(--s3); margin: 0; }
 .orbit-hud dl > div { display: grid; gap: 2px; }
 .orbit-hud dt { font-size: 12px; color: var(--secondary); }
 .orbit-hud dd { margin: 0; font-weight: 700; font-size: 17px; line-height: 1.2; color: var(--text); font-variant-numeric: tabular-nums; }
-.orbit-preview canvas { display: block; width: 100%; aspect-ratio: 960 / 432; height: auto; border-radius: 4px; background: #0b1522; }
+.orbit-hud [data-points] { color: var(--accent); }
+.orbit-lives { display: flex; gap: 4px; align-items: center; }
+.orbit-lives i { width: 6px; height: 12px; border-radius: 2px; background: var(--accent); border: 1px solid var(--accent); }
+.orbit-lives i.spent { background: transparent; border-color: var(--muted); }
+.orbit-preview canvas { display: block; width: 100%; aspect-ratio: 20 / 9; height: auto; border-radius: 5px; background: #0b1522; }
 @media (min-width: 681px) {
-  .orbit-preview canvas { height: min(45cqi, max(130px, calc(100dvh - 20rem))); }
+  .orbit-preview { width: clamp(36rem, calc(222.22dvh - 42rem), 100%); max-width: 100%; }
 }
 .orbit-preview canvas:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 .orbit-hint { margin: var(--s3) 0 var(--s1); font-weight: 600; }
+.orbit-hint[data-tone=star] { color: var(--warning); }
+.orbit-hint[data-tone=return] { color: var(--accent); }
+.orbit-hint[data-tone=miss] { color: var(--error); }
 .orbit-toolbar { display: flex; align-items: center; gap: var(--s1); flex-wrap: wrap; }
 .orbit-toolbar button { min-height: 38px; display: inline-flex; align-items: center; gap: var(--s1); padding-inline: var(--s2); font: inherit; color: var(--secondary); }
 .orbit-toolbar kbd { border: 1px solid var(--line); border-radius: 4px; padding: 0 var(--s1); color: var(--text); font: inherit; }
 @media (pointer: coarse){ .orbit-toolbar button { min-height: 44px; min-width: 44px; } }
+.orbit-toolbar [data-game=serve]:enabled { color: var(--accent); background: color-mix(in oklab,var(--accent) 10%,transparent); }
+@media (max-width: 680px) {
+  .page.terminal-orbit { padding: var(--s2) var(--s1); }
+  .terminal-orbit .terminal-example-picker { flex-wrap: nowrap; gap: var(--s2); margin: 0 var(--s1) var(--s2); }
+  .terminal-orbit .terminal-example-picker select { min-width: 0; flex: 1; }
+  .page.terminal-orbit .terminal-output { padding: var(--s2) var(--s1); border-inline: 0; border-radius: 0; }
+  .orbit-preview { margin-top: var(--s2); }
+  .orbit-hud { gap: var(--s1); margin-bottom: var(--s2); }
+  .orbit-hud h2 { font-size: 18px; }
+  .orbit-hud dl { gap: var(--s2); }
+  .orbit-hud dd { font-size: 14px; }
+  .orbit-toolbar { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 2px; }
+  .orbit-toolbar button { justify-content: center; min-height: 44px; padding: 0 var(--s1); font-size: 13px; line-height: 1.35; }
+  .orbit-toolbar button:has(kbd[aria-hidden]) kbd { display: none; }
+}
 
 .terminal-preview .terminal-output { container-type: inline-size; padding: var(--s4); background: var(--canvas); border: 1px solid var(--line); border-radius: var(--radius); color: var(--text); font: 13px/1.7 "Commit Mono",ui-monospace,SFMono-Regular,Consolas,monospace; min-height: 8.5em; overflow-wrap: anywhere; }
 .terminal-output .terminal-meta { color: var(--secondary); }
@@ -656,6 +733,7 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-sample { margin: var(--s3) 0 0; white-space: pre-wrap; overflow-wrap: anywhere; font: inherit; }
 .terminal-output .terminal-failure { color: var(--error); }
 .terminal-output .terminal-success { color: var(--success); }
+.terminal-output .terminal-running { color: var(--accent); }
 .terminal-signoff { margin-top: var(--s6); }
 .terminal-signoff .section-title { align-items: flex-start; }
 .terminal-signoff code { overflow-wrap: anywhere; }
@@ -664,17 +742,18 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .terminal-signoff tbody th { width: 9rem; font-weight: 600; }
 .terminal-braille { display: none; }
 @media (prefers-reduced-motion: no-preference) {
-  .terminal-braille { display: inline-grid; width: 1em; height: 1em; flex: none; place-items: center; color: var(--accent); line-height: 1; }
-  .terminal-braille::before { content: "⣉"; animation: terminal-dots 1.2s steps(1, end) infinite; }
+  .terminal-braille { display: inline-grid; width: 1ch; flex: none; place-items: center; color: var(--accent); line-height: 1; }
+  .terminal-braille::before { content: "⠃"; animation: terminal-dots 880ms steps(1, end) infinite; }
 }
 @keyframes terminal-dots {
-  12.5% { content: "⢕"; }
-  25% { content: "⠶"; }
-  37.5% { content: "⠔"; }
-  50% { content: "⠒"; }
-  62.5% { content: "⠢"; }
-  75% { content: "⠤"; }
-  87.5% { content: "⡪"; }
+  0%, 100% { content: "⠃"; }
+  12.5% { content: "⠉"; }
+  25% { content: "⠘"; }
+  37.5% { content: "⠰"; }
+  50% { content: "⢠"; }
+  62.5% { content: "⣀"; }
+  75% { content: "⡄"; }
+  87.5% { content: "⠆"; }
 }
 @media (max-width: 680px) {
   .expanded .rail .credit-link { display: none; }
@@ -769,6 +848,17 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .tool-example-row[open] > summary > .tool-action { white-space: normal; overflow-wrap: anywhere; }
 .screenshot-preview { display: block; width: 100%; padding: 0; cursor: zoom-in; }
 .tool-example-row .browser-screenshot { display: block; width: 100%; height: auto; }
+.conversation :is(.tool-example-group, .tool-example-row) > summary { color: var(--activity-caption); }
+.conversation .tool-example-row > summary .tool-target { color: inherit; }
+.conversation .tool-example-row > summary .tool-action > span:first-child { flex: none; }
+.conversation :is(.tool-example-group, .tool-example-row) > summary:is(:hover, :focus-visible) { color: var(--secondary); }
+.conversation .tool-example-row[data-current] > summary { color: var(--text); }
+.conversation .tool-example-row[data-current] > summary > i:first-child { color: var(--info); }
+.journey-commands { margin: 0 0 var(--s2); }
+@media (prefers-reduced-motion: no-preference) {
+  .journey-commands .tool-example-row[data-state="Passed"] > summary { animation: settle-command .3s ease-out; }
+  @keyframes settle-command { from { color: var(--text); } to { color: var(--activity-caption); } }
+}
 @media (max-width: 680px) {
   .tool-example-row > summary { display: grid; grid-template-columns: 18px minmax(0,1fr) 16px; }
   .tool-example-row > summary > i:last-child { grid-column: 3; grid-row: 1; }
@@ -788,7 +878,82 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .tool-plan li { display: flex; gap: var(--s2); align-items: center; padding-block: var(--s1); }
 .tool-plan li small { margin-inline-start: auto; color: var(--muted); text-align: end; }
 .tool-plan li i { width: 16px; height: 16px; flex: none; }
-.tool-plan li i[data-icon="check-circle-fill"] { color: var(--success); }
+.tool-plan [data-step-state="completed"] i { color: var(--success); }
+.tool-plan [data-step-state="in_progress"] i { color: var(--info); }
+.tool-plan .plan-pending { width: 12px; height: 12px; margin-inline: 2px; border: 1px solid currentColor; border-radius: 50%; }
+.task-journey { position: relative; min-width: 0; border-bottom: 1px solid var(--soft-line); }
+.task-journey .summary-task > summary { min-height: 44px; color: var(--text); }
+.task-journey .summary-task > summary > i:first-child, .restore-summary-task > i:first-child { color: var(--info); }
+.summary .restore-summary-task > .task-title { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.task-journey #task-title { font-weight: 600; }
+.task-journey .summary-row > i { width: 16px; height: 16px; flex: none; }
+.task-journey #task-status { flex: none; font-size: var(--fs-meta); white-space: nowrap; }
+.task-journey [data-state="done"] > summary .row-state, .helper-done { color: var(--success); }
+.task-journey [data-state="running"] > summary .row-state, .helper-running { color: var(--info); }
+.task-journey [data-state="blocked"] > summary .row-state, .journey-question > .inline-chat-label { color: var(--warning); }
+.task-journey .summary-task-details { padding-inline-start: 0; }
+.task-journey .task-disclosure { border-top: 1px solid var(--soft-line); }
+.task-journey .task-disclosure > summary { justify-content: start; color: var(--secondary); }
+.task-disclosure > summary > .task-disclosure-label { flex: 1; min-width: 0; }
+.task-disclosure > summary > small { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.task-journey .task-detail-sections, .journey-plan .task-progress-body { padding: 0 0 var(--s3) calc(16px + var(--s2)); }
+.journey-plan .tool-plan li { white-space: pre-wrap; overflow-wrap: anywhere; }
+.helper-heading { display: flex; align-items: center; gap: var(--s2); color: var(--secondary); }
+.helper-heading > i { width: 16px; height: 16px; flex: none; color: var(--accent); }
+.helper-heading > strong { flex: 1; min-width: 0; }
+.helper-heading small { white-space: nowrap; }
+.helper-row .subagent-report { border-inline-start: 1px solid var(--line); padding-inline-start: var(--s2); white-space: pre-wrap; }
+.running-indicator { display: inline-flex; align-items: center; gap: var(--s1); }
+.running-indicator i { width: 14px; height: 14px; flex: none; color: var(--info); }
+@media (prefers-reduced-motion: no-preference) {
+  .running-indicator i { animation: activity-spin 1.2s linear infinite; }
+  @keyframes activity-spin { to { transform: rotate(1turn); } }
+}
+.task-journey:has(> .restore-task-actions) .summary-task > summary { padding-inline-end: 40px; }
+.task-journey:has(> .restore-task-actions[data-paused]) .summary-task > summary { padding-inline-end: 76px; }
+.restore-task-actions { display: flex; position: absolute; inset-block-start: 4px; inset-inline-end: var(--s2); }
+:is(.restore-task-action, .helper-stop) { width: 36px; min-height: 36px; border-radius: var(--radius-sm); color: var(--secondary); }
+:is(.restore-task-action, .helper-stop):hover { background: var(--raised); color: var(--text); }
+.compact-stop-glyph { display: block; width: 9px; height: 9px; border-radius: 2px; background: currentColor; }
+@media (hover: hover) and (pointer: fine) {
+  .helper-stop, .task-journey .restore-task-actions:not([data-paused]) .restore-task-action { opacity: 0; }
+  .helper-row:hover .helper-stop, .helper-stop:focus,
+  .task-journey:hover .restore-task-actions .restore-task-action,
+  .task-journey .restore-task-actions .restore-task-action:focus { opacity: 1; }
+}
+.journey-question { padding-inline-start: var(--s3); border-inline-start: 2px solid var(--warning); }
+.journey-question .inline-chat-label { font-weight: 600; }
+.journey-receipt { color: var(--secondary); font-size: var(--fs-control); }
+.recorded-run .assistant-turn p, .recorded-run .user-bubble p { white-space: pre-wrap; overflow-wrap: anywhere; }
+.recorded-run .tool-example-group { margin-block-start: var(--s2); }
+.recorded-run .recorded-footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s2); border-top: 1px solid var(--soft-line); color: var(--muted); }
+.recorded-run .recorded-footer a { display: inline-flex; align-items: center; gap: var(--s1); }
+.recorded-run .recorded-footer i { width: 16px; height: 16px; }
+.recorded-run .summary-row .recorded-task-status { color: var(--warning); }
+.recorded-run .summary-row > i[data-icon="stack"] { color: var(--info); }
+.recorded-run .summary-detail p { margin-bottom: var(--s2); }
+.conversation .chat-disclosure { display: flex; align-items: center; gap: var(--s2); min-height: 36px; color: var(--activity-caption); list-style: none; cursor: pointer; }
+.chat-disclosure::-webkit-details-marker { display: none; }
+.chat-disclosure > span { flex: 1; min-width: 0; }
+.chat-disclosure > i { width: 16px; height: 16px; flex: none; }
+details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
+.conversation .chat-disclosure:is(:hover, :focus-visible) { color: var(--secondary); }
+.composer-wrap:has(#restore-jump) { position: relative; }
+.restore-jump { position: absolute; inset-block-start: 0; inset-inline-start: 50%; transform: translate(-50%, -100%); z-index: 2; min-width: 36px; min-height: 36px; border: 1px solid var(--soft-line); border-radius: 50%; background: var(--panel); color: var(--secondary); }
+.restore-jump i { transform: rotate(180deg); }
+@media (max-width: 680px) {
+  .composer-wrap:has(#restore-jump) { position: sticky; inset-block-end: 0; z-index: 3; background: var(--surface); }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  .conversation .chat-disclosure, .restore-jump { min-height: 44px; }
+  .restore-jump { min-width: 44px; }
+}
+@media (max-width: 680px), (pointer: coarse) {
+  :is(.restore-task-action, .helper-stop) { width: 44px; min-height: 44px; }
+  .task-journey:has(> .restore-task-actions) .summary-task > summary { padding-inline-end: 44px; }
+  .task-journey:has(> .restore-task-actions[data-paused]) .summary-task > summary { padding-inline-end: 88px; }
+  .restore-task-actions { inset-block-start: 0; }
+}
 .chat-log header .icon-button { margin-inline-start: auto; }
 .chat-log .log-note { margin: 0; padding: var(--s2) var(--s3); color: var(--muted); }
 .tool-example-row[data-state="Failed"] .chat-log footer { color: var(--error); }
@@ -799,20 +964,29 @@ button{font-weight:500}h1,h2,h3{font-weight:650}strong{font-weight:600}
 .summary-scope { color: var(--muted); font-size: var(--fs-meta); font-weight: 400; }
 .summary .summary-empty { color: var(--muted); }
 .changed-files { min-width: 0; }
-.changed-files summary { cursor: pointer; list-style: none; }
-.changed-files summary::-webkit-details-marker { display: none; }
-.changed-files[open] > summary > i:last-child { transform: rotate(180deg); }
 .changed-files .work-flap { display: flex; width: fit-content; max-width: 100%; margin-inline: auto; cursor: default; }
 .composer-wrap > .changed-files { padding-block-end: var(--s2); }
 .changed-file-list { margin: 0; padding: 0; list-style: none; }
-details > .changed-file-list { max-height: 16rem; overflow-y: auto; border-radius: var(--radius-sm); }
-.changed-file { display: flex; gap: var(--s2); align-items: center; padding-block: var(--s1); font-size: var(--fs-control); }
+.changed-file { display: flex; gap: var(--s2); align-items: baseline; padding-block: var(--s1); font-size: var(--fs-control); }
 .changed-file + .changed-file { border-top: 1px solid var(--soft-line); }
-.changed-file .overflow-label { flex: 1; font-family: ui-monospace, monospace; }
-.changed-file-list:focus-visible .overflow-label > span { width: 100%; white-space: normal; overflow-wrap: anywhere; transform: none; transition: none; }
-.changed-file i { width: 16px; height: 16px; flex: none; color: var(--secondary); }
-.tool-reference { margin-block: var(--s6); border-top: 1px solid var(--line); padding-block: var(--s3); }
-.tool-reference > summary { color: var(--secondary); cursor: pointer; }
+.changed-file .file-path { flex: 1; min-width: 0; font-family: ui-monospace, monospace; overflow-wrap: anywhere; }
+.changed-file .diff-stat { flex: none; white-space: nowrap; }
+.all-changed-files .diff-stat, .large-file-example .diff-stat { color: var(--success); }
+.all-changed-files .diff-stat b, .large-file-example .diff-stat b { color: var(--error); font-weight: 500; }
+.changed-file i { width: 16px; height: 16px; flex: none; align-self: flex-start; margin-block-start: 2px; color: var(--secondary); }
+.file-group-heading { display: flex; align-items: center; gap: var(--s2); margin: var(--s2) 0 var(--s1); color: var(--secondary); font-size: var(--fs-meta); overflow-wrap: anywhere; }
+.file-group-heading .diff-stat { margin-inline-start: auto; white-space: nowrap; }
+.file-list-action { display: inline-flex; align-items: center; min-height: 36px; padding-inline: 0; color: var(--accent); }
+.large-file-example { margin-block: var(--s3); padding-inline-start: var(--s3); border-inline-start: 1px solid var(--soft-line); }
+.large-file-example h3 { margin: 0; font-size: var(--fs-control); }
+.large-file-example > p { margin: var(--s1) 0 var(--s2); }
+#modal:has(.all-changed-files) { width: min(720px,calc(100% - 24px)); padding: 0; overflow: hidden; }
+#modal:has(.all-changed-files) .modal-heading { margin: 0; padding: var(--s3) var(--s4); border-bottom: 1px solid var(--soft-line); }
+.all-changed-files { max-height: min(65dvh,38rem); overflow-y: auto; overscroll-behavior: contain; padding: var(--s2) var(--s4) var(--s4); }
+@media (min-width:681px) { .file-list-action.phone-only { display: none; } }
+@media (max-width:680px) { .file-preview-wide { display: none; } }
+@media (max-width:680px), (pointer:coarse) { .file-list-action { min-height: 44px; } }
+.tool-reference { margin-block: var(--s4); border-top: 1px solid var(--soft-line); }
 .tool-example-row .tool-target { color: inherit; }
 .tool-example-group > summary > .overflow-label { flex: 1; }
 .conversation .tool-example-row > summary > i:first-child,
@@ -839,13 +1013,13 @@ details > .changed-file-list { max-height: 16rem; overflow-y: auto; border-radiu
 @media (pointer: coarse) {
   .terminal-example-picker select { min-height: 44px; }
   .compact-summary .summary-row > :is(.text-button, .icon-button) { min-width: 44px; min-height: 44px; }
-  .changed-files > summary, .tool-reference > summary { min-height: 44px; }
+  .tool-reference > summary { min-height: 44px; }
 }
 </style>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<div class="review-bar" aria-label="Prototype controls"><span><strong>Visual review</strong><span class="review-caption">Sample data</span><label class="loading-review-picker" id="app-loading-review-picker" hidden>View<select aria-label="App loading preview"><option value="app-loading">Dashboard</option><option value="app-loading-full">Full screen</option><option value="fleet-chat-loading">Fleet conversation</option><option value="sign-in-loading">Sign in</option><option value="sign-up-loading">Sign up</option></select></label></span><div class="review-links"><button data-view="app-loading">App loading</button><button data-view="empty">New fleet</button><button data-view="conversation">Conversation</button><button data-view="terminal">Terminal</button><button data-view="usage">Usage</button><button data-view="models">Models</button><button data-view="secrets">Secrets</button><button data-view="team">Team</button><button data-view="security">Security</button><button data-view="cli-sign-in">CLI sign-in</button><button data-view="review">Sign-off</button><button class="icon-button" id="theme-toggle" aria-label="Switch color theme" title="Switch color theme"><i data-icon="sun"></i></button></div></div>
+<div class="review-bar" aria-label="Prototype controls"><span><strong>Visual review</strong><span class="review-caption">Sample data</span><label class="loading-review-picker" id="app-loading-review-picker" hidden>View<select aria-label="App loading preview"><option value="app-loading">Dashboard</option><option value="app-loading-full">Full screen · Signal tiles (approved)</option><option value="app-loading-brand">Full screen · brand mark</option><option value="app-loading-braille">Full screen · Braille</option><option value="fleet-chat-loading">Fleet conversation</option><option value="sign-in-loading">Sign in</option><option value="sign-up-loading">Sign up</option></select></label></span><div class="review-links"><button data-view="app-loading">App loading</button><button data-view="empty">New fleet</button><button data-view="conversation">Conversation</button><button data-view="terminal">Terminal</button><button data-view="usage">Usage</button><button data-view="models">Models</button><button data-view="secrets">Secrets</button><button data-view="team">Team</button><button data-view="security">Security</button><button data-view="cli-sign-in">CLI sign-in</button><button data-view="review">Sign-off</button><button class="icon-button" id="theme-toggle" aria-label="Switch color theme" title="Switch color theme"><i data-icon="sun"></i></button></div></div>
 <div class="app">
   <nav class="rail" aria-label="Main navigation">
     <button class="brand" data-view="empty" aria-label="agentsfleet home"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" width="24" height="24" alt=""><span class="nav-label">agentsfleet</span></button>
@@ -888,7 +1062,7 @@ details > .changed-file-list { max-height: 16rem; overflow-y: auto; border-radiu
 </div>
 <div id="action-announcement" class="sr-only" role="status" aria-live="polite" aria-atomic="true"></div>
 <div id="action-notice" class="action-notice" hidden><i id="action-notice-icon" data-icon="archive"></i><span id="action-notice-text"></span><button class="text-button" id="view-archived">View history</button><button class="icon-button" id="dismiss-notice" aria-label="Dismiss notification"><i data-icon="x"></i></button></div>
-<dialog id="modal" aria-labelledby="modal-title"><div class="modal-heading"><h2 id="modal-title">Details</h2><button class="icon-button" id="close-modal" aria-label="Close dialog"><i data-icon="x"></i></button></div><div id="modal-content"></div></dialog>
+<dialog id="modal" aria-labelledby="modal-title"><div class="modal-heading"><h2 id="modal-title"></h2><button class="icon-button" id="close-modal" aria-label="Close dialog"><i data-icon="x"></i></button></div><div id="modal-content"></div></dialog>
 <dialog id="forget-memory-dialog" aria-labelledby="forget-memory-title" aria-describedby="forget-memory-description forget-memory-text">
   <div class="modal-heading"><h2 id="forget-memory-title">Forget this memory?</h2></div>
   <p class="subtle" id="forget-memory-description">The fleet will stop using this memory in future work.</p>
@@ -1126,8 +1300,10 @@ const teamPreview = {
     { id: 'leon', email: 'leon.park@example.com', status: 'sent', expires: '18 Nov 2026' },
     { id: 'sofia', email: 'sofia.chen@example.com', status: 'failed', expires: '18 Nov 2026' },
   ],
-  search: '', notice: '', sequence: 1,
+  received: {id: 'linkwarden-review', account: 'Indy’s account', email: 'kishore@example.com', state: 'pending'},
+  search: '', notice: '', acceptance: '', sequence: 1,
 };
+const teamInviteView = `team?invite=${teamPreview.received.id}`;
 
 function teamView() {
   return `<div class="page team-page">
@@ -1141,15 +1317,37 @@ function teamView() {
   </div>`;
 }
 
+function teamReceivedInviteRow() {
+  const {account, email, state} = teamPreview.received;
+  const accepting = state === 'accepting';
+  return `<div class="team-row team-incoming">
+    <span class="team-avatar invite-avatar" aria-hidden="true">${icon('envelope-simple')}</span>
+    <div class="team-person"><strong>${esc(account)}</strong><span>Invited ${esc(email)} to join as a member.</span></div>
+    <button class="primary" id="team-accept-invite" type="button" data-team-action="accept-received"${accepting ? ' disabled aria-busy="true"' : ''}>${accepting ? 'Accepting…' : 'Accept'}</button>
+  </div>`;
+}
+
+function refreshTeamLists() {
+  const lists = document.querySelector('#team-lists');
+  if (!lists) return;
+  lists.innerHTML = teamLists();
+  icons();
+}
+
 function teamLists() {
   const query=teamPreview.search.trim().toLowerCase();
   const members=teamPreview.members.filter(m=>(m.name+' '+m.email).toLowerCase().includes(query));
   const invites=teamPreview.invites.filter(i=>i.email.toLowerCase().includes(query));
+  const received=teamPreview.received;
+  const pending=received.state!=='accepted';
+  const receivedVisible=pending&&(received.account+' '+received.email).toLowerCase().includes(query);
   return `<section aria-labelledby="members-title"><div class="section-title"><h3 id="members-title" class="count-heading">Members <span class="label-chip section-count">${teamPreview.members.length}</span></h3></div><div class="panel team-list">
     ${members.length?members.map(m=>`<div class="team-row"><span class="team-avatar" aria-hidden="true">${esc(m.name.split(' ').map(n=>n[0]).join(''))}</span><div class="team-person"><strong>${esc(m.name)}${m.id==='owner'?'<span class="team-you">You</span>':''}</strong><span>${esc(m.email)}</span></div><span class="team-role">${m.role}</span><span class="team-date">${m.joined}</span>${m.role==='Owner'?'<span class="team-action-spacer" aria-hidden="true"></span>':`<button class="icon-button" data-team-action="member" data-team-id="${m.id}" aria-label="Manage ${esc(m.name)}" title="Manage member">${icon('dots-three')}</button>`}</div>`).join(''):'<p class="team-empty">No members match your search.</p>'}
     </div></section>
-    <section aria-labelledby="invitations-title"><div class="section-title"><h3 id="invitations-title" class="count-heading">Pending invitations <span class="label-chip section-count">${teamPreview.invites.length}</span></h3></div><div class="panel team-list">
-    ${invites.length?invites.map(i=>`<div class="team-row invite-row"><span class="team-avatar invite-avatar" aria-hidden="true">${icon('envelope-simple')}</span><div class="team-person"><strong>${esc(i.email)}</strong><span class="${i.status==='failed'?'team-warning':''}">${i.status==='failed'?'Invite exists · Email not sent':i.status==='unconfigured'?'Invite exists · Email unavailable':'Awaiting acceptance · Email sent'}</span></div><span class="team-role">Member</span><span class="team-date">Expires ${i.expires}</span><button class="icon-button" data-team-action="invitation" data-team-id="${i.id}" aria-label="Manage invite for ${esc(i.email)}" title="Manage invitation">${icon('dots-three')}</button></div>`).join(''):`<p class="team-empty">${query?'No invitations match your search.':'No pending invitations.'}</p>`}
+    <section aria-label="Pending invitations"><div class="section-title"><h3 id="invitations-title" class="count-heading" tabindex="-1">Pending invitations <span class="label-chip section-count">${teamPreview.invites.length+Number(pending)}</span></h3></div>
+    ${teamPreview.acceptance?`<p class="team-notice" id="team-invite-accepted" role="status" tabindex="-1">${esc(teamPreview.acceptance)}</p>`:''}<div class="panel team-list">
+    ${receivedVisible?teamReceivedInviteRow():''}
+    ${invites.length?invites.map(i=>`<div class="team-row invite-row"><span class="team-avatar invite-avatar" aria-hidden="true">${icon('envelope-simple')}</span><div class="team-person"><strong>${esc(i.email)}</strong><span class="${i.status==='failed'?'team-warning':''}">${i.status==='failed'?'Invite exists · Email not sent':i.status==='unconfigured'?'Invite exists · Email unavailable':'Awaiting acceptance · Email sent'}</span></div><span class="team-role">Member</span><span class="team-date">Expires ${i.expires}</span><button class="icon-button" data-team-action="invitation" data-team-id="${i.id}" aria-label="Manage invite for ${esc(i.email)}" title="Manage invitation">${icon('dots-three')}</button></div>`).join(''):receivedVisible?'':`<p class="team-empty">${query?'No invitations match your search.':'No pending invitations.'}</p>`}
     </div></section>`;
 }
 
@@ -1183,6 +1381,22 @@ function teamFinish(message) {
 document.addEventListener('click',async e=>{
   const button=e.target.closest('[data-team-action]');if(!button)return;
   const action=button.dataset.teamAction,id=button.dataset.teamId;
+  if (action === 'accept-received') {
+    if (teamPreview.received.state !== 'pending') return;
+    teamPreview.received.state = 'accepting';
+    button.disabled = true;
+    button.setAttribute('aria-busy', 'true');
+    button.textContent = 'Accepting…';
+    setTimeout(() => {
+      teamPreview.received.state = 'accepted';
+      teamPreview.acceptance = `You joined ${teamPreview.received.account}. Its workspaces are available in the workspace switcher.`;
+      if (location.hash === '#' + teamInviteView) history.replaceState(null, '', '#team');
+      const restoreFocus = document.activeElement === button || document.activeElement === document.body;
+      refreshTeamLists();
+      if (restoreFocus) document.querySelector('#team-invite-accepted')?.focus();
+    }, 750);
+    return;
+  }
   if(action==='invite'){openTeamInvite();return;}
   if(action==='invitation'){manageTeamInvite(id);return;}
   if(action==='member'){
@@ -1202,14 +1416,14 @@ document.addEventListener('click',async e=>{
     invite.status='sent';showView('team');manageTeamInvite(id);document.querySelector('.team-feedback').textContent='Preview: email delivery succeeded. No email was sent.';
   }
   if(action==='copy'){
-    const link='https://preview.invalid/invites/'+encodeURIComponent(id);
+    const link='https://preview.invalid/settings/members?invite='+encodeURIComponent(id);
     try{await navigator.clipboard.writeText(link);const feedback=document.querySelector('.team-feedback');if(feedback)feedback.textContent='Sample link copied. It cannot grant access.';}
     catch{const feedback=document.querySelector('.team-feedback');if(feedback)feedback.innerHTML=`<label class="field">Sample invite link<input readonly value="${esc(link)}"></label>`;}
   }
 });
 
 document.addEventListener('input',e=>{
-  if(e.target.id==='team-search'){teamPreview.search=e.target.value;document.querySelector('#team-lists').innerHTML=teamLists();icons();}
+  if(e.target.id==='team-search'){teamPreview.search=e.target.value;refreshTeamLists();}
   if(e.target.id==='team-invite-email'){e.target.removeAttribute('aria-invalid');document.querySelector('#team-invite-error').hidden=true;}
 });
 document.addEventListener('submit',e=>{
@@ -1229,7 +1443,8 @@ document.querySelector('#modal').addEventListener('close',()=>{
   document.querySelector('#modal').classList.remove('team-modal');
   if(!lastFocus?.isConnected)document.querySelector('#main').focus();
 });
-</script><script>const $ = (s, root = document) => root.querySelector(s);
+</script>
+<script>const $ = (s, root = document) => root.querySelector(s);
 const $$ = (s, root = document) => [...root.querySelectorAll(s)];
 const esc = value => String(value).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
 const icon = name => `<i data-icon="${name}"></i>`;
@@ -1245,9 +1460,10 @@ Object.assign(window.FLEET_ICONS, {
 const appState = {
   view: 'conversation', approved: false, approvalReceipt: null, publication: null, retrying: false, retried: false,
   schedules: {scheduled:{state:'active',wake:'12:30'}, 'linkwarden-restore':{state:'active',wake:'12:30'}},
-  taskStates: {scheduled:'waiting', conversation:'blocked', 'linkwarden-restore':'blocked'},
+  taskStates: {scheduled:'waiting', conversation:'blocked', 'linkwarden-restore':'waiting'},
   liveUpdates: 'offline', taskDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable',
-  restoreDetailsUnavailable: true, restoreWriteDecision: null,
+  rejectNextCheckSave: new URLSearchParams(location.search).get('task-save') === 'refused',
+  restoreDetailsUnavailable: new URLSearchParams(location.search).get('task-details') === 'unavailable', restoreWriteDecision: null,
   inputs: {}, messages: {}, removed: {},
   network: {'curious-otter': {public:true, packages:false}, 'nosy-magpie': {public:true, packages:false}},
   statements: {},
@@ -1265,10 +1481,21 @@ function wakeupTime(schedule) { return new Date(`1970-01-01T${schedule.wake}:00Z
 let lastFocus;
 // Existing parity fixtures also load directly by hash.
 const fleetNames = {chief:'Chief of Staff', bob:'Bob', conversation:'Release watch', activity:'Launch review',
-  'curious-otter':'curious-otter', 'nosy-magpie':'nosy-magpie', failure:'Deploy monitor', scheduled:'Merge watch'};
+  'curious-otter':'curious-otter', 'nosy-magpie':'nosy-magpie', 'guffbolt-review':'Linkwarden PR #11', failure:'Deploy monitor', scheduled:'Merge watch'};
 const workspaceFleets = [
   {view:'linkwarden-restore', name:'Linkwarden restore', address:'linkwarden-restore'},
 ];
+const linkwardenDestinations = [
+  {route:'guffbolt-review', label:'PR #11 record', glyph:'git-pull-request', view:'guffbolt-review', target:'fleet-capture'},
+  {route:'linkwarden-tools', label:'Tool examples', glyph:'terminal-window', view:'linkwarden-restore', target:'tool-reference'},
+  {route:'linkwarden-restore', label:'Walkthrough', glyph:'chat-circle-text', view:'linkwarden-restore', target:'restore-journey'},
+  {route:'linkwarden-retry', label:'Model retry', glyph:'arrow-clockwise', view:'linkwarden-restore', target:'restore-model-error'},
+];
+const linkwardenRoutes = new Map([
+  ...linkwardenDestinations.map(item => [item.route, item]),
+  ['guffbolt-tools', {route:'linkwarden-tools', view:'guffbolt-review', target:'tool-reference'}],
+  ['linkwarden-live', {route:'guffbolt-review', view:'linkwarden-restore', target:'fleet-capture'}],
+]);
 for (const fleet of workspaceFleets) fleetNames[fleet.view] = fleet.name;
 const releaseMemories = [
   {key:'memory', label:'release scan links', content:'Link the scan results in each release update.', visibility:'fleet', updated:'2026-11-25', pinned:true},
@@ -1292,6 +1519,8 @@ const pageTitles = { 'cli-sign-in': 'CLI sign-in', terminal: 'Terminal',
 const appLoadingViews = new Map([
   ['app-loading', 'Loading…'],
   ['app-loading-full', 'Loading…'],
+  ['app-loading-brand', 'Loading…'],
+  ['app-loading-braille', 'Loading…'],
   ['fleet-chat-loading', 'Loading fleet chat'],
   ['sign-in-loading', 'Loading sign-in…'],
   ['sign-up-loading', 'Loading sign-up…'],
@@ -1320,11 +1549,23 @@ function loadingMark() {
   </svg>`;
 }
 
-function appLoadingView(label, fullScreen) {
+function loadingTiles() {
+  const colors = ['var(--accent)', 'var(--accent)', 'var(--success)', 'var(--info)', 'light-dark(#6748ad, #b7a1f3)'];
+  const tiles = Array.from({length: 15}, (_, index) => {
+    const row = Math.floor(index / colors.length);
+    const column = index % colors.length;
+    const delay = (column + row) * 95;
+    const restingOpacity = column === row + 1 ? 0.8 : 0.28;
+    return `<span class="app-loading-tile" style="--tile-color:${colors[column]};--tile-delay:${delay}ms;--tile-rest:${restingOpacity}"></span>`;
+  });
+  return `<span class="app-loading-tiles">${tiles.join('')}</span>`;
+}
+
+function appLoadingView(label, fullScreen, mark = loadingTiles()) {
   return `<div class="app-loading-preview">
     <div class="app-loading-status" role="status" aria-label="${label === 'Loading…' ? 'Loading page' : label}">
       <div class="app-loading-signature" aria-hidden="true">
-        ${loadingMark()}
+        ${mark}
         ${fullScreen ? '<span class="app-loading-wordmark">agentsfleet</span>' : ''}
       </div>
       <span>${label}</span>
@@ -1446,7 +1687,7 @@ function closePreviewDialog() {
 function previewNote(text='Preview only. These actions change sample data in this page.') { return `<p class="preview-note">${text}</p>`; }
 function modalActions(html) { return `<div class="modal-actions"><button class="secondary" type="button" data-action="close">Cancel</button>${html}</div>`; }
 function rememberComposer() { const input=$('#message'); if(input) appState.inputs[appState.view]=input.value; }
-function showView(view, focus=false) {
+function showView(view, focus=false, route=view===appState.view ? (appState.route || view) : view) {
   const previousTask = view === appState.view ? $('.summary-task') : null;
   if (view !== appState.view) appState.approvalReceipt = null;
   if (view!==appState.view && $('#modal').open) closePreviewDialog();
@@ -1456,20 +1697,28 @@ function showView(view, focus=false) {
   closeChatName(false);
   clearTimeout(titleSavedTimer);
   $('#page-title').removeAttribute('data-name-saved');
-  dismissedAddress=null;addressIndex=0;rememberComposer(); if(appState.lifecycle[view]==='deleted') view='empty'; appState.view = view; closeMenus();
+  dismissedAddress=null;addressIndex=0;rememberComposer();
+  if(appState.lifecycle[view]==='deleted') { view='empty'; route=view; }
+  appState.view = view; appState.route = route; closeMenus();
   const loadingLabel = appLoadingViews.get(view);
   const appLoading = loadingLabel !== undefined;
   const appLoadingPicker = $('#app-loading-review-picker');
   appLoadingPicker.hidden = !appLoading;
   if (appLoading) appLoadingPicker.querySelector('select').value = view;
   const authLoading = view === 'sign-in-loading' || view === 'sign-up-loading';
-  $('.app').classList.toggle('app-loading-full', view === 'app-loading-full' || authLoading);
+  const brandLoading = view === 'app-loading-brand';
+  const brailleLoading = view === 'app-loading-braille';
+  const fullScreenLoading = view === 'app-loading-full' || brandLoading || brailleLoading;
+  const alternateLoadingMark = brandLoading ? loadingMark() : brailleLoading ? '<span class="app-loading-braille"></span>' : undefined;
+  $('.app').classList.toggle('app-loading-full', fullScreenLoading || authLoading);
   const isChat = !!fleetNames[view];
   $('#page-title').textContent=fleetNames[view] || pageTitles[view] || (appLoading ? 'Workspace' : 'agentsfleet');
   $('.fleet-mark i').dataset.icon=({team:'users',models:'cpu',security:'shield',usage:'chart-bar',secrets:'key',connections:'plugs-connected',review:'check-circle',empty:'note-pencil','cli-sign-in':'key',terminal:'terminal-window'})[view] || 'stack';
-  const hasTaskStatus=view==='linkwarden-restore';
+  const recordedRun=view==='guffbolt-review';
+  const hasTaskStatus=view==='linkwarden-restore' || recordedRun;
   const webChat=view==='curious-otter'||view==='nosy-magpie';
-  $('#fleet-more').hidden=!isChat; $('#header-state').hidden=!isChat||webChat||hasTaskStatus; $('#run-cost').hidden=!isChat||webChat||hasTaskStatus;
+  $('#fleet-more').hidden=!isChat||recordedRun; $('#header-state').hidden=!isChat||webChat||hasTaskStatus; $('#run-cost').hidden=!isChat||webChat||hasTaskStatus;
+  $('.review-caption').textContent=recordedRun?'Recorded app-dev':'Sample data';
   $('#header-state').textContent=view==='activity'?'Ready to review':view==='failure'?(appState.retried?'Connection restored':appState.retrying?'Retrying':'Needs attention'):view==='scheduled'?(scheduleFor().state==='active'?'Scheduled':'Schedule '+scheduleFor().state):view==='conversation' ? (appState.approved ? 'Access approved' : appState.accessDenied ? 'Access denied' : 'Needs approval') : 'Active';
   $('#header-state').classList.toggle('neutral',view==='scheduled'||view==='activity'||appState.approved);
   $('#run-cost').textContent=view==='failure'?'$0.08 this run':view==='scheduled'?'$0.12 this run':'$0.34 this run';
@@ -1478,17 +1727,22 @@ function showView(view, focus=false) {
     $('#header-state').classList.add('neutral');$('#run-cost').hidden=true;
   }
   toolCalls.clear();
-  summaryFileGroups.clear();
-  $('#main').innerHTML = authLoading ? authLoadingView(loadingLabel) : appLoading ? appLoadingView(loadingLabel, view === 'app-loading-full') : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
+  $('#main').innerHTML = authLoading ? authLoadingView(loadingLabel) : appLoading ? appLoadingView(loadingLabel, fullScreenLoading, alternateLoadingMark) : isChat ? workspace(view) : view==='empty' ? emptyView() : pageView(view);
   const currentTask = $('.summary-task');
   if (previousTask && currentTask) {
     currentTask.open = previousTask.open;
+    if (view === 'linkwarden-restore') {
+      const opened = new Map($$('details[id]',previousTask).map(detail => [detail.id, detail.open]));
+      $$('details[id]',currentTask).forEach(detail => {if (opened.has(detail.id)) detail.open = opened.get(detail.id);});
+    } else {
+      $('.task-disclosure',currentTask).open = $('.task-disclosure',previousTask).open;
+    }
   }
   if($('#message')) $('#message').value=appState.inputs[view] || '';
   syncPreviewControls(view);
   const archived=appState.lifecycle[view]==='archived';
   if(archived){$('#header-state').textContent='Archived';$('#header-state').classList.add('neutral');$$('#transcript button').forEach(b=>b.disabled=true);}
-  const canRename=isChat && !archived;
+  const canRename=isChat && !archived && !recordedRun;
   const title=$('#page-title');
   title.toggleAttribute('data-editable',canRename);
   if(canRename){title.tabIndex=0;title.title='Click to rename fleet';}
@@ -1499,11 +1753,18 @@ function showView(view, focus=false) {
   const reviewView = appLoading ? 'app-loading' : isChat ? 'conversation' : view;
   $$('.review-links [data-view]').forEach(el=>{const selected=el.dataset.view===reviewView;el.classList.toggle('active',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
   $$('.rail-button').forEach(el=>{const selected=el.dataset.view===view;el.classList.toggle('selected',selected);if(selected)el.setAttribute('aria-current','page');else el.removeAttribute('aria-current');});
-  icons();history.replaceState(null,'','#'+view); $('#main').scrollTop=0;
+  icons();history.replaceState(null,'','#'+route); $('#main').scrollTop=0;
+  if (view === 'linkwarden-restore') {
+    const scrollPort = restoreScrollPort();
+    if (!previousTask) scrollPort.scrollTop = scrollPort.scrollHeight;
+    scrollPort.addEventListener('scroll',syncRestoreJump,{passive:true});
+    syncRestoreJump();
+    scheduleRestoreProgress();
+  }
   if(focus) $('#main').focus();
 }
 function userTurn(text, meta='You · 11:42', file='') { return `<article class="user-turn"><div class="user-bubble">${file ? `<div class="file-chip">${icon('file-text')}<span>${esc(file)}</span></div>`:''}<p>${text}</p></div><div class="message-meta">${meta}</div></article>`; }
-function assistantMeta(view,time) { return `<div class="message-meta"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt=""><strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong><span>· ${time}</span></div>`; }
+function assistantMeta(view,time) { return `<div class="message-meta"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt=""><strong data-fleet-sender="${esc(view)}">${esc(fleetNames[view])}</strong>${time ? `<span>· ${time}</span>` : ''}</div>`; }
 function workGroup() {
   return toolExampleGroup('Worked for 2m 18s · 3 tools, 1 command', 'check-circle-fill', [
     chatToolCall('image-build-files', 'file_edit', {label: 'Edited 3 files', target: 'Dockerfile', result: 'At least +1 −1',
@@ -1522,7 +1783,7 @@ function activityConversation() {
   return `<div class="day-marker">Today · Sample conversation</div>${userTurn('Review the launch page, check mobile, and prepare the changes. Include a UI review.','You · 11:40','launch-brief.md')}<article class="assistant-turn">${assistantMeta('activity','11:40')}<p>I’ll check the layout and mobile behavior, then bring back the changes for your review.</p><ul class="activity-stream web-steps" aria-label="Work activity">${activityRow('launch-read-3-files', 'file-text', 'Read 3 files', 'LaunchPage.tsx, theme.css, and launch-brief.md.')} ${activityRow('launch-viewed-2-images', 'images', 'Viewed 2 images', 'Desktop and mobile reference images.')} ${activityRow('launch-ui-reviewer-started', 'users', 'UI reviewer started', 'Checking text clarity, spacing, and responsive behavior.')} ${activityRow('launch-edited-files-ran-3-commands', 'pencil-simple', 'Edited files, ran 3 commands', 'Updated layout styles. Build and layout checks passed.')} ${activityRow('launch-ui-reviewer-finished', 'users', 'UI reviewer finished', 'Review complete. Two spacing issues found and corrected.')}</ul><p>The mobile layout had cramped labels. I widened the reading area and made the action buttons easier to find.</p><ul class="activity-stream web-steps">${activityRow('launch-used-github-integration', 'plugs-connected', 'Used GitHub integration', 'Read the current pull request checks. No changes were pushed.')} ${activityRow('launch-started-preview-server', 'terminal-window', 'Started preview server', 'The preview process is running. Open its output from Summary.')} ${activityRow('launch-checked-desktop-and-mobile-layouts', 'check-circle', 'Checked desktop and mobile layouts', 'Text, focus, and overflow checks passed at the sample widths.')}</ul><p><strong>The changes are ready.</strong> The file names and preview are in Summary.</p>${actions()}</article>${localMessages('activity')}`;
 }
 function summarySection(title, body, tone = '', count = '') {
-  return `<section class="summary-section" aria-label="${esc(title)}"><h3 class="summary-label ${tone}">${esc(title)}${count ? `<span class="section-count">${count}</span>` : ''}</h3>${body}</section>`;
+  return `<section class="summary-section" aria-label="${esc(title)}"><h2 class="summary-label ${tone}">${esc(title)}${count ? `<span class="section-count">${count}</span>` : ''}</h2>${body}</section>`;
 }
 function summaryButton(action, glyph, label, tail = icon('caret-right')) {
   return `<button class="summary-row" data-action="${action}" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${tail}</button>`;
@@ -1531,6 +1792,41 @@ function summaryFact(glyph, label, body) {
   return `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary><div class="summary-detail">${body}</div></details>`;
 }
 const conversationChanges = {
+  // File-list example from agentsfleet PR #895, commit 3878295b4.
+  'pr-895': [{repository: 'agentsfleet/agentsfleet', files: [
+    {path: "docs/architecture/checkpoints.md", added: 7, removed: 5},
+    {path: "docs/architecture/durable_tasks.md", added: 9, removed: 0},
+    {path: "rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/base.rs", added: 3, removed: 1},
+    {path: "rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/base_selected.sql", added: 1, removed: 1},
+    {path: "rustd/crates/daemon/afd_fleet/tests/integration_durable_tasks/decisions/checkpoint.rs", added: 16, removed: 18},
+    {path: "rustd/crates/runner/afr_agent/src/loop/guidance_tests.rs", added: 5, removed: 1},
+    {path: "rustd/crates/runner/afr_agent/tests/golden/offered_tools.json", added: 1, removed: 1},
+    {path: "rustd/crates/runner/afr_engine/src/conformance/mod.rs", added: 1, removed: 1},
+    {path: "rustd/crates/runner/afr_engine/src/conformance/snapshots.rs", added: 52, removed: 42},
+    {path: "rustd/crates/runner/afr_engine/src/conformance/tests/fake_flaw.rs", added: 4, removed: 2},
+    {path: "rustd/crates/runner/afr_engine/src/conformance/tests/fake_sandbox.rs", added: 5, removed: 2},
+    {path: "rustd/crates/runner/afr_engine/src/conformance/tests/mod.rs", added: 17, removed: 7},
+    {path: "rustd/crates/runner/afr_engine/src/engine/facts/mod.rs", added: 2, removed: 1},
+    {path: "rustd/crates/runner/afr_engine/src/engine/snapshots/mod.rs", added: 16, removed: 8},
+    {path: "rustd/crates/runner/afr_engine/src/engine/snapshots/tests.rs", added: 33, removed: 10},
+    {path: "rustd/crates/runner/afr_engine/src/file_snapshots/mod.rs", added: 3, removed: 3},
+    {path: "rustd/crates/runner/afr_engine/src/file_snapshots/restore.rs", added: 2, removed: 2},
+    {path: "rustd/crates/runner/afr_engine/src/file_snapshots/tests/mod.rs", added: 3, removed: 2},
+    {path: "rustd/crates/runner/afr_engine/src/file_snapshots/tests/restore.rs", added: 36, removed: 3},
+    {path: "rustd/crates/runner/afr_supervisor/src/recovery/restore.rs", added: 3, removed: 3},
+    {path: "rustd/crates/runner/afr_supervisor/src/recovery/tests/restore/bounds.rs", added: 0, removed: 2},
+    {path: "rustd/crates/runner/afr_supervisor/src/recovery/tests/restore/mod.rs", added: 56, removed: 50},
+    {path: "rustd/crates/runner/afr_supervisor/src/recovery/tests/restore/success.rs", added: 0, removed: 3},
+    {path: "rustd/crates/runner/afr_supervisor/src/recovery/tests/session.rs", added: 0, removed: 1},
+    {path: "rustd/crates/runner/afr_supervisor/src/recovery/turn/restore.rs", added: 4, removed: 20},
+    {path: "rustd/crates/runner/afr_supervisor/src/run_loop/durable_task_workspace.rs", added: 0, removed: 2},
+    {path: "rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs", added: 0, removed: 2},
+    {path: "rustd/crates/runner/afr_tools/src/verbs/tasks/mod.rs", added: 6, removed: 3},
+    {path: "scripts/toolbox/manifest.txt", added: 1, removed: 1},
+    {path: "ui/packages/app/lib/api/tasks.ts", added: 9, removed: 5},
+    {path: "ui/packages/app/tests/task-change-transport.test.ts", added: 6, removed: 0},
+    {path: "ui/packages/app/tests/task-read-transport.test.ts", added: 11, removed: 0},
+  ]}],
   'linkwarden-restore': [{repository: 'agentsfleet/linkwarden', files: [
     {path: 'CAUSE.md', added: 2, removed: 0},
   ]}],
@@ -1565,27 +1861,38 @@ function changeTotals(groups) {
     partial: counted.length < records.length,
   };
 }
-const summaryFileGroups = new Map();
-function summaryFile(file) {
-  return `<li class="changed-file">${icon('file-text')}${overflowLabel(file.path)}${changeStat(file)}</li>`;
+const filePreviewLimit = 10;
+const phoneFilePreviewLimit = 3;
+function fileGroupList(groups, preview) {
+  let offset = 0;
+  return groups.map(group => {
+    const start = offset;
+    offset += group.files.length;
+    const files = preview ? group.files.slice(0, Math.max(0, filePreviewLimit - start)) : group.files;
+    if (!files.length) return '';
+    const groupedCount = groups.length > 1 ? ' · ' + changeCount(group.files.length) : '';
+    const heading = groups.length > 1 || !preview
+      ? `<p class="file-group-heading"><strong>${esc(group.repository)}</strong>${groupedCount}${changeStat(changeTotals([group]))}</p>` : '';
+    const rows = files.map((file, index) => {
+      const wide = preview && start + index >= phoneFilePreviewLimit ? ' file-preview-wide' : '';
+      const path = file.path.split('/').map(esc).join('/<wbr>');
+      return `<li class="changed-file${wide}">${icon('file-text')}<span class="file-path">${path}</span>${changeStat(file)}</li>`;
+    }).join('');
+    return `<div class="${preview && start >= phoneFilePreviewLimit ? 'file-preview-wide' : 'file-group'}">${heading}
+      <ul class="changed-file-list" aria-label="Files changed in ${esc(group.repository)}">${rows}</ul></div>`;
+  }).join('');
 }
-function inlineChangedFiles(groups, placement, showRepository = false) {
+function inlineChangedFiles(source, placement) {
+  const groups = conversationChanges[source];
   const count = groups.reduce((total, group) => total + group.files.length, 0);
   if (placement === 'composer') return `<div class="changed-files"><div class="work-flap">
     ${icon('git-diff')}<span>${changeCount(count)}</span></div></div>`;
-  return groups.map(group => {
-    const label = (showRepository ? group.repository + ' · ' : '') + changeCount(group.files.length);
-    const listLabel = `Files changed in ${group.repository}`;
-    if (group.files.length === 1 && !showRepository)
-      return `<ul class="changed-file-list" aria-label="${esc(listLabel)}" tabindex="0">${summaryFile(group.files[0])}</ul>`;
-    summaryFileGroups.set(group.repository, group.files);
-    return `<details class="changed-files" data-repository="${esc(group.repository)}"><summary class="summary-row">
-      ${icon('git-diff')}${overflowLabel(label)}${changeStat(changeTotals([group]))}${icon('caret-down')}</summary>
-      <ul class="changed-file-list" aria-label="${esc(listLabel)}" tabindex="0"></ul></details>`;
-  }).join('');
+  const all = count > phoneFilePreviewLimit ? `<button type="button" class="text-button file-list-action${count <= filePreviewLimit ? ' phone-only' : ''}"
+      data-all-changes="${esc(source)}" aria-haspopup="dialog">View all ${count} files</button>` : '';
+  return fileGroupList(groups, true) + all;
 }
 function activitySummary() {
-  const changes = conversationChanges.activity.map(group => inlineChangedFiles([group], 'summary', true)).join('');
+  const changes = inlineChangedFiles('activity', 'summary');
   const workers = [
     ['users', 'UI reviewer', 'Done', 'Review complete. Two spacing issues found and corrected.'],
     ['terminal-window', 'Preview server', 'Running', 'Preview server started. Serving the launch page. Waiting for requests…']
@@ -1593,7 +1900,7 @@ function activitySummary() {
   const processes = workers.map(([glyph, label, state, detail]) =>
     `<details><summary class="summary-row" title="${esc(label)}">${icon(glyph)}${overflowLabel(label)}<small class="row-state" data-activity="${state}">${state}</small></summary>
       <pre class="summary-detail">${esc(detail)}</pre></details>`).join('');
-  return `<aside class="summary compact-summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
+  return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${summarySection('Changes', changes)}
     ${summarySection('Output', summaryButton('activity-output','globe','Launch preview',icon('arrow-up-right')))}
     ${summarySection('Agents & processes', processes)}
@@ -1674,7 +1981,7 @@ function browserConversation(view) {
 }
 function conversation(view) {
   if(view==='linkwarden-restore') return linkwardenLiveConversation(view) + linkwardenRestoreConversation(view)
-    + toolReference() + localMessages(view);
+    + toolReference() + `<div id="restore-journey">${restoreJourneyTurns(view)}</div>` + localMessages(view);
   if(view==='curious-otter') return searchConversation(view);
   if(view==='nosy-magpie') return browserConversation(view);
   if(view==='chief'||view==='bob')return handoffConversation(view);
@@ -1707,13 +2014,22 @@ const restoreDevFleet = 'https://app-dev.agentsfleet.net/w/01a23cce-fb0c-70d8-ad
 const restoreAccessInput = {name: 'github', scope: {base: 'dev', access: 'write', repositories: ['agentsfleet/linkwarden']}};
 const linkwardenTask = {
   title:'Fix the title check on PR #11',
-  goal:'Reproduce the title regression and verify the restored workspace on the next attempt.',
-  check:'The file digests match after recovery and the title regression check passes.',
+  goal:'Verify the restored workspace and run the title regression against the current PR #11 head.',
+  check:'The restored files match their saved digests, and the regression passes for the agreed title behavior.',
 };
 const taskStates = {
   waiting:['Waiting','clock'], blocked:['Blocked','warning'], paused:['Paused','pause'],
-  ready:['Queued','clock'], done:['Done','check-circle'], cancelled:['Canceled','x'],
+  ready:['Queued','clock'], running:['Working','lightning'], done:['Done','check-circle'], cancelled:['Canceled','x'],
 };
+function taskStatus(view) {
+  const state = appState.taskStates[view];
+  if (view === 'linkwarden-restore' && state === 'waiting') return ['Waiting for CI','clock'];
+  if (view === 'linkwarden-restore' && state === 'blocked') return ['Waiting for you','chat-circle-text'];
+  return taskStates[state];
+}
+function runningIndicator(label) {
+  return `<span class="running-indicator">${icon('circle-notch')}${esc(label)}</span>`;
+}
 function repositorySources() {
   const repository = 'agentsfleet/platform-images';
   return summarySection('Sources', `<details><summary class="summary-row">${icon('git-branch')}
@@ -1726,27 +2042,33 @@ function summaryTask(view) {
   const task = restore ? linkwardenTask : null;
   const title = task?.title || (scheduled ? 'Watch PR #58' : 'Verify the runner image and publish its build and scan results');
   const state = appState.taskStates[view];
-  const [status, glyph] = taskStates[state];
+  const [status, glyph] = taskStatus(view);
   const goal = task?.goal || (scheduled ? 'After the merge, check the image build and report in Slack.'
     : 'Build and scan the updated runner image, then publish the results in a pull request.');
   const readOnly = appState.lifecycle[view] === 'archived';
   const editable = !readOnly && state !== 'cancelled' && state !== 'done';
   const blocked = state === 'blocked';
   const unavailable = restore ? appState.restoreDetailsUnavailable : appState.taskDetailsUnavailable;
-  const next = readOnly ? '' : blocked ? (restore ? 'Waiting for input in chat.'
-    : appState.accessDenied ? 'GitHub access was denied. The pull request is still pending.' : 'Approve GitHub access to open the pull request.')
+  const next = readOnly || restore ? '' : blocked
+    ? (appState.accessDenied ? 'GitHub access was denied. The pull request is still pending.' : 'Approve GitHub access to open the pull request.')
     : state === 'waiting' || state === 'ready' ? goal : '';
-  const resume = state === 'paused' || blocked;
+  const resume = state === 'paused' || (!restore && blocked);
   const statement = appState.statements[view] || task?.check || (scheduled
     ? 'Is the build result for merged PR #58 posted in #releases?'
     : 'A pull request contains the runner update and passing build and scan results.');
-  return `<section class="${restore ? 'inline-task-details' : 'summary-section'}" aria-labelledby="task-section-label">
-    <h3 id="task-section-label" class="summary-label">${restore ? 'Task details' : 'Background Tasks'}</h3>
-    <details class="summary-task${restore ? ' trace' : ''}" ${restore ? 'id="restore-task-details"' : ''}>
+  const controls = !restore && editable ? `<div id="task-controls" class="summary-actions" role="group" aria-label="Work controls" ${unavailable ? 'hidden' : ''}>
+    <button class="text-button" data-task-state="${resume ? 'ready' : 'paused'}">${resume ? 'Resume' : 'Pause'}</button>
+    <button class="text-button" data-task-state="cancelled">Cancel</button>
+  </div>` : '';
+  const taskAction = state === 'paused' ? ['ready','Resume task'] : blocked ? ['cancelled','Cancel task'] : ['paused','Pause task'];
+  const stopGlyph = '<span class="compact-stop-glyph" aria-hidden="true"></span>';
+  return `<section class="${restore ? 'inline-task-details task-journey' : 'summary-section'}" aria-labelledby="task-section-label">
+    <h2 id="task-section-label" class="${restore ? 'sr-only' : 'summary-label'}">${restore ? 'Task details' : 'Background Tasks'}</h2>
+    <details class="summary-task${restore ? ' trace' : ''}" data-state="${state}" ${restore ? 'id="restore-task-details" open' : ''}>
       <summary class="summary-row" title="${esc(title)}" aria-labelledby="task-title task-status">
-        ${icon(glyph)}
-        <span id="task-title" class="overflow-label"><span>${esc(title)}</span></span>
-        <small id="task-status" class="row-state${blocked || state === 'waiting' || state === 'paused' ? ' attention' : ''}">${status}</small>
+        ${icon(restore ? 'stack' : glyph)}
+        <span id="task-title" class="task-title">${esc(title)}</span>
+        <small id="task-status" class="row-state${blocked || state === 'waiting' || state === 'paused' ? ' attention' : ''}">${restore && state === 'running' ? runningIndicator(status) : status}</small>
         ${icon('caret-down')}
       </summary>
       <div class="summary-task-details">
@@ -1756,42 +2078,63 @@ function summaryTask(view) {
           <button class="text-button" data-action="reload-task-details">Reload details</button>
         </div>
         <div id="completion-details" ${unavailable ? 'hidden' : ''}>
-          ${task ? `<a class="reply-citation" href="${restorePull}">Linkwarden pull request #11</a>` : ''}
-          <div class="task-detail-sections">
-            <div class="task-detail-section"><h4>Goal</h4><p>${esc(goal)}</p></div>
-            <div class="task-detail-section">
-              <h4>Completion checks</h4>
-              <div id="completion-read">
-                <p id="completion-value">${esc(statement)}</p>
-                ${view === 'scheduled' ? '<dl class="task-facts"><div><dt>Yes</dt><dd>The channel contains the post-merge build result.</dd></div><div><dt>No</dt><dd>The PR is still open or the result has yet to be posted.</dd></div></dl>' : ''}
-                ${editable ? '<button class="text-button" data-action="edit-statements">Edit completion checks</button>' : ''}
+          <details class="task-disclosure" ${restore ? 'id="restore-goal"' : ''}>
+            <summary class="summary-row">${restore ? `${icon('check-circle')}<span class="task-disclosure-label">Goal and checks</span>` : 'Goal and checks'}${icon('caret-down')}</summary>
+            <div class="task-detail-sections">
+              ${task ? `<a class="reply-citation" href="${restorePull}">Linkwarden pull request #11</a>` : ''}
+              <div class="task-detail-section"><h4>Goal</h4><p>${esc(goal)}</p></div>
+              <div class="task-detail-section">
+                <h4>Completion checks</h4>
+                ${editable ? `<button class="completion-question" id="completion-value" type="button" title="Edit completion check" data-action="edit-statements">${esc(statement)}</button>
+                <div id="completion-editor" hidden>
+                  <textarea class="completion-question" id="completion-text" aria-label="Completion check" aria-describedby="completion-help" rows="2" enterkeyhint="done"></textarea>
+                  <p class="sr-only" id="completion-help">Press Enter or leave the field to save. Press Escape to cancel or Shift+Enter for a new line.</p>
+                  <p id="completion-error" class="check-feedback" role="alert" hidden>Couldn’t save. Your edits are still here.</p>
+                </div>` : `<p id="completion-value">${esc(statement)}</p>`}
+                ${scheduled ? '<dl class="task-facts"><div><dt>Yes</dt><dd>The channel contains the post-merge build result.</dd></div><div><dt>No</dt><dd>The PR is still open or the result has yet to be posted.</dd></div></dl>' : ''}
+                <p id="completion-saved" class="check-feedback" role="status" hidden>Checks saved.</p>
               </div>
-              <form id="completion-form" aria-label="Edit completion checks" hidden>
-                <p>The fleet marks this task complete when every check passes.</p>
-                <label class="field">Check 1<textarea id="completion-text" rows="2" required>${esc(statement)}</textarea></label>
-                <div class="summary-actions"><button class="primary" type="submit">Save checks</button><button class="text-button" type="button" data-action="cancel-statements">Discard edits</button></div>
-              </form>
             </div>
-            ${view === 'scheduled' ? '<dl class="task-facts"><div><dt>Attempts used</dt><dd>2 of 12</dd></div><div><dt>Recovery point</dt><dd>None saved</dd></div></dl>' : ''}
-          </div>
+          </details>
+          ${scheduled ? '<dl class="task-facts compact"><div><dt>Attempts</dt><dd>2/12</dd></div><div><dt>Recovery</dt><dd>None saved</dd></div></dl>' : ''}
         </div>
-        ${editable ? `<div id="task-controls" class="summary-actions" role="group" aria-label="Work controls" ${unavailable ? 'hidden' : ''}>
-          <button class="text-button" data-task-state="${resume ? 'ready' : 'paused'}">${resume ? 'Resume' : 'Pause'}</button>
-          <button class="text-button" data-task-state="cancelled">Cancel</button>
-        </div>` : ''}
+        ${controls}
       </div>
     </details>
+    ${restore && editable && !unavailable ? `<div class="restore-task-actions" role="group" aria-label="Task controls"${state === 'paused' ? ' data-paused' : ''}>
+      <button class="icon-button restore-task-action" type="button" data-task-state="${taskAction[0]}" aria-label="${taskAction[1]}" title="${taskAction[1]}">${resume ? icon('play') : stopGlyph}</button>
+      ${state === 'paused' ? `<button class="icon-button restore-task-action" type="button" data-task-state="cancelled" aria-label="Cancel task" title="Cancel task">${stopGlyph}</button>` : ''}
+    </div>` : ''}
   </section>`;
 }
-function editCompletion(editing) {
-  $('#completion-read').hidden=editing;
-  $('#completion-form').hidden=!editing;
-  if(editing){
-    $('#completion-text').value=$('#completion-value').textContent;
-    $('#completion-text').focus();
-  }else{
-    $('[data-action="edit-statements"]').focus();
+function editCompletion() {
+  const field = $('#completion-text');
+  $('#completion-saved').hidden = true;
+  field.value = $('#completion-value').textContent;
+  $('#completion-value').hidden = true;
+  $('#completion-editor').hidden = false;
+  field.focus({preventScroll:true});
+  field.setSelectionRange(field.value.length, field.value.length);
+}
+function closeCompletion(accept, restoreFocus=false) {
+  const editor = $('#completion-editor');
+  if (editor.hidden) return;
+  const check = $('#completion-value');
+  const text = $('#completion-text').value.trim();
+  if (accept && text && text !== check.textContent) {
+    if (appState.rejectNextCheckSave) {
+      appState.rejectNextCheckSave = false;
+      $('#completion-error').hidden = false;
+      return;
+    }
+    appState.statements[appState.view] = text;
+    check.textContent = text;
+    $('#completion-saved').hidden = false;
   }
+  editor.hidden = true;
+  $('#completion-error').hidden = true;
+  check.hidden = false;
+  if (restoreFocus) check.focus({preventScroll:true});
 }
 function accessRequest() {
   const receipt = appState.approvalReceipt;
@@ -1910,7 +2253,7 @@ function fleetLists(view) {
 function networkSummary(view) {
   const network = appState.network[view] || {public:false,packages:false};
   return `<section class="summary-section" aria-label="Network">
-      <h3 class="summary-label">Network</h3>
+      <h2 class="summary-label">Network</h2>
       <div class="summary-row network-option">${icon('globe')}<label class="overflow-label" for="network-public"><span>Public internet</span></label>
         <input id="network-public" type="checkbox" role="switch" aria-label="Allow all public internet access" data-network="public" ${network.public ? 'checked' : ''}></div>
       <div class="summary-row network-option">${icon('package')}<label class="overflow-label" for="network-packages"><span>Packages</span></label>
@@ -1922,15 +2265,15 @@ function summary(view) {
   if(view==='linkwarden-restore') return linkwardenSummary(view);
   if(view==='curious-otter'||view==='nosy-magpie'){
     const links = webSourceRows(exampleDomainPages);
-    return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>
-      <section class="summary-section" aria-label="Sources"><h3 class="summary-label">Sources</h3><ul class="web-sources">${links}</ul></section>
+    return `<aside class="summary" aria-label="Fleet summary">
+      <section class="summary-section" aria-label="Sources"><h2 class="summary-label">Sources</h2><ul class="web-sources">${links}</ul></section>
       ${fleetLists(view)}</aside>`;
   }
   if(view==='activity') return activitySummary();
   const work = [];
   if (view === 'conversation') {
     work.push(accessRequest(), summaryTask(view));
-    work.push(summarySection('Changes', inlineChangedFiles(conversationChanges[view], 'summary')));
+    work.push(summarySection('Changes', inlineChangedFiles(view, 'summary')));
     if (appState.publication) work.push(summarySection('Output', `<a class="summary-row" href="${appState.publication}" target="_blank" rel="noopener noreferrer">
       ${icon('git-pull-request')}${overflowLabel('Pull request #58 · Changes published')}${icon('arrow-up-right')}</a>`));
     work.push(repositorySources());
@@ -1945,7 +2288,7 @@ function summary(view) {
   } else {
     work.push(summarySection('Sources','<p>No sources configured.</p>'));
   }
-  return `<aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>${work.join('')}${fleetLists(view)}</aside>`;
+  return `<aside class="summary" aria-label="Fleet summary">${work.join('')}${fleetLists(view)}</aside>`;
 }
 // Stop shows beside Send only while a turn of this conversation runs or waits.
 function pendingPreviewReply(view) {return (appState.messages[view]||[]).findLast(message=>message.reply?.status==='running')?.reply;}
@@ -1973,20 +2316,28 @@ function connectionFlap(view) {
     </div>
   </div>`;
 }
+function reviewQuestionPending(view) {
+  return view === 'linkwarden-restore' && appState.taskStates[view] === 'blocked';
+}
+function wakeStrip(view) {
+  const wakeup = scheduleFor(view);
+  if (!['active','paused'].includes(wakeup.state)) return '';
+  const paused = wakeup.state === 'paused';
+  const nextWakeup = wakeupTime(wakeup);
+  return `<div class="wake-strip">${icon('clock')}<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span><div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div></div>`;
+}
 function composer(empty=false) {
   const view=appState.view;
-  const wakeup=scheduleFor();
-  const paused=wakeup.state==='paused';
-  const nextWakeup=wakeupTime(wakeup);
   const attachLabel=empty?'Attach an image':'Attach an image or preview file';
-  return `<div class="composer-wrap">${view==='linkwarden-restore' ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(conversationChanges[view], 'composer') : ''}${['active','paused'].includes(wakeup.state)?`<div class="wake-strip">${icon('clock')}<span><span class="wake-label-prefix">${paused?'Wake-up':'Next wake-up'} · </span>${paused?'<span class="wake-label-paused">Paused</span>':`<span title="${esc(wakeup.wake)} UTC">${esc(nextWakeup)}</span>`}</span><div class="wake-actions"><button class="icon-button" data-action="schedule" aria-label="Edit scheduled wake-up" title="Edit wake-up">${icon('pencil-simple')}</button><button class="icon-button" data-action="pause-schedule" aria-label="${paused?'Resume':'Pause'} scheduled wake-up" title="${paused?'Resume':'Pause'} wake-up">${icon(paused?'play':'pause')}</button><button class="icon-button" data-action="cancel-schedule" aria-label="Cancel scheduled wake-up" title="Cancel wake-up">${icon('trash')}</button></div></div>`:''}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map((f,i)=>`<span class="file-chip">${icon('file-text')}${overflowLabel(f)}<button class="attachment-remove" data-remove-file="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetNames[view]}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'aria-autocomplete="list"':''} rows="2" placeholder="${empty?'What would you like your fleet to do?':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden ${empty?'accept="image/png,image/jpeg,image/gif,image/webp"':''}><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel}">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
+  return `<div class="composer-wrap">${view === 'linkwarden-restore' ? `<button class="icon-button restore-jump" id="restore-jump" type="button" aria-label="Jump to latest" title="Jump to latest" data-action="jump-restore-latest" hidden>${icon('arrow-up')}</button>` : ''}${view==='linkwarden-restore' ? '' : connectionFlap(view)}${conversationChanges[view] ? inlineChangedFiles(view, 'composer') : ''}${view==='linkwarden-restore' ? '' : wakeStrip(view)}<div class="composer"><div class="attached-files">${(appState.files[view]||[]).map((f,i)=>`<span class="file-chip">${icon('file-text')}${overflowLabel(f)}<button class="attachment-remove" data-remove-file="${i}" aria-label="Remove ${esc(f)}">×</button></span>`).join('')}</div><label class="sr-only" for="message">${empty?'Describe your new fleet':'Message '+fleetNames[view]}</label>${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'<div id="address-options" class="address-options" hidden></div>':''}<textarea id="message" ${(empty || workspaceFleets.some(fleet=>fleet.view===view))?'aria-autocomplete="list"':''} rows="2" placeholder="${reviewQuestionPending(view)?'Reply to the fleet’s question…':empty?'What would you like your fleet to do?':'Message your fleet…'}"></textarea><div class="composer-footer"><input id="file-input" type="file" multiple hidden ${empty?'accept="image/png,image/jpeg,image/gif,image/webp"':''}><button class="icon-button" data-action="attach" aria-label="${attachLabel}" title="${attachLabel}">${icon('paperclip')}</button><button class="icon-button" data-action="mention" aria-label="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}" title="${(empty || workspaceFleets.some(fleet=>fleet.view===view))?(empty?'Mention a fleet':'Address a workspace fleet'):'Mention a source'}">${icon('at')}</button>${composerModel(view)}<span class="composer-actions">${empty?'':`<button class="icon-button stop-turn" data-action="stop-turn" aria-label="Stop" title="Stop" ${turnRuns(view)?'':'hidden'}><span aria-hidden="true" class="stop-glyph"></span></button>`}<button class="send" id="send-message" aria-label="Send message">${icon('arrow-up')}</button></span></div></div><div class="composer-caption"><span>Enter to send · Shift + Enter for a new line</span>${empty||view==='curious-otter'?'':'<span>Token budget: 18%</span>'}</div><p class="composer-status" id="composer-status" hidden></p>
     ${empty?`<div class="fleet-create-refusal" id="fleet-create-refusal" hidden><span role="alert">Couldn’t start your fleet. Your message is still here.</span><button class="secondary" data-action="send-message">Resend</button></div>`:''}
   </div>`;
 }
 function archivedWorkspace(view) {
-  return `<div class="workspace"><section class="chat" aria-label="Archived fleet history"><div class="transcript" id="transcript"><div class="conversation">${conversation(view)}</div></div><p class="archive-receipt">${icon('archive')}Archived · Permanently stopped. History is read-only.</p></section><aside class="summary" aria-label="Fleet summary"><h2>Summary ${icon('list-bullets')}</h2>${summarySection('Status', summaryFact('archive', 'Archived','<p>Permanently stopped. This fleet cannot resume.</p>'))}</aside></div>`;
+  return `<div class="workspace"><section class="chat" aria-label="Archived fleet history"><div class="transcript" id="transcript"><div class="conversation">${conversation(view)}</div></div><p class="archive-receipt">${icon('archive')}Archived · Permanently stopped. History is read-only.</p></section><aside class="summary" aria-label="Fleet summary">${summarySection('Status', summaryFact('archive', 'Archived','<p>Permanently stopped. This fleet cannot resume.</p>'))}</aside></div>`;
 }
 function workspace(view) {
+  if (view === 'guffbolt-review') return recordedPrWorkspace();
   if (appState.lifecycle[view] === 'archived') return archivedWorkspace(view);
   return `<div class="workspace"><section class="chat" aria-label="Fleet conversation"><div class="transcript" id="transcript">
     <div class="conversation">${conversation(view)}</div>
@@ -2001,6 +2352,126 @@ function emptyView() { return `<div class="empty-workspace"><div class="empty-co
 function pageHeading(title,copy,action='') {return `<div class="page-heading"><div><h2>${title}</h2><p>${copy}</p></div>${action}</div>`;}
 const reviewSource = 'https://github.com/agentsfleet/agentsfleet/blob/3878295b4e18743f30699de4a8dcd1aefaaba231';
 const restoreFailedPrompt = 'Read the failing check on Linkwarden PR #11 and tell me what broke.';
+const restoreSteer = 'For the title regression task, include untracked files in the workspace comparison.';
+const restoreJourney = {steers: [], asked: false, answer: '', keepPunctuation: null, helperStopped: false, resume: 'waiting', timer: null};
+const restoreQuestion = 'Should saved titles keep their punctuation or strip it?';
+const restorePlan = [
+  {step: 'Compare the restored workspace', status: 'completed'},
+  {step: 'Re-run the title regression', status: 'in_progress'},
+  {step: 'Review the fix before publishing', status: 'pending'},
+];
+const restorePlanAfterCheck = [restorePlan[0], {...restorePlan[1], status: 'completed'}, restorePlan[2]];
+
+function restoreTaskUpdate(state) {
+  switch (state) {
+    case 'waiting': return 'The workspace matched all 128 saved entries. The task will continue when the title check reports.';
+    case 'blocked': return 'The PR head moved. Its title changes conflict with the saved fix.';
+    case 'running': return restoreJourney.helperStopped ? 'The fleet is running the title check directly.' : 'Checking the agreed title behavior against the new PR head.';
+    case 'done': return `The title regression passed on the new head with punctuation ${restoreJourney.keepPunctuation ? 'preserved' : 'stripped'}.`;
+    default: return '';
+  }
+}
+
+function restoreJourneyTurns(view) {
+  const state = appState.taskStates[view];
+  const reply = body => `<article class="assistant-turn">${assistantMeta(view,'')}${body}</article>`;
+  const steers = afterAnswer => restoreJourney.steers.filter(steer => steer.afterAnswer === afterAnswer)
+    .map(({text}) => userTurn(esc(text), 'You') + reply(`<p class="inline-chat-label journey-receipt">${icon('check-circle')}Direction added to the task.</p>`)).join('');
+  const question = reviewQuestionPending(view) ? `<section class="inline-chat-detail journey-question" aria-label="Question for you">
+    <p class="inline-chat-label">${icon('chat-circle-text')}Question for you</p><p>${restoreQuestion}</p>
+    <p class="subtle">Reply in chat.</p></section>` : `<p>${restoreQuestion}</p>`;
+  const verification = restoreJourney.answer ? userTurn(esc(restoreJourney.answer), 'You')
+    + reply(`<p id="task-next">${esc(restoreTaskUpdate('running'))}</p>${restoreJourneyCommand(state)}`)
+    + reply(restoreJourneyHelper(state, true)) + steers(true) : '';
+  const outcome = state === 'done' ? reply(`<p>${esc(restoreTaskUpdate('done'))}</p>${restoreJourneyPlan('completed', 'restore-final-plan')}`)
+    : state === 'cancelled' ? reply('<p>The title check was canceled.</p>') : '';
+  return reply(`<p>I’ll compare the restored workspace and verify the title regression.</p>${summaryTask(view)}`)
+    + `<article class="assistant-turn">${restoreJourneyPlan('pending', 'restore-plan')}</article>`
+    + reply(restoreJourneyHelper(state))
+    + reply(`<p>${esc(restoreTaskUpdate('waiting'))}</p>`)
+    + steers(false)
+    + (restoreJourney.asked ? reply(`<p>${esc(restoreTaskUpdate('blocked'))}</p>${question}`) : '')
+    + verification + outcome;
+}
+
+function restoreJourneyCommand(state) {
+  if (!restoreJourney.answer) return '';
+  return `<ul class="web-steps journey-commands" aria-label="Recent tool activity">${chatToolCall('journey-title-command','exec_command', {
+    label: state === 'running' ? 'Running title regression' : 'Title regression',
+    input: {cmd:'pnpm test -- title-regression'}, current: state === 'running',
+    state: state === 'done' ? 'Passed' : state === 'cancelled' ? 'Interrupted' : state === 'paused' ? 'Paused' : 'Running',
+    output: state === 'done' ? ['PASS  title regression','1 test passed'] : [],
+    result: state === 'done' ? 'Exit 0' : '',
+  })}</ul>`;
+}
+
+function refreshRestoreJourney(follow=false) {
+  if (appState.view !== 'linkwarden-restore' || appState.lifecycle[appState.view] === 'archived') return;
+  const pane = $('#restore-journey');
+  const scrollPort = restoreScrollPort();
+  const atEnd = scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
+  const focused = pane.contains(document.activeElement) ? document.activeElement : null;
+  const focusGroupId = focused?.closest('[id]')?.id;
+  const opened = new Map($$('details[id]',pane).map(detail => [detail.id, detail.open]));
+  const draft = $('#completion-editor:not([hidden]) #completion-text');
+  const draftHasFocus = draft === document.activeElement;
+  pane.innerHTML = restoreJourneyTurns(appState.view);
+  $$('details[id]',pane).forEach(detail => {if (opened.has(detail.id)) detail.open = opened.get(detail.id);});
+  if (draft && $('#completion-text')) {
+    $('#completion-text').value = draft.value;
+    $('#completion-editor').hidden = false;
+    $('#completion-value').hidden = true;
+    if (draftHasFocus) {
+      $('#completion-text').focus({preventScroll:true});
+      $('#completion-text').setSelectionRange(draft.selectionStart,draft.selectionEnd);
+    }
+  }
+  if (focused && !focused.isConnected && !draftHasFocus) {
+    const group = document.getElementById(focusGroupId);
+    const attribute = ['data-action','data-task-state','aria-label','href'].find(name => focused.hasAttribute(name));
+    const selector = attribute ? `[${attribute}="${CSS.escape(focused.getAttribute(attribute))}"]` : focused.localName;
+    const match = focused.id ? group : group?.querySelector(selector);
+    const fallback = group?.querySelector('summary, .helper-heading') || $('#restore-task-details > summary');
+    (match?.getClientRects().length ? match : fallback)?.focus({preventScroll:true});
+  }
+  refreshRestoreSummary();
+  $('#message').placeholder = reviewQuestionPending(appState.view) ? 'Reply to the fleet’s question…' : 'Message your fleet…';
+  icons(pane);
+  $('#action-announcement').textContent = `${taskStatus(appState.view)[0]}. ${restoreTaskUpdate(appState.taskStates[appState.view])}`;
+  if (follow || (atEnd && !focused && !$('#modal').open)) scrollPort.scrollTop = scrollPort.scrollHeight;
+  syncRestoreJump();
+}
+
+function refreshRestoreSummary() {
+  const button = $('.restore-summary-task');
+  button.querySelector('.row-state').outerHTML = restoreSummaryStatus(appState.view);
+  icons(button);
+}
+
+function syncRestoreJump() {
+  const button = $('#restore-jump');
+  if (!button) return;
+  const scrollPort = restoreScrollPort();
+  button.hidden = scrollPort.scrollHeight - scrollPort.clientHeight - scrollPort.scrollTop < 72;
+}
+
+function restoreScrollPort() {
+  const transcript = $('#transcript');
+  return getComputedStyle(transcript).overflowY === 'visible' ? $('#main') : transcript;
+}
+
+function scheduleRestoreProgress() {
+  const view = 'linkwarden-restore';
+  const state = appState.taskStates[view];
+  if (restoreJourney.timer || (state !== 'waiting' && state !== 'running')) return;
+  restoreJourney.timer = setTimeout(() => {
+    restoreJourney.timer = null;
+    if (appState.taskStates[view] !== state) return;
+    if (state === 'waiting') restoreJourney.asked = true;
+    appState.taskStates[view] = state === 'waiting' ? 'blocked' : 'done';
+    refreshRestoreJourney();
+  }, 6500);
+}
 
 function inlineChatToggle(id) {
   return `<button class="text-button inline-chat-toggle" type="button" aria-expanded="false"
@@ -2044,7 +2515,7 @@ function toolSubject(tool, {target, command, input = {}}) {
   if (tool === 'update_plan' && input.plan) return {text: input.plan.length + ' steps'};
   if (tool === 'find' || tool === 'grep') return {text: [input.pattern, input.glob || input.path].filter(Boolean).join(' · ')};
   if (tool === 'sleep' && input.duration_ms !== undefined) return {text: input.duration_ms + ' ms'};
-  if (typeof input.target === 'number') return {text: 'Agent ' + input.target};
+  if (typeof input.target === 'number') return {text: 'Subagent ' + input.target};
   if (input.repositories?.length) return {text: input.repositories.join(', ')};
   const field = ['cmd', 'command', 'path', 'url', 'query', 'question', 'title', 'key', 'message', 'text', 'uri', 'server', 'category']
     .find(key => typeof input[key] === 'string' && input[key].length);
@@ -2073,7 +2544,7 @@ function chatToolCall(id, tool, record) {
     ? `<span class="tool-target" title="${esc(target)}">${esc(target)}</span>`
     : overflowLabel(target, 'tool-target');
   toolCalls.set(id, {tool, record, subject});
-  return `<li><details class="trace tool-example-row" id="${id}" data-tool="${esc(tool)}" data-state="${esc(state)}"${isCommand ? ' data-command' : ''}>
+  return `<li><details class="trace tool-example-row" id="${id}" data-tool="${esc(tool)}" data-state="${esc(state)}"${isCommand ? ' data-command' : ''}${record.current ? ' data-current' : ''}>
     <summary title="${esc(tool === 'activity' ? labelText : tool === 'command' ? 'Command' : tool)}">${icon(glyph)}<span class="tool-action"><span>${esc(labelText)}</span>${target ? ' ' + targetText : ''}</span>
       ${summaryResult ? `<small class="row-state${state ? ' ' + esc(state.toLowerCase()) : ''}">${esc(summaryResult)}</small>` : ''}${icon('caret-down')}</summary>
     <div class="trace-detail"></div>
@@ -2084,30 +2555,63 @@ function recordedInput(id, tool, input, subject, recordedCommand) {
   if (!input) return '';
   const fields = Object.fromEntries(Object.entries(input).filter(([key, value]) => {
     if ((key === 'cmd' || key === 'command') && value === recordedCommand) return false;
-    if (tool === 'update_plan' && key === 'plan') return false;
     if (tool === 'write_stdin' && (key === 'session_id' && subject.text === 'session ' + value || key === 'chars' && value === '')) return false;
     return key !== subject.field;
   }));
   if (!Object.keys(fields).length) return '';
-  const label = recordedCommand ? 'Command options' : 'Input';
-  return `<details class="tool-input"><summary>${label}</summary>
+  const label = recordedCommand ? 'Command options' : 'Recorded input';
+  return `<details class="tool-input"><summary class="chat-disclosure"><span>${label}</span>${icon('caret-down')}</summary>
     <div class="input-fields">${copyToolText(id + '-input', 'Copy ' + label.toLowerCase())}
     <pre id="${id}-input">${esc(JSON.stringify(fields, null, 2))}</pre></div></details>`;
 }
 const planSteps = {
-  completed: ['check-circle-fill', 'Done'], in_progress: ['circle-notch', 'In progress'], pending: ['clock', 'Pending'],
+  completed: ['check-circle', 'Done'], in_progress: ['circle-notch', 'In progress'], pending: [null, 'Pending'],
 };
+function planList(plan, showStatus = false) {
+  return `<ol class="tool-plan">${plan.map(({step, status}) => {
+    const [symbol, label] = planSteps[status] || ['clock', 'Unknown'];
+    const mark = symbol ? icon(symbol) : '<i class="plan-pending"></i>';
+    return `<li data-step-state="${esc(status)}">${mark}<span>${esc(step)}</span><small${showStatus ? '' : ' class="sr-only"'}>${label}</small></li>`;
+  }).join('')}</ol>`;
+}
+
+function restoreJourneyPlan(verification, id) {
+  const plan = [restorePlan[0], {...restorePlan[1], step:'Check the saved fix', status:'completed'},
+    {step:'Verify the regression on the current head', status:verification}];
+  const complete = plan.filter(step => step.status === 'completed').length;
+  return `<details class="journey-plan" id="${id}" aria-label="Plan">
+    <summary class="chat-disclosure">${icon('list-bullets')}<span>Plan</span><small>${complete}/${plan.length} complete</small>${icon('caret-down')}</summary>
+    <div class="task-progress-body">${planList(plan)}</div>
+  </details>`;
+}
+
+function restoreJourneyHelper(state, reviewing = false) {
+  const name = reviewing ? 'Regression reviewer' : 'Workspace verifier';
+  const status = !reviewing ? 'Done' : restoreJourney.helperStopped || state === 'cancelled' ? 'Stopped'
+    : state === 'done' ? 'Done' : state === 'paused' ? 'Paused' : 'Working';
+  const report = reviewing ? `The title regression passed with punctuation ${restoreJourney.keepPunctuation ? 'preserved' : 'stripped'}. The local fix is ready for review.` : exampleChildReport;
+  const id = reviewing ? 'restore-reviewer-report' : 'restore-verifier-report';
+  return `<section class="helper-row" id="${reviewing ? 'restore-regression-helper' : 'restore-workspace-helper'}" aria-label="${name}">
+    <div class="helper-heading" tabindex="-1">${icon('users')}<strong>${name}</strong><small class="${status === 'Done' ? 'helper-done' : status === 'Working' ? 'helper-running' : ''}">${status === 'Working' ? runningIndicator(status) : status}</small>
+    ${status === 'Working' ? '<button class="icon-button helper-stop" type="button" data-action="stop-restore-helper" aria-label="Stop regression reviewer" title="Stop regression reviewer"><span class="compact-stop-glyph" aria-hidden="true"></span></button>' : ''}</div>
+    <p>${reviewing ? 'Check the agreed title behavior on the current PR head.' : esc(exampleChildNote)}</p>
+    ${status === 'Done' ? `<details id="${id}"><summary class="chat-disclosure"><span>Read hand-back</span>${icon('caret-down')}</summary><p class="subagent-report">${esc(report)}</p></details>` : ''}
+  </section>`;
+}
+
 function chatToolDetail(id, tool, subject, {presentation, input, command, output = [], result = '', notice = '', duration, pages, screenshot}) {
   const {panel, glyph} = presentation || toolPresentation.get(tool) || genericPresentation;
   const recordedCommand = command || (tool === 'shell' || tool === 'exec_command' ? input?.cmd || input?.command : '');
   let content = '';
   let lines = output;
   if (tool === 'update_plan' && input?.plan?.length) {
-    content = `<ol class="tool-plan">${input.plan.map(({step, status}) => {
-      const [symbol, label] = planSteps[status] || ['clock', 'Unknown'];
-      return `<li>${icon(symbol)}<span>${esc(step)}</span><small>${label}</small></li>`;
-    }).join('')}</ol>`;
+    content = planList(input.plan, true);
     lines = [];
+  } else if (tool === 'wait_agent' && lines.length) {
+    content = `<pre><code>${esc(lines.join('\n'))}</code></pre>`;
+    lines = [];
+  } else if (tool === 'task_input' && input?.text) {
+    content = `<p class="log-meta">${esc(input.text)}</p>`;
   } else if (pages?.length) {
     content = `<ul class="web-sources" aria-label="Search results">${webSourceRows(pages)}</ul>`;
   } else if (screenshot) {
@@ -2128,7 +2632,7 @@ function chatToolDetail(id, tool, subject, {presentation, input, command, output
     + inputDetail;
 }
 
-// Mount detailed output// Mount detailed output on the first expansion. The closed reference costs no tool rows in the transcript.
+// Mount detailed tool output on its first expansion.
 document.addEventListener('toggle', event => {
   const disclosure = event.target;
   if (!(disclosure instanceof HTMLDetailsElement) || !disclosure.open) return;
@@ -2137,12 +2641,6 @@ document.addEventListener('toggle', event => {
     if (!body.childElementCount) {
       body.innerHTML = toolReferenceGroups();
       icons(body);
-    }
-  } else if (disclosure.matches('[data-repository].changed-files')) {
-    const list = disclosure.querySelector('.changed-file-list');
-    if (!list.childElementCount) {
-      list.innerHTML = summaryFileGroups.get(disclosure.dataset.repository).map(summaryFile).join('');
-      icons(list);
     }
   } else if (disclosure.matches('.tool-example-row')) {
     const body = disclosure.querySelector('.trace-detail');
@@ -2154,10 +2652,10 @@ document.addEventListener('toggle', event => {
   }
 }, true);
 
-function toolExampleGroup(label, glyph, rows, open = false) {
+function toolExampleGroup(label, glyph, rows, open = false, afterRows = '') {
   return `<details class="work-group tool-example-group" aria-label="${esc(label)}"${open ? ' open' : ''}>
     <summary>${icon(glyph)}${overflowLabel(label)}${icon('caret-down')}</summary>
-    <ul class="work-content web-steps" aria-label="Tool activity">${rows.join('')}</ul>
+    <ul class="work-content web-steps" aria-label="Tool activity">${rows.join('')}</ul>${afterRows}
   </details>`;
 }
 
@@ -2206,7 +2704,7 @@ function linkwardenRestoreConversation(view) {
   const reply = 'I saved the workspace and its untracked digest file. The next attempt can compare the restored files before changing them.';
   return `<div class="day-marker">Restore drill · Sample follow-up</div>
     ${userTurn(restoreFailedPrompt, 'You · 1:12 AM')}
-    <article class="assistant-turn">${assistantMeta(view,'1:12 AM')}
+    <article class="assistant-turn" id="restore-model-error">${assistantMeta(view,'1:12 AM')}
       <div class="retry-note model-failure" role="alert">${icon('warning')}<p>The model timed out.</p>
         <button class="text-button retry-action" data-action="retry-model-reply" type="button" ${turnRuns(view) ? 'disabled' : ''}>${icon('arrow-clockwise')}Try again</button>
       </div>
@@ -2218,13 +2716,13 @@ function linkwardenRestoreConversation(view) {
       ${linkwardenCommands()}
     </article>
     <article class="user-turn"><div class="user-bubble formatted-message">
-      <p>Give the blocked task this input with <code>task_input</code>.</p>
+      <p>${esc(restoreSteer)}</p>
       <ol><li><strong>Next run.</strong> Write a sorted SHA-256 listing of every tracked and untracked file, excluding <code>.git</code>, to <code>.drill/run1-digests.txt</code>. Leave <code>.drill/</code> untracked. Push only <code>CAUSE.md</code> to explain the failure. Wait for the check on the new head.</li>
       <li><strong>After the check fails.</strong> Before editing anything, generate the listing again, excluding <code>.drill/run1-digests.txt</code>. Compare the listings and report the diff and line counts. Fix the title regression and push the fix on top.</li></ol>
     </div><div class="message-meta">You · 1:17 AM</div></article>
     <article class="assistant-turn" data-reply-text="${esc(reply)}">${assistantMeta(view,'1:17 AM')}
       <p>${esc(reply)}</p>${activity}
-      ${summaryTask(view)}${actions()}
+      ${actions()}
     </article>${linkwardenReferenceCheck(view)}${linkwardenIntegrationEvents()}${linkwardenToolEvidence(view)}`;
 }
 
@@ -2257,11 +2755,6 @@ function linkwardenIntegrationEvents() {
 
 function linkwardenToolEvidence(view) {
   const verify = 'pnpm test -- title-regression';
-  const plan = [
-    {step: 'Compare the restored workspace', status: 'completed'},
-    {step: 'Re-run the title regression', status: 'in_progress'},
-    {step: 'Review the fix before publishing', status: 'pending'},
-  ];
   const processes = toolExampleGroup('Ran command · 1 session', 'terminal-window', [
     chatToolCall('verify-call', 'exec_command', {input: {cmd: verify, yield_time_ms: 1000}, state: 'Running',
       output: ['Running the title regression…'], result: 'Process running when recorded · session 67'}),
@@ -2269,7 +2762,9 @@ function linkwardenToolEvidence(view) {
       output: ['PASS  title regression', '1 test passed'], result: 'Exit 0'}),
   ]);
   const evidence = toolExampleGroup('Reviewed files and checks', 'clipboard-text', [
-    chatToolCall('restore-plan-call', 'update_plan', {input: {plan}, result: 'Plan updated'}),
+    chatToolCall('restore-task-start', 'task_start', {target:linkwardenTask.title,
+      output:['Keeps the workspace and progress across attempts.'], result:'Task started'}),
+    chatToolCall('restore-plan-call', 'update_plan', {input: {plan: restorePlan}, result: 'Plan updated'}),
     chatToolCall('restore-file-call', 'file_read', {input: {path: '.drill/run1-digests.txt', offset: 1, limit: 2}, output: [
       '1  9ea6ae45a098471028c1ca09f4914e83070a4cdb7aac5fe1ffb6bf862323a821  LICENSE',
       '2  b3e2c81086e1b948d22a53ec806a3f73953ac3cdb0e6bf45d909ac5061fa4487  README.md',
@@ -2284,9 +2779,12 @@ function linkwardenToolEvidence(view) {
   const receipts = toolExampleGroup('Saved state and reported progress', 'clipboard-text', [
     chatToolCall('restore-schedule-call', 'cron_list', {input: {}, output: ['Pull request check · Every 30 minutes'], result: '1 schedule'}),
     chatToolCall('restore-trigger-call', 'trigger_list', {input: {}, output: ['Wake on a check completing on Linkwarden PR #11.'], result: '1 trigger'}),
-    chatToolCall('restore-worker-call', 'wait_agent', {output: ['Title check · The restored files match the saved listing.'], result: 'Done'}),
+    chatToolCall('restore-helper-start', 'spawn_agent', {input: {message: exampleChildNote}, output: ['Workspace verifier started'], result: 'Started'}),
+    chatToolCall('restore-worker-call', 'wait_agent', {input: {target: 1}, output: exampleChildReport.split('\n'), result: 'Done'}),
     chatToolCall('restore-message-call', 'fleet_steer', {output: ['Sent to @chief-of-staff · “The title check passed on the restored workspace.”'], result: 'Delivered'}),
-    chatToolCall('restore-task-call', 'task_input', {output: ['Accepted input for the next attempt on Linkwarden PR #11.'], result: 'Input accepted'}),
+    chatToolCall('restore-task-call', 'task_input', {target: exampleTaskTitle, input: {durable_task_id: exampleTaskId, text: restoreSteer},
+      output: ['The task reads the guidance at its next step.'], result: 'Input accepted'}),
+    chatToolCall('restore-plan-update', 'update_plan', {input: {plan: restorePlanAfterCheck}, result: 'Plan updated'}),
     chatToolCall('restore-publish-call', 'propose_change', {target: 'Linkwarden PR #11', state: 'Failed',
       output: ['The pull request head changed during validation.'], result: 'Publication refused'}),
   ]);
@@ -2298,33 +2796,35 @@ function linkwardenToolEvidence(view) {
       ${evidence}<p>${compared}</p>
       ${processes}<p>${passed}</p>
       ${receipts}<p>${local}</p>
-      <section class="inline-chat-detail" aria-label="Fleet question"><p class="inline-chat-label">${icon('chat-circle-text')}Question for you</p>
-        <p>Should I re-run the checks against the new pull request head?</p>
-        <p class="inline-chat-label">${icon('check-circle')}Answered · Re-run against the new head.</p></section>
       ${actions()}
     </article>`;
 }
 
-function linkwardenSummary(view) {
+function restoreSummaryStatus(view) {
   const state = appState.taskStates[view];
-  const [status, glyph] = taskStates[state];
-  const task = summarySection('Background Tasks', `<button class="summary-row" type="button" data-action="view-restore-task">
-    ${icon(glyph)}${overflowLabel(linkwardenTask.title)}<small class="row-state${state === 'blocked' ? ' attention' : ''}">${status}</small>${icon('caret-right')}
-  </button>`);
+  const [status] = taskStatus(view);
+  return `<small class="row-state${state === 'blocked' ? ' attention' : ''}" data-activity="${state === 'done' ? 'Done' : state === 'running' ? 'Running' : ''}">${state === 'running' ? runningIndicator(status) : esc(status)}</small>`;
+}
+function restoreAccessRow() {
   const scope = `agentsfleet/linkwarden · ${appState.restoreWriteDecision === 'approved' ? 'Read and write' : 'Read only'}`;
-  const github = appState.removed[view]?.has('github') ? '' : `<div class="summary-row">${icon('key')}
+  return `<div class="summary-row" id="restore-access">${icon('key')}
     <span class="grant-scope" title="${scope}">${scope}</span>
     ${appState.restoreWriteDecision === null ? '<button class="text-button" data-action="view-restore-approval" type="button" aria-label="Review write access request">Review</button>'
       : `<button class="icon-button" data-resource="github" type="button" aria-label="Revoke access: GitHub" title="Revoke access">${icon('lock-key')}</button>`}
   </div>`;
-  const access = github ? summarySection('Can access', github) : '';
-  const wake = ['active','paused'].includes(scheduleFor(view).state)
-    ? summarySection('Wakes on', `<div class="summary-row">${icon('clock')}<span>Every 30 minutes</span>${scheduleFor(view).state==='paused' ? '<small class="row-state attention">Paused</small>' : ''}</div>`) : '';
+}
+function linkwardenSummary(view) {
+  const task = summarySection('Background Tasks', `<button class="summary-row restore-summary-task" type="button" title="${esc(linkwardenTask.title)}" data-action="view-restore-task">
+    ${icon('stack')}<span class="task-title">${esc(linkwardenTask.title)}</span>${restoreSummaryStatus(view)}${icon('caret-right')}
+  </button>`);
+  const access = appState.removed[view]?.has('github') ? '' : summarySection('Can access', restoreAccessRow());
+  const wake = ['active','paused'].includes(scheduleFor(view).state) ? summarySection('Wakes on', wakeStrip(view)) : '';
   const output = summarySection('Output', `<a class="summary-row" href="./human_web.html">${icon('globe')}${overflowLabel('HTML preview · human_web.html')}${icon('arrow-up-right')}</a>`);
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
-  return `<aside class="summary compact-summary" aria-label="Fleet summary"><h2 aria-label="Summary"><span>Summary <small class="summary-scope">· Restore drill</small></span>${icon('list-bullets')}</h2>
-    ${task}${summarySection('Changes', inlineChangedFiles(conversationChanges[view], 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${access}${wake}${output}${sources}</aside>`;
+  return `<aside class="summary compact-summary" aria-label="Fleet summary">
+    ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${access}${wake}${output}${sources}
+  </aside>`;
 }
 function linkwardenLiveAccess() {
   return toolExampleGroup('Worked for 3s · 1 tool', 'check-circle-fill', [
@@ -2362,10 +2862,44 @@ function linkwardenLiveConversation(view) {
   const shortWork = `<p class="inline-chat-label captured-work">${icon('check-circle-fill')}Worked for 7s</p>`;
   return `<div class="day-marker" id="fleet-capture">Linkwarden PR #11 · Captured activity</div>
     <article class="assistant-turn">${assistantMeta(view, 'Recorded activity')}
-      <p>“Fix failing check on linkwarden PR 11” was blocked. The capture shows 1 file changed (+14). Its filename wasn’t visible.</p>
-      <p class="tool-case-intro">GitHub read and write access · Messages only · No pinned memories · Public internet on · Packages off. <a class="reply-citation" href="${restoreDevFleet}">Open the dev fleet</a></p>
+      <p>“Fix failing check on linkwarden PR 11” was blocked. The capture shows 1 file changed (+14). Its filename wasn’t visible.${view === 'linkwarden-restore' ? ` <a class="reply-citation" href="${restoreDevFleet}">Open the dev fleet</a>` : ''}</p>
       ${shortWork}${linkwardenLiveAccess()}${linkwardenLiveCommands()}${recovery}
     </article>`;
+}
+function recordedPrWorkspace() {
+  const report = './v2/done/M262_001_P1_API_DOCS_OBS_STOPPED_TASK_SAYS_WHY.md';
+  const events = [
+    ['clipboard-text', 'Workspace restored on another runner build',
+      'At 10:45 PM IST (17:15 UTC), the runner restored 912 objects from the checkpoint and read the saved test output and file digests.'],
+    ['arrow-up-right', 'Steer delivered to the original task',
+      'The task received the direction sent from chat.'],
+    ['warning-circle', 'Original task stopped at the goal check',
+      'The goal check stopped attempts 8 through 10 before the model could act on the steer. The original task finished blocked after 10 of 12 attempts.'],
+    ['git-pull-request', 'A fresh task published the fix',
+      'The second attempt published 74b7e2ecc with the title fix and CAUSE.md.'],
+    ['check-circle', 'The title-regression check passed',
+      'The check that had failed passed on the new commit. The fresh task also finished blocked after an uncertain wait decision.'],
+  ];
+  const evidence = events.map(([glyph, label, text]) => `<article class="assistant-turn" aria-label="Recorded run event">
+    <p class="inline-chat-label">${icon(glyph)}<strong>${label}</strong></p><p>${text}</p>
+  </article>`).join('');
+  const taskSummary = summarySection('Background Tasks', `
+    <div class="summary-row">${icon('stack')}${overflowLabel('Original title fix')}<small class="row-state recorded-task-status">Blocked</small></div>
+    <p class="summary-detail">Goal check stopped attempt 10 of 12.</p>
+    <div class="summary-row">${icon('stack')}${overflowLabel('Follow-up title fix')}<small class="row-state recorded-task-status">Blocked</small></div>
+    <p class="summary-detail">Fix published. The task stopped on an uncertain wait.</p>`, '', 2);
+  const pullRequest = summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`);
+  return `<div class="workspace recorded-run"><section class="chat" aria-label="Fleet conversation">
+    <div class="transcript" id="transcript"><div class="conversation">
+      ${linkwardenLiveConversation('guffbolt-review')}
+      <div class="day-marker">5 Dec 2026 · App-dev rerun</div>${evidence}
+      <p><a class="reply-citation" href="https://github.com/agentsfleet/linkwarden/actions/runs/47550105486">Check run</a> · <a class="reply-citation" href="${report}">Rerun notes</a></p>
+      ${toolReference()}
+    </div></div>
+    <div class="composer-wrap recorded-footer"><span>Captured activity and rerun notes</span><a class="reply-citation" href="${restoreDevFleet}">Open live fleet ${icon('arrow-up-right')}</a></div>
+  </section><aside class="summary compact-summary" aria-label="Fleet summary">
+    ${taskSummary}${pullRequest}
+  </aside></div>`;
 }
 const previewConnections = [
   {id:'github',name:'GitHub',icon:'git-branch',account:'Release workspace'},
@@ -2430,6 +2964,7 @@ const exampleFleetId = '019f0000-0000-7000-8000-000000000004';
 const exampleTaskTitle = 'Verify the Linkwarden title check';
 const exampleFileText = 'The saved title changes when it is read back.';
 const exampleChildNote = 'Compare the restored file digests.';
+const exampleChildReport = 'The 128 restored entries match the saved digests.\nThe untracked digest file was restored.';
 const exampleScheduledCheck = 'Check Linkwarden pull request #11.';
 
 // Each example carries the input and the outcome a user can open in the conversation.
@@ -2491,21 +3026,21 @@ const catalogToolExamples = [
     ['fleet_activity', 'Read fleet activity', {}, ['Release watch · Reviewing check results'], '1 fleet'],
     ['fleet_steer', 'Sent fleet message', {fleet_id: exampleFleetId, text: 'Share the current check result.'}, ['To Release watch'], 'Delivered'],
   ]},
-  {title: 'Child agents', glyph: 'users', panel: 'Child agent result', examples: [
-    ['spawn_agent', 'Started helper', {message: exampleChildNote}, ['Agent 1 · Comparing digests'], 'Helper running'],
-    ['send_input', 'Sent helper input', {target: 1, message: 'Include untracked files.'}, ['Agent 1 · Include untracked files.'], 'Input accepted'],
-    ['followup_task', 'Started helper follow-up', {target: 1, message: 'Summarize the differences.'}, ['Agent 1 · Summarize the differences.'], 'Helper running'],
-    ['wait_agent', 'Read helper result', {target: 1, timeout_ms: 1000}, ['Agent 1 · The digests match.'], 'Done'],
-    ['list_agents', 'Listed helpers', {}, ['Agent 1 · Done'], '1 helper'],
-    ['interrupt_agent', 'Interrupted helper', {target: 1}, ['Agent 1 · Stopped the current turn.'], 'Interrupted'],
-    ['close_agent', 'Closed helper', {target: 1}, ['Agent 1 · Released its seat.'], 'Closed'],
+  {title: 'Subagents', glyph: 'users', panel: 'Subagent result', examples: [
+    ['spawn_agent', 'Started helper', {message: exampleChildNote}, ['Subagent 1 started'], 'Running'],
+    ['send_input', 'Sent helper input', {target: 1, message: 'Include untracked files.'}, ['Subagent 1 · Input accepted'], 'Input accepted'],
+    ['followup_task', 'Started helper follow-up', {target: 1, message: 'Summarize the differences.'}, ['Subagent 1 · Input accepted'], 'Running'],
+    ['wait_agent', 'Read helper result', {target: 1, timeout_ms: 1000}, exampleChildReport.split('\n'), 'Done'],
+    ['list_agents', 'Listed helpers', {}, ['Subagent 1 · Done'], '1 subagent'],
+    ['interrupt_agent', 'Interrupted helper', {target: 1}, ['Subagent 1 · Interrupt requested'], 'Interrupt requested'],
+    ['close_agent', 'Closed helper', {target: 1}, ['Subagent 1 · Close requested'], 'Close requested'],
   ]},
   {title: 'Background tasks and publishing', glyph: 'clipboard-text', panel: 'Task result', examples: [
     ['task_start', 'Started background task', {title: exampleTaskTitle,
       target: {kind: 'existing_pr', repository: 'agentsfleet/linkwarden', number: 11},
       statements: [{id: 'title-check', question: 'Does the title check pass?', yes: 'The check passes on the pull request head.', no: 'The check fails or has not finished.'}]},
       [exampleTaskTitle], 'Queued'],
-    ['task_input', 'Gave task input', {durable_task_id: exampleTaskId}, [exampleTaskTitle, 'The next attempt will read this input.'], 'Input accepted'],
+    ['task_input', 'Steered background task', {durable_task_id: exampleTaskId, text: restoreSteer}, [exampleTaskTitle, 'The task reads the guidance at its next step.'], 'Input accepted'],
     ['propose_change', 'Published tested changes', {validation: ['bun', 'run', 'test', 'title-regression'], timeout_seconds: 180},
       ['Validation passed.', 'Published to the existing Linkwarden pull request #11.'], 'Publication confirmed'],
   ]},
@@ -2545,7 +3080,7 @@ for (const [name, glyph, panel] of [
 const catalogSubjects = {
   apply_patch: 'obsolete.md', screenshot: exampleDomainPages[1].title, browser: exampleDomainPages[1].title,
   cron_update: exampleScheduledCheck, cron_run: exampleScheduledCheck, cron_runs: exampleScheduledCheck, cron_remove: exampleScheduledCheck,
-  trigger_remove: 'agentsfleet/linkwarden', fleet_steer: 'Release watch', spawn_agent: 'Agent 1',
+  trigger_remove: 'agentsfleet/linkwarden', fleet_steer: 'Release watch', spawn_agent: 'Subagent 1',
   task_input: exampleTaskTitle, propose_change: 'Linkwarden PR #11',
 };
 function catalogExampleRow([name, , input, output, result]) {
@@ -2555,14 +3090,19 @@ function catalogExampleRow([name, , input, output, result]) {
     screenshot: name === 'screenshot' ? exampleDomainScreenshot : undefined});
 }
 function toolReference() {
-  return `<details class="tool-reference" id="tool-reference"><summary>Tool examples</summary>
+  return `<details class="tool-reference" id="tool-reference"><summary class="chat-disclosure">${icon('terminal-window')}<span>Tool examples</span>${icon('caret-down')}</summary>
     <p class="tool-case-intro">Sample calls supported by Guffbolt, the agent, and the runner. Each uses the same display as a call in this conversation.</p>
     <div class="tool-reference-body"></div></details>`;
 }
 function toolReferenceGroups() {
-  return toolGroups.map(group => toolExampleGroup(group.title, group.glyph, group.examples.map(catalogExampleRow))).join('')
+  const files = `<section class="large-file-example" aria-labelledby="large-file-example-title">
+    <h3 id="large-file-example-title">Changed files</h3>
+    <p><a class="reply-citation" href="https://github.com/agentsfleet/agentsfleet/pull/895/files">agentsfleet PR #895</a> · 32 files</p>
+    ${inlineChangedFiles('pr-895', 'summary')}</section>`;
+  return toolGroups.map(group => toolExampleGroup(group.title, group.glyph, group.examples.map(catalogExampleRow),
+    false, group.title === 'Files and patches' ? files : '')).join('')
     + toolExampleGroup('Command outcome examples', 'terminal-window', [
-      chatToolCall('tool-running', 'shell', {label: 'Running command', input: {command: 'bun run test'}, state: 'Running', output: ['Starting tests…'], result: 'Running'}),
+      chatToolCall('tool-running', 'shell', {label: 'Running command', input: {command: 'bun run test'}, current:true, state: 'Running', output: ['Starting tests…'], result: 'Running'}),
       chatToolCall('tool-failed', 'shell', {input: {command: 'bun run test'}, state: 'Failed', output: ['1 test failed'], result: 'Exit 1'}),
       chatToolCall('tool-interrupted', 'shell', {input: {command: 'bun run test'}, state: 'Interrupted', output: ['Running title regression…'],
         notice: 'Only partial output was saved.', result: 'Interrupted'}),
@@ -2571,7 +3111,7 @@ function toolReferenceGroups() {
 }
 function toolCoverageReview() {
   const names = catalogToolExamples.flatMap(group => group.examples.map(([name]) => name));
-  return `<details class="tool-coverage"><summary>Fleet tool coverage</summary>
+  return `<details class="tool-coverage"><summary class="chat-disclosure"><span>Fleet tool coverage</span>${icon('caret-down')}</summary>
     <p>The catalogs have ${names.length + internalMemoryTools.length} distinct tools, including agent publication. Chat can display ${names.length}. The run’s settings and permissions determine availability.</p>
     <div class="table-wrap" role="region" aria-label="Tool names by activity" tabindex="0"><table class="data-table" aria-label="Fleet tool coverage"><thead><tr>
       <th scope="col">Activity</th><th scope="col">Tools shown</th></tr></thead>
@@ -2594,27 +3134,32 @@ function chatComponentReview() {
     ['ToolCallRow, ToolCallHeader, toolActivity', 'Build a cheap heading from the recorded action, subject and state. Surface waits, failures and uncertain outcomes. A helper can still be running after its launch call succeeds. Each tool supplies data to the shared presenter.'],
     ['ToolCallDetails, FleetToolOutput', 'Prepare patch rows and structured result bodies only when the individual call opens. Show only additional input fields. Full output uses the existing scoped loader when the reader asks for it. Keep truncated, absent and confirmed empty evidence distinct.'],
     ['FleetCommandResult, TerminalBlock, DurableTaskActivityTimeline, OutputPanel', 'Reuse the same panel for commands and task logs. Each body formats its own data. An exit code, HTTP status or process handle appears only when the record supports it. A missing exit code alone cannot establish a running process.'],
-    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap needs a confirmed file count. Summary needs per-repository paths, available line totals and in-progress changes. Reuse recordedChanges and its per-call cache. Preserve earlier confirmed writes if that path is edited again. Group files for Summary only and build file rows on expansion.'],
+    ['ChangesStrip, ChangedFilesFlap, WorkChanges, ChangesSummary', 'The flap shows the confirmed file count. Group paths by repository and show the available line totals. Preview ten paths on desktop and three on phones. Open the full list on request and return focus to the same control when it closes.'],
     ['WorkOutputs', 'Keep deliverable links and their empty, loading and unavailable states in Summary. The transcript continues to own individual tool results.'],
     ['fleetChatElements, IntegrationActivityElement', 'Show the source and its recorded message or outcome directly in the conversation. Link the source record when available. Expand raw event details only on request.'],
     ['ApprovalActivityElement, ApprovalRequestDetails, ApprovalActions', 'Show the resource, requested permission and reason together. Replace the decision controls with the recorded result and update access in Summary.'],
   ];
   return `<section class="component-review" aria-label="Chat component review">
-    <h3>Linkwarden conversation · Design approved by Indy</h3>
-    <p>Review the <a href="#linkwarden-restore">combined conversation</a> and the <a href="#linkwarden-tools">tool examples</a>.</p>
+    <h3>Conversation components</h3>
     <details open><summary>Proposed app components and their purpose</summary><dl>${components.map(([names, purpose]) =>
       `<dt><code>${esc(names)}</code></dt><dd>${esc(purpose)}</dd>`).join('')}</dl></details>
     <details><summary>Output when the fleet has no deliverables</summary>
       <div class="summary compact-summary">${fleetList('Output', [], 'No outputs yet.')}</div></details>
     <p><strong>Measured in the React thread.</strong> Before this change, opening a 100-patch group prepared 100 line-by-line previews.
       The regression test now checks that opening the group builds no previews and that expanding one patch builds only its own preview.</p>
-    <p>The <a href="#orbit">Orbit preview</a> shows the CLI pet’s opening. Rockets strike different walls and glowing brick chips fall away.
-      Scores and controls stay in native terminal text. Space serves immediately, and reduced motion skips the opening.</p>
+    <p>Try the <a href="#orbit">Orbit game preview</a>. Serve with Space, catch the gold star and return the ball with the paddle. The score, lives and controls stay in text.</p>
   </section>`;
 }
 
 function reviewView() {
-  return `<div class="page">${pageHeading('A clearer place to work.','Review New fleet, Conversation, Secrets and Terminal in both themes.')}${chatComponentReview()}<div class="review-grid"><div><ul class="review-list"><li>${icon('check-circle')}<div><strong>Manrope, with room to read</strong><p>13px / 20px desktop reading text, regular weight; 12px / 16px compact labels. 16px phone reading and typing. Stronger headings, normal tracking.</p></div></li><li>${icon('list-bullets')}<div><strong>A small, permanent Summary</strong><p>A 304–360px rail beside the chat on desktop. On narrow screens, Summary sits inline above the chat.</p></div></li><li>${icon('chat-circle-text')}<div><strong>One conversation for all the work</strong><p>Readable replies, grouped tools, file changes, commands, Slack events, wake-ups, and lasting errors with a recovery action.</p></div></li><li>${icon('note-pencil')}<div><strong>Fewer places to look</strong><p>Visible New fleet writing-pad icon. 20px rail glyphs and 16px action glyphs retain comfortable click targets. Delete stays in overflow.</p></div></li><li>${icon('shield')}<div><strong>Account essentials</strong><p>Security contains only API keys and active sessions. Usage has clear charges and filters. Sign out returns to the avatar menu.</p></div></li></ul><div class="font-specimen">The runner update is ready.<br><span class="subtle">3 files changed. Both scans passed.</span></div></div><aside class="signoff-panel"><h3>Indy’s sign-off</h3><div class="signoff-state">${icon('clock')}Previously approved · Conversation and Terminal foundation</div><p><strong>Selected:</strong> Manrope.</p><p><strong>Approved foundation:</strong> layout, borders, chat states, Usage, Security, Models, and Secrets.</p><p><strong>App loading and Summary approved.</strong> Send a first message to start a fleet. Its chat shows the work and asks for access when needed. Summary shows what wakes it, what it can access, and what it remembers.</p><p>Use existing Secrets. Environment variables are outside the current scope.</p><p>Use 13px desktop conversation/activity text with 20px line height, 12px metadata, and 16px phone reading text. Verify both themes, mobile widths, and 200% zoom.</p><div class="rule"></div><p><strong>Next:</strong> a separate proposal to remove fleet-library CLI surfaces, simplify commands, and verify named fleet handoffs.</p><p class="preview-note">This prototype uses sample data.</p></aside></div><div class="runtime-note"><h3>Use the assistant-ui foundation already in the app.</h3><p>Keep ExternalStoreRuntime over the durable fleet event log. Add typed renderers and composer adapters. Editing and branching need backend contracts; Slack delivery and scheduling stay server responsibilities. </p><p>Streamdown is optional if richer streaming Markdown proves useful. Add virtualization only when measured long-thread performance requires it. No second chat framework is needed.</p></div>${toolCoverageReview()}</div>`;
+  return `<div class="page">${pageHeading('A clearer place to work.','Review New fleet, Conversation, Secrets and Terminal in both themes.')}<section class="runtime-note" aria-labelledby="background-review-title">
+    <h3 id="background-review-title">Indy’s sign-off</h3>
+    <ul class="review-list">
+      <li>${icon('check-circle')}<div><strong>Conversation approved</strong><p>The Linkwarden walkthrough covers background tasks, subagents, tool activity, questions in chat, expanded sections and the changed-file list. Open Linkwarden restore from Conversation to see the review links.</p><p>The implementation PR brings this walkthrough into the React conversation and verifies browser and CLI steering on the same Linkwarden fleet.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>App loading spinner approved</strong><p>Indy selected <a href="#app-loading-full">Signal tiles</a> for app loading. The mint-to-violet grid marks page and full-screen waits.</p></div></li>
+      <li>${icon('check-circle')}<div><strong>CLI progress spinner and Orbit approved</strong><p>Try the spinner and game in <a href="#terminal">Terminal</a>.</p></div></li>
+    </ul>
+  </section>${chatComponentReview()}<div class="review-grid"><div><ul class="review-list"><li>${icon('check-circle')}<div><strong>Manrope, with room to read</strong><p>13px / 20px desktop reading text, regular weight; 12px / 16px compact labels. 16px phone reading and typing. Stronger headings, normal tracking.</p></div></li><li>${icon('list-bullets')}<div><strong>A small, permanent Summary</strong><p>A 304–360px rail beside the chat on desktop. On narrow screens, Summary sits inline above the chat.</p></div></li><li>${icon('chat-circle-text')}<div><strong>One conversation for all the work</strong><p>Readable replies, grouped tools, file changes, commands, Slack events, wake-ups, and lasting errors with a recovery action.</p></div></li><li>${icon('note-pencil')}<div><strong>Fewer places to look</strong><p>Visible New fleet writing-pad icon. 20px rail glyphs and 16px action glyphs retain comfortable click targets. Delete stays in overflow.</p></div></li><li>${icon('shield')}<div><strong>Account essentials</strong><p>Security contains only API keys and active sessions. Usage has clear charges and filters. Sign out returns to the avatar menu.</p></div></li></ul><div class="font-specimen">The runner update is ready.<br><span class="subtle">3 files changed. Both scans passed.</span></div></div><aside class="signoff-panel"><h3>Approved foundation</h3><div class="signoff-state">${icon('clock')}Previously approved · Conversation and Terminal foundation</div><p><strong>Selected:</strong> Manrope.</p><p><strong>Approved foundation:</strong> layout, borders, chat states, Usage, Security, Models, and Secrets.</p><p>Send a first message to start a fleet. Its chat shows the work and asks for access when needed. Summary shows what wakes it, what it can access, and what it remembers.</p><p>Use existing Secrets. Environment variables are outside the current scope.</p><p>Use 13px desktop conversation/activity text with 20px line height, 12px metadata, and 16px phone reading text. Verify both themes, mobile widths, and 200% zoom.</p><p class="preview-note">This prototype uses sample data.</p></aside></div><div class="runtime-note"><h3>Use the assistant-ui foundation already in the app.</h3><p>Keep ExternalStoreRuntime over the durable fleet event log. Add typed renderers and composer adapters. Editing and branching need backend contracts; Slack delivery and scheduling stay server responsibilities. </p><p>Streamdown is optional if richer streaming Markdown proves useful. Add virtualization only when measured long-thread performance requires it. No second chat framework is needed.</p></div>${toolCoverageReview()}</div>`;
 }
 function scheduleDialog() { dialog('Scheduled wake-up',`<p>${esc(fleetNames[appState.view])} will wake up every 30 minutes to continue its current task.</p><form id="schedule-form"><label class="field">Next wake-up (UTC)<input type="time" id="wake-time" value="${esc(scheduleFor().wake)}" required></label><label class="field">Repeat<select><option>Every 30 minutes</option></select></label>${previewNote()}${modalActions('<button class="primary" type="submit">Save wake-up</button>')}</form>`); }
 const PREVIEW_REPLIES={first:'I’ve started on your message. I’ll ask here if I need access.',greeting:'Hello! What would you like me to check on the release?',checklist:'I can help with the release checklist. Which step would you like to review?',restore:'The title regression reproduces on PR #11. I’ll check the title parser before changing the test.'};
@@ -2687,6 +3232,37 @@ function sendMessage() {
   const input=$('#message'),text=input?.value.trim();
   if(!text){if(input){input.focus();$('#composer-status').hidden=false;$('#composer-status').textContent='Write a message to start your fleet.';}return;}
   const view=appState.view;
+  if (reviewQuestionPending(view)) {
+    const keeps = /\b(keep|preserv\w*|retain)\b/i.test(text);
+    const strips = /\b(strip|remov\w*|drop)\b/i.test(text);
+    if (keeps === strips || !/\bpunctuation\b/i.test(text)) {
+      $('#composer-status').hidden = false;
+      $('#composer-status').textContent = 'Say whether to keep or strip punctuation from saved titles.';
+      input.focus();
+      return;
+    }
+    restoreJourney.answer = text;
+    restoreJourney.keepPunctuation = keeps;
+    restoreJourney.helperStopped = false;
+    appState.taskStates[view] = 'running';
+    input.value = '';
+    appState.inputs[view] = '';
+    $('#composer-status').hidden = true;
+    refreshRestoreJourney(true);
+    scheduleRestoreProgress();
+    input.focus({preventScroll:true});
+    return;
+  }
+  if (view === 'linkwarden-restore' && ['waiting','running','paused'].includes(appState.taskStates[view])
+      && !text.startsWith('@') && !appState.files[view]?.length) {
+    restoreJourney.steers.push({text, afterAnswer: !!restoreJourney.answer});
+    input.value = '';
+    appState.inputs[view] = '';
+    $('#composer-status').hidden = true;
+    refreshRestoreJourney(true);
+    input.focus({preventScroll:true});
+    return;
+  }
   if(view==='empty' && refuseFirstFleet){
     refuseFirstFleet=false;
     $('#fleet-create-refusal').hidden=false;
@@ -2735,7 +3311,20 @@ function sendMessage() {
 function insertText(text) {const input=$('#message');if(!input)return;input.value += (input.value?' ':'')+text;input.focus();appState.inputs[appState.view]=input.value;}
 function confirmLocal(title,copy,action,label='Confirm') {dialog(title,`<p>${copy}</p>${previewNote()}${modalActions(`<button class="danger-button" data-action="${action}">${label}</button>`)}`);}
 document.addEventListener('click', e=>{
+  const destination = e.target.closest('.fleet-destinations a');
+  if (destination && e.button === 0 && !e.ctrlKey && !e.metaKey && !e.altKey && !e.shiftKey) {
+    if (phoneLayout.matches) setSidebarExpanded(false);
+    if (destination.hash === location.hash) { e.preventDefault(); openLinkedView(); }
+    return;
+  }
   const b=e.target.closest('button');if(!b)return;
+  if (b.dataset.allChanges) {
+    const groups = conversationChanges[b.dataset.allChanges];
+    const count = groups.reduce((total, group) => total + group.files.length, 0);
+    b.focus({preventScroll:true});
+    dialog(changeCount(count), `<div class="all-changed-files" role="region" aria-label="All changed files" tabindex="0">${fileGroupList(groups, false)}</div>`);
+    return;
+  }
   if (b.dataset.copyToolText) {
     const output = $(`#${b.dataset.copyToolText}`).textContent;
     const announcement = $('#action-announcement');
@@ -2760,16 +3349,18 @@ document.addEventListener('click', e=>{
   if(b.dataset.view){
     const view=b.matches('.review-links [data-view="conversation"]') ? (eligibleFleets()[0]?.view || 'empty') : b.dataset.view;
     if (phoneLayout.matches) setSidebarExpanded(false);
-    showView(view,true);
+    if (location.hash !== '#' + view) history.pushState(null, '', '#' + view);
+    if (view === 'linkwarden-restore') openLinkedView();
+    else showView(view,true,view);
     return;
   }
   if (b.dataset.restoreDecision) {
     appState.restoreWriteDecision = b.dataset.restoreDecision;
     const request = $('#restore-write-request');
     request.innerHTML = restoreApprovalBody();
-    $('.compact-summary').outerHTML = linkwardenSummary(appState.view);
+    const access = $('#restore-access');
+    if (access) { access.outerHTML = restoreAccessRow(); icons($('#restore-access')); }
     icons(request);
-    icons($('.compact-summary'));
     request.focus({preventScroll:true});
     $('#action-announcement').textContent = request.textContent;
     return;
@@ -2810,9 +3401,20 @@ document.addEventListener('click', e=>{
   if(b.dataset.revokeKey){appState.pendingKey=b.dataset.revokeKey;confirmLocal('Revoke API key?',`Tools using ${esc(b.dataset.revokeKey)} will lose access.`,'confirm-revoke-key','Revoke key');return;}
   if(b.dataset.revokeSession){appState.pendingSession=b.dataset.revokeSession;confirmLocal('Sign out this session?',`${esc(b.dataset.revokeSession)} will need to sign in again.`,'confirm-revoke-session','Sign out session');return;}
   if (b.dataset.taskState) {
-    appState.taskStates[appState.view] = b.dataset.taskState;
-    showView(appState.view);
-    const action = $('#task-controls button') || $('.summary-task > summary');
+    const view = appState.view;
+    const next = b.dataset.taskState;
+    if (view === 'linkwarden-restore') {
+      clearTimeout(restoreJourney.timer);
+      restoreJourney.timer = null;
+      if (next === 'paused') restoreJourney.resume = appState.taskStates[view];
+      appState.taskStates[view] = next === 'ready' ? restoreJourney.resume : next;
+      refreshRestoreJourney();
+      scheduleRestoreProgress();
+    } else {
+      appState.taskStates[view] = next;
+      showView(view);
+    }
+    const action = $('.restore-task-action') || $('#task-controls button') || $('.summary-task > summary');
     action.focus({preventScroll:true});
     if (appState.view==='linkwarden-restore') action.scrollIntoView({block:'nearest'});
     $('#action-announcement').textContent = $('#task-title').textContent + '. ' + $('#task-status').textContent + '.';
@@ -2831,8 +3433,24 @@ document.addEventListener('click', e=>{
     case 'theme-toggle':case 'appearance':document.documentElement.dataset.theme=document.documentElement.dataset.theme==='dark'?'light':'dark';closeMenus();if(action==='appearance')$('#account-toggle').focus();break;
     case 'close':case 'close-modal':$('#modal').close();break;
     case 'send-message':sendMessage();break;
+    case 'stop-restore-helper':
+      restoreJourney.helperStopped = true;
+      refreshRestoreJourney();
+      $('#restore-regression-helper .helper-heading').focus({preventScroll:true});
+      break;
+    case 'jump-restore-latest': {
+      const scrollPort = restoreScrollPort();
+      scrollPort.scrollTop = scrollPort.scrollHeight;
+      $('#message').focus({preventScroll:true});
+      break;
+    }
     case 'retry-model-reply':retryModelReply(appState.view);break;
     case 'view-restore-task': {
+      if (reviewQuestionPending(appState.view)) {
+        $('.journey-question').scrollIntoView({block:'nearest'});
+        $('#message').focus({preventScroll:true});
+        break;
+      }
       const task = $('#restore-task-details');
       task.open = true;
       const heading = $('summary',task);
@@ -2871,14 +3489,14 @@ document.addEventListener('click', e=>{
       appState.approvalReceipt = null;
       showView('conversation', true);
       break;
-    case 'edit-statements':editCompletion(true);break;
-    case 'cancel-statements':editCompletion(false);break;
+    case 'edit-statements':editCompletion();break;
     case 'reload-task-details':
       if (appState.view==='linkwarden-restore') appState.restoreDetailsUnavailable=false;
       else appState.taskDetailsUnavailable=false;
       $('#completion-details').hidden=false;
       if ($('#task-controls')) $('#task-controls').hidden=false;
-      ($('#completion-details [data-action="edit-statements"]') || $('.summary-task > summary')).focus({preventScroll:true});
+      if (appState.view==='linkwarden-restore') $('#restore-goal').open=true;
+      ($('#restore-goal > summary') || $('.task-disclosure > summary')).focus({preventScroll:true});
       $('#completion-unavailable').hidden=true;
       $('#action-announcement').textContent='Task details loaded.';
       break;
@@ -2936,13 +3554,6 @@ document.addEventListener('click', e=>{
 document.addEventListener('submit',e=>{
   if(e.target.method==='dialog')return;
   e.preventDefault();
-  if(e.target.id==='completion-form'){
-    const text = $('#completion-text').value.trim();
-    if (!text) return;
-    appState.statements[appState.view] = text;
-    $('#completion-value').textContent = text;
-    editCompletion(false);
-  }
   if(e.target.id==='schedule-form'){scheduleFor().wake=$('#wake-time').value;scheduleFor().state='active';$('#modal').close();showView(appState.view);}
   if(e.target.id==='key-form'){const name=$('#key-name').value.trim();if(!name)return;appState.keys.push(name);$('#modal').close();showView('security');dialog('API key created · Preview',`<p>Copy your key now. It won’t be shown again.</p><div class="tool-output"><pre>af_sample_not_a_real_key_7f2a</pre></div>${previewNote('This is a deliberately invalid sample credential.')}<div class="modal-actions"><button class="primary" data-action="close">Done</button></div>`);}
   if(e.target.id==='secret-form'){const name=$('#variable-name').value;if(appState.secrets.some(secret=>secret.name===name)){$('#variable-name').setCustomValidity('This name already exists.');$('#variable-name').reportValidity();return;}appState.secrets.push({name});$('#modal').close();showView('secrets');}
@@ -2972,10 +3583,14 @@ document.addEventListener('input',e=>{
     syncPreviewControls(appState.view);
   }
   if(e.target.id==='variable-name'||e.target.id==='chat-name')e.target.setCustomValidity('');
+  if(e.target.id==='completion-text')$('#completion-error').hidden=true;
   if(e.target.id==='message'){dismissedAddress=null;showAddresses(e.target,true);}
 });
 document.addEventListener('mousedown',e=>{if(e.target.closest('[data-address]'))e.preventDefault();});
-document.addEventListener('focusout',e=>{if(e.target.id==='message')closeAddresses();});
+document.addEventListener('focusout',e=>{
+  if(e.target.id==='message')closeAddresses();
+  if(e.target.id==='completion-text' && $('#completion-error')?.hidden)closeCompletion(true);
+});
 document.addEventListener('selectionchange',()=>{if(document.activeElement?.id==='message')showAddresses(document.activeElement);});
 function handleFleetMenuKey(event) {
   const trigger = $('#fleet-more');
@@ -3009,6 +3624,16 @@ document.addEventListener('keydown',e=>{
   if (panOverflowLabel(e)) return;
 
   if(e.isComposing)return;
+  if(e.key==='F2' && e.target.matches('button#completion-value')){
+    e.preventDefault();
+    editCompletion();
+    return;
+  }
+  if(e.target.id==='completion-text' && (e.key==='Escape' || (e.key==='Enter' && !e.shiftKey))){
+    e.preventDefault();
+    closeCompletion(e.key==='Enter',true);
+    return;
+  }
   handleFleetMenuKey(e);
   if(e.target.id==='message'){
     const menu=$('#address-options:not([hidden])');
@@ -3062,8 +3687,17 @@ function showActionNotice(message,view,deleted){
 function syncFleetList(){
   const active=eligibleFleets();
   const selected = appState.view;
-  const current=view=>selected===view?'aria-current="page"':'';
-  const row=(view,label)=>`<button class="fleet-row" data-view="${esc(view)}" title="${esc(label)}" ${current(view)}>${overflowLabel(label)}</button>`;
+  const currentRoute = linkwardenRoutes.get(appState.route)?.route || (appState.route === 'linkwarden-question' ? 'linkwarden-restore' : appState.route);
+  const row=(view,label)=>{
+    const inLinkwarden = view === 'linkwarden-restore' && !appState.lifecycle[view] && (selected === view || selected === 'guffbolt-review');
+    const current = inLinkwarden ? 'data-current-fleet' : selected === view ? 'aria-current="page"' : '';
+    const button = `<button class="fleet-row" data-view="${esc(view)}" title="${esc(label)}" ${current}>${overflowLabel(label)}</button>`;
+    if (!inLinkwarden) return button;
+    const links = linkwardenDestinations.map(item =>
+      `<a href="#${item.route}"${item.route === currentRoute ? ' aria-current="page"' : ''}>${icon(item.glyph)}<span>${item.label}</span></a>`
+    ).join('');
+    return button + `<div class="fleet-destinations" role="group" aria-label="${esc(label)} views">${links}</div>`;
+  };
   $('#workspace-fleets').innerHTML=active.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join('');
   const archived=workspaceFleets.filter(fleet=>appState.lifecycle[fleet.view]==='archived');
   $('#archived-fleets').innerHTML=archived.length?'<p class="eyebrow">Archived</p>'+archived.map(fleet=>row(fleet.view,fleetNames[fleet.view])).join(''):'';
@@ -3218,6 +3852,33 @@ function terminalRunnerResults() {
         </div>`;
 }
 
+const terminalStep = {
+  pending: ['○', 'terminal-meta'], in_progress: ['●', 'terminal-running'], completed: ['✓', 'terminal-success'],
+};
+
+function terminalPlan(plan) {
+  const completed = plan.filter(step => step.status === 'completed').length;
+  const rows = plan.map(({step, status}) => {
+    const [mark, tone] = terminalStep[status];
+    return `  <span class="${tone}">${mark}</span> ${planSteps[status][1]} · ${esc(step)}`;
+  });
+  return `[tool] update_plan <span class="terminal-success">succeeded</span>\n  Plan · ${completed}/${plan.length} complete\n${rows.join('\n')}`;
+}
+
+function terminalSteer(finished) {
+  const activity = `${terminalPlan(restorePlan)}
+[tool] spawn_agent <span class="terminal-success">succeeded</span>
+  Subagent 1 · Started
+[tool] wait_agent <span class="terminal-running">starting</span>`;
+  const reply = `[tool] wait_agent <span class="terminal-success">succeeded</span>
+  Subagent 1 · Done
+${exampleChildReport.split('\n').map(line => '  ' + esc(line)).join('\n')}
+${terminalPlan(restorePlanAfterCheck)}
+Final reply:
+The title regression passed. The fix is still local because the pull request head changed.`;
+  return `<pre class="terminal-sample">${activity}${finished ? '\n' + reply : ''}</pre>`;
+}
+
 const terminalExamples = {
   runners: {label:'Runner list', command:'agentsfleet platform runners list', progress:'Fetching runners…', render:terminalRunnerResults},
   orbit: {label:'Orbit paddle game', command:'agentsfleet pet', render:orbitPreviewMarkup},
@@ -3227,8 +3888,8 @@ const terminalExamples = {
   workspace: {label:'Workspace details', command:'agentsfleet workspace show', progress:'Reading workspace…', render:() => `
     <p class="terminal-summary"><strong>Workspace</strong><br>Release workspace</p>
     <div class="terminal-meta">ID 018dc937-0220-7c01-8f02-ff0000000010</div>`},
-  steer: {label:'Fleet reply', command:'agentsfleet fleet steer linkwarden-restore "What’s the status?"', progress:'Waiting for the fleet…', render:() => `
-    <p class="terminal-summary"><strong>Linkwarden restore</strong></p><p>Pull request #11 is waiting for its last check.</p>`},
+  steer: {label:'Fleet reply', command:'agentsfleet fleet steer @linkwarden-restore "Compare the restored files, re-run the title check, and share the result."',
+    progress:'Waiting for a runner…', interim:() => terminalSteer(false), render:() => terminalSteer(true)},
   switched: {label:'Confirmation', command:'agentsfleet workspace use 018dc937-0220-7c01-8f02-ff0000000010', render:() => `
     <p class="terminal-summary terminal-success">✓ Current workspace is Release workspace</p>`},
   failure: {label:'Error and next step', command:'agentsfleet whoami', exitCode:1, render:() => `
@@ -3248,78 +3909,127 @@ const terminalExamples = {
 // Browser reference for the terminal game. Positions use the CLI's 31 by 8 playfield.
 function orbitPreviewMarkup() {
   return `<section class="orbit-preview" aria-label="Orbit game">
-    <header class="orbit-hud"><h3>Orbit</h3><dl>
-      <div><dt>Score</dt><dd data-points>00000</dd></div><div><dt>Best</dt><dd data-best>00000</dd></div><div><dt>Lives</dt><dd data-lives>3</dd></div>
+    <header class="orbit-hud"><h2>Orbit</h2><dl>
+      <div><dt>Score</dt><dd data-points>00000</dd></div><div><dt>Best</dt><dd data-best>00000</dd></div><div><dt>Lives</dt><dd class="orbit-lives"><span class="sr-only" data-lives>3</span><i aria-hidden="true"></i><i aria-hidden="true"></i><i aria-hidden="true"></i></dd></div>
     </dl></header>
     <canvas tabindex="0" aria-label="Orbit court. Move the paddle to return the ball and collect the gold star." aria-describedby="orbit-keys">Orbit paddle game</canvas>
     <p class="orbit-hint" role="status">Ready to serve</p>
     <div class="orbit-toolbar" id="orbit-keys">
-      <button type="button" data-game="left" aria-label="Move left"><kbd>←</kbd></button><button type="button" data-game="right" aria-label="Move right"><kbd>→</kbd></button>
-      <button type="button" data-game="serve"><kbd>Space</kbd> Serve</button><button type="button" data-game="restart"><kbd>R</kbd> Restart</button>
-      <button type="button" data-game="sound" aria-pressed="false"><kbd>S</kbd> Sound off</button><button type="button" data-game="quit"><kbd>Q</kbd> Quit</button>
+      <button type="button" data-game="left" aria-label="Move left" aria-keyshortcuts="ArrowLeft A"><kbd>←</kbd></button><button type="button" data-game="right" aria-label="Move right" aria-keyshortcuts="ArrowRight D"><kbd>→</kbd></button>
+      <button type="button" data-game="serve" aria-keyshortcuts="Space"><kbd aria-hidden="true">Space</kbd> Serve</button><button type="button" data-game="restart" aria-keyshortcuts="R"><kbd aria-hidden="true">R</kbd> Restart</button>
+      <button type="button" data-game="sound" aria-keyshortcuts="S" aria-pressed="false"><kbd aria-hidden="true">S</kbd> Sound off</button><button type="button" data-game="quit" aria-keyshortcuts="Q"><kbd aria-hidden="true">Q</kbd> Quit</button>
     </div></section>`;
 }
-function drawOrbitCourt(canvas, game, burst) {
-  const box = canvas.getBoundingClientRect();
-  const width = Math.round(box.width * devicePixelRatio);
-  const height = Math.round(box.height * devicePixelRatio);
-  if (!width || !height) return;
-  if (canvas.width !== width || canvas.height !== height) { canvas.width = width; canvas.height = height; }
-  const g = canvas.getContext('2d');
-  // Draw at display resolution; the terminal renderer should use its available cell pixel dimensions.
-  g.setTransform(width / 960, 0, 0, height / 432, 0, 0);
-  const rect = (x,y,w,h,c) => {g.fillStyle=c; g.fillRect(x,y,w,h);};
-  function shape(points, color) {
-    g.fillStyle = color;
-    g.beginPath();
-    points.forEach(([x,y],i) => i ? g.lineTo(x,y) : g.moveTo(x,y));
-    g.closePath(); g.fill();
+const orbitField = {left:24, top:15, right:936, bottom:417};
+const orbitCellWidth = (orbitField.right - orbitField.left) / 31;
+const orbitCellHeight = (orbitField.bottom - orbitField.top) / 8;
+const orbitX = x => orbitField.left + (x + 0.5) * orbitCellWidth;
+const orbitY = y => orbitField.top + (y + 0.5) * orbitCellHeight;
+const orbitPaddleTop = orbitY(6) + 0.85 * orbitCellHeight;
+
+// Keep the scenery on a coarse pixel grid. Only the moving sprites need repainting.
+function orbitBackdrop() {
+  const surface = document.createElement('canvas');
+  surface.width = 320;
+  surface.height = 144;
+  const g = surface.getContext('2d');
+  const rect = (x,y,w,h,color) => {g.fillStyle=color; g.fillRect(x,y,w,h);};
+  rect(0,0,320,144,'#192032');
+  function brick(x,y,w,h,copper) {
+    rect(x+1,y,w-1,h-1,copper?'#925841':'#405268');
+    rect(x+1,y,w-1,1,copper?'#d09a68':'#8090a2');
+    rect(x+1,y+h-2,w-2,1,copper?'#593b38':'#29374e');
   }
-  const side = 24, cap = 15, cw = (960-2*side)/31, ch = (432-2*cap)/8;
-  const xAt = x => side+(x+0.5)*cw;
-  const yAt = y => cap+(y+0.5)*ch;
-  rect(0,0,960,432,'#334255');
-  const brick = (x,y,w,h,copper) => {
-    rect(x+1,y+1,w-2,h-2,copper?'#ab6240':'#46596c');
-    rect(x+2,y+1,w-4,2,copper?'#e3aa74':'#8092a1');
-    rect(x+2,y+3,2,h-7,copper?'#ca865c':'#61768a');
-    rect(x+3,y+h-4,w-5,2,copper?'#754732':'#2e4051');
-  };
-  for(let x=0;x<960;x+=48){
-    brick(x,0,48,cap,true);
-    brick(x,432-cap,48,cap,false);
-    rect(x+2,433-cap,44,2,'#5b939e');
+  for(let x=0;x<320;x+=16) {brick(x,0,16,5,true);brick(x,139,16,5,false);}
+  for(let y=5,row=0;y<139;y+=8,row++) {
+    const h=Math.min(8,139-y);
+    brick(0,y,8,h,row%5===3);brick(312,y,8,h,row%5===3);
   }
-  for(let y=cap,row=0;y<432-cap;y+=22,row++){
-    const h=Math.min(22,432-cap-y);
-    brick(0,y,side,h,row%5===3);brick(960-side,y,side,h,row%5===3);
+  rect(8,5,304,134,'#10182b');
+  const sky=g.createLinearGradient(0,5,0,139);
+  sky.addColorStop(0,'#1d1b36');sky.addColorStop(0.62,'#101a2d');sky.addColorStop(1,'#11283a');
+  g.fillStyle=sky;g.fillRect(8,5,304,134);
+  for(let i=0;i<61;i++) {
+    const x=12+(i*97)%294, y=9+(i*i*7+i*13)%104;
+    rect(x,y,1,1,i%5===0?'#58647e':'#344055');
   }
-  rect(side,cap,960-2*side,432-2*cap,'#0b1522');
-  rect(side,cap,960-2*side,1,'#e4ae78');
-  rect(side,cap+1,1,432-2*cap-1,'#75899c');
-  rect(959-side,cap+1,1,432-2*cap-1,'#75899c');
-  for(let y=0;y<8;y++)for(let x=0;x<31;x++)rect(xAt(x)-1,yAt(y)-1,2,2,'#23374a');
-  if (burst !== null) drawOrbitLaunch(g, burst, side, cap, 960 - 2 * side, 432 - 2 * cap);
-  const [starX,starY]=orbitStars[game.target], sx=xAt(starX), sy=yAt(starY);
-  shape([[sx,sy-14],[sx+4,sy-4],[sx+14,sy],[sx+4,sy+4],[sx,sy+14],[sx-4,sy+4],[sx-14,sy],[sx-4,sy-4]],'#f9bf57');
-  shape([[sx,sy-10],[sx+2,sy-2],[sx+7,sy],[sx,sy+2],[sx-2,sy]],'#fff2c4');
-  const px = side + game.paddle * cw + 5, py = yAt(6) + ch * 0.85, pw = 5 * cw - 10;
-  rect(px, py + 6, pw, 5, '#d5477d');
-  rect(px + 3, py + 3, pw - 6, 3, '#ffdce7');
-  rect(px + 3, py + 11, pw - 6, 3, '#782b52');
-  for (const end of [px, px + pw - 9]) rect(end, py + 6, 9, 5, '#ff95be');
-  const bx=xAt(game.x), by=yAt(game.y);
-  g.beginPath();g.arc(bx,by,9,0,Math.PI*2);g.fillStyle='#173e44';g.fill();
-  g.beginPath();g.arc(bx,by,7,0,Math.PI*2);g.fillStyle='#73f7d5';g.fill();
-  rect(bx-3,by-4,4,3,'#edfff5');
-  g.save();
-  g.globalCompositeOperation = 'destination-in';
-  const horizontal = g.createLinearGradient(0, 0, 960, 0);
-  for (const [at, color] of [[0, 'transparent'], [0.01, '#000'], [0.99, '#000'], [1, 'transparent']]) horizontal.addColorStop(at, color);
-  g.fillStyle = horizontal; g.fillRect(0, 0, 960, 432);
-  const vertical = g.createLinearGradient(0, 0, 0, 432);
-  for (const [at, color] of [[0, 'transparent'], [0.012, '#000'], [0.97, '#000'], [1, 'transparent']]) vertical.addColorStop(at, color);
-  g.fillStyle = vertical; g.fillRect(0, 0, 960, 432);
+  // Six stepped bands and a broken ring keep the planet behind the playable star.
+  const bands=['#424361','#454562','#42415f','#3b3b57','#30334f','#292e48'];
+  for(let y=-13;y<=13;y++) {
+    const half=Math.floor(Math.sqrt(169-y*y));
+    rect(53-half,36+y,2*half+1,1,bands[Math.min(5,Math.floor((y+13)/5))]);
+  }
+  for(let x=-22;x<=22;x++) {
+    const y=Math.round(0.30*x);
+    if(x < -12 || x > 12) rect(53+x,36-y-2,1,1,'#46435d');
+    rect(53+x,36-y+2,1,1,'#605771');
+  }
+  for(let y=106;y<139;y+=8)for(let x=12;x<310;x+=12)rect(x,y,1,1,'#284052');
+  rect(8,5,304,1,'#b47f60');rect(8,138,304,1,'#638898');
+  return surface;
+}
+function orbitBallPoint(state, radius) {
+  const x=orbitX(state.contactX ?? state.x);
+  if(state.contact==='ceiling') return {x,y:orbitField.top+radius};
+  if(state.contact==='serve' || state.contact==='paddle' || (state.y===6 && state.dy===1)) return {x,y:orbitPaddleTop-radius};
+  return {x,y:state.y>=7 ? orbitField.bottom-radius : orbitY(state.y)};
+}
+function drawOrbitCourt(canvas, backdrop, game, scene) {
+  const box=canvas.getBoundingClientRect();
+  const width=Math.round(box.width*devicePixelRatio),height=Math.round(box.height*devicePixelRatio);
+  if(!width || !height)return;
+  if(canvas.width!==width || canvas.height!==height){canvas.width=width;canvas.height=height;}
+  const g=canvas.getContext('2d');
+  g.setTransform(width/960,0,0,height/432,0,0);
+  g.imageSmoothingEnabled=false;
+  g.drawImage(backdrop,0,0,960,432);
+  const rect=(x,y,w,h,color)=>{g.fillStyle=color;g.fillRect(Math.round(x),Math.round(y),w,h);};
+  const {left,top,right,bottom}=orbitField;
+  if(scene.opening!==null)drawOrbitLaunch(g,scene.opening,left,top,right-left,bottom-top);
+  const unit=Math.max(3,Math.ceil(1200/box.width)),radius=3*unit;
+  const [starX,starY]=orbitStars[game.target], sx=orbitX(starX), sy=orbitY(starY);
+  const su=Math.max(3,Math.round(radius/2.2));
+  rect(sx-su,sy-4*su,2*su,8*su,'#e5a246');rect(sx-4*su,sy-su,8*su,2*su,'#edac50');
+  rect(sx-2*su,sy-2*su,4*su,4*su,'#ffce69');rect(sx-su,sy-su,2*su,2*su,'#fff3be');
+  const paddleX=left+game.paddle*orbitCellWidth+3, paddleW=5*orbitCellWidth-6;
+  rect(paddleX,orbitPaddleTop+3,paddleW,8,'#e46594');
+  rect(paddleX+3,orbitPaddleTop,paddleW-6,4,'#ffd3e7');
+  rect(paddleX+3,orbitPaddleTop+11,paddleW-6,3,'#7f375f');
+  for(const end of [paddleX,paddleX+paddleW-9])rect(end,orbitPaddleTop+3,9,8,'#ffa9cd');
+
+  const from=orbitBallPoint(game,radius), to=orbitBallPoint(scene.next,radius);
+  const mix=(a,b,t)=>({x:a.x+(b.x-a.x)*t,y:a.y+(b.y-a.y)*t});
+  const ball=mix(from,to,scene.fraction);
+  const missing=game.playing && game.dy===1 && (game.y>=6 || (scene.next.y===6 && scene.next.contact!=='paddle' && scene.fraction>0.5));
+  g.save();g.beginPath();g.rect(left,top,right-left,bottom-top);g.clip();
+  if(scene.motion && game.playing) {
+    const previous=orbitBallPoint(scene.last,radius);
+    for(const [offset,size,color] of [[0.58,unit,missing?'#885052':'#345b68'],[0.32,unit*1.5,missing?'#d97461':'#4ba8a4']]) {
+      const t=scene.fraction-offset;
+      const p=t>=0?mix(from,to,t):mix(previous,from,1+t);
+      rect(p.x-size,p.y-size,2*size,2*size,color);
+    }
+  }
+  for(const fx of scene.effects) {
+    const age=(scene.now-fx.at)/fx.duration;
+    const cx=orbitX(fx.x),cy=fx.kind==='star'?orbitY(fx.y):fx.kind==='paddle'?orbitPaddleTop:top+1;
+    g.globalAlpha=Math.max(0,1-age);
+    if(fx.kind==='star') {
+      for(let i=0;i<8;i++) {
+        const a=i*Math.PI/4, d=radius*(1.7+3*age), size=Math.max(2,unit*(1-age/2));
+        rect(cx+Math.cos(a)*d-size,cy+Math.sin(a)*d-size,2*size,2*size,i%2?'#f5ad50':'#fff2b1');
+      }
+    } else {
+      const spread=radius*(1.2+2*age), side=fx.kind==='paddle'?-1:1;
+      rect(cx-spread,cy-2,2*spread,4,'#eaf9d4');
+      for(const sign of [-1,1])rect(cx+sign*spread,cy+side*(5+age*12),unit,unit,'#ffcd81');
+    }
+  }
+  g.globalAlpha=1;
+  const u=unit, bx=Math.round(ball.x),by=Math.round(ball.y);
+  const hull=missing?'#ff9471':'#76f1d4', dark=missing?'#bd574d':'#338c91';
+  rect(bx-3*u,by-2*u,6*u,4*u,dark);rect(bx-2*u,by-3*u,4*u,6*u,hull);
+  rect(bx-3*u,by-u,6*u,2*u,hull);rect(bx-u,by-2*u,2*u,u,missing?'#ffe0bd':'#effff4');
   g.restore();
 }
 
@@ -3457,55 +4167,84 @@ function drawOrbitLaunch(g, elapsed, left, top, width, height) {
 }
 const orbitStars=[[19,1],[8,3],[27,2],[15,4]];
 let stopOrbitPreview;
+// Predict one CLI tick so the browser can draw the flight right up to a contact.
+function nextOrbitStep(game) {
+  if(!game.playing)return game;
+  const reflect=x=>x<0?-x:x>30?60-x:x;
+  const proposed=game.x+game.dx, x=reflect(proposed), y=game.y+game.dy;
+  const next={x,y,dx:x===proposed?game.dx:-game.dx,dy:game.dy,contact:null,contactX:null};
+  if(y===0){next.dy=1;next.contact='ceiling';}
+  if(game.dy===1 && y===6){
+    const mid=reflect(game.x+game.dx/2);
+    for(const contact of [mid,game.x]){
+      const offset=contact-game.paddle;
+      if(offset < -0.5 || offset > 4.5)continue;
+      next.dx=(Math.min(4,Math.round(offset))-2)/2;
+      next.dy=-1;next.contact='paddle';next.contactX=contact;
+      break;
+    }
+  }
+  return next;
+}
 function mountOrbitPreview() {
-  const root=$('.orbit-preview'),canvas=$('canvas',root), hint=$('.orbit-hint',root);
-  const controls=new AbortController(), opts={signal:controls.signal};
-  const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-  let game, best=0, sound=false, audio, frame=0, previous=0, opening=null;
-  const announce = text => {if(hint.textContent!==text) hint.textContent=text;};
+  const root=$('.orbit-preview'),canvas=$('canvas',root),hint=$('.orbit-hint',root);
+  const controls=new AbortController(),opts={signal:controls.signal};
+  const reduced=matchMedia('(prefers-reduced-motion: reduce)'),backdrop=orbitBackdrop();
+  let game,next,last,best=0,sound=false,audio,frame=0,previous=0,opening=null,effects=[];
+  const tickMs=()=>[135,115,95,80][Math.min(3,Math.floor(game.returns/4))];
+  function announce(text,tone='') {
+    if(hint.textContent!==text)hint.textContent=text;
+    hint.dataset.tone=tone;
+  }
   function scores(){
+    best=Math.max(game.score,best);
     $('[data-points]',root).textContent=String(game.score).padStart(5,'0');
-    if(game.score>best)best=game.score;
     $('[data-best]',root).textContent=String(best).padStart(5,'0');
     $('[data-lives]',root).textContent=game.lives;
+    $('[data-game=serve]',root).disabled=game.playing || game.lives===0;
+    $$('.orbit-lives i',root).forEach((pip,i)=>pip.classList.toggle('spent',i>=game.lives));
   }
-  function tick(){
-    let nx=game.x+game.dx;
-    if(nx<0 || nx>30){game.dx=-game.dx;nx=game.x+game.dx;}
-    const ny=game.y+game.dy;
-    if(ny===0)game.dy=1;
-    if(game.dy===1 && ny===6){
-      const hit=Math.round((nx+game.x)/2-game.paddle);
-      if(hit>=0 && hit<5){game.dx=(hit-2)/2;game.dy=-1;game.returns++;game.streak++;game.score+=10*game.streak;chime(330);}
+  function flash(kind,x,y,at) {
+    if(!reduced.matches)effects.push({kind,x,y,at,duration:kind==='star'?340:180});
+  }
+  function tick(t) {
+    last={...game};
+    Object.assign(game,next);
+    if(game.y>=8){
+      game.lives--;game.streak=0;game.playing=false;game.x=15;game.y=3;game.contact=null;game.contactX=null;
+      effects=[];announce(game.lives?'Missed · Serve again':'Game over · Restart to play','miss');chime(160);scores();
+    } else if(game.contact==='paddle'){
+      game.returns++;game.streak++;const points=10*game.streak;game.score+=points;
+      flash('paddle',game.contactX,6,t);announce('Rally ×'+game.streak+' · +'+points,'return');chime(330);scores();
+    } else if(game.contact==='ceiling'){
+      flash('ceiling',game.x,0,t);
+    } else if(Math.round(game.x)===orbitStars[game.target][0] && game.y===orbitStars[game.target][1]){
+      const [x,y]=orbitStars[game.target];flash('star',x,y,t);
+      game.target=(game.target+1)%orbitStars.length;game.score+=50;announce('Star collected · +50','star');chime(780);scores();
     }
-    if(ny>=8){
-      game.lives--;game.streak=0;game.playing=false;game.x=15;game.y=3;
-      announce(game.lives?'Missed · Serve again':'Game over · Restart to play');chime(160);
-    } else {
-      game.x=nx;game.y=ny;
-      if(Math.round(nx)===orbitStars[game.target][0] && ny===orbitStars[game.target][1]){
-        game.target=(game.target+1)%orbitStars.length;game.score+=50;chime(780);
-      }
-    }
-    scores();
+    next=nextOrbitStep(game);
+  }
+  function paint(t=performance.now()) {
+    if(document.hidden)return;
+    let age=opening===null?null:Math.max(0,t-opening);
+    if(reduced.matches || age>=ORBIT_LAUNCH_MS[ORBIT_OPENING_SPEED]){opening=null;age=null;}
+    effects=effects.filter(fx=>t-fx.at<fx.duration);
+    const fraction=game.playing && !reduced.matches?Math.max(0,Math.min(1,(t-previous)/tickMs())):0;
+    drawOrbitCourt(canvas,backdrop,game,{next,last,fraction,now:t,effects,motion:!reduced.matches,opening:age});
+    if(!frame && (game.playing || opening!==null))frame=requestAnimationFrame(draw);
   }
   function draw(t) {
     frame=0;
-    let age=opening===null ? null : t-opening;
-    if(age!==null && (age >= ORBIT_LAUNCH_MS[ORBIT_OPENING_SPEED] || reduced.matches)){opening=null;age=null;}
-    const step=[135,115,95,80][Math.min(3,Math.floor(game.returns/4))];
-    const needsTick=game.playing && t-previous>=step;
-    if(needsTick){previous=t;tick();}
-    if(needsTick || !game.playing || opening!==null) drawOrbitCourt(canvas,game,age);
-    if(game.playing || opening!==null) frame=requestAnimationFrame(draw);
-  }
-  function paint(){
-    drawOrbitCourt(canvas,game,opening===null?null:Math.max(0,performance.now()-opening));
-    if(!frame && (game.playing || opening!==null))frame=requestAnimationFrame(draw);
+    if(document.hidden)return;
+    const due=game.playing && t-previous>=tickMs();
+    if(due){previous=t;tick(t);}
+    if(due || !reduced.matches)paint(t);
+    else if(game.playing)frame=requestAnimationFrame(draw);
   }
   function reset(){
-    game={x:15,y:5,paddle:13,dx:1,dy:-1,lives:3,target:0,score:0,returns:0,streak:0,playing:false};
-    opening=reduced.matches?null:performance.now();announce('Ready to serve');scores();paint();
+    game={x:15,y:5,paddle:13,dx:1,dy:-1,lives:3,target:0,score:0,returns:0,streak:0,playing:false,contact:'serve',contactX:null};
+    effects=[];next=game;last=game;previous=performance.now();
+    opening=reduced.matches?null:previous;announce('Ready to serve');scores();paint();
   }
   function chime(hz){
     if(!sound || !audio || audio.state!=='running')return;
@@ -3525,24 +4264,29 @@ function mountOrbitPreview() {
       if(!Audio)return;
       sound=!sound;
       if(sound){audio ||= new Audio();audio.resume().then(()=>chime(440)).catch(()=>{});}
-      const button=$('[data-game=sound]',root);button.setAttribute('aria-pressed',String(sound));button.innerHTML='<kbd>S</kbd> Sound '+(sound?'on':'off');return;
+      const button=$('[data-game=sound]',root);button.setAttribute('aria-pressed',String(sound));button.innerHTML='<kbd aria-hidden="true">S</kbd> Sound '+(sound?'on':'off');return;
     }
     if(!game.lives)return;
     if(action==='serve' && !game.playing){
-      opening=null;game.playing=true;game.dx=1;game.dy=-1;previous=performance.now();announce('In play');
+      opening=null;game.playing=true;game.dx=1;game.dy=-1;last={...game};previous=performance.now();announce('In play');$('[data-game=serve]',root).disabled=true;
     } else if(action==='left' || action==='right'){
       game.paddle=Math.max(0,Math.min(26,game.paddle+(action==='left'?-1:1)));
       if(!game.playing && game.lives===3)game.x=game.paddle+2;
     }
-    paint();
+    next=nextOrbitStep(game);paint();
   }
   const bindings={ArrowLeft:'left',a:'left',ArrowRight:'right',d:'right',' ':'serve',r:'restart',s:'sound',q:'quit'};
   canvas.addEventListener('keydown',e=>{
     if(e.altKey || e.ctrlKey || e.metaKey)return;
-    const action=bindings[e.key];if(!action)return;
+    const action=bindings[e.key.length===1?e.key.toLowerCase():e.key];if(!action)return;
     e.preventDefault();if(!e.repeat || action==='left' || action==='right')act(action);
   },opts);
   root.addEventListener('click',e=>{const button=e.target.closest('[data-game]');if(button){act(button.dataset.game);if(canvas.isConnected)canvas.focus({preventScroll:true});}},opts);
+  reduced.addEventListener('change',()=>{if(reduced.matches){opening=null;effects=[];}paint();},opts);
+  document.addEventListener('visibilitychange',()=>{
+    cancelAnimationFrame(frame);frame=0;previous=performance.now();opening=null;effects=[];
+    if(!document.hidden)paint();
+  },opts);
   const observer=new ResizeObserver(()=>paint());observer.observe(canvas);
   stopOrbitPreview=()=>{cancelAnimationFrame(frame);controls.abort();observer.disconnect();if(audio)void audio.close();stopOrbitPreview=undefined;};
   reset();
@@ -3569,21 +4313,21 @@ function terminalResult(example) {
 function terminalView() {
   const example = terminalExamples.runners;
   return `<div class="page terminal-preview">${pageHeading('Command-line output','Choose an example to review its output and progress.', '<button class="secondary" data-action="replay-runner-list">Replay slow request</button>')}
-    <label class="terminal-example-picker">Command<select id="terminal-example">
+    <div class="terminal-example-picker"><label for="terminal-example">Command</label><select id="terminal-example">
       ${Object.entries(terminalExamples).map(([key, {label}]) => `<option value="${key}">${label}</option>`).join('')}
-    </select></label>
+    </select></div>
     <div class="terminal-output" role="group" tabindex="0" aria-label="Sample command output">
       <div class="terminal-command"><span class="terminal-prompt" aria-hidden="true">$</span> <strong id="terminal-command-text">${esc(example.command)}</strong></div>
       <div class="runner-wait" id="runner-list-progress" role="status" hidden><span class="terminal-braille" aria-hidden="true"></span><span id="terminal-progress-label">${example.progress}</span></div>
       <div id="runner-list-output">${terminalResult(example)}</div>
     </div>
     <section class="terminal-signoff" aria-labelledby="terminal-signoff-title">
-      <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Theme and spinner approved. Awaiting sign-off from Indy on arguments.</p></div></div>
+      <div class="section-title"><div><h3 id="terminal-signoff-title">CLI changes for sign-off</h3><p>Indy approved the terminal theme, Orbit and the progress spinner. The command arguments are still up for review.</p></div></div>
       <div class="table-wrap"><table>
         <thead><tr><th scope="col">Change</th><th scope="col">Proposal</th></tr></thead>
         <tbody>
           <tr><th scope="row">Arguments</th><td>Use <code>fleet logs &lt;fleet_id&gt;</code> and <code>workspace show [workspace_id]</code>. <code>workspace forget</code> would remove an entry from this computer’s saved list. The workspace stays on the server.</td></tr>
-          <tr><th scope="row">Progress</th><td>Give slow commands one mint Braille cell and a short action on standard error. Clear the line when the command settles. Use static text for reduced motion, continuous integration and limited terminals. <a href="${reviewSource}/cli/src/output/progress.ts">Current progress renderer</a></td></tr>
+          <tr><th scope="row">Progress</th><td><strong>Approved.</strong> Two mint dots travel clockwise in one Braille cell beside the action. The line clears when the command settles. Use static text for reduced motion, continuous integration and limited terminals. <a href="${reviewSource}/cli/src/output/progress.ts">Current progress renderer</a></td></tr>
           <tr><th scope="row">Theme</th><td><strong>Approved runner palette.</strong> Extend its hierarchy to every command family. Lead with the entity or outcome. Dim identifiers and counts. Pair <span class="online">success</span>, <span class="attention">needs attention</span> and <span class="offline">failure</span> with readable labels.</td></tr>
           <tr><th scope="row">Shared output</th><td>Use the same palette for lists, details, confirmations, errors, help and streamed activity. Fit tables to the terminal width and stack records when needed. Give failures one next step when known. <a href="${reviewSource}/cli/src/services/output.ts">Output service</a></td></tr>
           <tr><th scope="row">Machine output</th><td>Keep JSON, pipes, structured errors and process exit codes compatible. The exit footer in the preview represents the shell result.</td></tr>
@@ -3595,15 +4339,21 @@ function terminalView() {
 function replayRunnerList() {
   const replay=$('[data-action=replay-runner-list]');
   const picker=$('#terminal-example');
+  const example=terminalExamples[picker.value];
   const progress=$('#runner-list-progress');
   const results=$('#runner-list-output');
   replay.disabled=true;
   picker.disabled=true;
   results.hidden=true;
   terminalTimer=setTimeout(()=>{
-    progress.hidden=false;
+    progress.hidden=!!example.interim;
+    if (example.interim) {
+      results.innerHTML=example.interim();
+      results.hidden=false;
+    }
     terminalTimer=setTimeout(()=>{
       progress.hidden=true;
+      if (example.interim) results.innerHTML=terminalResult(example);
       results.hidden=false;
       replay.disabled=false;
       picker.disabled=false;
@@ -3625,12 +4375,45 @@ wideSidebar.addEventListener('change', applySidebarViewport);
 applySidebarViewport();
 function openLinkedView() {
   const view = location.hash.slice(1);
+  if (view === 'app-loading-tiles') { showView('app-loading-full'); return; }
   if (view === 'orbit') { showView('terminal');selectTerminalExample('orbit');return; }
-  if (view === 'linkwarden-tools' || view === 'linkwarden-live') {
-    showView('linkwarden-restore');
-    const section = document.getElementById(view === 'linkwarden-tools' ? 'tool-reference' : 'fleet-capture');
-    if (view === 'linkwarden-tools') section.open = true;
+  if (view === teamInviteView) {
+    showView('team');
+    history.replaceState(null, '', '#' + view);
+    $('#invitations-title').focus();
+    return;
+  }
+  if (view === 'linkwarden-question') {
+    clearTimeout(restoreJourney.timer);
+    restoreJourney.timer = null;
+    restoreJourney.asked = true;
+    restoreJourney.answer = '';
+    restoreJourney.keepPunctuation = null;
+    restoreJourney.helperStopped = false;
+    appState.taskStates['linkwarden-restore'] = 'blocked';
+    showView('linkwarden-restore', false, view);
+    $('#message').focus({preventScroll: true});
+    return;
+  }
+  const destination = linkwardenRoutes.get(view);
+  if (destination) {
+    if ($('#modal').open) closePreviewDialog();
+    if (appState.view !== destination.view || !document.getElementById(destination.target)) {
+      showView(destination.view, false, view);
+    } else {
+      appState.route = view;
+      syncFleetList();
+    }
+    const section = document.getElementById(destination.target);
+    if (!section) return;
+    const isDetails = section instanceof HTMLDetailsElement;
+    if (isDetails) section.open = true;
+    const focus = isDetails ? section.querySelector('summary')
+      : section.querySelector('#restore-task-details > summary, .retry-action') || section;
+    if (focus === section) focus.tabIndex = -1;
+    focus.focus({preventScroll:true});
     section.scrollIntoView({block:'start'});
+    syncRestoreJump();
     return;
   }
   if ($('#modal').open) closePreviewDialog();

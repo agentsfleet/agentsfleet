@@ -20,6 +20,8 @@ const shell = vi.hoisted(() => ({
   composerCommits: 0,
   adapters: [] as unknown[],
   stream: vi.fn(),
+  listApprovals: vi.fn(),
+  answerApproval: vi.fn(),
 }));
 
 vi.mock("next/navigation", () => ({
@@ -30,6 +32,7 @@ vi.mock("@/lib/auth/client", () => ({
   useCurrentUser: () => ({ isLoaded: true, isSignedIn: true, userId: shell.user, emailAddress: null, hasImage: false }),
 }));
 vi.mock("@/lib/api/fleet-steer", () => ({ postSteer: vi.fn() }));
+vi.mock("@/lib/actions/fleet-approvals", () => ({listApprovalsAction: shell.listApprovals, answerApprovalAction: shell.answerApproval}));
 vi.mock("@/app/(dashboard)/w/[workspaceId]/fleets/actions", () => ({}));
 
 // The runtime is handed its adapter once per thread render.
@@ -135,6 +138,35 @@ beforeEach(() => {
 });
 
 afterEach(cleanup);
+
+it("uses the chat composer for the question and restores its draft after a refusal", async () => {
+  const gate = {gate_id: "question", action_id: "ask", workspace_id: "ws_flush", fleet_id: "fleet_flush",
+    status: "pending", gate_type: "question", proposed_action: "Which color should the sample notebooks be?",
+    tool_name: "ask_user", action_name: "ask", blast_radius: ""};
+  shell.stream.mockReturnValue({...STABLE, turns: [], workTurns: []});
+  shell.listApprovals.mockResolvedValueOnce({ok: true, data: {items: [gate], next_cursor: null}})
+    .mockResolvedValue({ok: true, data: {items: [], next_cursor: null}});
+  shell.answerApproval.mockResolvedValueOnce({ok: false, status: 409, error: "Try again."}).mockResolvedValueOnce({ok: true, data: {
+    kind: "resolved", data: {gate_id: gate.gate_id, action_id: gate.action_id, outcome: "answered", resolved_at: "2026-12-07T10:00:00Z", resolved_by: "you"},
+  }});
+  vi.stubGlobal("fetch", vi.fn().mockResolvedValue(Response.json({items: [], next_cursor: null})));
+  try {
+    render(<FleetThread workspaceId="ws_flush" fleetId="fleet_flush" senderLabel={SENDER}
+      initial={[]} viewer={shell.user} senderNames={[]} approvals={{count: 1, href: "#fleet-approvals"}} />);
+    const input = await screen.findByRole("textbox", {name: "Reply to the fleet’s question…"});
+    expect(screen.getByRole("region", {name: "Question for you"}).textContent).toContain(gate.proposed_action);
+    expect(screen.queryByLabelText("Reason (optional)")).toBeNull();
+    fireEvent.change(input, {target: {value: "Blue"}});
+    fireEvent.click(screen.getByRole("button", {name: "Send"}));
+    await waitFor(() => expect(input).toHaveProperty("value", "Blue"));
+    expect(await screen.findByRole("alert")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", {name: "Send"}));
+    await waitFor(() => expect(screen.queryByRole("region", {name: "Question for you"})).toBeNull());
+    expect(shell.answerApproval.mock.calls).toEqual([["ws_flush", "question", "Blue"], ["ws_flush", "question", "Blue"]]);
+    expect(postSteer).not.toHaveBeenCalled();
+    expect(screen.getByRole("textbox", {name: /^Message your fleet/})).toHaveProperty("value", "");
+  } finally {vi.unstubAllGlobals();}
+});
 
 it("clears confirmed work and cancels its reads when the fleet stream revokes access", async () => {
   const pending = Promise.withResolvers<Response>();

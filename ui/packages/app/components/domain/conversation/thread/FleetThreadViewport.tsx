@@ -1,9 +1,9 @@
 "use client";
 
 import { memo, useRef } from "react";
-import { ThreadPrimitive } from "@assistant-ui/react";
+import { ThreadPrimitive, useAuiState } from "@assistant-ui/react";
 import { ArchiveIcon } from "@phosphor-icons/react/ssr";
-import { Skeleton } from "@agentsfleet/design-system";
+import { Button, Skeleton } from "@agentsfleet/design-system";
 import { CONNECTION_STATUS, type ConnectionStatus } from "../stream/useFleetTurnStream";
 import { SteerComposer, type SteerComposerProps } from "../composer/SteerComposer";
 import { FleetConnectionNotice } from "../chrome/FleetConnectionNotice";
@@ -13,6 +13,7 @@ import { ChatThread } from "../../shared/chat/ChatThread";
 import { WakeupStrip } from "../../schedules/WakeupStrip";
 import { ChangesStrip } from "../summary/ChangesStrip";
 import { FleetConversationApproval } from "./FleetConversationApproval";
+import type { BindFleetQuestion } from "../../approvals/FleetQuestion";
 
 const PANEL_TITLE = "Chat";
 const EMPTY_HINT = "Message this fleet or wait for its next trigger. Activity and outcomes appear here.";
@@ -24,21 +25,23 @@ type FleetThreadViewportProps = Omit<SteerComposerProps, "inputRef"> & {
   connectionStatus: ConnectionStatus;
   /** Reconnects the live stream from the composer flap. */
   onRetry: () => void;
+  bindQuestion?: BindFleetQuestion;
+  historyFailed?: boolean;
 };
 
 // Memoised: the thread re-renders on every streamed flush, and nothing this
 // shell draws moves with one. The messages below subscribe on their own.
 export const FleetThreadViewport = memo(function FleetThreadViewport({
-  turnsCount, connectionStatus, onRetry, pending, onResend, canResendImage, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false,
+  turnsCount, connectionStatus, onRetry, pending, onResend, canResendImage, onDismiss, onRestored, onDraft, turnStop, modelLabel, archived = false, bindQuestion, answeringQuestion, historyFailed,
 }: FleetThreadViewportProps) {
   const draft = useRef<HTMLTextAreaElement>(null);
   return <ChatThread testId="fleet-thread-root" label="Fleet chat" footer={<>
     {archived ? null : <><ChangesStrip /><WakeupStrip /></>}
     <FleetConnectionNotice status={connectionStatus} onRetry={onRetry} focusTarget={draft} />
     {archived ? <p className="flex items-center justify-center gap-md border-t border-border py-xl text-center text-label text-muted-foreground"><ArchiveIcon size={16} aria-hidden="true" />Archived · This fleet is permanently stopped. Its history is available to read.</p>
-      : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} canResendImage={canResendImage} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} />}
+      : <SteerComposer inputRef={draft} modelLabel={modelLabel} pending={pending} onResend={onResend} canResendImage={canResendImage} onDismiss={onDismiss} onRestored={onRestored} onDraft={onDraft} turnStop={turnStop} answeringQuestion={answeringQuestion} />}
   </>}>
-    <SettledReplyStatus><ChatHistory turnsCount={turnsCount} connectionStatus={connectionStatus} /></SettledReplyStatus>
+    <SettledReplyStatus><ChatHistory turnsCount={turnsCount} connectionStatus={connectionStatus} bindQuestion={bindQuestion} historyFailed={historyFailed} /></SettledReplyStatus>
   </ChatThread>;
 });
 
@@ -56,7 +59,8 @@ function BackfillSkeleton() {
   );
 }
 
-function ChatHistory({ turnsCount, connectionStatus }: Pick<FleetThreadViewportProps, "turnsCount" | "connectionStatus">) {
+function ChatHistory({ turnsCount, connectionStatus, bindQuestion, historyFailed }: Pick<FleetThreadViewportProps, "turnsCount" | "connectionStatus" | "bindQuestion" | "historyFailed">) {
+  const readingHistory = useAuiState(s => s.thread.isLoadingEarlier);
   const isAwaitingFirstFrames =
     turnsCount === 0 &&
     (connectionStatus === CONNECTION_STATUS.CONNECTING ||
@@ -78,12 +82,16 @@ function ChatHistory({ turnsCount, connectionStatus }: Pick<FleetThreadViewportP
       // of every Thought that folded above the composer.
       className="mx-auto flex w-full max-w-chat flex-1 flex-col justify-start py-md"
     >
+      {readingHistory ? <output className="py-xs text-center text-label text-muted-foreground">Loading history…</output>
+        : historyFailed ? <ThreadPrimitive.LoadEarlier asChild>
+          <Button variant="ghost" size="sm" className="self-center">Retry loading history</Button>
+        </ThreadPrimitive.LoadEarlier> : null}
       {isAwaitingFirstFrames ? <BackfillSkeleton /> : null}
       {isIdleEmpty ? (
         <p className="px-sm py-lg text-sm text-muted-foreground">{EMPTY_HINT}</p>
       ) : null}
       <ThreadPrimitive.Messages>{renderFleetMessage}</ThreadPrimitive.Messages>
-      <FleetConversationApproval />
+      <FleetConversationApproval bindQuestion={bindQuestion} />
     </div>
   );
 }

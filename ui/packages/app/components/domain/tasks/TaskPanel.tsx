@@ -9,6 +9,7 @@ import type { FleetDurableTaskProps } from "./FleetTaskProvider";
 import { useMemo, useState } from "react";
 import { Accordion, AccordionContent, AccordionItem, AccordionTrigger, Button, Section, cn } from "@agentsfleet/design-system";
 import { ArchiveBoxIcon, CheckCircleIcon, ClockIcon, DotOutlineIcon, PauseCircleIcon, WarningCircleIcon, XCircleIcon } from "@phosphor-icons/react/ssr";
+import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskDetailView } from "./TaskDetail";
 import { accessLost, confirmed } from "./use-task-read";
 import { FleetDurableTaskProvider, useFleetDurableTaskView } from "./FleetTaskProvider";
@@ -59,7 +60,7 @@ function CurrentWork({approvalsInChat}: {approvalsInChat: boolean}) {
       <p>Permanently stopped. This fleet cannot resume.</p>
     </SummaryDisclosure></WorkSection> : null}
     {!view.readOnly && (!read || !accessLost(read.resource)) ? approvalsInChat
-      ? approvals && approvals.count > 0 ? <WorkSection title="Needs your approval" count={approvals.count} attention>
+      ? approvals && approvals.count > 0 ? <WorkSection title="Needs a response" count={approvals.count} attention>
         <a href="#fleet-approvals" className="text-label underline underline-offset-2">Review in chat</a>
       </WorkSection> : null
       : <WorkApprovals approvals={approvals} scope={{workspaceId, fleetId, subject: view.subject, revision: view.approvalRevision ?? 0}} /> : null}
@@ -90,18 +91,24 @@ function WorkReadStatus({resource, retry}: {resource: DurableTaskResource<Durabl
 
 function DurableTaskRows({workspaceId, fleetId, tasks, details, retry, retryDetails}: RowsProps) {
   const ordered = tasks.toSorted((a, b) => Number(Boolean(TASK_STATUS[b.status].attention)) - Number(Boolean(TASK_STATUS[a.status].attention)));
+  const readOnly = useFleetDurableTaskView()?.readOnly;
   const [selected, setSelected] = useState("");
   if (selected && !tasks.some(task => task.id === selected)) setSelected("");
   return <Accordion type="single" collapsible value={selected} onValueChange={setSelected}>
     {ordered.map(task => {
       const status = TASK_STATUS[task.status];
       const resource = details.get(task.id) ?? {kind: "loading", previous: null} as const;
+      const detail = confirmed(resource);
       return <AccordionItem key={task.id} value={task.id} className="border-0">
-        <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0")}>
-          <span className={cn("shrink-0", status.color)}><status.Icon size={16} aria-hidden="true" /></span>
-          <OverflowLabel className="min-w-0 flex-1 font-medium" title={task.title}>{task.title}</OverflowLabel>
-          <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", status.color)}>{status.label}</span>
-        </AccordionTrigger>
+        <div className="group/task flex min-w-0 items-start [&>h3]:min-w-0 [&>h3]:flex-1">
+          <AccordionTrigger onKeyDown={panOverflowLabel} className={cn(SUMMARY_ROW, "min-h-9 rounded-sm py-sm text-label leading-label hover:bg-muted focus-visible:ring-inset focus-visible:ring-offset-0 pointer-coarse:min-h-11 [&>svg:last-child]:ml-0")}>
+            <span className={cn("shrink-0", status.color)}><status.Icon size={16} aria-hidden="true" /></span>
+            <OverflowLabel className="min-w-0 flex-1 font-medium" title={task.title}>{task.title}</OverflowLabel>
+            <span className={cn("shrink-0 whitespace-nowrap text-eyebrow leading-eyebrow", status.color)}>{status.label}</span>
+          </AccordionTrigger>
+          {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail}
+            enabled={resource.kind === "ready"} onChanged={retry} /> : null}
+        </div>
         <AccordionContent className="pb-lg pt-sm"><DurableTaskDetailView workspaceId={workspaceId} fleetId={fleetId}
           task={task} fallback={status.next} onChanged={retry} resource={resource} retry={retryDetails} /></AccordionContent>
       </AccordionItem>;

@@ -57,6 +57,7 @@ export type DurableTaskSummary = z.infer<typeof Summary>;
 export type DurableTaskPage = z.infer<typeof Page>;
 export type DurableTaskDetail = z.infer<typeof Detail>;
 export type DurableTaskStatement = z.infer<typeof Statement>;
+type DurableTaskStatementEdit = {id: string; question: string; criteria: DurableTaskStatement["question"]["criteria"]};
 export type DurableTaskControl = "paused" | "ready" | "cancelled";
 export type DurableTaskChange = {kind: "confirmed"; value: DurableTaskDetail} | {kind: "failed"; reason: "access" | "changed" | "limited" | "unconfirmed" | "invalid"};
 export type DurableTaskReadFailure = "access" | "missing" | "timeout" | "unreachable" | "invalid";
@@ -105,13 +106,18 @@ export function controlDurableTask(workspace: string, fleet: string, task: Durab
 }
 
 /** A person's new statements for the task, against the generation they read. */
-export function editDurableTaskStatements(workspace: string, fleet: string, task: DurableTaskDetail, questions: readonly DurableTaskStatement[],
+export function editDurableTaskStatements(workspace: string, fleet: string, task: DurableTaskDetail, statements: readonly DurableTaskStatement[],
   signal: AbortSignal): Promise<DurableTaskChange> {
+  // The read projection namespaces decision question names with `goal.`.
+  // The edit endpoint takes the original statement IDs and question text.
+  const questions: DurableTaskStatementEdit[] = statements.map(({name, question}) => ({
+    id: name.replace(/^goal\./u, ""), question: question.instructions, criteria: question.criteria,
+  }));
   return changeDurableTask(workspace, fleet, task, {questions}, signal);
 }
 
 async function changeDurableTask(workspace: string, fleet: string, task: DurableTaskDetail,
-  mutation: {state: DurableTaskControl} | {questions: readonly DurableTaskStatement[]}, signal: AbortSignal): Promise<DurableTaskChange> {
+  mutation: {state: DurableTaskControl} | {questions: readonly DurableTaskStatementEdit[]}, signal: AbortSignal): Promise<DurableTaskChange> {
   if (!task.etag) return {kind: "failed", reason: "changed"};
   try {
     const response = await fetch(`/live${fleetPath(workspace, fleet)}/durable_tasks/${encodeURIComponent(task.context.durable_task_id)}`, {

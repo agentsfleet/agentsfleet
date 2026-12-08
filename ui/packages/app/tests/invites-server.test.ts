@@ -16,11 +16,7 @@ vi.mock("@/lib/auth/credential", () => ({
 vi.mock("next/navigation", () => ({ redirect }));
 vi.mock("next/cache", () => ({ revalidatePath }));
 
-import { acceptInviteAction } from "@/app/(dashboard)/invites/actions";
-import { loadWaitingInvites } from "@/app/(dashboard)/invites/load";
-import { SIGN_IN_PATH } from "@/lib/auth/sign-in-redirect";
-
-const WAITING = { id: "inv_1", account: { tenant_id: "t_john", owner_name: "John" }, expires_at: "1970-01-01T00:00:00.002Z" };
+import { acceptInviteAction } from "@/app/(dashboard)/settings/members/actions";
 
 // A fresh Response per call: a body can be read once, and a page may read twice.
 function answer(status: number, body?: unknown) {
@@ -52,32 +48,12 @@ describe("acceptInviteAction", () => {
   });
 });
 
-describe("loadWaitingInvites", () => {
-  it("should return the invites waiting for the signed-in address", async () => {
-    answer(200, { items: [WAITING], total: 1, next_cursor: null });
-    await expect(loadWaitingInvites()).resolves.toEqual([WAITING]);
-  });
-
-  it("should send an expired session to sign in", async () => {
-    answer(401, { title: "unauthorized", status: 401, error_code: "UZ-AUTH-002" });
-    await expect(loadWaitingInvites()).rejects.toThrow(`NEXT_REDIRECT:${SIGN_IN_PATH}`);
-  });
-
-  it("should let any other failure reach the error boundary", async () => {
-    answer(404, { title: "not found", status: 404, error_code: "UZ-REQ-404" });
-    await expect(loadWaitingInvites()).rejects.toMatchObject({ status: 404 });
-    expect(redirect).not.toHaveBeenCalled();
-  });
-});
-
 describe("invite routes", () => {
-  it("should hand an invite link's id to the view and no id on the plain page", async () => {
+  it("preserves the emailed invitation id and takes both entry points to Team", async () => {
     const { default: InvitePage } = await import("@/app/(dashboard)/invites/[inviteId]/page");
     const { default: InvitesPage } = await import("@/app/(dashboard)/invites/page");
-    answer(200, { items: [WAITING], total: 1, next_cursor: null });
-    const linked = (await InvitePage({ params: Promise.resolve({ inviteId: "inv_9" }) })) as { props: unknown };
-    expect(linked.props).toEqual({ waiting: [WAITING], linkedId: "inv_9" });
-    const plain = (await InvitesPage()) as { props: unknown };
-    expect(plain.props).toEqual({ waiting: [WAITING], linkedId: null });
+    await expect(InvitePage({ params: Promise.resolve({ inviteId: "inv_9" }) })).rejects
+      .toThrow("NEXT_REDIRECT:/settings/members?invite=inv_9#pending-invitations");
+    expect(() => InvitesPage()).toThrow("NEXT_REDIRECT:/settings/members#pending-invitations");
   });
 });

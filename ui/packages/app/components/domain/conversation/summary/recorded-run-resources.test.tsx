@@ -42,6 +42,24 @@ it("keeps a repository in Sources until Can access already names it", () => {
   expect(screen.queryByRole("region", {name: "Sources"})).toBeNull();
 });
 
+it("tracks native subagent IDs, follow-ups and hand-backs under the same run", () => {
+  const tools = [call("spawn_agent", {message: "Verify restored files"}, '{"agent_id":3}'),
+    call("followup_task", {target: 3, message: "Check the current head"}, '{"accepted":true}'),
+    call("wait_agent", {target: 3}, '{"status":"done","answer":"Verified"}'),
+    call("close_agent", {target: 3}, '{"previous_status":"done"}')];
+  expect(recordedRunResources(ev({actor: "operator", role: "user", tools})).rows).toMatchObject([
+    {label: "Subagent 3", state: "Closed", detail: "Check the current head\n\nVerified"}]);
+});
+
+it("keeps a newly listed child’s state truthful even without its original task text", () => {
+  const listed = call("list_agents", undefined, undefined, {outputTail: '[{"agent_id":4,"status":"running"}]'});
+  const current = ev({actor: "operator", role: "user", status: "received", tools: [listed]});
+  expect(recordedRunResources(current).rows).toMatchObject([{label: "Subagent 4", state: "Running", detail: ""}]);
+  expect(recordedRunResources({...current, status: "processed"}).rows[0]?.state).toBe("Last seen running");
+  const historical = {...current, tools: [spawn("UI reviewer"), call("list_agents", {}, '[{"agent_id":7,"status":"closed"}]')]};
+  expect(recordedRunResources(historical).rows).toMatchObject([{label: "UI reviewer", state: "Closed"}]);
+});
+
 it("correlates observed children and sessions with their own run, and links a preview reported in both places", () => {
   const event = ev({actor:"operator",role:"user",status: "received", reply: '[Launch preview](' + href + ')', tools: [
     spawn("UI reviewer"), wait('{"status":"done","answer":"Reviewed desktop and mobile"}'), preview(href),

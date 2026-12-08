@@ -4,6 +4,46 @@ import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
 
+test("a received invite is accepted in the Pending invitations list on Team", async ({page}) => {
+  const time = new Date("2026-12-07T11:08:00Z");
+  await page.clock.install({time});
+  await page.clock.pauseAt(new Date(time.valueOf() + 1_000));
+  const link = review("team?invite=linkwarden-review");
+  await page.goto(link);
+  await expect(page).toHaveURL(link);
+  const team = page.getByRole("main");
+  await expect(team.getByRole("heading", {name: "Team", exact: true})).toBeVisible();
+  const pending = team.getByRole("region", {name: "Pending invitations", exact: true});
+  await expect(pending.getByRole("heading")).toBeFocused();
+  await expect(pending).toContainText("Indy’s account");
+  await expect(pending).toContainText("kishore@example.com");
+  await expect(pending).toContainText("leon.park@example.com");
+  await pending.getByRole("button", {name: "Accept", exact: true}).press("Enter");
+  await expect(pending.getByRole("button", {name: "Accepting…", exact: true})).toBeDisabled();
+  await page.clock.fastForward(750);
+  await expect(pending.getByRole("status")).toContainText("Its workspaces are available in the workspace switcher.");
+  await expect(pending.getByRole("button", {name: "Accept", exact: true})).toHaveCount(0);
+  await expect(pending).toContainText("leon.park@example.com");
+  await expect(team.getByText("Open workspace", {exact: true})).toHaveCount(0);
+  expect(await pending.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  await expect(page).toHaveURL(review("team"));
+});
+
+test("the prototype answers a question with the conversation composer", async ({page}) => {
+  await page.goto(review("linkwarden-question"));
+  const question = page.getByRole("region", {name: "Question for you", exact: true});
+  const task = page.getByRole("complementary", {name: "Fleet summary"}).getByRole("button", {name: /Fix the title check/});
+  await expect(task).toContainText("Waiting for you");
+  await expect(question.getByText("Reply in chat.")).toBeVisible();
+  const input = page.getByPlaceholder("Reply to the fleet’s question…");
+  await input.fill("Keep punctuation.");
+  await page.getByRole("button", {name: "Send message", exact: true}).click();
+  await expect(page.locator("#restore-journey .user-bubble").last()).toHaveText("Keep punctuation.");
+  await expect(task).toContainText("Working");
+  await expect(question).toHaveCount(0);
+  await expect(page.getByPlaceholder("Message your fleet…")).toHaveValue("");
+});
+
 test("the populated navigation lists fleet chats and keeps credits in the footer", async ({page, isMobile}) => {
   test.skip(isMobile, "The mobile sidebar uses an off-canvas fleet list");
   await page.setViewportSize({width: 1120, height: 660});
@@ -47,6 +87,66 @@ test("Conversation opens the single Linkwarden review fleet", async ({page}) => 
   await expect(conversation).toHaveAttribute("aria-current", "page");
 });
 
+test("the four Linkwarden destinations stay in the conversation navigation and survive history navigation", async ({page}) => {
+  await page.goto(review("review"));
+  await expect(page.getByRole("main").locator('a[href^="#linkwarden"], a[href^="#guffbolt"]')).toHaveCount(0);
+  await page.locator('.review-links [data-view="conversation"]').click();
+  const nav = page.getByRole("navigation", {name: "Main navigation"});
+  const links = nav.getByRole("group", {name: "Linkwarden restore views", includeHidden: true});
+  const follow = async (label: string) => {
+    const target = links.getByRole("link", {name: label, exact: true});
+    if (!await target.isVisible()) await nav.getByRole("button", {name: "Your Fleets"}).click();
+    await target.press("Enter");
+  };
+  await expect(links.locator("a")).toHaveText(["PR #11 record", "Tool examples", "Walkthrough", "Model retry"]);
+  await follow("PR #11 record");
+  await expect(page).toHaveURL(review("guffbolt-review"));
+  await expect(page.locator(".recorded-task-status")).toHaveText(["Blocked", "Blocked"]);
+  await follow("Tool examples");
+  await expect(page).toHaveURL(review("linkwarden-tools"));
+  await page.reload();
+  await expect(page.locator("#tool-reference > summary")).toBeFocused();
+  await expect(page.locator('#tool-reference details[id^="tool-case-"]')).toHaveCount(catalogToolCases.length);
+  await follow("Model retry");
+  await expect(page.locator("#restore-model-error .retry-action")).toBeFocused();
+  await page.goBack();
+  await expect(page).toHaveURL(review("linkwarden-tools"));
+  await expect(links.locator("a[aria-current=page]")).toHaveText("Tool examples");
+  await page.goForward();
+  await expect(page).toHaveURL(review("linkwarden-retry"));
+  await follow("Walkthrough");
+  await expect(page.locator("#restore-task-details > summary")).toBeFocused();
+});
+
+test("file previews are bounded and the full list returns focus to the conversation", async ({page, isMobile}) => {
+  await page.goto(review("linkwarden-tools"));
+  await page.getByRole("group", {name: "Files and patches", exact: true}).locator(":scope > summary").click();
+  const example = page.getByRole("region", {name: "Changed files", exact: true});
+  await expect(example.locator(".file-path:visible")).toHaveCount(isMobile ? 3 : 10);
+  const all = example.getByRole("button", {name: "View all 32 files"});
+  await all.press("Enter");
+  const dialog = page.getByRole("dialog", {name: "32 files changed"});
+  await expect(dialog.locator(".file-path")).toHaveCount(32);
+  await expect(dialog.getByText("ui/packages/app/tests/task-read-transport.test.ts", {exact: true})).toHaveCount(1);
+  expect(await dialog.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+  await page.keyboard.press("Escape");
+  await expect(all).toBeFocused();
+  await expect(example.locator(".file-path:visible")).toHaveCount(isMobile ? 3 : 10);
+});
+
+test("the task disclosure keeps keyboard focus when the fleet needs a decision", async ({page}) => {
+  const time = new Date("2026-12-08T12:00:00Z");
+  await page.clock.install({time});
+  await page.clock.pauseAt(new Date(time.valueOf() + 1000));
+  await page.goto(review("linkwarden-restore"));
+  const task = page.locator("#restore-task-details > summary");
+  await expect(task).toBeFocused();
+  await expect(task).toContainText("Waiting for CI");
+  await page.clock.fastForward(6501);
+  await expect(task).toContainText("Waiting for you");
+  await expect(task).toBeFocused();
+});
+
 test("the Linkwarden conversation keeps each grouped command and the full recovery log inline", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
@@ -87,6 +187,24 @@ test("the Linkwarden conversation keeps each grouped command and the full recove
 test("the Linkwarden conversation displays recorded tool results and arguments in separate inline panels", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const chat = page.getByRole("region", {name: "Fleet conversation"});
+  const progress = chat.getByRole("group", {name: "Plan", exact: true});
+  await expect(progress).toHaveCount(1);
+  await expect(progress.getByText("2/3 complete")).toBeVisible();
+  await progress.locator(":scope > summary").press("Enter");
+  await expect(progress.getByRole("listitem")).toHaveCount(3);
+  const verifier = chat.getByRole("region", {name: "Workspace verifier", exact: true});
+  const handBack = verifier.locator("summary").filter({hasText: "Read hand-back"});
+  const report = verifier.locator(".subagent-report");
+  await expect(verifier.getByText("Done", {exact: true})).toBeVisible();
+  await expect(report).toBeHidden();
+  await handBack.press("Enter");
+  await expect(report).toBeVisible();
+  await expect(report).toHaveCSS("white-space", "pre-wrap");
+  expect(await report.textContent()).toBe("The 128 restored entries match the saved digests.\nThe untracked digest file was restored.");
+  const steer = chat.locator(".user-bubble").filter({hasText: "For the title regression task"});
+  await expect(steer).toBeVisible();
+  await expect(steer).not.toContainText("task_input");
+
   const evidence = chat.getByRole("group", {name: "Reviewed files and checks"});
   await evidence.locator(":scope > summary").click();
   await evidence.locator("#restore-plan-call > summary").click();
@@ -102,7 +220,7 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await expect(request.getByRole("region", {name: "Response"}).getByText("HTTP 200")).toBeVisible();
   const input = request.locator(".tool-input pre");
   await expect(input).toBeHidden();
-  await request.getByText("Input", {exact: true}).click();
+  await request.getByText("Recorded input", {exact: true}).click();
   await expect(input).toBeVisible();
   await expect(input).toContainText("https://api.github.com/repos/agentsfleet/linkwarden/pulls/11");
 
@@ -118,18 +236,21 @@ test("the Linkwarden conversation displays recorded tool results and arguments i
   await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
-test("the Linkwarden Summary fits and opens task details in the conversation", async ({page, isMobile}) => {
+test("Linkwarden shows its sections immediately and opens task details in the conversation", async ({page, isMobile}) => {
   if (!isMobile) await page.setViewportSize({width: 1280, height: 520});
-  await page.goto(review("linkwarden-restore"));
+  const url = new URL(review("linkwarden-restore"));
+  url.searchParams.set("task-details", "unavailable");
+  await page.goto(url.href);
   const chat = page.getByRole("region", {name: "Fleet conversation"});
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(summary.getByRole("region", {name: "Environment"})).toHaveCount(0);
-  await expect.poll(() => summary.evaluate(panel => panel.scrollHeight - panel.clientHeight)).toBeLessThanOrEqual(1);
+  await expect(summary.getByRole("heading")).toHaveText(["Background Tasks", "Changes", "Pull requests", "Can access", "Wakes on", "Output", "Sources"]);
+  await expect(summary.getByText("Fleet details", {exact: true})).toHaveCount(0);
+  await expect(summary.getByRole("region", {name: "Pull requests"}).getByRole("link")).toBeVisible();
   await summary.getByRole("button", {name: /Fix the title check on PR #11/}).click();
   const task = chat.getByRole("region", {name: "Task details", exact: true});
   await task.getByRole("button", {name: "Reload details"}).click();
   await expect(task.getByRole("link", {name: "Linkwarden pull request #11"})).toBeVisible();
-  await expect.poll(() => summary.evaluate(panel => panel.scrollHeight - panel.clientHeight)).toBeLessThanOrEqual(1);
+  expect(await summary.evaluate(panel => panel.scrollWidth <= panel.clientWidth)).toBe(true);
 });
 
 test("the Linkwarden approval, composer and Summary share their left edges", async ({page, isMobile}) => {
@@ -145,7 +266,7 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
       const [titleIcon, prose, primary, secondary, composer, wake, heading, access, output] = await Promise.all([
         approval.locator(".inline-chat-label svg").boundingBox(), approval.locator(":scope > p").last().boundingBox(),
         approve.boundingBox(), deny.boundingBox(), page.locator(".composer").boundingBox(),
-        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(),
+        page.locator(".wake-strip").boundingBox(), summary.getByRole("heading", {name: "Background Tasks", exact: true}).boundingBox(),
         summary.getByRole("region", {name: "Can access"}).boundingBox(), summary.getByRole("region", {name: "Output"}).boundingBox(),
       ]);
       if (!titleIcon || !prose || !primary || !secondary || !composer || !wake || !heading || !access || !output) throw new Error("Missing preview layout bounds.");
@@ -154,7 +275,7 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
       expect(Math.abs(primary.y - secondary.y)).toBeLessThanOrEqual(1);
       expect(secondary.x - primary.x - primary.width).toBeGreaterThanOrEqual(6);
       expect(Math.abs(prose.x - composer.x)).toBeLessThanOrEqual(1);
-      expect(Math.abs(composer.x - wake.x)).toBeLessThanOrEqual(1);
+      expect(Math.abs(heading.x - wake.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(heading.x - access.x)).toBeLessThanOrEqual(1);
       expect(Math.abs(heading.x - output.x)).toBeLessThanOrEqual(1);
     }
@@ -164,7 +285,11 @@ test("the Linkwarden approval, composer and Summary share their left edges", asy
 test("Linkwarden exposes scheduled work, both access modes, sources and the captured page", async ({page}) => {
   await page.goto(review("linkwarden-restore"));
   const summary = page.getByRole("complementary", {name: "Fleet summary"});
-  await expect(summary.getByRole("region", {name: "Wakes on"})).toContainText("Every 30 minutes");
+  const wake = summary.getByRole("region", {name: "Wakes on"});
+  await expect(wake).toContainText("12:30 PM");
+  await wake.getByRole("button", {name: "Edit scheduled wake-up"}).click();
+  await expect(page.getByRole("dialog").getByLabel("Repeat")).toHaveValue("Every 30 minutes");
+  await page.keyboard.press("Escape");
   await expect(summary.getByRole("region", {name: "Output"}).getByRole("link")).toHaveAttribute("href", "./human_web.html");
   await expect(summary.getByRole("region", {name: "Sources"}).getByRole("link")).toHaveText(["Example Domains"]);
   const access = summary.getByRole("region", {name: "Can access"});
@@ -250,7 +375,10 @@ test("questions and approvals say who needs to act before expansion", async ({pa
   const plan = page.locator("#tool-case-update_plan");
   await plan.locator(":scope > summary").click();
   await expect(plan.locator(".tool-plan li")).toHaveCount(3);
-  await expect(plan.locator(".tool-input")).toHaveCount(0);
+  const recorded = plan.locator(".tool-input pre");
+  await expect(recorded).toBeHidden();
+  await plan.getByText("Recorded input", {exact: true}).click();
+  await expect(recorded).toContainText('"status": "in_progress"');
 });
 
 test("the model timeout can retry the original text and preserves the draft", async ({page}) => {
@@ -506,6 +634,35 @@ test("stopping a waiting or streaming preview keeps the stopped result and compo
   }
 });
 
+test("Sign-off opens the approved Signal tiles loader and keeps the comparison views available", async ({page}) => {
+  await page.goto(review("review"));
+  for (const approval of ["Conversation approved", "App loading spinner approved", "CLI progress spinner and Orbit approved"]) {
+    await expect(page.getByText(approval, {exact: true})).toBeVisible();
+  }
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await page.getByRole("link", {name: "Signal tiles"}).click();
+  const loader = page.getByRole("status", {name: "Loading page"});
+  const tiles = loader.locator(".app-loading-tile");
+  await expect(tiles).toHaveCount(15);
+  await expect(tiles.first()).toHaveCSS("animation-name", "app-loading-scan");
+  await expect(tiles.last()).toHaveCSS("animation-delay", "0.57s");
+  await page.emulateMedia({reducedMotion: "reduce"});
+  await expect(tiles.first()).toHaveCSS("animation-name", "none");
+  await expect(loader.getByText("Loading…")).toBeVisible();
+  const picker = page.getByLabel("App loading preview");
+  await picker.selectOption("app-loading-braille");
+  const braille = loader.locator(".app-loading-braille");
+  await expect(braille).toBeVisible();
+  const brailleAnimation = () => braille.evaluate(node => getComputedStyle(node, "::before").animationName);
+  await expect.poll(brailleAnimation).toBe("none");
+  await page.emulateMedia({reducedMotion: "no-preference"});
+  await expect.poll(brailleAnimation).toBe("terminal-dots");
+  await picker.selectOption("app-loading-full");
+  await expect(tiles).toHaveCount(15);
+  await picker.selectOption("app-loading-brand");
+  await expect(loader.locator(".app-loading-stroke")).toHaveCount(8);
+});
+
 test("the CLI tabs show sign-in progress and a delayed runner request", async ({page}) => {
   const time = new Date("2026-11-23T00:00:00Z");
   await page.clock.install({time});
@@ -530,7 +687,8 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(inspect.getByText("Inspect the offline runner")).toBeVisible();
   await expect(inspect).toContainText("agentsfleet platform runners show");
   const signoff = page.getByRole("region", {name: "CLI changes for sign-off"});
-  await expect(signoff.getByText("Awaiting sign-off from Indy")).toBeVisible();
+  await expect(signoff.getByText("The command arguments are still up for review.", {exact: false})).toBeVisible();
+  await expect(signoff.getByRole("row", {name: /^Progress/})).toContainText("Approved");
   await expect(signoff.getByRole("row", {name: /^Theme/})).toContainText("Approved");
   await expect(signoff.getByText("fleet logs <fleet_id>")).toBeVisible();
 
@@ -542,9 +700,18 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(progress).toBeVisible();
   const mark = progress.locator(".terminal-braille");
   await expect(mark).toBeVisible();
-  const square = await mark.boundingBox();
-  expect(square?.width).toBe(square?.height);
-  expect(await mark.evaluate(node => getComputedStyle(node, "::before").content)).toMatch(/^"[⣉⢕⠶⠔⠒⠢⠤⡪]"$/u);
+  const frames = await mark.evaluate(node => {
+    const animation = node.getAnimations({subtree: true})[0];
+    if (!animation) throw new Error("Expected the terminal spinner animation");
+    animation.pause();
+    const label = node.nextElementSibling!;
+    return Array.from({length: 8}, (_, index) => {
+      animation.currentTime = 110 * index + 1;
+      return {glyph: getComputedStyle(node, "::before").content, left: label.getBoundingClientRect().left};
+    });
+  });
+  expect(frames.map(frame => JSON.parse(frame.glyph)).join("")).toBe("⠃⠉⠘⠰⢠⣀⡄⠆");
+  expect(new Set(frames.map(frame => frame.left)).size).toBe(1);
   await expect(results).toBeHidden();
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(mark).toBeHidden();
@@ -553,4 +720,69 @@ test("the CLI tabs show sign-in progress and a delayed runner request", async ({
   await expect(progress).toBeHidden();
   await expect(replay).toBeEnabled();
   await expect(results).toBeVisible();
+
+  await page.getByLabel("Command", {exact: true}).selectOption("steer");
+  await expect(page.locator("#terminal-command-text")).toContainText("fleet steer @linkwarden-restore");
+  await expect(page.locator("#terminal-command-text")).not.toContainText("task_input");
+  await replay.click();
+  await page.clock.fastForward(400);
+  await expect(results).toContainText("Plan · 1/3 complete");
+  await expect(results).not.toContainText("Plan · 2/3 complete");
+  await expect(results.locator(".terminal-running")).not.toHaveCount(0);
+  await page.clock.fastForward(2_160);
+  await expect(results).toContainText("Plan · 2/3 complete");
+  await expect(results).toContainText("Subagent 1 · Done");
+  const text = await results.locator("pre").textContent();
+  expect(text).toContain("The 128 restored entries match the saved digests.\n  The untracked digest file was restored.");
+  expect(text).not.toContain('"agent_id"');
+});
+
+test("Orbit serves immediately and reports pickups, returns and misses in both motion modes", async ({page, isMobile}) => {
+  const start = new Date("2026-12-08T12:00:00Z");
+  await page.clock.install({time: start});
+  await page.clock.pauseAt(new Date(start.valueOf() + 1_000));
+  if (isMobile) await page.setViewportSize({width: 320, height: 640});
+  await page.goto(review("orbit"));
+  const game = page.getByRole("region", {name: "Orbit game"});
+  const court = game.locator("canvas");
+  const hint = game.getByRole("status");
+  if (isMobile) {
+    await page.evaluate(() => document.fonts.ready);
+    await page.clock.runFor(400);
+    await expect(game.getByRole("button", {name: "Serve", exact: true})).toBeInViewport({ratio: 1});
+    const controls = await game.getByRole("button").evaluateAll(buttons => buttons.map(button => {
+      const rect = button.getBoundingClientRect();
+      return {width: Math.round(rect.width), height: Math.round(rect.height), bottom: rect.bottom};
+    }));
+    expect(controls).toHaveLength(6);
+    expect(controls.every(rect => rect.width >= 44 && rect.height >= 44 && rect.bottom <= 640)).toBe(true);
+  }
+  const action = async (name: string, key: string) => {
+    if (isMobile) await game.getByRole("button", {name}).tap();
+    else await court.press(key);
+  };
+  for (const motion of ["no-preference", "reduce"] as const) {
+    await page.emulateMedia({reducedMotion: motion});
+    await action("Restart", "r");
+    await expect(hint).toHaveText("Ready to serve");
+    await action("Serve", "Space");
+    await page.clock.runFor(620);
+    await expect(hint).toHaveText("Star collected · +50");
+    await expect(game.locator("[data-points]")).toHaveText("00050");
+    for (let moves = 0; moves < 11; moves++) await action("Move right", "ArrowRight");
+    await page.clock.runFor(985);
+    await expect(hint).toHaveText("Rally ×1 · +10");
+    await expect(game.locator("[data-points]")).toHaveText("00060");
+    await expect(game.locator("[data-lives]")).toHaveText("3");
+    await action("Restart", "r");
+    await action("Serve", "Space");
+    await page.clock.runFor(2000);
+    await expect(hint).toHaveText("Missed · Serve again");
+    await expect(game.locator("[data-lives]")).toHaveText("2");
+    await expect(game.locator(".orbit-lives .spent")).toHaveCount(1);
+    await expect(game.locator("[data-best]")).toHaveText("00060");
+  }
+  await action("Quit", "q");
+  await expect(page.getByRole("button", {name: "Play again"})).toBeFocused();
+  await expect(game).toHaveCount(0);
 });

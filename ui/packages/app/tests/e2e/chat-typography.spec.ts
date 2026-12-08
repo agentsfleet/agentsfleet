@@ -262,8 +262,16 @@ test("recorded actions stay visible and distinguish every terminal outcome", asy
   const action = pull.locator("button").first();
   await action.focus(); await page.keyboard.press("Enter");
   await expect(action).toHaveAttribute("aria-expanded", "true");
-  await expect(pull.getByText("Input", {exact: true})).toBeVisible();
   await expectActivityGeometry(page, action, tools, info.project.name === "mobile-chromium");
+  const input = pull.getByRole("button", {name: "Recorded input", exact: true});
+  const inputBody = pull.locator("pre").filter({hasText: "agentsfleet/linkwarden"});
+  await expect(input).toHaveAttribute("aria-expanded", "false");
+  await expect(inputBody).toBeHidden();
+  await input.click();
+  await expect(inputBody).toBeVisible();
+  await expect(pull.getByRole("button", {name: "Copy JSON", exact: true})).toBeVisible();
+  await input.click();
+  await expect(inputBody).toBeHidden();
   await page.emulateMedia({reducedMotion: "reduce"});
   await expect(tools.locator('[data-tool-shimmer="true"]')).toHaveCount(0);
   const runningLabels = tools.locator('[data-chat-loading="true"]');
@@ -307,9 +315,6 @@ async function expectActivityGeometry(page: Page, action: Locator, tools: Locato
   const heading = action.locator("[data-command-heading]");
   await expect(heading.getByText("Opening pull request", {exact: true})).toHaveCSS("font-size", "13px");
   await expect(heading.getByText("agentsfleet/linkwarden", {exact: true})).toHaveCount(0);
-  if (await action.getAttribute("aria-expanded") !== "true") await action.click();
   const row = action.locator("xpath=ancestor::li[@data-tool]");
-  await expect(row.locator("pre").filter({hasText: "agentsfleet/linkwarden"}).first()).toBeVisible();
   await expect(row.locator("[data-tool-duration]")).toBeVisible();
-
 }

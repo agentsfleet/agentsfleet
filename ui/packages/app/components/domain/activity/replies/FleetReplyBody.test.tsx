@@ -134,7 +134,7 @@ describe("a reply's settling", () => {
     expect(history.queryByText("Reported cost")).toBeNull();
   });
 
-  it("wraps task-attributed replies in TaskRunBlock using live, custom, or run-derived state", () => {
+  it("labels task-attributed replies with confirmed task state independently of turn settlement", () => {
     const taskId = "0190d5c2-7e1a-7000-8000-00000000c001";
     const view = render(
       <Transcriptless
@@ -151,7 +151,7 @@ describe("a reply's settling", () => {
         fields={{ durableTaskId: taskId, durableTaskTitle: "lint-fixer" }}
       />,
     );
-    expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-state").textContent).toBe("In progress");
+    expect(within(screen.getByTestId("task-run-block")).queryByTestId("task-run-state")).toBeNull();
     view.unmount();
 
     const spy = vi.spyOn(FleetTaskProvider, "useFleetDurableTaskDetails");
@@ -163,9 +163,23 @@ describe("a reply's settling", () => {
           fields={{ durableTaskId: taskId, durableTaskTitle: "lint-fixer" }}
         />,
       );
-      expect(within(screen.getByTestId("task-run-block")).getByTestId("task-run-state").textContent).toBe("Done");
+      const block = screen.getByRole("region", {name: "lint-fixer"});
+      expect(within(block).queryByTestId("task-run-state")).toBeNull();
+      expect(within(block).getByText(REPLY_TEXT)).toBeTruthy();
+      expect(block.className).not.toMatch(/\b(?:border|rounded-md|bg-surface)\b/);
+      spy.mockReturnValue(new Map([[taskId, {kind: "failed", reason: "unreachable", previous: null}]]));
+      liveView.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+        fields={{durableTaskId: taskId, durableTaskTitle: "lint-fixer"}} />);
+      expect(within(block).queryByTestId("task-run-state")).toBeNull();
 
       const detail = { context: { state: "paused" } } as unknown as DurableTaskDetail;
+      spy.mockReturnValue(new Map([[taskId, {kind: "loading", previous: detail}]]));
+      liveView.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+        fields={{durableTaskId: taskId, durableTaskTitle: "lint-fixer"}} />);
+      expect(within(block).getByTestId("task-run-state").textContent).toBe("Last confirmed · Paused");
+      liveView.rerender(<Transcriptless status={AGENTSFLEET_TURN_STATUS.PROCESSED}
+        fields={{durableTaskId: taskId, durableTaskTitle: "lint-fixer", durableTaskState: "waiting"}} />);
+      expect(within(block).getByTestId("task-run-state").textContent).toBe("Waiting");
       spy.mockReturnValue(new Map([[taskId, { kind: "ready", value: detail }]]));
       liveView.rerender(
         <Transcriptless

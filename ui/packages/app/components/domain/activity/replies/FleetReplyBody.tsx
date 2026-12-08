@@ -18,7 +18,6 @@ import { NativeDurableTaskPrBadge } from "../../tasks/NativeTaskPrBadge";
 import { DurableTaskActivityTimeline } from "../../tasks/TaskActivityTimeline";
 import { TaskRunBlock, TASK_RUN_STATE_LABEL } from "../../tasks/TaskRunBlock";
 import { useFleetDurableTaskDetails } from "../../tasks/FleetTaskProvider";
-import { confirmed } from "../../tasks/use-task-read";
 import { ContextProgressStatus } from "../../usage/ContextProgressStatus";
 import { readContextProgress } from "@/lib/context-progress";
 
@@ -54,10 +53,10 @@ export function FleetReply({
   const taskId = typeof message.metadata.custom.durableTaskId === "string" ? message.metadata.custom.durableTaskId : null;
   const taskTitle = typeof message.metadata.custom.durableTaskTitle === "string" ? message.metadata.custom.durableTaskTitle : null;
   const taskResource = taskId ? details.get(taskId) : undefined;
-  const liveState = taskResource ? confirmed(taskResource)?.context.state : undefined;
-  const customState = typeof message.metadata.custom.durableTaskState === "string" && message.metadata.custom.durableTaskState in TASK_RUN_STATE_LABEL
+  const customState = typeof message.metadata.custom.durableTaskState === "string" && Object.hasOwn(TASK_RUN_STATE_LABEL, message.metadata.custom.durableTaskState)
     ? (message.metadata.custom.durableTaskState as DurableTaskStatus) : undefined;
-  const taskState: DurableTaskStatus = liveState ?? customState ?? (running ? "running" : "done");
+  const taskState = taskResource?.kind === "ready" ? taskResource.value.context.state : customState ?? taskResource?.previous?.context.state;
+  const lastConfirmed = taskResource && taskResource.kind !== "ready" && !customState && Boolean(taskResource.previous);
   useRestartAnnouncement(readRunRestarted(message) ? readRestartAttempt(message) : undefined);
   // Spoken the way the row reads: who replied, then what they said.
   useSettleAnnouncement(!running && !recovering, sender, answer.length > 0 ? answer : messageOutcome(message));
@@ -83,7 +82,7 @@ export function FleetReply({
       messageRole="assistant"
       failed={errored}
     >
-      {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState}>{body}</TaskRunBlock> : body}
+      {taskId && taskTitle ? <TaskRunBlock durableTaskId={taskId} title={taskTitle} state={taskState} lastConfirmed={lastConfirmed}>{body}</TaskRunBlock> : body}
     </FleetMessageRow>
   );
 }

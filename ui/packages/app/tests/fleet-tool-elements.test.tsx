@@ -46,7 +46,7 @@ it.each(["constructor", "toString", "hasOwnProperty", "__proto__"])("uses the ge
   const cell = container.querySelector('[data-tool]');
   expect(cell?.getAttribute("data-state")).toBe("interrupted");
   expect(cell?.textContent).toContain(name);
-  expect(screen.getByText("Input")).toBeTruthy();
+  expect(screen.getByRole("button", {name: "Recorded input"})).toBeTruthy();
   expect(screen.getByText("run interrupted")).toBeTruthy();
   expect(cell?.textContent).not.toContain("Success");
 });
@@ -141,7 +141,7 @@ it("shows only extra input fields alongside a command panel", () => {
     {name: "exec_command", args: {cmd: "check-suites\ncheck-types\ncheck-format\ncheck-build", yield_time_ms: 1200}, exitCode: 0},
     {name: "cron_list", args: {}, outputHead: "No schedules"},
   ]);
-  expect(screen.getByText("Additional input")).toBeTruthy();
+  expect(screen.getByText("Command options")).toBeTruthy();
   expect(screen.getByLabelText("Command result").querySelector("code")?.textContent).toBe("check-suites\ncheck-types\ncheck-format\ncheck-build");
   expect(screen.getByText(/"yield_time_ms": 1200/).textContent).not.toContain("check-suites");
   expect(screen.queryByRole("heading", {name: "Input"})).toBeNull();

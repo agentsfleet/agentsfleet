@@ -19,6 +19,8 @@ export type Orbit = {
   score: number;
   best: number;
   target: number;
+  previousBall: {x: number; y: number} | undefined;
+  pickup: {x: number; y: number; ticks: number} | undefined;
   impact?: {kind: "ceiling" | "paddle"; x: number};
 };
 
@@ -72,7 +74,7 @@ export function orbitLayout(columns: number | undefined, rows: number | undefine
 export function startOrbit(best = 0): Orbit {
   const paddle = Math.floor((WIDTH - PADDLE.length) / 2);
   return {ballX: paddle + PADDLE_CENTER, ballY: SERVE_ROW, horizontal: 1, vertical: -1,
-    paddle, phase: "ready", lives: STARTING_LIVES, returns: 0, streak: 0, score: 0, best, target: 0};
+    paddle, previousBall: undefined, pickup: undefined, phase: "ready", lives: STARTING_LIVES, returns: 0, streak: 0, score: 0, best, target: 0};
 }
 
 export function serveOrbit(state: Orbit): Orbit {
@@ -111,7 +113,7 @@ function landOnPaddle(state: Orbit, contactX: number): Orbit {
   if (horizontal === undefined) return state;
   const streak = state.streak + 1;
   const x = contactAim === undefined ? state.ballX : contactX;
-  return points({...state, impact: {kind: "paddle", x}, horizontal, vertical: -1, returns: state.returns + 1, streak},
+  return points({...state, pickup: undefined, impact: {kind: "paddle", x}, horizontal, vertical: -1, returns: state.returns + 1, streak},
     POINTS_PER_RETURN * streak);
 }
 
@@ -126,18 +128,20 @@ export function stepOrbit(state: Orbit): Orbit {
   const ballX = reflectX(proposedX);
   const horizontal = proposedX === ballX ? state.horizontal : REFLECTED_HORIZONTAL[state.horizontal];
   const ballY = state.ballY + state.vertical;
+  const {impact: _impact, ...current} = state;
   if (ballY === HEIGHT) {
     const lives = state.lives - 1;
-    return {...state, ballX: CENTER_COLUMN, ballY: CENTER_ROW, lives, streak: 0, phase: lives ? "ready" : "over"};
+    return {...current, previousBall: undefined, pickup: undefined, ballX: CENTER_COLUMN, ballY: CENTER_ROW, lives, streak: 0, phase: lives ? "ready" : "over"};
   }
-  const {impact: _impact, ...current} = state;
-  const next: Orbit = {...current, ballX, ballY, horizontal, vertical: ballY === 0 ? 1 : state.vertical};
+  const next: Orbit = {...current, ballX, ballY, horizontal, vertical: ballY === 0 ? 1 : state.vertical,
+    previousBall: {x: state.impact?.x ?? state.ballX, y: state.ballY},
+    pickup: state.pickup && {...state.pickup, ticks: Math.min(3, state.pickup.ticks + 1)}};
   if (ballY === 0) next.impact = {kind: "ceiling", x: ballX};
   // The top of the paddle is half a cell above its row center.
   if (state.vertical === 1 && ballY === PADDLE_ROW) return landOnPaddle(next, reflectX(state.ballX + state.horizontal / 2));
   const star = orbitStar(state);
   if (Math.round(ballX) !== star.x || ballY !== star.y) return next;
-  return points({...next, target: (state.target + 1) % STARS.length}, STAR_POINTS);
+  return points({...next, target: (state.target + 1) % STARS.length, pickup: {...star, ticks: 0}}, STAR_POINTS);
 }
 
 function scoreText(score: number): string {
@@ -147,7 +151,9 @@ function scoreText(score: number): string {
 function orbitHint(state: Orbit, style: StyleOpts): string {
   if (state.phase === "over") return palette.error("Game over", style);
   if (state.phase === "ready") return state.lives === STARTING_LIVES ? READY_HINT : `Missed! ${READY_HINT}`;
-  return palette.success(`Rally x${COMPACT_SCORE.format(Math.max(1, state.streak))}`, style);
+  if (state.pickup) return palette.evidence(`Star collected +${STAR_POINTS}`, style);
+  const rally = state.streak ? `Rally x${COMPACT_SCORE.format(state.streak)} +${COMPACT_SCORE.format(state.streak * POINTS_PER_RETURN)}` : "In play";
+  return palette.success(rally, style);
 }
 
 export function orbitLabels(state: Orbit, style: StyleOpts = PLAIN, sound = false) {
@@ -156,7 +162,7 @@ export function orbitLabels(state: Orbit, style: StyleOpts = PLAIN, sound = fals
   return {scores, controls: CONTROLS, hint};
 }
 
-export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false, scale = 1, launch?: OrbitLaunchFrame): readonly string[] {
+export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false, scale = 1, launch?: OrbitLaunchFrame, motion = true): readonly string[] {
   const ballX = Math.round(state.ballX);
   const ballY = state.impact?.kind === "paddle" ? SERVE_ROW : state.ballY;
   const star = orbitStar(state);
@@ -175,13 +181,23 @@ export function orbitFrame(state: Orbit, style: StyleOpts = PLAIN, sound = false
     const wall = row % 2 === 0 ? SOLID_WALL : MORTAR_JOINT;
     const cells = Array.from({length: WIDTH}, (_, x) => {
       if (row % scale === center) {
-        if (x === ballX && y === ballY) return `${cellBefore}${palette.pulse("o", style)}${cellAfter}`;
+        if (x === ballX && y === ballY) {
+          const ball = state.vertical === 1 && y >= PADDLE_ROW ? palette.error : palette.pulse;
+          return `${cellBefore}${ball("o", style)}${cellAfter}`;
+        }
         if (x === star.x && y === star.y) return `${cellBefore}${palette.evidence("*", style)}${cellAfter}`;
         const paddleCell = y === PADDLE_ROW ? PADDLE[x - state.paddle] : undefined;
         if (paddleCell) {
           const paddle = paddleCell === "[" ? paddleCell.padEnd(scale, "=") : paddleCell.padStart(scale, "=");
           return palette.accent(paddle, style);
         }
+        if (motion && state.pickup && state.pickup.ticks < 3 && Math.abs(x - state.pickup.x) + Math.abs(y - state.pickup.y) === 1 + state.pickup.ticks) {
+          return cellBefore + palette.evidence("+", style) + cellAfter;
+        }
+        if (motion && state.previousBall && x === Math.round(state.previousBall.x) && y === state.previousBall.y) {
+          return cellBefore + palette.muted(".", style) + cellAfter;
+        }
+        if (x >= 3 && x <= 5 && y === 2) return cellBefore + palette.muted("(-)"[x - 3], style) + cellAfter;
       }
       if (!sparks) return emptyCell;
       const offset = row * WIDTH * scale + x * scale;

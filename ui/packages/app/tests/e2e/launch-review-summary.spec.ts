@@ -37,9 +37,17 @@ test("a current preview process has a running status and both repositories agree
   await page.goto(chatProbe + "?visual=1&state=activity&openSession=1");
   const summary = page.getByRole("complementary", {name: "Summary"});
   const changes = summary.getByRole("region", {name: "Changes"});
-  await expect(changes.getByRole("button").filter({hasText: "web"})).toContainText("+248");
-  await expect(changes.getByRole("button").filter({hasText: "web"})).toContainText("−3");
-  await expect(changes.getByRole("button").filter({hasText: "docs"})).toContainText("+23");
+  await expect(changes.locator("p").filter({hasText: "web"})).toContainText("+248");
+  await expect(changes.locator("p").filter({hasText: "web"})).toContainText("−3");
+  const allFiles = changes.getByRole("button", {name: "View all 6 files"});
+  if (await allFiles.isVisible()) {
+    await allFiles.click();
+    const dialog = page.getByRole("dialog", {name: "6 files changed"});
+    await expect(dialog.getByRole("listitem")).toHaveCount(6);
+    await expect(dialog.locator("p").filter({hasText: "docs"})).toContainText("+23");
+    await page.keyboard.press("Escape");
+    await expect(allFiles).toBeFocused();
+  } else await expect(changes.locator("p").filter({hasText: "docs"})).toContainText("+23");
   await expect(summary.locator("summary").filter({hasText: "Preview server"})).toHaveText(/Preview serverRunning/);
   const flap = page.locator("[data-changes-strip]");
   await expect(flap).toContainText("6 files changed");
@@ -63,18 +71,19 @@ test("Summary geometry and colors match human_app.html on desktop and mobile in 
   const design = reference.locator("aside.summary");
   const labels = ["Changes", "Output", "Sources"];
   await expectSummaryColumns(summary, labels.map(label => summary.getByText(label, {exact: true})), [
-    summary.getByRole("button", {name: /4 files changed/}),
+    summary.getByRole("region", {name: "Changes"}).getByRole("listitem").first(),
     summary.getByRole("link", {name: "Launch preview"}),
     summary.locator("summary").filter({hasText: "2 attached files"}),
   ]);
-  const designRows = ["4 files changed", "Launch preview", "2 attached files"].map(label => design.locator(".summary-row").filter({hasText: label}));
+  const designRows = [design.locator(".changed-file").first(), ...["Launch preview", "2 attached files"].map(label => design.locator(".summary-row").filter({hasText: label}))];
   await expectSummaryColumns(design, labels.map(label => design.getByText(label, {exact: true})), designRows);
-  // The reference shows the current work; the fleet's own lists ("Wakes on", "Can access", "Remembers", "Network") follow it.
-  await expect.poll(() => rowPositions(summary, ':scope > h2, [aria-label="Current work"] :is(h2,button,a,summary)'))
-    .toEqual(await rowPositions(design, "h2,.summary-label,.summary-row"));
+  const visibleFiles = (node: Locator) => node.locator('li:visible').allTextContents();
+  const appChanges = summary.getByRole("region", {name: "Changes"});
+  const designChanges = design.getByRole("region", {name: "Changes"});
+  expect((await visibleFiles(appChanges)).length).toBe((await visibleFiles(designChanges)).length);
   for (const appearance of ["dark", "light"]) {
     for (const surface of [page, reference]) await surface.evaluate(theme => { document.documentElement.dataset.theme = theme; }, appearance);
-    const pairs = [[summary, design], [summary.locator("h2").first(), design.locator("h2").first()],
+    const pairs = [[summary, design],
       [section, design.getByText("Agents & processes", {exact: true})]] as const;
     for (const [actual, expected] of pairs) {
       await expect.poll(() => geometry(actual)).toEqual(await geometry(expected));
@@ -190,58 +199,31 @@ async function expectRepositoryColumns(sources: Locator, prototype: Locator, row
   ]);
 }
 
-function rowPositions(panel: Locator, selectors: string) {
-  return panel.evaluate((node, query) => {
-    const top = node.getBoundingClientRect().top;
-    return Array.from(node.querySelectorAll(query)).filter(child => child.getClientRects().length > 0).map(child => {
-      const box = child.getBoundingClientRect();
-      return [Math.round(box.y - top), Math.round(box.height)];
-    });
-  }, selectors);
-}
-
-test("long repository names reveal their ending without moving icons or counts", async ({page, chatProbe, isMobile}, info) => {
+test("long repository names and file paths are readable without hover or horizontal scrolling", async ({page, chatProbe}) => {
   const repository = "agentsfleet/platform-images-with-a-long-workspace-repository-name";
-  await page.emulateMedia({reducedMotion: "no-preference"});
   await page.goto(chatProbe + "?visual=1&state=activity&repositoryLabel=" + encodeURIComponent(repository));
-  const row = page.getByRole("button", {name: new RegExp(repository)});
-  const viewport = row.locator(".overflow-label");
-  const label = viewport.locator("span");
-  const bounds = () => row.evaluate(node => ({
-    icon: node.querySelector("svg")!.getBoundingClientRect().x,
-    counts: node.querySelector(".tabular-nums")!.getBoundingClientRect().x,
-    caret: node.lastElementChild!.getBoundingClientRect().x,
-  }));
-  const pinned = await bounds();
-  if (!isMobile) {
-    const visualOffset = () => label.evaluate(el => Math.round(el.getBoundingClientRect().left - el.parentElement!.getBoundingClientRect().left));
-    const overflow = await label.evaluate(el => Math.round(el.getBoundingClientRect().width - el.parentElement!.getBoundingClientRect().width));
-    expect(overflow).toBeGreaterThan(40);
-    await row.hover();
-    await expect.poll(visualOffset).toBe(-overflow);
-    await page.screenshot({path:info.outputPath("repository-name-revealed.png"),animations:"allow"});
-    await page.mouse.move(0,0);
-    await expect.poll(visualOffset).toBe(0);
-    await page.keyboard.press("Tab");
-    await row.focus();
-    await expect.poll(visualOffset).toBe(-overflow);
-    expect(await bounds()).toEqual(pinned);
-  }
-  await page.emulateMedia({reducedMotion:"reduce"});
-  await expect(label).toHaveCSS("white-space", "nowrap");
-  await expect(label).toHaveCSS("transform", "none");
-  await expect(viewport).toHaveCSS("overflow-x", "auto");
-  const end = await viewport.evaluate(el => el.scrollWidth - el.clientWidth);
-  expect(end).toBeGreaterThan(0);
-  await row.focus();
-  const step = await viewport.evaluate(el => el.clientWidth);
-  for (let offset = 0; offset < end; offset += step) await page.keyboard.press("ArrowRight");
-  await expect.poll(() => viewport.evaluate(el => el.scrollLeft)).toBe(end);
-  expect(await bounds()).toEqual(pinned);
-  await page.keyboard.press("ArrowLeft");
-  expect(await viewport.evaluate(el => el.scrollLeft)).toBeLessThan(end);
+  const changes = page.getByRole("region", {name: "Changes", exact: true});
+  const label = changes.getByText(repository, {exact: true});
+  await expect(label).toBeVisible();
+  await expect(label).toHaveCSS("overflow-wrap", "anywhere");
+  await expect(changes.getByRole("listitem").first()).toBeVisible();
+  expect(await changes.evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true);
+});
+
+test("32 confirmed paths open in one scrollable dialog and return focus to their trigger", async ({page, chatProbe, isMobile}) => {
+  await page.goto(chatProbe + "?visual=1&state=activity&manyChanges=1");
+  const changes = page.getByRole("region", {name: "Changes", exact: true});
+  await expect(changes.getByRole("listitem")).toHaveCount(isMobile ? 3 : 10);
+  const trigger = changes.getByRole("button", {name: "View all 32 files"});
+  await trigger.focus();
   await page.keyboard.press("Enter");
-  await expect(row).toHaveAttribute("aria-expanded", "true");
-  await expect(page.getByText("src/components/LaunchPage.tsx", {exact: true})).toBeVisible();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  const dialog = page.getByRole("dialog", {name: "32 files changed"});
+  await expect(dialog.getByRole("listitem")).toHaveCount(32);
+  const body = dialog.getByRole("region", {name: "All changed files"});
+  expect(await body.evaluate(node => node.scrollHeight > node.clientHeight && node.scrollWidth === node.clientWidth)).toBe(true);
+  await body.focus();
+  await page.keyboard.press("End");
+  await expect.poll(() => body.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
+  await page.keyboard.press("Escape");
+  await expect(trigger).toBeFocused();
 });

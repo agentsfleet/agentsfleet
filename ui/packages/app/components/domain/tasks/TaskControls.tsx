@@ -1,6 +1,7 @@
 "use client";
 
 import { useEffect, useRef, useState } from "react";
+import { PlayIcon, StopIcon } from "@phosphor-icons/react/ssr";
 import { Button } from "@agentsfleet/design-system";
 import { controlDurableTask, type DurableTaskChange, type DurableTaskControl, type DurableTaskDetail } from "@/lib/api/tasks";
 
@@ -15,9 +16,10 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   useEffect(() => {setStatus(previous => previous.kind === "sending" ? previous : {kind: "idle"});}, [detail]);
   const terminal = ["done", "cancelled", "exhausted"].includes(detail.context.state);
   if (terminal) return null;
-  const actions: Action[] = detail.context.state === "paused" || detail.context.state === "blocked"
-    ? [{state: "ready", label: "Resume"}, {state: "cancelled", label: "Cancel"}]
-    : [{state: "paused", label: "Pause"}, {state: "cancelled", label: "Cancel"}];
+  const cancel: Action = {state: "cancelled", label: "Cancel"};
+  const actions: Action[] = detail.context.state === "paused"
+    ? [{state: "ready", label: "Resume"}, cancel]
+    : detail.context.state === "blocked" ? [cancel] : [{state: "paused", label: "Pause"}];
   const change = async (action: Action): Promise<void> => {
     if (active.current || !enabled || !detail.etag || status.kind === "failed") return;
     const pending = new AbortController();
@@ -31,15 +33,21 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
       onChanged();
     } else {setStatus({kind: "failed", message: failure(result)});}
   };
-  return <div className="space-y-xs" aria-label="Work controls">
+  return <fieldset className="m-0 min-w-0 self-center border-0 p-0" aria-label={`Controls for ${detail.title}`}>
     <div className="flex flex-wrap items-center gap-xs">
-      {actions.map(action => <Button key={action.state} variant="ghost" size="sm"
-        disabled={!enabled || !detail.etag || status.kind !== "idle"} onClick={() => {void change(action);}}>{action.label}</Button>)}
+      {actions.map(action => {
+        const Glyph = action.state === "ready" ? PlayIcon : StopIcon;
+        return <Button key={action.state} type="button" variant="ghost" size="icon-sm" aria-label={action.label} title={action.label}
+          className="pointer-coarse:size-11 pointer-fine:opacity-0 group-hover/task:opacity-100 group-focus-within/task:opacity-100 focus-visible:opacity-100"
+          disabled={!enabled || !detail.etag || status.kind !== "idle"} onClick={() => {void change(action);}}>
+          <Glyph size={14} weight="fill" aria-hidden="true" />
+        </Button>;
+      })}
       {status.kind === "sending" ? <output data-chat-loading="true" className="inline-flex items-center gap-xs text-eyebrow text-muted-foreground">{status.label}…</output> : null}
       {status.kind === "failed" || !detail.etag ? <Button variant="ghost" size="sm" onClick={onChanged}>Refresh progress</Button> : null}
     </div>
     {status.kind === "failed" ? <output className="block text-eyebrow text-muted-foreground">{status.message}</output> : null}
-  </div>;
+  </fieldset>;
 }
 
 function failure(result: Extract<DurableTaskChange, {kind: "failed"}>): string {

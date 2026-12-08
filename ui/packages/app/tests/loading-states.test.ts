@@ -8,7 +8,6 @@ describe("shared page loading", () => {
     { name: "cli-auth/loading.tsx", load: () => import("../app/cli-auth/loading") },
     { name: "connectors/loading.tsx", load: () => import("../app/connectors/loading") },
     { name: "(dashboard)/loading.tsx", load: () => import("../app/(dashboard)/loading") },
-    { name: "(dashboard)/invites/loading.tsx", load: () => import("../app/(dashboard)/invites/loading") },
     { name: "(dashboard)/settings/members/loading.tsx", load: () => import("../app/(dashboard)/settings/members/loading") },
     { name: "(dashboard)/w/[workspaceId]/turns/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/turns/loading") },
     { name: "(dashboard)/w/[workspaceId]/fleets/[id]/loading.tsx", load: () => import("../app/(dashboard)/w/[workspaceId]/fleets/[id]/loading") },
@@ -25,7 +24,7 @@ describe("shared page loading", () => {
       host.innerHTML = renderToStaticMarkup(React.createElement(Loading));
       const status = within(host).getByRole("status", { name: "Loading page" });
       expect(within(status).getByText("Loading…")).toBeTruthy();
-      expect(status.querySelectorAll(".page-loading-stroke")).toHaveLength(8);
+      expect(status.querySelectorAll(".page-loading-tile")).toHaveLength(15);
       expect(Boolean(within(status).queryByText("agentsfleet"))).toBe(!name.startsWith("(dashboard)"));
       expect(host.querySelector(".animate-pulse")).toBeNull();
       expect(host.querySelector("h1")).toBeNull();
@@ -43,6 +42,6 @@ describe("shared page loading", () => {
     expect(page.getByRole("heading", { name: "Connected apps" })).toBeTruthy();
     expect(page.getAllByRole("status")).toHaveLength(1);
     expect(page.getByRole("status", { name: "Loading connected apps" }).getAttribute("aria-busy")).toBe("true");
-    expect(host.querySelector(".page-loading-stroke")).toBeNull();
+    expect(host.querySelector(".page-loading-tile")).toBeNull();
   });
 });

@@ -7,7 +7,6 @@ import { Button } from "@agentsfleet/design-system";
 import { durableTaskActivityLabel } from "@/lib/task-activity";
 import { workActivity } from "../conversation/summary/WorkActivity";
 import { useFleetDurableTaskView } from "./FleetTaskProvider";
-import { DurableTaskControls } from "./TaskControls";
 import { DurableTaskNextStep } from "./TaskNextStep";
 import { DurableTaskRepositoryProgress } from "./TaskRepositoryProgress";
 import { DurableTaskStatements } from "./TaskStatements";
@@ -29,8 +28,17 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, fallback, onC
     </div> : null}
     <DurableTaskNextStep task={task} resource={resource} fallback={fallback} archived={readOnly === true} />
     {detail ? <>
-      <DurableTaskStatements workspaceId={workspaceId} fleetId={fleetId} detail={detail} enabled={resource.kind === "ready"}
-        readOnly={readOnly === true} onChanged={onChanged} />
+      <details className="min-w-0">
+        <summary className="cursor-pointer rounded-sm py-xs text-label font-medium">Goal and checks</summary>
+        <div className="space-y-md pt-sm">
+          {detail.context.objective.trim() && detail.context.objective.trim() !== task.title.trim() && <div>
+            <h3 className="text-label font-semibold text-text-dim">Goal</h3>
+            <p className="whitespace-pre-wrap break-words">{detail.context.objective}</p>
+          </div>}
+          <DurableTaskStatements workspaceId={workspaceId} fleetId={fleetId} detail={detail} enabled={resource.kind === "ready"}
+            readOnly={readOnly === true} onChanged={onChanged} />
+        </div>
+      </details>
       <DurableTaskRepositoryProgress detail={detail} />
       <dl className="space-y-xs text-eyebrow text-muted-foreground">
         <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs} of {detail.context.limits.runs}</dd></div>
@@ -38,6 +46,5 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, fallback, onC
       </dl>
     </> : null}
     {latest ? <p className="text-eyebrow text-muted-foreground">Last activity · {durableTaskActivityLabel(latest)}</p> : null}
-    {detail && !readOnly ? <DurableTaskControls workspaceId={workspaceId} fleetId={fleetId} detail={detail} enabled={resource.kind === "ready"} onChanged={onChanged} /> : null}
   </div>;
 }

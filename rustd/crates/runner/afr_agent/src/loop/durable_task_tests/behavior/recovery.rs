@@ -8,6 +8,52 @@
 use super::recovery_fixture::*;
 use super::*;
 
+// Value: protects=a steered answer reaches a restored task before its saved wait can repeat;
+// fails_when=the driver ends waiting before reading the accepted input; seam=the real ask tool,
+// saved task history, fenced input receipts, and the first resumed provider request.
+#[tokio::test]
+async fn a_waiting_task_reads_the_answer_handed_to_it_and_resumes() -> crate::Result<()> {
+    let ask = afr_tools::catalog::ASK_USER.name();
+    let tools = [ask];
+    let call_id = "ask-shipping";
+    let answer = "Shipping is 7 credits.";
+    let first = Script::new([vec![
+        call(
+            call_id,
+            ask,
+            serde_json::json!({"question": "What is the shipping charge?"}),
+        ),
+        ended(false),
+    ]]);
+    let result = execute_with_tools(&first, &receipts(), None, &tools).await?;
+    assert_eq!(result.result.content, "What is the shipping charge?");
+    let saved = result.recovery.ok_or_else(crate::decision::unavailable)?;
+
+    let mut native = receipts();
+    let mut input = accepted(ITEM, 1);
+    input.accepted_text = answer.to_owned();
+    native.inputs = vec![input];
+    let resumed = Script::new([vec![say("The order total is 67 credits."), ended(false)]]);
+    let result = execute_with_tools(&resumed, &native, Some(&saved), &tools).await?;
+    let sent = resumed.sent();
+    let messages = &sent
+        .first()
+        .ok_or_else(crate::decision::unavailable)?
+        .messages;
+    assert!(messages.windows(2).any(|pair| matches!(pair, [
+        guffbolt::Message::Assistant { calls, .. },
+        guffbolt::Message::ToolResult { call_id: answered, output, .. },
+    ] if calls.iter().any(|call| call.id == call_id) && answered == call_id && output == answer)));
+    assert_eq!(
+        result
+            .task
+            .ok_or_else(crate::decision::unavailable)?
+            .covered_input_sequence,
+        1
+    );
+    Ok(())
+}
+
 #[tokio::test]
 async fn every_accepted_input_page_is_applied_and_answered_before_action() -> crate::Result<()> {
     let mut native = receipts();

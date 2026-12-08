@@ -1,5 +1,5 @@
-//! Every durable task stop writes one chat-queued `durable_task_report` turn,
-//! carrying the task's reply destination so a Slack thread hears the fleet once.
+//! Each task stop records one report for its source conversation. A question
+//! already shown on the task turn needs only delivery to its original connector.
 
 use af_core::id::Uuid7;
 use af_wire::turn::TurnKind;
@@ -7,7 +7,8 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use sqlx::PgConnection;
 
 use super::DurableTaskScope;
-use crate::Result;
+use crate::{Result, run::Runs};
+use afd_outbound::delivery::Delivery;
 
 /// Actor prefix recorded on every durable task stop report turn.
 pub(crate) const REPORT_ACTOR: &str = "durable_task_report:";
@@ -18,7 +19,7 @@ pub(crate) const REPORT_KIND: &str = "durable_task_report";
 /// Stop state label recorded when a task run pauses to ask the person a question.
 pub(crate) const STATE_QUESTION: &str = "question";
 
-/// One task stop ready to be staged as a chat-queued report turn.
+/// One task stop ready to be recorded for its source conversation.
 #[derive(Debug, Clone)]
 pub(crate) struct StopReport {
     pub scope: DurableTaskScope,
@@ -32,6 +33,13 @@ pub(crate) struct StopReport {
     pub reply_address: Option<String>,
 }
 
+/// The post-commit notification for a newly recorded stop.
+pub(crate) enum StagedReport {
+    Replayed,
+    Queued,
+    Question(Option<Uuid7>),
+}
+
 impl StopReport {
     /// Producer dedup key `<task id>:<generation>` (`M265_001` §5).
     #[must_use]
@@ -43,19 +51,19 @@ impl StopReport {
         format!("{REPORT_ACTOR}{}", self.durable_task_id.as_str())
     }
 
+    fn destination(&self) -> Option<(afd_connector::Provider, &str)> {
+        Some((
+            afd_connector::Provider::parse(self.reply_provider.as_deref()?)?,
+            self.reply_address.as_deref()?,
+        ))
+    }
+
     fn reply(&self) -> Reply<'_> {
-        match (
-            self.reply_provider
-                .as_deref()
-                .and_then(afd_connector::Provider::parse),
-            self.reply_address.as_deref(),
-        ) {
-            (Some(provider), Some(address)) => Reply::To {
+        self.destination()
+            .map_or(Reply::None, |(provider, address)| Reply::To {
                 connector: provider.id(),
                 address,
-            },
-            _ => Reply::None,
-        }
+            })
     }
 
     fn payload(&self) -> String {
@@ -96,9 +104,16 @@ impl StopReport {
         .to_string()
     }
 
-    /// Stages this report turn inside the caller's transaction. Returns `true`
-    /// when a new turn was inserted (not deduplicated by `<task id>:<generation>`).
     pub(crate) async fn stage(&self, turns: &Turns, connection: &mut PgConnection) -> Result<bool> {
+        Ok(self.insert(turns, connection, None).await?.is_some())
+    }
+
+    async fn insert(
+        &self,
+        turns: &Turns,
+        connection: &mut PgConnection,
+        answer: Option<&str>,
+    ) -> Result<Option<Uuid7>> {
         let key = self.key();
         let actor = self.actor();
         let payload = self.payload();
@@ -112,10 +127,65 @@ impl StopReport {
             request_json: &payload,
             reply: self.reply(),
         };
-        Ok(turns.stage_without_fleet_lock(connection, incoming).await?)
+        Ok(turns
+            .stage_without_fleet_lock(connection, incoming, answer)
+            .await?)
+    }
+
+    /// The task turn already owns the newly raised card. Record the notification
+    /// as settled so neither a new run nor an active run can ask for its answer.
+    pub(crate) async fn stage_after_run(
+        &self,
+        runs: &Runs,
+        connection: &mut PgConnection,
+        question_raised: bool,
+    ) -> Result<StagedReport> {
+        let turns = runs.turns();
+        let question = self
+            .summary
+            .as_deref()
+            .filter(|_| question_raised && self.state == STATE_QUESTION);
+        let Some(id) = self.insert(&turns, connection, question).await? else {
+            return Ok(StagedReport::Replayed);
+        };
+        let Some(answer) = question else {
+            return Ok(StagedReport::Queued);
+        };
+        let delivery = match self.destination() {
+            Some((provider, destination)) => {
+                runs.owe_delivery(
+                    connection,
+                    Delivery {
+                        fleet_id: &self.scope.fleet_id,
+                        workspace_id: &self.scope.workspace_id,
+                        provider,
+                        destination,
+                        turn_id: &id,
+                        answer,
+                    },
+                    af_core::clock::now(),
+                )
+                .await?
+            }
+            None => None,
+        };
+        Ok(StagedReport::Question(delivery))
     }
 
     /// Confirms a staged report turn after commit and emits `dt_report_turn_written`.
+    pub(crate) async fn confirm_after_run(&self, runs: &Runs, staged: StagedReport) {
+        match staged {
+            StagedReport::Replayed => {}
+            StagedReport::Question(delivery) => {
+                if let Some(id) = delivery {
+                    runs.wake_delivery(&id).await;
+                }
+                self.log_written();
+            }
+            StagedReport::Queued => self.confirm(&runs.turns(), true).await,
+        }
+    }
+
     pub(crate) async fn confirm(&self, turns: &Turns, inserted: bool) {
         if !inserted {
             return;

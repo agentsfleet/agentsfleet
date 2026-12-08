@@ -169,8 +169,17 @@ pub(super) async fn execute(
     native: &Receipts,
     recovered: Option<&crate::DurableTaskRecovery>,
 ) -> crate::Result<crate::RunOutput> {
+    execute_with_tools(script, native, recovered, &[]).await
+}
+
+pub(super) async fn execute_with_tools(
+    script: &Script,
+    native: &Receipts,
+    recovered: Option<&crate::DurableTaskRecovery>,
+    tools: &[&str],
+) -> crate::Result<crate::RunOutput> {
     let engine = super::super::super::tests::engine(vec![], script);
-    let this_run = assigned_run(&[], 16_384);
+    let this_run = assigned_run(tools, 16_384);
     let prepared = PreparedDurableTask {
         execution_deadline: native.goals.inputs.execution_deadline,
         inputs: native.goals.inputs.clone(),

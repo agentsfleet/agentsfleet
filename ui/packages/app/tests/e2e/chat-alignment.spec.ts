@@ -50,7 +50,7 @@ test("reply text, tool icons and the Summary sit on consistent left edges", asyn
     await page.evaluate(theme => {document.documentElement.dataset.theme = theme;}, theme);
     const [prose, icon, form, railHeading, sources, grant, source, task, taskIcon, sourceIcon, grantIcon] = await Promise.all([
       reply.boundingBox(), group.locator("svg").first().boundingBox(), composer.boundingBox(),
-      summary.getByRole("heading", {name: "Summary", exact: true}).boundingBox(), sourceSection.boundingBox(),
+      summary.getByRole("heading").first().boundingBox(), sourceSection.boundingBox(),
       scope.boundingBox(), repository.boundingBox(), backgroundTask.boundingBox(), taskButton.locator("svg").first().boundingBox(),
       sourceSection.locator("summary svg").first().boundingBox(), grantRow.locator("svg").first().boundingBox(),
     ]);
@@ -126,6 +126,7 @@ test("fleet Summary is inline and the composer keeps the approved horizontal ali
   await expect(page.getByRole("button", {name: "Work context"})).toHaveCount(0);
   await task.click();
   await expect(task).toHaveAttribute("aria-expanded", "true");
+  await page.locator("summary").filter({hasText: "Goal and checks"}).click();
   await expect(page.getByRole("heading", {name: "Completion checks"})).toBeVisible();
   await task.click();
   await expect(task).toHaveAttribute("aria-expanded", "false");

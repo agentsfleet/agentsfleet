@@ -58,6 +58,7 @@ const isTerminal = (status: string): boolean =>
 
 interface SteerFrameHandlers {
   readonly printLine: (line: string) => void;
+  readonly reply: ReturnType<typeof replyPrinter>;
   readonly turnId: string;
   readonly presentation: SteerPresentation;
 }
@@ -72,7 +73,8 @@ const makeFrameCallback = (
   setOutcome: (next: SteerOutcome) => void,
 ): StreamGetCallback => {
   const {activity, tools} = handlers.presentation;
-  const attempt = new AttemptOutput(handlers.printLine, () => { activity.reset(); tools.reset(); });
+  const {reply} = handlers;
+  const attempt = new AttemptOutput(handlers.printLine, () => { activity.reset(); tools.reset(); reply.reset(); });
   return (event) => {
   const payload = event.data as Record<string, unknown> | null | undefined;
   if (!isRecord(payload)) return undefined;
@@ -85,11 +87,11 @@ const makeFrameCallback = (
   if (tools.frame(event.type, payload)) return undefined;
   if (event.type === KIND_CHUNK && payload["text_kind"] === "reasoning") return undefined;
   if (event.type === KIND_CHUNK && isString(payload[FIELD_TEXT])) {
-    handlers.printLine(`${ui.dim("[claw]")} ${activityText(payload[FIELD_TEXT])}`);
+    reply.chunk(payload[FIELD_TEXT]);
     return undefined;
   }
   if (event.type === KIND_TURN_COMPLETE) {
-    if (isString(payload["final_reply"]) && payload["final_reply"]) handlers.printLine(`Final reply:\n${activityText(payload["final_reply"])}`);
+    reply.complete(payload["final_reply"]);
     const status = isString(payload[FIELD_STATUS]) ? payload[FIELD_STATUS] : "unknown";
     setOutcome({ kind: STATUS_COMPLETE, status });
     return false;
@@ -183,10 +185,10 @@ export const openTurnTail = (
     const output = yield* Output;
     const url = `${config.apiUrl.replace(/\/$/, "")}${wsFleetTurnsStreamPath(wsId, fleetId)}`;
     const headers = authHeaders({ token: Redacted.value(token) });
-    const printLine = (line: string): void => {
-      if (output.format === OUTPUT_FORMAT.text) Effect.runSync(output.info(line));
-    };
-    const presentation = {activity: new ActivityPrinter(printLine), tools: new ToolActivityPrinter(printLine)};
+    const reply = replyPrinter(output);
+    const printText = textPrinter(output);
+    const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
+    const presentation = {activity: new ActivityPrinter(printLine), tools: new ToolActivityPrinter(printLine, output.screen?.style)};
     let outcome: SteerOutcome = { kind: STATUS_SSE_DISCONNECTED };
     const ctrl = new AbortController();
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
@@ -201,7 +203,7 @@ export const openTurnTail = (
         }),
       );
     const deliverTurnId = (id: string): void => {
-      const filtered = makeFrameCallback({ printLine, turnId: id, presentation }, (next) => {
+      const filtered = makeFrameCallback({ printLine, reply, turnId: id, presentation }, (next) => {
         outcome = next;
       });
       if (!buffer.promote(filtered)) ctrl.abort();
@@ -212,15 +214,16 @@ export const openTurnTail = (
       // A buffered turn_complete wins over a late stream error — the answer
       // is already known, so no redundant poll.
       awaitOutcome: (): Promise<SteerOutcome> =>
-        finished.then((sseError) =>
-          outcome.kind === STATUS_COMPLETE ? outcome : sseError ?? outcome,
-        ),
+        finished.then((sseError) => {
+          reply.flush();
+          return outcome.kind === STATUS_COMPLETE ? outcome : sseError ?? outcome;
+        }),
       deliverTurnId,
       // Joins the stream's settlement so a failed turn never returns while
       // its client-side teardown is still in flight.
       close: (): Promise<void> => {
         ctrl.abort();
-        return finished.then((): void => undefined);
+        return finished.then(reply.flush);
       },
     });
   });
@@ -245,6 +248,46 @@ const textPrinter = (output: Output) => (line: string): void => {
   if (output.format === OUTPUT_FORMAT.text) Effect.runSync(output.info(line));
 };
 
+/** Answer chunks split words arbitrarily. Keep them together until activity or settlement. */
+function replyPrinter(output: Output) {
+  const printLine = textPrinter(output);
+  const write = output.format === OUTPUT_FORMAT.text ? output.write : undefined;
+  let streamed = "";
+  let open = false;
+  let interleaved = false;
+  const flush = () => {
+    if (open && !streamed.endsWith("\n") && write) Effect.runSync(write("\n"));
+    open = false;
+  };
+  return {
+    chunk(raw: string) {
+      const text = activityText(raw);
+      if (!text) return;
+      if (!write) { printLine(`${ui.dim("[claw]")} ${text}`); return; }
+      if (!open) printLine(streamed ? "Reply continued" : "Final reply:");
+      Effect.runSync(write(text));
+      streamed += text;
+      open = true;
+    },
+    complete(raw: unknown) {
+      flush();
+      if (!isString(raw) || !raw) return;
+      const final = activityText(raw);
+      if (interleaved || final.trim() !== streamed.trim()) printLine(`Final reply:\n${final}`);
+    },
+    breakForActivity() {
+      interleaved ||= open;
+      flush();
+    },
+    reset() {
+      flush();
+      streamed = "";
+      interleaved = false;
+    },
+    flush,
+  };
+}
+
 const notYetSaved = (error: CliError): boolean =>
   error._tag === CLI_ERROR_TAG.server && error.status === 404 && error.code === TURN_NOT_FOUND_CODE;
 
@@ -260,7 +303,7 @@ export const pollTurnTerminal = (
     const http = yield* HttpClient;
     const output = yield* Output;
     const printLine = textPrinter(output);
-    const shown = presentation ?? {activity: new ActivityPrinter(printLine), tools: new ToolActivityPrinter(printLine)};
+    const shown = presentation ?? {activity: new ActivityPrinter(printLine), tools: new ToolActivityPrinter(printLine, output.screen?.style)};
     printLine("Reading saved activity after the live stream ended.");
     // Turn IDs are opaque. The owned detail read avoids inferring a clock
     // from an ID or losing this turn behind a busy fleet's newest page.

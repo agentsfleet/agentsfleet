@@ -45,7 +45,7 @@ export function ToolCallContent({name, args, argsText, outcome, state, settled, 
       <FleetCommandResult command={recorded === undefined ? "" : clipMarked(recorded)}
         outcome={outcome} state={state} fullOutput={fullOutput} toggleOutput={toggleOutput} />
       {extra === undefined ? null : <details className="text-label">
-        <summary className="cursor-pointer py-sm">Additional input</summary>
+        <summary className="cursor-pointer py-sm">Command options</summary>
         <div className="flex items-start gap-sm">
           <pre className="min-w-0 flex-1 overflow-auto whitespace-pre-wrap break-words font-mono">{extra}</pre>
           <CopyButton value={extra} label="Copy input" />
@@ -55,7 +55,7 @@ export function ToolCallContent({name, args, argsText, outcome, state, settled, 
   }
   return <>
     {rows ? <DiffRows rows={rows} changes={changes} filename={card.target} confirmed={state === CELL_STATE.SUCCEEDED} /> : null}
-    <ToolCallDetails name={name} argsText={args === undefined ? undefined : argsText} outcome={outcome}
+    <ToolCallDetails name={name} args={args} argsText={args === undefined ? undefined : argsText} outcome={outcome}
       state={state} card={card} fullOutput={fullOutput} toggleOutput={toggleOutput} />
   </>;
 }

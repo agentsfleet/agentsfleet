@@ -44,6 +44,7 @@ export const TOOL_NAME = {
   TRIGGER_REMOVE: "trigger_remove",
   TASK_START: "task_start",
   TASK_INPUT: "task_input",
+  TASK_CONTROL: "task_control",
   SPAWN_AGENT: "spawn_agent",
   SEND_INPUT: "send_input",
   FOLLOWUP_TASK: "followup_task",

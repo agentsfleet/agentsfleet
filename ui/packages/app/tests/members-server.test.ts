@@ -29,6 +29,9 @@ import { ACCOUNT_ROLE } from "@/lib/api/workspaces-types";
 
 const MEMBERS_PATH = "/v1/tenants/me/members";
 const INVITES_PATH = "/v1/tenants/me/invites";
+const WAITING_PATH = "/v1/users/me/invites";
+const NO_WAITING = () => json(200, {items: [], total: 0, next_cursor: null});
+const noLink = {searchParams: Promise.resolve({})};
 const OWNER = { user_id: "user_john", display_name: "John", email: "john@example.com", role: ACCOUNT_ROLE.owner, joined_at: "1970-01-01T00:00:00.001Z" };
 const INVITE = {
   id: "inv_1",
@@ -53,9 +56,9 @@ function serve(routes: Record<string, () => Response>) {
   return vi.spyOn(globalThis, "fetch").mockImplementation(async (input) => {
     // The client always sends a string URL.
     const url = input as string;
-    const hit = Object.keys(routes).find((path) => url.includes(path));
-    if (!hit) throw new Error(`unexpected request ${url}`);
-    return routes[hit]!();
+    const match = Object.entries(routes).find(([path]) => url.endsWith(path));
+    if (!match) throw new Error(`unexpected request ${url}`);
+    return match[1]();
   });
 }
 
@@ -90,7 +93,7 @@ describe("members server actions", () => {
   });
 
   it("should revoke and remove through the owner's routes", async () => {
-    const spy = serve({ [INVITES_PATH]: () => json(204), [MEMBERS_PATH]: () => json(204) });
+    const spy = serve({ [`${INVITES_PATH}/inv_1`]: () => json(204), [`${MEMBERS_PATH}/user_bob`]: () => json(204) });
     await expect(revokeInviteAction("inv_1")).resolves.toEqual({ ok: true, data: undefined });
     await expect(removeMemberAction("user_bob")).resolves.toEqual({ ok: true, data: undefined });
     expect(spy.mock.calls.map(([url]) => url as string)).toEqual([
@@ -114,14 +117,27 @@ describe("members server actions", () => {
 });
 
 describe("members page", () => {
-  it("should hand the view both lists from one render", async () => {
+  it("hands Team the sent and received invitations with the selected email link", async () => {
+    const waiting = {id: "inv_received", account: {tenant_id: "there", owner_name: "Indy"}, expires_at: INVITE.expires_at};
     serve({
       "/v1/users/me": () => json(200, {user_id: OWNER.user_id}),
       [MEMBERS_PATH]: () => json(200, { items: [OWNER], total: 1, next_cursor: null }),
       [INVITES_PATH]: () => json(200, { items: [INVITE], total: 1, next_cursor: null }),
+      [WAITING_PATH]: () => json(200, {items: [waiting], total: 1, next_cursor: null}),
     });
-    const element = (await MembersPage()) as ReactElement<{ initialMembers: unknown; initialInvites: unknown; viewerUserId: string }>;
-    expect(element.props).toEqual({ initialMembers: [OWNER], initialInvites: [INVITE], viewerUserId: OWNER.user_id });
+    const element = (await MembersPage({searchParams: Promise.resolve({invite: waiting.id})})) as ReactElement;
+    expect(element.props).toEqual({ initialMembers: [OWNER], initialInvites: [INVITE], viewerUserId: OWNER.user_id, waiting: [waiting], linkedInvite: waiting.id });
+  });
+
+  it("ignores an ambiguous link while still passing the invitation list to Team", async () => {
+    serve({
+      "/v1/users/me": () => json(200, {user_id: OWNER.user_id}),
+      [MEMBERS_PATH]: () => json(200, {items: [OWNER], total: 1, next_cursor: null}),
+      [INVITES_PATH]: NO_WAITING,
+      [WAITING_PATH]: NO_WAITING,
+    });
+    const element = await MembersPage({searchParams: Promise.resolve({invite: ["first", "second"]})}) as ReactElement;
+    expect(element.props).toMatchObject({waiting: [], linkedInvite: undefined});
   });
 
   it("should send an expired session to sign in", async () => {
@@ -129,8 +145,9 @@ describe("members page", () => {
       "/v1/users/me": () => json(200, {user_id: OWNER.user_id}),
       [MEMBERS_PATH]: () => json(401, { title: "unauthorized", status: 401, error_code: "UZ-AUTH-002" }),
       [INVITES_PATH]: () => json(200, { items: [], total: 0, next_cursor: null }),
+      [WAITING_PATH]: NO_WAITING,
     });
-    await expect(MembersPage()).rejects.toThrow(`NEXT_REDIRECT:${SIGN_IN_PATH}`);
+    await expect(MembersPage(noLink)).rejects.toThrow(`NEXT_REDIRECT:${SIGN_IN_PATH}`);
   });
 
   it("should let any other failure reach the error boundary rather than render an empty team", async () => {
@@ -138,8 +155,9 @@ describe("members page", () => {
       "/v1/users/me": () => json(200, {user_id: OWNER.user_id}),
       [MEMBERS_PATH]: () => json(404, { title: "not found", status: 404, error_code: "UZ-REQ-404" }),
       [INVITES_PATH]: () => json(200, { items: [], total: 0, next_cursor: null }),
+      [WAITING_PATH]: NO_WAITING,
     });
-    await expect(MembersPage()).rejects.toMatchObject({ status: 404 });
+    await expect(MembersPage(noLink)).rejects.toMatchObject({ status: 404 });
     expect(redirect).not.toHaveBeenCalled();
   });
 
@@ -148,7 +166,8 @@ describe("members page", () => {
       "/v1/users/me": () => json(401, {status: 401, error_code: "UZ-AUTH-002"}),
       [MEMBERS_PATH]: () => json(200, {items: [OWNER], total: 1, next_cursor: null}),
       [INVITES_PATH]: () => json(200, {items: [], total: 0, next_cursor: null}),
+      [WAITING_PATH]: NO_WAITING,
     });
-    await expect(MembersPage()).rejects.toThrow(`NEXT_REDIRECT:${SIGN_IN_PATH}`);
+    await expect(MembersPage(noLink)).rejects.toThrow(`NEXT_REDIRECT:${SIGN_IN_PATH}`);
   });
 });

@@ -2,7 +2,7 @@ import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
 import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
 
-test("keeps a large tool group and changed-file list collapsed until opened", async ({page, chatProbe}, info) => {
+test("keeps a large tool group collapsed and previews the changed-file list before opening it", async ({page, chatProbe, isMobile}, info) => {
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(`${chatProbe}?alignment=1&scaleWork=1`);
   const group = page.getByRole("button", {name: /^Tool activity:/});
@@ -19,9 +19,10 @@ test("keeps a large tool group and changed-file list collapsed until opened", as
   await expect(page.locator("[data-diff]")).toHaveCount(0);
   await rows.first().getByRole("button").click();
   await expect(page.locator('[data-diff="added"]')).toHaveCount(1);
-  const files = page.getByRole("list", {name: "Changed files", exact: true});
-  await expect(files).toHaveCount(0);
-  const count = page.getByRole("button", {name: "240 files changed"});
+  const preview = page.getByRole("region", {name: "Changes"}).getByRole("listitem");
+  await expect(preview).toHaveCount(isMobile ? 3 : 10);
+  const count = page.getByRole("button", {name: "View all 240 files"});
+  await count.focus();
   const changesMs = await count.evaluate(async button => {
     if (!(button instanceof HTMLButtonElement)) throw new Error("Expected a changed files button");
     const start = performance.now();
@@ -29,21 +30,17 @@ test("keeps a large tool group and changed-file list collapsed until opened", as
     await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(resolve)));
     return performance.now() - start;
   });
+  const dialog = page.getByRole("dialog", {name: "240 files changed"});
+  const files = dialog.getByRole("region", {name: "All changed files"});
   await expect(files.getByRole("listitem")).toHaveCount(240);
   await expect(files.getByRole("button")).toHaveCount(0);
-  expect(await files.evaluate(node => node.clientHeight < node.scrollHeight)).toBe(true);
-  await page.emulateMedia({reducedMotion: "no-preference"});
-  const path = files.getByRole("listitem").first().locator(".overflow-label");
-  await expect(path.locator(":scope > span")).toHaveCSS("white-space", "nowrap");
-  expect(await path.evaluate(node => node.scrollWidth > node.clientWidth)).toBe(true);
-  await count.focus();
-  await page.keyboard.press("Tab");
-  await expect(files).toBeFocused();
-  await expect(path.locator(":scope > span")).toHaveCSS("white-space", "normal");
-  expect(await path.evaluate(node => node.scrollWidth <= node.clientWidth)).toBe(true);
+  expect(await files.evaluate(node => node.clientHeight < node.scrollHeight && node.scrollWidth === node.clientWidth)).toBe(true);
+  await files.focus();
   await page.keyboard.press("End");
   await expect.poll(() => files.evaluate(node => node.scrollTop)).toBeGreaterThan(0);
   await expect(files.getByText("src/receipt-239.ts")).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(count).toBeFocused();
   await info.attach("scale-interactions", {body: JSON.stringify({toolGroupMs, changesMs}), contentType: "application/json"});
 });
 
@@ -71,7 +68,7 @@ test("tool disclosures remain reachable inside the conversation at 320px", async
       await expect(cell.getByLabel("Command result").locator("code")).toContainText("trivy image --severity CRITICAL release:latest");
       await expect(cell.getByRole("button", {name: "Copy input", exact: true})).toBeHidden();
     } else {
-      await expect(cell.getByRole("heading", {name: "Input", exact: true})).toBeVisible();
+      await expect(cell.getByRole("button", {name: "Recorded input", expanded: false, exact: true})).toBeVisible();
     }
   }
   await expect(page.getByRole("dialog")).toHaveCount(0);
@@ -84,7 +81,7 @@ test("typed chat outcomes remain readable in dark and light appearance", async (
   await page.goto(`${chatProbe}?visual=1&code=1`);
   await page.getByRole("button", {name: "Completed", exact: true}).click();
   await page.getByRole("button", {name: /^Tool activity:/}).click();
-  await expect(page.getByRole("heading", {name: "Input", exact: true})).toHaveCount(0);
+  await expect(page.getByRole("button", {name: "Recorded input", exact: true})).toHaveCount(0);
   const edit = page.locator('[data-tool="file_edit"]');
   // Recorded changes show the file list and header counts; the requested diff is for an edit with none recorded.
   await expect(edit.getByText("release.yaml · Changes", {exact: true})).toHaveCount(0);
@@ -223,7 +220,7 @@ test("a native upload submission stays visible and a refusal returns its draft",
   expect(filenameBox!.width).toBeGreaterThanOrEqual(48);
   await expect(page.getByText(/Upload preview · Not saved to fleet history/)).toHaveCount(0);
   if (info.project.name === "chromium") {
-    const heading = await page.getByRole("heading", {name: "Summary", exact: true}).boundingBox();
+    const heading = await page.getByRole("complementary", {name: "Summary"}).getByRole("heading").first().boundingBox();
     const viewport = await page.getByTestId("fleet-thread-root").locator('[role="presentation"]').boundingBox();
     expect(heading).not.toBeNull(); expect(viewport).not.toBeNull();
     expect(heading!.y).toBeGreaterThanOrEqual(viewport!.y);

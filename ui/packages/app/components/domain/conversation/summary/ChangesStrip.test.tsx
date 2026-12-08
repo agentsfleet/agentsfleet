@@ -38,15 +38,26 @@ it("counts confirmed writes in the read-only flap and opens repository files inl
   expect(flap.getByText("−3")).toBeTruthy();
   expect(flap.queryByRole("button")).toBeNull();
   const summary = within(screen.getByRole("region", {name: "Changes"}));
-  const web = summary.getByRole("button", {name: /web · 4 files changed/});
-  const docs = summary.getByRole("button", {name: /docs · 2 files changed/});
-  expect(web.textContent).toBe("web · 4 files changed+248−3");
-  expect(docs.textContent).toBe("docs · 2 files changed+23");
-  for (const {path} of repositories) expect(summary.queryByText(path)).toBeNull();
-  fireEvent.click(web);
-  fireEvent.click(docs);
+  expect(summary.getByText("web").parentElement?.textContent).toBe("web · 4 files changed+248−3");
+  expect(summary.getByText("docs").parentElement?.textContent).toBe("docs · 2 files changed+23");
   for (const {path} of repositories) expect(summary.getByText(path)).toBeTruthy();
   expect(summary.getByText("+124").className).toContain("text-success");
+  expect(screen.queryByRole("dialog")).toBeNull();
+});
+
+it("previews ten paths across repositories, exposes three on phones and opens all 32", () => {
+  const changes = Array.from({length: 32}, (_, i) => ({path: `src/${i}/index.ts`, running: false,
+    repository: {id: i < 16 ? "a" : "b", label: i < 16 ? "one" : "two", fullName: i < 16 ? "org/one" : "org/two"},
+    lines: {kind: "unknown" as const}}));
+  render(<ChangesSummary changes={changes} />);
+  const preview = screen.getAllByRole("listitem");
+  expect(preview).toHaveLength(10);
+  expect(preview.filter(row => !row.classList.contains("hidden"))).toHaveLength(3);
+  fireEvent.click(screen.getByRole("button", {name: "View all 32 files"}));
+  const dialog = within(screen.getByRole("dialog", {name: "32 files changed"}));
+  expect(dialog.getAllByRole("listitem")).toHaveLength(32);
+  for (const change of changes) expect(dialog.getByText(change.path)).toBeTruthy();
+  fireEvent.click(dialog.getByRole("button", {name: "Done"}));
   expect(screen.queryByRole("dialog")).toBeNull();
 });
 
@@ -90,11 +101,20 @@ it("shows unfinished writes inline without claiming a completed file count", () 
     {path: "pending.ts", running: true, lines: {kind: "unknown"}},
     {path: "confirmed.ts", running: false, lines: {kind: "unknown"}},
   ]} />);
-  const files = screen.getByRole("button", {name: "2 files"});
-  expect(screen.queryByText("pending.ts")).toBeNull();
-  fireEvent.click(files);
   expect(screen.getByText("Write in progress")).toBeTruthy();
   expect(screen.getByText("confirmed.ts")).toBeTruthy();
+});
+
+it("keeps a pending write separate from confirmed counts in the full list", () => {
+  const repository = {id: "web", label: "web", fullName: "org/web"};
+  const changes = Array.from({length: 5}, (_, index) => ({path: `file-${index}.ts`, running: index === 1,
+    repository: index < 3 ? repository : undefined, lines: {kind: "unknown" as const}}));
+  render(<ChangesSummary changes={changes} />);
+  fireEvent.click(screen.getByRole("button", {name: "View all 5 files"}));
+  const dialog = within(screen.getByRole("dialog", {name: "5 files"}));
+  expect(dialog.getByText("org/web").parentElement?.textContent).toBe("org/web · 3 files");
+  expect(dialog.getByText("Write in progress")).toBeTruthy();
+  expect(dialog.getByText("file-4.ts")).toBeTruthy();
 });
 
 it("preserves partial counts and distinguishes a known zero from unknown totals", () => {

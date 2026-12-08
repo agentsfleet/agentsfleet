@@ -11,15 +11,31 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
   await page.emulateMedia({reducedMotion: "reduce"});
   await page.goto(`${chatProbe}?alignment=1&toolCases=${scenario}`);
   const column = page.getByRole("log", {name: "Chat"});
+  if (scenario === "catalog") {
+    const plan = column.getByRole("region", {name: "Plan", exact: true});
+    await plan.locator("summary").click();
+    await expect(plan.getByRole("listitem")).toHaveCount(3);
+    await expect(plan.getByText("1/3 complete")).toBeVisible();
+    await captureFleetReceipt(plan, info, `${scenario}-plan`);
+    const agents = column.getByRole("region", {name: "Subagents"});
+    await agents.getByText("Read hand-back").click();
+    await expect(agents.getByText("The digests match. Untracked files were included.")).toBeVisible();
+    await expect(agents.locator("details p")).toHaveCSS("white-space", "pre-wrap");
+    await captureFleetReceipt(agents, info, `${scenario}-subagents`);
+  }
   await column.getByRole("button", {name: /^Tool activity:/}).click();
   const rows = column.locator("li[data-tool]");
   await expect(rows).toHaveCount(tools.length);
   await expect(rows.locator("[data-tool-duration]")).toHaveCount(0);
+  const design = scenario === "catalog" ? await page.context().newPage() : null;
+  await design?.goto(new URL("../../../../../../docs/human_app.html#linkwarden-tools", import.meta.url).href);
   for (const [index, tool] of tools.entries()) {
     const cell = rows.nth(index);
     const control = cell.getByRole("button", {expanded: false}).first();
     await expect(cell).toHaveAttribute("data-tool", tool.name);
     await expect(control).toContainText(tool.label);
+    const sample = design?.locator(`#tool-case-${tool.name}`);
+    if (sample) await expect(sample.locator(":scope > summary .tool-action > span:first-child")).toHaveText(tool.label);
     await expect(control.locator("[data-tool-bullet]")).toBeVisible();
     await control.click();
     const geometry = await cell.evaluate(node => {
@@ -29,8 +45,18 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     });
     expect(geometry, tool.name).toEqual({inside: true, scrollsAcross: false});
     await expect(cell).not.toContainText("{}");
+    if (sample && tool.name === "update_plan") {
+      await sample.locator("xpath=ancestor::details[1]/summary").click();
+      await sample.locator(":scope > summary").click();
+      await expect(sample.locator(".tool-plan li")).toHaveCount(3);
+      const states = await sample.locator(".tool-plan li").evaluateAll(steps => steps.map(step => step.getAttribute("data-step-state")));
+      expect(await cell.locator("[data-plan-step]").evaluateAll(steps => steps.map(step => step.getAttribute("data-plan-step")))).toEqual(states);
+      await expect(cell.getByRole("button", {name: "Recorded input", expanded: false})).toBeVisible();
+      await expect(cell.locator("pre")).toHaveCount(0);
+    }
     if (screenshotTools.has(tool.name)) await captureFleetReceipt(cell, info, `${scenario}-${index}-${tool.name}`);
     await cell.getByRole("button", {expanded: true}).first().click();
   }
+  await design?.close();
   await expect(page.getByRole("dialog")).toHaveCount(0);
 }

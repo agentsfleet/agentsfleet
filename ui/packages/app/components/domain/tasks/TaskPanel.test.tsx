@@ -253,8 +253,9 @@ it("puts a blocked task’s next step and controls behind its single row", async
   expect(details.getByText("Completion checks")).toBeTruthy();
   expect(details.getByText("2 of 12")).toBeTruthy();
   expect(details.getByText("None saved")).toBeTruthy();
-  expect(details.getByRole("button", {name: "Resume"})).toBeTruthy();
-  expect(details.getByRole("button", {name: "Edit completion checks"})).toBeTruthy();
+  expect(row.parentElement?.parentElement?.querySelector('button[aria-label="Cancel"]')).toBeTruthy();
+  await userEvent.click(details.getByText("Goal and checks"));
+  expect(details.getByRole("button", {name: /^Edit completion check 1/})).toBeTruthy();
   expect(network).toHaveBeenCalledTimes(2);
 });
 
@@ -269,6 +270,7 @@ it("keeps a multi-line goal out of the row and its full instructions in the disc
   expect(row.textContent).not.toContain(objective);
   expect(row.getAttribute("aria-expanded")).toBe("false");
   await userEvent.click(row);
+  await userEvent.click(await screen.findByText("Goal and checks"));
   expect(screen.getByRole("heading", {name: "Goal"}).nextElementSibling?.textContent).toBe(objective);
 });
 

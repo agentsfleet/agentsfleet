@@ -7,7 +7,6 @@ type Props = {task: DurableTaskSummary; resource: DurableTaskResource<DurableTas
 export function DurableTaskNextStep({task, resource, fallback, archived}: Props) {
   const detail = confirmed(resource);
   const dependency = detail?.dependency;
-  const objective = detail?.context.objective;
   const canWait = ["ready", "running", "waiting", "blocked"].includes(task.status);
   let next = archived ? undefined : fallback;
   if (!archived && canWait && detail?.resource_version === task.resource_version && dependency?.active) {
@@ -16,11 +15,5 @@ export function DurableTaskNextStep({task, resource, fallback, archived}: Props)
       : "Waiting for the fleet to confirm the checks.";
     next = resource.kind === "ready" ? wait : `Last confirmed: ${wait}`;
   }
-  return <>
-    {next ? <p className="text-label leading-label text-muted-foreground">{next}</p> : null}
-    {objective?.trim() && objective.trim() !== task.title.trim() ? <div className="space-y-xs">
-      <h3 className="text-label font-semibold leading-label text-text-dim">Goal</h3>
-      <p className="whitespace-pre-wrap break-words">{objective}</p>
-    </div> : null}
-  </>;
+  return next ? <p className="text-label leading-label text-muted-foreground">{next}</p> : null;
 }

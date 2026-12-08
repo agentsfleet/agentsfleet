@@ -38,7 +38,7 @@ describe("auth page loading", () => {
       const status = screen.getByRole("status", {name: label});
       expect(status.textContent).toBe(label);
       expect(status.closest("[data-dashboard-panel]")).toBeNull();
-      expect(status.querySelectorAll(".page-loading-stroke")).toHaveLength(8);
+      expect(status.querySelectorAll(".page-loading-tile")).toHaveLength(15);
       expect(screen.queryByRole("button", {name: "Reload page"})).toBeNull();
     },
   );

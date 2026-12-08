@@ -42,7 +42,7 @@ pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow
     .expect("query report turns")
 }
 
-async fn start_one_task(case: &Case, tag: &str) -> Uuid7 {
+pub(super) async fn start_one_task(case: &Case, tag: &str) -> Uuid7 {
     case.tasks
         .bind(case.run(), &case.plan(tag, 1))
         .await

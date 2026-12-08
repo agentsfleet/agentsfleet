@@ -55,6 +55,17 @@ function renderOutput(over: { name?: string; outcome?: ToolResult; embedded?: bo
 const numbers = () => [...document.querySelectorAll("[data-line-number]")].map((cell) => cell.getAttribute("data-line-number"));
 
 describe("FleetToolOutput", () => {
+  it("renders a complete subagent hand-back as multiline text and discloses its JSON on request", async () => {
+    const answer = `First line\n${"Evidence ".repeat(150)}`;
+    stubRead(200, {call_id: CALL_ID, arguments: {target: 1}, output: JSON.stringify({status: "done", answer}), truncated: false});
+    renderOutput({name: TOOL_NAME.WAIT_AGENT});
+    expect(await screen.findByText("Subagent 1 · Done")).toBeTruthy();
+    expect(screen.getByText(/First line/).textContent).toBe(answer);
+    expect(screen.queryByText(/"answer"/)).toBeNull();
+    fireEvent.click(screen.getByRole("button", {name: "Recorded output"}));
+    expect(screen.getByText(/"answer"/)).toBeTruthy();
+  });
+
   it("test_inline_output_shows_full_output", async () => {
     const output = Array.from({ length: 224 }, (_, index) => `line ${index + 1}`).join("\n");
     const fetchMock = stubRead(200, { call_id: CALL_ID, arguments: { url: "https://api.example/run" }, truncated_arguments: false, output, output_line_count: 224, truncated: false });

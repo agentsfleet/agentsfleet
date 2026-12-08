@@ -66,6 +66,7 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
 
   async function resolve(decision: ApprovalDecision, text = "") {
     if (locked) return;
+    let confirmed: RecordedApproval | undefined;
     await run("deciding", async current => {
       setFeedback({kind: "idle"});
       const trimmed = text.trim();
@@ -83,8 +84,10 @@ export function useApprovalDecision(identity: ApprovalIdentity, onResolved: (rec
       if (outcome.kind === "resolved") captureProductEvent(EVENTS.approval_resolved, {
         gate_id, decision, has_reason: !answering && trimmed.length > 0,
       });
-      onResolved(outcome.data);
+      confirmed = outcome.data;
+      onResolved(confirmed);
     });
+    return confirmed;
   }
   return {pending: operation !== null, checking: operation === "checking", locked, feedback,
     error: "message" in feedback ? feedback.message : null, resolve, checkStatus};

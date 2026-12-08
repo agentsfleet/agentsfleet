@@ -117,7 +117,7 @@ describe("FleetThread — tool cells", () => {
     // No arguments: no parentheses, and no arguments disclosure.
     expect(headerOf(cells()[1]!)).toMatch(/^Used fly_apps Success$/);
     expect(within(cells()[1]!).queryByText("Details")).toBeNull();
-    expect(within(cells()[0]!).getByText("Input")).toBeTruthy();
+    expect(within(cells()[0]!).getByRole("button", {name: "Recorded input"})).toBeTruthy();
   });
 
   it("test_tool_cell_bullet_follows_status", () => {
@@ -173,6 +173,23 @@ describe("FleetThread — tool cells", () => {
     cleanup();
     renderCalls([running({ name: TOOL_NAME.FILE_WRITE })], RECEIVED);
     expect(cells()[0]!.textContent).not.toContain("└");
+  });
+
+  it("renders a confirmed subagent receipt without a full-read control if the call ID is absent", () => {
+    renderCalls([call({name: TOOL_NAME.WAIT_AGENT, args: {target: 1}, outputHead: '{"status":"done","answer":"Verified"}'})]);
+    const agent = within(cells()[0]!);
+    expect(agent.getByText("Subagent 1 · Done")).toBeTruthy();
+    expect(agent.getByText("Verified")).toBeTruthy();
+    expect(agent.queryByRole("button", {name: SHOW_ALL_LABEL})).toBeNull();
+  });
+
+  it("shows a failed tool's recorded nonzero exit code", () => {
+    renderCalls([
+      call({name: TOOL_NAME.GIT, status: FAILED, exitCode: 2, outputHead: "Repository unavailable"}),
+      call({name: TOOL_NAME.HTTP_REQUEST, status: FAILED, exitCode: 0, outputHead: "Status: 403 Forbidden\nDenied"}),
+    ]);
+    expect(within(cells()[0]!).getByText("(exit 2)")).toBeTruthy();
+    expect(within(cells()[1]!).queryByText("(exit 0)")).toBeNull();
   });
 
   it("test_command_cell_renders_first_lines_and_exit_code", () => {
@@ -285,7 +302,10 @@ describe("FleetThread — tool cells", () => {
     expect(toolRegion()).toEqual(liveCells);
     expect(liveCells).toHaveLength(3);
     expect(liveCells[1]).toContain("Failed: making request Failed");
-    expect(liveCells[1]).toContain('"method":"POST","url":"https://x"');
+    expect(liveCells[1]).toContain("Recorded input");
+    expect(liveCells[1]).not.toContain('"method"');
+    fireEvent.click(within(cells()[1]!).getByRole("button", {name: "Recorded input"}));
+    expect(cells()[1]!.textContent).toContain('"method": "POST"');
   });
 
   it("test_cells_claim_only_what_they_hold", () => {
@@ -314,6 +334,7 @@ describe("FleetThread — tool cells", () => {
     // Text the runner may have cut at its leaf cap ends in a mark.
     const cutUrl = `https://x/${"a".repeat(260)}`;
     renderCalls([call({ name: TOOL_NAME.HTTP_REQUEST, args: { url: cutUrl } })]);
+    fireEvent.click(within(cells()[0]!).getByRole("button", {name: "Recorded input"}));
     expect(cells()[0]!.textContent).toContain(cutUrl);
   });
 

@@ -21,7 +21,7 @@ it("submits one decision while pending and allows retry after an explicit refusa
   mocks.deny.mockReturnValueOnce(request.promise).mockResolvedValueOnce({ok: true, data: OUTCOME});
   const onResolved = vi.fn();
   const {result} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
-  let submitted: Promise<void> | undefined;
+  let submitted: ReturnType<typeof result.current.resolve> | undefined;
   act(() => {submitted = result.current.resolve(APPROVAL_DECISION.DENY, "  Incorrect image  ");});
   await act(() => result.current.resolve(APPROVAL_DECISION.APPROVE));
   expect(result.current.pending).toBe(true);
@@ -42,7 +42,7 @@ it.each(["fulfilled", "rejected"])("ignores a %s decision response after its sco
   mocks.deny.mockReturnValue(request.promise);
   const onResolved = vi.fn();
   const {result, unmount} = renderHook(() => useApprovalDecision(IDENTITY, onResolved));
-  let submitted: Promise<void> | undefined;
+  let submitted: ReturnType<typeof result.current.resolve> | undefined;
   act(() => {submitted = result.current.resolve(APPROVAL_DECISION.DENY);});
   unmount();
   await act(async () => {

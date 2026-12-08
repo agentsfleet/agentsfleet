@@ -73,7 +73,8 @@ impl Turns {
     /// lock-order inversions for callers that already hold `thread.runs` or
     /// `fleet.durable_tasks`.
     ///
-    /// Returns `true` when a new turn was inserted, or `false` when the
+    /// A supplied answer records an already settled notification, excluded from
+    /// both assignment and folding. Returns the new turn id, or `None` when the
     /// `(producer, producer_key)` key already existed.
     ///
     /// # Errors
@@ -82,7 +83,8 @@ impl Turns {
         &self,
         connection: &mut PgConnection,
         turn: IncomingTurn<'_>,
-    ) -> Result<bool> {
+        answer: Option<&str>,
+    ) -> Result<Option<Uuid7>> {
         let now = clock::now();
         let row_id = self.entropy.uuid7(now)?;
         let key = turn.key.as_option();
@@ -97,20 +99,23 @@ impl Turns {
             .bind(&digest)
             .bind(turn.actor)
             .bind(turn.event_type.as_str())
-            .bind(af_core::turn::status::QUEUED)
+            .bind(if answer.is_some() {
+                af_core::turn::status::PROCESSED
+            } else {
+                af_core::turn::status::QUEUED
+            })
             .bind(turn.request_json)
             .bind(reply.connector)
             .bind(reply.address)
+            .bind(answer)
             .fetch_optional(&mut *connection)
             .await
             .map_err(crate::error::query(
                 "stage internal turn without fleet lock",
             ))?;
-        if inserted.is_some() {
+        if inserted.is_some() && answer.is_none() {
             self.ceiling.admitted();
-            Ok(true)
-        } else {
-            Ok(false)
         }
+        Ok(inserted)
     }
 }

@@ -249,6 +249,9 @@ impl Harness<'_, '_> {
     /// Runs the root's turns to their end, with a durable task's additions
     /// when it is one; `guffbolt` drives every child's.
     pub(crate) async fn drive(&mut self) -> Ending {
+        if !self.take_waiting_task_input().await {
+            return Ending::Stopped;
+        }
         let mut state = std::mem::take(&mut self.driver);
         let ending = if self.task.is_some() {
             guffbolt::drive(self, &mut durable_task::DurableTask, &mut state).await

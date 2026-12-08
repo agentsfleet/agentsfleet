@@ -10,7 +10,7 @@ import type { RunResource } from "./recorded-run-resources";
 
 const STATUS_COLOR: Record<RunResource["state"], string> = {
   Running: "text-info", Done: "text-success", Failed: "text-destructive",
-  Interrupted: "text-warning", "Last seen running": "text-muted-foreground",
+  Interrupted: "text-warning", Closed: "text-muted-foreground", "Last seen running": "text-muted-foreground",
 };
 
 const RESOURCE_ROW = `${SUMMARY_ROW} min-h-9 rounded-sm py-sm text-label leading-label hover:text-foreground focus-visible:outline-2 focus-visible:outline-ring pointer-coarse:min-h-11`;

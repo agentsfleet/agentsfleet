@@ -68,7 +68,7 @@ it("explains saved dependencies without inventing a next action from status", ()
   const task = summary();
   const renderStep = (saved: typeof value) => <DurableTaskNextStep task={task} resource={{kind: "ready", value: saved}} />;
   const view = render(renderStep(value));
-  expect(screen.getByText(value.context.objective)).toBeTruthy();
+  expect(screen.queryByText(value.context.objective)).toBeNull();
   expect(screen.queryByText(/Waiting for/)).toBeNull();
   const dependency = {active: true, head: "a".repeat(40), updated_at: "2026-11-03T10:00:00Z", checks: []};
   view.rerender(renderStep({...value, dependency}));
@@ -89,7 +89,7 @@ it("hydrates the server-rendered Summary without mounting another reader", async
   const container = document.createElement("div");
   container.innerHTML = renderToString(element);
   document.body.append(container);
-  expect(container.textContent).toContain("Summary");
+  expect(container.querySelector("h2")).toBeNull();
   expect(container.textContent).toContain("Confirmed repair evidence");
   render(element, {container, hydrate: true});
   expect(await screen.findByRole("complementary", {name: "Summary"})).toBeTruthy();

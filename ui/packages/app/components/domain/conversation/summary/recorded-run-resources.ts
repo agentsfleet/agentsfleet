@@ -4,7 +4,9 @@ import { AGENTSFLEET_TURN_STATUS } from "@/lib/streaming/fleet-stream-row";
 import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { TOOL_NAME } from "../../activity/tools/presentation/tool-call-shape";
 
-type ResourceState = "Running" | "Last seen running" | "Done" | "Failed" | "Interrupted";
+import { recordAgent, type ProgressAgent, isSubagentTool, SUBAGENT_STATE_LABEL } from "../../activity/tools/presentation/subagent-receipt";
+
+type ResourceState = "Closed" | "Running" | "Last seen running" | "Done" | "Failed" | "Interrupted";
 export type RunResource = {key: string; kind: "agent" | "process"; label: string; state: ResourceState; detail: string};
 type RunResources = {rows: RunResource[]; previews: string[]};
 const CHILD_STATES = new Map<string, ResourceState>([["done", "Done"], ["failed", "Failed"], ["interrupted", "Interrupted"]]);
@@ -18,13 +20,23 @@ export function recordedRunResources(turn: FleetTurn): RunResources {
   if (!turn.tools?.length) return EMPTY;
   const rows = new Map<string, RunResource>();
   const running = turn.status === AGENTSFLEET_TURN_STATUS.RECEIVED ? "Running" : "Last seen running";
+  const agents = new Map<number, ProgressAgent>();
   const previews = new Set<string>();
   for (const tool of turn.tools) {
+    if (tool.status === TOOL_CALL_STATUS.SUCCEEDED && isSubagentTool(tool.name)) {
+      recordAgent(agents, tool.name, tool.args ?? {}, tool.outputHead ?? tool.outputTail, tool.outputTail);
+    }
     const row = observeRunTool(tool, turn.id, running, rows);
     if (row?.kind === "process" && row.label === "Preview server") {
       // A background server may first print its URL in a subsequent poll.
       for (const href of previewLinks([tool.outputHead, tool.outputTail].join("\n"), turn.reply)) previews.add(href);
     }
+  }
+  for (const agent of agents.values()) {
+    const key = turn.id + ":agent:" + agent.id;
+    const label = rows.get(key)?.label ?? "Subagent " + agent.id;
+    rows.set(key, {key, kind: "agent", label, state: agent.state === "running" ? running : SUBAGENT_STATE_LABEL[agent.state],
+      detail: [agent.assignment, agent.report].filter(Boolean).join("\n\n")});
   }
   const result = rows.size ? {rows: [...rows.values()], previews: [...previews]} : EMPTY;
   cache.set(turn, result);
