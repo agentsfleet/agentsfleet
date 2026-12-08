@@ -24,6 +24,8 @@ mod integration_budgets;
 mod integration_continuation_lineage;
 #[path = "integration_fleet_steer.rs"]
 mod integration_fleet_steer;
+#[path = "integration_inbox_admit.rs"]
+mod integration_inbox_admit;
 #[path = "integration_intake_cost.rs"]
 mod integration_intake_cost;
 mod integration_list_plans;

@@ -213,14 +213,31 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     .execute(&mut *tx)
     .await
     .unwrap();
-    let xact_updates = "SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass)";
-    assert_eq!(sqlx::query_scalar::<_, i64>(xact_updates).fetch_one(&mut *tx).await.unwrap(), 0);
-    afd_billing::settler::settle_batch_on(&mut tx, afd_billing::settler::DEFAULT_BATCH_LIMIT, af_core::clock::now())
+    let xact_updates =
+        "SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass)";
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>(xact_updates)
+            .fetch_one(&mut *tx)
+            .await
+            .unwrap(),
+        0
+    );
+    afd_billing::settler::settle_batch_on(
+        &mut tx,
+        afd_billing::settler::DEFAULT_BATCH_LIMIT,
+        af_core::clock::now(),
+    )
+    .await
+    .unwrap();
+    let updated: i64 = sqlx::query_scalar(xact_updates)
+        .fetch_one(&mut *tx)
         .await
         .unwrap();
-    let updated: i64 = sqlx::query_scalar(xact_updates).fetch_one(&mut *tx).await.unwrap();
     tx.commit().await.unwrap();
-    assert_eq!(updated, 1, "20 usage events must update fleet.activity_counters once, not 20 times");
+    assert_eq!(
+        updated, 1,
+        "20 usage events must update fleet.activity_counters once, not 20 times"
+    );
 
     assert_null_fleet_name_preserved(&mut conn, &f.api, &f.tenant, &workspace, &fleet).await;
     drop(conn);

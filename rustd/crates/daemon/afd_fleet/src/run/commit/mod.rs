@@ -268,13 +268,18 @@ impl Runs {
             .await?;
             notice = settled_task.notice;
             stop_report = usage.exhausted.or(settled_task.stop_report);
-            if let Some(notice) = notice {
-                let owed = (
-                    self.entropy().uuid7(report.now)?,
-                    self.entropy().uuid7(report.now)?,
-                );
-                apply_notice(&mut transaction, report, notice, &owed).await?;
-            }
+            let owed = (
+                self.entropy().uuid7(report.now)?,
+                self.entropy().uuid7(report.now)?,
+            );
+            apply_notice(
+                &mut transaction,
+                report,
+                notice,
+                settled.resolved_tool_calls.as_deref(),
+                &owed,
+            )
+            .await?;
         }
         if settled.owed.is_none() {
             warn_unknown_reply(report.run, settled.reply_provider.as_deref());

@@ -149,7 +149,11 @@ async fn requests_keep_their_numbers_and_runtime_is_numbered_by_its_slice() {
             (LineKind::Runtime, 2_000)
         ]
     );
-    let total: i64 = settlement.lines.iter().map(|line| line.charged.as_i64()).sum();
+    let total: i64 = settlement
+        .lines
+        .iter()
+        .map(|line| line.charged.as_i64())
+        .sum();
     assert_eq!(
         total,
         afd_billing::RUN_NANOS_PER_SEC,

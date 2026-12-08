@@ -37,23 +37,23 @@ const POLICY: RunnerPolicy<'static> = RunnerPolicy {
 };
 
 const INSERT_RUN: &str = "\
-INSERT INTO thread.runs
-  (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO exec.attempts
+  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token, run_expires_at, status,
    created_at, updated_at)
-VALUES ($1, $2, $3, $4, $5, $6, now(),
+VALUES ($1, $3, $2, $3, $4, $5, $6, now(),
         'platform', 'test', 'test', now(), 1, now() + interval '1 hour', $7, now(), now())";
 
 /// Opens a waiting turn as the assignment does when a run takes it.
 const OPEN_TURN: &str =
-    "UPDATE thread.turns SET opened_at = now(), status = $2, updated_at = now() WHERE id = $1";
+    "UPDATE exec.inbox SET opened_at = now(), status = $2, updated_at = now() WHERE id = $1";
 
-const INSERT_THREAD: &str = "\
-INSERT INTO thread.threads
-  (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at)
-VALUES ($1, $1, $2, 1, now() + interval '1 hour', now(), now())
-ON CONFLICT (id) DO UPDATE SET last_runner_id = EXCLUDED.last_runner_id, fencing_token = 1,
-    run_expires_at = EXCLUDED.run_expires_at, updated_at = now()";
+const UPDATE_LANE: &str = "\
+UPDATE exec.lanes
+SET last_runner_id = $2, active_attempt_id = $3, status = $4,
+    fencing_token = 1, run_expires_at = now() + interval '1 hour',
+    ready_at = NULL, updated_at = now()
+WHERE id = $1";
 
 /// Sends the person's message, keyed by `operation` when it has one.
 async fn send(
@@ -97,8 +97,9 @@ async fn go_live(lane: &TurnsLane, head: &str) -> Outcome {
         .bind(status::RECEIVED)
         .execute(&mut *connection)
         .await?;
+    let run_id = mint_id();
     sqlx::query(INSERT_RUN)
-        .bind(mint_id())
+        .bind(&run_id)
         .bind(&runner)
         .bind(&lane.fleet)
         .bind(&lane.workspace)
@@ -107,9 +108,11 @@ async fn go_live(lane: &TurnsLane, head: &str) -> Outcome {
         .bind(afd_state::sql::RUN_STATUS_ACTIVE)
         .execute(&mut *connection)
         .await?;
-    sqlx::query(INSERT_THREAD)
+    sqlx::query(UPDATE_LANE)
         .bind(&lane.fleet)
         .bind(&runner)
+        .bind(&run_id)
+        .bind(af_core::lane::status::RUNNING)
         .execute(&mut *connection)
         .await?;
     Ok(())
@@ -119,7 +122,7 @@ async fn go_live(lane: &TurnsLane, head: &str) -> Outcome {
 /// so a send behind it must wait for it.
 async fn bar(lane: &TurnsLane, turn: &str) -> Outcome {
     let turn = Uuid7::parse(turn)?;
-    sqlx::query("UPDATE thread.turns SET actor = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET actor = $2 WHERE id = $1")
         .bind(&turn)
         .bind(afd_turns::view::activity::ACTOR_ACTIVITY)
         .execute(&mut *lane.connection().await)
@@ -224,8 +227,8 @@ async fn a_send_whose_placement_cannot_be_read_stands_as_queued() -> Outcome {
     let steer = Steer::new(lane.turns_waiting_at_most(SHORT_LOCK_WAIT).await);
     let mut owner = lane.owner().await;
     let mut holder = sqlx::Connection::begin(&mut owner).await?;
-    // The placement read joins `thread.runs`; the send itself never touches it.
-    sqlx::query("LOCK TABLE thread.runs IN ACCESS EXCLUSIVE MODE")
+    // The placement read joins `exec.attempts`; the send itself never touches it.
+    sqlx::query("LOCK TABLE exec.attempts IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *holder)
         .await?;
 

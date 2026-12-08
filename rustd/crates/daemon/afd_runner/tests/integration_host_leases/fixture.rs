@@ -109,30 +109,11 @@ impl LeaseFixture {
             .await
             .expect("seed fleet");
             sqlx::query(
-                "INSERT INTO thread.threads \
-                 (id, fleet_id, last_runner_id, active_conn_id, fencing_token, run_expires_at, \
-                  created_at, updated_at) \
-                 VALUES ($1, $1, $2, $3, 1, clock_timestamp() + interval '45 seconds', \
-                         clock_timestamp(), clock_timestamp()) \
-                 ON CONFLICT (id) DO UPDATE SET \
-                   last_runner_id = EXCLUDED.last_runner_id, \
-                   active_conn_id = EXCLUDED.active_conn_id, \
-                   fencing_token = 1, \
-                   run_expires_at = EXCLUDED.run_expires_at, \
-                   updated_at = clock_timestamp()",
-            )
-            .bind(&fleet)
-            .bind(&self.runner_id)
-            .bind(conn_id)
-            .execute(&mut *conn)
-            .await
-            .expect("seed thread");
-            sqlx::query(
-                "INSERT INTO thread.runs \
-                 (id, runner_id, active_conn_id, fleet_id, workspace_id, tenant_id, turn_id, \
+                "INSERT INTO exec.attempts \
+                 (id, lane_id, runner_id, active_conn_id, fleet_id, workspace_id, tenant_id, turn_id, \
                   turn_created_at, posture, provider, model, last_metered_at, fencing_token, \
                   run_expires_at, status, created_at, updated_at) \
-                 VALUES ($1, $2, $3, $4, $5, $6, $7, clock_timestamp(), 'platform', 'openai', \
+                 VALUES ($1, $4, $2, $3, $4, $5, $6, $7, clock_timestamp(), 'platform', 'openai', \
                          'gpt-4o-mini', clock_timestamp() - make_interval(secs => $8), 1, \
                          clock_timestamp() + interval '45 seconds', $9, \
                          clock_timestamp() - make_interval(secs => $8), clock_timestamp())",
@@ -149,6 +130,22 @@ impl LeaseFixture {
             .execute(&mut *conn)
             .await
             .expect("seed active attempt");
+            sqlx::query(
+                "UPDATE exec.lanes \
+                 SET last_runner_id = $2, active_conn_id = $3, active_attempt_id = $4, \
+                     status = $5, fencing_token = 1, \
+                     run_expires_at = clock_timestamp() + interval '45 seconds', \
+                     ready_at = NULL, updated_at = clock_timestamp() \
+                 WHERE id = $1",
+            )
+            .bind(&fleet)
+            .bind(&self.runner_id)
+            .bind(conn_id)
+            .bind(&run_id)
+            .bind(af_core::lane::status::RUNNING)
+            .execute(&mut *conn)
+            .await
+            .expect("seed active lane");
             out.push((fleet, run_id));
         }
         out

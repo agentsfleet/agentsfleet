@@ -16,8 +16,8 @@ SELECT l.id AS run_id,
        l.fleet_id, l.turn_id, l.created_at, l.turn_created_at,
        l.fencing_token, l.cancel_requested_at IS NOT NULL AS cancelled,
        l.durable_task_id IS NOT NULL AS durable_task
-FROM thread.runs l
-JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+FROM exec.attempts l
+JOIN exec.lanes s ON s.id = l.lane_id
 LEFT JOIN runner.connections c ON c.id = l.active_conn_id
 LEFT JOIN runner.connections tc ON tc.id = s.active_conn_id
 WHERE l.runner_id = $1 AND l.status = $2

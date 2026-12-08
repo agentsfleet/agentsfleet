@@ -24,15 +24,49 @@ mod released_heads;
 mod settlement;
 
 const WITHIN: Duration = Duration::from_secs(10);
-const INSERT: &str = "INSERT INTO thread.turns \
-    (id, thread_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, \
-     request_json, created_at, updated_at) \
-    VALUES ($1, $2, $3, $4, $1, 'fixture-digest', 'fixture:steer', \
-            $5, $7, '{\"prompt\":\"fixture\"}', $6, $6)";
-const FINISH: &str = "UPDATE thread.turns SET settled_at = now() WHERE id = $1";
-const STAMPS: &str = "SELECT a.run_fence, s.fencing_token FROM thread.turns a \
-    LEFT JOIN thread.threads s ON s.fleet_id = a.thread_id WHERE a.id = $1";
-const LOCK: &str = "SELECT id FROM thread.turns WHERE id = $1 FOR UPDATE";
+const INSERT: &str = "WITH ins AS ( \
+    INSERT INTO exec.inbox \
+      (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
+       status, request_json, created_at, updated_at) \
+    VALUES ($1, $2, $2, $3, $4, $1, 'fixture-digest', 'fixture:steer', \
+            $5, $7, '{\"prompt\":\"fixture\"}', $6, $6) \
+    RETURNING lane_id, created_at \
+) \
+UPDATE exec.lanes l \
+SET ready_at = CASE WHEN l.active_attempt_id IS NULL \
+                         AND l.active_conn_id IS NULL \
+                         AND l.run_expires_at <= clock_timestamp() \
+                    THEN COALESCE(l.ready_at, ins.created_at) \
+                    ELSE l.ready_at END, \
+    updated_at = now() \
+FROM ins WHERE l.id = ins.lane_id";
+const FINISH: &str = "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *), \
+    archived AS (INSERT INTO exec.messages \
+      (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+       producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+       resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+       settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+       durable_task_activity_sequence, opening_counted, created_at) \
+    SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+           producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+           resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+           now(), durable_task_id, durable_task_generation, durable_task_activity, \
+           durable_task_activity_sequence, (opened_at IS NOT NULL), created_at FROM moved) \
+    UPDATE exec.lanes l \
+    SET ready_at = CASE WHEN l.active_attempt_id IS NULL \
+                             AND l.active_conn_id IS NULL \
+                             AND l.run_expires_at <= clock_timestamp() \
+                        THEN (SELECT MIN(i.created_at) FROM exec.inbox i \
+                              WHERE i.lane_id = l.id AND i.id NOT IN (SELECT id FROM moved)) \
+                        ELSE l.ready_at END, \
+        updated_at = now() \
+    WHERE l.id IN (SELECT DISTINCT lane_id FROM moved)";
+const STAMPS: &str = "SELECT a.run_fence, s.fencing_token FROM exec.inbox a \
+    LEFT JOIN exec.lanes s ON s.id = a.lane_id WHERE a.id = $1 \
+    UNION ALL \
+    SELECT a.run_fence, s.fencing_token FROM exec.messages a \
+    LEFT JOIN exec.lanes s ON s.id = a.lane_id WHERE a.id = $1";
+const LOCK: &str = "SELECT id FROM exec.inbox WHERE id = $1 FOR UPDATE";
 /// The fence a fleet's thread holds before its first assignment.
 const UNASSIGNED: Option<i64> = Some(0);
 
@@ -167,7 +201,7 @@ async fn test_assignment_decode_fault_rolls_back_both_the_fence_and_the_turn() {
         .acquire()
         .await
         .expect("runtime connection");
-    sqlx::query("UPDATE thread.turns SET created_at = 'infinity' WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET created_at = 'infinity' WHERE id = $1")
         .bind(&event)
         .execute(&mut *connection)
         .await
@@ -182,7 +216,7 @@ async fn test_assignment_decode_fault_rolls_back_both_the_fence_and_the_turn() {
         "{refused}"
     );
     assert_eq!(stamps(&fixtures, &event).await, (None, UNASSIGNED));
-    sqlx::query("UPDATE thread.turns SET created_at = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET created_at = $2 WHERE id = $1")
         .bind(&event)
         .bind(fixtures.enrolled_at().to_sqlx())
         .execute(&mut *connection)
@@ -207,14 +241,14 @@ async fn a_locked_thread_is_skipped_without_changing_the_turn() {
     let first = next(&runs, &runner).await.expect("first assignment");
     let mut connection = fixtures.database.acquire().await.expect("database");
     sqlx::query(
-        "UPDATE thread.threads SET run_expires_at = now()-interval '1 second' WHERE fleet_id=$1",
+        "UPDATE exec.lanes SET run_expires_at = now()-interval '1 second' WHERE fleet_id=$1",
     )
     .bind(&fleet)
     .execute(&mut *connection)
     .await
     .expect("expire thread");
     let mut lock = connection.begin().await.expect("lock transaction");
-    sqlx::query("SELECT fleet_id FROM thread.threads WHERE fleet_id=$1 FOR UPDATE")
+    sqlx::query("SELECT fleet_id FROM exec.lanes WHERE fleet_id=$1 FOR UPDATE")
         .bind(&fleet)
         .execute(&mut *lock)
         .await

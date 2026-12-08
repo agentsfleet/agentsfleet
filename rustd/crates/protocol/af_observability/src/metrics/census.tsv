@@ -68,8 +68,7 @@ agentsfleet_otel_attribute_omitted_total	counter	u64	1	cumulative	attribute,reas
 agentsfleet_signup_bootstrapped_total	counter	u64	1	cumulative	-	-	fixed:1	no	traffic	signup funnel: fresh accounts
 agentsfleet_signup_replayed_total	counter	u64	1	cumulative	-	-	fixed:1	no	traffic	signup funnel: idempotent replays
 agentsfleet_signup_failed_total	counter	u64	1	cumulative	reason	-	fixed:6	no	errors	rejected signups per cause
-agentsfleet_run_polls_total	counter	u64	1	cumulative	-	-	fixed:1	no	traffic	the denominator for the three below
-agentsfleet_run_poll_candidates_scanned_total	counter	u64	1	cumulative	-	-	fixed:1	no	latency	rate ÷ polls = fan-out per poll
+agentsfleet_run_poll_candidates_scanned_total	counter	u64	1	cumulative	-	-	fixed:1	no	latency	candidates examined per assignment pass
 agentsfleet_run_history_bytes	histogram	f64	By	cumulative	-	0,1024,16384,65536,262144,1048576,4194304,16777216,33554432	fixed:1	no	traffic	bytes of earlier turns each chat run reads; a crowd at 33554432 means conversations outgrow the run frame
 agentsfleet_run_history_cuts_total	counter	u64	{run}	cumulative	reason	-	fixed:1	no	traffic	chat runs whose oldest turns were dropped so the assignment fits one run frame
 agentsfleet_run_parked_assignments_total	counter	u64	{run}	cumulative	outcome	-	fixed:2	no	traffic	won assignments on a fleet whose runner kept its sandbox parked, frozen: keeper means the follow-up continued where the last run stopped, other_after_lapse means the park lapsed or its runner went silent first

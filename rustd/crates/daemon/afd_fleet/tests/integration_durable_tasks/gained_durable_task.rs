@@ -38,5 +38,8 @@ async fn gained(case: &Case) {
         )
         .await;
 
-    assert!(after.is_ok(), "the task-bound run accepts usage reports: {after:?}");
+    assert!(
+        after.is_ok(),
+        "the task-bound run accepts usage reports: {after:?}"
+    );
 }

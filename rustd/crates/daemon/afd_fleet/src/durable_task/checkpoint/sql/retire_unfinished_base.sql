@@ -4,8 +4,8 @@ UPDATE runner.checkpoint_bases b SET retired_at = clock_timestamp(), updated_at 
 WHERE b.workspace_id = $1 AND b.repository = $2 AND b.ready_at IS NULL AND b.retired_at IS NULL
   AND NOT EXISTS (
       SELECT 1 FROM runner.checkpoints c
-      JOIN thread.runs l ON l.id = c.owner_run_id AND l.fencing_token = c.owner_fence AND l.status = $3
-      JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+      JOIN exec.attempts l ON l.id = c.owner_run_id AND l.fencing_token = c.owner_fence AND l.status = $3
+      JOIN exec.lanes s ON s.id = l.lane_id
           AND s.fencing_token = l.fencing_token AND s.last_runner_id = l.runner_id
       LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
       LEFT JOIN runner.connections tc ON tc.id = s.active_conn_id

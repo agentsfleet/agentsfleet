@@ -267,14 +267,30 @@ async fn an_unreadable_origin_costs_the_run_its_task_source_not_the_run() {
 /// Leaves `turn` with no producer, as a history-only receipt is written, so
 /// the origin read cannot decode it.
 async fn unreadable_origin(fixtures: &Fixtures, turn: &Uuid7) {
+    let owner = fixtures.open(afd_db::config::DbRole::Migrator).await;
+    let mut connection = owner.acquire().await.expect("migrator connection");
     sqlx::query(
-        "UPDATE thread.turns SET producer = NULL, producer_key = NULL, payload_digest = NULL \
-         WHERE id = $1",
+        "WITH old AS (DELETE FROM exec.messages WHERE id = $1 RETURNING *) \
+         INSERT INTO exec.messages \
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+            answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail, \
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+            durable_task_activity_sequence, opening_counted, created_at) \
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                NULL, NULL, NULL, request_json, reply_provider, reply_address, \
+                answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail, \
+                resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+                settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+                durable_task_activity_sequence, TRUE, created_at FROM old",
     )
     .bind(turn)
-    .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .execute(&mut *connection)
     .await
     .expect("origin turn loses its producer");
+    drop(connection);
+    owner.close().await;
 }
 
 /// Asserts `run` carries Priya's Turn 1 first in its history and as its

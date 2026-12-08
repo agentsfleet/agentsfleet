@@ -142,8 +142,8 @@ impl Case {
             "SELECT
             (SELECT count(*) FROM runner.checkpoints WHERE turn_id=$1),
             (SELECT count(*) FROM thread.replay_receipts WHERE scope LIKE $2),
-            (SELECT next_checkpoint_generation FROM thread.turns WHERE id=$1),
-            (SELECT head_checkpoint_id FROM thread.turns WHERE id=$1)",
+            (SELECT next_checkpoint_generation FROM runner.checkpoint_heads WHERE turn_id=$1),
+            (SELECT head_checkpoint_id FROM runner.checkpoint_heads WHERE turn_id=$1)",
         )
         .bind(&self.acquired.turn_id)
         .bind(receipts_of(&self.acquired.turn_id))
@@ -262,12 +262,11 @@ async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
             .is_err_and(|fault| fault.code() == error_code::RUN_STALE_FENCING_TOKEN)
     );
     let mut connection = case.fixtures.database.acquire().await?;
-    let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE id=$1 AND next_checkpoint_generation IS NOT NULL",
-    )
-    .bind(&case.acquired.turn_id)
-    .fetch_one(&mut *connection)
-    .await?;
+    let count: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM runner.checkpoint_heads WHERE turn_id=$1")
+            .bind(&case.acquired.turn_id)
+            .fetch_one(&mut *connection)
+            .await?;
     assert_eq!(count, 0);
     Ok(())
 }
@@ -276,10 +275,24 @@ async fn a_foreign_runner_or_wrong_fence_allocates_no_checkpoint() -> Checked {
 async fn a_settled_source_cannot_begin_recovery() -> Checked {
     let case = Case::new().await?;
     let mut connection = case.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE thread.turns SET settled_at=clock_timestamp() WHERE id=$1")
-        .bind(&case.acquired.turn_id)
-        .execute(&mut *connection)
-        .await?;
+    sqlx::query(
+        "WITH moved AS (DELETE FROM exec.inbox WHERE id=$1 RETURNING *)
+         INSERT INTO exec.messages
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity,
+            durable_task_activity_sequence, opening_counted, created_at)
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+                resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+                clock_timestamp(), durable_task_id, durable_task_generation, durable_task_activity,
+                durable_task_activity_sequence, (opened_at IS NOT NULL), created_at
+         FROM moved",
+    )
+    .bind(&case.acquired.turn_id)
+    .execute(&mut *connection)
+    .await?;
     drop(connection);
     assert!(
         case.runs
@@ -327,7 +340,7 @@ async fn a_revoked_drained_or_degraded_host_cannot_allocate_a_checkpoint() -> Ch
         );
         let mut connection = case.fixtures.database.acquire().await?;
         let count: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM thread.turns WHERE id=$1 AND next_checkpoint_generation IS NOT NULL")
+            sqlx::query_scalar("SELECT count(*) FROM runner.checkpoint_heads WHERE turn_id=$1")
                 .bind(&case.acquired.turn_id)
                 .fetch_one(&mut *connection)
                 .await?;

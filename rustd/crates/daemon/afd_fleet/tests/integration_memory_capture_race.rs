@@ -126,7 +126,7 @@ async fn change_authority(
     supersede: bool,
 ) {
     if supersede {
-        sqlx::query("UPDATE thread.threads SET fencing_token=fencing_token+1 WHERE fleet_id=$1")
+        sqlx::query("UPDATE exec.lanes SET fencing_token=fencing_token+1 WHERE fleet_id=$1")
             .bind(&run.fleet)
             .execute(&mut *connection)
             .await

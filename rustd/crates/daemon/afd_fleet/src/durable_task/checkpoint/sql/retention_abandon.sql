@@ -5,8 +5,8 @@ WHERE c.durable_task_id = $1 AND t.id = c.durable_task_id AND c.ready_at IS NULL
        OR t.stop_generation <> c.stop_generation OR t.terminal_at IS NOT NULL
        OR NOT EXISTS (
            SELECT 1
-           FROM thread.runs l
-           JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+           FROM exec.attempts l
+           JOIN exec.lanes s ON s.id = l.lane_id
            LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
            LEFT JOIN runner.connections tc ON tc.id = s.active_conn_id
            WHERE l.id = c.owner_run_id AND l.fencing_token = c.owner_fence AND l.status = $2

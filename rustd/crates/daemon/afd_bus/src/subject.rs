@@ -5,6 +5,10 @@ use af_core::id::Uuid7;
 /// Each thread belongs to one fleet and is named by the fleet's id.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Subject {
+    /// A ready execution lane is waiting to be claimed (`FOR UPDATE SKIP LOCKED`).
+    /// Broadcast to every daemon replica (no queue group) so replicas with matching
+    /// runner tags claim disjoint lanes without cross-replica drop hazards.
+    LaneReady,
     /// A queued turn is waiting on this thread. Every replica reads every
     /// thread's wake through one wildcard subscription.
     ThreadWake(Uuid7),
@@ -33,6 +37,7 @@ impl Subject {
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
+            Self::LaneReady => "lane_ready",
             Self::ThreadWake(_) => "thread_wake",
             Self::ThreadItems(_) => "thread_items",
             Self::RunnerCommand(_) => "runner_command",

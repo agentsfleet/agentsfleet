@@ -44,18 +44,21 @@ impl Case {
         let warm = extra_fleet(&fixtures, &active, &seeded.tenant).await;
         let cold_fleet = extra_fleet(&fixtures, &active, &seeded.tenant).await;
         let cold = required(seed::select_fleet(&runs, &runner, &cold_fleet).await)?;
-        sqlx::query("INSERT INTO thread.threads
-            (id,fleet_id,last_runner_id,fencing_token,run_expires_at,created_at,updated_at)
-            VALUES ($1,$1,$2,1,clock_timestamp(),now(),now())
-            ON CONFLICT (id) DO UPDATE SET last_runner_id=EXCLUDED.last_runner_id,
-                fencing_token=EXCLUDED.fencing_token, run_expires_at=EXCLUDED.run_expires_at")
+        sqlx::query("UPDATE exec.lanes
+            SET last_runner_id=$2, fencing_token=1, run_expires_at=clock_timestamp(), updated_at=now()
+            WHERE id=$1")
             .bind(&warm).bind(&runner).execute(&mut *connection).await?;
-        sqlx::query("INSERT INTO runner.parks
+        sqlx::query(
+            "INSERT INTO runner.parks
             (lane_id,runner_id,expires_at,created_at,updated_at)
             VALUES ($1,$2,clock_timestamp()+interval '60 seconds',now(),now())
             ON CONFLICT (lane_id) DO UPDATE SET runner_id=EXCLUDED.runner_id,
-                expires_at=EXCLUDED.expires_at, updated_at=EXCLUDED.updated_at")
-            .bind(&warm).bind(&runner).execute(&mut *connection).await?;
+                expires_at=EXCLUDED.expires_at, updated_at=EXCLUDED.updated_at",
+        )
+        .bind(&warm)
+        .bind(&runner)
+        .execute(&mut *connection)
+        .await?;
         drop(connection);
         Ok(Self {
             fixtures,
@@ -87,10 +90,10 @@ impl Case {
     async fn stamp(&self) -> Checked<Stamp> {
         let mut connection = self.fixtures.database.acquire().await?;
         Ok(sqlx::query_as("SELECT p.expires_at AS park_expires_at,
-            (SELECT count(*) FROM thread.runs l WHERE l.runner_id=$1 AND l.status='active') AS active,
+            (SELECT count(*) FROM exec.attempts l WHERE l.runner_id=$1 AND l.status='active') AS active,
             (SELECT count(*) FROM runner.history e WHERE e.runner_id=$1) AS events,
             r.run_version AS choice
-            FROM thread.threads s
+            FROM exec.lanes s
             LEFT JOIN runner.parks p ON p.lane_id = s.id
             JOIN runner.runners r ON r.id=$1 WHERE s.fleet_id=$2")
             .bind(&self.runner).bind(&self.warm).fetch_one(&mut *connection).await?)
@@ -173,7 +176,7 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
     let before = case.stamp().await?;
     let mut connection = case.fixtures.database.acquire().await?;
     // Deleting a task clears its foreign key while retaining its assigned generation.
-    sqlx::query("UPDATE thread.turns SET durable_task_generation=1 WHERE id=$1")
+    sqlx::query("UPDATE exec.inbox SET durable_task_generation=1 WHERE id=$1")
         .bind(&warm.turn_id)
         .execute(&mut *connection)
         .await?;
@@ -183,7 +186,7 @@ async fn a_failed_durable_task_source_attach_restores_the_exact_idle_park_and_is
         before,
         "attach refusal rolls back the consumed park, run and choice"
     );
-    sqlx::query("UPDATE thread.turns SET durable_task_generation=NULL WHERE id=$1")
+    sqlx::query("UPDATE exec.inbox SET durable_task_generation=NULL WHERE id=$1")
         .bind(&warm.turn_id)
         .execute(&mut *connection)
         .await?;

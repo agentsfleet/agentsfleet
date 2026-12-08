@@ -1,14 +1,12 @@
--- Settles the messages a run folded and read, in the report's transaction,
--- and answers their ids: open_folded_events.sql and close_folded_events.sql
--- then give each its own event, closed with the run's answer, in one
--- statement each however many there are. A message the run assigned but no
--- completed model call read stays unsettled, and the fleet's next run takes
--- it in order: an assignment by a run that has ended binds nothing.
+-- Locks and returns the inbox rows a run folded and read through sequence `$4` so
+-- `open_folded_events.sql` and `close_folded_events.sql` archive them atomically into
+-- `exec.messages` in the report's transaction.
 --
 -- $1 fleet · $2 run · $3 fence · $4 read through sequence
-UPDATE thread.turns a
-SET settled_at = clock_timestamp(), updated_at = now()
-WHERE a.thread_id = $1
+SELECT a.id AS id
+FROM exec.inbox a
+WHERE a.fleet_id = $1
   AND a.input_run_id = $2 AND a.input_fence = $3
-  AND a.settled_at IS NULL AND a.sequence <= $4
-RETURNING a.id AS id
+  AND a.sequence <= $4
+ORDER BY a.sequence
+FOR UPDATE OF a

@@ -169,11 +169,7 @@ pub async fn run_loop(
     if let Err(error) = settle_all(&database, clock::now()).await {
         let error_code = error.code().as_str();
         let reason = error.to_string();
-        tracing::warn!(
-            event = "billing_settler_drain_failed",
-            error_code,
-            reason,
-        );
+        tracing::warn!(event = "billing_settler_drain_failed", error_code, reason,);
     }
 }
 

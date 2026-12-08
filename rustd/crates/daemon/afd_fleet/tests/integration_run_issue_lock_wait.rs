@@ -26,8 +26,7 @@ use crate::support::Fixtures;
 const HELD_FOR: Duration = Duration::from_millis(400);
 
 /// Takes the fleet's thread row lock and writes nothing.
-const LOCK_THREAD: &str =
-    "SELECT pg_backend_pid() FROM thread.threads WHERE fleet_id = $1 FOR UPDATE";
+const LOCK_THREAD: &str = "SELECT pg_backend_pid() FROM exec.lanes WHERE fleet_id = $1 FOR UPDATE";
 
 /// Whether any backend is waiting on `$1`'s locks.
 const BLOCKING: &str =
@@ -36,7 +35,7 @@ const BLOCKING: &str =
 /// Whether the run's metering cursor starts at or after `$2`, at the
 /// precision the column stores.
 const CURSOR_STARTS_AFTER: &str = "SELECT last_metered_at >= date_trunc('milliseconds', $2::timestamptz) \
-FROM thread.runs WHERE id = $1";
+FROM exec.attempts WHERE id = $1";
 
 #[tokio::test]
 async fn the_wait_for_the_thread_lock_is_not_billed_as_runtime() {

@@ -83,10 +83,15 @@ pub(super) async fn apply(
     if wakes {
         super::waits::cancel(&mut transaction, durable_task_id).await?;
         super::continuation::retire(&mut transaction, durable_task_id).await?;
-        let admitted = tasks.turns.stage(&mut transaction, prepared).await?;
+        let admitted = tasks
+            .turns
+            .stage_for_lane(&mut transaction, prepared, durable_task_id)
+            .await?;
         sqlx::query(sql::BIND_TURN)
             .bind(durable_task_id)
             .bind(&admitted.stored.id)
+            .bind(af_core::lane::lane_type::TASK)
+            .bind(af_core::lane::status::IDLE)
             .execute(&mut *transaction)
             .await
             .map_err(query(CONTEXT))?;

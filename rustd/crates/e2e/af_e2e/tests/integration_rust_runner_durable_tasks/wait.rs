@@ -52,7 +52,7 @@ pub(super) async fn wait_for_active_task_runs(scene: &Scenario, expected: i64) {
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         let count: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM thread.runs \
+            "SELECT COUNT(*) FROM exec.attempts \
               WHERE fleet_id = $1 AND durable_task_id IS NOT NULL AND status = $2",
         )
         .bind(&scene.fleet)
@@ -123,7 +123,7 @@ pub(super) async fn wait_for_reported_tasks(scene: &Scenario, tasks: &[Uuid7]) {
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         let done: i64 = sqlx::query_scalar(
-            "SELECT COUNT(*) FROM thread.runs \
+            "SELECT COUNT(*) FROM exec.attempts \
               WHERE durable_task_id = ANY($1::uuid[]) AND status = $2",
         )
         .bind(tasks)
@@ -163,7 +163,7 @@ pub(super) async fn wait_for_replacement_active(
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         let running: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM thread.runs \
+            "SELECT EXISTS (SELECT 1 FROM exec.attempts \
               WHERE durable_task_id = $1 AND runner_id = $2 AND status = $3)",
         )
         .bind(durable_task_id)
@@ -191,7 +191,7 @@ pub(super) async fn wait_for_replacement_report(
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         let reported: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM thread.runs \
+            "SELECT EXISTS (SELECT 1 FROM exec.attempts \
               WHERE durable_task_id = $1 AND runner_id = $2 AND status = $3)",
         )
         .bind(durable_task_id)
@@ -214,7 +214,7 @@ pub(super) async fn wait_for_replacement_report(
 
 pub(super) async fn thread_fence(scene: &Scenario, row_id: &Uuid7) -> i64 {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
-    sqlx::query_scalar("SELECT fencing_token FROM thread.threads WHERE id = $1")
+    sqlx::query_scalar("SELECT fencing_token FROM exec.lanes WHERE id = $1")
         .bind(row_id)
         .fetch_one(&mut *conn)
         .await

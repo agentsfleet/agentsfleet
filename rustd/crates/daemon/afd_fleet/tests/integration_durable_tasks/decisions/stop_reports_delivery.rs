@@ -153,7 +153,7 @@ async fn settle_chat_report_turn(case: &super::super::fixture::Case, report_turn
 async fn integration_a_slack_task_owes_one_delivery_per_report() {
     exercise(async |case| {
         let pool = &case.held.fixtures.database;
-        sqlx::query("UPDATE thread.turns SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
+        sqlx::query("UPDATE exec.inbox SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
             .bind(&case.held.turn_id)
             .bind(SLACK_ADDRESS)
             .execute(&mut *pool.acquire().await.expect("db"))
@@ -163,7 +163,7 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         let task = accepted(&fixture).await;
         let task_id = id(&task.durable_task_id);
         let cont_reply: (Option<String>, Option<String>) = sqlx::query_as(
-            "SELECT reply_provider, reply_address FROM thread.turns WHERE durable_task_id = $1 AND producer = $2",
+            "SELECT reply_provider, reply_address FROM exec.inbox WHERE durable_task_id = $1 AND producer = $2",
         )
         .bind(&task_id)
         .bind(Producer::DurableTaskContinuation.as_str())
@@ -171,7 +171,7 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         .await
         .expect("continuation");
         assert_eq!(cont_reply, (None, None));
-        sqlx::query("UPDATE thread.turns SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
+        sqlx::query("UPDATE exec.inbox SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
             .bind(&case.held.turn_id)
             .execute(&mut *pool.acquire().await.expect("db"))
             .await
@@ -190,7 +190,7 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
             .await
             .expect("count");
         assert_eq!(before, 0, "continuation owes zero deliveries");
-        sqlx::query("UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1")
+        sqlx::query("UPDATE exec.lanes SET run_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1")
             .bind(&case.scope.fleet_id)
             .execute(&mut *pool.acquire().await.expect("db"))
             .await

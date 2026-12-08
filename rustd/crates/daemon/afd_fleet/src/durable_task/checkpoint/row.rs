@@ -87,6 +87,13 @@ impl Plan {
         Ok(plan)
     }
 
+    pub(super) fn lock_scope_key(&self) -> String {
+        self.repository.as_deref().map_or_else(
+            || self.durable_task_id.as_str().to_owned(),
+            |repo| format!("{}:{repo}", self.workspace_id),
+        )
+    }
+
     pub(super) fn mode(&self) -> Result<CheckpointMode> {
         match self.mode.as_str() {
             "retain_base" => Ok(CheckpointMode::RetainBase),

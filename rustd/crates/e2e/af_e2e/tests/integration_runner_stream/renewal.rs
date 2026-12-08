@@ -54,7 +54,10 @@ async fn mixed_usage_and_lease(
     let ack = native.expect(StreamKind::Control, "usage_ack").await;
     assert_eq!((*wire::pointer(&ack, "/attempt_id")), run);
     assert_eq!((*wire::pointer(&ack, "/answer/status")), "ok");
-    assert_eq!((*wire::pointer(&ack, "/answer/response/recorded_through")), 1);
+    assert_eq!(
+        (*wire::pointer(&ack, "/answer/response/recorded_through")),
+        1
+    );
 
     native
         .send(
@@ -114,13 +117,8 @@ async fn empty_folds(native: &mut Native, run: &str, fence: u64) {
     );
 }
 
-async fn cancellation(
-    scene: &crate::e2e::Scenario,
-    native: &mut Native,
-    run: &str,
-    fence: u64,
-) {
-    sqlx::query("UPDATE thread.runs SET cancel_requested_at=now() WHERE id=$1")
+async fn cancellation(scene: &crate::e2e::Scenario, native: &mut Native, run: &str, fence: u64) {
+    sqlx::query("UPDATE exec.attempts SET cancel_requested_at=now() WHERE id=$1")
         .bind(af_core::id::Uuid7::parse(run).expect("issued UUIDv7"))
         .execute(
             &mut *scene

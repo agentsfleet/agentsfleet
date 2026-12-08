@@ -98,11 +98,11 @@ struct RunSeed<'a> {
 async fn seed_active_run(database: &afd_db::Db, seed: RunSeed<'_>) {
     let mut conn = database.acquire().await.expect("conn");
     sqlx::query(
-        "INSERT INTO thread.runs \
-         (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+        "INSERT INTO exec.attempts \
+         (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
           posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
           status, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, $6, $7, 'platform', 'anthropic', 'claude-sonnet-4-6', \
+         VALUES ($1, $3, $2, $3, $4, $5, $6, $7, 'platform', 'anthropic', 'claude-sonnet-4-6', \
                  $7, 1, $8, 'active', $7, $7)",
     )
     .bind(seed.run_id)
@@ -299,7 +299,7 @@ async fn verify_early_reap(
     run_late: &Uuid7,
 ) {
     sqlx::query(
-        "UPDATE thread.runs \
+        "UPDATE exec.attempts \
          SET created_at = now() - interval '5 seconds', \
              last_metered_at = now() - interval '5 seconds', \
              run_expires_at = now() - interval '1 second' \
@@ -317,12 +317,12 @@ async fn verify_early_reap(
     assert_eq!(reaped, vec![fleet_early.clone()]);
     let mut conn = database.acquire().await.expect("conn");
     let (early_status, early_billed): (String, bool) =
-        sqlx::query_as("SELECT status, billed_at IS NOT NULL FROM thread.runs WHERE id = $1")
+        sqlx::query_as("SELECT status, billed_at IS NOT NULL FROM exec.attempts WHERE id = $1")
             .bind(run_early)
             .fetch_one(&mut *conn)
             .await
             .expect("early run row");
-    let late_status: String = sqlx::query_scalar("SELECT status FROM thread.runs WHERE id = $1")
+    let late_status: String = sqlx::query_scalar("SELECT status FROM exec.attempts WHERE id = $1")
         .bind(run_late)
         .fetch_one(&mut *conn)
         .await
@@ -368,19 +368,16 @@ async fn verify_silence_wakes_parked_chat(
         .await
         .expect("backdate last_seen_at");
     sqlx::query(
-        "INSERT INTO thread.threads \
-         (id, fleet_id, last_runner_id, fencing_token, run_expires_at, \
-          created_at, updated_at) \
-         VALUES ($1, $1, $2, 1, now() - interval '10 seconds', now(), now()) \
-         ON CONFLICT (id) DO UPDATE \
-         SET last_runner_id = EXCLUDED.last_runner_id, \
-             run_expires_at = EXCLUDED.run_expires_at",
+        "UPDATE exec.lanes \
+         SET last_runner_id = $2, fencing_token = 1, \
+             run_expires_at = now() - interval '10 seconds', updated_at = now() \
+         WHERE id = $1",
     )
     .bind(parked_fleet)
     .bind(runner_id)
     .execute(&mut *conn)
     .await
-    .expect("seed chat thread");
+    .expect("seed chat lane");
     sqlx::query(
         "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
          VALUES ($1, $2, now() + interval '10 minutes', now(), now()) \
@@ -397,9 +394,9 @@ async fn verify_silence_wakes_parked_chat(
     drop(conn);
 
     let mut parked_wake_sub = bus
-        .subscribe(&Subject::ThreadWake(parked_fleet.clone()))
+        .subscribe(&Subject::LaneReady)
         .await
-        .expect("subscribe ThreadWake");
+        .expect("subscribe LaneReady");
     let silence_wake = Wake::default();
     let mut gens = silence_wake.generations();
     gens.borrow_and_update();

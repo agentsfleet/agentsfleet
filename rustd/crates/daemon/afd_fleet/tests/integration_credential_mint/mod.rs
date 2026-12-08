@@ -154,11 +154,11 @@ async fn seed_run(
         .await
         .expect("the held event row must insert");
     sqlx::query(
-        "INSERT INTO thread.runs
-           (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+        "INSERT INTO exec.attempts
+           (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
             posture, provider, model, last_metered_at,
             fencing_token, run_expires_at, status, created_at, updated_at)
-         SELECT $1, $2, $3, $4, f.tenant_id, $5, now(),
+         SELECT $1, $3, $2, $3, $4, f.tenant_id, $5, now(),
                 'platform', 'anthropic', 'claude-fixture', now(),
                 $6, now() + $7::interval, $8, now(), now()
          FROM fleet.fleets f WHERE f.id = $3",
@@ -185,12 +185,9 @@ async fn supersede(fixtures: &Fixtures, fleet: &Uuid7) {
         .await
         .expect("a pooled connection");
     sqlx::query(
-        "INSERT INTO thread.threads
-           (id, fleet_id, last_runner_id, fencing_token, run_expires_at,
-            created_at, updated_at)
-         VALUES ($1, $1, NULL, $2, now() + $3::interval, now(), now())
-         ON CONFLICT (id) DO UPDATE SET fencing_token = EXCLUDED.fencing_token,
-             run_expires_at = EXCLUDED.run_expires_at",
+        "UPDATE exec.lanes
+         SET fencing_token = $2, run_expires_at = now() + $3::interval, updated_at = now()
+         WHERE id = $1",
     )
     .bind(fleet)
     .bind(FIXTURE_FENCE + 1)

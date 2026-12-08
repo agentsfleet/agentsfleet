@@ -60,6 +60,7 @@ impl Runners {
             .bind(run_nanos_per_sec)
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
+            .bind(af_core::lane::status::IDLE)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP_EXPIRED))?;
@@ -89,6 +90,7 @@ impl Runners {
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
             .bind(superseded_connections)
+            .bind(af_core::lane::status::IDLE)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP_SUPERSEDED))?;

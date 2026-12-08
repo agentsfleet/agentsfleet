@@ -142,13 +142,13 @@ async fn pause_park(held: &Held, blocker: &mut Transaction<'_, Postgres>) -> Che
 async fn shorten_run(held: &Held) -> Checked<jiff_sqlx::Timestamp> {
     let mut connection = held.fixtures.database.acquire().await?;
     let expires: jiff_sqlx::Timestamp = sqlx::query_scalar(
-        "UPDATE thread.runs SET run_expires_at=clock_timestamp()+interval '1400 milliseconds'
+        "UPDATE exec.attempts SET run_expires_at=clock_timestamp()+interval '1400 milliseconds'
          WHERE id=$1 RETURNING run_expires_at",
     )
     .bind(&held.issued.run_id)
     .fetch_one(&mut *connection)
     .await?;
-    sqlx::query("UPDATE thread.threads SET run_expires_at=$2 WHERE fleet_id=$1")
+    sqlx::query("UPDATE exec.lanes SET run_expires_at=$2 WHERE fleet_id=$1")
         .bind(&held.fleet)
         .bind(expires.to_jiff().to_sqlx())
         .execute(&mut *connection)

@@ -30,9 +30,13 @@ pub(super) type ReportRow = (Uuid7, String, Option<String>, Option<String>);
 pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow> {
     let prefix = format!("{}:%", task.as_str());
     sqlx::query_as(
-        "SELECT id, producer_key, reply_provider, reply_address FROM thread.turns \
-         WHERE thread_id = $1 AND producer = $2 AND producer_key LIKE $3 \
-           AND durable_task_id IS NULL ORDER BY sequence",
+        "SELECT id, producer_key, reply_provider, reply_address FROM ( \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.inbox \
+             WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
+             UNION ALL \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.messages \
+             WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
+         ) t ORDER BY sequence",
     )
     .bind(&case.held.fleet)
     .bind(Producer::DurableTaskReport.as_str())

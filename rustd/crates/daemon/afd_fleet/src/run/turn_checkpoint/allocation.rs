@@ -12,6 +12,8 @@ use crate::{Result, error::query, run::Runs};
 pub(super) async fn initialize_head(owner: &mut TurnRunGuard<'_>) -> Result<Option<Uuid7>> {
     sqlx::query(include_str!("sql/head_insert.sql"))
         .bind(&owner.current.turn_id)
+        .bind(&owner.current.fleet_id)
+        .bind(&owner.current.workspace_id)
         .execute(&mut *owner.tx)
         .await
         .map_err(query("initialize event-owned recovery head"))?;

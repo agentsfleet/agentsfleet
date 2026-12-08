@@ -11,6 +11,7 @@ use crate::{
 use af_core::id::Uuid7;
 use af_observability::{metrics::label::fleet::RunStart, producers};
 
+mod claim;
 mod ledger;
 
 /// Candidate ceiling shared by discovery and its measurement, when the

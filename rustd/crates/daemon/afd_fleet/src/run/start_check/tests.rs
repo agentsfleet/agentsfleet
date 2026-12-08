@@ -179,8 +179,9 @@ async fn an_unreadable_balance_fails_closed_into_retry() {
     let (workspace, fleet, tenant) = (test_dead::id(2), test_dead::id(1), test_dead::id(3));
     let event = test_dead::id(5);
     let biller = test_dead::biller();
-    let estimate: Result<afd_billing::rates::Estimate, &afd_billing::Error> =
-        Ok(afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1_000)));
+    let estimate: Result<afd_billing::rates::Estimate, &afd_billing::Error> = Ok(
+        afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1_000)),
+    );
     let decided = money_gates_with(
         &biller,
         Ok(Some(tenant)),

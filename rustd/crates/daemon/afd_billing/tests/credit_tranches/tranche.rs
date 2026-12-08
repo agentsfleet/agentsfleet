@@ -61,13 +61,12 @@ async fn assert_two_tranches_leased(
     leased_series: &[(&str, &str)],
     leased_before: u64,
 ) {
-    let tranche_rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM billing.credit_tranches WHERE tenant_id = $1",
-    )
-    .bind(&scene.tenant)
-    .fetch_one(&mut *scene.db.acquire().await.expect("count tranches"))
-    .await
-    .expect("read tranche count");
+    let tranche_rows: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM billing.credit_tranches WHERE tenant_id = $1")
+            .bind(&scene.tenant)
+            .fetch_one(&mut *scene.db.acquire().await.expect("count tranches"))
+            .await
+            .expect("read tranche count");
     assert_eq!(
         tranche_rows, 2,
         "200 concurrent usage reports across 2 replicas must lease exactly 2 tranches"

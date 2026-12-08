@@ -145,7 +145,9 @@ impl Runs {
 
     /// The bound host-connection identifier, when serving a live runner stream.
     pub(crate) fn active_connection(&self) -> Option<&af_core::id::Uuid7> {
-        self.authority.as_ref().map(|authority| authority.connection())
+        self.authority
+            .as_ref()
+            .map(|authority| authority.connection())
     }
 
     /// The connection's proof for `runner`: its credential digest and

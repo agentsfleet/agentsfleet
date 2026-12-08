@@ -1,13 +1,13 @@
--- Reaps overdue connectionless runs, runs on closed connections, or durable-task
--- runs past their slice deadline; meters tail runtime and stamps `billed_at`.
--- Open expired host connections are bulk-reaped by `afd_runner::connections`.
+-- Reaps overdue connectionless attempts, attempts on closed connections, or durable-task
+-- attempts past their slice deadline; meters tail runtime, stamps `billed_at`, releases
+-- owning `exec.lanes`, and restores `ready_at` when `exec.inbox` still holds waiting work.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
--- $5 runtime line kind · $6 max runtime ms · $7 pre-minted line UUIDs (len = batch limit)
+-- $5 runtime line kind · $6 max runtime ms · $7 pre-minted line UUIDs · $8 lane status 'idle'
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
 ), due_locked AS MATERIALIZED (
-    SELECT l.id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
-           l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
+    SELECT l.id, l.lane_id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+           l.fencing_token, l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
            CASE
              WHEN l.active_conn_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
@@ -17,7 +17,7 @@ WITH instant AS MATERIALIZED (
                COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
              )
            END AS effective_expires_at
-    FROM thread.runs l
+    FROM exec.attempts l
     LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     CROSS JOIN instant i
     WHERE l.status = $1
@@ -38,7 +38,7 @@ WITH instant AS MATERIALIZED (
            row_number() OVER (ORDER BY d.effective_expires_at ASC, d.id ASC) AS rn
     FROM due_locked d
 ), reaped AS (
-    UPDATE thread.runs l
+    UPDATE exec.attempts l
     SET status = $2,
         last_metered_at = d.metered_until,
         settled_at = COALESCE(l.settled_at, (SELECT checked_at FROM instant)),
@@ -46,9 +46,25 @@ WITH instant AS MATERIALIZED (
         updated_at = now()
     FROM due d
     WHERE l.id = d.id AND l.status = $1
-    RETURNING d.id, d.runner_id, d.tenant_id, d.workspace_id, d.fleet_id, d.turn_id,
+    RETURNING d.id, d.lane_id, d.fencing_token, d.runner_id, d.tenant_id, d.workspace_id, d.fleet_id, d.turn_id,
               d.posture, d.provider, d.model, d.created_at, d.last_metered_at, d.metered_until,
               d.rn
+), released_lanes AS (
+    UPDATE exec.lanes s
+    SET active_attempt_id = NULL,
+        active_conn_id = NULL,
+        status = $8,
+        run_expires_at = (SELECT checked_at FROM instant) - interval '1 millisecond',
+        ready_at = (SELECT MIN(i.created_at) FROM exec.inbox i WHERE i.lane_id = s.id),
+        updated_at = now()
+    FROM reaped r
+    WHERE s.id = r.lane_id AND s.fencing_token = r.fencing_token
+), settled_holds AS (
+    UPDATE billing.credit_holds h
+    SET settle_ready = TRUE,
+        updated_at = now()
+    FROM reaped r
+    WHERE h.attempt_id = r.id AND h.released_at IS NULL
 ), measured AS MATERIALIZED (
     SELECT r.*,
            LEAST((EXTRACT(EPOCH FROM r.metered_until - r.last_metered_at) * $3::bigint)::bigint,

@@ -14,9 +14,9 @@
 
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
+use afd_billing::Nanos;
 use afd_billing::biller::{Account, Funds};
 use afd_billing::rates::{Estimate, Posture};
-use afd_billing::Nanos;
 
 use crate::error::{Result, renewal_no_credits};
 use crate::run::pull::RunService;
@@ -198,7 +198,13 @@ mod tests {
         let floor = afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1));
 
         let admitted = crate::run::test_dead::plane()
-            .funds_cover_at(&run, &run.fleet_id, "run-fixture", afd_billing::Nanos::ZERO, Ok(floor))
+            .funds_cover_at(
+                &run,
+                &run.fleet_id,
+                "run-fixture",
+                afd_billing::Nanos::ZERO,
+                Ok(floor),
+            )
             .await;
 
         assert!(admitted.is_ok(), "{:?}", admitted.err());

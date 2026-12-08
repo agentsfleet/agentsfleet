@@ -243,12 +243,20 @@ async fn a_late_usage_ack_cannot_acknowledge_a_new_callers_usage() -> Result<()>
     let harness = Harness::new();
     let mut peer = harness.connect();
     let run = payload();
-    let mut abandoned = Box::pin(harness.plane.usage_report(&run, 1, 7, RequestLines::default()));
+    let mut abandoned = Box::pin(
+        harness
+            .plane
+            .usage_report(&run, 1, 7, RequestLines::default()),
+    );
     assert!(matches!(futures_util::poll!(&mut abandoned), Poll::Pending));
     let previous = peer.next(StreamKind::Control).await;
     drop(abandoned);
     peer.released();
-    let mut current = Box::pin(harness.plane.usage_report(&run, 1, 7, RequestLines::default()));
+    let mut current = Box::pin(
+        harness
+            .plane
+            .usage_report(&run, 1, 7, RequestLines::default()),
+    );
     assert!(matches!(futures_util::poll!(&mut current), Poll::Pending));
     let request = peer.next(StreamKind::Control).await;
     assert_ne!(

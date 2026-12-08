@@ -67,8 +67,6 @@ mod integration_money_gates;
 #[path = "integration_money_gates_debt.rs"]
 mod integration_money_gates_debt;
 mod integration_parked_sandbox;
-#[path = "integration_usage_report.rs"]
-mod integration_usage_report;
 #[path = "integration_reply_destination.rs"]
 mod integration_reply_destination;
 #[path = "integration_report_commit.rs"]
@@ -143,6 +141,8 @@ mod integration_runner_tenant;
 mod integration_runner_views;
 #[path = "integration_runner_views_malformed.rs"]
 mod integration_runner_views_malformed;
+#[path = "integration_rw_checkpoint_locks.rs"]
+mod integration_rw_checkpoint_locks;
 mod integration_statements;
 #[path = "integration_steer_admitted_stamp.rs"]
 mod integration_steer_admitted_stamp;
@@ -151,6 +151,8 @@ mod integration_tenant_placement;
 mod integration_terminal_redelivery;
 #[path = "integration_unanswered_notice.rs"]
 mod integration_unanswered_notice;
+#[path = "integration_usage_report.rs"]
+mod integration_usage_report;
 #[path = "integration_wall_counters.rs"]
 mod integration_wall_counters;
 #[path = "verdict_matrix.rs"]

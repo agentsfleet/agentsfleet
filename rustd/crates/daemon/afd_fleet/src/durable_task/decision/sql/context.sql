@@ -5,7 +5,7 @@
 -- $1 run · $2 runner · $3 active run status · $4 durable-task capability · $5 Slack mention
 -- producer · $6 Slack provider · $7 Slack person actor pattern · $8 its separator ·
 -- $9 question-answer producer
-WITH RECURSIVE held AS MATERIALIZED (
+WITH held AS MATERIALIZED (
     SELECT l.id AS run_id, l.fleet_id, l.workspace_id, l.tenant_id,
            l.turn_id, l.durable_task_id, l.durable_task_generation, l.durable_task_stop_generation,
            l.fencing_token AS fence, s.fencing_token AS live_fence,
@@ -28,28 +28,19 @@ WITH RECURSIVE held AS MATERIALIZED (
              WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
              ELSE LEAST(tc.closed_at, tc.lease_expires_at)
            END AS thread_expires_at
-    FROM thread.runs l
+    FROM exec.attempts l
     JOIN runner.runners r ON r.id = l.runner_id
-    JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+    JOIN exec.lanes s ON s.id = l.lane_id
     JOIN fleet.fleets f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
     LEFT JOIN runner.connections tc ON tc.id = s.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND s.last_runner_id = l.runner_id
-), asked AS (
-    SELECT h.turn_id AS id, 0 AS depth FROM held h
-    UNION ALL
-    SELECT a.resumes_turn_id, s.depth + 1
-    FROM asked s
-    JOIN held h ON true
-    JOIN thread.turns a ON a.id = s.id AND a.thread_id = h.fleet_id AND a.producer = $9
-    JOIN thread.turns n ON n.id = a.resumes_turn_id AND n.thread_id = h.fleet_id
-) CYCLE id SET is_cycle USING path,
-instant AS MATERIALIZED (
+), instant AS MATERIALIZED (
     SELECT statement_timestamp() AS checked_at FROM held
 )
 SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
-       (SELECT s.id FROM asked s WHERE NOT s.is_cycle ORDER BY s.depth DESC LIMIT 1) AS source_turn_id,
+       exec.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
        held.durable_task_id, held.durable_task_generation, held.durable_task_stop_generation, held.fence, held.live_fence,
        held.fleet_status, held.fleet_name,
        held.decision_snapshot, held.capable, instant.checked_at, held.run_expires_at, held.thread_expires_at

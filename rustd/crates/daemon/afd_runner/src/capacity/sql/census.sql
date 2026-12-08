@@ -3,7 +3,7 @@ WITH instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at
 )
 SELECT instant.checked_at,
-       (SELECT count(*) FROM thread.runs l
+       (SELECT count(*) FROM exec.attempts l
           LEFT JOIN runner.connections c ON c.id = l.active_conn_id
          WHERE l.runner_id = $1 AND l.status = $2
            AND (

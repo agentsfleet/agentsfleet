@@ -1,15 +1,45 @@
-WITH closed AS (
-  UPDATE thread.turns
-  SET status = $3, answer_text = $4, token_count = $5, wall_ms = $6, updated_at = now(),
-      failure_reason = $7, failure_detail = $9, tool_calls = $11::jsonb
-  WHERE thread_id = $1 AND id = $2 AND status = $8
-  RETURNING thread_id AS fleet_id, id AS turn_id, workspace_id, actor, kind AS event_type,
+-- Atomically closes and archives a completed turn from `exec.inbox` to `exec.messages`.
+--
+-- $1 fleet · $2 event · $3 new status · $4 response text · $5 tokens · $6 wall ms ·
+-- $7 failure reason · $8 guarded status · $9 failure detail · $10 pending gate status ·
+-- $11 tool calls JSON text, or NULL
+WITH removed AS (
+  DELETE FROM exec.inbox a
+  WHERE a.fleet_id = $1 AND a.id = $2 AND a.status = $8
+  RETURNING a.*
+), closed AS (
+  INSERT INTO exec.messages
+    (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+     producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+     answer_text, tool_calls, token_count, wall_ms, failure_reason, failure_detail,
+     resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+     settled_at, durable_task_id, durable_task_generation, durable_task_activity,
+     durable_task_activity_sequence, opening_counted, created_at)
+  SELECT r.id, r.sequence, r.lane_id, r.fleet_id, r.workspace_id, r.kind, r.actor, $3,
+         r.producer, r.producer_key, r.payload_digest, r.request_json, r.reply_provider, r.reply_address,
+         $4, $11::jsonb, $5, $6, $7, $9,
+         r.resumes_turn_id, r.run_fence, r.input_run_id, r.input_fence,
+         COALESCE(r.opened_at, now()), r.interpreted_at, clock_timestamp(),
+         r.durable_task_id, r.durable_task_generation, r.durable_task_activity,
+         r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at
+  FROM removed r
+  RETURNING fleet_id, id AS turn_id, workspace_id, actor, kind AS event_type,
             status, token_count, wall_ms, failure_reason, failure_detail,
-            resumes_turn_id, durable_task_id, created_at, updated_at
+            resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
+), refreshed_lanes AS (
+  UPDATE exec.lanes l
+  SET ready_at = CASE WHEN l.active_attempt_id IS NULL
+                           AND l.active_conn_id IS NULL
+                           AND l.run_expires_at <= clock_timestamp()
+                      THEN (SELECT MIN(i.created_at) FROM exec.inbox i
+                             WHERE i.lane_id = l.id AND i.id NOT IN (SELECT id FROM removed))
+                      ELSE l.ready_at END,
+      updated_at = now()
+  WHERE l.id IN (SELECT DISTINCT lane_id FROM removed)
 )
-SELECT c.fleet_id AS fleet_id, c.turn_id AS turn_id, c.workspace_id AS workspace_id,
+SELECT c.fleet_id, c.turn_id, c.workspace_id,
        c.actor, c.event_type, c.status, c.token_count, c.wall_ms,
-       c.failure_reason, c.failure_detail, c.resumes_turn_id AS resumes_turn_id,
+       c.failure_reason, c.failure_detail, c.resumes_turn_id,
        c.durable_task_id, dt.title AS durable_task_title,
        c.created_at, c.updated_at,
        (SELECT SUM(charge.charged_nanos)::bigint

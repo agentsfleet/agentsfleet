@@ -24,17 +24,19 @@ const ROUNDS: usize = 5;
 /// The usage lines `run` has logged, by line number.
 /// The run's lines as `(kind, seq)`, model lines first.
 async fn line_numbers(fixtures: &crate::support::Fixtures, run: &Uuid7) -> Vec<(String, i64)> {
-    sqlx::query_as("SELECT kind, seq FROM billing.usage_events WHERE run_id = $1 ORDER BY kind, seq")
-        .bind(run)
-        .fetch_all(
-            &mut *fixtures
-                .database
-                .acquire()
-                .await
-                .expect("a pooled connection"),
-        )
-        .await
-        .expect("the lines read")
+    sqlx::query_as(
+        "SELECT kind, seq FROM billing.usage_events WHERE run_id = $1 ORDER BY kind, seq",
+    )
+    .bind(run)
+    .fetch_all(
+        &mut *fixtures
+            .database
+            .acquire()
+            .await
+            .expect("a pooled connection"),
+    )
+    .await
+    .expect("the lines read")
 }
 
 const MODEL: &str = af_wire::usage::LineKind::Model.as_str();
@@ -108,13 +110,8 @@ async fn a_usage_report_racing_the_report_records_each_line_once() {
         let run = &held.issued.run_id;
         let requests = [request(&held, 0)];
         let plane = held.fixtures.plane();
-        let usage = plane.record_usage_report(
-            &held.runner,
-            run,
-            held.fence.as_u64(),
-            &requests,
-            held.now,
-        );
+        let usage =
+            plane.record_usage_report(&held.runner, run, held.fence.as_u64(), &requests, held.now);
         let report = held
             .fixtures
             .commit_alone(&held.runs, run, &held.runner, &requests, held.now);

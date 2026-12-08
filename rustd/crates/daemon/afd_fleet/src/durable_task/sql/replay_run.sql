@@ -1,7 +1,7 @@
 -- Parent-first shared guard for replay/read durable-task verbs: workspace -> fleet -> thread -> run -> clock.
 WITH scope AS MATERIALIZED (
     SELECT l.fleet_id, l.workspace_id
-    FROM thread.runs l
+    FROM exec.attempts l
     WHERE l.id = $1 AND l.runner_id = $2
 ), workspace AS MATERIALIZED (
     SELECT w.id
@@ -20,8 +20,8 @@ WITH scope AS MATERIALIZED (
              ELSE LEAST(c.closed_at, c.lease_expires_at)
            END AS run_expires_at,
            s.last_runner_id
-    FROM thread.threads s
-    JOIN thread.runs l ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+    FROM exec.lanes s
+    JOIN exec.attempts l ON s.id = l.lane_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     LEFT JOIN runner.connections c ON c.id = s.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2
@@ -46,9 +46,9 @@ WITH scope AS MATERIALIZED (
              )
            END AS run_expires_at,
            t.run_expires_at AS thread_expires_at
-    FROM thread.runs l
+    FROM exec.attempts l
     JOIN runner.runners r ON r.id = l.runner_id
-    JOIN thread t ON t.id = COALESCE(l.durable_task_id, l.fleet_id)
+    JOIN thread t ON t.id = l.lane_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
     LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
@@ -58,7 +58,7 @@ WITH scope AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at FROM held
 )
 SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
-       thread.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
+       exec.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
        held.durable_task_id, held.durable_task_generation, held.durable_task_stop_generation,
        held.fence, held.live_fence, held.fleet_status, held.fleet_name,
        held.decision_snapshot, held.capable, instant.checked_at,

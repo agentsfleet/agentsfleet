@@ -32,7 +32,7 @@ async fn closing_cost_counts_the_reports_own_lines() {
          unpriced_token_count, charged_nanos, created_at) \
          SELECT uuidv7(), l.id, 7, $3::text, l.tenant_id, l.workspace_id, l.fleet_id, 'Support triage', \
                 l.turn_id, l.provider, l.model, l.posture, now(), 0, 0, 0, 0, 0, 0, 0, 0, $2, now() \
-         FROM thread.runs l WHERE l.id = $1",
+         FROM exec.attempts l WHERE l.id = $1",
     )
     .bind(&held.issued.run_id)
     .bind(LOGGED)

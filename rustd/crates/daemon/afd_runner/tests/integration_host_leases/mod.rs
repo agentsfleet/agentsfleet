@@ -39,12 +39,14 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
     else {
         panic!("expected confirmed connection");
     };
-    let attempts = fixture.seed_attempts(confirmed.authority.connection(), 16, 1).await;
+    let attempts = fixture
+        .seed_attempts(confirmed.authority.connection(), 16, 1)
+        .await;
     let attempt_ids: Vec<Uuid7> = attempts.iter().map(|(_, run)| run.clone()).collect();
 
     let snapshot_attempts = async || -> Vec<(Uuid7, String, jiff_sqlx::Timestamp)> {
         sqlx::query_as(
-            "SELECT id, ctid::text, updated_at FROM thread.runs WHERE id = ANY($1) ORDER BY id",
+            "SELECT id, ctid::text, updated_at FROM exec.attempts WHERE id = ANY($1) ORDER BY id",
         )
         .bind(&attempt_ids)
         .fetch_all(&mut *fixture.db.acquire().await.expect("pooled conn"))
@@ -77,7 +79,10 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
             next_expiry > prev_expiry,
             "beat {beat_idx} must advance runner.connections.lease_expires_at"
         );
-        assert!(beat.cancel_attempts.is_empty(), "all 16 attempts remain live");
+        assert!(
+            beat.cancel_attempts.is_empty(),
+            "all 16 attempts remain live"
+        );
         prev_expiry = next_expiry;
     }
 
@@ -141,7 +146,8 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
             .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
             .await
             .expect("upsert usage line");
-            recorded_through = Some(recorded_through.map_or(line.seq, |cur: u32| cur.max(line.seq)));
+            recorded_through =
+                Some(recorded_through.map_or(line.seq, |cur: u32| cur.max(line.seq)));
         }
         let ack = Down::UsageAck {
             request_id,

@@ -10,7 +10,7 @@ WITH locked AS MATERIALIZED (
         resource_version = resource_version + 1, updated_at = now()
     FROM locked
     CROSS JOIN instant
-    JOIN thread.runs l ON l.id = $1 AND l.durable_task_id = locked.id
+    JOIN exec.attempts l ON l.id = $1 AND l.durable_task_id = locked.id
     WHERE t.id = locked.id AND l.fleet_id = t.fleet_id AND l.workspace_id = t.workspace_id
       AND t.generation = $5 AND t.status IN ($3, $4) AND t.terminal_at IS NULL
       AND t.expires_at > instant.at AND t.used_runs < t.max_runs
@@ -21,12 +21,12 @@ WITH locked AS MATERIALIZED (
             (t.max_running_nanos - t.used_running_nanos)::double precision / $7::bigint))) AS deadline,
         instant.at
 ), bound AS (
-    UPDATE thread.runs l SET durable_task_generation = s.generation,
+    UPDATE exec.attempts l SET durable_task_generation = s.generation,
         durable_task_stop_generation = s.stop_generation, durable_task_started_at = s.at, durable_task_runtime_accounted_at = s.at,
         durable_task_execution_deadline_at = s.deadline, run_expires_at = LEAST(l.run_expires_at, s.deadline), updated_at = now()
     FROM started s WHERE l.id = $1
     RETURNING l.durable_task_id, l.fencing_token, l.run_expires_at
 )
-UPDATE thread.threads s SET run_expires_at = b.run_expires_at, updated_at = now()
+UPDATE exec.lanes s SET run_expires_at = b.run_expires_at, updated_at = now()
 FROM bound b WHERE s.id = b.durable_task_id AND s.fencing_token = b.fencing_token
 RETURNING s.run_expires_at

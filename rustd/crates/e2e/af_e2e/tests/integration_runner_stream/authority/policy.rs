@@ -86,7 +86,7 @@ async fn a_lost_revocation_push_is_fenced_at_issue_and_the_next_native_heartbeat
             assigned.is_err(),
             "revoked cached capacity assigned work: {assigned:?}"
         );
-        let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE turn_id=$1")
+        let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
             .bind(&fixture.scene.turn_id)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?;

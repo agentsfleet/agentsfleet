@@ -143,8 +143,8 @@ pub(crate) async fn visit(gateway: &Gateway, runner: &Uuid7) -> Result<()> {
         .await?;
     if outcome.recorded_offline {
         for fleet_id in &outcome.parked_fleets {
-            let subject = afd_bus::Subject::ThreadWake(fleet_id.clone());
-            let result = dependencies.bus.publish(&subject, "").await;
+            let subject = afd_bus::Subject::LaneReady;
+            let result = dependencies.bus.publish(&subject, fleet_id.as_str()).await;
             afd_bus::observe_notification(&subject, result);
         }
         dependencies.wake.recheck();

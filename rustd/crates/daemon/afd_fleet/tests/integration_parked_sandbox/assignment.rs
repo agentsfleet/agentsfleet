@@ -88,9 +88,7 @@ async fn test_lapsed_park_is_assignable() {
 
     // The first park passes its deadline while its keeper is still live.
     let lapse = SANDBOX_PARK_IDLE.saturating_mul(2);
-    fixtures
-        .age(Row::Park(&expired), "expires_at", lapse)
-        .await;
+    fixtures.age(Row::Park(&expired), "expires_at", lapse).await;
     let past_the_park = runs
         .assign(&expired, &other, RUN_TTL)
         .await

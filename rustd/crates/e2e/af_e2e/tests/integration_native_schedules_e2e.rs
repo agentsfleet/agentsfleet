@@ -132,10 +132,13 @@ async fn wait_turn_by_producer(
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let row = sqlx::query(
-            "SELECT id, status, COALESCE(answer_text, '') AS answer \
-               FROM thread.turns \
-              WHERE thread_id = $1 AND producer = $2 \
-              ORDER BY created_at DESC LIMIT 1",
+            "SELECT id, status, answer FROM ( \
+               SELECT id, status, ''::text AS answer, created_at FROM exec.inbox \
+                WHERE fleet_id = $1 AND producer = $2 \
+               UNION ALL \
+               SELECT id, status, COALESCE(answer_text, '') AS answer, created_at FROM exec.messages \
+                WHERE fleet_id = $1 AND producer = $2 \
+             ) t ORDER BY created_at DESC LIMIT 1",
         )
         .bind(&scene.fleet)
         .bind(producer)

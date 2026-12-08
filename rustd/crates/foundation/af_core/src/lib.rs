@@ -41,6 +41,7 @@ mod error_shell;
 pub mod etag;
 pub mod id;
 pub mod json;
+pub mod lane;
 pub mod limits;
 pub mod lower_hex;
 pub mod money;

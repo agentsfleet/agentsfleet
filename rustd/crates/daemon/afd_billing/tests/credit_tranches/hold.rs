@@ -57,7 +57,11 @@ async fn integration_low_balance_hundred_parallel_assignments_zero_overdraft() {
     }
 
     assert_eq!(admitted.len(), 1, "at most one bounded hold may succeed");
-    assert_eq!(rejected, CALLERS - 1, "99 excess assigners settle exhausted");
+    assert_eq!(
+        rejected,
+        CALLERS - 1,
+        "99 excess assigners settle exhausted"
+    );
 
     let (balance, reserved) = scene.wallet_state().await;
     assert_eq!(balance, ONE_CENT_NANOS);

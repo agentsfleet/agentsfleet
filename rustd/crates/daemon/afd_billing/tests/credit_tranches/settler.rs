@@ -78,7 +78,12 @@ fn total_lag_observations(capture: &Capture) -> u64 {
         SettlerBatchBucket::Full,
     ]
     .into_iter()
-    .map(|bucket| capture.sum(family, &[(semconv::LABEL_BATCH_SIZE_BUCKET, bucket.as_str())]))
+    .map(|bucket| {
+        capture.sum(
+            family,
+            &[(semconv::LABEL_BATCH_SIZE_BUCKET, bucket.as_str())],
+        )
+    })
     .sum()
 }
 

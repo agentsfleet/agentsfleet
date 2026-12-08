@@ -25,20 +25,19 @@ impl Tailed {
     pub(crate) async fn open(supervisor: &mut Supervisor) -> Self {
         let mut scene = scenario(supervisor).await;
         let (run, fence) = run(&scene).await;
-        let prev_conn: af_core::id::Uuid7 = sqlx::query_scalar(
-            "SELECT connection_id FROM runner.runners WHERE id = $1",
-        )
-        .bind(&scene.runner_id)
-        .fetch_one(
-            &mut *scene
-                .booted
-                .database
-                .acquire()
+        let prev_conn: af_core::id::Uuid7 =
+            sqlx::query_scalar("SELECT connection_id FROM runner.runners WHERE id = $1")
+                .bind(&scene.runner_id)
+                .fetch_one(
+                    &mut *scene
+                        .booted
+                        .database
+                        .acquire()
+                        .await
+                        .expect("read runner connection id"),
+                )
                 .await
-                .expect("read runner connection id"),
-        )
-        .await
-        .expect("active runner connection id");
+                .expect("active runner connection id");
         scene
             .native
             .get_mut()
@@ -149,10 +148,7 @@ impl Tailed {
         let response = self.native.expect(StreamKind::Control, "usage_ack").await;
         assert_eq!((*crate::wire::pointer(&response, "/request_id")), 4);
         assert_eq!((*crate::wire::pointer(&response, "/attempt_id")), self.run);
-        assert_eq!(
-            (*crate::wire::pointer(&response, "/answer/status")),
-            "ok"
-        );
+        assert_eq!((*crate::wire::pointer(&response, "/answer/status")), "ok");
     }
 
     pub(crate) async fn next_frame(&mut self) -> Option<Value> {

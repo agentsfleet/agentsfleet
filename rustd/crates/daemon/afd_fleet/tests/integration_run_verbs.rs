@@ -181,7 +181,7 @@ async fn test_a_message_is_said_while_its_run_is_held() {
     };
     let mut connection = stage.fixtures.database.acquire().await.expect("holder");
     let mut holder = connection.begin().await.expect("holder transaction");
-    sqlx::query("SELECT 1 FROM thread.runs WHERE id = $1 FOR UPDATE")
+    sqlx::query("SELECT 1 FROM exec.attempts WHERE id = $1 FOR UPDATE")
         .bind(&run_id)
         .execute(&mut *holder)
         .await
@@ -312,7 +312,7 @@ async fn test_a_retired_connector_owes_a_message_nowhere_and_is_logged() {
     };
     let turn = stage.admit(Producer::Webhook, "retired", reply).await;
     let (run_id, run) = stage.assign_next(stage.fixtures.enrolled_at()).await;
-    let edited = sqlx::query("UPDATE thread.turns SET reply_provider = 'retired' WHERE id = $1")
+    let edited = sqlx::query("UPDATE exec.inbox SET reply_provider = 'retired' WHERE id = $1")
         .bind(&turn)
         .execute(
             &mut *stage

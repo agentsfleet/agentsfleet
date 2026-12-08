@@ -20,8 +20,8 @@ use crate::support::Fixtures;
 /// The turn's stamped fence and whether an assignment delivered it, its thread's
 /// token, and whether its event is open.
 const DELIVERY: &str = "SELECT a.run_fence, a.run_fence IS NOT NULL, s.fencing_token, \
-    (SELECT count(*) FROM thread.turns e WHERE e.id = a.id AND e.opened_at IS NOT NULL) \
-    FROM thread.turns a LEFT JOIN thread.threads s ON s.fleet_id = a.thread_id \
+    (SELECT count(*) FROM exec.inbox e WHERE e.id = a.id AND e.opened_at IS NOT NULL) \
+    FROM exec.inbox a LEFT JOIN exec.lanes s ON s.id = a.lane_id \
     WHERE a.id = $1";
 
 /// What [`DELIVERY`] answers.
@@ -82,7 +82,7 @@ async fn assignment_opens_event_and_stamps_delivery() {
     assert!(delivered, "the assignment stamped the fence");
     assert_eq!(rows, 1, "the event is open");
     assert_eq!(fence, token, "the turn carries the thread's fence");
-    let status: String = sqlx::query_scalar("SELECT status FROM thread.turns WHERE id = $1")
+    let status: String = sqlx::query_scalar("SELECT status FROM exec.inbox WHERE id = $1")
         .bind(&turn_id)
         .fetch_one(&mut *fixtures.database.acquire().await.expect("observer"))
         .await
@@ -90,8 +90,8 @@ async fn assignment_opens_event_and_stamps_delivery() {
     assert_eq!(status, status::RECEIVED);
     assert_eq!(
         ran.total(),
-        2,
-        "the scan and the assignment: {:?}",
+        1,
+        "single-statement SKIP LOCKED lane claim: {:?}",
         ran.statements()
     );
     drop(runs);
@@ -141,6 +141,9 @@ async fn assignment_on_archived_fleet_takes_nothing() {
         .bind(i64::from(u32::MAX))
         .bind(afd_db::test_util::mint_id())
         .bind(None::<&Uuid7>)
+        .bind(af_core::lane::lane_type::CHAT)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::RUNNING)
         .fetch_optional(&mut *fixtures.database.acquire().await.expect("contender"))
         .await
         .expect("the assignment statement runs");
@@ -185,10 +188,15 @@ async fn assignment_redelivery_reports_repeat_in_one_statement() {
         "a repeat carries no counters"
     );
     assert!(repeat.redelivered);
-    assert_eq!(ran.total(), 2, "no third statement: {:?}", ran.statements());
+    assert_eq!(
+        ran.total(),
+        3,
+        "claim miss, fallback scan, and assignment with no status read after: {:?}",
+        ran.statements()
+    );
 
     // The event finished while its turn was still unsettled.
-    sqlx::query("UPDATE thread.turns SET status = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET status = $2 WHERE id = $1")
         .bind(&turn_id)
         .bind(status::PROCESSED)
         .execute(&mut *fixtures.database.acquire().await.expect("observer"))
@@ -200,7 +208,12 @@ async fn assignment_redelivery_reports_repeat_in_one_statement() {
     let (terminal, ran) = assignment_counted(&owner, &runs, &runner, &fleet).await;
     let terminal = terminal.expect("the finished turn is assigned again");
     assert_eq!(terminal.opened.received.delivery, Delivery::Terminal);
-    assert_eq!(ran.total(), 2, "no third statement: {:?}", ran.statements());
+    assert_eq!(
+        ran.total(),
+        3,
+        "claim miss, fallback scan, and assignment with no status read after: {:?}",
+        ran.statements()
+    );
     drop(runs);
     owner.close().await;
     fixtures.cleanup().await;
@@ -220,10 +233,10 @@ async fn assignment_counters_include_its_own_event() {
     } = seeded::<1>(&fixtures).await;
     // Three finished events; the counting trigger moves the counter to 3.
     sqlx::query(
-        "INSERT INTO thread.turns (thread_id, workspace_id, id, actor, kind, status, \
-         request_json, opened_at, settled_at, created_at, updated_at) \
-         SELECT f.id, f.workspace_id, uuidv7(), 'fixture:steer', 'chat', $2, '{}', now(), now(), \
-         now(), now() \
+        "INSERT INTO exec.messages (lane_id, fleet_id, workspace_id, id, actor, kind, status, \
+         request_json, opened_at, settled_at, created_at) \
+         SELECT f.id, f.id, f.workspace_id, uuidv7(), 'fixture:steer', 'chat', $2, '{}', now(), now(), \
+         now() \
          FROM fleet.fleets f, generate_series(1, 3) WHERE f.id = $1",
     )
     .bind(&fleet)

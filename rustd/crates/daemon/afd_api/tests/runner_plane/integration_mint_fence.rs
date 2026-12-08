@@ -209,26 +209,23 @@ async fn seed_mint_fence_runs(
     let turn_id = mint_id();
     let mut conn = database.acquire().await.expect("conn");
     sqlx::query(
-        "INSERT INTO thread.threads \
-         (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at) \
-         VALUES ($1, $1, $2, 2, now() + interval '120 seconds', now(), now()) \
-         ON CONFLICT (id) DO UPDATE \
-         SET last_runner_id = EXCLUDED.last_runner_id, \
-             fencing_token = EXCLUDED.fencing_token, \
-             run_expires_at = EXCLUDED.run_expires_at",
+        "UPDATE exec.lanes \
+         SET last_runner_id = $2, fencing_token = 2, \
+             run_expires_at = now() + interval '120 seconds', updated_at = now() \
+         WHERE id = $1",
     )
     .bind(fleet)
     .bind(&registered.runner_id)
     .execute(&mut *conn)
     .await
-    .expect("seed thread at fence 2");
+    .expect("seed lane at fence 2");
     for (rid, fence) in [(&run_stale, 1i64), (&run_current, 2i64)] {
         sqlx::query(
-            "INSERT INTO thread.runs \
-             (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+            "INSERT INTO exec.attempts \
+             (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
               posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
               status, created_at, updated_at) \
-             VALUES ($1, $2, $3, $4, $5, $6, now(), 'platform', 'anthropic', 'claude-sonnet-4-6', \
+             VALUES ($1, $3, $2, $3, $4, $5, $6, now(), 'platform', 'anthropic', 'claude-sonnet-4-6', \
                      now(), $7, now() + interval '120 seconds', 'active', now(), now())",
         )
         .bind(rid)

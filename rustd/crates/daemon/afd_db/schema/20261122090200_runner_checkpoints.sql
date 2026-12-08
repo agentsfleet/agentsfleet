@@ -3,7 +3,8 @@
 -- checkpoint_sequence). Allocation receipts live in `thread.replay_receipts`.
 CREATE TABLE runner.checkpoints (
     id UUID PRIMARY KEY,
-    turn_id UUID REFERENCES thread.turns (id) ON DELETE CASCADE,
+    lane_id UUID REFERENCES exec.lanes (id) ON DELETE CASCADE,
+    turn_id UUID,
     durable_task_id UUID,
     -- No standalone FK to `fleet.fleets`: turn rows cascade through `turn_id` and task rows
     -- cascade through `fk_checkpoints_durable_task` (`M265_002` KS6).
@@ -97,14 +98,11 @@ CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_i
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND turn_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id)
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND durable_task_id IS NOT NULL;
+CREATE INDEX idx_checkpoints_lane_id ON runner.checkpoints (lane_id) WHERE lane_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoints TO api_runtime;
-
-ALTER TABLE thread.turns ADD CONSTRAINT fk_turns_head_checkpoint
-    FOREIGN KEY (head_checkpoint_id, id) REFERENCES runner.checkpoints (id, turn_id)
-    ON DELETE SET NULL (head_checkpoint_id) DEFERRABLE INITIALLY DEFERRED;
 
 ALTER TABLE fleet.durable_tasks ADD CONSTRAINT fk_durable_tasks_checkpoint
     FOREIGN KEY (checkpoint_id, id) REFERENCES runner.checkpoints (id, durable_task_id)

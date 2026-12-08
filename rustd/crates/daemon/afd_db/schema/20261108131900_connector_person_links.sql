@@ -40,19 +40,23 @@ RETURNS BOOLEAN LANGUAGE SQL STABLE SET search_path = pg_catalog AS $$
     WITH target AS MATERIALIZED (
         SELECT id, workspace_id, fleet_id, originating_durable_task_item_id, covered_input_sequence
         FROM fleet.durable_tasks WHERE id = $1
+    ), all_turns AS (
+        SELECT id, fleet_id, workspace_id, actor, producer FROM exec.inbox
+        UNION ALL
+        SELECT id, fleet_id, workspace_id, actor, producer FROM exec.messages
     ), senders AS MATERIALIZED (
         -- UNION dedupes repeat senders and the origin, so each person needs one membership check.
         SELECT p.actor AS source_actor FROM target t
         JOIN fleet.durable_task_items origin ON origin.id = t.originating_durable_task_item_id
-        JOIN thread.turns p ON p.id = origin.turn_id
-            AND p.thread_id = t.fleet_id AND p.workspace_id = t.workspace_id
+        JOIN all_turns p ON p.id = origin.turn_id
+            AND p.fleet_id = t.fleet_id AND p.workspace_id = t.workspace_id
         WHERE p.producer = $2
         UNION
         SELECT applied.actor FROM target t
         JOIN fleet.durable_task_inputs n ON n.durable_task_id = t.id AND n.sequence <= t.covered_input_sequence
         JOIN fleet.durable_task_items i ON i.id = n.id
-        JOIN thread.turns applied ON applied.id = i.turn_id
-            AND applied.thread_id = t.fleet_id AND applied.workspace_id = t.workspace_id
+        JOIN all_turns applied ON applied.id = i.turn_id
+            AND applied.fleet_id = t.fleet_id AND applied.workspace_id = t.workspace_id
         WHERE applied.producer = $2
     )
     SELECT EXISTS (

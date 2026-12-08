@@ -132,14 +132,14 @@ fn naming(table: &str) -> Vec<PathBuf> {
 /// No schema slot or statement under `rustd/` names the retired tally table.
 ///
 /// The walk is proved on a known positive first: the report statement names
-/// `thread.runs`, so a walk that reached nothing could not pass.
+/// `exec.attempts`, so a walk that reached nothing could not pass.
 #[test]
 fn no_statement_names_the_retired_tally_table() {
-    let runs = naming("thread.runs");
+    let runs = naming("exec.attempts");
     assert!(
         runs.iter()
             .any(|path| path.ends_with("run/sql/commit_report.sql")),
-        "the walk must reach the report statement, which names thread.runs: {runs:?}"
+        "the walk must reach the report statement, which names exec.attempts: {runs:?}"
     );
     let history = naming("runner.history");
     assert!(
@@ -147,7 +147,7 @@ fn no_statement_names_the_retired_tally_table() {
             .iter()
             .any(|path| path.ends_with("run/sql/commit_report.sql")
                 || path.ends_with("run/sql/run/insert_run_with_turn.sql")),
-        "run issue and report no longer append to runner.history (M265_002 S7): {history:?}"
+        "run issue and report no longer append to runner.history: {history:?}"
     );
 
     let retired = retired_table();

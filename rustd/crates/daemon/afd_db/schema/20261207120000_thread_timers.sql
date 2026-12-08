@@ -6,7 +6,7 @@ CREATE TABLE thread.timers (
     id                  UUID PRIMARY KEY,
     workspace_id        UUID REFERENCES identity.workspaces(id) ON DELETE CASCADE,
     fleet_id            UUID REFERENCES fleet.fleets(id) ON DELETE CASCADE,
-    thread_id           UUID REFERENCES thread.threads(id) ON DELETE CASCADE,
+    thread_id           UUID REFERENCES exec.lanes(id) ON DELETE CASCADE,
     schedule_id         UUID REFERENCES fleet.schedules(id) ON DELETE CASCADE,
     durable_task_id     UUID REFERENCES fleet.durable_tasks(id) ON DELETE CASCADE,
     timer_type          TEXT NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE thread.timers (
     max_iterations      INTEGER,
     fired_count         INTEGER NOT NULL,
     daemon              BOOLEAN NOT NULL,
-    -- No FK: timers outlive pruned or reaped runs, like `thread.turns.input_run_id`.
+    -- No FK: timers outlive pruned or reaped attempts, like `exec.inbox.input_run_id`.
     created_by_run_id   UUID,
     cancelled_at        TIMESTAMPTZ(3),
     fired_at            TIMESTAMPTZ(3),

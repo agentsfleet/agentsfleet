@@ -38,7 +38,11 @@ async fn each_round_wakes_the_beat_and_a_new_connection_brings_its_interval() ->
         tokio::time::sleep_until(started + TEN + FIVE).await;
         peer.reconnect(SEVEN);
         registry.beats().notified().await;
-        assert_eq!(started.elapsed(), TEN + FIVE, "a new connection beats at once");
+        assert_eq!(
+            started.elapsed(),
+            TEN + FIVE,
+            "a new connection beats at once"
+        );
         registry.beats().notified().await;
         assert_eq!(
             started.elapsed(),
@@ -72,7 +76,11 @@ async fn no_round_fires_while_disconnected_and_a_reconnect_rounds_at_once() -> c
         );
         peer.reconnect(TEN);
         registry.beats().notified().await;
-        assert_eq!(started.elapsed(), TEN * 4, "the new connection beats at once");
+        assert_eq!(
+            started.elapsed(),
+            TEN * 4,
+            "the new connection beats at once"
+        );
         stop.cancel();
         Ok::<(), crate::Error>(())
     };
@@ -113,7 +121,11 @@ async fn consecutive_rounds_wake_on_schedule() -> crate::Result<()> {
     let observed = async {
         for round in 1..=3_u32 {
             registry.beats().notified().await;
-            assert_eq!(started.elapsed(), TEN * round, "round {round} beats on time");
+            assert_eq!(
+                started.elapsed(),
+                TEN * round,
+                "round {round} beats on time"
+            );
         }
         stop.cancel();
         Ok::<(), crate::Error>(())

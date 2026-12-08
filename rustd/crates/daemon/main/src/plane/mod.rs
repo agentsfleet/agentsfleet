@@ -329,9 +329,16 @@ fn durable_task_plane(
     use afd_fleet::durable_task::{
         DurableTaskDependencies, DurableTasks, Github, storage::R2CheckpointStore,
     };
-    let storage = storage_config.zip(admin_workspace.clone()).map(|(cfg, admin)| {
-        R2CheckpointStore::new(cfg, admin, runs.turn_checkpoints.keys().clone(), client.clone())
-    });
+    let storage = storage_config
+        .zip(admin_workspace.clone())
+        .map(|(cfg, admin)| {
+            R2CheckpointStore::new(
+                cfg,
+                admin,
+                runs.turn_checkpoints.keys().clone(),
+                client.clone(),
+            )
+        });
     runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
     let tasks = DurableTasks::new(
         runs.runs.clone(),

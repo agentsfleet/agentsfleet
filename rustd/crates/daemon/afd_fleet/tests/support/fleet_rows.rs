@@ -25,9 +25,9 @@ pub(crate) const LAPSE: std::time::Duration = afd_runner::timing::RUN_TTL.satura
 pub(crate) enum Row<'a> {
     /// A `runner.runners` row, by runner id.
     Runner(&'a Uuid7),
-    /// A `thread.runs` row, by run id.
+    /// A `exec.attempts` row, by run id.
     Run(&'a Uuid7),
-    /// A fleet's `thread.threads` row, by fleet id.
+    /// A fleet's `exec.lanes` row, by fleet id.
     Thread(&'a Uuid7),
     /// A warm-parked sandbox row in `runner.parks`, by lane (fleet) id.
     Park(&'a Uuid7),
@@ -64,13 +64,13 @@ impl<'a> Row<'a> {
     const fn locate(self) -> (&'static str, &'static str, &'a Uuid7, Option<Second<'a>>) {
         match self {
             Self::Runner(id) => ("runner.runners", "id = $1", id, None),
-            Self::Run(id) => ("thread.runs", "id = $1", id, None),
-            Self::Thread(id) => ("thread.threads", "id = $1", id, None),
+            Self::Run(id) => ("exec.attempts", "id = $1", id, None),
+            Self::Thread(id) => ("exec.lanes", "id = $1", id, None),
             Self::Park(id) => ("runner.parks", "lane_id = $1", id, None),
-            Self::Turn(id) => ("thread.turns", "id = $1", id, None),
+            Self::Turn(id) => ("exec.inbox", "id = $1", id, None),
             Self::Event(fleet, event) => (
-                "thread.turns",
-                "thread_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+                "exec.inbox",
+                "fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
                 fleet,
                 Some(Second::Id(event)),
             ),
@@ -115,9 +115,35 @@ impl Fixtures {
         T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
     {
         let (table, predicate, first, second) = row.locate();
-        let statement = AssertSqlSafe(format!(
-            "SELECT {expression} FROM {table} WHERE {predicate}"
-        ));
+        let sql = if matches!(row, Row::Turn(_) | Row::Event(_, _)) {
+            let col = expression.strip_suffix("::text").unwrap_or(expression);
+            let msg_expr = if col == "updated_at" {
+                expression.replacen("updated_at", "settled_at", 1)
+            } else {
+                expression.to_owned()
+            };
+            if matches!(
+                col,
+                "answer_text"
+                    | "tool_calls"
+                    | "token_count"
+                    | "wall_ms"
+                    | "failure_reason"
+                    | "failure_detail"
+                    | "settled_at"
+            ) {
+                format!("SELECT {msg_expr} FROM exec.messages WHERE {predicate}")
+            } else {
+                format!(
+                    "SELECT {expression} FROM exec.inbox WHERE {predicate} \
+                     UNION ALL \
+                     SELECT {msg_expr} FROM exec.messages WHERE {predicate}"
+                )
+            }
+        } else {
+            format!("SELECT {expression} FROM {table} WHERE {predicate}")
+        };
+        let statement = AssertSqlSafe(sql);
         let query = sqlx::query_scalar::<_, Option<T>>(statement).bind(first);
         let query = match second {
             Some(Second::Id(id)) => query.bind(id),

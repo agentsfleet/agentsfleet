@@ -134,8 +134,19 @@ fn finished(task: Option<DurableTaskReport>, content: &'static str) -> RunOutput
 pub(super) async fn settle_initial_turn(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query(
-        "UPDATE thread.turns SET status = 'processed', opened_at = now(), settled_at = now(), \
-                updated_at = now() WHERE id = $1",
+        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO exec.messages \
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+            durable_task_activity_sequence, opening_counted, created_at) \
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, 'processed', \
+                producer, producer_key, payload_digest, request_json, reply_provider, \
+                reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                now(), interpreted_at, now(), durable_task_id, durable_task_generation, \
+                durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL), \
+                created_at FROM moved",
     )
     .bind(&scene.turn_id)
     .execute(&mut *conn)
@@ -212,6 +223,20 @@ async fn insert_task_rows(
     .await
     .expect("seed task item");
     sqlx::query(
+        "INSERT INTO exec.lanes \
+         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+          fencing_token, run_expires_at, ready_at, created_at, updated_at) \
+         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(durable_task_id)
+    .bind(&scene.fleet)
+    .bind(&scene.workspace)
+    .bind(&scene.tenant)
+    .execute(&mut *tx)
+    .await
+    .expect("seed durable task lane");
+    sqlx::query(
         "INSERT INTO fleet.durable_tasks \
          (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title, \
           objective, questions, goal_digest, target, status, resource_version, generation, \
@@ -252,10 +277,10 @@ async fn insert_continuation(
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO thread.turns \
-         (id, thread_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
+        "INSERT INTO exec.inbox \
+         (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
           status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
-         VALUES ($1, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', \
+         VALUES ($1, $7, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', \
                  'queued', $6::jsonb, $7, 1, now(), now())",
     )
     .bind(turn_id)

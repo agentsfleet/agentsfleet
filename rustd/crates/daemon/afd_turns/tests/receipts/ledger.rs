@@ -50,7 +50,7 @@ pub(super) async fn admit(turns: &Turns, turn: IncomingTurn<'_>) -> Fallible<Adm
 async fn stamps(lane: &Lane, id: &Uuid7) -> Fallible<Stamps> {
     Ok(sqlx::query_as(
         "SELECT created_at, updated_at, sequence \
-         FROM thread.turns WHERE id = $1",
+         FROM exec.inbox WHERE id = $1",
     )
     .bind(id)
     .fetch_one(&mut *lane.database.acquire().await?)
@@ -68,7 +68,7 @@ async fn an_admitted_event_is_named_by_its_row_id() -> Fallible {
     let first = admit(&turns, steer(&lane, key.as_str(), ReplyTo::None)).await?;
     let retried = admit(&turns, steer(&lane, key.as_str(), ReplyTo::None)).await?;
 
-    let row: Uuid7 = sqlx::query_scalar("SELECT id FROM thread.turns WHERE producer_key = $1")
+    let row: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.inbox WHERE producer_key = $1")
         .bind(key.as_str())
         .fetch_one(&mut *lane.database.acquire().await?)
         .await?;
@@ -136,7 +136,7 @@ async fn two_turns_in_one_instant_order_by_their_sequence() -> Fallible {
         "the sequence keeps insertion order"
     );
     let ordered: Vec<Uuid7> = sqlx::query_scalar(
-        "SELECT id FROM thread.turns WHERE thread_id = $1 AND producer IS NOT NULL \
+        "SELECT id FROM exec.inbox WHERE fleet_id = $1 AND producer IS NOT NULL \
          ORDER BY created_at, sequence",
     )
     .bind(&lane.fleet)

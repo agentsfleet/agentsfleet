@@ -331,7 +331,7 @@ async fn queue(
 ) -> Result<()> {
     let admitted = tasks
         .turns
-        .stage(&mut *connection, prepared)
+        .stage_for_lane(&mut *connection, prepared, durable_task_id)
         .await
         .map_err(|source| crate::error::ErrorKind::DurableTaskControlTurn {
             state: previous,
@@ -340,6 +340,8 @@ async fn queue(
     let bound = sqlx::query(sql::BIND_TURN)
         .bind(durable_task_id)
         .bind(&admitted.stored.id)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
         .execute(&mut *connection)
         .await
         .map_err(query(CONTEXT))?;

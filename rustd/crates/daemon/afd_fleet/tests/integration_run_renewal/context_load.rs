@@ -8,18 +8,19 @@ use super::fixture::Running;
 impl Running {
     /// The fencing token the fixture's run was issued at.
     pub(super) async fn fence(&self) -> u64 {
-        let fence: i64 = sqlx::query_scalar("SELECT fencing_token FROM thread.runs WHERE id = $1")
-            .bind(&self.run)
-            .fetch_one(
-                &mut *self
-                    .fixtures
-                    .database
-                    .acquire()
-                    .await
-                    .expect("a connection"),
-            )
-            .await
-            .expect("the run row");
+        let fence: i64 =
+            sqlx::query_scalar("SELECT fencing_token FROM exec.attempts WHERE id = $1")
+                .bind(&self.run)
+                .fetch_one(
+                    &mut *self
+                        .fixtures
+                        .database
+                        .acquire()
+                        .await
+                        .expect("a connection"),
+                )
+                .await
+                .expect("the run row");
         u64::try_from(fence).expect("a stored fence is positive")
     }
 }

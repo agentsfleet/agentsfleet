@@ -25,12 +25,12 @@ WITH instant AS MATERIALIZED (
     SELECT l.id, l.runner_id, l.active_conn_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
            l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
            GREATEST(l.last_metered_at, LEAST((SELECT checked_at FROM instant), c.lease_expires_at)) AS metered_until
-    FROM thread.runs l
+    FROM exec.attempts l
     JOIN closed_conns c ON c.id = l.active_conn_id
     WHERE l.status = $1
     FOR NO KEY UPDATE OF l SKIP LOCKED
 ), reaped_runs AS (
-    UPDATE thread.runs l
+    UPDATE exec.attempts l
     SET status = $2,
         last_metered_at = d.metered_until,
         settled_at = COALESCE(l.settled_at, (SELECT checked_at FROM instant)),
@@ -72,10 +72,13 @@ WITH instant AS MATERIALIZED (
         updated_at = (SELECT checked_at FROM instant)
     FROM reaped_runs r
     WHERE h.attempt_id = r.id AND h.released_at IS NULL
-), released_threads AS (
-    UPDATE thread.threads s
+), released_lanes AS (
+    UPDATE exec.lanes s
     SET active_conn_id = NULL,
+        active_attempt_id = NULL,
+        status = $7,
         run_expires_at = (SELECT checked_at FROM instant) - interval '1 millisecond',
+        ready_at = (SELECT MIN(i.created_at) FROM exec.inbox i WHERE i.lane_id = s.id),
         updated_at = (SELECT checked_at FROM instant)
     FROM closed_conns c
     WHERE s.active_conn_id = c.id

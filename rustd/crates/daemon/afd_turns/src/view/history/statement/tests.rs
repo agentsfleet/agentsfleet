@@ -11,22 +11,22 @@ use super::*;
 /// spells them. Written out here rather than read from one of the files, so a
 /// file edited on its own disagrees with this and fails.
 const ROW_COLUMNS: &str = "\
-SELECT thread_id AS fleet_id, id AS turn_id, workspace_id,
-       actor, kind AS event_type, status, token_count, wall_ms,
-       failure_reason, failure_detail, resumes_turn_id,
-       created_at, updated_at,
+SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
+       t.actor, t.kind AS event_type, t.status, t.token_count, t.wall_ms,
+       t.failure_reason, t.failure_detail, t.resumes_turn_id,
+       t.created_at, t.updated_at,
        (SELECT SUM(charge.charged_nanos)::bigint
           FROM billing.usage_events charge
-         WHERE charge.turn_id = thread.turns.id
-           AND charge.fleet_id = thread.turns.thread_id) AS cost_nanos,
-       durable_task_id,
+         WHERE charge.turn_id = t.id
+           AND charge.fleet_id = t.fleet_id) AS cost_nanos,
+       t.durable_task_id,
        (SELECT dt.title FROM fleet.durable_tasks dt
-         WHERE dt.id = thread.turns.durable_task_id) AS durable_task_title";
+         WHERE dt.id = t.durable_task_id) AS durable_task_title";
 
 /// The bodies the detail and thread reads append after the row.
 const BODY_COLUMNS: &str = ",
-       request_json::text AS request_json, answer_text AS response_text, tool_calls::text AS tool_calls, durable_task_activity
-FROM thread.turns";
+       t.request_json::text AS request_json, t.answer_text AS response_text, t.tool_calls::text AS tool_calls, t.durable_task_activity
+FROM (";
 
 /// The texts outside the listing grid.
 const THREADS: [&str; 6] = [

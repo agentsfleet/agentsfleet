@@ -6,9 +6,9 @@ use af_wire::usage::{LineKind, UsageLine};
 use afd_billing::biller::{Account, Attribution, Settlement, WorkKey};
 use afd_billing::price::RatedLine;
 use afd_billing::{Nanos, Posture, TrancheBiller, TrancheConfig};
+use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WalletSeed, mint_id};
-use afd_db::Db;
 use jiff::Timestamp;
 
 pub(crate) const FLEET_NAME: &str = "tranche-test-fleet";

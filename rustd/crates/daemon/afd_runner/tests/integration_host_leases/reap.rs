@@ -71,7 +71,7 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
     assert!(reconnected.superseded_connections.is_empty());
 
     let active_after_reconnect: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.runs WHERE id = ANY($1) AND status = $2 AND active_conn_id = $3",
+        "SELECT count(*) FROM exec.attempts WHERE id = ANY($1) AND status = $2 AND active_conn_id = $3",
     )
     .bind(&attempt_ids)
     .bind(afd_state::sql::RUN_STATUS_ACTIVE)
@@ -117,9 +117,9 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
 
     let (expired_billed, released_threads): (i64, i64) = sqlx::query_as(
         "SELECT \
-           (SELECT count(*) FROM thread.runs \
+           (SELECT count(*) FROM exec.attempts \
              WHERE id = ANY($1) AND status = $2 AND settled_at IS NOT NULL AND billed_at IS NOT NULL), \
-           (SELECT count(*) FROM thread.threads \
+           (SELECT count(*) FROM exec.lanes \
              WHERE id = ANY($3) AND active_conn_id IS NULL AND run_expires_at < clock_timestamp())",
     )
     .bind(&attempt_ids)
@@ -128,8 +128,14 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
     .fetch_one(&mut *fixture.db.acquire().await.expect("pooled conn"))
     .await
     .expect("verify expired attempts and released threads");
-    assert_eq!(expired_billed, 8, "all 8 attempts must expire with billed_at stamped");
-    assert_eq!(released_threads, 8, "all 8 threads must release for immediate reassignment");
+    assert_eq!(
+        expired_billed, 8,
+        "all 8 attempts must expire with billed_at stamped"
+    );
+    assert_eq!(
+        released_threads, 8,
+        "all 8 threads must release for immediate reassignment"
+    );
 
     let closed_at: Option<Timestamp> = sqlx::query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
         "SELECT closed_at FROM runner.connections WHERE id = $1",
@@ -139,7 +145,10 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
     .await
     .expect("read connection closed_at")
     .map(jiff_sqlx::Timestamp::to_jiff);
-    assert!(closed_at.is_some(), "expired connection row must be stamped closed_at");
+    assert!(
+        closed_at.is_some(),
+        "expired connection row must be stamped closed_at"
+    );
 
     let after_reaps = metrics.sum(
         "agentsfleet_connection_reaps_total",
@@ -153,7 +162,13 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
     // Clean restart (empty connection_id) opens a new connection and supersedes active attempts.
     let Decision::Allowed(fresh_prep) = fixture
         .runners
-        .prepare_connection(&fixture.runner_id, fixture.digest.clone(), None, None, clock::now())
+        .prepare_connection(
+            &fixture.runner_id,
+            fixture.digest.clone(),
+            None,
+            None,
+            clock::now(),
+        )
         .await
         .expect("prepare fresh restart")
     else {
@@ -173,7 +188,13 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
         .await;
     let Decision::Allowed(restart_prep) = fixture
         .runners
-        .prepare_connection(&fixture.runner_id, fixture.digest.clone(), None, None, clock::now())
+        .prepare_connection(
+            &fixture.runner_id,
+            fixture.digest.clone(),
+            None,
+            None,
+            clock::now(),
+        )
         .await
         .expect("prepare second clean restart")
     else {
@@ -197,7 +218,10 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
         .await
         .expect("reap superseded connection");
     assert_eq!(superseded_summary.connections_reaped, 1);
-    assert_eq!(superseded_summary.attempts_reaped, superseded_attempts.len());
+    assert_eq!(
+        superseded_summary.attempts_reaped,
+        superseded_attempts.len()
+    );
 
     fixture.cleanup().await;
 }

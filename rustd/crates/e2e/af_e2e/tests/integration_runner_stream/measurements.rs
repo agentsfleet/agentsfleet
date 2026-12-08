@@ -105,10 +105,7 @@ async fn renew(native: &mut Native, held: &Held, request_id: u64) {
     let response = native.expect(StreamKind::Control, "usage_ack").await;
     assert_eq!(response.get("request_id"), Some(&json!(request_id)));
     assert_eq!(response.get("attempt_id"), Some(&json!(held.id)));
-    assert_eq!(
-        response.pointer("/answer/status"),
-        Some(&json!("ok"))
-    );
+    assert_eq!(response.pointer("/answer/status"), Some(&json!("ok")));
 }
 
 async fn report(fixture: &Fixture, native: &mut Native, held: &Held) -> Result<()> {
@@ -129,7 +126,7 @@ async fn report(fixture: &Fixture, native: &mut Native, held: &Held) -> Result<(
         Some(&json!({"status":"ok","response":{"ok":true}}))
     );
     let settled: bool = sqlx::query_scalar(
-        "SELECT settled_at IS NOT NULL FROM thread.turns WHERE id=$1 AND thread_id=$2",
+        "SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id=$1 AND fleet_id=$2)",
     )
     .bind(&fixture.scene.turn_id)
     .bind(&fixture.scene.fleet)
@@ -215,8 +212,8 @@ async fn attempted(fixture: &Fixture, before: i64) -> Result<()> {
 async fn census(fixture: &Fixture) -> Result<(i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT \
-        (SELECT count(*) FROM thread.runs WHERE runner_id=$1), \
-        (SELECT count(*) FROM thread.turns WHERE id=$2 AND thread_id=$3 AND settled_at IS NULL)",
+        (SELECT count(*) FROM exec.attempts WHERE runner_id=$1), \
+        (SELECT count(*) FROM exec.inbox WHERE id=$2 AND fleet_id=$3)",
     )
     .bind(&fixture.scene.runner_id)
     .bind(&fixture.scene.turn_id)
@@ -227,11 +224,8 @@ async fn census(fixture: &Fixture) -> Result<(i64, i64)> {
 
 async fn wake(fixture: &Fixture) -> Result<()> {
     let bus = fixture.scene.booted.bus.clone();
-    bus.publish(
-        &Subject::ThreadWake(fixture.scene.fleet.clone()),
-        fixture.scene.fleet.as_str(),
-    )
-    .await?;
+    bus.publish(&Subject::LaneReady, fixture.scene.fleet.as_str())
+        .await?;
     bus.shutdown().await?;
     Ok(())
 }

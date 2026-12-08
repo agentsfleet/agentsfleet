@@ -22,8 +22,8 @@ SELECT l.tenant_id, l.fleet_id,
               )
             END > clock_timestamp()) AS lease_live,
        (SELECT rev.number FROM model.revision rev WHERE rev.id = 1) AS catalogue_version
-FROM thread.runs l
+FROM exec.attempts l
 JOIN runner.runners r ON r.id = l.runner_id
-LEFT JOIN thread.threads s ON s.id = COALESCE(l.durable_task_id, l.fleet_id)
+LEFT JOIN exec.lanes s ON s.id = l.lane_id
 LEFT JOIN runner.connections c ON c.id = l.active_conn_id
 WHERE l.id = $1 AND l.runner_id = $2

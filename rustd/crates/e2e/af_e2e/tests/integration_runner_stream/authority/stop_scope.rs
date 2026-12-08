@@ -40,7 +40,7 @@ async fn stopping_a_queued_turn_cancels_it_without_a_run() -> TestResult {
             "a cancelled turn was assigned"
         );
     }
-    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE turn_id=$1")
+    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
         .bind(&turn)
         .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
         .await?;
@@ -148,7 +148,7 @@ async fn a_member_of_another_workspace_cannot_stop_a_turn() -> TestResult {
     );
     let (status, marked): (String, bool) = sqlx::query_as(
         "SELECT t.status, r.cancel_requested_at IS NOT NULL \
-         FROM thread.turns t JOIN thread.runs r ON r.turn_id = t.id WHERE t.id=$1",
+         FROM exec.inbox t JOIN exec.attempts r ON r.turn_id = t.id WHERE t.id=$1",
     )
     .bind(&held.event)
     .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
@@ -169,12 +169,14 @@ async fn a_member_of_another_workspace_cannot_stop_a_turn() -> TestResult {
 
 /// The turn's stored answer and status.
 async fn answer(fixture: &Fixture, turn: &Uuid7) -> TestResult<(String, Option<String>)> {
-    Ok(
-        sqlx::query_as("SELECT status, answer_text FROM thread.turns WHERE id=$1")
-            .bind(turn)
-            .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
-            .await?,
+    Ok(sqlx::query_as(
+        "SELECT status, NULL::text AS answer_text FROM exec.inbox WHERE id=$1 \
+         UNION ALL \
+         SELECT status, answer_text FROM exec.messages WHERE id=$1",
     )
+    .bind(turn)
+    .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+    .await?)
 }
 
 /// A person of another tenant, holding a real API key for their own workspace.

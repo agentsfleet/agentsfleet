@@ -229,9 +229,11 @@ impl Default for BillingTuning {
     fn default() -> Self {
         Self {
             price_book_cache_count: afd_fleet::run::RunLimits::default().price_book_cache_count,
-            tranche_high_threshold_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_HIGH_THRESHOLD_NANOS,
+            tranche_high_threshold_nanodollars:
+                afd_billing::tranche::DEFAULT_TRANCHE_HIGH_THRESHOLD_NANOS,
             tranche_high_size_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_HIGH_SIZE_NANOS,
-            tranche_mid_threshold_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_MID_THRESHOLD_NANOS,
+            tranche_mid_threshold_nanodollars:
+                afd_billing::tranche::DEFAULT_TRANCHE_MID_THRESHOLD_NANOS,
             tranche_mid_size_nanodollars: afd_billing::tranche::DEFAULT_TRANCHE_MID_SIZE_NANOS,
             credit_hold_size_nanodollars: afd_billing::tranche::DEFAULT_CREDIT_HOLD_SIZE_NANOS,
             tranche_ttl_seconds: afd_billing::tranche::DEFAULT_TRANCHE_TTL_SECONDS,

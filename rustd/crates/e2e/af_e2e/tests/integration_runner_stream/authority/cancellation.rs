@@ -104,7 +104,7 @@ async fn lost_archive(fixture: &Fixture) -> TestResult {
 
 async fn assert_marked(fixture: &Fixture, held: &signals::Held) -> TestResult {
     let marked: bool =
-        sqlx::query_scalar("SELECT cancel_requested_at IS NOT NULL FROM thread.runs WHERE id=$1")
+        sqlx::query_scalar("SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id=$1")
             .bind(Uuid7::parse(&held.run)?)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?;
@@ -122,11 +122,10 @@ fn assert_mixed(
     cancelled: &signals::Held,
 ) -> TestResult {
     assert_eq!(wire::pointer(lease_ack, "/answer/status"), "ok");
-    let expires: jiff::Timestamp =
-        wire::pointer(lease_ack, "/answer/response/lease_expires_at")
-            .as_str()
-            .ok_or("host lease deadline missing")?
-            .parse()?;
+    let expires: jiff::Timestamp = wire::pointer(lease_ack, "/answer/response/lease_expires_at")
+        .as_str()
+        .ok_or("host lease deadline missing")?
+        .parse()?;
     assert!(
         expires > clock::now(),
         "the host lease deadline advances for live work"

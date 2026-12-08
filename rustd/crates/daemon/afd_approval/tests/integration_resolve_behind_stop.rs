@@ -124,7 +124,7 @@ async fn a_gate_resolution_that_waited_on_the_thread_wins_after_it() {
             .await
             .expect("the holder takes the fleet and its thread");
         if writes {
-            sqlx::query("UPDATE thread.threads SET updated_at = now() WHERE id = $1")
+            sqlx::query("UPDATE exec.lanes SET updated_at = now() WHERE id = $1")
                 .bind(&lane.fleet)
                 .execute(&mut *holding)
                 .await

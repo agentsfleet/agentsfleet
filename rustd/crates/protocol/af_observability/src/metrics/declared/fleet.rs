@@ -18,10 +18,7 @@ pub const SIGNUP_REPLAYED_TOTAL: Declared<CounterKind> =
 pub const SIGNUP_FAILED_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_signup_failed_total");
 
-/// The denominator for the candidates count below.
-pub const RUN_POLLS_TOTAL: Declared<CounterKind> = Declared::new("agentsfleet_run_polls_total");
-
-/// Rate ÷ polls = fan-out per poll.
+/// Candidates examined per assignment pass.
 pub const RUN_POLL_CANDIDATES_SCANNED_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_run_poll_candidates_scanned_total");
 

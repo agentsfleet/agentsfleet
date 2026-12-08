@@ -4,7 +4,7 @@
 UPDATE runner.runners r SET status = $3, updated_at = now()
 WHERE r.id = $1 AND r.status = $2
   AND NOT EXISTS (
-    SELECT 1 FROM thread.runs l
+    SELECT 1 FROM exec.attempts l
     WHERE l.runner_id = r.id AND l.status = $4 AND l.run_expires_at > clock_timestamp()
   )
 RETURNING r.id

@@ -81,7 +81,7 @@ async fn assert_sealed(case: &Case, root: &TurnPrivateRoot, descriptor: &TurnRes
     let mut connection = case.fixtures.database.acquire().await?;
     let (head, ready, sealed): (Uuid7, bool, Vec<u8>) = sqlx::query_as(
         "SELECT h.head_checkpoint_id,p.ready_at IS NOT NULL,p.root_sealed
-        FROM thread.turns h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.id=$1",
+        FROM runner.checkpoint_heads h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.turn_id=$1",
     )
     .bind(&case.acquired.turn_id)
     .fetch_one(&mut *connection)

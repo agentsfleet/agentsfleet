@@ -55,15 +55,15 @@ fn timed_out_on_a_lock(error: &afd_turns::Error) -> bool {
     false
 }
 
-/// A send behind a fleet row held past `LOCK_TIMEOUT` fails alone, retryable,
+/// A send behind a lane row held past `LOCK_TIMEOUT` fails alone, retryable,
 /// and records nothing.
 #[tokio::test]
-async fn a_send_behind_a_held_fleet_row_times_out() -> Fallible {
+async fn a_send_behind_a_held_lane_row_times_out() -> Fallible {
     let lane = Lane::seed().await?;
     let turns = over_lane(&lane).await?;
     let mut connection = lane.database.acquire().await?;
     let mut holder = connection.begin().await?;
-    sqlx::query("SELECT 1 FROM fleet.fleets WHERE id = $1 FOR UPDATE")
+    sqlx::query("SELECT 1 FROM exec.lanes WHERE id = $1 FOR UPDATE")
         .bind(&lane.fleet)
         .execute(&mut *holder)
         .await?;
@@ -83,7 +83,7 @@ async fn a_send_behind_a_held_fleet_row_times_out() -> Fallible {
     holder.rollback().await?;
     drop(connection);
     let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE producer IS NOT NULL AND thread_id = $1",
+        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)

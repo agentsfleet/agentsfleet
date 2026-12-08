@@ -18,12 +18,35 @@ const SKIPPED: &str = "terminal_write_skipped_nonreceived";
 /// The answer an earlier report left on the event.
 const EARLIER: &str = "answered by the first report";
 
-/// Closes `turn` as an earlier report's commit would have left it.
+/// Marks `turn` non-received in `exec.inbox` before a folded close runs.
+async fn mark_inbox_closed(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
+    let mut connection = held.fixtures.database.acquire().await?;
+    let closed = sqlx::query("UPDATE exec.inbox SET status = $2, opened_at = now() WHERE id = $1")
+        .bind(turn)
+        .bind(PROCESSED)
+        .execute(&mut *connection)
+        .await?;
+    assert_eq!(closed.rows_affected(), 1);
+    Ok(())
+}
+
+/// Closes and archives `turn` into `exec.messages` as an earlier report's commit would have left it.
 async fn answer_earlier(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
     let closed = sqlx::query(
-        "UPDATE thread.turns SET status = $2, answer_text = $3, opened_at = now() \
-         WHERE id = $1",
+        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO exec.messages \
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+            answer_text, resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, \
+            interpreted_at, settled_at, durable_task_id, durable_task_generation, \
+            durable_task_activity, durable_task_activity_sequence, opening_counted, created_at) \
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, $2, \
+                producer, producer_key, payload_digest, request_json, reply_provider, \
+                reply_address, $3, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                now(), interpreted_at, now(), durable_task_id, durable_task_generation, \
+                durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL), \
+                created_at FROM moved",
     )
     .bind(turn)
     .bind(PROCESSED)
@@ -34,15 +57,17 @@ async fn answer_earlier(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     Ok(())
 }
 
-/// `turn`'s status and answer.
+/// `turn`'s status and answer across hot inbox and settled messages.
 async fn result_of(held: &Held, turn: &af_core::id::Uuid7) -> Checked<(String, Option<String>)> {
     let mut connection = held.fixtures.database.acquire().await?;
-    Ok(
-        sqlx::query_as("SELECT status, answer_text FROM thread.turns WHERE id = $1")
-            .bind(turn)
-            .fetch_one(&mut *connection)
-            .await?,
+    Ok(sqlx::query_as(
+        "SELECT status, NULL::text AS answer_text FROM exec.inbox WHERE id = $1 \
+         UNION ALL \
+         SELECT status, answer_text FROM exec.messages WHERE id = $1",
     )
+    .bind(turn)
+    .fetch_one(&mut *connection)
+    .await?)
 }
 
 // Value: protects=a redelivered report never overwrites a folded message's
@@ -55,11 +80,13 @@ async fn a_folded_message_already_answered_keeps_its_result() -> Checked {
     let held = held().await;
     let workspace = workspace_of(&held).await?;
     let read = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
-    assert_eq!(assign_as_holder(&held, 0).await?.len(), 1);
-    answer_earlier(&held, &read.id).await?;
+    let archived = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
+    assert_eq!(assign_as_holder(&held, 0).await?.len(), 2);
+    mark_inbox_closed(&held, &read.id).await?;
+    answer_earlier(&held, &archived.id).await?;
 
     let captured = Capture::install();
-    let folds = report_read_through(&held, read.sequence, Verdict::Succeeded).await?;
+    let folds = report_read_through(&held, archived.sequence, Verdict::Succeeded).await?;
     let skipped = captured.only(SKIPPED);
     drop(captured);
 
@@ -69,8 +96,13 @@ async fn a_folded_message_already_answered_keeps_its_result() -> Checked {
     assert_eq!(skipped.field("fleet_id"), Some(held.fleet.as_str()));
     assert_eq!(
         result_of(&held, &read.id).await?,
+        (PROCESSED.to_owned(), None),
+        "non-received inbox row was skipped without archiving"
+    );
+    assert_eq!(
+        result_of(&held, &archived.id).await?,
         (PROCESSED.to_owned(), Some(EARLIER.to_owned())),
-        "the first answer stands"
+        "the archived answer stands"
     );
     held.fixtures.cleanup().await;
     Ok(())

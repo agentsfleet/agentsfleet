@@ -44,7 +44,7 @@ pub(crate) const SEEDED: [(&str, i64); 4] = [
     ("memory.entries", 1),
     ("fleet.approval_gates", 2),
     ("connector.integration_grants", 1),
-    ("thread.threads", 1),
+    ("exec.lanes", 1),
 ];
 
 /// Writes one usage line against a fleet, capturing the name the way the
@@ -165,14 +165,13 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
     .expect("seeding an integration grant");
 
     sqlx::query(
-        "INSERT INTO thread.threads (id, fleet_id, fencing_token, run_expires_at, created_at, updated_at)
-         VALUES ($1, $1, 0, now(), now(), now())
-         ON CONFLICT (id) DO UPDATE SET fencing_token = 0, run_expires_at = now(), updated_at = now()",
+        "UPDATE exec.lanes SET fencing_token = 0, run_expires_at = now(), updated_at = now()
+         WHERE id = $1",
     )
     .bind(fleet)
     .execute(&mut *connection)
     .await
-    .expect("seeding a thread");
+    .expect("seeding a lane");
     drop(connection);
     owner.close().await;
 }

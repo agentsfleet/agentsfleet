@@ -1,3 +1,10 @@
-SELECT id FROM thread.turns
-WHERE id = $1 AND thread_id = $2 AND workspace_id = $3 AND interpreted_at IS NOT NULL
-FOR UPDATE
+WITH locked_inbox AS MATERIALIZED (
+    SELECT id FROM exec.inbox
+    WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3 AND interpreted_at IS NOT NULL
+    FOR UPDATE
+)
+SELECT id FROM locked_inbox
+UNION ALL
+SELECT id FROM exec.messages
+WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3 AND interpreted_at IS NOT NULL
+  AND NOT EXISTS (SELECT 1 FROM locked_inbox)

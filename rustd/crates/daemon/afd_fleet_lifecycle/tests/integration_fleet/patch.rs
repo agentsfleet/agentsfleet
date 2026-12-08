@@ -29,7 +29,7 @@ async fn created(f: &Fixture) -> afd_fleet_lifecycle::types::SavedFleet {
 
 /// How many model-change receipts `fleet` holds.
 async fn model_changes(f: &Fixture, fleet: &Uuid7) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM thread.turns WHERE thread_id = $1 AND kind = $2")
+    sqlx::query_scalar("SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND kind = $2")
         .bind(fleet)
         .bind(MODEL_CHANGED)
         .fetch_one(&mut *f.connection().await)

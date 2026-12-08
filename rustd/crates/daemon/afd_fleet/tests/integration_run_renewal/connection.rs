@@ -35,7 +35,10 @@ async fn a_connection_renews_its_run_until_another_connection_replaces_it() {
     let accepted = first
         .record_usage_report(&running.runner, &running.run, fence, &[], clock::now())
         .await;
-    assert!(accepted.is_ok(), "the owning connection succeeds: {accepted:?}");
+    assert!(
+        accepted.is_ok(),
+        "the owning connection succeeds: {accepted:?}"
+    );
 
     let _second = running.connect().await;
     let refused = first

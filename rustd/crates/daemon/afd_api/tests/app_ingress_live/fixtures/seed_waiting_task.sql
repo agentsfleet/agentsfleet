@@ -1,3 +1,12 @@
+WITH task_lane AS (
+    INSERT INTO exec.lanes
+      (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status,
+       fencing_token, run_expires_at, created_at, updated_at)
+    SELECT $1, f.workspace_id, f.id, f.tenant_id, f.id, 'task', 'idle',
+           0, '-infinity'::timestamptz, now(), now()
+    FROM fleet.fleets f WHERE f.id = $2
+    ON CONFLICT (id) DO NOTHING
+)
 INSERT INTO fleet.durable_tasks
   (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id,
    title, objective, questions, goal_digest, target, status, resource_version,

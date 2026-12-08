@@ -16,7 +16,7 @@ WITH locked AS MATERIALIZED (
            t.id AS task_id, t.fleet_id, t.workspace_id, t.title, t.reply_provider, t.reply_address,
            t.used_model_nanos, t.max_model_nanos,
            t.used_running_nanos, t.max_running_nanos, t.terminal_at, t.expires_at
-    FROM thread.runs l
+    FROM exec.attempts l
     JOIN fleet.durable_tasks t
       ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
     LEFT JOIN runner.connections c ON c.id = l.active_conn_id
@@ -30,7 +30,7 @@ WITH locked AS MATERIALIZED (
     FROM locked k
     WHERE k.durable_task_started_at IS NOT NULL
 ), cursor AS (
-    UPDATE thread.runs l SET durable_task_runtime_accounted_at = m.until, updated_at = now()
+    UPDATE exec.attempts l SET durable_task_runtime_accounted_at = m.until, updated_at = now()
     FROM measured m
     WHERE l.id = m.run_id AND m.until > l.durable_task_runtime_accounted_at
     RETURNING l.id

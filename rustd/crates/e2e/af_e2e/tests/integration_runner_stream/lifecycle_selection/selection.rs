@@ -65,11 +65,7 @@ async fn hold_healthy_http2(
     clippy::panic,
     reason = "a terminal refusal must fail this recovery test"
 )]
-async fn reconnect_heartbeat(
-    scene: &crate::e2e::Scenario,
-    runner: &Session,
-    relay: &Relay,
-) {
+async fn reconnect_heartbeat(scene: &crate::e2e::Scenario, runner: &Session, relay: &Relay) {
     tokio::time::timeout(RECOVERY_SLACK + STREAM_RECOVERY_BUDGET, async {
         loop {
             match heartbeat(runner).await {

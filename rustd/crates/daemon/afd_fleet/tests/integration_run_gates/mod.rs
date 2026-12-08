@@ -211,8 +211,9 @@ async fn terminal_of(
         .await
         .expect("a pooled connection");
     let row = sqlx::query(
-        "SELECT status, COALESCE(failure_reason, '') \
-           FROM thread.turns WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+        "SELECT status, ''::text FROM exec.inbox WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
+         UNION ALL \
+         SELECT status, COALESCE(failure_reason, '') FROM exec.messages WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
     )
     .bind(fleet)
     .bind(event)

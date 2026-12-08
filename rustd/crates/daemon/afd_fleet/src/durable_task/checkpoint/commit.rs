@@ -221,7 +221,7 @@ async fn accept(
         .iter()
         .map(|id| durable_task_guard::id(id, "uploaded"))
         .collect::<Result<Vec<_>>>()?;
-    super::lock_storage(connection, &plan.workspace_id).await?;
+    super::lock_lane_storage(connection, &plan.workspace_id, &plan.lock_scope_key()).await?;
     let live: bool = sqlx::query_scalar(include_str!("sql/pin_live_now.sql"))
         .bind(&pin.id)
         .fetch_one(&mut *connection)

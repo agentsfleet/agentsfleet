@@ -3,12 +3,8 @@ use super::Verb;
 use crate::test_support::{Answer, RUN_ID, drain, json, plane};
 use af_core::id::Uuid7;
 use af_wire::{
-    activity::ActivityRequest,
-    credentials::MintCredentialRequest,
-    memory::MemoryPushRequest,
-    protocol::UsageAckResponse,
-    runner::HeartbeatRequest,
-    usage::RequestLines,
+    activity::ActivityRequest, credentials::MintCredentialRequest, memory::MemoryPushRequest,
+    protocol::UsageAckResponse, runner::HeartbeatRequest, usage::RequestLines,
 };
 use bytes::Bytes;
 
@@ -109,7 +105,12 @@ async fn a_reply_decodes_borrowing_or_refuses_as_malformed() {
     });
 
     let good = plane
-        .usage_report(&Uuid7::parse(RUN_ID).unwrap(), 1, 1, RequestLines::default())
+        .usage_report(
+            &Uuid7::parse(RUN_ID).unwrap(),
+            1,
+            1,
+            RequestLines::default(),
+        )
         .await
         .unwrap();
     let bad = plane.load(&Uuid7::parse(RUN_ID).unwrap()).await.unwrap();

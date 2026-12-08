@@ -11,9 +11,7 @@ use crate::{
 use af_core::id::Uuid7;
 use af_stream::OwnedFrame;
 use af_wire::{
-    activity::ActivityRequest,
-    protocol::UsageAckResponse,
-    runner::HeartbeatRequest,
+    activity::ActivityRequest, protocol::UsageAckResponse, runner::HeartbeatRequest,
     usage::RequestLines,
 };
 use parking_lot::Mutex;

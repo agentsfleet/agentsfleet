@@ -98,7 +98,7 @@ pub(super) async fn no_work(lane: &CronLane) {
     let mut connection = lane.connection().await;
     let counts: (i64, i64) = sqlx::query_as(
         "SELECT \
-        (SELECT count(*) FROM thread.turns WHERE thread_id=$1 AND settled_at IS NULL), \
+        (SELECT count(*) FROM exec.inbox WHERE fleet_id=$1), \
         (SELECT count(*) FROM fleet.durable_tasks WHERE fleet_id=$1)",
     )
     .bind(&lane.fleet)

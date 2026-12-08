@@ -21,6 +21,7 @@ use crate::wire::{
 /// read from the event, not copied onto the run.
 const RUN_SHAPE: &[&str] = &[
     "id",
+    "lane_id",
     "runner_id",
     "active_conn_id",
     "fleet_id",
@@ -147,7 +148,7 @@ async fn complete_cycle(http: &reqwest::Client, scene: &Scenario) -> String {
 
 async fn assert_rows(scene: &Scenario, run_id: &str) {
     let run = Uuid7::parse(run_id).expect("the daemon answers a canonical run id");
-    assert_shape(scene, "thread.runs", "id = $1", &run, RUN_SHAPE).await;
+    assert_shape(scene, "exec.attempts", "id = $1", &run, RUN_SHAPE).await;
     assert_shape(
         scene,
         "runner.history",
@@ -195,8 +196,8 @@ async fn assert_values(scene: &Scenario, run_id: &str) {
 
 async fn assert_settled_in_the_ledger(scene: &Scenario) {
     let settled: bool = sqlx::query_scalar(
-        "SELECT run_fence IS NOT NULL AND opened_at IS NOT NULL AND settled_at IS NOT NULL \
-         FROM thread.turns WHERE id = $1 AND thread_id = $2",
+        "SELECT EXISTS (SELECT 1 FROM exec.messages \
+          WHERE id = $1 AND fleet_id = $2 AND run_fence IS NOT NULL AND opened_at IS NOT NULL)",
     )
     .bind(&scene.turn_id)
     .bind(&scene.fleet)

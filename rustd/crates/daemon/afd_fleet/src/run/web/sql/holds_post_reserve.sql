@@ -8,8 +8,8 @@ WITH instant AS MATERIALIZED (
 )
 SELECT EXISTS (
     SELECT 1
-    FROM thread.runs l
-    JOIN thread.threads t ON t.id = $4
+    FROM exec.attempts l
+    JOIN exec.lanes t ON t.id = $4
     LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
     LEFT JOIN runner.connections tc ON tc.id = t.active_conn_id
     CROSS JOIN instant i

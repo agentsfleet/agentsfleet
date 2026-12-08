@@ -33,7 +33,8 @@ impl Lane {
     /// How many events this lane's fleet holds.
     pub(crate) async fn event_count(&self) -> i64 {
         sqlx::query_scalar(
-            "SELECT count(*) FROM thread.turns WHERE thread_id = $1 AND opened_at IS NOT NULL",
+            "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND opened_at IS NOT NULL) \
+                  + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND opened_at IS NOT NULL)",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *self.connection().await)
@@ -54,10 +55,28 @@ impl Lane {
             "response_text" => "answer_text",
             other => other,
         };
-        let statement = sqlx::AssertSqlSafe(format!(
-            "SELECT {column}::text FROM thread.turns \
-             WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL"
-        ));
+        let statement = if matches!(
+            column,
+            "answer_text"
+                | "wall_ms"
+                | "token_count"
+                | "failure_reason"
+                | "failure_detail"
+                | "settled_at"
+        ) {
+            sqlx::AssertSqlSafe(format!(
+                "SELECT {column}::text FROM exec.messages \
+                 WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
+            ))
+        } else {
+            sqlx::AssertSqlSafe(format!(
+                "SELECT {column}::text FROM exec.inbox \
+                 WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
+                 UNION ALL \
+                 SELECT {column}::text FROM exec.messages \
+                 WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
+            ))
+        };
         sqlx::query_scalar::<_, Option<String>>(statement)
             .bind(&self.fleet)
             .bind(&event)
@@ -70,7 +89,8 @@ impl Lane {
     /// How many turns `producer` keyed on `action`.
     pub(crate) async fn continuations(&self, producer: afd_turns::Producer, action: &Uuid7) -> i64 {
         sqlx::query_scalar::<_, i64>(
-            "SELECT count(*) FROM thread.turns WHERE producer = $1 AND producer_key = $2",
+            "SELECT (SELECT count(*) FROM exec.inbox WHERE producer = $1 AND producer_key = $2) \
+                  + (SELECT count(*) FROM exec.messages WHERE producer = $1 AND producer_key = $2)",
         )
         .bind(producer.as_str())
         .bind(action.as_str())
@@ -84,8 +104,8 @@ impl Lane {
     pub(crate) async fn continuation_is_unsettled(&self, action: &Uuid7) -> bool {
         let mut connection = self.connection().await;
         sqlx::query_scalar::<_, bool>(
-            "SELECT settled_at IS NULL FROM thread.turns \
-             WHERE producer = $1 AND producer_key = $2",
+            "SELECT EXISTS (SELECT 1 FROM exec.inbox \
+             WHERE producer = $1 AND producer_key = $2)",
         )
         .bind(afd_turns::Producer::QuestionAnswer.as_str())
         // The turn key is TEXT: the gate's action id, spelled out.

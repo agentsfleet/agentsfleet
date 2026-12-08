@@ -91,7 +91,13 @@ impl TrancheBiller {
         )
     }
 
-    fn try_consume_local(&self, tenant: &Uuid7, spend: i64, need_after: i64, now: Timestamp) -> bool {
+    fn try_consume_local(
+        &self,
+        tenant: &Uuid7,
+        spend: i64,
+        need_after: i64,
+        now: Timestamp,
+    ) -> bool {
         let mut map = self.tranches.lock();
         let Some(local) = map.get_mut(tenant) else {
             return false;

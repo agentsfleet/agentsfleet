@@ -127,7 +127,10 @@ impl RunService {
     /// run-less ending shares, and answers whether it did.
     async fn let_go(&self, held: &Held) -> bool {
         if held.hold_reserved {
-            let _ = self.biller.mark_attempt_settled(&held.attempt_id, false).await;
+            let _ = self
+                .biller
+                .mark_attempt_settled(&held.attempt_id, false)
+                .await;
         }
         self.runs.let_go(held.thread_row_id(), held.fence).await
     }

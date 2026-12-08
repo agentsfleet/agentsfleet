@@ -43,6 +43,30 @@ impl Turns {
         connection: &mut PgConnection,
         prepared: PreparedTurn<'_>,
     ) -> Result<Admitted> {
+        self.stage_on(connection, prepared, None).await
+    }
+
+    /// Records the prepared turn directly onto `lane_id` on the caller's
+    /// transaction without touching the fleet's chat lane.
+    ///
+    /// # Errors
+    /// Preserves a failed statement, a fleet outside the caller's workspace,
+    /// or the deployment ceiling's refusal.
+    pub async fn stage_for_lane(
+        &self,
+        connection: &mut PgConnection,
+        prepared: PreparedTurn<'_>,
+        lane_id: &Uuid7,
+    ) -> Result<Admitted> {
+        self.stage_on(connection, prepared, Some(lane_id)).await
+    }
+
+    async fn stage_on(
+        &self,
+        connection: &mut PgConnection,
+        prepared: PreparedTurn<'_>,
+        lane: Option<&Uuid7>,
+    ) -> Result<Admitted> {
         let key = prepared.turn.key.as_option();
         let ledger = self
             .insert_on(
@@ -54,6 +78,7 @@ impl Turns {
                 insert::Gates {
                     estimate: prepared.estimate,
                     runnable: None,
+                    lane,
                 },
             )
             .await?;

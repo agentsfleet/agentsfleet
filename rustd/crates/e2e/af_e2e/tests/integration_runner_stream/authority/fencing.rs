@@ -59,16 +59,15 @@ async fn stale_assignment(
 }
 
 async fn assert_unissued(fixture: &Fixture, replacement: Replacement) -> TestResult {
-    let issued: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE turn_id=$1")
+    let issued: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
         .bind(&fixture.scene.turn_id)
         .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
         .await?;
     assert_eq!(issued, 0, "a stale issue wrote a run: {replacement:?}");
-    let pending: bool =
-        sqlx::query_scalar("SELECT settled_at IS NULL FROM thread.turns WHERE id=$1")
-            .bind(&fixture.scene.turn_id)
-            .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
-            .await?;
+    let pending: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.inbox WHERE id=$1)")
+        .bind(&fixture.scene.turn_id)
+        .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+        .await?;
     assert!(pending, "refused issuance must retain the admitted work");
     Ok(())
 }
@@ -82,12 +81,11 @@ async fn stale_renewal(
     old.heartbeat().await;
     old.ready().await;
     let held = signals::assign(&mut old).await?;
-    let before_lease: jiff_sqlx::Timestamp = sqlx::query_scalar(
-        "SELECT lease_expires_at FROM runner.connections WHERE id = $1",
-    )
-    .bind(af_core::id::Uuid7::parse(&old.owner)?)
-    .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
-    .await?;
+    let before_lease: jiff_sqlx::Timestamp =
+        sqlx::query_scalar("SELECT lease_expires_at FROM runner.connections WHERE id = $1")
+            .bind(af_core::id::Uuid7::parse(&old.owner)?)
+            .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+            .await?;
     let locked = HostLock::hold(&fixture.scene).await?;
     old.send(
         StreamKind::Control,
@@ -131,12 +129,11 @@ async fn assert_stale_renewal(
 ) -> TestResult {
     let denied = old.expect(StreamKind::Control, "lease_ack").await;
     assert_eq!(wire::pointer(&denied, "/answer/status"), "refused");
-    let after_lease: jiff_sqlx::Timestamp = sqlx::query_scalar(
-        "SELECT lease_expires_at FROM runner.connections WHERE id = $1",
-    )
-    .bind(af_core::id::Uuid7::parse(&old.owner)?)
-    .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
-    .await?;
+    let after_lease: jiff_sqlx::Timestamp =
+        sqlx::query_scalar("SELECT lease_expires_at FROM runner.connections WHERE id = $1")
+            .bind(af_core::id::Uuid7::parse(&old.owner)?)
+            .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
+            .await?;
     assert_eq!(
         after_lease.to_jiff(),
         before_lease,

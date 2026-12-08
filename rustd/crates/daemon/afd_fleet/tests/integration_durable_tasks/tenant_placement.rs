@@ -87,21 +87,19 @@ async fn queued_continuation(case: &Case) -> Uuid7 {
         .expect("its task");
     execute(case, SETTLE, &case.held.turn_id).await;
     lapse(case).await;
-    sqlx::query_scalar(
-        "SELECT id FROM thread.turns WHERE durable_task_id = $1 AND settled_at IS NULL",
-    )
-    .bind(&task)
-    .fetch_one(
-        &mut *case
-            .held
-            .fixtures
-            .database
-            .acquire()
-            .await
-            .expect("a connection"),
-    )
-    .await
-    .expect("the continuation is queued")
+    sqlx::query_scalar("SELECT id FROM exec.inbox WHERE durable_task_id = $1")
+        .bind(&task)
+        .fetch_one(
+            &mut *case
+                .held
+                .fixtures
+                .database
+                .acquire()
+                .await
+                .expect("a connection"),
+        )
+        .await
+        .expect("the continuation is queued")
 }
 
 /// Runs one statement about `id` on a connection it borrows for that statement.
@@ -122,20 +120,34 @@ async fn execute(case: &Case, statement: &'static str, id: &Uuid7) {
 }
 
 /// Marks one turn settled, as its report leaves it.
-const SETTLE: &str = "UPDATE thread.turns SET settled_at = clock_timestamp() WHERE id = $1";
+const SETTLE: &str = "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
+    INSERT INTO exec.messages \
+      (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+       producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+       resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+       settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+       durable_task_activity_sequence, opening_counted, created_at) \
+    SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+           producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+           resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+           clock_timestamp(), durable_task_id, durable_task_generation, durable_task_activity, \
+           durable_task_activity_sequence, (opened_at IS NOT NULL), created_at FROM moved";
 
 /// Lapses the fleet's assignment and its run, as an expired holder leaves them.
 async fn lapse(case: &Case) {
     execute(
         case,
-        "UPDATE thread.threads SET run_expires_at = clock_timestamp() - interval '1 second' \
+        "UPDATE exec.lanes \
+         SET run_expires_at = clock_timestamp() - interval '1 second', \
+             active_attempt_id = NULL, active_conn_id = NULL, status = 'idle', \
+             ready_at = (SELECT MIN(created_at) FROM exec.inbox WHERE lane_id = exec.lanes.id) \
          WHERE fleet_id = $1",
         &case.held.fleet,
     )
     .await;
     execute(
         case,
-        "UPDATE thread.runs SET status = 'expired' WHERE fleet_id = $1 AND status = 'active'",
+        "UPDATE exec.attempts SET status = 'expired' WHERE fleet_id = $1 AND status = 'active'",
         &case.held.fleet,
     )
     .await;
@@ -180,19 +192,20 @@ async fn a_platform_model_task_never_runs_on_a_tenant_runner() {
             matches!(issued, Err(Refused::Placement)),
             "issue refuses the tenant runner too: {issued:?}"
         );
-        let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE runner_id = $1")
-            .bind(&tenant)
-            .fetch_one(
-                &mut *case
-                    .held
-                    .fixtures
-                    .database
-                    .acquire()
-                    .await
-                    .expect("a connection"),
-            )
-            .await
-            .expect("the count reads");
+        let runs: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE runner_id = $1")
+                .bind(&tenant)
+                .fetch_one(
+                    &mut *case
+                        .held
+                        .fixtures
+                        .database
+                        .acquire()
+                        .await
+                        .expect("a connection"),
+                )
+                .await
+                .expect("the count reads");
         assert_eq!(runs, 0);
     })
     .await;

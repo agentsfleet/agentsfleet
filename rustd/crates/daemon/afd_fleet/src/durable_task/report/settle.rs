@@ -315,7 +315,12 @@ async fn continue_ready(
         .begin()
         .await
         .map_err(query("begin task continuation savepoint"))?;
-    let admitted = match plan.tasks.turns.stage(&mut savepoint, turn).await {
+    let admitted = match plan
+        .tasks
+        .turns
+        .stage_for_lane(&mut savepoint, turn, &current.durable_task_id)
+        .await
+    {
         Ok(admitted) => admitted,
         Err(fault) if fault.is_over_capacity() => {
             savepoint.rollback().await.map_err(query(
@@ -330,6 +335,8 @@ async fn continue_ready(
     sqlx::query(crate::durable_task::sql::BIND_TURN)
         .bind(&current.durable_task_id)
         .bind(&admitted.stored.id)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
         .execute(&mut *savepoint)
         .await
         .map_err(query("bind continuation before report releases its thread"))?;

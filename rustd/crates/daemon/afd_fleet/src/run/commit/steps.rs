@@ -59,13 +59,17 @@ pub(super) async fn release(transaction: sqlx::Transaction<'_, sqlx::Postgres>) 
 pub(super) async fn apply_notice(
     connection: &mut PgConnection,
     report: &TerminalReport<'_>,
-    notice: &str,
+    notice: Option<&str>,
+    resolved_tool_calls: Option<&str>,
     (delivery_id, receipt): &(Uuid7, Uuid7),
 ) -> Result<()> {
+    let outcome = &report.outcome;
+    let final_answer = notice.unwrap_or(outcome.response_text);
+    let failure_reason = outcome.verdict.label();
     let _events: i64 = sqlx::query_scalar(crate::run::sql::report_statement::APPLY_REPORT_NOTICE)
         .bind(&report.run.fleet_id)
         .bind(&report.run.turn_id)
-        .bind(notice)
+        .bind(final_answer)
         .bind(delivery_id)
         .bind(receipt)
         .bind(
@@ -74,6 +78,14 @@ pub(super) async fn apply_notice(
                 .map(|provider| provider.id())
                 .collect::<Vec<_>>(),
         )
+        .bind(outcome.verdict.status())
+        .bind(outcome.tokens)
+        .bind(outcome.wall_ms)
+        .bind(failure_reason.as_deref())
+        .bind(outcome.verdict.detail())
+        .bind(resolved_tool_calls.or(outcome.tool_calls))
+        .bind(af_core::turn::status::RECEIVED)
+        .bind(notice.is_some())
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT_COMMIT))?;
@@ -173,6 +185,7 @@ mod tests {
             closed: None,
             owed: None,
             reply_provider: None,
+            resolved_tool_calls: None,
             tokens: RunTokens::default(),
             charged: afd_billing::Nanos::from_i64(0),
             model_nanos: afd_billing::Nanos::from_i64(0),

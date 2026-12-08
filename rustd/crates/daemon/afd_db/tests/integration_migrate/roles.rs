@@ -19,11 +19,12 @@ use super::*;
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// The schemas the product's tables live in.
-const PRODUCT_SCHEMAS: [&str; 9] = [
+const PRODUCT_SCHEMAS: [&str; 10] = [
     "identity",
     "fleet",
     "runner",
     "thread",
+    "exec",
     "connector",
     "model",
     "billing",
@@ -67,7 +68,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 58] = [
+const GRANTS: [(&str, &str, &[Verb]); 60] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -93,7 +94,10 @@ const GRANTS: [(&str, &str, &[Verb]); 58] = [
     ("connector.person_links", "api_runtime", READ_WRITE),
     ("connector.oauth_nonces", "api_runtime", WRITE_ONCE),
     ("connector.channels", "api_runtime", APPEND_ONLY),
-    ("thread.turns", "api_runtime", KEPT),
+    ("exec.lanes", "api_runtime", READ_WRITE),
+    ("exec.attempts", "api_runtime", READ_WRITE),
+    ("exec.inbox", "api_runtime", READ_WRITE),
+    ("exec.messages", "api_runtime", APPEND_ONLY),
     ("thread.items", "api_runtime", READ_WRITE),
     ("fleet.approval_gates", "api_runtime", KEPT),
     ("thread.deliveries", "api_runtime", KEPT),
@@ -103,16 +107,15 @@ const GRANTS: [(&str, &str, &[Verb]); 58] = [
     ("runner.runners", "api_runtime", READ_WRITE),
     ("runner.connections", "api_runtime", READ_WRITE),
     ("runner.parks", "api_runtime", READ_WRITE),
-    ("thread.runs", "api_runtime", READ_WRITE),
     ("thread.run_web_calls", "api_runtime", KEPT),
     ("runner.decision_calls", "api_runtime", KEPT),
     ("runner.decision_payloads", "api_runtime", READ_WRITE),
-    ("thread.threads", "api_runtime", KEPT),
     ("thread.timers", "api_runtime", READ_WRITE),
     ("thread.compactions", "api_runtime", READ_WRITE),
     ("runner.history", "api_runtime", APPEND_ONLY),
     ("runner.checkpoint_bases", "api_runtime", READ_WRITE),
     ("runner.checkpoints", "api_runtime", READ_WRITE),
+    ("runner.checkpoint_heads", "api_runtime", READ_WRITE),
     ("runner.checkpoint_pages", "api_runtime", READ_WRITE),
     ("runner.checkpoint_purges", "api_runtime", READ_WRITE),
     ("runner.checkpoint_objects", "api_runtime", READ_WRITE),

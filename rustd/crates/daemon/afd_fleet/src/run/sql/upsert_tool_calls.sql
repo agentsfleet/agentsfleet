@@ -1,15 +1,8 @@
--- One-statement tool-call record post (M265_002 T3, 5 -> 1 RT): lock the live
--- run, judge its deadline after the lock wait, prove the presented fence in SQL,
--- take a locking read (`FOR SHARE`) on served turns so folds committed while
--- waiting are visible under READ COMMITTED, upsert kept records, and return the
--- run facts and served turn set for `Kept::NoRun`, `Kept::Fenced`, or `Kept::Stored`.
---
--- $1 run · $2 runner · $3 active run status · $4 presented fence (NULL when > i64::MAX) ·
--- $5..$17 column arrays (ids, sequences, arguments, truncated_arguments, outputs,
--- line_counts, truncated, turns, kinds, tools, statuses, changes, sources) ·
--- $18 distinct named turn ids
+-- One-statement tool-call record post: lock the live attempt, prove the presented fence,
+-- lock served turns in `exec.inbox` (`FOR SHARE`), upsert `thread.items` (carrying `lane_id`),
+-- and return the attempt facts and served turn set.
 WITH locked_run AS MATERIALIZED (
-    SELECT l.id, l.fleet_id, l.workspace_id, l.turn_id,
+    SELECT l.id, l.lane_id, l.fleet_id, l.workspace_id, l.turn_id,
            l.fencing_token AS fence,
            COALESCE(a.fencing_token, l.fencing_token) AS live_seq,
            e.actor,
@@ -25,9 +18,16 @@ WITH locked_run AS MATERIALIZED (
                  COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
              )
            END AS run_expires_at
-    FROM thread.runs l
-    JOIN thread.turns e ON e.id = l.turn_id AND e.thread_id = l.fleet_id
-    LEFT JOIN thread.threads a ON a.id = COALESCE(l.durable_task_id, l.fleet_id)
+    FROM exec.attempts l
+    JOIN LATERAL (
+        SELECT actor FROM (
+            SELECT actor FROM exec.inbox WHERE id = l.turn_id AND fleet_id = l.fleet_id
+            UNION ALL
+            SELECT actor FROM exec.messages WHERE id = l.turn_id AND fleet_id = l.fleet_id
+        ) found
+        LIMIT 1
+    ) e ON true
+    LEFT JOIN exec.lanes a ON a.id = l.lane_id
     LEFT JOIN runner.connections c ON c.id = l.active_conn_id
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
     FOR NO KEY UPDATE OF l
@@ -36,17 +36,25 @@ WITH locked_run AS MATERIALIZED (
 ), authorized AS MATERIALIZED (
     SELECT * FROM live_run
     WHERE $4::bigint IS NOT NULL AND fence = $4::bigint AND live_seq = $4::bigint
-), served AS MATERIALIZED (
-    -- Locking read (`FOR SHARE`) follows the committed turn version after the
-    -- run lock wait, so folds committed before the lock are never dropped.
+), served_inbox AS MATERIALIZED (
     SELECT e.id
     FROM authorized a
-    JOIN thread.turns e
-      ON e.thread_id = a.fleet_id
+    JOIN exec.inbox e
+      ON e.fleet_id = a.fleet_id
      AND e.id = ANY($18::uuid[])
      AND ((e.id = a.turn_id AND e.opened_at IS NOT NULL)
           OR (e.input_run_id = a.id AND e.input_fence = a.fence))
     FOR SHARE OF e
+), served AS MATERIALIZED (
+    SELECT id FROM served_inbox
+    UNION
+    SELECT m.id
+    FROM authorized a
+    JOIN exec.messages m
+      ON m.fleet_id = a.fleet_id
+     AND m.id = ANY($18::uuid[])
+     AND ((m.id = a.turn_id AND m.opened_at IS NOT NULL)
+          OR (m.input_run_id = a.id AND m.input_fence = a.fence))
 ), incoming AS (
     SELECT *
     FROM UNNEST($5::uuid[], $6::bigint[], $7::text[], $8::bool[], $9::text[],
@@ -56,10 +64,10 @@ WITH locked_run AS MATERIALIZED (
            output_line_count, truncated, turn_id, kind, tool, status, changes, sources)
 ), written AS (
     INSERT INTO thread.items AS t
-      (id, workspace_id, fleet_id, run_id, turn_id, fencing_token, sequence, kind, tool, status,
+      (id, workspace_id, fleet_id, lane_id, run_id, turn_id, fencing_token, sequence, kind, tool, status,
        arguments, truncated_arguments, output, output_line_count, truncated, changes, sources,
        created_at, updated_at)
-    SELECT r.id, a.workspace_id, a.fleet_id, a.id, s.id, a.fence, r.sequence,
+    SELECT r.id, a.workspace_id, a.fleet_id, a.lane_id, a.id, s.id, a.fence, r.sequence,
            r.kind, r.tool, r.status, r.arguments::jsonb, r.truncated_arguments,
            r.output, r.output_line_count, r.truncated, r.changes::jsonb, r.sources::jsonb,
            now(), now()

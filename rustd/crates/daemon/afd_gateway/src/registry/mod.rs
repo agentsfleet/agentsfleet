@@ -175,7 +175,9 @@ impl Drop for Registration {
     fn drop(&mut self) {
         self.registry
             .connections
-            .remove_if(&self.runner, |_, current| Arc::ptr_eq(current, &self.handle));
+            .remove_if(&self.runner, |_, current| {
+                Arc::ptr_eq(current, &self.handle)
+            });
     }
 }
 

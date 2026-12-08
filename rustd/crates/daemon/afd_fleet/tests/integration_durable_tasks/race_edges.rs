@@ -50,11 +50,27 @@ async fn unwaking_steer_race_requires_a_queued_continuation() {
             error_code::DURABLE_TASK_STALE_STATE
         );
 
-        sqlx::query("UPDATE thread.turns SET settled_at = NULL WHERE durable_task_id = $1")
-            .bind(&task)
-            .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-            .await
-            .expect("unsettle cont");
+        let owner = case.held.fixtures.open(afd_db::config::DbRole::Migrator).await;
+        sqlx::query(
+            "WITH restored AS (DELETE FROM exec.messages WHERE durable_task_id = $1 RETURNING *) \
+             INSERT INTO exec.inbox \
+               (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+                resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+                durable_task_id, durable_task_generation, durable_task_activity, \
+                durable_task_activity_sequence, created_at, updated_at) \
+             SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                    producer, producer_key, payload_digest, request_json, reply_provider, \
+                    reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                    opened_at, interpreted_at, durable_task_id, durable_task_generation, \
+                    durable_task_activity, durable_task_activity_sequence, created_at, now() \
+             FROM restored",
+        )
+        .bind(&task)
+        .execute(&mut *owner.acquire().await.expect("migrator"))
+        .await
+        .expect("unsettle cont");
+        owner.close().await;
         sqlx::query("UPDATE fleet.durable_tasks SET status = 'running' WHERE id = $1")
             .bind(&task)
             .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
@@ -98,7 +114,21 @@ async fn race_unwaking_steer(
         wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
         if settle_continuation {
             sqlx::query(
-                "UPDATE thread.turns SET settled_at = clock_timestamp() WHERE durable_task_id = $1",
+                "WITH moved AS (DELETE FROM exec.inbox WHERE durable_task_id = $1 RETURNING *) \
+                 INSERT INTO exec.messages \
+                   (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                    producer, producer_key, payload_digest, request_json, reply_provider, \
+                    reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                    opened_at, interpreted_at, settled_at, durable_task_id, \
+                    durable_task_generation, durable_task_activity, \
+                    durable_task_activity_sequence, opening_counted, created_at) \
+                 SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                        producer, producer_key, payload_digest, request_json, reply_provider, \
+                        reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                        opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
+                        durable_task_generation, durable_task_activity, \
+                        durable_task_activity_sequence, (opened_at IS NOT NULL), created_at \
+                 FROM moved",
             )
             .bind(task)
             .execute(&mut *tx)
@@ -194,10 +224,10 @@ async fn assert_stale_resume_and_duplicate_stop_report(case: &Case, task: &Uuid7
     assert_eq!(snap.context.generation, paused.context.generation + 1);
     let dup_key = format!("{}:{}", task.as_str(), snap.context.generation + 1);
     sqlx::query(
-        "INSERT INTO thread.turns \
-            (id, thread_id, workspace_id, producer, producer_key, payload_digest, \
+        "INSERT INTO exec.inbox \
+            (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, \
              actor, kind, status, request_json, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, repeat('a', 64), 'durable_task_report:seed', \
+         VALUES ($1, $2, $2, $3, $4, $5, repeat('a', 64), 'durable_task_report:seed', \
              'chat', 'queued', '{\"message\":\"dup\"}'::jsonb, now(), now())",
     )
     .bind(mint_id())

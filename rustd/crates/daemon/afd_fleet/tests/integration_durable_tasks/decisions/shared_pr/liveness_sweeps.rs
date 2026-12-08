@@ -75,7 +75,21 @@ async fn verify_sweeps_and_runner_delete(case: &Case) {
 
 async fn expire_task_and_verify_waiting_probe(case: &Case, task_id: &af_core::id::Uuid7) {
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
-    sqlx::query("UPDATE thread.turns SET settled_at = now() WHERE id = $1")
+    sqlx::query(
+        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO exec.messages \
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+            durable_task_activity_sequence, opening_counted, created_at) \
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+                resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+                now(), durable_task_id, durable_task_generation, durable_task_activity, \
+                durable_task_activity_sequence, (opened_at IS NOT NULL), created_at \
+         FROM moved",
+    )
         .bind(&case.held.turn_id)
         .execute(&mut *conn)
         .await
@@ -107,13 +121,12 @@ async fn assert_task_swept(db: &afd_db::Db, task_id: &af_core::id::Uuid7) {
     .expect("swept task row");
     assert_eq!(status, DurableTaskState::Exhausted.as_str());
     assert!(terminal, "swept task must stamp terminal_at");
-    let unsettled_turns: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE durable_task_id = $1 AND settled_at IS NULL",
-    )
-    .bind(task_id)
-    .fetch_one(&mut *conn)
-    .await
-    .expect("count unsettled continuations");
+    let unsettled_turns: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM exec.inbox WHERE durable_task_id = $1")
+            .bind(task_id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("count unsettled continuations");
     assert_eq!(unsettled_turns, 0, "expired task continuations retired");
 }
 
@@ -228,17 +241,20 @@ async fn seed_lapsed_run(
 ) {
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
     let seq: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(max(sequence), 0) + 1 FROM thread.turns WHERE thread_id = $1",
+        "SELECT COALESCE(GREATEST( \
+             (SELECT max(sequence) FROM exec.inbox WHERE fleet_id = $1), \
+             (SELECT max(sequence) FROM exec.messages WHERE fleet_id = $1) \
+         ), 0) + 1",
     )
     .bind(&case.scope.fleet_id)
     .fetch_one(&mut *conn)
     .await
     .expect("next seq");
     sqlx::query(
-        "INSERT INTO thread.turns \
-         (id, thread_id, workspace_id, sequence, actor, kind, request_json, status, \
+        "INSERT INTO exec.inbox \
+         (id, lane_id, fleet_id, workspace_id, sequence, actor, kind, request_json, status, \
           created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, 'steer:fixture', 'chat', '{\"message\":\"lapsed\"}', \
+         VALUES ($1, $2, $2, $3, $4, 'steer:fixture', 'chat', '{\"message\":\"lapsed\"}', \
                  'received', now() - interval '15 seconds', now())",
     )
     .bind(lapsed_turn)
@@ -249,11 +265,11 @@ async fn seed_lapsed_run(
     .await
     .expect("seed turn");
     sqlx::query(
-        "INSERT INTO thread.runs \
-         (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+        "INSERT INTO exec.attempts \
+         (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
           posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
           status, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, (SELECT tenant_id FROM fleet.fleets WHERE id = $3), \
+         VALUES ($1, $3, $2, $3, $4, (SELECT tenant_id FROM fleet.fleets WHERE id = $3), \
                  $5, now() - interval '15 seconds', $6, $7, $8, \
                  now() - interval '15 seconds', 99, now() - interval '10 seconds', \
                  'active', now() - interval '15 seconds', now())",
@@ -275,7 +291,7 @@ async fn assert_lapsed_run_billed(db: &afd_db::Db, lapsed_run: &af_core::id::Uui
     let mut conn = db.acquire().await.expect("conn");
     let (status, billed, metered_capped): (String, bool, bool) = sqlx::query_as(
         "SELECT status, billed_at IS NOT NULL, last_metered_at <= run_expires_at \
-         FROM thread.runs WHERE id = $1",
+         FROM exec.attempts WHERE id = $1",
     )
     .bind(lapsed_run)
     .fetch_one(&mut *conn)
@@ -435,11 +451,11 @@ async fn verify_immediate_pause_and_cancel(
                 .await
                 .expect("mark task running");
             sqlx::query(
-                "INSERT INTO thread.runs \
-                 (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+                "INSERT INTO exec.attempts \
+                 (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
                   posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
                   status, durable_task_id, created_at, updated_at) \
-                 VALUES ($1, $2, $3, $4, (SELECT tenant_id FROM fleet.fleets WHERE id = $3), \
+                 VALUES ($1, $9, $2, $3, $4, (SELECT tenant_id FROM fleet.fleets WHERE id = $3), \
                          $5, now(), $6, $7, $8, now(), 50, now() + interval '60 seconds', \
                          'active', $9, now(), now())",
             )
@@ -480,7 +496,7 @@ async fn verify_immediate_pause_and_cancel(
             .expect("apply pause/cancel control");
 
         let cancel_stamped: bool = sqlx::query_scalar(
-            "SELECT cancel_requested_at IS NOT NULL FROM thread.runs WHERE id = $1",
+            "SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id = $1",
         )
         .bind(&active_run_id)
         .fetch_one(&mut *db.acquire().await.expect("conn"))
@@ -488,7 +504,7 @@ async fn verify_immediate_pause_and_cancel(
         .expect("read cancel_requested_at");
         assert!(
             cancel_stamped,
-            "{control:?} must stamp thread.runs.cancel_requested_at inside control transaction"
+            "{control:?} must stamp exec.attempts.cancel_requested_at inside control transaction"
         );
 
         let received = tokio::time::timeout(Duration::from_secs(2), runner_cmds.recv())

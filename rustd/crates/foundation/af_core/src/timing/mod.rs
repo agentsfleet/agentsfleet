@@ -83,7 +83,10 @@ const _: () = assert!(
     "a retry round, one answer bound after a refused one, must land inside the renewal window"
 );
 const _: () = assert!(
-    HOST_LEASE_INTERVAL.as_nanos() < HOST_LEASE_TTL.saturating_sub(LEASE_SELF_FENCE_MARGIN).as_nanos(),
+    HOST_LEASE_INTERVAL.as_nanos()
+        < HOST_LEASE_TTL
+            .saturating_sub(LEASE_SELF_FENCE_MARGIN)
+            .as_nanos(),
     "the host lease heartbeat cadence must stay strictly below the runner self-fence window"
 );
 const _: () = assert!(

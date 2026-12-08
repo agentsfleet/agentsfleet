@@ -47,7 +47,7 @@ pub(crate) async fn reported(held: &Held) -> Reported {
 
 /// The seeded turn asks for its answer back on a Slack thread.
 async fn owe_to_slack(held: &Held) {
-    sqlx::query("UPDATE thread.turns SET reply_provider = $2, reply_address = $3 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
         .bind(&held.turn_id)
         .bind(afd_connector::Provider::Slack.id())
         .bind(THREAD)
@@ -126,7 +126,7 @@ async fn one_statement_report_commits_every_write() {
     );
     assert!(owed.is_some(), "the answer is owed to its thread");
     let released: bool =
-        sqlx::query_scalar("SELECT run_expires_at < now() FROM thread.threads WHERE id = $1")
+        sqlx::query_scalar("SELECT run_expires_at < now() FROM exec.lanes WHERE id = $1")
             .bind(&held.fleet)
             .fetch_one(&mut *held.fixtures.database.acquire().await.expect("observer"))
             .await
@@ -147,10 +147,10 @@ async fn one_statement_report_commits_every_write() {
     .await;
     assert_eq!(
         audits, 0,
-        "run_released lives on thread.runs, not runner.history"
+        "run_released lives on exec.attempts, not runner.history"
     );
     let stamped: bool = sqlx::query_scalar(
-        "SELECT settled_at IS NOT NULL AND billed_at IS NOT NULL FROM thread.runs WHERE id = $1",
+        "SELECT settled_at IS NOT NULL AND billed_at IS NOT NULL FROM exec.attempts WHERE id = $1",
     )
     .bind(&held.issued.run_id)
     .fetch_one(&mut *held.fixtures.database.acquire().await.expect("observer"))

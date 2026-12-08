@@ -10,14 +10,15 @@ use jiff::Timestamp;
 use sqlx::Connection as _;
 
 const LIVE_HOLDERS: &str = "\
-SELECT id FROM thread.runs
+SELECT id FROM exec.attempts
 WHERE fleet_id = $1 AND status = $2 AND run_expires_at > clock_timestamp()";
 const EVENT_RUNS: &str = "\
-SELECT count(*) FROM thread.runs l JOIN thread.turns e ON e.id = l.turn_id
+SELECT count(*) FROM exec.attempts l
+JOIN (SELECT id FROM exec.inbox UNION ALL SELECT id FROM exec.messages) e ON e.id = l.turn_id
 WHERE l.fleet_id = $1 AND e.id = $2";
 const HOST_OCCUPANCY: &str = "\
 SELECT r.worker_count::bigint,
-  (SELECT count(*) FROM thread.runs l WHERE l.runner_id = r.id AND l.status = $2
+  (SELECT count(*) FROM exec.attempts l WHERE l.runner_id = r.id AND l.status = $2
      AND l.run_expires_at > clock_timestamp())
 FROM runner.runners r WHERE r.id = $1";
 
@@ -28,7 +29,11 @@ pub(super) struct Outcome<'a> {
     pub(super) expired: (Timestamp, Timestamp, Timestamp),
 }
 
-pub(super) async fn assert_one_holder(running: &Running, _replica: &Replica, outcome: &Outcome<'_>) {
+pub(super) async fn assert_one_holder(
+    running: &Running,
+    _replica: &Replica,
+    outcome: &Outcome<'_>,
+) {
     let order = outcome.order;
     let after = snapshot(running).await;
     assert_eq!(
@@ -56,7 +61,7 @@ pub(super) async fn assert_one_holder(running: &Running, _replica: &Replica, out
     );
     assert_host_full(running, order).await;
     let winner_fence: i64 =
-        sqlx::query_scalar("SELECT fencing_token FROM thread.runs WHERE id = $1")
+        sqlx::query_scalar("SELECT fencing_token FROM exec.attempts WHERE id = $1")
             .bind(outcome.readmitted)
             .fetch_one(&mut *running.fixtures.database.acquire().await.expect("read"))
             .await

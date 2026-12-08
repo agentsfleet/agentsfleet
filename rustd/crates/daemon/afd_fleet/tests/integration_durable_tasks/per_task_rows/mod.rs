@@ -32,7 +32,7 @@ async fn conn(case: &Case) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
 pub(super) async fn thread_row(case: &Case, id: &Uuid7) -> Option<ThreadSnapshot> {
     sqlx::query_as(
         "SELECT s.fencing_token, s.run_expires_at, p.expires_at \
-         FROM thread.threads s \
+         FROM exec.lanes s \
          LEFT JOIN runner.parks p ON p.lane_id = s.id \
          WHERE s.id = $1",
     )
@@ -242,7 +242,7 @@ async fn integration_memory_proves_the_calling_runs_fence() {
             .await
             .expect("task run loads memory concurrently on the same fleet and runner");
 
-        sqlx::query("UPDATE thread.threads SET fencing_token = fencing_token + 1 WHERE id = $1")
+        sqlx::query("UPDATE exec.lanes SET fencing_token = fencing_token + 1 WHERE id = $1")
             .bind(&task_id)
             .execute(&mut *conn(case).await)
             .await
@@ -272,7 +272,7 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
         assert_eq!(task_acquired.durable_task_id.as_ref(), Some(&task_id));
 
         let fleet_of_row: Uuid7 =
-            sqlx::query_scalar("SELECT fleet_id FROM thread.threads WHERE id = $1")
+            sqlx::query_scalar("SELECT fleet_id FROM exec.lanes WHERE id = $1")
                 .bind(&task_id)
                 .fetch_one(&mut *conn(case).await)
                 .await
@@ -281,10 +281,10 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
 
         let other = case.sibling().await;
         let err = sqlx::query(
-            "INSERT INTO thread.turns \
-                (id, thread_id, workspace_id, sequence, producer, producer_key, payload_digest, actor, kind, \
+            "INSERT INTO exec.inbox \
+                (id, lane_id, fleet_id, workspace_id, sequence, producer, producer_key, payload_digest, actor, kind, \
                  status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
-             VALUES ($1, $2, $3, 99, 'durable_task_continuation', $4, 'digest', 'task:test', 'continuation', \
+             VALUES ($1, $2, $2, $3, 99, 'durable_task_continuation', $4, 'digest', 'task:test', 'continuation', \
                      'received', '{}'::jsonb, $5, 1, now(), now())",
         )
         .bind(afd_db::test_util::mint_id())
@@ -294,8 +294,8 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
         .bind(&task_id)
         .execute(&mut *conn(&other).await)
         .await
-        .expect_err("foreign task turn must violate fk_turns_durable_task_id_scope");
-        assert!(err.to_string().contains("fk_turns_durable_task_id_scope"), "{err}");
+        .expect_err("foreign task turn must violate fk_inbox_durable_task_id_scope");
+        assert!(err.to_string().contains("fk_inbox_durable_task_id_scope"), "{err}");
 
         let bogus = afd_db::test_util::mint_id();
         let row: Option<(Uuid7,)> = sqlx::query_as(queue::ASSIGN_HEAD)
@@ -320,6 +320,9 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
             .bind(i64::from(u32::MAX))
             .bind(afd_db::test_util::mint_id())
             .bind(None::<&Uuid7>)
+            .bind(af_core::lane::lane_type::CHAT)
+            .bind(af_core::lane::lane_type::TASK)
+            .bind(af_core::lane::status::RUNNING)
             .fetch_optional(&mut *conn(&other).await)
             .await
             .expect("query succeeds");

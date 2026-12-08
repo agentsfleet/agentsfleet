@@ -81,21 +81,30 @@ impl super::DurableTasks {
             .await
             .map_err(crate::error::query("begin fixture task attach"))?;
         sqlx::query(
-            "INSERT INTO thread.threads \
-                (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at) \
-             SELECT $2, l.fleet_id, l.runner_id, l.fencing_token, l.run_expires_at, now(), now() \
-             FROM thread.runs l WHERE l.id = $1 \
+            "INSERT INTO exec.lanes \
+                (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+                 fencing_token, active_attempt_id, last_runner_id, active_conn_id, \
+                 run_expires_at, created_at, updated_at) \
+             SELECT $2, l.workspace_id, l.fleet_id, l.tenant_id, l.fleet_id, $3, $4, \
+                    l.fencing_token, l.id, l.runner_id, l.active_conn_id, \
+                    l.run_expires_at, now(), now() \
+             FROM exec.attempts l WHERE l.id = $1 \
              ON CONFLICT (id) DO UPDATE SET last_runner_id = EXCLUDED.last_runner_id, \
+                active_attempt_id = EXCLUDED.active_attempt_id, \
+                active_conn_id = EXCLUDED.active_conn_id, \
+                status = EXCLUDED.status, \
                 fencing_token = EXCLUDED.fencing_token, run_expires_at = EXCLUDED.run_expires_at, \
-                updated_at = now()",
+                ready_at = NULL, updated_at = now()",
         )
         .bind(run)
         .bind(task)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::RUNNING)
         .execute(&mut *tx)
         .await
-        .map_err(crate::error::query("seed fixture task thread row"))?;
+        .map_err(crate::error::query("seed fixture task lane row"))?;
         let (fleet_id, workspace_id): (Uuid7, Uuid7) = sqlx::query_as(
-            "UPDATE thread.runs SET durable_task_id = $2 WHERE id = $1 \
+            "UPDATE exec.attempts SET lane_id = $2, durable_task_id = $2 WHERE id = $1 \
              RETURNING fleet_id, workspace_id",
         )
         .bind(run)

@@ -53,13 +53,13 @@ impl ConnectionOpening {
             )
             .await?;
             for fleet_id in &reaped.fleets {
-                let subject = afd_bus::Subject::ThreadWake(fleet_id.clone());
+                let subject = afd_bus::Subject::LaneReady;
                 let result = self
                     .gateway
                     .inner
                     .dependencies
                     .bus
-                    .publish(&subject, "")
+                    .publish(&subject, fleet_id.as_str())
                     .await;
                 afd_bus::observe_notification(&subject, result);
             }

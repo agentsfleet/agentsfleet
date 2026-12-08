@@ -56,7 +56,7 @@ impl<'a> Decisions<'a> {
             .acquire()
             .await
             .expect("frozen decision fixture");
-        sqlx::query("UPDATE thread.runs SET decision_snapshot=$2 WHERE id=$1")
+        sqlx::query("UPDATE exec.attempts SET decision_snapshot=$2 WHERE id=$1")
             .bind(&case.held.run_key)
             .bind(Json(&assignment))
             .execute(&mut *connection)
@@ -291,7 +291,7 @@ pub(super) async fn lock_thread(connection: &mut sqlx::PgConnection, case: &Case
         .fetch_one(&mut *connection)
         .await
         .expect("owned blocker identity");
-    sqlx::query("SELECT fleet_id FROM thread.threads WHERE fleet_id=$1 FOR UPDATE")
+    sqlx::query("SELECT fleet_id FROM exec.lanes WHERE fleet_id=$1 FOR UPDATE")
         .bind(&case.held.fleet)
         .execute(connection)
         .await

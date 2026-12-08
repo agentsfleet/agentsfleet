@@ -73,13 +73,15 @@ WITH workspace AS (
     SELECT uuidv7(), workspace.id, $1, 'park-plan-' || f, 'active', NULL, $6, false, '{}',
            false, false, 1, $2, $2
       FROM workspace, generate_series(1, $3 * $4) f
-    RETURNING id
+    RETURNING id, workspace_id, tenant_id
 ), threads AS (
-    SELECT id, row_number() OVER (ORDER BY id) - 1 AS n FROM fleets
+    SELECT id, workspace_id, tenant_id, row_number() OVER (ORDER BY id) - 1 AS n FROM fleets
 ), inserted_threads AS (
-    INSERT INTO thread.threads
-      (id, fleet_id, last_runner_id, fencing_token, run_expires_at, created_at, updated_at)
-    SELECT threads.id, threads.id, ranked.id, 1, $2, $2, $2
+    INSERT INTO exec.lanes
+      (id, workspace_id, fleet_id, tenant_id, lane_type, status, last_runner_id,
+       fencing_token, run_expires_at, created_at, updated_at)
+    SELECT threads.id, threads.workspace_id, threads.id, threads.tenant_id, 'chat', 'idle',
+           ranked.id, 1, $2, $2, $2
       FROM threads JOIN ranked ON ranked.rank = threads.n % $3
     RETURNING id, last_runner_id
 )

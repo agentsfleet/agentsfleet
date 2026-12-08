@@ -218,8 +218,11 @@ async fn statuses(fixtures: &Fixtures, card: &Card) -> (String, String) {
 /// What each answer turn resuming `turn` says, oldest first.
 async fn answers(fixtures: &Fixtures, turn: &Uuid7) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM thread.turns \
-          WHERE resumes_turn_id = $1 ORDER BY id",
+        "SELECT message FROM ( \
+           SELECT id, request_json->>'message' AS message FROM exec.inbox WHERE resumes_turn_id = $1 \
+           UNION ALL \
+           SELECT id, request_json->>'message' AS message FROM exec.messages WHERE resumes_turn_id = $1 \
+         ) t ORDER BY id",
     )
     .bind(turn)
     .fetch_all(&mut *fixtures.database.acquire().await.expect("a connection"))

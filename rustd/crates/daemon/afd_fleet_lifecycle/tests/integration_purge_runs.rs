@@ -28,25 +28,25 @@ WITH runner AS (
     VALUES ($4, $8, $9, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, true, now(), now(), now(), true)
 ), event AS (
-    INSERT INTO thread.turns
-      (thread_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
-       failure_reason, failure_detail, opened_at, settled_at, created_at, updated_at)
-    VALUES ($3, $2, $7, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
-            NULL, NULL, now(), now(), now(), now())
+    INSERT INTO exec.messages
+      (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
+       failure_reason, failure_detail, opened_at, settled_at, created_at)
+    VALUES ($3, $3, $2, $7, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
+            NULL, NULL, now(), now(), now())
 )
-INSERT INTO thread.runs
-  (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO exec.attempts
+  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token, run_expires_at,
    status, created_at, updated_at)
 VALUES
-  ($5, $4, $3, $2, $1, $7, now(), 'platform',
+  ($5, $3, $4, $3, $2, $1, $7, now(), 'platform',
    'anthropic', 'model-a', now(), 2, now(), 'active', now(), now()),
-  ($6, $4, $3, $2, $1, $7, now(), 'platform',
+  ($6, $3, $4, $3, $2, $1, $7, now(), 'platform',
    'anthropic', 'model-a', now(), 1, now(), 'reported', now(), now())
 ";
 
 /// Whether a run row still exists.
-const RUN_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM thread.runs WHERE id = $1)";
+const RUN_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM exec.attempts WHERE id = $1)";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {

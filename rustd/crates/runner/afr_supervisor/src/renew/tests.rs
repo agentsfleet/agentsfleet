@@ -167,7 +167,11 @@ async fn usage_report_streams_unrecorded_lines_and_forgets_acknowledged_ones() {
     let keeping = Renewal::new(&plane, &run, FENCING, GRANTED_UNTIL, &clock, &meter).keep();
     let second_call = async {
         tokio::time::sleep(Duration::from_secs(1)).await;
-        assert_eq!(meter.backlog(), 0, "acknowledged line is dropped from backlog");
+        assert_eq!(
+            meter.backlog(),
+            0,
+            "acknowledged line is dropped from backlog"
+        );
         meter.add(Usage {
             input: 50,
             output: 10,
@@ -179,8 +183,7 @@ async fn usage_report_streams_unrecorded_lines_and_forgets_acknowledged_ones() {
 
     let sent = drain(&mut calls);
     assert_eq!(sent.len(), 2);
-    let first: serde_json::Value =
-        serde_json::from_slice(sent[0].body.as_ref().unwrap()).unwrap();
+    let first: serde_json::Value = serde_json::from_slice(sent[0].body.as_ref().unwrap()).unwrap();
     assert_eq!(first["fencing_token"], FENCING);
     assert_eq!(first["seq"], 0);
     let line0 = &first["lines"][0];
@@ -192,8 +195,7 @@ async fn usage_report_streams_unrecorded_lines_and_forgets_acknowledged_ones() {
     assert_eq!(line0["cache_write_1h_tokens"], 30);
     assert_eq!(line0["output_tokens"], 40);
 
-    let second: serde_json::Value =
-        serde_json::from_slice(sent[1].body.as_ref().unwrap()).unwrap();
+    let second: serde_json::Value = serde_json::from_slice(sent[1].body.as_ref().unwrap()).unwrap();
     assert_eq!(second["seq"], 1);
     assert_eq!(second["lines"].as_array().unwrap().len(), 1);
     assert_eq!(second["lines"][0]["seq"], 1);
@@ -205,7 +207,14 @@ async fn reconnect_uses_the_live_fleet_deadline_and_recovers_freely_after_expiry
     let id = Uuid7::parse(RUN_ID).unwrap();
     let meter = Arc::new(Meter::default());
     let wall = clock();
-    let renewal = Renewal::new(&plane, &id, FENCING, Timestamp::constant(10, 0), &wall, &meter);
+    let renewal = Renewal::new(
+        &plane,
+        &id,
+        FENCING,
+        Timestamp::constant(10, 0),
+        &wall,
+        &meter,
+    );
     let started = Instant::now();
     let observe = async {
         assert_eq!(
@@ -232,7 +241,11 @@ async fn reconnect_uses_the_live_fleet_deadline_and_recovers_freely_after_expiry
 async fn lease_refusal_for_cancel_marks_stop_and_other_reasons_do_not() {
     let (cancel_plane, _calls) = plane(|_call| Answer::Stall);
     let run = Uuid7::parse(RUN_ID).unwrap();
-    let registration = cancel_plane.stream.running.assign(run.clone(), false).unwrap();
+    let registration = cancel_plane
+        .stream
+        .running
+        .assign(run.clone(), false)
+        .unwrap();
     let clock = clock();
     let meter = Arc::new(Meter::default());
 
@@ -250,7 +263,11 @@ async fn lease_refusal_for_cancel_marks_stop_and_other_reasons_do_not() {
     assert!(cancel_plane.stream.running.stopped(&run));
 
     let (other_plane, _calls) = plane(|_call| Answer::Stall);
-    let _other_reg = other_plane.stream.running.assign(run.clone(), false).unwrap();
+    let _other_reg = other_plane
+        .stream
+        .running
+        .assign(run.clone(), false)
+        .unwrap();
     let keeping = Renewal::new(&other_plane, &run, FENCING, GRANTED_UNTIL, &clock, &meter).keep();
     let lose = async {
         tokio::time::sleep(Duration::from_secs(1)).await;

@@ -38,7 +38,10 @@ pub(super) struct HoldRow {
     pub(super) wallet_found: bool,
     pub(super) admitted: bool,
     pub(super) newly_held: bool,
-    #[expect(dead_code, reason = "returned for diagnostic parity with reserve_hold.sql")]
+    #[expect(
+        dead_code,
+        reason = "returned for diagnostic parity with reserve_hold.sql"
+    )]
     pub(super) held_nanos: i64,
     pub(super) available_before: i64,
 }
@@ -47,7 +50,10 @@ pub(super) struct HoldRow {
 pub(super) struct ReleaseRow {
     pub(super) released: bool,
     pub(super) tier: Option<String>,
-    #[expect(dead_code, reason = "returned for diagnostic parity with release_tranche.sql")]
+    #[expect(
+        dead_code,
+        reason = "returned for diagnostic parity with release_tranche.sql"
+    )]
     pub(super) unused_nanos: i64,
 }
 

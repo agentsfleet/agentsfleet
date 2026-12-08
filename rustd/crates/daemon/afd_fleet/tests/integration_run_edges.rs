@@ -30,13 +30,13 @@ const HOST_DEGRADED: &str = "cgroup controller missing";
 
 /// Moves the run's runtime cursor past the database clock, so the next
 /// window measures no run time at all.
-const CURSOR_AHEAD: &str = "UPDATE thread.runs \
+const CURSOR_AHEAD: &str = "UPDATE exec.attempts \
      SET last_metered_at = now() + interval '1 hour' WHERE id = $1";
 
 /// Ends the held event before its report lands, as a redelivery's first
 /// report would have.
-const FINISH_EVENT: &str = "UPDATE thread.turns SET status = $3 \
-     WHERE thread_id = $1 AND id = $2";
+const FINISH_EVENT: &str = "UPDATE exec.inbox SET status = $3 \
+     WHERE fleet_id = $1 AND id = $2";
 
 /// A finished event's status.
 const PROCESSED: &str = "processed";
@@ -55,7 +55,7 @@ const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_events \
      SELECT s.id, l.id, s.seq, $6::text, l.tenant_id, l.workspace_id, l.fleet_id, f.name, $1, \
             l.provider, l.model, l.posture, now(), $2::bigint, 0, 0, 0, 0, 0, 0, 0, 0, \
             now() - s.seq * interval '1 day' \
-       FROM thread.runs l JOIN fleet.fleets f ON f.id = l.fleet_id \
+       FROM exec.attempts l JOIN fleet.fleets f ON f.id = l.fleet_id \
             CROSS JOIN (VALUES (0, $4), (1, $5)) AS s(seq, id) \
       WHERE l.id = $3";
 

@@ -40,7 +40,6 @@ pub struct Handles {
     signup_bootstrapped: Counter<u64>,
     signup_replayed: Counter<u64>,
     signup_failed: Counter<u64>,
-    run_polls: Counter<u64>,
     web_calls: Counter<u64>,
     run_candidates: Counter<u64>,
     history_bytes: Histogram<f64>,
@@ -85,7 +84,6 @@ impl Handles {
             signup_replayed: instruments.counter_u64(&declared::SIGNUP_REPLAYED_TOTAL)?,
             signup_failed: instruments.counter_u64(&declared::SIGNUP_FAILED_TOTAL)?,
             web_calls: instruments.counter_u64(&declared::WEB_CALLS_TOTAL)?,
-            run_polls: instruments.counter_u64(&declared::RUN_POLLS_TOTAL)?,
             run_candidates: instruments
                 .counter_u64(&declared::RUN_POLL_CANDIDATES_SCANNED_TOTAL)?,
             history_bytes: instruments.histogram_f64(&declared::RUN_HISTORY_BYTES)?,
@@ -159,15 +157,9 @@ pub fn signup_failed(reason: SignupFailure) {
     }
 }
 
-/// Records one finished run poll and the fleets it examined.
-///
-/// Both counters move together, on every exit path, because candidates per
-/// poll is the number worth reading. Statement cost is not counted here: a
-/// poll's statements run in several crates, so the bench reads them from
-/// `pg_stat_statements` instead.
+/// Records the candidate lanes examined during one assignment pass.
 pub fn run_polled(candidates_scanned: u64) {
     if let Some(producers) = installed() {
-        producers.fleet.run_polls.add(1, &[]);
         producers.fleet.run_candidates.add(candidates_scanned, &[]);
     }
 }

@@ -1,17 +1,22 @@
--- Walk resumes_turn_id from a run's turn to the turn that started its
--- continuation chain, returning the fields needed for fleet-origin gating
--- and server-derived durable-task source identity.
-WITH RECURSIVE lineage AS (
+-- Walk resumes_turn_id from an attempt's turn to the turn that started its
+-- continuation chain across `exec.inbox` and `exec.messages`.
+WITH RECURSIVE all_turns AS (
+    SELECT id, fleet_id, workspace_id, actor, producer, request_json, resumes_turn_id
+      FROM exec.inbox
+     WHERE fleet_id = $2 AND workspace_id = $3
+    UNION ALL
+    SELECT id, fleet_id, workspace_id, actor, producer, request_json, resumes_turn_id
+      FROM exec.messages
+     WHERE fleet_id = $2 AND workspace_id = $3
+), lineage AS (
     SELECT t.id, t.resumes_turn_id, 0 AS depth
-      FROM thread.turns t
-     WHERE t.id = $1 AND t.thread_id = $2 AND t.workspace_id = $3
+      FROM all_turns t
+     WHERE t.id = $1
     UNION ALL
     SELECT parent.id, parent.resumes_turn_id, l.depth + 1
       FROM lineage l
-      JOIN thread.turns parent
+      JOIN all_turns parent
         ON parent.id = l.resumes_turn_id
-       AND parent.thread_id = $2
-       AND parent.workspace_id = $3
      WHERE l.resumes_turn_id IS NOT NULL
 ) CYCLE id SET is_cycle USING path
 SELECT origin.id, origin.actor, origin.producer,
@@ -23,7 +28,7 @@ SELECT origin.id, origin.actor, origin.producer,
            $5,
            $6
        ) AS slack_person_allowed
-  FROM thread.turns origin
+  FROM all_turns origin
  WHERE origin.id = (
            SELECT l.id
              FROM lineage l
@@ -31,5 +36,3 @@ SELECT origin.id, origin.actor, origin.producer,
             ORDER BY l.depth DESC
             LIMIT 1
        )
-   AND origin.thread_id = $2
-   AND origin.workspace_id = $3

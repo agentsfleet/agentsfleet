@@ -11,9 +11,9 @@ use af_wire::credentials::{MintCredentialRequest, MintCredentialResponse};
 use af_wire::memory::{MemoryCaptureResponse, MemoryLoadResponse, MemoryPushRequest};
 use af_wire::protocol::{LeaseAckResponse, UsageAckResponse};
 use af_wire::report::{ReportRequest, ReportResponse, ReportTelemetry};
-use af_wire::usage::RequestLines;
 use af_wire::runner::{AssignedPolicy, HeartbeatRequest, HeartbeatResponse, SelfResponse};
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
+use af_wire::usage::RequestLines;
 use af_wire::{protocol::Down, run::TaggedRun};
 use serde_json::Value;
 
