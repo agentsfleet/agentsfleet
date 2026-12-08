@@ -20,9 +20,9 @@ impl RunVerbs for LateReply {
         query: DurableTaskInputsQuery,
     ) -> Result<DurableTaskInputsResponse<'static>, Unanswered> {
         let mut page = self.replies.durable_task_inputs(query).await?;
-        // The initial input read and effect reconciliation both precede root work.
-        // Deliver this source only at the completed action boundary.
-        if self.reads.fetch_add(1, Ordering::SeqCst) < 2 {
+        // Deliver this late source only at the final answer boundary (read 6),
+        // after step 1's before_model/after_group and step 2's before_model.
+        if self.reads.fetch_add(1, Ordering::SeqCst) < 6 {
             page.current_interpretation = None;
         }
         Ok(page)
@@ -60,10 +60,13 @@ async fn late_unacknowledged_reply_revokes_goal_report_and_retains_recovery() ->
         reads: AtomicUsize::new(0),
     };
     let tool = &afr_tools::catalog::RUN_COMMAND;
-    let script = Script::new([vec![
-        call("inspect", tool.name(), serde_json::json!({"command_line":"true"})),
-        ended(false),
-    ]]);
+    let script = Script::new([
+        vec![
+            call("inspect", tool.name(), serde_json::json!({"command_line":"true"})),
+            ended(false),
+        ],
+        vec![say("done"), ended(false)],
+    ]);
     let engine =
         super::super::super::tests::engine(vec![Canned::boxed(tool, "inspected")], &script);
     let this_run = assigned_run(&[tool.name()], 16_384);
@@ -108,6 +111,6 @@ fn assert_late_reply_outcome(native: &LateReply, script: &Script, output: &crate
             .is_some_and(|text| text.contains("accepted into the task")),
         "{receipts:?}"
     );
-    // The queued item's answer is fixed text: no model call writes it.
-    assert_eq!(script.sent().len(), 1);
+    // The queued item's answer is fixed text: no extra model call writes it.
+    assert_eq!(script.sent().len(), 2);
 }

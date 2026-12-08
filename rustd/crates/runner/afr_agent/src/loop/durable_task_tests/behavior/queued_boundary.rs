@@ -69,10 +69,13 @@ async fn a_message_no_run_bound_never_reaches_the_task_run() -> crate::Result<()
         receipts: AtomicUsize::new(0),
     };
     let tool = &afr_tools::catalog::UPDATE_PLAN;
-    let script = Script::new([vec![
-        call("plan", tool.name(), serde_json::json!({})),
-        ended(false),
-    ]]);
+    let script = Script::new([
+        vec![
+            call("plan", tool.name(), serde_json::json!({})),
+            ended(false),
+        ],
+        vec![ended(false)],
+    ]);
     let engine =
         super::super::super::tests::engine(vec![Canned::boxed(tool, "Plan updated")], &script);
     let this_run = assigned_run(&[tool.name()], 16_384);

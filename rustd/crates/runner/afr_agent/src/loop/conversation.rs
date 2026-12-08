@@ -130,7 +130,14 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     /// and what its parent sent it, which `guffbolt` hands it itself, so a
     /// child takes none of the root's.
     async fn take_input(&mut self) -> Vec<Input> {
-        self.take_folded(false).await
+        let mut inputs = self.take_folded(false).await;
+        if self.depth == 0 {
+            for event in self.shared.run.sessions.drain_events() {
+                let text = guffbolt::format_process_event(&event);
+                inputs.push(Input::from(self.shared.scrub.clean(text).into_inner()));
+            }
+        }
+        inputs
     }
 
     async fn take_final_input(&mut self) -> Vec<Input> {
@@ -255,6 +262,26 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     async fn called(&mut self) {
         if self.checkpoints.due() {
             self.checkpoint().await;
+        }
+    }
+
+    fn has_active_background_work(&self) -> bool {
+        self.depth == 0 && self.shared.run.sessions.has_pending_work()
+    }
+
+    async fn next_runtime_event(&mut self) -> Option<guffbolt::RuntimeEvent> {
+        if self.depth != 0 || !self.shared.run.sessions.has_pending_work() {
+            return None;
+        }
+        tokio::select! {
+            biased;
+            () = self.shared.inbox.wait_ready() => Some(guffbolt::RuntimeEvent::InboxReady),
+            event = self.shared.run.sessions.next_event() => {
+                let text = guffbolt::format_process_event(&event);
+                Some(guffbolt::RuntimeEvent::Process(
+                    self.shared.scrub.clean(text).into_inner(),
+                ))
+            }
         }
     }
 }

@@ -198,6 +198,7 @@ pub(crate) struct Harness<'s, 'run> {
     /// files no longer sit on the task's head, so its end saves nothing.
     off_head: bool,
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
+    assessed_mark: durable_task::AssessedMark,
     pub(crate) shared: &'s Shared<'run>,
     /// The child this loop is a turn of: zero for the root.
     pub(crate) id: u64,
@@ -258,6 +259,7 @@ mod conversation;
 pub(crate) mod durable_task;
 mod durable_task_effects;
 mod durable_task_evidence;
+mod durable_task_inputs;
 mod durable_task_replies;
 mod durable_task_slice;
 mod finish;

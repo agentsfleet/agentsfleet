@@ -108,6 +108,23 @@ impl Sessions {
         book.open.values().any(|entry| !entry.daemon)
     }
 
+    /// True when at least one unread [`ProcessEvent`] is waiting in the queue.
+    #[must_use]
+    pub fn has_queued_events(&self) -> bool {
+        !self
+            .events
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .is_empty()
+    }
+
+    /// True when either an ephemeral background process is still running or an
+    /// unread [`ProcessEvent`] is waiting to wake the loop.
+    #[must_use]
+    pub fn has_pending_work(&self) -> bool {
+        self.has_active_ephemeral() || self.has_queued_events()
+    }
+
     /// Lists running `daemon = true` processes so checkpoints record them.
     #[must_use]
     pub fn running_daemons(&self) -> Vec<DaemonRecord> {

@@ -19,6 +19,10 @@ impl afr_agent::Inbox for FencedVerbs<'_> {
         let _ = self.plane.stream.running.take_fold_waits(self.run_id);
         self.fetch_folds(after_sequence).await
     }
+
+    async fn wait_ready(&self) {
+        self.plane.stream.running.wait_inbox_ready(self.run_id).await;
+    }
 }
 
 impl FencedVerbs<'_> {

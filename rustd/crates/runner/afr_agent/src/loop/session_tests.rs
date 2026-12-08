@@ -101,8 +101,8 @@ async fn test_sessions_close_at_run_end() {
     let capture = Capture::install();
     let script = Script::new([
         vec![
-            opening(FIRST_CALL, DEV_SERVER, Some(BRIEF_WAIT_MS), false),
-            opening("c2", "tail -f build.log", Some(BRIEF_WAIT_MS), false),
+            opening(FIRST_CALL, DEV_SERVER, Some(BRIEF_WAIT_MS), true),
+            opening("c2", "tail -f build.log", Some(BRIEF_WAIT_MS), true),
         ],
         vec![say(ANSWER)],
     ]);

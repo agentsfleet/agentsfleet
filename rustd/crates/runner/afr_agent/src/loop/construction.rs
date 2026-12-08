@@ -23,6 +23,17 @@ impl<'s, 'run> Harness<'s, 'run> {
         saved: Option<context::Saved>,
     ) -> Self {
         let selection = shared.selection;
+        let transcript = if shared.recovered_durable_task.is_some() {
+            Transcript::resumed(opening)
+        } else {
+            Transcript::new(opening)
+        };
+        let assessed_mark = super::durable_task::AssessedMark::At(
+            transcript
+                .messages()
+                .len()
+                .saturating_sub(transcript.group().len()),
+        );
         let mut root = Self {
             task: shared.prepared_durable_task.cloned(),
             incorporated_input_sequence: shared
@@ -36,6 +47,7 @@ impl<'s, 'run> Harness<'s, 'run> {
                 .map_or(0, |recovery| recovery.task.confirmed_effect_watermark),
             off_head: false,
             durable_task_report: None,
+            assessed_mark,
             shared,
             id: 0,
             child_tools: None,
@@ -50,16 +62,10 @@ impl<'s, 'run> Harness<'s, 'run> {
                 if shared.recovered_durable_task.is_some() || shared.recovered_turn.is_some() {
                     0
                 } else {
-                    opening.len().saturating_sub(1)
+                    transcript.messages().len().saturating_sub(1)
                 },
             ),
-            // A recovered task whose slice ends before its first model call
-            // is judged on its whole saved history as one action group.
-            transcript: if shared.recovered_durable_task.is_some() {
-                Transcript::resumed(opening)
-            } else {
-                Transcript::new(opening)
-            },
+            transcript,
             driver: guffbolt::DriveState::default(),
             folded_through: 0,
             folded_inputs: Vec::new(),
@@ -107,6 +113,7 @@ impl<'s, 'run> Harness<'s, 'run> {
             confirmed_effect_watermark: 0,
             off_head: false,
             durable_task_report: None,
+            assessed_mark: super::durable_task::AssessedMark::At(0),
             shared,
             id,
             child_tools: Some(tools),

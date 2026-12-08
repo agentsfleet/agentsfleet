@@ -90,6 +90,12 @@ pub trait Inbox: Send + Sync + fmt::Debug {
     async fn assign_final(&self, after_sequence: i64) -> Vec<Folded> {
         self.assign(after_sequence).await
     }
+
+    /// Waits cancel-safely for a push wakeup signalling that new inbox input
+    /// arrived for this run. Implementations without push wakeups stay pending.
+    async fn wait_ready(&self) {
+        std::future::pending::<()>().await;
+    }
 }
 
 /// Writes a run's memory back while it runs, fenced like the push before the

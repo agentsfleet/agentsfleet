@@ -19,6 +19,8 @@ mod seam;
 #[cfg(feature = "tools")]
 mod children;
 #[cfg(feature = "tools")]
+mod event_wait_and_parallel;
+#[cfg(feature = "tools")]
 mod family;
 #[cfg(feature = "tools")]
 mod files;

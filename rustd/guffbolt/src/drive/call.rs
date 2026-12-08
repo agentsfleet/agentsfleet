@@ -12,6 +12,7 @@ use std::time::Instant;
 use tracing::{Instrument as _, Span};
 
 use super::Mark;
+use super::parallel::{is_read_only_parallel, run_read_only_batch};
 use crate::agents::{Caller, Me, SPAWN_AGENT};
 use crate::conversation::Conversation;
 use crate::observe::{CallEnd, Observe};
@@ -56,16 +57,43 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
     step: &Step,
     at: Place<'_>,
 ) -> CallsOutcome {
-    let mut results = Vec::with_capacity(step.calls.len());
-    let mut asked: Option<Waiting> = None;
-    let mut sleeping: Option<Sleeping> = None;
+    let mut outcome = CallsOutcome {
+        results: Vec::with_capacity(step.calls.len()),
+        asked: None,
+        sleeping: None,
+    };
     let spawns = step.calls.iter().any(|call| call.name == SPAWN_AGENT);
     let history = if spawns {
         conversation.transcript().messages().to_vec()
     } else {
         Vec::new()
     };
-    for (call, index) in step.calls.iter().zip(0_u64..) {
+    let indexed: Vec<(u64, &Call)> = (0_u64..).zip(step.calls.iter()).collect();
+    let mut cursor = 0;
+    while let Some(&(index, call)) = indexed.get(cursor) {
+        if !step.cut && is_read_only_parallel(call) {
+            let start = cursor;
+            while indexed
+                .get(cursor)
+                .is_some_and(|&(_, next)| is_read_only_parallel(next))
+            {
+                cursor += 1;
+            }
+            let batch = indexed.get(start..cursor).unwrap_or_default();
+            if batch.len() > 1 {
+                let (completed, stopped) =
+                    run_read_only_batch(&*conversation, batch, at, &history, step.cut).await;
+                for (&(_index, batch_call), output) in batch.iter().zip(completed) {
+                    record_output(conversation, batch_call, output, &mut outcome).await;
+                }
+                if stopped {
+                    break;
+                }
+                continue;
+            }
+            cursor = start;
+        }
+        cursor += 1;
         let call_ref = CallRef {
             step: at.step,
             index,
@@ -77,39 +105,44 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
             me: at.me,
             history: &history,
         };
-        let Some(mut output) = run(&*conversation, call, lent, step.cut).await else {
+        let Some(output) = run(&*conversation, call, lent, step.cut).await else {
             break;
         };
-        if let Some(question) = output.asks.take() {
-            if asked.is_none() {
-                asked = Some(Waiting {
-                    call_id: call.id.clone(),
-                    question,
-                });
-                conversation.called().await;
-                continue;
-            }
-            output = ToolOutput::failed(ErrorCode::QUESTION_PENDING, ONE_QUESTION);
-        }
-        if output.yields_turn() && sleeping.is_none() {
-            sleeping = Some(Sleeping {
+        record_output(conversation, call, output, &mut outcome).await;
+    }
+    outcome
+}
+
+async fn record_output<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    call: &Call,
+    mut output: ToolOutput,
+    outcome: &mut CallsOutcome,
+) {
+    if let Some(question) = output.asks.take() {
+        if outcome.asked.is_none() {
+            outcome.asked = Some(Waiting {
                 call_id: call.id.clone(),
-                summary: output.text.clone(),
+                question,
             });
+            conversation.called().await;
+            return;
         }
-        // The image a call read rides its result alone.
-        results.push(Message::ToolResult {
+        output = ToolOutput::failed(ErrorCode::QUESTION_PENDING, ONE_QUESTION);
+    }
+    if output.yields_turn() && outcome.sleeping.is_none() {
+        outcome.sleeping = Some(Sleeping {
             call_id: call.id.clone(),
-            output: output.text,
-            image: output.image,
+            summary: output.text.clone(),
         });
-        conversation.called().await;
     }
-    CallsOutcome {
-        results,
-        asked,
-        sleeping,
-    }
+    // The image a call read rides its result alone.
+    outcome.results.push(Message::ToolResult {
+        call_id: call.id.clone(),
+        output: output.text,
+        image: output.image,
+    });
+    conversation.called().await;
 }
 
 /// What one call is run with: where it sits, the newest input's mark when its

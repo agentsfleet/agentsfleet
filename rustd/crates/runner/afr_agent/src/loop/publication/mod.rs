@@ -12,7 +12,7 @@ use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use std::{sync::LazyLock, time::Duration};
 
-const NAME: &str = "propose_change";
+pub(super) const NAME: &str = "propose_change";
 /// The sandbox program used for both pre-validation and post-validation capture.
 const CANDIDATE_SCRIPT: &str = include_str!("candidate.py");
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {

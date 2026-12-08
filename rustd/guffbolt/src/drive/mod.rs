@@ -2,9 +2,15 @@
 //! its observer as each one happens.
 
 mod call;
+mod event_wait;
 mod mark;
+mod parallel;
 mod state;
+pub use event_wait::{EventWaitSource, RuntimeEvent};
+#[cfg(feature = "tools")]
+pub use event_wait::{SessionsEventSource, format_process_event};
 pub use mark::{Input, Mark};
+pub use parallel::{MAX_PARALLEL_READ_CALLS, is_read_only_parallel};
 pub use state::DriveState;
 
 use std::time::Instant;
@@ -20,6 +26,7 @@ use crate::window::{Fitted, Window};
 use guffbolt_ai::Model as _;
 use guffbolt_ai::{Message, Request};
 
+use self::event_wait::Next;
 use self::mark::{take_final_input, take_input};
 
 /// What joins two answering steps' text in one [`Ending::Answered`].
@@ -199,16 +206,6 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
     }
 }
 
-/// What the loop does once a step without calls is dealt with.
-enum Next<F> {
-    /// The loop ends with this.
-    End(Ending<F>),
-    /// Another step runs.
-    Again,
-    /// The loop ends answered, with every answer in `answers`.
-    Done,
-}
-
 /// Makes model call `number`: the embedder's request, sending `window` and
 /// offering its tools, streamed from its model inside the observer's span and
 /// raced against the loop's stop. `None` when the loop was stopped before the
@@ -298,6 +295,20 @@ where
     // An empty first step must not step a silent failure into an answer.
     if number == 1 && step.text.trim().is_empty() {
         return Next::End(Ending::Failed(conversation.silent(step.cut)));
+    }
+    if conversation.has_active_background_work() {
+        let said = step.text.clone();
+        remember(conversation, step, Vec::new());
+        state.completed();
+        return match event_wait::wait_for_event(conversation, state, number).await {
+            Next::Done => {
+                if !said.trim().is_empty() {
+                    state.answers.push(said);
+                }
+                Next::Done
+            }
+            other => other,
+        };
     }
     match extension.on_answer(conversation, &step.text).await {
         Answer::Accept => {}
