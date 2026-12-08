@@ -34,7 +34,7 @@ export function useTurnStop(
   const current = operation?.turnId === turnId ? operation : null;
   const stopping = current?.state === "stopping";
   const owner = useRef<AbortController | null>(null);
-  useEffect(() => () => owner.current?.abort(), []);
+  useEffect(() => () => {owner.current?.abort(); owner.current = null;}, []);
   const stop = useCallback(() => {
     if (turnId === null || stopping) return;
     owner.current?.abort();
@@ -51,7 +51,7 @@ export function useTurnStop(
       if (result.kind === TURN_STOP_KIND.STOPPED) reconcileRows([result.answer]);
       if (result.kind === TURN_STOP_KIND.FINISHED) {
         const saved = await readTurnDetailRoute(workspaceId, fleetId, turnId, controller.signal);
-        if (controller.signal.aborted) return;
+        if (owner.current !== controller) return;
         if (!saved.ok) {
           setOperation({turnId, state: "unread"});
           return;
