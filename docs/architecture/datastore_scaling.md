@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-08
+product_version: 0.99.0
 executable: false
 ---
 
@@ -20,6 +20,7 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 | A run assigned, and its fence | `thread.threads`, `thread.runs` | The runner connection, rebuilt from Postgres on reconnect |
 | A message folded into a live run | `thread.turns.input_run_id`, `input_fence` | None |
 | A run deadline | `thread.runs.run_expires_at` | None |
+| Scheduled crons, agent sleep timers, and liveness sweeps | `thread.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
 | Usage and money | `billing.usage_lines`, written by the report | None |
 | An outbound reply owed | `thread.deliveries` | None; a NATS ping only wakes a worker |
 | A device login, an OAuth nonce | `identity.device_sessions`, `connector.oauth_nonces` | None |
@@ -77,6 +78,12 @@ The estimate refreshes every 1,000 turns or five seconds, and every 500 ms while
 Replicas can overshoot it between samples.
 [Data flow](./data_flow.md) traces the assignment and report that follow.
 
+### Timers and scheduled wakes
+
+`thread.timers` stores one-shot agent timers, native recurring crons, and system sweeps (`wait_recheck`, `lease_reaper`, `expired_task_sweep`, `approval_sweep`, `head_refresh_retry`) inside Postgres with zero external scheduler service.
+`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) queries `MIN(fire_at)` on active rows and sleeps adaptively until the earliest due instant, capped at 30 s.
+Whenever a timer is inserted or rescheduled, the writer publishes a best-effort `af.timers.wake` hint on NATS (debounced at 100 ms per replica) so sub-second timers wake promptly without polling storms; if NATS drops the hint, the 30 s bounded read still claims the row via `FOR UPDATE SKIP LOCKED`.
+
 ### Outbound replies
 
 The report writes a `thread.deliveries` row in its transaction, then publishes `af.delivery.wake`.
@@ -105,6 +112,7 @@ Each subject has a Postgres backstop, or none is needed.
 | `af.thread.<id>.wake` | Work waits for the next wake, a credit increase or a reconnect | The turn stays in `thread.turns` |
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `thread.deliveries` |
+| `af.timers.wake` | A newly inserted timer waits up to the 30 s `MIN(fire_at)` sleep cap | The row stays in `thread.timers` and claims on the next adaptive read |
 | `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | An open stream keeps a stale viewer or fleet set | A gap makes every stream re-read; each booting daemon publishes one |
 
 The bus adapter turns every loss it can see into a `Gap` for the subscriber, which then reads Postgres.

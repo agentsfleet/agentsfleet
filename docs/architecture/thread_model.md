@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-29
-product_version: 0.90.0
+verified: 2026-12-08
+product_version: 0.99.0
 executable: false
 ---
 
@@ -82,7 +82,17 @@ The stored statuses are named in `af_core::turn::status`:
 | `fleet_error` | The run failed, or lapsed with no holder left to report |
 | `gate_blocked` | The daemon refused the assigned work, so no runner reports it |
 | `waiting` | The run asked the person a question; the answer arrives as a new turn |
+| `sleeping` | The run yielded on an armed `thread.timers` sleep and released its runner slot until fire or early-cancel |
 | `cancelled` | A person pressed Stop |
+
+### thread.timers
+
+One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_thread_timers.sql`).
+`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `lease_reaper`, `expired_task_sweep`, `approval_sweep`, `head_refresh_retry`).
+
+- **Single-fire authority.** `TimerDispatcher` claims due rows (`fire_at <= statement_timestamp()`) in batches of up to 64 with `FOR UPDATE SKIP LOCKED` on `idx_timers_due`, stamping `fired_at` (for one-shot or exhausted crons) or advancing `fire_at` to the next jittered future boundary atomically.
+- **Atomic early-cancel.** `afd_turns`'s `admit_one.sql` CTE and `Turns::stage` stamp `cancelled_at` on matching `cancel_condition = 'any'` or `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)` rows in the same PostgreSQL transaction as turn intake, preventing post-cancel fires.
+- **Transactional ownership.** Cron timers reference `fleet.schedules (id) ON DELETE CASCADE`, and task-scoped non-daemon (`daemon = false`) timers cancel automatically when their owning durable task finishes. Cluster-wide system timers deduplicate through a unique partial index on `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL`.
 
 ### thread.runs
 

@@ -1,8 +1,8 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-08
+product_version: 0.99.0
 executable: false
 ---
 
@@ -57,7 +57,7 @@ Each row reads as: what you see, the key, which way to move it, and what the mov
 | Callers get `429` with `UZ-API-001` and `Retry-After: 1`, while CPU and the pool have room | `[server] max_in_flight_requests` (256) | Raise | More requests compete for CPU and database connections at once |
 | Requests get slower as load rises, but few are refused | `[server] max_in_flight_requests` | Lower | More callers get `429` and retry |
 | Dashboards get `503` with `UZ-API-002` when opening live streams | `[server] max_sse_streams` (256) | Raise | Each open stream holds memory for minutes |
-| Requests wait for a database connection; Postgres has free slots | `[database] max_connections` (20), or `[database.api] max_connections` | Raise | Uses Postgres slots; keep the sum across replicas under Postgres `max_connections` |
+| Requests wait for a database connection; Postgres has free slots | `[database] max_connections` (20; prod `[database.api]` sets 100), or `[database.api] max_connections` | Raise | Uses Postgres slots; keep the sum across replicas under Postgres `max_connections` |
 | The first requests after a quiet spell are slow | `[database] min_connections` (unset: a quarter of the pool, 5 of 20) | Raise | Idle connections sit open on Postgres |
 | Short load spikes fail with `UZ-INTERNAL-001` | `[database] acquire_timeout_seconds` (5) | Raise | Callers wait longer before they see a failure |
 | Turns wait while runners sit idle | `[runners] turns_per_assignment_pass` (64) | Raise | Each assignment pass reads more rows |
@@ -298,6 +298,8 @@ Within the window, a create that repeats its `operation_id` answers the first fl
 | `mail.send_timeout_seconds` | 10 | Invite emails time out |
 
 #### `[schedules]`
+
+PostgreSQL (`thread.timers`) and `TimerDispatcher` run all scheduled wakes with compiled bounds (`30 s` max poll sleep, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
 
 | Key | Default | Change it when… |
 |---|---|---|

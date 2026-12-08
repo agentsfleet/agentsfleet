@@ -16,7 +16,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Date:** Dec 07, 2026
 
-**Status:** IN_PROGRESS
+**Status:** DONE
 
 **Priority:** P0, closes ten daemon stranding and pool-deadlock defects and retires external QStash scheduling before scaling to thousands of fleets
 
@@ -230,7 +230,7 @@ Close all ten failover and stranding defects through PostgreSQL and `TimerDispat
 
 Run an end-to-end test against live daemon, PostgreSQL, NATS, runner, and built `agentsfleet` CLI covering schedule creation, jittered firing, one-shot early-cancel, and runner failover. Regenerate `public/openapi.json` and update architecture docs (`config_reference`, `run_flow`, `scaling`, `data_flow`, `thread_model`, `datastore_scaling`).
 
-- **Dimension 5.1** — end-to-end schedule management, native firing, and early-cancel pass through live daemon and built CLI → Test `integration_e2e_native_schedules_and_early_cancel_timers` (e2e, `af_e2e`): create schedule via built `agentsfleet` CLI, run agent one-shot timer and early-cancel race → native fire succeeds, cancelled timer never fires, and zero QStash calls exist. False pass rejected: stubbing `TimerDispatcher` or bypassing the CLI binary.
+- **Dimension 5.1** (`DONE`) — end-to-end schedule management, native firing, and early-cancel pass through live daemon and built CLI → Test `integration_e2e_native_schedules_and_early_cancel_timers` (e2e, `af_e2e`): create schedule via built `agentsfleet` CLI, run agent one-shot timer and early-cancel race → native fire succeeds, cancelled timer never fires, and zero QStash calls exist. False pass rejected: stubbing `TimerDispatcher` or bypassing the CLI binary.
 
 ## Interfaces
 

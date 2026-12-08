@@ -99,7 +99,7 @@ impl afr_agent::AgentEngine for ApiOnlyAgent {
     }
 }
 
-fn spawn_api_runner(
+pub(crate) fn spawn_api_runner(
     scene: &Scenario,
     home: &std::path::Path,
     model: FakeModel,
@@ -146,7 +146,7 @@ fn spawn_api_runner(
     })
 }
 
-async fn wait_turn_status(scene: &Scenario, turn_id: &Uuid7, expected: &str) {
+pub(crate) async fn wait_turn_status(scene: &Scenario, turn_id: &Uuid7, expected: &str) {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     while tokio::time::Instant::now() < deadline {
         if event_column(scene, turn_id, "status").await.as_deref() == Some(expected) {
@@ -190,7 +190,7 @@ async fn timer_state(scene: &Scenario) -> (String, bool, bool, i32) {
     )
 }
 
-async fn wait_follow_up_turn(scene: &Scenario) -> (Uuid7, String) {
+pub(crate) async fn wait_follow_up_turn(scene: &Scenario) -> (Uuid7, String) {
     let deadline = tokio::time::Instant::now() + DEADLINE;
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");

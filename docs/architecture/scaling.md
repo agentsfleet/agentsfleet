@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-08
+product_version: 0.99.0
 executable: false
 ---
 
@@ -17,7 +17,7 @@ The parts are `agentsfleetd` API replicas, Postgres, the NATS bus, and runner ho
 | Fact | Value | Source |
 |---|---|---|
 | Bus connections | One NATS connection per replica, bound by the machine's file descriptors | `afd_bus::nats::connect` |
-| Idle scheduler statements | None; no timer runs, and [a lost wake waits for the next event](./datastore_scaling.md#when-a-signal-is-lost) | `afd_gateway/src/scheduler/mod.rs` |
+| Idle scheduler statements | None for turn polling; `TimerDispatcher` reads `MIN(fire_at)` from `thread.timers` at most once per 30 s when idle | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
 | Per-replica ceilings | Server-Sent Events (SSE) streams and API requests in flight; each refuses past its ceiling | [Tuning for performance](./config_reference.md#tuning-for-performance) |
 | Workers per runner host | 1 by default, at most 64 | `worker_count`; `MAX_WORKERS` in `af_core/src/limits.rs` |
 | What binds first | API replicas and Postgres writes on the run and report path | [What binds first](#what-binds-first) |
@@ -47,7 +47,7 @@ Runners add compute, not control-plane throughput.
 | Limit | Value | Where |
 |---|---|---|
 | NATS nodes | Two in production, two in development, three locally | [Datastores](./datastore_scaling.md#deployment) |
-| Postgres `max_connections` | 25 on each PlanetScale cluster today | `deploy/fly/agentsfleetd-*/fly.toml` |
+| Postgres `max_connections` | Production `[database.api] max_connections = 100` (`deploy/fly/agentsfleetd-prod/agentsfleetd.toml`); keep sum across replicas under cluster limit | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` |
 | Postgres pool per replica | `DATABASE_POOL_SIZE`; each deployment sets its own | `afd_db/src/config/sizing.rs` |
 | Pooler | PlanetScale's PgBouncer on port 6432 for the API; the migrator stays on 5432 | `playbooks/founding/02_preflight/02_credentials.sh` |
 | Region | Production Postgres in `us-east` beside Fly `iad`; development in `aws-us-east-2` | `playbooks/operations/database_region_move/` |
@@ -70,6 +70,12 @@ The daemon neither raises `RLIMIT_NOFILE` nor checks `SSE_MAX_STREAMS` against i
 
 The in-flight ceiling covers API routes only, through tower's `GlobalConcurrencyLimitLayer` under `LoadShedLayer`.
 A shed request gets 429 `UZ-API-001` with `Retry-After: 1`; probe and stream routes sit outside it.
+
+### Hot-table storage and lock isolation
+
+Hot mutable tables (`thread.threads`, `thread.turns`, `fleet.durable_tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, and `fleet.activity_counters`) run with `fillfactor = 70` so in-place Heap-Only Tuple (HOT) updates avoid index churn and page splits under 1,000+ active fleets.
+Lease renewals (`renew_batch.sql` and `afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` instead of `FOR SHARE` or `FOR UPDATE`, so 10-second `Up::Heartbeat` updates (`FOR NO KEY UPDATE`) never block renewals.
+`RunCache` partitions misses per run so durable tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries, and `[nats] default_wake_queue_size` defaults to `1,024` (NATS broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts without evictions.
 
 ### Assignment cost
 

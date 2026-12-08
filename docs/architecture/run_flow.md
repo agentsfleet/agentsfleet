@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-08
+product_version: 0.99.0
 executable: false
 ---
 
@@ -123,7 +123,7 @@ The answer settles the turn `processed`. A person reads it in the fleet's chat, 
 
 | Request | Outcome |
 |---|---|
-| `GET` or `HEAD` under `/repos/agentsfleet/linkwarden/` | Admitted; the runner asks the daemon to mint a token at the first call |
+| `GET` or `HEAD` under `/repos/agentsfleet/linkwarden/` | Admitted; the runner asks the daemon to mint a token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005` before any upstream provider call) |
 | Any path outside that repository | Refused before it leaves the runner |
 | `POST …/pulls/{n}/reviews`, an issue comment or a PR comment | Refused: `[request_policy_not_allowed]` returns to the model |
 | Any write | Refused: a read grant compiles no write rule |
@@ -136,7 +136,13 @@ A message that says "Post a review" makes the model try one, and the policy refu
 
 A write grant adds bounded write rules: Git objects, one repair-branch ref and one draft PR (`afd_gate`'s egress write rules). It still admits no review or comment ([network egress](runner_execution.md#network-egress)).
 
-### 5. The next push
+### 5. Zero-token sleep and scheduled wakes
+
+When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
+For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`, writing a `thread.timers` row and releasing the runner slot immediately at zero token cost.
+When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
+
+### 6. The next push
 
 A push to the PR sends a `synchronize` event. Its body differs, so its digest and turn key differ, and it writes a new turn.
 
