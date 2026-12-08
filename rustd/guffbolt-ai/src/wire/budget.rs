@@ -99,3 +99,25 @@ impl Route {
         Ok(request)
     }
 }
+
+#[cfg(test)]
+#[test]
+fn the_canonical_estimate_includes_the_prompt_and_history() -> Result<()> {
+    use crate::Message;
+
+    let short = [Message::User("hello".into())];
+    let long = [Message::User("hello world ".repeat(200))];
+    let request = |messages| Request {
+        model: "gpt-4o",
+        instructions: "Answer briefly.",
+        messages,
+        tools: &[],
+        cache_key: "",
+        max_output_tokens: None,
+        single_attempt: false,
+    };
+    let baseline = estimate(request(&short))?;
+    assert!(baseline > 0);
+    assert!(estimate(request(&long))? > baseline);
+    Ok(())
+}

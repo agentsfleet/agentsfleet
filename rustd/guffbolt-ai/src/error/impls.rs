@@ -80,3 +80,11 @@ impl From<Error> for ProviderError {
         Self::from_transport_error(rig_core::http_client::Error::transient(source))
     }
 }
+
+#[cfg(feature = "reqwest")]
+impl Error {
+    /// An HTTP client failed to build the provider transport.
+    pub(crate) fn client(source: reqwest::Error) -> Self {
+        Self::from(ErrorKind::Client { source })
+    }
+}

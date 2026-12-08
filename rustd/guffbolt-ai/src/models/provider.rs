@@ -63,13 +63,13 @@ pub(crate) struct Key {
 }
 
 impl Key {
-    /// The key `read` answers for the variable. An empty value is no key.
+    /// Resolves the value read for the provider's key variable.
     ///
     /// # Errors
     /// A required key's variable is unset or empty; the error names the
     /// variable, never a value.
-    pub(crate) fn read(self, read: impl FnOnce(&'static str) -> Option<String>) -> Result<String> {
-        match read(self.variable).filter(|key| !key.is_empty()) {
+    pub(crate) fn resolve(self, value: Option<String>) -> Result<String> {
+        match value.filter(|key| !key.is_empty()) {
             Some(key) => Ok(key),
             None if self.required => Err(ErrorKind::MissingKey {
                 variable: self.variable,
@@ -243,23 +243,27 @@ impl Provider {
             spec.max_output_tokens,
             spec.context_tokens,
         )?;
-        let transport = transport
+        transport
             .cloned()
             .map_or_else(Reqwest::new, Ok)
-            .map_err(|source| ErrorKind::Client { source })?;
-        Ok(Connected::new(route, &spec.id, key, transport).with_images(spec.images))
+            .map_err(Error::client)
+            .map(|transport| {
+                Connected::new(route, &spec.id, key, transport).with_images(spec.images)
+            })
     }
 }
 
 #[cfg(test)]
 #[test]
-fn catalogue_reads_share_the_same_parsed_rows() -> Result<()> {
+fn catalogue_reads_share_the_same_parsed_rows() {
     let catalog = Catalog::new(
         r#"[{"id":"sample","context_tokens":128,"max_output_tokens":32,"images":false}]"#,
     );
-    let first = catalog.rows("pool")?;
-    let second = catalog.rows("pool")?;
-    assert_eq!(first.first().map(|spec| spec.id.as_str()), Some("sample"));
-    assert!(std::ptr::eq(first, second));
-    Ok(())
+    let first = catalog.rows("pool");
+    let second = catalog.rows("pool");
+    assert!(
+        matches!((&first, &second), (Ok(first), Ok(second))
+            if std::ptr::eq(*first, *second) && first.first().is_some_and(|spec| spec.id == "sample")),
+        "{first:?}, {second:?}"
+    );
 }

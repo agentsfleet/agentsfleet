@@ -219,6 +219,12 @@ fn an_unreadable_catalogue_names_its_provider() {
         &BROKEN,
     );
 
+    let listing = provider.specs().unwrap_err();
+    assert_eq!(
+        listing.to_string(),
+        "the model catalogue of provider broken cannot be read"
+    );
+
     let refused = Models::new()
         .with(provider)
         .get("broken", "any")
@@ -292,4 +298,44 @@ fn an_optional_key_unset_still_connects() {
 
     assert_eq!(unkeyed.route().base_url(), "http://localhost:11434");
     assert_eq!(read.route().base_url(), "http://localhost:11434");
+}
+
+#[test]
+fn a_transport_build_error_retains_the_clients_cause() {
+    use std::error::Error as _;
+
+    let error = reqwest::ClientBuilder::new()
+        .user_agent("not a valid\nheader")
+        .build()
+        .map_err(crate::Error::client)
+        .unwrap_err();
+
+    assert_eq!(error.to_string(), "the default transport cannot be built");
+    assert!(
+        error
+            .source()
+            .and_then(|source| source.downcast_ref::<reqwest::Error>())
+            .is_some_and(reqwest::Error::is_builder)
+    );
+}
+
+#[cfg(feature = "minimax")]
+#[test]
+fn catalogue_listing_replaces_the_built_in_row_without_duplicates() {
+    let original = providers::minimax();
+    let row = original.spec(FLASH).unwrap();
+    let replacement = Spec {
+        max_output_tokens: 10,
+        ..row
+    };
+    let custom = original.clone().with_spec(replacement.clone());
+
+    let listed: Vec<_> = custom
+        .specs()
+        .unwrap()
+        .into_iter()
+        .filter(|spec| spec.id == FLASH)
+        .collect();
+    assert_eq!(listed, [replacement]);
+    assert_ne!(original.spec(FLASH).unwrap().max_output_tokens, 10);
 }

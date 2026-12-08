@@ -76,3 +76,41 @@ fn same_call(replacement: &AssistantContent, call: &rig_core::message::ToolCall)
         if kept.function.name == call.function.name
             && kept.function.arguments == call.function.arguments)
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use rig_core::message::ToolName;
+    use serde_json::json;
+
+    #[test]
+    fn replay_keeps_unchanged_calls_and_uses_scrubbed_text_and_arguments()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let name = ToolName::new("lookup")?;
+        let kept = AssistantContent::tool_call("keep", name.clone(), json!({"query":"public"}));
+        let replaced =
+            AssistantContent::tool_call("change", name.clone(), json!({"query":"clean"}));
+        let native = AssistantMessage::new(vec![
+            AssistantContent::text("private answer"),
+            kept.clone(),
+            AssistantContent::tool_call("change", name.clone(), json!({"query":"private"})),
+            AssistantContent::tool_call("removed", name, json!({})),
+        ]);
+
+        let restored = restore(
+            &native,
+            "public answer",
+            vec![
+                AssistantContent::text("public answer"),
+                kept.clone(),
+                replaced.clone(),
+            ],
+        );
+
+        assert_eq!(
+            serde_json::to_value(restored.content)?,
+            serde_json::to_value([kept, replaced, AssistantContent::text("public answer")])?
+        );
+        Ok(())
+    }
+}

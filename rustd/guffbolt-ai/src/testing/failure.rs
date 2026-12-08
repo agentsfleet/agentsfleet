@@ -43,3 +43,26 @@ pub fn dropped(source: std::io::Error) -> Error {
         rig_http::Error::transient(source),
     ))
 }
+
+#[cfg(test)]
+#[test]
+fn fixtures_produce_the_failures_an_embedder_observes() {
+    use crate::Failure;
+
+    let refusal = answered(http::StatusCode::TOO_MANY_REQUESTS, "{}");
+    assert_eq!(refusal.status(), Some(429));
+    assert!(matches!(refusal.failure(), Some(Failure::Refused { .. })));
+    for failure in [cut(), dropped(std::io::Error::other("closed connection"))] {
+        assert_eq!(failure.failure(), Some(Failure::Lost));
+    }
+    for failure in [
+        ended(r#"{"error":{"message":"finished early"}}"#),
+        diagnosed("stream ended with an error"),
+    ] {
+        assert_eq!(failure.failure(), Some(Failure::Ended));
+    }
+    assert_eq!(
+        unanswered("omitted choices").failure(),
+        Some(Failure::Unread)
+    );
+}

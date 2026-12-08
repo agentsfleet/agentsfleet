@@ -109,7 +109,8 @@ impl Models {
     ) -> Result<Connected> {
         let provider = self.provider(provider)?;
         let spec = provider.spec(id)?;
-        let key = provider.key().read(read)?;
+        let key = provider.key();
+        let key = key.resolve(read(key.variable))?;
         provider.connect(&spec, &key, self.transport.as_ref())
     }
 
