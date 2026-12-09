@@ -42,12 +42,15 @@ async fn a_completed_action_group_with_no_answer_reports_the_completion_it_was_g
     Ok(())
 }
 
+/// A thousand dollars of measured model spend: a task carries no model limit, so no figure stops it.
+const HEAVY_SPEND_NANOS: i64 = 1_000_000_000_000;
+
 #[derive(Debug)]
 struct StepBudgetVerbs {
     goals: Goals,
     reads: AtomicUsize,
     inject_input_at: Option<usize>,
-    exhaust_nanos_at: Option<usize>,
+    spend_nanos_at: Option<usize>,
 }
 
 #[async_trait::async_trait]
@@ -87,11 +90,10 @@ impl RunVerbs for StepBudgetVerbs {
                 });
             }
         }
-        if self.exhaust_nanos_at.is_some_and(|at| read >= at)
+        if self.spend_nanos_at.is_some_and(|at| read >= at)
             && let Some(task) = page.current_durable_task.as_mut()
         {
-            task.limits.model_nanos = 1000;
-            task.usage.model_nanos = 1000;
+            task.usage.model_nanos = HEAVY_SPEND_NANOS;
         }
         Ok(page)
     }
@@ -110,7 +112,7 @@ impl RunVerbs for StepBudgetVerbs {
 }
 
 #[tokio::test]
-async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nanos()
+async fn test_durable_task_defers_decision_to_boundary_and_never_halts_on_model_spend()
 -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
     // Part 1: 4 tool steps before answer -> 1 decision call (not 4), and input
@@ -128,7 +130,7 @@ async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nano
         goals: goals([evaluation("DONE", Some(1.0), 1.0)]),
         reads: AtomicUsize::new(0),
         inject_input_at: Some(6),
-        exhaust_nanos_at: None,
+        spend_nanos_at: None,
     };
     let output = run(&engine, &this_run, &native, &prepared(&native.goals)).await?;
     let report = output.task.ok_or_else(crate::decision::unavailable)?;
@@ -152,12 +154,13 @@ async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nano
         "input arriving during step 2 must be reconciled before step 3"
     );
 
-    // Part 2: exceeding model_nanos on step 2 halts immediately between boundaries.
+    // Part 2: a task that has spent heavily is not stopped for it; the run reaches
+    // its answer and the one goal check completes it.
     let script2 = Script::new([
         vec![call("s1", tool.name(), serde_json::json!({})), ended(false)],
         vec![call("s2", tool.name(), serde_json::json!({})), ended(false)],
         vec![call("s3", tool.name(), serde_json::json!({})), ended(false)],
-        vec![say("Should never reach answer."), ended(false)],
+        vec![say("Reached the answer."), ended(false)],
     ]);
     let engine2 =
         super::super::super::tests::engine(vec![Canned::boxed(tool, "step ok")], &script2);
@@ -165,24 +168,15 @@ async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nano
         goals: goals([evaluation("DONE", Some(1.0), 1.0)]),
         reads: AtomicUsize::new(0),
         inject_input_at: None,
-        exhaust_nanos_at: Some(6),
+        spend_nanos_at: Some(6),
     };
     let output2 = run(&engine2, &this_run, &native2, &prepared(&native2.goals)).await?;
-    assert!(
-        output2.task.is_none(),
-        "halted budget must not authorize completion"
-    );
-    assert_eq!(
-        output2.result.outcome,
-        crate::ResultOutcome::Failed(crate::Failure {
-            class: None,
-            detail: "the run was stopped before it finished".into(),
-        })
-    );
+    let report2 = output2.task.ok_or_else(crate::decision::unavailable)?;
+    assert_eq!(report2.disposition, DurableTaskDisposition::Complete);
     assert_eq!(
         script2.sent().len(),
-        2,
-        "must halt immediately on step 2 once model_nanos is exhausted"
+        4,
+        "heavy model spend must not cut the run short of its answer"
     );
     assert_eq!(
         native2
@@ -191,8 +185,8 @@ async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nano
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .len(),
-        0,
-        "halting on exhausted model_nanos must not make an extra decision call"
+        1,
+        "the answer still triggers exactly one decision call"
     );
     Ok(())
 }

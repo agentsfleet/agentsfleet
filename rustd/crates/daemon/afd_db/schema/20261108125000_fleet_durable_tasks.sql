@@ -17,7 +17,6 @@ CREATE TABLE fleet.durable_tasks (
     covered_input_sequence  BIGINT NOT NULL CHECK (covered_input_sequence >= 0),
     effect_cursor           BIGINT NOT NULL CHECK (effect_cursor >= 0),
     confirmed_effect_watermark BIGINT NOT NULL CHECK (confirmed_effect_watermark >= 0),
-    max_model_nanos         BIGINT NOT NULL CHECK (max_model_nanos >= 0),
     used_model_nanos        BIGINT NOT NULL CHECK (used_model_nanos >= 0),
     max_running_nanos       BIGINT NOT NULL CHECK (max_running_nanos >= 0),
     used_running_nanos      BIGINT NOT NULL CHECK (used_running_nanos >= 0),

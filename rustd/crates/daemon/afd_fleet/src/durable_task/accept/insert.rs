@@ -68,7 +68,6 @@ pub(super) async fn task(
         .bind(&item.goal_digest)
         .bind(&item.target_json)
         .bind(DurableTaskState::Ready.as_str())
-        .bind(item.limits.model_nanos)
         .bind(i64::from(item.limits.running_seconds) * 1_000_000_000)
         .bind(i64::from(item.limits.runs))
         .bind(i64::from(item.limits.publications))

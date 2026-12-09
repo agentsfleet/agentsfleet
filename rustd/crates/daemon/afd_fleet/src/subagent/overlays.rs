@@ -53,7 +53,7 @@ impl Runs {
 
     /// Builds and applies the parent wakeup + durable-task rollup for a settling
     /// subagent report inside the report's open transaction, or cancels active
-    /// descendant subagents when a root durable task exhausts its budget.
+    /// descendant subagents when a root durable task stops.
     pub(crate) async fn rollup_reported_subagent(
         &self,
         connection: &mut PgConnection,
@@ -145,8 +145,8 @@ impl Runs {
             .collect())
     }
 
-    /// Cancels every lane in the tree containing `lane_id` after budget or
-    /// wallet exhaustion and publishes `Down::Cancel` to all active runners.
+    /// Cancels every lane in the tree containing `lane_id` after the task's
+    /// running time or the payer's wallet is exhausted and publishes `Down::Cancel` to all active runners.
     pub(crate) async fn cancel_lane_tree_for_budget(&self, lane_id: &Uuid7) {
         let Ok(mut connection) = self.pool().acquire().await else {
             return;

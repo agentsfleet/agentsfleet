@@ -1,10 +1,9 @@
 //! Child settlement wakeup, `Ending::Waiting` / boot-failure parent escalation,
-//! `share` overlay handback, and durable-task `max_model_nanos` budget rollup.
+//! `share` overlay handback, and durable-task model-usage rollup.
 
 use af_core::id::Uuid7;
 use af_observability::metrics::label::subagent::SubagentMessageDirection;
 use af_observability::producers;
-use af_wire::durable_task::DurableTaskState;
 use af_wire::subagent_verb::ShareOverlay;
 use af_wire::turn::TurnKind;
 use afd_billing::Nanos;
@@ -12,7 +11,6 @@ use jiff::Timestamp;
 use sqlx::{Connection as _, PgConnection};
 
 use crate::error::{Result, query};
-use crate::run::sql as run_sql;
 use crate::run::store::Runs;
 
 use super::{CancelTarget, LaneLineage, SubagentRefusal, sql};
@@ -55,8 +53,8 @@ pub struct SubagentBootFailure<'a> {
 pub struct RollupOutcome {
     /// Parent lane to wake via `afd_bus::wake::publish` (when a notice landed).
     pub wake_parent: Option<Uuid7>,
-    /// Active `(runner_id, run_id)` pairs to cancel when durable-task
-    /// `max_model_nanos` exhausted across the tree.
+    /// Active `(runner_id, run_id)` pairs to cancel when the root durable task
+    /// stopped (running time or deadline) across the tree.
     pub cancel_targets: Vec<CancelTarget>,
     /// Count of parent timers cancelled early by the child's notice.
     pub cancelled_parent_timers: i64,
@@ -68,17 +66,6 @@ pub struct RollupOutcome {
 struct DeliveryRow {
     delivered: bool,
     cancelled_timers: i64,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct TaskRollupRow {
-    exhausted: bool,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct ActiveAttemptRow {
-    run_id: Uuid7,
-    runner_id: Uuid7,
 }
 
 impl Runs {
@@ -111,17 +98,8 @@ impl Runs {
         if let Some(task_id) = lineage.root_durable_task_id()
             && notice.model_nanos.as_i64() > 0
         {
-            outcome.cancel_targets = self
-                .rollup_durable_task_nanos(
-                    connection,
-                    &lineage.root_lane_id,
-                    &task_id,
-                    notice.model_nanos,
-                )
+            self.rollup_durable_task_nanos(connection, &task_id, notice.model_nanos)
                 .await?;
-            if !outcome.cancel_targets.is_empty() {
-                return Ok(outcome);
-            }
         }
 
         // Deliver `subagent_msg` to direct parent lane (cancelling matching timers).
@@ -186,47 +164,24 @@ impl Runs {
         Ok(outcome)
     }
 
-    /// Rolls `model_nanos` into `task_id`; if `used_model_nanos >= max_model_nanos`,
-    /// cancels the entire lane tree rooted at `root_lane_id` and returns every
-    /// active `(runner_id, run_id)` needing `Down::Cancel`.
+    /// Adds a child's measured `model_nanos` to `task_id`'s usage. A task has no
+    /// model-spend limit, so this never stops the tree; the wallet does.
     ///
     /// # Errors
     /// Reports datastore failures.
     pub async fn rollup_durable_task_nanos(
         &self,
         connection: &mut PgConnection,
-        root_lane_id: &Uuid7,
         task_id: &Uuid7,
         model_nanos: Nanos,
-    ) -> Result<Vec<CancelTarget>> {
-        let Some(row) = sqlx::query_as::<_, TaskRollupRow>(sql::ROLLUP_DURABLE_TASK_USAGE)
+    ) -> Result<()> {
+        sqlx::query(sql::ROLLUP_DURABLE_TASK_USAGE)
             .bind(task_id)
             .bind(model_nanos.as_i64())
-            .bind(DurableTaskState::Exhausted.as_str())
-            .fetch_optional(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_ROLLUP))?
-        else {
-            return Ok(Vec::new());
-        };
-        if !row.exhausted {
-            return Ok(Vec::new());
-        }
-        let active: Vec<ActiveAttemptRow> = sqlx::query_as(sql::KILL_ROOT_AND_DESCENDANTS)
-            .bind(root_lane_id)
-            .bind(af_core::lane::status::CANCELLED)
-            .bind(run_sql::RUN_STATUS_ACTIVE)
-            .bind(af_core::turn::status::CANCELLED)
-            .fetch_all(&mut *connection)
+            .execute(&mut *connection)
             .await
             .map_err(query(CONTEXT_ROLLUP))?;
-        Ok(active
-            .into_iter()
-            .map(|row| CancelTarget {
-                runner_id: row.runner_id,
-                run_id: row.run_id,
-            })
-            .collect())
+        Ok(())
     }
 
     /// Marks a subagent child lane as failed after a microVM or mirror boot
@@ -282,8 +237,7 @@ impl Runs {
         }
     }
 
-    /// Rolls mid-run subagent `model_nanos` into the owning durable task (if any)
-    /// and cancels the entire tree (`Down::Cancel`) if `max_model_nanos` exhausted.
+    /// Rolls mid-run subagent `model_nanos` into the owning durable task's usage (if any).
     ///
     /// # Errors
     /// Reports datastore failures.
@@ -291,29 +245,20 @@ impl Runs {
         &self,
         child_lane_id: &Uuid7,
         model_nanos: Nanos,
-    ) -> Result<Vec<CancelTarget>> {
+    ) -> Result<()> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_ROLLUP))?;
-        let Some(lineage) = sqlx::query_as::<_, LaneLineage>(sql::LOAD_LANE_LINEAGE)
+        let task_id = sqlx::query_as::<_, LaneLineage>(sql::LOAD_LANE_LINEAGE)
             .bind(child_lane_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(query(CONTEXT_ROLLUP))?
-        else {
-            tx.commit().await.map_err(query(CONTEXT_ROLLUP))?;
-            return Ok(Vec::new());
-        };
-        let Some(task_id) = lineage.root_durable_task_id() else {
-            tx.commit().await.map_err(query(CONTEXT_ROLLUP))?;
-            return Ok(Vec::new());
-        };
-        let targets = self
-            .rollup_durable_task_nanos(&mut tx, &lineage.root_lane_id, &task_id, model_nanos)
-            .await?;
-        tx.commit().await.map_err(query(CONTEXT_ROLLUP))?;
-        if !targets.is_empty() {
-            super::kill::publish_cancels(self, &targets).await;
+            .and_then(|lineage| lineage.root_durable_task_id());
+        if let Some(task_id) = task_id {
+            self.rollup_durable_task_nanos(&mut tx, &task_id, model_nanos)
+                .await?;
         }
-        Ok(targets)
+        tx.commit().await.map_err(query(CONTEXT_ROLLUP))?;
+        Ok(())
     }
 }

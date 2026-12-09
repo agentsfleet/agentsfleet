@@ -24980,7 +24980,6 @@
         "type": "object",
         "description": "Approved initial limits; a smaller existing fleet or credit limit wins.",
         "required": [
-          "model_nanos",
           "wall_seconds",
           "running_seconds",
           "runs",
@@ -24993,10 +24992,6 @@
             "format": "int32",
             "description": "Maximum physical decision calls, including retries.",
             "minimum": 0
-          },
-          "model_nanos": {
-            "$ref": "#/components/schemas/Nanos",
-            "description": "Total paid-model allowance, in whole nanodollars."
           },
           "publications": {
             "type": "integer",

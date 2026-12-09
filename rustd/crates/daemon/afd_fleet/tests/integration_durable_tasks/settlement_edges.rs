@@ -91,7 +91,7 @@ async fn settle_cumulative_limit(case: &Case) {
     Box::pin(race_report_mutation(
         case,
         &task,
-        "UPDATE fleet.durable_tasks SET max_model_nanos = 1, used_model_nanos = 2 WHERE id = $1",
+        "UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 2 WHERE id = $1",
         case.held.now,
     ))
     .await;
@@ -173,11 +173,11 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
     let mut conn = case.held.fixtures.database.acquire().await.expect("db");
-    sqlx::query("UPDATE fleet.durable_tasks SET max_model_nanos = 1 WHERE id = $1")
+    sqlx::query("UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1")
         .bind(&task)
         .execute(&mut *conn)
         .await
-        .expect("cap budget");
+        .expect("spend the running time");
     sqlx::query(
         "UPDATE exec.attempts SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
     )

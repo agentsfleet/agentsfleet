@@ -45,22 +45,24 @@ async fn final_run_limit_refuses_continuation_before_missing_checkpoint_without_
 }
 
 #[tokio::test]
-async fn a_durable_task_over_its_model_budget_is_not_assigned() {
+async fn a_durable_task_out_of_running_time_is_not_assigned() {
     exercise(async |case| {
         let task = bind(case, DurableTaskLimits::default()).await;
-        sqlx::query("UPDATE fleet.durable_tasks SET used_model_nanos=max_model_nanos WHERE id=$1")
-            .bind(id(&task.durable_task_id))
-            .execute(
-                &mut *case
-                    .held
-                    .fixtures
-                    .database
-                    .acquire()
-                    .await
-                    .expect("usage connection"),
-            )
-            .await
-            .expect("model usage at the limit");
+        sqlx::query(
+            "UPDATE fleet.durable_tasks SET used_running_nanos=max_running_nanos WHERE id=$1",
+        )
+        .bind(id(&task.durable_task_id))
+        .execute(
+            &mut *case
+                .held
+                .fixtures
+                .database
+                .acquire()
+                .await
+                .expect("usage connection"),
+        )
+        .await
+        .expect("running time at the limit");
         let semantic = DurableTaskReport {
             durable_task: task.clone(),
             disposition: DurableTaskDisposition::Continue,
@@ -79,7 +81,7 @@ async fn a_durable_task_over_its_model_budget_is_not_assigned() {
             .expect("a refusal is not a fault");
         assert!(
             prepared.is_none(),
-            "a task at its model limit owns no further work"
+            "a task out of running time owns no further work"
         );
         let refused = capture.only("dt_report_evidence_refused");
         assert_eq!(

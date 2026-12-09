@@ -144,11 +144,11 @@ When `fire_at` arrives (or a matching early-cancel message arrives first via `ad
 
 Inside a live run, `guffbolt::drive` batches contiguous read-only tool calls concurrently (up to 8, covering `file_read`, `find`, `ls`, `grep`, `web_search`, and `manage_process(list | status)`) while preserving call index order and serializing mutating calls.
 When the model finishes a step with active non-daemon background processes, `EventWait` parks the loop at zero tokens until `ProcessEvent::StillRunning`, `ProcessEvent::Exited`, `Down::InboxReady`, or `Down::Cancel` arrives.
-Durable tasks defer decision-model calls (`assess_durable_task`) to answer, yield, and slice boundaries while still reconciling new inputs and enforcing `max_model_nanos` after every step.
+Durable tasks defer decision-model calls (`assess_durable_task`) to answer, yield, and slice boundaries while still reconciling new inputs after every step.
 
 When a parent calls `invoke_subagent`, the daemon opens an independent child row in `exec.lanes` and returns `conversation_id` immediately so the parent can end its turn and sleep at zero tokens.
 When the child settles, asks a question, or fails to boot, the daemon atomically inserts a `[Source: subagent]` `subagent_msg` into the parent's `exec.inbox` (carrying any `share` diff overlay) and cancels matching sleep timers.
-If parallel children exhaust the shared wallet or `max_model_nanos`, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
+If parallel children exhaust the shared wallet, or the root task runs out of running time, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
 
 ### 6. The next push
 

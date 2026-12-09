@@ -7,10 +7,6 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct DurableTaskLimits {
-    /// Total paid-model allowance, in whole nanodollars.
-    #[serde(with = "crate::nanos")]
-    #[cfg_attr(feature = "openapi", schema(value_type = crate::nanos::Decimal))]
-    pub model_nanos: i64,
     /// Wall-clock lifetime including paused and waiting time.
     pub wall_seconds: u32,
     /// Cumulative running time across all attempts.
@@ -26,7 +22,6 @@ pub struct DurableTaskLimits {
 impl Default for DurableTaskLimits {
     fn default() -> Self {
         Self {
-            model_nanos: 5_000_000_000,
             wall_seconds: 7 * 24 * 60 * 60,
             running_seconds: 2 * 60 * 60,
             runs: 12,

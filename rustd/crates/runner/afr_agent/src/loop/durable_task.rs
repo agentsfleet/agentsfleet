@@ -2,9 +2,8 @@
 //!
 //! Only the root assesses boundary completions and slice yields; children
 //! cannot settle goals. Per-step `after_group` keeps input incorporation,
-//! effect reconciliation, and cumulative `model_nanos` checks active while
-//! deferring decision-model calls to answers, slice yields, and publication
-//! boundaries.
+//! and effect reconciliation active while deferring decision-model calls to
+//! answers, slice yields, and publication boundaries.
 
 use af_wire::decision::GoalNext;
 use af_wire::durable_task::DurableTaskDisposition;
@@ -42,9 +41,9 @@ pub(super) enum AssessedMark {
     ResetOnNextStep,
 }
 
-/// A durable task's additions to its root loop: inputs, confirmed effects, and
-/// `model_nanos` checked every step, with goal assessments deferred to answers,
-/// slice yields, and explicit publication boundaries.
+/// A durable task's additions to its root loop: inputs and confirmed effects
+/// handled every step, with goal assessments deferred to answers, slice
+/// yields, and explicit publication boundaries.
 pub(super) struct DurableTask;
 
 impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
@@ -76,10 +75,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         {
             return Some(Ending::Stopped);
         }
-        if root.durable_task_model_budget_exhausted() {
-            root.durable_task_report = None;
-            return Some(Ending::Stopped);
-        }
         if root.durable_task_yield_due() {
             let last_answer = last_assistant_answer(&root.transcript);
             return Some(
@@ -101,10 +96,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         {
             return Answer::End(Ending::Stopped);
         }
-        if root.durable_task_model_budget_exhausted() {
-            root.durable_task_report = None;
-            return Answer::End(Ending::Stopped);
-        }
         if let Some(ending) = root.assess_durable_task(answer, answer).await {
             return Answer::End(ending);
         }
@@ -124,10 +115,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
         {
             return Some(Ending::Stopped);
         }
-        if root.durable_task_model_budget_exhausted() {
-            root.durable_task_report = None;
-            return Some(Ending::Stopped);
-        }
         if root.group_invoked_publication() {
             return root.assess_durable_task("", "").await;
         }
@@ -136,17 +123,6 @@ impl<'s, 'run> guffbolt::Extension<Harness<'s, 'run>> for DurableTask {
 }
 
 impl Harness<'_, '_> {
-    /// True when the task's cumulative paid-model usage reached or exceeded
-    /// its configured `model_nanos` allowance.
-    pub(super) fn durable_task_model_budget_exhausted(&self) -> bool {
-        self.task
-            .as_ref()
-            .and_then(|prepared| prepared.inputs.current_durable_task.as_ref())
-            .is_some_and(|task| {
-                task.limits.model_nanos > 0 && task.usage.model_nanos >= task.limits.model_nanos
-            })
-    }
-
     /// True when the action group just completed invoked an explicit repair
     /// publication boundary (`propose_change`).
     pub(super) fn group_invoked_publication(&self) -> bool {
