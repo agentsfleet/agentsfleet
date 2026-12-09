@@ -31,5 +31,9 @@ fn configured<'a>(
 
 fn tuned(text: &str) -> Result<Tuning, Box<dyn std::error::Error>> {
     let (file, environment) = (written(text)?, MapEnv::default());
-    Ok(configured(&file, &environment)?.runtime.operations.tuning)
+    Ok(configured(&file, &environment)?
+        .runtime
+        .operations
+        .tuning
+        .clone())
 }

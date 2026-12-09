@@ -6,7 +6,7 @@ use serde::Deserialize;
 use super::{DAY, HOUR, MINUTE, SECOND, whole};
 
 /// Durable tasks.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
+#[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct DurableTasksTuning {
     /// A task runs in slices of this length; its funds are checked before each.
@@ -35,8 +35,8 @@ impl Default for DurableTasksTuning {
     }
 }
 
-/// Task checkpoints stored in R2.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
+/// Task checkpoints stored in object storage.
+#[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct DurableTaskCheckpointTuning {
     /// Newest checkpoints kept per task.
@@ -60,6 +60,9 @@ pub(crate) struct DurableTaskCheckpointTuning {
     /// Objects deleted per storage call.
     #[garde(range(min = 1))]
     pub objects_per_delete_call: u32,
+    /// Best-effort build-cache tier ceilings and directory configuration.
+    #[garde(dive)]
+    pub build_cache: af_wire::durable_task::BuildCacheSettings,
 }
 
 impl Default for DurableTaskCheckpointTuning {
@@ -73,6 +76,7 @@ impl Default for DurableTaskCheckpointTuning {
             restore_pin_minutes: whole(times.restore_pin, MINUTE),
             orphan_after_minutes: whole(times.orphan_after, MINUTE),
             objects_per_delete_call: times.delete_batch_size,
+            build_cache: af_wire::durable_task::BuildCacheSettings::default(),
         }
     }
 }

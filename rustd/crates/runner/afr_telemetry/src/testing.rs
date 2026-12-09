@@ -22,8 +22,9 @@ use af_providers::observe::labels::{
 };
 
 use crate::labels::{
-    BackgroundProcessExitKind, FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease,
-    SandboxStart, SandboxWait, Tool, ToolOutcome, TurnOutcome,
+    BackgroundProcessExitKind, CacheTrimReason, CheckpointBundleTier, FrameDrop, PushFailure,
+    SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait, Tool, ToolOutcome,
+    TurnOutcome,
 };
 use crate::record::Recorder;
 
@@ -68,6 +69,10 @@ pub enum Recorded {
     ExportDiscarded(Signal, DiscardReason, u64),
     /// [`Recorder::background_process`].
     BackgroundProcess(bool, BackgroundProcessExitKind),
+    /// [`Recorder::checkpoint_bundle`].
+    CheckpointBundle(CheckpointBundleTier, u32),
+    /// [`Recorder::checkpoint_cache_trimmed`].
+    CheckpointCacheTrimmed(CacheTrimReason, u64),
 }
 
 /// A recorder that hands every measurement to its receiver.
@@ -184,6 +189,14 @@ impl Recorder for Tally {
 
     fn background_process(&self, daemon: bool, exit_kind: BackgroundProcessExitKind) {
         self.send(Recorded::BackgroundProcess(daemon, exit_kind));
+    }
+
+    fn checkpoint_bundle(&self, tier: CheckpointBundleTier, files: u32) {
+        self.send(Recorded::CheckpointBundle(tier, files));
+    }
+
+    fn checkpoint_cache_trimmed(&self, reason: CacheTrimReason, entries: u64) {
+        self.send(Recorded::CheckpointCacheTrimmed(reason, entries));
     }
 }
 

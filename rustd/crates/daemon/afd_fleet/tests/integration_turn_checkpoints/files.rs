@@ -113,8 +113,10 @@ pub(super) async fn publish(
             content: CheckpointContent::Chunked {
                 objects: vec![object.into()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })],
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     assert!(matches!(

@@ -26,6 +26,7 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     }
 }
 
@@ -133,6 +134,7 @@ async fn a_page_naming_an_unverified_chunk_is_incompatible() -> Checked {
         content: CheckpointContent::Chunked {
             objects: vec![object.object_id],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })]);
     let page_id = plan.page_ids.first().ok_or("page")?;
     assert_eq!(

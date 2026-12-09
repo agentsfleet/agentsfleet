@@ -57,7 +57,15 @@ pub(in crate::durable_task) async fn publish(
         CheckpointTransferPurpose::Upload,
     )
     .await?;
-    let plan = mark_ready(&mut tx, &owned, plan, &pin, input).await?;
+    let plan = mark_ready(
+        &mut tx,
+        &owned,
+        plan,
+        &pin,
+        input,
+        tasks.times().build_cache,
+    )
+    .await?;
     let response = plan.wire(&pin, false)?;
     let told = resumed(&mut tx, &owned, &plan).await?;
     let waiting = base_waiters(&mut tx, &plan).await?;
@@ -162,10 +170,11 @@ async fn mark_ready(
     mut plan: Plan,
     pin: &Pin,
     input: &CheckpointCommitInput,
+    build_cache: af_wire::durable_task::BuildCacheCaps,
 ) -> Result<Plan> {
     fresh(owned, &plan, input)?;
     accept(connection, &plan, pin, &input.uploaded).await?;
-    verify_manifest(connection, &plan, input).await?;
+    verify_manifest(connection, &plan, input, build_cache).await?;
     let covered_input_sequence = sql_counter(input.covered_input_sequence, "input cursor")?;
     let effect_watermark = sql_counter(input.effect_watermark, "effect cursor")?;
     let ready = sqlx::query(include_str!("sql/plan_ready.sql"))

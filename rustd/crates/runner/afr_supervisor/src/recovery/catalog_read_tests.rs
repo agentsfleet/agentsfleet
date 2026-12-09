@@ -59,6 +59,7 @@ impl ChangeSource for Quiesce {
                         content: CheckpointContent::Chunked {
                             objects: Vec::new(),
                         },
+                        tier: af_wire::durable_task::CheckpointTier::Required,
                     }))
                 }
                 Scripted::Chunk(path, index) => Change::Chunk {
@@ -84,6 +85,7 @@ async fn read(source: &Quiesce, stop: &CancellationToken) -> crate::Result<Catal
         Some(source),
         Zeroizing::new(Vec::new()),
         (Vec::new(), None),
+        None,
         af_wire::run::TURN_CHECKPOINT_PAGE_BYTES,
         stop,
     )

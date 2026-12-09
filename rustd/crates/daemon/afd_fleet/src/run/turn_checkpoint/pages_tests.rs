@@ -15,6 +15,7 @@ fn page(number: u32, entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: number,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     }
 }
 
@@ -26,6 +27,7 @@ fn file(size: u64) -> CheckpointEntry {
         content: CheckpointContent::Chunked {
             objects: vec![OBJECT.to_owned()],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 

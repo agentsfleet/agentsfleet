@@ -52,6 +52,7 @@ async fn a_busy_durable_task_object_waits_for_the_other_writer_and_commits_once_
         stop: &CancellationToken::new(),
         lineage: None,
         slot: None,
+        build_cache: None,
     }
     .run(
         None,
@@ -95,6 +96,7 @@ async fn a_busy_durable_task_object_returns_the_nonfatal_unavailable_class_witho
         stop: &CancellationToken::new(),
         lineage: None,
         slot: None,
+        build_cache: None,
     }
     .run(
         None,
@@ -141,6 +143,7 @@ async fn a_stop_while_an_object_is_busy_ends_the_wait() -> crate::Result<()> {
         stop: &stop,
         lineage: None,
         slot: None,
+        build_cache: None,
     }
     .run(
         None,

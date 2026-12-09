@@ -11,7 +11,9 @@ use crate::{
     error::query,
 };
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointCommitInput, CheckpointMode, CheckpointPage};
+use af_wire::durable_task::{
+    BuildCacheCaps, CheckpointCommitInput, CheckpointMode, CheckpointPage,
+};
 use futures_util::TryStreamExt as _;
 use sqlx::PgConnection;
 
@@ -31,8 +33,9 @@ pub(super) async fn verify_manifest(
     connection: &mut PgConnection,
     plan: &Plan,
     input: &CheckpointCommitInput,
+    build_cache: BuildCacheCaps,
 ) -> Result<()> {
-    let manifest = scan(connection, plan).await?;
+    let manifest = scan(connection, plan, build_cache).await?;
     if af_crypto::checkpoint_digest::manifest_root(
         manifest
             .pages
@@ -62,8 +65,12 @@ pub(super) async fn verify_manifest(
     Ok(())
 }
 
-async fn scan(connection: &mut PgConnection, plan: &Plan) -> Result<Manifest> {
-    let mut tree = super::effective::Tree::default();
+async fn scan(
+    connection: &mut PgConnection,
+    plan: &Plan,
+    build_cache: BuildCacheCaps,
+) -> Result<Manifest> {
+    let mut tree = super::effective::Tree::new(build_cache);
     let mut manifest_bytes = 0;
     if plan.mode()? == CheckpointMode::Incremental && plan.base_id.is_some() {
         let base = scan_pages(

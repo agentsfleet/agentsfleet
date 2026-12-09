@@ -82,7 +82,15 @@ pub(super) async fn catalog(
 ) -> Checked<Catalog> {
     let history = Zeroizing::new(Vec::new());
     let stop = CancellationToken::new();
-    Ok(Catalog::read(Some(source), history, (Vec::new(), lineage), ceiling, &stop).await?)
+    Ok(Catalog::read(
+        Some(source),
+        history,
+        (Vec::new(), lineage),
+        None,
+        ceiling,
+        &stop,
+    )
+    .await?)
 }
 
 /// One object per distinct chunk across `catalogs`, as the daemon answers.

@@ -68,6 +68,8 @@ A save over its parent writes a delta: the changed entries and a `Remove` for ea
 
 A save writes a full manifest, with no parent, once the chain's delta pages plus its own would outnumber a full manifest's pages. Both counts come from the save's own layout ([lineage](../../rustd/crates/runner/afr_supervisor/src/recovery/lineage.rs)).
 
+Small files (< 1 MiB) pack into separate 4 MiB encrypted bundles by tier (`required` vs `build_cache`). Untracked files under `[durable_tasks.checkpoints.build_cache]` directories (`target`, `node_modules`, `.venv`, `.next`, `dist`, `.turbo` by default) are classified as `build_cache` (Git-tracked files discovered inside the sandbox via `git ls-files -z` always remain `required`). The `build_cache` tier is capped independently of `required`'s 1 GiB / 400,000-entry limit (`512 MiB` and `200,000` entries by default). When over cap, the runner trims cache entries deterministically (largest cache directory first, then reverse lexicographical path), emits `agentsfleet_checkpoint_cache_trimmed_total`, marks the manifest page `cache_trimmed = true`, and restores log a structured warning while proceeding cleanly ([build_cache](../../rustd/crates/runner/afr_supervisor/src/recovery/build_cache.rs)).
+
 The foreign key has no cascade. Postgres refuses to delete an ancestor a delta names, and purge skips it. A superseded chain goes newest first.
 
 A checkpoint names its turn and owner, never a version of the fleet. A restore under a different model keeps the conversation and tool results. It drops only reasoning the old provider signed, because another provider cannot read it.

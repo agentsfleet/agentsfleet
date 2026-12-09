@@ -2,7 +2,9 @@
 //! a restore both make before reading them: the objects a file names hold
 //! exactly its bytes, with every sum checked.
 
-use af_wire::durable_task::{CheckpointContent, CheckpointFile};
+use af_wire::durable_task::{
+    BuildCacheSettings, CheckpointContent, CheckpointFile, CheckpointTier,
+};
 use garde::Validate;
 use serde_json::json;
 
@@ -17,6 +19,7 @@ fn file(size: u64, content: CheckpointContent) -> CheckpointFile {
         path: "src/lib.rs".to_owned(),
         executable: false,
         size,
+        tier: CheckpointTier::Required,
         content,
     }
 }
@@ -145,4 +148,20 @@ fn a_bundle_identity_is_a_uuidv7() {
         length: 12,
     };
     assert!(named.validate().is_err());
+}
+
+#[test]
+fn build_cache_tier_serializes_and_settings_validate_safely() -> serde_json::Result<()> {
+    let mut cached = file(12, packed(0, 12));
+    cached.tier = CheckpointTier::BuildCache;
+    let value = serde_json::to_value(&cached)?;
+    assert_eq!(value.get("tier"), Some(&json!("build_cache")));
+    assert_eq!(serde_json::from_value::<CheckpointFile>(value)?, cached);
+
+    let defaults = BuildCacheSettings::default();
+    assert!(defaults.validate().err().is_none());
+    let mut bad = defaults;
+    bad.directories.push(".git".to_owned());
+    assert!(bad.validate().err().is_some());
+    Ok(())
 }

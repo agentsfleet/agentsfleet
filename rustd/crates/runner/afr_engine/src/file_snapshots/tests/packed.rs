@@ -80,6 +80,7 @@ fn packed(path: &str, offset: u32, length: u32) -> CheckpointEntry {
             offset,
             length,
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 
@@ -91,6 +92,7 @@ fn chunked(path: &str) -> CheckpointEntry {
         content: CheckpointContent::Chunked {
             objects: vec!["C".to_owned()],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 

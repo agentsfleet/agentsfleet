@@ -376,6 +376,7 @@ async fn unverified(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTas
                 content: CheckpointContent::Chunked {
                     objects: vec![file.object_id.clone()],
                 },
+                tier: af_wire::durable_task::CheckpointTier::Required,
             })],
             vec![],
         ),

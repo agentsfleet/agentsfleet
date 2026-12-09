@@ -44,6 +44,7 @@ impl Counting {
                 executable: false,
                 size: objects.iter().map(|object| object.len() as u64).sum(),
                 content: CheckpointContent::Chunked { objects },
+                tier: af_wire::durable_task::CheckpointTier::Required,
             }))
             .unwrap();
         }

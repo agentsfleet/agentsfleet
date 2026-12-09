@@ -116,12 +116,14 @@ pub(super) fn page_of(contents: &[&[u8]], objects: &[CheckpointObject]) -> Check
             content: CheckpointContent::Chunked {
                 objects: vec![object.object_id.clone()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }));
     }
     Ok(CheckpointPage {
         page_number: 0,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     })
 }
 

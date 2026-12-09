@@ -23,9 +23,9 @@ use af_providers::observe::labels::{
 };
 
 use crate::labels::{
-    BackgroundProcessExitKind, FrameDrop, LABEL_DAEMON, LABEL_EXIT_KIND, LABEL_TOOL, PushFailure,
-    SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait, Tool, ToolOutcome,
-    TurnOutcome,
+    BackgroundProcessExitKind, CacheTrimReason, CheckpointBundleTier, FrameDrop, LABEL_DAEMON,
+    LABEL_EXIT_KIND, LABEL_TIER, LABEL_TOOL, PushFailure, SandboxBuild, SandboxPark,
+    SandboxRelease, SandboxStart, SandboxWait, Tool, ToolOutcome, TurnOutcome,
 };
 use crate::record::Recorder;
 
@@ -75,6 +75,9 @@ pub struct Families {
     spans_suppressed: Counter<u64>,
     entries_discarded: Counter<u64>,
     background_processes: Counter<u64>,
+    checkpoint_bundles: Counter<u64>,
+    checkpoint_bundle_files: Histogram<f64>,
+    checkpoint_cache_trimmed: Counter<u64>,
 }
 
 impl Families {
@@ -108,6 +111,9 @@ impl Families {
             spans_suppressed: instruments.counter_u64(&SPANS_SUPPRESSED)?,
             entries_discarded: instruments.counter_u64(&OTLP_ENTRIES_DISCARDED)?,
             background_processes: instruments.counter_u64(&BACKGROUND_PROCESSES)?,
+            checkpoint_bundles: instruments.counter_u64(&CHECKPOINT_BUNDLES)?,
+            checkpoint_bundle_files: instruments.histogram_f64(&CHECKPOINT_BUNDLE_FILES)?,
+            checkpoint_cache_trimmed: instruments.counter_u64(&CHECKPOINT_CACHE_TRIMMED)?,
         })
     }
 }
@@ -287,5 +293,17 @@ impl Recorder for Families {
                 KeyValue::new(LABEL_EXIT_KIND, exit_kind.as_str()),
             ],
         );
+    }
+
+    fn checkpoint_bundle(&self, tier: CheckpointBundleTier, files: u32) {
+        let labels = [KeyValue::new(LABEL_TIER, tier.as_str())];
+        self.checkpoint_bundles.add(1, &labels);
+        self.checkpoint_bundle_files
+            .record(f64::from(files), &labels);
+    }
+
+    fn checkpoint_cache_trimmed(&self, reason: CacheTrimReason, entries: u64) {
+        self.checkpoint_cache_trimmed
+            .add(entries, &[KeyValue::new(LABEL_REASON, reason.as_str())]);
     }
 }

@@ -64,6 +64,7 @@ async fn retain_under(
         stop,
         lineage: None,
         slot,
+        build_cache: None,
     }
     .run(None, Zeroizing::new(Vec::new()), Vec::new())
     .await

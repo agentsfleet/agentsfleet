@@ -15,6 +15,7 @@ use super::{
     checkpoint::{input, valid},
 };
 
+mod build_cache;
 mod custody;
 mod manifest;
 mod objects;
@@ -86,6 +87,7 @@ fn page(number: u32, entries: Vec<CheckpointEntry>, history: Vec<String>) -> Che
         page_number: number,
         entries,
         history_objects: history,
+        cache_trimmed: false,
     }
 }
 

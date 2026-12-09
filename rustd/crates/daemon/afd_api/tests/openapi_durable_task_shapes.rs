@@ -23,6 +23,7 @@ fn tagged_checkpoint_files_fit_every_closed_member_without_widening_the_wire() {
         content: CheckpointContent::Chunked {
             objects: Vec::new(),
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     }))
     .expect("actual file entry serializes");
     let file = document

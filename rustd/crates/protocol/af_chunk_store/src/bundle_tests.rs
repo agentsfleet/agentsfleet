@@ -40,6 +40,7 @@ fn file(path: &str, size: usize, content: CheckpointContent) -> CheckpointEntry 
         executable: false,
         size: size as u64,
         content,
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 

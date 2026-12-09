@@ -13,9 +13,11 @@ fn durable_tasks_values_reach_the_runtime() -> Checked {
         "[durable_tasks]\nslice_seconds=60\noperation_timeout_seconds=6\nterminal_retention_days=1\n\
          [durable_tasks.checkpoints]\nkeep_generations=2\nupload_link_ttl_minutes=3\n\
          download_link_ttl_minutes=4\ntransfer_window_minutes=8\nrestore_pin_minutes=5\n\
-         orphan_after_minutes=6\nobjects_per_delete_call=7",
+         orphan_after_minutes=6\nobjects_per_delete_call=7\n\
+         [durable_tasks.checkpoints.build_cache]\nenabled=true\nmax_bytes=1048576\nmax_entries=100\n\
+         directories=[\"target\", \"dist\"]",
     )?;
-    let tasks = tuning.tasks;
+    let tasks = &tuning.tasks;
     assert_eq!(
         (
             tasks.slice_seconds,
@@ -24,7 +26,13 @@ fn durable_tasks_values_reach_the_runtime() -> Checked {
         ),
         (60, 6, 1)
     );
-    let checkpoints = tasks.checkpoints;
+    let checkpoints = &tasks.checkpoints;
+    assert_eq!(checkpoints.build_cache.max_bytes, 1_048_576);
+    assert_eq!(checkpoints.build_cache.max_entries, 100);
+    assert_eq!(
+        checkpoints.build_cache.directories,
+        vec!["target".to_owned(), "dist".to_owned()]
+    );
     assert_eq!(
         (
             checkpoints.keep_generations,

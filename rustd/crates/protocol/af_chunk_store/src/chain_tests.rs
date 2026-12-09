@@ -1,4 +1,4 @@
-use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointTier};
 
 use super::{MAX_ENTRIES, Resolved};
 
@@ -80,8 +80,18 @@ fn a_tree_one_entry_past_the_bound_is_refused_and_one_at_it_is_not()
     }
     assert_eq!(tree.entries().len(), MAX_ENTRIES);
 
-    // Replacing a path at the bound grows nothing.
+    // Replacing a path at the bound grows nothing, and build-cache entries are
+    // counted independently of the required entry bound.
     tree.apply(file("0", 1))?;
+    tree.apply(CheckpointEntry::File(CheckpointFile {
+        path: "target/cache.o".to_owned(),
+        executable: false,
+        size: 1,
+        tier: CheckpointTier::BuildCache,
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+    }))?;
     let failure = tree
         .apply(directory("past the bound"))
         .err()
@@ -106,6 +116,7 @@ fn content(path: &str, size: u64, content: CheckpointContent) -> CheckpointEntry
         executable: false,
         size,
         content,
+        tier: CheckpointTier::Required,
     })
 }
 

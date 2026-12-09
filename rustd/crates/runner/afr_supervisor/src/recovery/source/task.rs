@@ -21,6 +21,8 @@ pub(in crate::recovery) struct TaskReading<'s, 'a> {
     pub(in crate::recovery) history: Vec<String>,
     /// The retained base's paths, once its tree is read.
     pub(in crate::recovery) base_paths: Vec<String>,
+    /// True when any restored manifest page recorded build-cache trimming.
+    pub(in crate::recovery) cache_trimmed: bool,
 }
 
 impl<'s, 'a> TaskReading<'s, 'a> {
@@ -30,6 +32,7 @@ impl<'s, 'a> TaskReading<'s, 'a> {
             session,
             history: Vec::new(),
             base_paths: Vec::new(),
+            cache_trimmed: false,
         }
     }
 }
@@ -38,12 +41,19 @@ impl Custody for TaskReading<'_, '_> {
     /// The plan's tree; custody is proved once more after, so a tree with no
     /// chunk to read lands only under a live pin.
     async fn tree(&mut self) -> Result<Resolved> {
-        let (tree, history, base_paths) = self.session.manifest().await?;
+        let (tree, history, base_paths, cache_trimmed) = self.session.manifest().await?;
         links_inside(&tree)?;
         self.session.authorized.expect(read_order(&tree));
         self.session.renew().await?;
         self.history = history;
         self.base_paths = base_paths;
+        self.cache_trimmed = cache_trimmed;
+        if cache_trimmed {
+            tracing::warn!(
+                event = "checkpoint_build_cache_trimmed_on_restore",
+                checkpoint_id = %self.session.plan.checkpoint_id,
+            );
+        }
         Ok(tree)
     }
 
@@ -72,7 +82,7 @@ impl Session<'_> {
             .ok_or_else(|| error::config("checkpoint manifest is incomplete"))?;
         let mut entries = Resolved::default();
         let mut bytes = 0_usize;
-        let history = self
+        let (history, _trimmed) = self
             .pages(&ids, &expected, &mut entries, &mut bytes)
             .await?;
         self.renew().await?;
@@ -81,10 +91,11 @@ impl Session<'_> {
 
     /// The tree the plan resolves to: its retained base, then every link of
     /// its chain, then its own pages, each checked against its root first;
-    /// with the plan's own history objects and the base's paths.
-    async fn manifest(&mut self) -> Result<(Resolved, Vec<String>, Vec<String>)> {
+    /// with the plan's own history objects, base paths, and cache-trim flag.
+    async fn manifest(&mut self) -> Result<(Resolved, Vec<String>, Vec<String>, bool)> {
         let mut entries = Resolved::default();
         let mut bytes = 0_usize;
+        let mut cache_trimmed = false;
         let base = self.plan.base_page_ids.clone();
         if !base.is_empty() {
             let expected = self
@@ -92,21 +103,20 @@ impl Session<'_> {
                 .base_manifest_root
                 .clone()
                 .ok_or_else(|| error::config("checkpoint base root is absent"))?;
-            let history = self
+            let (history, trimmed) = self
                 .pages(&base, &expected, &mut entries, &mut bytes)
                 .await?;
+            cache_trimmed |= trimmed;
             if !history.is_empty() {
                 return Err(error::config("retained base contains private history"));
             }
         }
         let base_paths = entries.entries().keys().cloned().collect();
         for link in self.plan.chain.clone() {
-            // An ancestor's history is its own generation's, never this
-            // one's; each manifest of the chain is held to the page bound on
-            // its own, as its commit held it.
-            let _history = self
+            let (_history, trimmed) = self
                 .pages(&link.page_ids, &link.manifest_root, &mut entries, &mut 0)
                 .await?;
+            cache_trimmed |= trimmed;
         }
         let ids = self.plan.page_ids.clone();
         let expected = self
@@ -114,9 +124,10 @@ impl Session<'_> {
             .manifest_root
             .clone()
             .ok_or_else(|| error::config("checkpoint manifest is incomplete"))?;
-        let history = self
+        let (history, trimmed) = self
             .pages(&ids, &expected, &mut entries, &mut bytes)
             .await?;
+        cache_trimmed |= trimmed;
         entries
             .entries()
             .values()
@@ -129,7 +140,7 @@ impl Session<'_> {
                 })
             })
             .ok_or_else(|| error::config("checkpoint expanded size overflow"))?;
-        Ok((entries, history, base_paths))
+        Ok((entries, history, base_paths, cache_trimmed))
     }
 
     pub(in crate::recovery) async fn pages(
@@ -138,10 +149,11 @@ impl Session<'_> {
         expected: &str,
         entries: &mut Resolved,
         bytes: &mut usize,
-    ) -> Result<Vec<String>> {
+    ) -> Result<(Vec<String>, bool)> {
         let checkpoint = Uuid7::parse(&self.plan.checkpoint_id)?;
         let mut digests = Vec::new();
         let mut history = Vec::new();
+        let mut cache_trimmed = false;
         let mut previous: Option<String> = None;
         for (position, id) in ids.iter().enumerate() {
             self.renew().await?;
@@ -171,6 +183,7 @@ impl Session<'_> {
                 ));
             }
             digests.push((id.as_str(), af_core::etag::sha256_hex(&encoded)));
+            cache_trimmed |= page.cache_trimmed;
             for entry in page.entries {
                 if previous.as_deref().is_some_and(|path| path >= entry.path()) {
                     return Err(error::config("checkpoint manifest paths are not ordered"));
@@ -189,7 +202,7 @@ impl Session<'_> {
         {
             return Err(error::config("checkpoint manifest root mismatch"));
         }
-        Ok(history)
+        Ok((history, cache_trimmed))
     }
 }
 

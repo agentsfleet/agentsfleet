@@ -1,7 +1,9 @@
 //! The expanded base plus overlay: a removal takes its descendants, the counts
 //! must agree, a file never parents a path, and links resolve within bounds.
 
-use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{
+    BuildCacheCaps, CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointTier,
+};
 
 use super::Tree;
 use crate::{Result, durable_task::DurableTaskRefusal, error::ErrorKind};
@@ -14,6 +16,7 @@ fn file(path: &str, size: u64) -> CheckpointEntry {
         content: CheckpointContent::Chunked {
             objects: Vec::new(),
         },
+        tier: CheckpointTier::Required,
     })
 }
 
@@ -126,5 +129,42 @@ fn a_target_past_forty_substitutions_is_incompatible() {
     assert_eq!(
         outcome(past.verify(2, 0)),
         Err(Some(DurableTaskRefusal::CheckpointIncompatible))
+    );
+}
+
+#[test]
+fn build_cache_caps_are_enforced_independently_of_required_entries() {
+    let mut tree = Tree::new(BuildCacheCaps {
+        enabled: true,
+        max_bytes: 100,
+        max_entries: 2,
+    });
+    assert_eq!(outcome(tree.apply(file("src/main.rs", 500))), Ok(()));
+    let cache = |path: &str, size: u64| {
+        CheckpointEntry::File(CheckpointFile {
+            path: path.to_owned(),
+            executable: false,
+            size,
+            tier: CheckpointTier::BuildCache,
+            content: CheckpointContent::Chunked {
+                objects: Vec::new(),
+            },
+        })
+    };
+    assert_eq!(outcome(tree.apply(cache("target/a", 60))), Ok(()));
+    assert_eq!(outcome(tree.apply(cache("target/b", 40))), Ok(()));
+    assert_eq!(
+        outcome(tree.apply(cache("target/c", 1))),
+        Err(Some(DurableTaskRefusal::LimitExhausted)),
+        "cache byte and entry caps refuse excess build cache without affecting required state"
+    );
+    let mut disabled = Tree::new(BuildCacheCaps {
+        enabled: false,
+        max_bytes: 100,
+        max_entries: 2,
+    });
+    assert_eq!(
+        outcome(disabled.apply(cache("target/a", 1))),
+        Err(Some(DurableTaskRefusal::LimitExhausted))
     );
 }

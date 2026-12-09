@@ -176,7 +176,7 @@ impl ServingPlane {
     #[must_use]
     pub fn new(parts: PlaneParts) -> Self {
         let common = construction::Common::new(&parts);
-        let tuning = parts.runtime.operations.tuning;
+        let tuning = parts.runtime.operations.tuning.clone();
         let schedule_caps = parts.runtime.operations.schedule_caps;
         let database = parts.database;
         let kek = parts.kek;
@@ -200,7 +200,7 @@ impl ServingPlane {
                 turns: common.turns,
                 vendor_client: parts.vendor_client,
                 slack_api_base: parts.slack_api_base,
-                tuning,
+                tuning: tuning.clone(),
             },
         );
         let native = construction::NativeInputs {

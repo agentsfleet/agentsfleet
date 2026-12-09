@@ -75,6 +75,7 @@ async fn four_chunks_of_separate_files_are_fetched_together_and_land_in_manifest
             content: CheckpointContent::Chunked {
                 objects: vec![fourth.object_id.clone(), second.object_id.clone()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::File(CheckpointFile {
             path: "dir/text".to_owned(),
@@ -83,6 +84,7 @@ async fn four_chunks_of_separate_files_are_fetched_together_and_land_in_manifest
             content: CheckpointContent::Chunked {
                 objects: vec![third.object_id.clone(), first.object_id.clone()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::Symlink {
             path: "link".to_owned(),
@@ -127,6 +129,7 @@ async fn a_chunk_named_twice_in_a_window_is_fetched_once_and_lands_in_each_place
         content: CheckpointContent::Chunked {
             objects: vec![second.clone(), first.clone(), second.clone()],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })]);
     let lander = Lander::on(&"a".repeat(64)).await;
 
@@ -180,6 +183,7 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     }
 }
 

@@ -74,6 +74,7 @@ fn named() -> Result<Resolved> {
         content: CheckpointContent::Chunked {
             objects: vec![OTHER.to_owned()],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     }))?;
     Ok(tree)
 }

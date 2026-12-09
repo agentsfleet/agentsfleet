@@ -28,6 +28,7 @@ async fn saved(store: &MemoryStore) -> BTreeMap<String, CheckpointEntry> {
         content: CheckpointContent::Chunked {
             objects: Vec::new(),
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     };
     publication
         .add(Change::Entry(CheckpointEntry::File(run)))
@@ -82,6 +83,7 @@ async fn test_a_saved_tree_streams_directly_into_an_import_stream() {
         content: CheckpointContent::Chunked {
             objects: Vec::new(),
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     };
     entries.insert("short".to_owned(), CheckpointEntry::File(short));
     let failing = Guest::default();

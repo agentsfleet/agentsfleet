@@ -105,6 +105,8 @@ pub(crate) struct Runner {
     pub(crate) limits: Limits,
     /// How long a resumed parked sandbox's guest agent has to answer.
     pub(crate) park_resume_timeout: std::time::Duration,
+    /// Best-effort build-cache tier settings for durable-task captures.
+    pub(crate) build_cache: af_wire::durable_task::BuildCacheSettings,
     /// The wall clock run deadlines are read against.
     pub(crate) clock: Arc<dyn Clock>,
 }
@@ -189,6 +191,7 @@ fn compose(
         probe,
         limits: config.tuning().limits,
         park_resume_timeout: config.tuning().park_resume_timeout,
+        build_cache: config.build_cache().clone(),
         clock: Arc::new(SystemClock),
     })
 }
@@ -210,9 +213,11 @@ async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -
         probe,
         limits,
         park_resume_timeout,
+        build_cache,
         clock,
     } = runner;
-    let recovery = recovery::RecoveryResources::configured(plane.runtime)?;
+    let recovery =
+        recovery::RecoveryResources::configured(plane.runtime)?.with_build_cache(build_cache);
     let sandboxes = home.sandboxes();
     let lessee = Arc::new(Lessee {
         plane,

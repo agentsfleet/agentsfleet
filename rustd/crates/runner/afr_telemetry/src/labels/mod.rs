@@ -219,3 +219,26 @@ af_observability::closed_set! {
         Migrated => "migrated",
     }
 }
+
+/// Label key classifying checkpoint bundle tier.
+pub const LABEL_TIER: &str = "tier";
+
+af_observability::closed_set! {
+    /// Storage tier of a committed packed checkpoint bundle.
+    CheckpointBundleTier {
+        /// Required workspace source and tracked files.
+        Required => "required",
+        /// Best-effort untracked build-cache files.
+        BuildCache => "build_cache",
+    }
+}
+
+af_observability::closed_set! {
+    /// Bound that triggered deterministic build-cache trimming during capture.
+    CacheTrimReason {
+        /// Logical build-cache bytes exceeded `max_bytes`.
+        ByteCap => "byte_cap",
+        /// Build-cache file entry count exceeded `max_entries`.
+        EntryCap => "entry_cap",
+    }
+}

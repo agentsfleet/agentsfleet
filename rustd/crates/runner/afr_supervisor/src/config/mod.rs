@@ -8,6 +8,7 @@ use std::path::{Path, PathBuf};
 
 use af_core::env::EnvSource;
 use af_secrets::Secret;
+use af_wire::durable_task::BuildCacheSettings;
 use af_wire::paths::RUNNER_TOKEN_PREFIX;
 use url::Url;
 
@@ -49,6 +50,7 @@ pub struct Config {
     stream: StreamConfig,
     runtime: RuntimePolicy,
     tuning: Tuning,
+    build_cache: BuildCacheSettings,
 }
 
 impl Config {
@@ -83,6 +85,7 @@ impl Config {
             stream: StreamConfig::from_env(env)?,
             runtime: RuntimePolicy::DEFAULT,
             tuning: Tuning::DEFAULT,
+            build_cache: BuildCacheSettings::default(),
         })
     }
 
@@ -117,6 +120,19 @@ impl Config {
     pub const fn with_tuning(mut self, tuning: Tuning) -> Self {
         self.tuning = tuning;
         self
+    }
+
+    /// Applies checked build-cache tier settings before opening a connection.
+    #[must_use]
+    pub fn with_build_cache(mut self, build_cache: BuildCacheSettings) -> Self {
+        self.build_cache = build_cache;
+        self
+    }
+
+    /// The build-cache tier settings active on this runner.
+    #[must_use]
+    pub const fn build_cache(&self) -> &BuildCacheSettings {
+        &self.build_cache
     }
 
     /// The bounds the runner's file chose.

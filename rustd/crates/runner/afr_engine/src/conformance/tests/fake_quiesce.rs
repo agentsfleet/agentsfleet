@@ -28,6 +28,7 @@ impl Quiesced for FakeQuiesced {
                 content: CheckpointContent::Chunked {
                     objects: Vec::new(),
                 },
+                tier: af_wire::durable_task::CheckpointTier::Required,
             };
             let key = ChunkKey::File {
                 path: path.clone(),

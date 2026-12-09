@@ -10,6 +10,7 @@ fn empty_page() -> crate::Result<usize> {
         page_number: 0,
         entries: Vec::new(),
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     Ok(serde_json::to_vec(&page)
         .map_err(crate::error::encode)?
@@ -42,7 +43,7 @@ fn an_entry_larger_than_an_empty_page_is_a_capture_limit() -> crate::Result<()> 
 fn history_larger_than_its_own_page_is_a_capture_limit() -> crate::Result<()> {
     let pages = Pages::new(empty_page()? + 8)?;
 
-    let refused = pages.finish(vec![super::ID.to_owned()]);
+    let refused = pages.finish(vec![super::ID.to_owned()], false);
 
     assert_eq!(
         test_support::detail(&refused),

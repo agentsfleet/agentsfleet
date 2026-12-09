@@ -31,6 +31,8 @@ pub(crate) struct Restored {
     pub(crate) plan: CheckpointPlan,
     pub(crate) history: SecretBytes,
     pub(crate) base_paths: Vec<String>,
+    #[cfg_attr(not(test), expect(dead_code, reason = "inspected in restore tests"))]
+    pub(crate) cache_trimmed: bool,
 }
 
 /// How a checkpoint restore lands its saved state.
@@ -206,12 +208,17 @@ impl Restore<'_> {
         session
             .progress(Operation::Restore, Phase::Verifying, None)
             .await;
-        let (history_ids, base_paths, fetch_elapsed) = match mode {
+        let (history_ids, base_paths, cache_trimmed, fetch_elapsed) = match mode {
             Mode::Workspace(landing) => {
                 let reading = TaskReading::new(&mut session);
                 let (reading, fetch_elapsed) =
                     land_measured(reading, (checkpoint, generation), taken?, landing).await?;
-                (reading.history, reading.base_paths, fetch_elapsed)
+                (
+                    reading.history,
+                    reading.base_paths,
+                    reading.cache_trimmed,
+                    fetch_elapsed,
+                )
             }
             Mode::ApiOnly => {
                 let mut reading = TaskReading::new(&mut session);
@@ -221,12 +228,13 @@ impl Restore<'_> {
                 (
                     reading.history,
                     reading.base_paths,
+                    reading.cache_trimmed,
                     std::time::Duration::ZERO,
                 )
             }
             Mode::HistoryOnly => {
                 let history_ids = session.history_objects().await?;
-                (history_ids, Vec::new(), std::time::Duration::ZERO)
+                (history_ids, Vec::new(), false, std::time::Duration::ZERO)
             }
         };
         let landed = started.elapsed();
@@ -236,6 +244,7 @@ impl Restore<'_> {
             plan: session.plan,
             history,
             base_paths,
+            cache_trimmed,
         })
     }
 

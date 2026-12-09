@@ -21702,6 +21702,10 @@
           "history_objects"
         ],
         "properties": {
+          "cache_trimmed": {
+            "type": "boolean",
+            "description": "True when optional build-cache entries were trimmed during capture so\nrestores log a warning and proceed cleanly."
+          },
           "entries": {
             "type": "array",
             "items": {
@@ -22119,6 +22123,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "CheckpointTier": {
+        "type": "string",
+        "description": "Whether a checkpoint file belongs to required workspace state or the\nbest-effort build-cache tier.",
+        "enum": [
+          "required",
+          "build_cache"
+        ]
       },
       "CheckpointTransfer": {
         "type": "object",
@@ -30670,6 +30682,10 @@
             "format": "int64",
             "description": "Logical length; an empty file names no object.",
             "minimum": 0
+          },
+          "tier": {
+            "$ref": "#/components/schemas/CheckpointTier",
+            "description": "Required workspace state or best-effort build cache; defaults to `required`."
           }
         },
         "additionalProperties": false

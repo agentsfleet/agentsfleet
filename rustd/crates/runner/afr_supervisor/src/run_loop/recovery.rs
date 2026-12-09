@@ -243,6 +243,7 @@ impl Run<'_> {
                 stop: &self.interrupt,
                 lineage: None,
                 slot: None,
+                build_cache: None,
             }
             .run(None, recovery.history.clone(), Vec::new())
             .await?;

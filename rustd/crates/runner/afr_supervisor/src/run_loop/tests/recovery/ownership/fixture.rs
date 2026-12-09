@@ -116,6 +116,7 @@ pub(super) fn page() -> CheckpointPage {
         page_number: 0,
         entries: vec![],
         history_objects: vec![],
+        cache_trimmed: false,
     }
 }
 

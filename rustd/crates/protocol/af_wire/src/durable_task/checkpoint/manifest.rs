@@ -4,6 +4,42 @@ use crate::durable_task::{DecisionDurableTaskVersion, PATH_MAX_BYTES};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
+/// Whether a checkpoint file belongs to required workspace state or the
+/// best-effort build-cache tier.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CheckpointTier {
+    /// Required source and Git-tracked workspace files (default).
+    #[default]
+    Required,
+    /// Untracked or ignored build outputs, capped and trimmed independently.
+    BuildCache,
+}
+
+impl CheckpointTier {
+    /// Whether this entry is in the default `required` tier.
+    #[must_use]
+    pub const fn is_required(&self) -> bool {
+        matches!(self, Self::Required)
+    }
+
+    /// Whether this entry is in the best-effort `build_cache` tier.
+    #[must_use]
+    pub const fn is_build_cache(&self) -> bool {
+        matches!(self, Self::BuildCache)
+    }
+
+    /// Registered plaintext object `kind` carrying bytes for this tier.
+    #[must_use]
+    pub const fn object_kind(self) -> &'static str {
+        match self {
+            Self::Required => super::CHECKPOINT_FILE_KIND,
+            Self::BuildCache => super::CHECKPOINT_BUILD_CACHE_KIND,
+        }
+    }
+}
+
 /// One bounded file and where its bytes sit among immutable encrypted objects.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
@@ -18,6 +54,10 @@ pub struct CheckpointFile {
     /// Logical length; an empty file names no object.
     #[garde(skip)]
     pub size: u64,
+    /// Required workspace state or best-effort build cache; defaults to `required`.
+    #[serde(default, skip_serializing_if = "CheckpointTier::is_required")]
+    #[garde(skip)]
+    pub tier: CheckpointTier,
     /// Where the file's bytes are stored.
     #[garde(dive)]
     pub content: CheckpointContent,
@@ -210,6 +250,11 @@ pub struct CheckpointPage {
         pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
     ))]
     pub history_objects: Vec<String>,
+    /// True when optional build-cache entries were trimmed during capture so
+    /// restores log a warning and proceed cleanly.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    #[garde(skip)]
+    pub cache_trimmed: bool,
 }
 
 /// Publish one immutable manifest page with its exact digest.

@@ -182,16 +182,26 @@ pub(super) async fn validate(
     let ids: Vec<_> = ids.into_iter().collect();
     let objects = super::transfer::scoped(connection, plan, &ids).await?;
     super::objects::attach(connection, plan, &ids).await?;
-    let lengths: BTreeMap<_, _> = objects
+    let meta: BTreeMap<_, _> = objects
         .into_iter()
-        .map(|object| (String::from(object.id), object.plaintext_size))
+        .map(|object| {
+            (
+                String::from(object.id),
+                (object.plaintext_size, object.kind),
+            )
+        })
         .collect();
-    let size = |id: &str| u64::try_from(*lengths.get(id)?).ok();
+    let size = |id: &str| u64::try_from(meta.get(id)?.0).ok();
     for entry in &page.entries {
-        if let CheckpointEntry::File(file) = entry
-            && !file.fits(size)
-        {
-            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
+        if let CheckpointEntry::File(file) = entry {
+            let expected_kind = file.tier.object_kind();
+            let matching_kind = file
+                .objects()
+                .iter()
+                .all(|id| meta.get(id).is_some_and(|(_, kind)| kind == expected_kind));
+            if !matching_kind || !file.fits(size) {
+                return Err(DurableTaskRefusal::CheckpointIncompatible.into());
+            }
         }
     }
     Ok(ids)

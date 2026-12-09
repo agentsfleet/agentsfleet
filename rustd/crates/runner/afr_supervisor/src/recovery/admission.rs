@@ -2,6 +2,7 @@
 
 use super::transfer::Transfers;
 use crate::{Result, error};
+use af_wire::durable_task::BuildCacheSettings;
 use afr_agent::FileRecoveryPermit;
 use parking_lot::Mutex;
 use std::sync::Arc;
@@ -11,6 +12,7 @@ use tokio_util::sync::CancellationToken;
 #[derive(Debug)]
 pub(crate) struct RecoveryResources {
     pub(crate) transfers: Transfers,
+    pub(crate) build_cache: BuildCacheSettings,
     files: Arc<Semaphore>,
 }
 
@@ -23,10 +25,17 @@ impl RecoveryResources {
     pub(crate) fn configured(policy: crate::config::RuntimePolicy) -> Result<Self> {
         Ok(Self {
             transfers: Transfers::new()?,
+            build_cache: BuildCacheSettings::default(),
             files: Arc::new(Semaphore::new(
                 policy.settings().max_concurrent_file_operations,
             )),
         })
+    }
+
+    /// Replaces the build-cache policy enforced during durable-task capture.
+    pub(crate) fn with_build_cache(mut self, build_cache: BuildCacheSettings) -> Self {
+        self.build_cache = build_cache;
+        self
     }
 
     pub(crate) fn try_file(&self) -> Option<FileRecoveryPermit> {

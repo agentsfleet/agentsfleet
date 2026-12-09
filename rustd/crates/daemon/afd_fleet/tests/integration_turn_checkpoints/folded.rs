@@ -167,6 +167,7 @@ async fn empty_manifest(
         page_number: 0,
         entries: Vec::new(),
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     files

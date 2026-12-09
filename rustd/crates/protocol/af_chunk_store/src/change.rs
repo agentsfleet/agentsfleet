@@ -1,6 +1,6 @@
 //! What a save reads out of a quiesced workspace.
 
-use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointTier};
 use zeroize::Zeroizing;
 
 /// One thing a quiesce saw change: an entry its manifest lists, or the bytes of
@@ -44,6 +44,7 @@ pub const fn listed(path: String, executable: bool, size: u64) -> CheckpointFile
         path,
         executable,
         size,
+        tier: CheckpointTier::Required,
         content: CheckpointContent::Chunked {
             objects: Vec::new(),
         },

@@ -1,13 +1,6 @@
-//! Ordinary and task checkpoints register their chunks, then seal and PUT only
-//! the missing ones, in batches of bounded ciphertext.
-//!
-//! A file chunk's bytes are read a second time from the quiesce's changes rather
-//! than held from the first read, so a save holds at most one batch of
-//! plaintext. Small files are packed again as the first read packed them, and
-//! each bundle is uploaded under the key its bytes hash to. The seal checks
-//! each chunk against its registration, so bytes that changed between the two
-//! reads are never uploaded: a bundle they changed hashes to no key the save
-//! registered, and its own is left missing.
+//! Register distinct chunks, then seal and PUT missing ones in bounded batches.
+//! File chunks re-read from the quiesce; small files repack per tier (`required`
+//! vs `build_cache`) so bytes that changed between reads never upload.
 
 use super::{
     Object,
@@ -20,7 +13,8 @@ use crate::{Result, error};
 use af_chunk_store::{Bundle, Change, ChunkKey, Packer};
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
-    CHECKPOINT_BATCH, CheckpointObjectStatus, CheckpointPlaintext, CheckpointUpload,
+    CHECKPOINT_BATCH, CHECKPOINT_BUILD_CACHE_KIND, CHECKPOINT_FILE_KIND, CheckpointObjectStatus,
+    CheckpointPlaintext, CheckpointTier, CheckpointUpload,
 };
 use futures_util::{StreamExt as _, stream};
 use std::collections::BTreeMap;
@@ -91,12 +85,7 @@ pub(super) struct Published {
     pub(super) uploaded: Vec<String>,
 }
 
-/// Registers every chunk of `catalog`, then uploads the missing ones: history
-/// from memory, file chunks from a second read of `source`.
-///
-/// # Errors
-/// A registration or upload failed, a chunk has another live writer, or a
-/// missing chunk is no longer in `source`.
+/// Registers every chunk of `catalog`, then uploads missing history and file chunks.
 pub(super) async fn publish(
     publisher: &mut impl Publisher,
     catalog: &Catalog,
@@ -115,7 +104,8 @@ pub(super) async fn publish(
     if !missing.is_empty() {
         let source = source.ok_or_else(|| error::config("checkpoint file has no workspace"))?;
         let mut changes = source.changes();
-        let mut packer = Packer::default();
+        let mut required_packer = Packer::default();
+        let mut cache_packer = Packer::default();
         while !missing.is_empty()
             && let Some(change) = changes.next().await
         {
@@ -126,12 +116,18 @@ pub(super) async fn publish(
             else {
                 continue;
             };
-            if catalog.packed(&path) {
+            if let Some(tier) = catalog.packed_tier(&path) {
+                let packer = match tier {
+                    CheckpointTier::Required => &mut required_packer,
+                    CheckpointTier::BuildCache => &mut cache_packer,
+                };
                 let finished = packer
                     .add(path, &bytes)
                     .map_err(|_refused| error::config("checkpoint file cannot be packed"))?;
                 if let Some(bundle) = finished {
-                    pending.bundle(publisher, &mut missing, bundle).await?;
+                    pending
+                        .bundle(publisher, &mut missing, bundle, tier.object_kind())
+                        .await?;
                 }
                 continue;
             }
@@ -143,9 +139,18 @@ pub(super) async fn publish(
             }
         }
         if !missing.is_empty()
-            && let Some(bundle) = packer.finish()
+            && let Some(bundle) = required_packer.finish()
         {
-            pending.bundle(publisher, &mut missing, bundle).await?;
+            pending
+                .bundle(publisher, &mut missing, bundle, CHECKPOINT_FILE_KIND)
+                .await?;
+        }
+        if !missing.is_empty()
+            && let Some(bundle) = cache_packer.finish()
+        {
+            pending
+                .bundle(publisher, &mut missing, bundle, CHECKPOINT_BUILD_CACHE_KIND)
+                .await?;
         }
     }
     if !missing.is_empty() {
@@ -184,9 +189,7 @@ pub(super) struct Pending {
     batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
     bytes: u64,
     uploaded: Vec<String>,
-    /// The batches' stored-size ceilings (before compression, so at least
-    /// the bytes sent), batches and time spent sealing and uploading, for
-    /// the save's measurement.
+    /// The batches' stored-size ceilings, batch count, and PUT time.
     ceiling_bytes: u64,
     batches: u64,
     put: std::time::Duration,
@@ -200,8 +203,6 @@ impl Pending {
         bytes: Zeroizing<Vec<u8>>,
     ) -> Result<()> {
         let size = ciphertext_size(&object);
-        // A batch is sealed at whichever bound it reaches first: the bytes it
-        // stores as, or the daemon's per-upload count, `CHECKPOINT_BATCH`.
         if !self.batch.is_empty()
             && (self.bytes + size > BATCH_BYTES || self.batch.len() >= CHECKPOINT_BATCH)
         {
@@ -212,18 +213,17 @@ impl Pending {
         Ok(())
     }
 
-    /// Queues `bundle` for upload when the key its bytes hash to is still
-    /// missing; a bundle already stored, or one whose bytes changed since the
-    /// first read, is not.
+    /// Queues `bundle` when its key is still missing.
     async fn bundle(
         &mut self,
         publisher: &mut impl Publisher,
         missing: &mut BTreeMap<String, Object>,
         bundle: Bundle,
+        kind: &'static str,
     ) -> Result<()> {
         let bytes = bundle.bytes;
         let (key, bytes) =
-            tokio::task::spawn_blocking(move || (catalog::bundle_key(&bytes), bytes)).await?;
+            tokio::task::spawn_blocking(move || (catalog::bundle_key(&bytes, kind), bytes)).await?;
         if let Some(object) = missing.remove(&key) {
             self.push(publisher, object, bytes).await?;
         }
@@ -290,11 +290,7 @@ impl UploadBatch {
         })
     }
 
-    /// PUTs each sealed chunk through the link the daemon answered for it,
-    /// four at once; the objects the bucket accepted.
-    ///
-    /// # Errors
-    /// A link is missing or names other bytes, or a PUT was not accepted.
+    /// PUTs each sealed chunk through the daemon's signed link, four at once.
     pub(super) async fn put(
         &mut self,
         objects: Vec<af_wire::durable_task::CheckpointObject>,

@@ -83,7 +83,7 @@ impl Restore<'_> {
             .clone()
             .ok_or_else(|| error::config("retained base is incomplete"))?;
         let mut entries = af_chunk_store::Resolved::default();
-        let history = session.pages(&ids, &expected, &mut entries, &mut 0).await?;
+        let (history, _trimmed) = session.pages(&ids, &expected, &mut entries, &mut 0).await?;
         if !history.is_empty() {
             return Err(error::config("retained base manifest is incompatible"));
         }

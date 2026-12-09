@@ -4,10 +4,11 @@ use super::{
     guard, lock_lane_storage,
     object_row::Object,
     row::{Pin, Plan},
+    tier_bytes::Budget,
 };
 use crate::durable_task::storage::registration::{self, NewObject, Registration};
 use crate::durable_task::storage::{R2CheckpointStore, WorkspaceKey, recorded};
-use crate::run::save_ceilings::{self, Oversize, Saver};
+use crate::run::save_ceilings::{Oversize, Saver};
 use crate::{
     Result,
     durable_task::{
@@ -47,14 +48,19 @@ pub(in crate::durable_task) async fn register(
     .await?;
     let items = match registered(tasks, storage, &mut tx, &plan, &pin, input).await? {
         Ok(items) => items,
-        Err(oversize) => {
-            let told = refused(&mut tx, &owned, &plan, oversize).await?;
+        Err(refusal) => {
+            let told = match refusal {
+                Some(oversize) => Some(refused(&mut tx, &owned, &plan, oversize).await?),
+                None => None,
+            };
             abandon(&mut tx, &plan, &pin).await?;
             tx.commit()
                 .await
                 .map_err(query("commit a save refused for its size"))?;
             transaction::recycle(connection);
-            told.announce_on(&tasks.runs.streams()).await;
+            if let Some(told) = told {
+                told.announce_on(&tasks.runs.streams()).await;
+            }
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
     };
@@ -75,10 +81,10 @@ async fn registered(
     plan: &Plan,
     pin: &Pin,
     input: &CheckpointObjectsInput,
-) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
+) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Option<Oversize>>> {
     let (key, content, objects) = match allocate(tasks, storage, connection, plan, input).await? {
         Ok(allocated) => allocated,
-        Err(oversize) => return Ok(Err(oversize)),
+        Err(refusal) => return Ok(Err(refusal)),
     };
     let eligible: Vec<_> = objects
         .iter()
@@ -177,7 +183,7 @@ async fn allocate(
     connection: &mut Transaction<'_, Postgres>,
     plan: &Plan,
     input: &CheckpointObjectsInput,
-) -> Result<std::result::Result<(WorkspaceKey, Vec<String>, Vec<Object>), Oversize>> {
+) -> Result<std::result::Result<(WorkspaceKey, Vec<String>, Vec<Object>), Option<Oversize>>> {
     lock_lane_storage(connection, &plan.workspace_id, &plan.lock_scope_key()).await?;
     let key = storage
         .keys()
@@ -269,17 +275,13 @@ async fn reserve(
     connection: &mut PgConnection,
     plan: &Plan,
     new: &[NewObject],
-) -> Result<std::result::Result<Vec<Object>, Oversize>> {
-    let ceiling = tasks.runs.limits().save_ceilings.of(scope(plan)?);
-    // Only the chunks the daemon must presign are charged; one the workspace
-    // already stores costs this save nothing, however large.
-    let new_bytes = new
-        .iter()
-        .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
-        .unwrap_or(i64::MAX);
-    if let Some(oversize) = save_ceilings::past(plan.uploaded_bytes, new_bytes, ceiling) {
-        return Ok(Err(oversize));
-    }
+) -> Result<std::result::Result<Vec<Object>, Option<Oversize>>> {
+    let new_bytes =
+        match super::tier_bytes::check(tasks, connection, plan, scope(plan)?, new).await? {
+            Budget::Fits(bytes) => bytes,
+            Budget::RequiredOversize(oversize) => return Ok(Err(Some(oversize))),
+            Budget::CacheLimitExhausted => return Ok(Err(None)),
+        };
     if plan
         .uploaded_bytes
         .checked_add(new_bytes)

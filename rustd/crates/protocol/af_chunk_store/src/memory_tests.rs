@@ -24,6 +24,7 @@ fn file(path: &str, size: u64) -> Change {
         content: CheckpointContent::Chunked {
             objects: vec!["left over from a walk".to_owned()],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     }))
 }
 

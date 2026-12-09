@@ -24,7 +24,7 @@ mod incremental;
 mod keys;
 mod reuse;
 mod signature;
-pub(super) use config::{configured, configured_at, store_at};
+pub(super) use config::{configured, configured_at, configured_with_limits, store_at};
 use encryption::encrypt;
 
 #[tokio::test]
@@ -300,8 +300,10 @@ async fn write_page(
             content: CheckpointContent::Chunked {
                 objects: vec![object.to_owned()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })],
         history_objects: vec![],
+        cache_trimmed: false,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("manifest bytes"));
     let page = plan.page_ids.first().expect("checkpoint manifest page");

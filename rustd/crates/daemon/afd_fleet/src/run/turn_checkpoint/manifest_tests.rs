@@ -14,6 +14,7 @@ fn file(path: &str, size: u64) -> CheckpointEntry {
         content: CheckpointContent::Chunked {
             objects: Vec::new(),
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 

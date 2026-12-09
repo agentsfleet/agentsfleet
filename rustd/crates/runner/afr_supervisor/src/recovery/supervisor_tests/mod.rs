@@ -181,7 +181,9 @@ async fn objects(
             },
             size: crate::byte_count(fixture::CONTENT.len()),
             executable: false,
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })],
+        cache_trimmed: false,
     };
     Ok((server, object, page))
 }

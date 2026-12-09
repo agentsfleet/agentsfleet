@@ -16,6 +16,7 @@ mod plan;
 mod retire;
 mod row;
 pub(crate) mod sandbox;
+mod tier_bytes;
 mod transfer;
 
 pub(super) use commit::publish;

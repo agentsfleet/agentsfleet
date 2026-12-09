@@ -181,6 +181,7 @@ async fn committed(
             content: CheckpointContent::Chunked {
                 objects: vec![object.object_id.clone()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }));
     }
     let page = pending.plan.page_ids.first().ok_or("page")?.clone();

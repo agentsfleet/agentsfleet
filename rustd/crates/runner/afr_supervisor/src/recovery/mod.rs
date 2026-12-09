@@ -4,6 +4,7 @@ mod activity;
 mod admission;
 mod authorized;
 mod base_paths;
+mod build_cache;
 mod busy;
 mod capture;
 mod capture_wait;
@@ -33,6 +34,7 @@ mod supervisor_tests;
 mod taken;
 #[cfg(test)]
 mod tests;
+mod tracked;
 mod transfer;
 mod tree;
 mod turn;
@@ -41,11 +43,13 @@ mod uploads;
 mod uploads_tests;
 
 pub(crate) use admission::{FileSlot, RecoveryResources};
+pub(crate) use build_cache::BuildCachePolicy;
 pub(super) use capture::Capture;
 pub(crate) use lineage::Lineage;
 pub(super) use restore::Restore;
 pub(crate) use source::Landing;
 pub(crate) use taken::Taken;
+pub(crate) use tracked::tracked_paths;
 pub(crate) use transfer::Transfers;
 pub(crate) use tree::ChangeSource;
 #[cfg(test)]

@@ -20,6 +20,23 @@ pub(crate) async fn configured(fixture: &Decisions<'_>, server: &Server) -> Dura
     configured_at(fixture, server, HOST).await
 }
 
+/// [`configured`], applying explicit [`afd_fleet::run::RunLimits`].
+pub(crate) async fn configured_with_limits(
+    fixture: &Decisions<'_>,
+    server: &Server,
+    limits: &afd_fleet::run::RunLimits,
+) -> DurableTasks {
+    let tasks = configured_at(fixture, server, HOST).await;
+    let mut dependencies = fixture.dependencies.clone();
+    dependencies.storage = Some(store_at(fixture, server, HOST));
+    drop(tasks);
+    DurableTasks::new(
+        fixture.case.held.runs.clone().with_limits(*limits),
+        fixture.case.turns.clone(),
+        dependencies,
+    )
+}
+
 /// [`configured`], with the storage endpoint at `host`.
 pub(crate) async fn configured_at(
     fixture: &Decisions<'_>,

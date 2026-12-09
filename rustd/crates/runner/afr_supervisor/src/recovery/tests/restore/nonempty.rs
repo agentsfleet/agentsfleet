@@ -238,6 +238,7 @@ fn listed(path: &str, executable: bool, places: usize) -> CheckpointEntry {
         content: CheckpointContent::Chunked {
             objects: vec![OBJECT.to_owned(); places],
         },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 
@@ -250,6 +251,7 @@ fn paged(
         page_number: 0,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     let mut plan = plan(object);

@@ -45,6 +45,24 @@ impl Lineage {
     pub(crate) const fn is_base_walk(&self) -> bool {
         self.base_walk_only
     }
+
+    /// Whether the lineage's resolved view currently contains `path`.
+    pub(super) fn contains(&self, path: &str) -> bool {
+        self.view.entries.contains_key(path)
+    }
+
+    /// Every `build_cache` file `(path, size)` held by this lineage's view.
+    pub(super) fn cache_files(&self) -> impl Iterator<Item = (&str, u64)> {
+        self.view
+            .entries
+            .iter()
+            .filter_map(|(path, entry)| match entry {
+                CheckpointEntry::File(file) if file.tier.is_build_cache() => {
+                    Some((path.as_str(), file.size))
+                }
+                _ => None,
+            })
+    }
 }
 
 /// A workspace tree as entries and where each file's bytes are, by chunk
@@ -136,11 +154,14 @@ impl Catalog {
             .iter()
             .map(|(key, descriptor)| (key.clone(), Chunk::of(descriptor.clone())))
             .collect();
-        let full = Self::of_files(view.entries.clone(), view.files.clone(), chunks).finish(
+        let mut full = Self::of_files(view.entries.clone(), view.files.clone(), chunks).finish(
             history.clone(),
             base_paths,
             ceiling,
         )?;
+        full.trim = self.trim;
+        full.cache_trimmed = self.cache_trimmed;
+        full.bundle_files.clone_from(&self.bundle_files);
         let full_pages = full.pages(None, ceiling)?.len();
         self.add_history(history);
         let delta_pages = self.pages(None, ceiling)?.len();

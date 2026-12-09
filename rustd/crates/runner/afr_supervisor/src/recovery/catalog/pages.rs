@@ -53,7 +53,7 @@ impl Catalog {
                 )
             })
             .collect::<Result<_>>()?;
-        pages.finish(history)
+        pages.finish(history, self.cache_trimmed)
     }
 
     fn mapped_entry(

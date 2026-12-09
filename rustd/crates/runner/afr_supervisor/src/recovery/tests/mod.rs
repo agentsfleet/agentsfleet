@@ -1,6 +1,7 @@
 //! Recovery scenarios drive native requests and actual workspace files.
 #![expect(clippy::unwrap_used, reason = "test fixtures must fail loudly")]
 
+mod build_cache_trim;
 mod capture;
 mod capture_base;
 mod capture_busy;
@@ -107,6 +108,7 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
+        cache_trimmed: false,
     }
 }
 

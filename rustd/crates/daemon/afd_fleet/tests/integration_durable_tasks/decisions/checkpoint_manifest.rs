@@ -205,6 +205,7 @@ const fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
+        cache_trimmed: false,
     }
 }
 
@@ -226,11 +227,13 @@ fn invalid_pages() -> [CheckpointPage; 5] {
             executable: false,
             size: 1,
             content: CheckpointContent::Chunked { objects: vec![] },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })]),
         CheckpointPage {
             page_number: 0,
             entries: vec![],
             history_objects: vec![afd_db::test_util::mint_id().into()],
+            cache_trimmed: false,
         },
     ]
 }
@@ -245,6 +248,7 @@ fn safe_page() -> CheckpointPage {
             content: CheckpointContent::Chunked {
                 objects: Vec::new(),
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::Symlink {
             path: "a/link".into(),

@@ -313,6 +313,7 @@ pub(super) async fn save(
         page_number: 0,
         entries: vec![],
         history_objects: vec![],
+        cache_trimmed: false,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("page JSON"));
     let page = plan.page_ids.first().expect("one allocated page");

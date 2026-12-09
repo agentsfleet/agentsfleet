@@ -20,7 +20,9 @@ use super::{
 };
 use crate::{
     Result, error,
-    recovery::{Capture, FileSlot, Landing, Lineage, Restore, Taken},
+    recovery::{
+        BuildCachePolicy, Capture, FileSlot, Landing, Lineage, Restore, Taken, tracked_paths,
+    },
 };
 
 impl Run<'_> {
@@ -113,6 +115,7 @@ impl Run<'_> {
             stop: &self.interrupt,
             lineage: None,
             slot,
+            build_cache: None,
         }
         .run_over(
             Some(&QuiesceSource(&*quiesced)),
@@ -168,13 +171,18 @@ impl Run<'_> {
         lineage: Option<&Lineage>,
         stop: &CancellationToken,
     ) -> Result<(CheckpointPlan, Option<Lineage>)> {
+        let base_paths = state.map_or_else(Vec::new, |state| state.base_paths.clone());
+        let tracked = if self.lessee.recovery.build_cache.enabled {
+            tracked_paths(sandbox, task, &base_paths).await
+        } else {
+            std::collections::BTreeSet::new()
+        };
         let quiesced = quiesce_task(
             sandbox,
             self.lessee.staging.root(),
             lineage.map(Lineage::head),
         )
         .await?;
-        let base_paths = state.map_or_else(Vec::new, |state| state.base_paths.clone());
         let saved = Capture {
             plane: &self.lessee.plane,
             transfers: &self.lessee.recovery.transfers,
@@ -188,12 +196,49 @@ impl Run<'_> {
             stop,
             lineage,
             slot: None,
+            build_cache: Some(BuildCachePolicy {
+                settings: &self.lessee.recovery.build_cache,
+                tracked: &tracked,
+            }),
         }
         .run_over(Some(&QuiesceSource(&*quiesced)), history, base_paths)
         .await;
         let head = committed(saved.as_ref().ok().map(|(plan, _)| plan));
         release(quiesced, head.as_ref()).await;
         saved
+    }
+
+    pub(super) async fn retry_reused_base_capture(
+        &self,
+        sandbox: &dyn Sandbox,
+        recovery: Option<&State>,
+        taken: &Taken,
+        task: afr_agent::DurableTaskRecovery,
+        stop: &CancellationToken,
+        lineage: &mut Option<Lineage>,
+    ) -> Result<afr_agent::RecoverySave> {
+        let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
+        let digest = af_core::etag::sha256_hex(&task.history);
+        let captured = self
+            .capture_task_quiesce(
+                sandbox,
+                recovery,
+                &scope,
+                taken,
+                &task.task,
+                task.history,
+                None,
+                stop,
+            )
+            .await;
+        durable_task_receipt(
+            &self.ids.run,
+            &self.payload.event.turn_id,
+            self.payload.fencing_token,
+            captured,
+            digest,
+            lineage,
+        )
     }
 }
 
@@ -204,6 +249,48 @@ pub(super) fn is_missing_reused_base_chunk(failure: &crate::Error) -> bool {
         failure.kind(),
         error::ErrorKind::Config { detail } if *detail == "checkpoint chunk vanished before its upload"
     )
+}
+
+/// The generation a save committed, which its quiesce is released as; none for
+/// a save that skipped or failed.
+pub(super) fn committed_save(saved: &Result<afr_agent::RecoverySave>) -> Option<Uuid7> {
+    let Ok(afr_agent::RecoverySave::Committed(receipt)) = saved else {
+        return None;
+    };
+    let id = match &receipt.checkpoint {
+        afr_agent::CommittedRecovery::Turn(descriptor) => descriptor.checkpoint_id.0.as_str(),
+        afr_agent::CommittedRecovery::DurableTask { checkpoint_id, .. } => checkpoint_id.as_str(),
+    };
+    Uuid7::parse(id).ok()
+}
+
+/// Converts a durable-task capture result into a committed receipt or skip.
+pub(super) fn durable_task_receipt(
+    run_id: &Uuid7,
+    turn_id: &str,
+    fencing_token: u64,
+    captured: Result<(CheckpointPlan, Option<Lineage>)>,
+    digest: String,
+    lineage_slot: &mut Option<Lineage>,
+) -> Result<afr_agent::RecoverySave> {
+    match captured {
+        Ok((plan, lineage)) => {
+            *lineage_slot = lineage;
+            Ok(afr_agent::RecoverySave::Committed(Box::new(
+                afr_agent::RecoveryReceipt {
+                    run_id: run_id.to_string(),
+                    turn_id: turn_id.to_owned(),
+                    fencing_token,
+                    checkpoint: afr_agent::CommittedRecovery::DurableTask {
+                        checkpoint_id: plan.checkpoint_id,
+                        generation: plan.generation,
+                        history_digest: digest,
+                    },
+                },
+            )))
+        }
+        Err(failure) => skip_durable_task(failure),
+    }
 }
 
 /// A task save that failed: a limit or an outage skips this boundary, and the

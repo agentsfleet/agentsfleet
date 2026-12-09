@@ -40,7 +40,7 @@ impl Common {
                 .platform_key_cache_minutes,
         ));
         let github_client = parts.storage_client.clone();
-        let tuning = parts.runtime.operations.tuning;
+        let tuning = &parts.runtime.operations.tuning;
         let turns = Turns::new(parts.database.clone(), parts.bus.clone(), Entropy::new())
             .with_budgets(afd_turns::budget::Budgets {
                 deployment_backlog: tuning.turns.max_queued_turns,
@@ -184,7 +184,7 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
     let minutes = |value: u32| std::time::Duration::from_secs(u64::from(value) * 60);
     let days = |value: u32| af_core::timing::DAY.saturating_mul(value);
     let checkpoints = tuning.turns.checkpoints;
-    let tasks = tuning.tasks;
+    let tasks = &tuning.tasks;
     afd_fleet::run::RunLimits {
         max_runs_per_turn: tuning.turns.max_runs_per_turn,
         assign_batch_size: tuning.runners.turns_per_assignment_pass,
@@ -208,6 +208,7 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
             restore_pin: minutes(tasks.checkpoints.restore_pin_minutes),
             orphan_after: minutes(tasks.checkpoints.orphan_after_minutes),
             delete_batch_size: tasks.checkpoints.objects_per_delete_call,
+            build_cache: tasks.checkpoints.build_cache.caps(),
         },
         tool_windows: tool_windows(&tuning.context),
         save_ceilings: tuning.save_ceilings,

@@ -241,6 +241,10 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `checkpoints.restore_pin_minutes` | 30 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
 | `checkpoints.objects_per_delete_call` | 256 | One maintenance pass should collect more or fewer objects |
+| `checkpoints.build_cache.enabled` | `true` | Best-effort build-cache separation and trimming should be enabled or disabled |
+| `checkpoints.build_cache.directories` | `["target", "node_modules", ".venv", ".next", "dist", ".turbo"]` | Untracked directory names classified as best-effort build caches (Git-tracked files stay `required`) |
+| `checkpoints.build_cache.max_bytes` | `536870912` (512 MiB) | Independent byte ceiling for the build-cache tier before deterministic trimming |
+| `checkpoints.build_cache.max_entries` | `200000` | Independent file-entry ceiling for the build-cache tier before deterministic trimming |
 
 #### `[fleet.durable_tasks]` and `[fleet.durable_tasks.defaults]`
 

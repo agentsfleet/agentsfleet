@@ -266,6 +266,7 @@ async fn commit_with(
             content: CheckpointContent::Chunked {
                 objects: vec![obj_a.object_id.clone()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::File(CheckpointFile {
             path: "b.txt".into(),
@@ -274,12 +275,14 @@ async fn commit_with(
             content: CheckpointContent::Chunked {
                 objects: vec![obj_b.object_id.clone()],
             },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
     ];
     let contents = CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
+        cache_trimmed: false,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("page JSON"));
     let page = plan.page_ids.first().expect("page id");
