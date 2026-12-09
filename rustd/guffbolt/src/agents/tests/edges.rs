@@ -120,3 +120,29 @@ fn a_dropped_turns_steps_number_the_next_turn_after_a_restore() {
     );
     assert_eq!(next, Some(3), "the next turn's first step is the fourth");
 }
+
+#[test]
+fn a_restored_nested_agents_lifetime_still_follows_its_parent() {
+    let (agents, _requests) = Agents::new(CAPS);
+    assert_eq!(reserve(&agents, Me::ROOT, "parent"), Ok(1));
+    assert_eq!(reserve(&agents, Me { id: 1, depth: 1 }, "nested"), Ok(2));
+    answer(&agents, 1, "parent done", Vec::new());
+    answer(&agents, 2, "nested done", Vec::new());
+
+    let pause = agents.try_pause(|| true);
+    let mut state = DriveState::default();
+    assert!(
+        pause
+            .as_ref()
+            .is_some_and(|pause| agents.save(pause, &mut state))
+    );
+    let (restored, _requests) = Agents::restored(CAPS, &state);
+    let book = restored.book();
+    let nested = book.children.get(&2);
+
+    assert_eq!(nested.map(|child| child.life.is_cancelled()), Some(false));
+    if let Some(parent) = book.children.get(&1) {
+        parent.life.cancel();
+    }
+    assert_eq!(nested.map(|child| child.life.is_cancelled()), Some(true));
+}

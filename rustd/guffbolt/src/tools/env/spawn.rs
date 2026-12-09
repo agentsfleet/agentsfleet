@@ -102,3 +102,28 @@ impl Spawn {
         self.timeout
     }
 }
+
+#[cfg(test)]
+#[tokio::test]
+#[expect(
+    clippy::expect_used,
+    reason = "test: a failed fixture should fail the test loudly"
+)]
+async fn a_spawn_without_a_program_is_refused_by_the_local_environment() {
+    use super::{Env as _, EnvErrorKind, LocalEnv};
+
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let env = LocalEnv::new(directory.path()).expect("the directory exists");
+    let mut request = Spawn::program("never-started");
+    request.argv.clear();
+
+    let failure = env.spawn(&request).await.err();
+
+    assert_eq!(
+        failure.map(|error| (error.kind(), error.message().to_owned())),
+        Some((
+            EnvErrorKind::Unavailable,
+            "a spawn names no program".to_owned()
+        ))
+    );
+}

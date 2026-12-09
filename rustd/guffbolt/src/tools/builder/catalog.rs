@@ -29,6 +29,15 @@ const fn over(name: &'static str, needs: &'static [Backend]) -> BuiltIn {
     BuiltIn { name, needs }
 }
 
+#[cfg(test)]
+#[test]
+fn a_catalogue_entry_retains_the_tool_name_and_its_backends() {
+    let entry = over("example", SESSIONS);
+
+    assert_eq!(entry.name, "example");
+    assert_eq!(entry.needs, [Backend::Env, Backend::Sessions]);
+}
+
 /// Every built-in tool, in the order `*` offers them.
 pub(super) const TOOLS: [BuiltIn; 36] = [
     over("shell", ENV),
