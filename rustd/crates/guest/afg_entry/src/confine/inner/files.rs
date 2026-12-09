@@ -25,6 +25,11 @@ pub(crate) struct FilesAs {
 }
 
 impl FilesAs {
+    #[cfg(test)]
+    pub(crate) fn user_for_test(user: (Uid, Gid)) -> Result<()> {
+        Self::user(user)
+    }
+
     /// Has the calling thread act on files as `user` from now on, and every
     /// thread it makes after.
     ///

@@ -132,11 +132,12 @@ pub(crate) fn shell_timeout(lane: &Lane) -> Result<(), Failed> {
             let pid_str: String = bg
                 .text
                 .split_once("process_id ")
-                .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect())
-                .unwrap_or_default();
+                .map_or_default(|(_, rest)| {
+                    rest.chars().take_while(char::is_ascii_digit).collect()
+                });
             let process_id: u64 = pid_str
                 .parse()
-                .map_err(|_| format!("numeric process_id in {bg:?}"))?;
+                .map_err(|failure| format!("expected a numeric process_id in {bg:?}: {failure}"))?;
             let killed = called(
                 agent,
                 &run,
