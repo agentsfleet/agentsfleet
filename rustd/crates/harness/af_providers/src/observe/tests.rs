@@ -30,7 +30,6 @@ fn a_provider_is_a_canonical_public_vendor_or_other() {
         ("mistral", "mistral_ai"),
         ("moonshot", "moonshot_ai"),
         ("ollama", "ollama"),
-        ("meta", "meta"),
         ("blazeinfer", "blazeinfer"),
     ] {
         assert_eq!(Provider::of(configured).as_str(), expected);

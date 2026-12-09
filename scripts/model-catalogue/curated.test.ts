@@ -15,14 +15,14 @@ describe("curated catalogue bounds", () => {
         prices: [{input: "0.15", cached_input: "0.015", output: "0.60"}]});
   });
 
-  test("Muse Ember 1.1 runs on Meta's own API at its list rate", async () => {
+  test("Muse Ember runs through OpenRouter at its paid rate", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
     // pin test: literal is the contract
-    expect(catalogue.models.find(model => model.provider === "meta" && model.model_name === "muse-ember-1.1"))
+    expect(catalogue.models.find(model => model.provider === "openrouter" && model.model_name === "meta/muse-ember"))
       // pin test: literal is the contract
-      .toMatchObject({context: {tokens: 1048576}, inference: {api: "chat", base_url: "https://api.meta.ai/v1", max_output_tokens: 524288},
+      .toMatchObject({context: {tokens: 1048576}, inference: {api: "chat", base_url: "https://openrouter.ai/api/v1", max_output_tokens: 943718},
         // pin test: literal is the contract
-        prices: [{input: "0.07", cached_input: "0.002", output: "0.35", effective_until: null}]});
+        prices: [{input: "0.10", cached_input: "0.004", cache_write: "0.125", output: "0.50", effective_until: null}]});
   });
 
   test("BlazeInfer Qwen4 35B A3B stays unseeded until its keyed models API confirms the context", async () => {

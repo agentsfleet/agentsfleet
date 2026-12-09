@@ -21,14 +21,14 @@ const OPENROUTER_PROVIDER = "openrouter";
 const MIN_CURATED_INPUT_PRICE = "0.0001";
 const FIREWORKS_PROVIDER = "fireworks";
 const GEMINI_PROVIDER = "gemini";
-const PROVIDERS = ["anthropic", OPENAI_PROVIDER, FIREWORKS_PROVIDER, OPENROUTER_PROVIDER, "meta", "blazeinfer", "groq", "mistral", GEMINI_PROVIDER] as const;
+const PROVIDERS = ["anthropic", OPENAI_PROVIDER, FIREWORKS_PROVIDER, OPENROUTER_PROVIDER, "blazeinfer", "groq", "mistral", GEMINI_PROVIDER] as const;
 type Provider = (typeof PROVIDERS)[number];
 const CONTEXT_APIS = {
   anthropic: "https://api.anthropic.com/v1/models/", openai: "https://api.openai.com/v1/models/",
   fireworks: "https://api.fireworks.ai/v1/", openrouter: "https://openrouter.ai/api/v1/models#",
   groq: "https://api.groq.com/openai/v1/models/", mistral: "https://api.mistral.ai/v1/models/",
   gemini: "https://generativelanguage.googleapis.com/v1beta/models/",
-  meta: "https://api.meta.ai/v1/models/", blazeinfer: "https://blaze.e2enetworks.net/v1/models/",
+  blazeinfer: "https://blaze.e2enetworks.net/v1/models/",
 } as const;
 // Providers whose own models API answers only to a key (or, for OpenAI, omits the limit):
 // OpenRouter's keyless endpoints list carries each upstream's served limit; the fragment is the
