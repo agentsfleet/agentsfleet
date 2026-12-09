@@ -15,32 +15,59 @@ describe("curated catalogue bounds", () => {
         prices: [{input: "0.15", cached_input: "0.015", output: "0.60"}]});
   });
 
-  test("Muse Ember 1.1 runs on Meta's own API at its list rate", async () => {
+  test("Muse Ember 1.1 stays on Meta's own API, free until its dated window ends, for a workspace's own key", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
     // pin test: literal is the contract
     expect(catalogue.models.find(model => model.provider === "meta" && model.model_name === "muse-ember-1.1"))
       // pin test: literal is the contract
       .toMatchObject({context: {tokens: 1048576}, inference: {api: "chat", base_url: "https://api.meta.ai/v1", max_output_tokens: 524288},
         // pin test: literal is the contract
-        prices: [{input: "0.07", cached_input: "0.002", output: "0.35", effective_until: null}]});
+        prices: [{input: "0", cached_input: "0", output: "0", effective_until: "2026-12-16T08:00:00Z"},
+          {effective_from: "2026-12-16T08:00:00Z", input: "0.07", cached_input: "0.002", output: "0.35", effective_until: null}]});
   });
 
-  test("BlazeInfer Qwen4 35B A3B stays unseeded until its keyed models API confirms the context", async () => {
+  test("Muse Ember runs through OpenRouter at its paid rate", async () => {
+    const catalogue = await readCatalogue(CATALOGUE_URL);
+    // pin test: literal is the contract
+    expect(catalogue.models.find(model => model.provider === "openrouter" && model.model_name === "meta/muse-ember"))
+      // pin test: literal is the contract
+      .toMatchObject({context: {tokens: 1048576}, inference: {api: "chat", base_url: "https://openrouter.ai/api/v1", max_output_tokens: 943718},
+        // pin test: literal is the contract
+        prices: [{input: "0.10", cached_input: "0.004", cache_write: "0.125", output: "0.50", effective_until: null}]});
+  });
+
+  test("BlazeInfer Qwen4 35B A3B seeds with the context its models list reports", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
     // pin test: literal is the contract
     expect(catalogue.models.find(model => model.provider === "blazeinfer" && model.model_name === "qwen/qwen4-35b-a3b"))
       // pin test: literal is the contract
-      .toMatchObject({context: null, inference: {api: "chat", base_url: "https://blaze.e2enetworks.net/v1", max_output_tokens: 262144},
+      .toMatchObject({context: {tokens: 1048576, source_url: "https://blaze.e2enetworks.net/v1/models#qwen/qwen4-35b-a3b"},
+        // pin test: literal is the contract
+        inference: {api: "chat", base_url: "https://blaze.e2enetworks.net/v1", max_output_tokens: 262144},
         // pin test: literal is the contract
         prices: [{input: "0.06", cached_input: "0.006", output: "0.48"}]});
-    expect(catalogueReport(catalogue)).toContainEqual(expect.stringContaining("NOT SEEDED blazeinfer/qwen/qwen4-35b-a3b"));
+    expect(catalogueReport(catalogue)).not.toContainEqual(expect.stringContaining("NOT SEEDED"));
   });
 
   test.each(["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"])(
-    "models refuse decimal zero in %s", (field) => {
+    "models refuse an open-ended decimal zero in %s", (field) => {
       const subject = modelFixture({ prices: [priceFixture({ [field]: "0.0" })] });
-      expect(() => parseCatalogue(catalogueFixture([subject]))).toThrow("zero prices are not allowed in the curated catalogue");
+      expect(() => parseCatalogue(catalogueFixture([subject]))).toThrow("a zero price needs an effective_until");
     });
+
+  test.each(["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"])(
+    "a dated free window admits zero in %s before the paid rate", (field) => {
+      const free = priceFixture({ [field]: "0", ...(field === "input" ? { cached_input: "0" } : {}),
+        effective_until: "2026-12-16T08:00:00Z" });
+      const paid = priceFixture({ effective_from: "2026-12-16T08:00:00Z" });
+      expect(() => parseCatalogue(catalogueFixture([modelFixture({ prices: [free, paid] })]))).not.toThrow();
+    });
+
+  test("a free window alone stays out: the paid rate after it is required", () => {
+    const free = priceFixture({ input: "0", cached_input: "0", output: "0", effective_until: "2026-12-16T08:00:00Z" });
+    expect(() => parseCatalogue(catalogueFixture([modelFixture({ prices: [free] })])))
+      .toThrow("sentinel-sized input prices cannot enter the curated catalogue");
+  });
 
   test("the allowlist includes native and routed Gemini independently", () => {
     expect(isCuratedModel(modelFixture({ provider: "gemini", model_name: "gemini-4-argon" }))).toBe(true);
@@ -59,7 +86,7 @@ describe("curated catalogue bounds", () => {
 
   test("membership and safe diagnostic names come from the allowlist", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
-    expect(catalogue.models).toHaveLength(23);
+    expect(catalogue.models).toHaveLength(24);
     expect(catalogue.models.every(isCuratedModel)).toBe(true);
     expect([...catalogueModelNames]).toEqual([...new Set(catalogue.models.map((model) => model.model_name))]);
     expect(() => parseCatalogue(catalogueFixture([modelFixture(), modelFixture()])))

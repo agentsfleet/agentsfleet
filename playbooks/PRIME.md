@@ -68,7 +68,9 @@ For catalogue overrides and decision model pricing, use [Model catalogue priming
 
 ## Configure inference
 
-Choose a provider and catalogue model with tool support. Set `AF_PROVIDER` to the provider ID and `AF_MODEL` to its exact model identifier. Check `agentsfleet secrets show "$AF_PROVIDER"` and `agentsfleet platform models default list --json`.
+The platform default is BlazeInfer's Qwen4 35B A3B: set `AF_PROVIDER=blazeinfer` and `AF_MODEL=qwen/qwen4-35b-a3b`. Another catalogue model with tool support works the same way: set `AF_PROVIDER` to its provider ID and `AF_MODEL` to its exact model identifier. Check `agentsfleet secrets show "$AF_PROVIDER"` and `agentsfleet platform models default list --json`.
+
+[Sync the `blazeinfer` and `openrouter` bags](./operations/admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag) to store both keys, then flip the default between them with one command: `default use --provider blazeinfer --model qwen/qwen4-35b-a3b`, or `--provider openrouter --model meta/muse-ember`. The steps below are the same flow for any other provider.
 
 If the named secret is missing, stream its value into the selected operator workspace. This example reads an operator-provided 1Password reference.
 
