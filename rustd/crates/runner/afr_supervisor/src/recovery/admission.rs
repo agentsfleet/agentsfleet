@@ -38,6 +38,13 @@ impl RecoveryResources {
         self
     }
 
+    /// Replaces the presigned-transfer HTTP client (for pinned local HTTPS S3 fixtures).
+    #[cfg(feature = "test-util")]
+    pub(crate) fn with_transfers(mut self, transfers: Transfers) -> Self {
+        self.transfers = transfers;
+        self
+    }
+
     pub(crate) fn try_file(&self) -> Option<FileRecoveryPermit> {
         Arc::clone(&self.files)
             .try_acquire_owned()

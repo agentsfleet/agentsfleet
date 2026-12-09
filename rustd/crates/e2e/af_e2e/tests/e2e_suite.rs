@@ -95,6 +95,8 @@ use af_providers::testing::scripted as fake_model;
 mod integration_cluster_outcomes;
 #[path = "integration_e2e_manage_process_subagents/mod.rs"]
 mod integration_e2e_manage_process_subagents;
+#[path = "integration_e2e_packed_cas/mod.rs"]
+mod integration_e2e_packed_cas;
 #[path = "integration_fleet_list_name.rs"]
 mod integration_fleet_list_name;
 mod integration_message_images;

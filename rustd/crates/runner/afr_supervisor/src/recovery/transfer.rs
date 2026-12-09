@@ -28,6 +28,11 @@ impl Transfers {
         Ok(Self { client })
     }
 
+    #[cfg(feature = "test-util")]
+    pub(crate) const fn with_client(client: reqwest::Client) -> Self {
+        Self { client }
+    }
+
     pub(super) async fn upload(&self, transfer: &CheckpointTransfer, bytes: Vec<u8>) -> Result<()> {
         if !transfer
             .headers
