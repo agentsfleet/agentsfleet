@@ -137,3 +137,5 @@ agentsfleet_runner_cordon_changes_total	counter	u64	1	cumulative	change	-	fixed:
 agentsfleet_timers_fired_total	counter	u64	1	cumulative	timer_type,outcome	-	fixed:21	no	traffic	PostgreSQL timers resolved by the dispatcher by type and outcome
 agentsfleet_timers_fire_lag_seconds	histogram	f64	s	cumulative	timer_type,exact_timing	0.05,0.1,0.25,0.5,1,2,5,10,30,60	fixed:14	no	latency	elapsed seconds between a timer fire_at and its dispatcher claim
 agentsfleet_connection_reaps_total	counter	u64	1	cumulative	outcome,attempts_bucket	-	fixed:8	no	health	expired or superseded runner host connections bulk-reaped by outcome and affected attempt bucket
+agentsfleet_subagents_invoked_total	counter	u64	1	cumulative	workspace_mode,depth,outcome	-	fixed:18	no	traffic	cross-turn subagent invocations by workspace isolation mode, nesting depth, and outcome
+agentsfleet_subagent_messages_total	counter	u64	1	cumulative	direction	-	fixed:3	no	traffic	cross-lane subagent messages admitted by parent-child or peer direction

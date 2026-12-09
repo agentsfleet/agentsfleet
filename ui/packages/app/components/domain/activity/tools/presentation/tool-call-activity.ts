@@ -34,10 +34,10 @@ export function toolActivityLabel(activity: ToolActivity, expanded = false): str
   return label;
 }
 
-/** A synchronous shell returns its outcome; exec_command can return while a process is still running. */
+/** A synchronous shell returns its outcome; run_command can return while a process is still running. */
 export function recordedToolState(name: string, outcome: ToolResult | undefined, running: boolean): CellState {
   const state = cellState(outcome !== undefined, outcome?.status, running);
-  if (state !== CELL_STATE.SUCCEEDED || (name !== TOOL_NAME.EXEC_COMMAND && name !== TOOL_NAME.SHELL && name !== TOOL_NAME.WRITE_STDIN)) return state;
+  if (state !== CELL_STATE.SUCCEEDED || (name !== TOOL_NAME.RUN_COMMAND && name !== TOOL_NAME.SHELL && name !== TOOL_NAME.MANAGE_PROCESS)) return state;
   if (outcome?.exitCode !== undefined) return outcome.exitCode === 0 ? CELL_STATE.SUCCEEDED : CELL_STATE.FAILED;
   return name === TOOL_NAME.SHELL ? state : CELL_STATE.SETTLED;
 }
@@ -49,9 +49,9 @@ export function receiptActivity(name: string, args: ToolArgs | undefined, state:
     && outcome.outputHead === `${args.name} is already approved for this fleet, and this run holds it.`) {
     return {...activity, kind: "approved-access"};
   }
-  if (name === TOOL_NAME.EXEC_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined)
+  if (name === TOOL_NAME.RUN_COMMAND && state === CELL_STATE.SETTLED && recordedSessionId(outcome) !== undefined)
     return {...activity, label: "Started command", sessionOpen: true};
-  if (name === TOOL_NAME.WRITE_STDIN && outcome?.status === CELL_STATE.SUCCEEDED)
+  if (name === TOOL_NAME.MANAGE_PROCESS && outcome?.status === CELL_STATE.SUCCEEDED)
     return {...toolActivity(name, args, CELL_STATE.SUCCEEDED), state};
   const schedule = scheduleReceipt(name, outcome);
   if (schedule) return {...activity, label: `Schedule · ${scheduleStateText(schedule)}`, target: schedule.message};
@@ -81,7 +81,7 @@ export function toolGroupActivity(content: MessageState["content"], indices: rea
     && calls[0]?.toolName === TOOL_NAME.WEB_SEARCH && calls[1]?.toolName === TOOL_NAME.WEB_FETCH) {
     return {label: "Searched the web and read a page", target: "", kind: "request", state};
   }
-  const commands = calls.filter(call => call.toolName === TOOL_NAME.EXEC_COMMAND || call.toolName === TOOL_NAME.SHELL).length;
+  const commands = calls.filter(call => call.toolName === TOOL_NAME.RUN_COMMAND || call.toolName === TOOL_NAME.SHELL).length;
   const tools = calls.length - commands;
   const counts = [tools ? `${tools} ${tools === 1 ? "tool" : "tools"}` : "", commands ? `${commands} ${commands === 1 ? "command" : "commands"}` : ""].filter(Boolean).join(", ");
   const worked = wallMs != null && Number.isFinite(wallMs) && wallMs >= 0 ? `Worked for ${formatElapsed(wallMs)}` : "Worked";
@@ -99,7 +99,7 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.FILE_WRITE: case TOOL_NAME.FILE_EDIT:
       return {...toolCopy(name, undefined).verbs, target, kind: "write"};
     case TOOL_NAME.APPLY_PATCH: return {running: "Editing files", done: "Edited files", target: "", kind: "write"};
-    case TOOL_NAME.EXEC_COMMAND: case TOOL_NAME.SHELL:
+    case TOOL_NAME.RUN_COMMAND: case TOOL_NAME.SHELL:
       return {running: "Running command", done: "Ran command", target: first(stringArg(args, name === TOOL_NAME.SHELL ? "command" : "cmd")), kind: "command"};
     case TOOL_NAME.HTTP_REQUEST: return request(args);
     case TOOL_NAME.WEB_SEARCH: case TOOL_NAME.WEB_FETCH: {
@@ -114,7 +114,7 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.FLEET_ACTIVITY: return {running: "Reading fleet activity", done: "Read fleet activity", target: "", kind: "read"};
     case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
     case TOOL_NAME.CRON_UPDATE: return {...scheduleUpdate(args?.paused), target: stringArg(args, "schedule_id") ?? ""};
-    case TOOL_NAME.WRITE_STDIN: {
+    case TOOL_NAME.MANAGE_PROCESS: {
       const session = scalarArg(args, "session_id");
       const sending = !!stringArg(args, "chars");
       return {running: sending ? "Sending session input" : "Reading session output", done: sending ? "Sent session input" : "Read session output",

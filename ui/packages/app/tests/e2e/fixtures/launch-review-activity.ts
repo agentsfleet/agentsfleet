@@ -30,13 +30,13 @@ export function launchReviewTurn(started: number): FleetTurn {
   record("file_edit", launchEditArguments(3), "Edited src/components/UsageTable.tsx", undefined, launchEditChanges(3));
   record("file_edit", launchEditArguments(4), "Edited design-review.md", undefined, launchEditChanges(4));
   record("file_edit", launchEditArguments(5), "Edited launch-checklist.md", undefined, launchEditChanges(5));
-  record("exec_command", {cmd: "bun run build"}, "Build succeeded", 0);
-  record("exec_command", {cmd: "bun run lint"}, "Lint succeeded", 0);
-  record("exec_command", {cmd: "bun run test:layout"}, "Layout tests passed", 0);
+  record("run_command", {cmd: "bun run build"}, "Build succeeded", 0);
+  record("run_command", {cmd: "bun run lint"}, "Lint succeeded", 0);
+  record("run_command", {cmd: "bun run test:layout"}, "Layout tests passed", 0);
   record("wait_agent", {child_id: 7}, '{"status":"done","answer":"Reviewed text clarity, spacing, and responsive behavior. Two spacing issues were corrected."}');
   record("http_request", {method: "GET", url: "https://api.github.com/repos/agentsfleet/launch-page/commits/HEAD/check-runs"}, '{"total_count":2}');
-  record("exec_command", {cmd: "bun run preview -- --host 127.0.0.1"}, "https://preview.example.test/launch\nProcess running with session ID 12");
-  record("exec_command", {cmd: "bun run test:responsive"}, "Desktop (1440px): text, focus, overflow passed.\nMobile (390px): text, focus, overflow passed.", 0);
+  record("run_command", {cmd: "bun run preview -- --host 127.0.0.1"}, "https://preview.example.test/launch\nProcess running with session ID 12");
+  record("run_command", {cmd: "bun run test:responsive"}, "Desktop (1440px): text, focus, overflow passed.\nMobile (390px): text, focus, overflow passed.", 0);
   return {id: LAUNCH_REVIEW_ID, actor: "steer:fixture-owner", role: "user", text: LAUNCH_REQUEST, reply: LAUNCH_REPLIES.join("\n\n"),
     createdAt: new Date(started - 138_000), status: "processed", outcome: "", failureLabel: null, failureDetail: null,
     tokens: null, wallMs: 138_000, costNanos: "340000000", tools, custom: {requestJson: JSON.stringify({message: LAUNCH_REQUEST})}};

@@ -101,6 +101,29 @@ enum Frame<'a> {
         #[serde(skip_serializing_if = "<[_]>::is_empty")]
         sources: &'a [WebSource],
     },
+    ProcessStarted {
+        turn_id: &'a Uuid7,
+        parent_lane_id: &'a str,
+        process_id: &'a str,
+        command: &'a str,
+        daemon: bool,
+        role: &'a str,
+        workspace_mode: &'a str,
+        status: &'a str,
+    },
+    ProcessExited {
+        turn_id: &'a Uuid7,
+        parent_lane_id: &'a str,
+        process_id: &'a str,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        exit_code: Option<i32>,
+        exit_kind: &'a str,
+        elapsed_ms: u64,
+        daemon: bool,
+        role: &'a str,
+        workspace_mode: &'a str,
+        status: &'a str,
+    },
 }
 
 impl<'a> Published<'a> {
@@ -165,6 +188,28 @@ impl<'a> Published<'a> {
                 exit_code: body.exit_code,
                 changes: &body.changes,
                 sources: &body.sources,
+            },
+            ActivityFrame::ProcessStarted(body) => Frame::ProcessStarted {
+                turn_id,
+                parent_lane_id: &body.parent_lane_id,
+                process_id: &body.process_id,
+                command: &body.command,
+                daemon: body.daemon,
+                role: &body.role,
+                workspace_mode: &body.workspace_mode,
+                status: &body.status,
+            },
+            ActivityFrame::ProcessExited(body) => Frame::ProcessExited {
+                turn_id,
+                parent_lane_id: &body.parent_lane_id,
+                process_id: &body.process_id,
+                exit_code: body.exit_code,
+                exit_kind: &body.exit_kind,
+                elapsed_ms: body.elapsed_ms,
+                daemon: body.daemon,
+                role: &body.role,
+                workspace_mode: &body.workspace_mode,
+                status: &body.status,
             },
         };
         Ok(Self {

@@ -123,7 +123,7 @@ pub(crate) fn key(turn: &Uuid7, tool: &str, call: &str) -> String {
 #[derive(Debug)]
 pub enum Claim {
     /// No item yet: run the effect, then [`Claimed::record`] its answer.
-    Fresh(Claimed),
+    Fresh(Box<Claimed>),
     /// The call already landed; this is the answer it stored.
     Done(String),
 }
@@ -257,7 +257,7 @@ impl RunService {
         let output = match (stored, landed) {
             (Some(output), _) => output,
             (None, Some(landed)) => claimed.repeat(landed).await?,
-            (None, None) => return Ok(Claim::Fresh(claimed)),
+            (None, None) => return Ok(Claim::Fresh(Box::new(claimed))),
         };
         let (run_id, item_id) = (standing.run_id.as_str(), effect.item_id.as_str());
         let (effect_kind, event) = (effect.tool, EVENT_DEDUPLICATED);

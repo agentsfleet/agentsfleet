@@ -162,3 +162,11 @@ pub const RUNNER_CORDON_CHANGES_TOTAL: Declared<CounterKind> =
 /// Expired or superseded host connections bulk-reaped by outcome and attempt bucket.
 pub const CONNECTION_REAPS_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_connection_reaps_total");
+
+/// Cross-turn subagent invocations by workspace mode, nesting depth, and outcome.
+pub const SUBAGENTS_INVOKED_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_subagents_invoked_total");
+
+/// Admitted cross-lane subagent messages by routing direction.
+pub const SUBAGENT_MESSAGES_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_subagent_messages_total");

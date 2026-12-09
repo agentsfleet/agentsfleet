@@ -132,7 +132,9 @@ impl RunClock {
             | ActivityFrame::ContextProgress(_)
             | ActivityFrame::DurableTaskDecisionStarted(_)
             | ActivityFrame::DurableTaskDecisionCompleted(_)
-            | ActivityFrame::DurableTaskTransferProgress(_) => {}
+            | ActivityFrame::DurableTaskTransferProgress(_)
+            | ActivityFrame::ProcessStarted(_)
+            | ActivityFrame::ProcessExited(_) => {}
         }
     }
 

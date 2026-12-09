@@ -69,7 +69,7 @@ fn existing_pr() -> DurableTaskTarget {
 
 #[tokio::test]
 async fn a_task_run_logs_whether_it_offers_propose_change() -> crate::Result<()> {
-    let shell = &afr_tools::catalog::EXEC_COMMAND;
+    let shell = &afr_tools::catalog::RUN_COMMAND;
     for (tools, target, kind, offered, withheld_by) in [
         (vec![shell], existing_pr(), "existing_pr", "true", None),
         (
@@ -106,7 +106,7 @@ async fn a_task_run_logs_whether_it_offers_propose_change() -> crate::Result<()>
 
 #[tokio::test]
 async fn a_run_offered_propose_change_is_told_it_is_the_only_way_to_publish() -> crate::Result<()> {
-    let shell = &afr_tools::catalog::EXEC_COMMAND;
+    let shell = &afr_tools::catalog::RUN_COMMAND;
     let (_, offered) = offer(&[shell], Some(existing_pr())).await?;
     assert!(offered.contains("## Tool guidance"), "{offered}");
     assert!(offered.contains(GUIDANCE), "{offered}");

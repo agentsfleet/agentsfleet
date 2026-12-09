@@ -455,7 +455,7 @@ Every build parses it, and only the Firecracker engine uses it (`main/src/config
 | `max_image_mib` | 5 | Images are refused as too large |
 | `max_sleep_hours` | 12 | Runs need to sleep longer, or sleep too long |
 | `max_subagent_wait_seconds` | 3,600 | Runs give up on slow subagents too soon |
-| `max_open_subagents` | 6 | Runs need more subagents at once, or use too many |
+| `max_open_subagents` | 8 | Runs need more subagents at once, or use too many |
 | `max_subagent_depth` | 2 | You want subagents to start fewer levels of their own |
 | `max_file_read_mib` | 8 | File tools refuse or cut files the model needs whole, or one read holds too much memory |
 | `output_edge_kib` | 512 | Command output loses the middle the model needs, or each running command holds too much memory |

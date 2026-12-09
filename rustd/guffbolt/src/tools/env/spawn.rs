@@ -10,6 +10,7 @@ pub struct Spawn {
     cwd: Option<String>,
     env: BTreeMap<String, String>,
     terminal: bool,
+    daemon: bool,
     timeout: Option<Duration>,
 }
 
@@ -22,6 +23,7 @@ impl Spawn {
             cwd: None,
             env: BTreeMap::new(),
             terminal: false,
+            daemon: false,
             timeout: None,
         }
     }
@@ -65,6 +67,13 @@ impl Spawn {
         self
     }
 
+    /// Marks the process as a background daemon in its environment.
+    #[must_use]
+    pub const fn daemon(mut self) -> Self {
+        self.daemon = true;
+        self
+    }
+
     /// Kills it once `timeout` elapses.
     #[must_use]
     pub const fn timeout(mut self, timeout: Duration) -> Self {
@@ -94,6 +103,12 @@ impl Spawn {
     #[must_use]
     pub const fn on_terminal(&self) -> bool {
         self.terminal
+    }
+
+    /// Whether it runs as a background daemon.
+    #[must_use]
+    pub const fn is_daemon(&self) -> bool {
+        self.daemon
     }
 
     /// When the environment kills it, if ever.

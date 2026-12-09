@@ -1,5 +1,6 @@
 import { ActivityPrinter, activityText } from "./task-activity.ts";
 import { AttemptOutput } from "./attempt-output.ts";
+import { LifecycleActivityPrinter } from "./lifecycle-activity.ts";
 import { ToolActivityPrinter } from "./tool-activity.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { Effect, Redacted } from "effect";
@@ -66,15 +67,16 @@ interface SteerFrameHandlers {
 interface SteerPresentation {
   readonly activity: ActivityPrinter;
   readonly tools: ToolActivityPrinter;
+  readonly lifecycle: LifecycleActivityPrinter;
 }
 
 const makeFrameCallback = (
   handlers: SteerFrameHandlers,
   setOutcome: (next: SteerOutcome) => void,
 ): StreamGetCallback => {
-  const {activity, tools} = handlers.presentation;
+  const {activity, tools, lifecycle} = handlers.presentation;
   const {reply} = handlers;
-  const attempt = new AttemptOutput(handlers.printLine, () => { activity.reset(); tools.reset(); reply.reset(); });
+  const attempt = new AttemptOutput(handlers.printLine, () => { activity.reset(); tools.reset(); lifecycle.reset(); reply.reset(); });
   return (event) => {
   const payload = event.data as Record<string, unknown> | null | undefined;
   if (!isRecord(payload)) return undefined;
@@ -84,6 +86,7 @@ const makeFrameCallback = (
   const frameTurnId = payload["turn_id"];
   if (frameTurnId !== handlers.turnId || !attempt.accept(event.type, payload)) return undefined;
   if (activity.frame(event.type, payload)) return undefined;
+  if (lifecycle.frame(event.type, payload)) return undefined;
   if (tools.frame(event.type, payload)) return undefined;
   if (event.type === KIND_CHUNK && payload["text_kind"] === "reasoning") return undefined;
   if (event.type === KIND_CHUNK && isString(payload[FIELD_TEXT])) {
@@ -188,7 +191,11 @@ export const openTurnTail = (
     const reply = replyPrinter(output);
     const printText = textPrinter(output);
     const printLine = (line: string): void => { reply.breakForActivity(); printText(line); };
-    const presentation = {activity: new ActivityPrinter(printLine), tools: new ToolActivityPrinter(printLine, output.screen?.style)};
+    const presentation = {
+      activity: new ActivityPrinter(printLine),
+      tools: new ToolActivityPrinter(printLine, output.screen?.style),
+      lifecycle: new LifecycleActivityPrinter(printLine),
+    };
     let outcome: SteerOutcome = { kind: STATUS_SSE_DISCONNECTED };
     const ctrl = new AbortController();
     const streamSignal = signal ? AbortSignal.any([signal, ctrl.signal]) : ctrl.signal;
@@ -303,7 +310,11 @@ export const pollTurnTerminal = (
     const http = yield* HttpClient;
     const output = yield* Output;
     const printLine = textPrinter(output);
-    const shown = presentation ?? {activity: new ActivityPrinter(printLine), tools: new ToolActivityPrinter(printLine, output.screen?.style)};
+    const shown = presentation ?? {
+      activity: new ActivityPrinter(printLine),
+      tools: new ToolActivityPrinter(printLine, output.screen?.style),
+      lifecycle: new LifecycleActivityPrinter(printLine),
+    };
     printLine("Reading saved activity after the live stream ended.");
     // Turn IDs are opaque. The owned detail read avoids inferring a clock
     // from an ID or losing this turn behind a busy fleet's newest page.

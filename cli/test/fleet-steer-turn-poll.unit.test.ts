@@ -1,3 +1,4 @@
+import { LifecycleActivityPrinter } from "../src/commands/fleet/lifecycle-activity.ts";
 import { ActivityPrinter } from "../src/commands/fleet/task-activity.ts";
 import { ToolActivityPrinter } from "../src/commands/fleet/tool-activity.ts";
 import { Output } from "../src/services/output.ts";
@@ -18,7 +19,11 @@ describe("steer recovery reads the admitted event directly", () => {
   test("fallback shares stream presentation and suppresses stale progress and repeated tools", async () => {
     const lines: string[] = [];
     const print = (line: string) => { lines.push(line); };
-    const presentation = {activity: new ActivityPrinter(print), tools: new ToolActivityPrinter(print)};
+    const presentation = {
+      activity: new ActivityPrinter(print),
+      tools: new ToolActivityPrinter(print),
+      lifecycle: new LifecycleActivityPrinter(print),
+    };
     const progress = {activity_id: TURN, operation: "capture", phase: "uploading", provider: null, model: null,
       sequence: 10, completed: 2, total: 3, bytes: {acknowledged: 128, missing: 64, reused: 256}};
     const call = {name: "shell", call_id: "one", status: "succeeded", output_head: "checked"};

@@ -95,8 +95,7 @@ impl Runs {
         now: Timestamp,
     ) -> Result<core::result::Result<Issued, Refused>> {
         let run_id = self.entropy().uuid7(now)?;
-        self.issue_with_id(runner_id, acquired, billed, run_id, now)
-            .await
+        Box::pin(self.issue_with_id(runner_id, acquired, billed, run_id, now)).await
     }
 
     pub(crate) async fn issue_with_id(
@@ -221,6 +220,7 @@ fn run_row<'a>(
         held_until: acquired.held_until,
         durable_task_id: acquired.durable_task_id.as_ref(),
         active_conn_id,
+        lane_id: &acquired.lane_id,
     }
 }
 

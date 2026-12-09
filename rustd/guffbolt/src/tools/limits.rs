@@ -11,13 +11,12 @@ use std::time::Duration;
 /// The bounds the built-in tools apply to a run's calls.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
-    /// How long `shell` and `git` run a command when the model names no
-    /// timeout.
+    /// How long `git` runs a command when the model names no timeout.
     pub default_timeout: Duration,
-    /// The shortest `exec_command` and `write_stdin` wait for output.
+    /// Minimum yield bound for interactive process waits.
     pub min_yield: Duration,
-    /// The longest `exec_command` and `write_stdin` wait for output; at
-    /// least `min_yield`.
+    /// Maximum inline wait (`wait_ms_before_async`) before `run_command`
+    /// auto-backgrounds; at least `min_yield`.
     pub max_yield: Duration,
     /// Lines `file_read` returns when the model names no limit.
     pub default_read_lines: usize,

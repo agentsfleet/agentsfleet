@@ -73,7 +73,14 @@ impl Harness<'_, '_> {
     }
 
     fn durable_task_evidence(&self, answer: &str) -> serde_json::Value {
-        let group = self.transcript.group();
+        let group = match self.assessed_mark {
+            super::durable_task::AssessedMark::At(since) => self
+                .transcript
+                .messages()
+                .get(since.min(self.transcript.messages().len())..)
+                .unwrap_or_default(),
+            super::durable_task::AssessedMark::ResetOnNextStep => self.transcript.group(),
+        };
         serde_json::json!({ "answer": answer,
             "completed_group": completed_group(group) })
     }

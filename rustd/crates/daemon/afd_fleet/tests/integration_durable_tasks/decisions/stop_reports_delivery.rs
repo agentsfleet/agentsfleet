@@ -134,6 +134,7 @@ async fn settle_chat_report_turn(case: &super::super::fixture::Case, report_turn
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     };
     case.held
         .fixtures

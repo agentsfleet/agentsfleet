@@ -111,6 +111,10 @@ pub(crate) enum ErrorKind {
         reason: crate::run::refusal::FleetRefusal,
     },
     #[error("{reason}")]
+    SubagentRefused {
+        reason: crate::subagent::SubagentRefusal,
+    },
+    #[error("{reason}")]
     TurnCheckpointRefused {
         reason: crate::run::turn_checkpoint::TurnCheckpointRefusal,
     },

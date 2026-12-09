@@ -89,6 +89,8 @@ pub struct RunRow<'a> {
     pub durable_task_id: Option<&'a Uuid7>,
     /// The host connection owning this run's lease, when issued over a live runner stream.
     pub active_conn_id: Option<&'a Uuid7>,
+    /// The `exec.lanes` row id this attempt runs (`fleet_id`, `durable_task_id`, or subagent lane).
+    pub lane_id: &'a Uuid7,
 }
 
 impl RunRow<'_> {
@@ -115,6 +117,7 @@ impl RunRow<'_> {
             .bind(self.held_until.to_sqlx())
             .bind(self.durable_task_id)
             .bind(self.active_conn_id)
+            .bind(self.lane_id)
             .fetch_optional(connection)
             .await
             .map_err(query(

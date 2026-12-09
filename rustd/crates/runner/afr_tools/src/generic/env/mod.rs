@@ -87,6 +87,9 @@ fn spawn_of(spawn: &Spawn) -> afr_guest_client::Spawn {
     if spawn.on_terminal() {
         native = native.terminal();
     }
+    if spawn.is_daemon() {
+        native = native.daemon();
+    }
     match spawn.time_limit() {
         Some(limit) => native.timeout(limit),
         None => native,

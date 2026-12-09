@@ -19,7 +19,7 @@ WITH instant AS MATERIALIZED (
   UPDATE exec.lanes s
   SET active_attempt_id = $1,
       updated_at = now()
-  WHERE s.id = COALESCE($16::uuid, $3) AND s.fleet_id = $3 AND s.fencing_token = $10
+  WHERE s.id = $18::uuid AND s.fleet_id = $3 AND s.fencing_token = $10
     AND (CASE
            WHEN s.active_conn_id IS NULL THEN s.run_expires_at
            ELSE COALESCE(
@@ -34,7 +34,7 @@ WITH instant AS MATERIALIZED (
   RETURNING s.id, s.fleet_id, s.run_expires_at, s.active_conn_id
 ), cleared_park AS (
   DELETE FROM runner.parks pk
-  WHERE pk.lane_id = $3 AND $16::uuid IS NULL AND EXISTS (SELECT 1 FROM held)
+  WHERE pk.lane_id = $18::uuid AND $16::uuid IS NULL AND EXISTS (SELECT 1 FROM held)
 ), after_lock AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM held) locked
 ), head AS MATERIALIZED (

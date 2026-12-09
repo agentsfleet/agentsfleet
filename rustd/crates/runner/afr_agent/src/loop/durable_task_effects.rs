@@ -117,6 +117,10 @@ impl Harness<'_, '_> {
             Some(current),
         )
         .is_some_and(|now| own_head != Some(now));
+        super::durable_task_inputs::preserve_committed_checkpoint(
+            prepared.inputs.current_durable_task.as_ref(),
+            inputs.current_durable_task.as_mut(),
+        );
         prepared.execution_deadline = inputs.execution_deadline;
         prepared.inputs = inputs;
         if off_head {

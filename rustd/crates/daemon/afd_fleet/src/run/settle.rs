@@ -22,6 +22,12 @@ const CONTEXT_LOAD: &str = "report run load";
 /// the data fault it is.
 #[derive(Debug, Clone)]
 pub struct Reported {
+    /// The `exec.lanes` row this run executes.
+    pub lane_id: Uuid7,
+    /// The lane category (`chat`, `task`, `subagent`).
+    pub lane_type: String,
+    /// Direct parent lane when `lane_type == "subagent"`.
+    pub parent_lane_id: Option<Uuid7>,
     /// The fleet whose thread this run holds.
     pub fleet_id: Uuid7,
     /// The workspace the work belongs to.
@@ -49,6 +55,14 @@ pub struct Reported {
     /// The catalogue version the report read beside the run; `None` prices
     /// from an uncached read.
     pub catalogue_version: Option<i64>,
+}
+
+impl Reported {
+    /// Whether this reported attempt ran on a cross-turn async subagent lane.
+    #[must_use]
+    pub fn is_subagent(&self) -> bool {
+        self.lane_type == af_core::lane::lane_type::SUBAGENT
+    }
 }
 
 impl Runs {
@@ -79,6 +93,9 @@ impl Runs {
 /// [`sql::report::SELECT_RUN_FOR_REPORT`]'s row.
 #[derive(sqlx::FromRow)]
 struct RunForReport {
+    lane_id: Uuid7,
+    lane_type: String,
+    parent_lane_id: Option<Uuid7>,
     fleet_id: Uuid7,
     workspace_id: Uuid7,
     tenant_id: Uuid7,
@@ -99,6 +116,9 @@ struct RunForReport {
 impl RunForReport {
     fn into_reported(self) -> Reported {
         Reported {
+            lane_id: self.lane_id,
+            lane_type: self.lane_type,
+            parent_lane_id: self.parent_lane_id,
             fleet_id: self.fleet_id,
             workspace_id: self.workspace_id,
             tenant_id: self.tenant_id,

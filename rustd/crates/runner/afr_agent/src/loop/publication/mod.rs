@@ -12,7 +12,7 @@ use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde::Deserialize;
 use std::{sync::LazyLock, time::Duration};
 
-const NAME: &str = "propose_change";
+pub(super) const NAME: &str = "propose_change";
 /// The sandbox program used for both pre-validation and post-validation capture.
 const CANDIDATE_SCRIPT: &str = include_str!("candidate.py");
 static SCHEMA: LazyLock<Schema> = LazyLock::new(|| {
@@ -123,9 +123,7 @@ impl Harness<'_, '_> {
         &str,
         &str,
     )> {
-        if self.depth != 0
-            || !(self.selection.offers("shell") || self.selection.offers("exec_command"))
-        {
+        if self.depth != 0 || !self.selection.offers("run_command") {
             return None;
         }
         let prepared = self.task.as_ref()?;
@@ -155,17 +153,6 @@ impl Harness<'_, '_> {
             ));
         };
         let input = invalid(arguments)?;
-        if self
-            .shared
-            .registry
-            .list()
-            .iter()
-            .any(|child| child.status == guffbolt::agents::Kind::Running)
-        {
-            return Err(refused(
-                "Wait for child agents to finish before validating and publishing.",
-            ));
-        }
         let agent = self
             .shared
             .agent

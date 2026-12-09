@@ -73,6 +73,7 @@ pub(crate) fn report<'a>(
         tool_calls: None,
         parked_until: None,
         memory,
+        share_overlay: None,
     }
 }
 

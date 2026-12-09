@@ -38,6 +38,7 @@ impl Error {
             ErrorKind::DurableTaskControlConflict { .. } => crate::durable_task::DurableTaskRefusal::StaleState.detail(),
             ErrorKind::DurableTaskRefused { reason } => reason.detail(),
             ErrorKind::FleetRefused { reason } => reason.detail(),
+            ErrorKind::SubagentRefused { reason } => reason.detail(),
             ErrorKind::TurnCheckpointRefused { reason } | ErrorKind::TurnCheckpointFailure { reason, .. } => reason.detail(),
             ErrorKind::Memory { ref source } => source.detail(),
             ErrorKind::Runner { ref source } => source.detail(),

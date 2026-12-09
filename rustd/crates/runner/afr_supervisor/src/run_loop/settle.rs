@@ -2,6 +2,7 @@
 
 use std::mem;
 
+use af_wire::subagent_verb::ShareOverlay;
 use af_wire::tool_detail::ToolCallRecord;
 use zeroize::Zeroizing;
 
@@ -19,6 +20,7 @@ impl Run<'_> {
         ending: &mut Ending,
         fate: &Fate,
         settling: &Stopwatch<'_>,
+        share_overlay: Option<ShareOverlay<'static>>,
     ) -> Result<()> {
         self.decisions
             .settle(&self.lessee.plane, &self.lessee.halt, &self.ids.run)
@@ -53,6 +55,7 @@ impl Run<'_> {
             fate.parked_until(),
         );
         request.memory = memory.views();
+        request.share_overlay = share_overlay;
         request.telemetry.segments = Some(self.timeline.reported(settling.elapsed()));
         let bytes = crate::report::sources::encode(&request)?;
         let response =

@@ -89,7 +89,7 @@ describe("useFleetTurnStream — conversion and frame edges", () => {
     expect(work[0]?.id).toBe("evt_live");
   });
 
-  it.each([["file_read", false], ["exec_command", true]] as const)("preserves reply links for %s work", (name, updatesWork) => {
+  it.each([["file_read", false], ["run_command", true]] as const)("preserves reply links for %s work", (name, updatesWork) => {
     const {result} = mount();
     const source = FakeEventSource.instances[0]!;
     act(() => {

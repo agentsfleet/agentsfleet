@@ -56,8 +56,8 @@ pub(crate) fn edit_calls() -> Vec<Call> {
         grafana_call(),
         call(
             "confinement",
-            "shell",
-            json!({ "command":
+            "run_command",
+            json!({ "command_line":
                 "cat /proc/self/status; (echo x > /opt/outside) 2>/dev/null && echo leaked || echo confined; env; cat widget/.git/config"
             }),
         ),

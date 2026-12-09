@@ -59,6 +59,7 @@ afd_http::plane_collector! {
         crate::handler::fleet::memory_access::set,
         crate::handler::fleet::message_steer::steer,
         crate::handler::fleet::message::thread,
+        crate::handler::fleet::subagents::list,
         crate::handler::grant::list,
         crate::handler::grant::revoke,
         crate::handler::onboarding::read,

@@ -8,7 +8,7 @@ afterEach(() => {vi.unstubAllGlobals(); vi.restoreAllMocks();});
 
 it("keeps commands, reads, edits and a new tool readable inside one reply", () => {
   const {container} = renderTools([
-    {name: "exec_command", args: {cmd: "printf ready\nprintf checked"}, status: TOOL_CALL_STATUS.FAILED, outputHead: "permission denied", exitCode: 2},
+    {name: "run_command", args: {cmd: "printf ready\nprintf checked"}, status: TOOL_CALL_STATUS.FAILED, outputHead: "permission denied", exitCode: 2},
     {name: "file_read", args: {path: "/workspace/app.ts"}, outputHead: "export const ready = true;"},
     {name: "file_edit", args: {path: "/workspace/app.ts", edits: [{old_text: "ready = false", new_text: "ready = true"}]},
       changes: [{path: "app.ts", added: 1, removed: 1}]},
@@ -23,7 +23,7 @@ it("keeps commands, reads, edits and a new tool readable inside one reply", () =
   expect(edit?.textContent).toContain("app.ts +1 −1");
   expect(screen.getByText("Release report recorded")).toBeTruthy();
   expect(container.textContent).not.toMatch(/not supported|unsupported/i);
-  const failed = container.querySelector('[data-tool="exec_command"]');
+  const failed = container.querySelector('[data-tool="run_command"]');
   expect(failed?.getAttribute("data-state")).toBe("failed");
   expect(failed?.textContent).toContain("exit 2");
 });
@@ -70,8 +70,8 @@ it("does not claim success when the runner returns no outcome status", () => {
 });
 
 it("keeps an unfinished command unconfirmed while its output is still arriving", () => {
-  const {container} = renderTools([{name: "exec_command", args: {cmd: "run-checks"}, done: false, status: undefined, ms: undefined, outputHead: "Checking"}], "received");
-  const cell = container.querySelector('[data-tool="exec_command"]');
+  const {container} = renderTools([{name: "run_command", args: {cmd: "run-checks"}, done: false, status: undefined, ms: undefined, outputHead: "Checking"}], "received");
+  const cell = container.querySelector('[data-tool="run_command"]');
   expect(cell?.getAttribute("data-state")).toBe("running");
   expect(screen.getByLabelText("Command result").textContent).toContain("run-checks");
   expect(cell?.textContent).not.toContain("Success");
@@ -81,14 +81,14 @@ it.each([
   {outputHead: "Process running with session ID 12", exitCode: undefined, state: "settled"},
   {outputHead: "Process failed", exitCode: 1, state: "failed"},
 ])("keeps a successful tool call distinct from the command outcome: $state", ({outputHead, exitCode, state}) => {
-  const {container} = renderTools([{name: "exec_command", args: {cmd: "build"}, status: TOOL_CALL_STATUS.SUCCEEDED, outputHead, exitCode}]);
-  expect(container.querySelector('[data-tool="exec_command"]')?.getAttribute("data-state")).toBe(state);
+  const {container} = renderTools([{name: "run_command", args: {cmd: "build"}, status: TOOL_CALL_STATUS.SUCCEEDED, outputHead, exitCode}]);
+  expect(container.querySelector('[data-tool="run_command"]')?.getAttribute("data-state")).toBe(state);
   expect(screen.queryByText("Succeeded")).toBeNull();
 });
 
 it("shows the recorded command outcome when the call opens even if its arguments were omitted", () => {
   mockStream([ev({id: "receipt", role: "user", actor: "operator", text: "Run the check", status: "processed",
-    tools: [{name: "exec_command", callId: "check", startedAtMs: 1000, ms: 10, done: true, status: TOOL_CALL_STATUS.SUCCEEDED,
+    tools: [{name: "run_command", callId: "check", startedAtMs: 1000, ms: 10, done: true, status: TOOL_CALL_STATUS.SUCCEEDED,
       exitCode: 0, outputHead: "status=checked"}]})]);
   renderThread();
   expect(screen.queryByLabelText("Command result")).toBeNull();
@@ -105,7 +105,7 @@ it("shows the recorded command outcome when the call opens even if its arguments
 it("expands and collapses truncated command output in its original panel", async () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({call_id: "call-0", arguments: {cmd: "run-checks"}, truncated_arguments: false,
     output: "Full command output", output_line_count: 15, truncated: false})));
-  renderTools([{name: "exec_command", args: {cmd: "run-checks"}, outputHead: "one\ntwo\nthree", outputLineCount: 15}]);
+  renderTools([{name: "run_command", args: {cmd: "run-checks"}, outputHead: "one\ntwo\nthree", outputLineCount: 15}]);
   const command = screen.getByLabelText("Command result");
   expect(command.textContent).toContain("+12 lines");
   const panel = command.querySelector('[data-slot="terminal-block"]');
@@ -138,7 +138,7 @@ it("prepares only the patch whose details the operator opens", () => {
 
 it("shows only extra input fields alongside a command panel", () => {
   renderTools([
-    {name: "exec_command", args: {cmd: "check-suites\ncheck-types\ncheck-format\ncheck-build", yield_time_ms: 1200}, exitCode: 0},
+    {name: "run_command", args: {cmd: "check-suites\ncheck-types\ncheck-format\ncheck-build", yield_time_ms: 1200}, exitCode: 0},
     {name: "cron_list", args: {}, outputHead: "No schedules"},
   ]);
   expect(screen.getByText("Command options")).toBeTruthy();
@@ -149,7 +149,7 @@ it("shows only extra input fields alongside a command panel", () => {
 });
 
 it("does not turn a malformed command argument into a command", () => {
-  renderTools([{name: "exec_command", args: {cmd: 0}, exitCode: 2, outputHead: "Invalid command"}]);
+  renderTools([{name: "run_command", args: {cmd: 0}, exitCode: 2, outputHead: "Invalid command"}]);
   expect(screen.getByLabelText("Command result").querySelector("code")).toBeNull();
   expect(screen.getByText(/"cmd": 0/)).toBeTruthy();
 });
@@ -166,9 +166,9 @@ it("keeps a failed progress-post receipt beside the fleet's completed reply", ()
 
 it("distinguishes a successful PTY poll from the process outcome", () => {
   const {container} = renderTools([
-    {name: "write_stdin", args: {session_id: 7, chars: ""}, outputHead: "Testing\nProcess running with session ID 7"},
-    {name: "write_stdin", args: {session_id: 7, chars: ""}, outputHead: "Test failed", exitCode: 9},
-    {name: "write_stdin", args: {session_id: 8, chars: "y"}, outputHead: "Finished", exitCode: 0},
+    {name: "manage_process", args: {session_id: 7, chars: ""}, outputHead: "Testing\nProcess running with session ID 7"},
+    {name: "manage_process", args: {session_id: 7, chars: ""}, outputHead: "Test failed", exitCode: 9},
+    {name: "manage_process", args: {session_id: 8, chars: "y"}, outputHead: "Finished", exitCode: 0},
   ]);
   const cells = Array.from(container.querySelectorAll("li[data-tool]"));
   expect(cells.map(cell => cell.getAttribute("data-state"))).toEqual(["settled", "failed", "succeeded"]);

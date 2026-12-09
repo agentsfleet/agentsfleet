@@ -5,7 +5,8 @@ use af_observability::metrics::label::fleet::ParkedAssignment;
 use af_observability::producers;
 use sqlx::Connection as _;
 
-use super::ledger::{CONTEXT, HeadTurn};
+use super::ledger::CONTEXT;
+use super::row::HeadTurn;
 use crate::error::{Result, query};
 use crate::run::envelope::Acquired;
 use crate::run::runner_runs;

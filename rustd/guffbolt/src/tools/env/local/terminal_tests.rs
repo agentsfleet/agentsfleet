@@ -12,7 +12,7 @@ use std::process::{Command, Stdio};
 use bytes::Bytes;
 use tokio::sync::mpsc;
 
-use super::{READ_CHUNK, lead, open_terminal, read_terminal, write_terminal};
+use super::{READ_CHUNK, lead, on_terminal, open_terminal, read_terminal, write_terminal};
 use crate::tools::env::Stream;
 
 #[test]
@@ -27,6 +27,9 @@ fn a_terminal_becomes_the_controlling_terminal_of_its_own_session() {
         lead(&terminal).expect("the child can start a session and take its terminal");
         let session = rustix::termios::tcgetsid(&terminal).expect("the new controlling terminal");
         assert_eq!(session, rustix::process::getpid());
+        let size =
+            rustix::termios::tcgetwinsize(&terminal).expect("the terminal has a window size");
+        assert_eq!((size.ws_row, size.ws_col), (40, 160));
     } else {
         // Keep the master open here so the child can return normally.
         let (_near, far) = open_terminal().expect("a new pseudo-terminal");
@@ -50,6 +53,20 @@ fn a_terminal_becomes_the_controlling_terminal_of_its_own_session() {
         );
         assert!(output.contains("1 passed"), "{output}");
     }
+}
+
+#[tokio::test]
+async fn a_terminal_spawn_failure_closes_the_input_and_output_channels() {
+    let root = tempfile::tempdir().expect("temporary directory");
+    let command = tokio::process::Command::new(root.path().join("missing-command"));
+    let (input, queued) = mpsc::unbounded_channel();
+    let (said, mut output) = mpsc::unbounded_channel();
+
+    let failure = on_terminal(command, said, queued).expect_err("the command does not exist");
+
+    assert_eq!(failure.kind(), io::ErrorKind::NotFound);
+    assert!(input.is_closed());
+    assert_eq!(output.recv().await, None);
 }
 
 /// A read interrupted before it returned any of its bytes.

@@ -190,8 +190,8 @@ fn failed_mutations(lane: &Lane) -> Result<(), Failed> {
 fn shutdown(lane: &Lane) -> Result<(), Failed> {
     let calls = vec![call(
         "running",
-        "shell",
-        json!({ "command": "echo running > running; sleep 300" }),
+        "run_command",
+        json!({ "command_line": "echo running > running; sleep 300" }),
     )];
     let observed = run(
         lane,

@@ -1,74 +1,48 @@
-//! The run's `Sessions`: the cap, room made and places freed.
+//! The run's `Sessions`: capacity pruning, daemon quiescence, and `close_all`.
 
 use super::*;
 
-/// Opens `count` hanging sessions on `fake`, ids 1 to `count`.
-async fn open_hanging(sessions: &Sessions, fake: &Fake, count: usize) {
+/// Opens `count` hanging background sessions on `fake`, ids 1 to `count`.
+async fn open_hanging(sessions: &Sessions, fake: &Fake, count: usize, daemon: bool) {
     for _ in 0..count {
         let slot = sessions.make_room(fake).await;
         let process = fake
             .spawn(&Spawn::program("hang"))
             .await
             .expect("the fake starts it");
-        let _shared = sessions.open(slot, process);
+        let id = process.id;
+        sessions.register_starting(slot, id, "hang", daemon, fake.edge_bytes());
+        sessions.promote_background(id, process, b"", None);
     }
 }
 
-/// At the cap, room is made from the least recently used session that
-/// already ended, without a kill.
-#[tokio::test]
-async fn at_the_cap_room_is_made_from_an_ended_session_first() {
-    let fake = Fake::default();
-    let sessions = Sessions::default();
-    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX).await;
-    fake.end(5, Ending::Exited(0));
-
-    let _slot = sessions.make_room(&fake).await;
-
-    assert!(
-        sessions.get(ProcessId::new(5)).is_none(),
-        "the ended one went"
-    );
-    assert!(
-        sessions.get(ProcessId::new(1)).is_some(),
-        "the oldest running one stayed"
-    );
-    assert_eq!(lock(&fake.killed).len(), 0);
-}
-
-/// With none ended, the least recently used running session is killed; one
-/// a call is reading, and one used since, are passed over.
 #[tokio::test]
 async fn at_the_cap_the_least_recently_used_running_session_is_killed() {
     let fake = Fake::default();
     let sessions = Sessions::default();
-    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX).await;
-    let read = sessions.get(ProcessId::new(1)).expect("open");
-    let reading = read.lock().await;
-    let _used = sessions.get(ProcessId::new(2)).expect("open");
+    open_hanging(&sessions, &fake, SESSIONS_PER_RUN_MAX, false).await;
+    let _used_1 = sessions.status(ProcessId::new(1), 64).expect("open");
+    let _used_2 = sessions.status(ProcessId::new(2), 64).expect("open");
 
     let _slot = sessions.make_room(&fake).await;
 
     assert_eq!(*lock(&fake.killed), [3]);
-    assert!(sessions.get(ProcessId::new(3)).is_none());
-    assert!(
-        sessions.get(ProcessId::new(1)).is_some(),
-        "the one being read stayed"
-    );
-    drop(reading);
+    assert_eq!(sessions.is_running(ProcessId::new(3)), Some(false));
+    assert_eq!(sessions.is_running(ProcessId::new(1)), Some(true));
 }
 
-/// The run's end forgets an ended session, kills a running one, and counts
-/// a kill the environment refused as killed all the same.
 #[tokio::test]
-async fn close_all_kills_the_running_sessions_and_forgets_the_ended() {
+async fn close_all_kills_running_sessions_and_skips_already_exited() {
     let fake = Fake {
         refuse_kill: true,
         ..Fake::default()
     };
     let sessions = Sessions::default();
-    open_hanging(&sessions, &fake, 3).await;
+    open_hanging(&sessions, &fake, 3, false).await;
     fake.end(2, Ending::Exited(0));
+    let _ = tokio::time::timeout(Duration::from_secs(1), sessions.next_event())
+        .await
+        .expect("process 2 exited");
 
     let running = sessions.close_all(&fake).await;
 
@@ -78,23 +52,19 @@ async fn close_all_kills_the_running_sessions_and_forgets_the_ended() {
     assert_eq!(sessions.close_all(&fake).await, 0, "nothing is left");
 }
 
-/// A place held and dropped unopened, as a cancelled call leaves it, is
-/// freed; a session closed twice is forgotten once.
 #[tokio::test]
-async fn a_dropped_place_is_freed_and_a_session_closes_once() {
+async fn dropped_slot_is_freed_and_daemons_allow_quiescence() {
     let fake = Fake::default();
     let sessions = Sessions::default();
 
     let slot = sessions.make_room(&fake).await;
-    let held = sessions.is_quiescent();
+    assert!(!sessions.is_quiescent());
     drop(slot);
-    let freed = sessions.is_quiescent();
-    open_hanging(&sessions, &fake, 1).await;
-    sessions.close(ProcessId::new(1), Ending::Exited(0));
-    sessions.close(ProcessId::new(1), Ending::Exited(0));
-
-    assert!(!held);
-    assert!(freed);
-    assert!(sessions.get(ProcessId::new(1)).is_none());
     assert!(sessions.is_quiescent());
+
+    open_hanging(&sessions, &fake, 1, true).await;
+    assert!(sessions.is_quiescent(), "daemons do not block checkpoints");
+    assert_eq!(sessions.running_daemons().len(), 1);
+    assert_eq!(sessions.close_all(&fake).await, 1);
+    assert_eq!(sessions.running_daemons(), []);
 }

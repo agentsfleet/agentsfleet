@@ -65,6 +65,12 @@ pub const RUN_SCHEDULES_SUFFIX: &str = "schedules";
 /// timers and recurring crons armed by the fleet the run runs.
 pub const RUN_TIMERS_SUFFIX: &str = "timers";
 
+/// Trailing segment of the per-run custom subagent roles sub-resource.
+pub const RUN_SUBAGENT_ROLES_SUFFIX: &str = "subagent_roles";
+
+/// Trailing segment of the per-run asynchronous subagents sub-resource.
+pub const RUN_SUBAGENTS_SUFFIX: &str = "subagents";
+
 /// Trailing segment of the per-run triggers sub-resource: what may wake the
 /// fleet the run runs. See [`RUN_ITEMS_SUFFIX`] for why it is a bare segment.
 pub const RUN_TRIGGERS_SUFFIX: &str = "triggers";
@@ -124,6 +130,18 @@ pub const RUN_TIMERS: &str = concatcp!(RUN, RUN_TIMERS_SUFFIX);
 
 /// `DELETE` — cancel one armed timer of the held fleet.
 pub const RUN_TIMER: &str = concatcp!(RUN_TIMERS, "/{timer_id}");
+
+/// `POST` — register a reusable custom subagent role scoped to the root lane.
+pub const RUN_SUBAGENT_ROLES: &str = concatcp!(RUN, RUN_SUBAGENT_ROLES_SUFFIX);
+
+/// `GET`/`POST`/`DELETE` — list, invoke, or kill all asynchronous subagents.
+pub const RUN_SUBAGENTS: &str = concatcp!(RUN, RUN_SUBAGENTS_SUFFIX);
+
+/// `DELETE` — recursively terminate one asynchronous subagent and its descendants.
+pub const RUN_SUBAGENT: &str = concatcp!(RUN_SUBAGENTS, "/{child_id}");
+
+/// `POST` — send an asynchronous message to a parent, child, or peer subagent lane.
+pub const RUN_SUBAGENT_MESSAGES: &str = concatcp!(RUN_SUBAGENTS, "/", RUN_MESSAGES_SUFFIX);
 
 /// `GET`/`POST` — the held fleet's triggers.
 pub const RUN_TRIGGERS: &str = concatcp!(RUN, RUN_TRIGGERS_SUFFIX);

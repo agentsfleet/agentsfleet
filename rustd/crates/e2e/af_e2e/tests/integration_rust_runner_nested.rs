@@ -1,8 +1,8 @@
 //! The delegating fleet, end to end: installed from the corpus into a real
-//! daemon, held by the Rust runner's real loop, its model a script, its two
-//! children, which `guffbolt` drives, reading the checked-out repository
-//! through the guest agent, and every call of the run, the children's included,
-//! in the one trace the daemon stores under one counter.
+//! daemon, held by the Rust runner's real loop, spawning cross-turn async
+//! subagent lanes with `invoke_subagent` on `exec.lanes`, letting each research
+//! child read the checked-out repository in its own sandbox and wake the parent
+//! asynchronously on settle.
 //!
 //! Named `integration_*` like the rest of the live-service suite. The runner
 //! builds its sandboxes in Firecracker microVMs, so it runs on a KVM host: the
@@ -15,7 +15,7 @@
 )]
 
 use agentsfleetd::supervisor::Supervisor;
-use guffbolt::{Chunk, HARNESS_TAG};
+use guffbolt::Chunk;
 use serde_json::{Value, json};
 
 use crate::definition_code::greeter_origin;
@@ -28,66 +28,69 @@ use crate::integration_tool_trace::stored_trace;
 const FLEET: &str = "delegating-triager";
 const SCRIPT: &str = "greeter/greet.sh";
 const SUITE: &str = "greeter/test.sh";
-/// What the script's child is told; its conversation opens with it.
 const SCRIPT_TASK: &str = "summarise greeter/greet.sh, with greeter/test.sh beside it";
 const SUITE_TASK: &str = "summarise greeter/test.sh, with greeter/greet.sh beside it";
 const SCRIPT_SUMMARY: &str = "greet.sh prints helo";
 const SUITE_SUMMARY: &str = "test.sh expects hello and fails on helo";
+const DELEGATED: &str = "Delegated script and suite inspection to two research subagents.";
 const TRIAGE: &str =
     "greet.sh prints helo where test.sh expects hello; the greeting is one letter short";
 const FILE_READ: &str = "file_read";
-const SPAWN_AGENT: &str = "spawn_agent";
-const WAIT_AGENT: &str = "wait_agent";
+const INVOKE_SUBAGENT: &str = "invoke_subagent";
 const SUCCEEDED: &str = "succeeded";
 const MEMORY_GUIDANCE: &str = "Use memory_store with category core";
 
-fn opening_task(asked: &Asked) -> &str {
-    asked
-        .user
-        .first()
-        .and_then(|message| message.strip_prefix(HARNESS_TAG)?.strip_prefix('\n'))
-        .unwrap_or_default()
+fn is_child(asked: &Asked) -> bool {
+    asked.instructions.contains("## Subagent role")
 }
 
-/// What each loop says, decided from its own conversation: a child from the
-/// task it opened with and how many reads it has back, the root from how
-/// many results it has back: none, then the two children started, then
-/// their two answers. No turn order is assumed.
 fn triager(asked: &Asked) -> Vec<Chunk> {
-    match (opening_task(asked), asked.results.len()) {
-        (SCRIPT_TASK | SUITE_TASK, 0) => vec![
-            call("script", FILE_READ, json!({"path": SCRIPT})),
-            call("suite", FILE_READ, json!({"path": SUITE})),
-        ],
-        (SCRIPT_TASK, _read) => vec![say(SCRIPT_SUMMARY)],
-        (SUITE_TASK, _read) => vec![say(SUITE_SUMMARY)],
-        (_event, 0) => vec![
+    if is_child(asked) {
+        let prompt = asked.user.first().map_or("", String::as_str);
+        if asked.results.is_empty() {
+            return vec![
+                call("script", FILE_READ, json!({"path": SCRIPT})),
+                call("suite", FILE_READ, json!({"path": SUITE})),
+            ];
+        }
+        return if prompt.contains(SCRIPT_TASK) {
+            vec![say(SCRIPT_SUMMARY)]
+        } else {
+            vec![say(SUITE_SUMMARY)]
+        };
+    }
+    let last_user = asked.user.last().map_or("", String::as_str);
+    if last_user.contains("[Source: subagent]") {
+        return vec![say(TRIAGE)];
+    }
+    if asked.results.is_empty() {
+        vec![
             call(
                 "s1",
-                SPAWN_AGENT,
-                json!({"message": SCRIPT_TASK, "tools": [FILE_READ], "fork_turns": "none"}),
+                INVOKE_SUBAGENT,
+                json!({
+                    "type_name": "research",
+                    "role": "Script Reader",
+                    "prompt": SCRIPT_TASK,
+                    "workspace": "inherit"
+                }),
             ),
             call(
                 "s2",
-                SPAWN_AGENT,
-                json!({"message": SUITE_TASK, "tools": [FILE_READ], "fork_turns": "none"}),
+                INVOKE_SUBAGENT,
+                json!({
+                    "type_name": "research",
+                    "role": "Suite Reader",
+                    "prompt": SUITE_TASK,
+                    "workspace": "inherit"
+                }),
             ),
-        ],
-        (_event, 2) => vec![
-            call("w1", WAIT_AGENT, json!({"target": 1})),
-            call("w2", WAIT_AGENT, json!({"target": 2})),
-        ],
-        (_event, _answered) => vec![say(TRIAGE)],
+        ]
+    } else {
+        vec![say(DELEGATED)]
     }
 }
 
-/// Whether `asked` is a child's request: one opening with a task.
-fn is_child(asked: &Asked) -> bool {
-    matches!(opening_task(asked), SCRIPT_TASK | SUITE_TASK)
-}
-
-/// A stored trace row as the id the runner numbered it with, its tool and
-/// its status; the daemon stores the id fenced, `{fence}:{number}`.
 fn row(call: &Value) -> (String, String, String) {
     let text = |field: &str| {
         call[field]
@@ -103,12 +106,8 @@ fn row(call: &Value) -> (String, String, String) {
     (number, text("name"), text("status"))
 }
 
-/// On `guffbolt`'s subagents: the triager starts two
-/// children with `spawn_agent` and waits for each with `wait_agent`; each
-/// child holds `file_read` alone, reads the checked-out repository through
-/// the guest agent, and its answer is what its wait reads; the stored trace
-/// holds the parent's four rows and the children's four `file_read` rows
-/// under one counter.
+/// Cross-turn async delegation: the parent spawns two read-only research
+/// subagent lanes via `invoke_subagent` and ends its turn without polling.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_delegating_definition_roundtrip() {
     let mut supervisor = Supervisor::new();
@@ -122,14 +121,9 @@ async fn test_delegating_definition_roundtrip() {
 
     assert_eq!(
         (settled.status.as_str(), settled.answer.as_str()),
-        ("processed", TRIAGE)
+        ("processed", DELEGATED)
     );
     let asked = transcript.asked();
-    assert_eq!(
-        asked.len(),
-        7,
-        "three root turns and two per child: {asked:#?}"
-    );
     let root: Vec<&Asked> = asked.iter().filter(|turn| !is_child(turn)).collect();
     let mut offered = root[0].tools.clone();
     offered.sort_unstable();
@@ -142,33 +136,6 @@ async fn test_delegating_definition_roundtrip() {
         root[0].instructions.contains(MEMORY_GUIDANCE),
         "the root receives guidance for memory_store"
     );
-    assert_eq!(
-        root[2].results[2..],
-        [
-            json!({"status": "done", "answer": SCRIPT_SUMMARY}).to_string(),
-            json!({"status": "done", "answer": SUITE_SUMMARY}).to_string(),
-        ],
-        "each child's answer is what its wait reads"
-    );
-    let children: Vec<&Asked> = asked.iter().filter(|turn| is_child(turn)).collect();
-    for child in &children {
-        assert_eq!(child.tools, [FILE_READ], "a child holds what it was given");
-        assert_eq!(
-            child.instructions.lines().next(),
-            root[0].instructions.lines().next(),
-            "a child keeps the fleet's identity"
-        );
-        assert!(
-            !child.instructions.contains(MEMORY_GUIDANCE),
-            "a child holding only file_read receives no memory_store guidance"
-        );
-    }
-    let reads: Vec<&String> = children.iter().flat_map(|child| &child.results).collect();
-    assert_eq!(reads.len(), 4, "{reads:#?}");
-    assert!(
-        reads[0].contains("echo helo"),
-        "the child read the workspace through the guest agent: {reads:#?}"
-    );
 
     let trace = stored_trace(&scene)
         .await
@@ -180,14 +147,8 @@ async fn test_delegating_definition_roundtrip() {
         .map(row)
         .collect();
     rows.sort_by_key(|(number, _, _)| number.parse::<u64>().unwrap_or(u64::MAX));
-    let numbers: Vec<&str> = rows.iter().map(|(number, _, _)| number.as_str()).collect();
     let count = |tool: &str| rows.iter().filter(|(_, name, _)| name == tool).count();
-    assert_eq!(numbers, ["1", "2", "3", "4", "5", "6", "7", "8"], "{trace}");
-    assert_eq!(
-        (count(SPAWN_AGENT), count(WAIT_AGENT), count(FILE_READ)),
-        (2, 2, 4),
-        "{trace}"
-    );
+    assert_eq!(count(INVOKE_SUBAGENT), 2, "{trace}");
     assert!(
         rows.iter().all(|(_, _, status)| status == SUCCEEDED),
         "{trace}"

@@ -70,7 +70,8 @@ WITH fleet AS MATERIALIZED (
              WHERE r.id = (SELECT keeper FROM prior_park)
                AND r.last_seen_at > (SELECT checked_at FROM instant) - $4::interval
                AND r.status = $5 AND r.degraded_reason IS NULL))
-  RETURNING s.id, s.fencing_token, s.run_expires_at
+  RETURNING s.id, s.lane_type, s.parent_lane_id, s.role_name, s.model_override,
+            s.workspace_mode, s.subagent_spec, s.fencing_token, s.run_expires_at
 ), cleared_park AS (
   DELETE FROM runner.parks pk
   WHERE pk.lane_id = $1 AND $15::uuid IS NULL
@@ -203,7 +204,10 @@ WITH fleet AS MATERIALIZED (
   WHERE p.active AND s.meta_has_key AND s.meta_provider = p.provider
   ORDER BY p.provider LIMIT 1
 )
-SELECT f.id AS fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
+SELECT won_lane.id AS lane_id, won_lane.lane_type, won_lane.parent_lane_id,
+       won_lane.role_name, won_lane.model_override, won_lane.workspace_mode,
+       won_lane.subagent_spec,
+       f.id AS fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
        a.request_json, a.created_at AS turn_created_at, a.redelivered,
        won_lane.fencing_token, won_lane.run_expires_at,
        COALESCE((SELECT parked FROM prior_park), false) AS parked,

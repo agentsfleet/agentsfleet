@@ -4,147 +4,36 @@
 //!
 //! ```text
 //!  Tools::builder()
-//!    .with_env(&env)            shell, files, git
-//!    .with_browser(&browser)   browser_open, browser, screenshot
-//!    .with_sessions(&sessions)  exec_command, write_stdin (with the env)
+//!    .with_env(&env)            files, git
+//!    .with_browser(&browser)    browser_open, browser, screenshot
+//!    .with_sessions(&sessions)  run_command, manage_process (with the env)
 //!    .with_outbound(&outbound)  http_request, web_fetch
 //!    .with_memory(&memory)      memory_*
-//!    .with_scheduler(&jobs)     cron_*, schedule
+//!    .with_scheduler(&jobs)     schedule
 //!    .with_channel(&channel)    message
 //!    .with_notifier(&vendor)    notify
-//!    .with_agents(&agents)      spawn_agent, send_input, followup_task, ...
+//!    .with_agents(&agents)      in-process subagents (standalone)
+//!    .with_subagents(&backend)  define_subagent, invoke_subagent, send_message, manage_subagents
 //!    .with_limits(limits)       the bounds those tools hold a run's calls to
 //!    .with_tool(tool)           a tool built with a backend of its own
 //!    .build(&config) ─► Tools, or MissingBackend { tool, backend }
 //! ```
-//!
-//! A builder borrows its backends for `'run`, the life of the run that built
-//! it, and every tool it builds holds what it borrowed: no registry is looked
-//! up at call time, and a tool the config names whose backend was never
-//! given stops the run before its first step.
 
+mod backend;
 mod catalog;
 mod config;
-
-use std::fmt;
 
 use crate::agents::Agents;
 use crate::tool::{Tool, Tools};
 use crate::tools::{
     Channel, Context, ContextTool, Env, Limits, MemoryStore, Notifier, Outbound, Scheduler,
-    Sessions,
+    Sessions, SubagentBackend,
 };
-
 use crate::tools::{browser::Browser, web::SearchBackend};
 
+pub use self::backend::{Backend, BuiltIn, MissingBackend, Result, built_in};
 use self::config::Pattern;
 pub use self::config::{InvalidPattern, ToolsConfig};
-
-/// What a built-in tool calls to do its work.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
-pub enum Backend {
-    /// Where commands run and files live: [`Env`].
-    Env,
-    /// The browser the run can drive.
-    Browser,
-    /// The processes a run keeps open across calls: [`Sessions`].
-    Sessions,
-    /// Where requests leave for the network: [`Outbound`].
-    Outbound,
-    /// Where search and page extraction are routed.
-    Search,
-    /// Where memories are kept: [`MemoryStore`].
-    Memory,
-    /// Where jobs are kept and fired: [`Scheduler`].
-    Scheduler,
-    /// Where a line to the conversation goes: [`Channel`].
-    Channel,
-    /// Where a notification goes: [`Notifier`].
-    Notifier,
-    /// A run's children: [`Agents`].
-    Agents,
-}
-
-impl Backend {
-    /// Its name, as a refusal reads it.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::Env => "env",
-            Self::Browser => "browser",
-            Self::Sessions => "sessions",
-            Self::Outbound => "outbound",
-            Self::Search => "search",
-            Self::Memory => "memory",
-            Self::Scheduler => "scheduler",
-            Self::Channel => "channel",
-            Self::Notifier => "notifier",
-            Self::Agents => "agents",
-        }
-    }
-}
-
-impl fmt::Display for Backend {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(self.as_str())
-    }
-}
-
-/// What building a run's tools answers.
-pub type Result<T, E = MissingBackend> = core::result::Result<T, E>;
-
-/// A tool the config names whose backend the builder was never given.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct MissingBackend {
-    tool: String,
-    backend: Backend,
-}
-
-impl MissingBackend {
-    /// The tool the config named.
-    #[must_use]
-    pub fn tool(&self) -> &str {
-        &self.tool
-    }
-
-    /// The backend it needs.
-    #[must_use]
-    pub const fn backend(&self) -> Backend {
-        self.backend
-    }
-}
-
-impl fmt::Display for MissingBackend {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(
-            f,
-            "{} needs a {} backend, and the builder was given none",
-            self.tool, self.backend
-        )
-    }
-}
-
-impl std::error::Error for MissingBackend {}
-
-/// A tool the builder builds itself, by name.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct BuiltIn {
-    /// The name the model calls it by.
-    pub name: &'static str,
-    /// The backends it is built over; none for a tool that takes none.
-    pub needs: &'static [Backend],
-}
-
-/// The built-in tool named `name`, when the builder builds one: what an
-/// embedder that publishes its own list of tools asks before it refuses a
-/// name it does not know.
-#[must_use]
-pub fn built_in(name: &str) -> Option<BuiltIn> {
-    catalog::TOOLS
-        .iter()
-        .find(|tool| tool.name == name)
-        .copied()
-}
 
 /// The backends a builder was given, and the tools added already built.
 #[derive(Debug, Default)]
@@ -176,8 +65,8 @@ impl<'run> ToolsBuilder<'run> {
         self
     }
 
-    /// The builder, `exec_command` and `write_stdin` keeping their
-    /// processes in `sessions`, which the embedder closes when the run ends.
+    /// The builder, `run_command` and `manage_process` keeping their
+    /// background processes in `sessions`, which the embedder closes when the run ends.
     #[must_use]
     pub const fn with_sessions(mut self, sessions: &'run Sessions) -> Self {
         self.given.sessions = Some(sessions);
@@ -244,11 +133,18 @@ impl<'run> ToolsBuilder<'run> {
         self
     }
 
-    /// The builder, its subagent tools starting and steering the children
-    /// `agents` keeps, under its caps: what turns subagents on.
+    /// The builder, its standalone in-process subagent tools over `agents`.
     #[must_use]
     pub const fn with_agents(mut self, agents: &'run Agents) -> Self {
         self.given.agents = Some(agents);
+        self
+    }
+
+    /// The builder, its cross-turn async subagent tools (`define_subagent`,
+    /// `invoke_subagent`, `send_message`, `manage_subagents`) over `subagents`.
+    #[must_use]
+    pub const fn with_subagents(mut self, subagents: &'run dyn SubagentBackend) -> Self {
+        self.given.subagents = Some(subagents);
         self
     }
 
@@ -317,6 +213,7 @@ struct Given<'run> {
     channel: Option<&'run dyn Channel>,
     notifier: Option<&'run dyn Notifier>,
     agents: Option<&'run Agents>,
+    subagents: Option<&'run dyn SubagentBackend>,
     limits: Limits,
 }
 
@@ -357,6 +254,7 @@ impl<'run> Given<'run> {
             Backend::Channel => self.channel.is_some(),
             Backend::Notifier => self.notifier.is_some(),
             Backend::Agents => self.agents.is_some(),
+            Backend::Subagents => self.subagents.is_some(),
         }
     }
 }

@@ -1,4 +1,5 @@
-SELECT l.tenant_id, l.fleet_id,
+SELECT l.lane_id, COALESCE(s.lane_type, '') AS lane_type,
+       l.tenant_id, l.fleet_id,
        l.workspace_id, l.posture, l.provider, l.model, l.status,
        l.fencing_token AS run_fence,
        COALESCE(s.fencing_token, l.fencing_token) AS live_fence,

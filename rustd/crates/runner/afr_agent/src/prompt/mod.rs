@@ -60,6 +60,7 @@ fn turn_message(message: &str, kind: Option<TurnKind>, actor: &str) -> String {
     let source = match kind {
         Some(TurnKind::Webhook) => "[Source: webhook]",
         Some(TurnKind::Cron) => "[Source: schedule]",
+        Some(TurnKind::SubagentMsg) => "[Source: subagent]",
         // The harness's own instruction to continue a task: no outside body
         // to hold at arm's length, so it reads as an instruction.
         Some(TurnKind::Continuation) if actor.starts_with("durable_task:") => {
@@ -110,10 +111,13 @@ impl Prompt {
         let pinned = Pinned::of(memory.window).map(|pinned| pinned.to_string());
         let repair = RepairContext::of(&run.policy).map(|context| context.to_string());
         let workspace = Workspace::of(&run.policy).map(|workspace| workspace.to_string());
+        let subagent = run.subagent.as_ref().map(subagent_block);
+        let overlays = overlays_block(&run.share_overlays);
         let task_context = Tasks::of(run).map(|tasks| tasks.to_string());
         let date = run.event.created_at.to_zoned_datetime(TimeZone::UTC);
         let instructions = [
             Some(fixed.clone()),
+            subagent,
             Some(environment(
                 run.policy.network_policy.http_egress,
                 sandbox,
@@ -121,6 +125,7 @@ impl Prompt {
             )),
             repair,
             workspace,
+            overlays,
             pinned,
             Some(format!(
                 "Today is {} (UTC).",
@@ -293,6 +298,36 @@ impl fmt::Display for Workspace<'_> {
             )
         })
     }
+}
+
+fn subagent_block(ctx: &af_wire::subagent_verb::SubagentContext<'_>) -> String {
+    format!(
+        "## Subagent role\nRole: {} (type: {}, workspace: {}, parent_lane_id: {})\n\n{}",
+        ctx.role,
+        ctx.type_name,
+        ctx.workspace_mode.as_str(),
+        ctx.parent_lane_id,
+        ctx.system_prompt,
+    )
+}
+
+fn overlays_block(overlays: &[af_wire::subagent_verb::ShareOverlay<'_>]) -> Option<String> {
+    use std::fmt::Write as _;
+
+    if overlays.is_empty() {
+        return None;
+    }
+    let mut text = String::from("## Subagent workspace overlays merged");
+    for overlay in overlays {
+        let Ok(()) = write!(
+            text,
+            "\n- {} ({}) from branch {}",
+            overlay.role, overlay.child_lane_id, overlay.branch
+        ) else {
+            continue;
+        };
+    }
+    Some(text)
 }
 
 #[cfg(test)]

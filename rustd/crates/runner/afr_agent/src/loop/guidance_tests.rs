@@ -6,7 +6,6 @@ use af_context::{Checkpoint, Identity};
 use af_egress::testing::RecordingTransport;
 use af_wire::run::RunPayload;
 use afr_tools::Catalog;
-use guffbolt::agents::{SPAWN_AGENT, WAIT_AGENT};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
@@ -15,7 +14,7 @@ use super::{
     context::digests,
     tests::{drive, drive_with_memory},
 };
-use crate::fixture::{Script, call, decision_assignment, payload, say, unbounded};
+use crate::fixture::{Script, decision_assignment, payload, say, unbounded};
 use crate::prompt::Prompt;
 
 const GUIDANCE: [(&str, &str); 7] = [
@@ -93,29 +92,19 @@ async fn a_run_is_told_only_about_the_tools_it_holds() {
 }
 
 #[tokio::test]
-async fn a_child_given_fewer_tools_is_told_about_fewer() {
-    let task = "inspect the working directory";
-    let script = Script::new([
-        vec![call(
-            "spawn",
-            SPAWN_AGENT,
-            json!({"message":task, "tools":["shell"], "fork_turns":"none"}),
-        )],
-        vec![call("wait", WAIT_AGENT, json!({"target":1}))],
-        vec![say("finished")],
-    ])
-    .with_child(task, [vec![say("inspected")]]);
-    let mut run = payload(
-        &[
-            SPAWN_AGENT,
-            WAIT_AGENT,
-            "shell",
-            "memory_store",
-            "task_start",
-        ],
-        unbounded(),
-    );
-    run.decision = Some(Box::new(decision_assignment()));
+async fn a_subagent_with_narrowed_tools_receives_only_narrowed_guidance() {
+    let script = Script::new([vec![say("inspected")]]);
+    let mut run = payload(&["run_command"], unbounded());
+    run.subagent = Some(af_wire::subagent_verb::SubagentContext {
+        lane_id: "019f0000-0000-7000-8000-000000000010".into(),
+        parent_lane_id: "019f0000-0000-7000-8000-000000000001".into(),
+        role: "Inspector".into(),
+        type_name: "research".into(),
+        workspace_mode: af_wire::subagent_verb::WorkspaceMode::Inherit,
+        system_prompt: "Inspect the working directory read-only.".into(),
+        parent_checkpoint_id: None,
+        share_branch: None,
+    });
     let window = [af_wire::memory::MemoryDelta {
         key: "source".into(),
         content: "Quote the release notes.".into(),
@@ -130,26 +119,19 @@ async fn a_child_given_fewer_tools_is_told_about_fewer() {
     )
     .await;
     let sent = script.sent();
-    let (child, root): (Vec<_>, Vec<_>) =
-        sent.iter().partition(|request| request.tools == ["shell"]);
-    assert_eq!(child.len(), 1);
-    assert_eq!(root.len(), 3);
-    assert!(root.iter().all(|request| matches!(
-        (request.instructions.find("## Tool guidance"), request.instructions.find("## Pinned memory")),
-        (Some(guidance), Some(memory)) if guidance < memory
-    )));
+    assert_eq!(sent.len(), 1);
+    let Some(request) = sent.first() else {
+        return;
+    };
+    assert_eq!(request.tools, ["run_command"]);
+    assert!(request.instructions.contains("## Subagent role"));
+    assert!(
+        request
+            .instructions
+            .contains("Inspect the working directory read-only.")
+    );
     for line in ["Use memory_store", "Use task_start", "## Durable tasks"] {
-        assert!(
-            child
-                .iter()
-                .all(|request| !request.instructions.contains(line)),
-            "{line}"
-        );
-        assert!(
-            root.iter()
-                .all(|request| request.instructions.contains(line)),
-            "{line}"
-        );
+        assert!(!request.instructions.contains(line), "{line}");
     }
 }
 

@@ -4,8 +4,8 @@
 
 use afr_engine::Engine as _;
 use afr_guest_client::{AgentSlot, GuestAgent};
-use afr_tools::catalog::SHELL;
-use afr_tools::{Backends, Run, ToolContext, ToolErrorCode};
+use afr_tools::catalog::{MANAGE_PROCESS, RUN_COMMAND};
+use afr_tools::{Backends, Run, ToolContext};
 use guffbolt::{CallRef, ToolOutput};
 use libtest_mimic::Failed;
 use serde_json::{Value, json};
@@ -35,9 +35,9 @@ pub(crate) fn answers<const N: usize>(outputs: &[ToolOutput]) -> Result<&[ToolOu
         .map_err(|_wrong_count| format!("{N} answers, got {outputs:?}").into())
 }
 
-/// `shell`'s arguments: `command`, with `timeout_ms` when one is given.
-pub(crate) fn shell(command: &str, timeout_ms: Option<u64>) -> Value {
-    json!({"command": command, "timeout_ms": timeout_ms})
+/// `run_command`'s arguments: `command_line`, with `wait_ms_before_async` when given.
+pub(crate) fn shell(command: &str, wait_ms: Option<u64>) -> Value {
+    json!({"command_line": command, "wait_ms_before_async": wait_ms})
 }
 
 /// Calls `name` with `arguments` at step `step`, the tool built as a run
@@ -84,7 +84,7 @@ pub(crate) fn shell_calls(
             let mut outputs = Vec::with_capacity(calls.len());
             for (step, arguments) in (1_u64..).zip(calls) {
                 let agent = sandbox.agent();
-                outputs.push(called(agent, &run, step, SHELL.name(), arguments).await?);
+                outputs.push(called(agent, &run, step, RUN_COMMAND.name(), arguments).await?);
             }
             Ok(outputs)
         })
@@ -107,22 +107,63 @@ pub(crate) fn shell_exit_code(lane: &Lane) -> Result<(), Failed> {
     )
 }
 
-/// A command past its timeout is killed with every process in its group.
+/// A backgrounded command killed via `manage_process(kill)` eliminates its whole tree.
 pub(crate) fn shell_timeout(lane: &Lane) -> Result<(), Failed> {
-    let calls = [
-        shell(SLEEP_TWICE, Some(SHORT_TIMEOUT_MS)),
-        shell(SLEEPERS_LEFT, None),
-    ];
-    let outputs = shell_calls(lane, "shell-timeout", &calls)?;
-    let [timed, left] = answers(&outputs)?;
-    expect(
-        timed.error_code == Some(ToolErrorCode::TimedOut.into()),
-        format!("timed_out, got {timed:?}"),
-    )?;
-    expect(
-        left.text.trim() == NONE_LEFT,
-        format!("no sleep outlives its group, got {:?}", left.text),
-    )
+    runtime().block_on(async {
+        let engine = lane.microvms()?;
+        let id = id_of("shell-timeout");
+        let request = isolated(&engine, &id)?;
+        let sandbox = engine.prepare(request).await?;
+        within(sandbox, async |sandbox| {
+            let run = Run::default();
+            let agent = sandbox.agent();
+            let bg = called(
+                agent,
+                &run,
+                1,
+                RUN_COMMAND.name(),
+                &shell(SLEEP_TWICE, Some(SHORT_TIMEOUT_MS)),
+            )
+            .await?;
+            expect(
+                bg.text.contains("process_id "),
+                format!("backgrounded, got {bg:?}"),
+            )?;
+            let pid_str: String = bg
+                .text
+                .split_once("process_id ")
+                .map(|(_, rest)| rest.chars().take_while(char::is_ascii_digit).collect())
+                .unwrap_or_default();
+            let process_id: u64 = pid_str
+                .parse()
+                .map_err(|_| format!("numeric process_id in {bg:?}"))?;
+            let killed = called(
+                agent,
+                &run,
+                2,
+                MANAGE_PROCESS.name(),
+                &json!({"action": "kill", "process_id": process_id}),
+            )
+            .await?;
+            expect(
+                killed.error_code.is_none(),
+                format!("killed, got {killed:?}"),
+            )?;
+            let left = called(
+                agent,
+                &run,
+                3,
+                RUN_COMMAND.name(),
+                &shell(SLEEPERS_LEFT, None),
+            )
+            .await?;
+            expect(
+                left.text.trim() == NONE_LEFT,
+                format!("no sleep outlives its sub-cgroup, got {:?}", left.text),
+            )
+        })
+        .await
+    })
 }
 
 /// A process `shell` starts cannot leave loopback.

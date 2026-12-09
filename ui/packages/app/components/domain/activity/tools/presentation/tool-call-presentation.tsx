@@ -42,7 +42,7 @@ const PANEL_TITLES = new Map<string, string>([
   [TOOL_NAME.HTTP_REQUEST, "Response"], [TOOL_NAME.UPDATE_PLAN, "Plan"], [TOOL_NAME.REQUEST_ACCESS, "Access request"],
   [TOOL_NAME.ASK_USER, "Question"], [TOOL_NAME.FILE_READ, "File result"], [TOOL_NAME.FILE_WRITE, "File result"],
   [TOOL_NAME.FILE_EDIT, "File result"], [TOOL_NAME.APPLY_PATCH, "File result"], [TOOL_NAME.GIT, "Command output"],
-  [TOOL_NAME.WRITE_STDIN, "Command output"], [TOOL_NAME.WAIT_AGENT, "Subagent result"], [TOOL_NAME.PROPOSE_CHANGE, "Publication"],
+  [TOOL_NAME.MANAGE_PROCESS, "Command output"], [TOOL_NAME.WAIT_AGENT, "Subagent result"], [TOOL_NAME.PROPOSE_CHANGE, "Publication"],
   [TOOL_NAME.SCREENSHOT, "Browser screenshot"], [TOOL_NAME.IMAGE, "Image"], [TOOL_NAME.WEB_FETCH, "Page"],
   [TOOL_NAME.BROWSER, "Page"], [TOOL_NAME.BROWSER_OPEN, "Result"], [TOOL_NAME.WEB_SEARCH, "Result"],
   [TOOL_NAME.SCHEDULE, "Schedule or trigger"], [TOOL_NAME.CRON_ADD, "Schedule or trigger"], [TOOL_NAME.CRON_LIST, "Schedule or trigger"],

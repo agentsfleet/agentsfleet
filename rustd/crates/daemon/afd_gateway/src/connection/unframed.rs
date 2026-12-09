@@ -121,6 +121,7 @@ impl Unsent {
             parked_until: None,
             folded_through_sequence: None,
             memory: Vec::new(),
+            share_overlay: None,
         }
     }
 }

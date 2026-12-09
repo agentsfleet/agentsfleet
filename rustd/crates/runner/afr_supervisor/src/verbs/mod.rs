@@ -15,7 +15,7 @@ use af_wire::message_verb::MessagePosted;
 use af_wire::steer_verb::FleetSteerAccepted;
 use afr_tools::FleetsCall;
 use afr_tools::verbs::{AccessAnswer, TriggerCall};
-use afr_tools::{ScheduleCall, Unanswered};
+use afr_tools::{ScheduleCall, SubagentCall, Unanswered};
 
 use crate::client::ControlPlane;
 
@@ -136,6 +136,14 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
     async fn triggers(&self, call: TriggerCall<'_>) -> Result<String, Unanswered> {
         self.plane
             .triggers(self.run_id, self.fencing_token, call)
+            .await
+            .map(|body| body.text())
+            .map_err(|failure| unanswered(&failure))
+    }
+
+    async fn subagents(&self, call: SubagentCall<'_>) -> Result<String, Unanswered> {
+        self.plane
+            .subagents(self.run_id, self.fencing_token, call)
             .await
             .map(|body| body.text())
             .map_err(|failure| unanswered(&failure))

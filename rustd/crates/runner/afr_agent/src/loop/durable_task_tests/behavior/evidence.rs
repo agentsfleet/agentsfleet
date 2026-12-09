@@ -21,10 +21,13 @@ fn reading(bytes: u32, native: &mut Goals, this_run: &mut af_wire::run::RunPaylo
 #[tokio::test]
 async fn raw_evidence_within_the_models_limit_is_sent_whole() -> crate::Result<()> {
     let tool = &afr_tools::catalog::UPDATE_PLAN;
-    let script = Script::new([vec![
-        call("plan", tool.name(), serde_json::json!({})),
-        ended(false),
-    ]]);
+    let script = Script::new([
+        vec![
+            call("plan", tool.name(), serde_json::json!({})),
+            ended(false),
+        ],
+        vec![ended(false)],
+    ]);
     let engine = super::super::super::tests::engine(
         vec![Canned::boxed(tool, &"evidence ".repeat(1400))],
         &script,
@@ -54,8 +57,8 @@ async fn raw_evidence_within_the_models_limit_is_sent_whole() -> crate::Result<(
         serde_json::from_str::<serde_json::Value>(&whole)?
     );
     assert_eq!(sent.retry_of, None);
-    // No summarising model call followed the action group.
-    assert_eq!(script.sent().len(), 1);
+    // No summarising model call followed the boundary answer.
+    assert_eq!(script.sent().len(), 2);
     assert!(output.recovery.is_some());
     Ok(())
 }
@@ -68,6 +71,7 @@ async fn evidence_past_the_models_limit_is_summarised_and_retried() -> crate::Re
             call("plan", tool.name(), serde_json::json!({})),
             ended(false),
         ],
+        vec![ended(false)],
         vec![say(SUMMARY), ended(false)],
     ]);
     let engine = super::super::super::tests::engine(
@@ -104,7 +108,7 @@ async fn evidence_past_the_models_limit_is_summarised_and_retried() -> crate::Re
     assert_eq!((&whole.retry_of, &summary.retry_of), (&None, &None));
     assert_ne!(whole.operation_id, summary.operation_id);
     let sent = script.sent();
-    assert_eq!(sent.len(), 2);
+    assert_eq!(sent.len(), 3);
     assert!(sent.last().is_some_and(|request| {
         request.tools.is_empty()
             && request
@@ -123,6 +127,7 @@ async fn a_group_past_16_kib_within_the_models_limit_is_sent_whole() -> crate::R
             call("plan", tool.name(), serde_json::json!({})),
             ended(false),
         ],
+        vec![ended(false)],
         vec![say(SUMMARY), ended(false)],
     ]);
     let engine = super::super::super::tests::engine(
@@ -149,7 +154,7 @@ async fn a_group_past_16_kib_within_the_models_limit_is_sent_whole() -> crate::R
     assert_eq!(requests.len(), 1);
     let whole = requests.first().ok_or_else(crate::decision::unavailable)?;
     assert_eq!(whole.evidence.to_string(), canonical(2000));
-    assert_eq!(script.sent().len(), 1, "no summarising model call");
+    assert_eq!(script.sent().len(), 2, "no summarising model call");
     Ok(())
 }
 
@@ -175,6 +180,7 @@ async fn empty_oversized_cut_or_tool_bearing_summary_blocks_goal_assessment() ->
                 call("plan", tool.name(), serde_json::json!({})),
                 ended(false),
             ],
+            vec![ended(false)],
             summary,
         ]);
         let engine = super::super::super::tests::engine(
@@ -206,7 +212,7 @@ async fn empty_oversized_cut_or_tool_bearing_summary_blocks_goal_assessment() ->
                 .len(),
             requests
         );
-        assert_eq!(script.sent().len(), 2);
+        assert_eq!(script.sent().len(), 3);
     }
     Ok(())
 }

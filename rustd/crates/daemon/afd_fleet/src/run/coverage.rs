@@ -126,6 +126,8 @@ mod tests {
                 .map_err(|_unencodable| "a fixed timestamp and entropy encode to a Uuid7")
         };
         Ok(Renewing {
+            lane_id: mint(2)?,
+            lane_type: af_core::lane::lane_type::CHAT.to_owned(),
             cancelled: false,
             tenant_id: mint(1)?,
             fleet_id: mint(2)?,

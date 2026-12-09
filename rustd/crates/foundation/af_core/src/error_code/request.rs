@@ -150,6 +150,16 @@ pub const SCHEDULE_NOT_FLEET_OWNED: ErrorCode = ErrorCode::declare("UZ-SCHED-010
 /// loop. A run-now does not override a person's pause.
 pub const SCHEDULE_NOT_RUNNABLE: ErrorCode = ErrorCode::declare("UZ-SCHED-011");
 
+/// Subagent invocation exceeded the depth or concurrent-open subagent cap.
+pub const SUBAGENT_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-001");
+
+/// A custom subagent role with the requested name is already defined on this lane.
+pub const SUBAGENT_ROLE_EXISTS: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-002");
+
+/// A subagent role or invocation requested tools, capabilities, or a model
+/// outside its parent's execution policy.
+pub const SUBAGENT_PRIVILEGE_DENIED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-003");
+
 /// A workspace in this tenant already uses the requested name.
 pub const WORKSPACE_NAME_EXISTS: ErrorCode = ErrorCode::declare("UZ-WORKSPACE-001");
 

@@ -98,6 +98,8 @@ fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
             expires_at: acquired.held_until,
             unfinished_tasks: Vec::new(),
             resume_from_checkpoint,
+            subagent: None,
+            share_overlays: Vec::new(),
         },
     );
     serde_json::to_value(af_wire::protocol::Down::Run {

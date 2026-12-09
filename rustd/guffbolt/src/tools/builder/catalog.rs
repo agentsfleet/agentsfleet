@@ -12,8 +12,9 @@ use crate::tools::memory::{MemoryForget, MemoryList, MemoryRecall, MemoryStoreTo
 use crate::tools::message::Message;
 use crate::tools::notify::NotifyTool;
 use crate::tools::plan::UpdatePlan;
-use crate::tools::process::{ExecCommand, Git, Shell, WriteStdin};
+use crate::tools::process::{Git, ManageProcess, RunCommand};
 use crate::tools::schedule::Schedule;
+use crate::tools::subagents::{DefineSubagent, InvokeSubagent, ManageSubagents, SendMessage};
 use crate::tools::web::{HttpRequest, WebFetch, WebSearch};
 use crate::tools::{ContextTool, Handler, Limits, Typed};
 
@@ -39,10 +40,9 @@ fn a_catalogue_entry_retains_the_tool_name_and_its_backends() {
 }
 
 /// Every built-in tool, in the order `*` offers them.
-pub(super) const TOOLS: [BuiltIn; 36] = [
-    over("shell", ENV),
-    over("exec_command", SESSIONS),
-    over("write_stdin", SESSIONS),
+pub(super) const TOOLS: [BuiltIn; 39] = [
+    over("run_command", SESSIONS),
+    over("manage_process", SESSIONS),
     over("git", ENV),
     over("file_read", ENV),
     over("file_write", ENV),
@@ -72,6 +72,10 @@ pub(super) const TOOLS: [BuiltIn; 36] = [
     over("list_agents", &[Backend::Agents]),
     over("close_agent", &[Backend::Agents]),
     over("interrupt_agent", &[Backend::Agents]),
+    over("define_subagent", &[Backend::Subagents]),
+    over("invoke_subagent", &[Backend::Subagents]),
+    over("send_message", &[Backend::Subagents]),
+    over("manage_subagents", &[Backend::Subagents]),
     over("update_plan", &[]),
     over("ask_user", &[]),
     over("current_time", &[]),
@@ -91,21 +95,18 @@ pub(super) fn tool<'run>(given: &Given<'run>, name: &str) -> Option<Box<ContextT
         .or_else(|| file_tool(name, given))
         .or_else(|| backed_tool(name, given))
         .or_else(|| agent_tool(name, given))
+        .or_else(|| subagent_tool(name, given))
 }
 
 /// The tool named `name` that runs a process in the environment.
 fn env_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
     let env = given.env?;
     let limits = given.limits;
-    let (min_yield, max_yield) = (limits.min_yield, limits.max_yield);
     Some(match name {
-        "shell" => boxed(Shell::new(env).with_default_timeout(limits.default_timeout)),
-        "exec_command" => {
-            boxed(ExecCommand::new(env, given.sessions?).with_yields(min_yield, max_yield))
+        "run_command" => {
+            boxed(RunCommand::new(env, given.sessions?).with_max_wait(limits.max_yield))
         }
-        "write_stdin" => {
-            boxed(WriteStdin::new(env, given.sessions?).with_yields(min_yield, max_yield))
-        }
+        "manage_process" => boxed(ManageProcess::new(env, given.sessions?)),
         "git" => {
             boxed(Git::new(env, given.repository).with_default_timeout(limits.default_timeout))
         }
@@ -170,6 +171,18 @@ fn agent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'
         "list_agents" => boxed(ListAgents::new(agents)),
         "close_agent" => boxed(CloseAgent::new(agents)),
         "interrupt_agent" => boxed(InterruptAgent::new(agents)),
+        _other => return None,
+    })
+}
+
+/// The async subagent tool named `name`, over the embedder's `SubagentBackend`.
+fn subagent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
+    let subagents = given.subagents?;
+    Some(match name {
+        "define_subagent" => boxed(DefineSubagent::new(subagents)),
+        "invoke_subagent" => boxed(InvokeSubagent::new(subagents)),
+        "send_message" => boxed(SendMessage::new(subagents)),
+        "manage_subagents" => boxed(ManageSubagents::new(subagents)),
         _other => return None,
     })
 }

@@ -168,6 +168,7 @@ pub(crate) fn report<'a>(
         // ending leaves them for the fleet's next run.
         folded_through_sequence: folded_through(ending, outcome),
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 

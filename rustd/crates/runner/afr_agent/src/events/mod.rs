@@ -20,17 +20,6 @@ use guffbolt::{Listen, TextKind};
 use crate::engine::EventSink;
 use af_secrets::{Carry, Scrub};
 
-/// Frames that go nowhere: a child loop's text is its parent's to read
-/// through the call that started it, never the thread's answer.
-static SILENT: Silent = Silent;
-
-/// A sink that drops every frame.
-struct Silent;
-
-impl EventSink for Silent {
-    fn emit(&self, _frame: ActivityFrame<'static>) {}
-}
-
 /// Where one run's frames go, and the stream's position.
 ///
 /// The position sits behind a lock because the loop hears a turn's text
@@ -63,11 +52,6 @@ impl<'run> Live<'run> {
             private_reasoning: false,
             position: Mutex::default(),
         }
-    }
-
-    /// Frames for a child loop, which sends none.
-    pub(crate) fn silent(scrub: &'run Scrub, started: Instant) -> Self {
-        Self::new(&SILENT, scrub, started)
     }
 
     pub(crate) const fn hide_reasoning(&mut self) {

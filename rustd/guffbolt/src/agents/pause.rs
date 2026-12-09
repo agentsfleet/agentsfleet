@@ -77,6 +77,9 @@ pub struct Counted {
     pub status: Status,
     /// Its transcript as its last turn left it; none once closed.
     pub transcript: Vec<Message>,
+    /// Unread steering messages queued for this child when the census was taken.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub inbox: Vec<String>,
     /// Its loop's progress as its last turn left it.
     pub state: DriveState,
 }

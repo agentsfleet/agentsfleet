@@ -36,7 +36,7 @@ it.each(catalogToolCases)("renders saved $name arguments and outcome in Fleet ch
   }
   if (Object.keys(tool.arguments).length === 0) expect(within(cell).queryByRole("button", {name: "Recorded input"})).toBeNull();
   if (tool.name === "http_request") expect(within(cell).getByText("HTTP 200", {exact: true})).toBeTruthy();
-  if (tool.name === "exec_command") expect(within(cell).getByText(/recorded · session 67/)).toBeTruthy();
+  if (tool.name === "run_command") expect(within(cell).getByText(/recorded · session 67/)).toBeTruthy();
   if (tool.changes) expect([...cell.querySelectorAll("[data-changed-file]")].map(file => file.textContent))
     .toEqual(tool.changes.map(file => file.path));
 });

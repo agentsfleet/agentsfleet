@@ -301,6 +301,116 @@ impl RunPlane for NoWork {
     ) -> impl Future<Output = afd_fleet::Result<bool>> + Send {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
     }
+
+    fn define_subagent_role(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        role: afd_fleet::subagent::NewSubagentRole<'_>,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::DefinedRole>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    service
+                        .runs
+                        .define_subagent_role(standing, role, guard, now)
+                        .await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn invoke_subagent(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        request: afd_fleet::subagent::InvokeSubagent<'_>,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::SpawnedSubagent>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    service
+                        .runs
+                        .invoke_subagent(standing, request, guard, now)
+                        .await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn send_subagent_message(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        request: afd_fleet::subagent::SendSubagentMessage<'_>,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::DeliveredMessage>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    service
+                        .runs
+                        .send_subagent_message(standing, request, guard, now)
+                        .await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn list_tree_subagents(
+        &self,
+        standing: &afd_fleet::run::Standing,
+    ) -> impl Future<Output = afd_fleet::Result<Vec<afd_fleet::subagent::SubagentRow>>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => service.runs.list_tree_subagents(standing).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn kill_subagents(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        target_ids: &[Uuid7],
+        guard: &afd_fleet::run::write_fence::WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::KillOutcome>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    service
+                        .runs
+                        .kill_subagents(standing, target_ids, guard)
+                        .await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn kill_all_subagents(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::KillOutcome>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => service.runs.kill_all_subagents(standing, guard).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
 }
 
 impl afd_http::services::RunnerStreams for NoWork {

@@ -52,6 +52,10 @@ pub(super) struct Context<'a> {
     pub(super) unfinished_tasks: Vec<af_wire::durable_task::DurableTaskInputCandidate>,
     /// Whether this replica resumes a dead run's ordinary turn from its save.
     pub(super) resume_from_checkpoint: bool,
+    /// Optional subagent execution context when running a child subagent lane.
+    pub(super) subagent: Option<af_wire::subagent_verb::SubagentContext<'static>>,
+    /// Optional settled `share` child overlays queued for runner-mediated merge.
+    pub(super) share_overlays: Vec<af_wire::subagent_verb::ShareOverlay<'static>>,
 }
 
 /// Assemble the issued payload while its policy still borrows the admitted work.
@@ -93,6 +97,8 @@ pub(super) fn payload<'a>(
         owner: Owner::Fleet {
             fleet_id: acquired.fleet_id.as_str().into(),
         },
+        subagent: context.subagent,
+        share_overlays: context.share_overlays,
     }
 }
 

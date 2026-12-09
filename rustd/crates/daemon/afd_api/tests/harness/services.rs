@@ -171,6 +171,10 @@ impl TenantPlane for Fleet {
         &self.tasks
     }
 
+    fn subagents(&self) -> &afd_fleet::subagent::SubagentReads {
+        &self.subagents
+    }
+
     fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }

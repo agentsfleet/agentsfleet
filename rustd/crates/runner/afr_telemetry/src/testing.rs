@@ -22,8 +22,8 @@ use af_providers::observe::labels::{
 };
 
 use crate::labels::{
-    FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait,
-    Tool, ToolOutcome, TurnOutcome,
+    BackgroundProcessExitKind, FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease,
+    SandboxStart, SandboxWait, Tool, ToolOutcome, TurnOutcome,
 };
 use crate::record::Recorder;
 
@@ -66,6 +66,8 @@ pub enum Recorded {
     SpansSuppressed(u64),
     /// [`Recorder::export_discarded`].
     ExportDiscarded(Signal, DiscardReason, u64),
+    /// [`Recorder::background_process`].
+    BackgroundProcess(bool, BackgroundProcessExitKind),
 }
 
 /// A recorder that hands every measurement to its receiver.
@@ -178,6 +180,10 @@ impl Recorder for Tally {
 
     fn export_discarded(&self, signal: Signal, reason: DiscardReason, count: u64) {
         self.send(Recorded::ExportDiscarded(signal, reason, count));
+    }
+
+    fn background_process(&self, daemon: bool, exit_kind: BackgroundProcessExitKind) {
+        self.send(Recorded::BackgroundProcess(daemon, exit_kind));
     }
 }
 

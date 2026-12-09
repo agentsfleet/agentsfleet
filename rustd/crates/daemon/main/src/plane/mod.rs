@@ -65,6 +65,7 @@ pub struct ServingPlane {
     runner_streams: afd_gateway::Gateway,
     runner_commands: afd_bus::Handle,
     tasks: afd_fleet::durable_task::DurableTasks,
+    subagents: afd_fleet::subagent::SubagentReads,
     /// What a signup event from the identity provider is verified against.
     identity_webhook_secret: Option<SecretBytes>,
     platform_admin_workspace: Option<Uuid7>,
@@ -229,6 +230,7 @@ impl ServingPlane {
             login: surfaces::login(parts.login, &database, &tuning.auth),
             probes: LiveDependencies::new(database.clone(), parts.bus),
             signup_writeback: parts.signup_writeback,
+            subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
             authenticator: authenticator(database, parts.capabilities, parts.sessions),
             runners: native.runners,
             runner_streams: native.streams,
@@ -329,28 +331,19 @@ fn durable_task_plane(
     use afd_fleet::durable_task::{
         DurableTaskDependencies, DurableTasks, Github, storage::R2CheckpointStore,
     };
+    let keys = runs.turn_checkpoints.keys().clone();
     let storage = storage_config
         .zip(admin_workspace.clone())
-        .map(|(cfg, admin)| {
-            R2CheckpointStore::new(
-                cfg,
-                admin,
-                runs.turn_checkpoints.keys().clone(),
-                client.clone(),
-            )
-        });
+        .map(|(cfg, admin)| R2CheckpointStore::new(cfg, admin, keys, client.clone()));
     runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
-    let tasks = DurableTasks::new(
-        runs.runs.clone(),
-        turns,
-        DurableTaskDependencies {
-            policy,
-            admin_workspace,
-            storage,
-            github: Some(Github::new(runs.clone(), client)),
-            ..DurableTaskDependencies::from(&*runs)
-        },
-    );
+    let deps = DurableTaskDependencies {
+        policy,
+        admin_workspace,
+        storage,
+        github: Some(Github::new(runs.clone(), client)),
+        ..DurableTaskDependencies::from(&*runs)
+    };
+    let tasks = DurableTasks::new(runs.runs.clone(), turns, deps);
     runs.durable_task_reports = Some(Arc::new(tasks.clone()));
     tasks
 }

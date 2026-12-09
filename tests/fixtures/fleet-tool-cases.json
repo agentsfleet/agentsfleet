@@ -8,13 +8,13 @@
       "exitCode": 0
     },
     {
-      "name": "exec_command",
+      "name": "run_command",
       "label": "Started command",
       "arguments": {"cmd": "bun run test title-regression", "yield_time_ms": 1000},
       "output": ["Running the title regression…", "Process running with session ID 67"]
     },
     {
-      "name": "write_stdin",
+      "name": "manage_process",
       "label": "Read session output",
       "arguments": {"session_id": 67, "chars": ""},
       "output": ["PASS  title regression", "1 test passed"],
@@ -351,14 +351,14 @@
       "status": "interrupted"
     },
     {
-      "name": "exec_command",
+      "name": "run_command",
       "label": "Started command",
       "arguments": {"cmd": "pnpm test -- title-regression", "yield_time_ms": 1000},
       "output": ["Running the title regression…", "Process running with session ID 67"],
       "status": "succeeded"
     },
     {
-      "name": "write_stdin",
+      "name": "manage_process",
       "label": "Read session output",
       "arguments": {"session_id": 67, "chars": ""},
       "output": ["PASS  title regression", "1 test passed"],

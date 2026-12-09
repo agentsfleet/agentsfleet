@@ -183,6 +183,8 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261124191105_fleet_triggers.sql"),
     migration!("20261127164600_thread_run_web_calls.sql"),
     migration!("20261207120000_thread_timers.sql"),
+    migration!("20261207140000_exec_subagent_roles.sql"),
+    migration!("20261207140100_exec_lanes_subagent_spec.sql"),
 ];
 
 /// Derives the version from the filename during constant evaluation: its UTC

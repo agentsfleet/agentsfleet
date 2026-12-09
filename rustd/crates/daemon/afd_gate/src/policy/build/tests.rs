@@ -58,7 +58,7 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     let policy = ready(inputs(&approved, &declared, &resolved))?;
 
     assert_eq!(policy.tools, catalog::offered(false));
-    assert_eq!(policy.tools.len(), 37);
+    assert_eq!(policy.tools.len(), 33);
     // `null` tells the tool bridge nothing was approved; `{}` would claim
     // something was and resolved to nothing.
     assert!(policy.secrets_map.is_none());

@@ -269,3 +269,17 @@ impl Book {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn closing_an_unknown_child_leaves_the_book_empty() {
+    let mut book = Book::default();
+
+    book.close(1);
+
+    assert!(book.children.is_empty());
+    assert_eq!(
+        (book.next, book.open, book.started, book.running),
+        (0, 0, 0, 0)
+    );
+}

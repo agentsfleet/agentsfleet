@@ -11,6 +11,10 @@ use afd_fleet::run::RunService;
 use afd_fleet::run::access::AccessAsked;
 use afd_fleet::run::effect::{Claim, Effect};
 use afd_fleet::run::write_fence::WriteFence;
+use afd_fleet::subagent::{
+    DefinedRole, DeliveredMessage, InvokeSubagent, KillOutcome, NewSubagentRole,
+    SendSubagentMessage, SpawnedSubagent, SubagentRow,
+};
 use afd_ingress::trigger::TriggerRow;
 
 /// The production plane answers it directly.
@@ -161,5 +165,60 @@ impl RunPlane for RunService {
         guard: &WriteFence,
     ) -> impl Future<Output = afd_fleet::Result<bool>> + Send {
         Self::remove_trigger(self, standing, trigger, guard)
+    }
+
+    fn define_subagent_role(
+        &self,
+        standing: &Standing,
+        role: NewSubagentRole<'_>,
+        guard: &WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<DefinedRole>> + Send {
+        self.runs.define_subagent_role(standing, role, guard, now)
+    }
+
+    fn invoke_subagent(
+        &self,
+        standing: &Standing,
+        request: InvokeSubagent<'_>,
+        guard: &WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<SpawnedSubagent>> + Send {
+        self.runs.invoke_subagent(standing, request, guard, now)
+    }
+
+    fn send_subagent_message(
+        &self,
+        standing: &Standing,
+        request: SendSubagentMessage<'_>,
+        guard: &WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<DeliveredMessage>> + Send {
+        self.runs
+            .send_subagent_message(standing, request, guard, now)
+    }
+
+    fn list_tree_subagents(
+        &self,
+        standing: &Standing,
+    ) -> impl Future<Output = afd_fleet::Result<Vec<SubagentRow>>> + Send {
+        self.runs.list_tree_subagents(standing)
+    }
+
+    fn kill_subagents(
+        &self,
+        standing: &Standing,
+        target_ids: &[Uuid7],
+        guard: &WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<KillOutcome>> + Send {
+        self.runs.kill_subagents(standing, target_ids, guard)
+    }
+
+    fn kill_all_subagents(
+        &self,
+        standing: &Standing,
+        guard: &WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<KillOutcome>> + Send {
+        self.runs.kill_all_subagents(standing, guard)
     }
 }

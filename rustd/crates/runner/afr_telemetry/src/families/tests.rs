@@ -13,11 +13,11 @@ use af_observability::metrics::label::http::{DiscardReason, Signal};
 use af_observability::metrics::registry::Policy;
 
 use super::{
-    ACTIVITY_FRAMES_DROPPED, DECISION_DURATION, DECISION_EVALUATIONS, Families,
-    MEMORY_PUSH_FAILURES, OTLP_ENTRIES_DISCARDED, PROVIDER_RETRIES, PROVIDER_TURN_DURATION,
-    SANDBOX_BUILDS, SANDBOX_PARKS, SANDBOX_PIDS_LIMIT_HITS, SANDBOX_RELEASE_DURATION,
-    SANDBOX_START_DURATION, SANDBOX_WAIT_DURATION, SPANS_SUPPRESSED, TOOL_CALL_DURATION,
-    TOOL_OUT_OF_MEMORY, registry,
+    ACTIVITY_FRAMES_DROPPED, BACKGROUND_PROCESSES, DECISION_DURATION, DECISION_EVALUATIONS,
+    Families, MEMORY_PUSH_FAILURES, OTLP_ENTRIES_DISCARDED, PROVIDER_RETRIES,
+    PROVIDER_TURN_DURATION, SANDBOX_BUILDS, SANDBOX_PARKS, SANDBOX_PIDS_LIMIT_HITS,
+    SANDBOX_RELEASE_DURATION, SANDBOX_START_DURATION, SANDBOX_WAIT_DURATION, SPANS_SUPPRESSED,
+    TOOL_CALL_DURATION, TOOL_OUT_OF_MEMORY, registry,
 };
 use af_observability::metrics::label::models::CallOutcome;
 use af_providers::observe::Observer;
@@ -26,8 +26,8 @@ use af_providers::observe::labels::{
 };
 
 use crate::labels::{
-    FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait,
-    Tool, ToolOutcome, TurnOutcome,
+    BackgroundProcessExitKind, FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease,
+    SandboxStart, SandboxWait, Tool, ToolOutcome, TurnOutcome,
 };
 use crate::record::Recorder;
 
@@ -53,8 +53,12 @@ fn test_every_runner_census_family_has_a_producer() {
 }
 
 /// Each family, and how many series its closed sets can produce.
-fn label_products() -> [(&'static str, usize); 17] {
+fn label_products() -> [(&'static str, usize); 18] {
     [
+        (
+            BACKGROUND_PROCESSES.wire_name(),
+            2 * BackgroundProcessExitKind::ALL.len(),
+        ),
         (
             DECISION_EVALUATIONS.wire_name(),
             DecisionProvider::ALL.len() * DecisionPurpose::ALL.len() * DecisionOutcome::ALL.len(),
@@ -207,6 +211,7 @@ fn record_every_family(families: &Families) {
     families.sandbox_park(SandboxPark::Parked);
     families.spans_suppressed(2);
     families.export_discarded(Signal::Traces, DiscardReason::ExportRejected, 4);
+    families.background_process(false, BackgroundProcessExitKind::Exited);
 }
 
 fn assert_serving_provider(exported: &BTreeMap<String, Attributes>) {

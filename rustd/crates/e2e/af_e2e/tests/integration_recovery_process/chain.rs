@@ -11,7 +11,7 @@ use super::{
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
-use afr_tools::catalog::{FILE_READ, FILE_WRITE, SHELL};
+use afr_tools::catalog::{FILE_READ, FILE_WRITE, RUN_COMMAND};
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::json;
 use std::time::Duration;
@@ -43,7 +43,7 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
         step,
         &mut first,
         &mut model,
-        (SHELL.name(), &json!({"command": seed_command()})),
+        (RUN_COMMAND.name(), &json!({"command_line": seed_command()})),
     )
     .await?;
     step = next;
@@ -91,7 +91,10 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
         resumed,
         &mut second,
         &mut model,
-        (SHELL.name(), &json!({"command": count_command()})),
+        (
+            RUN_COMMAND.name(),
+            &json!({"command_line": count_command()}),
+        ),
     )
     .await?;
     assert!(

@@ -99,12 +99,10 @@ pub const TASK_START: Entry = Entry::new("task_start", Runtime::Supervisor);
 pub const TASK_INPUT: Entry = Entry::new("task_input", Runtime::Supervisor);
 /// Pauses, resumes, or cancels one of the fleet's tasks.
 pub const TASK_CONTROL: Entry = Entry::new("task_control", Runtime::Supervisor);
-/// One shell command, run to its end.
-pub const SHELL: Entry = Entry::new("shell", Runtime::Sandbox);
-/// A process the model drives across calls.
-pub const EXEC_COMMAND: Entry = Entry::new("exec_command", Runtime::Sandbox);
-/// Input to a running process.
-pub const WRITE_STDIN: Entry = Entry::new("write_stdin", Runtime::Sandbox);
+/// Unified shell command execution with auto-backgrounding and reactive events.
+pub const RUN_COMMAND: Entry = Entry::new("run_command", Runtime::Sandbox);
+/// Inspect, feed input to, or terminate background processes.
+pub const MANAGE_PROCESS: Entry = Entry::new("manage_process", Runtime::Sandbox);
 /// Git on the clone the supervisor made.
 pub const GIT: Entry = Entry::new("git", Runtime::Sandbox);
 /// Reads a file in `/workspace`.
@@ -131,7 +129,7 @@ pub fn is_browser_tool(name: &str) -> bool {
 }
 
 /// Every published tool.
-pub const PUBLISHED: [&Entry; 33] = [
+pub const PUBLISHED: [&Entry; 32] = [
     &HTTP_REQUEST,
     &WEB_FETCH,
     &NOTIFY,
@@ -153,9 +151,8 @@ pub const PUBLISHED: [&Entry; 33] = [
     &TASK_START,
     &TASK_INPUT,
     &TASK_CONTROL,
-    &SHELL,
-    &EXEC_COMMAND,
-    &WRITE_STDIN,
+    &RUN_COMMAND,
+    &MANAGE_PROCESS,
     &GIT,
     &FILE_READ,
     &FILE_WRITE,
@@ -180,7 +177,7 @@ pub fn is_task_tool(name: &str) -> bool {
 
 /// Every published tool a run builds over its own backends when it starts:
 /// every tool of `guffbolt`'s this catalog publishes.
-pub const BACKED: [&Entry; 24] = [
+pub const BACKED: [&Entry; 23] = [
     &WEB_SEARCH,
     &HTTP_REQUEST,
     &WEB_FETCH,
@@ -193,9 +190,8 @@ pub const BACKED: [&Entry; 24] = [
     &ASK_USER,
     &MESSAGE,
     &SCHEDULE,
-    &SHELL,
-    &EXEC_COMMAND,
-    &WRITE_STDIN,
+    &RUN_COMMAND,
+    &MANAGE_PROCESS,
     &GIT,
     &FILE_READ,
     &FILE_WRITE,
@@ -207,18 +203,18 @@ pub const BACKED: [&Entry; 24] = [
     &SCREENSHOT,
 ];
 
-/// How many subagent tools `guffbolt` builds, which a run names as it names
-/// a published tool.
-pub const CHILDREN: usize = guffbolt::agents::TOOLS.len();
+/// How many async subagent tools `guffbolt` builds over the daemon backend,
+/// which a run names as it names a published tool.
+pub const CHILDREN: usize = guffbolt::tools::subagents::SUBAGENT_TOOLS.len();
 
-/// `guffbolt`'s subagent tool named `name`, when it is one.
+/// `guffbolt`'s async subagent tool named `name`, when it is one.
 ///
-/// It runs over the run's children, beside the loop, and this catalog
-/// publishes it under `guffbolt`'s own name, never spelled here.
+/// It runs over the run's daemon verbs, and this catalog publishes it under
+/// `guffbolt`'s own name, never spelled here.
 #[must_use]
 pub fn children_tool(name: &str) -> Option<&'static str> {
     built_in(name)
-        .filter(|tool| tool.needs == [Backend::Agents])
+        .filter(|tool| tool.needs == [Backend::Subagents])
         .map(|tool| tool.name)
 }
 

@@ -52,6 +52,9 @@ fn durable_task_preconditions_are_distinct_from_lifecycle_and_allowance_refusals
         (error_code::FLEET_PRECONDITION, 428),
         (error_code::SCHEDULE_CAP_REACHED, 409),
         (error_code::SCHEDULE_LIMIT_REACHED, 409),
+        (error_code::SUBAGENT_CAP_REACHED, 400),
+        (error_code::SUBAGENT_ROLE_EXISTS, 409),
+        (error_code::SUBAGENT_PRIVILEGE_DENIED, 403),
     ] {
         assert_eq!(Problem::of(code).status(), status);
         assert!(REGISTRY.contains(&code));

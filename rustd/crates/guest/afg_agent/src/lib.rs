@@ -21,6 +21,6 @@
 mod forked;
 mod server;
 
-pub use self::server::{Entry, InnerEnvironment, Server, Tenant, guest};
+pub use self::server::{DirectRootOps, Entry, InnerEnvironment, RootOps, Server, Tenant, guest};
 #[cfg(any(test, feature = "test-util"))]
 pub use self::server::{bind, serve, streamed};

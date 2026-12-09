@@ -206,6 +206,10 @@ pub struct ReportRequest<'a> {
     /// past 262144 bytes in total are dropped and counted, never refused.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<crate::memory::MemoryDelta<'a>>,
+    /// Optional diff overlay produced by a `share`-mode subagent for runner-mediated
+    /// merge onto the parent workspace on wakeup.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub share_overlay: Option<crate::subagent_verb::ShareOverlay<'a>>,
 }
 
 /// The exact local park the daemon accepted with a terminal report.

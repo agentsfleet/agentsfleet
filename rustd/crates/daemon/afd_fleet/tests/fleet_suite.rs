@@ -12,6 +12,7 @@ mod integration_installed;
 mod integration_issue_lifecycle;
 mod integration_model_seed;
 mod integration_run_renewal;
+mod integration_subagents;
 mod integration_turn_checkpoints;
 
 #[path = "support/fleet_grants.rs"]

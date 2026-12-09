@@ -231,7 +231,7 @@ pub(crate) fn offered_catalog(browser: bool) -> Vec<&'static str> {
         .filter(|entry| !afr_tools::catalog::is_task_tool(entry.name()))
         .filter(|entry| browser || !afr_tools::catalog::is_browser_tool(entry.name()))
         .map(afr_tools::Entry::name)
-        .chain(guffbolt::agents::TOOLS)
+        .chain(guffbolt::tools::subagents::SUBAGENT_TOOLS)
         .collect();
     offered.sort_unstable();
     offered

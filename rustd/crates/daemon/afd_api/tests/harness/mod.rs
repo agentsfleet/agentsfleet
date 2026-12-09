@@ -221,6 +221,7 @@ pub(crate) struct Fleet {
     runner_commands: afd_bus::Handle,
     runs: NoWork,
     tasks: afd_fleet::durable_task::DurableTasks,
+    subagents: afd_fleet::subagent::SubagentReads,
     workspaces: Ownership,
     workspace_directory: Workspaces,
     api_keys: ApiKeys,

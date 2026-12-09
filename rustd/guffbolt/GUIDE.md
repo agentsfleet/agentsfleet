@@ -67,6 +67,7 @@ A tool describes its name and JSON arguments in `Describe`. Its `Tool::call` met
 Enable `guffbolt`'s `tools` feature to use `ToolsBuilder`. It builds named tools for files, commands, search, web requests, schedules, and more. Choose the tools your model needs in `ToolsConfig` and give the builder the backends those tools use.
 
 - `LocalEnv` runs file and command tools in a directory you choose.
+- `Sessions` backs `run_command` and `manage_process`, auto-backgrounding long commands and surfacing reactive `ProcessEvent` wakeups through `EventWaitSource` / `SessionsEventSource`.
 - `LocalScheduler` stores scheduled jobs on disk. Call `due` to take jobs whose time has arrived.
 - `tools::mcp::Server` opens a Model Context Protocol server over standard input and output or HTTP. Its tools can be added to a builder.
 - `Tools::hold` lets a loop keep tools out of the first request and offer them when a tool search finds them.
@@ -83,7 +84,7 @@ Save a checkpoint in `Extension::before_model`. Use `after_step` to record calls
 
 ## Sub-agents and media
 
-A conversation can supply a child-run factory through `agents::Raise`. The parent can start a child, send it a message, wait for it, or stop it. `DriveState` stores each child's progress.
+A conversation can supply a child-run factory through `agents::Raise`. The parent can start a child, send it a message, wait for it, or stop it. `DriveState` stores each child's progress and unread `Child.inbox` queue. Embedders running cross-turn async subagents outside the current process can supply a `SubagentBackend` via `ToolsBuilder::with_subagents` to offer `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents` while keeping `guffbolt` standalone.
 
 The `input` module represents text, image, audio, video, and document parts. A `MediaReader` can turn a part into text the model can read. A provider's `Model::accepts_images` tells the loop whether to pass images from tool results directly.
 

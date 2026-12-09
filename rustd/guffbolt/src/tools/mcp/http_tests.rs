@@ -14,6 +14,13 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
+use reqwest::header::HeaderName;
+use rmcp::RoleClient;
+use rmcp::model::{
+    ClientRequest, InitializeResult, JsonRpcMessage, ServerCapabilities, ServerResult,
+};
+use rmcp::service::{RxJsonRpcMessage, TxJsonRpcMessage};
+use rmcp::transport::Transport;
 
 use super::{McpError, Server};
 use crate::tools::code;
@@ -106,6 +113,72 @@ async fn refusal(url: &str, outbound: &dyn Outbound) -> Option<String> {
         .await
         .err()
         .map(|failure| failure.to_string())
+}
+
+/// An in-process peer that answers the SDK's initialization request.
+#[derive(Default)]
+struct InitializingPeer(Option<RxJsonRpcMessage<RoleClient>>);
+
+impl Transport<RoleClient> for InitializingPeer {
+    type Error = std::convert::Infallible;
+
+    fn send(
+        &mut self,
+        item: TxJsonRpcMessage<RoleClient>,
+    ) -> impl Future<Output = Result<(), Self::Error>> + Send + 'static {
+        if let JsonRpcMessage::Request(request) = item {
+            assert!(matches!(
+                request.request,
+                ClientRequest::InitializeRequest(_)
+            ));
+            let reply = InitializeResult::new(ServerCapabilities::default());
+            self.0 = Some(JsonRpcMessage::response(
+                ServerResult::InitializeResult(reply),
+                request.id,
+            ));
+        }
+        std::future::ready(Ok(()))
+    }
+
+    async fn receive(&mut self) -> Option<RxJsonRpcMessage<RoleClient>> {
+        if let Some(reply) = self.0.take() {
+            return Some(reply);
+        }
+        std::future::pending().await
+    }
+
+    fn close(&mut self) -> impl Future<Output = Result<(), Self::Error>> {
+        std::future::ready(Ok(()))
+    }
+}
+
+#[tokio::test]
+async fn an_admitted_http_connection_initializes_with_the_configured_url_and_headers() {
+    let address = PUBLIC.parse().expect("an address");
+    let lookup = Arc::new(FixedLookup::default().answering("mcp.test", &[address]));
+    let outbound = AdmitAll {
+        lookup: Arc::<FixedLookup>::clone(&lookup),
+        headers: vec![("x-project".into(), "fixture".into())],
+    };
+    let url = "https://mcp.test/mcp";
+
+    let server = Server::http_on("docs", url, &outbound, |_client, config| {
+        assert_eq!(config.uri.as_ref(), url);
+        assert_eq!(config.custom_headers.len(), 1);
+        let header = config
+            .custom_headers
+            .get(&HeaderName::from_static("x-project"));
+        assert_eq!(
+            header.and_then(|value| value.to_str().ok()),
+            Some("fixture")
+        );
+        InitializingPeer::default()
+    })
+    .await
+    .expect("admission and the SDK handshake succeed");
+
+    assert_eq!(server.name(), "docs");
+    assert_eq!(lookup.asked(), ["mcp.test"]);
 }
 
 #[tokio::test]

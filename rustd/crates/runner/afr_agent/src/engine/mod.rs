@@ -11,7 +11,7 @@ pub use meter::Meter;
 mod recovery;
 mod root_recovery;
 pub(crate) use af_wire::run::FoldRef;
-pub(crate) use root_recovery::RootRecovery;
+pub(crate) use root_recovery::{RootRecovery, StoppedDaemon};
 mod turn_recovery;
 pub use turn_recovery::{TurnRecovery, TurnSnapshot};
 #[cfg(test)]
@@ -89,6 +89,12 @@ pub trait Inbox: Send + Sync + fmt::Debug {
     /// daemon here so no message admitted while the answer streamed is missed.
     async fn assign_final(&self, after_sequence: i64) -> Vec<Folded> {
         self.assign(after_sequence).await
+    }
+
+    /// Waits cancel-safely for a push wakeup signalling that new inbox input
+    /// arrived for this run. Implementations without push wakeups stay pending.
+    async fn wait_ready(&self) {
+        std::future::pending::<()>().await;
     }
 }
 

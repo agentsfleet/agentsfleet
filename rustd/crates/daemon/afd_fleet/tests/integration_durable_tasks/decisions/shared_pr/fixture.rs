@@ -173,6 +173,7 @@ async fn send_report(
         parked_until: None,
         durable_task: None,
         folded_through_sequence: None,
+        share_overlay: None,
     };
     plane
         .report_with(

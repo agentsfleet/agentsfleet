@@ -273,6 +273,9 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_TIMER_TYPE,
     LABEL_EXACT_TIMING,
     LABEL_ATTEMPTS_BUCKET,
+    LABEL_WORKSPACE_MODE,
+    LABEL_DEPTH,
+    LABEL_DIRECTION,
 ];
 
 /// Role of a database connection pool.
@@ -291,3 +294,9 @@ pub const LABEL_STATUS_CLASS: &str = "status_class";
 pub const LABEL_TIMER_TYPE: &str = "timer_type";
 /// Whether a timer opted out of deterministic jitter (`true` or `false`).
 pub const LABEL_EXACT_TIMING: &str = "exact_timing";
+/// Workspace isolation mode chosen for a spawned subagent (`inherit`, `share`, `branch`).
+pub const LABEL_WORKSPACE_MODE: &str = "workspace_mode";
+/// Bounded nesting depth of a spawned subagent (`1` or `2`).
+pub const LABEL_DEPTH: &str = "depth";
+/// Routing direction of an inter-lane subagent message (`parent_to_child`, `child_to_parent`, `peer`).
+pub const LABEL_DIRECTION: &str = "direction";

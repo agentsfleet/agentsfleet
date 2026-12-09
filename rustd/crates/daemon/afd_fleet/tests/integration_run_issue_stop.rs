@@ -272,6 +272,7 @@ async fn insert_run(
         run_version,
         held_until: held.held_until,
         durable_task_id: held.durable_task_id.as_ref(),
+        lane_id: held.thread_row_id(),
         active_conn_id: None,
     }
     .insert(connection)

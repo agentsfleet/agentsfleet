@@ -54,6 +54,10 @@ fn every_closed_set() -> Vec<(&'static str, Vec<&'static str>)> {
         set!(crate::metrics::label::library::Surface),
         set!(crate::metrics::label::library::Stage),
         set!(crate::metrics::label::library::ReadOutcome),
+        set!(crate::metrics::label::subagent::SubagentWorkspaceMode),
+        set!(crate::metrics::label::subagent::SubagentDepth),
+        set!(crate::metrics::label::subagent::SubagentInvokeOutcome),
+        set!(crate::metrics::label::subagent::SubagentMessageDirection),
     ]
 }
 

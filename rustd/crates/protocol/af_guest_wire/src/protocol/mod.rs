@@ -20,12 +20,17 @@ use serde_json::value::RawValue;
 use crate::{Ending, Stream};
 
 mod env;
+mod process;
 mod quiesce;
 mod transfer;
 
 pub use self::env::{
     CountParams, Counted, HostsParams, Leaf, LeafParams, RecoveryParams, RecoveryProof,
     RenewParams, RenewedWorkspace,
+};
+pub use self::process::{
+    METHOD_LIST_PROCESSES, METHOD_PROCESS_STATUS, ProcessInfo, ProcessListParams,
+    ProcessListResult, ProcessState, ProcessStatusParams, ProcessStatusResult,
 };
 pub use self::quiesce::{
     METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, QuiesceReleaseParams, QuiesceWalkParams,
@@ -113,6 +118,9 @@ pub struct SpawnParams<'a> {
     pub env: Cow<'a, BTreeMap<String, String>>,
     /// Whether it runs on a pseudo-terminal.
     pub pty: bool,
+    /// Whether it runs as a background daemon (isolated in a daemon-tagged sub-cgroup).
+    #[serde(default)]
+    pub daemon: bool,
     /// When the guest agent kills it.
     pub timeout_ms: Option<u64>,
 }

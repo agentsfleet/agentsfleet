@@ -26,8 +26,8 @@ use af_providers::observe::Observer;
 use af_providers::observe::labels::Provider;
 
 use crate::labels::{
-    FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait,
-    Tool, ToolOutcome, TurnOutcome,
+    BackgroundProcessExitKind, FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease,
+    SandboxStart, SandboxWait, Tool, ToolOutcome, TurnOutcome,
 };
 
 /// What every runner measurement is recorded through.
@@ -67,6 +67,8 @@ pub trait Recorder: Observer {
     /// The export lost `count` entries of `signal` before the collector took
     /// them.
     fn export_discarded(&self, signal: Signal, reason: DiscardReason, count: u64);
+    /// An auto-backgrounded process finished, was killed, or stopped on migration.
+    fn background_process(&self, daemon: bool, exit_kind: BackgroundProcessExitKind);
 }
 
 /// The recorder `run` installed, once per process.
@@ -281,4 +283,9 @@ mod tests {
 /// Records the memory path once, before any fallback request can fail or cancel.
 pub fn memory_source(source: crate::labels::MemorySource) {
     with(|recorder| recorder.memory_source(source));
+}
+
+/// Records one auto-backgrounded process termination by `daemon` and closed `exit_kind`.
+pub fn background_process(daemon: bool, exit_kind: BackgroundProcessExitKind) {
+    with(|recorder| recorder.background_process(daemon, exit_kind));
 }

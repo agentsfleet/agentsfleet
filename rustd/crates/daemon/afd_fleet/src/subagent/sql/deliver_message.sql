@@ -1,0 +1,55 @@
+-- Atomically locks target lane `$1` (`FOR NO KEY UPDATE`), inserts a
+-- `subagent_msg` into `exec.inbox`, cancels matching armed timers in
+-- `thread.timers` (`any` or `sender = $11`), and marks an idle target lane
+-- ready (`ready_at = LEAST(COALESCE(ready_at, now()), now())`).
+--
+-- $1 target_lane_id · $2 fleet_id · $3 workspace_id · $4 message_id ·
+-- $5 kind ('subagent_msg') · $6 actor · $7 turn_status ('received') ·
+-- $8 request_json · $9 cancelled_lane_status ('cancelled') ·
+-- $10 cancel_cond_any ('any') · $11 cancel_cond_sender ('sender') ·
+-- $12 sender_lane_id · $13 idle_lane_status ('idle')
+WITH locked_target AS (
+    SELECT l.id, l.fleet_id, l.workspace_id, l.status, l.active_attempt_id
+      FROM exec.lanes l
+     WHERE l.id = $1::uuid
+       AND l.fleet_id = $2::uuid
+       AND l.workspace_id = $3::uuid
+       FOR NO KEY UPDATE
+), live_target AS (
+    SELECT * FROM locked_target WHERE status <> $9::text
+), inserted_msg AS (
+    INSERT INTO exec.inbox
+        (id, lane_id, fleet_id, workspace_id, kind, actor, status,
+         request_json, created_at, updated_at)
+    SELECT $4::uuid, lt.id, lt.fleet_id, lt.workspace_id, $5::text, $6::text,
+           $7::text, $8::jsonb, now(), now()
+      FROM live_target lt
+    RETURNING id
+), cancelled_timers AS (
+    UPDATE thread.timers t
+       SET cancelled_at = now(),
+           updated_at = now()
+      FROM live_target lt
+     WHERE t.thread_id = lt.id
+       AND t.cancelled_at IS NULL
+       AND t.fired_at IS NULL
+       AND (
+           t.cancel_condition = $10::text
+           OR (t.cancel_condition = $11::text AND t.cancel_sender_id = $12::uuid)
+       )
+    RETURNING t.id
+), woke_lane AS (
+    UPDATE exec.lanes l
+       SET ready_at = LEAST(COALESCE(l.ready_at, now()), now()),
+           status = $13::text,
+           updated_at = now()
+      FROM live_target lt
+     WHERE l.id = lt.id
+       AND lt.active_attempt_id IS NULL
+       AND EXISTS (SELECT 1 FROM inserted_msg)
+    RETURNING l.id
+)
+SELECT EXISTS (SELECT 1 FROM locked_target) AS found,
+       EXISTS (SELECT 1 FROM inserted_msg) AS delivered,
+       EXISTS (SELECT 1 FROM woke_lane) AS woke,
+       (SELECT count(*)::bigint FROM cancelled_timers) AS cancelled_timers

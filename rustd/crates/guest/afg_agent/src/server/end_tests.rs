@@ -58,6 +58,7 @@ async fn a_connection_that_ends_thaws_its_leaf_before_it_stops_a_process() {
         cwd: None,
         env: Cow::Owned(BTreeMap::from([("LEAF".to_owned(), at)])),
         pty: false,
+        daemon: false,
         timeout_ms: None,
     };
 

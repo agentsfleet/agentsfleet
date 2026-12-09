@@ -10,7 +10,8 @@
 use std::borrow::Cow;
 
 use af_wire::activity::{
-    ActivityFrame, FleetResponseChunk, ToolCallCompleted, ToolCallProgress, ToolCallStarted,
+    ActivityFrame, FleetResponseChunk, ProcessExited, ProcessStarted, ToolCallCompleted,
+    ToolCallProgress, ToolCallStarted,
 };
 use serde_json::Value;
 
@@ -18,7 +19,7 @@ use super::Target;
 use super::published::Published;
 
 /// How many variants [`ActivityFrame`] has: one per slot `slot` hands out.
-pub const ACTIVITY_VARIANTS: usize = 8;
+pub const ACTIVITY_VARIANTS: usize = 10;
 
 /// The tool every sample frame names.
 const TOOL: Cow<'static, str> = Cow::Borrowed("shell");
@@ -65,6 +66,8 @@ const fn slot(frame: &ActivityFrame<'_>) -> usize {
         ActivityFrame::DurableTaskDecisionStarted(_) => 5,
         ActivityFrame::DurableTaskDecisionCompleted(_) => 6,
         ActivityFrame::DurableTaskTransferProgress(_) => 7,
+        ActivityFrame::ProcessStarted(_) => 8,
+        ActivityFrame::ProcessExited(_) => 9,
     }
 }
 
@@ -120,6 +123,26 @@ fn one_of_each() -> [ActivityFrame<'static>; ACTIVITY_VARIANTS] {
         ActivityFrame::ContextProgress(af_wire::context::ContextProgress {
             generation: 1,
             state: af_wire::context::ContextState::Summarizing,
+        }),
+        ActivityFrame::ProcessStarted(ProcessStarted {
+            process_id: Cow::Borrowed("1"),
+            parent_lane_id: Cow::Borrowed("019a42b0-0000-7000-8000-000000000123"),
+            command: Cow::Borrowed("cargo test"),
+            daemon: false,
+            role: Cow::Borrowed("root"),
+            workspace_mode: Cow::Borrowed("root"),
+            status: Cow::Borrowed("running"),
+        }),
+        ActivityFrame::ProcessExited(ProcessExited {
+            process_id: Cow::Borrowed("1"),
+            parent_lane_id: Cow::Borrowed("019a42b0-0000-7000-8000-000000000123"),
+            exit_code: Some(0),
+            exit_kind: Cow::Borrowed("exited"),
+            elapsed_ms: 420,
+            daemon: false,
+            role: Cow::Borrowed("root"),
+            workspace_mode: Cow::Borrowed("root"),
+            status: Cow::Borrowed("exited"),
         }),
     ]
 }

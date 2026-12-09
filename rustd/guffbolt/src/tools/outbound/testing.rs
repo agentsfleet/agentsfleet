@@ -94,3 +94,22 @@ impl Counted {
         self.connections.load(Ordering::SeqCst)
     }
 }
+
+#[tokio::test]
+async fn the_connection_counter_records_a_socket_before_closing_it() {
+    use tokio::io::AsyncReadExt as _;
+
+    let counted = Counted::listen().await;
+    let mut stream = tokio::net::TcpStream::connect(counted.address)
+        .await
+        .expect("connect to the test listener");
+    let mut byte = [0];
+
+    let result = stream
+        .read(&mut byte)
+        .await
+        .expect("read from the test listener");
+
+    assert_eq!(result, 0);
+    assert_eq!(counted.connections(), 1);
+}

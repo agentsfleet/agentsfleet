@@ -9,16 +9,12 @@
 use af_wire::turn::TurnKind;
 use afr_tools::catalog::{TASK_INPUT, TASK_START};
 use guffbolt::Message;
-use guffbolt::agents::{SPAWN_AGENT, WAIT_AGENT};
 use serde_json::json;
 use tokio_util::sync::CancellationToken;
 
 use super::{ANSWERED, ASKED, CURRENT, first_request, with_history};
-use crate::fixture::{Canned, Script, call, payload, say, unbounded};
+use crate::fixture::{Canned, Script, payload, say, unbounded};
 use crate::harness::tests::{drive, engine};
-
-/// The task the root hands a child, which opens the child's conversation.
-const DELEGATED: &str = "read the build log";
 
 #[tokio::test]
 async fn an_earlier_webhook_turn_renders_the_same_bytes_next_run() {
@@ -110,39 +106,29 @@ async fn test_cache_tokens_recorded_on_the_chat_span() {
     assert_eq!(chat.field(ATTR_USAGE_CACHE_CREATION_TOKENS), Some("6"));
 }
 
-/// Every request of a run files the provider's prompt cache under the
-/// run's fleet, a spawned child's as well as the root's, so a follow-up and
-/// every child of the fleet read the one cache.
+/// Every request of a fleet run and its cross-turn subagents files the
+/// provider's prompt cache under the same fleet identifier.
 #[tokio::test]
 async fn test_every_request_keys_the_cache_by_the_fleet() {
-    let script = Script::new([
-        vec![call(
-            "p1",
-            SPAWN_AGENT,
-            json!({"message": DELEGATED, "fork_turns": "none"}),
-        )],
-        vec![call("p2", WAIT_AGENT, json!({"target": 1}))],
-        vec![say("done")],
-    ])
-    .with_child(DELEGATED, [vec![say("read")]]);
+    let script = Script::new([vec![say("done")]]);
     let engine = engine(Vec::new(), &script);
-    let run = payload(&[SPAWN_AGENT, WAIT_AGENT], unbounded());
+    let mut run = payload(&[], unbounded());
+    run.subagent = Some(af_wire::subagent_verb::SubagentContext {
+        lane_id: "019f0000-0000-7000-8000-000000000010".into(),
+        parent_lane_id: "019f0000-0000-7000-8000-000000000001".into(),
+        role: "Researcher".into(),
+        type_name: "research".into(),
+        workspace_mode: af_wire::subagent_verb::WorkspaceMode::Inherit,
+        system_prompt: "Read the build log.".into(),
+        parent_checkpoint_id: None,
+        share_branch: None,
+    });
 
     drive(&engine, &run, &CancellationToken::new()).await;
 
     let sent = script.sent();
-    let kickoff = format!("{}\n{DELEGATED}", guffbolt::HARNESS_TAG);
-    let child = sent.iter().filter(
-        |request| matches!(request.messages.first(), Some(Message::User(text)) if text == &kickoff),
-    );
-    assert_eq!(
-        (sent.len(), child.count()),
-        (4, 1),
-        "three root turns and the child's one"
-    );
-    for request in &sent {
-        assert_eq!(request.cache_key, run.event.fleet_id, "{request:?}");
-    }
+    assert_eq!(sent.len(), 1);
+    assert_eq!(sent[0].cache_key, run.event.fleet_id);
 }
 
 /// A follow-up's first request repeats the previous run's, through that

@@ -78,6 +78,10 @@ export const wsFleetTurnsStreamPath = (
 ): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/turns/stream`;
 
+// Workspace-scoped per-fleet cross-turn async subagents list.
+export const wsFleetSubagentsPath = (wsId: string, fleetId: string): string =>
+  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/subagents`;
+
 // Workspace-scoped per-fleet durable-memory entries (read-only).
 export const wsFleetMemoriesPath = (wsId: string, fleetId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/memories`;

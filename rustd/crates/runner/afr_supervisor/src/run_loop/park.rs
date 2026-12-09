@@ -192,9 +192,13 @@ impl Run<'_> {
         };
         self.capture_final(sandbox.as_ref(), recovery.as_ref(), ending)
             .await;
-        // Durable tasks restore a fresh workspace under their native checkpoint
-        // and never overwrite the fleet chat's parked sandbox.
-        if durable || self.payload.durable_task.is_some() || !ending.parkable() {
+        // Durable tasks and subagents run in isolated sandboxes and never
+        // overwrite the fleet chat's parked sandbox.
+        if durable
+            || self.payload.durable_task.is_some()
+            || self.payload.subagent.is_some()
+            || !ending.parkable()
+        {
             return self.kill(sandbox).await;
         }
         let Some(&mode) = self.lessee.engine.capabilities().parks.first() else {
@@ -308,16 +312,11 @@ fn pids_limit_hit(run_id: &str, refused: u64, pids_max: u32) {
 
 /// Waits up to `within` for a resumed sandbox's guest agent to answer.
 async fn answered(sandbox: &dyn Sandbox, within: Duration) -> af_guest_wire::Result<()> {
-    let answer = sandbox.agent().list_dir(WORKSPACE_TOP);
-    tokio::time::timeout(within, answer)
+    let silent = || std::io::Error::new(std::io::ErrorKind::TimedOut, DETAIL_SILENT).into();
+    tokio::time::timeout(within, sandbox.agent().list_dir(WORKSPACE_TOP))
         .await
         .unwrap_or_else(|_late| Err(silent()))
         .map(drop)
-}
-
-/// The failure a resumed guest agent that never answered is logged as.
-fn silent() -> af_guest_wire::Error {
-    std::io::Error::new(std::io::ErrorKind::TimedOut, DETAIL_SILENT).into()
 }
 
 /// Records on the run's span whether its sandbox was a parked one.

@@ -81,3 +81,53 @@ fn only_a_trimmed_message_carries_the_marker() {
         "{trimmed}"
     );
 }
+
+#[test]
+fn subagent_tail_frames_lead_with_kind() {
+    let frames = [
+        (
+            "subagent_spawned",
+            TailFrame::SubagentSpawned {
+                turn_id: Cow::Borrowed("e"),
+                parent_lane_id: Cow::Borrowed("p"),
+                child_lane_id: Cow::Borrowed("c"),
+                role: Cow::Borrowed("Refactor A"),
+                workspace_mode: Cow::Borrowed("share"),
+                status: Cow::Borrowed("idle"),
+                counters: None,
+            },
+        ),
+        (
+            "subagent_messaged",
+            TailFrame::SubagentMessaged {
+                turn_id: Cow::Borrowed("e"),
+                parent_lane_id: Cow::Borrowed("p"),
+                child_lane_id: Cow::Borrowed("c"),
+                role: Cow::Borrowed("Refactor A"),
+                workspace_mode: Cow::Borrowed("share"),
+                direction: Cow::Borrowed("parent_to_child"),
+                status: Cow::Borrowed("woken"),
+                counters: None,
+            },
+        ),
+        (
+            "subagent_settled",
+            TailFrame::SubagentSettled {
+                turn_id: Cow::Borrowed("e"),
+                parent_lane_id: Cow::Borrowed("p"),
+                child_lane_id: Cow::Borrowed("c"),
+                role: Cow::Borrowed("Refactor A"),
+                workspace_mode: Cow::Borrowed("share"),
+                status: Cow::Borrowed("completed"),
+                counters: None,
+            },
+        ),
+    ];
+    for (kind, frame) in frames {
+        let text = serde_json::to_string(&frame).expect("frame serializes");
+        assert!(
+            text.starts_with(&format!("{{\"kind\":\"{kind}\"")),
+            "{text}"
+        );
+    }
+}

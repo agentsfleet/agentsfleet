@@ -32,7 +32,7 @@ export const COMMAND_PARITY: ReadonlyArray<ParityRow> = [
   { argv: ["fleet", "archive", FLEET_ID], calls: [`GET ${FLEET}`] },
   { argv: ["fleet", "delete", FLEET_ID], calls: [`GET ${FLEET}`] },
   { argv: ["fleet", "steer", FLEET_ID, "check the release"], calls: [`POST ${FLEET}/messages`] },
-  { argv: ["fleet", "logs", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/turns`] },
+  { argv: ["fleet", "logs", "--fleet", FLEET_ID], calls: [`GET ${FLEET}/subagents`, `GET ${FLEET}/turns`] },
   { argv: ["fleet", "turns", FLEET_ID], calls: [`GET ${FLEET}/turns`] },
   { argv: ["fleet", "triggers", "list", FLEET_ID], calls: [`GET ${FLEET}/triggers`] },
   { argv: ["fleet", "triggers", "delete", FLEET_ID, TRIGGER_ID], calls: [`DELETE ${FLEET}/triggers/${TRIGGER_ID}`] },

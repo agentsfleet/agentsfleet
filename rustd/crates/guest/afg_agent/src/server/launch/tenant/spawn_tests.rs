@@ -17,7 +17,7 @@ use std::sync::Arc;
 use tokio::sync::mpsc;
 
 use super::freeze_tests::Leaf;
-use super::{Inherit, Placement, SIGKILL};
+use super::{Inherit, Placement, SIGKILL, prepare_process};
 use crate::server::files::Workspace;
 use crate::server::launch::{Plan, launch};
 use af_guest_wire::Ending;
@@ -67,6 +67,7 @@ fn marking(root: &Path, terminal: bool) -> (Plan, Workspace) {
         cwd: None,
         env: Cow::Owned(BTreeMap::new()),
         pty: terminal,
+        daemon: false,
         timeout_ms: None,
     };
     (Plan::new(params, &workspace).unwrap(), workspace)
@@ -85,7 +86,8 @@ fn a_process_writes_itself_into_the_leaf_before_it_runs() {
         .unwrap()
         .block_on(async {
             let (_input, queued) = mpsc::channel(1);
-            let spawned = launch(&plan, &placement, queued).unwrap();
+            let proc_placement = prepare_process(&placement, 1, false).unwrap();
+            let spawned = launch(&plan, &proc_placement, queued).unwrap();
             spawned.exit.await
         });
 
@@ -113,7 +115,9 @@ fn test_failed_tenant_move_refuses_the_spawn() {
 
         let refused = runtime.block_on(async {
             let (_input, queued) = mpsc::channel(1);
-            launch(&plan, &placement, queued).map(drop)
+            prepare_process(&placement, 1, false)
+                .and_then(|proc_placement| launch(&plan, &proc_placement, queued))
+                .map(drop)
         });
 
         assert!(refused.is_err(), "{placement:?} on terminal={terminal}");

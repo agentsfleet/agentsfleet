@@ -75,6 +75,9 @@ fn assert_every_named_code_is_registered() {
         error_code::API_BACKPRESSURE,
         error_code::TOOL_CALL_NOT_FOUND,
         error_code::SCHEDULE_CAP_REACHED,
+        error_code::SUBAGENT_CAP_REACHED,
+        error_code::SUBAGENT_ROLE_EXISTS,
+        error_code::SUBAGENT_PRIVILEGE_DENIED,
     ] {
         assert!(
             REGISTRY.contains(&named),

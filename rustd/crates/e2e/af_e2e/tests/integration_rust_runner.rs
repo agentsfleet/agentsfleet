@@ -37,7 +37,7 @@ const REMEMBERED_CONTENT: &str =
 const REMEMBERED_KEY: &str = "rust-runner-roundtrip";
 
 /// The tool the scripted run calls.
-const TOOL: &str = "shell";
+const TOOL: &str = "run_command";
 
 /// What the scripted run says, streamed as its answer.
 const ANSWER: &str = "the scripted scene is done";

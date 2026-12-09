@@ -184,13 +184,13 @@ impl RunService {
         // provider resolves against it and the gates bill it. The payer gate
         // runs inside `money_gates_with`, over this same found tenant.
         let tenant = acquired.opened.tenant_id.clone();
+        let model_ref = acquired
+            .model_override
+            .as_deref()
+            .unwrap_or(&installed.model_ref);
         let resolved = self
             .providers
-            .resolve_observed(
-                &tenant,
-                &installed.model_ref,
-                acquired.opened.platform_key.as_ref(),
-            )
+            .resolve_observed(&tenant, model_ref, acquired.opened.platform_key.as_ref())
             .await?;
         let gated = self.gated(&acquired, attempt_id, tenant, &resolved, now);
         let billed = match gated.await?.started() {

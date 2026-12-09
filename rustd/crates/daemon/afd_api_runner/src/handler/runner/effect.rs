@@ -37,6 +37,15 @@ pub(super) const SCHEDULE_RUN: &str = "schedule_run";
 /// The tool a trigger add's item names.
 pub(super) const TRIGGER_ADD: &str = "trigger_add";
 
+/// The tool a custom subagent role definition's item names.
+pub(super) const SUBAGENT_DEFINE: &str = "define_subagent";
+
+/// The tool a subagent invocation's item names.
+pub(super) const SUBAGENT_INVOKE: &str = "invoke_subagent";
+
+/// The tool a cross-lane subagent message's item names.
+pub(super) const SUBAGENT_MESSAGE: &str = "send_message";
+
 /// The scoped event a claim or a record that failed is logged under.
 const EVENT_FAILED: &str = "runner_effect_failed";
 
@@ -68,7 +77,7 @@ pub(super) async fn claimed<D: RunnerPlane>(
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
     Ok(match claim {
-        Claim::Fresh(claimed) => Ok(claimed),
+        Claim::Fresh(claimed) => Ok(*claimed),
         Claim::Done(stored) => Err((
             status,
             [(header::CONTENT_TYPE, HeaderValue::from_static(JSON))],

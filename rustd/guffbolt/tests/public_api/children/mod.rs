@@ -14,6 +14,7 @@ use crate::family::{Family, ROOT, agent, answered, said, user};
 use crate::script::{Play, Script, call, results};
 
 mod answers;
+mod census;
 mod endings;
 mod fork;
 mod interrupts;

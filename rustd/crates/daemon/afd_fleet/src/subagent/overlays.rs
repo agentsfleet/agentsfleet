@@ -1,0 +1,178 @@
+//! `share`-mode overlay loading and report-to-rollup translation helpers.
+
+use std::borrow::Cow;
+
+use af_core::id::Uuid7;
+use af_wire::subagent_verb::ShareOverlay;
+use af_wire::turn::TurnKind;
+use afd_billing::Nanos;
+use sqlx::{Connection as _, PgConnection};
+
+use crate::error::{Result, query};
+use crate::run::commit::TerminalReport;
+use crate::run::sql as run_sql;
+use crate::run::store::Runs;
+
+use super::rollup::{RollupOutcome, SettleNotice};
+use super::{CancelTarget, LaneLineage, MAX_SHARE_OVERLAYS, sql};
+
+const CONTEXT_OVERLAYS: &str = "load subagent share overlays";
+
+#[derive(Debug, sqlx::FromRow)]
+struct ActiveAttemptRow {
+    run_id: Uuid7,
+    runner_id: Uuid7,
+}
+
+impl Runs {
+    /// Loads pending settled `share` child overlays embedded in `exec.inbox` for
+    /// a waking parent lane.
+    ///
+    /// # Errors
+    /// Reports datastore failures.
+    pub(crate) async fn load_share_overlays(
+        &self,
+        lane_id: &Uuid7,
+    ) -> Result<Vec<ShareOverlay<'static>>> {
+        let mut connection = self.pool().acquire().await?;
+        let raw_list: Vec<String> = sqlx::query_scalar(sql::LOAD_SHARE_OVERLAYS)
+            .bind(lane_id)
+            .bind(TurnKind::SubagentMsg.as_str())
+            .bind(MAX_SHARE_OVERLAYS)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_OVERLAYS))?;
+        let mut overlays = Vec::with_capacity(raw_list.len());
+        for raw in &raw_list {
+            if let Ok(parsed) = serde_json::from_str::<ShareOverlay<'_>>(raw) {
+                overlays.push(into_owned_overlay(parsed));
+            }
+        }
+        Ok(overlays)
+    }
+
+    /// Builds and applies the parent wakeup + durable-task rollup for a settling
+    /// subagent report inside the report's open transaction, or cancels active
+    /// descendant subagents when a root durable task exhausts its budget.
+    pub(crate) async fn rollup_reported_subagent(
+        &self,
+        connection: &mut PgConnection,
+        report: &TerminalReport<'_>,
+        model_nanos: Nanos,
+        root_exhausted: bool,
+    ) -> Result<Option<RollupOutcome>> {
+        if !report.run.is_subagent() {
+            if !root_exhausted {
+                return Ok(None);
+            }
+            let cancel_targets = self
+                .cancel_tree_in_tx(connection, &report.run.lane_id)
+                .await?;
+            return Ok((!cancel_targets.is_empty()).then_some(RollupOutcome {
+                wake_parent: None,
+                cancel_targets,
+                cancelled_parent_timers: 0,
+                settle_tail: None,
+            }));
+        }
+        let status = if report.outcome.verdict.waiting() {
+            "waiting"
+        } else if report.outcome.verdict.succeeded() {
+            af_core::lane::status::COMPLETED
+        } else {
+            af_core::lane::status::FAILED
+        };
+        let message = if report.outcome.verdict.failed() {
+            report
+                .outcome
+                .verdict
+                .detail()
+                .filter(|detail| !detail.is_empty())
+                .unwrap_or(report.outcome.response_text)
+        } else {
+            report.outcome.response_text
+        };
+        let outcome = self
+            .rollup_subagent_settle(
+                connection,
+                SettleNotice {
+                    child_lane_id: &report.run.lane_id,
+                    status,
+                    message,
+                    share_overlay: report
+                        .outcome
+                        .verdict
+                        .succeeded()
+                        .then_some(report.share_overlay)
+                        .flatten(),
+                    model_nanos,
+                    now: report.now,
+                },
+            )
+            .await?;
+        Ok(Some(outcome))
+    }
+
+    /// Cancels every lane in the tree containing `lane_id` inside an open
+    /// transaction and returns active attempts needing `Down::Cancel`.
+    pub(crate) async fn cancel_tree_in_tx(
+        &self,
+        connection: &mut PgConnection,
+        lane_id: &Uuid7,
+    ) -> Result<Vec<CancelTarget>> {
+        let Some(lineage) = sqlx::query_as::<_, LaneLineage>(sql::LOAD_LANE_LINEAGE)
+            .bind(lane_id)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_OVERLAYS))?
+        else {
+            return Ok(Vec::new());
+        };
+        let active: Vec<ActiveAttemptRow> = sqlx::query_as(sql::KILL_ROOT_AND_DESCENDANTS)
+            .bind(&lineage.root_lane_id)
+            .bind(af_core::lane::status::CANCELLED)
+            .bind(run_sql::RUN_STATUS_ACTIVE)
+            .bind(af_core::turn::status::CANCELLED)
+            .fetch_all(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_OVERLAYS))?;
+        Ok(active
+            .into_iter()
+            .map(|row| CancelTarget {
+                runner_id: row.runner_id,
+                run_id: row.run_id,
+            })
+            .collect())
+    }
+
+    /// Cancels every lane in the tree containing `lane_id` after budget or
+    /// wallet exhaustion and publishes `Down::Cancel` to all active runners.
+    pub(crate) async fn cancel_lane_tree_for_budget(&self, lane_id: &Uuid7) {
+        let Ok(mut connection) = self.pool().acquire().await else {
+            return;
+        };
+        let Ok(mut tx) = connection.begin().await else {
+            return;
+        };
+        let Ok(targets) = self.cancel_tree_in_tx(&mut tx, lane_id).await else {
+            return;
+        };
+        if tx.commit().await.is_ok() && !targets.is_empty() {
+            super::kill::publish_cancels(self, &targets).await;
+        }
+    }
+}
+
+fn into_owned_overlay(overlay: ShareOverlay<'_>) -> ShareOverlay<'static> {
+    ShareOverlay {
+        child_lane_id: Cow::Owned(overlay.child_lane_id.into_owned()),
+        role: Cow::Owned(overlay.role.into_owned()),
+        branch: Cow::Owned(overlay.branch.into_owned()),
+        checkpoint_id: overlay
+            .checkpoint_id
+            .map(|value| Cow::Owned(value.into_owned())),
+        diff_patch: overlay
+            .diff_patch
+            .map(|value| Cow::Owned(value.into_owned())),
+    }
+}

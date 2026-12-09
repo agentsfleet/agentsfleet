@@ -1,16 +1,18 @@
 //! What the supervisor asks of a sandbox, as the trait the agent loop calls.
 
-use std::collections::BTreeMap;
 use std::fmt;
 use std::io;
-use std::time::Duration;
 
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncWrite};
 
+mod spawn;
+
+pub use self::spawn::Spawn;
+
 use crate::events::Events;
 use af_guest_wire::error::{Result, file_calls_unsupported, no_inner_environment, no_tenant_leaf};
-use af_guest_wire::protocol::QuiesceWalked;
+use af_guest_wire::protocol::{ProcessListResult, ProcessStatusResult, QuiesceWalked};
 use af_guest_wire::{
     AgentStream, Ending, FileContent, Found, Imported, Listing, Search, Sizes, Stream,
 };
@@ -57,106 +59,6 @@ pub enum ProcessEvent {
         /// what was read is not all it said.
         output_abandoned: bool,
     },
-}
-
-/// A process to start: its program and arguments, and how to run it.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct Spawn {
-    argv: Vec<String>,
-    cwd: Option<String>,
-    env: BTreeMap<String, String>,
-    terminal: bool,
-    timeout: Option<Duration>,
-}
-
-impl Spawn {
-    /// Starts a request for `program`, with no arguments yet.
-    #[must_use]
-    pub fn program(program: impl Into<String>) -> Self {
-        Self {
-            argv: vec![program.into()],
-            cwd: None,
-            env: BTreeMap::new(),
-            terminal: false,
-            timeout: None,
-        }
-    }
-
-    /// Appends one argument.
-    #[must_use]
-    pub fn arg(mut self, arg: impl Into<String>) -> Self {
-        self.argv.push(arg.into());
-        self
-    }
-
-    /// Appends every argument in order.
-    #[must_use]
-    pub fn args<I, S>(mut self, args: I) -> Self
-    where
-        I: IntoIterator<Item = S>,
-        S: Into<String>,
-    {
-        self.argv.extend(args.into_iter().map(Into::into));
-        self
-    }
-
-    /// Runs it in `cwd` rather than the workspace root.
-    #[must_use]
-    pub fn cwd(mut self, cwd: impl Into<String>) -> Self {
-        self.cwd = Some(cwd.into());
-        self
-    }
-
-    /// Sets one environment variable; the sandbox starts from an empty one.
-    #[must_use]
-    pub fn env(mut self, key: impl Into<String>, value: impl Into<String>) -> Self {
-        self.env.insert(key.into(), value.into());
-        self
-    }
-
-    /// Runs it on a pseudo-terminal rather than pipes.
-    #[must_use]
-    pub const fn terminal(mut self) -> Self {
-        self.terminal = true;
-        self
-    }
-
-    /// Kills its group once `timeout` elapses.
-    #[must_use]
-    pub const fn timeout(mut self, timeout: Duration) -> Self {
-        self.timeout = Some(timeout);
-        self
-    }
-
-    /// The program followed by its arguments; never empty.
-    #[must_use]
-    pub fn argv(&self) -> &[String] {
-        &self.argv
-    }
-
-    /// The working directory, when one was set.
-    #[must_use]
-    pub fn working_directory(&self) -> Option<&str> {
-        self.cwd.as_deref()
-    }
-
-    /// The environment it starts with.
-    #[must_use]
-    pub const fn environment(&self) -> &BTreeMap<String, String> {
-        &self.env
-    }
-
-    /// Whether it runs on a pseudo-terminal.
-    #[must_use]
-    pub const fn on_terminal(&self) -> bool {
-        self.terminal
-    }
-
-    /// When the guest agent kills it, if ever.
-    #[must_use]
-    pub const fn time_limit(&self) -> Option<Duration> {
-        self.timeout
-    }
 }
 
 /// A started process: its identifier and the events it says.
@@ -257,6 +159,16 @@ pub trait GuestAgent: Send + Sync + fmt::Debug {
 
     /// Ends a process and every descendant in its group.
     async fn kill(&self, process: ProcessId) -> Result<()>;
+
+    /// Lists running and recently exited processes tracked by the guest agent.
+    async fn list_processes(&self) -> Result<ProcessListResult> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Returns status metadata for one guest process.
+    async fn process_status(&self, _process: ProcessId) -> Result<ProcessStatusResult> {
+        Err(file_calls_unsupported())
+    }
 
     /// Replaces the sandbox's read-only hosts map as a whole.
     async fn hosts(&self, _file: &str) -> Result<()> {

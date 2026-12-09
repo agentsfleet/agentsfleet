@@ -1,9 +1,11 @@
-SELECT l.fleet_id, l.workspace_id,
+SELECT l.lane_id, s.lane_type, s.parent_lane_id,
+       l.fleet_id, l.workspace_id,
        l.tenant_id, l.turn_id, e.actor, l.posture, l.provider,
        l.model, l.fencing_token, l.created_at, l.turn_created_at,
        l.durable_task_id IS NOT NULL AS durable_task,
        (SELECT c.number FROM model.revision c WHERE c.id = 1) AS catalogue_version
 FROM exec.attempts l
+JOIN exec.lanes s ON s.id = l.lane_id
 JOIN LATERAL (
     SELECT actor FROM (
         SELECT actor FROM exec.inbox WHERE id = l.turn_id AND fleet_id = l.fleet_id

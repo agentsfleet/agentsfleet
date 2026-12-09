@@ -17,6 +17,7 @@ use crate::metrics::label::http as http_labels;
 use crate::metrics::label::library as library_labels;
 use crate::metrics::label::outbound as outbound_labels;
 use crate::metrics::label::scheduler as scheduler_labels;
+use crate::metrics::label::subagent as subagent_labels;
 use crate::metrics::registry::{Policy, Registry};
 
 /// Where a sent message went, and the folds a live run was assigned and settled.
@@ -216,12 +217,22 @@ fn http_products() -> [(&'static str, usize); 2] {
     ]
 }
 
-fn fleet_products() -> [(&'static str, usize); 10] {
+fn fleet_products() -> [(&'static str, usize); 12] {
     [
         (
             fleet::CONNECTION_REAPS_TOTAL.wire_name(),
             fleet_labels::ConnectionReapOutcome::ALL.len()
                 * fleet_labels::AttemptsBucket::ALL.len(),
+        ),
+        (
+            fleet::SUBAGENTS_INVOKED_TOTAL.wire_name(),
+            subagent_labels::SubagentWorkspaceMode::ALL.len()
+                * subagent_labels::SubagentDepth::ALL.len()
+                * subagent_labels::SubagentInvokeOutcome::ALL.len(),
+        ),
+        (
+            fleet::SUBAGENT_MESSAGES_TOTAL.wire_name(),
+            subagent_labels::SubagentMessageDirection::ALL.len(),
         ),
         (
             fleet::RUNNER_CORDON_CHANGES_TOTAL.wire_name(),

@@ -29,8 +29,11 @@ fn id(text: &str) -> Uuid7 {
 fn standing() -> Standing {
     Standing {
         run_id: id(RUN),
+        lane_id: id(SENDER),
         fleet_id: id(SENDER),
         workspace_id: id(RUN),
+        tenant_id: id(RUN),
+        model: "claude-opus-5-5".to_owned(),
         turn_id: id(EVENT),
         actor: "fixture:operator".to_owned(),
     }

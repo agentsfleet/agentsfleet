@@ -56,6 +56,11 @@ export const FRAME_KIND = {
   TURN_COMPLETE: "turn_complete",
   GATE_OPENED: "gate_opened",
   GATE_RESOLVED: "gate_resolved",
+  SUBAGENT_SPAWNED: "subagent_spawned",
+  SUBAGENT_MESSAGED: "subagent_messaged",
+  SUBAGENT_SETTLED: "subagent_settled",
+  PROCESS_STARTED: "process_started",
+  PROCESS_EXITED: "process_exited",
   HELLO: "hello",
   CATCHING_UP: "catching_up",
   // The last frame of a stream whose caller lost access to what it streams.
@@ -114,3 +119,83 @@ export function fleetTurnDetailUrl(workspaceId: string, fleetId: string, turnId:
 export function fleetTurnItemUrl(workspaceId: string, fleetId: string, turnId: string, callId: string): string {
   return `${fleetTurnDetailUrl(workspaceId, fleetId, turnId)}/items/${encodeURIComponent(callId)}`;
 }
+
+// Same-origin URL for listing cross-turn async subagents of one fleet.
+export function fleetSubagentsUrl(workspaceId: string, fleetId: string): string {
+  return (
+    `/live/v1/workspaces/${encodeURIComponent(workspaceId)}` +
+    `/fleets/${encodeURIComponent(fleetId)}/subagents`
+  );
+}
+
+export type SubagentSummary = {
+  conversation_id: string;
+  parent_lane_id: string;
+  role: string;
+  type_name: string;
+  workspace_mode: string;
+  status: string;
+  model_override?: string | null;
+  created_at: string;
+  updated_at: string;
+};
+
+export type SubagentListResponse = {
+  subagents: SubagentSummary[];
+};
+
+export type SubagentLiveFrame<Counters> =
+  | ({
+      kind: typeof FRAME_KIND.SUBAGENT_SPAWNED;
+      turn_id: string;
+      parent_lane_id: string;
+      child_lane_id: string;
+      role: string;
+      workspace_mode: string;
+      status: string;
+    } & Counters)
+  | ({
+      kind: typeof FRAME_KIND.SUBAGENT_MESSAGED;
+      turn_id: string;
+      parent_lane_id: string;
+      child_lane_id: string;
+      role: string;
+      workspace_mode: string;
+      direction?: string;
+      status: string;
+    } & Counters)
+  | ({
+      kind: typeof FRAME_KIND.SUBAGENT_SETTLED;
+      turn_id: string;
+      parent_lane_id: string;
+      child_lane_id: string;
+      role: string;
+      workspace_mode: string;
+      status: string;
+    } & Counters);
+
+export type ProcessLiveFrame =
+  | {
+      kind: typeof FRAME_KIND.PROCESS_STARTED;
+      turn_id: string;
+      parent_lane_id: string;
+      process_id: string;
+      command?: string;
+      daemon?: boolean;
+      role?: string;
+      workspace_mode?: string;
+      status: string;
+    }
+  | {
+      kind: typeof FRAME_KIND.PROCESS_EXITED;
+      turn_id: string;
+      parent_lane_id: string;
+      process_id: string;
+      exit_code?: number;
+      exit_kind?: string;
+      elapsed_ms?: number;
+      daemon?: boolean;
+      role?: string;
+      workspace_mode?: string;
+      status: string;
+    };

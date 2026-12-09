@@ -13,9 +13,9 @@
 //!                 ▲
 //!  embedder ──► Context { call_ref, run_id, wake } lent per call
 //!
-//!   env:       shell, git, file_*, apply_patch, image, ls, find, grep
+//!   env:       git, file_*, apply_patch, image, ls, find, grep
 //!   browser:   browser_open, browser, screenshot
-//!   env and sessions: exec_command, write_stdin
+//!   env and sessions: run_command, manage_process
 //!   outbound:  http_request, web_fetch
 //!   memory:    memory_store, memory_recall, memory_list, memory_forget
 //!   scheduler: cron_add, cron_list, cron_update, cron_remove, cron_run,
@@ -65,6 +65,7 @@ pub mod process;
 pub mod propose;
 pub mod schedule;
 pub mod search;
+pub mod subagents;
 pub mod web;
 
 #[cfg(test)]
@@ -99,6 +100,7 @@ pub use self::process::sessions::Sessions;
 pub use self::refusal::Refusal;
 pub use self::schedule::{LocalScheduler, Scheduler};
 pub use self::schema::{NoArguments, Schema};
+pub use self::subagents::{SubagentBackend, SubagentWorkspaceMode};
 
 /// A generic tool as a loop holds it: lent a [`Context`] per call, and
 /// holding whatever it borrowed when it was built for as long as `'run`.
