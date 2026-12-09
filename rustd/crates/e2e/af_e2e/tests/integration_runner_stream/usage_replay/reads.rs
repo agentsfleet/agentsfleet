@@ -32,17 +32,21 @@ pub(super) async fn owner(scene: &Scenario) -> Uuid7 {
         .expect("authenticated runner owner")
 }
 
-pub(super) async fn changed_owner(scene: &Scenario, previous: &Uuid7) {
+pub(super) async fn reconnected(
+    proxy: &super::super::recovery::proxy::FaultProxy,
+    carrier: af_stream::Transport,
+    before_connections: usize,
+) {
     tokio::time::timeout(STREAM_ANSWER_TIMEOUT + STREAM_RECOVERY_BUDGET, async {
         loop {
-            if &owner(scene).await != previous {
+            if proxy.connections(carrier) > before_connections {
                 return;
             }
             tokio::task::yield_now().await;
         }
     })
     .await
-    .expect("recovery confirms a new native connection");
+    .expect("recovery establishes a new native transport connection");
 }
 
 async fn lines(scene: &Scenario, held: &[Held; 2]) -> Vec<Line> {

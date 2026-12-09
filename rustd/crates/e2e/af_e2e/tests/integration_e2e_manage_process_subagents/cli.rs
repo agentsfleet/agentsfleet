@@ -7,44 +7,13 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use af_core::env::{EnvSource as _, ProcessEnv};
 use serde_json::{Value, json};
 use tokio::process::Command;
 
 const CLI_TIMEOUT: Duration = Duration::from_secs(45);
 
-fn repo_root() -> PathBuf {
-    Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../..")
-        .canonicalize()
-        .expect("resolve repository root")
-}
-
-fn find_bun() -> PathBuf {
-    if let Some(home) = ProcessEnv.get("HOME") {
-        let candidate = PathBuf::from(home).join(".bun/bin/bun");
-        if candidate.is_file() {
-            return candidate;
-        }
-    }
-    PathBuf::from("bun")
-}
-
 pub(super) async fn ensure_built_cli() -> (PathBuf, PathBuf) {
-    let root = repo_root();
-    let bun = find_bun();
-    let cli_dir = root.join("cli");
-    let entrypoint = cli_dir.join("dist/bin/agentsfleet.js");
-    if !entrypoint.is_file() {
-        let status = Command::new(&bun)
-            .args(["run", "build"])
-            .current_dir(&cli_dir)
-            .status()
-            .await
-            .expect("build agentsfleet CLI");
-        assert!(status.success(), "CLI build failed with {status}");
-    }
-    (bun, entrypoint)
+    crate::e2e_cli::ensure_built_cli().await.clone()
 }
 
 pub(super) fn seed_cli_state(state_dir: &Path, workspace_id: &str) {

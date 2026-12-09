@@ -13,7 +13,7 @@ use std::{
     path::PathBuf,
     sync::{
         Arc,
-        atomic::{AtomicBool, AtomicUsize, Ordering},
+        atomic::{AtomicUsize, Ordering},
     },
 };
 use tokio::{sync::Mutex, task::JoinSet, time::Instant};
@@ -21,7 +21,7 @@ use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
 
 #[derive(Default)]
 struct Answers {
-    armed: AtomicBool,
+    armed: AtomicUsize,
     lost: AtomicUsize,
     resumed: CancellationToken,
 }
@@ -87,23 +87,23 @@ impl Relay {
         self.identity.root()
     }
 
-    pub(super) fn lose_next_renewal(&self) {
-        self.answers.armed.store(true, Ordering::SeqCst);
+    pub(super) fn lose_next_renewals(&self, count: usize) {
+        self.answers.armed.store(count, Ordering::SeqCst);
     }
 
     pub(super) fn resume(&self) {
         self.answers.resumed.cancel();
     }
 
-    pub(super) async fn lost(&self) {
+    pub(super) async fn lost(&self, expected: usize) {
         tokio::time::timeout(STREAM_ANSWER_TIMEOUT, async {
-            while self.answers.lost.load(Ordering::SeqCst) == 0 {
+            while self.answers.lost.load(Ordering::SeqCst) < expected {
                 tokio::task::yield_now().await;
             }
         })
         .await
-        .expect("the relay receives the committed renewal answer");
-        assert_eq!(self.answers.lost.load(Ordering::SeqCst), 1);
+        .expect("the relay receives the committed usage acknowledgements");
+        assert_eq!(self.answers.lost.load(Ordering::SeqCst), expected);
     }
 
     pub(super) async fn close(mut self) {
@@ -156,7 +156,7 @@ impl Peer {
     }
 
     async fn open(&self, request: Request<Outgoing>) -> Response<Incoming> {
-        if self.answers.lost.load(Ordering::SeqCst) != 0 {
+        if self.answers.lost.load(Ordering::SeqCst) >= 2 {
             self.answers.resumed.cancelled().await;
         }
         let mut slot = self.connection.lock().await;
@@ -198,12 +198,21 @@ impl Peer {
             let Some(frame) = next else { break };
             let message: Down<'_> = frame.decode()?;
             if matches!(message, Down::UsageAck { .. })
-                && self.answers.armed.swap(false, Ordering::SeqCst)
+                && self
+                    .answers
+                    .armed
+                    .fetch_update(Ordering::SeqCst, Ordering::SeqCst, |left| {
+                        left.checked_sub(1)
+                    })
+                    .is_ok()
             {
-                // Receiving this answer proves both real run transactions completed; transport acknowledgements stayed available for the large request.
-                self.answers.lost.fetch_add(1, Ordering::SeqCst);
-                self.info.stop.cancel();
-                return Ok(());
+                // Withhold both independent per-run UsageAck frames so both runs commit before disconnecting.
+                let lost = self.answers.lost.fetch_add(1, Ordering::SeqCst) + 1;
+                if lost >= 2 {
+                    self.info.stop.cancel();
+                    return Ok(());
+                }
+                continue;
             }
             af_stream::write(
                 &mut writer,

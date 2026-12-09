@@ -181,3 +181,45 @@ async fn a_connection_that_ends_with_a_leaf_that_will_not_thaw_leaves_it_held() 
     assert_eq!(left.level, Level::WARN);
     assert_eq!(left.field("error_code"), Some("UZ-INTERNAL-003"));
 }
+
+/// Only normal exits report an exit code in process status and listing;
+/// signaled, timed-out, OOM-killed and interrupted endings report `None`.
+#[tokio::test]
+async fn record_finished_reports_exit_code_only_for_normal_exits() {
+    let root = tempfile::tempdir().unwrap();
+    let (outbound, _answers) = mpsc::unbounded_channel();
+    let (output, _events) = mpsc::channel(1);
+    let mut session = Session::new(
+        Arc::new(Workspace::open(root.path()).unwrap()),
+        Arc::new(Inherit),
+        None,
+        None,
+        outbound,
+        output,
+        Sizes::DEFAULT,
+    );
+    let cases = [
+        (0_u64, af_guest_wire::Ending::Exited(0), Some(0)),
+        (1, af_guest_wire::Ending::Exited(42), Some(42)),
+        (
+            2,
+            af_guest_wire::Ending::Signaled(rustix::process::Signal::TERM.as_raw()),
+            None,
+        ),
+        (3, af_guest_wire::Ending::TimedOut, None),
+        (4, af_guest_wire::Ending::OutOfMemory, None),
+        (5, af_guest_wire::Ending::Interrupted, None),
+    ];
+    for (process_id, ending, expected_code) in cases {
+        let (input, _rx) = mpsc::channel(1);
+        let stop = tokio_util::sync::CancellationToken::new();
+        session
+            .processes
+            .insert(process_id, super::Running::new(input, stop, false, None));
+        session.record_finished(process_id, ending);
+        let status = session.process_status(process_id).unwrap();
+        assert_eq!(status.exit_code, expected_code, "process {process_id}");
+    }
+    let listed = session.list_processes();
+    assert_eq!(listed.processes.len(), cases.len());
+}

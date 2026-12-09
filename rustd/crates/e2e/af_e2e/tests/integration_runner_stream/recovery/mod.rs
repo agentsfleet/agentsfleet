@@ -40,6 +40,7 @@ async fn renewed_before_expiry(carrier: Transport) {
     let pid = worker.started().await;
     proxy.assert_initial_carrier(carrier);
     let before = reads::snapshot(&scene).await;
+    let before_connections = proxy.connections(carrier);
     let dropped = proxy.dropped_bytes();
     let interrupted = Instant::now();
     proxy.blackhole();
@@ -47,9 +48,15 @@ async fn renewed_before_expiry(carrier: Transport) {
     assert!(proxy.dropped_bytes() > dropped);
     proxy.restore_new_connections();
     let budget = STREAM_ANSWER_TIMEOUT + RECOVERY_SLACK + STREAM_RECOVERY_BUDGET;
-    let renewed = reads::wait_renewed_before(&scene, &before, budget).await;
+    let renewed =
+        reads::wait_renewed_before(&scene, &proxy, carrier, before_connections, &before, budget)
+            .await;
     assert!(interrupted.elapsed() < CUT + budget);
-    assert_ne!(renewed.owner, before.owner);
+    assert_eq!(
+        renewed.owner, before.owner,
+        "reconnecting before lease expiry reuses the host connection lease in place"
+    );
+    assert!(proxy.connections(carrier) > before_connections);
     assert_eq!(renewed.run, before.run);
     reads::process_survives_deadline(pid, before.expires_at).await;
     assert!(!reads::reported(&scene, &before.run).await);
@@ -78,6 +85,7 @@ async fn bounded(carrier: Transport) {
     worker.started().await;
     proxy.assert_initial_carrier(carrier);
     let before = reads::snapshot(&scene).await;
+    let before_connections = proxy.connections(carrier);
     let dropped = proxy.dropped_bytes();
     let interrupted = Instant::now();
     proxy.blackhole();
@@ -96,9 +104,13 @@ async fn bounded(carrier: Transport) {
     reads::wait_reported(&scene, &before.run, budget).await;
     assert!(interrupted.elapsed() < CUT + budget);
     let recovered = reads::snapshot(&scene).await;
-    assert_ne!(
+    assert!(
+        proxy.connections(carrier) > before_connections,
+        "the runner recovered over a new physical transport connection"
+    );
+    assert_eq!(
         recovered.owner, before.owner,
-        "the runner recovered a new authenticated session"
+        "reconnecting before lease expiry reuses the host connection lease in place"
     );
     assert_eq!(recovered.run, before.run);
     assert_eq!(worker.executions(), 1);

@@ -100,7 +100,16 @@ function describe(name: string, args: ToolArgs | undefined): Description {
       return {...toolCopy(name, undefined).verbs, target, kind: "write"};
     case TOOL_NAME.APPLY_PATCH: return {running: "Editing files", done: "Edited files", target: "", kind: "write"};
     case TOOL_NAME.RUN_COMMAND: case TOOL_NAME.SHELL:
-      return {running: "Running command", done: "Ran command", target: first(stringArg(args, name === TOOL_NAME.SHELL ? "command" : "cmd")), kind: "command"};
+      return {
+        running: "Running command",
+        done: "Ran command",
+        target: first(
+          name === TOOL_NAME.SHELL
+            ? stringArg(args, "command")
+            : (stringArg(args, "command_line") ?? stringArg(args, "cmd")),
+        ),
+        kind: "command",
+      };
     case TOOL_NAME.HTTP_REQUEST: return request(args);
     case TOOL_NAME.WEB_SEARCH: case TOOL_NAME.WEB_FETCH: {
       const copy = toolCopy(name, args);
@@ -115,8 +124,8 @@ function describe(name: string, args: ToolArgs | undefined): Description {
     case TOOL_NAME.FLEET_STEER: return {running: "Sending fleet message", done: "Sent fleet message", target: "", kind: "tool"};
     case TOOL_NAME.CRON_UPDATE: return {...scheduleUpdate(args?.paused), target: stringArg(args, "schedule_id") ?? ""};
     case TOOL_NAME.MANAGE_PROCESS: {
-      const session = scalarArg(args, "session_id");
-      const sending = !!stringArg(args, "chars");
+      const session = scalarArg(args, "process_id") ?? scalarArg(args, "session_id");
+      const sending = !!(stringArg(args, "input") ?? stringArg(args, "chars"));
       return {running: sending ? "Sending session input" : "Reading session output", done: sending ? "Sent session input" : "Read session output",
         target: session === undefined ? "" : `session ${session}`, kind: "command"};
     }

@@ -99,15 +99,19 @@ async fn a_closed_subscription_stops_its_listener_after_asking_for_a_recheck() -
     })
     .await??;
 
-    assert!(!stop.is_cancelled(), "the listener stopped on its own");
-    assert_eq!(stopped, 1, "one listener reads every thread");
-    assert_eq!(wake.recovery(), Some(Recovery(1)), "it asked once");
+    assert!(!stop.is_cancelled(), "the listeners stopped on their own");
+    assert_eq!(stopped, 2, "both wake listeners stopped");
+    assert_eq!(
+        wake.recovery(),
+        Some(Recovery(2)),
+        "each listener asked once"
+    );
     let closed: Vec<_> = capture
         .events()
         .into_iter()
         .filter(|event| event.field("event") == Some("turn_wake_subscription_closed"))
         .collect();
-    assert_eq!(closed.len(), 1);
+    assert_eq!(closed.len(), 2);
     for event in closed {
         assert_eq!(event.level, tracing::Level::WARN);
         assert_eq!(

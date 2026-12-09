@@ -43,7 +43,7 @@ async fn renewal_batches_acknowledge_usage_independently_across_reconnect() {
             .expect("capable heartbeat");
         let held = fixture::assignments(&session, &scene.turn_id, &sibling.1).await;
         proxy.assert_initial_carrier(carrier);
-        replay(&scene, &relay, &session, &held).await;
+        replay(&scene, &proxy, carrier, &relay, &session, &held).await;
         Arc::get_mut(&mut session)
             .expect("renewal owners joined")
             .close()
@@ -59,6 +59,8 @@ async fn renewal_batches_acknowledge_usage_independently_across_reconnect() {
 
 async fn replay(
     scene: &crate::e2e::Scenario,
+    proxy: &FaultProxy,
+    carrier: Transport,
     relay: &relay::Relay,
     session: &Arc<Session>,
     held: &[fixture::Held; 2],
@@ -73,7 +75,8 @@ async fn replay(
     assert_eq!(warm.recorded_through, Some(7));
     meters[1].recorded_through(7);
     let before = reads::owner(scene).await;
-    relay.lose_next_renewal();
+    let before_connections = proxy.connections(carrier);
+    relay.lose_next_renewals(2);
     let stop = CancellationToken::new();
     let _stop_on_exit = stop.clone().drop_guard();
     let jobs = fixture::keep(session, held, &meters, &stop);
@@ -83,9 +86,14 @@ async fn replay(
         [FIRST, SECOND - 8],
         "committed answers were lost before meters advanced"
     );
-    relay.lost().await;
+    relay.lost(2).await;
     relay.resume();
-    reads::changed_owner(scene, &before).await;
+    reads::reconnected(proxy, carrier, before_connections).await;
+    assert_eq!(
+        reads::owner(scene).await,
+        before,
+        "reconnecting before lease expiry reuses the host connection lease"
+    );
     acknowledged(&meters).await;
     stop.cancel();
     for job in jobs {

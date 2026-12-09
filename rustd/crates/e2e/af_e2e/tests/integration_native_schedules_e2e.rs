@@ -8,18 +8,16 @@
     reason = "test target: unmet e2e preconditions and assertions fail loudly"
 )]
 
-use std::path::{Path, PathBuf};
+use std::path::Path;
 use std::time::Duration;
 
 use af_core::clock;
-use af_core::env::{EnvSource as _, ProcessEnv};
 use af_core::id::Uuid7;
 use afd_bus::Subject;
 use agentsfleetd::supervisor::Supervisor;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::{Value, json};
 use sqlx::Row as _;
-use tokio::sync::OnceCell;
 use tokio_util::sync::CancellationToken;
 
 use crate::e2e::{Scenario, scenario_with_provider};
@@ -36,48 +34,8 @@ const CANCEL_ANSWER: &str = "Handled early user message.";
 const CRON_MESSAGE: &str = "Run scheduled native check";
 const CRON_ANSWER: &str = "Completed native scheduled run.";
 
-static BUILT_CLI: OnceCell<PathBuf> = OnceCell::const_new();
-
-fn repo_root() -> PathBuf {
-    let manifest = ProcessEnv
-        .get("CARGO_MANIFEST_DIR")
-        .expect("CARGO_MANIFEST_DIR set by cargo");
-    Path::new(&manifest)
-        .ancestors()
-        .nth(4)
-        .expect("workspace root is 4 ancestors above af_e2e")
-        .to_path_buf()
-}
-
-async fn ensure_built_cli() -> &'static PathBuf {
-    BUILT_CLI
-        .get_or_init(async || {
-            let cli_dir = repo_root().join("cli");
-            let entry = cli_dir.join("dist/bin/agentsfleet.js");
-            if !entry.exists() {
-                for args in [&["install", "--frozen-lockfile"][..], &["run", "build"][..]] {
-                    let out = tokio::process::Command::new("bun")
-                        .args(args)
-                        .current_dir(&cli_dir)
-                        .output()
-                        .await
-                        .expect("bun command runs in cli/");
-                    assert!(
-                        out.status.success(),
-                        "bun {:?} failed: {}",
-                        args,
-                        String::from_utf8_lossy(&out.stderr)
-                    );
-                }
-            }
-            assert!(
-                entry.exists(),
-                "built CLI entrypoint exists at {}",
-                entry.display()
-            );
-            entry
-        })
-        .await
+async fn ensure_built_cli() -> &'static (std::path::PathBuf, std::path::PathBuf) {
+    crate::e2e_cli::ensure_built_cli().await
 }
 
 fn write_cli_state(state_dir: &Path, tenant: &Uuid7, workspace: &Uuid7) {
@@ -95,13 +53,14 @@ fn write_cli_state(state_dir: &Path, tenant: &Uuid7, workspace: &Uuid7) {
 }
 
 async fn run_cli_json(
-    entry: &Path,
+    cli: &(std::path::PathBuf, std::path::PathBuf),
     state_dir: &Path,
     api_url: &str,
     api_key: &str,
     args: &[&str],
 ) -> Value {
-    let output = tokio::process::Command::new("bun")
+    let (bun, entry) = cli;
+    let output = tokio::process::Command::new(bun)
         .arg(entry)
         .args(args)
         .env("AGENTSFLEET_API_URL", api_url)
@@ -273,7 +232,7 @@ async fn assert_cancelled_timer_never_fires(scene: &Scenario, timer_id: &Uuid7) 
 }
 
 async fn exercise_cli_schedule_lifecycle(
-    cli_entry: &Path,
+    cli_entry: &(std::path::PathBuf, std::path::PathBuf),
     state_dir: &Path,
     client: &reqwest::Client,
     scene: &Scenario,
@@ -369,7 +328,7 @@ async fn verify_cron_rescheduled(scene: &Scenario, schedule_uuid: &Uuid7) {
 }
 
 async fn delete_schedule_and_assert_cascade(
-    cli_entry: &Path,
+    cli_entry: &(std::path::PathBuf, std::path::PathBuf),
     state_dir: &Path,
     scene: &Scenario,
     token: &str,

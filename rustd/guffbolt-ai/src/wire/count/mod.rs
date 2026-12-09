@@ -127,7 +127,9 @@ impl Route {
     ) -> Result<InputCount> {
         let started = Instant::now();
         let body = self.input_bytes(model, request)?;
-        let estimate = u64::try_from(body.len() / 4).unwrap_or(u64::MAX);
+        // Two UTF-8 bytes per token is a conservative fast-path upper bound across
+        // JSON punctuation, short words (e.g. `"x "`), and dense code below 70% capacity.
+        let estimate = u64::try_from(body.len() / 2).unwrap_or(u64::MAX);
         let (tokens, method) =
             if estimate.saturating_mul(100) < u64::from(self.context_tokens()) * CONFIRM_PERCENT {
                 (estimate, "byte_estimate")

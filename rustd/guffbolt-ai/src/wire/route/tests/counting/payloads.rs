@@ -147,7 +147,7 @@ async fn the_fast_estimate_includes_the_selected_wires_tool_and_media_bytes() {
             .await
             .unwrap();
         assert_eq!(count.method(), "byte_estimate");
-        assert_eq!(count.tokens(), u64::try_from(bytes.len() / 4).unwrap());
+        assert_eq!(count.tokens(), u64::try_from(bytes.len() / 2).unwrap());
         assert!(physical.requests.lock().unwrap().is_empty());
     }
 }

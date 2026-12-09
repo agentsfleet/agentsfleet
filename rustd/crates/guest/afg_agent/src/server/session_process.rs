@@ -32,7 +32,7 @@ pub(super) struct Running {
 }
 
 impl Running {
-    fn new(
+    pub(super) fn new(
         input: mpsc::Sender<Bytes>,
         stop: CancellationToken,
         daemon: bool,
@@ -189,7 +189,13 @@ impl Session {
                     daemon: running.daemon,
                     cgroup: running.cgroup,
                     elapsed_ms: saturating_millis(running.started_at.elapsed()),
-                    exit_code: ending.code(),
+                    exit_code: match ending {
+                        Ending::Exited(code) => Some(code),
+                        Ending::Signaled(_)
+                        | Ending::TimedOut
+                        | Ending::OutOfMemory
+                        | Ending::Interrupted => None,
+                    },
                 },
             );
         }

@@ -2516,7 +2516,9 @@ function toolSubject(tool, {target, command, input = {}}) {
     return {text: `${input.method || 'GET'} ${url.host}${url.pathname}`};
   }
   if (tool === 'request_access') return {text: [input.scope?.repositories?.join(', '), input.scope?.access].filter(Boolean).join(' · ')};
-  if (tool === 'manage_process' && input.process_id !== undefined) return {text: 'process ' + input.process_id};
+  if (tool === 'manage_process' && (input.process_id !== undefined || input.session_id !== undefined)) {
+    return {text: (input.process_id !== undefined ? 'process ' + input.process_id : 'session ' + input.session_id)};
+  }
   if (tool === 'git' && input.args) return {text: ['git', ...input.args].join(' ')};
   if (tool === 'update_plan' && input.plan) return {text: input.plan.length + ' steps'};
   if (tool === 'find' || tool === 'grep') return {text: [input.pattern, input.glob || input.path].filter(Boolean).join(' · ')};
@@ -2561,7 +2563,11 @@ function recordedInput(id, tool, input, subject, recordedCommand) {
   if (!input) return '';
   const fields = Object.fromEntries(Object.entries(input).filter(([key, value]) => {
     if ((key === 'command_line' || key === 'cmd' || key === 'command') && value === recordedCommand) return false;
-    if (tool === 'manage_process' && (key === 'process_id' && subject.text === 'process ' + value || key === 'input' && value === '')) return false;
+    if (tool === 'manage_process' && (
+      key === 'process_id' && subject.text === 'process ' + value
+      || key === 'session_id' && subject.text === 'session ' + value
+      || (key === 'input' || key === 'chars') && value === ''
+    )) return false;
     return key !== subject.field;
   }));
   if (!Object.keys(fields).length) return '';
@@ -2762,9 +2768,9 @@ function linkwardenIntegrationEvents() {
 function linkwardenToolEvidence(view) {
   const verify = 'pnpm test -- title-regression';
   const processes = toolExampleGroup('Ran command · 1 session', 'terminal-window', [
-    chatToolCall('verify-call', 'run_command', {input: {command_line: verify, wait_ms_before_async: 1000}, state: 'Running',
-      output: ['Running the title regression…'], result: 'Process running when recorded · process 67'}),
-    chatToolCall('verify-poll', 'manage_process', {target: 'process 67', input: {action: 'status', process_id: 67},
+    chatToolCall('verify-call', 'run_command', {input: {cmd: verify, yield_time_ms: 1000}, state: 'Running',
+      output: ['Running the title regression…'], result: 'Process running when recorded · session 67'}),
+    chatToolCall('verify-poll', 'manage_process', {target: 'session 67', input: {session_id: 67, chars: ''},
       output: ['PASS  title regression', '1 test passed'], result: 'Exit 0'}),
   ]);
   const evidence = toolExampleGroup('Reviewed files and checks', 'clipboard-text', [
@@ -3002,9 +3008,9 @@ const exampleScheduledCheck = 'Check Linkwarden pull request #11.';
 const catalogToolExamples = [
   {title: 'Commands and Git', glyph: 'terminal-window', panel: 'Command output', examples: [
     ['shell', 'Ran command', {command: 'bun --version'}, ['1.4.5'], 'Exit 0'],
-    ['run_command', 'Started command', {command_line: 'bun run test title-regression', wait_ms_before_async: 1000},
-      ['Running the title regression…'], 'Process running when recorded · process 67'],
-    ['manage_process', 'Checked process', {action: 'status', process_id: 67}, ['PASS  title regression', '1 test passed'], 'Exit 0'],
+    ['run_command', 'Started command', {cmd: 'bun run test title-regression', yield_time_ms: 1000},
+      ['Running the title regression…'], 'Process running when recorded · session 67'],
+    ['manage_process', 'Read session output', {session_id: 67, chars: ''}, ['PASS  title regression', '1 test passed'], 'Exit 0'],
     ['git', 'Checked changes', {args: ['status', '--short']}, [' M CAUSE.md'], 'Exit 0'],
   ]},
   {title: 'Files and patches', glyph: 'file-text', panel: 'File result', examples: [

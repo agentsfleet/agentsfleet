@@ -11,11 +11,19 @@ pub(super) struct Snapshot {
 }
 
 pub(super) async fn snapshot(scene: &Scenario) -> Snapshot {
-    let (run, expires_at, owner): (Uuid7,jiff_sqlx::Timestamp,Uuid7) = sqlx::query_as(
-        "SELECT l.id,l.run_expires_at,r.connection_id FROM exec.attempts l JOIN runner.runners r ON r.id=l.runner_id WHERE l.turn_id=$1 AND l.runner_id=$2 ORDER BY l.created_at DESC LIMIT 1"
-    ).bind(&scene.turn_id).bind(&scene.runner_id)
+    let (run, expires_at, owner): (Uuid7, jiff_sqlx::Timestamp, Uuid7) = sqlx::query_as(
+        "SELECT l.id, COALESCE(c.lease_expires_at, l.run_expires_at), r.connection_id \
+         FROM exec.attempts l \
+         JOIN runner.runners r ON r.id = l.runner_id \
+         LEFT JOIN runner.connections c ON c.id = l.active_conn_id \
+         WHERE l.turn_id = $1 AND l.runner_id = $2 \
+         ORDER BY l.created_at DESC LIMIT 1",
+    )
+    .bind(&scene.turn_id)
+    .bind(&scene.runner_id)
     .fetch_one(&mut *scene.booted.database.acquire().await.expect("run observer"))
-    .await.expect("real issued run and connection owner");
+    .await
+    .expect("real issued run and connection owner");
     Snapshot {
         run,
         expires_at: expires_at.to_jiff(),
@@ -54,6 +62,9 @@ pub(super) async fn wait_reported(scene: &Scenario, run: &Uuid7, bound: std::tim
 
 pub(super) async fn wait_renewed_before(
     scene: &Scenario,
+    proxy: &super::proxy::FaultProxy,
+    carrier: af_stream::Transport,
+    before_connections: usize,
     before: &Snapshot,
     bound: std::time::Duration,
 ) -> Snapshot {
@@ -62,7 +73,9 @@ pub(super) async fn wait_renewed_before(
     tokio::time::timeout(bound.min(left), async {
         loop {
             let current = snapshot(scene).await;
-            if current.owner != before.owner && current.expires_at > before.expires_at {
+            if proxy.connections(carrier) > before_connections
+                && current.expires_at > before.expires_at
+            {
                 assert!(clock::now() < before.expires_at);
                 return current;
             }
@@ -70,7 +83,7 @@ pub(super) async fn wait_renewed_before(
         }
     })
     .await
-    .expect("a new native owner renews before the original confirmed expiry")
+    .expect("a reconnected native transport renews the host lease before original expiry")
 }
 
 pub(super) async fn process_survives_deadline(pid: u32, deadline: jiff::Timestamp) {

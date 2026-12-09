@@ -166,7 +166,7 @@ async fn ordinary_turns_and_other_provider_routes_never_send_count_requests() {
     assert_eq!(count.method(), "byte_estimate");
     assert_eq!(
         count.tokens(),
-        u64::try_from(route.input_bytes("model-next", &body()).unwrap().len() / 4).unwrap()
+        u64::try_from(route.input_bytes("model-next", &body()).unwrap().len() / 2).unwrap()
     );
     assert!(physical.requests.lock().unwrap().is_empty());
 }
@@ -213,14 +213,14 @@ async fn native_count_starts_at_seventy_percent_of_the_input_window() {
         .max_tokens(37)
     };
     let initial = route.input_bytes(model, &padded(0)).unwrap().len();
-    // Every seven estimated tokens makes the 70% point an integral window size.
-    let bytes_at_threshold = initial.div_ceil(28) * 28;
+    // Every seven estimated tokens (14 bytes at 2 bytes/token) makes the 70% point an integral window size.
+    let bytes_at_threshold = initial.div_ceil(14) * 14;
     let request = padded(bytes_at_threshold - initial);
     assert_eq!(
         route.input_bytes(model, &request).unwrap().len(),
         bytes_at_threshold
     );
-    let window = u32::try_from(bytes_at_threshold / 28 * 10).unwrap();
+    let window = u32::try_from(bytes_at_threshold / 14 * 10).unwrap();
     for (capacity, method, sends) in [
         (window + 1, "byte_estimate", 0),
         (window, "provider_count", 1),
