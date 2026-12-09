@@ -10,6 +10,8 @@
 
 use std::borrow::Cow;
 use std::fs;
+#[cfg(target_os = "linux")]
+use std::os::unix::fs::MetadataExt as _;
 use std::os::unix::fs::{FileExt as _, PermissionsExt as _};
 use std::path::Path;
 
@@ -119,14 +121,11 @@ fn assert_zero_spool_sparse_and_modes(workspace: &Workspace, root: &Path) {
     let sparse_meta = fs::metadata(root.join("sparse.bin")).unwrap();
     assert_eq!(sparse_meta.len(), SPARSE_LEN);
     #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::fs::MetadataExt as _;
-        assert!(
-            sparse_meta.blocks() * 512 < 1_048_576,
-            "sparse holes must stay unallocated, got {} blocks",
-            sparse_meta.blocks()
-        );
-    }
+    assert!(
+        sparse_meta.blocks() * 512 < 1_048_576,
+        "sparse holes must stay unallocated, got {} blocks",
+        sparse_meta.blocks()
+    );
     let sparse_file = fs::File::open(root.join("sparse.bin")).unwrap();
     let mut probe = [0_u8; 8];
     sparse_file
