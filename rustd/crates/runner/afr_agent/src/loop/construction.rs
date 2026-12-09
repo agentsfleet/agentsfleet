@@ -1,12 +1,11 @@
 //! Root and child state start under the current run's authority.
 
-use super::{EVENT_CHILD_STARTED, Harness, Shared, context, publication};
+use super::{Harness, Shared, context, publication};
 use crate::{context::Checkpoints, events::Live, offer, prompt::earlier_message, router::Router};
 use af_wire::durable_task::DurableTaskTarget;
 use af_wire::run::{EarlierCall, Turn};
 use af_wire::tool_trace::CALL_ID_SEPARATOR;
 use afr_tools::catalog::REQUEST_ACCESS;
-use guffbolt::agents::Seat;
 use guffbolt::{Call, Message, Replay, Transcript};
 
 /// What opens an earlier call's id, so it never meets an id a provider mints
@@ -49,8 +48,6 @@ impl<'s, 'run> Harness<'s, 'run> {
             durable_task_report: None,
             assessed_mark,
             shared,
-            id: 0,
-            child_tools: None,
             depth: 0,
             stop: shared.stop.clone(),
             selection,
@@ -85,57 +82,6 @@ impl<'s, 'run> Harness<'s, 'run> {
         }
         root.log_publication_offer();
         root
-    }
-
-    /// One of a child's turns, over the transcript `guffbolt` keeps for it,
-    /// whose input is its task. It holds every tool the run was offered, and
-    /// `guffbolt` offers it only those its parent gave it. Its text goes to no
-    /// frame: its parent reads it through the call that waits on it. It writes no
-    /// checkpoint: the push before the report carries what it stored. It
-    /// never publishes, so it holds `propose_change` unoffered.
-    pub(crate) fn child(shared: &'s Shared<'run>, seat: Seat) -> Self {
-        let Seat {
-            id,
-            depth,
-            stop,
-            transcript,
-            tools,
-        } = seat;
-        let run_id = shared.run_id;
-        let child_id = id;
-        let event = EVENT_CHILD_STARTED;
-        tracing::info!(run_id, child_id, depth, event);
-        let selection = shared.selection;
-        let mut child = Self {
-            task: None,
-            incorporated_input_sequence: 0,
-            reconciled_effect_ordinal: 0,
-            confirmed_effect_watermark: 0,
-            off_head: false,
-            durable_task_report: None,
-            assessed_mark: super::durable_task::AssessedMark::At(0),
-            shared,
-            id,
-            child_tools: Some(tools),
-            depth,
-            stop,
-            selection,
-            router: Router::new(offer::tools(selection, &shared.backed)),
-
-            live: Live::silent(shared.scrub, shared.started),
-            checkpoints: Checkpoints::never(),
-            context: context::State::new(0),
-            driver: guffbolt::DriveState::default(),
-            transcript,
-            folded_through: 0,
-            folded_inputs: Vec::new(),
-            turn_checkpoint: None,
-            publication: None,
-            unconfigured: false,
-            assignment_answered: false,
-        };
-        child.router.hold(Box::new(publication::Propose));
-        child
     }
 }
 

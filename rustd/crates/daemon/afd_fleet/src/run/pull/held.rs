@@ -29,8 +29,8 @@ use crate::run::issue::Refused;
 
 /// What a pass must let go of when it issues no run.
 struct Held {
+    lane_id: Uuid7,
     fleet_id: Uuid7,
-    durable_task_id: Option<Uuid7>,
     fence: Fence,
     turn_id: Uuid7,
     attempt_id: Uuid7,
@@ -38,8 +38,8 @@ struct Held {
 }
 
 impl Held {
-    fn thread_row_id(&self) -> &Uuid7 {
-        self.durable_task_id.as_ref().unwrap_or(&self.fleet_id)
+    const fn thread_row_id(&self) -> &Uuid7 {
+        &self.lane_id
     }
 }
 
@@ -63,8 +63,8 @@ impl RunService {
     {
         let attempt_id = self.runs.entropy().uuid7(now)?;
         let mut held = Held {
+            lane_id: acquired.lane_id.clone(),
             fleet_id: acquired.fleet_id.clone(),
-            durable_task_id: acquired.durable_task_id.clone(),
             fence: acquired.fence,
             turn_id: acquired.turn_id.clone(),
             attempt_id,

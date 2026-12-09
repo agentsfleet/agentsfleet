@@ -36,6 +36,9 @@ impl KeptRow {
     fn into_live_run(self) -> (LiveRun, bool, Vec<Uuid7>) {
         (
             LiveRun {
+                lane_id: self.fleet_id.clone(),
+                tenant_id: self.workspace_id.clone(),
+                model: String::new(),
                 fleet_id: self.fleet_id,
                 workspace_id: self.workspace_id,
                 turn_id: self.turn_id,

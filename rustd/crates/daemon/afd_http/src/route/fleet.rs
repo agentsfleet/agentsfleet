@@ -56,6 +56,8 @@ pub enum FleetRoute {
     Triggers,
     /// Removing one trigger.
     Trigger,
+    /// Cross-turn asynchronous subagent lanes belonging to this fleet.
+    Subagents,
 }
 
 impl FleetRoute {
@@ -78,6 +80,7 @@ impl FleetRoute {
         Self::Grant,
         Self::Triggers,
         Self::Trigger,
+        Self::Subagents,
     ];
 
     /// The verbs this route identity serves.
@@ -94,7 +97,8 @@ impl FleetRoute {
             | Self::Item
             | Self::Memories
             | Self::Grants
-            | Self::Triggers => &[Verb::Get],
+            | Self::Triggers
+            | Self::Subagents => &[Verb::Get],
             Self::DurableTask | Self::Turn => &[Verb::Get, Verb::Patch],
             Self::Memory | Self::Grant | Self::Trigger => &[Verb::Delete],
             Self::MemoryAccess => &[Verb::Patch],
@@ -129,7 +133,8 @@ impl FleetRoute {
             | Self::Grants
             | Self::Grant
             | Self::Triggers
-            | Self::Trigger => RouteClass::Api,
+            | Self::Trigger
+            | Self::Subagents => RouteClass::Api,
         }
     }
 
@@ -153,6 +158,7 @@ impl FleetRoute {
             Self::Grant => fleet_path!("/integration-grants/{grant_id}"),
             Self::Triggers => fleet_path!("/triggers"),
             Self::Trigger => fleet_path!("/triggers/{trigger_id}"),
+            Self::Subagents => fleet_path!("/subagents"),
         }
     }
 
@@ -176,7 +182,8 @@ impl FleetRoute {
             | Self::TurnsStream
             | Self::Item
             | Self::Memories
-            | Self::Triggers => Scopes::Always(FLEET_READ),
+            | Self::Triggers
+            | Self::Subagents => Scopes::Always(FLEET_READ),
             Self::Grants => Scopes::Always(GRANT_READ),
             // A revoke also needs a signed-in person, which its handler's
             // extractor asks.

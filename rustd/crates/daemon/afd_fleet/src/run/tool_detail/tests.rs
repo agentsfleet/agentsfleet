@@ -49,10 +49,15 @@ fn served(turns: &[&str]) -> BTreeSet<String> {
 }
 
 fn target(fence: i64, live_seq: i64) -> LiveRun {
+    let fleet_id = Uuid7::parse("01924f4e-0000-7000-8000-00000000fee7").expect("fixture fleet id");
+    let workspace_id =
+        Uuid7::parse("01924f4e-0000-7000-8000-000000000001").expect("fixture workspace id");
     LiveRun {
-        fleet_id: Uuid7::parse("01924f4e-0000-7000-8000-00000000fee7").expect("fixture fleet id"),
-        workspace_id: Uuid7::parse("01924f4e-0000-7000-8000-000000000001")
-            .expect("fixture workspace id"),
+        lane_id: fleet_id.clone(),
+        fleet_id,
+        tenant_id: workspace_id.clone(),
+        workspace_id,
+        model: "claude-opus-5".to_owned(),
         turn_id: Uuid7::parse(EVENT).expect("fixture event id"),
         actor: "steer:api".to_owned(),
         fence,

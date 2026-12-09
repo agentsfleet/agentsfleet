@@ -6,7 +6,7 @@
     reason = "test module: a tool the run does not build should fail the test loudly"
 )]
 
-use guffbolt::agents::{Agents, Caps, TOOLS};
+use guffbolt::tools::subagents::SUBAGENT_TOOLS;
 use serde_json::json;
 
 use super::Backends;
@@ -33,32 +33,17 @@ fn a_run_builds_only_the_backed_tools_its_policy_names() {
     }
 }
 
-/// A subagent tool is built over the run's children, so a run that gave
-/// none refuses one by name.
+/// A run builds every async subagent tool over its fenced daemon verbs.
 #[test]
-fn a_subagent_tool_without_children_refuses_the_run() {
+fn a_run_builds_every_async_subagent_tool() {
     let (run, slot) = (Run::default(), no_sandbox());
     let backends = Backends::new(&run, &slot, None);
-    let subagent = TOOLS[0];
 
-    let childless = backends
-        .tools(&[subagent])
-        .expect_err("no children were given");
+    let tools = backends
+        .tools(&SUBAGENT_TOOLS)
+        .expect("subagent backend is wired over fenced verbs");
 
-    assert_eq!(childless.unhosted_tool(), Some(subagent));
-}
-
-/// A run that keeps children builds every one of `guffbolt`'s subagent
-/// tools, under `guffbolt`'s names.
-#[test]
-fn a_run_with_children_builds_every_subagent_tool() {
-    let (run, slot) = (Run::default(), no_sandbox());
-    let (agents, _requests) = Agents::new(Caps { depth: 2, open: 4 });
-    let backends = Backends::new(&run, &slot, None).with_agents(&agents);
-
-    let tools = backends.tools(&TOOLS).expect("the children are given");
-
-    for name in TOOLS {
+    for name in SUBAGENT_TOOLS {
         assert!(tools.tool(name).is_some(), "{name} is built");
     }
 }

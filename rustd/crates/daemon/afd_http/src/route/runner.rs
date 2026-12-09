@@ -94,6 +94,14 @@ pub enum RunnerRoute {
     Fleets,
     /// One fleet's recent events, as the held fleet reads them.
     FleetTurns,
+    /// Custom subagent roles defined for the held conversation tree.
+    SubagentRoles,
+    /// Cross-turn asynchronous subagent lanes beneath the held conversation tree.
+    Subagents,
+    /// One subagent lane beneath the held conversation tree.
+    Subagent,
+    /// Cross-lane messages between parent, child, and peer subagents.
+    SubagentMessages,
 }
 
 impl RunnerRoute {
@@ -135,6 +143,10 @@ impl RunnerRoute {
         Self::Steers,
         Self::Fleets,
         Self::FleetTurns,
+        Self::SubagentRoles,
+        Self::Subagents,
+        Self::Subagent,
+        Self::SubagentMessages,
     ];
 
     /// The verbs this route identity serves.
@@ -150,6 +162,7 @@ impl RunnerRoute {
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
             Self::DurableTaskCheckpointPage => &[Verb::Get, Verb::Put],
+            Self::Subagents => &[Verb::Get, Verb::Post, Verb::Delete],
             Self::Schedules
             | Self::ScheduleRuns
             | Self::Timers
@@ -157,7 +170,7 @@ impl RunnerRoute {
             | Self::DurableTaskEffects
             | Self::DurableTaskCheckpointObjects => &[Verb::Get, Verb::Post],
             Self::Schedule | Self::DurableTaskCheckpointPin => &[Verb::Patch, Verb::Delete],
-            Self::Timer | Self::Trigger => &[Verb::Delete],
+            Self::Timer | Self::Trigger | Self::Subagent => &[Verb::Delete],
             Self::DurableTaskDecision | Self::DurableTaskCheckpoint => &[Verb::Patch],
             Self::SelfRecord
             | Self::MemoryLoad
@@ -181,7 +194,9 @@ impl RunnerRoute {
             | Self::Searches
             | Self::Extracts
             | Self::Access
-            | Self::Steers => &[Verb::Post],
+            | Self::Steers
+            | Self::SubagentRoles
+            | Self::SubagentMessages => &[Verb::Post],
         }
     }
 
@@ -229,6 +244,10 @@ impl RunnerRoute {
             Self::Steers => paths::RUN_STEERS,
             Self::Fleets => paths::RUN_FLEETS,
             Self::FleetTurns => paths::RUN_FLEET_TURNS,
+            Self::SubagentRoles => paths::RUN_SUBAGENT_ROLES,
+            Self::Subagents => paths::RUN_SUBAGENTS,
+            Self::Subagent => paths::RUN_SUBAGENT,
+            Self::SubagentMessages => paths::RUN_SUBAGENT_MESSAGES,
         };
         RouteMeta::new(
             Guard::RunnerBearer,

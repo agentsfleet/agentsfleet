@@ -203,18 +203,18 @@ pub const BACKED: [&Entry; 23] = [
     &SCREENSHOT,
 ];
 
-/// How many subagent tools `guffbolt` builds, which a run names as it names
-/// a published tool.
-pub const CHILDREN: usize = guffbolt::agents::TOOLS.len();
+/// How many async subagent tools `guffbolt` builds over the daemon backend,
+/// which a run names as it names a published tool.
+pub const CHILDREN: usize = guffbolt::tools::subagents::SUBAGENT_TOOLS.len();
 
-/// `guffbolt`'s subagent tool named `name`, when it is one.
+/// `guffbolt`'s async subagent tool named `name`, when it is one.
 ///
-/// It runs over the run's children, beside the loop, and this catalog
-/// publishes it under `guffbolt`'s own name, never spelled here.
+/// It runs over the run's daemon verbs, and this catalog publishes it under
+/// `guffbolt`'s own name, never spelled here.
 #[must_use]
 pub fn children_tool(name: &str) -> Option<&'static str> {
     built_in(name)
-        .filter(|tool| tool.needs == [Backend::Agents])
+        .filter(|tool| tool.needs == [Backend::Subagents])
         .map(|tool| tool.name)
 }
 

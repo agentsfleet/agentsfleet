@@ -69,8 +69,6 @@ pub struct RecoveryReceipt {
 /// A safe boundary was unavailable; keep the previous generation.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum RecoverySkip {
-    /// A child is running, queued or unwinding.
-    BusyChildren,
     /// A process session is open or reserved.
     BusySessions,
     /// A guest agent file job outlived its caller or has not finished.

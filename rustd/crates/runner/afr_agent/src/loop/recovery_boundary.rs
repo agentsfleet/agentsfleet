@@ -4,7 +4,7 @@
 use af_secrets::Scrub;
 use af_wire::{durable_task::DurableTaskContext, run::TurnWorkspace};
 use afr_memory::Loaded;
-use guffbolt::{DriveState, Message, agents::Pause};
+use guffbolt::{DriveState, Message};
 
 use super::recovery_notes::{daemon_stopped_note, finished_note};
 use super::{Ending, Harness, recovery_receipt::Owner};
@@ -97,11 +97,8 @@ impl<'run> Harness<'_, 'run> {
     pub(super) async fn capture_durable_task_root(
         &self,
         task: DurableTaskContext<'static>,
-        pause: Option<&Pause>,
     ) -> Result<DurableTaskRecovery> {
-        let pause = pause
-            .ok_or_else(|| recovery_invalid("child cleanup did not grant a terminal boundary"))?;
-        let root = self.root_snapshot(&self.driver, pause).await?;
+        let root = self.root_snapshot(&self.driver).await?;
         DurableTaskRecovery::capture(
             task,
             self.shared.model,
@@ -110,15 +107,9 @@ impl<'run> Harness<'_, 'run> {
         )
     }
 
-    /// The root as a checkpoint saves it: its transcript, and its loop's
-    /// progress with the run's children written in under `pause`.
-    async fn root_snapshot(&self, driver: &DriveState, pause: &Pause) -> Result<RootRecovery> {
-        let mut driver = driver.clone();
-        if !self.shared.registry.save(pause, &mut driver) {
-            return Err(recovery_invalid(
-                "the child capture permit belongs to another run",
-            ));
-        }
+    /// The root as a checkpoint saves it: its transcript and loop progress.
+    async fn root_snapshot(&self, driver: &DriveState) -> Result<RootRecovery> {
+        let driver = driver.clone();
         let stopped_daemons = self
             .shared
             .run
@@ -139,8 +130,6 @@ impl<'run> Harness<'_, 'run> {
             task_source: self.shared.run.task_source.lock().await.clone(),
             stopped_daemons,
         };
-        // Checked as a restore will check it, so a checkpoint whose children
-        // could not come back is skipped rather than saved.
         root.check()?;
         Ok(root)
     }
@@ -170,26 +159,16 @@ impl<'run> Harness<'_, 'run> {
             }
             Owner::Ended(ending) => return Some(ending),
         }
-        let Some(pause) = self.shared.registry.pause().await else {
-            skipped(RecoverySkip::BusyChildren);
-            return None;
-        };
         // An ordinary turn's boundary save is optional; a task's keeps retrying.
-        self.save_under(sink, workspace, driver, &pause, self.task.is_none())
+        self.save_under(sink, workspace, driver, self.task.is_none())
             .await
     }
 
-    pub(super) async fn save_waiting(&mut self, pause: Option<&Pause>) {
+    pub(super) async fn save_waiting(&mut self) {
         let started = std::time::Instant::now();
         let driver = self.driver.clone();
         if let Some((sink, workspace)) = self.boundary(&driver) {
-            if let Some(pause) = pause {
-                let _ending = self
-                    .save_under(sink, workspace, &driver, pause, false)
-                    .await;
-            } else {
-                skipped(RecoverySkip::BusyChildren);
-            }
+            let _ending = self.save_under(sink, workspace, &driver, false).await;
             self.spent(started);
         }
     }
@@ -235,7 +214,6 @@ impl<'run> Harness<'_, 'run> {
         sink: &dyn crate::RecoveryBoundarySink,
         workspace: Option<TurnWorkspace>,
         driver: &DriveState,
-        pause: &Pause,
         optional: bool,
     ) -> Option<Ending> {
         if !self.shared.run.sessions.is_quiescent() {
@@ -249,7 +227,7 @@ impl<'run> Harness<'_, 'run> {
                 return None;
             }
         };
-        let snapshot = match self.snapshot_state(driver, pause, workspace).await {
+        let snapshot = match self.snapshot_state(driver, workspace).await {
             Ok(state) => RecoverySnapshot {
                 run_id: self.shared.run_id.to_owned(),
                 turn_id: self.shared.payload.event.turn_id.to_string(),
@@ -270,10 +248,9 @@ impl<'run> Harness<'_, 'run> {
     async fn snapshot_state(
         &self,
         driver: &DriveState,
-        pause: &Pause,
         workspace: Option<TurnWorkspace>,
     ) -> Result<RecoveryState> {
-        let root = self.root_snapshot(driver, pause).await?;
+        let root = self.root_snapshot(driver).await?;
         if let Some(mut task) = self
             .task
             .as_ref()

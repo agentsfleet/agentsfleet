@@ -110,6 +110,9 @@ impl Claim<'_> {
             return Err(run_not_found());
         }
         let owner = LiveRun {
+            lane_id: row.thread_row_id.clone(),
+            tenant_id: row.workspace_id.clone(),
+            model: String::new(),
             fleet_id: row.fleet_id,
             workspace_id: row.workspace_id,
             turn_id: row.turn_id,

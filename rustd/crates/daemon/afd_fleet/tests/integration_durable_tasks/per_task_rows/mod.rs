@@ -117,6 +117,7 @@ pub(super) fn plain_report<'a>(
         parked_until,
         folded_through_sequence: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 

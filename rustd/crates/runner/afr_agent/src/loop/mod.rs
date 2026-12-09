@@ -1,17 +1,10 @@
 //! The agent loop: turns until the model answers without a tool call, the
 //! context cap is reached, the run is stopped, or the provider fails.
 //!
-//! One [`Harness`] is one loop: the run's root, or one turn of a child
-//! `guffbolt` drives for a subagent call, which is the same loop over the
-//! child's transcript. `guffbolt` makes each model call, runs and ends each
-//! tool call, keeps the transcript, and owns the children: their tools,
-//! narrowed from their parent's, their inboxes and their turns. The harness
-//! is its conversation, fits each call's window (`context`), and hears its
-//! work as its observer. What every loop of the run shares is [`Shared`]; the
-//! ledger keeps what each call did. `guffbolt::agents` polls the children
-//! beside the root loop, never spawned, so a run that ends takes every child
-//! with it. Every tool a loop holds, the subagent ones and `propose_change`
-//! included, sits in its router; the loop dispatches none by name.
+//! Each lane (`chat`, `task`, or cross-turn `subagent`) runs its own independent
+//! [`Harness`] loop against its own sandbox and `exec.lanes` transcript.
+//! `guffbolt` makes each model call, runs and ends each tool call, and keeps
+//! the transcript; cross-turn async subagent calls go through fenced daemon verbs.
 //! `docs/architecture/runner_execution.md` §"Tool catalog" is the design.
 
 use af_providers::Connect;
@@ -19,7 +12,6 @@ use af_secrets::Scrub;
 use af_wire::policy::ExecutionPolicy;
 use afr_tools::{Backends, Catalog, Selection};
 use guffbolt::Transcript;
-use guffbolt::agents::{Agents, Children};
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
 
@@ -39,10 +31,6 @@ const EVENT_TURN_COMPLETED: &str = "provider_turn_completed";
 const EVENT_PROVIDER_FAILED: &str = "provider_turn_failed";
 /// Why a turn the run stopped did not complete.
 const REASON_STOPPED: &str = "run_stopped";
-/// One of a child's turns starts.
-const EVENT_CHILD_STARTED: &str = "child_started";
-/// One of a child's turns ended.
-const EVENT_CHILD_ENDED: &str = "child_ended";
 
 /// How a loop's turns ended, a failure being the provider's.
 pub(crate) type Ending = guffbolt::Ending<af_providers::Error>;
@@ -145,25 +133,17 @@ impl AgentEngine for Loop {
             }
             _ => task_source::initial_task_source(run.run),
         };
-        let caps = self.limits.caps;
-        let (registry, requests) = state.as_ref().map_or_else(
-            || Agents::new(caps),
-            |recovered| Agents::restored(caps, &recovered.driver),
-        );
-        let backends =
-            Backends::new(&tools_run, run.agent, self.catalog.transport()).with_agents(&registry);
+        let backends = Backends::new(&tools_run, run.agent, self.catalog.transport());
         let backed = backends.tools(&names)?;
         let shared = Shared::new(
             &run,
             (&selection, backed),
             provider.as_ref(),
             &scrub,
-            registry.clone(),
             prompt,
             &tools_run,
         );
         let driven = async {
-            let mut children = Children::new(requests);
             let mut root = Harness::root(&shared, opening, saved);
             if let Some(recovered) = state {
                 root.driver = recovered.driver;
@@ -178,11 +158,8 @@ impl AgentEngine for Loop {
                     root.answered(&answer.message);
                 }
             }
-            let ending = children.beside(&shared, root.drive()).await;
-            // Every child is dropped before the ledger closes, so each one's
-            // open call ends `interrupted` in the trace the report carries.
-            let pause = children.end_all(&shared.registry);
-            root.finish(ending, pause.as_ref()).await
+            let ending = root.drive().await;
+            root.finish(ending).await
         };
         Ok(driven.instrument(span).await)
     }
@@ -200,11 +177,7 @@ pub(crate) struct Harness<'s, 'run> {
     durable_task_report: Option<af_wire::durable_task::DurableTaskReport>,
     assessed_mark: durable_task::AssessedMark,
     pub(crate) shared: &'s Shared<'run>,
-    /// The child this loop is a turn of: zero for the root.
-    pub(crate) id: u64,
-    /// Tools the parent gave this child. The root uses the complete offer.
-    child_tools: Option<Vec<String>>,
-    /// How many loops this one is inside: zero for the root.
+    /// Loop nesting depth (always 0 now that subagents run on independent lanes).
     pub(crate) depth: u8,
     /// Cancelled when this loop is to end: the run's token for the root, a
     /// descendant of its parent's for a child.

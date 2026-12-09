@@ -89,6 +89,7 @@ fn report<'a>(fixture: &'a Fixture, task: &str, call: &str) -> ReportRequest<'a>
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 

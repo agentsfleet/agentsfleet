@@ -1,0 +1,153 @@
+//! Cross-lane subagent messaging (`send_message`) with atomic timer early-cancel
+//! and idle-lane wakeup.
+
+use af_core::id::Uuid7;
+use af_observability::metrics::label::subagent::SubagentMessageDirection;
+use af_observability::producers;
+use af_wire::turn::TurnKind;
+use afd_db::Precondition as _;
+use jiff::Timestamp;
+use sqlx::Connection as _;
+
+use crate::error::{Result, query, stale_fence};
+use crate::run::Standing;
+use crate::run::store::Runs;
+use crate::run::write_fence::WriteFence;
+
+use super::{LaneLineage, SubagentRefusal, sql};
+
+const CONTEXT_MESSAGE: &str = "send subagent message";
+
+/// Validated input for `send_message`.
+#[derive(Debug, Clone, Copy)]
+pub struct SendSubagentMessage<'a> {
+    /// Target lane identifier (parent, child, or peer in the same tree).
+    pub recipient_lane_id: &'a Uuid7,
+    /// Message text to deliver.
+    pub message: &'a str,
+}
+
+/// Outcome of an admitted cross-lane subagent message.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DeliveredMessage {
+    /// Minted inbox message UUIDv7.
+    pub message_id: Uuid7,
+    /// Target lane identifier.
+    pub recipient_lane_id: Uuid7,
+    /// Routing direction (`parent_to_child`, `child_to_parent`, `peer`).
+    pub direction: SubagentMessageDirection,
+    /// Whether an idle target lane was immediately marked ready.
+    pub woke: bool,
+    /// Count of armed `thread.timers` rows cancelled early by this delivery.
+    pub cancelled_timers: i64,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct ResolvedRecipient {
+    status: String,
+    root_lane_id: Uuid7,
+    sender_is_ancestor: bool,
+    recipient_is_ancestor: bool,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct DeliveryRow {
+    found: bool,
+    delivered: bool,
+    woke: bool,
+    cancelled_timers: i64,
+}
+
+impl Runs {
+    /// Delivers a message from the caller's lane to another lane in the same
+    /// conversation tree (parent, child, or peer), atomically cancelling
+    /// matching armed timers and waking the recipient if idle.
+    ///
+    /// # Errors
+    /// Refuses stale fences (`409`), unknown or cross-workspace recipients
+    /// (`404`), cancelled targets (`409`), and datastore failures.
+    pub async fn send_subagent_message(
+        &self,
+        standing: &Standing,
+        request: SendSubagentMessage<'_>,
+        guard: &WriteFence,
+        now: Timestamp,
+    ) -> Result<DeliveredMessage> {
+        let mut connection = self.pool().acquire().await?;
+        let mut tx = connection.begin().await.map_err(query(CONTEXT_MESSAGE))?;
+        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_MESSAGE))? {
+            return Err(stale_fence());
+        }
+        let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+            .bind(&standing.lane_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_MESSAGE))?
+            .ok_or(SubagentRefusal::LaneNotFound)?;
+        let recipient: ResolvedRecipient = sqlx::query_as(sql::RESOLVE_RECIPIENT)
+            .bind(request.recipient_lane_id)
+            .bind(&standing.fleet_id)
+            .bind(&standing.workspace_id)
+            .bind(&standing.lane_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_MESSAGE))?
+            .ok_or(SubagentRefusal::LaneNotFound)?;
+        if recipient.root_lane_id != sender_lineage.root_lane_id {
+            return Err(SubagentRefusal::LaneNotFound.into());
+        }
+        if recipient.status == af_core::lane::status::CANCELLED {
+            return Err(SubagentRefusal::LaneCancelled.into());
+        }
+        let direction = if recipient.sender_is_ancestor {
+            SubagentMessageDirection::ParentToChild
+        } else if recipient.recipient_is_ancestor {
+            SubagentMessageDirection::ChildToParent
+        } else {
+            SubagentMessageDirection::Peer
+        };
+        let message_id = self.entropy().uuid7(now)?;
+        let actor = format!("subagent:{}", standing.lane_id);
+        let payload = serde_json::json!({
+            "message": request.message,
+            "sender_lane_id": standing.lane_id.as_str(),
+            "sender_role": sender_lineage.role_name.as_deref().unwrap_or("parent"),
+            "direction": direction.as_str(),
+        });
+        let delivery: DeliveryRow = sqlx::query_as(sql::DELIVER_MESSAGE)
+            .bind(request.recipient_lane_id)
+            .bind(&standing.fleet_id)
+            .bind(&standing.workspace_id)
+            .bind(&message_id)
+            .bind(TurnKind::SubagentMsg.as_str())
+            .bind(&actor)
+            .bind(af_core::turn::status::RECEIVED)
+            .bind(sqlx::types::Json(&payload))
+            .bind(af_core::lane::status::CANCELLED)
+            .bind(af_core::timer::cancel_condition::ANY)
+            .bind(af_core::timer::cancel_condition::SENDER)
+            .bind(&standing.lane_id)
+            .bind(af_core::lane::status::IDLE)
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_MESSAGE))?;
+        if !delivery.found {
+            return Err(SubagentRefusal::LaneNotFound.into());
+        }
+        if !delivery.delivered {
+            return Err(SubagentRefusal::LaneCancelled.into());
+        }
+        tx.commit().await.map_err(query(CONTEXT_MESSAGE))?;
+
+        producers::fleet::subagent::messaged(direction);
+        afd_bus::wake::publish(&self.streams(), request.recipient_lane_id.clone()).await;
+
+        Ok(DeliveredMessage {
+            message_id,
+            recipient_lane_id: request.recipient_lane_id.clone(),
+            direction,
+            woke: delivery.woke,
+            cancelled_timers: delivery.cancelled_timers,
+        })
+    }
+}

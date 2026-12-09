@@ -58,6 +58,7 @@ pub(super) fn terminal<'a>(
         parked_until: request.parked_until,
         durable_task_settlement: None,
         folded_through_sequence: request.folded_through_sequence,
+        share_overlay: request.share_overlay.as_ref(),
         now,
     }
 }

@@ -130,7 +130,7 @@ impl<'a> Verdict<'a> {
     }
 
     /// The stored `failure_detail`, which a clean run has none of.
-    pub(super) fn detail(self) -> Option<&'a str> {
+    pub(crate) fn detail(self) -> Option<&'a str> {
         match self {
             // A clean run has no cause, and a failure that named none stores
             // NULL rather than an empty string — so a consumer testing

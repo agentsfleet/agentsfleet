@@ -36,6 +36,7 @@ WITH instant AS MATERIALIZED (
      )
 ), claimed_lane AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.lane_type,
+         l.parent_lane_id, l.role_name, l.model_override, l.workspace_mode, l.subagent_spec,
          f.name, f.status, f.tenant_model_id, f.http_egress, f.package_domains,
          f.memory_reads_workspace, f.memory_publishes_workspace,
          COALESCE(pk.expires_at > i.checked_at, false) AS parked,
@@ -223,7 +224,9 @@ WITH instant AS MATERIALIZED (
   WHERE p.active AND s.meta_has_key AND s.meta_provider = p.provider
   ORDER BY p.provider LIMIT 1
 )
-SELECT cl.fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
+SELECT cl.id AS lane_id, cl.lane_type, cl.parent_lane_id, cl.role_name, cl.model_override,
+       cl.workspace_mode, cl.subagent_spec,
+       cl.fleet_id, a.id AS turn_id, a.workspace_id, a.durable_task_id, a.actor, a.event_type,
        a.request_json, a.created_at AS turn_created_at, a.redelivered,
        won_lane.fencing_token, won_lane.run_expires_at,
        cl.parked, cl.keeper,

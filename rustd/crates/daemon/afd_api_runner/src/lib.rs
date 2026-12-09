@@ -99,5 +99,11 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
         RunnerRoute::Fleets => get(handler::runner::fleets::list::<D>),
         RunnerRoute::FleetTurns => get(handler::runner::fleets::events::<D>),
+        RunnerRoute::SubagentRoles => post(handler::runner::subagents::define::handle::<D>),
+        RunnerRoute::Subagents => get(handler::runner::subagents::manage::list::<D>)
+            .post(handler::runner::subagents::invoke::handle::<D>)
+            .delete(handler::runner::subagents::manage::kill_all::<D>),
+        RunnerRoute::Subagent => delete(handler::runner::subagents::manage::kill_one::<D>),
+        RunnerRoute::SubagentMessages => post(handler::runner::subagents::message::handle::<D>),
     }
 }

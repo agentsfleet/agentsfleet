@@ -75,6 +75,7 @@ impl Fleet {
             ),
             runs: NoWork::default(),
             tasks: tasks(&database, &bus, &ledger),
+            subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
             creations: setup::creations(&database, &ledger),
             workspaces: Ownership::Stub(OneWorkspace::fixed()),
             workspace_directory: Workspaces::new(database.clone(), Entropy::new()),

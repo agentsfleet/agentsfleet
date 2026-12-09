@@ -23,6 +23,10 @@ const CONTEXT_LOAD: &str = "usage report run load";
 /// The run a mid-run usage or decision check is about, as the row holds it.
 #[derive(Debug, Clone)]
 pub struct Renewing {
+    /// The `exec.lanes` row this attempt executes.
+    pub lane_id: Uuid7,
+    /// The lane category (`chat`, `task`, `subagent`).
+    pub lane_type: String,
     /// A committed Kill survives notification loss and refuses further execution.
     pub cancelled: bool,
     /// The tenant whose balance gates continued execution.
@@ -103,6 +107,8 @@ impl Runs {
 /// [`sql::renew::SELECT_RUN_FOR_RENEW`]'s row, retaining native identifiers.
 #[derive(sqlx::FromRow)]
 struct RunForRenew {
+    lane_id: Uuid7,
+    lane_type: String,
     cancelled: bool,
     tenant_id: Uuid7,
     fleet_id: Uuid7,
@@ -123,6 +129,8 @@ struct RunForRenew {
 impl From<RunForRenew> for Renewing {
     fn from(row: RunForRenew) -> Self {
         Self {
+            lane_id: row.lane_id,
+            lane_type: row.lane_type,
             cancelled: row.cancelled,
             tenant_id: row.tenant_id,
             fleet_id: row.fleet_id,
@@ -174,6 +182,58 @@ impl RunService {
             return Err(stale_fence());
         }
         let posture = Pricing::posture_of(&run.posture)?;
+        let (cached, pricing) = self.load_usage_pricing(&run, posture, attempt_id).await;
+        let (recorded_through, task_allowed, spent_nanos) = self
+            .runs
+            .record_usage_lines(runner_id, attempt_id, &pricing, lines, now)
+            .await?;
+        if run.lane_type == af_core::lane::lane_type::SUBAGENT && spent_nanos.as_i64() > 0 {
+            let exhausted_targets = self
+                .runs
+                .rollup_subagent_midrun_usage(&run.lane_id, spent_nanos)
+                .await?;
+            if !exhausted_targets.is_empty() {
+                return Err(run_cancelled());
+            }
+        }
+        if !task_allowed {
+            self.runs.cancel_lane_tree_for_budget(&run.lane_id).await;
+            return Err(run_lost());
+        }
+        if run.cancelled {
+            return Err(run_cancelled());
+        }
+        let connection_ok = self
+            .runs
+            .active_connection()
+            .is_none_or(|conn| run.host_connection_id.as_ref() == Some(conn));
+        if run.status != sql::RUN_STATUS_ACTIVE || !run.lease_live || !connection_ok {
+            return Err(run_lost());
+        }
+        let estimate = match &cached {
+            Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
+                .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
+            Err(fault) => Err(std::sync::Arc::clone(fault)),
+        };
+        if let Err(err) = self
+            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
+            .await
+        {
+            self.runs.cancel_lane_tree_for_budget(&run.lane_id).await;
+            return Err(err);
+        }
+        Ok(recorded_through)
+    }
+
+    async fn load_usage_pricing(
+        &self,
+        run: &Renewing,
+        posture: afd_billing::rates::Posture,
+        attempt_id: &Uuid7,
+    ) -> (
+        Result<std::sync::Arc<Pricing>, std::sync::Arc<crate::Error>>,
+        std::sync::Arc<Pricing>,
+    ) {
         let cached = self
             .runs
             .prices()
@@ -198,31 +258,6 @@ impl RunService {
                 .await,
             ),
         };
-        let (recorded_through, task_allowed, spent_nanos) = self
-            .runs
-            .record_usage_lines(runner_id, attempt_id, &pricing, lines, now)
-            .await?;
-        if run.cancelled {
-            return Err(run_cancelled());
-        }
-        let connection_ok = self
-            .runs
-            .active_connection()
-            .is_none_or(|conn| run.host_connection_id.as_ref() == Some(conn));
-        if run.status != sql::RUN_STATUS_ACTIVE
-            || !run.lease_live
-            || !task_allowed
-            || !connection_ok
-        {
-            return Err(run_lost());
-        }
-        let estimate = match &cached {
-            Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
-                .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
-            Err(fault) => Err(std::sync::Arc::clone(fault)),
-        };
-        self.funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
-            .await?;
-        Ok(recorded_through)
+        (cached, pricing)
     }
 }

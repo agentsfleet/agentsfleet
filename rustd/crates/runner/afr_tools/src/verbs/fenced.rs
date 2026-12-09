@@ -12,12 +12,17 @@
 
 use af_core::id::Uuid7;
 use af_wire::schedule_verb::TimerCancelCondition;
+use af_wire::subagent_verb::{SubagentKillResponse, WorkspaceMode};
 use guffbolt::CallRef;
 use guffbolt::tools::Refusal;
 use guffbolt::tools::message::{Channel, ChannelFuture, Posted};
 use guffbolt::tools::schedule::{ScheduleFuture, Scheduler, TimerCondition, TimerRequest};
+use guffbolt::tools::subagents::{
+    DefineSubagentRequest, InvokeSubagentRequest, SendMessageRequest, SubagentBackend,
+    SubagentFuture, SubagentWorkspaceMode,
+};
 
-use super::{ScheduleCall, Unanswered};
+use super::{ScheduleCall, SubagentCall, Unanswered};
 use crate::egress;
 use crate::run::Run;
 use crate::runtime::ToolErrorCode;
@@ -31,6 +36,10 @@ const DETAIL_TIMER_ID: &str = "timer_id must be a timer's UUIDv7, as schedule li
 
 /// What a `cancel_sender_id` that is not a `UUIDv7` reads back.
 const DETAIL_SENDER_ID: &str = "cancel_sender_id must be a valid UUIDv7";
+
+/// What a subagent conversation id that is not a `UUIDv7` reads back.
+const DETAIL_CONVERSATION_ID: &str =
+    "conversation_id must be a valid UUIDv7 returned by invoke_subagent or manage_subagents";
 
 /// The run's verbs, as its scheduler and its channel.
 #[derive(Debug, Clone, Copy)]
@@ -134,6 +143,145 @@ impl Channel for Fenced<'_, '_> {
                 Ok(false) => Ok(Posted::NotTaken),
                 Err(unanswered) => Err(refusal(unanswered)),
             }
+        })
+    }
+}
+
+fn wire_workspace(mode: SubagentWorkspaceMode) -> WorkspaceMode {
+    match mode {
+        SubagentWorkspaceMode::Inherit => WorkspaceMode::Inherit,
+        SubagentWorkspaceMode::Share => WorkspaceMode::Share,
+        SubagentWorkspaceMode::Branch => WorkspaceMode::Branch,
+    }
+}
+
+fn parse_conversation_id(raw: &str) -> Result<Uuid7, Refusal> {
+    Uuid7::parse(raw).map_err(|_shape| {
+        Refusal::new(ToolErrorCode::InvalidArguments.into(), DETAIL_CONVERSATION_ID)
+    })
+}
+
+impl SubagentBackend for Fenced<'_, '_> {
+    fn define<'a>(
+        &'a self,
+        call: &'a CallRef,
+        request: DefineSubagentRequest<'a>,
+    ) -> SubagentFuture<'a> {
+        Box::pin(async move {
+            let call_number = self.number(call)?;
+            let description = self.masked(request.description).await;
+            let system_prompt = self.masked(request.system_prompt).await;
+            self.run
+                .verbs
+                .subagents(SubagentCall::Define {
+                    call_number,
+                    name: request.name,
+                    description: &description,
+                    system_prompt: &system_prompt,
+                    write_tools: request.write_tools,
+                    mcp_tools: request.mcp_tools,
+                    subagent_tools: request.subagent_tools,
+                })
+                .await
+                .map_err(refusal)
+        })
+    }
+
+    fn invoke<'a>(
+        &'a self,
+        call: &'a CallRef,
+        request: InvokeSubagentRequest<'a>,
+    ) -> SubagentFuture<'a> {
+        Box::pin(async move {
+            let call_number = self.number(call)?;
+            let prompt = self.masked(request.prompt).await;
+            self.run
+                .verbs
+                .subagents(SubagentCall::Invoke {
+                    call_number,
+                    type_name: request.type_name,
+                    role: request.role,
+                    prompt: &prompt,
+                    model: request.model,
+                    workspace: wire_workspace(request.workspace),
+                })
+                .await
+                .map_err(refusal)
+        })
+    }
+
+    fn send_message<'a>(
+        &'a self,
+        call: &'a CallRef,
+        request: SendMessageRequest<'a>,
+    ) -> SubagentFuture<'a> {
+        Box::pin(async move {
+            let call_number = self.number(call)?;
+            let recipient = parse_conversation_id(request.recipient)?;
+            let message = self.masked(request.message).await;
+            self.run
+                .verbs
+                .subagents(SubagentCall::SendMessage {
+                    call_number,
+                    recipient_lane_id: &recipient,
+                    message: &message,
+                })
+                .await
+                .map_err(refusal)
+        })
+    }
+
+    fn list(&self) -> SubagentFuture<'_> {
+        Box::pin(async move {
+            self.run
+                .verbs
+                .subagents(SubagentCall::List)
+                .await
+                .map_err(refusal)
+        })
+    }
+
+    fn kill<'a>(&'a self, _call: &'a CallRef, conversation_ids: &'a [String]) -> SubagentFuture<'a> {
+        Box::pin(async move {
+            let mut parsed = Vec::with_capacity(conversation_ids.len());
+            for raw in conversation_ids {
+                parsed.push(parse_conversation_id(raw)?);
+            }
+            if let [only] = parsed.as_slice() {
+                return self
+                    .run
+                    .verbs
+                    .subagents(SubagentCall::Kill { child_id: only })
+                    .await
+                    .map_err(refusal);
+            }
+            let mut cancelled_ids = Vec::new();
+            for child_id in &parsed {
+                let body = self
+                    .run
+                    .verbs
+                    .subagents(SubagentCall::Kill { child_id })
+                    .await
+                    .map_err(refusal)?;
+                if let Ok(resp) = serde_json::from_str::<SubagentKillResponse>(&body) {
+                    cancelled_ids.extend(resp.cancelled_ids);
+                }
+            }
+            let summary = SubagentKillResponse {
+                cancelled_count: u64::try_from(cancelled_ids.len()).unwrap_or(u64::MAX),
+                cancelled_ids,
+            };
+            Ok(serde_json::to_string(&summary).unwrap_or_else(|_| "{}".to_owned()))
+        })
+    }
+
+    fn kill_all<'a>(&'a self, _call: &'a CallRef) -> SubagentFuture<'a> {
+        Box::pin(async move {
+            self.run
+                .verbs
+                .subagents(SubagentCall::KillAll)
+                .await
+                .map_err(refusal)
         })
     }
 }

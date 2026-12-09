@@ -221,6 +221,7 @@ fn run_row<'a>(
         held_until: acquired.held_until,
         durable_task_id: acquired.durable_task_id.as_ref(),
         active_conn_id,
+        lane_id: &acquired.lane_id,
     }
 }
 

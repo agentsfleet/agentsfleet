@@ -153,17 +153,6 @@ impl Harness<'_, '_> {
             ));
         };
         let input = invalid(arguments)?;
-        if self
-            .shared
-            .registry
-            .list()
-            .iter()
-            .any(|child| child.status == guffbolt::agents::Kind::Running)
-        {
-            return Err(refused(
-                "Wait for child agents to finish before validating and publishing.",
-            ));
-        }
         let agent = self
             .shared
             .agent

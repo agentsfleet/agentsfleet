@@ -149,7 +149,13 @@ impl Healthy {
                 | Verb::TriggerAdd
                 | Verb::TriggerList
                 | Verb::TriggerRemove
-                | Verb::Access,
+                | Verb::Access
+                | Verb::SubagentDefine
+                | Verb::SubagentInvoke
+                | Verb::SubagentMessage
+                | Verb::SubagentList
+                | Verb::SubagentKill
+                | Verb::SubagentKillAll,
             )
             | None => value(&ReportResponse { ok: true, park: None }),
         }

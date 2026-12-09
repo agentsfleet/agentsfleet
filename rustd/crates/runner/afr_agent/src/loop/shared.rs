@@ -23,21 +23,19 @@ use afr_memory::Loaded;
 use afr_telemetry::labels::BackgroundProcessExitKind;
 use afr_tools::sandbox::checkouts;
 use afr_tools::{Run, RunTools, Selection};
-use guffbolt::agents::{Agents, Caps, Raise, Seat};
+use guffbolt::agents::Caps;
 use guffbolt::tools::Limits;
 use guffbolt::tools::process::ProcessExitKind;
 use guffbolt::tools::process::sessions::SESSIONS_PER_RUN_MAX;
 use tokio_util::sync::CancellationToken;
 
-use super::Harness;
 use crate::engine::{AgentRun, Checkpoint, EventSink, Meter};
 use crate::ledger::Ledger;
 
-/// How far one run's children may go unless the runner chooses otherwise
-/// ([`RunLimits::caps`]): two loops deep, and six open at once; a run may
-/// start any number over its life. A restore checks a checkpoint's children
-/// against this depth, the deepest any run may go.
-pub(crate) const CAPS: Caps = Caps { depth: 2, open: 6 };
+/// How far one run's subagent tree may go unless the runner chooses otherwise
+/// ([`RunLimits::caps`]): two levels deep, and eight open at once so worst-case
+/// depth-2 fan-out (`8^2 = 64`) fits one runner host's 64 worker slots.
+pub(crate) const CAPS: Caps = Caps { depth: 2, open: 8 };
 
 /// What every run's loop holds it to: its built-in tools' bounds, the
 /// sessions it keeps open and how far its children go.
@@ -109,13 +107,10 @@ pub(crate) struct Shared<'run> {
     pub(crate) events: &'run dyn EventSink,
     /// What every call of the run shares.
     pub(crate) run: &'run Run<'run>,
-    /// Every call of the run, the children's included.
+    /// Every call of the run.
     pub(crate) ledger: Ledger<'run>,
     pub(crate) meter: &'run Meter,
-    /// Every child of the run: its state, its inbox, its stop and its
-    /// transcript between turns.
-    pub(crate) registry: Agents,
-    /// The system prompt every loop of the run opens with.
+    /// The system prompt the loop opens with.
     pub(crate) instructions: String,
     /// End of the redacted fixed prefix, before all run-dependent blocks.
     pub(crate) guidance_at: usize,
@@ -171,7 +166,6 @@ impl<'run> Shared<'run> {
         (selection, backed): (&'run Selection<'run>, RunTools<'run>),
         provider: &'run Provider,
         scrub: &'run Scrub,
-        registry: Agents,
         prompt: crate::prompt::Prompt,
         state: &'run Run<'run>,
     ) -> Self {
@@ -217,7 +211,6 @@ impl<'run> Shared<'run> {
             ledger: Ledger::new(&run.run.run_id, &run.run.event.turn_id, run.events, scrub)
                 .numbering(&state.calls, &state.minted_mask),
             meter: run.meter,
-            registry,
             instructions: prompt.instructions,
             guidance_at,
             task_context: prompt.task_context,
@@ -225,23 +218,5 @@ impl<'run> Shared<'run> {
             started,
             touched: std::sync::atomic::AtomicBool::new(false),
         }
-    }
-}
-
-/// Every loop of the run shares this, so a child's turn is the run's own
-/// loop: the root's provider, sandbox, memory, ledger and meter, over the
-/// transcript `guffbolt` keeps for it.
-impl<'run> Raise for Shared<'run> {
-    type Child<'s>
-        = Harness<'s, 'run>
-    where
-        Self: 's;
-
-    fn agents(&self) -> &Agents {
-        &self.registry
-    }
-
-    fn child(&self, seat: Seat) -> Harness<'_, 'run> {
-        Harness::child(self, seat)
     }
 }

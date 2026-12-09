@@ -135,6 +135,18 @@ pub(crate) enum Verb {
     DurableTaskCheckpointPin,
     /// A restore's reader pin, released when the restore ends.
     DurableTaskCheckpointPinRelease,
+    /// Define a custom subagent role scoped to the root conversation.
+    SubagentDefine,
+    /// Spawn a cross-turn asynchronous subagent lane.
+    SubagentInvoke,
+    /// Deliver a cross-lane message within the conversation tree.
+    SubagentMessage,
+    /// List subagent lanes in the conversation tree.
+    SubagentList,
+    /// Recursively cancel one subagent lane and its descendants.
+    SubagentKill,
+    /// Recursively cancel all descendant subagent lanes.
+    SubagentKillAll,
 }
 
 impl Verb {
@@ -150,14 +162,17 @@ impl Verb {
             | Self::DurableTaskInputs
             | Self::DurableTaskEffects
             | Self::DurableTaskEffect
-            | Self::DurableTaskCheckpointPage => Method::Get,
+            | Self::DurableTaskCheckpointPage
+            | Self::SubagentList => Method::Get,
             Self::DurableTaskCheckpointPageWrite => Method::Put,
             Self::DurableTaskDecisionRecord
             | Self::DurableTaskCheckpointCommit
             | Self::DurableTaskCheckpointPin => Method::Patch,
-            Self::TimerCancel | Self::TriggerRemove | Self::DurableTaskCheckpointPinRelease => {
-                Method::Delete
-            }
+            Self::TimerCancel
+            | Self::TriggerRemove
+            | Self::DurableTaskCheckpointPinRelease
+            | Self::SubagentKill
+            | Self::SubagentKillAll => Method::Delete,
             Self::Open
             | Self::Heartbeat
             | Self::Renew
@@ -186,7 +201,10 @@ impl Verb {
             | Self::DurableTaskCheckpointPlan
             | Self::DurableTaskCheckpointObjectsRegister
             | Self::DurableTaskCheckpointUploads
-            | Self::DurableTaskCheckpointAuthorizations => Method::Post,
+            | Self::DurableTaskCheckpointAuthorizations
+            | Self::SubagentDefine
+            | Self::SubagentInvoke
+            | Self::SubagentMessage => Method::Post,
         }
     }
 
@@ -241,6 +259,12 @@ impl Verb {
             Self::DurableTaskCheckpointAuthorizations => "durable_task_checkpoint_authorizations",
             Self::DurableTaskCheckpointPin => "task_checkpoint_pin",
             Self::DurableTaskCheckpointPinRelease => "task_checkpoint_pin_release",
+            Self::SubagentDefine => "subagent_define",
+            Self::SubagentInvoke => "subagent_invoke",
+            Self::SubagentMessage => "subagent_message",
+            Self::SubagentList => "subagent_list",
+            Self::SubagentKill => "subagent_kill",
+            Self::SubagentKillAll => "subagent_kill_all",
         }
     }
 
@@ -290,7 +314,13 @@ impl Verb {
             | Self::DurableTaskCheckpointUploads
             | Self::DurableTaskCheckpointAuthorizations
             | Self::DurableTaskCheckpointPin
-            | Self::DurableTaskCheckpointPinRelease => error_code::INTERNAL_OPERATION_FAILED,
+            | Self::DurableTaskCheckpointPinRelease
+            | Self::SubagentDefine
+            | Self::SubagentInvoke
+            | Self::SubagentMessage
+            | Self::SubagentList
+            | Self::SubagentKill
+            | Self::SubagentKillAll => error_code::INTERNAL_OPERATION_FAILED,
         }
     }
 }

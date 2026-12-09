@@ -23,6 +23,7 @@ use super::{Body, ControlPlane, Verb, run_path};
 use crate::error::Result;
 
 mod access;
+mod subagents;
 mod web;
 
 impl ControlPlane {

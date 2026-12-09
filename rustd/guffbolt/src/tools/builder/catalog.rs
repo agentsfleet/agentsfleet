@@ -14,6 +14,7 @@ use crate::tools::notify::NotifyTool;
 use crate::tools::plan::UpdatePlan;
 use crate::tools::process::{Git, ManageProcess, RunCommand};
 use crate::tools::schedule::Schedule;
+use crate::tools::subagents::{DefineSubagent, InvokeSubagent, ManageSubagents, SendMessage};
 use crate::tools::web::{HttpRequest, WebFetch, WebSearch};
 use crate::tools::{ContextTool, Handler, Limits, Typed};
 
@@ -30,7 +31,7 @@ const fn over(name: &'static str, needs: &'static [Backend]) -> BuiltIn {
 }
 
 /// Every built-in tool, in the order `*` offers them.
-pub(super) const TOOLS: [BuiltIn; 35] = [
+pub(super) const TOOLS: [BuiltIn; 39] = [
     over("run_command", SESSIONS),
     over("manage_process", SESSIONS),
     over("git", ENV),
@@ -62,6 +63,10 @@ pub(super) const TOOLS: [BuiltIn; 35] = [
     over("list_agents", &[Backend::Agents]),
     over("close_agent", &[Backend::Agents]),
     over("interrupt_agent", &[Backend::Agents]),
+    over("define_subagent", &[Backend::Subagents]),
+    over("invoke_subagent", &[Backend::Subagents]),
+    over("send_message", &[Backend::Subagents]),
+    over("manage_subagents", &[Backend::Subagents]),
     over("update_plan", &[]),
     over("ask_user", &[]),
     over("current_time", &[]),
@@ -81,6 +86,7 @@ pub(super) fn tool<'run>(given: &Given<'run>, name: &str) -> Option<Box<ContextT
         .or_else(|| file_tool(name, given))
         .or_else(|| backed_tool(name, given))
         .or_else(|| agent_tool(name, given))
+        .or_else(|| subagent_tool(name, given))
 }
 
 /// The tool named `name` that runs a process in the environment.
@@ -156,6 +162,18 @@ fn agent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'
         "list_agents" => boxed(ListAgents::new(agents)),
         "close_agent" => boxed(CloseAgent::new(agents)),
         "interrupt_agent" => boxed(InterruptAgent::new(agents)),
+        _other => return None,
+    })
+}
+
+/// The async subagent tool named `name`, over the embedder's `SubagentBackend`.
+fn subagent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
+    let subagents = given.subagents?;
+    Some(match name {
+        "define_subagent" => boxed(DefineSubagent::new(subagents)),
+        "invoke_subagent" => boxed(InvokeSubagent::new(subagents)),
+        "send_message" => boxed(SendMessage::new(subagents)),
+        "manage_subagents" => boxed(ManageSubagents::new(subagents)),
         _other => return None,
     })
 }

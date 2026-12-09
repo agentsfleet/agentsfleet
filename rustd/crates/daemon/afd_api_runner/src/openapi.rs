@@ -70,6 +70,12 @@ afd_http::plane_collector! {
         crate::handler::runner::web::extract,
         crate::handler::runner::self_record::handle,
         crate::handler::runner::stream::handle,
+        crate::handler::runner::subagents::define::handle,
+        crate::handler::runner::subagents::invoke::handle,
+        crate::handler::runner::subagents::message::handle,
+        crate::handler::runner::subagents::manage::list,
+        crate::handler::runner::subagents::manage::kill_one,
+        crate::handler::runner::subagents::manage::kill_all,
     )
 }
 

@@ -90,6 +90,7 @@ impl Error {
             ErrorKind::DurableTaskControlConflict { .. } => error_code::DURABLE_TASK_STALE_STATE,
             ErrorKind::DurableTaskRefused { reason } => reason.code(),
             ErrorKind::FleetRefused { reason } => reason.code(),
+            ErrorKind::SubagentRefused { reason } => reason.code(),
             ErrorKind::TurnCheckpointRefused { reason }
             | ErrorKind::TurnCheckpointFailure { reason, .. } => reason.code(),
             ErrorKind::Mint { .. }

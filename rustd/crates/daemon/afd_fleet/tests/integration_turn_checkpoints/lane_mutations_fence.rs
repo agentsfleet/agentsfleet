@@ -78,6 +78,7 @@ fn report_for(case: &Case) -> ReportRequest<'_> {
         memory: Vec::new(),
         durable_task: None,
         folded_through_sequence: None,
+        share_overlay: None,
     }
 }
 

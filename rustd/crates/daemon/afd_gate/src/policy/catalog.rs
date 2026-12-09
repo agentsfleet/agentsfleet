@@ -41,16 +41,12 @@ pub const PUBLISHED: [&str; 29] = [
     "screenshot",
 ];
 
-/// The sub-agent tools the runner publishes under `guffbolt`'s own names
-/// (`guffbolt::agents::TOOLS`).
-pub const SUB_AGENTS: [&str; 7] = [
-    "spawn_agent",
-    "send_input",
-    "followup_task",
-    "wait_agent",
-    "list_agents",
-    "close_agent",
-    "interrupt_agent",
+/// The async cross-turn subagent tools offered over `guffbolt::tools::SubagentBackend`.
+pub const SUB_AGENTS: [&str; 4] = [
+    "define_subagent",
+    "invoke_subagent",
+    "send_message",
+    "manage_subagents",
 ];
 
 /// The tools that start, steer, and control durable tasks: offered only to a
@@ -78,7 +74,7 @@ mod tests {
     #[test]
     fn a_judged_run_is_offered_every_tool_and_the_task_tools() {
         let tools = offered(true);
-        assert_eq!(tools.len(), 39);
+        assert_eq!(tools.len(), 36);
         for name in PUBLISHED.iter().chain(&SUB_AGENTS).chain(&TASK_TOOLS) {
             assert!(tools.iter().any(|tool| tool == name), "{name} is offered");
         }
@@ -87,12 +83,12 @@ mod tests {
     #[test]
     fn a_run_that_cannot_be_judged_is_offered_no_task_tool() {
         let tools = offered(false);
-        assert_eq!(tools.len(), 36);
+        assert_eq!(tools.len(), 33);
         for name in TASK_TOOLS {
             assert!(!tools.iter().any(|tool| tool == name), "{name} is withheld");
         }
         assert!(tools.iter().any(|tool| tool == "request_access"));
-        assert!(tools.iter().any(|tool| tool == "spawn_agent"));
+        assert!(tools.iter().any(|tool| tool == "invoke_subagent"));
     }
 
     #[test]

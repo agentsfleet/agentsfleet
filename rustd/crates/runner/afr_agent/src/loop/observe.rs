@@ -8,8 +8,8 @@ use guffbolt::{Call, CallEnd, Listen, Observe, StepEnd, StepOutcome, TextKind, U
 use tracing::Span;
 
 use super::{
-    EVENT_CHILD_ENDED, EVENT_PROVIDER_FAILED, EVENT_TURN_COMPLETED, EVENT_TURN_STARTED, Ending,
-    Harness, REASON_STOPPED,
+    EVENT_PROVIDER_FAILED, EVENT_TURN_COMPLETED, EVENT_TURN_STARTED, Ending, Harness,
+    REASON_STOPPED,
 };
 use crate::ledger::Opened;
 use crate::spans;
@@ -96,19 +96,7 @@ impl Observe<af_providers::Error> for Harness<'_, '_> {
         self.shared.ledger.close(kept, end);
     }
 
-    /// A child's turn ends here, paired with its start
-    /// ([`Harness::child`]); the root's end is the run's report.
-    fn loop_ended(&self, steps: u64, ending: &Ending) {
-        if self.depth == 0 {
-            return;
-        }
-        let run_id = self.shared.run_id;
-        let child_id = self.id;
-        let depth = self.depth;
-        let status = ending.kind();
-        let event = EVENT_CHILD_ENDED;
-        tracing::info!(run_id, child_id, depth, status, steps, event);
-    }
+    fn loop_ended(&self, _steps: u64, _ending: &Ending) {}
 }
 
 /// How a turn ended, as the turn-duration family labels it.

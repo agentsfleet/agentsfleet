@@ -9,6 +9,7 @@ pub mod fold;
 pub mod history;
 pub mod park;
 pub mod runner;
+pub mod subagent;
 pub mod turn;
 pub mod web;
 
@@ -52,6 +53,8 @@ pub struct Handles {
     runs_started: Counter<u64>,
     cordon_changes: Counter<u64>,
     connection_reaps: Counter<u64>,
+    pub(super) subagents_invoked: Counter<u64>,
+    pub(super) subagent_messages: Counter<u64>,
     delivery_stage: Histogram<f64>,
     ready_wake_failures: Counter<u64>,
     report_answers: Counter<u64>,
@@ -97,6 +100,8 @@ impl Handles {
             runs_started: instruments.counter_u64(&declared::FLEET_RUNS_STARTED_TOTAL)?,
             cordon_changes: instruments.counter_u64(&declared::RUNNER_CORDON_CHANGES_TOTAL)?,
             connection_reaps: instruments.counter_u64(&declared::CONNECTION_REAPS_TOTAL)?,
+            subagents_invoked: instruments.counter_u64(&declared::SUBAGENTS_INVOKED_TOTAL)?,
+            subagent_messages: instruments.counter_u64(&declared::SUBAGENT_MESSAGES_TOTAL)?,
             delivery_stage: instruments.histogram_f64(&declared::FLEET_DELIVERY_STAGE_SECONDS)?,
             ready_wake_failures: instruments
                 .counter_u64(&declared::FLEET_READY_WAKE_FAILURES_TOTAL)?,

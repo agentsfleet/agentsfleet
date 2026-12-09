@@ -206,6 +206,27 @@ pub(super) const REQUEST: &[Problem] = &[
         user_message: None,
     },
     Problem {
+        code: error_code::SUBAGENT_CAP_REACHED,
+        status: 400,
+        title: "Subagent cap reached",
+        hint: "Subagents are capped at depth 2 and 8 concurrent children per root lane. Call manage_subagents(action: \"list\") to inspect active children or wait for one to settle before spawning another.",
+        user_message: None,
+    },
+    Problem {
+        code: error_code::SUBAGENT_ROLE_EXISTS,
+        status: 409,
+        title: "Subagent role already exists",
+        hint: "A subagent role with that name is already defined on this conversation. Reuse it with invoke_subagent or choose a distinct name.",
+        user_message: None,
+    },
+    Problem {
+        code: error_code::SUBAGENT_PRIVILEGE_DENIED,
+        status: 403,
+        title: "Subagent privilege escalation denied",
+        hint: "A subagent cannot receive tools, egress, secrets, or a model outside its parent's execution policy. Request a subset of the parent's capabilities.",
+        user_message: None,
+    },
+    Problem {
         code: error_code::APPROVAL_NOT_FOUND,
         status: 404,
         title: "Approval not found",

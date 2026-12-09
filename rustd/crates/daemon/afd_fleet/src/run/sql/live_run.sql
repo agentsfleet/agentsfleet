@@ -1,4 +1,5 @@
-SELECT l.fleet_id AS fleet_id, l.workspace_id AS workspace_id, e.id AS turn_id,
+SELECT l.lane_id AS lane_id, l.fleet_id AS fleet_id, l.workspace_id AS workspace_id,
+       l.tenant_id AS tenant_id, l.model AS model, e.id AS turn_id,
        l.fencing_token AS fence, COALESCE(a.fencing_token, l.fencing_token) AS live_seq,
        e.actor,
        CASE

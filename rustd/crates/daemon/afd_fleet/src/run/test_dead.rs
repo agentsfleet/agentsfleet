@@ -93,6 +93,13 @@ pub(crate) fn id(seed: u8) -> Uuid7 {
 pub(crate) fn acquired() -> Acquired {
     Acquired {
         predecessor_run_id: None,
+        lane_id: id(1),
+        lane_type: af_core::lane::lane_type::CHAT.to_owned(),
+        parent_lane_id: None,
+        role_name: None,
+        model_override: None,
+        workspace_mode: None,
+        subagent_spec: None,
         fleet_id: id(1),
         durable_task_id: None,
         fence: Fence::from_i64(3),

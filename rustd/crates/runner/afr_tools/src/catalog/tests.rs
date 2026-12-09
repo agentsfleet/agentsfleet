@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use guffbolt::agents::TOOLS;
+use guffbolt::tools::subagents::SUBAGENT_TOOLS as TOOLS;
 
 use super::*;
 use crate::stub::Stub;

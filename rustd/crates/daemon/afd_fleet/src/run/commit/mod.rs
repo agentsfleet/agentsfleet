@@ -1,14 +1,6 @@
 //! The one transaction a terminal report commits, and what it answers.
-//!
-//! A plain chat's report is one statement ([`crate::run::sql::report_statement`]):
-//! the metered slice and its lines, the run and turn settled, the
-//! event closed, the session checkpointed, the thread released, the delivery
-//! owed and the audit row, under the run's own row lock and no host lock
-//!. A durable task's settlement and a run's folds stay statements
-//! of their own in the same transaction, after it: the task's settlement reads
-//! the runtime the statement metered, and takes the task row after the run
-//! row as a renewal does. Dropping the transaction on any error rolls every
-//! write back.
+//! Plain chat reports settle in one statement; durable tasks, subagents,
+//! questions, and settled folds run inside an explicit transaction.
 
 use af_core::id::Uuid7;
 use afd_billing::Nanos;
@@ -63,6 +55,8 @@ pub struct TerminalReport<'a> {
     /// The last folded message a completed model call read; its messages
     /// settle with this answer when the run succeeded.
     pub folded_through_sequence: Option<i64>,
+    /// Optional diff overlay reported by a `share`-mode subagent on settle.
+    pub share_overlay: Option<&'a af_wire::subagent_verb::ShareOverlay<'a>>,
     /// The instant every identifier this transaction mints is drawn at.
     pub now: Timestamp,
 }
@@ -111,9 +105,10 @@ impl Runs {
     /// datastore that would not answer, in which case nothing was written.
     pub async fn commit_report(&self, mut report: TerminalReport<'_>) -> Result<Committed> {
         let mut durable_task_settlement = report.durable_task_settlement.take();
-        // Plain chat reports with no task, question, or settled folds execute in
-        // a single autocommit statement (M265_002 T5, 3 -> 1 RT).
+        // Plain chat reports with no task, subagent, question, or settled folds
+        // execute in a single autocommit statement.
         let autocommit = !report.run.durable_task
+            && !report.run.is_subagent()
             && durable_task_settlement.is_none()
             && !report.outcome.verdict.waiting()
             && (report.folded_through_sequence.is_none() || !report.outcome.verdict.succeeded());
@@ -250,6 +245,7 @@ impl Runs {
     ) -> Result<Committed> {
         let mut notice = None;
         let mut stop_report = None;
+        let mut root_exhausted = false;
         if settled.has_durable_task {
             let usage = crate::durable_task::usage::record(
                 &mut transaction,
@@ -257,6 +253,7 @@ impl Runs {
                 settled.model_nanos,
             )
             .await?;
+            root_exhausted = usage.exhausted.is_some();
             let settled_task = crate::durable_task::settle_report(
                 &mut transaction,
                 report.run_key,
@@ -286,7 +283,10 @@ impl Runs {
         }
         let mut settled = settled;
         let mut question_raised = false;
+        // Subagents escalate `Ending::Waiting` back to their parent lane via
+        // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
         if report.outcome.verdict.waiting()
+            && !report.run.is_subagent()
             && let Some(closed) = settled.closed.as_mut()
         {
             question_raised = self
@@ -301,19 +301,14 @@ impl Runs {
                 closed.pending_approvals = closed.pending_approvals.saturating_add(1);
             }
         }
+        let subagent_rollup = self
+            .rollup_reported_subagent(&mut transaction, report, settled.model_nanos, root_exhausted)
+            .await?;
         let succeeded = report.outcome.verdict.succeeded();
-        // A failed or stopped run's folds settle nothing: each message stays
-        // for the fleet's next run, in order.
         let read_through = report.folded_through_sequence.filter(|_| succeeded);
         let answer = notice.unwrap_or(report.outcome.response_text);
         let folds = self
-            .settle_folds(
-                &mut transaction,
-                report.run,
-                report.run_id,
-                read_through,
-                answer,
-            )
+            .settle_folds(&mut transaction, report.run, report.run_id, read_through, answer)
             .await?;
         let staged = match stop_report {
             Some(stop) => {
@@ -325,6 +320,9 @@ impl Runs {
             None => None,
         };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
+        if let Some(rollup) = subagent_rollup.as_ref() {
+            self.publish_rollup_outcome(rollup).await;
+        }
         if let Some((stop, staged)) = staged {
             stop.confirm_after_run(self, staged).await;
         }

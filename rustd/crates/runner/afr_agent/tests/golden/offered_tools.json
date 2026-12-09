@@ -1326,17 +1326,156 @@
     }
   },
   {
-    "name": "spawn_agent",
-    "description": "Start a child agent on a well-scoped task and return an agent_id for wait_agent, send_input, followup_task, close_agent and interrupt_agent. The child can use only your tools or the subset you grant, with the same permissions. It cannot acquire capabilities you do not hold. Use fork_turns none for only the child’s task, a number for that many of your latest turns, or all for your whole history. Answer directly when the work is small. Use wait_agent to collect its answer.\nExample arguments\n{\"message\":\"Summarise the test failure.\",\"tools\":[\"file_read\"],\"fork_turns\":\"none\"}",
+    "name": "define_subagent",
+    "description": "Define a reusable custom subagent role that can be invoked with `invoke_subagent`. Requested capabilities (`write_tools`, `mcp_tools`, `subagent_tools`) are strictly intersected with the parent's execution policy.\nExample arguments\n{\"name\":\"sql_auditor\",\"description\":\"Audits SQL schema migrations\",\"system_prompt\":\"Review migrations for lock safety and missing indexes.\",\"write_tools\":false}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "name": {
+          "type": "string",
+          "description": "Unique role name referenced later by `invoke_subagent.type_name`."
+        },
+        "description": {
+          "type": "string",
+          "description": "Brief description of what this subagent role owns and when to invoke it."
+        },
+        "system_prompt": {
+          "type": "string",
+          "description": "System prompt instructions bound to invocations of this role."
+        },
+        "write_tools": {
+          "type": "boolean",
+          "description": "Request write tools (`file_write`, `file_edit`, `apply_patch`, `run_command`);\nalways intersected with the parent's policy.",
+          "default": false
+        },
+        "mcp_tools": {
+          "type": "boolean",
+          "description": "Request MCP tool access; always intersected with the parent's policy.",
+          "default": false
+        },
+        "subagent_tools": {
+          "type": "boolean",
+          "description": "Request permission for this role to spawn nested subagents (bounded by depth cap).",
+          "default": false
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "system_prompt"
+      ],
+      "description": "Arguments accepted by `define_subagent`."
+    }
+  },
+  {
+    "name": "invoke_subagent",
+    "description": "Launch an asynchronous subagent on its own isolated lane and return its `conversation_id` immediately. The subagent pushes a message back when it settles or blocks, so you do not need to poll. Use `workspace: \"share\"` for isolated edits whose diff hands back on settle, `inherit` for read-only work, or `branch` for an independent lineage.\nExample arguments\n{\"type_name\":\"research\",\"role\":\"Schema Auditor\",\"prompt\":\"List every table referencing exec.lanes.\",\"workspace\":\"inherit\"}\nExample arguments\n{\"type_name\":\"coder\",\"role\":\"Parser Fix\",\"prompt\":\"Fix the edge case in src/parser.rs and run tests.\",\"workspace\":\"share\"}",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type_name": {
+          "type": "string",
+          "description": "Built-in type (`research`, `coder`, `verifier`) or a custom role from `define_subagent`."
+        },
+        "role": {
+          "type": "string",
+          "description": "Distinct short label for this worker instance (e.g. `API Reviewer`)."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Complete task instructions including what the subagent should return."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional model override permitted by the parent's policy.",
+          "default": null
+        },
+        "workspace": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "inherit",
+              "description": "Clones the parent's latest committed checkpoint read-only (`write_tools = false`)."
+            },
+            {
+              "type": "string",
+              "const": "share",
+              "description": "Clones onto a dedicated branch and hands back a diff overlay to the parent on settle."
+            },
+            {
+              "type": "string",
+              "const": "branch",
+              "description": "Keeps an independent branch and checkpoint lineage."
+            }
+          ],
+          "description": "Workspace isolation mode: `inherit` (read-only clone), `share` (branch with diff handback\non settle), or `branch` (independent branch and checkpoint lineage).",
+          "default": "inherit"
+        }
+      },
+      "required": [
+        "type_name",
+        "role",
+        "prompt"
+      ],
+      "description": "Arguments accepted by `invoke_subagent`."
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "Send a message to another lane in this conversation tree (parent, child, or peer), waking it automatically if idle. Not a channel to the human user.\nExample arguments\n{\"recipient\":\"0199f3c2-7a1b-7c3d-8e4f-0123456789ab\",\"message\":\"Also cover empty input edge cases.\"}",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "type": "string",
+          "description": "Exact `conversation_id` of the parent, child, or peer lane to message."
+        },
         "message": {
           "type": "string",
-          "description": "The child's first task, as the message it reads."
+          "description": "Message content delivered to the recipient's inbox."
+        }
+      },
+      "required": [
+        "recipient",
+        "message"
+      ],
+      "description": "Arguments accepted by `send_message`."
+    }
+  },
+  {
+    "name": "manage_subagents",
+    "description": "Manage subagents under this lane: `list` reports each subagent's `conversation_id`, `role`, `workspace_mode`, and live state; `kill` terminates the specified `conversation_ids` and all their descendants; `kill_all` terminates all descendant subagents.\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"kill\",\"conversation_ids\":[\"0199f3c2-7a1b-7c3d-8e4f-0123456789ab\"]}\nExample arguments\n{\"action\":\"kill_all\"}",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "list",
+              "description": "Report direct and descendant subagents with their identifiers and live states."
+            },
+            {
+              "type": "string",
+              "const": "kill",
+              "description": "Terminate the specified subagent lanes and all their descendants."
+            },
+            {
+              "type": "string",
+              "const": "kill_all",
+              "description": "Terminate every open descendant subagent lane."
+            }
+          ],
+          "description": "Action to perform: `list`, `kill`, or `kill_all`."
         },
-        "tools": {
+        "conversation_ids": {
           "type": [
             "array",
             "null"
@@ -1344,151 +1483,14 @@
           "items": {
             "type": "string"
           },
-          "description": "The tools the child holds, each one you hold; every one you hold when\nabsent.",
-          "default": null
-        },
-        "fork_turns": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "How much of your history the child starts from, before its task:\n`all` (the default) for every turn, `none` for its task alone, or a\nnumber for your last that many turns.",
+          "description": "Subagent conversation identifiers to terminate (required only when `action` is `kill`).",
           "default": null
         }
       },
       "required": [
-        "message"
+        "action"
       ],
-      "description": "`spawn_agent`'s arguments."
-    }
-  },
-  {
-    "name": "send_input",
-    "description": "Queue a message for a child agent: a running child reads it on its next step, an idle one with its next task. Answers whether it was accepted; a closed child accepts none. To give an idle child work, use followup_task.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        },
-        "message": {
-          "type": "string",
-          "description": "What the child reads."
-        }
-      },
-      "required": [
-        "target",
-        "message"
-      ],
-      "description": "A child named by the id `spawn_agent` answered, and a message for it."
-    }
-  },
-  {
-    "name": "followup_task",
-    "description": "Give a child agent another task. An idle child runs again with its whole history; a running one reads the task on its next step. Answers whether it was accepted; a closed child accepts none.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        },
-        "message": {
-          "type": "string",
-          "description": "What the child reads."
-        }
-      },
-      "required": [
-        "target",
-        "message"
-      ],
-      "description": "A child named by the id `spawn_agent` answered, and a message for it."
-    }
-  },
-  {
-    "name": "wait_agent",
-    "description": "Wait for a child agent's turn to end and read its answer. Answers its status, with its answer once done or its detail once failed, and running when the timeout passed first.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        },
-        "timeout_ms": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0,
-          "description": "How long to wait for the child's turn to end, in milliseconds: 30000 when absent, at most 3600000; 0 only looks.",
-          "default": null
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "description": "`wait_agent`'s arguments."
-    }
-  },
-  {
-    "name": "list_agents",
-    "description": "List every child agent of this run: its agent_id, status, depth and how many calls it made.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Takes no arguments."
-    }
-  },
-  {
-    "name": "close_agent",
-    "description": "Close a child agent, and every child it started, once it is no longer needed. A closed child keeps no history and frees its place, so another may start. Answers its status before it closed.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "description": "A child named by the id `spawn_agent` answered."
-    }
-  },
-  {
-    "name": "interrupt_agent",
-    "description": "Interrupt a child agent's current turn, if it runs one, and answer its status before. The child stays open for messages and follow-up tasks.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "description": "A child named by the id `spawn_agent` answered."
+      "description": "Arguments accepted by `manage_subagents`."
     }
   }
 ]

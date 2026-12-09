@@ -141,6 +141,7 @@ pub fn fleet_handler_for<D: TenantPlane>(verb: FleetRoute) -> Option<MethodRoute
                 .patch(handler::schedule::patch::<D>)
                 .delete(handler::schedule::purge::<D>),
         ),
+        FleetRoute::Subagents => Some(get(fleet::subagents::list::<D>)),
     }
 }
 

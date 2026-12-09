@@ -12,9 +12,14 @@ const LIVE: i64 = 4;
 
 /// A run whose own token is `fence`, under a fleet at `live_seq`.
 fn payload(fence: i64, live_seq: i64) -> Checked<LiveRun> {
+    let fleet_id = Uuid7::parse("01924f4e-0000-7000-8000-00000000fee7")?;
+    let workspace_id = Uuid7::parse("01924f4e-0000-7000-8000-000000000001")?;
     Ok(LiveRun {
-        fleet_id: Uuid7::parse("01924f4e-0000-7000-8000-00000000fee7")?,
-        workspace_id: Uuid7::parse("01924f4e-0000-7000-8000-000000000001")?,
+        lane_id: fleet_id.clone(),
+        fleet_id,
+        tenant_id: workspace_id.clone(),
+        workspace_id,
+        model: "claude-opus-5".to_owned(),
         turn_id: Uuid7::parse("01924f4e-0000-7000-8000-0000000000e9")?,
         actor: "steer:api".to_owned(),
         fence,

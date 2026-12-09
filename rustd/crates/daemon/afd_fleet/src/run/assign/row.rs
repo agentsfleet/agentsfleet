@@ -1,0 +1,173 @@
+//! Row types decoded from the turn-ledger assignment and ready-lane claim queries.
+
+use af_core::id::Uuid7;
+use afd_credential::provider::cache::PlatformKeyKey;
+use jiff::Timestamp;
+
+use crate::run::affinity::Fence;
+use crate::run::envelope::{Acquired, HeadKind, Kind, Opened};
+use crate::run::installed::FleetWithSession;
+use crate::run::turn::{Delivery, Received};
+
+/// The turn row whose lane and fence the transaction just won.
+#[derive(Debug, sqlx::FromRow)]
+pub(super) struct HeadTurn {
+    lane_id: Uuid7,
+    lane_type: String,
+    parent_lane_id: Option<Uuid7>,
+    role_name: Option<String>,
+    model_override: Option<String>,
+    workspace_mode: Option<String>,
+    subagent_spec: Option<sqlx::types::Json<crate::subagent::SubagentSpec>>,
+    pub(super) fleet_id: Uuid7,
+    predecessor_run_id: Option<Uuid7>,
+    /// The lapsed holder whose attempt this assignment expired, if it was still active.
+    pub(super) expired_runner_id: Option<Uuid7>,
+    turn_id: Uuid7,
+    workspace_id: Uuid7,
+    durable_task_id: Option<Uuid7>,
+    actor: String,
+    event_type: String,
+    request_json: String,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    turn_created_at: Timestamp,
+    redelivered: bool,
+    fencing_token: i64,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    run_expires_at: Timestamp,
+    pub(super) parked: bool,
+    pub(super) keeper: Option<Uuid7>,
+    reassigned: bool,
+    earlier_runs: i64,
+    tenant_id: Uuid7,
+    #[sqlx(flatten)]
+    memory: MemoryScope,
+    #[sqlx(flatten)]
+    setup: FleetWithSession,
+    #[sqlx(flatten)]
+    opened: OpenedRow,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct MemoryScope {
+    memory_reads_workspace: bool,
+    memory_publishes_workspace: bool,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct OpenedRow {
+    inserted: bool,
+    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
+    opened_at: Timestamp,
+    event_status: String,
+    event_count: i64,
+    budget_used_nanos: i64,
+    catalogue_version: i64,
+    platform_secret_id: Option<Uuid7>,
+    platform_secret_digest: Option<String>,
+    inputs_waiting: bool,
+    #[sqlx(flatten)]
+    head: HeadRow,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct HeadRow {
+    tasked: bool,
+    may_resume_checkpoint: bool,
+    judged: bool,
+}
+
+impl HeadTurn {
+    /// Build the same downstream envelope from the committed ledger payload.
+    pub(super) fn acquired(self, fleet: &Uuid7, runner: &Uuid7) -> Acquired {
+        let kind = if self.reassigned {
+            Kind::Reassigned
+        } else {
+            Kind::Fresh
+        };
+        let delivery = self.opened.delivery();
+        let OpenedRow {
+            inserted,
+            opened_at,
+            event_count,
+            budget_used_nanos,
+            catalogue_version,
+            platform_secret_id,
+            platform_secret_digest,
+            inputs_waiting,
+            head:
+                HeadRow {
+                    tasked,
+                    may_resume_checkpoint,
+                    judged,
+                },
+            ..
+        } = self.opened;
+        let platform_key = platform_secret_id
+            .zip(platform_secret_digest)
+            .map(|(secret, digest)| PlatformKeyKey::observed(catalogue_version, secret, digest));
+        let opened = Opened {
+            received: Received {
+                delivery,
+                counters: inserted.then_some(afd_api_wire::tail::FleetCounters {
+                    events_processed: event_count,
+                    budget_used_nanos,
+                }),
+                opened_at,
+            },
+            tenant_id: self.tenant_id,
+            catalogue_version,
+            platform_key,
+            memory: afd_api_wire::fleet::MemoryAccess {
+                read: self.memory.memory_reads_workspace,
+                publish: self.memory.memory_publishes_workspace,
+            },
+            inputs_waiting,
+            head: if tasked {
+                HeadKind::DurableTask
+            } else {
+                HeadKind::Plain
+            },
+            may_resume_checkpoint,
+            judged,
+            setup: self.setup,
+        };
+        Acquired {
+            predecessor_run_id: self.predecessor_run_id,
+            lane_id: self.lane_id,
+            lane_type: self.lane_type,
+            parent_lane_id: self.parent_lane_id,
+            role_name: self.role_name,
+            model_override: self.model_override,
+            workspace_mode: self.workspace_mode,
+            subagent_spec: self.subagent_spec.map(|json| json.0),
+            fleet_id: fleet.clone(),
+            durable_task_id: self.durable_task_id,
+            fence: Fence::from_i64(self.fencing_token),
+            held_until: self.run_expires_at,
+            kind,
+            turn_id: self.turn_id,
+            actor: self.actor,
+            event_type: self.event_type,
+            request_json: self.request_json,
+            workspace_id: self.workspace_id.clone(),
+            turn_created_at: self.turn_created_at,
+            resume_park: self.parked && self.keeper.as_ref() == Some(runner) && kind == Kind::Fresh,
+            redelivered: self.redelivered,
+            earlier_runs: self.earlier_runs,
+            opened,
+        }
+    }
+}
+
+impl OpenedRow {
+    fn delivery(&self) -> Delivery {
+        if self.inserted {
+            Delivery::First
+        } else if self.event_status == af_core::turn::status::RECEIVED {
+            Delivery::Repeat
+        } else {
+            Delivery::Terminal
+        }
+    }
+}

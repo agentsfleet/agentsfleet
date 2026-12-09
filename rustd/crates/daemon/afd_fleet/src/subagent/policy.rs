@@ -1,0 +1,214 @@
+//! Built-in subagent role catalog and strict parent-privilege intersection.
+
+use std::borrow::Cow;
+
+use af_wire::policy::ExecutionPolicy;
+use af_wire::subagent_verb::WorkspaceMode;
+use afd_gate::policy::catalog;
+
+use super::{SubagentRefusal, SubagentSpec};
+
+/// Built-in read-only research role name.
+pub const BUILTIN_RESEARCH: &str = "research";
+/// Built-in full coding role name.
+pub const BUILTIN_CODER: &str = "coder";
+/// Built-in read-only + test execution verifier role name.
+pub const BUILTIN_VERIFIER: &str = "verifier";
+
+/// Write and mutating tools withheld from read-only subagents (`write_tools = false`).
+const WRITE_TOOLS: &[&str] = &[
+    "file_write",
+    "file_edit",
+    "apply_patch",
+    "git",
+    "run_command",
+    "manage_process",
+    "memory_store",
+    "memory_forget",
+    "fleet_steer",
+    "schedule",
+    "trigger_add",
+    "trigger_remove",
+    "request_access",
+    "message",
+    "notify",
+];
+
+/// Tools required for verifying/testing without modifying files.
+const VERIFIER_EXEC_TOOLS: &[&str] = &["run_command", "manage_process"];
+
+/// Parent lane effective capability ceiling read from its `subagent_spec` (or
+/// unrestricted fleet root when `subagent_spec` is `None`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ParentCapabilities {
+    /// Whether the parent lane holds write capabilities.
+    pub write_tools: bool,
+    /// Whether the parent lane holds MCP tool capabilities.
+    pub mcp_tools: bool,
+    /// Whether the parent lane may spawn subagents.
+    pub subagent_tools: bool,
+    /// Whether the parent lane is already at or beyond a read-only verifier ceiling.
+    pub is_root: bool,
+}
+
+impl ParentCapabilities {
+    /// Extracts effective capabilities from a parent lane's optional `subagent_spec`.
+    #[must_use]
+    pub fn from_spec(spec: Option<&SubagentSpec>) -> Self {
+        match spec {
+            None => Self {
+                write_tools: true,
+                mcp_tools: true,
+                subagent_tools: true,
+                is_root: true,
+            },
+            Some(parent) => Self {
+                write_tools: parent.write_tools,
+                mcp_tools: parent.mcp_tools,
+                subagent_tools: parent.subagent_tools,
+                is_root: false,
+            },
+        }
+    }
+
+    /// Rejects any requested capability bit exceeding this parent's ceiling.
+    ///
+    /// # Errors
+    /// Returns [`SubagentRefusal::PrivilegeDenied`] (`403 UZ-SUBAGENT-003`) if
+    /// any requested capability exceeds the parent's policy.
+    pub const fn ensure_allows(
+        self,
+        write_tools: bool,
+        mcp_tools: bool,
+        subagent_tools: bool,
+    ) -> Result<(), SubagentRefusal> {
+        if (write_tools && !self.write_tools)
+            || (mcp_tools && !self.mcp_tools)
+            || (subagent_tools && !self.subagent_tools)
+        {
+            return Err(SubagentRefusal::PrivilegeDenied);
+        }
+        Ok(())
+    }
+}
+
+/// Resolved role profile (built-in or custom) before workspace-mode narrowing.
+#[derive(Debug, Clone)]
+pub struct RoleProfile {
+    /// Canonical type name (`research`, `coder`, `verifier`, or custom name).
+    pub type_name: String,
+    /// System prompt instructions bound to invocations of this role.
+    pub system_prompt: String,
+    /// Requested write capability.
+    pub write_tools: bool,
+    /// Requested MCP tool capability.
+    pub mcp_tools: bool,
+    /// Requested nested subagent capability.
+    pub subagent_tools: bool,
+    /// Whether `run_command`/`manage_process` stay enabled for verification.
+    pub allow_exec: bool,
+}
+
+/// Returns true when `name` matches one of the three built-in role names.
+#[must_use]
+pub fn is_builtin_role(name: &str) -> bool {
+    matches!(name, BUILTIN_RESEARCH | BUILTIN_CODER | BUILTIN_VERIFIER)
+}
+
+/// Resolves a built-in role profile if `name` is `research`, `coder`, or `verifier`.
+#[must_use]
+pub fn builtin_role(name: &str) -> Option<RoleProfile> {
+    match name {
+        BUILTIN_RESEARCH => Some(RoleProfile {
+            type_name: BUILTIN_RESEARCH.to_owned(),
+            system_prompt: "You are a read-only research subagent. Inspect files, search the codebase, and report grounded findings with exact paths and citations without modifying files.".to_owned(),
+            write_tools: false,
+            mcp_tools: false,
+            subagent_tools: false,
+            allow_exec: false,
+        }),
+        BUILTIN_CODER => Some(RoleProfile {
+            type_name: BUILTIN_CODER.to_owned(),
+            system_prompt: "You are an isolated coding subagent. Implement the assigned changes cleanly in your workspace, verify with focused tests, and report what changed.".to_owned(),
+            write_tools: true,
+            mcp_tools: true,
+            subagent_tools: true,
+            allow_exec: true,
+        }),
+        BUILTIN_VERIFIER => Some(RoleProfile {
+            type_name: BUILTIN_VERIFIER.to_owned(),
+            system_prompt: "You are a verification subagent. Run tests, inspect outputs, and verify behavior without editing tracked files; report exact pass/fail evidence.".to_owned(),
+            write_tools: false,
+            mcp_tools: false,
+            subagent_tools: false,
+            allow_exec: true,
+        }),
+        _ => None,
+    }
+}
+
+/// Computes the child's effective allowed tool list by strictly intersecting
+/// the parent's tool list with the resolved role profile and workspace mode.
+#[must_use]
+pub fn intersect_tools(
+    parent_tools: Option<&[String]>,
+    profile: &RoleProfile,
+    workspace: WorkspaceMode,
+    child_depth: u8,
+) -> Vec<String> {
+    let effective_write = profile.write_tools && workspace != WorkspaceMode::Inherit;
+    let effective_subagent = profile.subagent_tools && child_depth < super::MAX_SUBAGENT_DEPTH;
+    let base: Vec<String> = match parent_tools {
+        Some(tools) => tools.to_vec(),
+        None => catalog::PUBLISHED
+            .iter()
+            .chain(&catalog::SUB_AGENTS)
+            .map(|&name| name.to_owned())
+            .collect(),
+    };
+    base.into_iter()
+        .filter(|tool| {
+            let name = tool.as_str();
+            if catalog::TASK_TOOLS.contains(&name) {
+                return false;
+            }
+            if !effective_write && WRITE_TOOLS.contains(&name) {
+                let keep_exec =
+                    profile.allow_exec && workspace != WorkspaceMode::Inherit && VERIFIER_EXEC_TOOLS.contains(&name);
+                if !keep_exec {
+                    return false;
+                }
+            }
+            if !effective_subagent
+                && matches!(name, "define_subagent" | "invoke_subagent" | "manage_subagents")
+            {
+                return false;
+            }
+            true
+        })
+        .collect()
+}
+
+/// Narrows an assembled fleet [`ExecutionPolicy`] to the immutable intersected
+/// tool list recorded in `spec.allowed_tools`.
+pub fn narrow_policy(policy: &mut ExecutionPolicy<'_>, spec: &SubagentSpec) {
+    policy.tools.retain(|tool| {
+        spec.allowed_tools
+            .iter()
+            .any(|allowed| allowed.as_str() == tool.as_ref())
+    });
+    if !spec.mcp_tools {
+        policy.tools.retain(|tool| !tool.starts_with("mcp__"));
+    }
+    if !spec.write_tools
+        && let Some(binding) = &mut policy.repository_binding
+    {
+        binding.access = af_wire::policy::RepositoryAccess::Read;
+    }
+    // Always keep `send_message` if present in parent policy so child can message parent/peers.
+    if !policy.tools.iter().any(|t| t.as_ref() == "send_message")
+        && spec.allowed_tools.iter().any(|t| t == "send_message")
+    {
+        policy.tools.push(Cow::Borrowed("send_message"));
+    }
+}

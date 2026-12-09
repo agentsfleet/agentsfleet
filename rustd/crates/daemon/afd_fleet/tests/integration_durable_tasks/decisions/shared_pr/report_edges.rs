@@ -63,6 +63,7 @@ fn report_req(
         parked_until: None,
         durable_task,
         folded_through_sequence: None,
+        share_overlay: None,
     }
 }
 

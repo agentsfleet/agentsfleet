@@ -25,10 +25,17 @@ const EVENT_FENCED: &str = "run_verb_fenced";
 pub struct Standing {
     /// The run itself.
     pub run_id: Uuid7,
+    /// The `exec.lanes` row this run executes (`fleet_id` for chat, `durable_task_id`
+    /// for tasks, or child lane UUIDv7 for cross-turn subagents).
+    pub lane_id: Uuid7,
     /// The fleet it runs.
     pub fleet_id: Uuid7,
     /// The workspace that fleet belongs to.
     pub workspace_id: Uuid7,
+    /// The tenant owning the fleet and wallet.
+    pub tenant_id: Uuid7,
+    /// The model resolved at run issue.
+    pub model: String,
     /// The event it is running, as the ledger names it.
     pub turn_id: Uuid7,
     /// Who woke the fleet for that event, as the ledger recorded it: a
@@ -40,10 +47,16 @@ pub struct Standing {
 /// is applied: what the standing proof and the tool-call records both read.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(crate) struct LiveRun {
+    /// The lane executing this run.
+    pub(crate) lane_id: Uuid7,
     /// The fleet the run runs.
     pub(crate) fleet_id: Uuid7,
     /// The workspace that fleet belongs to.
     pub(crate) workspace_id: Uuid7,
+    /// The tenant owning the run.
+    pub(crate) tenant_id: Uuid7,
+    /// The model resolved at issue.
+    pub(crate) model: String,
     /// The event the run runs.
     pub(crate) turn_id: Uuid7,
     /// Who woke the fleet for that event.
@@ -109,8 +122,11 @@ impl RunService {
         }
         Ok(Standing {
             run_id,
+            lane_id: read.lane_id,
             fleet_id: read.fleet_id.clone(),
             workspace_id: read.workspace_id.clone(),
+            tenant_id: read.tenant_id,
+            model: read.model,
             turn_id: read.turn_id,
             actor: read.actor,
         })

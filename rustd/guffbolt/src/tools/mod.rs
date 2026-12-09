@@ -65,6 +65,7 @@ pub mod process;
 pub mod propose;
 pub mod schedule;
 pub mod search;
+pub mod subagents;
 pub mod web;
 
 #[cfg(test)]
@@ -99,6 +100,7 @@ pub use self::process::sessions::Sessions;
 pub use self::refusal::Refusal;
 pub use self::schedule::{LocalScheduler, Scheduler};
 pub use self::schema::{NoArguments, Schema};
+pub use self::subagents::{SubagentBackend, SubagentWorkspaceMode};
 
 /// A generic tool as a loop holds it: lent a [`Context`] per call, and
 /// holding whatever it borrowed when it was built for as long as `'run`.

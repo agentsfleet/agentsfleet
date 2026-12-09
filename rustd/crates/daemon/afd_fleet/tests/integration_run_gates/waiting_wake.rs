@@ -182,5 +182,6 @@ fn waiting<'a>(run: &'a Uuid7, turn: &'a Uuid7, fence: u64) -> ReportRequest<'a>
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }

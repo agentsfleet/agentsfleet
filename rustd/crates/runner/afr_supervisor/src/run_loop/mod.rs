@@ -54,6 +54,7 @@ mod refusal;
 mod release;
 mod segments;
 mod settle;
+mod subagent_workspace;
 mod turn_recovery;
 mod work;
 mod workspace;
@@ -240,8 +241,11 @@ impl Run<'_> {
         let reporting = self.timeline.start(Segment::Report);
         let (fate, reported) = {
             let settle = async {
+                let share_overlay = self.capture_share_overlay(kept.as_ref(), &ending).await;
                 let fate = self.keep(kept, &mut ending).await;
-                let reported = self.settle(&mut ending, &fate, &reporting).await;
+                let reported = self
+                    .settle(&mut ending, &fate, &reporting, share_overlay)
+                    .await;
                 if reported.is_err() && fate.parked_until().is_some() {
                     self.lessee.parks.supersede(self.ids.run.clone());
                 }

@@ -185,6 +185,7 @@ fn a_census_comes_back_whole_and_reads_only_under_its_own_pause() {
                 steps: 0,
                 status: Status::Done("one".to_owned()),
                 transcript,
+                inbox: vec!["count".to_owned()],
                 state: DriveState::default(),
             },
             Counted {
@@ -196,6 +197,7 @@ fn a_census_comes_back_whole_and_reads_only_under_its_own_pause() {
                 steps: 0,
                 status: Status::Closed,
                 transcript: Vec::new(),
+                inbox: Vec::new(),
                 state: DriveState::default(),
             },
         ],

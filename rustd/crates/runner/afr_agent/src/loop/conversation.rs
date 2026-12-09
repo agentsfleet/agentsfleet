@@ -167,11 +167,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     }
 
     fn offered(&self) -> Vec<ToolSpec<'_>> {
-        let mut specs = self.router.specs();
-        if let Some(held) = &self.child_tools {
-            specs.retain(|spec| held.iter().any(|name| name == spec.name));
-        }
-        specs
+        self.router.specs()
     }
 
     fn instructions<'a>(&'a self, request: &Request<'a>) -> std::borrow::Cow<'a, str> {

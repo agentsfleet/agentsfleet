@@ -35,6 +35,7 @@ pub(super) fn request(case: &Case, task: Option<DurableTaskReport>) -> ReportReq
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 

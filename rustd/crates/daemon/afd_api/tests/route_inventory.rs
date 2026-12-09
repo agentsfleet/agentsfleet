@@ -85,6 +85,7 @@ const INVENTORY: &[&str] = &[
     // tool, and a person lists and removes them.
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers/{trigger_id}",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents",
     // Approvals.
     "/v1/workspaces/{workspace_id}/approvals",
     "/v1/workspaces/{workspace_id}/approvals/{gate_id}",
