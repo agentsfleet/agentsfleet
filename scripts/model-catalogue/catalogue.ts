@@ -83,9 +83,11 @@ const modelSchema = z.strictObject({
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: only gpt-5.6-terra is advanced` });
   if (model.prices.every((price) => new Decimal(price.input).lt(MIN_CURATED_INPUT_PRICE)))
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: sentinel-sized input prices cannot enter the curated catalogue` });
-  if (model.prices.some((price) => [price.input, price.cached_input, price.output,
+  // A provider's free window is a dated price: an open-ended zero would keep billing nothing
+  // after the provider starts charging, so a zero amount needs `effective_until`.
+  if (model.prices.some((price) => price.effective_until === null && [price.input, price.cached_input, price.output,
     price.cache_write, price.cache_write_5m, price.cache_write_1h].some((amount) => amount !== null && new Decimal(amount).isZero())))
-    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: zero prices are not allowed in the curated catalogue` });
+    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: a zero price needs an effective_until` });
   const tiers = new Map<number, Price[]>();
   for (const price of model.prices) {
     if (!isOfficialPriceSource(model.provider, price.source_url))
