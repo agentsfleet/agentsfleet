@@ -64,27 +64,36 @@ impl Catalog {
     ) -> Result<CheckpointEntry> {
         let mut entry = original.clone();
         if let CheckpointEntry::File(file) = &mut entry {
-            let keys = self
-                .file_chunks
+            let keyed = self
+                .files
                 .get(path)
                 .ok_or_else(|| error::config("checkpoint file mapping is absent"))?;
-            let objects = match ids {
-                None => vec![PLACEHOLDER.to_owned(); keys.len()],
-                Some(ids) => keys
-                    .iter()
-                    .map(|key| {
+            // Before registration a page is laid out with a placeholder of
+            // an identity's length in place of each object.
+            let object = |key: &String| {
+                ids.map_or_else(
+                    || Ok(PLACEHOLDER.to_owned()),
+                    |ids| {
                         ids.get(key).cloned().ok_or_else(|| {
                             error::config("checkpoint file registration is incomplete")
                         })
-                    })
-                    .collect::<Result<_>>()?,
+                    },
+                )
             };
-            match &mut file.content {
-                CheckpointContent::Chunked { objects: named } => *named = objects,
-                CheckpointContent::Packed { .. } => {
-                    return Err(error::config("checkpoint file mapping is absent"));
-                }
-            }
+            file.content = match keyed {
+                CheckpointContent::Chunked { objects } => CheckpointContent::Chunked {
+                    objects: objects.iter().map(object).collect::<Result<_>>()?,
+                },
+                CheckpointContent::Packed {
+                    bundle_object_id,
+                    offset,
+                    length,
+                } => CheckpointContent::Packed {
+                    bundle_object_id: object(bundle_object_id)?,
+                    offset: *offset,
+                    length: *length,
+                },
+            };
         }
         Ok(entry)
     }

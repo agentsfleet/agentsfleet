@@ -56,17 +56,26 @@ pub enum CheckpointContent {
     },
 }
 
+impl CheckpointContent {
+    /// Every object the bytes are read from, in byte order: the one bundle
+    /// for a packed file.
+    #[must_use]
+    pub fn objects(&self) -> &[String] {
+        match self {
+            Self::Chunked { objects } => objects,
+            Self::Packed {
+                bundle_object_id, ..
+            } => std::slice::from_ref(bundle_object_id),
+        }
+    }
+}
+
 impl CheckpointFile {
     /// Every object the file's bytes are read from, in byte order: the one
     /// bundle for a packed file.
     #[must_use]
     pub fn objects(&self) -> &[String] {
-        match &self.content {
-            CheckpointContent::Chunked { objects } => objects,
-            CheckpointContent::Packed {
-                bundle_object_id, ..
-            } => std::slice::from_ref(bundle_object_id),
-        }
+        self.content.objects()
     }
 
     /// Whether the objects the file names hold exactly its bytes, given each

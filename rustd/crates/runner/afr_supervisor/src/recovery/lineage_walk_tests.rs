@@ -2,7 +2,7 @@
 //! and the catalog registers only those chunks; the pause's work grows with
 //! entries and changed bytes, never with untouched bytes.
 
-use super::tests::{Checked, catalog, files, id, objects, resolve};
+use super::tests::{Checked, Recorded, catalog, files, id, objects, resolve};
 use crate::recovery::tree::Tree;
 use crate::run_loop::quiesce::{QuiesceSource, Quiescing, quiesce_sandbox, release};
 use crate::staging::Staging;
@@ -82,6 +82,8 @@ async fn a_save_reads_and_registers_only_the_changed_files() -> Checked {
     let ceiling = af_wire::run::TURN_CHECKPOINT_PAGE_BYTES;
     let first = quiesced(sandbox.as_ref(), &volume, None).await?;
     let base = catalog(&QuiesceSource(&*first), None, ceiling).await?;
+    let mut saved = Recorded::default();
+    saved.save(&base, &QuiesceSource(&*first)).await?;
     let head = id()?;
     let lineage = base.lineage(head.clone());
     release(first, Some(&head)).await;
@@ -89,6 +91,7 @@ async fn a_save_reads_and_registers_only_the_changed_files() -> Checked {
 
     let second = quiesced(sandbox.as_ref(), &volume, Some(&head)).await?;
     let delta = catalog(&QuiesceSource(&*second), Some(&lineage), ceiling).await?;
+    saved.save(&delta, &QuiesceSource(&*second)).await?;
 
     assert_eq!(
         second.paused_work().changed_bytes,
@@ -103,20 +106,17 @@ async fn a_save_reads_and_registers_only_the_changed_files() -> Checked {
         .collect();
     assert_eq!(
         registered.len(),
-        3,
-        "registrations name only the rewritten files' chunks"
+        1,
+        "the rewritten files register as one bundle, the rest as nothing"
     );
     assert_eq!(registered.iter().sum::<u64>(), changed);
-    let scan = catalog(
-        &Tree::new(root.path().to_owned(), CancellationToken::new()),
-        None,
-        ceiling,
-    )
-    .await?;
+    let scan_source = Tree::new(root.path().to_owned(), CancellationToken::new());
+    let scan = catalog(&scan_source, None, ceiling).await?;
+    saved.save(&scan, &scan_source).await?;
     let ids = objects(&[&base, &delta, &scan])?;
     assert_eq!(
-        resolve(&[&base, &delta], &ids)?,
-        resolve(&[&scan], &ids)?,
+        saved.restored(&resolve(&[&base, &delta], &ids)?, &ids)?,
+        saved.restored(&resolve(&[&scan], &ids)?, &ids)?,
         "the restore is the source tree"
     );
     release(second, None).await;

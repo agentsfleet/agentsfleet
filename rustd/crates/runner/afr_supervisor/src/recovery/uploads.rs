@@ -3,12 +3,20 @@
 //!
 //! A file chunk's bytes are read a second time from the quiesce's changes rather
 //! than held from the first read, so a save holds at most one batch of
-//! plaintext. The seal checks each chunk against its registration, so bytes
-//! that changed between the two reads are never uploaded.
+//! plaintext. Small files are packed again as the first read packed them, and
+//! each bundle is uploaded under the key its bytes hash to. The seal checks
+//! each chunk against its registration, so bytes that changed between the two
+//! reads are never uploaded: a bundle they changed hashes to no key the save
+//! registered, and its own is left missing.
 
-use super::{Object, catalog::Catalog, transfer::Transfers, tree::ChangeSource};
+use super::{
+    Object,
+    catalog::{self, Catalog},
+    transfer::Transfers,
+    tree::ChangeSource,
+};
 use crate::{Result, error};
-use af_chunk_store::{Change, ChunkKey};
+use af_chunk_store::{Bundle, Change, ChunkKey, Packer};
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
     CHECKPOINT_BATCH, CheckpointObjectStatus, CheckpointPlaintext, CheckpointUpload,
@@ -100,6 +108,7 @@ pub(super) async fn publish(
     if !missing.is_empty() {
         let source = source.ok_or_else(|| error::config("checkpoint file has no workspace"))?;
         let mut changes = source.changes();
+        let mut packer = Packer::default();
         while !missing.is_empty()
             && let Some(change) = changes.next().await
         {
@@ -110,12 +119,26 @@ pub(super) async fn publish(
             else {
                 continue;
             };
+            if catalog.packed(&path) {
+                let finished = packer
+                    .add(path, &bytes)
+                    .map_err(|_refused| error::config("checkpoint file cannot be packed"))?;
+                if let Some(bundle) = finished {
+                    pending.bundle(publisher, &mut missing, bundle).await?;
+                }
+                continue;
+            }
             let object = catalog
                 .file_chunk(&path, index)
                 .and_then(|key| missing.remove(key));
             if let Some(object) = object {
                 pending.push(publisher, object, bytes).await?;
             }
+        }
+        if !missing.is_empty()
+            && let Some(bundle) = packer.finish()
+        {
+            pending.bundle(publisher, &mut missing, bundle).await?;
         }
     }
     if !missing.is_empty() {
@@ -181,7 +204,7 @@ async fn register(publisher: &mut impl Publisher, catalog: &Catalog) -> Result<R
 
 /// Chunks waiting to be sealed and PUT together, and what was accepted.
 #[derive(Default)]
-struct Pending {
+pub(super) struct Pending {
     batch: Vec<(Object, Zeroizing<Vec<u8>>)>,
     bytes: u64,
     uploaded: Vec<String>,
@@ -194,7 +217,7 @@ struct Pending {
 }
 
 impl Pending {
-    async fn push(
+    pub(super) async fn push(
         &mut self,
         publisher: &mut impl Publisher,
         object: Object,
@@ -213,7 +236,25 @@ impl Pending {
         Ok(())
     }
 
-    async fn flush(&mut self, publisher: &mut impl Publisher) -> Result<()> {
+    /// Queues `bundle` for upload when the key its bytes hash to is still
+    /// missing; a bundle already stored, or one whose bytes changed since the
+    /// first read, is not.
+    async fn bundle(
+        &mut self,
+        publisher: &mut impl Publisher,
+        missing: &mut BTreeMap<String, Object>,
+        bundle: Bundle,
+    ) -> Result<()> {
+        let bytes = bundle.bytes;
+        let (key, bytes) =
+            tokio::task::spawn_blocking(move || (catalog::bundle_key(&bytes), bytes)).await?;
+        if let Some(object) = missing.remove(&key) {
+            self.push(publisher, object, bytes).await?;
+        }
+        Ok(())
+    }
+
+    pub(super) async fn flush(&mut self, publisher: &mut impl Publisher) -> Result<()> {
         if self.batch.is_empty() {
             return Ok(());
         }

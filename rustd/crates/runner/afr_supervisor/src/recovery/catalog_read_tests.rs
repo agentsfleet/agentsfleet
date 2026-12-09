@@ -131,10 +131,20 @@ async fn a_quiesce_that_describes_one_file_whole_is_read() {
     let catalog = read(&source, &CancellationToken::new()).await.unwrap();
 
     assert_eq!(catalog.entries.len(), 1);
-    assert_eq!(catalog.chunks.len(), 1);
+    assert_eq!(catalog.chunks.len(), 1, "the small file's bundle");
+    let bundle = catalog.chunks.keys().next().unwrap().clone();
+    assert_eq!(
+        catalog.files.get("a"),
+        Some(&CheckpointContent::Packed {
+            bundle_object_id: bundle,
+            offset: 0,
+            length: 1,
+        })
+    );
     assert_eq!(
         catalog.file_chunk("a", 0),
-        catalog.chunks.keys().next().map(String::as_str)
+        None,
+        "a packed file has no chunk"
     );
 }
 

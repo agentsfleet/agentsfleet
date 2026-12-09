@@ -16,7 +16,7 @@ use std::collections::BTreeMap;
 
 use af_chunk_store::Resolved;
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointPlaintext};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointPlaintext};
 use zeroize::Zeroizing;
 
 use super::catalog::{Catalog, Chunk};
@@ -38,11 +38,12 @@ impl Lineage {
     }
 }
 
-/// A workspace tree as entries and each file's chunks; it holds no removal.
+/// A workspace tree as entries and where each file's bytes are, by chunk
+/// key; it holds no removal.
 #[derive(Debug, Clone, Default)]
 pub(crate) struct View {
     pub(super) entries: BTreeMap<String, CheckpointEntry>,
-    file_chunks: BTreeMap<String, Vec<String>>,
+    files: BTreeMap<String, CheckpointContent>,
     descriptors: BTreeMap<String, CheckpointPlaintext>,
 }
 
@@ -51,9 +52,9 @@ impl View {
     /// base path is added.
     pub(super) fn of(catalog: &Catalog) -> Self {
         let descriptors = catalog
-            .file_chunks
+            .files
             .values()
-            .flatten()
+            .flat_map(CheckpointContent::objects)
             .filter_map(|key| {
                 let chunk = catalog.chunks.get(key)?;
                 Some((key.clone(), chunk.descriptor.clone()))
@@ -61,7 +62,7 @@ impl View {
             .collect();
         Self {
             entries: catalog.entries.clone(),
-            file_chunks: catalog.file_chunks.clone(),
+            files: catalog.files.clone(),
             descriptors,
         }
     }
@@ -79,16 +80,16 @@ impl View {
             if !matches!(entry, CheckpointEntry::File(_)) {
                 continue;
             }
-            let (keys, from) = match delta.file_chunks.get(path) {
-                Some(keys) => (keys, None),
+            let (content, from) = match delta.files.get(path) {
+                Some(content) => (content, None),
                 None => (
-                    self.file_chunks.get(path).ok_or_else(|| {
+                    self.files.get(path).ok_or_else(|| {
                         crate::error::config("checkpoint lineage lost a file's chunks")
                     })?,
                     Some(self),
                 ),
             };
-            for key in keys {
+            for key in content.objects() {
                 let descriptor = from
                     .map_or_else(
                         || delta.chunks.get(key).map(|chunk| chunk.descriptor.clone()),
@@ -97,7 +98,7 @@ impl View {
                     .ok_or_else(|| crate::error::config("checkpoint lineage lost a chunk"))?;
                 view.descriptors.insert(key.clone(), descriptor);
             }
-            view.file_chunks.insert(path.clone(), keys.clone());
+            view.files.insert(path.clone(), content.clone());
         }
         view.entries = entries;
         Ok(view)
@@ -126,7 +127,7 @@ impl Catalog {
             .iter()
             .map(|(key, descriptor)| (key.clone(), Chunk::of(descriptor.clone())))
             .collect();
-        let full = Self::of_files(view.entries.clone(), view.file_chunks.clone(), chunks).finish(
+        let full = Self::of_files(view.entries.clone(), view.files.clone(), chunks).finish(
             history.clone(),
             base_paths,
             ceiling,
