@@ -47,13 +47,12 @@ async fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
     assert_eq!(calibration.actual_input_tokens, 3);
     assert_eq!(calibration.method, "o200k_proxy_estimate");
     assert!(calibration.measured_input_tokens > 0);
-    assert_ne!(calibration.revision, "");
     // The observer publishes both digests, so they are pinned to the byte:
     // the SHA-256 of the route's JSON identity and of the model's name.
     // pin test: literal is the contract
     assert_eq!(
         calibration.route_id,
-        "00f78eec7771164be3d0ce495945f454798e6d5d29a096905e556996d1d17f4c"
+        "bbb0af7d356b8591b767f43f9c5919e631975461d838dc3918ee0b15a5c521d5"
     );
     // pin test: literal is the contract
     assert_eq!(

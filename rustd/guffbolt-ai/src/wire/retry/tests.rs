@@ -236,6 +236,27 @@ async fn a_send_is_retried_for_an_observer_that_writes_nothing() {
     assert_eq!(physical.sends.load(Ordering::SeqCst), 2);
 }
 
+#[tokio::test(start_paused = true)]
+async fn a_retry_needs_no_observer_and_respects_a_custom_wait_ceiling() {
+    for (ceiling, sends) in [(Duration::ZERO, 1), (Duration::from_secs(1), 2)] {
+        let physical = Arc::new(Answering {
+            status: StatusCode::SERVICE_UNAVAILABLE,
+            sends: AtomicUsize::new(0),
+        });
+        let retry = Retry::DEFAULT
+            .with_attempts(2)
+            .with_backoff(Duration::from_millis(1))
+            .with_wait_ceiling(ceiling);
+        let retried = Retried::new(Arc::<Answering>::clone(&physical), retry, None);
+        let response = retried
+            .send(http::Request::new(Bytes::new()))
+            .await
+            .unwrap();
+        assert_eq!(response.status(), StatusCode::SERVICE_UNAVAILABLE);
+        assert_eq!(physical.sends.load(Ordering::SeqCst), sends);
+    }
+}
+
 // Value: a single-attempt send never retries a possibly charged rejection.
 #[tokio::test]
 async fn a_single_attempt_send_returns_the_first_failure_without_retrying() {

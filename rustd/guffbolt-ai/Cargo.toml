@@ -43,6 +43,7 @@ gemini = ["wire", "reqwest"]
 ollama = ["wire", "reqwest"]
 openrouter = ["wire", "reqwest"]
 fireworks = ["wire", "reqwest"]
+blazeinfer = ["wire", "reqwest"]
 minimax = ["wire", "reqwest"]
 deepseek = ["wire", "reqwest"]
 groq = ["wire", "reqwest"]
@@ -57,6 +58,7 @@ all = [
     "ollama",
     "openrouter",
     "fireworks",
+    "blazeinfer",
     "minimax",
     "deepseek",
     "groq",
@@ -98,10 +100,8 @@ httpdate = { workspace = true, optional = true }
 # assembles and the reasoning it carries back. Pinned exactly in the
 # workspace: rig's minors break their API.
 rig-core = { workspace = true, optional = true }
-# The SHA-256 that binds an input count to the request it measured, and the
-# route and model digests a calibration reports. aws-lc-rs is the one backend
-# the agentsfleet workspace computes its cryptography on, and only the `wire`
-# feature compiles it here.
+# SHA-256 digests let the count observer identify routes and models without
+# recording their configuration or names.
 aws-lc-rs = { workspace = true, optional = true }
 # The wire failures' kinds.
 thiserror = { workspace = true, optional = true }

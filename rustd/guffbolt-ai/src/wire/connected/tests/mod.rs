@@ -19,12 +19,11 @@ use crate::{Chunk, Message, Model as _, Request};
 
 #[cfg(feature = "reqwest")]
 mod bounds;
+mod events;
 mod model_id;
 
 const CONTEXT_TOKENS: u32 = 1024;
-/// Repetitions that put a short phrase past the native-count threshold: about
-/// two `o200k_base` tokens each, plus the proxy's quarter, is well over 80
-/// percent of [`CONTEXT_TOKENS`]. Native counting fires only near capacity.
+/// Repetitions whose encoded bytes pass the native count threshold.
 const NEAR_CAPACITY: usize = 512;
 const KEY: &str = "private-runtime-key";
 const MODEL: &str = "model-next";
@@ -242,28 +241,6 @@ async fn refused_native_counts_never_open_a_paid_runtime_attempt() {
             ["/v1/responses/input_tokens"]
         );
     }
-}
-
-#[tokio::test(start_paused = true)]
-async fn a_silent_runtime_call_records_deadline_and_cancellation_once() {
-    let (turns, _physical, recorder) = turns_with_stream(200, Generation::Silent);
-    let messages = [Message::User("probe".into())];
-    let expired: Vec<_> = turns.stream(request(&messages)).collect().await;
-    assert!(expired.iter().any(Result::is_err));
-    let cancelled = tokio::time::timeout(
-        Duration::from_secs(1),
-        turns.stream(request(&messages)).collect::<Vec<_>>(),
-    )
-    .await;
-    assert!(
-        cancelled.is_err(),
-        "caller cancellation must stop the silent stream"
-    );
-    let outcomes: Vec<_> = recorder.ended().iter().map(|turn| turn.cause).collect();
-    assert_eq!(
-        outcomes,
-        [Some(FailureCause::Deadline), Some(FailureCause::Cancelled)]
-    );
 }
 
 #[test]

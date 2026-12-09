@@ -3,7 +3,7 @@ use super::*;
 use guffbolt::tools::web::{SearchBackend, SearchResult};
 
 #[derive(Debug)]
-struct Pages(Vec<SearchResult>);
+struct Pages(Result<Vec<SearchResult>, Refused>);
 
 impl SearchBackend for Pages {
     fn search<'a>(
@@ -13,14 +13,15 @@ impl SearchBackend for Pages {
     ) -> OutboundFuture<'a, Vec<SearchResult>> {
         assert_eq!(call.call_id, "call-1");
         assert_eq!(query, "tides");
-        Box::pin(std::future::ready(Ok(self.0.clone())))
+        Box::pin(std::future::ready(self.0.clone()))
     }
 
     fn extract<'a>(
         &'a self,
         _: &'a CallRef,
-        _: &'a str,
+        url: &'a str,
     ) -> OutboundFuture<'a, (Response, Option<String>)> {
+        assert_eq!(url, "https://docs.test/page");
         Box::pin(std::future::ready(Err(Refused::new(
             code::UPSTREAM_UNREACHABLE,
             "no pages",
@@ -30,7 +31,7 @@ impl SearchBackend for Pages {
 
 #[tokio::test]
 async fn a_web_search_answers_its_results_as_markdown() {
-    let pages = Pages(vec![
+    let pages = Pages(Ok(vec![
         SearchResult {
             url: "https://test.example/a".into(),
             title: Some("Tides".into()),
@@ -43,7 +44,7 @@ async fn a_web_search_answers_its_results_as_markdown() {
             published: None,
             excerpts: vec!["Low at six".into()],
         },
-    ]);
+    ]));
     let tools = Tools::builder()
         .with_search(&pages)
         .build(&ToolsConfig::new(["web_search"]).expect("name"))
@@ -67,7 +68,7 @@ async fn a_web_search_answers_its_results_as_markdown() {
 
 #[tokio::test]
 async fn a_search_without_matches_succeeds_with_no_citations() {
-    let pages = Pages(Vec::new());
+    let pages = Pages(Ok(Vec::new()));
     let tools = Tools::builder()
         .with_search(&pages)
         .build(&ToolsConfig::new(["web_search"]).expect("name"))
@@ -76,4 +77,40 @@ async fn a_search_without_matches_succeeds_with_no_citations() {
     assert_eq!(result.error_code, None);
     assert_eq!(result.text, "No results.");
     assert_eq!(result.sources(), []);
+}
+
+#[tokio::test]
+async fn the_search_backend_failure_keeps_its_code_and_text() {
+    let pages = Pages(Err(Refused::new(
+        code::UPSTREAM_UNREACHABLE,
+        "index unavailable",
+    )));
+    let tools = Tools::builder()
+        .with_search(&pages)
+        .build(&ToolsConfig::new(["web_search"]).expect("name"))
+        .expect("search backend");
+
+    let result = dispatch(&tools, "web_search", json!({"query":"tides"})).await;
+
+    assert_eq!(result.error_code, Some(code::UPSTREAM_UNREACHABLE));
+    assert_eq!(result.text, "[upstream_unreachable] index unavailable");
+    assert_eq!(result.sources(), []);
+}
+
+#[tokio::test]
+async fn a_failed_page_extraction_does_not_fall_back_to_an_outbound_request() {
+    let pages = Pages(Ok(Vec::new()));
+    let hook = Canned::ok(response(200, "direct request"));
+    let tools = Tools::builder()
+        .with_search(&pages)
+        .with_outbound(&hook)
+        .build(&ToolsConfig::new(["web_fetch"]).expect("name"))
+        .expect("search backend and outbound hook");
+
+    let result = dispatch(&tools, "web_fetch", json!({"url":"https://docs.test/page"})).await;
+
+    assert_eq!(result.error_code, Some(code::UPSTREAM_UNREACHABLE));
+    assert_eq!(result.text, "[upstream_unreachable] no pages");
+    assert_eq!(result.sources(), []);
+    assert_eq!(hook.sent(), []);
 }

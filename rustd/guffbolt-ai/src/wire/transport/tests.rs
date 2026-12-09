@@ -227,6 +227,50 @@ async fn a_request_the_client_cannot_build_fails_without_being_unanswered() {
     assert!(!failure.is_refused());
 }
 
+#[cfg(feature = "reqwest")]
+#[tokio::test]
+async fn a_client_guard_has_priority_over_transport_classification() {
+    let relative = Request::builder()
+        .uri("/v1/chat/completions")
+        .body(Bytes::new())
+        .unwrap();
+    let transport = Reqwest::new().unwrap().refusing(|source| {
+        source
+            .downcast_ref::<::reqwest::Error>()
+            .is_some_and(::reqwest::Error::is_builder)
+    });
+    let failed = transport.send(relative).await.err().unwrap();
+
+    assert!(failed.is_refused(), "{failed:?}");
+    assert!(!failed.is_unanswered());
+}
+
+struct UnreachableProvider;
+
+impl Send for UnreachableProvider {
+    fn send(&self, _: Request<Bytes>) -> Sent {
+        Box::pin(async {
+            Err(SendError::Unanswered(Box::new(std::io::Error::other(
+                "fixture disconnect",
+            ))))
+        })
+    }
+}
+
+#[tokio::test]
+async fn a_pre_response_failure_keeps_its_cause_at_the_buffered_sdk_seam() {
+    let transport = HttpTransport::new(Arc::new(UnreachableProvider));
+    let failure = transport.send(request()).await.err().unwrap();
+
+    assert!(
+        std::iter::successors(std::error::Error::source(&failure), |&source| source
+            .source())
+        .any(|source| source
+            .downcast_ref::<std::io::Error>()
+            .is_some_and(|error| error.to_string() == "fixture disconnect"))
+    );
+}
+
 // Value: a reply cut short mid-body reaches the reader as the transport's
 // failure, with the client's own error beneath it.
 #[cfg(feature = "reqwest")]

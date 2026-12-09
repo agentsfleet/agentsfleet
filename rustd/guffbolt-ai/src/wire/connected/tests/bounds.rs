@@ -58,7 +58,14 @@ async fn chat_provider(chunks: Vec<Bytes>) -> (SocketAddr, Arc<AtomicUsize>) {
 async fn serve(app: axum::Router) -> SocketAddr {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
     let address = listener.local_addr().unwrap();
-    tokio::spawn(async move { axum::serve(listener, app).await.unwrap() });
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
     address
 }
 
@@ -78,6 +85,51 @@ fn asked(messages: &[Message]) -> Request<'_> {
         single_attempt: false,
         ..request(messages)
     }
+}
+
+#[tokio::test]
+async fn a_shared_client_reuses_one_connection_for_two_providers() {
+    use axum::extract::ConnectInfo;
+
+    let peers = Arc::new(Mutex::new(Vec::new()));
+    let recorded = Arc::clone(&peers);
+    let app = axum::Router::new().fallback(move |ConnectInfo(peer): ConnectInfo<SocketAddr>| {
+        recorded.lock().unwrap().push(peer);
+        async move {
+            (
+                [(http::header::CONTENT_TYPE, "text/event-stream")],
+                [TEXT, USAGE, STOP].concat(),
+            )
+        }
+    });
+    let base = format!("http://{}/v1", serve(app).await);
+    let client = reqwest::ClientBuilder::new()
+        .no_proxy()
+        .redirect(reqwest::redirect::Policy::none())
+        .build()
+        .unwrap();
+    let ids = ["first", "second"];
+    let models = ids
+        .into_iter()
+        .fold(crate::Models::new().with_client(client), |models, id| {
+            let provider = crate::Provider::openai_compatible(id, base.clone(), "FIXTURE_API_KEY")
+                .with_spec(crate::Spec {
+                    id: MODEL.to_owned(),
+                    max_output_tokens: 37,
+                    context_tokens: 128_000,
+                    images: false,
+                });
+            models.with(provider)
+        });
+    let messages = [Message::User("hello".into())];
+    for id in ids {
+        let model = models.connect_with_key(id, MODEL, KEY).unwrap();
+        let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
+        assert_eq!(answered(&chunks), "Hi 🌿", "{chunks:?}");
+    }
+    let peers = peers.lock().unwrap();
+    assert_eq!(peers.len(), 2);
+    assert_eq!(peers.first(), peers.last());
 }
 
 // Value: guffbolt-ai has no reply bound of its own, so a reply past the

@@ -10,11 +10,11 @@ use ::image::{ExtendedColorType, ImageEncoder, ImageFormat, Rgba, RgbaImage};
 use super::*;
 
 /// The longest side the model is shown: 2,048 px.
-const MAX_SIDE: u32 = 2048;
+pub(super) const MAX_SIDE: u32 = 2048;
 
 /// A `width` by `height` picture in two colours, so a scaled one is not one
 /// flat colour.
-fn picture(width: u32, height: u32) -> RgbaImage {
+pub(super) fn picture(width: u32, height: u32) -> RgbaImage {
     RgbaImage::from_fn(width, height, |x, _y| {
         if x % 2 == 0 {
             Rgba([200, 40, 40, 255])
@@ -37,7 +37,7 @@ fn noise(width: u32, height: u32) -> RgbaImage {
 }
 
 /// `pixels` written as `kind`, the way a file on disk holds it.
-fn encoded(pixels: &RgbaImage, kind: ImageKind) -> Vec<u8> {
+pub(super) fn encoded(pixels: &RgbaImage, kind: ImageKind) -> Vec<u8> {
     let mut bytes = Vec::new();
     let (width, height) = pixels.dimensions();
     match kind {
@@ -64,28 +64,6 @@ fn encoded(pixels: &RgbaImage, kind: ImageKind) -> Vec<u8> {
 fn dimensions(bytes: &[u8], format: ImageFormat) -> (u32, u32) {
     let decoded = ::image::load_from_memory_with_format(bytes, format).expect("it decodes");
     (decoded.width(), decoded.height())
-}
-
-#[test]
-fn a_message_attachment_checks_its_declared_format_and_size_before_forwarding() {
-    use guffbolt::tools::files::image::message_image;
-
-    let png = encoded(&picture(3, 2), ImageKind::Png);
-    let attached = message_image(ImageKind::Png, png.clone().into()).expect("valid attachment");
-    assert_eq!(attached.data.as_ref(), png.as_slice());
-    let mismatch = message_image(ImageKind::Gif, png.clone().into()).expect_err("mislabeled PNG");
-    assert_eq!(
-        mismatch.text,
-        "[not_an_image] The attached image does not match its declared media type"
-    );
-
-    let mut oversized = png;
-    oversized.resize(IMAGE_MAX + 1, 0);
-    let refused = message_image(ImageKind::Png, oversized.into()).expect_err("too many bytes");
-    assert_eq!(
-        refused.text,
-        "[file_too_large] An attached image exceeds 5 MiB"
-    );
 }
 
 #[tokio::test]
