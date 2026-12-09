@@ -10,8 +10,8 @@ use af_core::{id::Uuid7, test_util::trace::Capture};
 use af_crypto::{checkpoint::CheckpointScope, secret::SecretBytes};
 use af_wire::{
     durable_task::{
-        CheckpointEntry, CheckpointFile, CheckpointObject, CheckpointObjectStatus, CheckpointPage,
-        CheckpointPlaintext, CheckpointTransferPurpose,
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
+        CheckpointObjectStatus, CheckpointPage, CheckpointPlaintext, CheckpointTransferPurpose,
     },
     run::{
         CheckpointOperationId, TurnCheckpointAction as Action, TurnCheckpointAuthorize,
@@ -113,7 +113,9 @@ pub(super) fn page_of(contents: &[&[u8]], objects: &[CheckpointObject]) -> Check
             path: format!("state-{index}.txt"),
             size: u64::try_from(content.len())?,
             executable: false,
-            objects: vec![object.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![object.object_id.clone()],
+            },
         }));
     }
     Ok(CheckpointPage {
@@ -222,7 +224,7 @@ async fn frames(
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            CheckpointEntry::File(file) => Some(file.objects.clone()),
+            CheckpointEntry::File(file) => Some(file.objects().to_vec()),
             _other => None,
         })
         .flatten()
@@ -258,7 +260,7 @@ pub(super) fn open(
         workspace_id: workspace,
         repository: &frame.repository,
         object_id: &id,
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     let key = SecretBytes::new(frame_key(frame)?);

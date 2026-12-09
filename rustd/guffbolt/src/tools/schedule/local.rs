@@ -83,10 +83,6 @@ impl Kept {
             "persistent": self.persistent,
         })
     }
-
-    fn is_one_shot(&self) -> bool {
-        self.cron_expression.is_none()
-    }
 }
 
 /// Everything the file holds.
@@ -153,11 +149,12 @@ impl LocalScheduler {
             let exhausted = timer
                 .max_iterations
                 .is_some_and(|max| timer.fired_count >= max);
-            if timer.is_one_shot() || exhausted {
-                retired.push(idx);
-            } else if let Some(cron) = timer.cron_expression.as_deref() {
-                let tz = timer.timezone.as_deref().unwrap_or(UTC);
-                timer.fire_at = next_after(cron, tz, now).map_err(refused_io)?;
+            match timer.cron_expression.as_deref() {
+                Some(cron) if !exhausted => {
+                    let tz = timer.timezone.as_deref().unwrap_or(UTC);
+                    timer.fire_at = next_after(cron, tz, now).map_err(refused_io)?;
+                }
+                _ => retired.push(idx),
             }
         }
         if due.is_empty() {

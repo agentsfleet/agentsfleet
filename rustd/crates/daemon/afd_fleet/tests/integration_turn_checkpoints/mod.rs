@@ -106,7 +106,7 @@ impl Case {
             action: TurnCheckpointAction::Begin(TurnCheckpointBegin {
                 expected_head: None,
                 parent: None,
-                format_version: 1,
+                format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
                 workspace: TurnWorkspace::ApiOnly,
                 history_digest: "a".repeat(64),
                 page_count: 0,

@@ -4,7 +4,7 @@
 use std::collections::BTreeMap;
 
 use af_core::error_code::{self, ErrorCode};
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile, CheckpointPage};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage};
 
 use super::pages::{self, Page};
 
@@ -23,7 +23,9 @@ fn file(size: u64) -> CheckpointEntry {
         path: "state.txt".to_owned(),
         executable: false,
         size,
-        objects: vec![OBJECT.to_owned()],
+        content: CheckpointContent::Chunked {
+            objects: vec![OBJECT.to_owned()],
+        },
     })
 }
 

@@ -19,7 +19,7 @@ mod sealed;
 mod store;
 
 pub use self::chain::{MAX_ENTRIES, Resolved};
-pub use self::change::{Change, ChunkKey};
+pub use self::change::{Change, ChunkKey, listed};
 pub use self::error::{Error, Result, unavailable};
 #[cfg(any(test, feature = "test-util"))]
 pub use self::memory::MemoryStore;

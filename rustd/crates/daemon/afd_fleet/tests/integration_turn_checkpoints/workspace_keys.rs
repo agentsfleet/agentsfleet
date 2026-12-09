@@ -83,7 +83,7 @@ async fn first_saves(
                 workspace_id: &workspace,
                 repository: "turn:first-saves",
                 object_id: &object,
-                format_version: 1,
+                format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
                 compression: "",
             };
             let chunk = Zeroizing::new(caller.to_be_bytes().to_vec());
@@ -129,7 +129,7 @@ async fn concurrent_first_saves_create_one_checkpoint_secret() -> Checked {
         workspace_id: &workspace,
         repository: "turn:first-saves",
         object_id: &object,
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     for (caller, nonce, chunk) in sealed {

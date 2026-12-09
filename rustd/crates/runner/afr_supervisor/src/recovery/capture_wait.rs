@@ -11,8 +11,10 @@ impl Capture<'_> {
     /// repository base this plan reuses. The daemon bounds the wait: it stops
     /// answering pending once that capture's run is gone or its transfer
     /// window ends. A refused plan commits no receipt, so each try sends the
-    /// same operation. The file slot is given back for each pause and held
-    /// again before the next plan, so a plan is only ever granted to a
+    /// same operation. A pause ends early when the daemon says a base was
+    /// saved, so the capture plans again at once; the pause itself is what a
+    /// lost message costs. The file slot is given back for each pause and
+    /// held again before the next plan, so a plan is only ever granted to a
     /// capture that can start its file work.
     ///
     /// The pauses are backon's, stepped here: its `Retryable` over a call
@@ -25,8 +27,14 @@ impl Capture<'_> {
         let started = tokio::time::Instant::now();
         let mut pauses = self.plane.runtime.endless();
         let mut polls = 0_u32;
+        let mut woken = 0_u32;
+        let ready = &self.plane.stream.running.bases_ready;
         let waiting = async {
             loop {
+                // Registered before the plan is sent, so a base saved while
+                // the answer is in flight still ends the pause that follows.
+                let mut saved = std::pin::pin!(ready.notified());
+                saved.as_mut().enable();
                 let planned = self
                     .plane
                     .durable_task_checkpoint_plan(self.run, input)
@@ -45,10 +53,13 @@ impl Capture<'_> {
                 tracing::debug!(event, durable_task_id, wait_ms);
                 if let Some(slot) = self.slot {
                     slot.release();
-                    tokio::time::sleep(pause).await;
+                }
+                tokio::select! {
+                    () = tokio::time::sleep(pause) => {}
+                    () = saved => woken = woken.saturating_add(1),
+                }
+                if let Some(slot) = self.slot {
                     slot.retake().await?;
-                } else {
-                    tokio::time::sleep(pause).await;
                 }
             }
         };
@@ -61,7 +72,7 @@ impl Capture<'_> {
                 None => "cancelled",
             };
             let waited_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
-            tracing::info!(event, durable_task_id, polls, waited_ms, outcome);
+            tracing::info!(event, durable_task_id, polls, woken, waited_ms, outcome);
         }
         planned.ok_or_else(|| error::config("checkpoint capture was cancelled"))?
     }

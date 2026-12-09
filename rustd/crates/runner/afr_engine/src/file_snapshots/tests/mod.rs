@@ -19,6 +19,7 @@ use crate::network::Network;
 
 mod ahead;
 mod guest;
+mod packed;
 mod restore;
 mod volume;
 

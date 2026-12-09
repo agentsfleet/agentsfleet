@@ -367,7 +367,7 @@ async fn reading(files: &mut Files) -> Checked<(TurnCheckpointRef, Vec<Checkpoin
         .entries
         .iter()
         .filter_map(|entry| match entry {
-            CheckpointEntry::File(file) => Some(file.objects.clone()),
+            CheckpointEntry::File(file) => Some(file.objects().to_vec()),
             _other => None,
         })
         .flatten()

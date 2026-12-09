@@ -8,7 +8,7 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use zeroize::Zeroizing;
 
 use crate::error::{Result, refused};
@@ -132,10 +132,10 @@ impl Publishing<'_> {
 impl Publication for Publishing<'_> {
     async fn add(&mut self, change: Change) -> Result<()> {
         match change {
-            Change::Entry(CheckpointEntry::File(mut file)) => {
+            Change::Entry(CheckpointEntry::File(file)) => {
                 self.settle()?;
-                file.objects.clear();
-                self.file = Some(file);
+                // Its chunks name its objects as they arrive.
+                self.file = Some(crate::listed(file.path, file.executable, file.size));
                 Ok(())
             }
             Change::Entry(entry) => {
@@ -146,15 +146,21 @@ impl Publication for Publishing<'_> {
                 key: ChunkKey::File { path, index },
                 bytes,
             } => {
-                let file = self
+                let objects = self
                     .file
                     .as_mut()
-                    .filter(|file| {
-                        file.path == path && u64::try_from(file.objects.len()) == Ok(index)
+                    .filter(|file| file.path == path)
+                    .and_then(|file| match &mut file.content {
+                        CheckpointContent::Chunked { objects }
+                            if u64::try_from(objects.len()) == Ok(index) =>
+                        {
+                            Some(objects)
+                        }
+                        _ => None,
                     })
                     .ok_or_else(|| refused(ORPHAN_CHUNK))?;
                 let object = Entropy::new().uuid7(af_core::clock::now())?.to_string();
-                file.objects.push(object.clone());
+                objects.push(object.clone());
                 self.objects.push((object, bytes));
                 Ok(())
             }

@@ -282,45 +282,33 @@ impl StreamingPatchParser {
                     }
 
                     if line.is_empty() {
-                        if chunks.is_empty() {
-                            chunks.push(UpdateFileChunk::default());
-                        }
-                        if let Some(chunk) = chunks.last_mut() {
-                            chunk.push_context_line(String::new());
-                        }
+                        update_current_chunk(chunks, |chunk| {
+                            chunk.push_context_line(String::new())
+                        });
                         self.state.mode = StreamingParserMode::UpdateFile { hunk_line_number };
                         return Ok(());
                     }
 
                     if let Some(line_to_add) = line.strip_prefix(' ') {
-                        if chunks.is_empty() {
-                            chunks.push(UpdateFileChunk::default());
-                        }
-                        if let Some(chunk) = chunks.last_mut() {
+                        update_current_chunk(chunks, |chunk| {
                             chunk.push_context_line(line_to_add.to_owned());
-                        }
+                        });
                         self.state.mode = StreamingParserMode::UpdateFile { hunk_line_number };
                         return Ok(());
                     }
 
                     if let Some(line_to_add) = line.strip_prefix('+') {
-                        if chunks.is_empty() {
-                            chunks.push(UpdateFileChunk::default());
-                        }
-                        if let Some(chunk) = chunks.last_mut() {
+                        update_current_chunk(chunks, |chunk| {
                             chunk.new_lines.push(line_to_add.to_owned());
-                        }
+                        });
                         self.state.mode = StreamingParserMode::UpdateFile { hunk_line_number };
                         return Ok(());
                     }
 
                     if let Some(line_to_remove) = line.strip_prefix('-') {
-                        if chunks.is_empty() {
-                            chunks.push(UpdateFileChunk::default());
-                        }
-                        if let Some(chunk) = chunks.last_mut() {
+                        update_current_chunk(chunks, |chunk| {
                             chunk.old_lines.push(line_to_remove.to_owned());
-                        }
+                        });
                         self.state.mode = StreamingParserMode::UpdateFile { hunk_line_number };
                         return Ok(());
                     }
@@ -341,6 +329,18 @@ impl StreamingPatchParser {
                 }
             }
         }
+    }
+}
+
+/// An update can start with a changed or context line without a marker.
+fn update_current_chunk(
+    chunks: &mut Vec<UpdateFileChunk>,
+    update: impl FnOnce(&mut UpdateFileChunk),
+) {
+    if let Some(chunk) = chunks.last_mut() {
+        update(chunk);
+    } else {
+        update(chunks.push_mut(UpdateFileChunk::default()));
     }
 }
 
@@ -696,7 +696,7 @@ mod tests {
     fn test_streaming_patch_parser_finish_requires_end_patch() {
         let mut parser = StreamingPatchParser::default();
         assert_eq!(
-            parser.push_delta("*** Begin Patch\n*** Add File: file.txt\n+hello\n"),
+            parser.push_delta("*** Begin Patch\n*** Add File: file.txt\n+hello\n+last line"),
             Ok(vec![AddFile {
                 path: PathBuf::from("file.txt"),
                 contents: "hello\n".to_owned(),
@@ -707,6 +707,32 @@ mod tests {
             Err(InvalidPatchError(
                 "The last line of the patch must be '*** End Patch'".to_owned(),
             ))
+        );
+    }
+
+    #[test]
+    fn an_unterminated_bad_update_line_reports_where_the_context_marker_is_missing() {
+        let mut parser = StreamingPatchParser::default();
+        let incomplete = "*** Begin Patch\n*** Update File: file.txt\n@@\n+hello\ngarbage";
+        assert_eq!(
+            parser.push_delta(incomplete),
+            Ok(vec![UpdateFile {
+                path: PathBuf::from("file.txt"),
+                move_path: None,
+                chunks: vec![UpdateFileChunk {
+                    new_lines: vec!["hello".to_owned()],
+                    ..UpdateFileChunk::default()
+                }],
+            }])
+        );
+
+        assert_eq!(
+            parser.finish(),
+            Err(InvalidHunkError {
+                message: "Expected update hunk to start with a @@ context marker, got: 'garbage'"
+                    .to_owned(),
+                line_number: 5,
+            })
         );
     }
 

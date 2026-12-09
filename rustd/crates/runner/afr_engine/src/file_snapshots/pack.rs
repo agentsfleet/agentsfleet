@@ -18,7 +18,7 @@ use std::io::{self, Read as _};
 use std::path::{Component, Path, PathBuf};
 
 use af_chunk_store::{Change, ChunkKey};
-use af_wire::durable_task::{CHECKPOINT_OBJECT_BYTES, CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CHECKPOINT_OBJECT_BYTES, CheckpointEntry};
 use futures_util::{StreamExt as _, stream::BoxStream};
 use tar::{Archive, EntryType};
 use tokio::sync::mpsc;
@@ -116,12 +116,7 @@ fn file(
     emit: &mut dyn FnMut(Change) -> bool,
 ) -> Result<bool> {
     let size = content.size();
-    let listed = CheckpointFile {
-        path: path.to_owned(),
-        executable,
-        size,
-        objects: Vec::new(),
-    };
+    let listed = af_chunk_store::listed(path.to_owned(), executable, size);
     if !emit(Change::Entry(CheckpointEntry::File(listed))) {
         return Ok(false);
     }

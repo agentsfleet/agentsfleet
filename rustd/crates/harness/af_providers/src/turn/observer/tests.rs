@@ -48,8 +48,7 @@ fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
         model_id: &"b".repeat(64),
         provider_api: "chat",
         request_kind: "messages",
-        method: "o200k_proxy_estimate",
-        revision: "rig-0.45.0:tiktoken-rs-0.12.1:request-v3",
+        method: "byte_estimate",
         measured_input_tokens: 4,
         actual_input_tokens: 3,
         measure_us: 11,
@@ -74,15 +73,14 @@ fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
     );
     let calibration = captured.only("model_input_calibration");
     assert_eq!(calibration.field("actual_input_tokens"), Some("3"));
-    assert_eq!(calibration.field("method"), Some("o200k_proxy_estimate"));
+    assert_eq!(calibration.field("method"), Some("byte_estimate"));
     assert_eq!(calibration.field("correlation_id"), Some(CORRELATION));
     assert!(calibration.field("measured_input_tokens").is_some());
-    assert!(calibration.field("revision").is_some());
     assert!(
         calibration
             .field("measure_us")
             .is_some_and(|micros| micros.parse::<u64>().is_ok()),
-        "the calibration names how long the local count took"
+        "the calibration records the measurement time"
     );
     assert_eq!(calibration.field("route_id").map(str::len), Some(64));
     assert!(

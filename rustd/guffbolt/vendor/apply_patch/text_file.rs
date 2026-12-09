@@ -78,9 +78,8 @@ impl SourceFile {
 
     /// Rebuilds the file from source-ordered, non-overlapping replacements.
     ///
-    /// Unchanged lines retain their original endings, inserted lines use the
-    /// preferred ending, and every resulting line receives an ending to match
-    /// apply-patch's historical trailing-newline behavior.
+    /// Unchanged lines retain their original endings and inserted lines use
+    /// the preferred ending.
     pub(crate) fn apply_replacements(&mut self, replacements: &[Replacement]) {
         let mut source_lines = std::mem::take(&mut self.lines).into_iter();
         let mut new_lines = Vec::new();
@@ -100,21 +99,15 @@ impl SourceFile {
         }
         new_lines.extend(source_lines);
         self.lines = new_lines;
-
-        // Updates have historically added a trailing newline. This also gives
-        // an unterminated last line an ending if an insertion moved it inward.
-        for line in &mut self.lines {
-            line.ending.get_or_insert(self.preferred_ending);
-        }
     }
 
+    /// Updates add an ending to an unterminated last line, even when an
+    /// insertion moved it inward.
     pub(crate) fn into_contents(self) -> String {
         let mut contents = String::new();
         for line in self.lines {
             contents.push_str(&line.text);
-            if let Some(ending) = line.ending {
-                contents.push_str(ending.as_str());
-            }
+            contents.push_str(line.ending.unwrap_or(self.preferred_ending).as_str());
         }
         contents
     }

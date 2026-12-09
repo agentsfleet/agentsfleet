@@ -150,6 +150,28 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn an_unreadable_raw_document_preserves_partial_usage() -> Result<()> {
+        let configured = route()?;
+        let mut response = decode_failed_response(
+            &configured,
+            "configured-model",
+            http::StatusCode::OK,
+            RECORDED,
+        )
+        .await?;
+        response.raw = serde_json::json!({"unrecognized":"document"});
+        response.usage.output_tokens = None;
+
+        Recovery::new(&configured, "configured-model")
+            .usage(&mut response)
+            .await;
+
+        assert_eq!(response.usage.input_tokens, Some(3));
+        assert_eq!(response.usage.output_tokens, None);
+        Ok(())
+    }
+
+    #[tokio::test]
     async fn complete_folded_usage_is_not_replaced_by_the_raw_document() -> Result<()> {
         let configured = route()?;
         let recovery = Recovery::new(&configured, "configured-model");

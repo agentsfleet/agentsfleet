@@ -1,7 +1,8 @@
 //! Two tasks starting on one pull-request head share the repository base the
-//! first one saves, and a base whose saver ran out of time or died holds nobody.
+//! first one saves, the save wakes the runner waiting on it, and a base whose
+//! saver ran out of time or died holds nobody.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use af_core::{error_code, etag::sha256_hex, id::Uuid7};
 use af_crypto::checkpoint_digest;
@@ -9,6 +10,7 @@ use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPage, CheckpointPageInput, CheckpointPlan,
     CheckpointPlanInput, DecisionDurableTaskVersion,
 };
+use afd_bus::{Command, Received, Subject};
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 use afd_fleet::test_util::github::{Server, script_head_check};
 
@@ -61,6 +63,54 @@ async fn share(case: &Case) {
         "A's pages, not new ones"
     );
     assert_eq!(live_bases(case).await, 1, "one base serves both tasks");
+
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
+// Value: protects=a task waiting on another task's base plans again as soon
+// as that base is saved, not at its next back-off pause; fails_when=the base
+// commit publishes nothing, publishes before it commits, or the pending
+// refusal itself wakes the runner; why_new=item 4 of M266_003 §1 carries the
+// wake on the runner's own connection; seam=the production plan and commit
+// verbs over live Postgres and NATS.
+#[tokio::test]
+async fn integration_a_saved_base_wakes_the_runner_waiting_on_it() {
+    exercise(wake).await;
+}
+
+async fn wake(case: &Case) {
+    let (fixture, server, [run_a, run_b]) = Box::pin(two_runs(case)).await;
+    let tasks = storage(&fixture);
+    let mut commands = case
+        .held
+        .fixtures
+        .bus()
+        .subscribe(&Subject::RunnerCommand(case.held.runner.clone()))
+        .await
+        .expect("subscribe to the runner's commands");
+
+    let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
+        .await
+        .expect("A allocates the base");
+    let pending = plan(&tasks, case, &run_b, base_request(case, &run_b))
+        .await
+        .expect_err("B's base is still being saved");
+    assert_eq!(pending.code(), error_code::DURABLE_TASK_BASE_PENDING);
+    save(&tasks, case, &run_a, &planned_a)
+        .await
+        .expect("A saves the base");
+
+    // The first command the runner hears is the wake: the refusal sent none.
+    let received = tokio::time::timeout(Duration::from_secs(2), commands.recv())
+        .await
+        .expect("the wake is published with the commit")
+        .expect("a command frame");
+    let command = match received {
+        Received::Message(message) => serde_json::from_str::<Command>(&message.payload).ok(),
+        _ => None,
+    };
+    assert_eq!(command, Some(Command::BaseReady));
 
     server.finish().await;
     fixture.model.finish().await.expect("fixture cleanup");

@@ -8,7 +8,7 @@ use std::error::Error as _;
 use std::io;
 
 use af_chunk_store::{Change, ChunkKey, ChunkSource as _, ChunkStore as _, MemoryStore, Resolved};
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use tar::EntryType;
 use zeroize::Zeroizing;
 
@@ -25,7 +25,9 @@ async fn saved(store: &MemoryStore) -> BTreeMap<String, CheckpointEntry> {
         path: "run".to_owned(),
         executable: true,
         size: u64::try_from(content.len()).unwrap(),
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
     };
     publication
         .add(Change::Entry(CheckpointEntry::File(run)))
@@ -95,7 +97,9 @@ async fn test_a_saved_tree_packs_into_an_import_stream() {
         path: "short".to_owned(),
         executable: false,
         size: 9,
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
     };
     entries.insert("short".to_owned(), CheckpointEntry::File(short));
     pack(&Resolved::from(entries), &store, spools.path(), u64::MAX)
@@ -137,8 +141,10 @@ async fn claiming(store: &MemoryStore, size: u64, objects: usize, directories: u
     for entry in entries.values_mut() {
         if let CheckpointEntry::File(file) = entry {
             file.size = size;
-            let object = file.objects.first().cloned().unwrap();
-            file.objects = vec![object; objects];
+            let object = file.objects().first().cloned().unwrap();
+            file.content = CheckpointContent::Chunked {
+                objects: vec![object; objects],
+            };
         }
     }
     for number in 0..directories {

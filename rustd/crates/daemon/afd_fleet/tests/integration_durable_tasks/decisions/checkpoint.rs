@@ -123,7 +123,7 @@ pub(super) fn input(
         parent: None,
         base_id,
         commit_oid: Some(head.to_owned()),
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         toolbox_digest: "3".repeat(64),
         sandbox: None,
         page_count: 1,

@@ -195,6 +195,10 @@ pub enum Down<'a> {
         #[serde(borrow)]
         lane_id: Cow<'a, str>,
     },
+    /// A repository base in a workspace this runner holds a task run for
+    /// became ready: a capture waiting for one plans again now rather than at
+    /// its next pause. Grants nothing; the plan still decides.
+    BaseReady,
     /// Stop the named running run.
     Cancel {
         /// Run whose interrupt token must be cancelled.
@@ -229,6 +233,7 @@ impl Down<'_> {
             | Self::Pong { .. }
             | Self::UsageAck { .. }
             | Self::InboxReady { .. }
+            | Self::BaseReady
             | Self::Cancel { .. }
             | Self::GoAway { .. } => StreamKind::Control,
         }
@@ -251,6 +256,7 @@ impl Down<'_> {
             Self::Run { .. }
             | Self::Policy { .. }
             | Self::InboxReady { .. }
+            | Self::BaseReady
             | Self::Cancel { .. }
             | Self::GoAway { .. } => None,
         }

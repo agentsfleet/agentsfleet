@@ -167,7 +167,7 @@ pub(super) fn report() -> Checked {
         workspace_id: &workspace,
         repository: "bench:recovery",
         object_id: &object,
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     let binding = &scope.binding();

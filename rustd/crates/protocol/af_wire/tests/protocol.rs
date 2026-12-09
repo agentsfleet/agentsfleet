@@ -147,6 +147,10 @@ fn message_kinds_select_their_stream_and_pending_answer() -> serde_json::Result<
     )?;
     assert_eq!(cancel.stream_kind(), StreamKind::Control);
     assert_eq!(cancel.request_id(), None);
+    let ready: Down<'_> = serde_json::from_str(r#"{"type":"base_ready"}"#)?;
+    assert_eq!(ready.stream_kind(), StreamKind::Control);
+    assert_eq!(ready.request_id(), None);
+    assert_eq!(serde_json::to_string(&ready)?, r#"{"type":"base_ready"}"#);
     Ok(())
 }
 

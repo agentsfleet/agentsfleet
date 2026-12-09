@@ -87,7 +87,7 @@ pub struct TurnObservation {
     pub text_bytes: usize,
 }
 
-/// One turn's local input measurement beside the provider's own count, so an
+/// One turn's input measurement beside the usage the provider reported, so an
 /// estimate can be calibrated. Digests and closed words only.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Calibration<'a> {
@@ -99,15 +99,13 @@ pub struct Calibration<'a> {
     pub provider_api: &'static str,
     /// `messages`, or `tools` when the request offered tools.
     pub request_kind: &'static str,
-    /// How the measurement was taken: `tokenizer_estimate`,
+    /// How the measurement was taken: `byte_estimate`, `tokenizer_estimate`,
     /// `o200k_proxy_estimate` or `provider_count`.
     pub method: &'static str,
-    /// The measuring code's revision.
-    pub revision: &'static str,
     /// The input the measurement allowed for.
     pub measured_input_tokens: u64,
     /// The input the provider reported.
     pub actual_input_tokens: u64,
-    /// How long the local measurement took.
+    /// How long the measurement took, including any provider count request.
     pub measure_us: u64,
 }

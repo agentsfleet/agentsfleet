@@ -56,18 +56,25 @@ pub fn estimate(request: Request<'_>) -> Result<u64> {
     Ok(u64::try_from(tokens).unwrap_or(u64::MAX))
 }
 
+pub(super) fn measure_encoded(model: &str, body: &[u8], messages: usize) -> u64 {
+    let tokens = std::str::from_utf8(body).map_or(body.len(), |text| input_tokens(model, text));
+    let tokens = tokens.saturating_add(messages.saturating_mul(PER_MESSAGE));
+    u64::try_from(tokens).unwrap_or(u64::MAX)
+}
+
 impl Route {
     /// Estimate the complete streaming request, including schemas and opaque replay.
     ///
     /// # Errors
     /// The selected wire cannot encode the request.
     pub(crate) fn measure_input(&self, model: &str, request: &CompletionRequest) -> Result<u64> {
+        let body = self.input_bytes(model, request)?;
+        Ok(measure_encoded(model, &body, request.chat_history.len()))
+    }
+
+    pub(super) fn input_bytes(&self, model: &str, request: &CompletionRequest) -> Result<Vec<u8>> {
         let encoded = self.encode_stream(model, request.clone())?;
-        let body = super::json::json_request(encoded.request)?.into_body();
-        let tokens =
-            std::str::from_utf8(&body).map_or(body.len(), |text| input_tokens(model, text));
-        let tokens = tokens.saturating_add(request.chat_history.len().saturating_mul(PER_MESSAGE));
-        Ok(u64::try_from(tokens).unwrap_or(u64::MAX))
+        Ok(super::json::json_request(encoded.request)?.into_body())
     }
 
     /// Reserves input space before setting the physical call's output allowance.
@@ -91,4 +98,26 @@ impl Route {
         request.max_tokens = Some(output);
         Ok(request)
     }
+}
+
+#[cfg(test)]
+#[test]
+fn the_canonical_estimate_includes_the_prompt_and_history() -> Result<()> {
+    use crate::Message;
+
+    let short = [Message::User("hello".into())];
+    let long = [Message::User("hello world ".repeat(200))];
+    let request = |messages| Request {
+        model: "gpt-4o",
+        instructions: "Answer briefly.",
+        messages,
+        tools: &[],
+        cache_key: "",
+        max_output_tokens: None,
+        single_attempt: false,
+    };
+    let baseline = estimate(request(&short))?;
+    assert!(baseline > 0);
+    assert!(estimate(request(&long))? > baseline);
+    Ok(())
 }

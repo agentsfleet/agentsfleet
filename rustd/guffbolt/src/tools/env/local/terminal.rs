@@ -10,7 +10,7 @@
 //! ended, and a runtime waits for its blocking pool when it stops.
 
 use std::fs::File;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::process::Stdio;
 
@@ -21,6 +21,10 @@ use tokio::process::{Child, Command};
 
 use super::process::{Queued, READ_CHUNK, Said};
 use crate::tools::env::Stream;
+
+#[cfg(test)]
+#[path = "terminal_tests.rs"]
+mod tests;
 
 /// The name a terminal's reader thread carries in a stack dump.
 const READER_THREAD: &str = "guffbolt-terminal-reader";
@@ -113,7 +117,7 @@ fn lead(terminal: &OwnedFd) -> io::Result<()> {
 /// Reads the terminal until it closes or no one takes its output. A closed
 /// terminal reads as an end on one platform and as a failure on another;
 /// both stop the reading.
-fn read_terminal(mut reader: File, said: &Said) {
+fn read_terminal(mut reader: impl Read, said: &Said) {
     let mut buffer = vec![0; READ_CHUNK];
     loop {
         let read = match reader.read(&mut buffer) {
@@ -135,7 +139,7 @@ fn read_terminal(mut reader: File, said: &Said) {
 
 /// Writes queued input to the terminal, in order, until the queue closes or
 /// a write fails; a write blocks while the terminal is full.
-fn write_terminal(mut writer: File, mut queued: Queued) {
+fn write_terminal(mut writer: impl Write, mut queued: Queued) {
     while let Some(data) = queued.blocking_recv() {
         if writer
             .write_all(&data)

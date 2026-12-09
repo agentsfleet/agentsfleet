@@ -14,7 +14,7 @@ use super::*;
 pub(super) fn plan_input(fixture: &Fixture, bound: &Bound, budget: u64) -> Value {
     json!({"fencing_token": fixture.run.fence, "operation_id": mint_id(),
         "durable_task": bound.version(), "mode": "incremental", "base_id": null,
-        "commit_oid": null, "format_version": 1, "toolbox_digest": "3".repeat(64),
+        "commit_oid": null, "format_version": af_wire::durable_task::CHECKPOINT_FORMAT, "toolbox_digest": "3".repeat(64),
         "page_count": 1, "new_bytes": budget, "logical_bytes": 0,
         "entry_count": 0})
 }

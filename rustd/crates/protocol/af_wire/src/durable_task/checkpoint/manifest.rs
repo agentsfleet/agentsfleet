@@ -4,7 +4,7 @@ use crate::durable_task::{DecisionDurableTaskVersion, PATH_MAX_BYTES};
 use garde::Validate;
 use serde::{Deserialize, Serialize};
 
-/// One bounded file represented by immutable encrypted chunks in order.
+/// One bounded file and where its bytes sit among immutable encrypted objects.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]
@@ -15,15 +15,87 @@ pub struct CheckpointFile {
     /// Ordinary file executable bit.
     #[garde(skip)]
     pub executable: bool,
-    /// Logical length; empty files require no objects.
+    /// Logical length; an empty file names no object.
     #[garde(skip)]
     pub size: u64,
-    /// Native chunk identities, in byte order.
-    #[garde(inner(
-        length(bytes, min = 36, max = 36),
-        pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
-    ))]
-    pub objects: Vec<String>,
+    /// Where the file's bytes are stored.
+    #[garde(dive)]
+    pub content: CheckpointContent,
+}
+
+/// Where one file's bytes are stored. A small file is packed: a slice of one
+/// bundle that many small files share. A larger file is chunked into objects
+/// of its own.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Validate)]
+#[serde(tag = "storage", rename_all = "snake_case", deny_unknown_fields)]
+pub enum CheckpointContent {
+    /// The file's own chunk objects, in byte order; none for an empty file.
+    Chunked {
+        /// Native chunk identities, in byte order.
+        #[garde(inner(
+            length(bytes, min = 36, max = 36),
+            pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+        ))]
+        objects: Vec<String>,
+    },
+    /// The file's bytes at `offset` in one bundle object, `length` long.
+    Packed {
+        /// The bundle object holding the file among others.
+        #[garde(
+            length(bytes, min = 36, max = 36),
+            pattern(r"^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$")
+        )]
+        bundle_object_id: String,
+        /// Where the file starts in the bundle's plaintext.
+        #[garde(skip)]
+        offset: u32,
+        /// How many plaintext bytes the file takes; its size.
+        #[garde(skip)]
+        length: u32,
+    },
+}
+
+impl CheckpointFile {
+    /// Every object the file's bytes are read from, in byte order: the one
+    /// bundle for a packed file.
+    #[must_use]
+    pub fn objects(&self) -> &[String] {
+        match &self.content {
+            CheckpointContent::Chunked { objects } => objects,
+            CheckpointContent::Packed {
+                bundle_object_id, ..
+            } => std::slice::from_ref(bundle_object_id),
+        }
+    }
+
+    /// Whether the objects the file names hold exactly its bytes, given each
+    /// object's plaintext size: a chunked file's objects add up to its size,
+    /// none for an empty one, and a packed file's slice is its size and lies
+    /// inside its bundle. Every sum is checked, so none wraps.
+    #[must_use]
+    pub fn fits(&self, plaintext_size: impl Fn(&str) -> Option<u64>) -> bool {
+        match &self.content {
+            CheckpointContent::Chunked { objects } => {
+                objects
+                    .iter()
+                    .try_fold(0_u64, |sum, id| sum.checked_add(plaintext_size(id)?))
+                    == Some(self.size)
+            }
+            CheckpointContent::Packed {
+                bundle_object_id,
+                offset,
+                length,
+            } => {
+                let end = u64::from(*offset).checked_add(u64::from(*length));
+                *length > 0
+                    && u64::from(*length) == self.size
+                    && end
+                        .zip(plaintext_size(bundle_object_id))
+                        .is_some_and(|(end, bundle)| end <= bundle)
+            }
+        }
+    }
 }
 
 /// Complete logical entry or explicit deletion relative to the retained base.
@@ -89,7 +161,17 @@ impl utoipa::PartialSchema for TaggedCheckpointFile {
 }
 
 #[cfg(feature = "openapi")]
-impl utoipa::ToSchema for TaggedCheckpointFile {}
+impl utoipa::ToSchema for TaggedCheckpointFile {
+    /// The file member is inlined, so the schemas its fields name ride with it.
+    fn schemas(
+        schemas: &mut Vec<(
+            String,
+            utoipa::openapi::RefOr<utoipa::openapi::schema::Schema>,
+        )>,
+    ) {
+        <CheckpointFile as utoipa::ToSchema>::schemas(schemas);
+    }
+}
 
 impl CheckpointEntry {
     /// Common path for globally ordered native validation.

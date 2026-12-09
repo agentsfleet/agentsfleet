@@ -3,7 +3,7 @@
 
 use super::{Catalog, HistoryChunk, PLACEHOLDER, files};
 use crate::{Result, error};
-use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointPage};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
@@ -68,7 +68,7 @@ impl Catalog {
                 .file_chunks
                 .get(path)
                 .ok_or_else(|| error::config("checkpoint file mapping is absent"))?;
-            file.objects = match ids {
+            let objects = match ids {
                 None => vec![PLACEHOLDER.to_owned(); keys.len()],
                 Some(ids) => keys
                     .iter()
@@ -79,6 +79,12 @@ impl Catalog {
                     })
                     .collect::<Result<_>>()?,
             };
+            match &mut file.content {
+                CheckpointContent::Chunked { objects: named } => *named = objects,
+                CheckpointContent::Packed { .. } => {
+                    return Err(error::config("checkpoint file mapping is absent"));
+                }
+            }
         }
         Ok(entry)
     }

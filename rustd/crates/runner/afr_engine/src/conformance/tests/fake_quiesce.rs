@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use af_chunk_store::{Change, ChunkKey};
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use futures_util::stream::{self, BoxStream, StreamExt as _};
 use zeroize::Zeroizing;
 
@@ -25,7 +25,9 @@ impl Quiesced for FakeQuiesced {
                 path: path.clone(),
                 executable: false,
                 size: u64::try_from(bytes.len()).unwrap_or(u64::MAX),
-                objects: Vec::new(),
+                content: CheckpointContent::Chunked {
+                    objects: Vec::new(),
+                },
             };
             let key = ChunkKey::File {
                 path: path.clone(),

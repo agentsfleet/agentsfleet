@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 use grep_regex::RegexMatcher;
 use grep_searcher::{Searcher, SearcherBuilder, Sink, SinkContext, SinkMatch};
 use ignore::WalkBuilder;
+use tokio::task::JoinHandle;
 
 use super::{LocalEnv, failed};
 use crate::tools::env::error::Result;
@@ -28,10 +29,36 @@ impl LocalEnv {
     pub(super) async fn search_files(&self, search: &Search) -> Result<Found> {
         let full = self.resolve(&search.path).await?;
         let search = search.clone();
-        tokio::task::spawn_blocking(move || searched(&full, &search))
-            .await
-            .map_err(|failure| EnvError::new(EnvErrorKind::Unavailable, failure.to_string()))?
+        search_result(tokio::task::spawn_blocking(move || {
+            searched(&full, &search)
+        }))
+        .await
     }
+}
+
+async fn search_result(worker: JoinHandle<Result<Found>>) -> Result<Found> {
+    worker
+        .await
+        .map_err(|failure| EnvError::new(EnvErrorKind::Unavailable, failure.to_string()))?
+}
+
+#[cfg(test)]
+#[tokio::test]
+async fn a_cancelled_search_returns_the_worker_failure() {
+    let worker = tokio::spawn(std::future::pending());
+    worker.abort();
+
+    let outcome = search_result(worker).await;
+
+    assert_eq!(
+        outcome.as_ref().err().map(EnvError::kind),
+        Some(EnvErrorKind::Unavailable)
+    );
+    assert!(
+        outcome
+            .err()
+            .is_some_and(|error| error.to_string().contains("cancelled"))
+    );
 }
 
 /// `search` over the directory or file at `full`.

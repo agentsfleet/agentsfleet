@@ -35,7 +35,7 @@ async fn a_replacement_runner_reuses_the_receipt_and_repeats_no_effect() -> Chec
         .call(SCHEDULE.name(), &weekly)?;
     let landed = first.next(&mut model).await?;
     assert_eq!(
-        timers_armed(&scene).await,
+        timers_armed(&scene).await?,
         1,
         "the first runner's call landed"
     );
@@ -48,7 +48,7 @@ async fn a_replacement_runner_reuses_the_receipt_and_repeats_no_effect() -> Chec
         .call(SCHEDULE.name(), &weekly)?;
     let answered = second.next(&mut model).await?;
     assert_eq!(
-        timers_armed(&scene).await,
+        timers_armed(&scene).await?,
         1,
         "the replacement's call read the receipt and armed nothing"
     );
@@ -62,14 +62,14 @@ async fn a_replacement_runner_reuses_the_receipt_and_repeats_no_effect() -> Chec
 }
 
 /// The fleet's armed timers: what one `schedule` call creates.
-async fn timers_armed(scene: &crate::e2e::Scenario) -> i64 {
-    let mut connection = scene.booted.database.acquire().await.expect("db conn");
-    sqlx::query_scalar(
+async fn timers_armed(scene: &crate::e2e::Scenario) -> Checked<i64> {
+    let mut connection = scene.booted.database.acquire().await?;
+    let armed = sqlx::query_scalar(
         "SELECT count(*) FROM thread.timers \
           WHERE fleet_id = $1 AND cancelled_at IS NULL AND fired_at IS NULL",
     )
     .bind(&scene.fleet)
     .fetch_one(&mut *connection)
-    .await
-    .expect("timer count query succeeds")
+    .await?;
+    Ok(armed)
 }

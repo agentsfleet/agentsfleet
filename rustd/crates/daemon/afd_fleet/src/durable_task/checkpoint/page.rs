@@ -167,7 +167,7 @@ pub(super) async fn validate(
         previous = Some(entry.path());
         match entry {
             CheckpointEntry::File(file) => {
-                for id in &file.objects {
+                for id in file.objects() {
                     ids.insert(object(id)?);
                 }
             }
@@ -186,19 +186,12 @@ pub(super) async fn validate(
         .into_iter()
         .map(|object| (String::from(object.id), object.plaintext_size))
         .collect();
+    let size = |id: &str| u64::try_from(*lengths.get(id)?).ok();
     for entry in &page.entries {
-        if let CheckpointEntry::File(file) = entry {
-            let bytes = file
-                .objects
-                .iter()
-                .try_fold(0_u64, |sum, id| {
-                    let size = lengths.get(id).and_then(|size| u64::try_from(*size).ok())?;
-                    sum.checked_add(size)
-                })
-                .ok_or(DurableTaskRefusal::CheckpointIncompatible)?;
-            if bytes != file.size {
-                return Err(DurableTaskRefusal::CheckpointIncompatible.into());
-            }
+        if let CheckpointEntry::File(file) = entry
+            && !file.fits(size)
+        {
+            return Err(DurableTaskRefusal::CheckpointIncompatible.into());
         }
     }
     Ok(ids)

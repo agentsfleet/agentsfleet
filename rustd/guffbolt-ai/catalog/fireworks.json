@@ -1,2 +1,20 @@
 [
+  {
+    "id": "accounts/fireworks/models/deepseek-v4p1-flash",
+    "context_tokens": 1048576,
+    "max_output_tokens": 1048576,
+    "images": true
+  },
+  {
+    "id": "accounts/fireworks/models/glm-5p3-flash",
+    "context_tokens": 1048576,
+    "max_output_tokens": 1048576,
+    "images": true
+  },
+  {
+    "id": "accounts/fireworks/models/kimi-k3",
+    "context_tokens": 1048576,
+    "max_output_tokens": 1048576,
+    "images": true
+  }
 ]

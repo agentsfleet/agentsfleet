@@ -26,7 +26,7 @@ fn chained_continuation_trusted_task_source_captures_and_restores() -> crate::Re
     let descriptor = TurnResume {
         checkpoint_id: id(16),
         generation: 1,
-        format_version: 1,
+        format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
         scope: snapshot.scope,
         manifest_root: af_core::etag::sha256_hex(b"manifest"),
         history_digest: af_core::etag::sha256_hex(&snapshot.history),

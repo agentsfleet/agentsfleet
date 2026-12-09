@@ -36,7 +36,7 @@ pub(super) fn checkpoint(
     page: &CheckpointPage,
 ) -> Checked<TurnCheckpointSaved> {
     let private = json!({
-        "format":1,"scope":scope,"model":run.policy.context.model,"provider":run.policy.provider,
+        "format":af_wire::run::TURN_CHECKPOINT_FORMAT,"scope":scope,"model":run.policy.context.model,"provider":run.policy.provider,
         "root":{"messages":[{"User":PREFIX}],"driver":{"answers":[],"completed_steps":0},
         "memory":{"pending":[],"superseded":[],"misses":0},"pinned":0,"folds":[]}
     })
@@ -48,7 +48,7 @@ pub(super) fn checkpoint(
         descriptor: TurnResume {
             checkpoint_id: CheckpointOperationId(ID.to_owned()),
             generation: 1,
-            format_version: 1,
+            format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
             scope,
             manifest_root: checkpoint_digest::manifest_root([(PAGE, page_digest.as_str())]),
             history_digest: sha256_hex(root.history.as_bytes()),

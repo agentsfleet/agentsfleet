@@ -18,7 +18,7 @@ use std::io::{self, Read, Seek as _};
 use std::path::Path;
 
 use af_chunk_store::{ChunkSource, Resolved};
-use af_wire::durable_task::CheckpointEntry;
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry};
 use tar::{Builder, EntryType, Header};
 use tokio::sync::mpsc;
 use zeroize::Zeroizing;
@@ -100,11 +100,11 @@ async fn send_tree(
     let mut ahead = Ahead::new(tree, source);
     for (path, entry) in tree.entries() {
         let path = path.clone();
-        let (piece, objects) = match entry {
-            CheckpointEntry::Directory { .. } => (Piece::Directory(path), 0),
+        let (piece, content) = match entry {
+            CheckpointEntry::Directory { .. } => (Piece::Directory(path), None),
             CheckpointEntry::Symlink { target, .. } => {
                 let target = target.clone();
-                (Piece::Symlink { path, target }, 0)
+                (Piece::Symlink { path, target }, None)
             }
             CheckpointEntry::File(file) => {
                 let (executable, size) = (file.executable, file.size);
@@ -113,21 +113,48 @@ async fn send_tree(
                     executable,
                     size,
                 };
-                (piece, file.objects.len())
+                (piece, Some(&file.content))
             }
             // A resolved tree has applied every removal.
             CheckpointEntry::Remove { .. } => continue,
         };
-        if send.send(piece).await.is_err() {
+        if send.send(piece).await.is_err() || !send_bytes(content, &mut ahead, send).await? {
             return Ok(());
-        }
-        for _object in 0..objects {
-            if send.send(Piece::Bytes(ahead.next().await?)).await.is_err() {
-                return Ok(());
-            }
         }
     }
     Ok(())
+}
+
+/// Hands `send` the bytes `content` holds, in order; whether the writer
+/// still takes them.
+async fn send_bytes(
+    content: Option<&CheckpointContent>,
+    ahead: &mut Ahead<'_>,
+    send: &mpsc::Sender<Piece>,
+) -> Result<bool> {
+    match content {
+        None => Ok(true),
+        Some(CheckpointContent::Chunked { objects }) => {
+            for object in objects {
+                if send
+                    .send(Piece::Bytes(ahead.chunk(object).await?))
+                    .await
+                    .is_err()
+                {
+                    return Ok(false);
+                }
+            }
+            Ok(true)
+        }
+        Some(CheckpointContent::Packed {
+            bundle_object_id,
+            offset,
+            length,
+        }) => {
+            let bytes = ahead.slice(bundle_object_id, *offset, *length).await?;
+            Ok(send.send(Piece::Bytes(bytes)).await.is_ok())
+        }
+    }
 }
 
 /// Writes every piece `pieces` brings into a tar stream in a fresh spool

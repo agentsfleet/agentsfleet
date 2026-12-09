@@ -22,7 +22,7 @@ pub(super) fn encrypt(case: &Case, object: &CheckpointObject, plaintext: &[u8]) 
         workspace_id: &case.scope.workspace_id,
         repository: &object.repository,
         object_id: &id(&object.object_id),
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     chunk_cipher(object.cipher)
