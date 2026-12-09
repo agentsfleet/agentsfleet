@@ -124,6 +124,7 @@ impl afr_engine::conformance::Checkout for LaneCheckout {
             scope: SCOPE,
             checkout: CHECKOUT,
             token,
+            expected_head: None,
         };
         let staged = Staging::sweep(&root.join(STAGING))?.stage(sandbox.id())?;
         mirrors
