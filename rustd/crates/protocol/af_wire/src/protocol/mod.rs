@@ -10,8 +10,8 @@ pub use up::Up;
 /// a runner session; a runner sending any other is refused at hello.
 ///
 /// Active runs renew via one host-connection lease (`LeaseHeartbeat` / `LeaseAck`),
-/// model completions stream via `UsageReport` / `UsageAck`, and inbox wakeups arrive
-/// via `InboxReady`.
+/// model completions stream via `UsageReport` / `UsageAck`, inbox wakeups arrive
+/// via `InboxReady`, and a saved repository base wakes its waiters via `BaseReady`.
 pub const VERSION: &str = "agentsfleet.runner.v11";
 /// Application version; independent of the negotiated HTTP version.
 pub const VERSION_HEADER: &str = "agentsfleet-runner-protocol";

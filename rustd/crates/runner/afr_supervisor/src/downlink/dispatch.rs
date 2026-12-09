@@ -57,6 +57,7 @@ impl Dispatch<'_> {
                 let id = Uuid7::parse(&lane_id)?;
                 self.running.mark_inbox_ready(&id);
             }
+            Down::BaseReady => self.running.bases_ready.notify_waiters(),
             Down::Cancel { run_id, error_code } => {
                 let id = Uuid7::parse(&run_id)?;
                 // `UZ-RUN-022` is the run's durable cancel mark: a person's Stop.

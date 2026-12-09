@@ -101,11 +101,13 @@ async fn receive(
 }
 
 impl ConnectionServices {
-    /// Recheck reloads ownership and policy; Cancel confirms just its durable run marker.
+    /// Recheck reloads ownership and policy; Cancel confirms just its durable run marker;
+    /// `BaseReady` is passed on as it came, since a plan, not the message, decides.
     pub(super) async fn command(&self, command: Command) -> Result<()> {
         match command {
             Command::Recheck => self.recheck().await,
             Command::Cancel { run_id } => self.check_cancellation(&run_id).await,
+            Command::BaseReady => self.send(&super::Message::BaseReady).await,
         }
     }
 
@@ -192,6 +194,8 @@ mod tests {
         let cancel = Command::Cancel { run_id: run };
         server.publish(&subject, &serde_json::to_string(&cancel)?);
         assert_eq!(next(&mut commands).await?, Some(cancel));
+        server.publish(&subject, &serde_json::to_string(&Command::BaseReady)?);
+        assert_eq!(next(&mut commands).await?, Some(Command::BaseReady));
         server.publish(&subject, r#"{"type":"grant","runner":"everything"}"#);
         assert_eq!(
             next(&mut commands).await?,

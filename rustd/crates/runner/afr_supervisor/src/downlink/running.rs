@@ -32,6 +32,9 @@ const EVENT_CAPACITY_BOUNDED: &str = "runner_capacity_bounded";
 pub(crate) struct Running {
     state: Mutex<State>,
     pub(crate) changed: Notify,
+    /// Wakes every capture waiting for a repository base when the daemon says
+    /// one was saved (`Down::BaseReady`).
+    pub(crate) bases_ready: Notify,
 }
 
 /// Capacity and registrations share one snapshot and one insertion bound.

@@ -60,11 +60,13 @@ pub(in crate::durable_task) async fn publish(
     let plan = mark_ready(&mut tx, &owned, plan, &pin, input).await?;
     let response = plan.wire(&pin, false)?;
     let told = resumed(&mut tx, &owned, &plan).await?;
+    let waiting = base_waiters(&mut tx, &plan).await?;
     tx.commit()
         .await
         .map_err(query("commit saved generation and durable references"))?;
     transaction::recycle(connection);
     told.announce_on(&tasks.runs.streams()).await;
+    wake(tasks, waiting).await;
     if plan.mode()? == CheckpointMode::Incremental {
         let version = owned.snapshot.resource_version.saturating_add(1);
         tasks
@@ -123,6 +125,32 @@ async fn retain_base(
         return Err(DurableTaskRefusal::BaseRetired.into());
     }
     Ok(())
+}
+
+/// The runners to tell that the base `plan` saved is ready: every runner with
+/// a live task run in its workspace, since any may hold a capture waiting for
+/// it. None for a capture that saved no base.
+async fn base_waiters(connection: &mut PgConnection, plan: &Plan) -> Result<Vec<Uuid7>> {
+    if plan.mode()? != CheckpointMode::RetainBase {
+        return Ok(Vec::new());
+    }
+    sqlx::query_scalar(include_str!("sql/base_waiters.sql"))
+        .bind(&plan.base_id)
+        .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+        .fetch_all(connection)
+        .await
+        .map_err(query("read the runners a ready base wakes"))
+}
+
+/// Tells each runner in `waiting` that a base is ready, once the commit that
+/// made it so is durable. A lost message costs its waiter one back-off pause.
+async fn wake(tasks: &DurableTasks, waiting: Vec<Uuid7>) {
+    for runner in waiting {
+        let publication = afd_bus::Command::BaseReady
+            .publish(&tasks.runs.streams(), &runner)
+            .await;
+        afd_bus::observe_notification(&afd_bus::Subject::RunnerCommand(runner), publication);
+    }
 }
 
 /// Proves the plan's upload complete, makes it ready, moves the base or the

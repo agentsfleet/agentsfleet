@@ -1,6 +1,7 @@
 //! A repository base another task is still saving is waited for, on the
-//! runner's own backoff, until it is saved or the run stops; any other plan
-//! refusal ends the capture on its first answer.
+//! runner's own backoff or until the daemon says it was saved, until it is
+//! saved or the run stops; any other plan refusal ends the capture on its
+//! first answer.
 
 use super::*;
 use crate::recovery::{Capture, FileSlot, RecoveryResources};
@@ -104,6 +105,30 @@ async fn a_base_another_task_is_saving_is_waited_for_and_then_reused() -> crate:
         "a reused base uploads nothing"
     );
     assert_eq!(phases(&requests).last().map(String::as_str), Some("saved"));
+    Ok(())
+}
+
+/// The daemon says the base was saved while the pending answer is still on
+/// its way back: the capture plans again before its first pause could end.
+#[tokio::test(start_paused = true)]
+async fn a_saved_base_ends_the_wait_before_its_pause() -> crate::Result<()> {
+    let (plane, mut calls, _) = remote(ready_base(), pending_then_ready(1));
+    let started = tokio::time::Instant::now();
+
+    let capture = af_core::test_util::trace::Capture::install();
+    let stop = CancellationToken::new();
+    let (saved, ()) = tokio::join!(retain(&plane, &stop), async {
+        while calls.recv().await.map(|call| call.verb) != Some(Verb::DurableTaskCheckpointPlan) {}
+        plane.stream.running.bases_ready.notify_waiters();
+    });
+    let waited = capture.only(WAIT);
+    drop(capture);
+
+    assert_eq!(saved?.base_id.as_deref(), Some(BASE_PAGE));
+    let first_pause = Duration::from_millis(plane.runtime.settings().daemon_initial_backoff_ms);
+    assert!(started.elapsed() < first_pause, "{:?}", started.elapsed());
+    assert_eq!(waited.field("woken"), Some("1"));
+    assert_eq!(waited.field("outcome"), Some("planned"));
     Ok(())
 }
 

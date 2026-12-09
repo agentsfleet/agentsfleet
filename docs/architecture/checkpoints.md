@@ -100,14 +100,17 @@ The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_r
 Two tasks that start on one pull-request head share one base. The first plan allocates it and saves it. The daemon refuses a second plan for the same commit with `409 UZ-DT-011` and `current_state` `saving` until the first commits ([base selection](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/base.rs)).
 
 ```text
-task A ── plan ──► base allocated ── upload ── commit ──► base ready
-task B ── plan ──► 409 UZ-DT-011 ── wait on backoff ── plan again ──► shares A's base
+task A ── plan ──► base allocated ── upload ── commit ──► base ready ── Down::BaseReady ─┐
+task B ── plan ──► 409 UZ-DT-011 ── wait: backoff or BaseReady ◄──────────────────────────┘
+                        │                     └── plan again ──► shares A's base
                         │
                         └─ A's run is gone, or A's transfer window ended:
                            B's next plan retires A's base and allocates its own
 ```
 
 The runner sends the same plan operation again on its backoff. It gives the host's file slot back for each pause and holds one again before it plans ([wait](../../rustd/crates/runner/afr_supervisor/src/recovery/capture_wait.rs)).
+
+Once the commit that makes a base ready is durable, the daemon publishes `Command::BaseReady` to every runner with a live task run in the base's workspace ([commit](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/commit.rs)). Each runner's gateway passes it down that runner's connection as `Down::BaseReady`, which ends every waiting capture's pause, so the capture plans again at once. The message grants nothing; the plan decides. A lost message costs its waiter one backoff pause.
 
 The next plan retires an unfinished base once no live run with an unexpired plan still saves it ([statement](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/retire_unfinished_base.sql)). The daemon refuses a commit over a retired base with `409 UZ-DT-002` and `current_state` `retired`, so it publishes no checkpoint over one.
 
