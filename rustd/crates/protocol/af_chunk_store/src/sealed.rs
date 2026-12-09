@@ -34,7 +34,7 @@ pub const MAX_OBJECT_BYTES: u64 = CHECKPOINT_OBJECT_BYTES + af_crypto::TAG_LEN a
 const _: () = assert!(MAX_OBJECT_BYTES == af_wire::durable_task::CHECKPOINT_STORED_OBJECT_BYTES);
 
 /// The manifest format every object is bound to.
-const FORMAT_VERSION: u32 = 1;
+const FORMAT_VERSION: u32 = af_wire::durable_task::CHECKPOINT_FORMAT;
 
 /// The implementation the daemon recorded for an object: a save seals with it
 /// and a restore opens with it, whatever the deployment's setting is now.

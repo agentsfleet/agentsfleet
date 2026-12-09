@@ -13,6 +13,10 @@ use crate::{durable_task::DurableTaskRefusal, error::ErrorKind};
 
 const NOW: &str = "2026-11-22T00:00:00Z";
 
+/// The wire format, as its Postgres `INTEGER` column holds it.
+const FORMAT: i32 = 2;
+const _: () = assert!(FORMAT.unsigned_abs() == af_wire::durable_task::CHECKPOINT_FORMAT);
+
 fn id(text: &str) -> Uuid7 {
     Uuid7::parse(text).expect("a fixture id is a UUIDv7")
 }
@@ -36,7 +40,7 @@ fn plan(mode: &str, page_count: i32, page_ids: Vec<Uuid7>) -> Plan {
         base_id: None,
         parent_id: None,
         chain: Vec::new(),
-        format_version: 1,
+        format_version: FORMAT,
         cipher: "aes_256_gcm".to_owned(),
         toolbox_digest: "3".repeat(64),
         engine: None,

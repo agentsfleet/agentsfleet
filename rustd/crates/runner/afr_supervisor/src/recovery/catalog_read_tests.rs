@@ -10,7 +10,7 @@
 
 use af_chunk_store::{Change, ChunkKey};
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use futures_util::StreamExt as _;
 use futures_util::stream::{self, BoxStream};
 use tokio_util::sync::CancellationToken;
@@ -56,7 +56,9 @@ impl ChangeSource for Quiesce {
                         path: (*path).to_owned(),
                         executable: false,
                         size: *size,
-                        objects: Vec::new(),
+                        content: CheckpointContent::Chunked {
+                            objects: Vec::new(),
+                        },
                     }))
                 }
                 Scripted::Chunk(path, index) => Change::Chunk {

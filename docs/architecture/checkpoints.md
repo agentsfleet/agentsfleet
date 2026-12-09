@@ -243,6 +243,15 @@ Restore checks the ciphertext digest, the authentication tag and the plaintext i
 
 A restore window holds up to four 8 MiB chunks and can span files. Two windows hold at most 64 MiB of plaintext before transport overhead ([window](../../rustd/crates/runner/afr_engine/src/file_snapshots/ahead.rs)).
 
+Checkpoint format 2 names where each file's bytes sit ([manifest](../../rustd/crates/protocol/af_wire/src/durable_task/checkpoint/manifest.rs)):
+
+```text
+chunked   the file's own objects, in byte order; none for an empty file
+packed    an offset and a length inside one bundle object that many small files share
+```
+
+The daemon refuses a manifest page naming a file its objects do not hold: chunk sizes add up to the file's size, and a packed slice is the file's size and ends inside its bundle, every sum checked. A restore reads a bundle once for the run of files beside it and cuts each file from the held plaintext, refusing a slice past the bundle's end before anything lands. A save writes `chunked` files; restore and validation read both. Both refuse a checkpoint of another format.
+
 A task restore authorizes ahead of its reads. One authorization names up to 256 objects: the window being read and the objects after it in read order. Downloads stay a window at a time, so the batch size never raises memory. A link that would expire within one object request's 60 seconds is authorized again before its read ([authorized](../../rustd/crates/runner/afr_supervisor/src/recovery/authorized.rs)). Each chunk decrypts on a blocking thread; `af_chunk_store::open` checks the ciphertext digest once, before decryption.
 
 A task restore and a retained-base inspection each hold a reader pin. Both release it when they end, success or failure, with `DELETE /v1/runners/me/runs/{run_id}/durable_tasks/checkpoints/{checkpoint_id}/pins/{pin_id}?fencing_token=`. A release already done answers the same `204`; another run's or an older fence's answers `409`. A release that fails is logged as `checkpoint_pin_release_failed` and left to the pin's expiry.

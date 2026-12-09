@@ -66,7 +66,10 @@ async fn manifest(
         })
         .expect("committed manifest has its exact file");
     assert_eq!(file.path, "repair.txt");
-    assert_eq!(file.objects, vec![saved.object.object_id.clone()]);
+    assert_eq!(
+        file.objects().to_vec(),
+        vec![saved.object.object_id.clone()]
+    );
 }
 
 async fn downloads(

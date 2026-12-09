@@ -3,10 +3,10 @@
 use af_core::etag::sha256_hex;
 use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
-    CheckpointAuthorizationInput, CheckpointCommitInput, CheckpointEntry, CheckpointFile,
-    CheckpointMode, CheckpointObject, CheckpointObjectsInput, CheckpointPage, CheckpointPageInput,
-    CheckpointPlaintext, CheckpointPlan, CheckpointReadQuery, CheckpointTransfer,
-    CheckpointTransferPurpose, CheckpointUpload, CheckpointUploadsInput,
+    CheckpointAuthorizationInput, CheckpointCommitInput, CheckpointContent, CheckpointEntry,
+    CheckpointFile, CheckpointMode, CheckpointObject, CheckpointObjectsInput, CheckpointPage,
+    CheckpointPageInput, CheckpointPlaintext, CheckpointPlan, CheckpointReadQuery,
+    CheckpointTransfer, CheckpointTransferPurpose, CheckpointUpload, CheckpointUploadsInput,
     DecisionDurableTaskVersion,
 };
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
@@ -297,7 +297,9 @@ async fn write_page(
             path: "repair.txt".into(),
             executable: false,
             size,
-            objects: vec![object.to_owned()],
+            content: CheckpointContent::Chunked {
+                objects: vec![object.to_owned()],
+            },
         })],
         history_objects: vec![],
     };

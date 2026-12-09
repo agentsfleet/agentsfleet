@@ -4,7 +4,9 @@ mod manifest;
 mod objects;
 mod plan;
 
-pub use manifest::{CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput};
+pub use manifest::{
+    CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput,
+};
 pub use objects::{
     CheckpointAuthorizationInput, CheckpointAuthorizations, CheckpointCipher,
     CheckpointKeyRotation, CheckpointObject, CheckpointObjectStatus, CheckpointObjectsInput,
@@ -18,7 +20,7 @@ pub use plan::{
 };
 
 /// Current independently validated capture/restore format.
-pub const CHECKPOINT_FORMAT: u32 = 1;
+pub const CHECKPOINT_FORMAT: u32 = 2;
 /// Largest plaintext chunk retained in one authenticated buffer.
 pub const CHECKPOINT_OBJECT_BYTES: u64 = 8 * 1024 * 1024;
 /// The most one stored object takes.

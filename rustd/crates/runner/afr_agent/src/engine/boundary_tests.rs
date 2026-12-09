@@ -102,7 +102,7 @@ fn an_ordinary_receipt_never_answers_a_durable_task_snapshot() -> crate::Result<
         checkpoint: CommittedRecovery::Turn(TurnResume {
             checkpoint_id: id(0x12),
             generation: 8,
-            format_version: 1,
+            format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
             scope: TurnScope {
                 workspace_id: id(1),
                 fleet_id: id(2),

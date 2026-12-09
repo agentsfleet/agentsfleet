@@ -18,6 +18,7 @@ use super::{
 mod custody;
 mod manifest;
 mod objects;
+mod packed;
 mod pin_clock;
 mod plan;
 mod purge;

@@ -193,18 +193,7 @@ impl Session<'_> {
     }
 }
 
-/// The objects `tree`'s files name, in the order the engine reads them
-/// (`afr_engine`'s `Ahead`: manifest order, each file's objects in turn).
+/// The objects `tree`'s files name, in the order the engine reads them.
 fn read_order(tree: &Resolved) -> Vec<String> {
-    tree.entries()
-        .values()
-        .filter_map(|entry| match entry {
-            CheckpointEntry::File(file) => Some(&file.objects),
-            CheckpointEntry::Directory { .. }
-            | CheckpointEntry::Symlink { .. }
-            | CheckpointEntry::Remove { .. } => None,
-        })
-        .flatten()
-        .cloned()
-        .collect()
+    tree.read_order().cloned().collect()
 }

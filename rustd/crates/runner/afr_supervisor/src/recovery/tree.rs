@@ -16,7 +16,7 @@ use {
     super::names::{EveryNameItsOwnFile, Naming, SecondNames},
     crate::error,
     af_chunk_store::ChunkKey,
-    af_wire::durable_task::{CheckpointEntry, CheckpointFile},
+    af_wire::durable_task::CheckpointEntry,
     futures_util::StreamExt as _,
     std::path::PathBuf,
     tokio::{sync::mpsc, task::JoinHandle},
@@ -119,12 +119,11 @@ pub(super) fn walk(
                 executable,
             } => {
                 let Naming::OwnFile = names.naming(path, identity);
-                CheckpointEntry::File(CheckpointFile {
-                    path: path.clone(),
-                    executable: *executable,
-                    size: files::size(entry),
-                    objects: Vec::new(),
-                })
+                CheckpointEntry::File(af_chunk_store::listed(
+                    path.clone(),
+                    *executable,
+                    files::size(entry),
+                ))
             }
         };
         if !emit(Change::Entry(listed))? {

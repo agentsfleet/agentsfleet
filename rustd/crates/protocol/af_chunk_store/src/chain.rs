@@ -12,7 +12,7 @@
 
 use std::collections::BTreeMap;
 
-use af_wire::durable_task::CheckpointEntry;
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry};
 
 use crate::error::{Result, refused};
 
@@ -70,6 +70,34 @@ impl Resolved {
     #[must_use]
     pub const fn entries(&self) -> &BTreeMap<String, CheckpointEntry> {
         &self.entries
+    }
+
+    /// Every object a restore reads, in the order it reads them: each
+    /// chunked file's objects in turn, and each bundle once for the run of
+    /// packed files that share it. A chunked file names an object as often
+    /// as its bytes repeat it, so only bundles are read once.
+    pub fn read_order(&self) -> impl Iterator<Item = &String> + Send + '_ {
+        let mut last_bundle: Option<&String> = None;
+        self.entries.values().flat_map(move |entry| {
+            let objects: &[String] = match entry {
+                CheckpointEntry::File(file) => match &file.content {
+                    CheckpointContent::Packed {
+                        bundle_object_id, ..
+                    } if last_bundle == Some(bundle_object_id) => &[],
+                    CheckpointContent::Packed {
+                        bundle_object_id, ..
+                    } => {
+                        last_bundle = Some(bundle_object_id);
+                        std::slice::from_ref(bundle_object_id)
+                    }
+                    CheckpointContent::Chunked { objects } => objects,
+                },
+                CheckpointEntry::Directory { .. }
+                | CheckpointEntry::Symlink { .. }
+                | CheckpointEntry::Remove { .. } => &[],
+            };
+            objects.iter()
+        })
     }
 
     /// The resolved entries, by path, taken.

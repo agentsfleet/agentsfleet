@@ -248,8 +248,8 @@ fn assert_captured_boundary(
         .collect();
     assert_eq!(files.len(), 2);
     assert_eq!(
-        files.first().map(|file| &file.objects),
-        files.get(1).map(|file| &file.objects)
+        files.first().map(|file| file.objects()),
+        files.get(1).map(|file| file.objects())
     );
     assert_eq!(files.first().unwrap().size, 10);
     assert_eq!(page.history_objects.len(), 1);

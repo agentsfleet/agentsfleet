@@ -9,7 +9,7 @@ use std::sync::{Mutex, PoisonError};
 use af_chunk_store::{ChunkSource, Resolved, Stored};
 use af_core::error_code::{self, ErrorCode};
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use zeroize::Zeroizing;
 
 use super::guest::{Guest, Node};
@@ -43,7 +43,7 @@ impl Counting {
                 path: (*path).to_owned(),
                 executable: false,
                 size: objects.iter().map(|object| object.len() as u64).sum(),
-                objects,
+                content: CheckpointContent::Chunked { objects },
             }))
             .unwrap();
         }

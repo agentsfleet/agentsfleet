@@ -29,7 +29,7 @@ fn paths(result: Result<(), garde::Report>) -> Vec<String> {
 
 fn begin() -> serde_json::Value {
     json!({"fencing_token":7,"operation_id":ID,"action":{
-        "kind":"begin","expected_head":null,"format_version":1,
+        "kind":"begin","expected_head":null,"format_version":af_wire::run::TURN_CHECKPOINT_FORMAT,
         "workspace":{"kind":"api_only"},"history_digest":"a".repeat(64),
         "page_count":0,"new_bytes":0,"logical_bytes":0,"entry_count":0
     }})
@@ -133,7 +133,7 @@ fn ordinary_state_is_independently_versioned_and_fenced() -> serde_json::Result<
         request
             .get_mut("action")
             .and_then(|action| action.get_mut("format_version")),
-    )? = json!(2);
+    )? = json!(af_wire::run::TURN_CHECKPOINT_FORMAT + 1);
     let request: TurnCheckpointCommand = serde_json::from_value(request)?;
     let invalid = paths(request.validate());
     assert_eq!(invalid.len(), 1);

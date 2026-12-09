@@ -4,7 +4,7 @@
 use af_core::{error_code, etag::sha256_hex};
 use af_crypto::{checkpoint::CheckpointScope, checkpoint_digest, secret::SecretBytes};
 use af_wire::durable_task::{
-    CheckpointCommitInput, CheckpointEntry, CheckpointFile, CheckpointObject,
+    CheckpointCommitInput, CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
     CheckpointObjectStatus, CheckpointObjectsInput, CheckpointPlaintext, CheckpointPlan,
     CheckpointUpload, CheckpointUploadsInput, DecisionDurableTaskVersion,
 };
@@ -149,7 +149,7 @@ fn encrypt(case: &Case, object: &CheckpointObject, plaintext: &[u8]) -> Vec<u8> 
         workspace_id: &case.scope.workspace_id,
         repository: &object.repository,
         object_id: &id(&object.object_id),
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     chunk_cipher(object.cipher)
@@ -373,7 +373,9 @@ async fn unverified(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTas
                 path: "notes.txt".into(),
                 executable: false,
                 size: FILE.len() as u64,
-                objects: vec![file.object_id.clone()],
+                content: CheckpointContent::Chunked {
+                    objects: vec![file.object_id.clone()],
+                },
             })],
             vec![],
         ),

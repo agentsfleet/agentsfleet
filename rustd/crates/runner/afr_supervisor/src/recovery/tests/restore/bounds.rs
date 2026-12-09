@@ -115,7 +115,7 @@ fn bounded_archive(fault: &str) -> crate::Result<Archive> {
                 path: path.to_owned(),
                 executable: false,
                 size: u64::MAX,
-                objects: vec![],
+                content: CheckpointContent::Chunked { objects: vec![] },
             })
         };
         let entries = page(vec![huge("first"), huge("second")]);

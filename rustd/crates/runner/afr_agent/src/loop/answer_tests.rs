@@ -87,7 +87,7 @@ fn saved(
     let descriptor = TurnResume {
         checkpoint_id: id(6),
         generation: 1,
-        format_version: 1,
+        format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
         scope: snapshot.scope,
         manifest_root: af_core::etag::sha256_hex(b"manifest"),
         history_digest: af_core::etag::sha256_hex(&snapshot.history),

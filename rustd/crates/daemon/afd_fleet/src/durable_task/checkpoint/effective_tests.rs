@@ -1,7 +1,7 @@
 //! The expanded base plus overlay: a removal takes its descendants, the counts
 //! must agree, a file never parents a path, and links resolve within bounds.
 
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 
 use super::Tree;
 use crate::{Result, durable_task::DurableTaskRefusal, error::ErrorKind};
@@ -11,7 +11,9 @@ fn file(path: &str, size: u64) -> CheckpointEntry {
         path: path.to_owned(),
         executable: false,
         size,
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
     })
 }
 

@@ -3,7 +3,9 @@
 
 use af_core::error_code;
 use af_wire::{
-    durable_task::{CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPlaintext},
+    durable_task::{
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPlaintext,
+    },
     run::{
         CheckpointOperationId, TurnCheckpointAction as Action, TurnCheckpointObjects,
         TurnCheckpointPageWrite, TurnCheckpointRef, TurnCheckpointResponse as Response,
@@ -128,7 +130,9 @@ async fn a_page_naming_an_unverified_chunk_is_incompatible() -> Checked {
         path: "state.txt".into(),
         size: u64::try_from(CONTENT.len())?,
         executable: false,
-        objects: vec![object.object_id],
+        content: CheckpointContent::Chunked {
+            objects: vec![object.object_id],
+        },
     })]);
     let page_id = plan.page_ids.first().ok_or("page")?;
     assert_eq!(

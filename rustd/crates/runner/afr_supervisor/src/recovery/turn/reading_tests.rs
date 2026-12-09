@@ -12,8 +12,9 @@ use crate::{
 use af_core::{clock, id::Uuid7};
 use af_wire::{
     durable_task::{
-        CheckpointEntry, CheckpointFile, CheckpointObject, CheckpointObjectStatus, CheckpointPage,
-        CheckpointPin, CheckpointPlaintext, CheckpointTransfer,
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
+        CheckpointObjectStatus, CheckpointPage, CheckpointPin, CheckpointPlaintext,
+        CheckpointTransfer,
     },
     run::{
         CheckpointOperationId, TurnCheckpointAction as Action, TurnCheckpointCommand,
@@ -71,13 +72,17 @@ async fn four_chunks_of_separate_files_are_fetched_together_and_land_in_manifest
             path: "dir/script".to_owned(),
             executable: true,
             size: 14,
-            objects: vec![fourth.object_id.clone(), second.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![fourth.object_id.clone(), second.object_id.clone()],
+            },
         }),
         CheckpointEntry::File(CheckpointFile {
             path: "dir/text".to_owned(),
             executable: false,
             size: 14,
-            objects: vec![third.object_id.clone(), first.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![third.object_id.clone(), first.object_id.clone()],
+            },
         }),
         CheckpointEntry::Symlink {
             path: "link".to_owned(),
@@ -119,7 +124,9 @@ async fn a_chunk_named_twice_in_a_window_is_fetched_once_and_lands_in_each_place
         path: "twice".to_owned(),
         executable: false,
         size: 21,
-        objects: vec![second.clone(), first.clone(), second.clone()],
+        content: CheckpointContent::Chunked {
+            objects: vec![second.clone(), first.clone(), second.clone()],
+        },
     })]);
     let lander = Lander::on(&"a".repeat(64)).await;
 

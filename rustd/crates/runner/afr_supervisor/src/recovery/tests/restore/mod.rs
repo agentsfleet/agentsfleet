@@ -1,7 +1,7 @@
 use super::*;
 use crate::recovery::Restore;
 use crate::test_support::Lander;
-use af_wire::durable_task::{CheckpointFile, CheckpointSandbox};
+use af_wire::durable_task::{CheckpointContent, CheckpointFile, CheckpointSandbox};
 use af_wire::runner::SandboxEngine;
 use std::{fs, os::unix::fs::PermissionsExt as _};
 use tokio_util::sync::CancellationToken;
@@ -11,7 +11,9 @@ fn empty_file(path: &str) -> CheckpointEntry {
         path: path.to_owned(),
         executable: true,
         size: 0,
-        objects: vec![],
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
     })
 }
 

@@ -20420,6 +20420,68 @@
         },
         "additionalProperties": false
       },
+      "CheckpointContent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The file's own chunk objects, in byte order; none for an empty file.",
+            "required": [
+              "objects",
+              "storage"
+            ],
+            "properties": {
+              "objects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Native chunk identities, in byte order."
+              },
+              "storage": {
+                "type": "string",
+                "enum": [
+                  "chunked"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The file's bytes at `offset` in one bundle object, `length` long.",
+            "required": [
+              "bundle_object_id",
+              "offset",
+              "length",
+              "storage"
+            ],
+            "properties": {
+              "bundle_object_id": {
+                "type": "string",
+                "description": "The bundle object holding the file among others."
+              },
+              "length": {
+                "type": "integer",
+                "format": "int32",
+                "description": "How many plaintext bytes the file takes; its size.",
+                "minimum": 0
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Where the file starts in the bundle's plaintext.",
+                "minimum": 0
+              },
+              "storage": {
+                "type": "string",
+                "enum": [
+                  "packed"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Where one file's bytes are stored. A small file is packed: a slice of one\nbundle that many small files share. A larger file is chunked into objects\nof its own."
+      },
       "CheckpointEntry": {
         "oneOf": [
           {
@@ -21066,7 +21128,7 @@
           "format_version": {
             "type": "integer",
             "format": "int32",
-            "description": "Restore format, independently checked by the daemon: version 1 is the\nonly one.",
+            "description": "Restore format, independently checked by the daemon: only the format\nthis build writes is read.",
             "minimum": 0
           },
           "logical_bytes": {
@@ -29219,15 +29281,19 @@
       },
       "TaggedCheckpointFile": {
         "type": "object",
-        "description": "One bounded file represented by immutable encrypted chunks in order.",
+        "description": "One bounded file and where its bytes sit among immutable encrypted objects.",
         "required": [
           "path",
           "executable",
           "size",
-          "objects",
+          "content",
           "kind"
         ],
         "properties": {
+          "content": {
+            "$ref": "#/components/schemas/CheckpointContent",
+            "description": "Where the file's bytes are stored."
+          },
           "executable": {
             "type": "boolean",
             "description": "Ordinary file executable bit."
@@ -29238,13 +29304,6 @@
               "file"
             ]
           },
-          "objects": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Native chunk identities, in byte order."
-          },
           "path": {
             "type": "string",
             "description": "Declared workspace-relative path; never followed during restoration."
@@ -29252,7 +29311,7 @@
           "size": {
             "type": "integer",
             "format": "int64",
-            "description": "Logical length; empty files require no objects.",
+            "description": "Logical length; an empty file names no object.",
             "minimum": 0
           }
         },
