@@ -2,8 +2,8 @@ Codex apply_patch, a vendored copy
 
 Source: https://github.com/openai/codex at commit
 2e5fea64eefcaa19f48458b2386011b619f69c70, directory codex-rs/apply-patch/src/.
-Licence: Apache License 2.0 (the repository's LICENSE). Copyright 2025 OpenAI
-(the repository's NOTICE).
+Licence: Apache License 2.0 (see LICENSE beside this notice). Copyright 2025
+OpenAI (from the upstream repository's NOTICE).
 
 Files copied: parser.rs, streaming_parser.rs, seek_sequence.rs, text_file.rs.
 Derived: file_update.rs carries compute_replacements and the line counting from
