@@ -440,33 +440,5 @@ const fn named(kind: ImageKind) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Value: an encoder that refuses the scaled picture is the model's
-    // refusal, naming the kind it was written as and the scaling, never a
-    // picture sent half-written.
-    #[test]
-    fn a_scaled_picture_the_encoder_refuses_is_refused_naming_its_scaling() {
-        let scaled = Scaled {
-            from: (4096, 1024),
-            to: (0, 0),
-        };
-        let none = Metadata {
-            icc_profile: None,
-            exif: None,
-        };
-        let refused = encoded(&DynamicImage::new_rgba8(0, 0), ImageKind::Jpeg, none);
-
-        let shown = rewritten("wide.jpg", ImageKind::Jpeg, scaled, refused);
-
-        assert_eq!(
-            shown.err().map(|refusal| refusal.text),
-            Some(
-                "[not_an_image] wide.jpg could not be written again as a JPEG image once scaled \
-                 from 4096x1024 to 0x0"
-                    .to_owned()
-            )
-        );
-    }
-}
+#[path = "image_tests.rs"]
+mod tests;

@@ -62,36 +62,34 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
         asked: None,
         sleeping: None,
     };
-    let spawns = step.calls.iter().any(|call| call.name == SPAWN_AGENT);
+    let spawns = !step.cut && step.calls.iter().any(|call| call.name == SPAWN_AGENT);
     let history = if spawns {
         conversation.transcript().messages().to_vec()
     } else {
         Vec::new()
     };
-    let indexed: Vec<(u64, &Call)> = (0_u64..).zip(step.calls.iter()).collect();
     let mut cursor = 0;
-    while let Some(&(index, call)) = indexed.get(cursor) {
-        if !step.cut && is_read_only_parallel(call) {
-            let start = cursor;
-            while indexed
-                .get(cursor)
-                .is_some_and(|&(_, next)| is_read_only_parallel(next))
-            {
-                cursor += 1;
-            }
-            let batch = indexed.get(start..cursor).unwrap_or_default();
-            if batch.len() > 1 {
+    while let Some(call) = step.calls.get(cursor) {
+        let index = u64::try_from(cursor).unwrap_or(u64::MAX);
+        if !step.cut {
+            let remaining = step.calls.get(cursor..).unwrap_or_default();
+            let count = remaining
+                .iter()
+                .take_while(|next| is_read_only_parallel(next))
+                .count();
+            if count > 1 {
+                let (batch, _) = remaining.split_at(count);
                 let (completed, stopped) =
-                    run_read_only_batch(&*conversation, batch, at, &history, step.cut).await;
-                for (&(_index, batch_call), output) in batch.iter().zip(completed) {
+                    run_read_only_batch(&*conversation, batch, index, at, &history).await;
+                for (batch_call, output) in batch.iter().zip(completed) {
                     record_output(conversation, batch_call, output, &mut outcome).await;
                 }
                 if stopped {
                     break;
                 }
+                cursor += count;
                 continue;
             }
-            cursor = start;
         }
         cursor += 1;
         let call_ref = CallRef {

@@ -12,6 +12,64 @@ async fn local_env_names_its_root_and_takes_the_defaults_it_does_not_override() 
     assert_eq!(env.ending_grace(), ENDING_GRACE_DEFAULT);
 }
 
+#[tokio::test]
+async fn local_env_rejects_an_empty_program_name_before_starting_a_process() {
+    let (_directory, env) = local();
+
+    let error = env
+        .spawn(&Spawn::program(""))
+        .await
+        .expect_err("the program name is empty");
+
+    assert_eq!(error.kind(), EnvErrorKind::Unavailable);
+    assert_eq!(error.message(), "a spawn names no program");
+}
+
+#[tokio::test]
+async fn local_env_reports_the_host_error_for_a_missing_executable() {
+    let (directory, env) = local();
+    let missing = directory.path().join("missing-executable");
+    let error = env
+        .spawn(&Spawn::program(missing.to_string_lossy()))
+        .await
+        .expect_err("the executable does not exist");
+    let host_error = std::fs::File::open(&missing).expect_err("the file also cannot be opened");
+
+    assert_eq!(error.kind(), EnvErrorKind::NotFound);
+    assert_eq!(error.message(), host_error.to_string());
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn local_env_refuses_input_after_a_live_process_closes_its_stdin() {
+    let (_directory, env) = local();
+    let spawn = Spawn::program("/bin/sh")
+        .arg("-c")
+        .arg("exec 0<&-; printf ready; exec sleep 30");
+    let mut process = env.spawn(&spawn).await.expect("started");
+    let ready = tokio::time::timeout(Duration::from_secs(2), process.events.recv())
+        .await
+        .expect("the command reports when stdin has closed");
+    assert!(matches!(ready, Some(ProcessEvent::Output { data, .. }) if data.as_ref() == b"ready"));
+
+    let refusal = tokio::time::timeout(Duration::from_secs(2), async {
+        loop {
+            if let Err(refused) = env.write(process.id, Bytes::from_static(b"probe")).await {
+                break refused;
+            }
+            tokio::time::sleep(Duration::from_millis(10)).await;
+        }
+    })
+    .await
+    .expect("the closed input channel reports a refusal");
+
+    env.kill(process.id)
+        .await
+        .expect("the process remains live");
+    assert_eq!(refusal.kind(), EnvErrorKind::InputRefused);
+    assert_eq!(process.ended(|_, _| {}).await, Some(Ending::Signaled(9)));
+}
+
 /// Files under the root are written with the directories they need, read to
 /// a limit, listed and deleted; a path given absolute under the root reads
 /// the same as a relative one.

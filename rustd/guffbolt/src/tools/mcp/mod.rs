@@ -333,3 +333,7 @@ fn resource_uri(part: &Value) -> String {
 #[cfg(test)]
 #[path = "http_tests.rs"]
 mod http_tests;
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod error_tests;

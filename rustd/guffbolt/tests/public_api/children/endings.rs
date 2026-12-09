@@ -140,6 +140,10 @@ impl<'f, 't> guffbolt::Extension<crate::family::Chat<'f, 't>> for Quieting<'_> {
         _state: &DriveState,
     ) -> Option<guffbolt::Ending<crate::script::Failure>> {
         if number == 2 {
+            assert!(
+                self.agents.pause().await.is_none(),
+                "a checkpoint cannot pause while a child is active"
+            );
             let _never = self.agents.quiet().await;
         }
         None

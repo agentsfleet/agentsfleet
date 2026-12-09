@@ -2,6 +2,49 @@
 
 use super::*;
 
+#[derive(Debug)]
+struct NotifyFixture;
+
+impl guffbolt::tools::Notifier for NotifyFixture {
+    fn notify<'a>(
+        &'a self,
+        call: &'a guffbolt::CallRef,
+        note: guffbolt::tools::notify::Notification<'a>,
+    ) -> guffbolt::tools::notify::NotifyFuture<'a> {
+        Box::pin(std::future::ready(Ok(format!(
+            "{} at {}",
+            note.message, call.call_id
+        ))))
+    }
+}
+
+#[tokio::test]
+async fn builder_routes_a_notification_and_its_call_id_to_the_given_notifier() {
+    let notifier = NotifyFixture;
+    let config = ToolsConfig::new(["notify"]).expect("a tool name");
+    let tools = Tools::builder()
+        .with_notifier(&notifier)
+        .build(&config)
+        .expect("notifier provided");
+    let call_ref = guffbolt::CallRef {
+        step: 1,
+        index: 1,
+        call_id: "notify-test".to_owned(),
+    };
+    let context = Context {
+        call_ref: &call_ref,
+        run_id: "run-1",
+        wake: None,
+    };
+
+    let output = tools
+        .dispatch("notify", &json!({"message": "ready"}), context)
+        .await;
+
+    assert_eq!(output.text, "ready at notify-test");
+    assert_eq!(output.error_code, None);
+}
+
 /// Every built-in named whose backend the builder was not given stops the
 /// build, naming the tool and the backend.
 #[test]
@@ -18,6 +61,7 @@ fn a_missing_backend_refuses_at_build() {
         ("message", Backend::Channel),
         ("notify", Backend::Notifier),
         ("spawn_agent", Backend::Agents),
+        ("invoke_subagent", Backend::Subagents),
     ];
 
     let refused: Vec<(String, Backend)> = cases
@@ -58,6 +102,7 @@ fn a_missing_backend_names_the_tool_and_backend_in_words() {
         "run_command needs a sessions backend, and the builder was given none"
     );
     assert_eq!(Backend::Sessions.to_string(), "sessions");
+    assert_eq!(Backend::Subagents.to_string(), "subagents");
     let config = ToolsConfig::new(["web_search"]).expect("a tool name");
     let missing = Tools::builder()
         .build(&config)

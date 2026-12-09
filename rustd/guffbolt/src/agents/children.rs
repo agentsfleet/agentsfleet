@@ -307,3 +307,31 @@ impl Drop for Guard<'_> {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+#[expect(
+    clippy::expect_used,
+    reason = "the poller's request queue must stay open until shutdown"
+)]
+fn ending_the_child_set_answers_both_queued_and_already_waiting_pause_requests() {
+    let (agents, requests) = Agents::new(super::Caps { depth: 1, open: 1 });
+    let mut children = Children::new(requests);
+    let (queued, mut queued_answer) = oneshot::channel();
+    let (waiting, mut waiting_answer) = oneshot::channel();
+    agents
+        .0
+        .pauses
+        .send(super::pause::Ask {
+            reply: queued,
+            waits: true,
+        })
+        .expect("queue open");
+    children.waiting.push(waiting);
+
+    let pause = children.end_all(&agents);
+
+    assert!(pause.is_some());
+    assert!(matches!(queued_answer.try_recv(), Ok(None)));
+    assert!(matches!(waiting_answer.try_recv(), Ok(None)));
+}

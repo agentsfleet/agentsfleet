@@ -4,6 +4,20 @@
 use super::*;
 
 #[tokio::test]
+async fn the_default_runtime_event_hook_finishes_an_answer_without_another_model_call() {
+    let script = Script::default().plays(KEY, [Play::Say("Ready to report.")]);
+    let mut chat = Chat::new(script, "go");
+    chat.background_active = true;
+    let mut state = DriveState::default();
+
+    let ending = drive(&mut chat, &mut Plain, &mut state).await;
+
+    assert!(matches!(ending, Ending::Answered(ref text) if text == "Ready to report."));
+    assert_eq!(state.answers(), ["Ready to report."]);
+    assert_eq!(chat.model.sent_by(KEY).len(), 1);
+}
+
+#[tokio::test]
 async fn a_model_that_fails_ends_the_loop_failed() {
     let script = Script::default().plays(KEY, [call("note", json!({"line": "one"}))]);
     let mut chat = Chat::new(script, "go");

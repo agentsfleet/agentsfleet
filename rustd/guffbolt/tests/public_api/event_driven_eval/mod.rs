@@ -3,6 +3,7 @@
 
 mod process_cases;
 mod runner;
+mod subagents;
 
 use std::collections::BTreeSet;
 

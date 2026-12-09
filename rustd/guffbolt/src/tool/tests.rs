@@ -167,3 +167,22 @@ fn taking_a_tools_citations_keeps_its_pending_child_action() {
     assert_eq!(output.take_sources(), [source]);
     assert_eq!(output.take_order(), Some(order));
 }
+
+#[test]
+fn taking_citations_twice_preserves_a_yield_and_leaves_plain_output_empty() {
+    let source = super::Source {
+        url: "https://docs.test/".into(),
+        title: None,
+    };
+    let mut plain = ToolOutput::succeeded("plain");
+    let mut timer = ToolOutput::yield_turn("scheduled").with_sources(vec![source.clone()]);
+
+    assert_eq!(plain.take_sources(), []);
+    let mut cited = plain.with_sources(vec![source.clone()]);
+    assert_eq!(cited.take_sources(), std::slice::from_ref(&source));
+    assert_eq!(cited, ToolOutput::succeeded("plain"));
+    assert_eq!(timer.take_sources(), [source]);
+    assert_eq!(timer.take_sources(), []);
+    assert!(timer.yields_turn());
+    assert_eq!(timer.text, "scheduled");
+}

@@ -187,11 +187,7 @@ pub(super) fn move_to_finished(
     }
 }
 
-pub(super) fn snapshot_open(
-    id: ProcessId,
-    entry: &SessionEntry,
-    max_tail_bytes: usize,
-) -> ProcessRecord {
+pub(super) fn snapshot_open(id: ProcessId, entry: &SessionEntry) -> ProcessRecord {
     let guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
     ProcessRecord {
         process_id: id,
@@ -201,11 +197,7 @@ pub(super) fn snapshot_open(
         elapsed_ms: saturating_millis(entry.started_at.elapsed()),
         exit_code: guard.lifecycle.exit_code(),
         exit_kind: guard.lifecycle.exit_kind(),
-        output_tail: if max_tail_bytes == 0 {
-            String::new()
-        } else {
-            render_tail(&guard.tail, max_tail_bytes)
-        },
+        output_tail: String::new(),
         status_polls_since_event: guard.status_polls_since_event,
     }
 }

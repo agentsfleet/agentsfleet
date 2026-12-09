@@ -133,5 +133,14 @@ mod tests {
             heading(&blank),
             r"## [https://tides.example/Guide\_(tides)](<https://tides.example/Guide_(tides)>)"
         );
+        let plain = SearchResult {
+            url: "https://tides.example/latest?edition=local".into(),
+            title: None,
+            ..blank
+        };
+        assert_eq!(
+            heading(&plain),
+            "## [https://tides.example/latest](https://tides.example/latest?edition=local)"
+        );
     }
 }

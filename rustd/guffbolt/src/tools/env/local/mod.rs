@@ -125,6 +125,7 @@ impl LocalEnv {
         let (program, args) = spawn
             .argv()
             .split_first()
+            .filter(|(program, _)| !program.is_empty())
             .ok_or_else(|| EnvError::new(EnvErrorKind::Unavailable, NO_PROGRAM))?;
         let cwd = match spawn.working_directory() {
             Some(cwd) => self.resolve(cwd).await?,
@@ -254,8 +255,9 @@ impl Env for LocalEnv {
                 .await
                 .map_err(|failure| failed(&failure))?;
             files::list(futures_util::stream::try_unfold(read, async |mut read| {
-                let entry = read.next_entry().await?;
-                Ok(entry.map(|entry| (entry, read)))
+                read.next_entry()
+                    .await
+                    .map(|entry| entry.map(|entry| (entry, read)))
             }))
             .await
         })

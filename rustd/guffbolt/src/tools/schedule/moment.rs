@@ -38,12 +38,46 @@ pub(super) fn next_after(
     let next = expression
         .next_from(&after)
         .ok_or_else(|| invalid(NEVER.to_owned()))?;
-    let year = i16::try_from(next.year).map_err(|_far| invalid(NEVER.to_owned()))?;
     let fields = [next.month, next.day, next.hour, next.minute]
         .map(|field| i8::try_from(field).unwrap_or_default());
     let [month, day, hour, minute] = fields;
-    jiff::civil::DateTime::new(year, month, day, hour, minute, 0, 0)
-        .and_then(|moment| moment.to_zoned_datetime(zone))
+    i16::try_from(next.year)
+        .ok()
+        .and_then(|year| jiff::civil::DateTime::new(year, month, day, hour, minute, 0, 0).ok())
+        .and_then(|moment| moment.to_zoned_datetime(zone).ok())
         .map(|zoned| zoned.timestamp())
-        .map_err(|_unrepresentable| invalid(NEVER.to_owned()))
+        .ok_or_else(|| invalid(NEVER.to_owned()))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_job_whose_next_fire_is_beyond_the_timestamp_range_is_refused() {
+        let from = Timestamp::MAX;
+
+        let next = next_after("0 0 1 1 *", "UTC", from);
+
+        assert_eq!(
+            next,
+            Err(Refusal::new(
+                code::INVALID_ARGUMENTS,
+                "cron never matches a moment"
+            ))
+        );
+    }
+
+    #[test]
+    fn a_schedule_that_cannot_match_a_calendar_day_is_refused() {
+        let next = next_after("0 0 31 2 *", "UTC", Timestamp::UNIX_EPOCH);
+
+        assert_eq!(
+            next,
+            Err(Refusal::new(
+                code::INVALID_ARGUMENTS,
+                "cron never matches a moment"
+            ))
+        );
+    }
 }

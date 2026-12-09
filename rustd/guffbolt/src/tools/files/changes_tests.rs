@@ -47,6 +47,14 @@ fn a_changed_line_between_shared_lines_counts_one_each_way() {
 }
 
 #[test]
+fn replacing_all_lines_counts_each_added_and_removed_line() {
+    assert_eq!(
+        Change::between("f.txt", "a\nb\n", "c\nd\ne\n"),
+        change("f.txt", 3, 2)
+    );
+}
+
+#[test]
 fn a_new_file_counts_every_line_added() {
     assert_eq!(
         Change::between("new.txt", "", "one\ntwo\nthree"),

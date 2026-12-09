@@ -39,10 +39,12 @@ pub(super) fn spawn_watcher(
     notification_timeout: Option<Duration>,
 ) -> tokio::task::AbortHandle {
     tokio::spawn(async move {
+        let stall_deadline = notification_timeout
+            .filter(|_| !target.daemon)
+            .map(|span| tokio::time::Instant::now() + span);
+        let stall = wait_stall(stall_deadline);
+        tokio::pin!(stall);
         let mut stall_fired = false;
-        let stall_deadline = notification_timeout.filter(|_| !target.daemon).map(|span| {
-            tokio::time::Instant::now() + span
-        });
         let ending = loop {
             tokio::select! {
                 event = process.events.recv() => {
@@ -53,7 +55,7 @@ pub(super) fn spawn_watcher(
                         break ending;
                     }
                 }
-                () = wait_stall(stall_deadline, stall_fired), if !stall_fired && stall_deadline.is_some() => {
+                () = &mut stall, if !stall_fired => {
                     stall_fired = true;
                     emit_still_running(&target);
                 }
@@ -64,12 +66,16 @@ pub(super) fn spawn_watcher(
     .abort_handle()
 }
 
-async fn wait_stall(deadline: Option<tokio::time::Instant>, fired: bool) {
-    match (deadline, fired) {
-        (Some(at), false) => tokio::time::sleep_until(at).await,
-        _ => std::future::pending().await,
+async fn wait_stall(deadline: Option<tokio::time::Instant>) {
+    match deadline {
+        Some(at) => tokio::time::sleep_until(at).await,
+        None => std::future::pending().await,
     }
 }
+
+#[cfg(test)]
+#[path = "watcher_tests.rs"]
+mod tests;
 
 fn handle_env_event(state: &Mutex<LiveState>, event: EnvEvent) -> Option<Ending> {
     let mut guard = state
@@ -113,29 +119,25 @@ fn emit_still_running(target: &WatchTarget) {
 
 fn finalize_watcher(target: &WatchTarget, ending: Ending) {
     let elapsed_ms = saturating_millis(target.started_at.elapsed());
-    let (emit, exit_kind, tail) = {
+    let (exit_kind, tail) = {
         let mut guard = target
             .state
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
-        match guard.lifecycle {
-            ProcessLifecycle::Finished { .. } => (false, ProcessExitKind::Exited, String::new()),
-            ProcessLifecycle::Running { stop } => {
-                let exit_kind = match stop {
-                    StopIntent::Kill => ProcessExitKind::Killed,
-                    StopIntent::Migrate => ProcessExitKind::Migrated,
-                    StopIntent::None => ProcessExitKind::Exited,
-                };
-                guard.lifecycle = ProcessLifecycle::Finished { ending, exit_kind };
-                guard.status_polls_since_event = 0;
-                (true, exit_kind, render_tail(&guard.tail, EVENT_TAIL_BYTES))
-            }
-        }
+        let ProcessLifecycle::Running { stop } = guard.lifecycle else {
+            drop(guard);
+            target.exit_done.notify_waiters();
+            return;
+        };
+        let exit_kind = match stop {
+            StopIntent::Kill => ProcessExitKind::Killed,
+            StopIntent::Migrate => ProcessExitKind::Migrated,
+            StopIntent::None => ProcessExitKind::Exited,
+        };
+        guard.lifecycle = ProcessLifecycle::Finished { ending, exit_kind };
+        guard.status_polls_since_event = 0;
+        (exit_kind, render_tail(&guard.tail, EVENT_TAIL_BYTES))
     };
-    if !emit {
-        target.exit_done.notify_waiters();
-        return;
-    }
     move_to_finished(&target.book, target.id, ending, exit_kind, elapsed_ms);
     completed(target.id, ending);
     if let Some(observer) = &target.observer {

@@ -1,5 +1,6 @@
-//! Reactive zero-token `EventWait` loop tests backed by real background processes.
+//! Reactive zero-token `EventWait` with processes, inbox input, and child notices.
 
+use std::collections::VecDeque;
 use std::time::Duration;
 
 use guffbolt::tools::env::LocalEnv;
@@ -20,9 +21,23 @@ use super::transcript_with;
 struct ProcessConv<'a> {
     model: &'a Script,
     tools: Tools<ContextTool<'a>>,
-    sessions: &'a Sessions,
+    runtime: Runtime<'a>,
     transcript: Transcript,
     stop: CancellationToken,
+}
+
+enum Runtime<'a> {
+    Sessions(&'a Sessions),
+    Signals {
+        pending: VecDeque<Signal>,
+        input: Vec<Input>,
+    },
+}
+
+enum Signal {
+    Inbox(Vec<Input>),
+    Child(String),
+    End,
 }
 
 impl Conversation for ProcessConv<'_> {
@@ -34,7 +49,10 @@ impl Conversation for ProcessConv<'_> {
         &mut self.transcript
     }
     fn take_input(&mut self) -> impl Future<Output = Vec<Input>> {
-        std::future::ready(Vec::new())
+        std::future::ready(match &mut self.runtime {
+            Runtime::Sessions(_) => Vec::new(),
+            Runtime::Signals { input, .. } => std::mem::take(input),
+        })
     }
     fn model(&self) -> &Script {
         self.model
@@ -71,10 +89,23 @@ impl Conversation for ProcessConv<'_> {
         Failure::Silent(cut)
     }
     fn has_active_background_work(&self) -> bool {
-        SessionsEventSource::new(self.sessions).has_active_work()
+        match &self.runtime {
+            Runtime::Sessions(sessions) => SessionsEventSource::new(sessions).has_active_work(),
+            Runtime::Signals { pending, .. } => !pending.is_empty(),
+        }
     }
     async fn next_runtime_event(&mut self) -> Option<RuntimeEvent> {
-        SessionsEventSource::new(self.sessions).next_event().await
+        match &mut self.runtime {
+            Runtime::Sessions(sessions) => SessionsEventSource::new(sessions).next_event().await,
+            Runtime::Signals { pending, input } => match pending.pop_front()? {
+                Signal::Inbox(new) => {
+                    *input = new;
+                    Some(RuntimeEvent::InboxReady)
+                }
+                Signal::Child(text) => Some(RuntimeEvent::Child(text)),
+                Signal::End => None,
+            },
+        }
     }
 }
 
@@ -103,7 +134,7 @@ async fn test_drive_waits_reactively_at_zero_tokens_for_background_process() {
     let mut conv = ProcessConv {
         model: &model,
         tools: built,
-        sessions: &sessions,
+        runtime: Runtime::Sessions(&sessions),
         transcript: transcript_with("run build"),
         stop: CancellationToken::new(),
     };
@@ -157,7 +188,7 @@ async fn assert_event_wait_cancels_cleanly(env: &LocalEnv, config: &ToolsConfig)
     let mut cancel_conv = ProcessConv {
         model: &cancel_model,
         tools: cancel_tools,
-        sessions: &cancel_sessions,
+        runtime: Runtime::Sessions(&cancel_sessions),
         transcript: transcript_with("run long job"),
         stop,
     };
@@ -172,4 +203,73 @@ async fn assert_event_wait_cancels_cleanly(env: &LocalEnv, config: &ToolsConfig)
     assert!(matches!(cancel_ending, Ending::Stopped));
     assert_eq!(cancel_model.sent_by("wait").len(), 2);
     assert_eq!(cancel_sessions.close_all(env).await, 1);
+}
+
+#[tokio::test]
+async fn event_wait_ignores_an_empty_inbox_then_finishes_when_the_event_source_runs_out() {
+    for signals in [vec![Signal::Inbox(Vec::new())], vec![Signal::End]] {
+        let model = Script::default().plays("wait", [Play::Say("Already answered.")]);
+        let mut conv = ProcessConv {
+            model: &model,
+            tools: Tools::new(Vec::new()),
+            runtime: Runtime::Signals {
+                pending: signals.into(),
+                input: Vec::new(),
+            },
+            transcript: transcript_with("answer"),
+            stop: CancellationToken::new(),
+        };
+        let ending = drive(&mut conv, &mut Plain, &mut DriveState::default()).await;
+
+        assert!(matches!(ending, Ending::Answered(ref text) if text == "Already answered."));
+        assert_eq!(model.sent_by("wait").len(), 1);
+    }
+}
+
+#[tokio::test]
+async fn event_wait_delivers_child_and_inbox_messages_before_the_following_model_calls() {
+    let model = Script::default().plays(
+        "wait",
+        [
+            Play::Say("Waiting."),
+            Play::Say("Child reached out."),
+            Play::Say("Follow-up complete."),
+        ],
+    );
+    let mut conv = ProcessConv {
+        model: &model,
+        tools: Tools::new(Vec::new()),
+        runtime: Runtime::Signals {
+            pending: VecDeque::from([
+                Signal::Child("Child task completed".to_owned()),
+                Signal::Inbox(vec![Input::from("Include the summary".to_owned())]),
+            ]),
+            input: Vec::new(),
+        },
+        transcript: transcript_with("run build"),
+        stop: CancellationToken::new(),
+    };
+
+    let ending = drive(&mut conv, &mut Plain, &mut DriveState::default()).await;
+
+    assert!(matches!(ending, Ending::Answered(ref text) if text == "Follow-up complete."));
+    let sent = model.sent_by("wait");
+    let [_, child, inbox] = sent.as_slice() else {
+        assert_eq!(sent.len(), 3);
+        return;
+    };
+    assert!(child.messages.iter().any(
+        |message| matches!(message, Message::User(text) if text.contains("Child task completed"))
+    ));
+    assert!(inbox.messages.iter().any(
+        |message| matches!(message, Message::User(text) if text.contains("Include the summary"))
+    ));
+}
+
+#[tokio::test]
+async fn sessions_event_source_returns_none_without_open_jobs() {
+    let sessions = Sessions::default();
+    let mut source = SessionsEventSource::new(&sessions);
+    assert!(!source.has_active_work());
+    assert_eq!(source.next_event().await, None);
 }
