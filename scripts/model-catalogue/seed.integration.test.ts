@@ -30,7 +30,7 @@ describe.skipIf(!CATALOGUE_DATABASE_URL)("real catalogue seeder", () => {
     expect(catalogue.models).toHaveLength(23);
     const proved = catalogue.models.filter((model) => model.context !== null);
     expect(catalogue.models.filter((model) => model.context === null).map((model) => `${model.provider}/${model.model_name}`))
-      .toEqual(["blazeinfer/zai-org/glm-5.3-flash"]);
+      .toEqual(["blazeinfer/qwen/qwen4-35b-a3b"]);
     const wanted = proved.map((model) => `${model.provider}/${model.model_name}`).toSorted();
     const initial = await snapshot(database);
     const diff = await seedCatalogue(database, catalogue);

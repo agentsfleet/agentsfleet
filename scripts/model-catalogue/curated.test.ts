@@ -25,15 +25,15 @@ describe("curated catalogue bounds", () => {
         prices: [{input: "0.07", cached_input: "0.002", output: "0.35", effective_until: null}]});
   });
 
-  test("BlazeInfer GLM 5.3 Flash stays unseeded until its keyed models API confirms the context", async () => {
+  test("BlazeInfer Qwen4 35B A3B stays unseeded until its keyed models API confirms the context", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
     // pin test: literal is the contract
-    expect(catalogue.models.find(model => model.provider === "blazeinfer" && model.model_name === "zai-org/glm-5.3-flash"))
+    expect(catalogue.models.find(model => model.provider === "blazeinfer" && model.model_name === "qwen/qwen4-35b-a3b"))
       // pin test: literal is the contract
-      .toMatchObject({context: null, inference: {api: "chat", base_url: "https://blaze.e2enetworks.net/v1", max_output_tokens: 131072},
+      .toMatchObject({context: null, inference: {api: "chat", base_url: "https://blaze.e2enetworks.net/v1", max_output_tokens: 262144},
         // pin test: literal is the contract
-        prices: [{input: "0.075", cached_input: "0.015", output: "0.25"}]});
-    expect(catalogueReport(catalogue)).toContainEqual(expect.stringContaining("NOT SEEDED blazeinfer/zai-org/glm-5.3-flash"));
+        prices: [{input: "0.06", cached_input: "0.006", output: "0.48"}]});
+    expect(catalogueReport(catalogue)).toContainEqual(expect.stringContaining("NOT SEEDED blazeinfer/qwen/qwen4-35b-a3b"));
   });
 
   test.each(["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"])(
