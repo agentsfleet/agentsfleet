@@ -12,7 +12,7 @@
 //! first registered. Files arrive in path order, so a bundle holds a run of
 //! neighbouring paths and a restore reads each bundle once for that run.
 //!
-//! Both sizes are the ones `M266_003` §2 names.
+//! Both sizes are the ones Indy approved for `M266_003` §2 (Dec 09, 2026).
 
 use zeroize::Zeroizing;
 
