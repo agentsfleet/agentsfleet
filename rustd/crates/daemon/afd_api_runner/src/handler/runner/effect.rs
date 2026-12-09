@@ -77,7 +77,7 @@ pub(super) async fn claimed<D: RunnerPlane>(
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
     Ok(match claim {
-        Claim::Fresh(claimed) => Ok(claimed),
+        Claim::Fresh(claimed) => Ok(*claimed),
         Claim::Done(stored) => Err((
             status,
             [(header::CONTENT_TYPE, HeaderValue::from_static(JSON))],

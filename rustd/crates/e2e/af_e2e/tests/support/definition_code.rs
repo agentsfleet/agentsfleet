@@ -106,9 +106,17 @@ pub(crate) fn greeter_origin(origins: &Path) -> String {
 /// the suite again, the commit, the answer.
 pub(crate) fn fixer_turns() -> Vec<Vec<Chunk>> {
     vec![
-        vec![call("suite", "run_command", json!({"command_line": RUN_SUITE}))],
+        vec![call(
+            "suite",
+            "run_command",
+            json!({"command_line": RUN_SUITE}),
+        )],
         vec![call("fix", "apply_patch", json!({"patch": FIX}))],
-        vec![call("again", "run_command", json!({"command_line": RUN_SUITE}))],
+        vec![call(
+            "again",
+            "run_command",
+            json!({"command_line": RUN_SUITE}),
+        )],
         vec![call(
             "commit",
             "git",

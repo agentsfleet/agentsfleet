@@ -32,10 +32,8 @@ impl Run<'_> {
             .as_ref()
             .and_then(|ctx| af_core::id::Uuid7::parse(&ctx.lane_id).ok())
             .or_else(|| {
-                self.payload
-                    .durable_task
-                    .as_ref()
-                    .and_then(|task| af_core::id::Uuid7::parse(&task.durable_task_id).ok())
+                let task = self.payload.durable_task.as_ref()?;
+                af_core::id::Uuid7::parse(&task.durable_task_id).ok()
             })
             .unwrap_or_else(|| self.ids.fleet.clone());
         let assigned = tokio::select! {

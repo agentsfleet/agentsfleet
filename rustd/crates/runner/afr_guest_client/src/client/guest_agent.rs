@@ -115,8 +115,13 @@ impl GuestAgent for Client {
     }
 
     async fn hosts(&self, file: &str) -> Result<()> {
-        self.order(METHOD_HOSTS, &HostsParams { file: Cow::Borrowed(file) })
-            .await
+        self.order(
+            METHOD_HOSTS,
+            &HostsParams {
+                file: Cow::Borrowed(file),
+            },
+        )
+        .await
     }
 
     async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
@@ -148,13 +153,23 @@ impl GuestAgent for Client {
     }
 
     async fn delete_file(&self, path: &str) -> Result<()> {
-        self.order(METHOD_DELETE_FILE, &PathParams { path: Cow::Borrowed(path) })
-            .await
+        self.order(
+            METHOD_DELETE_FILE,
+            &PathParams {
+                path: Cow::Borrowed(path),
+            },
+        )
+        .await
     }
 
     async fn list_dir(&self, path: &str) -> Result<Listing> {
-        self.fetch(METHOD_LIST_DIR, &PathParams { path: Cow::Borrowed(path) })
-            .await
+        self.fetch(
+            METHOD_LIST_DIR,
+            &PathParams {
+                path: Cow::Borrowed(path),
+            },
+        )
+        .await
     }
 
     async fn search(&self, search: &Search) -> Result<Found> {

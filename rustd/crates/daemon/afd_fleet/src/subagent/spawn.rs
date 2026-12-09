@@ -17,7 +17,7 @@ use crate::run::Standing;
 use crate::run::store::Runs;
 use crate::run::write_fence::WriteFence;
 
-use super::policy::{ParentCapabilities, RoleProfile, builtin_role, intersect_tools};
+use super::policy::{ParentCapabilities, RoleProfile, intersect_tools, resolve_profile};
 use super::{
     LaneLineage, MAX_OPEN_SUBAGENTS, MAX_SUBAGENT_DEPTH, SubagentRefusal, SubagentSpec, sql,
 };
@@ -52,15 +52,6 @@ pub struct SpawnedSubagent {
     pub workspace_mode: WorkspaceMode,
     /// Initial lane status (`idle`).
     pub status: String,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct CustomRoleRow {
-    name: String,
-    system_prompt: String,
-    write_tools: bool,
-    mcp_tools: bool,
-    subagent_tools: bool,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -323,33 +314,6 @@ async fn insert_child_row(
         .fetch_one(&mut **tx)
         .await
         .map_err(query(CONTEXT_SPAWN))
-}
-
-async fn resolve_profile(
-    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    root_lane_id: &Uuid7,
-    type_name: &str,
-) -> Result<RoleProfile> {
-    if let Some(profile) = builtin_role(type_name) {
-        return Ok(profile);
-    }
-    let found: Option<CustomRoleRow> = sqlx::query_as(sql::FIND_ROLE)
-        .bind(root_lane_id)
-        .bind(type_name)
-        .fetch_optional(&mut **tx)
-        .await
-        .map_err(query(CONTEXT_SPAWN))?;
-    let Some(custom) = found else {
-        return Err(SubagentRefusal::UnknownRole.into());
-    };
-    Ok(RoleProfile {
-        type_name: custom.name,
-        system_prompt: custom.system_prompt,
-        write_tools: custom.write_tools,
-        mcp_tools: custom.mcp_tools,
-        subagent_tools: custom.subagent_tools,
-        allow_exec: custom.write_tools,
-    })
 }
 
 const fn workspace_label(mode: WorkspaceMode) -> SubagentWorkspaceMode {

@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-27
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -109,7 +109,7 @@ Model routing and saved model settings belong to [models](models.md#routing-from
 
 ### Tool catalog
 
-Every run is offered every published tool and the seven child-agent tools. A run's `ExecutionPolicy.tools` lists them; a tool the catalog does not host refuses the run.
+Every run is offered every published tool that its policy selects. A run's `ExecutionPolicy.tools` lists them; a tool the catalog does not host refuses the run.
 
 A call to a name outside the policy returns a tool error, and the run continues. A call the daemon refuses returns as `[kind] sentence`, so the model can correct it.
 
@@ -128,8 +128,8 @@ A call to a name outside the policy returns a tool error, and the run continues.
 | `message`, `fleet_activity`, `fleet_steer` | Supervisor, through runner verbs | Post to the turn's thread, read the workspace's fleets, or message another fleet |
 | `schedule`, `cron_*` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Needs nothing |
-| Seven child-agent tools | Supervisor, through `guffbolt::agents` | Depth and open children per run are capped |
-| `shell`, `exec_command`, `write_stdin` | Sandbox | `shell` times out unless the model names a limit; sessions per run are capped |
+| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `exec.lanes`; depth cap 2, open cap 8, strict parent privilege intersection |
+| `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
 | `image` | Sandbox file read, attached to the next model turn | Source size, shown size and pixel scale are capped |
@@ -138,11 +138,11 @@ The caps are the `[tools]` keys in the [configuration reference](config_referenc
 
 Successful `web_search` and `web_fetch` calls record their sources with the tool result. The dashboard can reload them from the saved turn. Source URLs omit credentials, query strings and fragments. A local read that follows a redirect can also cite the confirmed final origin. A vendor read cites the requested page.
 
-Unread command output is kept as a 512 KiB head and tail, and the middle is counted. A command that never ends returns `interrupted` with its output so far.
+Unread command output stays in host Random-Access Memory (RAM) as a 512 KiB head and tail, keeping guest memory unbuffered. `daemon = true` suppresses stall alerts and freezes cleanly across mid-run checkpoints; turn-end stop or host migration records stopped daemons and injects a `daemon_stopped_on_migrate` notice on resume.
 
 A tool that changes the fleet runs only when the person's newest message asks for it. For the two task tools, the daemon also checks who sent the turn.
 
-`git` runs hooks and aliases, so offering `git` offers what `shell` does. The sandbox is the boundary for both.
+`git` runs hooks and aliases, so offering `git` offers what `run_command` does. The sandbox is the boundary for both.
 
 ### Sandbox engines
 
@@ -159,7 +159,7 @@ The supervisor sees an engine only through `afr_engine`'s `Engine`, `Sandbox` an
 - `prepare(spec)` builds a sandbox under a `Uuid7` the caller mints. A second `prepare` for a live identifier is refused naming that sandbox.
 - A build whose outcome the engine cannot tell answers `Ambiguous`. The supervisor sweeps that identifier once and never builds it again ([build](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs)).
 - `environment()` names the engine and the root: the toolbox by its SHA-256 digest. A checkpoint restore compares that digest.
-- `quiesce()` reads from the engine's own mechanism whether a tenant process remains, and a checkpoint is captured only when it reads quiet. On Firecracker the guest's agent answers quiet when no call of its own runs and the tenant leaf lists no process. A process a call left behind reads busy ([leaf](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs)).
+- `quiesce()` reads from the engine's own mechanism whether a non-daemon tenant process remains, and a checkpoint is captured only when it reads quiet. On Firecracker the guest agent inspects `cgroup.events` (`populated`) and `proc-*/cgroup.procs` across sub-cgroups (`ephemeral` vs `daemon`). Calling `manage_process(kill)` writes `1` to `proc-<id>/cgroup.kill` and removes the sub-cgroup once `populated 0` clears double-forked orphans ([leaf](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs)).
 - `kill()` ends the monitor and returns once it has exited, and a guest whose monitor has ended reads quiet.
 
 #### Parking between runs

@@ -34,6 +34,7 @@ afr_guest_client.workspace = true
 af_guest_wire.workspace = true
 # The pause bench times a save that reads only what the guest's watch says
 # was touched, beside one that reads every entry.
+afg_agent = { workspace = true, features = ["test-util"] }
 afg_entry.workspace = true
 # `test-util`: the engine booted on a KVM host, for the suites that run a
 # runner.

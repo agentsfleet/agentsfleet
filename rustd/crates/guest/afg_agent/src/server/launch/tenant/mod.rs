@@ -304,8 +304,8 @@ fn unread(failure: &io::Error) {
     tracing::warn!(error_code, reason, event);
 }
 
-pub(crate) use self::subcgroup::{ProcessPlacement, attach_pre_exec as place, prepare_process};
 pub use self::subcgroup::{DirectRootOps, RootOps};
+pub(crate) use self::subcgroup::{ProcessPlacement, attach_pre_exec as place, prepare_process};
 
 /// Whether the leaf whose `cgroup.procs` is `procs` holds no process. The
 /// kernel lists a leaf's live processes from the start of the file, so one

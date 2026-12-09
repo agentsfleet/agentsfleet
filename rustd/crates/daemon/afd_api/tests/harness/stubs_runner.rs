@@ -312,7 +312,12 @@ impl RunPlane for NoWork {
         let live = self.live.clone();
         async move {
             match live {
-                Some(service) => service.runs.define_subagent_role(standing, role, guard, now).await,
+                Some(service) => {
+                    service
+                        .runs
+                        .define_subagent_role(standing, role, guard, now)
+                        .await
+                }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
         }
@@ -328,7 +333,12 @@ impl RunPlane for NoWork {
         let live = self.live.clone();
         async move {
             match live {
-                Some(service) => service.runs.invoke_subagent(standing, request, guard, now).await,
+                Some(service) => {
+                    service
+                        .runs
+                        .invoke_subagent(standing, request, guard, now)
+                        .await
+                }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
         }
@@ -345,7 +355,10 @@ impl RunPlane for NoWork {
         async move {
             match live {
                 Some(service) => {
-                    service.runs.send_subagent_message(standing, request, guard, now).await
+                    service
+                        .runs
+                        .send_subagent_message(standing, request, guard, now)
+                        .await
                 }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
@@ -374,7 +387,12 @@ impl RunPlane for NoWork {
         let live = self.live.clone();
         async move {
             match live {
-                Some(service) => service.runs.kill_subagents(standing, target_ids, guard).await,
+                Some(service) => {
+                    service
+                        .runs
+                        .kill_subagents(standing, target_ids, guard)
+                        .await
+                }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
         }

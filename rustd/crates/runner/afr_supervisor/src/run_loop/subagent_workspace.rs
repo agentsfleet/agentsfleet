@@ -26,11 +26,10 @@ impl Run<'_> {
         if let Some(ctx) = self.payload.subagent.as_ref() {
             let branch = match ctx.workspace_mode {
                 WorkspaceMode::Inherit => None,
-                WorkspaceMode::Share => Some(
-                    ctx.share_branch
-                        .as_deref()
-                        .map_or_else(|| format!("agentsfleet/subagent/{}", ctx.lane_id), str::to_owned),
-                ),
+                WorkspaceMode::Share => Some(ctx.share_branch.as_deref().map_or_else(
+                    || format!("agentsfleet/subagent/{}", ctx.lane_id),
+                    str::to_owned,
+                )),
                 WorkspaceMode::Branch => Some(format!("agentsfleet/branch/{}", ctx.lane_id)),
             };
             if let Some(branch) = branch {
@@ -62,10 +61,10 @@ impl Run<'_> {
         let repos = repo_cwds(&self.payload.policy);
         let cwd = repos.first().map_or(".", String::as_str);
         let diff = capture_git_diff(sandbox.agent(), cwd).await?;
-        let branch = ctx
-            .share_branch
-            .as_deref()
-            .map_or_else(|| format!("agentsfleet/subagent/{}", ctx.lane_id), str::to_owned);
+        let branch = ctx.share_branch.as_deref().map_or_else(
+            || format!("agentsfleet/subagent/{}", ctx.lane_id),
+            str::to_owned,
+        );
         Some(ShareOverlay {
             child_lane_id: Cow::Owned(ctx.lane_id.to_string()),
             role: Cow::Owned(ctx.role.to_string()),
@@ -101,7 +100,9 @@ async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bo
             if stream == Stream::Stdout && stdout.len() < SHARE_OVERLAY_MAX_BYTES {
                 let remaining = SHARE_OVERLAY_MAX_BYTES.saturating_sub(stdout.len());
                 let take = remaining.min(bytes.len());
-                stdout.extend_from_slice(&bytes[..take]);
+                if let Some(slice) = bytes.get(..take) {
+                    stdout.extend_from_slice(slice);
+                }
             }
         })
         .await?;
@@ -111,11 +112,7 @@ async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bo
 
 async fn checkout_branch(agent: &dyn GuestAgent, cwd: &str, branch: &str) {
     if let Some((false, _)) = run_git(agent, cwd, &["checkout", "-B", branch]).await {
-        tracing::warn!(
-            event = "subagent_branch_checkout_failed",
-            cwd,
-            branch
-        );
+        tracing::warn!(event = "subagent_branch_checkout_failed", cwd, branch);
     }
 }
 
@@ -161,7 +158,9 @@ async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay
             .args(["-f", &patch_name])
             .cwd(cwd)
             .timeout(GIT_OP_TIMEOUT);
-        let _ = agent.spawn(&remove).await;
+        if let Ok(proc_handle) = agent.spawn(&remove).await {
+            let _ended = proc_handle.ended(|_, _| ()).await;
+        }
     } else {
         tracing::warn!(
             event = "subagent_overlay_merge_conflict",

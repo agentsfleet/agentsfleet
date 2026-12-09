@@ -139,7 +139,10 @@ impl ManageProcess<'_> {
 
     fn handle_status(&self, process_id: Option<u64>) -> ToolOutput {
         let Some(raw) = process_id else {
-            return ToolOutput::failed(code::INVALID_ARGUMENTS, "process_id is required for status");
+            return ToolOutput::failed(
+                code::INVALID_ARGUMENTS,
+                "process_id is required for status",
+            );
         };
         let id = ProcessId::new(raw);
         let Some(record) = self.sessions.status(id, STATUS_TAIL_BYTES) else {
@@ -162,7 +165,11 @@ impl ManageProcess<'_> {
         out
     }
 
-    async fn handle_send_input(&self, process_id: Option<u64>, input: Option<String>) -> ToolOutput {
+    async fn handle_send_input(
+        &self,
+        process_id: Option<u64>,
+        input: Option<String>,
+    ) -> ToolOutput {
         let Some(raw) = process_id else {
             return ToolOutput::failed(
                 code::INVALID_ARGUMENTS,
@@ -244,6 +251,9 @@ fn not_found(id: ProcessId) -> ToolOutput {
 fn already_exited(id: ProcessId, verb: &str) -> ToolOutput {
     ToolOutput::failed(
         code::SESSION_NOT_FOUND,
-        &format!("cannot {verb} process {}: process has already exited", id.get()),
+        &format!(
+            "cannot {verb} process {}: process has already exited",
+            id.get()
+        ),
     )
 }

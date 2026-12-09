@@ -33,7 +33,7 @@ pub struct SettleNotice<'a> {
     pub share_overlay: Option<&'a ShareOverlay<'a>>,
     /// Measured model nanos spent in this slice for durable-task budget rollup.
     pub model_nanos: Nanos,
-    /// Timestamp used to mint the inbox message UUIDv7.
+    /// Timestamp used to mint the inbox message `UUIDv7`.
     pub now: Timestamp,
 }
 

@@ -145,7 +145,10 @@ pub(crate) fn shell_timeout(lane: &Lane) -> Result<(), Failed> {
                 &json!({"action": "kill", "process_id": process_id}),
             )
             .await?;
-            expect(killed.error_code.is_none(), format!("killed, got {killed:?}"))?;
+            expect(
+                killed.error_code.is_none(),
+                format!("killed, got {killed:?}"),
+            )?;
             let left = called(
                 agent,
                 &run,

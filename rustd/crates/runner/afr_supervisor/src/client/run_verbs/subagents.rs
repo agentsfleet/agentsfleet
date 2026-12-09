@@ -16,7 +16,7 @@ use crate::error::Result;
 impl ControlPlane {
     /// Sends one cross-turn async subagent call for `run_id`, fenced by `fencing_token`.
     ///
-    /// Mutating operations mint one UUIDv7 `operation_id` and retry transient
+    /// Mutating operations mint one `UUIDv7` `operation_id` and retry transient
     /// transport blips idempotently through [`Self::once`].
     ///
     /// # Errors

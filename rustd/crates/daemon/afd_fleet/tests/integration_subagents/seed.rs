@@ -101,16 +101,29 @@ pub(super) async fn seed_tree(fixtures: &Fixtures, cleanup: &mut OwnedRows) -> S
     cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
 
     let mut conn = fixtures.database.acquire().await.expect("conn");
-    TenantSeed::new(&tenant).at(now).insert(&mut *conn).await.expect("tenant");
-    WorkspaceSeed::new(&workspace, &tenant).at(now).insert(&mut *conn).await.expect("workspace");
-    let tags = [tag.as_str()];
-    FleetSeed::new(&fleet, &workspace, &tenant, afd_state::FleetStatus::Active.as_str())
-        .name("subagent-fleet")
-        .tags(&tags)
+    TenantSeed::new(&tenant)
         .at(now)
         .insert(&mut *conn)
         .await
-        .expect("fleet");
+        .expect("tenant");
+    WorkspaceSeed::new(&workspace, &tenant)
+        .at(now)
+        .insert(&mut *conn)
+        .await
+        .expect("workspace");
+    let tags = [tag.as_str()];
+    FleetSeed::new(
+        &fleet,
+        &workspace,
+        &tenant,
+        afd_state::FleetStatus::Active.as_str(),
+    )
+    .name("subagent-fleet")
+    .tags(&tags)
+    .at(now)
+    .insert(&mut *conn)
+    .await
+    .expect("fleet");
     drop(conn);
 
     let runner_id = seed_runner(fixtures, &tag, now).await;
@@ -134,14 +147,24 @@ pub(super) async fn seed_tree(fixtures: &Fixtures, cleanup: &mut OwnedRows) -> S
         })
         .await
         .expect("admit");
-    let acq = fixtures.runs().select(&runner_id, &[]).await.expect("select").expect("runnable");
+    let acq = fixtures
+        .runs()
+        .select(&runner_id, &[])
+        .await
+        .expect("select")
+        .expect("runnable");
     let billed = Billed {
         tenant_id: &tenant,
         posture: "platform",
         provider: "openai",
         model: "gpt-4o-mini",
     };
-    let issued = fixtures.runs().issue(&runner_id, &acq, billed, now).await.expect("issue").expect("issued");
+    let issued = fixtures
+        .runs()
+        .issue(&runner_id, &acq, billed, now)
+        .await
+        .expect("issue")
+        .expect("issued");
     let standing = fixtures
         .plane()
         .standing(&runner_id, issued.run_id.clone(), acq.fence.as_u64())

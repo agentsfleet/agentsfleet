@@ -42,10 +42,7 @@ impl Handler for SendMessage<'_> {
 
     async fn run(&self, arguments: SendMessageArguments, context: Context<'_>) -> ToolOutput {
         let recipient = arguments.recipient.trim();
-        if recipient.is_empty()
-            || recipient.len() > MAX_RECIPIENT_LEN
-            || recipient.contains('\0')
-        {
+        if recipient.is_empty() || recipient.len() > MAX_RECIPIENT_LEN || recipient.contains('\0') {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, DETAIL_RECIPIENT);
         }
         let message = arguments.message.trim();

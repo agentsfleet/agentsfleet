@@ -114,10 +114,18 @@ pub struct SendMessageRequest<'a> {
 /// idempotency keys (`operation_id`) across retries.
 pub trait SubagentBackend: Send + Sync + fmt::Debug {
     /// Registers a reusable custom role scoped to the current root lane.
-    fn define<'a>(&'a self, call: &'a CallRef, request: DefineSubagentRequest<'a>) -> SubagentFuture<'a>;
+    fn define<'a>(
+        &'a self,
+        call: &'a CallRef,
+        request: DefineSubagentRequest<'a>,
+    ) -> SubagentFuture<'a>;
 
     /// Launches a new asynchronous subagent lane and returns its identifier immediately.
-    fn invoke<'a>(&'a self, call: &'a CallRef, request: InvokeSubagentRequest<'a>) -> SubagentFuture<'a>;
+    fn invoke<'a>(
+        &'a self,
+        call: &'a CallRef,
+        request: InvokeSubagentRequest<'a>,
+    ) -> SubagentFuture<'a>;
 
     /// Sends a message to a parent, child, or peer subagent lane, waking it if idle.
     fn send_message<'a>(

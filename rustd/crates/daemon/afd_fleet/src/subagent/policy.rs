@@ -2,11 +2,14 @@
 
 use std::borrow::Cow;
 
+use af_core::id::Uuid7;
 use af_wire::policy::ExecutionPolicy;
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_gate::policy::catalog;
 
-use super::{SubagentRefusal, SubagentSpec};
+use crate::error::{Result, query};
+
+use super::{SubagentRefusal, SubagentSpec, sql};
 
 /// Built-in read-only research role name.
 pub const BUILTIN_RESEARCH: &str = "research";
@@ -47,28 +50,24 @@ pub struct ParentCapabilities {
     pub mcp_tools: bool,
     /// Whether the parent lane may spawn subagents.
     pub subagent_tools: bool,
-    /// Whether the parent lane is already at or beyond a read-only verifier ceiling.
-    pub is_root: bool,
 }
 
 impl ParentCapabilities {
     /// Extracts effective capabilities from a parent lane's optional `subagent_spec`.
     #[must_use]
     pub fn from_spec(spec: Option<&SubagentSpec>) -> Self {
-        match spec {
-            None => Self {
+        spec.map_or(
+            Self {
                 write_tools: true,
                 mcp_tools: true,
                 subagent_tools: true,
-                is_root: true,
             },
-            Some(parent) => Self {
+            |parent| Self {
                 write_tools: parent.write_tools,
                 mcp_tools: parent.mcp_tools,
                 subagent_tools: parent.subagent_tools,
-                is_root: false,
             },
-        }
+        )
     }
 
     /// Rejects any requested capability bit exceeding this parent's ceiling.
@@ -92,6 +91,15 @@ impl ParentCapabilities {
     }
 }
 
+/// Whether shell execution tools stay enabled for a resolved subagent role.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ExecAccess {
+    /// Role may run verification or coding commands (`run_command`, `manage_process`).
+    Allowed,
+    /// Role stays read-only with no shell command execution.
+    Denied,
+}
+
 /// Resolved role profile (built-in or custom) before workspace-mode narrowing.
 #[derive(Debug, Clone)]
 pub struct RoleProfile {
@@ -106,7 +114,7 @@ pub struct RoleProfile {
     /// Requested nested subagent capability.
     pub subagent_tools: bool,
     /// Whether `run_command`/`manage_process` stay enabled for verification.
-    pub allow_exec: bool,
+    pub exec_access: ExecAccess,
 }
 
 /// Returns true when `name` matches one of the three built-in role names.
@@ -125,7 +133,7 @@ pub fn builtin_role(name: &str) -> Option<RoleProfile> {
             write_tools: false,
             mcp_tools: false,
             subagent_tools: false,
-            allow_exec: false,
+            exec_access: ExecAccess::Denied,
         }),
         BUILTIN_CODER => Some(RoleProfile {
             type_name: BUILTIN_CODER.to_owned(),
@@ -133,7 +141,7 @@ pub fn builtin_role(name: &str) -> Option<RoleProfile> {
             write_tools: true,
             mcp_tools: true,
             subagent_tools: true,
-            allow_exec: true,
+            exec_access: ExecAccess::Allowed,
         }),
         BUILTIN_VERIFIER => Some(RoleProfile {
             type_name: BUILTIN_VERIFIER.to_owned(),
@@ -141,7 +149,7 @@ pub fn builtin_role(name: &str) -> Option<RoleProfile> {
             write_tools: false,
             mcp_tools: false,
             subagent_tools: false,
-            allow_exec: true,
+            exec_access: ExecAccess::Allowed,
         }),
         _ => None,
     }
@@ -158,14 +166,16 @@ pub fn intersect_tools(
 ) -> Vec<String> {
     let effective_write = profile.write_tools && workspace != WorkspaceMode::Inherit;
     let effective_subagent = profile.subagent_tools && child_depth < super::MAX_SUBAGENT_DEPTH;
-    let base: Vec<String> = match parent_tools {
-        Some(tools) => tools.to_vec(),
-        None => catalog::PUBLISHED
-            .iter()
-            .chain(&catalog::SUB_AGENTS)
-            .map(|&name| name.to_owned())
-            .collect(),
-    };
+    let base: Vec<String> = parent_tools.map_or_else(
+        || {
+            catalog::PUBLISHED
+                .iter()
+                .chain(&catalog::SUB_AGENTS)
+                .map(|&name| name.to_owned())
+                .collect()
+        },
+        <[String]>::to_vec,
+    );
     base.into_iter()
         .filter(|tool| {
             let name = tool.as_str();
@@ -173,22 +183,18 @@ pub fn intersect_tools(
                 return false;
             }
             if !effective_write && WRITE_TOOLS.contains(&name) {
-                let keep_exec = profile.allow_exec
+                let keep_exec = profile.exec_access == ExecAccess::Allowed
                     && workspace != WorkspaceMode::Inherit
                     && VERIFIER_EXEC_TOOLS.contains(&name);
                 if !keep_exec {
                     return false;
                 }
             }
-            if !effective_subagent
-                && matches!(
+            effective_subagent
+                || !matches!(
                     name,
                     "define_subagent" | "invoke_subagent" | "manage_subagents"
                 )
-            {
-                return false;
-            }
-            true
         })
         .collect()
 }
@@ -215,4 +221,45 @@ pub fn narrow_policy(policy: &mut ExecutionPolicy<'_>, spec: &SubagentSpec) {
     {
         policy.tools.push(Cow::Borrowed("send_message"));
     }
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct CustomRoleRow {
+    name: String,
+    system_prompt: String,
+    write_tools: bool,
+    mcp_tools: bool,
+    subagent_tools: bool,
+}
+
+/// Resolves a built-in (`research`, `coder`, `verifier`) or root-lane custom role.
+pub(super) async fn resolve_profile(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    root_lane_id: &Uuid7,
+    type_name: &str,
+) -> Result<RoleProfile> {
+    if let Some(profile) = builtin_role(type_name) {
+        return Ok(profile);
+    }
+    let found: Option<CustomRoleRow> = sqlx::query_as(sql::FIND_ROLE)
+        .bind(root_lane_id)
+        .bind(type_name)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query("invoke subagent"))?;
+    let Some(custom) = found else {
+        return Err(SubagentRefusal::UnknownRole.into());
+    };
+    Ok(RoleProfile {
+        type_name: custom.name,
+        system_prompt: custom.system_prompt,
+        write_tools: custom.write_tools,
+        mcp_tools: custom.mcp_tools,
+        subagent_tools: custom.subagent_tools,
+        exec_access: if custom.write_tools {
+            ExecAccess::Allowed
+        } else {
+            ExecAccess::Denied
+        },
+    })
 }

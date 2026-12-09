@@ -138,7 +138,7 @@ const RUN_WEB_ADDITIONS: usize = 2;
 /// Fenced runner PostgreSQL timers: list/create collection and cancel member.
 const RUN_TIMER_ADDITIONS: usize = 2;
 
-/// Cross-turn asynchronous subagent routes: runner role define, invoke/list/kill_all,
+/// Cross-turn asynchronous subagent routes: runner role define, `invoke/list/kill_all`,
 /// single kill, cross-lane message, and tenant fleet subagent listing.
 const SUBAGENT_ADDITIONS: usize = 5;
 

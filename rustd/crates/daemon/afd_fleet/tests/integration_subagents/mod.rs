@@ -99,8 +99,18 @@ async fn select_and_issue_pair(
     lane_a: &Uuid7,
     lane_b: &Uuid7,
 ) -> (RunningChild, RunningChild) {
-    let acq_1 = fixtures.runs().select(&tree.runner_id, &[]).await.expect("sel 1").expect("ready 1");
-    let acq_2 = fixtures.runs().select(&tree.runner_id, &[]).await.expect("sel 2").expect("ready 2");
+    let acq_1 = fixtures
+        .runs()
+        .select(&tree.runner_id, &[])
+        .await
+        .expect("sel 1")
+        .expect("ready 1");
+    let acq_2 = fixtures
+        .runs()
+        .select(&tree.runner_id, &[])
+        .await
+        .expect("sel 2")
+        .expect("ready 2");
     let (acq_a, acq_b) = if &acq_1.lane_id == lane_a {
         (acq_1, acq_2)
     } else {
@@ -174,8 +184,20 @@ async fn race_parent_and_child_a_settle(
         af_observability::verb_span::VerbClock::untimed(),
     );
     let (res_parent, res_a) = tokio::join!(
-        plane_a.report_with(&tree.runner_id, &parent_report, settle_at, None, &mut clock_a),
-        plane_b.report_with(&tree.runner_id, &child_a_report, settle_at, None, &mut clock_b),
+        plane_a.report_with(
+            &tree.runner_id,
+            &parent_report,
+            settle_at,
+            None,
+            &mut clock_a
+        ),
+        plane_b.report_with(
+            &tree.runner_id,
+            &child_a_report,
+            settle_at,
+            None,
+            &mut clock_b
+        ),
     );
     res_parent.expect("parent settles cleanly");
     res_a.expect("child A settles cleanly");
@@ -195,7 +217,10 @@ async fn race_parent_and_child_a_settle(
     .fetch_one(&mut *conn)
     .await
     .expect("overlay count");
-    assert_eq!(overlay_count, 1, "share overlay must persist in parent inbox");
+    assert_eq!(
+        overlay_count, 1,
+        "share overlay must persist in parent inbox"
+    );
 
     let woken = fixtures
         .runs()
@@ -270,10 +295,17 @@ async fn integration_share_subagents_isolate_handback_escalate_and_wake_parent()
     let tree = seed_tree(&fixtures, &mut cleanup).await;
 
     let (child_a, child_b, timer_id) = spawn_share_pair_and_timer(&fixtures, &tree).await;
-    let (run_a, run_b) =
-        select_and_issue_pair(&fixtures, &tree, &child_a.conversation_id, &child_b.conversation_id)
-            .await;
-    race_parent_and_child_a_settle(&fixtures, &tree, &run_a, &timer_id).await;
+    let (run_a, run_b) = select_and_issue_pair(
+        &fixtures,
+        &tree,
+        &child_a.conversation_id,
+        &child_b.conversation_id,
+    )
+    .await;
+    Box::pin(race_parent_and_child_a_settle(
+        &fixtures, &tree, &run_a, &timer_id,
+    ))
+    .await;
     verify_waiting_escalation_and_boot_failure(&fixtures, &tree, &run_b).await;
 
     let after_spawned = metrics.sum("agentsfleet_subagents_invoked_total", &labels);

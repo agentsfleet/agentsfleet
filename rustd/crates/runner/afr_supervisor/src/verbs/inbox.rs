@@ -21,7 +21,11 @@ impl afr_agent::Inbox for FencedVerbs<'_> {
     }
 
     async fn wait_ready(&self) {
-        self.plane.stream.running.wait_inbox_ready(self.run_id).await;
+        self.plane
+            .stream
+            .running
+            .wait_inbox_ready(self.run_id)
+            .await;
     }
 }
 

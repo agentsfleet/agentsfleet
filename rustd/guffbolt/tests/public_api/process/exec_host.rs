@@ -110,38 +110,7 @@ async fn test_command_auto_backgrounds_events_and_daemon_migrate_notice() {
 
     // 3. Daemon suppresses stall notifications, stays quiescent for boundary
     // checkpoints, exposes running_daemons(), and records Migrated on close_all.
-    let daemon_out = call(
-        &tools,
-        "run_command",
-        json!({
-            "command_line": "sleep 30",
-            "wait_ms_before_async": 50,
-            "notification_timeout_ms": 50,
-            "daemon": true
-        }),
-    )
-    .await;
-    assert!(daemon_out.text.contains("process_id 3"), "{}", daemon_out.text);
-    assert!(
-        sessions.is_quiescent(),
-        "daemon must not block boundary checkpoints"
-    );
-    assert!(!sessions.has_active_ephemeral());
-    let daemons = sessions.running_daemons();
-    assert_eq!(daemons.len(), 1);
-    let daemon_rec = daemons.first().expect("daemon record");
-    assert_eq!(daemon_rec.process_id, 3);
-    assert_eq!(daemon_rec.command_line, "sleep 30");
-
-    tokio::time::sleep(Duration::from_millis(120)).await;
-    assert_eq!(
-        sessions.drain_events(),
-        [],
-        "daemon=true must suppress StillRunning stall alerts"
-    );
-
-    let stopped = sessions.close_all(&env).await;
-    assert_eq!(stopped, 1);
+    assert_daemon_suppresses_stall_and_migrates(&tools, &env, &sessions).await;
     assert_eq!(
         *lock(&observed),
         vec![
@@ -149,6 +118,47 @@ async fn test_command_auto_backgrounds_events_and_daemon_migrate_notice() {
             (true, ProcessExitKind::Migrated),
         ]
     );
+}
+
+#[cfg(unix)]
+async fn assert_daemon_suppresses_stall_and_migrates(
+    tools: &Tools<ContextTool<'_>>,
+    env: &LocalEnv,
+    sessions: &Sessions,
+) {
+    let daemon_out = call(
+        tools,
+        "run_command",
+        json!({"command_line": "sleep 30", "wait_ms_before_async": 50, "notification_timeout_ms": 50, "daemon": true}),
+    )
+    .await;
+    assert!(
+        daemon_out.text.contains("process_id 3"),
+        "{}",
+        daemon_out.text
+    );
+    assert!(
+        sessions.is_quiescent(),
+        "daemon must not block boundary checkpoints"
+    );
+    assert!(!sessions.has_active_ephemeral());
+    let daemons = sessions.running_daemons();
+    let daemon_rec = daemons.first().expect("daemon record");
+    assert_eq!(
+        (
+            daemons.len(),
+            daemon_rec.process_id,
+            daemon_rec.command_line.as_str()
+        ),
+        (1, 3, "sleep 30")
+    );
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    assert_eq!(
+        sessions.drain_events(),
+        [],
+        "daemon=true must suppress StillRunning stall alerts"
+    );
+    assert_eq!(sessions.close_all(env).await, 1);
 }
 
 /// `manage_process` feeds stdin, detects repeated status polling, kills
@@ -171,7 +181,12 @@ async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
         json!({"action": "kill", "process_id": 999}),
     ] {
         let out = call(&tools, "manage_process", action).await;
-        assert_eq!(out.error_code, Some(code::SESSION_NOT_FOUND), "{}", out.text);
+        assert_eq!(
+            out.error_code,
+            Some(code::SESSION_NOT_FOUND),
+            "{}",
+            out.text
+        );
         assert!(out.text.contains("999"), "{}", out.text);
     }
 
@@ -185,8 +200,16 @@ async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
     assert_eq!(missing_input.error_code, Some(code::INVALID_ARGUMENTS));
 
     // Background `cat`, check repeated status wait hint, send input, then kill.
+    assert_poll_hint_stdin_and_kill(&tools, &observed).await;
+}
+
+#[cfg(unix)]
+async fn assert_poll_hint_stdin_and_kill(
+    tools: &Tools<ContextTool<'_>>,
+    observed: &Arc<Mutex<Vec<(bool, ProcessExitKind)>>>,
+) {
     let opened = call(
-        &tools,
+        tools,
         "run_command",
         json!({"command_line": "cat", "wait_ms_before_async": 50}),
     )
@@ -194,16 +217,24 @@ async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
     assert!(opened.text.contains("process_id 1"), "{}", opened.text);
 
     let poll_one: Value = serde_json::from_str(
-        &call(&tools, "manage_process", json!({"action": "status", "process_id": 1}))
-            .await
-            .text,
+        &call(
+            tools,
+            "manage_process",
+            json!({"action": "status", "process_id": 1}),
+        )
+        .await
+        .text,
     )
     .expect("json status");
     assert!(poll_one.get("hint").is_none());
     let poll_two: Value = serde_json::from_str(
-        &call(&tools, "manage_process", json!({"action": "status", "process_id": 1}))
-            .await
-            .text,
+        &call(
+            tools,
+            "manage_process",
+            json!({"action": "status", "process_id": 1}),
+        )
+        .await
+        .text,
     )
     .expect("json status");
     assert!(
@@ -215,7 +246,7 @@ async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
     );
 
     let sent = call(
-        &tools,
+        tools,
         "manage_process",
         json!({"action": "send_input", "process_id": 1, "input": "ping\n"}),
     )
@@ -223,9 +254,13 @@ async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
     assert_eq!(sent.error_code, None, "{}", sent.text);
     tokio::time::sleep(Duration::from_millis(60)).await;
     let after_input: Value = serde_json::from_str(
-        &call(&tools, "manage_process", json!({"action": "status", "process_id": 1}))
-            .await
-            .text,
+        &call(
+            tools,
+            "manage_process",
+            json!({"action": "status", "process_id": 1}),
+        )
+        .await
+        .text,
     )
     .expect("json status");
     assert!(
@@ -237,32 +272,38 @@ async fn test_manage_process_rejects_unknown_id_and_exited_stdin() {
     );
 
     let killed = call(
-        &tools,
+        tools,
         "manage_process",
         json!({"action": "kill", "process_id": 1}),
     )
     .await;
     assert_eq!(killed.error_code, None, "{}", killed.text);
-    assert_eq!(*lock(&observed), vec![(false, ProcessExitKind::Killed)]);
+    assert_eq!(*lock(observed), vec![(false, ProcessExitKind::Killed)]);
 
-    // Writes and kills against an already-exited process are refused cleanly.
     let late_stdin = call(
-        &tools,
+        tools,
         "manage_process",
         json!({"action": "send_input", "process_id": 1, "input": "more\n"}),
     )
     .await;
     assert_eq!(late_stdin.error_code, Some(code::SESSION_NOT_FOUND));
-    assert!(late_stdin.text.contains("already exited"), "{}", late_stdin.text);
-
+    assert!(
+        late_stdin.text.contains("already exited"),
+        "{}",
+        late_stdin.text
+    );
     let late_kill = call(
-        &tools,
+        tools,
         "manage_process",
         json!({"action": "kill", "process_id": 1}),
     )
     .await;
     assert_eq!(late_kill.error_code, Some(code::SESSION_NOT_FOUND));
-    assert!(late_kill.text.contains("already exited"), "{}", late_kill.text);
+    assert!(
+        late_kill.text.contains("already exited"),
+        "{}",
+        late_kill.text
+    );
 }
 
 /// On a pseudo-terminal when requested, pipes otherwise; `cwd` is confined under root.
@@ -295,7 +336,11 @@ async fn run_command_supports_tty_and_confines_cwd() {
     )
     .await;
 
-    assert!(on_terminal.text.starts_with("terminal"), "{}", on_terminal.text);
+    assert!(
+        on_terminal.text.starts_with("terminal"),
+        "{}",
+        on_terminal.text
+    );
     assert_eq!(on_pipes.text, "pipes");
     assert_eq!(inside.text.trim(), format!("{}/sub", env.root()));
     assert_eq!(outside.error_code, Some(code::PATH_NOT_ALLOWED));

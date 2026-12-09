@@ -1,4 +1,5 @@
 //! The one transaction a terminal report commits, and what it answers.
+//!
 //! Plain chat reports settle in one statement; durable tasks, subagents,
 //! questions, and settled folds run inside an explicit transaction.
 
@@ -24,7 +25,7 @@ use crate::run::verdict::Terminal;
 mod question;
 mod steps;
 
-use self::steps::{Step, apply_notice, next_step, warn_unknown_reply};
+use self::steps::{Step, next_step, warn_unknown_reply};
 
 /// What a query failure names this transaction as.
 const CONTEXT_COMMIT: &str = "report commit";
@@ -243,41 +244,9 @@ impl Runs {
         settled: SettledReport,
         durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
     ) -> Result<Committed> {
-        let mut notice = None;
-        let mut stop_report = None;
-        let mut root_exhausted = false;
-        if settled.has_durable_task {
-            let usage = crate::durable_task::usage::record(
-                &mut transaction,
-                report.run_key,
-                settled.model_nanos,
-            )
+        let (notice, stop_report, root_exhausted) = self
+            .settle_durable_task_in_tx(&mut transaction, report, &settled, durable_task_settlement)
             .await?;
-            root_exhausted = usage.exhausted.is_some();
-            let settled_task = crate::durable_task::settle_report(
-                &mut transaction,
-                report.run_key,
-                report.runner_id,
-                durable_task_settlement,
-                report.outcome.verdict.waiting(),
-                report.outcome.response_text,
-            )
-            .await?;
-            notice = settled_task.notice;
-            stop_report = usage.exhausted.or(settled_task.stop_report);
-            let owed = (
-                self.entropy().uuid7(report.now)?,
-                self.entropy().uuid7(report.now)?,
-            );
-            apply_notice(
-                &mut transaction,
-                report,
-                notice,
-                settled.resolved_tool_calls.as_deref(),
-                &owed,
-            )
-            .await?;
-        }
         if settled.owed.is_none() {
             warn_unknown_reply(report.run, settled.reply_provider.as_deref());
         }
@@ -302,13 +271,24 @@ impl Runs {
             }
         }
         let subagent_rollup = self
-            .rollup_reported_subagent(&mut transaction, report, settled.model_nanos, root_exhausted)
+            .rollup_reported_subagent(
+                &mut transaction,
+                report,
+                settled.model_nanos,
+                root_exhausted,
+            )
             .await?;
         let succeeded = report.outcome.verdict.succeeded();
         let read_through = report.folded_through_sequence.filter(|_| succeeded);
         let answer = notice.unwrap_or(report.outcome.response_text);
         let folds = self
-            .settle_folds(&mut transaction, report.run, report.run_id, read_through, answer)
+            .settle_folds(
+                &mut transaction,
+                report.run,
+                report.run_id,
+                read_through,
+                answer,
+            )
             .await?;
         let staged = match stop_report {
             Some(stop) => {

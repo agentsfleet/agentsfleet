@@ -26,7 +26,7 @@ pub struct Standing {
     /// The run itself.
     pub run_id: Uuid7,
     /// The `exec.lanes` row this run executes (`fleet_id` for chat, `durable_task_id`
-    /// for tasks, or child lane UUIDv7 for cross-turn subagents).
+    /// for tasks, or child lane `UUIDv7` for cross-turn subagents).
     pub lane_id: Uuid7,
     /// The fleet it runs.
     pub fleet_id: Uuid7,

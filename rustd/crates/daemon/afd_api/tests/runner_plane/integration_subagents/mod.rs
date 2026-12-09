@@ -1,5 +1,5 @@
 //! Fenced runner subagent HTTP routes (`/v1/runners/me/runs/{run_id}/subagent*`)
-//! and tenant fleet subagent listing: operation_id idempotency, idle child
+//! and tenant fleet subagent listing: `operation_id` idempotency, idle child
 //! wakeup, stale fence refusal, foreign workspace isolation, duplicate role
 //! refusal, privilege/model intersection, and message metrics.
 #![expect(
@@ -51,9 +51,19 @@ async fn verify_define_role_idempotency_and_duplicate(router: &axum::Router, see
         "system_prompt": "Should refuse with UZ-SUBAGENT-002."
     })
     .to_string();
-    let dup = send(router, Method::POST, &roles_path, Some(&seed.token), &dup_body).await;
+    let dup = send(
+        router,
+        Method::POST,
+        &roles_path,
+        Some(&seed.token),
+        &dup_body,
+    )
+    .await;
     assert_eq!(dup.status(), StatusCode::CONFLICT);
-    assert_eq!(code_of(dup).await, error_code::SUBAGENT_ROLE_EXISTS.as_str());
+    assert_eq!(
+        code_of(dup).await,
+        error_code::SUBAGENT_ROLE_EXISTS.as_str()
+    );
 }
 
 async fn verify_invoke_idempotency_and_model_refusal(
@@ -93,11 +103,19 @@ async fn verify_invoke_idempotency_and_model_refusal(
     .to_string();
     let denied = send(router, Method::POST, &path, Some(&seed.token), &bad_model).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    assert_eq!(code_of(denied).await, error_code::SUBAGENT_PRIVILEGE_DENIED.as_str());
+    assert_eq!(
+        code_of(denied).await,
+        error_code::SUBAGENT_PRIVILEGE_DENIED.as_str()
+    );
     assert_eq!(count_child_lanes(database, &seed.fleet).await, 1);
 
-    Uuid7::parse(first_json["conversation_id"].as_str().expect("conversation_id"))
-        .expect("child uuid")
+    Uuid7::parse(
+        first_json
+            .get("conversation_id")
+            .and_then(Value::as_str)
+            .expect("conversation_id"),
+    )
+    .expect("child uuid")
 }
 
 async fn verify_child_write_escalation_refused(
@@ -106,7 +124,12 @@ async fn verify_child_write_escalation_refused(
     seed: &SubagentSeed,
     child_id: &Uuid7,
 ) {
-    let acq = seed.runs.select(&seed.runner_id, &[]).await.expect("sel").expect("child");
+    let acq = seed
+        .runs
+        .select(&seed.runner_id, &[])
+        .await
+        .expect("sel")
+        .expect("child");
     assert_eq!(&acq.lane_id, child_id);
     let tenant: Uuid7 = sqlx::query_scalar("SELECT tenant_id FROM fleet.fleets WHERE id = $1")
         .bind(&seed.fleet)
@@ -119,7 +142,12 @@ async fn verify_child_write_escalation_refused(
         provider: "openai",
         model: "gpt-4o-mini",
     };
-    let child_run = seed.runs.issue(&seed.runner_id, &acq, billed, seed.now).await.expect("iss").expect("issued");
+    let child_run = seed
+        .runs
+        .issue(&seed.runner_id, &acq, billed, seed.now)
+        .await
+        .expect("iss")
+        .expect("issued");
     let path = format!("/v1/runners/me/runs/{}/subagent_roles", child_run.run_id);
     let escalate = json!({
         "fencing_token": acq.fence.as_u64(),
@@ -133,7 +161,10 @@ async fn verify_child_write_escalation_refused(
     .to_string();
     let denied = send(router, Method::POST, &path, Some(&seed.token), &escalate).await;
     assert_eq!(denied.status(), StatusCode::FORBIDDEN);
-    assert_eq!(code_of(denied).await, error_code::SUBAGENT_PRIVILEGE_DENIED.as_str());
+    assert_eq!(
+        code_of(denied).await,
+        error_code::SUBAGENT_PRIVILEGE_DENIED.as_str()
+    );
     sqlx::query("UPDATE exec.lanes SET status = 'idle', active_attempt_id = NULL, ready_at = NULL WHERE id = $1")
         .bind(child_id)
         .execute(&mut *database.acquire().await.expect("conn"))
@@ -155,9 +186,19 @@ async fn verify_stale_fence_and_foreign_recipient(
         "message": "stale fence must fail"
     })
     .to_string();
-    let stale = send(router, Method::POST, &msg_path, Some(&seed.token), &stale_body).await;
+    let stale = send(
+        router,
+        Method::POST,
+        &msg_path,
+        Some(&seed.token),
+        &stale_body,
+    )
+    .await;
     assert_eq!(stale.status(), StatusCode::CONFLICT);
-    assert_eq!(code_of(stale).await, error_code::RUN_STALE_FENCING_TOKEN.as_str());
+    assert_eq!(
+        code_of(stale).await,
+        error_code::RUN_STALE_FENCING_TOKEN.as_str()
+    );
 
     let foreign_body = json!({
         "fencing_token": seed.fence,
@@ -167,7 +208,14 @@ async fn verify_stale_fence_and_foreign_recipient(
         "message": "foreign workspace recipient must 404"
     })
     .to_string();
-    let foreign = send(router, Method::POST, &msg_path, Some(&seed.token), &foreign_body).await;
+    let foreign = send(
+        router,
+        Method::POST,
+        &msg_path,
+        Some(&seed.token),
+        &foreign_body,
+    )
+    .await;
     assert_eq!(foreign.status(), StatusCode::NOT_FOUND);
 }
 
@@ -186,13 +234,30 @@ async fn verify_message_idempotency_wakeup_and_lists(
         "message": "Also inspect token refresh"
     })
     .to_string();
-    let first = send(router, Method::POST, &msg_path, Some(&seed.token), &valid_body).await;
+    let first = send(
+        router,
+        Method::POST,
+        &msg_path,
+        Some(&seed.token),
+        &valid_body,
+    )
+    .await;
     assert_eq!(first.status(), StatusCode::ACCEPTED);
     let first_json: Value = json_body(first).await;
-    assert_eq!(first_json["woke"].as_bool(), Some(true));
-    assert_eq!(first_json["direction"].as_str(), Some("parent_to_child"));
+    assert_eq!(first_json.get("woke").and_then(Value::as_bool), Some(true));
+    assert_eq!(
+        first_json.get("direction").and_then(Value::as_str),
+        Some("parent_to_child")
+    );
 
-    let replay = send(router, Method::POST, &msg_path, Some(&seed.token), &valid_body).await;
+    let replay = send(
+        router,
+        Method::POST,
+        &msg_path,
+        Some(&seed.token),
+        &valid_body,
+    )
+    .await;
     assert_eq!(replay.status(), StatusCode::ACCEPTED);
     assert_eq!(json_body(replay).await, first_json);
 
@@ -211,8 +276,14 @@ async fn verify_message_idempotency_wakeup_and_lists(
     let listed = send(router, Method::GET, &list_path, Some(&seed.token), "").await;
     assert_eq!(listed.status(), StatusCode::OK);
     let listed_json: Value = json_body(listed).await;
-    assert_eq!(listed_json["subagents"].as_array().expect("arr").len(), 1);
-    let _ws = &seed.workspace;
+    assert_eq!(
+        listed_json
+            .get("subagents")
+            .and_then(Value::as_array)
+            .expect("arr")
+            .len(),
+        1
+    );
 }
 
 #[tokio::test]
@@ -242,7 +313,10 @@ async fn integration_subagent_fencing_idempotency_and_privilege_intersection() {
     verify_message_idempotency_wakeup_and_lists(&router, &database, &seed, &child_id).await;
 
     let after_msgs = metrics.sum("agentsfleet_subagent_messages_total", &labels);
-    assert!(after_msgs > before_msgs, "before={before_msgs}, after={after_msgs}");
+    assert!(
+        after_msgs > before_msgs,
+        "before={before_msgs}, after={after_msgs}"
+    );
     cleanup.finish().await.expect("cleanup rows");
     database.close().await;
     lane.cleanup().await;

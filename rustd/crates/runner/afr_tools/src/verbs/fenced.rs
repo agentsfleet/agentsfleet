@@ -157,7 +157,10 @@ fn wire_workspace(mode: SubagentWorkspaceMode) -> WorkspaceMode {
 
 fn parse_conversation_id(raw: &str) -> Result<Uuid7, Refusal> {
     Uuid7::parse(raw).map_err(|_shape| {
-        Refusal::new(ToolErrorCode::InvalidArguments.into(), DETAIL_CONVERSATION_ID)
+        Refusal::new(
+            ToolErrorCode::InvalidArguments.into(),
+            DETAIL_CONVERSATION_ID,
+        )
     })
 }
 
@@ -241,7 +244,11 @@ impl SubagentBackend for Fenced<'_, '_> {
         })
     }
 
-    fn kill<'a>(&'a self, _call: &'a CallRef, conversation_ids: &'a [String]) -> SubagentFuture<'a> {
+    fn kill<'a>(
+        &'a self,
+        _call: &'a CallRef,
+        conversation_ids: &'a [String],
+    ) -> SubagentFuture<'a> {
         Box::pin(async move {
             let mut parsed = Vec::with_capacity(conversation_ids.len());
             for raw in conversation_ids {

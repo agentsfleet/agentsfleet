@@ -1,22 +1,21 @@
 //! Reactive `EventWait` and bounded parallel read-only tool execution tests.
 
+#[cfg(unix)]
+mod event_wait;
+
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use guffbolt::tools::env::LocalEnv;
-use guffbolt::tools::process::Sessions;
-use guffbolt::tools::{Context, ContextTool, ToolsConfig};
 use guffbolt::{
-    Call, CallRef, Conversation, DriveState, Ending, EventWaitSource as _, Input, Message, Plain,
-    Request, RuntimeEvent, SessionsEventSource, ToolFuture, ToolOutput, ToolSpec, Tools,
-    Transcript, Unobserved, Window, drive, is_read_only_parallel,
+    Call, CallRef, Conversation, DriveState, Ending, Input, Message, Plain, Request, ToolFuture,
+    ToolOutput, ToolSpec, Transcript, Unobserved, Window, drive, is_read_only_parallel,
 };
 use serde_json::json;
 use tokio::sync::Barrier;
 use tokio_util::sync::CancellationToken;
 
-use crate::script::{Failure, Play, Script, call};
+use crate::script::{Failure, Play, Script};
 
 const READ_A: &str = "file_read";
 const READ_B: &str = "manage_process";
@@ -60,7 +59,15 @@ impl Conversation for ParallelConv<'_> {
         Vec::new()
     }
     fn request<'a>(&'a self, window: &'a Window, tools: &'a [ToolSpec<'a>]) -> Request<'a> {
-        Request { model: "script", instructions: "test", messages: &window.messages, tools, cache_key: "parallel", max_output_tokens: None, single_attempt: false }
+        Request {
+            model: "script",
+            instructions: "test",
+            messages: &window.messages,
+            tools,
+            cache_key: "parallel",
+            max_output_tokens: None,
+            single_attempt: false,
+        }
     }
     fn dispatch<'a>(&'a self, call: &'a Call, _call_ref: &'a CallRef) -> ToolFuture<'a> {
         let name = call.name.clone();
@@ -120,12 +127,28 @@ impl Conversation for ParallelConv<'_> {
 async fn test_drive_runs_read_only_tools_parallel_ordered_and_cancels_cleanly() {
     for (name, args, expected) in [
         ("file_read", json!({"path": "a.rs"}), true),
-        ("manage_process", json!({"action": "status", "process_id": 1}), true),
+        (
+            "manage_process",
+            json!({"action": "status", "process_id": 1}),
+            true,
+        ),
         ("manage_process", json!({"action": "list"}), true),
-        ("manage_process", json!({"action": "send_input", "process_id": 1, "input": "x"}), false),
-        ("manage_process", json!({"action": "kill", "process_id": 1}), false),
+        (
+            "manage_process",
+            json!({"action": "send_input", "process_id": 1, "input": "x"}),
+            false,
+        ),
+        (
+            "manage_process",
+            json!({"action": "kill", "process_id": 1}),
+            false,
+        ),
     ] {
-        let c = Call { id: "1".into(), name: name.into(), arguments: args };
+        let c = Call {
+            id: "1".into(),
+            name: name.into(),
+            arguments: args,
+        };
         assert_eq!(is_read_only_parallel(&c), expected, "{name}");
     }
 
@@ -134,10 +157,16 @@ async fn test_drive_runs_read_only_tools_parallel_ordered_and_cancels_cleanly() 
         [
             Play::Call(vec![
                 (READ_A, json!({"tag": "first", "delay_ms": 30})),
-                (READ_B, json!({"action": "status", "process_id": 1, "tag": "second", "delay_ms": 15})),
+                (
+                    READ_B,
+                    json!({"action": "status", "process_id": 1, "tag": "second", "delay_ms": 15}),
+                ),
                 (READ_A, json!({"tag": "third", "delay_ms": 0})),
                 (WRITE_A, json!({"tag": "edit1"})),
-                (READ_B, json!({"action": "send_input", "process_id": 1, "input": "y", "tag": "edit2"})),
+                (
+                    READ_B,
+                    json!({"action": "send_input", "process_id": 1, "input": "y", "tag": "edit2"}),
+                ),
             ]),
             Play::Say("all done"),
         ],
@@ -153,9 +182,12 @@ async fn test_drive_runs_read_only_tools_parallel_ordered_and_cancels_cleanly() 
         cancel_on_reads: None,
     };
     let mut state = DriveState::default();
-    let ending = tokio::time::timeout(Duration::from_secs(3), drive(&mut conv, &mut Plain, &mut state))
-        .await
-        .expect("3 parallel reads clear barrier without deadlock");
+    let ending = tokio::time::timeout(
+        Duration::from_secs(3),
+        drive(&mut conv, &mut Plain, &mut state),
+    )
+    .await
+    .expect("3 parallel reads clear barrier without deadlock");
     assert!(matches!(ending, Ending::Answered(ref s) if s == "all done"));
     assert_eq!(conv.write_peak.load(Ordering::SeqCst), 1);
     let outputs: Vec<&str> = conv
@@ -178,6 +210,10 @@ async fn test_drive_runs_read_only_tools_parallel_ordered_and_cancels_cleanly() 
         ]
     );
 
+    assert_parallel_reads_cancel_cleanly().await;
+}
+
+async fn assert_parallel_reads_cancel_cleanly() {
     let cancel_model = Script::default().plays(
         "parallel",
         [Play::Call(vec![
@@ -214,112 +250,4 @@ async fn test_drive_runs_read_only_tools_parallel_ordered_and_cancels_cleanly() 
     .expect("cancellation aborts in-flight parallel reads immediately");
     trigger.await.expect("cancel trigger joins");
     assert!(matches!(cancel_ending, Ending::Stopped));
-}
-
-#[cfg(unix)]
-struct ProcessConv<'a> {
-    model: &'a Script,
-    tools: Tools<ContextTool<'a>>,
-    sessions: &'a Sessions,
-    transcript: Transcript,
-    stop: CancellationToken,
-}
-
-#[cfg(unix)]
-impl Conversation for ProcessConv<'_> {
-    type Failure = Failure;
-    type Model = Script;
-    type Observer = Unobserved;
-
-    fn transcript(&mut self) -> &mut Transcript {
-        &mut self.transcript
-    }
-    fn take_input(&mut self) -> impl Future<Output = Vec<Input>> {
-        std::future::ready(Vec::new())
-    }
-    fn model(&self) -> &Script {
-        self.model
-    }
-    fn observer(&self) -> &Unobserved {
-        &Unobserved
-    }
-    fn offered(&self) -> Vec<ToolSpec<'_>> {
-        self.tools.specs().collect()
-    }
-    fn request<'a>(&'a self, window: &'a Window, tools: &'a [ToolSpec<'a>]) -> Request<'a> {
-        Request { model: "script", instructions: "test", messages: &window.messages, tools, cache_key: "wait", max_output_tokens: None, single_attempt: false }
-    }
-    fn dispatch<'a>(&'a self, call: &'a Call, call_ref: &'a CallRef) -> ToolFuture<'a> {
-        let context = Context { run_id: "eval-run", call_ref, wake: None };
-        self.tools.dispatch(&call.name, &call.arguments, context)
-    }
-    fn stop(&self) -> &CancellationToken {
-        &self.stop
-    }
-    fn silent(&self, cut: bool) -> Failure {
-        Failure::Silent(cut)
-    }
-    fn has_active_background_work(&self) -> bool {
-        SessionsEventSource::new(self.sessions).has_active_work()
-    }
-    async fn next_runtime_event(&mut self) -> Option<RuntimeEvent> {
-        SessionsEventSource::new(self.sessions).next_event().await
-    }
-}
-
-#[cfg(unix)]
-#[tokio::test]
-async fn test_drive_waits_reactively_at_zero_tokens_for_background_process() {
-    let dir = tempfile::tempdir().expect("tempdir");
-    let env = LocalEnv::new(dir.path()).expect("local env");
-    let sessions = Sessions::default();
-    let config = ToolsConfig::new(["run_command", "manage_process"]).expect("config");
-    let built = Tools::builder().with_env(&env).with_sessions(&sessions).build(&config).expect("tools");
-    let model = Script::default().plays(
-        "wait",
-        [
-            call("run_command", json!({"command_line": "sleep 0.25; printf built-ok", "wait_ms_before_async": 40})),
-            Play::Say("Build started, waiting reactively."),
-            Play::Say("Build succeeded with built-ok."),
-        ],
-    );
-    let mut conv = ProcessConv { model: &model, tools: built, sessions: &sessions, transcript: transcript_with("run build"), stop: CancellationToken::new() };
-    let mut state = DriveState::default();
-    let ending = tokio::time::timeout(Duration::from_secs(5), drive(&mut conv, &mut Plain, &mut state))
-        .await
-        .expect("reactive EventWait wakes on Exited");
-    assert!(matches!(ending, Ending::Answered(ref s) if s == "Build succeeded with built-ok."));
-    assert_eq!(model.sent_by("wait").len(), 3, "zero polling turns while waiting");
-    let saw_exited = conv.transcript.messages().iter().any(|msg| match msg {
-        Message::User(text) => text.contains("[ProcessEvent: Exited]") && text.contains("built-ok"),
-        _ => false,
-    });
-    assert!(saw_exited, "ProcessEvent::Exited delivered to transcript");
-
-    let cancel_sessions = Sessions::default();
-    let cancel_tools = Tools::builder().with_env(&env).with_sessions(&cancel_sessions).build(&config).expect("tools");
-    let cancel_model = Script::default().plays(
-        "wait",
-        [
-            call("run_command", json!({"command_line": "sleep 30", "wait_ms_before_async": 40})),
-            Play::Say("Waiting for long job."),
-        ],
-    );
-    let stop = CancellationToken::new();
-    let stopper = tokio::spawn({
-        let stop = stop.clone();
-        async move {
-            tokio::time::sleep(Duration::from_millis(120)).await;
-            stop.cancel();
-        }
-    });
-    let mut cancel_conv = ProcessConv { model: &cancel_model, tools: cancel_tools, sessions: &cancel_sessions, transcript: transcript_with("run long job"), stop };
-    let mut cancel_state = DriveState::default();
-    let cancel_ending = tokio::time::timeout(Duration::from_secs(3), drive(&mut cancel_conv, &mut Plain, &mut cancel_state))
-        .await
-        .expect("cancel interrupts EventWait");
-    stopper.await.expect("stopper joins");
-    assert!(matches!(cancel_ending, Ending::Stopped));
-    assert_eq!(cancel_model.sent_by("wait").len(), 2);
-    assert_eq!(cancel_sessions.close_all(&env).await, 1);
 }

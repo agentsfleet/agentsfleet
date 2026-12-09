@@ -11,8 +11,8 @@ use af_wire::durable_task::DurableTaskDisposition;
 use guffbolt::{Budget, Message, Step};
 
 use super::durable_task_evidence::Unassessed;
-pub(super) use super::durable_task_inputs::{changed_head, reply};
 use super::durable_task_inputs::last_assistant_answer;
+pub(super) use super::durable_task_inputs::{changed_head, reply};
 use super::{Ending, Harness};
 use crate::decision::goal::Judged;
 

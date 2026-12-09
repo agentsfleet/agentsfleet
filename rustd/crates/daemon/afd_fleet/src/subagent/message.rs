@@ -30,7 +30,7 @@ pub struct SendSubagentMessage<'a> {
 /// Outcome of an admitted cross-lane subagent message.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DeliveredMessage {
-    /// Minted inbox message UUIDv7.
+    /// Minted inbox message `UUIDv7`.
     pub message_id: Uuid7,
     /// Target lane identifier.
     pub recipient_lane_id: Uuid7,
@@ -143,29 +143,13 @@ impl Runs {
 
         producers::fleet::subagent::messaged(direction);
         afd_bus::wake::publish(&self.streams(), request.recipient_lane_id.clone()).await;
-        let role = recipient
-            .role_name
-            .as_deref()
-            .or(sender_lineage.role_name.as_deref())
-            .unwrap_or("subagent");
-        let workspace_mode = recipient
-            .workspace_mode
-            .as_deref()
-            .or(sender_lineage.workspace_mode.as_deref())
-            .unwrap_or("inherit");
-        let status = if delivery.woke { "woken" } else { "delivered" };
-        super::tail::publish_messaged(
-            self,
-            super::tail::SubagentEvent {
-                fleet_id: &standing.fleet_id,
-                turn_id: &standing.turn_id,
-                parent_lane_id: &standing.lane_id,
-                child_lane_id: request.recipient_lane_id,
-                role,
-                workspace_mode,
-                status,
-            },
-            direction.as_str(),
+        self.publish_message_tail(
+            standing,
+            request.recipient_lane_id,
+            &recipient,
+            &sender_lineage,
+            direction,
+            delivery.woke,
         )
         .await;
 
@@ -176,5 +160,41 @@ impl Runs {
             woke: delivery.woke,
             cancelled_timers: delivery.cancelled_timers,
         })
+    }
+
+    async fn publish_message_tail(
+        &self,
+        standing: &Standing,
+        recipient_lane_id: &Uuid7,
+        recipient: &ResolvedRecipient,
+        sender_lineage: &LaneLineage,
+        direction: SubagentMessageDirection,
+        woke: bool,
+    ) {
+        let role = recipient
+            .role_name
+            .as_deref()
+            .or(sender_lineage.role_name.as_deref())
+            .unwrap_or("subagent");
+        let workspace_mode = recipient
+            .workspace_mode
+            .as_deref()
+            .or(sender_lineage.workspace_mode.as_deref())
+            .unwrap_or("inherit");
+        let status = if woke { "woken" } else { "delivered" };
+        super::tail::publish_messaged(
+            self,
+            super::tail::SubagentEvent {
+                fleet_id: &standing.fleet_id,
+                turn_id: &standing.turn_id,
+                parent_lane_id: &standing.lane_id,
+                child_lane_id: recipient_lane_id,
+                role,
+                workspace_mode,
+                status,
+            },
+            direction.as_str(),
+        )
+        .await;
     }
 }

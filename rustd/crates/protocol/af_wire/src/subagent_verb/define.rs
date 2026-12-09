@@ -19,7 +19,7 @@ pub struct SubagentDefineRequest<'a> {
     /// Monotonic run fencing token.
     #[garde(skip)]
     pub fencing_token: u64,
-    /// Caller-supplied UUIDv7 operation identifier for idempotent retries.
+    /// Caller-supplied `UUIDv7` operation identifier for idempotent retries.
     #[serde(borrow)]
     #[garde(length(bytes, min = 1, max = SUBAGENT_OPERATION_ID_MAX_BYTES), custom(nul_free))]
     pub operation_id: Cow<'a, str>,
@@ -56,7 +56,7 @@ pub struct SubagentDefineRequest<'a> {
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentDefineResponse<'a> {
-    /// Stored role definition UUIDv7.
+    /// Stored role definition `UUIDv7`.
     #[serde(borrow)]
     pub role_id: Cow<'a, str>,
     /// Registered role name.

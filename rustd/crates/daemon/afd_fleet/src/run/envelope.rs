@@ -33,7 +33,7 @@ pub struct Acquired {
     /// Previous issued attempt, for diagnostics; recovery uses stable event/task identity.
     pub predecessor_run_id: Option<Uuid7>,
     /// The `exec.lanes` row this assignment holds (`fleet_id` for chat, `durable_task_id`
-    /// for tasks, or minted UUIDv7 for cross-turn subagents).
+    /// for tasks, or minted `UUIDv7` for cross-turn subagents).
     pub lane_id: Uuid7,
     /// The lane category (`chat`, `task`, `subagent`).
     pub lane_type: String,

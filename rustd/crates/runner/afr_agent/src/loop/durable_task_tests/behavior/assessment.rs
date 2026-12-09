@@ -122,8 +122,7 @@ async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nano
         vec![call("s4", tool.name(), serde_json::json!({})), ended(false)],
         vec![say("All 4 steps completed."), ended(false)],
     ]);
-    let engine =
-        super::super::super::tests::engine(vec![Canned::boxed(tool, "step ok")], &script);
+    let engine = super::super::super::tests::engine(vec![Canned::boxed(tool, "step ok")], &script);
     let this_run = assigned_run(&[tool.name()], 16_384);
     let native = StepBudgetVerbs {
         goals: goals([evaluation("DONE", Some(1.0), 1.0)]),
@@ -169,7 +168,10 @@ async fn test_durable_task_defers_decision_to_boundary_and_checks_max_model_nano
         exhaust_nanos_at: Some(6),
     };
     let output2 = run(&engine2, &this_run, &native2, &prepared(&native2.goals)).await?;
-    assert!(output2.task.is_none(), "halted budget must not authorize completion");
+    assert!(
+        output2.task.is_none(),
+        "halted budget must not authorize completion"
+    );
     assert_eq!(
         output2.result.outcome,
         crate::ResultOutcome::Failed(crate::Failure {

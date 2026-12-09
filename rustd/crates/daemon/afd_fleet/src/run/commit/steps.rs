@@ -9,6 +9,7 @@ use super::{CONTEXT_COMMIT, TerminalReport};
 use crate::error::{Result, query};
 use crate::run::settle::Reported;
 use crate::run::sql::report_statement::{HeldFacts, ReportAnswer, SettledReport};
+use crate::run::store::Runs;
 
 /// Logged when a stored reply connector names no connector this build knows.
 const EVENT_REPLY_PROVIDER_UNKNOWN: &str = "report_reply_provider_unknown";
@@ -161,6 +162,55 @@ pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
         );
         tracing::warn!(message, fleet_id, agentsfleet_turn_id, event);
     };
+}
+
+impl Runs {
+    /// Records durable-task model usage, settles the task verdict, and applies any task notice.
+    pub(super) async fn settle_durable_task_in_tx(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        report: &TerminalReport<'_>,
+        settled: &SettledReport,
+        durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
+    ) -> Result<(
+        Option<&'static str>,
+        Option<crate::durable_task::stop_report::StopReport>,
+        bool,
+    )> {
+        if !settled.has_durable_task {
+            return Ok((None, None, false));
+        }
+        let usage =
+            crate::durable_task::usage::record(transaction, report.run_key, settled.model_nanos)
+                .await?;
+        let root_exhausted = usage.exhausted.is_some();
+        let settled_task = crate::durable_task::settle_report(
+            transaction,
+            report.run_key,
+            report.runner_id,
+            durable_task_settlement,
+            report.outcome.verdict.waiting(),
+            report.outcome.response_text,
+        )
+        .await?;
+        let owed = (
+            self.entropy().uuid7(report.now)?,
+            self.entropy().uuid7(report.now)?,
+        );
+        apply_notice(
+            transaction,
+            report,
+            settled_task.notice,
+            settled.resolved_tool_calls.as_deref(),
+            &owed,
+        )
+        .await?;
+        Ok((
+            settled_task.notice,
+            usage.exhausted.or(settled_task.stop_report),
+            root_exhausted,
+        ))
+    }
 }
 
 #[cfg(test)]

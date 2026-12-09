@@ -30,7 +30,7 @@ pub const SUBAGENT_SYSTEM_PROMPT_MAX_BYTES: usize = 16_384;
 pub const SUBAGENT_MESSAGE_MAX_BYTES: usize = 32_768;
 /// Maximum byte length of an optional model override.
 pub const SUBAGENT_MODEL_MAX_BYTES: usize = 128;
-/// Maximum byte length of a UUIDv7 operation identifier.
+/// Maximum byte length of a `UUIDv7` operation identifier.
 pub const SUBAGENT_OPERATION_ID_MAX_BYTES: usize = 64;
 
 /// Workspace isolation mode chosen for a cross-turn async subagent.
@@ -95,7 +95,7 @@ pub struct ShareOverlay<'a> {
     pub diff_patch: Option<Cow<'a, str>>,
 }
 
-/// Subagent execution context attached to a child lane's [`crate::run::RunPayload`].
+/// Subagent lane metadata attached to a child lane's run payload.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentContext<'a> {

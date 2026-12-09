@@ -19,7 +19,13 @@ fn a_run_builds_only_the_backed_tools_its_policy_names() {
     let backends = Backends::new(&run, &slot, None);
 
     let tools = backends
-        .tools(&["memory_recall", "run_command", "notify", "web_search", "teleport"])
+        .tools(&[
+            "memory_recall",
+            "run_command",
+            "notify",
+            "web_search",
+            "teleport",
+        ])
         .expect("every backend is given");
 
     for built in ["memory_recall", "run_command", "notify", "web_search"] {

@@ -112,8 +112,13 @@ impl Handler for RunCommand<'_> {
         };
         let id = process.id;
         let edge_bytes = self.env.edge_bytes();
-        self.sessions
-            .register_starting(slot, id, &arguments.command_line, arguments.daemon, edge_bytes);
+        self.sessions.register_starting(
+            slot,
+            id,
+            &arguments.command_line,
+            arguments.daemon,
+            edge_bytes,
+        );
 
         let wait = wait_duration(arguments.wait_ms_before_async, self.max_wait);
         let mut collected = Collected::default();
@@ -136,7 +141,11 @@ impl Handler for RunCommand<'_> {
             .promote_background(id, process, initial_bytes, notification_timeout);
 
         let initial_text = collected.text(budget);
-        let daemon_tag = if arguments.daemon { " (daemon=true)" } else { "" };
+        let daemon_tag = if arguments.daemon {
+            " (daemon=true)"
+        } else {
+            ""
+        };
         let status_line = format!(
             "Process running in background with process_id {}{daemon_tag}. \
              Wait for ProcessEvent notifications instead of polling manage_process(status).",

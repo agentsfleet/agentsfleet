@@ -19,7 +19,7 @@ const UQ_SUBAGENT_ROLES_ROOT_NAME: &str = "uq_subagent_roles_root_name";
 /// Validated input for `define_subagent`.
 #[derive(Debug, Clone, Copy)]
 pub struct NewSubagentRole<'a> {
-    /// Caller-supplied operation/role identifier (UUIDv7).
+    /// Caller-supplied operation/role identifier (`UUIDv7`).
     pub role_id: &'a Uuid7,
     /// Unique role name within the root conversation.
     pub name: &'a str,
@@ -38,7 +38,7 @@ pub struct NewSubagentRole<'a> {
 /// Stored custom subagent role returned to the caller.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct DefinedRole {
-    /// Stored role UUIDv7.
+    /// Stored role `UUIDv7`.
     pub role_id: Uuid7,
     /// Registered role name.
     pub name: String,

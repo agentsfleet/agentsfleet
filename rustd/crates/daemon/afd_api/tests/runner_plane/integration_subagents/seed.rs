@@ -16,7 +16,6 @@ use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
 use crate::harness;
 
 pub(super) struct SubagentSeed {
-    pub(super) workspace: Uuid7,
     pub(super) fleet: Uuid7,
     pub(super) runner_id: Uuid7,
     pub(super) run_id: Uuid7,
@@ -84,16 +83,29 @@ pub(super) async fn seed_run(
     cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
 
     let mut conn = database.acquire().await.expect("pooled connection");
-    TenantSeed::new(&tenant).at(now).insert(&mut *conn).await.expect("tenant");
-    WorkspaceSeed::new(&workspace, &tenant).at(now).insert(&mut *conn).await.expect("workspace");
-    let tags = [tag.as_str()];
-    FleetSeed::new(&fleet, &workspace, &tenant, afd_state::FleetStatus::Active.as_str())
-        .name("subagent-http-fleet")
-        .tags(&tags)
+    TenantSeed::new(&tenant)
         .at(now)
         .insert(&mut *conn)
         .await
-        .expect("fleet");
+        .expect("tenant");
+    WorkspaceSeed::new(&workspace, &tenant)
+        .at(now)
+        .insert(&mut *conn)
+        .await
+        .expect("workspace");
+    let tags = [tag.as_str()];
+    FleetSeed::new(
+        &fleet,
+        &workspace,
+        &tenant,
+        afd_state::FleetStatus::Active.as_str(),
+    )
+    .name("subagent-http-fleet")
+    .tags(&tags)
+    .at(now)
+    .insert(&mut *conn)
+    .await
+    .expect("fleet");
     drop(conn);
 
     let (runner_id, token) = register_runner(database, &tag, now).await;
@@ -115,16 +127,23 @@ pub(super) async fn seed_run(
         })
         .await
         .expect("admit");
-    let acq = runs.select(&runner_id, &[]).await.expect("select").expect("work");
+    let acq = runs
+        .select(&runner_id, &[])
+        .await
+        .expect("select")
+        .expect("work");
     let billed = Billed {
         tenant_id: &tenant,
         posture: "platform",
         provider: "openai",
         model: "gpt-4o-mini",
     };
-    let issued = runs.issue(&runner_id, &acq, billed, now).await.expect("issue").expect("issued");
+    let issued = runs
+        .issue(&runner_id, &acq, billed, now)
+        .await
+        .expect("issue")
+        .expect("issued");
     SubagentSeed {
-        workspace,
         fleet,
         runner_id,
         run_id: issued.run_id,

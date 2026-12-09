@@ -91,7 +91,10 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
         resumed,
         &mut second,
         &mut model,
-        (RUN_COMMAND.name(), &json!({"command_line": count_command()})),
+        (
+            RUN_COMMAND.name(),
+            &json!({"command_line": count_command()}),
+        ),
     )
     .await?;
     assert!(

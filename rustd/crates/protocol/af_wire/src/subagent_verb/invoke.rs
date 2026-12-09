@@ -19,7 +19,7 @@ pub struct SubagentInvokeRequest<'a> {
     /// Monotonic run fencing token.
     #[garde(skip)]
     pub fencing_token: u64,
-    /// Caller-supplied UUIDv7 operation identifier for idempotent retries.
+    /// Caller-supplied `UUIDv7` operation identifier for idempotent retries.
     #[serde(borrow)]
     #[garde(length(bytes, min = 1, max = SUBAGENT_OPERATION_ID_MAX_BYTES), custom(nul_free))]
     pub operation_id: Cow<'a, str>,

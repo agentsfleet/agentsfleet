@@ -190,11 +190,7 @@ impl RunService {
             .unwrap_or(&installed.model_ref);
         let resolved = self
             .providers
-            .resolve_observed(
-                &tenant,
-                model_ref,
-                acquired.opened.platform_key.as_ref(),
-            )
+            .resolve_observed(&tenant, model_ref, acquired.opened.platform_key.as_ref())
             .await?;
         let gated = self.gated(&acquired, attempt_id, tenant, &resolved, now);
         let billed = match gated.await?.started() {

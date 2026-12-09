@@ -23,9 +23,9 @@ const CONTEXT_KILL: &str = "kill subagents";
 /// One subagent lane view returned by runner and tenant list operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SubagentRow {
-    /// Subagent lane UUIDv7 (`conversation_id`).
+    /// Subagent lane `UUIDv7` (`conversation_id`).
     pub conversation_id: Uuid7,
-    /// Direct parent lane UUIDv7.
+    /// Direct parent lane `UUIDv7`.
     pub parent_lane_id: Uuid7,
     /// Per-invocation role label.
     pub role: String,

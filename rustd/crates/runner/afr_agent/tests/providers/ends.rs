@@ -51,7 +51,9 @@ fn first_shown<'a>(frames: &'a [ActivityFrame<'_>]) -> Option<(StreamTextKind, &
         | ActivityFrame::ContextProgress(_)
         | ActivityFrame::DurableTaskDecisionStarted(_)
         | ActivityFrame::DurableTaskDecisionCompleted(_)
-        | ActivityFrame::DurableTaskTransferProgress(_) => None,
+        | ActivityFrame::DurableTaskTransferProgress(_)
+        | ActivityFrame::ProcessStarted(_)
+        | ActivityFrame::ProcessExited(_) => None,
     })
 }
 

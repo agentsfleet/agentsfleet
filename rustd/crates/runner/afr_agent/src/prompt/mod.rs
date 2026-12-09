@@ -312,15 +312,20 @@ fn subagent_block(ctx: &af_wire::subagent_verb::SubagentContext<'_>) -> String {
 }
 
 fn overlays_block(overlays: &[af_wire::subagent_verb::ShareOverlay<'_>]) -> Option<String> {
+    use std::fmt::Write as _;
+
     if overlays.is_empty() {
         return None;
     }
     let mut text = String::from("## Subagent workspace overlays merged");
     for overlay in overlays {
-        text.push_str(&format!(
+        let Ok(()) = write!(
+            text,
             "\n- {} ({}) from branch {}",
             overlay.role, overlay.child_lane_id, overlay.branch
-        ));
+        ) else {
+            continue;
+        };
     }
     Some(text)
 }

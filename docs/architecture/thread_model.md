@@ -22,7 +22,7 @@ Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`,
 
 ## Why it exists
 
-One fleet owns a chat lane (`lane_type = 'chat'`), optional durable-task lanes (`lane_type = 'task'`), and future subagent lanes (`lane_type = 'subagent'`), all sharing one unified scheduler and fencing model.
+One fleet owns a chat lane (`lane_type = 'chat'`), optional durable-task lanes (`lane_type = 'task'`), and cross-turn subagent lanes (`lane_type = 'subagent'`), all sharing one unified scheduler and fencing model.
 Each `exec.lanes` row serializes its lane, holding at most one active attempt at once (`active_attempt_id`) and advertising work readiness through a nullable `ready_at` timestamp.
 Separating the hot queue (`exec.inbox`, pruned on settlement) from the append-only cold transcript (`exec.messages`) keeps scheduling index scans compact while preserving accepted work across process or bus loss.
 
@@ -43,6 +43,14 @@ Each lane carries `status`, `fencing_token`, `active_attempt_id`, `active_conn_i
 The scheduler indexes ready rows through the partial index `idx_lanes_ready_schedule ON exec.lanes (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
 
 Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `lane_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
+
+### exec.subagent_roles and cross-turn subagents
+
+Reusable custom subagent roles live in `exec.subagent_roles` (`20261207140000_exec_subagent_roles.sql`), scoped by `root_lane_id` with unique `(root_lane_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
+
+- **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
+- **Workspace isolation.** `inherit` opens a read-only clone; `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the waking parent via runner-mediated patch merge; `branch` keeps an independent branch and checkpoint lineage.
+- **Transactional wakeup and recursive termination.** Child settlement, child `Ending::Waiting`, or child boot failure atomically inserts a fenced `subagent_msg` into the parent's `exec.inbox` while cancelling matching `thread.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` roll up into the shared `TenantTranche` and owning durable task's `used_model_nanos`.
 
 ### exec.inbox and exec.messages
 

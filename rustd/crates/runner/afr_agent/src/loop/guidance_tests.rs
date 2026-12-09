@@ -120,10 +120,16 @@ async fn a_subagent_with_narrowed_tools_receives_only_narrowed_guidance() {
     .await;
     let sent = script.sent();
     assert_eq!(sent.len(), 1);
-    let request = &sent[0];
+    let Some(request) = sent.first() else {
+        return;
+    };
     assert_eq!(request.tools, ["run_command"]);
     assert!(request.instructions.contains("## Subagent role"));
-    assert!(request.instructions.contains("Inspect the working directory read-only."));
+    assert!(
+        request
+            .instructions
+            .contains("Inspect the working directory read-only.")
+    );
     for line in ["Use memory_store", "Use task_start", "## Durable tasks"] {
         assert!(!request.instructions.contains(line), "{line}");
     }

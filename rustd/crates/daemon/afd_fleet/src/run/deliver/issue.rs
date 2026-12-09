@@ -70,8 +70,7 @@ impl RunService {
             &checked.acquired,
             super::queue_wait::issued_at(now, began),
         );
-        self.render_assignment(runner, checked, policy, issued, emit)
-            .await
+        Box::pin(self.render_assignment(runner, checked, policy, issued, emit)).await
     }
 
     async fn render_assignment<T, F>(

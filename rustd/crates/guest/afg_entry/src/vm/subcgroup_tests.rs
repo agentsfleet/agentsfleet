@@ -85,7 +85,10 @@ impl TestHost {
             loop {
                 let mut raw = String::new();
                 let read = self.link.read_line(&mut raw).await.unwrap();
-                assert!(read > 0, "guest link closed before process {process_id} exited");
+                assert!(
+                    read > 0,
+                    "guest link closed before process {process_id} exited"
+                );
                 let msg: serde_json::Value = serde_json::from_str(&raw).unwrap();
                 if msg.get("method").and_then(serde_json::Value::as_str) == Some(NOTIFY_EXITED)
                     && msg["params"]["process_id"].as_u64() == Some(process_id)
@@ -146,8 +149,14 @@ fn test_sub_cgroup_kill_eliminates_setsid_orphans_and_allows_quiesce() {
                     .build()
                     .unwrap();
                 runtime.block_on(async {
-                    run_orphan_kill_proof(&tenant, &tenant_dir, workspace.path(), &pid_file, &script)
-                        .await;
+                    run_orphan_kill_proof(
+                        &tenant,
+                        &tenant_dir,
+                        workspace.path(),
+                        &pid_file,
+                        &script,
+                    )
+                    .await;
                 });
                 FilesAs::root(user, || Ok::<(), io::Error>(())).unwrap();
             })
@@ -201,7 +210,11 @@ async fn run_orphan_kill_proof(
     .await
     .unwrap();
 
-    let orphan_raw: i32 = fs::read_to_string(pid_file).unwrap().trim().parse().unwrap();
+    let orphan_raw: i32 = fs::read_to_string(pid_file)
+        .unwrap()
+        .trim()
+        .parse()
+        .unwrap();
     let orphan_pid = Pid::from_raw(orphan_raw).unwrap();
     assert!(
         test_kill_process(orphan_pid).is_ok(),

@@ -166,15 +166,16 @@ impl Harness<'_, '_> {
     }
 
     fn lane_identity(&self) -> (&str, &str, &'static str) {
-        if let Some(sub) = self.shared.payload.subagent.as_ref() {
-            (
-                sub.lane_id.as_ref(),
-                sub.role.as_ref(),
-                sub.workspace_mode.as_str(),
-            )
-        } else {
-            (self.shared.fleet_id, "root", "root")
-        }
+        self.shared.payload.subagent.as_ref().map_or(
+            (self.shared.fleet_id, "root", "root"),
+            |sub| {
+                (
+                    sub.lane_id.as_ref(),
+                    sub.role.as_ref(),
+                    sub.workspace_mode.as_str(),
+                )
+            },
+        )
     }
 }
 impl guffbolt::Conversation for Harness<'_, '_> {
@@ -295,10 +296,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     }
 
     /// What the model said and called, as the transcript keeps it: scrubbed,
-    /// so no secret value is ever sent to the model, whoever wrote it. The
-    /// router ran each call with the arguments as the model wrote them. The
-    /// provider's replay goes back unopened: it is the provider's own record
-    /// of its reasoning, signed where the provider signs it.
+    /// so no secret value is ever sent to the model, whoever wrote it.
     fn scrub(&self, text: &mut String, calls: &mut [Call]) {
         let scrub = self.shared.scrub;
         *text = scrub.clean(std::mem::take(text)).into_inner();

@@ -178,6 +178,7 @@ dependencies = [
  "afd_tenant",
  "afd_turns",
  "afd_vault",
+ "afg_agent",
  "afg_entry",
  "afr_agent",
  "afr_engine",

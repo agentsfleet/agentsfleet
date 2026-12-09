@@ -1011,6 +1011,8 @@ On a Unix host each command leads its own process group. A stop, a timeout, or a
 
 `run_command` and `manage_process` keep auto-backgrounded processes open across calls in the run's `Sessions`, pushing reactive `ProcessEvent` notifications on stall or exit. Close them with `Sessions::close_all` when the run ends.
 
+When your `Conversation` overrides `has_active_background_work` and `next_runtime_event` (for example with `SessionsEventSource::new(&sessions)` over `EventWaitSource`), `drive` sleeps at zero tokens whenever the model stops calling tools while non-daemon background processes are active, waking on `ProcessEvent`, `ChildEvent`, or external input. Contiguous read-only tool calls (checked by `is_read_only_parallel(&Call)`, covering `file_read`, `find`, `ls`, `grep`, `web_search`, and `manage_process(list | status)`) run concurrently up to 8 at once while preserving exact `step.calls` transcript order and aborting cleanly on cancellation.
+
 ### Outbound
 
 Every network request goes through `Outbound`, which admits it, rewrites it or refuses it. It also masks the secrets it placed out of the answer. A refusal is the code and sentence the model reads.
@@ -1920,7 +1922,9 @@ async fn main() {
 
 Each sub-agent tool answers with an `Order`, which the loop runs inside the call, in the calling loop's place. Write your own such tools with `ToolOutput::ordering`.
 
-A `Pause` holds new turns back, granted only while no turn runs. `Agents::save` writes every child, with its transcript, into the root's `DriveState` under a pause. `Agents::restored` brings them back.
+A `Pause` holds new turns back, granted only while no turn runs. `Agents::save` writes every child, its transcript, and its unread `Child.inbox` queue into the root's `DriveState` under a pause. `Agents::restored` brings them back verbatim.
+
+When an embedder backs cross-turn async subagents with independent lanes outside the current process, supply a `SubagentBackend` via `ToolsBuilder::with_subagents(&backend)` to offer `define_subagent`, `invoke_subagent`, `send_message`, and `manage_subagents` while keeping `guffbolt` standalone.
 
 When a call asks the person a question, the root waits with `Agents::quiet` until every child's turn has ended. A stop that cuts that wait short ends the loop `Stopped`, and keeps the question.
 

@@ -23,11 +23,11 @@ use tokio_util::sync::CancellationToken;
 
 mod group;
 
+#[cfg(test)]
+use self::group::{EVENT_PROCESS_COMPLETED, EVENT_PROCESS_FAILED, EVENT_SIGNAL_MISSED};
 use self::group::{
     Group, deadline, kill_subcgroup, notification, output_line, report, wait_subcgroup_or_stop,
 };
-#[cfg(test)]
-use self::group::{EVENT_PROCESS_COMPLETED, EVENT_PROCESS_FAILED, EVENT_SIGNAL_MISSED};
 use super::launch::{
     OUTPUT_BACKLOG, Placement, Plan, ProcessPlacement, Spawned, launch, prepare_process,
 };

@@ -139,10 +139,10 @@ mod terminal;
 pub use self::inner::{Entry, InnerEnvironment};
 #[cfg(any(test, feature = "test-util"))]
 pub(crate) use self::tenant::Inherit;
-pub(crate) use self::tenant::{Placement, ProcessPlacement, prepare_process};
-pub use self::tenant::{DirectRootOps, RootOps, Tenant};
 #[cfg(test)]
 pub(crate) use self::tenant::freeze_tests::Leaf;
+pub use self::tenant::{DirectRootOps, RootOps, Tenant};
+pub(crate) use self::tenant::{Placement, ProcessPlacement, prepare_process};
 #[cfg(test)]
 pub(crate) use self::tests::Inside;
 

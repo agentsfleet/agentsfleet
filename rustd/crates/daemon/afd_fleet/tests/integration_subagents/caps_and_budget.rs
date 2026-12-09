@@ -4,7 +4,7 @@
 
 use std::time::Duration;
 
-use af_core::{clock, error_code, etag::sha256_hex, id::Uuid7};
+use af_core::{error_code, etag::sha256_hex, id::Uuid7};
 use af_crypto::entropy::Entropy;
 use af_wire::decision::{DecisionQuestion, NamedQuestion, NoulCriteria};
 use af_wire::durable_task::DurableTaskLimits;
@@ -162,7 +162,7 @@ async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (
         Entropy::new(),
     );
     let tasks = DurableTasks::new(
-        fixtures.runs().clone(),
+        fixtures.runs(),
         turns,
         DurableTaskDependencies::from(&fixtures.plane()),
     );
@@ -205,7 +205,10 @@ async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (
         )
         .await
         .expect("bind durable task");
-    let task_id = bound.items[0]
+    let task_id = bound
+        .items
+        .first()
+        .expect("bound item")
         .durable_task_id
         .clone()
         .expect("durable task id");
@@ -306,7 +309,6 @@ async fn verify_parallel_budget_exhaustion_cancels_tree(fixtures: &Fixtures, tre
         .await
         .expect("task status");
     assert_eq!(status, "exhausted");
-    let _ = clock::after(tree.now, Duration::from_secs(1));
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
