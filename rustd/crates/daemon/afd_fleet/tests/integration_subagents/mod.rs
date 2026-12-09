@@ -1,8 +1,9 @@
 //! Cross-turn asynchronous subagent integration suites: `share` workspace
 //! isolation and overlay handback, parent timer early-cancel racing concurrent
 //! settle, `Ending::Waiting` parent escalation, boot-failure parent wakeup,
-//! depth/fan-out caps, recursive kill racing depth-2 spawn, and durable-task
-//! budget exhaustion `Down::Cancel`.
+//! depth/fan-out caps, recursive kill racing depth-2 spawn, child spend rolling
+//! into the root task without a cancel, and running-time exhaustion
+//! `Down::Cancel` to the parent and its children.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"

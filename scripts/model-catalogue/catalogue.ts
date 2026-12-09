@@ -85,8 +85,7 @@ const modelSchema = z.strictObject({
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: sentinel-sized input prices cannot enter the curated catalogue` });
   // A provider's free window is a dated price: an open-ended zero would keep billing nothing
   // after the provider starts charging, so a zero amount needs `effective_until`.
-  if (model.prices.some((price) => price.effective_until === null && [price.input, price.cached_input, price.output,
-    price.cache_write, price.cache_write_5m, price.cache_write_1h].some((amount) => amount !== null && new Decimal(amount).isZero())))
+  if (model.prices.some((price) => price.effective_until === null && hasZeroRate(price)))
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: a zero price needs an effective_until` });
   const tiers = new Map<number, Price[]>();
   for (const price of model.prices) {
@@ -101,7 +100,35 @@ const modelSchema = z.strictObject({
       context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: overlapping price dates` });
     tiers.set(price.prompt_tokens_above, [...previous, price]);
   }
+  // A free window hands over to the paid rate with no gap, in its own tier, and the tier
+  // ends paid and open-ended: otherwise requests after the window find no price at all.
+  for (const tier of tiers.values()) {
+    if (!tier.some(hasZeroRate)) continue;
+    const ordered = tier.toSorted((left, right) => Date.parse(left.effective_from) - Date.parse(right.effective_from));
+    const handsOver = ordered.every((price, index) => {
+      if (!hasZeroRate(price)) return true;
+      const next = ordered[index + 1];
+      return next !== undefined && price.effective_until !== null
+        && Date.parse(next.effective_from) === Date.parse(price.effective_until) && isPaidRate(next);
+    });
+    const last = ordered[ordered.length - 1];
+    if (!handsOver || last === undefined || last.effective_until !== null || !isPaidRate(last))
+      context.addIssue({ code: CUSTOM_ISSUE,
+        message: `${model.model_name}: a free window needs a paid rate from its effective_until onward in the same tier` });
+  }
 });
+
+function rateAmounts(price: Price): Array<string | null> {
+  return [price.input, price.cached_input, price.output, price.cache_write, price.cache_write_5m, price.cache_write_1h];
+}
+
+function hasZeroRate(price: Price): boolean {
+  return rateAmounts(price).some((amount) => amount !== null && new Decimal(amount).isZero());
+}
+
+function isPaidRate(price: Price): boolean {
+  return !hasZeroRate(price) && new Decimal(price.input).gte(MIN_CURATED_INPUT_PRICE);
+}
 
 const documentSchema = z.strictObject({
   verified_at: INSTANT, pricing_unit: z.literal(PRICING_UNIT),

@@ -1,6 +1,9 @@
 //! Depth/fan-out caps (`UZ-SUBAGENT-001`), recursive CTE `kill` racing a
-//! concurrent depth-2 `spawn`, and child model spend rolling into the root
-//! durable task's usage without cancelling the tree.
+//! concurrent depth-2 `spawn`, child model spend rolling into the root
+//! durable task's usage without cancelling the tree, and running-time
+//! exhaustion emitting `Down::Cancel` to the parent and its active children.
+
+use std::time::Duration;
 
 use af_core::{error_code, etag::sha256_hex, id::Uuid7};
 use af_crypto::entropy::Entropy;
@@ -8,6 +11,7 @@ use af_wire::decision::{DecisionQuestion, NamedQuestion, NoulCriteria};
 use af_wire::durable_task::DurableTaskLimits;
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_billing::Nanos;
+use afd_bus::{Command, Received, Subject};
 use afd_db::test_util::OwnedRows;
 use afd_fleet::durable_task::{
     DurableTaskDependencies, DurableTaskLifecycle as _, DurableTaskRun, DurableTasks,
@@ -291,10 +295,64 @@ async fn verify_child_spend_rolls_up_without_cancelling_tree(
             .all(|status| status != af_core::turn::status::CANCELLED),
         "spend never cancels the tree: {attempts:?}"
     );
+    drop(conn);
+    verify_running_time_exhaustion_cancels_tree(fixtures, tree, &task_id, &child_run_id).await;
+}
+
+/// Once the root task's running time is spent, the next usage report on the
+/// parent's run loses its lease and cancels the whole tree: `Down::Cancel`
+/// reaches the parent and the active child.
+async fn verify_running_time_exhaustion_cancels_tree(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    task_id: &Uuid7,
+    child_run_id: &Uuid7,
+) {
+    sqlx::query(
+        "UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1",
+    )
+    .bind(task_id)
+    .execute(&mut *fixtures.database.acquire().await.expect("conn"))
+    .await
+    .expect("spend the task's running time");
+    let mut sub = fixtures
+        .bus()
+        .subscribe(&Subject::RunnerCommand(tree.runner_id.clone()))
+        .await
+        .expect("subscribe runner commands");
+    fixtures
+        .plane()
+        .record_usage_report(
+            &tree.runner_id,
+            &tree.parent_run_id,
+            tree.parent_fence,
+            &[],
+            tree.now,
+        )
+        .await
+        .expect_err("an exhausted task's run loses its lease");
+
+    let mut cancelled_runs = Vec::new();
+    for _ in 0..2 {
+        let received = tokio::time::timeout(Duration::from_secs(5), sub.recv())
+            .await
+            .expect("Down::Cancel arrives within 5s")
+            .expect("command frame");
+        if let Received::Message(msg) = received
+            && let Ok(Command::Cancel { run_id }) = serde_json::from_str::<Command>(&msg.payload)
+        {
+            cancelled_runs.push(run_id);
+        }
+    }
+    assert!(
+        cancelled_runs.contains(&tree.parent_run_id),
+        "{cancelled_runs:?}"
+    );
+    assert!(cancelled_runs.contains(child_run_id), "{cancelled_runs:?}");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_subagent_caps_recursive_kill_race_and_spend_rollup() {
+async fn integration_subagent_caps_recursive_kill_race_spend_rollup_and_exhaustion_cancel() {
     let fixtures = Fixtures::create().await;
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
     let tree = seed_tree(&fixtures, &mut cleanup).await;

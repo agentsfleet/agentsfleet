@@ -76,7 +76,7 @@ impl crate::run::Runs {
     }
 
     /// Records mid-run model request lines idempotently and answers the highest
-    /// recorded model sequence together with whether any durable task budget
+    /// recorded model sequence together with whether any durable task allowance
     /// still permits execution.
     pub(crate) async fn record_usage_lines(
         &self,

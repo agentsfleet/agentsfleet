@@ -4,7 +4,7 @@ use af_wire::durable_task::DurableTaskLimits;
 use garde::Validate;
 use serde::Deserialize;
 
-/// Initial cumulative allowances, subject to the fleet's smaller available budget.
+/// Initial cumulative allowances, bounded by smaller run limits and the payer's balance.
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub struct DurableTaskDefaults {
