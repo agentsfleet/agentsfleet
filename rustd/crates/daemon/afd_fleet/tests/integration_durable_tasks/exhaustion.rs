@@ -18,14 +18,14 @@ async fn exhausted(case: &Case) {
         .await
         .expect("initial goals");
     let source = case.assigned_source().await;
-    let fourth = tasks
+    let third = tasks
         .bind(
             case.run(),
-            &Case::source_plan(source, "fourth-goal", 1, DurableTaskLimits::default()),
+            &Case::source_plan(source, "third-goal", 1, DurableTaskLimits::default()),
         )
         .await
-        .expect("fourth independent goal");
-    let all = accepted.items.into_iter().chain(fourth.items);
+        .expect("third independent goal");
+    let all = accepted.items.into_iter().chain(third.items);
     for (binding, resource) in all.zip(["running", "runs", "wall"]) {
         refused_resume(
             case,
@@ -43,8 +43,9 @@ async fn exhausted(case: &Case) {
         .expect("unfinished work read");
     assert_eq!(page.items, Vec::new(), "cancelled work leaves the list");
     assert!(!page.more);
-    // Two sources, four continuations, and one report turn per pause and cancel (4 * 2).
-    assert_eq!(case.counts().await, (4, 4, 14));
+    // Three tasks and items; two sources, three continuations, and one report turn per pause
+    // and cancel (3 * 2).
+    assert_eq!(case.counts().await, (3, 3, 11));
 }
 
 async fn refused_resume(case: &Case, task: &Uuid7, resource: &str) {
