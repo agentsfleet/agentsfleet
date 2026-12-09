@@ -46,5 +46,18 @@
       "id": "qwen/qwen3.8-max-0902",
       "context_length": 1000000
     }
+  },
+  {
+    "source_url": "https://blaze.e2enetworks.net/v1/models#qwen/qwen4-35b-a3b",
+    "verified_at": "2026-12-09T13:00:00Z",
+    "response": {
+      "id": "qwen/qwen4-35b-a3b",
+      "context_length": 1048576,
+      "max_model_len": 1048576,
+      "capabilities": {
+        "vision": true,
+        "function_calling": true
+      }
+    }
   }
 ]
