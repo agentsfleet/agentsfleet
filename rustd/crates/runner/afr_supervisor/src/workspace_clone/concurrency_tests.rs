@@ -32,6 +32,7 @@ async fn check_out_in(fixture: &Fixture, scope: &str, workspace: &Path) -> Resul
             base: Some(BASE),
         },
         token: TOKEN,
+        expected_head: None,
     };
     fixture
         .mirrors

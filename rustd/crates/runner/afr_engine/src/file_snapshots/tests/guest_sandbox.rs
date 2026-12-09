@@ -35,6 +35,10 @@ impl Sandbox for Guest {
         self
     }
 
+    fn is_virgin(&self) -> bool {
+        self.virgin.load(std::sync::atomic::Ordering::Acquire)
+    }
+
     fn state(&self) -> SandboxState {
         SandboxState::Running
     }

@@ -53,6 +53,7 @@ impl Run<'_> {
             turn,
             base: None,
             base_paths: Vec::new(),
+            base_walk: None,
             saved: None,
         });
         Ok(())

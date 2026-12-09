@@ -233,6 +233,13 @@ pub trait Sandbox: Send + Sync + fmt::Debug {
     /// The guest agent running inside it.
     fn agent(&self) -> &dyn GuestAgent;
 
+    /// Whether this sandbox has never run tenant code, mutated workspace files,
+    /// or received an import. Defaults to `false` (fail-closed) so sandboxes
+    /// that do not explicitly prove virginity still renew before restoring.
+    fn is_virgin(&self) -> bool {
+        false
+    }
+
     /// Whether it can still serve. A warm slot whose sandbox ended while it
     /// waited is discarded on claim rather than handed to a run, and a run
     /// whose sandbox ended under it ends unavailable. Read through `&self`, so

@@ -136,7 +136,8 @@ impl Capture<'_> {
             ));
         }
         if plan.manifest_root.is_some() && self.mode == CheckpointMode::RetainBase {
-            return Ok((plan, None));
+            let walk_id = Uuid7::parse(&plan.checkpoint_id)?;
+            return Ok((plan, Some(catalog.base_walk(walk_id))));
         }
         let mut session = Session {
             plane: self.plane,
@@ -165,7 +166,12 @@ impl Capture<'_> {
         let saved = session
             .commit_catalog(&catalog, &published, self.task)
             .await?;
-        let lineage = catalog.lineage(Uuid7::parse(&saved.checkpoint_id)?);
+        let head = Uuid7::parse(&saved.checkpoint_id)?;
+        let lineage = if self.mode == CheckpointMode::RetainBase {
+            catalog.base_walk(head)
+        } else {
+            catalog.lineage(head)
+        };
         Ok((saved, Some(lineage)))
     }
 

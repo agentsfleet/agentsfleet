@@ -153,8 +153,10 @@ impl FileSnapshots {
     ) -> Result<()> {
         let tree = restore::prepare(sandbox, snapshot, source).await?;
         let agent = sandbox.agent();
-        agent.renew().await?;
-        // The renewed workspace holds nothing the last take's quiesce saw.
+        if !sandbox.is_virgin() {
+            agent.renew().await?;
+        }
+        // The restored workspace holds nothing the last take's quiesce saw.
         *self.last() = None;
         restore::stream_into(sandbox, agent, &tree, source).await
     }

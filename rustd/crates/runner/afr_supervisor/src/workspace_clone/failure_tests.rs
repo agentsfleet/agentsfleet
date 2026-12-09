@@ -259,6 +259,7 @@ async fn an_interrupted_clone_leaves_nothing_a_retry_trips_on() {
         &url,
         &fixture.mirror(),
         "X-Unused: 1",
+        None,
         &AtomicBool::new(true),
     );
     let retried = fixture
@@ -286,6 +287,7 @@ async fn an_origin_that_is_not_a_url_fails_the_fetch_and_makes_no_mirror() {
             base: Some(BASE),
         },
         token: TOKEN,
+        expected_head: None,
     };
 
     let refused = mirrors

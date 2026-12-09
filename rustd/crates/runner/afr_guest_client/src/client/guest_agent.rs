@@ -67,6 +67,7 @@ impl GuestAgent for Client {
     }
 
     async fn spawn(&self, spawn: &Spawn) -> Result<Process> {
+        self.mark_used();
         let params = SpawnParams {
             argv: Cow::Borrowed(spawn.argv()),
             cwd: spawn.working_directory().map(Cow::Borrowed),
@@ -142,6 +143,7 @@ impl GuestAgent for Client {
     }
 
     async fn write_file(&self, path: &str, data: Bytes) -> Result<()> {
+        self.mark_used();
         self.order(
             METHOD_WRITE_FILE,
             &WriteFileParams {
@@ -153,6 +155,7 @@ impl GuestAgent for Client {
     }
 
     async fn delete_file(&self, path: &str) -> Result<()> {
+        self.mark_used();
         self.order(
             METHOD_DELETE_FILE,
             &PathParams {
@@ -181,10 +184,12 @@ impl GuestAgent for Client {
         at: &str,
         tree: &mut (dyn AsyncRead + Send + Unpin),
     ) -> Result<Imported> {
+        self.mark_used();
         self.import_tree(at, tree).await
     }
 
     async fn import_stream_open(&self, at: &str, clean_target: bool) -> Result<u64> {
+        self.mark_used();
         Self::import_stream_open(self, at, clean_target).await
     }
 

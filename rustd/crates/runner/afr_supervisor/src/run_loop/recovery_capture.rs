@@ -14,6 +14,7 @@ use afr_engine::{Quiesced, Sandbox};
 use futures_util::FutureExt as _;
 
 use super::{
+    durable_task_workspace::{is_missing_reused_base_chunk, skip_durable_task},
     quiesce::{QuiesceSource, Quiescing, quiesce_sandbox, release},
     recovery::{State, api_toolbox},
     recovery_boundary::{BoundaryOwner, Workspace},
@@ -94,7 +95,7 @@ impl<'a> BoundaryOwner<'a, '_> {
         let Some(taken) = Taken::in_sandbox(sandbox.environment()) else {
             return Ok(skipped(RecoverySkip::Unavailable));
         };
-        let parent = self.parent(&snapshot.state)?;
+        let parent = self.parent(&snapshot.state, recovery.get())?;
         let spools = self.run.lessee.staging.root();
         let quiesce = afr_engine::quiesce_workspace(sandbox, spools, parent.as_ref());
         let quiesce_started = std::time::Instant::now();
@@ -116,20 +117,21 @@ impl<'a> BoundaryOwner<'a, '_> {
         })))
     }
 
-    /// The generation the owner's last save committed, when this run holds
-    /// the tree it resolves to: what the quiesce reads only the changes since.
-    /// None reads the whole workspace.
-    fn parent(&self, state: &RecoveryState) -> Result<Option<Uuid7>> {
+    /// The generation or retained base walk the owner holds: what the quiesce
+    /// reads only the changes since. None reads the whole workspace.
+    fn parent(&self, state: &RecoveryState, recovery: Option<&State>) -> Result<Option<Uuid7>> {
         match state {
             RecoveryState::DurableTask(task) => {
-                let Some(committed) = task.task.checkpoint_id.as_deref() else {
-                    return Ok(None);
-                };
-                let committed = Uuid7::parse(committed)?;
-                Ok(self
-                    .lineage
-                    .as_ref()
-                    .filter(|lineage| *lineage.head() == committed)
+                if let Some(committed) = task.task.checkpoint_id.as_deref() {
+                    let committed = Uuid7::parse(committed)?;
+                    return Ok(self
+                        .lineage
+                        .as_ref()
+                        .filter(|lineage| *lineage.head() == committed)
+                        .map(|lineage| lineage.head().clone()));
+                }
+                Ok(recovery
+                    .and_then(|state| state.base_walk_for(&task.task))
                     .map(|lineage| lineage.head().clone()))
             }
             RecoveryState::Turn(_) => Ok(self.turn.parent().cloned()),
@@ -175,11 +177,39 @@ impl<'a> BoundaryOwner<'a, '_> {
                 .publish_state(state, None, &taken, (recovery, optional))
                 .await;
         };
+        let retry_task = match &state {
+            RecoveryState::DurableTask(task) => Some(task.clone()),
+            RecoveryState::Turn(_) => None,
+        };
         let source = QuiesceSource(&*quiesce);
         let saved = self
             .publish_state(state, Some(&source), &taken, (recovery, optional))
             .await;
         release(quiesce, committed(&saved).as_ref()).await;
+        if let Err(ref failure) = saved
+            && is_missing_reused_base_chunk(failure)
+            && let Some(task) = retry_task
+            && let Workspace::Building { cell, .. } = self.workspace
+            && let Some(sandbox) = cell.get()
+            && recovery.and_then(|s| s.base_walk_for(&task.task)).is_some()
+        {
+            let scope = Uuid7::parse(&self.run.payload.event.workspace_id)?;
+            let digest = af_core::etag::sha256_hex(&task.history);
+            let captured = self
+                .run
+                .capture_task_quiesce(
+                    sandbox.as_ref(),
+                    recovery,
+                    &scope,
+                    &taken,
+                    &task.task,
+                    task.history,
+                    None,
+                    &self.stop,
+                )
+                .await;
+            return self.durable_task_outcome(captured, digest);
+        }
         saved
     }
 
@@ -250,6 +280,12 @@ impl<'a> BoundaryOwner<'a, '_> {
     ) -> Result<RecoverySave> {
         let scope = Uuid7::parse(&self.run.payload.event.workspace_id)?;
         let digest = af_core::etag::sha256_hex(&task.history);
+        let active_lineage = self
+            .lineage
+            .as_ref()
+            .filter(|lineage| task.task.checkpoint_id.as_deref() == Some(lineage.head().as_str()))
+            .or_else(|| state?.base_walk_for(&task.task));
+        let base_paths = state.map_or_else(Vec::new, |state| state.base_paths.clone());
         let captured = Capture {
             plane: &self.run.lessee.plane,
             transfers: &self.run.lessee.recovery.transfers,
@@ -261,15 +297,22 @@ impl<'a> BoundaryOwner<'a, '_> {
             mode: CheckpointMode::Incremental,
             base: state.and_then(|state| state.base.as_ref()),
             stop: &self.stop,
-            lineage: self.lineage.as_ref(),
+            lineage: active_lineage,
             slot: None,
         }
-        .run_over(
-            source,
-            task.history,
-            state.map_or_else(Vec::new, |state| state.base_paths.clone()),
-        )
+        .run_over(source, task.history, base_paths)
         .await;
+        self.durable_task_outcome(captured, digest)
+    }
+
+    fn durable_task_outcome(
+        &mut self,
+        captured: Result<(
+            af_wire::durable_task::CheckpointPlan,
+            Option<crate::recovery::Lineage>,
+        )>,
+        digest: String,
+    ) -> Result<RecoverySave> {
         match captured {
             Ok((plan, lineage)) => {
                 self.lineage = lineage;
@@ -287,35 +330,6 @@ impl<'a> BoundaryOwner<'a, '_> {
             Err(failure) => skip_durable_task(failure),
         }
     }
-}
-
-/// A task save that failed: a limit or an outage skips this boundary, and the
-/// next one saves again; the run's final checkpoint still decides whether the
-/// task blocks. Anything else stops the run.
-fn skip_durable_task(failure: crate::Error) -> Result<RecoverySave> {
-    if matches!(
-        failure.code(),
-        error_code::DURABLE_TASK_LIMIT_EXHAUSTED | error_code::RUN_CHECKPOINT_LIMIT
-    ) {
-        return Ok(RecoverySave::Skipped(RecoverySkip::Limit));
-    }
-    if failure.is_retryable()
-        || matches!(
-            failure.code(),
-            error_code::DURABLE_TASK_STORAGE_UNAVAILABLE | error_code::RUN_CHECKPOINT_UNAVAILABLE
-        )
-    {
-        // The record is the skip; the outage that caused it is its cause.
-        let error_code = error_code::RUN_CHECKPOINT_UNAVAILABLE;
-        let cause_error_code = failure.code();
-        tracing::warn!(
-            event = "task_checkpoint_skipped",
-            %error_code,
-            %cause_error_code
-        );
-        return Ok(RecoverySave::Skipped(RecoverySkip::Unavailable));
-    }
-    Err(failure)
 }
 
 /// The generation a save committed, which its quiesce is released as; none for

@@ -12,7 +12,7 @@ use std::collections::HashMap;
 use std::io::{Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::mpsc;
@@ -43,6 +43,9 @@ pub(super) struct FakeGuest {
     /// Active streaming imports backed by [`StreamUnpacker`].
     pub(super) import_streams: Mutex<HashMap<u64, StreamUnpacker>>,
     pub(super) next_import_stream: AtomicU64,
+    pub(super) exports: Arc<AtomicUsize>,
+    pub(super) import_streams_opened: Arc<AtomicUsize>,
+    pub(super) walked: super::Walked,
 }
 
 #[async_trait::async_trait]
@@ -136,6 +139,7 @@ impl GuestAgent for FakeGuest {
     }
 
     async fn import_stream_open(&self, at: &str, clean_target: bool) -> af_guest_wire::Result<u64> {
+        self.import_streams_opened.fetch_add(1, Ordering::SeqCst);
         let dir = Dir::open_ambient_dir(self.served()?, ambient_authority())?;
         let unpacker = StreamUnpacker::open(dir, PathBuf::from(at), clean_target, Arc::default())?;
         let id = self.next_import_stream.fetch_add(1, Ordering::SeqCst);
@@ -236,6 +240,7 @@ impl GuestAgent for FakeGuest {
         paths: &[&str],
         into: &mut (dyn AsyncWrite + Send + Unpin),
     ) -> af_guest_wire::Result<()> {
+        self.exports.fetch_add(1, Ordering::SeqCst);
         let dir = Dir::open_ambient_dir(self.served()?, ambient_authority())?;
         let spool = tempfile::tempfile()?;
         let inside: Vec<_> = paths.iter().map(Path::new).collect();
@@ -259,6 +264,10 @@ impl GuestAgent for FakeGuest {
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .walk(&dir, parent, Sizes::DEFAULT.max_frame_bytes)?;
+        self.walked
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push((parent.map(str::to_owned), walked.roots.clone()));
         let spool = tempfile::tempfile()?;
         let roots: Vec<_> = walked.roots.iter().map(PathBuf::as_path).collect();
         af_guest_wire::tree::pack(&dir, &roots, SecondNames::Whole, &spool)?;

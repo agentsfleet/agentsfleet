@@ -165,6 +165,12 @@ async fn repository_recovery_without_a_sandbox_has_no_native_read() -> Result<()
 #[path = "ownership/repository.rs"]
 mod repository_tests;
 
+#[path = "ownership/virgin_probe.rs"]
+mod virgin_probe;
+
+#[path = "ownership/cold_startup.rs"]
+mod cold_startup_tests;
+
 #[path = "ownership/requirements.rs"]
 mod requirement_tests;
 

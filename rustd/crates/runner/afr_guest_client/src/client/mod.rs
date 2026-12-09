@@ -21,6 +21,7 @@
 //! so the supervisor is never left waiting on a sandbox that will not speak.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use serde::Serialize;
@@ -64,6 +65,9 @@ pub struct Client {
     /// What both ends of the link hold to: the guest agent was started with the
     /// same.
     sizes: Sizes,
+    /// True until this client has spawned tenant code, written/deleted a file,
+    /// imported a tree, or resumed a parked disk.
+    virgin: AtomicBool,
 }
 
 impl Client {
@@ -90,7 +94,20 @@ impl Client {
             ids,
             deadline,
             sizes,
+            virgin: AtomicBool::new(true),
         }
+    }
+
+    /// Whether no tenant process, file mutation, or import has used this client yet.
+    #[must_use]
+    pub fn is_virgin(&self) -> bool {
+        self.virgin.load(Ordering::Acquire)
+    }
+
+    /// Records that the guest environment or workspace has been used (for
+    /// example on resume of a parked disk or any tenant action).
+    pub fn mark_used(&self) {
+        self.virgin.store(false, Ordering::Release);
     }
 
     /// The link a call goes over: the current one, or, when it was found

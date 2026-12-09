@@ -29,12 +29,21 @@ pub(crate) struct Lineage {
     view: View,
     /// The pages every delta since the chain's full manifest wrote.
     delta_pages: usize,
+    /// True when this lineage holds a retained repository base walk rather
+    /// than a committed task checkpoint: rebase walks only edits since the
+    /// base while still emitting a full manifest with `parent = None`.
+    base_walk_only: bool,
 }
 
 impl Lineage {
-    /// The generation the tree is.
+    /// The generation or base walk identifier the tree belongs to.
     pub(crate) const fn head(&self) -> &Uuid7 {
         &self.head
+    }
+
+    /// Whether this lineage represents a retained base walk (`parent = None`).
+    pub(crate) const fn is_base_walk(&self) -> bool {
+        self.base_walk_only
     }
 }
 
@@ -136,7 +145,7 @@ impl Catalog {
         self.add_history(history);
         let delta_pages = self.pages(None, ceiling)?.len();
         let chain_pages = lineage.delta_pages + delta_pages;
-        let mut chosen = if chain_pages > full_pages {
+        let mut chosen = if lineage.base_walk_only || chain_pages > full_pages {
             full
         } else {
             self.parent = Some(lineage.head.clone());
@@ -154,6 +163,18 @@ impl Catalog {
             head,
             view: self.view.clone(),
             delta_pages: self.chain_pages,
+            base_walk_only: false,
+        }
+    }
+
+    /// The base walk tree retained after `RetainBase`, so the first task save
+    /// hashes only modified paths while keeping `parent = None`.
+    pub(super) fn base_walk(&self, head: Uuid7) -> Lineage {
+        Lineage {
+            head,
+            view: self.view.clone(),
+            delta_pages: 0,
+            base_walk_only: true,
         }
     }
 }

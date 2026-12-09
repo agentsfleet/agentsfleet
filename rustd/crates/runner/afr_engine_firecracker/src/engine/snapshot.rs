@@ -17,7 +17,7 @@
 
 use af_chunk_store::ChunkSource;
 use af_core::id::Uuid7;
-use afr_engine::{Quiesced, Result, SnapshotRef, Snapshots, until_in_force};
+use afr_engine::{Quiesced, Result, Sandbox as _, SnapshotRef, Snapshots, until_in_force};
 
 use super::{Reach, Vm, resolve};
 
@@ -42,19 +42,28 @@ impl Snapshots for Vm {
     /// Restores the workspace from the store the build was handed, as
     /// [`Snapshots::restore_from`] does.
     async fn restore(&self, snapshot: &SnapshotRef) -> Result<()> {
+        let was_virgin = self.is_virgin();
         self.kept.snapshots.restore(self, snapshot).await?;
-        self.in_force_again().await
+        if !was_virgin {
+            self.in_force_again().await?;
+        }
+        Ok(())
     }
 
-    /// Restores the workspace inside the running VM, then gives the renewed
-    /// environment the run's hosts file again and reads the run's plan back
-    /// in force before the guest agent serves anything.
+    /// Restores the workspace inside the running VM; when the VM was already
+    /// used (and therefore renewed), gives the renewed environment the run's
+    /// hosts file again and reads the run's plan back in force before the guest
+    /// agent serves anything.
     async fn restore_from(&self, snapshot: &SnapshotRef, source: &dyn ChunkSource) -> Result<()> {
+        let was_virgin = self.is_virgin();
         self.kept
             .snapshots
             .restore_from(self, snapshot, source)
             .await?;
-        self.in_force_again().await
+        if !was_virgin {
+            self.in_force_again().await?;
+        }
+        Ok(())
     }
 
     async fn forget(&self, snapshot: &SnapshotRef) -> Result<()> {

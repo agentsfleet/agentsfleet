@@ -274,6 +274,11 @@ fn registration_reply(call: &Call, archive: &mut Archive, fault: &str) -> Option
         plan.toolbox_digest = "c".repeat(64);
         return Some(json(&plan));
     }
+    if call.verb == Verb::DurableTaskCheckpointPlan && fault == "busy" {
+        let mut plan = archive.plan.clone();
+        plan.pin.operation_deadline = clock::after(clock::now(), Duration::from_millis(200));
+        return Some(json(&plan));
+    }
     if call.verb == Verb::DurableTaskCheckpointObjectsRegister {
         let Answer::Reply(bytes) = archive.respond(call) else {
             return Some(Answer::Fail(crate::error::config(

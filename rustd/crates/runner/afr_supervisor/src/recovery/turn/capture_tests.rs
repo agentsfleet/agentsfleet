@@ -403,11 +403,11 @@ async fn a_capture_the_owner_cannot_honour_is_abandoned_without_a_head() -> Chec
     for fault in [Fault::BusyChunk, Fault::ShortPlan] {
         let Encrypted { objects, .. } = captured()?;
         let root = workspace()?;
-        let remote = Arc::new(Mutex::new(Remote::new(
-            objects,
-            "https://objects.invalid",
-            Some(fault),
-        )?));
+        let mut owner = Remote::new(objects, "https://objects.invalid", Some(fault))?;
+        if matches!(fault, Fault::BusyChunk) {
+            owner.custody.1 = Duration::from_millis(200);
+        }
+        let remote = Arc::new(Mutex::new(owner));
         let (plane, _calls) = capture_plane(Arc::clone(&remote));
         let run = Uuid7::parse(ID)?;
         let transfers = Transfers::new()?;

@@ -62,7 +62,7 @@ The record is a hint a restore never trusts. A guest agent without it (a new con
 
 A durable task's saves take the same quiesce. Its retained base and its final checkpoint quiesce the workspace as a boundary's save does.
 
-The final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint. Otherwise it walks the whole workspace ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout is still exported once, to prove it matches its head before the base is saved.
+The final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint. Otherwise it builds on the retained base walk catalog (when the task has no prior checkpoint yet, keeping `parent = None`) or walks the whole workspace ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout uses single-branch shallow fetch (`depth = 1`) into the host mirror, verifies `HEAD` OID on host before streaming over `fs/import_stream`, and skips `env/renew` and egress re-enforcement only on virgin microVMs.
 
 A save over its parent writes a delta: the changed entries and a `Remove` for each path gone, with `parent_checkpoint_id` naming the parent. A restore applies the chain's full manifest, then each delta in order ([chain](../../rustd/crates/protocol/af_chunk_store/src/chain.rs)).
 

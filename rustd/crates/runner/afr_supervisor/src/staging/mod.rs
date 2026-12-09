@@ -20,19 +20,20 @@
 //! unpacked over.
 
 use std::fs::{self, File};
-use std::io::{self, Seek as _, SeekFrom};
+use std::io;
 use std::os::unix::fs::PermissionsExt as _;
 use std::path::{Path, PathBuf};
 
 use af_core::id::Uuid7;
 use af_guest_wire::Imported;
-use af_guest_wire::tree::SecondNames;
 use afr_engine::Bounded;
 use afr_guest_client::GuestAgent;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
 
 use crate::error::{self, Result};
+
+mod stream;
 
 /// Only the runner reads or writes a stage: a tenant's files pass through it.
 const STAGE_MODE: u32 = 0o700;
@@ -119,25 +120,20 @@ impl Staged {
         self.dir.path()
     }
 
-    /// Packs what the stage holds under `at` and imports it at `at` in the
-    /// workspace `agent` serves; `.` is the whole stage and workspace.
+    /// Streams what the stage holds under `at` directly into the workspace
+    /// `agent` serves via `fs/import_stream` with zero host or guest archive
+    /// spool; `.` is the whole stage and workspace.
     ///
     /// # Errors
-    /// The stage would not pack, or the guest agent refused the stream.
+    /// The stage could not be read, or the guest agent refused the stream.
     pub async fn import(&self, agent: &dyn GuestAgent, at: &str) -> Result<Imported> {
-        let (source, spool) = (self.path().join(at), self.spool()?);
-        let packed = tokio::task::spawn_blocking(move || {
-            let dir = Dir::open_ambient_dir(&source, ambient_authority())?;
-            af_guest_wire::tree::pack(&dir, &[Path::new(WHOLE)], SecondNames::Linked, &spool)?;
-            let mut rewind = &spool;
-            rewind.seek(SeekFrom::Start(0))?;
-            Ok::<_, af_guest_wire::Error>(spool)
+        let source = self.path().join(at);
+        let dir = tokio::task::spawn_blocking(move || {
+            Dir::open_ambient_dir(&source, ambient_authority())
         })
         .await?
         .map_err(|source| error::boundary(DETAIL_IMPORT, source))?;
-        let mut stream = tokio::fs::File::from_std(packed);
-        agent
-            .import(at, &mut stream)
+        stream::import_dir(dir, agent, at)
             .await
             .map_err(|source| error::boundary(DETAIL_IMPORT, source))
     }

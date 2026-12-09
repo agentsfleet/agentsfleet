@@ -65,6 +65,7 @@ pub(super) const fn owner() -> State {
         turn: None,
         base: None,
         base_paths: Vec::new(),
+        base_walk: None,
         saved: None,
     }
 }

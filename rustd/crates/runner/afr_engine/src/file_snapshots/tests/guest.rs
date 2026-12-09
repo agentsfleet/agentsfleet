@@ -4,6 +4,7 @@
 
 use std::collections::BTreeMap;
 use std::io::Read as _;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use af_core::id::Uuid7;
@@ -89,6 +90,8 @@ pub(in crate::file_snapshots) struct Guest {
     pub(super) granted: Granted,
     /// Its snapshots, as a sandbox whose engine offers them serves them.
     pub(super) files: Option<FileSnapshots>,
+    /// Whether this sandbox is still virgin (no tenant spawn, file write, or import).
+    pub(super) virgin: AtomicBool,
 }
 
 impl Default for Guest {
@@ -110,6 +113,16 @@ impl Guest {
             id: fresh_sandbox_id(),
             granted: Granted::unenforced(limits),
             files: None,
+            virgin: AtomicBool::new(false),
+        }
+    }
+
+    /// A fresh virgin sandbox that flips to non-virgin on its first import or spawn.
+    pub(super) fn virgin(files: FileSnapshots) -> Self {
+        Self {
+            files: Some(files),
+            virgin: AtomicBool::new(true),
+            ..Self::default()
         }
     }
 
@@ -168,6 +181,7 @@ fn packed(
 #[async_trait::async_trait]
 impl GuestAgent for Guest {
     async fn spawn(&self, _spawn: &Spawn) -> af_guest_wire::Result<Process> {
+        self.virgin.store(false, Ordering::Release);
         Err(refused())
     }
 
@@ -293,6 +307,7 @@ impl GuestAgent for Guest {
         _at: &str,
         tree: &mut (dyn AsyncRead + Send + Unpin),
     ) -> af_guest_wire::Result<Imported> {
+        self.virgin.store(false, Ordering::Release);
         let mut stream = Vec::new();
         tree.read_to_end(&mut stream).await?;
         let mut archive = Archive::new(stream.as_slice());
@@ -328,6 +343,7 @@ impl GuestAgent for Guest {
         _at: &str,
         clean_target: bool,
     ) -> af_guest_wire::Result<u64> {
+        self.virgin.store(false, Ordering::Release);
         let held = &mut *self.held();
         let id = held.next_stream;
         held.next_stream += 1;
