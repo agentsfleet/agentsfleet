@@ -66,7 +66,7 @@ pub struct SubagentSpec {
 }
 
 /// Active runner attempt that must receive `Down::Cancel` after a kill or
-/// budget-exhaustion commit.
+/// exhaustion commit.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CancelTarget {
     /// Runner host currently executing the attempt.

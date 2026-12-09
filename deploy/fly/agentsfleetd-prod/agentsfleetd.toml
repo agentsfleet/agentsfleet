@@ -115,7 +115,6 @@ max_question_text_bytes = 512
 max_authored_question_bytes = 1_024
 
 [fleet.durable_tasks.defaults]
-model_budget_nanodollars = 5_000_000_000
 wall_seconds = 604_800
 running_seconds = 7_200
 max_runs = 12

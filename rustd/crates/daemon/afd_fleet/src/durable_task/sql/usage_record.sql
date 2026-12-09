@@ -14,7 +14,7 @@ WITH locked AS MATERIALIZED (
              )
            END AS run_expires_at,
            t.id AS task_id, t.fleet_id, t.workspace_id, t.title, t.reply_provider, t.reply_address,
-           t.used_model_nanos, t.max_model_nanos,
+           t.used_model_nanos,
            t.used_running_nanos, t.max_running_nanos, t.terminal_at, t.expires_at
     FROM exec.attempts l
     JOIN fleet.durable_tasks t
@@ -39,8 +39,7 @@ WITH locked AS MATERIALIZED (
            k.used_model_nanos + $2 AS model_nanos,
            k.used_running_nanos + m.running_nanos AS running_nanos,
            k.terminal_at IS NULL AND (
-               k.used_model_nanos + $2 >= k.max_model_nanos
-               OR k.used_running_nanos + m.running_nanos >= k.max_running_nanos
+               k.used_running_nanos + m.running_nanos >= k.max_running_nanos
                OR k.expires_at <= m.checked_at
            ) AS stop
     FROM locked k

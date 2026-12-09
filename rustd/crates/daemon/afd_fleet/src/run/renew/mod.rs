@@ -188,13 +188,9 @@ impl RunService {
             .record_usage_lines(runner_id, attempt_id, &pricing, lines, now)
             .await?;
         if run.lane_type == af_core::lane::lane_type::SUBAGENT && spent_nanos.as_i64() > 0 {
-            let exhausted_targets = self
-                .runs
+            self.runs
                 .rollup_subagent_midrun_usage(&run.lane_id, spent_nanos)
                 .await?;
-            if !exhausted_targets.is_empty() {
-                return Err(run_cancelled());
-            }
         }
         if !task_allowed {
             self.runs.cancel_lane_tree_for_budget(&run.lane_id).await;

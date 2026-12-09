@@ -1,5 +1,5 @@
 -- Cancels the root lane `$1` AND every descendant subagent lane beneath it
--- when cumulative durable-task `max_model_nanos` or tenant wallet exhausts,
+-- when the durable task's running time or the tenant wallet exhausts,
 -- returning every active `(runner_id, run_id)` that must receive `Down::Cancel`.
 --
 -- $1 root_lane_id · $2 lane_cancelled · $3 attempt_active · $4 attempt_cancelled

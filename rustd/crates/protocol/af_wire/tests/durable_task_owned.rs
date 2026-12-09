@@ -13,7 +13,7 @@ fn context() -> Value {
         "state":"running", "covered_input_sequence":3, "input_sequence":5,
         "effect_cursor":9, "confirmed_effect_watermark":8, "checkpoint_id":"checkpoint",
         "checkpoint_generation":6, "expires_at":"2026-11-01T00:00:00Z",
-        "limits":{"model_nanos":"1000","wall_seconds":40,"running_seconds":30,
+        "limits":{"wall_seconds":40,"running_seconds":30,
             "runs":10,"publications":4,"decision_calls":20},
         "usage":{"model_nanos":"100","running_nanos":300,
             "runs":2,"publications":1,"decision_calls":3}

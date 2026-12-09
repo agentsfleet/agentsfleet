@@ -189,11 +189,11 @@ async fn verify_metering_exhausted(case: &Case) {
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query("UPDATE fleet.durable_tasks SET max_model_nanos = 1 WHERE id = $1")
+    sqlx::query("UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1")
         .bind(&task_id)
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
         .await
-        .expect("set low model budget");
+        .expect("spend the running time");
     let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
     let lines = [RequestUsage {
         seq: 1,

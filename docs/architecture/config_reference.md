@@ -256,7 +256,6 @@ Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply 
 | `max_completion_questions` | no limit | Objectives carry too many completion questions |
 | `max_question_text_bytes` | no limit | Completion questions are too long |
 | `max_authored_question_bytes` | no limit | A question and its criteria together are too long |
-| `defaults.model_budget_nanodollars` | 5,000,000,000 | New objectives need a larger or smaller model allowance |
 | `defaults.wall_seconds` | 604,800 | New objectives should live longer or shorter |
 | `defaults.running_seconds` | 7,200 | New objectives need more or less active time |
 | `defaults.max_runs` | 12 | New objectives need more or fewer runs |

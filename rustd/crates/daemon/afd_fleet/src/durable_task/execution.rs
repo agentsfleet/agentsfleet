@@ -73,9 +73,8 @@ pub(super) async fn attached(
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }
-    if snapshot.context.usage.model_nanos >= snapshot.context.limits.model_nanos
-        || snapshot.context.usage.running_nanos
-            >= u64::from(snapshot.context.limits.running_seconds) * 1_000_000_000
+    if snapshot.context.usage.running_nanos
+        >= u64::from(snapshot.context.limits.running_seconds) * 1_000_000_000
     {
         return Err(DurableTaskRefusal::LimitExhausted.into());
     }

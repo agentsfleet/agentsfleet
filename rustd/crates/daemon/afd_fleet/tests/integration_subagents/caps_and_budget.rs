@@ -1,8 +1,6 @@
 //! Depth/fan-out caps (`UZ-SUBAGENT-001`), recursive CTE `kill` racing a
-//! concurrent depth-2 `spawn`, and parallel durable-task `max_model_nanos`
-//! exhaustion emitting `Down::Cancel` to parent and all active children.
-
-use std::time::Duration;
+//! concurrent depth-2 `spawn`, and child model spend rolling into the root
+//! durable task's usage without cancelling the tree.
 
 use af_core::{error_code, etag::sha256_hex, id::Uuid7};
 use af_crypto::entropy::Entropy;
@@ -10,7 +8,6 @@ use af_wire::decision::{DecisionQuestion, NamedQuestion, NoulCriteria};
 use af_wire::durable_task::DurableTaskLimits;
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_billing::Nanos;
-use afd_bus::{Command, Received, Subject};
 use afd_db::test_util::OwnedRows;
 use afd_fleet::durable_task::{
     DurableTaskDependencies, DurableTaskLifecycle as _, DurableTaskRun, DurableTasks,
@@ -18,7 +15,7 @@ use afd_fleet::durable_task::{
 };
 use afd_fleet::run::Standing;
 use afd_fleet::run::write_fence::WriteFence;
-use afd_fleet::subagent::{InvokeSubagent, MAX_OPEN_SUBAGENTS, RollupOutcome};
+use afd_fleet::subagent::{InvokeSubagent, MAX_OPEN_SUBAGENTS};
 use afd_turns::Turns;
 use serde_json::json;
 
@@ -155,7 +152,7 @@ async fn verify_open_cap_and_kill_race(
         .expect("kill all");
 }
 
-async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Standing) {
+async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Standing) {
     let turns = Turns::new(
         fixtures.database.clone(),
         fixtures.bus().clone(),
@@ -166,10 +163,7 @@ async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (
         turns,
         DurableTaskDependencies::from(&fixtures.plane()),
     );
-    let limits = DurableTaskLimits {
-        model_nanos: 1000,
-        ..DurableTaskLimits::default()
-    };
+    let limits = DurableTaskLimits::default();
     let questions = vec![NamedQuestion {
         name: "done".to_owned(),
         question: DecisionQuestion::Noul {
@@ -180,9 +174,9 @@ async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (
             },
         },
     }];
-    let goal = "Finish within 1000 nanos";
+    let goal = "Finish the work";
     let item = PreparedDurableTask::from_parts(
-        "Budgeted Task".to_owned(),
+        "Spending Task".to_owned(),
         goal.to_owned(),
         questions,
         sha256_hex(goal.as_bytes()),
@@ -247,15 +241,21 @@ async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (
     (task_id, standing)
 }
 
-async fn verify_parallel_budget_exhaustion_cancels_tree(fixtures: &Fixtures, tree: &SeededTree) {
-    let (task_id, task_standing) = bind_budgeted_durable_task(fixtures, tree).await;
+/// A thousand dollars of child model spend: a task carries no model limit, so no figure stops it.
+const HEAVY_SPEND_NANOS: i64 = 1_000_000_000_000;
+
+async fn verify_child_spend_rolls_up_without_cancelling_tree(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+) {
+    let (task_id, task_standing) = bind_durable_task(fixtures, tree).await;
     let task_guard = tree.parent_guard();
     let child = invoke_child(
         fixtures,
         &task_standing,
         &task_guard,
         "research",
-        "Budget Child",
+        "Spend Child",
         WorkspaceMode::Inherit,
         tree.now,
     )
@@ -263,63 +263,45 @@ async fn verify_parallel_budget_exhaustion_cancels_tree(fixtures: &Fixtures, tre
     let (child_run_id, _child_fence, _child_standing) =
         open_child_run(fixtures, tree, &child.conversation_id).await;
 
-    let mut sub = fixtures
-        .bus()
-        .subscribe(&Subject::RunnerCommand(tree.runner_id.clone()))
-        .await
-        .expect("subscribe runner commands");
     let mut conn = fixtures.database.acquire().await.expect("conn");
-    let targets = fixtures
-        .runs()
-        .rollup_durable_task_nanos(&mut conn, &task_id, &task_id, Nanos::from_i64(1500))
-        .await
-        .expect("rollup budget exhaustion");
-    drop(conn);
-    assert!(
-        targets.len() >= 2,
-        "must cancel parent and child: {targets:?}"
-    );
     fixtures
         .runs()
-        .publish_rollup_outcome(&RollupOutcome {
-            wake_parent: None,
-            cancel_targets: targets,
-            cancelled_parent_timers: 0,
-            settle_tail: None,
-        })
-        .await;
-
-    let mut cancelled_runs = Vec::new();
-    for _ in 0..2 {
-        let received = tokio::time::timeout(Duration::from_secs(5), sub.recv())
-            .await
-            .expect("Down::Cancel arrives within 5s")
-            .expect("command frame");
-        if let Received::Message(msg) = received
-            && let Ok(Command::Cancel { run_id }) = serde_json::from_str::<Command>(&msg.payload)
-        {
-            cancelled_runs.push(run_id);
-        }
-    }
-    assert!(cancelled_runs.contains(&tree.parent_run_id));
-    assert!(cancelled_runs.contains(&child_run_id));
-    let status: String = sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
-        .bind(&task_id)
-        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .rollup_durable_task_nanos(&mut conn, &task_id, Nanos::from_i64(HEAVY_SPEND_NANOS))
         .await
-        .expect("task status");
-    assert_eq!(status, "exhausted");
+        .expect("roll up child spend");
+    let (used, status, ended): (i64, String, bool) = sqlx::query_as(
+        "SELECT used_model_nanos, status, terminal_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $1",
+    )
+    .bind(&task_id)
+    .fetch_one(&mut *conn)
+    .await
+    .expect("task row");
+    assert_eq!(used, HEAVY_SPEND_NANOS, "child spend counts as task usage");
+    assert!(!ended, "spend alone never ends the task (status {status})");
+    let attempts: Vec<String> =
+        sqlx::query_scalar("SELECT status FROM exec.attempts WHERE id = ANY($1)")
+            .bind([tree.parent_run_id.clone(), child_run_id.clone()])
+            .fetch_all(&mut *conn)
+            .await
+            .expect("attempt statuses");
+    assert_eq!(attempts.len(), 2, "parent and child attempts exist");
+    assert!(
+        attempts
+            .iter()
+            .all(|status| status != af_core::turn::status::CANCELLED),
+        "spend never cancels the tree: {attempts:?}"
+    );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_subagent_caps_recursive_kill_race_and_budget_cancel() {
+async fn integration_subagent_caps_recursive_kill_race_and_spend_rollup() {
     let fixtures = Fixtures::create().await;
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
     let tree = seed_tree(&fixtures, &mut cleanup).await;
 
     let (d1_id, d1_standing, d1_guard) = verify_depth_cap(&fixtures, &tree).await;
     verify_open_cap_and_kill_race(&fixtures, &tree, &d1_id, &d1_standing, &d1_guard).await;
-    verify_parallel_budget_exhaustion_cancels_tree(&fixtures, &tree).await;
+    verify_child_spend_rolls_up_without_cancelling_tree(&fixtures, &tree).await;
 
     cleanup.finish().await.expect("cleanup");
 }
