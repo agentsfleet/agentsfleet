@@ -2,6 +2,10 @@
 //! said, what the memory checkpoint wrote back; and the loop as `guffbolt`
 //! drives it.
 
+use std::borrow::Cow;
+
+use af_wire::activity::{ActivityFrame, ProcessExited, ProcessStarted};
+use guffbolt::tools::process::ProcessEvent;
 use guffbolt::{
     Call, CallRef, Fitted, Input, Mark, Request, ToolFuture, ToolSpec, Transcript, Window,
 };
@@ -114,8 +118,65 @@ impl Harness<'_, '_> {
             tracing::warn!(error_code, run_id, event);
         }
     }
-}
+    pub(super) fn emit_started_processes(&self) {
+        let (lane_id, role, workspace_mode) = self.lane_identity();
+        for started in self.shared.run.sessions.drain_started() {
+            let command = self.shared.scrub.clean(started.command_line).into_inner();
+            self.shared
+                .events
+                .emit(ActivityFrame::ProcessStarted(ProcessStarted {
+                    process_id: Cow::Owned(started.process_id.get().to_string()),
+                    parent_lane_id: Cow::Owned(lane_id.to_owned()),
+                    command: Cow::Owned(command),
+                    daemon: started.daemon,
+                    role: Cow::Owned(role.to_owned()),
+                    workspace_mode: Cow::Borrowed(workspace_mode),
+                    status: Cow::Borrowed("running"),
+                }));
+        }
+    }
 
+    pub(super) fn emit_process_event(&self, event: &ProcessEvent) {
+        let ProcessEvent::Exited {
+            process_id,
+            daemon,
+            exit_kind,
+            exit_code,
+            elapsed_ms,
+            ..
+        } = event
+        else {
+            return;
+        };
+        let (lane_id, role, workspace_mode) = self.lane_identity();
+        let kind = exit_kind.as_str();
+        self.shared
+            .events
+            .emit(ActivityFrame::ProcessExited(ProcessExited {
+                process_id: Cow::Owned(process_id.get().to_string()),
+                parent_lane_id: Cow::Owned(lane_id.to_owned()),
+                exit_code: *exit_code,
+                exit_kind: Cow::Borrowed(kind),
+                elapsed_ms: *elapsed_ms,
+                daemon: *daemon,
+                role: Cow::Owned(role.to_owned()),
+                workspace_mode: Cow::Borrowed(workspace_mode),
+                status: Cow::Borrowed(kind),
+            }));
+    }
+
+    fn lane_identity(&self) -> (&str, &str, &'static str) {
+        if let Some(sub) = self.shared.payload.subagent.as_ref() {
+            (
+                sub.lane_id.as_ref(),
+                sub.role.as_ref(),
+                sub.workspace_mode.as_str(),
+            )
+        } else {
+            (self.shared.fleet_id, "root", "root")
+        }
+    }
+}
 impl guffbolt::Conversation for Harness<'_, '_> {
     type Failure = af_providers::Error;
     type Model = af_providers::Provider;
@@ -132,7 +193,9 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     async fn take_input(&mut self) -> Vec<Input> {
         let mut inputs = self.take_folded(false).await;
         if self.depth == 0 {
+            self.emit_started_processes();
             for event in self.shared.run.sessions.drain_events() {
+                self.emit_process_event(&event);
                 let text = guffbolt::format_process_event(&event);
                 inputs.push(Input::from(self.shared.scrub.clean(text).into_inner()));
             }
@@ -170,8 +233,8 @@ impl guffbolt::Conversation for Harness<'_, '_> {
         self.router.specs()
     }
 
-    fn instructions<'a>(&'a self, request: &Request<'a>) -> std::borrow::Cow<'a, str> {
-        let mut instructions = std::borrow::Cow::Borrowed(request.instructions);
+    fn instructions<'a>(&'a self, request: &Request<'a>) -> Cow<'a, str> {
+        let mut instructions = Cow::Borrowed(request.instructions);
         let mut lines = request
             .tools
             .iter()
@@ -189,7 +252,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
                 text.push_str(line);
             }
             text.push_str(blocks);
-            instructions = std::borrow::Cow::Owned(self.shared.scrub.clean(text).into_inner());
+            instructions = Cow::Owned(self.shared.scrub.clean(text).into_inner());
         }
         if request
             .tools
@@ -204,7 +267,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
             .tools
             .iter()
             .any(|spec| afr_tools::catalog::is_browser_tool(spec.name));
-        std::borrow::Cow::Owned(crate::prompt::with_browser_line(&instructions, browser))
+        Cow::Owned(crate::prompt::with_browser_line(&instructions, browser))
     }
 
     /// What the window's estimate measured is what is sent.
@@ -256,6 +319,9 @@ impl guffbolt::Conversation for Harness<'_, '_> {
     }
 
     async fn called(&mut self) {
+        if self.depth == 0 {
+            self.emit_started_processes();
+        }
         if self.checkpoints.due() {
             self.checkpoint().await;
         }
@@ -273,6 +339,7 @@ impl guffbolt::Conversation for Harness<'_, '_> {
             biased;
             () = self.shared.inbox.wait_ready() => Some(guffbolt::RuntimeEvent::InboxReady),
             event = self.shared.run.sessions.next_event() => {
+                self.emit_process_event(&event);
                 let text = guffbolt::format_process_event(&event);
                 Some(guffbolt::RuntimeEvent::Process(
                     self.shared.scrub.clean(text).into_inner(),

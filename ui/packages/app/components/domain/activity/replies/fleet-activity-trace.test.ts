@@ -28,7 +28,7 @@ it("counts distinct consecutive read paths and never joins reads across failed o
   expect(labels([read, read])).toEqual([]);
   expect(labels([read, tool("file_read", "launch.md"), tool("file_read", "", {status: "failed"}), read])).toEqual(["Read 2 files"]);
   expect(labels([read, tool("image", "logo.png", {done: false}), tool("file_read", "launch.md")])).toEqual([]);
-  expect(labels([tool("file_edit", "theme.css"), tool("exec_command", "", {args: {cmd: "build"}, exitCode: 1})])).toEqual([]);
+  expect(labels([tool("file_edit", "theme.css"), tool("run_command", "", {args: {cmd: "build"}, exitCode: 1})])).toEqual([]);
 });
 
 it("requires matching child IDs, a reported terminal status, and an actual preview session", () => {
@@ -39,8 +39,8 @@ it("requires matching child IDs, a reported terminal status, and an actual previ
   expect(recordedActivityTrace({...turn, tools: [spawn, observed, observed]}).at(-1)).toMatchObject({label: "Reviewer failed", detail: "Worker stopped", outcome: "failed"});
   expect(labels([spawn, observed, observed])).toEqual(["Reviewer started", "Reviewer failed"]);
   expect(labels([{...spawn, outputHead: "truncated{"}, wait])).toEqual([]);
-  expect(labels([tool("exec_command", "", {args: {cmd: "bun run preview"}, outputHead: "Starting server"})])).toEqual([]);
-  expect(labels([tool("exec_command", "", {args: {cmd: "cat test-report"}, outputHead: "Process running with session ID 3"})])).toEqual([]);
+  expect(labels([tool("run_command", "", {args: {cmd: "bun run preview"}, outputHead: "Starting server"})])).toEqual([]);
+  expect(labels([tool("run_command", "", {args: {cmd: "cat test-report"}, outputHead: "Process running with session ID 3"})])).toEqual([]);
 });
 
 it("omits failed requests, foreign origins and credentials, while preserving a successful GitHub route without query parameters", () => {
@@ -53,7 +53,7 @@ it("omits failed requests, foreign origins and credentials, while preserving a s
 
 it("collects multiple edits and splits a new edit after the previous command", () => {
   const edit = tool("file_edit", "theme.css");
-  const command = tool("exec_command", "", {args: {cmd: "check"}, exitCode: 0});
+  const command = tool("run_command", "", {args: {cmd: "check"}, exitCode: 0});
   expect(labels([edit, command, tool("file_write", "file.md"), edit])).toEqual(["Edited file, ran 1 command", "Edited files"]);
   expect(recordedActivityTrace({id: turn.id, status: "received"})).toEqual([]);
   expect(labels([tool("http_request", "")])).toEqual([]);

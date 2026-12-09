@@ -72,7 +72,9 @@ async fn wait_stall(deadline: Option<tokio::time::Instant>, fired: bool) {
 }
 
 fn handle_env_event(state: &Mutex<LiveState>, event: EnvEvent) -> Option<Ending> {
-    let mut guard = state.lock().unwrap_or_else(std::sync::PoisonError::into_inner);
+    let mut guard = state
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner);
     match event {
         EnvEvent::Output { data, .. } => {
             guard.tail.push(&data);

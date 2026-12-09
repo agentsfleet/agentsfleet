@@ -15,9 +15,7 @@ use crate::run::sql as run_sql;
 use crate::run::store::Runs;
 use crate::run::write_fence::WriteFence;
 
-use super::{
-    CancelTarget, LaneLineage, MAX_LIST_SUBAGENTS, RawSubagentRow, SubagentRefusal, sql,
-};
+use super::{CancelTarget, LaneLineage, MAX_LIST_SUBAGENTS, RawSubagentRow, SubagentRefusal, sql};
 
 const CONTEXT_LIST: &str = "list subagents";
 const CONTEXT_KILL: &str = "kill subagents";
@@ -93,6 +91,9 @@ pub struct KillOutcome {
 #[derive(Debug, sqlx::FromRow)]
 struct KilledRow {
     lane_id: Uuid7,
+    parent_lane_id: Option<Uuid7>,
+    role_name: Option<String>,
+    workspace_mode: Option<String>,
     run_id: Option<Uuid7>,
     runner_id: Option<Uuid7>,
     orphaned_checkpoint_id: Option<Uuid7>,
@@ -184,7 +185,7 @@ impl Runs {
         if killed.is_empty() {
             return Err(SubagentRefusal::LaneNotFound.into());
         }
-        let outcome = finalize_kill(self, tx, killed).await?;
+        let outcome = finalize_kill(self, standing, tx, killed).await?;
         Ok(outcome)
     }
 
@@ -223,20 +224,34 @@ impl Runs {
             .fetch_all(&mut *tx)
             .await
             .map_err(query(CONTEXT_KILL))?;
-        finalize_kill(self, tx, killed).await
+        finalize_kill(self, standing, tx, killed).await
     }
 }
 
 async fn finalize_kill(
     runs: &Runs,
+    standing: &Standing,
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     killed: Vec<KilledRow>,
 ) -> Result<KillOutcome> {
     let mut lane_set = BTreeSet::new();
     let mut cancel_targets = Vec::new();
     let mut orphaned_checkpoints = Vec::new();
+    let mut settled_tails = Vec::new();
     for row in killed {
-        lane_set.insert(row.lane_id);
+        if lane_set.insert(row.lane_id.clone()) {
+            settled_tails.push(super::SettleTail {
+                fleet_id: standing.fleet_id.clone(),
+                turn_id: standing.turn_id.clone(),
+                parent_lane_id: row
+                    .parent_lane_id
+                    .unwrap_or_else(|| standing.lane_id.clone()),
+                child_lane_id: row.lane_id,
+                role: row.role_name.unwrap_or_else(|| "subagent".to_owned()),
+                workspace_mode: row.workspace_mode.unwrap_or_else(|| "inherit".to_owned()),
+                status: af_core::lane::status::CANCELLED.to_owned(),
+            });
+        }
         if let (Some(run_id), Some(runner_id)) = (row.run_id, row.runner_id) {
             cancel_targets.push(CancelTarget { runner_id, run_id });
         }
@@ -253,6 +268,9 @@ async fn finalize_kill(
     }
     tx.commit().await.map_err(query(CONTEXT_KILL))?;
     publish_cancels(runs, &cancel_targets).await;
+    for tail in &settled_tails {
+        super::tail::publish_settled(runs, tail).await;
+    }
     Ok(KillOutcome {
         cancelled_ids: lane_set.into_iter().collect(),
         cancel_targets,

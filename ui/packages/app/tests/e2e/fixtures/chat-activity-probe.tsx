@@ -45,7 +45,7 @@ function message(state: State): ThreadMessageLike {
     status: running ? {type: "running"} : {type: "complete", reason: "stop"}, content: [
       call("ready", "http_request", {url: "https://api-dev.agentsfleet.net/readyz"}, "succeeded"),
       call("read", "file_read", {path: "/workspace/apps/web/lib/client/unescapeString.ts"}, "succeeded"),
-      call("command", "exec_command", {cmd: "bun run typecheck"}, "succeeded", 0),
+      call("command", "run_command", {cmd: "bun run typecheck"}, "succeeded", 0),
       call("pull", "http_request", {url: github, method: "POST"}, state),
       call("write", "file_write", {path: "/workspace/notes.md", content: "Recorded fixture"}, state),
       {type: "text", text: running ? "I’m checking the recorded evidence and preparing the small repair." : "The recorded action has settled. Its outcome appears in the activity above."},

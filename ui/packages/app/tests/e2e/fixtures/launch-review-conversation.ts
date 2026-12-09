@@ -8,7 +8,7 @@ import { LAUNCH_REPLIES, LAUNCH_REQUEST } from "./launch-review-activity";
 export function launchReviewConversation(turn: FleetTurn, answer: ThreadMessageLike, actor: string): ThreadMessageLike[] {
   const trace = recordedActivityTrace(turn);
   const integration = trace.findIndex(row => row.kind === "integration");
-  const checks = turn.tools?.find(tool => tool.name === "exec_command" && tool.args?.cmd === "bun run test:responsive");
+  const checks = turn.tools?.find(tool => tool.name === "run_command" && tool.args?.cmd === "bun run test:responsive");
   const layout = checks?.done && checks.status === "succeeded" && checks.exitCode === 0 && checks.outputHead
     ? [{kind: "check" as const, label: "Checked desktop and mobile layouts", detail: checks.outputHead}] : [];
   const raw = typeof answer.content === "string" ? [] : answer.content.filter(part => part.type === "tool-call");

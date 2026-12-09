@@ -25,8 +25,8 @@ export function visualWakeupTurns(started: number): FleetTurn[] {
     {...base, turn_id: "schedule-fired", request_json: JSON.stringify({message: schedule.message,
       schedule: {schedule_id: schedule.schedule_id, description: schedule.description}}),
       tool_calls: {calls: [
-        {call_id: "pull-request", name: "exec_command", arguments: {cmd: "gh pr view 58 --json state"}, status: "succeeded", exit_code: 0, duration_ms: 420, output_head: '{"state":"OPEN"}'},
-        {call_id: "workflow", name: "exec_command", arguments: {cmd: "gh run list --limit 1 --json conclusion"}, status: "succeeded", exit_code: 0, duration_ms: 380, output_head: '[{"conclusion":"success"}]'},
+        {call_id: "pull-request", name: "run_command", arguments: {cmd: "gh pr view 58 --json state"}, status: "succeeded", exit_code: 0, duration_ms: 420, output_head: '{"state":"OPEN"}'},
+        {call_id: "workflow", name: "run_command", arguments: {cmd: "gh run list --limit 1 --json conclusion"}, status: "succeeded", exit_code: 0, duration_ms: 380, output_head: '[{"conclusion":"success"}]'},
       ]},
       response_text: `Pull request #58 is still open. No new build to check.\n\nNext check at **${next} UTC**. I’ll notify you in Slack after the merge and build checks.`,
       wall_ms: 8000, cost_nanos: "120000000", created_at: at(-10_000), updated_at: at(-2000)},

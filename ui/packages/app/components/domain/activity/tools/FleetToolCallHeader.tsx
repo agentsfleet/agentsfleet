@@ -10,7 +10,7 @@ export function ToolCallHeader({name, activity, state, expanded}: {
   name: string; activity: ToolActivity; state: CellState; expanded: boolean;
 }) {
   const status = CELL_COPY[state];
-  const command = name === TOOL_NAME.EXEC_COMMAND || name === TOOL_NAME.SHELL;
+  const command = name === TOOL_NAME.RUN_COMMAND || name === TOOL_NAME.SHELL;
   const target = activity.target;
   const showTarget = !!target && target !== ARGS_NOT_RECORDED && activity.kind !== "tool" && !(command && expanded);
   const {Icon, weight} = receiptIcon(name, activity.kind);

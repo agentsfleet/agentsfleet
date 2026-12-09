@@ -72,6 +72,7 @@ impl Runs {
                 wake_parent: None,
                 cancel_targets,
                 cancelled_parent_timers: 0,
+                settle_tail: None,
             }));
         }
         let status = if report.outcome.verdict.waiting() {

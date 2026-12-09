@@ -60,6 +60,8 @@ pub struct RollupOutcome {
     pub cancel_targets: Vec<CancelTarget>,
     /// Count of parent timers cancelled early by the child's notice.
     pub cancelled_parent_timers: i64,
+    /// Settled subagent tail frame emitted post-commit on `ThreadItems`.
+    pub settle_tail: Option<super::SettleTail>,
 }
 
 #[derive(Debug, sqlx::FromRow)]
@@ -169,8 +171,17 @@ impl Runs {
             .await
             .map_err(query(CONTEXT_ROLLUP))?;
         if delivery.delivered {
-            outcome.wake_parent = Some(parent_lane_id);
+            outcome.wake_parent = Some(parent_lane_id.clone());
             outcome.cancelled_parent_timers = delivery.cancelled_timers;
+            outcome.settle_tail = Some(super::SettleTail {
+                fleet_id: lineage.fleet_id,
+                turn_id: msg_id,
+                parent_lane_id,
+                child_lane_id: lineage.id,
+                role: role.to_owned(),
+                workspace_mode: workspace_mode.to_owned(),
+                status: notice.status.to_owned(),
+            });
         }
         Ok(outcome)
     }
@@ -265,6 +276,9 @@ impl Runs {
         }
         if !outcome.cancel_targets.is_empty() {
             super::kill::publish_cancels(self, &outcome.cancel_targets).await;
+        }
+        if let Some(tail) = &outcome.settle_tail {
+            super::tail::publish_settled(self, tail).await;
         }
     }
 

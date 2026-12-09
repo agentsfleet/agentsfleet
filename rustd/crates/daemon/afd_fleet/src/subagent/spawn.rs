@@ -106,13 +106,8 @@ impl Runs {
         let next_depth = lineage.depth_u8().saturating_add(1);
         let depth_label = SubagentDepth::from_depth(next_depth);
 
-        let parent_locked = lock_parent_and_check_caps(
-            &mut tx,
-            &lineage,
-            ws_label,
-            depth_label,
-        )
-        .await?;
+        let parent_locked =
+            lock_parent_and_check_caps(&mut tx, &lineage, ws_label, depth_label).await?;
         let profile = resolve_profile(&mut tx, &lineage.root_lane_id, request.type_name).await?;
         validate_privileges(
             &mut tx,
@@ -123,29 +118,42 @@ impl Runs {
             (ws_label, depth_label),
         )
         .await?;
-
-        let child_id = self.entropy().uuid7(now)?;
-        let turn_id = self.entropy().uuid7(now)?;
-        let spec = build_child_spec(&child_id, &lineage, &parent_locked, &profile, request, next_depth);
-        let inserted = insert_child_row(
-            &mut tx,
-            standing,
-            (&child_id, &turn_id),
+        let (child_id, turn_id) = (self.entropy().uuid7(now)?, self.entropy().uuid7(now)?);
+        let spec = build_child_spec(
+            &child_id,
+            &lineage,
+            &parent_locked,
+            &profile,
             request,
-            &spec,
-        )
-        .await?;
+            next_depth,
+        );
+        let inserted =
+            insert_child_row(&mut tx, standing, (&child_id, &turn_id), request, &spec).await?;
         tx.commit().await.map_err(query(CONTEXT_SPAWN))?;
 
         producers::fleet::subagent::invoked(ws_label, depth_label, SubagentInvokeOutcome::Spawned);
         afd_bus::wake::publish(&self.streams(), inserted.lane_id.clone()).await;
+        let status = af_core::lane::status::IDLE;
+        super::tail::publish_spawned(
+            self,
+            super::tail::SubagentEvent {
+                fleet_id: &standing.fleet_id,
+                turn_id: &standing.turn_id,
+                parent_lane_id: &standing.lane_id,
+                child_lane_id: &inserted.lane_id,
+                role: request.role,
+                workspace_mode: request.workspace.as_str(),
+                status,
+            },
+        )
+        .await;
 
         Ok(SpawnedSubagent {
             conversation_id: inserted.lane_id,
             role: request.role.to_owned(),
             type_name: spec.type_name,
             workspace_mode: request.workspace,
-            status: af_core::lane::status::IDLE.to_owned(),
+            status: status.to_owned(),
         })
     }
 }
@@ -174,7 +182,11 @@ async fn lock_parent_and_check_caps(
         return Err(SubagentRefusal::LaneCancelled.into());
     }
     if lineage.depth_u8() >= MAX_SUBAGENT_DEPTH {
-        producers::fleet::subagent::invoked(ws_label, depth_label, SubagentInvokeOutcome::CapReached);
+        producers::fleet::subagent::invoked(
+            ws_label,
+            depth_label,
+            SubagentInvokeOutcome::CapReached,
+        );
         return Err(SubagentRefusal::DepthCapReached.into());
     }
     let open_statuses = [af_core::lane::status::IDLE, af_core::lane::status::RUNNING];
@@ -185,7 +197,11 @@ async fn lock_parent_and_check_caps(
         .await
         .map_err(query(CONTEXT_SPAWN))?;
     if usize::try_from(open_count).unwrap_or(usize::MAX) >= MAX_OPEN_SUBAGENTS {
-        producers::fleet::subagent::invoked(ws_label, depth_label, SubagentInvokeOutcome::CapReached);
+        producers::fleet::subagent::invoked(
+            ws_label,
+            depth_label,
+            SubagentInvokeOutcome::CapReached,
+        );
         return Err(SubagentRefusal::OpenCapReached.into());
     }
     Ok(parent_locked)
@@ -248,8 +264,8 @@ fn build_child_spec(
         WorkspaceMode::Inherit | WorkspaceMode::Share => parent_locked.head_checkpoint_id.clone(),
         WorkspaceMode::Branch => None,
     };
-    let share_branch =
-        (request.workspace == WorkspaceMode::Share).then(|| format!("agentsfleet/subagent/{child_id}"));
+    let share_branch = (request.workspace == WorkspaceMode::Share)
+        .then(|| format!("agentsfleet/subagent/{child_id}"));
     let allowed_tools = intersect_tools(
         parent_spec.map(|spec| spec.allowed_tools.as_slice()),
         profile,

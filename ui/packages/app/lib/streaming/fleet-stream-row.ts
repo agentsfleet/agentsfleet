@@ -13,6 +13,7 @@ import {
   triggerBodyFor,
 } from "@/lib/turns/turn-summary";
 import { readSavedTrace, type ToolArgs, type ToolOutcome } from "./fleet-stream-tool-trace";
+import type { FleetProcessCard, FleetSubagentCard } from "./fleet-stream-lifecycle";
 
 // The row model the live timeline is made of, the one conversion from a
 // durable row into it, and the two readers every wire value passes through.
@@ -176,6 +177,10 @@ export type FleetTurn = {
   costNanos?: string | null;
   /** Tools called while working this turn, in first-seen order. */
   tools?: FleetToolCall[];
+  /** Cross-turn asynchronous subagents observed on this turn, deduplicated by childLaneId. */
+  subagents?: FleetSubagentCard[];
+  /** Background guest processes observed on this turn, deduplicated by processId. */
+  processes?: FleetProcessCard[];
   /** Calls the saved trace dropped to stay inside its bounds. */
   omittedCallCount?: number;
   custom?: { requestJson?: string | null };

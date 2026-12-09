@@ -45,6 +45,8 @@ pub struct DeliveredMessage {
 #[derive(Debug, sqlx::FromRow)]
 struct ResolvedRecipient {
     status: String,
+    role_name: Option<String>,
+    workspace_mode: Option<String>,
     root_lane_id: Uuid7,
     sender_is_ancestor: bool,
     recipient_is_ancestor: bool,
@@ -141,6 +143,31 @@ impl Runs {
 
         producers::fleet::subagent::messaged(direction);
         afd_bus::wake::publish(&self.streams(), request.recipient_lane_id.clone()).await;
+        let role = recipient
+            .role_name
+            .as_deref()
+            .or(sender_lineage.role_name.as_deref())
+            .unwrap_or("subagent");
+        let workspace_mode = recipient
+            .workspace_mode
+            .as_deref()
+            .or(sender_lineage.workspace_mode.as_deref())
+            .unwrap_or("inherit");
+        let status = if delivery.woke { "woken" } else { "delivered" };
+        super::tail::publish_messaged(
+            self,
+            super::tail::SubagentEvent {
+                fleet_id: &standing.fleet_id,
+                turn_id: &standing.turn_id,
+                parent_lane_id: &standing.lane_id,
+                child_lane_id: request.recipient_lane_id,
+                role,
+                workspace_mode,
+                status,
+            },
+            direction.as_str(),
+        )
+        .await;
 
         Ok(DeliveredMessage {
             message_id,

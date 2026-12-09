@@ -10,6 +10,7 @@ mod refusal;
 mod rollup;
 mod spawn;
 pub(crate) mod sql;
+mod tail;
 
 use af_core::id::Uuid7;
 use af_wire::subagent_verb::WorkspaceMode;
@@ -22,6 +23,7 @@ pub use self::message::{DeliveredMessage, SendSubagentMessage};
 pub use self::refusal::SubagentRefusal;
 pub use self::rollup::{RollupOutcome, SettleNotice, SubagentBootFailure};
 pub use self::spawn::{InvokeSubagent, SpawnedSubagent};
+pub use self::tail::SettleTail;
 
 /// Maximum nesting depth of cross-turn subagents (`root -> depth 1 -> depth 2`).
 pub const MAX_SUBAGENT_DEPTH: u8 = 2;
@@ -131,7 +133,9 @@ impl RawSubagentRow {
             .unwrap_or(WorkspaceMode::Inherit);
         let conversation_id = self.id;
         SubagentRow {
-            parent_lane_id: self.parent_lane_id.unwrap_or_else(|| conversation_id.clone()),
+            parent_lane_id: self
+                .parent_lane_id
+                .unwrap_or_else(|| conversation_id.clone()),
             conversation_id,
             role: self.role_name.unwrap_or_else(|| type_name.clone()),
             type_name,

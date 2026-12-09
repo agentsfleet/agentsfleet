@@ -23,7 +23,7 @@ const FLEET_STREAM: &str = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/turn
 const KIND: &str = "kind";
 
 /// How many variants [`TailFrame`] has: one per slot [`slot`] hands out.
-const VARIANTS: usize = 7;
+const VARIANTS: usize = 10;
 
 /// Which variant `frame` is. The guard, not the source of the kinds.
 const fn slot(frame: &TailFrame<'_>) -> usize {
@@ -35,6 +35,9 @@ const fn slot(frame: &TailFrame<'_>) -> usize {
         TailFrame::GateResolved { .. } => 4,
         TailFrame::DurableTaskChanged { .. } => 5,
         TailFrame::RunRestarted { .. } => 6,
+        TailFrame::SubagentSpawned { .. } => 7,
+        TailFrame::SubagentMessaged { .. } => 8,
+        TailFrame::SubagentSettled { .. } => 9,
     }
 }
 
@@ -82,6 +85,34 @@ fn one_of_each() -> Vec<TailFrame<'static>> {
         TailFrame::DurableTaskChanged {
             durable_task_id: Cow::Borrowed("019a42b0-0000-7000-8000-000000000123"),
             resource_version: 1,
+        },
+        TailFrame::SubagentSpawned {
+            turn_id: text(),
+            parent_lane_id: text(),
+            child_lane_id: text(),
+            role: text(),
+            workspace_mode: text(),
+            status: text(),
+            counters: None,
+        },
+        TailFrame::SubagentMessaged {
+            turn_id: text(),
+            parent_lane_id: text(),
+            child_lane_id: text(),
+            role: text(),
+            workspace_mode: text(),
+            direction: text(),
+            status: text(),
+            counters: None,
+        },
+        TailFrame::SubagentSettled {
+            turn_id: text(),
+            parent_lane_id: text(),
+            child_lane_id: text(),
+            role: text(),
+            workspace_mode: text(),
+            status: text(),
+            counters: None,
         },
     ]
 }

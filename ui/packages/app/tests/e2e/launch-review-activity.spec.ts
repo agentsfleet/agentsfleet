@@ -39,7 +39,7 @@ test("Launch review interleaves eight keyboard disclosures with the answer and r
   await expect(worked).toHaveAttribute("aria-expanded", "false");
   await worked.click();
   await expect(reply.locator('[data-tool="wait_agent"]')).toHaveCount(1);
-  const commands = reply.locator('[data-tool="exec_command"]');
+  const commands = reply.locator('[data-tool="run_command"]');
   await expect(commands).toHaveCount(5);
   const commandLabel = commands.getByText("Ran command", {exact: true}).first();
   await expect(commandLabel).toHaveCSS("color", "rgb(133, 139, 149)");

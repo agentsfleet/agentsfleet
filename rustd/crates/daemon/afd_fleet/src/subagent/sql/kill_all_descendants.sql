@@ -17,7 +17,7 @@ WITH RECURSIVE subtree AS (
      WHERE c.fleet_id = $2::uuid
        AND c.workspace_id = $3::uuid
 ), locked_lanes AS (
-    SELECT l.id, l.head_checkpoint_id
+    SELECT l.id, l.parent_lane_id, l.role_name, l.workspace_mode, l.head_checkpoint_id
       FROM exec.lanes l
      WHERE l.id IN (SELECT DISTINCT id FROM subtree)
      ORDER BY l.id ASC
@@ -56,6 +56,9 @@ WITH RECURSIVE subtree AS (
     RETURNING i.id
 )
 SELECT cl.id AS lane_id,
+       ll.parent_lane_id,
+       ll.role_name,
+       ll.workspace_mode,
        ca.run_id,
        ca.runner_id,
        ll.head_checkpoint_id AS orphaned_checkpoint_id

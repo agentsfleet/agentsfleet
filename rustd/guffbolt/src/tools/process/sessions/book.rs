@@ -7,9 +7,7 @@ use std::time::Instant;
 use tokio::sync::Notify;
 
 use super::tail::TailBuffer;
-use super::{
-    EVENT_COMPLETED, ProcessEvent, ProcessExitKind, ProcessRecord, SESSIONS_PROTECTED,
-};
+use super::{EVENT_COMPLETED, ProcessEvent, ProcessExitKind, ProcessRecord, SESSIONS_PROTECTED};
 use crate::tools::env::{Ending, ProcessId};
 use crate::tools::process::saturating_millis;
 

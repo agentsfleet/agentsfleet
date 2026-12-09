@@ -173,14 +173,18 @@ pub fn intersect_tools(
                 return false;
             }
             if !effective_write && WRITE_TOOLS.contains(&name) {
-                let keep_exec =
-                    profile.allow_exec && workspace != WorkspaceMode::Inherit && VERIFIER_EXEC_TOOLS.contains(&name);
+                let keep_exec = profile.allow_exec
+                    && workspace != WorkspaceMode::Inherit
+                    && VERIFIER_EXEC_TOOLS.contains(&name);
                 if !keep_exec {
                     return false;
                 }
             }
             if !effective_subagent
-                && matches!(name, "define_subagent" | "invoke_subagent" | "manage_subagents")
+                && matches!(
+                    name,
+                    "define_subagent" | "invoke_subagent" | "manage_subagents"
+                )
             {
                 return false;
             }

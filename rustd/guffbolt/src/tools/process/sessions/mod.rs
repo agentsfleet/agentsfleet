@@ -14,14 +14,14 @@ use std::time::{Duration, Instant};
 
 use tokio::sync::Notify;
 
-pub use self::types::{
-    DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord,
-};
 use self::book::{
     AbortGuard, Book, LiveState, ProcessLifecycle, SessionEntry, StopIntent, render_tail,
     snapshot_finished, snapshot_open,
 };
 use self::tail::TailBuffer;
+pub use self::types::{
+    DaemonRecord, ProcessEvent, ProcessExitKind, ProcessExitObserver, ProcessRecord, StartedProcess,
+};
 use self::watcher::{WatchTarget, spawn_watcher};
 use crate::tools::env::{Env, Process, ProcessId};
 use crate::tools::process::saturating_millis;
@@ -42,6 +42,7 @@ pub struct Sessions {
     book: Arc<Mutex<Book>>,
     max: usize,
     events: Arc<Mutex<VecDeque<ProcessEvent>>>,
+    started: Arc<Mutex<VecDeque<StartedProcess>>>,
     event_notify: Arc<Notify>,
     observer: Option<ProcessExitObserver>,
 }
@@ -81,6 +82,7 @@ impl Sessions {
             book: Arc::default(),
             max,
             events: Arc::default(),
+            started: Arc::default(),
             event_notify: Arc::new(Notify::new()),
             observer: None,
         }
@@ -234,6 +236,14 @@ impl Sessions {
             return;
         };
         entry.backgrounded = true;
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .push_back(StartedProcess {
+                process_id: id,
+                command_line: entry.command_line.clone(),
+                daemon: entry.daemon,
+            });
         if !initial_output.is_empty() {
             entry
                 .state
@@ -310,37 +320,6 @@ impl Sessions {
         book.finished
             .get(&id)
             .map(|entry| snapshot_finished(id, entry, max_tail_bytes))
-    }
-
-    /// Returns `Some(true)` if `id` is running, `Some(false)` if exited, or `None` if unknown.
-    #[must_use]
-    pub fn is_running(&self, id: ProcessId) -> Option<bool> {
-        let book = self.lock_book();
-        if let Some(entry) = book.open.get(&id) {
-            return Some(
-                entry
-                    .state
-                    .lock()
-                    .unwrap_or_else(PoisonError::into_inner)
-                    .lifecycle
-                    .is_running(),
-            );
-        }
-        book.finished.contains_key(&id).then_some(false)
-    }
-
-    /// Marks `id` as explicitly killed before calling `env.kill(id)`.
-    pub fn mark_kill_requested(&self, id: ProcessId) -> Option<Arc<Notify>> {
-        let mut book = self.lock_book();
-        let used = book.used();
-        let entry = book.open.get_mut(&id)?;
-        entry.used = used;
-        let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if let ProcessLifecycle::Running { stop } = &mut guard.lifecycle {
-            *stop = StopIntent::Kill;
-        }
-        drop(guard);
-        Some(Arc::clone(&entry.exit_done))
     }
 
     fn lock_book(&self) -> MutexGuard<'_, Book> {

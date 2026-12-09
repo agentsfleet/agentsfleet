@@ -1,6 +1,8 @@
 //! Session teardown, kill finalization, and run-end `close_all`.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
+
+use tokio::sync::Notify;
 
 use super::book::{
     LiveState, ProcessLifecycle, SessionEntry, StopIntent, completed, push_event, render_tail,
@@ -11,6 +13,47 @@ use crate::tools::env::{Ending, Env, ProcessId};
 use crate::tools::process::saturating_millis;
 
 impl Sessions {
+    /// Drains start notices for newly auto-backgrounded processes (non-waking).
+    #[must_use]
+    pub fn drain_started(&self) -> Vec<super::StartedProcess> {
+        self.started
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .drain(..)
+            .collect()
+    }
+
+    /// Returns `Some(true)` if `id` is running, `Some(false)` if exited, or `None` if unknown.
+    #[must_use]
+    pub fn is_running(&self, id: ProcessId) -> Option<bool> {
+        let book = self.lock_book();
+        if let Some(entry) = book.open.get(&id) {
+            return Some(
+                entry
+                    .state
+                    .lock()
+                    .unwrap_or_else(PoisonError::into_inner)
+                    .lifecycle
+                    .is_running(),
+            );
+        }
+        book.finished.contains_key(&id).then_some(false)
+    }
+
+    /// Marks `id` as explicitly killed before calling `env.kill(id)`.
+    pub fn mark_kill_requested(&self, id: ProcessId) -> Option<Arc<Notify>> {
+        let mut book = self.lock_book();
+        let used = book.used();
+        let entry = book.open.get_mut(&id)?;
+        entry.used = used;
+        let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
+        if let ProcessLifecycle::Running { stop } = &mut guard.lifecycle {
+            *stop = StopIntent::Kill;
+        }
+        drop(guard);
+        Some(Arc::clone(&entry.exit_done))
+    }
+
     /// Finalizes `id` immediately if the environment never emitted `Ended` after `kill`.
     pub fn force_finish(&self, id: ProcessId, ending: Ending, exit_kind: ProcessExitKind) {
         let Some(entry) = self.lock_book().open.remove(&id) else {

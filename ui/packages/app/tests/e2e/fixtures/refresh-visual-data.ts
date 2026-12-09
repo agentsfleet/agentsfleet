@@ -18,7 +18,7 @@ export function visualTurns(scenario: VisualScenario, started: number, includeCo
   const completed = scenario === "completed";
   const tools: FleetToolCall[] = [
     tool("read", "http_request", {url: "https://api.github.com/repos/agentsfleet/platform-images/actions/runs"}, started),
-    tool("scan", "exec_command", {cmd: "trivy image --severity CRITICAL release:latest"}, started, scenario === "running"),
+    tool("scan", "run_command", {cmd: "trivy image --severity CRITICAL release:latest"}, started, scenario === "running"),
     ...(completed ? [
       tool("file", "file_read", {path: "release.yaml"}, started),
       {...tool("edit", "file_edit", {path: "release.yaml", edits: [{old_text: "ready: false", new_text: "ready: true"}]}, started),

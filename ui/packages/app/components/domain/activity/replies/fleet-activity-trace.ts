@@ -46,7 +46,7 @@ export function recordedActivityTrace(turn: Pick<FleetTurn, "tools" | "id" | "st
       continue;
     }
     const cmd = stringArg(tool.args, "cmd");
-    if (batch?.kind === "edits" && tool.name === TOOL_NAME.EXEC_COMMAND && tool.exitCode === 0 && cmd) {
+    if (batch?.kind === "edits" && tool.name === TOOL_NAME.RUN_COMMAND && tool.exitCode === 0 && cmd) {
       batch.commands.push(firstLine(cmd));
       continue;
     }
@@ -80,7 +80,7 @@ function resourceRow(tool: FleetToolCall, row: RunResource | undefined, terminal
     const outcome = row.state === "Failed" ? "failed" : "interrupted";
     return {kind: "agent", label: `${row.label} ${outcome}`, detail: row.detail || row.state, outcome};
   }
-  if (row?.kind === "process" && row.label === "Preview server" && tool.name === TOOL_NAME.EXEC_COMMAND)
+  if (row?.kind === "process" && row.label === "Preview server" && tool.name === TOOL_NAME.RUN_COMMAND)
     return {kind: "process", label: "Started preview server", detail: row.detail};
   return undefined;
 }

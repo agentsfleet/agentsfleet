@@ -65,7 +65,7 @@ test("tool disclosures remain reachable inside the conversation at 320px", async
     const box = (await control.boundingBox())!;
     expect(box.x + box.width).toBeLessThanOrEqual(columnBox.x + columnBox.width + 1);
     await control.click();
-    if (await cell.getAttribute("data-tool") === "exec_command") {
+    if (await cell.getAttribute("data-tool") === "run_command") {
       await expect(cell.getByLabel("Command result")).toBeVisible();
       await expect(cell.getByLabel("Command result").locator("code")).toContainText("trivy image --severity CRITICAL release:latest");
       await expect(cell.getByRole("button", {name: "Copy input", exact: true})).toBeHidden();
@@ -91,7 +91,7 @@ test("typed chat outcomes remain readable in dark and light appearance", async (
   await expect(counts).toBeVisible();
   const countsBox = (await counts.boundingBox())!, rowBox = (await edit.boundingBox())!;
   expect(rowBox.x + rowBox.width - countsBox.x - countsBox.width).toBeLessThan(56);
-  const commandRow = page.locator('[data-tool="exec_command"]');
+  const commandRow = page.locator('[data-tool="run_command"]');
   const command = commandRow.getByLabel("Command result");
   await expect(command).toBeHidden();
   await commandRow.getByRole("button", {expanded: false}).click();

@@ -37,7 +37,7 @@ describe("toolCopy", () => {
       [TOOL_NAME.HTTP_REQUEST, { url: URL, method: "POST" }, `Requesting POST ${URL}`, `Requested POST ${URL}`],
       [TOOL_NAME.MEMORY_STORE, { key: KEY }, `Remembering ${KEY}`, `Remembered ${KEY}`],
       [TOOL_NAME.MEMORY_FORGET, { key: KEY }, `Forgetting ${KEY}`, `Forgot ${KEY}`],
-      [TOOL_NAME.EXEC_COMMAND, { cmd: "ls -la" }, "Running ls -la", "Ran ls -la"],
+      [TOOL_NAME.RUN_COMMAND, { cmd: "ls -la" }, "Running ls -la", "Ran ls -la"],
       [TOOL_NAME.SHELL, { command: "make test" }, "Running make test", "Ran make test"],
     ] as const;
     for (const [name, args, running, done] of cases) {
@@ -69,7 +69,7 @@ describe("toolCopy", () => {
     expect(toolCopy(TOOL_NAME.FILE_WRITE, { path: long }).target).toBe(`${long}${CLIP_MARK}`);
     expect(toolCopy(TOOL_NAME.MEMORY_FORGET, { key: long }).target).toBe(`${long}${CLIP_MARK}`);
     // A cut command marks its last line shown, unless "+N lines" already says more follows.
-    expect(toolCopy(TOOL_NAME.EXEC_COMMAND, { cmd: long }).target).toBe(`${long}${CLIP_MARK}`);
+    expect(toolCopy(TOOL_NAME.RUN_COMMAND, { cmd: long }).target).toBe(`${long}${CLIP_MARK}`);
     expect(toolCopy(TOOL_NAME.SHELL, {command: `a\n${long}`}).target).toBe(`a${CLIP_MARK}`);
   });
 
@@ -145,7 +145,7 @@ describe("toolCopy", () => {
   });
 
   it("puts a command's first line on the header, two more on the rail, and counts the rest", () => {
-    expect(toolCopy(TOOL_NAME.EXEC_COMMAND, { cmd: "a\nb\nc\nd" })).toMatchObject({
+    expect(toolCopy(TOOL_NAME.RUN_COMMAND, { cmd: "a\nb\nc\nd" })).toMatchObject({
       target: `a${CLIP_MARK}`,
       body: { kind: TOOL_BODY.OUTPUT },
     });

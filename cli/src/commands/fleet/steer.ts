@@ -183,7 +183,7 @@ const settleTurn = (
     }
     yield* readSteeredWork(wsId, fleetId, turn.turn_id, token, signal, outcome.savedTurn,
       trace => tail.presentation.tools.history(trace));
-    yield* renderOutcome(outcome, fleetId, turn);
+    yield* renderOutcome(outcome, fleetId, turn, tail.presentation.lifecycle.events());
   });
 
 // A tail that never became ready may have missed the turn's opening frames;
@@ -216,6 +216,7 @@ const renderOutcome = (
   outcome: Extract<RenderableSteerOutcome, { readonly kind: typeof STATUS_COMPLETE }>,
   fleetId: string,
   turn: AdmittedTurn,
+  lifecycleEvents: ReadonlyArray<Record<string, unknown>>,
 ): Effect.Effect<void, CliError, Output> =>
   Effect.gen(function* () {
     const output = yield* Output;
@@ -228,6 +229,7 @@ const renderOutcome = (
         ...(turn.folded_into_turn_id ? { folded_into_turn_id: turn.folded_into_turn_id } : {}),
         kind: outcome.kind,
         status: outcome.status,
+        ...(lifecycleEvents.length > 0 ? { events: lifecycleEvents } : {}),
       });
     } else {
       yield* output.info("");

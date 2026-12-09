@@ -25,10 +25,7 @@ use serde_json::json;
 use super::seed::{SeededTree, invoke_child, open_child_run, seed_tree};
 use crate::support::Fixtures;
 
-async fn verify_depth_cap(
-    fixtures: &Fixtures,
-    tree: &SeededTree,
-) -> (Uuid7, Standing, WriteFence) {
+async fn verify_depth_cap(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Standing, WriteFence) {
     let parent_guard = tree.parent_guard();
     let d1 = invoke_child(
         fixtures,
@@ -117,7 +114,11 @@ async fn verify_open_cap_and_kill_race(
 
     let (runs_a, runs_b) = (fixtures.runs(), fixtures.runs());
     let (kill_res, _spawn_res) = tokio::join!(
-        runs_a.kill_subagents(&tree.parent_standing, std::slice::from_ref(d1_id), &parent_guard),
+        runs_a.kill_subagents(
+            &tree.parent_standing,
+            std::slice::from_ref(d1_id),
+            &parent_guard
+        ),
         runs_b.invoke_subagent(
             d1_standing,
             InvokeSubagent {
@@ -143,7 +144,10 @@ async fn verify_open_cap_and_kill_race(
     .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
     .await
     .expect("subtree check");
-    assert_eq!(open_in_subtree, 0, "recursive kill racing depth-2 spawn leaves zero orphans");
+    assert_eq!(
+        open_in_subtree, 0,
+        "recursive kill racing depth-2 spawn leaves zero orphans"
+    );
     fixtures
         .runs()
         .kill_all_subagents(&tree.parent_standing, &parent_guard)
@@ -230,7 +234,11 @@ async fn bind_budgeted_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (
         .expect("repoint parent attempt");
     let standing = fixtures
         .plane()
-        .standing(&tree.runner_id, tree.parent_run_id.clone(), tree.parent_fence)
+        .standing(
+            &tree.runner_id,
+            tree.parent_run_id.clone(),
+            tree.parent_fence,
+        )
         .await
         .expect("task standing");
     (task_id, standing)
@@ -264,13 +272,17 @@ async fn verify_parallel_budget_exhaustion_cancels_tree(fixtures: &Fixtures, tre
         .await
         .expect("rollup budget exhaustion");
     drop(conn);
-    assert!(targets.len() >= 2, "must cancel parent and child: {targets:?}");
+    assert!(
+        targets.len() >= 2,
+        "must cancel parent and child: {targets:?}"
+    );
     fixtures
         .runs()
         .publish_rollup_outcome(&RollupOutcome {
             wake_parent: None,
             cancel_targets: targets,
             cancelled_parent_timers: 0,
+            settle_tail: None,
         })
         .await;
 
@@ -288,12 +300,11 @@ async fn verify_parallel_budget_exhaustion_cancels_tree(fixtures: &Fixtures, tre
     }
     assert!(cancelled_runs.contains(&tree.parent_run_id));
     assert!(cancelled_runs.contains(&child_run_id));
-    let status: String =
-        sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
-            .bind(&task_id)
-            .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
-            .await
-            .expect("task status");
+    let status: String = sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
+        .bind(&task_id)
+        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("task status");
     assert_eq!(status, "exhausted");
     let _ = clock::after(tree.now, Duration::from_secs(1));
 }

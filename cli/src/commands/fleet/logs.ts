@@ -10,8 +10,9 @@ import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { Workspaces } from "../../services/workspaces.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
 import { isString } from "../../lib/guards.ts";
-import { wsFleetTurnsPath } from "../../lib/api-paths.ts";
+import { wsFleetSubagentsPath, wsFleetTurnsPath } from "../../lib/api-paths.ts";
 import { validateRequiredId } from "../../lib/id.ts";
+import { formatSubagentSummary, type SubagentSummaryRow } from "./lifecycle-activity.ts";
 import { ui, EMPTY_CELL, instantCell } from "../../output/index.ts";
 import {
   ValidationError,
@@ -38,6 +39,10 @@ interface TurnRow {
 interface LogsResponse {
   readonly items?: ReadonlyArray<TurnRow>;
   readonly next_cursor?: string | null;
+}
+
+interface SubagentsResponse {
+  readonly subagents?: ReadonlyArray<SubagentSummaryRow>;
 }
 
 export interface LogsEffectFlags {
@@ -90,28 +95,44 @@ export const logsEffectFromFlags = (
     const path = `${wsFleetTurnsPath(wsId, fleetId)}?${qs.toString()}`;
 
     const token = yield* resolveAuthToken;
+    const subagentsRes = yield* http
+      .request<SubagentsResponse>({ path: wsFleetSubagentsPath(wsId, fleetId), token })
+      .pipe(Effect.catch(() => Effect.succeed<SubagentsResponse>({ subagents: [] })));
+    const subagents = subagentsRes.subagents ?? [];
     const res = yield* http.request<LogsResponse>({ path, token });
 
     if (output.format !== OUTPUT_FORMAT.text) {
-      yield* output.success(LOGS_LISTED, { ...res });
+      yield* output.success(LOGS_LISTED, {
+        ...res,
+        ...(subagents.length > 0 ? { subagents } : {}),
+      });
       return;
     }
 
     const turns = res.items ?? [];
-    if (turns.length === 0) {
+    if (turns.length === 0 && subagents.length === 0) {
       yield* output.info("No turns yet.");
       return;
     }
 
-    yield* output.printSection("Turn Stream");
-    for (const turn of turns) {
-      const ts = instantCell(turn.created_at);
-      const summary = turn.response_text
-        ? turn.response_text.slice(0, 80)
-        : (turn.status ?? "");
-      yield* output.info(
-        `  ${ui.dim(ts)}  ${turn.actor ?? EMPTY_CELL}  ${summary}`,
-      );
+    if (turns.length > 0) {
+      yield* output.printSection("Turn Stream");
+      for (const turn of turns) {
+        const ts = instantCell(turn.created_at);
+        const summary = turn.response_text
+          ? turn.response_text.slice(0, 80)
+          : (turn.status ?? "");
+        yield* output.info(
+          `  ${ui.dim(ts)}  ${turn.actor ?? EMPTY_CELL}  ${summary}`,
+        );
+      }
+    }
+
+    if (subagents.length > 0) {
+      yield* output.printSection("Subagents");
+      for (const subagent of subagents) {
+        yield* output.info(formatSubagentSummary(subagent));
+      }
     }
 
     if (res.next_cursor) {

@@ -95,5 +95,16 @@ pub struct DaemonRecord {
     pub command_line: String,
 }
 
+/// Notification recorded when a command auto-backgrounds into a tracked session.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StartedProcess {
+    /// Environment-assigned process identifier.
+    pub process_id: ProcessId,
+    /// Command line that started the background process.
+    pub command_line: String,
+    /// Whether launched with `daemon = true`.
+    pub daemon: bool,
+}
+
 /// Optional embedder callback invoked once per backgrounded process termination.
 pub type ProcessExitObserver = Arc<dyn Fn(bool, ProcessExitKind) + Send + Sync>;
