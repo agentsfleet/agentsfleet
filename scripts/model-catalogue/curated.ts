@@ -7,6 +7,7 @@ type Provider = Model["provider"];
 const PRICE_HOSTS: Record<Provider, string> = {
   anthropic: "platform.claude.com", openai: "developers.openai.com", fireworks: "fireworks.ai",
   openrouter: "openrouter.ai", groq: "console.groq.com", mistral: "docs.mistral.ai", gemini: "ai.google.dev",
+  meta: "dev.meta.ai", blazeinfer: "blazeinfer.ai",
 };
 
 export function isCuratedModel(model: { provider: Provider; model_name: string }): boolean {

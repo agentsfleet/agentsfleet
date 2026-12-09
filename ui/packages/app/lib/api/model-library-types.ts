@@ -47,6 +47,7 @@ export function uniqueProviders(models: LibraryModel[]): string[] {
 const PROVIDER_LABELS: ReadonlyMap<string, string> = new Map([
   ["azure_openai", "Azure OpenAI"],
   ["aihubmix", "AIHubMix"],
+  ["blazeinfer", "BlazeInfer"],
   ["byteplus", "BytePlus"],
   ["byteplus-plan", "BytePlus Plan"],
   ["deepseek", "DeepSeek"],

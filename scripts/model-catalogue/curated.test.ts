@@ -1,7 +1,7 @@
 import { describe, expect, test } from "bun:test";
 import { z } from "zod";
 import { catalogueModelNames, isCuratedModel, isOfficialPriceSource } from "./curated";
-import { CATALOGUE_URL, parseCatalogue, readCatalogue } from "./catalogue";
+import { CATALOGUE_URL, catalogueReport, parseCatalogue, readCatalogue } from "./catalogue";
 import { catalogueFixture, modelFixture, priceFixture } from "./test-fixtures";
 
 describe("curated catalogue bounds", () => {
@@ -13,6 +13,27 @@ describe("curated catalogue bounds", () => {
       .toMatchObject({context: {tokens: 1048576}, inference: {api: "chat", base_url: "https://api.fireworks.ai/inference/v1"},
         // pin test: literal is the contract
         prices: [{input: "0.15", cached_input: "0.015", output: "0.60"}]});
+  });
+
+  test("Muse Ember 1.1 runs on Meta's own API at its list rate", async () => {
+    const catalogue = await readCatalogue(CATALOGUE_URL);
+    // pin test: literal is the contract
+    expect(catalogue.models.find(model => model.provider === "meta" && model.model_name === "muse-ember-1.1"))
+      // pin test: literal is the contract
+      .toMatchObject({context: {tokens: 1048576}, inference: {api: "chat", base_url: "https://api.meta.ai/v1", max_output_tokens: 524288},
+        // pin test: literal is the contract
+        prices: [{input: "0.07", cached_input: "0.002", output: "0.35", effective_until: null}]});
+  });
+
+  test("BlazeInfer GLM 5.3 Flash stays unseeded until its keyed models API confirms the context", async () => {
+    const catalogue = await readCatalogue(CATALOGUE_URL);
+    // pin test: literal is the contract
+    expect(catalogue.models.find(model => model.provider === "blazeinfer" && model.model_name === "zai-org/glm-5.3-flash"))
+      // pin test: literal is the contract
+      .toMatchObject({context: null, inference: {api: "chat", base_url: "https://blaze.e2enetworks.net/v1", max_output_tokens: 131072},
+        // pin test: literal is the contract
+        prices: [{input: "0.075", cached_input: "0.015", output: "0.25"}]});
+    expect(catalogueReport(catalogue)).toContainEqual(expect.stringContaining("NOT SEEDED blazeinfer/zai-org/glm-5.3-flash"));
   });
 
   test.each(["input", "cached_input", "output", "cache_write", "cache_write_5m", "cache_write_1h"])(
@@ -38,7 +59,7 @@ describe("curated catalogue bounds", () => {
 
   test("membership and safe diagnostic names come from the allowlist", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
-    expect(catalogue.models).toHaveLength(21);
+    expect(catalogue.models).toHaveLength(23);
     expect(catalogue.models.every(isCuratedModel)).toBe(true);
     expect([...catalogueModelNames]).toEqual([...new Set(catalogue.models.map((model) => model.model_name))]);
     expect(() => parseCatalogue(catalogueFixture([modelFixture(), modelFixture()])))
