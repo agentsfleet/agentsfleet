@@ -71,11 +71,9 @@ impl TestHost {
             assert!(read > 0, "guest link closed before answering {method}");
             let msg: serde_json::Value = serde_json::from_str(&raw).unwrap();
             if msg.get("id").and_then(serde_json::Value::as_u64) == Some(id) {
-                let result = msg
-                    .get("result")
-                    .cloned()
-                    .unwrap_or_else(|| panic!("{method} failed: {msg}"));
-                return serde_json::from_value(result).unwrap();
+                let result = msg.get("result").cloned();
+                assert!(result.is_some(), "{method} failed: {msg}");
+                return serde_json::from_value(result.unwrap()).unwrap();
             }
         }
     }
@@ -91,7 +89,11 @@ impl TestHost {
                 );
                 let msg: serde_json::Value = serde_json::from_str(&raw).unwrap();
                 if msg.get("method").and_then(serde_json::Value::as_str) == Some(NOTIFY_EXITED)
-                    && msg["params"]["process_id"].as_u64() == Some(process_id)
+                    && msg
+                        .get("params")
+                        .and_then(|params| params.get("process_id"))
+                        .and_then(serde_json::Value::as_u64)
+                        == Some(process_id)
                 {
                     return;
                 }
@@ -120,7 +122,7 @@ fn test_sub_cgroup_kill_eliminates_setsid_orphans_and_allows_quiesce() {
 
     let cgroup_root = Path::new(CGROUP_ROOT);
     let suite_dir = cgroup_root.join(format!("afg-subcgroup-test-{}", std::process::id()));
-    let _ = fs::remove_dir(&suite_dir);
+    let _stale_cleanup = fs::remove_dir(&suite_dir);
     fs::create_dir(&suite_dir).unwrap();
     let _guard_suite = CleanupDir(suite_dir.clone());
     fs::write(suite_dir.join(SUBTREE_CONTROL), "+memory +pids").unwrap();
@@ -143,7 +145,7 @@ fn test_sub_cgroup_kill_eliminates_setsid_orphans_and_allows_quiesce() {
     std::thread::scope(|scope| {
         scope
             .spawn(|| {
-                FilesAs::user(user).unwrap();
+                FilesAs::user_for_test(user).unwrap();
                 let runtime = tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()

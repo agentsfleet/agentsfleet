@@ -2,7 +2,7 @@
 //! steps in order (`script.rs`), input that arrives on cue, and the tools its
 //! calls reach by name. What it hears of the loop is in `heard.rs`.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::future::{pending, ready};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, AtomicUsize};
@@ -11,6 +11,7 @@ use serde_json::{Value, json};
 use tokio_util::sync::CancellationToken;
 
 use super::script::{ASK_USER, Cue, Failure, Script, TOOL, lock, user};
+use crate::RuntimeEvent;
 use crate::conversation::Conversation;
 use crate::drive::{Input, Mark};
 use crate::step::Ending;
@@ -103,6 +104,8 @@ pub(super) struct Scripted {
     pub(super) during_calls: HashMap<u64, Vec<&'static str>>,
     /// Stop as the call after this many tool calls of the next group starts.
     pub(super) stop_after_calls: Option<usize>,
+    /// Stops after the observer receives the answer for this call index.
+    pub(super) stop_after_answered_index: Option<u64>,
     /// Fitting the conversation to the window fails.
     pub(super) window_fails: bool,
     /// Each call's window keeps only the last this many messages.
@@ -133,6 +136,8 @@ pub(super) struct Scripted {
     pub(super) marks: HashMap<&'static str, &'static str>,
     /// Each call's step and the mark its end carried, in order.
     pub(super) ended_marks: Mutex<Vec<(u64, Option<String>)>>,
+    /// Events an embedder supplies when the model pauses with background work.
+    pub(super) runtime: VecDeque<Option<RuntimeEvent>>,
 }
 
 impl Scripted {
@@ -305,6 +310,14 @@ impl Conversation for Scripted {
 
     fn silent(&self, _cut: bool) -> Failure {
         Failure::Silent
+    }
+
+    fn has_active_background_work(&self) -> bool {
+        !self.runtime.is_empty()
+    }
+
+    fn next_runtime_event(&mut self) -> impl Future<Output = Option<RuntimeEvent>> + Send {
+        ready(self.runtime.pop_front().flatten())
     }
 }
 

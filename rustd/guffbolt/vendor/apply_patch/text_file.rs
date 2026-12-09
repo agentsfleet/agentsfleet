@@ -112,3 +112,18 @@ impl SourceFile {
         contents
     }
 }
+
+#[cfg(test)]
+#[test]
+fn mixed_line_endings_round_trip_and_new_lines_use_the_first_terminator() {
+    let input = "first\r\nsecond\rthird\nlast";
+    let mut source = SourceFile::parse(input);
+    assert_eq!(source.line_texts(), ["first", "second", "third", "last"]);
+
+    source.apply_replacements(&[(2, 0, vec!["inserted".to_owned()])]);
+
+    assert_eq!(
+        source.into_contents(),
+        "first\r\nsecond\rinserted\r\nthird\nlast\r\n"
+    );
+}

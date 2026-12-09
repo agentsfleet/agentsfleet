@@ -40,16 +40,17 @@ impl Sessions {
         book.finished.contains_key(&id).then_some(false)
     }
 
-    /// Marks `id` as explicitly killed before calling `env.kill(id)`.
+    /// Marks a running process as explicitly killed before calling `env.kill(id)`.
     pub fn mark_kill_requested(&self, id: ProcessId) -> Option<Arc<Notify>> {
         let mut book = self.lock_book();
         let used = book.used();
         let entry = book.open.get_mut(&id)?;
         entry.used = used;
         let mut guard = entry.state.lock().unwrap_or_else(PoisonError::into_inner);
-        if let ProcessLifecycle::Running { stop } = &mut guard.lifecycle {
-            *stop = StopIntent::Kill;
-        }
+        let ProcessLifecycle::Running { stop } = &mut guard.lifecycle else {
+            return None;
+        };
+        *stop = StopIntent::Kill;
         drop(guard);
         Some(Arc::clone(&entry.exit_done))
     }
@@ -60,10 +61,7 @@ impl Sessions {
             return;
         };
         let elapsed_ms = saturating_millis(entry.started_at.elapsed());
-        let (emit, tail) = mark_recorded(&entry.state, ending, exit_kind);
-        if !emit {
-            return;
-        }
+        let (ending, exit_kind, tail) = mark_recorded(&entry.state, ending, exit_kind);
         self.lock_book().insert_finished(
             id,
             entry.command_line.clone(),
@@ -73,25 +71,27 @@ impl Sessions {
             exit_kind,
             entry.state,
         );
-        completed(id, ending);
-        if entry.backgrounded {
-            if let Some(observer) = &self.observer {
-                observer(entry.daemon, exit_kind);
+        if let Some(tail) = tail {
+            completed(id, ending);
+            if entry.backgrounded {
+                if let Some(observer) = &self.observer {
+                    observer(entry.daemon, exit_kind);
+                }
+                push_event(
+                    &self.events,
+                    &self.event_notify,
+                    ProcessEvent::Exited {
+                        process_id: id,
+                        command_line: entry.command_line,
+                        daemon: entry.daemon,
+                        exit_kind,
+                        exit_code: ending.exit_code(),
+                        ending,
+                        elapsed_ms,
+                        output_tail: tail,
+                    },
+                );
             }
-            push_event(
-                &self.events,
-                &self.event_notify,
-                ProcessEvent::Exited {
-                    process_id: id,
-                    command_line: entry.command_line,
-                    daemon: entry.daemon,
-                    exit_kind,
-                    exit_code: ending.exit_code(),
-                    ending,
-                    elapsed_ms,
-                    output_tail: tail,
-                },
-            );
         }
         entry.exit_done.notify_waiters();
     }
@@ -129,10 +129,7 @@ impl Sessions {
                 ProcessLifecycle::Finished { .. } => false,
             }
         };
-        if !still_running {
-            return false;
-        }
-        if let Err(refused) = env.kill(id).await {
+        if still_running && let Err(refused) = env.kill(id).await {
             let session_id = id.get();
             let (error_code, reason) = (refused.log_code(), refused.log_reason());
             tracing::debug!(error_code, session_id, reason, event = EVENT_KILL_REFUSED);
@@ -143,26 +140,28 @@ impl Sessions {
             ProcessExitKind::Killed
         };
         let elapsed_ms = saturating_millis(entry.started_at.elapsed());
-        let (emit, _) = mark_recorded(&entry.state, Ending::Interrupted, exit_kind);
-        if emit {
-            completed(id, Ending::Interrupted);
+        let (ending, exit_kind, tail) = mark_recorded(&entry.state, Ending::Interrupted, exit_kind);
+        // The watcher may have seen Ended while kill was pending. It can emit
+        // the event, but only the owner of the removed entry can retain it.
+        self.lock_book().insert_finished(
+            id,
+            entry.command_line,
+            entry.daemon,
+            elapsed_ms,
+            ending.exit_code(),
+            exit_kind,
+            entry.state,
+        );
+        if tail.is_some() {
+            completed(id, ending);
             if entry.backgrounded
                 && let Some(observer) = &self.observer
             {
                 observer(entry.daemon, exit_kind);
             }
-            self.lock_book().insert_finished(
-                id,
-                entry.command_line,
-                entry.daemon,
-                elapsed_ms,
-                None,
-                exit_kind,
-                entry.state,
-            );
         }
         entry.exit_done.notify_waiters();
-        true
+        still_running
     }
 }
 
@@ -170,11 +169,15 @@ fn mark_recorded(
     state: &Mutex<LiveState>,
     ending: Ending,
     exit_kind: ProcessExitKind,
-) -> (bool, String) {
+) -> (Ending, ProcessExitKind, Option<String>) {
     let mut guard = state.lock().unwrap_or_else(PoisonError::into_inner);
-    if !guard.lifecycle.is_running() {
-        return (false, String::new());
+    if let ProcessLifecycle::Finished { ending, exit_kind } = guard.lifecycle {
+        return (ending, exit_kind, None);
     }
     guard.lifecycle = ProcessLifecycle::Finished { ending, exit_kind };
-    (true, render_tail(&guard.tail, EVENT_TAIL_BYTES))
+    (
+        ending,
+        exit_kind,
+        Some(render_tail(&guard.tail, EVENT_TAIL_BYTES)),
+    )
 }

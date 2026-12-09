@@ -1,5 +1,7 @@
 //! `manage_process`: inspect, feed input to, or terminate background processes.
 
+use std::borrow::Cow;
+
 use bytes::Bytes;
 use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
@@ -159,7 +161,7 @@ impl ManageProcess<'_> {
             output_tail: &record.output_tail,
             hint,
         };
-        let body = serde_json::to_string(&view).unwrap_or_else(|_| "{}".to_owned());
+        let body = serde_json::to_string(&view).map_or(Cow::Borrowed("{}"), Cow::Owned);
         let mut out = ToolOutput::succeeded(body);
         out.exit_code = record.exit_code;
         out
@@ -202,13 +204,12 @@ impl ManageProcess<'_> {
             return ToolOutput::failed(code::INVALID_ARGUMENTS, "process_id is required for kill");
         };
         let id = ProcessId::new(raw);
-        match self.sessions.is_running(id) {
-            None => return not_found(id),
-            Some(false) => return already_exited(id, "kill"),
-            Some(true) => {}
-        }
         let Some(exit_done) = self.sessions.mark_kill_requested(id) else {
-            return already_exited(id, "kill");
+            return if self.sessions.is_running(id).is_some() {
+                already_exited(id, "kill")
+            } else {
+                not_found(id)
+            };
         };
         let notified = exit_done.notified();
         tokio::pin!(notified);
@@ -232,12 +233,9 @@ impl ManageProcess<'_> {
 }
 
 const fn status_label(record: &ProcessRecord) -> &'static str {
-    if record.running {
-        "running"
-    } else if let Some(kind) = record.exit_kind {
-        kind.as_str()
-    } else {
-        "exited"
+    match record.exit_kind {
+        Some(kind) => kind.as_str(),
+        None => "running",
     }
 }
 

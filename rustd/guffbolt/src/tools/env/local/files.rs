@@ -77,17 +77,109 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_failed_directory_iteration_returns_the_host_error() {
-        let entries =
-            futures_util::stream::iter([Err(io::Error::other("directory iteration failed"))]);
-        let outcome = list(entries).await;
+    #[expect(
+        clippy::expect_used,
+        reason = "the file must exist before exercising disappearance"
+    )]
+    async fn directory_iteration_and_entry_disappearance_report_distinct_host_errors() {
+        let root = tempfile::tempdir().expect("a scratch directory");
+        let file = root.path().join("entry");
+        tokio::fs::write(&file, b"test")
+            .await
+            .expect("fixture file");
+        let mut directory = tokio::fs::read_dir(root.path())
+            .await
+            .expect("directory opens");
+        let entry = directory
+            .next_entry()
+            .await
+            .expect("lookup succeeds")
+            .expect("one entry");
+        let entries = futures_util::stream::iter(vec![
+            Ok(entry),
+            Err(io::Error::other("directory iteration failed")),
+        ]);
+        let failed_iteration = list(entries).await;
 
         assert_eq!(
-            outcome.err().map(|error| (error.kind(), error.to_string())),
+            failed_iteration
+                .err()
+                .map(|error| (error.kind(), error.to_string())),
             Some((
                 EnvErrorKind::Unavailable,
                 "directory iteration failed".to_owned()
             ))
+        );
+
+        let mut directory = tokio::fs::read_dir(root.path())
+            .await
+            .expect("directory reopens");
+        let entry = directory
+            .next_entry()
+            .await
+            .expect("lookup succeeds")
+            .expect("one entry");
+        tokio::fs::remove_file(&file)
+            .await
+            .expect("fixture entry disappears");
+        let entries = futures_util::stream::iter(vec![Ok(entry)]);
+        let missing_entry = list(entries).await;
+
+        assert_eq!(
+            missing_entry.err().map(|error| error.kind()),
+            Some(EnvErrorKind::NotFound)
+        );
+        assert_eq!(
+            list(futures_util::stream::iter(Vec::new())).await.ok(),
+            Some(Listing::default())
+        );
+    }
+
+    #[cfg(unix)]
+    #[tokio::test]
+    #[expect(
+        clippy::expect_used,
+        reason = "the listing fixture must have all Unix entry kinds"
+    )]
+    async fn directory_stream_preserves_files_directories_links_and_sockets() {
+        let root = tempfile::tempdir().expect("a scratch directory");
+        tokio::fs::write(root.path().join("file"), b"test")
+            .await
+            .expect("fixture file");
+        tokio::fs::create_dir(root.path().join("dir"))
+            .await
+            .expect("fixture directory");
+        tokio::fs::symlink("file", root.path().join("link"))
+            .await
+            .expect("fixture symlink");
+        let _socket = std::os::unix::net::UnixListener::bind(root.path().join("socket"))
+            .expect("fixture socket");
+        let mut directory = tokio::fs::read_dir(root.path())
+            .await
+            .expect("directory opens");
+        let mut entries = Vec::new();
+        while let Some(entry) = directory.next_entry().await.expect("directory advances") {
+            entries.push(Ok(entry));
+        }
+
+        let listing = list(futures_util::stream::iter(entries))
+            .await
+            .expect("entries can be read");
+
+        let mut kinds: Vec<_> = listing
+            .entries
+            .into_iter()
+            .map(|entry| (entry.name, entry.kind))
+            .collect();
+        kinds.sort_unstable_by(|left, right| left.0.cmp(&right.0));
+        assert_eq!(
+            kinds,
+            [
+                ("dir".to_owned(), EntryKind::Directory),
+                ("file".to_owned(), EntryKind::File),
+                ("link".to_owned(), EntryKind::Symlink),
+                ("socket".to_owned(), EntryKind::Other)
+            ]
         );
     }
 }

@@ -61,13 +61,17 @@ impl Schema {
     /// every provider's function-calling wire reads.
     #[must_use]
     pub fn of<T: JsonSchema>(description: &'static str) -> Self {
-        let mut parameters = SchemaSettings::draft2020_12()
+        let parameters = SchemaSettings::draft2020_12()
             .with(|settings| {
                 settings.meta_schema = None;
                 settings.inline_subschemas = true;
             })
             .into_generator()
             .into_root_schema_for::<T>();
+        Self::from_schema(description, parameters)
+    }
+
+    fn from_schema(description: &'static str, mut parameters: schemars::Schema) -> Self {
         parameters.remove(TITLE);
         // A type that takes any value, `serde_json::Value` among them,
         // generates the empty schema `{}`, which names no type.
@@ -127,6 +131,22 @@ impl Schema {
     reason = "schemars renders a unit struct as `null`; the braces make it the empty object every provider's function wire expects"
 )]
 pub struct NoArguments {}
+
+#[cfg(test)]
+#[test]
+fn rewriting_argument_descriptions_on_a_tool_without_arguments_keeps_its_schema() {
+    let excluded = Schema::of::<NoArguments>("No input");
+    let changed = excluded
+        .clone()
+        .with_argument("unused", "Missing argument".to_owned());
+
+    assert_eq!(changed, excluded);
+    let generic = Schema::of::<serde_json::Value>("Any object");
+    assert_eq!(
+        generic.parameters(),
+        &serde_json::json!({ "type": "object" })
+    );
+}
 
 impl<'de> Deserialize<'de> for NoArguments {
     fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {

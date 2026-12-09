@@ -164,7 +164,7 @@ fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
     };
     // The furthest `x` each diagonal `x - y` reached.
     let mut furthest = vec![0_i64; usize::try_from(2 * limit + 3).ok()?];
-    for edits in 0..=limit {
+    for edits in 0..limit {
         for diagonal in (-edits..=edits).step_by(2) {
             let down = *furthest.get(slot(diagonal + 1)?)?;
             let right = *furthest.get(slot(diagonal - 1)?)?;
@@ -184,7 +184,8 @@ fn shared_lines<'a>(old: &[&'a str], new: &[&'a str]) -> Option<usize> {
             }
         }
     }
-    None
+    // The only script left deletes every old line and inserts every new one.
+    Some(0)
 }
 
 #[cfg(test)]

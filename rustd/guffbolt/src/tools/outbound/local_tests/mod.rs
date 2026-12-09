@@ -10,15 +10,16 @@ use std::collections::BTreeMap;
 use std::net::SocketAddr;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use futures_util::{Stream, StreamExt as _, stream};
 use rcgen::{BasicConstraints, CertificateParams, CertifiedIssuer, IsCa, KeyPair, KeyUsagePurpose};
 use rustls::pki_types::{PrivateKeyDer, PrivatePkcs8KeyDer};
-use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
-use tokio::net::TcpListener;
+use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::net::{TcpListener, TcpStream};
 use tokio_rustls::TlsAcceptor;
 
 use super::{Allowlist, LocalOutbound, REQUEST_TIMEOUT, RESPONSE_MAX_BYTES};
 use crate::tools::code;
-use crate::tools::outbound::testing::{Counted, FixedLookup};
+use crate::tools::outbound::testing::{Counted, FixedLookup, incoming};
 use crate::tools::outbound::{
     Outbound as _, Placement, Redirects, Refused, Request, Response, client,
 };
@@ -101,10 +102,17 @@ fn authority() -> (reqwest::Certificate, TlsAcceptor) {
 async fn fake(
     answers: &[(&str, &str)],
 ) -> (SocketAddr, reqwest::Certificate, Arc<Mutex<Vec<String>>>) {
-    let (root, acceptor) = authority();
     let listener = TcpListener::bind("127.0.0.1:0")
         .await
         .expect("loopback takes a listener");
+    serve(listener, answers)
+}
+
+fn serve(
+    listener: TcpListener,
+    answers: &[(&str, &str)],
+) -> (SocketAddr, reqwest::Certificate, Arc<Mutex<Vec<String>>>) {
+    let (root, acceptor) = authority();
     let address = listener
         .local_addr()
         .expect("a bound listener has an address");
@@ -114,20 +122,72 @@ async fn fake(
         .collect();
     let seen = Arc::new(Mutex::new(Vec::new()));
     let recorded = Arc::clone(&seen);
-    tokio::spawn(async move {
-        while let Ok((socket, _peer)) = listener.accept().await {
-            if let Ok(stream) = acceptor.accept(socket).await {
-                answer(stream, &answers, &recorded).await;
-            }
-        }
-    });
+    tokio::spawn(serve_incoming(
+        incoming(listener),
+        acceptor,
+        answers,
+        recorded,
+    ));
     (address, root, seen)
+}
+
+async fn serve_incoming(
+    connections: impl Stream<Item = TcpStream>,
+    acceptor: TlsAcceptor,
+    answers: BTreeMap<String, String>,
+    recorded: Arc<Mutex<Vec<String>>>,
+) {
+    let mut connections = std::pin::pin!(connections);
+    while let Some(socket) = connections.next().await {
+        if let Ok(stream) = acceptor.accept(socket).await {
+            answer(stream, &answers, &recorded).await;
+        }
+    }
+}
+
+#[tokio::test]
+async fn the_tls_fixture_serves_the_next_connection_after_a_failed_handshake() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("loopback listener");
+    let address = listener.local_addr().expect("bound listener");
+    let (root, acceptor) = authority();
+    let mut invalid = TcpStream::connect(address).await.expect("test socket");
+    invalid
+        .write_all(b"not TLS\r\n")
+        .await
+        .expect("invalid handshake");
+    invalid.shutdown().await.expect("end invalid handshake");
+    let (first, _) = listener.accept().await.expect("first connection");
+    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let genuine = tokio::spawn(async move { sent(&outbound, "https://public.test/check").await });
+    let (second, _) = listener.accept().await.expect("second connection");
+    let recorded = Arc::new(Mutex::new(Vec::new()));
+    let answers = BTreeMap::from([(
+        "/check".to_owned(),
+        "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok".to_owned(),
+    )]);
+
+    serve_incoming(
+        stream::iter([first, second]),
+        acceptor,
+        answers,
+        Arc::clone(&recorded),
+    )
+    .await;
+    let response = genuine
+        .await
+        .expect("client completes")
+        .expect("successful response");
+
+    assert_eq!(response.body, "ok");
+    assert_eq!(requests(&recorded), ["GET /check"]);
 }
 
 /// Reads one request's head from `stream`, records its method and path in
 /// `recorded`, and writes the answer `answers` holds for the path.
 async fn answer(
-    mut stream: tokio_rustls::server::TlsStream<tokio::net::TcpStream>,
+    mut stream: impl AsyncRead + AsyncWrite + Unpin,
     answers: &BTreeMap<String, String>,
     recorded: &Mutex<Vec<String>>,
 ) {
@@ -136,23 +196,46 @@ async fn answer(
     while !head.windows(4).any(|end| end == b"\r\n\r\n") {
         match stream.read(&mut buffer).await {
             Ok(read @ 1..) => head.extend_from_slice(buffer.get(..read).unwrap_or_default()),
-            _closed => break,
+            _closed => return,
         }
     }
     let text = String::from_utf8_lossy(&head).into_owned();
     let line = text.lines().next().unwrap_or_default();
-    let mut parts = line.split(' ');
-    let (method, path) = (
-        parts.next().unwrap_or_default(),
-        parts.next().unwrap_or_default(),
-    );
+    let path = line.split(' ').nth(1).unwrap_or_default();
+    let reply = answers.get(path).cloned().unwrap_or_default();
     recorded
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
-        .push(format!("{method} {path}"));
-    let reply = answers.get(path).cloned().unwrap_or_default();
+        .push(text);
     let _written = stream.write_all(reply.as_bytes()).await;
     let _closed = stream.shutdown().await;
+}
+
+#[tokio::test]
+async fn the_tls_fixture_only_records_a_complete_request_head() {
+    let recorded = Mutex::new(Vec::new());
+    let reply = "HTTP/1.1 200 OK\r\nContent-Length: 2\r\n\r\nok";
+    let answers = BTreeMap::from([("/check".to_owned(), reply.to_owned())]);
+
+    for (request, expected_reply) in [
+        ("GET /check HTTP/1.1\r\nHost: public.test\r\n", ""),
+        ("GET /check HTTP/1.1\r\nHost: public.test\r\n\r\n", reply),
+    ] {
+        let (mut client, server) = tokio::io::duplex(1024);
+        client
+            .write_all(request.as_bytes())
+            .await
+            .expect("request bytes");
+        client.shutdown().await.expect("end of request");
+        answer(server, &answers, &recorded).await;
+        let mut received = String::new();
+        client
+            .read_to_string(&mut received)
+            .await
+            .expect("fixture reply");
+        assert_eq!(received, expected_reply);
+    }
+    assert_eq!(requests(&recorded), ["GET /check"]);
 }
 
 /// A redirect to `location`, as the fake writes it.
@@ -168,5 +251,14 @@ async fn sent(outbound: &LocalOutbound, url: &str) -> Result<Response, Refused> 
 }
 
 fn requests(seen: &Mutex<Vec<String>>) -> Vec<String> {
-    seen.lock().unwrap_or_else(PoisonError::into_inner).clone()
+    seen.lock()
+        .unwrap_or_else(PoisonError::into_inner)
+        .iter()
+        .map(|request| {
+            let mut parts = request.split_whitespace();
+            let method = parts.next().unwrap_or_default();
+            let path = parts.next().unwrap_or_default();
+            format!("{method} {path}")
+        })
+        .collect()
 }

@@ -235,7 +235,9 @@ async fn reachable_judges_a_name_by_what_the_lookup_answers() {
 
 #[tokio::test]
 async fn a_domain_rejected_as_a_dns_name_is_never_looked_up() {
-    let lookup = FixedLookup::default();
+    let lookup = FixedLookup::default()
+        .answering("outside.test", &[at("8.8.8.8")])
+        .answering("inside.test", &[at("127.0.0.1")]);
 
     let refused = reachable_domain("example.test", Err("invalid DNS name"), &lookup).await;
 
@@ -247,6 +249,29 @@ async fn a_domain_rejected_as_a_dns_name_is_never_looked_up() {
         ))
     );
     assert_eq!(lookup.asked(), Vec::<String>::new());
+    let parsed = |host: &str| Ok::<_, &str>(host.parse().expect("a DNS name"));
+    assert_eq!(
+        reachable_domain("outside.test", parsed("outside.test"), &lookup).await,
+        Ok(())
+    );
+    assert_eq!(
+        reachable_domain("inside.test", parsed("inside.test"), &lookup).await,
+        Err(Refused::new(
+            code::EGRESS_DENIED,
+            "inside.test resolves to a private, loopback or reserved address"
+        ))
+    );
+    assert_eq!(
+        reachable_domain("absent.test", parsed("absent.test"), &lookup).await,
+        Err(Refused::new(
+            code::UPSTREAM_UNREACHABLE,
+            "absent.test could not be looked up: no answer for absent.test"
+        ))
+    );
+    assert_eq!(
+        lookup.asked(),
+        ["outside.test", "inside.test", "absent.test"]
+    );
 }
 
 #[tokio::test]

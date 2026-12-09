@@ -71,3 +71,47 @@ async fn a_kill_after_the_leader_exited_signals_its_group_once() {
         "a process outside the group is not the group's to kill"
     );
 }
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_timeout_kills_the_remaining_group_while_output_drains_after_the_leader_exits() {
+    let (directory, env) = local();
+    let spawn = Spawn::program("/bin/sh")
+        .arg("-c")
+        .arg("sleep 30 & echo $! > child; exit 0")
+        .timeout(Duration::from_secs(1));
+    let process = env.spawn(&spawn).await.expect("started");
+    let descendant = written_child(&directory.path().join("child")).await;
+
+    let ended = tokio::time::timeout(Duration::from_secs(4), process.ended(|_, _| {}))
+        .await
+        .expect("group timeout ends the process");
+
+    assert_eq!(ended, Some(Ending::TimedOut));
+    assert!(
+        gone(descendant).await,
+        "the child holding stdout was reaped"
+    );
+}
+
+#[cfg(unix)]
+#[tokio::test]
+async fn a_timeout_is_reported_when_the_process_leader_is_still_running() {
+    let (_directory, env) = local();
+    let spawn = Spawn::program("/bin/sh")
+        .arg("-c")
+        .arg("printf started; exec sleep 30")
+        .timeout(Duration::from_millis(300));
+    let process = env.spawn(&spawn).await.expect("started");
+    let mut output = Vec::new();
+
+    let ending = tokio::time::timeout(
+        Duration::from_secs(3),
+        process.ended(|_, chunk| output.extend_from_slice(&chunk)),
+    )
+    .await
+    .expect("the process time limit is enforced");
+
+    assert_eq!(ending, Some(Ending::TimedOut));
+    assert_eq!(output, b"started");
+}

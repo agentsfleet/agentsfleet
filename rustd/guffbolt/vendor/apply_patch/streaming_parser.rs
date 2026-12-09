@@ -711,6 +711,48 @@ mod tests {
     }
 
     #[test]
+    fn streaming_finish_accepts_a_complete_patch_with_or_without_trailing_whitespace() {
+        let expected = vec![AddFile {
+            path: PathBuf::from("notes.txt"),
+            contents: "hello\n".to_owned(),
+        }];
+        for trailing in ["", "  "] {
+            let mut parser = StreamingPatchParser::default();
+            let patch = format!(
+                "*** Begin Patch\n*** Add File: notes.txt\n+hello\n*** End Patch\n{trailing}"
+            );
+            assert_eq!(parser.push_delta(&patch), Ok(expected.clone()));
+            assert_eq!(parser.finish(), Ok(expected.clone()));
+        }
+    }
+
+    #[test]
+    fn an_empty_update_chunk_rejects_a_line_with_an_unknown_prefix() {
+        let mut parser = StreamingPatchParser::default();
+
+        let parsed = parser.push_delta("*** Begin Patch\n*** Update File: notes.txt\n@@\nstray\n");
+
+        assert_eq!(parsed, Err(InvalidHunkError {
+            message: "Unexpected line found in update hunk: 'stray'. Every line should start with ' ' (context line), '+' (added line), or '-' (removed line)".to_owned(),
+            line_number: 4,
+        }));
+    }
+
+    #[test]
+    fn an_update_without_its_active_hunk_reports_invalid_input() {
+        let mut parser = StreamingPatchParser::default();
+        parser.state.mode = StreamingParserMode::UpdateFile {
+            hunk_line_number: 1,
+        };
+
+        let parsed = parser.push_delta("+line\n");
+
+        assert!(
+            matches!(parsed, Err(InvalidHunkError { line_number: 1, message }) if message.starts_with("Unexpected line found in update hunk: '+line'"))
+        );
+    }
+
+    #[test]
     fn an_unterminated_bad_update_line_reports_where_the_context_marker_is_missing() {
         let mut parser = StreamingPatchParser::default();
         let incomplete = "*** Begin Patch\n*** Update File: file.txt\n@@\n+hello\ngarbage";

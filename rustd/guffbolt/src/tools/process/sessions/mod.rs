@@ -7,6 +7,10 @@ mod tail;
 mod types;
 mod watcher;
 
+#[cfg(test)]
+#[path = "registry_tests.rs"]
+mod tests;
+
 use std::collections::VecDeque;
 use std::fmt;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -279,7 +283,7 @@ impl Sessions {
             .open
             .iter()
             .filter(|(_id, entry)| entry.backgrounded)
-            .map(|(id, entry)| snapshot_open(*id, entry, 0))
+            .map(|(id, entry)| snapshot_open(*id, entry))
             .chain(
                 book.finished
                     .iter()

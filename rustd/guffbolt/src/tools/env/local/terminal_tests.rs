@@ -24,7 +24,8 @@ fn a_terminal_becomes_the_controlling_terminal_of_its_own_session() {
     const CHILD: &str = "GUFFBOLT_TEST_TERMINAL_SESSION";
     if std::env::var_os(CHILD).is_some() {
         let terminal = rustix::io::dup(io::stdin()).expect("the parent supplied a terminal");
-        lead(&terminal).expect("the child can start a session and take its terminal");
+        let control = rustix::io::dup(&terminal).expect("the callback holds its own terminal");
+        lead(control)().expect("the child can start a session and take its terminal");
         let session = rustix::termios::tcgetsid(&terminal).expect("the new controlling terminal");
         assert_eq!(session, rustix::process::getpid());
         let size =
@@ -69,16 +70,22 @@ async fn a_terminal_spawn_failure_closes_the_input_and_output_channels() {
     assert_eq!(output.recv().await, None);
 }
 
-/// A read interrupted before it returned any of its bytes.
-struct Interrupted {
-    remaining: &'static [u8],
+/// A terminal read that can be interrupted or report an error at hangup.
+struct TerminalRead<'a> {
+    remaining: &'a [u8],
     first_read: bool,
+    hangup: Option<io::ErrorKind>,
 }
 
-impl Read for Interrupted {
+impl Read for TerminalRead<'_> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if std::mem::take(&mut self.first_read) {
             return Err(io::ErrorKind::Interrupted.into());
+        }
+        if self.remaining.is_empty()
+            && let Some(hangup) = self.hangup
+        {
+            return Err(hangup.into());
         }
         self.remaining.read(buf)
     }
@@ -87,11 +94,12 @@ impl Read for Interrupted {
 #[test]
 fn terminal_read_retries_an_interruption_and_reports_bytes() {
     let (said, mut output) = mpsc::unbounded_channel();
-    let reader = Interrupted {
+    let mut reader = TerminalRead {
         remaining: b"terminal output",
         first_read: true,
+        hangup: None,
     };
-    read_terminal(reader, &said);
+    read_terminal(&mut reader, &said);
 
     let (stream, data) = output.try_recv().expect("the data after the interruption");
     assert_eq!(stream, Stream::Terminal);
@@ -104,11 +112,36 @@ fn terminal_read_stops_when_the_output_receiver_drops() {
     let (said, output) = mpsc::unbounded_channel();
     drop(output);
     let data = vec![b'x'; READ_CHUNK + 1];
-    let mut reader = data.as_slice();
+    let mut reader = TerminalRead {
+        remaining: &data,
+        first_read: false,
+        hangup: None,
+    };
     read_terminal(&mut reader, &said);
 
     assert!(said.is_closed());
-    assert_eq!(reader, b"x", "the reader stopped after the first chunk");
+    assert_eq!(
+        reader.remaining, b"x",
+        "the reader stopped after the first chunk"
+    );
+}
+
+#[test]
+fn terminal_read_preserves_output_before_a_hangup_error() {
+    let (said, mut output) = mpsc::unbounded_channel();
+    let mut reader = TerminalRead {
+        remaining: b"before hangup",
+        first_read: false,
+        hangup: Some(io::ErrorKind::BrokenPipe),
+    };
+
+    read_terminal(&mut reader, &said);
+
+    assert_eq!(
+        output.try_recv().expect("the buffered output"),
+        (Stream::Terminal, Bytes::from_static(b"before hangup"))
+    );
+    assert_eq!(output.try_recv(), Err(mpsc::error::TryRecvError::Empty));
 }
 
 #[test]

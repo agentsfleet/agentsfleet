@@ -95,6 +95,12 @@ async fn apply_patch_refuses_a_hunk_that_does_not_apply_and_changes_nothing() {
         json!({"patch": wrapped("*** Add File: added.txt\n+new\n*** Update File: keep.txt\n-zzz\n+y")}),
     )
     .await;
+    let missing_context = call(
+        &tools,
+        "apply_patch",
+        json!({"patch": wrapped("*** Update File: keep.txt\n@@ absent heading\n-one\n+y")}),
+    )
+    .await;
     let after_delete = call(
         &tools,
         "apply_patch",
@@ -129,6 +135,10 @@ async fn apply_patch_refuses_a_hunk_that_does_not_apply_and_changes_nothing() {
     assert_eq!(
         unmatched.text,
         "[patch_invalid] Failed to find expected lines in keep.txt:\nzzz"
+    );
+    assert_eq!(
+        missing_context.text,
+        "[patch_invalid] Failed to find context 'absent heading' in keep.txt"
     );
     assert_eq!(
         after_delete.text,

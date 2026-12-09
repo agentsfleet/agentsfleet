@@ -38,7 +38,6 @@ async fn run_one<'a, C: Conversation + ?Sized>(
     call: &'a Call,
     at: Place<'a>,
     history: &'a [Message],
-    cut: bool,
 ) -> Option<ToolOutput> {
     let call_ref = CallRef {
         step: at.step,
@@ -51,7 +50,7 @@ async fn run_one<'a, C: Conversation + ?Sized>(
         me: at.me,
         history,
     };
-    run(conversation, call, lent, cut).await
+    run(conversation, call, lent, false).await
 }
 
 /// Runs a contiguous slice of read-only calls concurrently up to
@@ -60,15 +59,15 @@ async fn run_one<'a, C: Conversation + ?Sized>(
 /// cancellation aborted the batch.
 pub(super) async fn run_read_only_batch<C: Conversation + ?Sized>(
     conversation: &C,
-    batch: &[(u64, &Call)],
+    batch: &[Call],
+    first_index: u64,
     at: Place<'_>,
     history: &[Message],
-    cut: bool,
 ) -> (Vec<ToolOutput>, bool) {
     let stop = conversation.stop();
     let mut futs = Vec::with_capacity(batch.len());
-    for &(index, call) in batch {
-        futs.push(run_one(conversation, index, call, at, history, cut));
+    for (index, call) in (first_index..).zip(batch) {
+        futs.push(run_one(conversation, index, call, at, history));
     }
     let mut stream = stream::iter(futs).buffered(MAX_PARALLEL_READ_CALLS);
 

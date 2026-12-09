@@ -37,14 +37,30 @@ fn append_structured_data(
         attrs.borrow_mut().clear();
         let mut bytes = Vec::new();
         node.serialize(&mut bytes)?;
-        let raw = String::from_utf8_lossy(&bytes);
-        if let Some(json) = raw
-            .strip_prefix("<script>")
-            .and_then(|script| script.strip_suffix("</script>"))
-        {
-            text.push_str("\n\n## JSON-LD\n\n");
-            text.push_str(json.trim());
-        }
+        append_json_ld(text, &String::from_utf8_lossy(&bytes));
     }
     Ok(())
+}
+
+fn append_json_ld(text: &mut String, raw: &str) {
+    if let Some(json) = raw
+        .strip_prefix("<script>")
+        .and_then(|script| script.strip_suffix("</script>"))
+    {
+        text.push_str("\n\n## JSON-LD\n\n");
+        text.push_str(json.trim());
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn structured_data_needs_the_entire_script_wrapper() {
+    let mut text = "Page".to_owned();
+    append_json_ld(&mut text, "<script>{\"name\":\"open\"}");
+    append_json_ld(&mut text, "{\"name\":\"partial\"}</script>");
+    assert_eq!(text, "Page");
+
+    append_json_ld(&mut text, "<script> {\"name\":\"complete\"} </script>");
+
+    assert_eq!(text, "Page\n\n## JSON-LD\n\n{\"name\":\"complete\"}");
 }

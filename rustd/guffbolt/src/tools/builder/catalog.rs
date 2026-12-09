@@ -95,7 +95,6 @@ pub(super) fn tool<'run>(given: &Given<'run>, name: &str) -> Option<Box<ContextT
         .or_else(|| file_tool(name, given))
         .or_else(|| backed_tool(name, given))
         .or_else(|| agent_tool(name, given))
-        .or_else(|| subagent_tool(name, given))
 }
 
 /// The tool named `name` that runs a process in the environment.
@@ -156,6 +155,10 @@ fn backed_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<
         "schedule" => boxed(Schedule::new(given.scheduler?)),
         "message" => boxed(Message::new(given.channel?)),
         "notify" => boxed(NotifyTool::new(given.notifier?)),
+        "define_subagent" => boxed(DefineSubagent::new(given.subagents?)),
+        "invoke_subagent" => boxed(InvokeSubagent::new(given.subagents?)),
+        "send_message" => boxed(SendMessage::new(given.subagents?)),
+        "manage_subagents" => boxed(ManageSubagents::new(given.subagents?)),
         _other => return None,
     })
 }
@@ -171,18 +174,6 @@ fn agent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'
         "list_agents" => boxed(ListAgents::new(agents)),
         "close_agent" => boxed(CloseAgent::new(agents)),
         "interrupt_agent" => boxed(InterruptAgent::new(agents)),
-        _other => return None,
-    })
-}
-
-/// The async subagent tool named `name`, over the embedder's `SubagentBackend`.
-fn subagent_tool<'run>(name: &str, given: &Given<'run>) -> Option<Box<ContextTool<'run>>> {
-    let subagents = given.subagents?;
-    Some(match name {
-        "define_subagent" => boxed(DefineSubagent::new(subagents)),
-        "invoke_subagent" => boxed(InvokeSubagent::new(subagents)),
-        "send_message" => boxed(SendMessage::new(subagents)),
-        "manage_subagents" => boxed(ManageSubagents::new(subagents)),
         _other => return None,
     })
 }

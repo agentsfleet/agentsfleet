@@ -24,6 +24,92 @@ async fn local_outbound_follows_a_redirect_to_a_public_host() {
     assert_eq!(requests(&seen), ["GET /start", "GET /next"]);
 }
 
+#[tokio::test]
+async fn local_outbound_sends_authorization_only_to_the_original_origin() {
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("loopback listener");
+    let port = listener.local_addr().expect("bound listener").port();
+    let onward = redirect(&format!("https://{PUBLIC}:{port}/next"));
+    let arrived = "HTTP/1.1 200 OK\r\nContent-Length: 7\r\nConnection: close\r\n\r\narrived";
+    let (address, root, seen) = serve(listener, &[("/start", &onward), ("/next", arrived)]);
+    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root)
+        .with_secret("test", "value", "credential-fixture");
+    let mut request = get("https://public.test/start");
+    request.headers.push((
+        "Authorization".to_owned(),
+        "Bearer ${secrets.test.value}".to_owned(),
+    ));
+    request.placement = Placement::Authorization;
+
+    let response = outbound
+        .send("http_request", request)
+        .await
+        .expect("redirect is followed");
+
+    assert_eq!(response.status, 200);
+    assert_eq!(response.followed_redirects, 1);
+    assert_eq!(requests(&seen), ["GET /start", "GET /next"]);
+    let seen = seen.lock().unwrap_or_else(PoisonError::into_inner);
+    assert!(
+        seen.first()
+            .expect("initial request")
+            .contains("authorization: Bearer credential-fixture")
+    );
+    assert!(
+        !seen
+            .get(1)
+            .expect("redirect request")
+            .contains("authorization:")
+    );
+}
+
+#[tokio::test]
+async fn local_outbound_sends_post_headers_and_body_without_following_a_redirect() {
+    let onward = redirect("/unexpected");
+    let (address, root, seen) = fake(&[("/submit", &onward)]).await;
+    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let mut request = get("https://public.test/submit");
+    request.method = "POST".to_owned();
+    request.body = Some("payload".to_owned());
+    request
+        .headers
+        .push(("X-Request-Tag".to_owned(), "example".to_owned()));
+
+    let response = outbound
+        .send("http_request", request)
+        .await
+        .expect("original response");
+
+    assert_eq!(response.status, 302);
+    assert_eq!(response.location.as_deref(), Some("/unexpected"));
+    assert_eq!(response.followed_redirects, 0);
+    assert_eq!(requests(&seen), ["POST /submit"]);
+    let request = seen.lock().unwrap_or_else(PoisonError::into_inner);
+    let request = request.first().expect("initial request");
+    assert!(request.contains("x-request-tag: example"));
+    assert!(request.contains("content-length: 7"));
+}
+
+#[tokio::test]
+async fn local_outbound_refuses_an_unsupported_method_before_contacting_the_origin() {
+    let (address, root, seen) = fake(&[]).await;
+    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let mut request = get("https://public.test/");
+    request.method = "CONNECT".to_owned();
+
+    let response = outbound.send("http_request", request).await;
+
+    assert_eq!(
+        response,
+        Err(Refused::new(
+            code::METHOD_NOT_ALLOWED,
+            "CONNECT is not a method this tool sends"
+        ))
+    );
+    assert_eq!(requests(&seen).len(), 0);
+}
+
 /// A body past the hook's limit is cut there, and the answer's media type
 /// comes back with it.
 #[tokio::test]
@@ -75,7 +161,8 @@ async fn local_outbound_reads_a_dropped_connection_as_unreachable() {
 /// unreachable during the handshake: no request reaches it.
 #[tokio::test]
 async fn local_outbound_refuses_a_host_whose_certificate_it_does_not_trust() {
-    let (address, _root, seen) = fake(&[("/", "HTTP/1.1 200 OK\r\n\r\n")]).await;
+    let (address, root, seen) =
+        fake(&[("/", "HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n")]).await;
     let (stranger, _acceptor) = authority();
     let outbound =
         LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, stranger);
@@ -91,6 +178,12 @@ async fn local_outbound_refuses_a_host_whose_certificate_it_does_not_trust() {
         refused.detail
     );
     assert_eq!(requests(&seen), Vec::<String>::new(), "nothing was asked");
+    let trusted = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+    let recovered = sent(&trusted, "https://public.test/")
+        .await
+        .expect("a trusted client still connects");
+    assert_eq!(recovered.status, 200);
+    assert_eq!(requests(&seen), ["GET /"]);
 }
 
 #[tokio::test]
