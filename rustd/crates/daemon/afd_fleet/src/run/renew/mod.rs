@@ -193,7 +193,7 @@ impl RunService {
                 .await?;
         }
         if !task_allowed {
-            self.runs.cancel_lane_tree_for_budget(&run.lane_id).await;
+            self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
             return Err(run_lost());
         }
         if run.cancelled {
@@ -215,7 +215,7 @@ impl RunService {
             .funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
             .await
         {
-            self.runs.cancel_lane_tree_for_budget(&run.lane_id).await;
+            self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
             return Err(err);
         }
         Ok(recorded_through)

@@ -63,6 +63,26 @@ describe("curated catalogue bounds", () => {
       expect(() => parseCatalogue(catalogueFixture([modelFixture({ prices: [free, paid] })]))).not.toThrow();
     });
 
+  test.each([
+    ["a paid input with a zero output and no successor",
+      [priceFixture({ output: "0", effective_until: "2026-12-16T08:00:00Z" })]],
+    ["a closed paid row, then a free window with no successor",
+      [priceFixture({ effective_until: "2026-12-01T00:00:00Z" }),
+        priceFixture({ input: "0", cached_input: "0", output: "0", effective_from: "2026-12-01T00:00:00Z", effective_until: "2099-01-01T00:00:00Z" })]],
+    ["a free base tier paired only with a paid higher tier",
+      [priceFixture({ input: "0", cached_input: "0", output: "0", effective_until: "2026-12-16T08:00:00Z" }),
+        priceFixture({ prompt_tokens_above: 200000 })]],
+    ["a free base tier whose paid rate starts after a gap",
+      [priceFixture({ input: "0", cached_input: "0", output: "0", effective_until: "2026-12-16T08:00:00Z" }),
+        priceFixture({ effective_from: "2026-12-17T00:00:00Z" })]],
+    ["a free window handing over to a paid rate that ends",
+      [priceFixture({ input: "0", cached_input: "0", output: "0", effective_until: "2026-12-16T08:00:00Z" }),
+        priceFixture({ effective_from: "2026-12-16T08:00:00Z", effective_until: "2027-01-01T00:00:00Z" })]],
+  ])("refuses %s", (_shape, prices) => {
+    expect(() => parseCatalogue(catalogueFixture([modelFixture({ prices })])))
+      .toThrow("a free window needs a paid rate from its effective_until onward in the same tier");
+  });
+
   test("a free window alone stays out: the paid rate after it is required", () => {
     const free = priceFixture({ input: "0", cached_input: "0", output: "0", effective_until: "2026-12-16T08:00:00Z" });
     expect(() => parseCatalogue(catalogueFixture([modelFixture({ prices: [free] })])))

@@ -46,7 +46,7 @@ async fn a_completed_action_group_with_no_answer_reports_the_completion_it_was_g
 const HEAVY_SPEND_NANOS: i64 = 1_000_000_000_000;
 
 #[derive(Debug)]
-struct StepBudgetVerbs {
+struct SpendMeteringVerbs {
     goals: Goals,
     reads: AtomicUsize,
     inject_input_at: Option<usize>,
@@ -54,7 +54,7 @@ struct StepBudgetVerbs {
 }
 
 #[async_trait::async_trait]
-impl RunVerbs for StepBudgetVerbs {
+impl RunVerbs for SpendMeteringVerbs {
     async fn schedules(&self, _: ScheduleCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Unreachable)
     }
@@ -126,7 +126,7 @@ async fn test_durable_task_defers_decision_to_boundary_and_never_halts_on_model_
     ]);
     let engine = super::super::super::tests::engine(vec![Canned::boxed(tool, "step ok")], &script);
     let this_run = assigned_run(&[tool.name()], 16_384);
-    let native = StepBudgetVerbs {
+    let native = SpendMeteringVerbs {
         goals: goals([evaluation("DONE", Some(1.0), 1.0)]),
         reads: AtomicUsize::new(0),
         inject_input_at: Some(6),
@@ -164,7 +164,7 @@ async fn test_durable_task_defers_decision_to_boundary_and_never_halts_on_model_
     ]);
     let engine2 =
         super::super::super::tests::engine(vec![Canned::boxed(tool, "step ok")], &script2);
-    let native2 = StepBudgetVerbs {
+    let native2 = SpendMeteringVerbs {
         goals: goals([evaluation("DONE", Some(1.0), 1.0)]),
         reads: AtomicUsize::new(0),
         inject_input_at: None,

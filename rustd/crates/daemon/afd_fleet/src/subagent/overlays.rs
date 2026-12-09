@@ -147,7 +147,7 @@ impl Runs {
 
     /// Cancels every lane in the tree containing `lane_id` after the task's
     /// running time or the payer's wallet is exhausted and publishes `Down::Cancel` to all active runners.
-    pub(crate) async fn cancel_lane_tree_for_budget(&self, lane_id: &Uuid7) {
+    pub(crate) async fn cancel_lane_tree_on_exhaustion(&self, lane_id: &Uuid7) {
         let Ok(mut connection) = self.pool().acquire().await else {
             return;
         };

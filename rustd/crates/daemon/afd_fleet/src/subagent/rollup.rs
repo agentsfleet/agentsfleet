@@ -29,7 +29,7 @@ pub struct SettleNotice<'a> {
     pub message: &'a str,
     /// Optional `share` diff overlay for runner-mediated merge on parent wakeup.
     pub share_overlay: Option<&'a ShareOverlay<'a>>,
-    /// Measured model nanos spent in this slice for durable-task budget rollup.
+    /// Measured model nanos spent in this slice for durable-task usage rollup.
     pub model_nanos: Nanos,
     /// Timestamp used to mint the inbox message `UUIDv7`.
     pub now: Timestamp,
