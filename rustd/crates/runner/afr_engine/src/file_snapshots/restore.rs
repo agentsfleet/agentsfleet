@@ -1,19 +1,15 @@
-//! A saved tree read out of a chunk source and landed in a sandbox's
-//! workspace.
+//! A saved tree read out of a chunk source and streamed directly into a
+//! sandbox's workspace via `fs/import_stream`, with zero host or guest spool.
 //!
 //! ```text
-//!   environment? ─► tree ─► generation? ─► pack ─► renew ─► import    snapshots
-//!   environment? ─► tree ─► generation? ─► empty? ─► pack ─► import   none
+//!   environment? ─► tree ─► generation? ─► room? ─► renew ─► import_stream   snapshots
+//!   environment? ─► tree ─► generation? ─► room? ─► empty? ─► import_stream  none
 //! ```
 //!
-//! Both refuse a ref from another kind of root before the source is read, and
-//! read every chunk before the workspace changes: a restore that cannot read
-//! its tree leaves the workspace as it was. A sandbox whose engine offers
-//! snapshots renews its inner environment through them and reads its egress
-//! plan back; one with none has a guest agent that cannot renew, so it lands
-//! only in a workspace that holds nothing yet.
+//! Both paths validate environment, generation, and granted disk capacity
+//! before reading any object or touching the workspace. If streaming fails
+//! mid-restore, `fs/import_stream` aborts and wipes partial writes on the guest.
 
-use std::fs::File;
 use std::io;
 use std::path::Path;
 
@@ -27,13 +23,13 @@ use crate::error::{Result, SnapshotRefusal, snapshot_refused};
 /// Why a restore into a sandbox with no snapshots was refused.
 const NOT_EMPTY: &str = "a restore lands only in an empty workspace";
 
-/// The tree `snapshot` saved into `source`, once it names `sandbox`'s
-/// environment and the generation `source` holds under its identifier.
+/// The tree `snapshot` saved into `source`, once it matches `sandbox`'s
+/// environment, the generation `source` holds, and `sandbox`'s granted disk.
 ///
 /// # Errors
-/// Another kind of root, refused before `source` is read; another
-/// generation; or `source` names nothing under its identifier.
-async fn saved(
+/// Another kind of root, another generation, missing tree, or a tree claiming
+/// more bytes than `sandbox`'s granted disk.
+pub(super) async fn prepare(
     sandbox: &dyn Sandbox,
     snapshot: &SnapshotRef,
     source: &dyn ChunkSource,
@@ -43,63 +39,49 @@ async fn saved(
     if stored.generation != snapshot.generation() {
         return Err(snapshot_refused(SnapshotRefusal::Generation));
     }
+    stream::check_room(&stored.tree, disk_bytes(sandbox))?;
     Ok(stored.tree)
 }
 
-/// What `snapshot` saved into `source`, read whole and packed under
-/// `spools` for `sandbox`'s import.
+/// Streams `tree` directly from `source` into `agent` over `fs/import_stream`.
 ///
 /// # Errors
-/// As [`saved`]; the tree is larger than the disk `sandbox` was granted; or
-/// a chunk would not read.
-pub(super) async fn packed(
+/// An object would not read, a file's bytes do not match its declared size, or
+/// the guest agent refused the stream.
+pub(super) async fn stream_into(
     sandbox: &dyn Sandbox,
-    spools: &Path,
-    snapshot: &SnapshotRef,
+    agent: &dyn GuestAgent,
+    tree: &Resolved,
     source: &dyn ChunkSource,
-) -> Result<File> {
-    let tree = saved(sandbox, snapshot, source).await?;
-    stream::pack(&tree, source, spools, disk_bytes(sandbox)).await
-}
-
-/// Imports `packed` over the whole workspace `agent` serves.
-///
-/// # Errors
-/// The guest agent refused the stream.
-pub(super) async fn import(agent: &dyn GuestAgent, packed: File) -> Result<()> {
-    agent
-        .import(WHOLE, &mut tokio::fs::File::from_std(packed))
-        .await?;
-    Ok(())
+) -> Result<()> {
+    stream::stream_into(tree, source, agent, disk_bytes(sandbox)).await
 }
 
 /// Replaces `sandbox`'s workspace with what `snapshot` saved into `source`.
 ///
-/// A sandbox whose engine offers snapshots restores through them, which
-/// renew it and read its egress plan back. One with none takes the tree only
-/// into a workspace that holds nothing yet, each chunk spooled under
-/// `spools`.
+/// A sandbox whose engine offers snapshots restores through them, which renew
+/// it and read its egress plan back. One with none streams the tree directly
+/// into an empty workspace with zero archive spool on host or guest.
 ///
 /// # Errors
 /// As [`crate::Snapshots::restore_from`]; with no snapshots, the workspace
 /// already holds an entry, refused before any chunk is read.
 pub async fn restore_workspace(
     sandbox: &dyn Sandbox,
-    spools: &Path,
+    _spools: &Path,
     snapshot: &SnapshotRef,
     source: &dyn ChunkSource,
 ) -> Result<()> {
     if let Some(snapshots) = sandbox.snapshots() {
         return snapshots.restore_from(snapshot, source).await;
     }
-    let tree = saved(sandbox, snapshot, source).await?;
+    let tree = prepare(sandbox, snapshot, source).await?;
     let agent = sandbox.agent();
     let listed = agent.list_dir(WHOLE).await?;
     if !listed.entries.is_empty() || listed.truncated {
         return Err(io::Error::new(io::ErrorKind::DirectoryNotEmpty, NOT_EMPTY).into());
     }
-    let packed = stream::pack(&tree, source, spools, disk_bytes(sandbox)).await?;
-    import(agent, packed).await
+    stream_into(sandbox, agent, &tree, source).await
 }
 
 /// The disk `sandbox` was granted: what a restored tree lands on.

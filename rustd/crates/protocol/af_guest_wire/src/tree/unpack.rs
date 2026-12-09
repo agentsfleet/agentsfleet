@@ -11,7 +11,7 @@ use crate::Imported;
 use crate::error::{self, Result};
 
 /// How much of an entry is read at a time while it is written.
-const COPY_BYTES: usize = 64 * 1024;
+pub(super) const COPY_BYTES: usize = 64 * 1024;
 
 /// One checked entry: where it lands, and what it is.
 enum Planned {
@@ -108,7 +108,7 @@ fn copy_keeping_holes(from: &mut impl Read, file: &mut cap_std::fs::File) -> io:
 
 /// Removes a link or file already at `path`, so what lands replaces it
 /// rather than writing through it.
-fn clear(dir: &Dir, path: &Path) -> Result<()> {
+pub(super) fn clear(dir: &Dir, path: &Path) -> Result<()> {
     // Never empty: an entry's name under the unpack's root, so it has a
     // parent to make.
     path.parent()
@@ -176,7 +176,7 @@ fn planned(at: &Path, entry: &Entry<'_, impl Read>) -> Result<Planned> {
 
 /// A name inside the stream, relative and with no `..`: what it names under
 /// the unpack's root. `.` parts are dropped.
-fn normalized(path: &Path) -> Result<PathBuf> {
+pub(super) fn normalized(path: &Path) -> Result<PathBuf> {
     path.components()
         .try_fold(PathBuf::new(), |mut kept, part| match part {
             Component::Normal(name) => {
@@ -192,7 +192,7 @@ fn normalized(path: &Path) -> Result<PathBuf> {
 
 /// Whether `target`, read from the directory `from`, stays inside the
 /// unpack's directory, by its names alone.
-fn resolves_inside(from: Option<&Path>, target: &Path) -> bool {
+pub(super) fn resolves_inside(from: Option<&Path>, target: &Path) -> bool {
     let mut depth = from.map_or(0, |from| {
         from.components()
             .filter(|part| matches!(part, Component::Normal(_)))

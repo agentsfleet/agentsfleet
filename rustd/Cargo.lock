@@ -1341,12 +1341,13 @@ name = "afg_agent"
 version = "0.99.0"
 dependencies = [
  "af_cgroup",
+ "af_chunk_store",
  "af_core",
  "af_guest_wire",
+ "af_wire",
  "base64 0.23.1",
  "bytes",
  "cap-std",
- "cap-tempfile",
  "futures-util",
  "globset",
  "grep-regex",
@@ -1361,6 +1362,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -2628,20 +2630,6 @@ dependencies = [
  "io-extras",
  "io-lifetimes 3.0.2",
  "rustix 1.1.6",
-]
-
-[[package]]
-name = "cap-tempfile"
-version = "4.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "038b3f6a5d4b5641b1bb99d638eb7a22013de84f81c528d8930de06d7383fbd5"
-dependencies = [
- "cap-std",
- "rand 0.9.5",
- "rustix 1.1.6",
- "rustix-linux-procfs",
- "uuid",
- "windows-sys 0.61.2",
 ]
 
 [[package]]

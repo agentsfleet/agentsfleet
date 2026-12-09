@@ -14,6 +14,7 @@ use tar::{Builder, EntryType, Header};
 use super::{changes, named, read, relative};
 use crate::engine::fresh_sandbox_id;
 use crate::file_snapshots::stream;
+use crate::file_snapshots::tests::guest::{Guest, Node};
 
 /// A tar stream of `entries`, each `(name, type, content)`, its names
 /// written raw so a test can name one no builder would.
@@ -233,8 +234,8 @@ async fn a_sparse_file_packed_under_two_names_saves_and_restores_as_two_files() 
     }
     publication.commit().await.unwrap();
     let tree = store.tree(&id).await.unwrap().tree;
-    let spools = tempfile::tempdir().unwrap();
-    let packed = stream::pack(&tree, &store, spools.path(), 2 << 20)
+    let guest = Guest::default();
+    stream::stream_into(&tree, &store, &guest, 2 << 20)
         .await
         .unwrap();
 
@@ -242,15 +243,17 @@ async fn a_sparse_file_packed_under_two_names_saves_and_restores_as_two_files() 
         sizes,
         [("a".to_owned(), 1 << 20), ("b".to_owned(), 1 << 20)]
     );
+    let held = guest.held();
     let mut restored = Vec::new();
-    for entry in tar::Archive::new(packed).entries().unwrap() {
-        let mut entry = entry.unwrap();
-        let path = entry.path().unwrap().to_string_lossy().into_owned();
-        let mut content = Vec::new();
-        io::Read::read_to_end(&mut entry, &mut content).unwrap();
+    for (path, node) in &held.nodes {
+        let Node::File { bytes, .. } = node else {
+            assert_eq!(path, "<unexpected non-file>");
+            continue;
+        };
+        let mut content = bytes.clone();
         let tail = content.split_off(content.len() - 512);
         let holes = content.iter().all(|byte| *byte == 0);
-        restored.push((path, content.len() + 512, holes, tail == data));
+        restored.push((path.clone(), content.len() + 512, holes, tail == data));
     }
     assert_eq!(
         restored,

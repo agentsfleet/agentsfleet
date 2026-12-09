@@ -19,9 +19,8 @@ use super::bind;
 use super::host_tests::Host;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
-    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, METHOD_THAW,
-    METHOD_TRANSFER_DROP, PATH_REFUSED_CODE,
+    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_STREAM, METHOD_QUIESCE_RELEASE,
+    METHOD_QUIESCE_WALK, METHOD_THAW, METHOD_TRANSFER_DROP, PATH_REFUSED_CODE,
 };
 
 /// Longer than a connection takes to end once its host hangs up.
@@ -76,10 +75,17 @@ async fn a_transfer_the_session_does_not_hold_is_refused_whatever_call_names_it(
     let (mut host, serving) = served(scratch.path(), scratch.path()).await;
     let calls = [
         (
-            METHOD_IMPORT_WRITE,
-            json!({"transfer_id": 9, "offset": 0, "data": ""}),
+            METHOD_IMPORT_STREAM,
+            json!({"frame": "chunk", "transfer_id": 9, "data": ""}),
         ),
-        (METHOD_IMPORT_COMMIT, json!({"transfer_id": 9})),
+        (
+            METHOD_IMPORT_STREAM,
+            json!({"frame": "commit", "transfer_id": 9}),
+        ),
+        (
+            METHOD_IMPORT_STREAM,
+            json!({"frame": "abort", "transfer_id": 9}),
+        ),
         (METHOD_EXPORT_READ, json!({"transfer_id": 9, "offset": 0})),
         (METHOD_TRANSFER_DROP, json!({"transfer_id": 9})),
     ];
@@ -103,9 +109,6 @@ async fn a_transfer_the_session_does_not_hold_is_refused_whatever_call_names_it(
 #[tokio::test]
 async fn a_transfer_of_the_other_kind_is_refused_and_kept() {
     let scratch = tempfile::tempdir().unwrap();
-    // The export packs a tree of its own: the import's spool is made in the
-    // workspace root, where a platform without unnamed files shows it as a
-    // transient entry that a pack of the root meets and fails on.
     std::fs::create_dir(scratch.path().join("source")).unwrap();
     std::fs::write(scratch.path().join("source/a.txt"), "a").unwrap();
     let (mut host, serving) = served(scratch.path(), scratch.path()).await;
@@ -114,10 +117,20 @@ async fn a_transfer_of_the_other_kind_is_refused_and_kept() {
             .ask(METHOD_EXPORT_OPEN, &json!({"paths": ["source"]}))
             .await,
     );
-    let import = opened(&host.ask(METHOD_IMPORT_OPEN, &json!({"at": "landed"})).await);
+    let import = opened(
+        &host
+            .ask(
+                METHOD_IMPORT_STREAM,
+                &json!({"frame": "open", "at": "landed", "clean_target": false}),
+            )
+            .await,
+    );
 
     let committed = host
-        .ask(METHOD_IMPORT_COMMIT, &json!({"transfer_id": export}))
+        .ask(
+            METHOD_IMPORT_STREAM,
+            &json!({"frame": "commit", "transfer_id": export}),
+        )
         .await;
     let read = host
         .ask(
@@ -127,8 +140,8 @@ async fn a_transfer_of_the_other_kind_is_refused_and_kept() {
         .await;
     let written = host
         .ask(
-            METHOD_IMPORT_WRITE,
-            &json!({"transfer_id": export, "offset": 0, "data": ""}),
+            METHOD_IMPORT_STREAM,
+            &json!({"frame": "chunk", "transfer_id": export, "data": ""}),
         )
         .await;
     let kept = host
@@ -188,7 +201,10 @@ async fn a_transfer_opened_outside_the_workspace_is_refused_when_it_is_opened() 
         .ask(METHOD_EXPORT_OPEN, &json!({"paths": ["../escape"]}))
         .await;
     let import = host
-        .ask(METHOD_IMPORT_OPEN, &json!({"at": "../escape"}))
+        .ask(
+            METHOD_IMPORT_STREAM,
+            &json!({"frame": "open", "at": "../escape", "clean_target": false}),
+        )
         .await;
 
     for answer in [&export, &import] {
@@ -205,9 +221,7 @@ async fn parameters_of_the_wrong_shape_are_refused_by_every_call_that_takes_them
     let scratch = tempfile::tempdir().unwrap();
     let (mut host, serving) = served(scratch.path(), scratch.path()).await;
     let methods = [
-        METHOD_IMPORT_OPEN,
-        METHOD_IMPORT_WRITE,
-        METHOD_IMPORT_COMMIT,
+        METHOD_IMPORT_STREAM,
         METHOD_EXPORT_OPEN,
         METHOD_EXPORT_READ,
         METHOD_QUIESCE_WALK,
@@ -221,9 +235,14 @@ async fn parameters_of_the_wrong_shape_are_refused_by_every_call_that_takes_them
         let answer = host.ask(method, &json!([1, 2])).await;
         codes.push(refused(&answer).map(|(code, _message)| code));
     }
-    let still_answers = host.ask(METHOD_IMPORT_OPEN, &json!({"at": "landed"})).await;
+    let still_answers = host
+        .ask(
+            METHOD_IMPORT_STREAM,
+            &json!({"frame": "open", "at": "landed", "clean_target": false}),
+        )
+        .await;
 
-    assert_eq!(codes, [Some(i64::from(INVALID_PARAMS_CODE)); 9]);
+    assert_eq!(codes, [Some(i64::from(INVALID_PARAMS_CODE)); 7]);
     assert_eq!(refused(&still_answers), None, "{still_answers}");
     hung_up(host, serving).await;
 }

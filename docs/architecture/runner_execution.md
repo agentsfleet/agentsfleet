@@ -181,9 +181,9 @@ A new allowlist on a running microVM refills the tap's set, then replaces the gu
 
 #### Files in and out
 
-No engine offers a host path into its sandbox. Files cross only through the guest agent's `import` and `export`. Each is a tar stream confined to `/workspace`, sent in chunks under the 64 MiB frame ([tree](../../rustd/crates/protocol/af_guest_wire/src/tree/mod.rs), [pack](../../rustd/crates/protocol/af_guest_wire/src/tree/pack.rs), [unpack](../../rustd/crates/protocol/af_guest_wire/src/tree/unpack.rs)).
+No engine offers a host path into its sandbox. Files cross only through the guest agent's `fs/import_stream` and `fs/export_*` methods, confined to `/workspace` under the 64 MiB frame ([tree](../../rustd/crates/protocol/af_guest_wire/src/tree/mod.rs), [pack](../../rustd/crates/protocol/af_guest_wire/src/tree/pack.rs), [stream_unpack](../../rustd/crates/protocol/af_guest_wire/src/tree/stream_unpack.rs)).
 
-An import is spooled on the workspace disk and checked whole before its first write. One entry leaving its root refuses the whole stream, and set-id bits are dropped. An export streams as it is packed.
+An import streams directly into `/workspace` frame by frame (`Open`, `Entry`, `Chunk`, `Hole`, `Commit`, `Abort`) with zero guest archive spool, keeping peak disk at 1x the unpacked tree. Sparse holes stay unallocated, set-id bits are stripped, and read-only directory modes land deepest-first on `Commit`. Any path refusal, escaping symlink, short file, tampered bundle, or mid-stream `Abort` wipes partial writes (or wipes the target directory when `clean_target` is set). An export streams as it is packed.
 
 On the host, each step's files wait in a stage, `<storage home>/staging/<sandbox id>-<random>/`, mode `0700` and owned by the runner ([staging](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs)). A stage is removed when its step ends, and the runner empties `staging/` at boot.
 

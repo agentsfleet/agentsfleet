@@ -37,10 +37,9 @@ pub use self::quiesce::{
     QuiesceWalked,
 };
 pub use self::transfer::{
-    ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
-    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_TRANSFER_DROP, TransferOpened, TransferParams,
-    transfer_chunk_bytes,
+    ExportChunk, ExportOpenParams, ExportReadParams, ImportEntryKind, ImportStreamParams,
+    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_STREAM, METHOD_TRANSFER_DROP,
+    TransferOpened, TransferParams, transfer_chunk_bytes,
 };
 
 /// `process/spawn`: start a process.

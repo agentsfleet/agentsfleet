@@ -151,12 +151,12 @@ impl FileSnapshots {
         snapshot: &SnapshotRef,
         source: &dyn ChunkSource,
     ) -> Result<()> {
-        let packed = restore::packed(sandbox, &self.spools, snapshot, source).await?;
+        let tree = restore::prepare(sandbox, snapshot, source).await?;
         let agent = sandbox.agent();
         agent.renew().await?;
         // The renewed workspace holds nothing the last take's quiesce saw.
         *self.last() = None;
-        restore::import(agent, packed).await
+        restore::stream_into(sandbox, agent, &tree, source).await
     }
 
     /// Drops `snapshot` from the store; the next take is whole when it was

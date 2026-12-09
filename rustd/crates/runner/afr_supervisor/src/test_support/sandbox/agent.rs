@@ -1,16 +1,18 @@
 //! A fake guest agent has explicit recovery proof and no hidden host work.
 
 use super::{AGENT_GONE, FREEZE, Parking, THAW};
-use af_guest_wire::protocol::QuiesceWalked;
-use af_guest_wire::tree::{Quiesces, SecondNames};
+use af_guest_wire::protocol::{ImportEntryKind, QuiesceWalked};
+use af_guest_wire::tree::{Quiesces, SecondNames, StreamUnpacker};
 use af_guest_wire::{DirEntry, EntryKind, FileContent, Imported, Listing, Sizes};
 use afr_guest_client::{GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
 use cap_std::ambient_authority;
 use cap_std::fs::Dir;
+use std::collections::HashMap;
 use std::io::{Seek as _, SeekFrom};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, PoisonError};
 use tokio::io::{AsyncRead, AsyncWrite, AsyncWriteExt as _};
 use tokio::sync::mpsc;
@@ -37,7 +39,10 @@ pub(super) struct FakeGuest {
     pub(super) steps: Option<mpsc::UnboundedSender<&'static str>>,
     /// Each save quiesce's identities, kept as the guest agent keeps them: a
     /// test seeds them by walking and releasing a quiesce through it.
-    pub(super) quiesces: std::sync::Arc<Mutex<Quiesces>>,
+    pub(super) quiesces: Arc<Mutex<Quiesces>>,
+    /// Active streaming imports backed by [`StreamUnpacker`].
+    pub(super) import_streams: Mutex<HashMap<u64, StreamUnpacker>>,
+    pub(super) next_import_stream: AtomicU64,
 }
 
 #[async_trait::async_trait]
@@ -128,6 +133,102 @@ impl GuestAgent for FakeGuest {
         let spool = spool.into_std().await;
         let dir = Dir::open_ambient_dir(root, ambient_authority())?;
         af_guest_wire::tree::unpack(&dir, Path::new(at), &spool)
+    }
+
+    async fn import_stream_open(&self, at: &str, clean_target: bool) -> af_guest_wire::Result<u64> {
+        let dir = Dir::open_ambient_dir(self.served()?, ambient_authority())?;
+        let unpacker = StreamUnpacker::open(dir, PathBuf::from(at), clean_target, Arc::default())?;
+        let id = self.next_import_stream.fetch_add(1, Ordering::SeqCst);
+        self.import_streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .insert(id, unpacker);
+        Ok(id)
+    }
+
+    async fn import_stream_entry(
+        &self,
+        transfer_id: u64,
+        path: &str,
+        mode: u32,
+        entry: ImportEntryKind<'_>,
+    ) -> af_guest_wire::Result<()> {
+        let mut guard = self
+            .import_streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let outcome = guard
+            .get_mut(&transfer_id)
+            .ok_or_else(|| {
+                af_guest_wire::error::invalid_params("no transfer with that identifier")
+            })?
+            .entry(path, mode, entry);
+        if outcome.is_err() {
+            guard.remove(&transfer_id);
+        }
+        outcome
+    }
+
+    async fn import_stream_chunk(
+        &self,
+        transfer_id: u64,
+        data: Bytes,
+    ) -> af_guest_wire::Result<()> {
+        let mut guard = self
+            .import_streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let outcome = guard
+            .get_mut(&transfer_id)
+            .ok_or_else(|| {
+                af_guest_wire::error::invalid_params("no transfer with that identifier")
+            })?
+            .chunk(&data);
+        if outcome.is_err() {
+            guard.remove(&transfer_id);
+        }
+        outcome
+    }
+
+    async fn import_stream_hole(&self, transfer_id: u64, bytes: u64) -> af_guest_wire::Result<()> {
+        let mut guard = self
+            .import_streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
+        let outcome = guard
+            .get_mut(&transfer_id)
+            .ok_or_else(|| {
+                af_guest_wire::error::invalid_params("no transfer with that identifier")
+            })?
+            .hole(bytes);
+        if outcome.is_err() {
+            guard.remove(&transfer_id);
+        }
+        outcome
+    }
+
+    async fn import_stream_commit(&self, transfer_id: u64) -> af_guest_wire::Result<Imported> {
+        let unpacker = self
+            .import_streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&transfer_id)
+            .ok_or_else(|| {
+                af_guest_wire::error::invalid_params("no transfer with that identifier")
+            })?;
+        unpacker.commit()
+    }
+
+    async fn import_stream_abort(&self, transfer_id: u64) -> af_guest_wire::Result<()> {
+        let unpacker = self
+            .import_streams
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .remove(&transfer_id);
+        if let Some(unpacker) = unpacker {
+            unpacker.abort();
+        }
+        Ok(())
     }
 
     async fn export(

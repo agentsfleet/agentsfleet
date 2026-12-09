@@ -117,6 +117,10 @@ async fn packed_files_land_as_their_slices_of_one_bundle_read() {
         .unwrap();
 
     assert_eq!(source.reads(), ["B1", "C"]);
+    assert!(
+        std::fs::read_dir(spools.path()).unwrap().next().is_none(),
+        "streaming restore writes zero host tar spool files"
+    );
     let held = guest.held();
     assert_eq!(held.nodes.get("a"), Some(&file(b"hello", false)));
     assert_eq!(held.nodes.get("b"), Some(&file(b" world!", false)));

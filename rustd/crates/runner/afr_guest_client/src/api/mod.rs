@@ -12,7 +12,9 @@ pub use self::spawn::Spawn;
 
 use crate::events::Events;
 use af_guest_wire::error::{Result, file_calls_unsupported, no_inner_environment, no_tenant_leaf};
-use af_guest_wire::protocol::{ProcessListResult, ProcessStatusResult, QuiesceWalked};
+use af_guest_wire::protocol::{
+    ImportEntryKind, ProcessListResult, ProcessStatusResult, QuiesceWalked,
+};
 use af_guest_wire::{
     AgentStream, Ending, FileContent, Found, Imported, Listing, Search, Sizes, Stream,
 };
@@ -214,13 +216,49 @@ pub trait GuestAgent: Send + Sync + fmt::Debug {
 
     /// Unpacks the tar stream `tree` under `at`, made when absent, each entry
     /// owned by the guest agent's user with its mode kept. One entry leaving the
-    /// workspace, by its name or a link's target, refuses the whole import
-    /// before anything is written.
+    /// workspace, by its name or a link's target, refuses the whole import and
+    /// removes partial writes.
     async fn import(
         &self,
         _at: &str,
         _tree: &mut (dyn AsyncRead + Send + Unpin),
     ) -> Result<Imported> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Opens a direct streaming import under `at` with zero intermediate archive.
+    async fn import_stream_open(&self, _at: &str, _clean_target: bool) -> Result<u64> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Declares the next entry in an open streaming import.
+    async fn import_stream_entry(
+        &self,
+        _transfer_id: u64,
+        _path: &str,
+        _mode: u32,
+        _entry: ImportEntryKind<'_>,
+    ) -> Result<()> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Appends data bytes to the currently open file in a streaming import.
+    async fn import_stream_chunk(&self, _transfer_id: u64, _data: Bytes) -> Result<()> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Advances the currently open file in a streaming import by `bytes` sparse zeros.
+    async fn import_stream_hole(&self, _transfer_id: u64, _bytes: u64) -> Result<()> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Commits a streaming import, applying deferred directory modes deepest-first.
+    async fn import_stream_commit(&self, _transfer_id: u64) -> Result<Imported> {
+        Err(file_calls_unsupported())
+    }
+
+    /// Aborts a streaming import and removes partial writes.
+    async fn import_stream_abort(&self, _transfer_id: u64) -> Result<()> {
         Err(file_calls_unsupported())
     }
 

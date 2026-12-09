@@ -212,6 +212,7 @@ impl Engine for FakeEngine {
                 freezes: self.freezes,
                 steps: self.steps.clone(),
                 quiesces: Arc::clone(&self.quiesces),
+                ..FakeGuest::default()
             },
         }))
     }

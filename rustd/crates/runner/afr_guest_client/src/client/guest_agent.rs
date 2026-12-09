@@ -6,7 +6,7 @@ use std::io;
 use af_core::clock::saturating_millis;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
-    CountParams, Counted, HostsParams, KillParams, Leaf, LeafParams, METHOD_COUNT,
+    CountParams, Counted, HostsParams, ImportEntryKind, KillParams, Leaf, LeafParams, METHOD_COUNT,
     METHOD_DELETE_FILE, METHOD_FREEZE, METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR,
     METHOD_LIST_PROCESSES, METHOD_PROCESS_STATUS, METHOD_QUIESCE_RELEASE, METHOD_READ_FILE,
     METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_THAW, METHOD_WRITE,
@@ -182,6 +182,36 @@ impl GuestAgent for Client {
         tree: &mut (dyn AsyncRead + Send + Unpin),
     ) -> Result<Imported> {
         self.import_tree(at, tree).await
+    }
+
+    async fn import_stream_open(&self, at: &str, clean_target: bool) -> Result<u64> {
+        Self::import_stream_open(self, at, clean_target).await
+    }
+
+    async fn import_stream_entry(
+        &self,
+        transfer_id: u64,
+        path: &str,
+        mode: u32,
+        entry: ImportEntryKind<'_>,
+    ) -> Result<()> {
+        Self::import_stream_entry(self, transfer_id, path, mode, entry).await
+    }
+
+    async fn import_stream_chunk(&self, transfer_id: u64, data: Bytes) -> Result<()> {
+        Self::import_stream_chunk(self, transfer_id, data).await
+    }
+
+    async fn import_stream_hole(&self, transfer_id: u64, bytes: u64) -> Result<()> {
+        Self::import_stream_hole(self, transfer_id, bytes).await
+    }
+
+    async fn import_stream_commit(&self, transfer_id: u64) -> Result<Imported> {
+        Self::import_stream_commit(self, transfer_id).await
+    }
+
+    async fn import_stream_abort(&self, transfer_id: u64) -> Result<()> {
+        Self::import_stream_abort(self, transfer_id).await
     }
 
     async fn export(

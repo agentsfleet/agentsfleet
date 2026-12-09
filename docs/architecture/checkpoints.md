@@ -142,7 +142,7 @@ A snapshot records the environment it was taken on: the engine, the toolbox dige
 
 A snapshot holds files, so a restore compares only the kind of root, before it reads the store. A save taken on a toolbox root restores on any engine, toolbox or guest agent build. A runner deploy that changes one of them leaves every saved workspace restorable.
 
-A restore reads every chunk before the guest agent renews, so a read that fails leaves the workspace as it was. The VM monitor keeps running through it.
+A restore streams each resolved entry directly from the read-ahead window into the guest agent's `fs/import_stream` with zero host tar spool and zero guest archive file ([stream](../../rustd/crates/runner/afr_engine/src/file_snapshots/stream.rs)). If a chunk read, digest check, or write fails mid-stream, the runner sends `Abort` so the guest wipes partial writes. The VM monitor keeps running through it.
 
 | Saved state | Restores on | Never on, and why |
 |---|---|---|

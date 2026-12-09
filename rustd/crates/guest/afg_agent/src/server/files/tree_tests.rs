@@ -1,5 +1,5 @@
-//! A pack and an unpack whose connection has ended: each stops at the next
-//! entry it would write or read.
+//! Streaming export and direct streaming import behavior when the connection
+//! closes mid-transfer or rejects out-of-workspace paths.
 
 #![expect(
     clippy::unwrap_used,
@@ -12,12 +12,9 @@ use std::io;
 use std::path::Path;
 use std::sync::Arc;
 
-use cap_std::ambient_authority;
-use cap_std::fs::Dir;
-
 use super::super::tests::fixture;
 use super::Chunks;
-use af_guest_wire::tree::{SecondNames, pack};
+use af_guest_wire::protocol::ImportEntryKind;
 
 /// The most one chunk of an export holds here.
 const CHUNK_BYTES: usize = 64 * 1024;
@@ -50,15 +47,20 @@ fn an_export_whose_connection_ended_stops_at_the_first_entry_it_would_write() {
 #[test]
 fn an_import_whose_connection_ended_stops_before_it_writes_an_entry() {
     let (scratch, workspace) = fixture();
-    let source = tempfile::tempdir().unwrap();
-    fs::write(source.path().join("kept.txt"), b"kept").unwrap();
-    let spool = workspace.spool().unwrap();
-    let from = Dir::open_ambient_dir(source.path(), ambient_authority()).unwrap();
-    pack(&from, &[Path::new(".")], SecondNames::Linked, &spool).unwrap();
 
-    let landed = workspace.import(Path::new("open"), &spool).unwrap();
+    let mut open = workspace
+        .open_import_stream(Path::new("open"), false)
+        .unwrap();
+    open.entry("kept.txt", 0o644, ImportEntryKind::File { size: 4 })
+        .unwrap();
+    open.chunk(b"kept").unwrap();
+    let landed = open.commit().unwrap();
+
     workspace.close();
-    let refused = workspace.import(Path::new("closed"), &spool).unwrap_err();
+    let refused = workspace
+        .open_import_stream(Path::new("closed"), false)
+        .err()
+        .unwrap();
 
     let root = scratch.path().join("workspace");
     assert_eq!(landed.entries, 1);
