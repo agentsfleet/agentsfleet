@@ -141,11 +141,9 @@ async fn one_shot_yields_by_default_and_recurring_keeps_running() {
 
 #[tokio::test]
 async fn an_empty_answer_reads_done_and_a_refusal_never_yields() {
-    let done = called(
-        &Fake::answering(Ok(String::new())),
-        json!({"action": "cancel", "timer_id": "timer-1"}),
-    )
-    .await;
+    let fake = Fake::answering(Ok(String::new()));
+    let done = called(&fake, json!({"action": "cancel", "timer_id": "timer-1"})).await;
+    let created = called(&fake, json!({"duration_seconds": 10, "prompt": "retry"})).await;
     let refused = called(
         &Fake::answering(Err(Refusal::new(
             code::SCHEDULE_NOT_FOUND,
@@ -156,6 +154,8 @@ async fn an_empty_answer_reads_done_and_a_refusal_never_yields() {
     .await;
 
     assert_eq!((done.text.as_str(), done.error_code), ("done", None));
+    assert_eq!((created.text.as_str(), created.error_code), ("done", None));
+    assert!(created.yields_turn());
     assert_eq!(refused.error_code, Some(code::SCHEDULE_NOT_FOUND));
     assert!(
         !refused.yields_turn(),
@@ -169,13 +169,18 @@ async fn malformed_arguments_ask_nothing() {
     let fake = Fake::answering(Ok(ANSWER.to_owned()));
     let cases = [
         json!({"prompt": "missing mode"}),
+        json!({"prompt": "unexpected id", "duration_seconds": 10, "timer_id": "timer-1"}),
         json!({"prompt": "both", "duration_seconds": 10, "cron_expression": "* * * * *"}),
+        json!({"prompt": " ", "duration_seconds": 10}),
         json!({"prompt": "zero", "duration_seconds": 0}),
         json!({"prompt": "missing sender", "duration_seconds": 10, "timer_condition": "sender"}),
         json!({"prompt": "extra sender", "duration_seconds": 10, "timer_condition": "any", "cancel_sender_id": "u-1"}),
+        json!({"prompt": "blank cron", "cron_expression": " "}),
+        json!({"prompt": "cron with condition", "cron_expression": "0 9 * * 1", "timer_condition": "any"}),
         json!({"prompt": "zero iter", "cron_expression": "0 9 * * 1", "max_iterations": 0}),
         json!({"action": "list", "prompt": "unexpected"}),
         json!({"action": "cancel"}),
+        json!({"action": "cancel", "timer_id": " "}),
         json!({"action": "cancel", "timer_id": "timer-1", "prompt": "unexpected"}),
         json!({"prompt": "unknown", "duration_seconds": 10, "fleet_id": "x"}),
     ];
@@ -190,4 +195,38 @@ async fn malformed_arguments_ask_nothing() {
         assert!(!output.yields_turn());
     }
     assert_eq!(fake.asked(), []);
+}
+
+#[tokio::test]
+async fn a_sender_timer_trims_the_sender_id_and_sets_its_wire_condition() {
+    let fake = Fake::answering(Ok(ANSWER.to_owned()));
+    let output = called(
+        &fake,
+        json!({
+            "duration_seconds": 30,
+            "prompt": "check build",
+            "timer_condition": "sender",
+            "cancel_sender_id": "  u-1  "
+        }),
+    )
+    .await;
+
+    assert_eq!((output.text.as_str(), output.error_code), (ANSWER, None));
+    assert!(output.yields_turn());
+    assert_eq!(
+        fake.asked(),
+        [Asked::Create {
+            call: at(),
+            prompt: "check build".to_owned(),
+            duration_seconds: Some(30),
+            timer_condition: Some(TimerCondition::Sender),
+            cancel_sender_id: Some("u-1".to_owned()),
+            cron_expression: None,
+            timezone: None,
+            exact_timing: false,
+            max_iterations: None,
+            persistent: false,
+        }]
+    );
+    assert_eq!(TimerCondition::Sender.as_str(), "sender");
 }

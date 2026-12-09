@@ -58,6 +58,36 @@ fn an_update_whose_old_lines_end_in_an_empty_line_is_retried_without_it() {
 }
 
 #[test]
+fn an_update_trims_a_trailing_context_line_when_only_the_newline_was_named() {
+    let patch = concat!(
+        "*** Begin Patch\n",
+        "*** Update File: f.txt\n",
+        "@@\n",
+        "-a\n",
+        "+A\n",
+        " \n",
+        "*** End Patch\n",
+    );
+
+    assert_eq!(applied(patch, "a\n"), Ok(("A\n".to_owned(), 1, 1)));
+}
+
+#[test]
+fn a_retry_without_the_old_terminator_keeps_a_replacement_that_has_no_blank_line() {
+    let patch = concat!(
+        "*** Begin Patch\n",
+        "*** Update File: f.txt\n",
+        "@@\n",
+        "-a\n",
+        "-\n",
+        "+A\n",
+        "*** End Patch\n",
+    );
+
+    assert_eq!(applied(patch, "a\n"), Ok(("A\n".to_owned(), 1, 1)));
+}
+
+#[test]
 fn an_update_marked_end_of_file_seeks_from_the_end() {
     let patch = concat!(
         "*** Begin Patch\n",

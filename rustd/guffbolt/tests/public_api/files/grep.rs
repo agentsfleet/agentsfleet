@@ -175,6 +175,26 @@ async fn grep_keeps_the_last_matches_context_when_its_limit_is_reached() {
 }
 
 #[tokio::test]
+async fn grep_reports_the_limit_without_showing_context_of_a_later_match() {
+    let desk = Desk::new();
+    desk.put("notes", "hit-first\ntrailing\ngap\nleading\nhit-later\n");
+    let tools = desk.tools(false);
+
+    let answer = call(
+        &tools,
+        "grep",
+        json!({"pattern":"hit","context":1,"limit":1}),
+    )
+    .await;
+
+    assert_eq!(answer.error_code, None);
+    assert_eq!(
+        answer.text,
+        format!("notes:1: hit-first\nnotes:2: trailing\n{LIMIT_REACHED}")
+    );
+}
+
+#[tokio::test]
 async fn grep_refuses_a_pattern_or_path_it_cannot_use() {
     let desk = Desk::new();
     tree(&desk);

@@ -30,6 +30,7 @@ const PUBLIC: &str = "192.0.2.1:443";
 /// a private address.
 struct AdmitAll {
     lookup: Arc<dyn Resolve>,
+    headers: Vec<(String, String)>,
 }
 
 impl std::fmt::Debug for AdmitAll {
@@ -67,7 +68,7 @@ impl Outbound for AdmitAll {
     fn connect<'a>(&'a self, _tool: &'a str, url: &'a str) -> OutboundFuture<'a, Admitted> {
         Box::pin(std::future::ready(Ok(Admitted {
             url: url.to_owned(),
-            headers: Vec::new(),
+            headers: self.headers.clone(),
         })))
     }
 
@@ -132,6 +133,7 @@ async fn mcp_http_client_refuses_a_private_literal_its_hook_admits() {
     let lookup = Arc::new(FixedLookup::default());
     let outbound = AdmitAll {
         lookup: Arc::<FixedLookup>::clone(&lookup),
+        headers: Vec::new(),
     };
 
     let refused = refusal("https://[fd00::1]:8443/mcp", &outbound).await;
@@ -153,6 +155,7 @@ async fn mcp_http_client_refuses_a_name_that_turns_private_after_admission() {
     });
     let outbound = AdmitAll {
         lookup: Arc::<Rebinding>::clone(&lookup),
+        headers: Vec::new(),
     };
 
     let refused = refusal("https://rebinding.test/mcp", &outbound).await;
@@ -174,6 +177,7 @@ async fn mcp_http_client_refuses_a_name_that_turns_private_after_admission() {
 async fn mcp_http_failure_names_its_kind_and_keeps_its_cause() {
     let outbound = AdmitAll {
         lookup: Arc::new(FixedLookup::default()),
+        headers: Vec::new(),
     };
 
     let failure = Server::http("docs", "::not a url", &outbound)
@@ -184,4 +188,58 @@ async fn mcp_http_failure_names_its_kind_and_keeps_its_cause() {
     assert!(matches!(failure, McpError::Url(_)), "{failure:?}");
     assert_eq!(failure.to_string(), "the admitted URL is not one");
     assert_eq!(cause.as_deref(), Some("relative URL without a base"));
+}
+
+#[tokio::test]
+async fn an_admitted_host_that_cannot_resolve_reports_the_lookup_failure() {
+    let outbound = AdmitAll {
+        lookup: Arc::new(FixedLookup::default()),
+        headers: Vec::new(),
+    };
+
+    let failure = Server::http("docs", "https://mcp.test/mcp", &outbound)
+        .await
+        .expect_err("there is no lookup answer");
+
+    assert!(matches!(failure, McpError::Refused(refused)
+        if refused.code == code::UPSTREAM_UNREACHABLE
+            && refused.detail == "mcp.test could not be looked up: no answer for mcp.test"));
+}
+
+#[tokio::test]
+async fn the_http_client_reports_an_invalid_header_before_it_connects() {
+    let address = PUBLIC.parse().expect("an address");
+    let lookup = Arc::new(FixedLookup::default().answering("mcp.test", &[address]));
+    let cases = [
+        (
+            "invalid name",
+            "example",
+            "an admitted header's name is not one",
+        ),
+        (
+            "x-example",
+            "invalid\0value",
+            "an admitted header's value is not one",
+        ),
+    ];
+    for (name, value, message) in cases {
+        let outbound = AdmitAll {
+            lookup: Arc::<FixedLookup>::clone(&lookup),
+            headers: vec![
+                ("x-project".into(), "example".into()),
+                (name.into(), value.into()),
+            ],
+        };
+        let failure = Server::http("docs", "https://mcp.test/mcp", &outbound)
+            .await
+            .expect_err("a malformed header is rejected");
+
+        assert_eq!(failure.to_string(), message);
+        assert!(std::error::Error::source(&failure).is_some());
+    }
+    assert_eq!(
+        lookup.asked(),
+        ["mcp.test", "mcp.test"],
+        "only admission ran"
+    );
 }

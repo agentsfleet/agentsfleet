@@ -98,6 +98,7 @@ fn only_the_offered_tools_are_named_to_the_model_in_order() {
 
     assert_eq!(names, ["read", "write"]);
     assert_eq!(specs, names);
+    assert_eq!(tools.guidance_for("read"), None);
 }
 
 #[test]

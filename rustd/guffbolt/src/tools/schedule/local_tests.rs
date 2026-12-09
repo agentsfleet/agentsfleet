@@ -174,3 +174,67 @@ async fn one_shot_retires_after_fire_and_cancel_removes_active_timer() {
     let listed = read(&scheduler.list().await.expect("a list"));
     assert_eq!(listed["timers"], Value::Array(Vec::new()));
 }
+
+#[tokio::test]
+async fn the_local_scheduler_rejects_an_ambiguous_timer_without_arming_it() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
+    let ambiguous = TimerRequest {
+        duration_seconds: Some(10),
+        ..daily("UTC", None)
+    };
+
+    let refusal = scheduler
+        .create(&call("c-1"), ambiguous)
+        .await
+        .expect_err("a timer cannot be both one-shot and recurring");
+
+    assert_eq!(refusal.code, code::INVALID_ARGUMENTS);
+    let listed = read(&scheduler.list().await.expect("a list"));
+    assert_eq!(listed["timers"], Value::Array(Vec::new()));
+}
+
+#[test]
+fn cron_rejects_a_date_that_never_occurs_and_one_beyond_the_calendar() {
+    let cases = [
+        (
+            "0 0 31 2 *",
+            "2026-01-01T00:00:00Z".parse().expect("a timestamp"),
+        ),
+        ("0 0 1 1 *", Timestamp::MAX),
+    ];
+    for (cron, from) in cases {
+        let refusal = super::moment::next_after(cron, "UTC", from)
+            .expect_err("there is no representable next date");
+
+        assert_eq!(refusal.code, code::INVALID_ARGUMENTS);
+        assert_eq!(refusal.detail, "cron never matches a moment");
+    }
+}
+
+#[tokio::test]
+async fn an_unrepresentable_next_fire_keeps_the_due_timers_in_place() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
+    scheduler
+        .create(&call("c-1"), one_shot(30))
+        .await
+        .expect("a valid timer");
+    scheduler
+        .create(&call("c-2"), daily("UTC", None))
+        .await
+        .expect("a valid cron");
+    let before = scheduler.list().await.expect("scheduled timers");
+    let latest = SystemTime::try_from(Timestamp::MAX).expect("a system time");
+
+    let failure = scheduler.due(latest).expect_err("no next cron date fits");
+
+    assert_eq!(failure.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(failure.to_string(), "cron never matches a moment");
+    assert_eq!(scheduler.list().await.expect("unchanged timers"), before);
+    let reopened = LocalScheduler::open(directory.path()).expect("saved timers");
+    assert_eq!(
+        reopened.list().await.expect("unchanged saved timers"),
+        before
+    );
+}

@@ -18,6 +18,7 @@ use crate::script::{Failure, Play, Script, call, lock, results};
 mod answers;
 mod calls;
 mod endings;
+mod traces;
 
 /// The key every request of this file's loop carries.
 const KEY: &str = "plain";

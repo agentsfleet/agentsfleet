@@ -37,14 +37,6 @@ pub(crate) const EOF_MARKER: &str = "*** End of File";
 pub(crate) const CHANGE_CONTEXT_MARKER: &str = "@@ ";
 pub(crate) const EMPTY_CHANGE_CONTEXT_MARKER: &str = "@@";
 
-/// Currently, the only OpenAI model that knowingly requires lenient parsing is
-/// gpt-4.1. While we could try to require everyone to pass in a strictness
-/// param when invoking apply_patch, it is a pain to thread it through all of
-/// the call sites, so we resign ourselves allowing lenient parsing for all
-/// models. See [`ParseMode::Lenient`] for details on the exceptions we make for
-/// gpt-4.1.
-const PARSE_IN_STRICT_MODE: bool = false;
-
 #[derive(Debug, PartialEq, Clone)]
 pub(crate) enum ParseError {
     InvalidPatchError(String),
@@ -122,16 +114,12 @@ impl UpdateFileChunk {
 }
 
 pub(crate) fn parse_patch(patch: &str) -> Result<Vec<Hunk>, ParseError> {
-    let mode = if PARSE_IN_STRICT_MODE {
-        ParseMode::Strict
-    } else {
-        ParseMode::Lenient
-    };
-    parse_patch_text(patch, mode)
+    parse_patch_text(patch, ParseMode::Lenient)
 }
 
 enum ParseMode {
     /// Parse the patch text argument as is.
+    #[cfg(test)]
     Strict,
 
     /// GPT-4.1 is known to formulate the `command` array for the `local_shell`
@@ -172,6 +160,7 @@ enum ParseMode {
 fn parse_patch_text(patch: &str, mode: ParseMode) -> Result<Vec<Hunk>, ParseError> {
     let lines: Vec<&str> = patch.trim().lines().collect();
     let patch_lines = match mode {
+        #[cfg(test)]
         ParseMode::Strict => check_patch_boundaries_strict(&lines)?,
         ParseMode::Lenient => check_patch_boundaries_lenient(&lines)?,
     };
