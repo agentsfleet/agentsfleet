@@ -13,7 +13,7 @@ use std::sync::Arc;
 use reqwest::Url;
 use reqwest::dns::Resolve as _;
 
-use super::{Guarded, SystemLookup, is_denied, literal_admitted, reachable};
+use super::{Guarded, SystemLookup, is_denied, literal_admitted, reachable, reachable_domain};
 use crate::tools::code;
 use crate::tools::outbound::Refused;
 use crate::tools::outbound::testing::FixedLookup;
@@ -231,6 +231,22 @@ async fn reachable_judges_a_name_by_what_the_lookup_answers() {
         lookup.asked(),
         ["inside.test", "outside.test", "unknown.test"]
     );
+}
+
+#[tokio::test]
+async fn a_domain_rejected_as_a_dns_name_is_never_looked_up() {
+    let lookup = FixedLookup::default();
+
+    let refused = reachable_domain("example.test", Err("invalid DNS name"), &lookup).await;
+
+    assert_eq!(
+        refused,
+        Err(Refused::new(
+            code::INVALID_ARGUMENTS,
+            "example.test is not a host name: invalid DNS name",
+        ))
+    );
+    assert_eq!(lookup.asked(), Vec::<String>::new());
 }
 
 #[tokio::test]

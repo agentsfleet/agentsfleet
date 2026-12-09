@@ -204,7 +204,16 @@ pub(crate) async fn reachable(url: &Url, lookup: &dyn Resolve) -> Result<(), Ref
     let Some(Host::Domain(host)) = url.host() else {
         return Ok(());
     };
-    let name: Name = host.parse().map_err(|invalid| {
+    reachable_domain(host, host.parse::<Name>(), lookup).await
+}
+
+/// Resolve a domain only after the HTTP library has accepted it as a DNS name.
+async fn reachable_domain(
+    host: &str,
+    parsed: Result<Name, impl fmt::Display>,
+    lookup: &dyn Resolve,
+) -> Result<(), Refused> {
+    let name = parsed.map_err(|invalid| {
         Refused::new(
             code::INVALID_ARGUMENTS,
             format!("{host} is not a host name: {invalid}"),

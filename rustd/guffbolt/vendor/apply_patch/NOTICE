@@ -26,6 +26,12 @@ Changes to the copied files, as the Apache License 2.0 section 4(b) asks:
 - parser.rs: `ParseError`'s `thiserror::Error` derive is written out as
   `Display` and `Error` impls in the words its `#[error]` attributes gave, so
   the crate links no error-derive crate.
+- parser.rs: the production entry point uses lenient parsing directly.
+  Strict parsing remains available to the parser tests.
+- streaming_parser.rs: update lines share one helper to open or extend the
+  current chunk. Tests cover the final buffered line, including malformed input.
+- text_file.rs: output rendering supplies missing line endings instead of
+  normalizing them in a separate pass over the replacements.
 - The workspace's lints are allowed over this directory rather than met, so
   a later pull from upstream diffs cleanly.
 

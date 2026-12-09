@@ -15,6 +15,7 @@
 //! by where its deepest existing part really is, so a link out of the root
 //! is refused.
 
+mod files;
 mod process;
 mod search;
 #[cfg(unix)]
@@ -27,15 +28,14 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 
 use bytes::Bytes;
-use tokio::io::AsyncReadExt as _;
 use tokio::sync::{Notify, mpsc};
 use tokio::time::Instant;
 
 use self::process::Watch;
 use super::error::Result;
 use super::{
-    DirEntry, EntryKind, Env, EnvError, EnvErrorKind, EnvFuture, FileContent, Found, Listing,
-    Process, ProcessId, Search, Spawn, pipe,
+    Env, EnvError, EnvErrorKind, EnvFuture, FileContent, Found, Listing, Process, ProcessId,
+    Search, Spawn, pipe,
 };
 
 /// What a path that leaves the root reads back.
@@ -214,20 +214,8 @@ impl Env for LocalEnv {
             let file = tokio::fs::File::open(&full)
                 .await
                 .map_err(|failure| failed(&failure))?;
-            let length = file
-                .metadata()
-                .await
-                .map_err(|failure| failed(&failure))?
-                .len();
-            let mut data = Vec::new();
-            file.take(max_bytes)
-                .read_to_end(&mut data)
-                .await
-                .map_err(|failure| failed(&failure))?;
-            Ok(FileContent {
-                data: Bytes::from(data),
-                truncated: length > max_bytes,
-            })
+            let length = file.metadata().await.map(|metadata| metadata.len());
+            files::read(file, length, max_bytes).await
         })
     }
 
@@ -262,34 +250,14 @@ impl Env for LocalEnv {
     fn list_dir<'a>(&'a self, path: &'a str) -> EnvFuture<'a, Listing> {
         Box::pin(async move {
             let full = self.resolve(path).await?;
-            let mut read = tokio::fs::read_dir(&full)
+            let read = tokio::fs::read_dir(&full)
                 .await
                 .map_err(|failure| failed(&failure))?;
-            let mut listing = Listing::default();
-            while let Some(entry) = read
-                .next_entry()
-                .await
-                .map_err(|failure| failed(&failure))?
-            {
-                let metadata = tokio::fs::symlink_metadata(entry.path())
-                    .await
-                    .map_err(|failure| failed(&failure))?;
-                let kind = if metadata.is_symlink() {
-                    EntryKind::Symlink
-                } else if metadata.is_dir() {
-                    EntryKind::Directory
-                } else if metadata.is_file() {
-                    EntryKind::File
-                } else {
-                    EntryKind::Other
-                };
-                listing.entries.push(DirEntry {
-                    name: entry.file_name().to_string_lossy().into_owned(),
-                    kind,
-                    size: metadata.len(),
-                });
-            }
-            Ok(listing)
+            files::list(futures_util::stream::try_unfold(read, async |mut read| {
+                let entry = read.next_entry().await?;
+                Ok(entry.map(|entry| (entry, read)))
+            }))
+            .await
         })
     }
 
