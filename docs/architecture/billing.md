@@ -24,7 +24,7 @@ A supervised 2-second asynchronous settler (`billing.settle_usage_events`) drain
 | When is money reserved and settled? | Pre-authorized in memory from a per-replica credit tranche (or per-attempt `billing.credit_holds` below $10); settled every 2 seconds by `billing.settle_usage_events` | `TrancheBiller` and `afd_billing::settler` |
 | When is a turn refused? | At assignment when available balance (`balance_nanos - reserved_nanos`) cannot cover a tranche/hold (settling `balance_exhausted`), and mid-run on `Up::UsageReport` exhaustion via immediate `Down::Cancel` | `afd_billing::tranche`, `afd_gateway` |
 | Can a balance go negative? | Yes; a debit is never clamped, overdraft is bounded by active tranches/holds, and debt refuses new work until a grant repays it | `billing.settle_usage_events()` |
-| What does a new account get? | A one-time starter grant, 5 USD | `STARTER_CREDIT_NANOS` in `afd_tenant`'s signup module |
+| What does a new account get? | A one-time starter grant, 25 USD | `STARTER_CREDIT_NANOS` in `afd_tenant`'s signup module |
 | Is there a per-fleet budget? | No; the payer's balance is the only ceiling | `WorkKey::FleetRun` is the only kind of work |
 | Where do prices live? | In the model catalogue, as dated tiers per model | `model.platform_model_prices` |
 
