@@ -4,6 +4,7 @@ mod activity;
 mod admission;
 mod authorized;
 mod base_paths;
+mod busy;
 mod capture;
 mod capture_wait;
 mod catalog;

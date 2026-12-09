@@ -1,5 +1,6 @@
 //! Shared pull request moved-head recovery (`M265_001` §8 Dimensions 8.1 and 8.2).
 
+mod busy_objects;
 mod fixture;
 mod head_edges;
 mod liveness_sweeps;

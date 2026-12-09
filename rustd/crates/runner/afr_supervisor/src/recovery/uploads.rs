@@ -11,6 +11,7 @@
 
 use super::{
     Object,
+    busy::{self, BusyBudget},
     catalog::{self, Catalog},
     transfer::Transfers,
     tree::ChangeSource,
@@ -74,6 +75,12 @@ pub(super) trait Publisher {
         &mut self,
         pending: Vec<(Object, Zeroizing<Vec<u8>>)>,
     ) -> Result<Vec<String>>;
+
+    /// Existing custody bounds for waiting out another live writer on a busy
+    /// object; `None` fails busy immediately without retrying.
+    fn busy_budget(&self) -> Option<BusyBudget<'_>> {
+        None
+    }
 }
 
 /// What a save registered and uploaded.
@@ -96,7 +103,7 @@ pub(super) async fn publish(
     source: Option<&dyn ChangeSource>,
 ) -> Result<Published> {
     let started = tokio::time::Instant::now();
-    let (ids, mut missing) = register(publisher, catalog).await?;
+    let (ids, mut missing) = busy::register(publisher, catalog).await?;
     let register_ms = millis(started.elapsed());
     let to_upload = missing.len();
     let mut pending = Pending::default();
@@ -164,43 +171,12 @@ pub(super) async fn publish(
     })
 }
 
-fn millis(elapsed: std::time::Duration) -> u64 {
+pub(super) fn millis(elapsed: std::time::Duration) -> u64 {
     u64::try_from(elapsed.as_millis()).unwrap_or(u64::MAX)
 }
 
 /// Each distinct chunk's object, and the objects still missing their bytes.
-type Registered = (BTreeMap<String, String>, BTreeMap<String, Object>);
-
-/// Registers every distinct chunk of `catalog`, in bounded batches: each
-/// chunk's object, and the objects the daemon holds no bytes for yet.
-///
-/// # Errors
-/// A registration failed, or a chunk has another live writer.
-async fn register(publisher: &mut impl Publisher, catalog: &Catalog) -> Result<Registered> {
-    let chunks: Vec<_> = catalog.chunks.iter().collect();
-    let mut ids = BTreeMap::new();
-    let mut missing = BTreeMap::new();
-    for batch in chunks.chunks(CHECKPOINT_BATCH) {
-        let descriptors = batch.iter().map(|(_, chunk)| chunk.descriptor.clone());
-        let objects = publisher.register(descriptors.collect()).await?;
-        publisher.registered(&objects, chunks.len()).await;
-        for ((key, _), object) in batch.iter().zip(objects) {
-            ids.insert((*key).clone(), object.object_id.clone());
-            match object.status {
-                CheckpointObjectStatus::Busy => {
-                    return Err(error::capture_unavailable(
-                        "checkpoint chunk has another live writer",
-                    ));
-                }
-                CheckpointObjectStatus::Reused => {}
-                CheckpointObjectStatus::Missing => {
-                    missing.insert((*key).clone(), object);
-                }
-            }
-        }
-    }
-    Ok((ids, missing))
-}
+pub(super) type Registered = (BTreeMap<String, String>, BTreeMap<String, Object>);
 
 /// Chunks waiting to be sealed and PUT together, and what was accepted.
 #[derive(Default)]

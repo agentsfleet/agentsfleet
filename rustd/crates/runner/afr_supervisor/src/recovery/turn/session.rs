@@ -170,4 +170,12 @@ impl uploads::Publisher for TurnSession<'_, '_> {
     ) -> Result<Vec<String>> {
         self.upload_sealed(pending).await
     }
+
+    fn busy_budget(&self) -> Option<super::super::busy::BusyBudget<'_>> {
+        (!self.native.once).then_some(super::super::busy::BusyBudget {
+            runtime: self.native.plane.runtime,
+            operation_deadline: self.pin.operation_deadline,
+            stop: self.stop,
+        })
+    }
 }

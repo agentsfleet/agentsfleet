@@ -293,4 +293,12 @@ impl uploads::Publisher for Session<'_> {
     ) -> Result<Vec<String>> {
         self.upload_sealed(pending).await
     }
+
+    fn busy_budget(&self) -> Option<super::busy::BusyBudget<'_>> {
+        Some(super::busy::BusyBudget {
+            runtime: self.plane.runtime,
+            operation_deadline: self.plan.pin.operation_deadline,
+            stop: self.stop,
+        })
+    }
 }

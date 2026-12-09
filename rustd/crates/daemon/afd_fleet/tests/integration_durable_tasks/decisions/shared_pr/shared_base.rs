@@ -249,7 +249,7 @@ async fn set(case: &Case, statement: &'static str, row: &Uuid7) {
 }
 
 /// Two `pull-request` tasks of the fixture fleet, both assigned on `H0`.
-async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
+pub(super) async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
     let fixture = Decisions::create(case).await;
     let _default = crate::integration_run_gates::seed::seed_provider_resolution(
         &case.held.fixtures,
@@ -277,7 +277,7 @@ async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
     (fixture, server, runs)
 }
 
-fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
+pub(super) fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
     DecisionDurableTaskVersion {
         durable_task_id: run.task.durable_task_id.to_string(),
         generation: run.task.generation,
@@ -285,13 +285,13 @@ fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
 }
 
 /// A base capture of `H0` by `run`, as a runner starting the task sends it.
-fn base_request(case: &Case, run: &IssuedTaskRun) -> CheckpointPlanInput {
+pub(super) fn base_request(case: &Case, run: &IssuedTaskRun) -> CheckpointPlanInput {
     let mut request = input(&version(run), case, CheckpointMode::RetainBase, None, H0);
     request.fencing_token = run.fence;
     request
 }
 
-async fn plan(
+pub(super) async fn plan(
     tasks: &DurableTasks,
     case: &Case,
     run: &IssuedTaskRun,
@@ -303,7 +303,7 @@ async fn plan(
 }
 
 /// Freezes `plan`'s one empty page and commits it under `run`.
-async fn save(
+pub(super) async fn save(
     tasks: &DurableTasks,
     case: &Case,
     run: &IssuedTaskRun,

@@ -91,16 +91,39 @@ async fn registered(
         .into_iter()
         .map(|object| (object.content_identity.clone(), object))
         .collect();
-    content
+    input
+        .objects
         .iter()
-        .map(|content| {
-            by_content
-                .remove(content)
-                .ok_or(DurableTaskRefusal::CheckpointIncompatible)?
-                .wire(storage, plan, &key)
+        .zip(&content)
+        .map(|(descriptor, content)| {
+            by_content.remove(content).map_or_else(
+                || deferred_busy(plan, descriptor),
+                |object| object.wire(storage, plan, &key),
+            )
         })
         .collect::<Result<_>>()
         .map(Ok)
+}
+
+/// Placeholder for a brand-new descriptor skipped in a batch that already hit
+/// another live writer's busy object, preventing AB/BA deadlocks across
+/// concurrent saves.
+fn deferred_busy(
+    plan: &Plan,
+    descriptor: &CheckpointPlaintext,
+) -> Result<af_wire::durable_task::CheckpointObject> {
+    Ok(af_wire::durable_task::CheckpointObject {
+        object_id: plan.id.as_str().to_owned(),
+        repository: plan.namespace()?.into_owned(),
+        plaintext: descriptor.clone(),
+        status: af_wire::durable_task::CheckpointObjectStatus::Busy,
+        cipher: recorded(&plan.cipher)?,
+        nonce: None,
+        data_key: None,
+        ciphertext_sha256: None,
+        ciphertext_length: None,
+        transfer: None,
+    })
 }
 
 /// Records a save refused for its size on the caller's transaction.
@@ -177,12 +200,17 @@ async fn allocate(
     )
     .await?;
     let mut existing = matching(connection, plan, &content).await?;
-    let new = missing(tasks, storage, plan, (&input.objects, &content), &existing)?;
-    let inserted = match reserve(tasks, storage, connection, plan, &new).await? {
-        Ok(inserted) => inserted,
-        Err(oversize) => return Ok(Err(oversize)),
-    };
-    existing.extend(inserted);
+    let has_busy = existing
+        .iter()
+        .any(|object| !object.verified && !object.own(plan));
+    if !has_busy {
+        let new = missing(tasks, storage, plan, (&input.objects, &content), &existing)?;
+        let inserted = match reserve(tasks, storage, connection, plan, &new).await? {
+            Ok(inserted) => inserted,
+            Err(oversize) => return Ok(Err(oversize)),
+        };
+        existing.extend(inserted);
+    }
     Ok(Ok((key, content, existing)))
 }
 
