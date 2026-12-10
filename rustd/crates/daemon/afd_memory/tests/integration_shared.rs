@@ -210,3 +210,75 @@ async fn test_an_access_change_naming_neither_grant_answers_both_as_they_stand()
     assert_eq!(access, held, "the grants the fleet was seeded with");
     space.cleanup().await;
 }
+
+#[tokio::test]
+async fn pg_text_recall_deduplicates_durable_entries_and_names_shared_writers() {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use af_crypto::entropy::Entropy;
+    use afd_memory::backend::pg_text::PgTextBackend;
+    use afd_memory::{Memories, MemoryBackend as _, PgStore};
+
+    let space = Workspace::create().await;
+    let writer = space
+        .fleet(
+            PUBLISHER,
+            Grants {
+                publish: true,
+                ..Grants::default()
+            },
+        )
+        .await;
+    let reader = space
+        .fleet(
+            "reader",
+            Grants {
+                read: true,
+                ..Grants::default()
+            },
+        )
+        .await;
+    let now = Timestamp::constant(1_760_000_000, 0);
+    space
+        .memories
+        .capture(
+            &writer,
+            &[
+                delta("deploy_shared", PINNED_CATEGORY, Visibility::Workspace),
+                delta("deploy_private", PINNED_CATEGORY, Visibility::Fleet),
+            ],
+            now,
+        )
+        .await
+        .expect("writer records shared and private notes");
+    space
+        .memories
+        .capture(
+            &reader,
+            &[delta("deploy_local", PINNED_CATEGORY, Visibility::Fleet)],
+            now,
+        )
+        .await
+        .expect("reader records its own note");
+
+    let backend = PgTextBackend::new(PgStore::new(space.database.clone(), Entropy::new()));
+    assert_eq!(backend.name(), "pg_text");
+    let timeout = Duration::from_secs(3);
+    let memories = Memories::new(space.database.clone(), Entropy::new()).with_backend(
+        Arc::new(backend),
+        timeout,
+        timeout,
+    );
+    let recall = memories
+        .recall(&reader, SEARCHED, LIMIT)
+        .await
+        .expect("recall");
+    assert_eq!(recall.memory.len(), 1);
+    assert_eq!(recall.memory[0].content, "what deploy_local holds");
+    assert_eq!(recall.shared.len(), 1);
+    assert_eq!(recall.shared[0].content, "what deploy_shared holds");
+    assert_eq!(recall.shared[0].writer_fleet_id, writer.as_str());
+    assert_eq!(recall.shared[0].writer_fleet_name, PUBLISHER);
+    space.cleanup().await;
+}

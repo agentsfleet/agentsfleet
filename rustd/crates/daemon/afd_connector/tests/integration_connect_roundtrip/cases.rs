@@ -339,3 +339,52 @@ async fn connect_hosted(round: &Round, provider: Provider) {
         .await
         .expect("land");
 }
+
+#[tokio::test]
+async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_refresh_token() {
+    const REPLIES: &[(&str, &str)] = &[
+        ("400 Bad Request", r#"{"error":"invalid_grant"}"#),
+        ("200 OK", "invalid JSON"),
+        ("200 OK", r#"{"expires_in":3600}"#),
+        (
+            "200 OK",
+            r#"{"access_token":"renewed-access","token_type":"Bearer","expires_in":3600}"#,
+        ),
+    ];
+    let vendor =
+        FakeAtlassian::with_refresh_replies(vendor::ACCESS_TOKEN.to_owned(), REPLIES).await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    let provider = Provider::NotionMcp;
+    connect_hosted(&round, provider).await;
+    let read_grant = async || {
+        let bytes = round
+            .vault
+            .find(&round.workspace, provider.grant_key())
+            .await
+            .expect("read vault")
+            .expect("sealed grant");
+        serde_json::from_slice::<serde_json::Value>(bytes.expose()).expect("grant JSON")
+    };
+    let original = read_grant().await;
+    let servers = round.connectors.mcp();
+    let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
+    let refresh =
+        || servers.refresh_credential(&round.workspace, Some(provider.grant_key()), later);
+    for _response in REPLIES.iter().take(3) {
+        let error = refresh().await.expect_err("unusable exchange");
+        assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
+        assert_eq!(read_grant().await, original);
+    }
+    refresh()
+        .await
+        .expect("valid access token without a replacement refresh token");
+    let renewed = read_grant().await;
+    assert_eq!(field_of(&renewed, "access_token"), Some("renewed-access"));
+    assert_eq!(
+        field_of(&renewed, "refresh_token"),
+        Some(vendor::REFRESH_TOKEN)
+    );
+    assert_eq!(vendor.refreshes(), REPLIES.len());
+    round.drop_private().await;
+}

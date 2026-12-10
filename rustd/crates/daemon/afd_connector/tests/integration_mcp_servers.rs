@@ -374,3 +374,76 @@ async fn integration_mcp_probe_upstream_failure() {
 
     fx.cleanup().await;
 }
+
+#[tokio::test]
+async fn a_stale_probe_cannot_overwrite_the_updated_server() {
+    let fx = Fixture::setup().await;
+    fx.seed_secret("service_tok", r#"{"access_token":"sntry_live_token"}"#)
+        .await;
+    let original = fx
+        .servers
+        .create(
+            &fx.workspace,
+            sample_server("tracker", Some("service_tok")),
+            NOW,
+        )
+        .await
+        .expect("create server");
+    let renamed = fx
+        .servers
+        .update(
+            &fx.workspace,
+            &original.id,
+            McpServerPatch {
+                display_name: Some("Renamed tracker".to_owned()),
+                ..McpServerPatch::default()
+            },
+            NOW,
+        )
+        .await
+        .expect("rename server");
+    let conflict = fx
+        .servers
+        .probe_record(original.clone(), NOW)
+        .await
+        .expect_err("stale success is discarded");
+    assert_eq!(conflict.code(), error_code::FLEET_STALE);
+    fx.probe.set_fail(true);
+    let failed = fx
+        .servers
+        .probe_record(original, NOW)
+        .await
+        .expect_err("upstream failure");
+    assert_eq!(failed.code(), error_code::MCP_PROBE_FAILED);
+    assert_eq!(
+        fx.servers
+            .get(&fx.workspace, &renamed.id)
+            .await
+            .expect("read server"),
+        renamed
+    );
+    fx.cleanup().await;
+}
+
+#[tokio::test]
+async fn a_server_with_an_incomplete_or_removed_credential_cannot_probe() {
+    let fx = Fixture::setup().await;
+    let key = "service_tok";
+    fx.seed_secret(key, r#"{"host":"mcp.sentry.dev"}"#).await;
+    let server = fx
+        .servers
+        .create(&fx.workspace, sample_server("tracker", Some(key)), NOW)
+        .await
+        .expect("create server with existing vault credential");
+    let probe = || fx.servers.probe(&fx.workspace, &server.id, NOW);
+    let absent_token = probe().await.expect_err("credential has no token");
+    assert_eq!(absent_token.code(), error_code::MCP_PROBE_FAILED);
+    fx.vault
+        .directory()
+        .delete(&fx.workspace, &SecretName::parse(key).expect("key"))
+        .await
+        .expect("remove credential");
+    let deleted = probe().await.expect_err("credential was removed");
+    assert_eq!(deleted.code(), error_code::MCP_SECRET_NOT_FOUND);
+    fx.cleanup().await;
+}

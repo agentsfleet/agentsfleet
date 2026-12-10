@@ -56,6 +56,14 @@ impl FakeAtlassian {
     }
 
     pub(crate) async fn serving_with_token(access_token: String) -> Self {
+        Self::with_refresh_replies(access_token, &[]).await
+    }
+
+    /// Scripts successive refresh responses while the initial consent exchange succeeds.
+    pub(crate) async fn with_refresh_replies(
+        access_token: String,
+        replies: &'static [(&'static str, &'static str)],
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a loopback port is available");
@@ -72,19 +80,22 @@ impl FakeAtlassian {
                 let received =
                     String::from_utf8_lossy(buffer.get(..read).unwrap_or_default()).into_owned();
 
-                let body = if received.contains(SITES_PATH) {
-                    sites()
+                let (status, body) = if received.contains(SITES_PATH) {
+                    ("200 OK", sites())
+                } else if form_field(&received, "grant_type").as_deref() == Some("refresh_token") {
+                    let index = count.fetch_add(1, Ordering::Relaxed);
+                    replies.get(index).map_or_else(
+                        || ("200 OK", token(&access_token)),
+                        |(status, body)| (*status, (*body).to_owned()),
+                    )
                 } else {
-                    if form_field(&received, "grant_type").as_deref() == Some("refresh_token") {
-                        count.fetch_add(1, Ordering::Relaxed);
-                    }
                     if let Some(code) = form_field(&received, "code") {
                         *recorder.lock().await = Some(code);
                     }
-                    token(&access_token)
+                    ("200 OK", token(&access_token))
                 };
                 let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
                      content-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );

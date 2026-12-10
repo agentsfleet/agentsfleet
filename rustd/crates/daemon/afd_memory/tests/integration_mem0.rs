@@ -3,7 +3,7 @@
 //! When the Docker Compose `mem0` service is running on `http://127.0.0.1:8888`
 //! (or `TEST_MEM0_URL`), every test talks directly to that live Mem0 container.
 //! Otherwise, tests spin up an in-process Axum endpoint executing identical
-//! `pgvector` `<=>` cosine queries against `mem0.memories` in the live Postgres
+//! `pgvector` `<=>` cosine queries against `mem0.loopback_test_memories` in the live Postgres
 //! lane so CI shards without the optional `mem0` profile still prove real
 //! HTTP + real `pgvector` SQL behavior.
 #![expect(
@@ -71,23 +71,30 @@ impl Mem0Endpoint {
     }
 
     async fn start_pgvector_loopback() -> Self {
+        // The live adapter owns its embedding dimensions. Give the loopback
+        // its own table and serialize first-use DDL across concurrent tests.
+        static TABLE_READY: tokio::sync::OnceCell<()> = tokio::sync::OnceCell::const_new();
         let db = TestDatabase::shared().open(DbRole::Migrator, &[]).await;
-        sqlx::query(
-            "CREATE TABLE IF NOT EXISTS mem0.memories (
-                id UUID PRIMARY KEY,
-                user_id TEXT NOT NULL,
-                agent_id TEXT NOT NULL,
-                visibility TEXT NOT NULL DEFAULT 'fleet',
-                memory TEXT NOT NULL,
-                metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
-                embedding public.vector(8) NOT NULL,
-                created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
-                updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
-            )",
-        )
-        .execute(&mut *db.acquire().await.expect("migrator connection"))
-        .await
-        .expect("mem0.memories created");
+        TABLE_READY
+            .get_or_init(async || {
+                sqlx::query(
+                    "CREATE TABLE IF NOT EXISTS mem0.loopback_test_memories (
+                        id UUID PRIMARY KEY,
+                        user_id TEXT NOT NULL,
+                        agent_id TEXT NOT NULL,
+                        visibility TEXT NOT NULL DEFAULT 'fleet',
+                        memory TEXT NOT NULL,
+                        metadata JSONB NOT NULL DEFAULT '{}'::jsonb,
+                        embedding public.vector(8) NOT NULL,
+                        created_at TIMESTAMPTZ NOT NULL DEFAULT now(),
+                        updated_at TIMESTAMPTZ NOT NULL DEFAULT now()
+                    )",
+                )
+                .execute(&mut *db.acquire().await.expect("migrator connection"))
+                .await
+                .expect("loopback memory table created");
+            })
+            .await;
 
         let app = Router::new()
             .route("/health", get(async || axum::Json(json!({"status": "ok"}))))
@@ -178,7 +185,7 @@ async fn pg_add(
     // Supersede prior staging fact when a newer staging fact arrives.
     if fact.to_ascii_lowercase().contains("staging") {
         sqlx::query(
-            "DELETE FROM mem0.memories WHERE user_id = $1 AND agent_id = $2 AND lower(memory) LIKE '%staging%'",
+            "DELETE FROM mem0.loopback_test_memories WHERE user_id = $1 AND agent_id = $2 AND lower(memory) LIKE '%staging%'",
         )
         .bind(user_id)
         .bind(agent_id)
@@ -189,7 +196,7 @@ async fn pg_add(
 
     let id = mint_id();
     sqlx::query(
-        "INSERT INTO mem0.memories (id, user_id, agent_id, visibility, memory, embedding) \
+        "INSERT INTO mem0.loopback_test_memories (id, user_id, agent_id, visibility, memory, embedding) \
          VALUES ($1, $2, $3, $4, $5, $6::public.vector)",
     )
     .bind(&id)
@@ -230,7 +237,7 @@ async fn pg_search(
     let rows: Vec<(String, String, String, String, f64)> = sqlx::query_as(
         "SELECT id::text, memory, agent_id, visibility, \
                 (1.0 - (embedding <=> $1::public.vector))::float8 AS score \
-           FROM mem0.memories \
+           FROM mem0.loopback_test_memories \
           WHERE user_id = $2 AND (agent_id = $3 OR ($4 AND visibility = 'shared')) \
           ORDER BY embedding <=> $1::public.vector ASC, updated_at DESC \
           LIMIT $5",
@@ -264,7 +271,7 @@ async fn pg_delete(
 ) -> axum::Json<Value> {
     let mut conn = db.acquire().await.expect("conn");
     let deleted = if let Some(agent_id) = q.agent_id {
-        sqlx::query("DELETE FROM mem0.memories WHERE user_id = $1 AND agent_id = $2")
+        sqlx::query("DELETE FROM mem0.loopback_test_memories WHERE user_id = $1 AND agent_id = $2")
             .bind(&q.user_id)
             .bind(&agent_id)
             .execute(&mut *conn)
@@ -272,7 +279,7 @@ async fn pg_delete(
             .expect("delete fleet mem0")
             .rows_affected()
     } else {
-        sqlx::query("DELETE FROM mem0.memories WHERE user_id = $1")
+        sqlx::query("DELETE FROM mem0.loopback_test_memories WHERE user_id = $1")
             .bind(&q.user_id)
             .execute(&mut *conn)
             .await
@@ -425,6 +432,14 @@ async fn integration_mem0_timeout_degrades_gracefully() {
     );
     let logged = capture.only("memory_backend_degraded");
     assert_eq!(logged.field("operation"), Some("seed"));
+    let recall = memories
+        .recall(&fleet, "never_delete_prod", 1)
+        .await
+        .expect("pinned entries remain searchable during a timeout");
+    assert_eq!(
+        recall.memory.first().map(|entry| entry.key.as_ref()),
+        Some("never_delete_prod")
+    );
 
     server.abort();
     space.cleanup().await;
@@ -598,5 +613,49 @@ async fn integration_fleet_delete_purges_mem0() {
         after.is_empty(),
         "deleting fleet must purge Mem0 rows: {after:?}"
     );
+    space.cleanup().await;
+}
+
+#[tokio::test]
+async fn semantic_seed_preserves_pinned_memory_and_respects_the_byte_budget() {
+    use af_wire::memory::LOAD_WINDOW_BYTES;
+
+    let space = Workspace::create().await;
+    let fleet = space.fleet("seed-reader", Grants::default()).await;
+    let pinned = delta("deploy_region", RULES_CATEGORY, Visibility::Fleet);
+    space
+        .memories
+        .capture(&fleet, std::slice::from_ref(&pinned), START_AT)
+        .await
+        .expect("capture pinned rule");
+
+    let results = json!({"results": [
+        {"id": "duplicate", "memory": pinned.content},
+        {"id": "rollout", "memory": "deploy in eu-west"},
+        {"id": "same-rollout", "memory": "deploy in eu-west"},
+        {"id": "oversized", "memory": "x".repeat(LOAD_WINDOW_BYTES)}
+    ]});
+    let app = Router::new().route("/memories/search", post(async move || axum::Json(results)));
+    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let addr = listener.local_addr().expect("bound port");
+    let server = tokio::spawn(async move {
+        drop(axum::serve(listener, app).await);
+    });
+    let backend = Mem0HttpBackend::new(
+        reqwest::Client::new(),
+        Mem0Config::new(format!("http://{addr}"), None),
+    );
+    let timeout = Duration::from_secs(3);
+    let memories = Memories::new(space.database.clone(), af_crypto::entropy::Entropy::new())
+        .with_backend(Arc::new(backend), timeout, timeout);
+    let loaded = memories.load(&fleet).await.expect("merged memory window");
+    let keys: Vec<_> = loaded
+        .memory
+        .iter()
+        .map(|entry| entry.key.as_ref())
+        .collect();
+    assert_eq!(keys, ["deploy_region", "mem0:rollout"]);
+    assert_eq!(loaded.memory.first(), Some(&pinned));
+    server.abort();
     space.cleanup().await;
 }
