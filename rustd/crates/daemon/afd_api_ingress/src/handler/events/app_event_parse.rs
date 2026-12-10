@@ -276,3 +276,7 @@ fn parse_zoho(envelope: &Value, raw: &[u8]) -> ParsedAppEvent {
         _ => ParsedAppEvent::Drop(webhook::REASON_UNSUPPORTED_EVENT),
     }
 }
+
+#[cfg(test)]
+#[path = "app_event_parse_tests.rs"]
+mod tests;

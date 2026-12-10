@@ -75,6 +75,8 @@ axum = { workspace = true, features = ["form"], optional = true }
 hex.workspace = true
 
 [dev-dependencies]
+# Decode the requests received by the loopback webhook vendor.
+axum = { workspace = true, features = ["json"] }
 # The caller-driven entropy a nonce's rendering is pinned against.
 af_crypto = { workspace = true, features = ["test-util"] }
 
