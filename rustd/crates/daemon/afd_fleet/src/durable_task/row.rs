@@ -4,8 +4,7 @@ use af_core::id::Uuid7;
 use std::borrow::Cow;
 
 use af_wire::durable_task::{
-    DurableTaskContext, DurableTaskInputAction, DurableTaskLimits, DurableTaskState,
-    DurableTaskUsage,
+    DurableTaskContext, DurableTaskInputAction, DurableTaskState, DurableTaskUsage,
 };
 use serde::Deserialize;
 
@@ -35,17 +34,10 @@ pub(super) struct DurableTaskRow {
     pub effect_cursor: i64,
     pub confirmed_effect_watermark: i64,
     pub used_model_nanos: i64,
-    pub max_running_nanos: i64,
     pub used_running_nanos: i64,
-    pub max_runs: i32,
     pub used_runs: i32,
-    pub max_publications: i32,
     pub used_publications: i32,
-    pub max_decision_calls: i32,
     pub used_decision_calls: i32,
-    pub wall_seconds: i32,
-    #[sqlx(try_from = "jiff_sqlx::Timestamp")]
-    pub expires_at: jiff::Timestamp,
 }
 
 impl DurableTaskRow {
@@ -102,20 +94,9 @@ impl DurableTaskRow {
                     "checkpoint generation",
                 )?,
                 checkpoint_commit_oid: self.checkpoint_commit_oid.map(Cow::Owned),
-                expires_at: self.expires_at,
-                limits: DurableTaskLimits {
-                    wall_seconds: small_counter(self.wall_seconds, "wall_seconds")?,
-                    running_seconds: small_counter(
-                        self.max_running_nanos / 1_000_000_000,
-                        "max_running_nanos",
-                    )?,
-                    runs: small_counter(self.max_runs, "max_runs")?,
-                    publications: small_counter(self.max_publications, "max_publications")?,
-                    decision_calls: small_counter(self.max_decision_calls, "max_decision_calls")?,
-                },
                 usage: DurableTaskUsage {
                     model_nanos: self.used_model_nanos,
-                    running_nanos: counter(self.used_running_nanos, "used_running_nanos")?,
+                    running_nanos: self.used_running_nanos,
                     runs: small_counter(self.used_runs, "used_runs")?,
                     publications: small_counter(self.used_publications, "used_publications")?,
                     decision_calls: small_counter(self.used_decision_calls, "used_decision_calls")?,

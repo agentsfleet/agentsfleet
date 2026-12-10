@@ -46,7 +46,6 @@ pub(super) async fn prepare(
                     questions,
                     goal_digest,
                     target_json: target.to_string(),
-                    limits: tasks.dependencies.policy.limits(),
                 },
             })
         }

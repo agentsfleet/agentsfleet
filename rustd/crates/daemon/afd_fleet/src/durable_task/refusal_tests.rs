@@ -29,7 +29,7 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
         (
             DurableTaskRefusal::LimitExhausted,
             "UZ-DT-005",
-            "the task allowance or unfinished-task capacity is exhausted",
+            "a checkpoint storage ceiling or task counter is exhausted",
         ),
         (
             DurableTaskRefusal::DecisionOverage,

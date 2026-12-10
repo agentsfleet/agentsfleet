@@ -38,9 +38,9 @@ pub(super) const DURABLE_TASK: &[Problem] = &[
         code: error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
         status: 429,
         title: "Durable task limit reached",
-        hint: "An objective's cumulative allowance or the fleet's unfinished-durable-task capacity is exhausted.",
+        hint: "A checkpoint storage ceiling or a task counter is exhausted.",
         user_message: Some(
-            "This durable task or fleet reached its work limit. Progress has been retained.",
+            "This durable task reached a storage or counter limit. Progress has been retained.",
         ),
     },
     Problem {

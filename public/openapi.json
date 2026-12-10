@@ -15863,7 +15863,7 @@
           "Fleets"
         ],
         "summary": "Control fleet work or edit its completion statements",
-        "description": "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal, cumulative usage and deadline. Ready resumes paused or blocked work within its remaining allowance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
+        "description": "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
         "operationId": "patch_fleet_durable_task",
         "parameters": [
           {
@@ -16012,7 +16012,7 @@
             }
           },
           "429": {
-            "description": "Durable task allowance or request limit reached",
+            "description": "Durable task counter or request limit reached",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -24270,8 +24270,6 @@
           "input_sequence",
           "effect_cursor",
           "confirmed_effect_watermark",
-          "expires_at",
-          "limits",
           "usage"
         ],
         "properties": {
@@ -24320,11 +24318,6 @@
             "description": "Native ordinal offered for the next immutable publication identity.",
             "minimum": 0
           },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Existing wall deadline; waking does not extend it."
-          },
           "generation": {
             "type": "integer",
             "format": "int64",
@@ -24340,10 +24333,6 @@
             "format": "int64",
             "description": "Last accepted input; recovery must incorporate any gap before new effects.",
             "minimum": 0
-          },
-          "limits": {
-            "$ref": "#/components/schemas/DurableTaskLimits",
-            "description": "Cumulative bounds, clamped by existing fleet/credit ceilings."
           },
           "objective": {
             "type": "string",
@@ -24968,50 +24957,6 @@
           }
         }
       },
-      "DurableTaskLimits": {
-        "type": "object",
-        "description": "Approved initial limits; a smaller existing fleet or credit limit wins.",
-        "required": [
-          "wall_seconds",
-          "running_seconds",
-          "runs",
-          "publications",
-          "decision_calls"
-        ],
-        "properties": {
-          "decision_calls": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Maximum physical decision calls, including retries.",
-            "minimum": 0
-          },
-          "publications": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Maximum physical repair publication attempts.",
-            "minimum": 0
-          },
-          "running_seconds": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Cumulative running time across all attempts.",
-            "minimum": 0
-          },
-          "runs": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Maximum distinct issued runs.",
-            "minimum": 0
-          },
-          "wall_seconds": {
-            "type": "integer",
-            "format": "int32",
-            "description": "Wall-clock lifetime including paused and waiting time.",
-            "minimum": 0
-          }
-        },
-        "additionalProperties": false
-      },
       "DurableTaskRecoveredItem": {
         "type": "object",
         "description": "An accepted item and its already confirmed original reply, if any.",
@@ -25101,7 +25046,7 @@
         "properties": {
           "context": {
             "$ref": "#/components/schemas/DurableTaskContext",
-            "description": "Accepted objective, completion statements, cursors and remaining limits."
+            "description": "Accepted objective, completion statements, cursors and measured usage."
           },
           "dependency": {
             "oneOf": [
@@ -25151,8 +25096,7 @@
           "blocked",
           "paused",
           "done",
-          "cancelled",
-          "exhausted"
+          "cancelled"
         ]
       },
       "DurableTaskStatement": {
@@ -25191,19 +25135,13 @@
           "status",
           "resource_version",
           "generation",
-          "created_at",
-          "expires_at"
+          "created_at"
         ],
         "properties": {
           "created_at": {
             "type": "string",
             "format": "date-time",
             "description": "Native creation instant."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "Existing cumulative deadline."
           },
           "generation": {
             "type": "integer",
@@ -25368,10 +25306,8 @@
             "minimum": 0
           },
           "running_nanos": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Cumulative measured running time, in nanoseconds.",
-            "minimum": 0
+            "$ref": "#/components/schemas/Nanos",
+            "description": "Cumulative measured running time, in nanoseconds."
           },
           "runs": {
             "type": "integer",

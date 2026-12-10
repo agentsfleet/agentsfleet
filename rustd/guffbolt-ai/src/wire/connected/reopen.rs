@@ -47,7 +47,7 @@ impl Pass {
         let mut pass = self;
         loop {
             let step = match pass {
-                Self::Opening(attempt) => match connected.open(&request).await {
+                Self::Opening(attempt) => match connected.open(&request) {
                     Ok(stream) => Step::Continue(Self::Reading(Box::new(Reading {
                         attempt,
                         stream,

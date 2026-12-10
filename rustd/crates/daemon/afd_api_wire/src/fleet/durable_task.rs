@@ -36,9 +36,6 @@ pub struct DurableTaskSummary<'a> {
     /// Native creation instant.
     #[serde(with = "af_wire::instant")]
     pub created_at: jiff::Timestamp,
-    /// Existing cumulative deadline.
-    #[serde(with = "af_wire::instant")]
-    pub expires_at: jiff::Timestamp,
 }
 
 /// Task detail with its completion statements and cumulative progress.
@@ -57,7 +54,7 @@ pub struct DurableTaskResponse<'a> {
     pub title: Cow<'a, str>,
     /// Version used by the strong resource tag.
     pub resource_version: u64,
-    /// Accepted objective, completion statements, cursors and remaining limits.
+    /// Accepted objective, completion statements, cursors and measured usage.
     #[serde(borrow)]
     pub context: DurableTaskContext<'a>,
 }
@@ -69,7 +66,7 @@ pub struct DurableTaskResponse<'a> {
 pub enum DurableTaskControlState {
     /// Stop new work while retaining progress.
     Paused,
-    /// Resume paused or blocked work within its remaining allowance.
+    /// Resume paused or blocked work; the payer's balance is its only bound.
     Ready,
     /// Stop new work permanently, retaining uncertain effects for reconciliation.
     Cancelled,

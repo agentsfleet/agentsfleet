@@ -28,7 +28,6 @@ wire = [
     "dep:aws-lc-rs",
     "dep:rig-core",
     "dep:thiserror",
-    "dep:tiktoken-rs",
     "dep:tokio",
     "dep:tokio-util",
     "dep:url",
@@ -105,9 +104,7 @@ rig-core = { workspace = true, optional = true }
 aws-lc-rs = { workspace = true, optional = true }
 # The wire failures' kinds.
 thiserror = { workspace = true, optional = true }
-# Input token counts that bound each call against its context window.
-tiktoken-rs = { workspace = true, optional = true }
-# The idle and count deadlines a turn is read under.
+# The idle deadline a turn is read under.
 tokio = { workspace = true, optional = true, features = ["time"] }
 # The token a turn's reader is cancelled by.
 tokio-util = { workspace = true, optional = true }

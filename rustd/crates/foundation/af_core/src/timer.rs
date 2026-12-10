@@ -14,8 +14,6 @@ pub mod timer_type {
     pub const WAIT_RECHECK: &str = "wait_recheck";
     /// Multi-replica runner lease expiry reaper.
     pub const LEASE_REAPER: &str = "lease_reaper";
-    /// Periodic expired durable-task sweeper.
-    pub const EXPIRED_TASK_SWEEP: &str = "expired_task_sweep";
     /// Periodic expired approval-gate sweeper.
     pub const APPROVAL_SWEEP: &str = "approval_sweep";
     /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.

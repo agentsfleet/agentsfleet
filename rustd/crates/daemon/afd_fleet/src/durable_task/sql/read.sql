@@ -4,15 +4,12 @@ SELECT t.id, t.originating_durable_task_item_id AS originating_item_id, t.target
        t.stop_generation, t.covered_input_sequence, t.input_sequence, t.checkpoint_id,
        c.generation AS checkpoint_generation, c.commit_oid AS checkpoint_commit_oid, t.effect_cursor,
        t.confirmed_effect_watermark, t.used_model_nanos,
-       t.max_running_nanos, t.used_running_nanos,
-       t.max_runs, t.used_runs, t.max_publications, t.used_publications,
-       t.max_decision_calls, t.used_decision_calls, t.expires_at,
+       t.used_running_nanos, t.used_runs, t.used_publications, t.used_decision_calls,
        CASE WHEN t.wait_sequence IS NULL THEN NULL ELSE jsonb_build_object(
            'active', t.wait_cancelled_at IS NULL,
            'head', t.wait_expected_head, 'checks', t.wait_checks,
            'updated_at', t.wait_updated_at)::text END AS dependency,
-       publication.receipt::text AS publication,
-       EXTRACT(EPOCH FROM (t.expires_at - t.created_at))::int4 AS wall_seconds
+       publication.receipt::text AS publication
 FROM fleet.durable_tasks t
 LEFT JOIN runner.checkpoints c ON c.id = t.checkpoint_id AND c.durable_task_id = t.id
 LEFT JOIN LATERAL (

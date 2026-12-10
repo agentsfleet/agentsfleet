@@ -13,7 +13,7 @@ const MODEL: &str = "workspace/configured-model";
 /// What the runtime estimates a sent body at: window bounds hold in the
 /// estimator's tokens, which are not the body's bytes.
 fn estimated(raw: &[u8]) -> u64 {
-    guffbolt_ai::wire::input_tokens(MODEL, std::str::from_utf8(raw).unwrap()) as u64
+    guffbolt_ai::wire::input_tokens(std::str::from_utf8(raw).unwrap()) as u64
 }
 
 fn provider(fake: &Fake, wire: Wire, budget: u32) -> Box<Provider> {
@@ -81,8 +81,7 @@ async fn a_prompt_that_exhausts_context_never_reaches_the_provider() {
     for wire in Wire::ALL {
         let mut fake = Fake::serve(vec![wire.answer("unused")]).await;
         let provider = provider(&fake, wire, CONTEXT);
-        // One `o200k_base` token per "x ", so the estimate passes the window
-        // by a quarter; a run of bare "x" would compress far below it.
+        // One estimated token per "x ", so the prompt alone fills the window.
         let messages = [Message::User("x ".repeat(CONTEXT as usize))];
         let chunks: Vec<_> = provider.stream(request(&messages)).collect().await;
         let [Err(failure)] = chunks.as_slice() else {

@@ -33,7 +33,6 @@ pub(crate) mod sql;
 mod statements;
 pub(crate) mod stop_report;
 pub mod storage;
-mod sweep;
 #[cfg(feature = "test-util")]
 mod test_util;
 mod transaction;

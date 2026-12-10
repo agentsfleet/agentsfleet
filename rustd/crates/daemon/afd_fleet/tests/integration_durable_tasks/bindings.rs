@@ -6,7 +6,7 @@ use std::{
 };
 
 use af_core::error_code;
-use af_wire::durable_task::{DurableTaskLimits, DurableTaskState, DurableTaskUsage};
+use af_wire::durable_task::{DurableTaskState, DurableTaskUsage};
 use afd_fleet::durable_task::{
     DurableTaskBindings, DurableTaskLifecycle as _, DurableTaskRun, DurableTaskScope, PreparedPlan,
 };
@@ -125,7 +125,6 @@ async fn accepted_goals(case: &Case, bindings: &DurableTaskBindings) {
                 current.generation,
                 current.stop_generation,
                 current.usage,
-                current.limits,
                 snapshot.resource_version
             ),
             (
@@ -133,7 +132,6 @@ async fn accepted_goals(case: &Case, bindings: &DurableTaskBindings) {
                 1,
                 0,
                 DurableTaskUsage::default(),
-                DurableTaskLimits::default(),
                 1
             )
         );

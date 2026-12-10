@@ -1,7 +1,7 @@
 //! Native task values, constructed after wire validation and target preflight.
 
 use af_core::id::Uuid7;
-use af_wire::durable_task::{DurableTaskContext, DurableTaskLimits, DurableTaskState};
+use af_wire::durable_task::{DurableTaskContext, DurableTaskState};
 
 /// Bounded private retention and acknowledged storage cleanup.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -66,7 +66,6 @@ pub struct PreparedDurableTask {
     pub(super) questions: Vec<af_wire::decision::NamedQuestion>,
     pub(super) goal_digest: String,
     pub(super) target_json: String,
-    pub(super) limits: DurableTaskLimits,
 }
 
 /// One tool call's binding; keyed by `binding_key` (`operation_id`) per fleet,
@@ -172,8 +171,6 @@ pub struct DurableTaskSummary {
     pub generation: u64,
     /// Acceptance instant used by the keyset boundary.
     pub created_at: jiff::Timestamp,
-    /// Fixed cumulative wall deadline.
-    pub expires_at: jiff::Timestamp,
 }
 
 /// Public lifecycle controls; completion is available only through native proof.
@@ -181,7 +178,7 @@ pub struct DurableTaskSummary {
 pub enum DurableTaskControl {
     /// Stop admitting new paid work without discarding accepted progress.
     Pause,
-    /// Make paused/blocked work eligible without resetting its limits.
+    /// Make paused/blocked work eligible without resetting its usage.
     Resume,
     /// Fence new effects and retain reconciliation of already-issued work.
     Cancel,

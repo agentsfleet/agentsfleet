@@ -74,22 +74,8 @@ async fn waking(case: &Case) {
     let armed = armed(case, &durable_task).await;
     let capture = Capture::install();
 
-    // Out of allowance: the wake refuses and the wait stays armed.
-    set(case, &durable_task, "used_runs = max_runs").await;
-    assert_eq!(
-        tasks
-            .wake_on_check(&armed.check(case, "spent"))
-            .await
-            .expect("a wake"),
-        0
-    );
-    assert_eq!(state(case, &durable_task).await, ("waiting".to_owned(), 0));
-    assert_eq!(
-        events(&capture, "dt_check_wake_exhausted"),
-        1,
-        "the spent allowance is said once"
-    );
-    set(case, &durable_task, "used_runs = 0").await;
+    // Counters only measure: a task that has used many runs still wakes below.
+    set(case, &durable_task, "used_runs = 10000").await;
 
     // Moved on while the wake waits for the row: nothing is woken or cancelled.
     let generation = moved_while_waking(case, &tasks, &armed, &durable_task).await;

@@ -67,8 +67,8 @@ impl SliceColumns {
 }
 
 /// Logs a measured window's lines inside the pass's own transaction; a window
-/// that measured nothing logs nothing. The renewal, the report's settle and
-/// the expiry sweep each log this way.
+/// that measured nothing logs nothing. The renewal and the report's settle
+/// each log this way, and both add the window to the run's durable task.
 ///
 /// # Errors
 /// As [`afd_billing::ledger::log_lines`].
@@ -77,19 +77,12 @@ pub(crate) async fn log_measured(
     entropy: &af_crypto::entropy::Entropy,
     now: Timestamp,
     settlement: Option<&Settlement>,
-    record_task_usage: bool,
-) -> Result<(crate::durable_task::usage::UsageOutcome, afd_billing::Nanos)> {
+) -> Result<(bool, afd_billing::Nanos)> {
     if let Some(settled) = settlement {
         let fresh = afd_billing::ledger::log_lines(&mut *connection, entropy, now, settled).await?;
-        let outcome = if record_task_usage {
-            crate::durable_task::usage::record(connection, settled.work.id(), fresh).await?
-        } else {
-            crate::durable_task::usage::UsageOutcome::allowed()
-        };
+        let outcome =
+            crate::durable_task::usage::record(connection, settled.work.id(), fresh).await?;
         return Ok((outcome, fresh));
     }
-    Ok((
-        crate::durable_task::usage::UsageOutcome::allowed(),
-        afd_billing::Nanos::ZERO,
-    ))
+    Ok((true, afd_billing::Nanos::ZERO))
 }

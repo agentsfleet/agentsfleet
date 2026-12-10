@@ -2,7 +2,7 @@
 //! These constructors neither validate targets nor change authorization paths.
 
 use af_core::id::Uuid7;
-use af_wire::{decision::NamedQuestion, durable_task::DurableTaskLimits};
+use af_wire::decision::NamedQuestion;
 
 use super::{PreparedDurableTask, PreparedPlan};
 
@@ -15,7 +15,6 @@ impl PreparedDurableTask {
         questions: Vec<NamedQuestion>,
         goal_digest: String,
         target_json: String,
-        limits: DurableTaskLimits,
     ) -> Self {
         Self {
             title,
@@ -23,7 +22,6 @@ impl PreparedDurableTask {
             questions,
             goal_digest,
             target_json,
-            limits,
         }
     }
 }
@@ -121,7 +119,6 @@ impl super::DurableTasks {
                 .bind(af_wire::durable_task::DurableTaskState::Running.as_str())
                 .bind(generation)
                 .bind(self.times().slice_seconds())
-                .bind(super::run::NANOS_PER_SECOND)
                 .bind(&fleet_id)
                 .bind(&workspace_id)
                 .fetch_optional(&mut *tx)

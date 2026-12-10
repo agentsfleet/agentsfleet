@@ -8,7 +8,7 @@ import { nanosSchema } from "../../lib/nanos.ts";
 
 const identity = Schema.String.check(Schema.makeFilter(isValidId));
 const count = Schema.Number.check(Schema.makeFilter((value: number) => Number.isSafeInteger(value) && value >= 0));
-const state = Schema.Literals(["ready", "running", "waiting", "blocked", "paused", "done", "cancelled", "exhausted"]);
+const state = Schema.Literals(["ready", "running", "waiting", "blocked", "paused", "done", "cancelled"]);
 const oid = Schema.String.check(Schema.isPattern(/^[0-9a-f]{40}$/u));
 const target = Schema.Union([
   Schema.Struct({kind: Schema.Literal("api_only")}),
@@ -36,10 +36,8 @@ export const DurableTaskDetailSchema = Schema.Struct({
     durable_task_id: identity, generation: count, stop_generation: count, state,
     objective: Schema.String, goal_digest: Schema.String,
     questions: Schema.Array(question), covered_input_sequence: count,
-    effect_cursor: count, confirmed_effect_watermark: count, checkpoint_id: Schema.NullOr(identity), expires_at: instant,
-    limits: Schema.Struct({wall_seconds: count, running_seconds: count,
-      runs: count, publications: count, decision_calls: count}),
-    usage: Schema.Struct({model_nanos: nanosSchema, running_nanos: count,
+    effect_cursor: count, confirmed_effect_watermark: count, checkpoint_id: Schema.NullOr(identity),
+    usage: Schema.Struct({model_nanos: nanosSchema, running_nanos: nanosSchema,
       runs: count, publications: count, decision_calls: count}),
   }),
 });

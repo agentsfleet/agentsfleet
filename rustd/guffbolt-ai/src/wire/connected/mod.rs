@@ -134,18 +134,14 @@ impl Connected {
     /// # Errors
     /// The conversation cannot be sent, the input leaves no room to answer,
     /// or rig could not start the reply.
-    async fn open(&self, request: &Request<'_>) -> Result<StreamTurn> {
+    fn open(&self, request: &Request<'_>) -> Result<StreamTurn> {
         let built = request::request(self.route.api(), request)?;
         let control = TurnControl {
             timeouts: self.timeouts,
             observer: self.observer.clone(),
             ..TurnControl::default()
         };
-        let counting = HttpTransport::new(Arc::clone(&self.transport)).with_bound(self.reply_bound);
-        let count = self
-            .route
-            .confirm_input(request.model, &self.key.0, &built, &counting, &control)
-            .await?;
+        let count = self.route.input_count(request.model, &built)?;
         let built = self.route.bound_counted_output(built, &count)?;
         let retried = Retried::new(
             Arc::clone(&self.transport),

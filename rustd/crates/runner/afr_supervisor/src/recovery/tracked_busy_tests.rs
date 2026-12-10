@@ -136,8 +136,6 @@ fn api_only_task() -> DurableTaskContext<'static> {
         checkpoint_id: None,
         checkpoint_generation: None,
         checkpoint_commit_oid: None,
-        expires_at: clock::now(),
-        limits: af_wire::durable_task::DurableTaskLimits::default(),
         usage: af_wire::durable_task::DurableTaskUsage::default(),
     }
 }

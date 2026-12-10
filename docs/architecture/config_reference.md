@@ -246,9 +246,9 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `checkpoints.build_cache.max_bytes` | `536870912` (512 MiB) | Independent byte ceiling for the build-cache tier before deterministic trimming |
 | `checkpoints.build_cache.max_entries` | `200000` | Independent file-entry ceiling for the build-cache tier before deterministic trimming |
 
-#### `[fleet.durable_tasks]` and `[fleet.durable_tasks.defaults]`
+#### `[fleet.durable_tasks]`
 
-Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply to new objectives only.
+Unset, each `[fleet.durable_tasks]` limit allows any amount. A task has no lifetime, running-time, run, publication or decision-call cap; the payer's wallet balance is its only spend bound.
 
 | Key | Default | Change it when… |
 |---|---|---|
@@ -260,11 +260,6 @@ Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply 
 | `max_completion_questions` | no limit | Objectives carry too many completion questions |
 | `max_question_text_bytes` | no limit | Completion questions are too long |
 | `max_authored_question_bytes` | no limit | A question and its criteria together are too long |
-| `defaults.wall_seconds` | 604,800 | New objectives should live longer or shorter |
-| `defaults.running_seconds` | 7,200 | New objectives need more or less active time |
-| `defaults.max_runs` | 12 | New objectives need more or fewer runs |
-| `defaults.max_publication_attempts` | 8 | New objectives need more or fewer publication tries |
-| `defaults.max_decision_calls` | 128 | New objectives need more or fewer decision calls |
 
 #### `[fleet.create]`
 
@@ -397,8 +392,6 @@ The endpoint takes no IP address, credentials, path, query or fragment. Before t
 | `inference.stream_idle_timeout_seconds` | 300 | Long replies fail after a silence mid-stream |
 | `provider.decision_connect_timeout_seconds` | 3 | Decision calls fail to connect |
 | `provider.decision_call_timeout_seconds` | 12 | Decision calls time out on a slow model |
-| `provider.token_count_timeout_seconds` | 10 | Token-count calls time out |
-| `provider.max_token_count_reply_kib` | 16 | Token-count replies are refused as too large |
 | `provider_retries.max_attempts` | 3 | Model calls fail on short provider errors |
 | `provider_retries.max_stream_open_attempts` | 3 | Streams fail to open on short provider errors |
 | `provider_retries.initial_backoff_ms` | 1,000 | The first retry comes too soon or too late |

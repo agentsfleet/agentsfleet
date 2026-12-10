@@ -10,7 +10,7 @@ export const INSTANT = "2026-11-03T10:00:00Z";
 /** Responses from the native task API, not evidence of task creation. */
 export function summary(id: string = DURABLE_TASK_IDS[0], status: DurableTaskStatus = "waiting", version = 1): DurableTaskSummary {
   return {id, title: `PR #${id.slice(-3)} repair`, status, resource_version: version, generation: 1,
-    created_at: INSTANT, expires_at: INSTANT};
+    created_at: INSTANT};
 }
 
 export function detail(task: DurableTaskSummary = summary(), checkpoint: string | null = null): DurableTaskDetail {
@@ -20,10 +20,8 @@ export function detail(task: DurableTaskSummary = summary(), checkpoint: string 
     questions: [{name: "goal.repair", question: {type: "noul", instructions: "Does the regression pass on the proposed head?",
       criteria: {true: "The exact proposed head passes the regression.", false: "The head has no passing regression evidence."}}}],
     state: task.status, covered_input_sequence: 1, effect_cursor: 0, confirmed_effect_watermark: 0,
-    checkpoint_id: checkpoint, expires_at: INSTANT,
-    limits: {wall_seconds: 86400, running_seconds: 3600, runs: 12,
-      publications: 4, decision_calls: 64},
-    usage: {model_nanos: "12000000", running_nanos: 42000000000,
+    checkpoint_id: checkpoint,
+    usage: {model_nanos: "12000000", running_nanos: "9007199254740993",
       runs: 2, publications: 0, decision_calls: 3},
   }};
 }

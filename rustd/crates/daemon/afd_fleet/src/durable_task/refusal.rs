@@ -90,7 +90,7 @@ impl DurableTaskRefusal {
             Self::StaleState => "the task generation or lifecycle state changed",
             Self::ReplayConflict => "the task operation conflicts with its saved interpretation",
             Self::InvalidTarget => "the task has no accepted native target binding",
-            Self::LimitExhausted => "the task allowance or unfinished-task capacity is exhausted",
+            Self::LimitExhausted => "a checkpoint storage ceiling or task counter is exhausted",
             Self::DecisionUnavailable => {
                 "the fleet cannot currently obtain a funded reviewed decision"
             }

@@ -175,15 +175,12 @@ impl Runs {
     ) -> Result<(
         Option<&'static str>,
         Option<crate::durable_task::stop_report::StopReport>,
-        bool,
     )> {
         if !settled.has_durable_task {
-            return Ok((None, None, false));
+            return Ok((None, None));
         }
-        let usage =
-            crate::durable_task::usage::record(transaction, report.run_key, settled.model_nanos)
-                .await?;
-        let root_exhausted = usage.exhausted.is_some();
+        crate::durable_task::usage::record(transaction, report.run_key, settled.model_nanos)
+            .await?;
         let settled_task = crate::durable_task::settle_report(
             transaction,
             report.run_key,
@@ -205,11 +202,7 @@ impl Runs {
             &owed,
         )
         .await?;
-        Ok((
-            settled_task.notice,
-            usage.exhausted.or(settled_task.stop_report),
-            root_exhausted,
-        ))
+        Ok((settled_task.notice, settled_task.stop_report))
     }
 }
 

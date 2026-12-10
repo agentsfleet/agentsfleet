@@ -5,7 +5,7 @@ use serde_json::json;
 
 #[tokio::test(start_paused = true)]
 async fn a_silent_runtime_call_records_deadline_and_cancellation_once() {
-    let (turns, _physical, recorder) = turns_with_stream(200, Generation::Silent);
+    let (turns, _physical, recorder) = turns_with_stream(Generation::Silent);
     let turns = turns
         .with_timeouts(crate::wire::Timeouts::DEFAULT.with_stream_idle(Duration::from_secs(2)));
     let started = tokio::time::Instant::now();
@@ -31,7 +31,7 @@ async fn a_silent_runtime_call_records_deadline_and_cancellation_once() {
 
 #[tokio::test]
 async fn a_truncated_turn_reopens_without_an_observer() {
-    let (mut connected, physical, _) = turns_with_stream(200, Generation::Truncated);
+    let (mut connected, physical, _) = turns_with_stream(Generation::Truncated);
     connected.observer = None;
     let connected = connected.with_retry(Retry::DEFAULT.with_openings(2));
     let messages = [Message::User("probe".into())];

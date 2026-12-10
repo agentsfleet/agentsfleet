@@ -229,8 +229,6 @@ pub(super) fn preserved(before: &Value, after: &Value) {
         "effect_cursor",
         "confirmed_effect_watermark",
         "checkpoint_id",
-        "expires_at",
-        "limits",
         "usage",
     ] {
         assert_eq!(

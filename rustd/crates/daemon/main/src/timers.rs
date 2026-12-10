@@ -111,17 +111,6 @@ impl TimerHandler for DaemonTimerHandler {
                 self.handle_lease_reaper().await;
                 Ok(TimerOutcome::Fired)
             }
-            TimerType::ExpiredTaskSweep => {
-                if let Err(error) = self.durable_tasks.sweep_expired().await {
-                    let Logged { error_code, reason } = error.logged();
-                    tracing::warn!(
-                        event = "timer_expired_task_sweep_failed",
-                        error_code,
-                        reason
-                    );
-                }
-                Ok(TimerOutcome::Fired)
-            }
             TimerType::ApprovalSweep => {
                 if let Err(error) = self.approvals.sweep_expired().await {
                     let Logged { error_code, reason } = error.logged();
@@ -172,7 +161,6 @@ pub(crate) async fn spawn(
     let now = clock::now();
     for (kind, delay) in [
         (TimerType::LeaseReaper, Duration::from_secs(5)),
-        (TimerType::ExpiredTaskSweep, Duration::from_secs(30)),
         (TimerType::ApprovalSweep, Duration::from_secs(30)),
     ] {
         if let Err(error) = store

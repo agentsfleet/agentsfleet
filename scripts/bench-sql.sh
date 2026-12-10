@@ -308,15 +308,14 @@ INSERT INTO fleet.durable_tasks
   (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title,
    objective, questions, goal_digest, target, status, resource_version, generation,
    stop_generation, input_sequence, covered_input_sequence, effect_cursor,
-   confirmed_effect_watermark, used_model_nanos, max_running_nanos,
-   used_running_nanos, max_runs, used_runs, max_publications, used_publications,
-   max_decision_calls, used_decision_calls, expires_at, created_at, updated_at)
+   confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs,
+   used_publications, used_decision_calls, created_at, updated_at)
 VALUES (
   '${TASK_1}', '${FLEET_1}', '${WORKSPACE_ID}', '${TENANT_ID}',
   '019b0000-0000-7000-8000-000000000701', 'bench-task', 'obj', '[]'::jsonb, repeat('b', 64),
   '{"kind":"api_only"}'::jsonb, 'running', 1, 1, 0, 0, 0, 0, 0,
-  0, 600000000000, 0, 10, 1, 10, 0, 1000, 500,
-  now() + interval '1 hour', now(), now()
+  0, 0, 1, 0, 500,
+  now(), now()
 );
 INSERT INTO runner.decision_calls
   (id, original_runner_id, original_run_id, source_turn_id, fleet_id, workspace_id, tenant_id,
@@ -365,15 +364,14 @@ INSERT INTO fleet.durable_tasks
   (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title,
    objective, questions, goal_digest, target, status, resource_version, generation,
    stop_generation, input_sequence, covered_input_sequence, effect_cursor,
-   confirmed_effect_watermark, used_model_nanos, max_running_nanos,
-   used_running_nanos, max_runs, used_runs, max_publications, used_publications,
-   max_decision_calls, used_decision_calls, expires_at, created_at, updated_at)
+   confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs,
+   used_publications, used_decision_calls, created_at, updated_at)
 VALUES (
   '${TASK_1}', '${FLEET_1}', '${WORKSPACE_ID}', '${TENANT_ID}',
   '019b0000-0000-7000-8000-000000000701', 'bench-task', 'obj', '[]'::jsonb, repeat('b', 64),
   '{"kind":"api_only"}'::jsonb, 'running', 1, 1, 0, 0, 0, 0, 0,
-  0, 600000000000, 0, 10, 1, 10, 0, 1000, 500,
-  now() + interval '1 hour', now(), now()
+  0, 0, 1, 0, 500,
+  now(), now()
 );
 INSERT INTO runner.decision_calls
   (id, original_runner_id, original_run_id, source_turn_id, fleet_id, workspace_id, tenant_id,

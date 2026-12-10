@@ -1,8 +1,7 @@
-//! A decision reservation's limits: the task's own allowances and the
-//! retained overage. The payer's balance is the only other ceiling, and the
-//! funding check reads it (`fund.rs`).
+//! A decision reservation's limit is the retained overage. The payer's
+//! balance is the only other ceiling, and the funding check reads it
+//! (`fund.rs`).
 
-use af_wire::durable_task::DurableTaskContext;
 use sqlx::PgConnection;
 
 use super::{context::AssessedContext, sql};
@@ -22,16 +21,7 @@ pub(super) async fn check_on(
     task: Option<&DurableTaskSnapshot>,
 ) -> Result<()> {
     paid_ready(connection, current, context).await?;
-    let task = &task.ok_or(DurableTaskRefusal::InvalidTarget)?.context;
-    goal(task)
-}
-
-fn goal(task: &DurableTaskContext<'_>) -> Result<()> {
-    if task.usage.running_nanos >= u64::from(task.limits.running_seconds) * 1_000_000_000
-        || task.usage.decision_calls >= task.limits.decision_calls
-    {
-        return Err(DurableTaskRefusal::LimitExhausted.into());
-    }
+    task.ok_or(DurableTaskRefusal::InvalidTarget)?;
     Ok(())
 }
 

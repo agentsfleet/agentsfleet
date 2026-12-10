@@ -1,4 +1,4 @@
-//! Daemon liveness sweeps, expired-work filtering, head-refresh backoff,
+//! Daemon liveness sweeps, old-task scheduling, head-refresh backoff,
 //! immediate pause/cancel `Command::Cancel`, and lapsed-run billing (`M266_001` §4).
 #![expect(
     clippy::expect_used,
@@ -21,7 +21,6 @@ use afd_fleet::durable_task::{
     DurableTaskControl, DurableTaskLifecycle as _, DurableTaskReportOwner as _,
     HEAD_REFRESH_MAX_RETRIES, HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
 };
-use afd_fleet::run::waiting::waiting;
 use afd_fleet::test_util::github::Server;
 use afd_gate::policy::approved::Approved;
 use jiff_sqlx::ToSqlx as _;
@@ -38,11 +37,12 @@ use super::{
 use crate::requests::enrolment;
 use crate::seed::{MODEL, POSTURE, PROVIDER};
 
-/// Dimension 4.2 — expired durable tasks and approval gates sweep cleanly,
-/// `select_waiting_work` skips expired tasks, and revoked runners whose runs
-/// lapsed delete cleanly (HTTP 204 equivalent) once billed (`M266_001` §4).
+/// Dimension 4.2 — a durable task has no wall clock, so a month-old task keeps
+/// running and is never swept; overdue approval gates sweep cleanly, and
+/// revoked runners whose runs lapsed delete cleanly (HTTP 204 equivalent) once
+/// billed (`M266_001` §4).
 #[tokio::test]
-async fn integration_expired_tasks_approval_gates_and_runner_delete() {
+async fn integration_old_tasks_stay_runnable_approval_gates_and_runner_delete() {
     exercise(async |case| Box::pin(verify_sweeps_and_runner_delete(case)).await).await;
 }
 
@@ -52,28 +52,20 @@ async fn verify_sweeps_and_runner_delete(case: &Case) {
     let bound = fixture.bind_goal().await;
     let task_id = id(&bound.durable_task_id);
 
-    // 1. Settle the initial chat turn and expire the ready durable task's deadline.
-    expire_task_and_verify_waiting_probe(case, &task_id).await;
+    // 1. Settle the initial chat turn and age the running durable task by thirty days.
+    age_task(case, &task_id).await;
+    assert_task_still_running(db, &task_id).await;
 
-    // 2. `sweep_expired` transitions the overdue durable task to `exhausted` and retires its turn.
-    let swept_tasks = case
-        .tasks
-        .sweep_expired()
-        .await
-        .expect("expired task sweep");
-    assert_eq!(swept_tasks, 1, "expired durable task swept once");
-    assert_task_swept(db, &task_id).await;
-
-    // 3. Seed an overdue approval gate and sweep it cleanly to `timed_out` with `resolved_at`.
+    // 2. Seed an overdue approval gate and sweep it cleanly to `timed_out` with `resolved_at`.
     verify_approval_gate_sweep(case).await;
 
-    // 4. Revoke a runner holding a lapsed active run; verify reaper meters & deletes cleanly.
+    // 3. Revoke a runner holding a lapsed active run; verify reaper meters & deletes cleanly.
     verify_lapsed_run_billing_and_runner_delete(case).await;
 
     fixture.model.finish().await.expect("model cleanup");
 }
 
-async fn expire_task_and_verify_waiting_probe(case: &Case, task_id: &af_core::id::Uuid7) {
+async fn age_task(case: &Case, task_id: &af_core::id::Uuid7) {
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
     sqlx::query(
         "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
@@ -95,22 +87,15 @@ async fn expire_task_and_verify_waiting_probe(case: &Case, task_id: &af_core::id
         .await
         .expect("settle seed chat turn");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET expires_at = now() - interval '10 seconds' WHERE id = $1",
+        "UPDATE fleet.durable_tasks SET created_at = now() - interval '30 days' WHERE id = $1",
     )
     .bind(task_id)
     .execute(&mut *conn)
     .await
-    .expect("expire durable task");
-    let probe = waiting(&mut conn, &[], true)
-        .await
-        .expect("waiting work probe");
-    assert!(
-        !probe.pending(),
-        "expired durable task must not report pending work"
-    );
+    .expect("age durable task");
 }
 
-async fn assert_task_swept(db: &afd_db::Db, task_id: &af_core::id::Uuid7) {
+async fn assert_task_still_running(db: &afd_db::Db, task_id: &af_core::id::Uuid7) {
     let mut conn = db.acquire().await.expect("conn");
     let (status, terminal): (String, bool) = sqlx::query_as(
         "SELECT status, terminal_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $1",
@@ -118,16 +103,9 @@ async fn assert_task_swept(db: &afd_db::Db, task_id: &af_core::id::Uuid7) {
     .bind(task_id)
     .fetch_one(&mut *conn)
     .await
-    .expect("swept task row");
-    assert_eq!(status, DurableTaskState::Exhausted.as_str());
-    assert!(terminal, "swept task must stamp terminal_at");
-    let unsettled_turns: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM exec.inbox WHERE durable_task_id = $1")
-            .bind(task_id)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("count unsettled continuations");
-    assert_eq!(unsettled_turns, 0, "expired task continuations retired");
+    .expect("aged task row");
+    assert_eq!(status, DurableTaskState::Running.as_str());
+    assert!(!terminal, "age alone never ends a task");
 }
 
 async fn verify_approval_gate_sweep(case: &Case) {

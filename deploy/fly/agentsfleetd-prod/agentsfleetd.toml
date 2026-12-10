@@ -114,13 +114,6 @@ max_title_bytes = 160
 max_question_text_bytes = 512
 max_authored_question_bytes = 1_024
 
-[fleet.durable_tasks.defaults]
-wall_seconds = 604_800
-running_seconds = 7_200
-max_runs = 12
-max_publication_attempts = 8
-max_decision_calls = 128
-
 # Workspace and durable-task checkpoints live in the prod R2 bucket. The
 # credential is the platform admin workspace's `cloudflare-r2` bag
 # (playbooks/lib/platform_secret_sync.sh cloudflare-r2).

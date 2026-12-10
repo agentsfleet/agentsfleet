@@ -23,7 +23,6 @@ struct Origin {
 struct Locked {
     generation: i64,
     state: String,
-    can_resume: bool,
 }
 
 pub(super) async fn wake(
@@ -96,9 +95,6 @@ pub(super) async fn accept(
             || !matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
         {
             return Err(DurableTaskRefusal::StaleState.into());
-        }
-        if !locked.can_resume {
-            return Err(DurableTaskRefusal::LimitExhausted.into());
         }
     } else if matches!(state, DurableTaskState::Waiting | DurableTaskState::Blocked)
         && !has_queued_continuation(connection, id, locked.generation).await?

@@ -9,7 +9,7 @@ import { TaskStatement } from "./TaskStatement";
 type Props = {workspaceId: string; fleetId: string; detail: DurableTaskDetail; enabled: boolean; readOnly: boolean; onChanged: () => void};
 type Status = "idle" | "saving" | "saved" | "stale" | "failed";
 
-const TERMINAL = ["done", "cancelled", "exhausted"];
+const TERMINAL = ["done", "cancelled"];
 const STALE = "The task changed while you were editing its checks. Review your edits and save again.";
 
 export function DurableTaskStatements(props: Props) {

@@ -14,7 +14,7 @@ export function DurableTaskControls({workspaceId, fleetId, detail, enabled, onCh
   const active = useRef<AbortController | null>(null);
   useEffect(() => () => active.current?.abort(), []);
   useEffect(() => {setStatus(previous => previous.kind === "sending" ? previous : {kind: "idle"});}, [detail]);
-  const terminal = ["done", "cancelled", "exhausted"].includes(detail.context.state);
+  const terminal = ["done", "cancelled"].includes(detail.context.state);
   if (terminal) return null;
   const cancel: Action = {state: "cancelled", label: "Cancel"};
   const canResume = detail.context.state === "paused" || detail.context.state === "blocked";

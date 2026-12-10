@@ -112,20 +112,6 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
         assert_eq!(failure.failure(), Some(kind));
         assert_eq!(failure.provider_code(), None);
     }
-    let count_status = Error::from(ErrorKind::CountStatus { status: 503 });
-    assert_eq!(count_status.status(), Some(503));
-    assert_eq!(
-        count_status.failure(),
-        Some(Failure::Refused { status: 503 })
-    );
-    let count_transport = Error::from(ErrorKind::CountTransport {
-        source: rig_http::Error::permanent(std::io::Error::other("reset")),
-    });
-    assert_eq!(count_transport.failure(), Some(Failure::Lost));
-    assert_eq!(
-        Error::from(ErrorKind::CountReply).failure(),
-        Some(Failure::Unread)
-    );
 }
 
 #[test]
@@ -186,25 +172,4 @@ fn an_endpoint_that_is_not_a_url_is_the_callers_request_error() {
             && !error.is_refused()
             && !error.is_reply_too_large()
     }));
-}
-
-#[test]
-fn a_count_uri_that_will_not_rebuild_is_the_callers_request_error() {
-    let path = "/v1/\u{7f}"
-        .parse::<http::uri::PathAndQuery>()
-        .map_err(Error::from);
-    let mut parts = http::uri::Parts::default();
-    parts.scheme = Some(http::uri::Scheme::HTTPS);
-    let uri = http::Uri::from_parts(parts).map_err(Error::from);
-
-    assert!(path.is_err_and(|error| lifted_as::<http::uri::InvalidUri>(
-        &error,
-        "the count request line does not parse once its path is replaced"
-    )));
-    assert!(
-        uri.is_err_and(|error| lifted_as::<http::uri::InvalidUriParts>(
-            &error,
-            "the count request URI does not reassemble once its path is replaced"
-        ))
-    );
 }

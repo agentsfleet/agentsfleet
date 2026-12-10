@@ -42,8 +42,6 @@ pub(super) fn inputs() -> DurableTaskInputsResponse<'static> {
             checkpoint_id: None,
             checkpoint_generation: None,
             checkpoint_commit_oid: None,
-            expires_at: deadline,
-            limits: DurableTaskLimits::default(),
             usage: DurableTaskUsage::default(),
         }),
     }

@@ -65,7 +65,7 @@ pub struct Issued {
     pub decision: Option<Box<DecisionAssignment>>,
     /// Frozen native task and recovery state.
     pub task: Option<af_wire::durable_task::DurableTaskContext<'static>>,
-    /// Actual thread deadline after task limits were applied.
+    /// Actual thread deadline after the task's slice was applied.
     pub expires_at: Timestamp,
 }
 

@@ -49,10 +49,7 @@ impl super::ownership::NativeContext {
             .0
             .clone();
         let provider = enabled(connection, &assignment).await?;
-        let questions = questions(
-            self.task.as_ref().map(|task| &task.snapshot),
-            self.current.checked_at,
-        )?;
+        let questions = questions(self.task.as_ref().map(|task| &task.snapshot))?;
         let context = self.assessed(
             input,
             &assignment.revision_id,
@@ -116,12 +113,9 @@ pub(super) async fn enabled(
 
 /// What a goal check asks: the task's own statements, then the native
 /// next-action question.
-fn questions(
-    task: Option<&DurableTaskSnapshot>,
-    now: jiff::Timestamp,
-) -> Result<Vec<NamedQuestion>> {
+fn questions(task: Option<&DurableTaskSnapshot>) -> Result<Vec<NamedQuestion>> {
     let task = &task.ok_or(DurableTaskRefusal::InvalidTarget)?.context;
-    if task.state != DurableTaskState::Running || task.expires_at <= now {
+    if task.state != DurableTaskState::Running {
         return Err(DurableTaskRefusal::StaleState.into());
     }
     let mut questions = task.questions.clone();

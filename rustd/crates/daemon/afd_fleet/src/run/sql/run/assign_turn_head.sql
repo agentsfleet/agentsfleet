@@ -100,9 +100,7 @@ WITH fleet AS MATERIALIZED (
            WHERE t.id = a.durable_task_id AND t.generation = a.durable_task_generation
              AND t.fleet_id = a.fleet_id AND t.workspace_id = a.workspace_id
              AND r.durable_tasks_enabled AND r.capability_report @> jsonb_build_object($8::text, true)
-             AND t.status IN ($9, $10) AND t.terminal_at IS NULL
-             AND t.expires_at > (SELECT checked_at FROM instant) AND t.used_runs < t.max_runs
-             AND t.used_running_nanos < t.max_running_nanos)))
+             AND t.status IN ($9, $10) AND t.terminal_at IS NULL)))
   ORDER BY a.sequence
   LIMIT 1
 ), head AS MATERIALIZED (

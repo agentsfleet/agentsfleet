@@ -119,7 +119,12 @@ async fn detail(router: &axum::Router, fixture: &DurableTasks<'_>) {
         body.pointer("/context/usage/model_nanos"),
         Some(&json!("12000000"))
     );
-    assert_eq!(body.pointer("/context/limits/runs"), Some(&json!(12)));
+    assert_eq!(body.pointer("/context/usage/runs"), Some(&json!(1)));
+    assert_eq!(
+        body.pointer("/context/limits"),
+        None,
+        "a task carries no caps"
+    );
     let same = send_with_headers(
         router,
         Method::GET,

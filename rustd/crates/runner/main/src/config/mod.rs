@@ -85,7 +85,7 @@ pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
     let inference = af_providers::settings::Timeouts::new(&checked(profile.inference)?);
     let sizes = tuning::sizes(&profile.tools, profile.guest);
     Ok(Settings {
-        inference: profile.provider.counting(inference),
+        inference,
         provider_retries: af_providers::settings::RetryPolicy::new(&checked(
             profile.provider_retries,
         )?),

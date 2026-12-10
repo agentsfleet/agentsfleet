@@ -1,7 +1,6 @@
 //! No per-fleet unfinished-task count cap exists (`M265_001` §6): a fleet admits
 //! more than sixteen unfinished tasks and replays any binding cleanly.
 
-use af_wire::durable_task::DurableTaskLimits;
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 
 use super::fixture::{Case, exercise};
@@ -19,12 +18,7 @@ async fn a_fleet_admits_more_than_sixteen_unfinished_tasks_with_no_cap() {
         let mut last_reply = None;
         for round in 1..6 {
             let source = case.assigned_source().await;
-            let plan = Case::source_plan(
-                source,
-                &format!("more-goals-{round}"),
-                3,
-                DurableTaskLimits::default(),
-            );
+            let plan = Case::source_plan(source, &format!("more-goals-{round}"), 3);
             let reply = case
                 .tasks
                 .bind(case.run(), &plan)
