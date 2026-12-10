@@ -6,3 +6,4 @@ SET
     updated_at        = $4
 WHERE id = $1
   AND workspace_id = $2
+  AND resource_version = $6

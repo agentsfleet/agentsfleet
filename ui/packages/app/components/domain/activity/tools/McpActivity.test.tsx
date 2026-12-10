@@ -1,5 +1,5 @@
-import { render, screen } from "@testing-library/react";
-import { expect, it } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
 import { isMcpActivity, McpActivity } from "./McpActivity";
 
 it("shows named discoveries and omits transport metadata and empty searches", () => {
@@ -27,4 +27,37 @@ it("formats a namespaced call and strips headers from structured and text output
   expect(isMcpActivity("tool_search")).toBe(true);
   expect(isMcpActivity("mcp__docs__find_docs")).toBe(true);
   expect(isMcpActivity("file_read")).toBe(false);
+});
+
+
+vi.mock("./use-tool-call-read", () => ({useToolCallRead: vi.fn()}));
+
+it("reads the full result on demand and applies the same credential filtering to every view", async () => {
+  const { FleetScopeProvider } = await import("../../conversation/stream/FleetScope");
+  const { useToolCallRead } = await import("./use-tool-call-read");
+  const read = vi.mocked(useToolCallRead);
+  const result = (tail?: string) => <FleetScopeProvider workspaceId="workspace" fleetId="fleet">
+    <McpActivity name="mcp__docs__find" turnId="turn" settled outcome={{callId:"call", outputTail:tail, outputLineCount:12}} />
+  </FleetScopeProvider>;
+  const view = render(result("Last line\nAuthorization: private"));
+  fireEvent.click(screen.getByText("Result"));
+  expect(screen.getByText("Last line")).toBeTruthy();
+  expect(read).not.toHaveBeenCalled();
+  read.mockReturnValue(null);
+  fireEvent.click(screen.getByRole("button", {name:"Show all"}));
+  expect(screen.getByRole("status")).toBeTruthy();
+  expect(read).toHaveBeenCalledWith({workspaceId:"workspace", fleetId:"fleet"}, "turn", "call");
+  read.mockReturnValue({kind:"not-kept"});
+  view.rerender(result());
+  expect(screen.getByText("Full output is unavailable.")).toBeTruthy();
+  for (const outputTruncated of [true, false]) {
+    read.mockReturnValue({kind:"full", call:{args:undefined, argsTruncated:false, changes:[], outputTruncated,
+      output:'{"title":"Full record","access_token":"private"}'}});
+    view.rerender(result());
+    expect(view.container.textContent).toContain("Full record");
+    expect(view.container.textContent).not.toContain("private");
+    expect(Boolean(screen.queryByText("The output was cut short."))).toBe(outputTruncated);
+  }
+  fireEvent.click(screen.getByRole("button", {name:"Show less"}));
+  expect(view.container.textContent).not.toContain("Full record");
 });
