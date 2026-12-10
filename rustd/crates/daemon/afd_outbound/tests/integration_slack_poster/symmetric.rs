@@ -364,3 +364,61 @@ async fn integration_symmetric_connectors_receive_events_and_reply_in_origin_thr
 
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+async fn invalid_destinations_and_disconnected_accounts_do_not_send_or_repeat_replies() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let vendor = MockVendor::start().await;
+    let origin = &vendor.base_url;
+    let posters = Posters {
+        slack: fixture.poster(origin),
+        github: GitHubPoster::new(fixture.grants(), http_client(), origin),
+        linear: LinearPoster::new(fixture.grants(), http_client(), origin),
+        jira: JiraPoster::new(fixture.grants(), http_client(), origin),
+        zoho: ZohoPoster::new(fixture.grants(), http_client(), Some(origin.clone())),
+    };
+    for (provider, empty, valid) in [
+        (
+            Provider::GitHub,
+            r#"{"repository":"","number":0}"#,
+            r#"{"repository":"team/docs","number":17}"#,
+        ),
+        (
+            Provider::Linear,
+            r#"{"issue_id":""}"#,
+            r#"{"issue_id":"L-17"}"#,
+        ),
+        (
+            Provider::Jira,
+            r#"{"issue_key":""}"#,
+            r#"{"issue_key":"OPS-17","cloud_id":"team"}"#,
+        ),
+        (
+            Provider::Zoho,
+            r#"{"ticket_id":""}"#,
+            r#"{"ticket_id":"17","org_id":"team"}"#,
+        ),
+    ] {
+        for destination in ["{}", empty, valid] {
+            let job = outgoing_job(&fixture, provider, destination, "Finished the docs.");
+            assert_eq!(
+                dispatch(&posters, &job, Attempt::First).await,
+                Verdict::Permanent
+            );
+            assert_eq!(
+                dispatch(&posters, &job, Attempt::Repeat).await,
+                Verdict::Permanent
+            );
+        }
+    }
+    assert!(
+        vendor
+            .state
+            .lock()
+            .expect("vendor requests")
+            .requests
+            .is_empty()
+    );
+    fixture.cleanup().await;
+}

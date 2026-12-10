@@ -185,3 +185,64 @@ fn rejects_unusable_catalog_replies_and_skips_unnamed_tools() -> crate::Result<(
     );
     Ok(())
 }
+
+#[tokio::test]
+async fn a_public_numeric_endpoint_can_prepare_a_pinned_client_without_contacting_the_server()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe};
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "the test only constructs the client, without sending a request"
+    )]
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    HttpMcpProbe::new(client, DEFAULT_PROBE_TIMEOUT)
+        .client_for("https://1.1.1.1/mcp")
+        .await?;
+    Ok(())
+}
+
+#[test]
+fn custom_header_secrets_stay_sensitive_and_no_auth_leaves_requests_anonymous()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{AuthKind, ProbeTarget, apply_auth};
+    use af_crypto::secret::SecretString;
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "headers are inspected before sending any request"
+    )]
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let url = "https://docs.example.com/mcp";
+    let secret = SecretString::new("fixture-only".to_owned());
+    let mut target = ProbeTarget {
+        endpoint_url: url,
+        auth_kind: AuthKind::HeaderSecret,
+        auth_header: Some("x-docs-key"),
+        secret_token: Some(&secret),
+    };
+    let built = apply_auth(client.post(url), &target)?.build()?;
+    let credential = built.headers().get("x-docs-key").ok_or("custom header")?;
+    assert_eq!(credential.to_str()?, secret.expose());
+    assert!(credential.is_sensitive());
+    assert!(!format!("{target:?}").contains(secret.expose()));
+    target.auth_header = None;
+    assert_eq!(
+        apply_auth(client.post(url), &target)
+            .err()
+            .as_ref()
+            .map(crate::Error::code),
+        Some(af_core::error_code::MCP_PROBE_FAILED)
+    );
+    target.secret_token = None;
+    assert_eq!(
+        apply_auth(client.post(url), &target)
+            .err()
+            .as_ref()
+            .map(crate::Error::code),
+        Some(af_core::error_code::MCP_SECRET_NOT_FOUND)
+    );
+    target.auth_kind = AuthKind::None;
+    let anonymous = apply_auth(client.post(url), &target)?.build()?;
+    assert!(!anonymous.headers().contains_key("authorization"));
+    assert!(!anonymous.headers().contains_key("x-docs-key"));
+    Ok(())
+}
