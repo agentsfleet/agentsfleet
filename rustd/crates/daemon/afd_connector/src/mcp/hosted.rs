@@ -114,3 +114,7 @@ pub(super) fn managed(slug: &str, secret: Option<&str>, endpoint: &str) -> bool 
 pub(super) fn managed_error() -> crate::Error {
     crate::error::raise::mcp_invalid_input("Disconnect this provider through Connected apps")
 }
+
+#[cfg(test)]
+#[path = "hosted_tests.rs"]
+mod tests;

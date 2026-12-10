@@ -232,7 +232,11 @@ impl Fixture {
     /// could not open, which answers `not_connected` — passing the negative
     /// cases for the wrong reason and failing the positive one with no clue.
     async fn seal_handle(&self, provider: Provider, body: &str) {
-        let name = SecretName::parse(provider.grant_key()).expect("a provider key is storable");
+        self.seal_secret(provider.grant_key(), body).await;
+    }
+
+    async fn seal_secret(&self, key: &str, body: &str) {
+        let name = SecretName::parse(key).expect("a storable secret name");
         let raw = serde_json::value::RawValue::from_string(body.to_owned())
             .expect("the fixture handle is an object");
         let vault = harness::vault(self.database.clone());
@@ -272,3 +276,4 @@ impl Fixture {
 mod checks;
 
 use checks::*;
+mod mcp;

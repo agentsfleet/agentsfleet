@@ -150,3 +150,38 @@ async fn http_mcp_probe_runs_initialize_session_and_tools_list()
     handle.abort();
     Ok(())
 }
+
+#[test]
+fn rejects_unusable_catalog_replies_and_skips_unnamed_tools() -> crate::Result<()> {
+    use serde_json::json;
+    for (kind, bytes) in [
+        ("application/json", &b"not JSON"[..]),
+        ("application/json", &[0xff][..]),
+        (
+            "text/event-stream",
+            &b"event: ping\ndata: heartbeat\n\n"[..],
+        ),
+    ] {
+        assert_eq!(
+            parse_rpc_body(kind, bytes).err().map(|e| e.code()),
+            Some(af_core::error_code::MCP_PROBE_FAILED)
+        );
+    }
+    assert_eq!(
+        extract_tools(&json!({"result": {}}))
+            .err()
+            .map(|e| e.code()),
+        Some(af_core::error_code::MCP_PROBE_FAILED)
+    );
+    let valid = extract_tools(&json!({"result": {"tools": [
+        {"name":""}, {"description":"unnamed"}, {"name":"read"}
+    ]}}))?;
+    assert_eq!(valid.len(), 1);
+    assert_eq!(
+        valid
+            .first()
+            .map(|t| (t.name.as_str(), t.description.as_str())),
+        Some(("read", ""))
+    );
+    Ok(())
+}

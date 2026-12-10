@@ -1,0 +1,171 @@
+//! Remote-server HTTP lifecycle through the tenant router and a real workspace vault.
+
+use super::{Fixture, Fleet, Scope, ScopeSet, json_body, send};
+use crate::harness::send_with_headers;
+use http::{Method, StatusCode, header};
+use serde_json::{Value, json};
+
+#[tokio::test]
+async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let router = Fleet::live(
+        fixture.database.clone(),
+        &fixture.subject,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_owned_workspace(fixture.workspace.clone())
+    .router();
+    let token = Some(fixture.token.as_str());
+    let list = format!("/v1/workspaces/{}/mcp-servers", fixture.workspace);
+    let input = json!({"slug":"docs", "display_name":"Team docs", "auth_kind":"none",
+        "endpoint_url":"https://docs.example.com/mcp", "enabled":true});
+    let create = send(&router, Method::POST, &list, token, &input.to_string()).await;
+    assert_eq!(create.status(), StatusCode::CREATED);
+    let tag = create.headers()[header::ETAG]
+        .to_str()
+        .expect("strong tag")
+        .to_owned();
+    let server = json_body(create).await;
+    assert_eq!(server.get("etag"), Some(&json!(tag)));
+    let path = format!(
+        "{list}/{}",
+        server.get("id").and_then(Value::as_str).expect("server id")
+    );
+    let one = json_body(send(&router, Method::GET, &path, token, "").await).await;
+    assert_eq!(one, server);
+    let all = json_body(send(&router, Method::GET, &list, token, "").await).await;
+    assert_eq!(all.get("items"), Some(&json!([server])));
+    let duplicate = send(&router, Method::POST, &list, token, &input.to_string()).await;
+    assert_eq!(duplicate.status(), StatusCode::CONFLICT);
+
+    fixture
+        .seal_secret("docs-key", r#"{"token":"test-only"}"#)
+        .await;
+    let settings = json!({"display_name":"Private docs", "endpoint_url":"https://docs.example.com/v2/mcp",
+        "enabled":false, "auth_kind":"header_secret", "auth_header":"X-Docs-Key", "secret_name":"docs-key"}).to_string();
+    assert_version_required(&router, &path, token, &settings).await;
+    let edited = send_with_headers(
+        &router,
+        Method::PATCH,
+        &path,
+        token,
+        &settings,
+        &[(header::IF_MATCH, &tag)],
+    )
+    .await;
+    assert_eq!(edited.status(), StatusCode::OK);
+    let edited = json_body(edited).await;
+    assert_eq!(edited.get("display_name"), Some(&json!("Private docs")));
+    assert_eq!(edited.get("enabled"), Some(&json!(false)));
+    assert_eq!(edited.get("auth_header"), Some(&json!("X-Docs-Key")));
+    assert_eq!(edited.get("secret_name"), Some(&json!("docs-key")));
+    assert!(!edited.to_string().contains("test-only"));
+    let stale = send_with_headers(
+        &router,
+        Method::PATCH,
+        &path,
+        token,
+        &settings,
+        &[(header::IF_MATCH, &tag)],
+    )
+    .await;
+    assert_eq!(stale.status(), StatusCode::PRECONDITION_FAILED);
+    let tag = edited
+        .get("etag")
+        .and_then(Value::as_str)
+        .expect("updated tag");
+    let cleared = send_with_headers(
+        &router,
+        Method::PATCH,
+        &path,
+        token,
+        r#"{"auth_kind":"none","auth_header":null,"secret_name":null}"#,
+        &[(header::IF_MATCH, tag)],
+    )
+    .await;
+    assert_eq!(cleared.status(), StatusCode::OK);
+    let cleared = json_body(cleared).await;
+    assert!(cleared.get("secret_name").is_none_or(Value::is_null));
+    assert!(cleared.get("auth_header").is_none_or(Value::is_null));
+    assert_eq!(
+        send(&router, Method::DELETE, &path, token, "")
+            .await
+            .status(),
+        StatusCode::NO_CONTENT
+    );
+    assert_eq!(
+        send(&router, Method::GET, &path, token, "").await.status(),
+        StatusCode::NOT_FOUND
+    );
+    assert_eq!(
+        send(&router, Method::POST, &format!("{path}/probe"), token, "")
+            .await
+            .status(),
+        StatusCode::NOT_FOUND
+    );
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+async fn invalid_remote_settings_cannot_create_a_workspace_connection() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    let router = Fleet::live(
+        fixture.database.clone(),
+        &fixture.subject,
+        ScopeSet::from_scopes(&Scope::ALL),
+    )
+    .with_owned_workspace(fixture.workspace.clone())
+    .router();
+    let token = Some(fixture.token.as_str());
+    let list = format!("/v1/workspaces/{}/mcp-servers", fixture.workspace);
+    let base = json!({"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example.com/mcp","auth_kind":"none"});
+    for (field, invalid) in [
+        ("slug", "Docs Team"),
+        ("display_name", " "),
+        ("endpoint_url", "docs.example.com"),
+        ("auth_kind", "unknown"),
+        ("secret_name", "unexpected"),
+    ] {
+        let mut settings = base.clone();
+        settings
+            .as_object_mut()
+            .expect("settings object")
+            .insert(field.into(), json!(invalid));
+        let response = send(&router, Method::POST, &list, token, &settings.to_string()).await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{field}");
+    }
+    let mut credential = base;
+    let fields = credential.as_object_mut().expect("settings object");
+    fields.insert("auth_kind".into(), json!("bearer_secret"));
+    fields.insert("secret_name".into(), json!("missing-secret"));
+    let missing = send(&router, Method::POST, &list, token, &credential.to_string()).await;
+    let body = json_body(missing).await;
+    assert!(body.to_string().contains("UZ-MCP-004"), "{body}");
+    let listed = json_body(send(&router, Method::GET, &list, token, "").await).await;
+    assert_eq!(listed.get("items"), Some(&json!([])));
+    fixture.cleanup().await;
+}
+
+async fn assert_version_required(
+    router: &axum::Router,
+    path: &str,
+    token: Option<&str>,
+    settings: &str,
+) {
+    let missing_tag = send(router, Method::PATCH, path, token, settings).await;
+    assert_eq!(missing_tag.status(), StatusCode::PRECONDITION_REQUIRED);
+    for invalid in ["unquoted", "\"invalid\"", "\"0\""] {
+        let response = send_with_headers(
+            router,
+            Method::PATCH,
+            path,
+            token,
+            settings,
+            &[(header::IF_MATCH, invalid)],
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::BAD_REQUEST);
+    }
+}
