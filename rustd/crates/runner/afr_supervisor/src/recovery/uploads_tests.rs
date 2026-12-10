@@ -214,3 +214,30 @@ async fn a_chunk_the_second_read_no_longer_finds_fails_the_save_unsent() {
     );
     assert!(daemon.batches.is_empty(), "nothing was sent");
 }
+
+#[tokio::test]
+async fn packed_files_spanning_multiple_bundles_flush_mid_stream_and_oversized_second_read_fails() {
+    let root = tempfile::tempdir().unwrap();
+    // Six 900 KiB small files exceed one 4 MiB bundle, forcing a mid-stream bundle flush.
+    let payload = vec![b'k'; 900 * 1024];
+    for idx in 0..6_u8 {
+        fs::write(root.path().join(format!("part-{idx}.bin")), &payload).unwrap();
+    }
+    let catalog = catalog_of(root.path());
+    let tree = Tree::new(root.path().to_owned(), CancellationToken::new());
+    let mut daemon = Empty::default();
+    assert!(daemon.busy_budget().is_none());
+
+    let published = publish(&mut daemon, &catalog, Some(&tree)).await.unwrap();
+    assert_eq!(published.uploaded.len(), 2);
+
+    // Growing a packed file to >= 1 MiB before the second read triggers packer refusal.
+    let root2 = tempfile::tempdir().unwrap();
+    fs::write(root2.path().join("grows.bin"), b"small").unwrap();
+    let cat2 = catalog_of(root2.path());
+    fs::write(root2.path().join("grows.bin"), vec![b'x'; 1024 * 1024]).unwrap();
+    let tree2 = Tree::new(root2.path().to_owned(), CancellationToken::new());
+    let mut daemon2 = Empty::default();
+    let err = publish(&mut daemon2, &cat2, Some(&tree2)).await;
+    assert_eq!(detail(&err), Some("checkpoint file cannot be packed"));
+}

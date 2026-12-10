@@ -323,3 +323,6 @@ async fn an_unnumbered_call_sends_nothing() {
     assert!(posted.is_err(), "an unnumbered call is refused");
     assert!(verbs.asked().is_empty(), "{:?}", verbs.asked());
 }
+
+#[path = "fenced_subagent_tests.rs"]
+mod subagent_tests;

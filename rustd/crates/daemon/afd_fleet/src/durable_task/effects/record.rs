@@ -258,3 +258,7 @@ async fn state(tasks: &DurableTasks, effect: &Effect, state: &str, previous: &st
     transaction::recycle(connection);
     Ok(())
 }
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "record_tests.rs"]
+mod tests;

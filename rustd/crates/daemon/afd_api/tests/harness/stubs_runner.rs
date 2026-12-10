@@ -313,9 +313,7 @@ impl RunPlane for NoWork {
         async move {
             match live {
                 Some(service) => {
-                    service
-                        .runs
-                        .define_subagent_role(standing, role, guard, now)
+                    RunPlane::define_subagent_role(service.as_ref(), standing, role, guard, now)
                         .await
                 }
                 None => Err(afd_fleet::Error::run_not_found()),
@@ -334,10 +332,7 @@ impl RunPlane for NoWork {
         async move {
             match live {
                 Some(service) => {
-                    service
-                        .runs
-                        .invoke_subagent(standing, request, guard, now)
-                        .await
+                    RunPlane::invoke_subagent(service.as_ref(), standing, request, guard, now).await
                 }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
@@ -355,9 +350,7 @@ impl RunPlane for NoWork {
         async move {
             match live {
                 Some(service) => {
-                    service
-                        .runs
-                        .send_subagent_message(standing, request, guard, now)
+                    RunPlane::send_subagent_message(service.as_ref(), standing, request, guard, now)
                         .await
                 }
                 None => Err(afd_fleet::Error::run_not_found()),
@@ -372,7 +365,7 @@ impl RunPlane for NoWork {
         let live = self.live.clone();
         async move {
             match live {
-                Some(service) => service.runs.list_tree_subagents(standing).await,
+                Some(service) => RunPlane::list_tree_subagents(service.as_ref(), standing).await,
                 None => Err(afd_fleet::Error::run_not_found()),
             }
         }
@@ -388,10 +381,7 @@ impl RunPlane for NoWork {
         async move {
             match live {
                 Some(service) => {
-                    service
-                        .runs
-                        .kill_subagents(standing, target_ids, guard)
-                        .await
+                    RunPlane::kill_subagents(service.as_ref(), standing, target_ids, guard).await
                 }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
@@ -406,7 +396,9 @@ impl RunPlane for NoWork {
         let live = self.live.clone();
         async move {
             match live {
-                Some(service) => service.runs.kill_all_subagents(standing, guard).await,
+                Some(service) => {
+                    RunPlane::kill_all_subagents(service.as_ref(), standing, guard).await
+                }
                 None => Err(afd_fleet::Error::run_not_found()),
             }
         }

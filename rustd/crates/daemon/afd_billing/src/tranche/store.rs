@@ -206,3 +206,17 @@ pub(super) fn parse_tier(stored: Option<&str>) -> Option<TrancheTier> {
         _ => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn parse_tier_covers_hold_and_unknown_values() {
+        assert_eq!(parse_tier(Some("high")), Some(TrancheTier::High));
+        assert_eq!(parse_tier(Some("mid")), Some(TrancheTier::Mid));
+        assert_eq!(parse_tier(Some("hold")), Some(TrancheTier::Hold));
+        assert_eq!(parse_tier(Some("unknown")), None);
+        assert_eq!(parse_tier(None), None);
+    }
+}

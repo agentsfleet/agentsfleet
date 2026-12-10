@@ -7,6 +7,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+mod kills;
 mod seed;
 
 use af_core::{clock, error_code, id::Uuid7};
@@ -20,6 +21,15 @@ use serde_json::{Value, json};
 
 use self::seed::{SubagentSeed, count_child_lanes, seed_run};
 use crate::harness::{Fleet, code_of, json_body, send};
+
+pub(super) async fn seed_run_for_timers(
+    database: &afd_db::Db,
+    cleanup: &mut OwnedRows,
+    now: jiff::Timestamp,
+) -> (Uuid7, u64, String) {
+    let seeded = seed_run(database, cleanup, now).await;
+    (seeded.run_id, seeded.fence, seeded.token)
+}
 
 async fn verify_define_role_idempotency_and_duplicate(router: &axum::Router, seed: &SubagentSeed) {
     let roles_path = format!("/v1/runners/me/runs/{}/subagent_roles", seed.run_id);
@@ -311,6 +321,7 @@ async fn integration_subagent_fencing_idempotency_and_privilege_intersection() {
     verify_child_write_escalation_refused(&router, &database, &seed, &child_id).await;
     verify_stale_fence_and_foreign_recipient(&router, &seed, &child_id).await;
     verify_message_idempotency_wakeup_and_lists(&router, &database, &seed, &child_id).await;
+    kills::verify_validation_and_kills(&router, &seed, &child_id).await;
 
     let after_msgs = metrics.sum("agentsfleet_subagent_messages_total", &labels);
     assert!(

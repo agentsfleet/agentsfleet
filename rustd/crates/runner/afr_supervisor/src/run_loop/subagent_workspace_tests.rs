@@ -14,8 +14,8 @@ use afr_guest_client::{Events, GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
 
 use super::{
-    SHARE_OVERLAY_MAX_BYTES, apply_overlay, capture_git_diff, is_safe_lane_component,
-    resolve_head_oid,
+    SHARE_OVERLAY_MAX_BYTES, apply_overlay, capture_git_diff, checkout_branch,
+    is_safe_lane_component, resolve_head_oid,
 };
 
 #[derive(Debug)]
@@ -24,6 +24,7 @@ struct ScriptedAgent {
     spawns: Mutex<Vec<Vec<String>>>,
     written: Mutex<Vec<String>>,
     deleted: Mutex<Vec<String>>,
+    fail_write: bool,
 }
 
 impl ScriptedAgent {
@@ -33,6 +34,7 @@ impl ScriptedAgent {
             spawns: Mutex::new(Vec::new()),
             written: Mutex::new(Vec::new()),
             deleted: Mutex::new(Vec::new()),
+            fail_write: false,
         }
     }
 }
@@ -67,6 +69,9 @@ impl GuestAgent for ScriptedAgent {
     }
 
     async fn write_file(&self, path: &str, _data: Bytes) -> Result<()> {
+        if self.fail_write {
+            return Err(std::io::Error::other("write refused").into());
+        }
         self.written.lock().unwrap().push(path.to_owned());
         Ok(())
     }
@@ -183,4 +188,33 @@ async fn apply_overlay_rejects_traversal_id_and_deletes_patch_via_agent_api() {
         *ok_agent.deleted.lock().unwrap(),
         vec!["repo/.agentsfleet_overlay_lane-1.patch"]
     );
+
+    // None diff_patch returns early without writing.
+    let none_patch = ShareOverlay {
+        diff_patch: None,
+        ..good.clone()
+    };
+    apply_overlay(&ok_agent, ".", &none_patch).await;
+    assert_eq!(ok_agent.written.lock().unwrap().len(), 1);
+
+    // Failed write_file logs and returns without spawning git apply.
+    let _capture = af_core::test_util::trace::Capture::install();
+    let mut write_fail = ScriptedAgent::new(vec![]);
+    write_fail.fail_write = true;
+    apply_overlay(&write_fail, ".", &good).await;
+    assert!(write_fail.spawns.lock().unwrap().is_empty());
+
+    // Conflicting git apply retains the patch file instead of deleting it.
+    let conflict_agent = ScriptedAgent::new(vec![(Ending::Exited(1), Vec::new())]);
+    apply_overlay(&conflict_agent, ".", &good).await;
+    assert_eq!(
+        *conflict_agent.written.lock().unwrap(),
+        vec![".agentsfleet_overlay_lane-1.patch"]
+    );
+    assert!(conflict_agent.deleted.lock().unwrap().is_empty());
+
+    // Failed git checkout logs warning without panicking.
+    let failed_checkout = ScriptedAgent::new(vec![(Ending::Exited(1), Vec::new())]);
+    checkout_branch(&failed_checkout, ".", "agentsfleet/subagent/lane-1").await;
+    assert_eq!(failed_checkout.spawns.lock().unwrap().len(), 1);
 }

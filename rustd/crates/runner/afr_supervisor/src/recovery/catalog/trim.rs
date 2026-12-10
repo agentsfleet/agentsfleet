@@ -194,3 +194,7 @@ impl Catalog {
         Ok(())
     }
 }
+
+#[cfg(test)]
+#[path = "trim_tests.rs"]
+mod trim_tests;

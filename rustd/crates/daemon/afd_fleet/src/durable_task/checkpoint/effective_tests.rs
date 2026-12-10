@@ -167,4 +167,22 @@ fn build_cache_caps_are_enforced_independently_of_required_entries() {
         outcome(disabled.apply(cache("target/a", 1))),
         Err(Some(DurableTaskRefusal::LimitExhausted))
     );
+
+    // Removing a build-cache subtree and overwriting a build-cache entry unaccount bytes & entries.
+    assert_eq!(
+        outcome(tree.apply(CheckpointEntry::Remove {
+            path: "target".to_owned(),
+        })),
+        Ok(())
+    );
+    assert_eq!(outcome(tree.apply(cache("target/d", 95))), Ok(()));
+    assert_eq!(outcome(tree.apply(cache("target/d", 10))), Ok(()));
+
+    // Required-entry ceiling refuses once `MAX_REQUIRED_ENTRIES` is exceeded (`effective.rs:97`).
+    let mut full = Tree::new(BuildCacheCaps::default());
+    full.required_entries = super::MAX_REQUIRED_ENTRIES;
+    assert_eq!(
+        outcome(full.account(CheckpointTier::Required, 0)),
+        Err(Some(DurableTaskRefusal::LimitExhausted))
+    );
 }

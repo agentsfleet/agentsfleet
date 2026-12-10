@@ -6,7 +6,7 @@
 )]
 
 use afd_cron::model::DEFAULT_TIMEZONE;
-use afd_cron::{DesiredStatus, ScheduleCaps, Source, validate};
+use afd_cron::{CancelCondition, DesiredStatus, ScheduleCaps, Source, TimerType, validate};
 
 const SOURCES: &[(Source, &str)] = &[(Source::Api, "api"), (Source::Fleet, "fleet")];
 const INTENTS: &[(DesiredStatus, &str)] = &[
@@ -111,4 +111,17 @@ fn schedule_caps_enforce_page_bound_and_ordering() {
     assert!(ScheduleCaps::new(16, 0).is_none());
     assert!(ScheduleCaps::new(17, 16).is_none());
     assert!(ScheduleCaps::new(16, 101).is_none());
+}
+
+#[test]
+fn timer_types_and_cancel_conditions_cover_all_variants_and_unknowns() {
+    assert_eq!(TimerType::parse("unknown_timer_kind"), None);
+    assert_eq!(CancelCondition::parse("unknown_cancel_kind"), None);
+    assert_eq!(
+        TimerType::HeadRefreshRetry.metric_label(),
+        af_observability::metrics::label::scheduler::TimerType::HeadRefreshRetry
+    );
+    assert_eq!(TimerType::OneShot.system_lease_interval(), None);
+    assert_eq!(TimerType::Cron.system_lease_interval(), None);
+    assert_eq!(TimerType::HeadRefreshRetry.system_lease_interval(), None);
 }

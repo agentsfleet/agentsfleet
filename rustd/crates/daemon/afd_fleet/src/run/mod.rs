@@ -57,7 +57,7 @@ pub mod start_check;
 pub mod store;
 mod terminal;
 #[cfg(all(test, feature = "test-util"))]
-mod test_dead;
+pub(crate) mod test_dead;
 mod tool_detail;
 mod tool_trace;
 pub mod trigger;

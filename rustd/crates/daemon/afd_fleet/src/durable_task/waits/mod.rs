@@ -16,6 +16,8 @@ use super::{
 use crate::{Result, error::query};
 
 mod wake;
+#[cfg(test)]
+mod wake_tests;
 
 pub use wake::{DeliveredCheck, DurableTaskCheck};
 pub(in crate::durable_task) use wake::{on_check, on_recheck, recheck_wait};

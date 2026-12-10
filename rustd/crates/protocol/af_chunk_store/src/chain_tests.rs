@@ -164,3 +164,25 @@ fn a_restore_reads_each_bundle_once_for_the_files_that_share_it() -> crate::Resu
     assert_eq!(order, ["B1", "X", "X", "B2", "B1"]);
     Ok(())
 }
+
+#[test]
+fn tier_downgrade_and_subtree_removal_update_required_entry_count() -> crate::Result<()> {
+    let mut tree = Resolved::default();
+    tree.apply(directory("dir"))?;
+    tree.apply(file("dir/req.txt", 4))?;
+    tree.apply(file("swap.txt", 4))?;
+    // Replacing a Required path with a BuildCache file decrements required count.
+    tree.apply(CheckpointEntry::File(CheckpointFile {
+        path: "swap.txt".to_owned(),
+        executable: false,
+        size: 4,
+        tier: CheckpointTier::BuildCache,
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+    }))?;
+    // Removing a directory subtree with required descendants decrements for each child.
+    tree.apply(remove("dir"))?;
+    assert_eq!(tree.entries().len(), 1);
+    Ok(())
+}

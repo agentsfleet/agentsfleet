@@ -150,3 +150,7 @@ async fn acknowledge(
     transaction::recycle(connection);
     Ok(())
 }
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "purge_tests.rs"]
+mod tests;

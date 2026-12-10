@@ -172,3 +172,107 @@ async fn a_file_whose_objects_overrun_its_size_is_refused_and_aborts_stream() {
         assert!(guest.held().nodes.is_empty(), "{case}");
     }
 }
+
+/// `send_bytes` flushes pending data before holes, splits data across chunk
+/// limits when a non-zero block overflows the buffer, and emits trailing holes.
+#[tokio::test]
+async fn send_bytes_handles_mixed_chunks_and_holes() {
+    use afr_guest_client::GuestAgent as _;
+
+    // Block size is HOLE_SCAN_BYTES (64 KiB); chunk_limit = 100 KiB ensures:
+    // - 64 KiB 'A' buffered (< 100 KiB), then 64 KiB zero hole flushes pending_data before hole;
+    // - 64 KiB 'B' buffered, then 64 KiB 'C' overflows chunk_limit (64+64 > 100) and flushes first;
+    // - trailing 64 KiB zero hole flushes pending_data and emits the final hole.
+    let block = 64 * 1024;
+    let mut payload = vec![b'A'; block];
+    payload.extend_from_slice(&vec![0_u8; block]);
+    payload.extend_from_slice(&vec![b'B'; block]);
+    payload.extend_from_slice(&vec![b'C'; block]);
+    payload.extend_from_slice(&vec![0_u8; block]);
+
+    let guest = Guest::default();
+    let tid = guest.import_stream_open(".", true).await.unwrap();
+    guest
+        .import_stream_entry(
+            tid,
+            "mixed.bin",
+            0o644,
+            af_guest_wire::protocol::ImportEntryKind::File {
+                size: payload.len() as u64,
+            },
+        )
+        .await
+        .unwrap();
+    super::send_bytes(&payload, &guest, tid, 100 * 1024)
+        .await
+        .unwrap();
+    guest.import_stream_commit(tid).await.unwrap();
+    assert_eq!(
+        guest.held().nodes.get("mixed.bin"),
+        Some(&Node::File {
+            bytes: payload,
+            executable: false,
+        })
+    );
+
+    // Exact chunk_limit flush branch (pending_data.len() >= chunk_limit).
+    let exact = vec![b'Z'; 8192];
+    let guest2 = Guest::default();
+    let tid2 = guest2.import_stream_open(".", true).await.unwrap();
+    guest2
+        .import_stream_entry(
+            tid2,
+            "exact.bin",
+            0o644,
+            af_guest_wire::protocol::ImportEntryKind::File {
+                size: exact.len() as u64,
+            },
+        )
+        .await
+        .unwrap();
+    super::send_bytes(&exact, &guest2, tid2, 4096)
+        .await
+        .unwrap();
+    guest2.import_stream_commit(tid2).await.unwrap();
+    assert_eq!(
+        guest2.held().nodes.get("exact.bin"),
+        Some(&Node::File {
+            bytes: exact,
+            executable: false,
+        })
+    );
+}
+
+/// Packed entry whose slice length overruns the declared file size is refused.
+#[tokio::test]
+async fn packed_overrun_is_refused() {
+    let store = MemoryStore::default();
+    let base = saved(&store).await;
+    let object_id = base
+        .values()
+        .find_map(|entry| match entry {
+            CheckpointEntry::File(f) => f.objects().first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    let mut bad = BTreeMap::new();
+    bad.insert(
+        "packed.bin".to_owned(),
+        CheckpointEntry::File(CheckpointFile {
+            path: "packed.bin".to_owned(),
+            executable: false,
+            size: 2,
+            content: CheckpointContent::Packed {
+                bundle_object_id: object_id,
+                offset: 0,
+                length: 6,
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
+        }),
+    );
+    let failing = Guest::default();
+    stream_into(&Resolved::from(bad), &store, &failing, u64::MAX)
+        .await
+        .unwrap_err();
+    assert!(failing.held().nodes.is_empty());
+}

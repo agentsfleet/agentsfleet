@@ -202,3 +202,138 @@ async fn verify_mid_run_exhaustion() {
     );
     low.close().await;
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_tranche_edges_config_check_balance_missing_wallet_and_unused_release() {
+    let _serial = crate::fixture::serial_guard().await;
+    let scene = Scene::create(HIGH_BALANCE_NANOS, "24").await;
+    let cfg = TrancheConfig::default();
+    let replica = scene.replica(cfg);
+    assert_eq!(replica.config().tranche_ttl, cfg.tranche_ttl);
+
+    // 1. check() and balance() on TrancheBiller before and after leasing a tranche.
+    let payer = scene.payer();
+    let ask = afd_billing::biller::Ask {
+        work: afd_billing::biller::WorkKey::FleetRun(mint_id()),
+        payer: payer.clone(),
+        next: Nanos::from_i64(1),
+    };
+    assert_eq!(replica.check(&ask).await.expect("check"), Funds::Covered);
+    assert!(
+        replica
+            .balance(&payer)
+            .await
+            .expect("balance")
+            .balance
+            .as_i64()
+            > 0
+    );
+
+    // 2. Reserve with floor = 0 leases a tranche with consumed_nanos == 0; then a deduct
+    //    exceeding remaining retires & releases the unused tranche (`tranche/mod.rs:110,131-143`).
+    let reserve_zero = afd_billing::biller::ReserveAsk {
+        work: afd_billing::biller::WorkKey::FleetRun(mint_id()),
+        payer: payer.clone(),
+        posture: Posture::Platform,
+        floor: Nanos::ZERO,
+    };
+    assert_eq!(
+        replica.reserve(&reserve_zero).await.expect("reserve 0"),
+        Funds::Covered
+    );
+    assert_eq!(
+        replica.check(&ask).await.expect("local check"),
+        Funds::Covered
+    );
+    let oversized = replica
+        .deduct(
+            &payer,
+            None,
+            Nanos::from_i64(cfg.high_size_nanodollars + 1),
+            Nanos::from_i64(1),
+        )
+        .await
+        .expect("retire unused tranche");
+    assert_eq!(oversized, Funds::Covered);
+    verify_mid_low_and_missing_wallet_edges(&replica, cfg).await;
+    scene.close().await;
+}
+
+async fn verify_mid_low_and_missing_wallet_edges(
+    replica: &afd_billing::TrancheBiller,
+    cfg: TrancheConfig,
+) {
+    // 3. Mid-tier tranche lease + release exercises Mid tier parsing (`store.rs:204`).
+    let mid_scene = Scene::create(cfg.mid_threshold_nanodollars + 1_000_000_000, "24").await;
+    let mid_replica = mid_scene.replica(cfg);
+    let mid_reserve = afd_billing::biller::ReserveAsk {
+        work: afd_billing::biller::WorkKey::FleetRun(mint_id()),
+        payer: mid_scene.payer(),
+        posture: Posture::Platform,
+        floor: Nanos::ZERO,
+    };
+    assert_eq!(
+        mid_replica
+            .reserve(&mid_reserve)
+            .await
+            .expect("mid reserve"),
+        Funds::Covered
+    );
+    assert_eq!(
+        mid_replica
+            .release_all_tranches()
+            .await
+            .expect("release mid"),
+        1
+    );
+
+    // 4. Low-balance hold + immediate mark_attempt_settled(has_usage = false) releases hold (`store.rs:151-154`).
+    let low_scene = Scene::create(100_000_000, "24").await;
+    let low_replica = low_scene.replica(cfg);
+    let hold_attempt = mint_id();
+    let low_reserve = afd_billing::biller::ReserveAsk {
+        work: afd_billing::biller::WorkKey::FleetRun(hold_attempt.clone()),
+        payer: low_scene.payer(),
+        posture: Posture::Platform,
+        floor: Nanos::from_i64(1_000_000),
+    };
+    assert_eq!(
+        low_replica
+            .reserve(&low_reserve)
+            .await
+            .expect("hold reserve"),
+        Funds::Covered
+    );
+    // Re-reserving the same attempt hits the already-held branch (`tranche/mod.rs:215`).
+    assert_eq!(
+        low_replica
+            .reserve(&low_reserve)
+            .await
+            .expect("hold re-reserve"),
+        Funds::Covered
+    );
+    low_replica
+        .mark_attempt_settled(&hold_attempt, false)
+        .await
+        .expect("immediate hold release");
+
+    // 5. Missing wallet returns Err from both lease_tranche (`169`) and reserve_hold (`210`).
+    let ghost = mint_id();
+    let ghost_payer = afd_billing::biller::Account {
+        tenant: ghost.clone(),
+        workspace: ghost,
+    };
+    let ghost_reserve = afd_billing::biller::ReserveAsk {
+        work: afd_billing::biller::WorkKey::FleetRun(mint_id()),
+        payer: ghost_payer,
+        posture: Posture::Platform,
+        floor: Nanos::from_i64(1),
+    };
+    let _missing_err = replica
+        .reserve(&ghost_reserve)
+        .await
+        .expect_err("missing wallet must fail");
+
+    low_scene.close().await;
+    mid_scene.close().await;
+}

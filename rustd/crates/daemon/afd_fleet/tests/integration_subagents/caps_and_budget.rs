@@ -156,7 +156,7 @@ async fn verify_open_cap_and_kill_race(
         .expect("kill all");
 }
 
-async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Standing) {
+pub(super) async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) -> (Uuid7, Standing) {
     let turns = Turns::new(
         fixtures.database.clone(),
         fixtures.bus().clone(),

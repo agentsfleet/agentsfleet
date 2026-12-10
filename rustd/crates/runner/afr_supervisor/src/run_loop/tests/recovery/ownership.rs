@@ -195,6 +195,9 @@ mod checkout_tests;
 #[path = "ownership/park.rs"]
 mod park_tests;
 
+#[path = "ownership/reused_base_retry.rs"]
+mod reused_base_retry_tests;
+
 async fn sandbox(
     root: &std::path::Path,
     parking: Parking,

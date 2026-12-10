@@ -253,7 +253,7 @@ async fn cancel_timer_once(tasks: &DurableTasks, timer_id: &Uuid7) -> Result<()>
 
 /// Merges `delivered` into `checks` in-place (by non-zero id, else by name) and returns
 /// whether the aggregated wait should wake immediately.
-fn merge_check(checks: &mut Vec<StoredCheck>, delivered: DeliveredCheck<'_>) -> bool {
+pub(super) fn merge_check(checks: &mut Vec<StoredCheck>, delivered: DeliveredCheck<'_>) -> bool {
     let matched = checks.iter_mut().find(|existing| {
         (delivered.id != 0 && existing.id == delivered.id)
             || (!delivered.name.is_empty() && existing.name == delivered.name)

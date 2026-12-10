@@ -41,6 +41,8 @@ mod patch;
 mod quiesces;
 mod stream_io;
 mod stream_unpack;
+#[cfg(test)]
+mod stream_unpack_tests;
 mod tar_stream;
 mod track;
 mod unpack;

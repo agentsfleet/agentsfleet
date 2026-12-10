@@ -238,4 +238,6 @@ mod failure_tests;
 mod http_tests;
 
 #[cfg(test)]
+mod checkout_edges_tests;
+#[cfg(test)]
 mod concurrency_tests;

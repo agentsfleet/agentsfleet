@@ -288,6 +288,9 @@ mod memory_tests;
 mod session_tests;
 
 #[cfg(test)]
+mod conversation_edges_tests;
+
+#[cfg(test)]
 mod checkout_tests;
 
 #[cfg(test)]

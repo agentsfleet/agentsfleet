@@ -195,3 +195,7 @@ fn log_error(event: &'static str, failure: &crate::Error) {
     let Logged { error_code, reason } = failure.logged();
     tracing::warn!(error_code, reason, event);
 }
+
+#[cfg(test)]
+#[path = "dispatcher_tests.rs"]
+mod tests;

@@ -122,3 +122,7 @@ impl RunService {
         .transpose()
     }
 }
+
+#[cfg(all(test, feature = "test-util"))]
+#[path = "finalize_tests.rs"]
+mod tests;

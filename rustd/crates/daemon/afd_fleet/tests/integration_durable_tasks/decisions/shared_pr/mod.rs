@@ -2,6 +2,7 @@
 
 mod busy_objects;
 mod fixture;
+mod head_and_recheck_edges;
 mod head_edges;
 mod liveness_sweeps;
 mod report_edges;

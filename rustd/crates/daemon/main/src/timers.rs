@@ -205,3 +205,7 @@ pub(crate) async fn spawn(
     });
     Ok(())
 }
+
+#[cfg(test)]
+#[path = "timers_tests.rs"]
+mod tests;

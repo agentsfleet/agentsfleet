@@ -7,6 +7,7 @@ use af_observability::metrics::declared::billing::{
     BILLING_UNPRICED_TOKENS_TOTAL,
 };
 use af_observability::metrics::label::billing::{SettlerBatchBucket, TrancheOutcome, TrancheTier};
+use af_observability::metrics::label::fleet::AttemptsBucket;
 use af_observability::producers::billing;
 use af_observability::semconv;
 use af_observability::test_util::Capture;
@@ -59,6 +60,12 @@ fn should_record_tranche_replenishments_and_settler_lag() {
     let lag_family = BILLING_SETTLER_LAG_SECONDS.wire_name();
     let lag_before = capture.sum(lag_family, &lag_series);
 
+    billing::settler_lag(0, Duration::from_millis(10));
     billing::settler_lag(4, Duration::from_millis(250));
     assert_eq!(capture.sum(lag_family, &lag_series), lag_before + 1);
+
+    assert_eq!(SettlerBatchBucket::of(50), SettlerBatchBucket::Medium);
+    assert_eq!(SettlerBatchBucket::of(501), SettlerBatchBucket::Full);
+    assert_eq!(AttemptsBucket::from_count(1), AttemptsBucket::One);
+    assert_eq!(AttemptsBucket::from_count(9), AttemptsBucket::NinePlus);
 }

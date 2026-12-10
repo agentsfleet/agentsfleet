@@ -338,6 +338,8 @@ fn the_same_files_in_the_same_order_pack_the_same_bundles() -> Checked {
             }
         }
         if let Some(bundle) = packer.finish() {
+            let dbg = format!("{bundle:?}");
+            assert!(dbg.contains("Bundle") && dbg.contains("members"));
             bundles.push((bundle.bytes.to_vec(), bundle.members));
         }
         Ok(bundles)

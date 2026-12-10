@@ -211,3 +211,7 @@ fn utf8_path(path: &Path) -> Result<String> {
         .into_string()
         .map_err(|_non_utf8| io::Error::new(io::ErrorKind::InvalidData, "path is not UTF-8").into())
 }
+
+#[cfg(test)]
+#[path = "stream_tests.rs"]
+mod stream_tests;

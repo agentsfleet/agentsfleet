@@ -257,6 +257,8 @@ mod integration_schedule_guard;
 
 mod integration_timers;
 
+mod integration_timers_edges;
+
 mod integration_subagents;
 
 mod integration_mint_fence;

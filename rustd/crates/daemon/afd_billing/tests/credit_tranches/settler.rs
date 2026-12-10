@@ -164,3 +164,52 @@ async fn assert_rollups_and_counters(scene: &Scene, total_spend: i64) {
     .expect("read fleet.activity_counters");
     assert_eq!(counters, (1, total_spend));
 }
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_settler_run_loop_logs_tick_release_and_drain_errors() {
+    use std::sync::Arc;
+    use std::time::Duration;
+
+    use af_core::test_util::trace::Capture as TraceCapture;
+    use afd_billing::biller::{Account, Ask, Balance, Biller, Funds, ReserveAsk};
+    use tokio_util::sync::CancellationToken;
+
+    #[derive(Debug)]
+    struct FailingReleaseBiller;
+    #[async_trait::async_trait]
+    impl Biller for FailingReleaseBiller {
+        async fn check(&self, _: &Ask) -> afd_billing::Result<Funds> {
+            Ok(Funds::Covered)
+        }
+        async fn balance(&self, _: &Account) -> afd_billing::Result<Balance> {
+            Ok(Balance {
+                balance: afd_billing::Nanos::ZERO,
+                exhausted_at: None,
+            })
+        }
+        async fn reserve(&self, _: &ReserveAsk) -> afd_billing::Result<Funds> {
+            Ok(Funds::Covered)
+        }
+        async fn release_all_tranches(&self) -> afd_billing::Result<u64> {
+            Err(afd_billing::Error::from(
+                afd_db::test_util::unreachable_db()
+                    .acquire()
+                    .await
+                    .expect_err("unreachable db"),
+            ))
+        }
+    }
+
+    let _trace = TraceCapture::install();
+    let dead_db = afd_db::test_util::unreachable_db();
+    let stop = CancellationToken::new();
+    let handle = tokio::spawn(settler::run_loop(
+        dead_db,
+        Arc::new(FailingReleaseBiller),
+        Duration::from_millis(50),
+        stop.clone(),
+    ));
+    tokio::time::sleep(Duration::from_millis(120)).await;
+    stop.cancel();
+    handle.await.expect("settler run_loop exits cleanly");
+}

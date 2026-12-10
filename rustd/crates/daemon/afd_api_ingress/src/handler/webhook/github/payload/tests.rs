@@ -169,3 +169,39 @@ fn a_finished_result_names_the_head_and_repository_a_task_waits_on() {
         "a running workflow wakes nothing"
     );
 }
+
+#[test]
+fn delivered_check_handles_empty_check_empty_status_empty_workflow_and_other_events() {
+    // 1. Empty check_run (id=0, name="", conclusion=None) -> None.
+    let sha = "a".repeat(40);
+    let empty_check = serde_json::json!({
+        "action": "completed",
+        "check_run": { "head_sha": sha, "id": 0, "name": "", "status": "completed", "conclusion": null },
+        "repository": { "id": 7, "full_name": FIXTURE_REPOSITORY }
+    });
+    let d = Delivery::read("check_run", empty_check.to_string().as_bytes()).expect("reads");
+    assert!(d.delivered_check().is_none());
+
+    // 2. Check run with empty status defaults status to "completed".
+    let no_status = serde_json::json!({
+        "action": "completed",
+        "check_run": { "head_sha": sha, "id": 9, "name": "ci", "status": "", "conclusion": "success" },
+        "repository": { "id": 7, "full_name": FIXTURE_REPOSITORY }
+    });
+    let d = Delivery::read("check_run", no_status.to_string().as_bytes()).expect("reads");
+    let check = d.delivered_check().expect("delivered");
+    assert_eq!(check.status, "completed");
+
+    // 3. Empty workflow_run (id=0, name="", conclusion="") -> None.
+    let empty_wf = serde_json::json!({
+        "action": "completed",
+        "workflow_run": { "id": 0, "name": "", "conclusion": "" },
+        "repository": { "id": 7, "full_name": FIXTURE_REPOSITORY }
+    });
+    let d = Delivery::read("workflow_run", empty_wf.to_string().as_bytes()).expect("reads");
+    assert!(d.delivered_check().is_none());
+
+    // 4. Non-check event -> None.
+    let other = Delivery::read("ping", br#"{"zen":"keep it calm"}"#).expect("reads");
+    assert!(other.delivered_check().is_none());
+}

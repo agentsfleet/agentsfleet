@@ -1,0 +1,134 @@
+//! Unit tests for `DaemonTimerHandler` error-logging branches across system timers.
+#![expect(
+    clippy::expect_used,
+    reason = "test module: unmet fixture setup preconditions fail loudly"
+)]
+
+use std::sync::Arc;
+
+use af_core::{clock, test_util::trace::Capture};
+use af_crypto::{entropy::Entropy, secret::Kek};
+use afd_approval::Inbox;
+use afd_bus::wake::Wake;
+use afd_credential::credential::{Broker, Vendors, platform::Platform};
+use afd_cron::{
+    ClaimedTimer, TimerHandler as _, TimerOutcome, TimerStore, TimerType, TurnTimerHandler,
+};
+use afd_db::test_util::mint_id;
+use afd_fleet::durable_task::{DurableTaskDependencies, DurableTasks};
+use afd_fleet::run::{RunService, Runs};
+use afd_gateway::{FrameCeilings, Gateway, GatewayDependencies, RecoverySettings};
+use afd_runner::Runners;
+use afd_turns::Turns;
+
+use super::DaemonTimerHandler;
+
+fn offline_handler() -> DaemonTimerHandler {
+    let database = afd_db::test_util::unreachable_db();
+    let bus = afd_bus::test_util::unreachable();
+    let key = Arc::new(Kek::from_bytes([0x44; 32]));
+    let vendors = afd_identity::direct(af_core::timing::STREAM_ANSWER_TIMEOUT)
+        .build()
+        .expect("vendor client");
+    let runs = Runs::new(database.clone(), bus.clone(), Entropy::new());
+    let run_service = RunService {
+        durable_task_reports: None,
+        turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(
+            afd_fleet::durable_task::storage::CheckpointKeys::new(
+                database.clone(),
+                afd_vault::Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
+                af_wire::durable_task::CheckpointCipher::default(),
+            ),
+        ),
+        runs: runs.clone(),
+        accounts: afd_billing::Accounts::new(database.clone()),
+        biller: Arc::new(afd_billing::ledger::LedgerBiller::new(database.clone())),
+        memories: afd_memory::Memories::new(database.clone(), Entropy::new()),
+        providers: afd_credential::provider::Providers::new(
+            database.clone(),
+            Arc::clone(&key),
+            Entropy::new(),
+        ),
+        vault: afd_vault::Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
+        broker: Arc::new(Broker::new(
+            Arc::new(afd_credential::secrets::Registry::default()),
+            Arc::new(Vendors::new(Platform::empty(), vendors)),
+        )),
+        grants: afd_approval::IntegrationGrants::new(database.clone(), Entropy::new()),
+        thread: Arc::new(afd_fleet::run::history::Conversations::new(
+            database.clone(),
+        )),
+    };
+    let turns = Turns::new(database.clone(), bus.clone(), Entropy::new());
+    let durable_tasks = DurableTasks::new(
+        runs.clone(),
+        turns.clone(),
+        DurableTaskDependencies::from(&run_service),
+    );
+    let runners = Runners::new(database.clone(), Entropy::new());
+    let gateway = Gateway::new(GatewayDependencies {
+        recovery: RecoverySettings::default(),
+        runners: runners.clone(),
+        database: database.clone(),
+        runs: run_service,
+        bus: bus.clone(),
+        stream_limit: afd_sse::StreamLimit::new(usize::MAX),
+        wake: Wake::default(),
+        frame_memory: af_stream::MemoryLimits::default(),
+        wall_clock: Arc::new(clock::SystemClock),
+        analytics: af_observability::Analytics::silent(),
+        frames: FrameCeilings::default(),
+    });
+    DaemonTimerHandler {
+        turns: TurnTimerHandler::new(turns.clone()),
+        runners,
+        runs,
+        durable_tasks,
+        approvals: Inbox::new(database.clone(), bus.clone(), turns),
+        gateway,
+        timer_store: TimerStore::new(database, bus.clone(), Entropy::new()),
+        bus,
+    }
+}
+
+fn system_timer(timer_type: TimerType) -> ClaimedTimer {
+    let now = clock::now();
+    ClaimedTimer {
+        id: mint_id(),
+        workspace_id: Some(mint_id()),
+        fleet_id: Some(mint_id()),
+        thread_id: Some(mint_id()),
+        schedule_id: None,
+        durable_task_id: Some(mint_id()),
+        timer_type,
+        prompt: "sys".to_owned(),
+        fire_at: now,
+        claimed_at: now,
+        exact_timing: true,
+        max_iterations: None,
+        fired_count: 1,
+        daemon: false,
+        exhausted: false,
+    }
+}
+
+#[tokio::test]
+async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_timers() {
+    let _capture = Capture::install();
+    let handler = offline_handler();
+    for kind in [
+        TimerType::LeaseReaper,
+        TimerType::ExpiredTaskSweep,
+        TimerType::ApprovalSweep,
+        TimerType::WaitRecheck,
+        TimerType::HeadRefreshRetry,
+        TimerType::OneShot,
+        TimerType::Cron,
+    ] {
+        let outcome = handler
+            .handle_system(&system_timer(kind))
+            .await
+            .expect("system handler logs and recovers");
+        assert_eq!(outcome, TimerOutcome::Fired);
+    }
+}

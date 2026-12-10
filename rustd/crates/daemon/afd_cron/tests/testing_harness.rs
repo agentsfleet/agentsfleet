@@ -146,6 +146,43 @@ fn verify_bounded_and_task_scoped_crons(clock: &FakeClock, scheduler: &mut FakeS
     assert!(clock.advance(Duration::from_mins(10)) > first);
     let batch3 = scheduler.tick();
     assert!(!batch3.iter().any(|f| f.id == cron_bounded));
+    verify_scheduler_edge_accessors(clock, scheduler);
+}
+
+fn verify_scheduler_edge_accessors(clock: &FakeClock, scheduler: &mut FakeScheduler) {
+    assert_eq!(scheduler.clock().now(), clock.now());
+    assert_ne!(scheduler.history(), []);
+
+    // Cancelling on an unrelated thread skips already-fired/other-thread entries cleanly.
+    let other_thread = id("000000000099");
+    assert_eq!(scheduler.cancel_matching_on_message(&other_thread, None), 0);
+
+    // Cron whose next fire cannot exist (Feb 30) returns None when armed.
+    assert!(
+        scheduler
+            .arm_cron(
+                id("000000000098"),
+                None,
+                "0 0 30 2 *",
+                "UTC",
+                "impossible",
+                true,
+                None,
+                false,
+            )
+            .is_none()
+    );
+}
+
+#[test]
+fn fake_liveness_monitor_skips_reap_when_unarmed_and_ignores_unknown_runner_supersede() {
+    let start = Timestamp::constant(1_773_565_200, 0);
+    let clock = FakeClock::new(start);
+    let mut monitor = FakeLivenessMonitor::new(clock);
+    assert_eq!(monitor.reap_due(), [] as [Uuid7; 0]);
+    monitor.supersede_runner(&id("000000000099"));
+    monitor.drain_replica();
+    assert!(!monitor.reaper_armed());
 }
 
 #[test]

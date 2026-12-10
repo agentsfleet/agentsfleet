@@ -3,8 +3,9 @@
 //! exactly its bytes, with every sum checked.
 
 use af_wire::durable_task::{
-    BuildCacheSettings, CheckpointContent, CheckpointFile, CheckpointTier,
+    BuildCacheCaps, BuildCacheSettings, CheckpointContent, CheckpointFile, CheckpointTier,
 };
+use af_wire::subagent_verb::WorkspaceMode;
 use garde::Validate;
 use serde_json::json;
 
@@ -160,6 +161,9 @@ fn build_cache_tier_serializes_and_settings_validate_safely() -> serde_json::Res
 
     let defaults = BuildCacheSettings::default();
     assert!(defaults.validate().err().is_none());
+    assert_eq!(BuildCacheCaps::default(), defaults.caps());
+    assert_eq!(WorkspaceMode::parse("branch"), Some(WorkspaceMode::Branch));
+    assert_eq!(WorkspaceMode::parse("unknown"), None);
     let mut bad = defaults;
     bad.directories.push(".git".to_owned());
     assert!(bad.validate().err().is_some());

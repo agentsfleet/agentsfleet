@@ -33,6 +33,13 @@ pub(crate) struct StorageSession<'a> {
     pub(super) backend: AmazonS3,
 }
 
+#[cfg(all(test, feature = "test-util"))]
+impl<'a> StorageSession<'a> {
+    pub(crate) const fn for_test(store: &'a R2CheckpointStore, backend: AmazonS3) -> Self {
+        Self { store, backend }
+    }
+}
+
 impl R2CheckpointStore {
     /// Proves, once, before checkpoints activate, that the configured private
     /// bucket refuses a second create of one name and a body unlike the

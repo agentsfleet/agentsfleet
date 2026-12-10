@@ -119,3 +119,46 @@ async fn test_a_shared_engine_answers_every_call_as_the_engine_it_shares() {
         [NetworkKind::Allowed]
     );
 }
+
+#[test]
+fn sandbox_default_is_virgin_fails_closed() {
+    #[derive(Debug)]
+    struct StubSandbox;
+    #[async_trait::async_trait]
+    impl Sandbox for StubSandbox {
+        fn id(&self) -> &Uuid7 {
+            unreachable!()
+        }
+        fn environment(&self) -> &super::Environment {
+            unreachable!()
+        }
+        fn granted(&self) -> &Granted {
+            unreachable!()
+        }
+        fn agent(&self) -> &dyn afr_guest_client::GuestAgent {
+            unreachable!()
+        }
+        fn state(&self) -> super::SandboxState {
+            unreachable!()
+        }
+        async fn quiesce(&self) -> Result<super::Quiescence> {
+            unreachable!()
+        }
+        async fn park(self: Box<Self>, _: ParkMode) -> Result<Box<dyn super::Parked>> {
+            unreachable!()
+        }
+        async fn egress(&mut self, _: EgressPlan<'_>) -> Result<()> {
+            unreachable!()
+        }
+        fn snapshots(&self) -> Option<&dyn super::Snapshots> {
+            None
+        }
+        async fn kill(&self) -> super::Killed {
+            unreachable!()
+        }
+        async fn destroy(self: Box<Self>) -> Result<()> {
+            unreachable!()
+        }
+    }
+    assert!(!StubSandbox.is_virgin());
+}

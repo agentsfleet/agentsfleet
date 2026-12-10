@@ -221,3 +221,114 @@ async fn a_destination_that_refuses_a_chunk_gives_the_transfer_up_unless_it_was_
         assert_eq!(methods(&calls), expected, "end {end}");
     }
 }
+
+#[tokio::test]
+async fn guest_agent_covers_process_status_hole_abort_and_default_refusals() {
+    use crate::api::GuestAgent;
+    use crate::{Process, ProcessId, Spawn};
+    use bytes::Bytes;
+
+    #[derive(Debug)]
+    struct MinimalAgent;
+    #[async_trait::async_trait]
+    impl GuestAgent for MinimalAgent {
+        async fn spawn(&self, _: &Spawn) -> af_guest_wire::Result<Process> {
+            unreachable!()
+        }
+        async fn write(&self, _: ProcessId, _: Bytes) -> af_guest_wire::Result<()> {
+            unreachable!()
+        }
+        async fn kill(&self, _: ProcessId) -> af_guest_wire::Result<()> {
+            unreachable!()
+        }
+    }
+    let minimal = MinimalAgent;
+    let _ = minimal.list_processes().await.unwrap_err();
+    let _ = minimal.process_status(ProcessId::new(1)).await.unwrap_err();
+
+    let (client, mut agent) = small_frame();
+    let dyn_client: &dyn GuestAgent = &client;
+    let (status, hole, abort, calls) = tokio::time::timeout(PATIENCE, async {
+        tokio::join!(
+            dyn_client.process_status(ProcessId::new(9)),
+            dyn_client.import_stream_hole(TRANSFER, 4096),
+            dyn_client.import_stream_abort(TRANSFER),
+            async {
+                let c1 = answer(
+                    &mut agent,
+                    json!({
+                        "process_id": 9,
+                        "status": "running",
+                        "daemon": false,
+                        "elapsed_ms": 12
+                    }),
+                )
+                .await;
+                let c2 = answer(&mut agent, Value::Null).await;
+                let c3 = answer(&mut agent, Value::Null).await;
+                vec![c1, c2, c3]
+            }
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(status.unwrap().process_id, 9);
+    hole.unwrap();
+    abort.unwrap();
+    assert_eq!(calls.len(), 3);
+}
+
+#[tokio::test]
+async fn import_tree_handles_channel_reader_eof_and_early_sender_abort() {
+    use std::io::Read as _;
+
+    use super::ChannelReader;
+
+    // Empty closed channel returns Ok(0) EOF (`tree.rs:260`).
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    drop(tx);
+    let mut reader = ChannelReader {
+        rx,
+        buf: bytes::Bytes::new(),
+    };
+    let eof = tokio::task::spawn_blocking(move || {
+        let mut scratch = [0_u8; 8];
+        reader.read(&mut scratch).unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(eof, 0);
+
+    // Build a multi-entry tar (~200 KiB) so both `raw_tx` (cap 2) and `item_tx` (cap 2) back up
+    // when the guest peer closes mid-stream, exercising `tree.rs:121,136`.
+    let tar_bytes = {
+        let mut buf = Vec::new();
+        let mut builder = Builder::new(&mut buf);
+        let body = vec![0x5Au8; 64 * 1024];
+        for idx in 0..4 {
+            let mut hdr = Header::new_gnu();
+            hdr.set_size(u64::try_from(body.len()).unwrap());
+            hdr.set_mode(0o644);
+            hdr.set_cksum();
+            builder
+                .append_data(&mut hdr, format!("f{idx}.bin"), body.as_slice())
+                .unwrap();
+        }
+        builder.finish().unwrap();
+        drop(builder);
+        buf
+    };
+
+    let (client, mut agent) = small_frame();
+    let mut cursor = tar_bytes.as_slice();
+    let res = tokio::time::timeout(PATIENCE, async {
+        tokio::join!(client.import_tree("/workspace", &mut cursor), async {
+            let _open = answer(&mut agent, json!({"transfer_id": TRANSFER})).await;
+            // Closing the guest peer aborts `sender` immediately while `feeder`/`parser` are mid-stream.
+            drop(agent);
+        })
+    })
+    .await
+    .unwrap();
+    let _ = res.0.unwrap_err();
+}
