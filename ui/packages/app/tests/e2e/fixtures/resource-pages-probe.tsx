@@ -12,7 +12,10 @@ import SecretsList from "@/app/(dashboard)/w/[workspaceId]/secrets/components/Se
 import AddSecretDialog from "@/app/(dashboard)/w/[workspaceId]/secrets/components/AddSecretDialog";
 import { SecretsDescription } from "@/app/(dashboard)/w/[workspaceId]/secrets/components/SecretsDescription";
 import IntegrationsConnectors from "@/app/(dashboard)/w/[workspaceId]/integrations/components/IntegrationsConnectors";
-import { CONNECT_APPS_COPY } from "@/app/(dashboard)/w/[workspaceId]/integrations/copy";
+import ConnectedAppsLayout from "@/app/(dashboard)/w/[workspaceId]/integrations/layout";
+import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
+import type { McpServer } from "@/lib/api/mcp-servers";
+import { sampleMcpServer } from "./mcp-browser-actions";
 import { BillingReportView } from "@/app/(dashboard)/settings/billing/components/BillingReportView";
 import { ModelLabelsProvider } from "@/components/domain/models/ModelLabels";
 import { BILLING_MODEL, BILLING_MODEL_NAME, billingReport } from "@/tests/helpers/billing-report";
@@ -51,10 +54,36 @@ function ResourcePage({kind}: {kind: typeof PAGES[number]["key"]}) {
   if (kind === "usage") return <ModelLabelsProvider labels={{[BILLING_MODEL]: BILLING_MODEL_NAME}}><UsageLayout>
     <BillingReportView report={billingReport({from_at: "2026-11-01T00:00:00Z", through_at: "2026-11-12T11:44:00Z"})} />
   </UsageLayout></ModelLabelsProvider>;
-  if (kind === "integrations") return <Resource title={CONNECT_APPS_COPY.title} description={CONNECT_APPS_COPY.description}><IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} /></Resource>;
+  if (kind === "integrations") return <ConnectedAppsFixture />;
   return <Resource title="Secrets" description={<SecretsDescription />} actions={<AddSecretDialog workspaceId={WORKSPACE} />}>
     <SecretsList workspaceId={WORKSPACE} secrets={[{name: visualSecretName(), kind: "custom_secret", created_at: "2026-11-11T10:00:00Z"}]} />
   </Resource>;
+}
+
+function ConnectedAppsFixture() {
+  const query = new URLSearchParams(location.search);
+  const [servers, setServers] = useState<McpServer[] | null>(() => {
+    if (query.get("mcp") === "unavailable") return null;
+    if (query.get("hosted") === "connected") return [sampleMcpServer, {...sampleMcpServer,
+      id: "0199a801-1000-7000-8000-000000000016", slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp"}];
+    return query.get("mcp") === "empty" ? [] : [sampleMcpServer];
+  });
+  const hosted: ConnectorCatalogEntry[] = query.has("hosted") ? [
+    {id: "notion-mcp", display_name: "Notion", archetype: "oauth2", configured: true, connected: query.get("hosted") === "connected", label: null},
+    {id: "sentry-mcp", display_name: "Sentry", archetype: "oauth2", configured: true, connected: false, label: null},
+  ] : [];
+  const secrets = query.get("vault") === "unavailable" ? null : query.get("vault") === "empty" ? [] : ["SUPPORT_API_KEY"];
+  const refresh = () => {
+    if (query.has("mcpTransport")) {
+      void fetch(`/fixture/mcp/${WORKSPACE}`).then(response => response.json()).then(setServers);
+    }
+  };
+  return <ConnectedAppsLayout><div className="grid gap-xl">
+    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} />
+    <AppRouterContext value={{...router, refresh}}>
+      <McpServersSection workspace={WORKSPACE} servers={servers} secrets={secrets} hosted={hosted} />
+    </AppRouterContext>
+  </div></ConnectedAppsLayout>;
 }
 
 function Resource({title, description, children, actions}: {title: string; description?: ReactNode; children: ReactNode; actions?: ReactNode}) {
