@@ -1,8 +1,10 @@
 //! Workspace-scoped remote HTTPS Model Context Protocol (MCP) servers.
 
+pub mod hosted;
 pub mod model;
 pub mod probe;
 pub mod record;
+mod refresh;
 mod row;
 pub mod store;
 

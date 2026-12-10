@@ -24,7 +24,7 @@ const DIALOG: Record<Removal["kind"], {title: string; description: string; confi
 const REMOVAL_ICON = {schedule: TrashIcon, trigger: TrashIcon, grant: LockKeyIcon, memory: XIcon};
 
 /** "Wakes on", "Can access" and "Remembers": what the fleet set up or was given, each row removable by a person. */
-export function FleetListSections() {
+export function FleetListSections({mcpAccess}: {mcpAccess?: ReactNode}) {
   const lists = useFleetLists();
   const [removing, setRemoving] = useState<Removal | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -45,7 +45,7 @@ export function FleetListSections() {
   return <>
     <ListSection title="Wakes on" empty="Messages only" unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakes} />
     <ReportsToSection output={lists.output} />
-    <ListSection title="Can access" empty="No approved access" unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
+    <ListSection title="Can access" footer={mcpAccess} empty={mcpAccess ? "" : "No approved access"} unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.grants, grant => grant.status === GRANT_STATUS.approved ? [grantRow(grant)] : [])} />
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.pinned, memory => [{key: memory.key, icon: <BrainIcon className={SUMMARY_ICON} aria-hidden="true" />, label: memory.content,

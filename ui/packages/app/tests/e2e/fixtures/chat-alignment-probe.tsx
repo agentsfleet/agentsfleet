@@ -77,6 +77,10 @@ const recoveryActivity = {items: (["preparing", "scanning", "verifying", "saved"
 }))};
 
 function toolReceiptTurn(scenario: string) {
+  if (scenario === "mcp") return rowToTurn(row({tool_calls: savedToolTrace([
+    {name: "tool_search", label: "Search tools", arguments: {query: "issues"}, output: ["mcp__linear__list_issues: List issues", "These tools are offered from your next step."]},
+    {name: "mcp__linear__list_issues", label: "List issues", arguments: {query: "regression", headers: {"Authorization": "sensitive-fixture"}}, output: ['{"title":"Restore check"}']},
+  ]), wall_ms: 300, response_text: "Found the issue."}));
   const tools = scenario === "linkwarden" ? linkwardenToolCases : catalogToolCases;
   const record = row({tool_calls: scenario === "title-comparison" ? titleComparisonTrace()
     : scenario === "title-code" ? titleComparisonTrace("Check `Research: notes`.") : savedToolTrace(tools), wall_ms: 3_000, response_text: "The recorded results are ready to review."});

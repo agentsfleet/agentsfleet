@@ -92,7 +92,14 @@ impl Connectors {
         let endpoint = token_endpoint(provider, location);
         let exchanged = self
             .exchange
-            .redeem(provider, &endpoint, &credentials, code, redirect_uri)
+            .redeem(
+                provider,
+                &endpoint,
+                &credentials,
+                code,
+                redirect_uri,
+                &spent.nonce,
+            )
             .await?;
 
         let grant = self
@@ -142,6 +149,9 @@ impl Connectors {
             }
             Provider::Jira => return self.read_jira(&body, redirect_uri, connected_at).await,
             Provider::Linear => return self.read_linear(&body, connected_at).await,
+            Provider::NotionMcp | Provider::SentryMcp => {
+                crate::mcp::hosted::grant(provider, &body, connected_at)
+            }
             // A GitHub App's user-authorization answer is a bearer for the
             // PERSON, with no installation behind it. The installation is the
             // second round trip — see [`crate::github`] — and it is the one

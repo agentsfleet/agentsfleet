@@ -194,3 +194,130 @@ fn consent_of(started: Started) -> String {
 fn field_of<'g>(grant: &'g serde_json::Value, name: &str) -> Option<&'g str> {
     grant.get(name).and_then(serde_json::Value::as_str)
 }
+
+#[tokio::test]
+async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
+    let vendor = FakeAtlassian::serving().await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    for provider in [Provider::NotionMcp, Provider::SentryMcp] {
+        connect_hosted(&round, provider).await;
+        let servers = round.connectors.mcp();
+        let rows = servers
+            .list(&round.workspace)
+            .await
+            .expect("read MCP connections");
+        assert_eq!(rows.len(), 1);
+        let server = rows.first().expect("hosted server");
+        assert!(!server.enabled);
+        let refusal = servers
+            .delete(&round.workspace, &server.id)
+            .await
+            .expect_err("disconnect hosted providers through Connected apps");
+        assert_eq!(refusal.code(), af_core::error_code::INVALID_REQUEST);
+        assert_eq!(
+            server.endpoint_url.as_str(),
+            provider.mcp_resource().expect("hosted endpoint")
+        );
+        let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
+        servers
+            .refresh_credential(&round.workspace, Some(provider.grant_key()), later)
+            .await
+            .expect("refresh");
+        let bytes = round
+            .vault
+            .find(&round.workspace, provider.grant_key())
+            .await
+            .expect("read vault")
+            .expect("sealed grant");
+        let grant: serde_json::Value = serde_json::from_slice(bytes.expose()).expect("grant");
+        assert_eq!(
+            grant
+                .get("refresh_token")
+                .and_then(serde_json::Value::as_str),
+            Some(vendor::REFRESH_TOKEN)
+        );
+        assert!(
+            grant
+                .get("expires_at_ms")
+                .and_then(serde_json::Value::as_i64)
+                .expect("expiry")
+                > later.as_millisecond()
+        );
+        round
+            .connectors
+            .forget(&round.workspace, provider)
+            .await
+            .expect("disconnect");
+        assert_eq!(servers.list(&round.workspace).await.expect("list").len(), 0);
+        assert!(
+            round
+                .vault
+                .find(&round.workspace, provider.grant_key())
+                .await
+                .expect("check vault")
+                .is_none()
+        );
+    }
+    round.drop_private().await;
+}
+
+async fn connect_hosted(round: &Round, provider: Provider) {
+    round
+        .seal_into(&round.admin, &provider.app_key(), JIRA_APP_BAG.as_bytes())
+        .await;
+    let secret = signing_secret();
+    let consent = consent_of(
+        round
+            .connectors
+            .start(
+                Starting {
+                    admin: &round.admin,
+                    workspace: &round.workspace,
+                    provider,
+                    subject: SUBJECT,
+                    redirect_uri: REDIRECT_URI,
+                    secret: &secret,
+                },
+                NOW,
+            )
+            .await
+            .expect("start"),
+    );
+    let url = url::Url::parse(&consent).expect("consent URL");
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "code_challenge_method" && value == "S256")
+    );
+    assert!(
+        url.query_pairs().any(
+            |(key, value)| key == "resource" && Some(value.as_ref()) == provider.mcp_resource()
+        )
+    );
+    let verified = round
+        .connectors
+        .verify(provider, &secret, &state_of(&consent), SUBJECT, NOW)
+        .expect("verify");
+    let spent = round
+        .connectors
+        .spend(provider, &verified)
+        .await
+        .expect("consume")
+        .expect("first callback");
+    round
+        .connectors
+        .finish(
+            Finishing {
+                admin: &round.admin,
+                provider,
+                spent: &spent,
+                code: CODE,
+                location: None,
+                installation_id: None,
+                redirect_uri: REDIRECT_URI,
+            },
+            NOW,
+        )
+        .await
+        .expect("land");
+}

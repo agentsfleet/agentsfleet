@@ -1,10 +1,10 @@
 //! `POST`, `PATCH`, and `DELETE` handlers for `/v1/workspaces/{workspace_id}/mcp-servers*`.
 
+#[cfg(feature = "openapi")]
+use afd_api_wire::mcp::McpServerView;
 use std::sync::Arc;
 
 use af_core::error_code;
-#[cfg(feature = "openapi")]
-use afd_api_wire::mcp::McpServerView;
 use afd_api_wire::mcp::{CreateMcpServerRequest, NullablePatch, PatchMcpServerRequest};
 use afd_connector::mcp::{
     AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer, validate_auth_parts,

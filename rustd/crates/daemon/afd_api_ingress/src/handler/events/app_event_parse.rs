@@ -46,7 +46,7 @@ pub(crate) fn parse(provider: Provider, envelope: &Value, raw: &[u8]) -> ParsedA
         Provider::Linear => parse_linear(envelope, raw),
         Provider::Jira => parse_jira(envelope, raw),
         Provider::Zoho => parse_zoho(envelope, raw),
-        Provider::Slack | Provider::GitHub => {
+        Provider::Slack | Provider::GitHub | Provider::NotionMcp | Provider::SentryMcp => {
             ParsedAppEvent::Drop(webhook::REASON_UNSUPPORTED_EVENT)
         }
     }

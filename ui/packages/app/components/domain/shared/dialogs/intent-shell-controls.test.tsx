@@ -32,3 +32,10 @@ it("expands and collapses navigation without replacing the draft", async () => {
   expect(screen.getByRole("textbox", {name: "Unsent message"})).toBe(draft);
   expect((draft as HTMLInputElement).value).toBe("Keep my draft");
 });
+
+it("links home without a workspace and shows the unframed theme-colored mark", () => {
+  render(<ShellControls workspaceId={null} collapsed />);
+  const home = screen.getByRole("link", {name: "agentsfleet home"});
+  expect(home.getAttribute("href")).toBe("/");
+  expect(home.querySelector("svg")?.classList.contains("text-primary")).toBe(true);
+});

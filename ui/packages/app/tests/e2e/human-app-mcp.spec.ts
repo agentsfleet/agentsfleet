@@ -163,7 +163,10 @@ test("browser sign-in works for the Notion example and a newly added MCP server"
   await expect(notionSignIn).toContainText("agentsfleet receives a bearer token for this workspace connection");
   await notionSignIn.getByRole("button", { name: "Preview connected state" }).click();
   await expect(notion.getByText("Connected")).toBeVisible();
-  await expect(notion.getByRole("switch", { name: "Enable Notion" })).toBeChecked();
+  const enableNotion = notion.getByRole("switch", { name: "Enable Notion" });
+  await expect(enableNotion).not.toBeChecked();
+  await enableNotion.click();
+  await expect(enableNotion).toBeChecked();
 
   await page.getByRole("button", { name: "Add MCP server", exact: true }).click();
   const add = page.getByRole("dialog", { name: "Add MCP server" });

@@ -212,6 +212,20 @@ impl Provider {
                 ],
                 refresh: true,
             }),
+            Self::NotionMcp => Archetype::Oauth2(Oauth2Flow {
+                authorize_endpoint: "https://mcp.notion.com/authorize",
+                token_endpoint: "https://mcp.notion.com/token",
+                scopes: "default",
+                extra_query: &[],
+                refresh: true,
+            }),
+            Self::SentryMcp => Archetype::Oauth2(Oauth2Flow {
+                authorize_endpoint: "https://mcp.sentry.dev/oauth/authorize",
+                token_endpoint: "https://mcp.sentry.dev/oauth/token",
+                scopes: "org:read",
+                extra_query: &[],
+                refresh: true,
+            }),
             Self::Linear => Archetype::Oauth2(Oauth2Flow {
                 authorize_endpoint: "https://linear.app/oauth/authorize",
                 token_endpoint: "https://api.linear.app/oauth/token",
@@ -253,7 +267,8 @@ impl Provider {
             // GitHub delivers to `/v1/ingress/{provider}` — an App's events go
             // to the installation-wide surface, not to the per-workspace
             // connector one, because one App signs for every installation.
-            Self::GitHub => None,
+            // Hosted Notion and Sentry MCP servers are outbound-only.
+            Self::GitHub | Self::NotionMcp | Self::SentryMcp => None,
         }
     }
 
@@ -276,6 +291,12 @@ impl Provider {
             },
             Self::Jira => StateBinding {
                 domain_prefix: "jira:v1:",
+            },
+            Self::NotionMcp => StateBinding {
+                domain_prefix: "notion-mcp:v1:",
+            },
+            Self::SentryMcp => StateBinding {
+                domain_prefix: "sentry-mcp:v1:",
             },
             Self::Linear => StateBinding {
                 domain_prefix: "linear:v1:",

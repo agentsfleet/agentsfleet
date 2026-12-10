@@ -66,6 +66,9 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
 fn extracts_token_from_vault_json_object() {
     let tok = extract_secret_token(br#"{"token":"sntry_live","host":"sentry.io"}"#);
     assert_eq!(tok.as_ref().map(SecretString::expose), Some("sntry_live"));
+    let oauth = extract_secret_token(br#"{"access_token":"access","refresh_token":"refresh"}"#);
+    assert_eq!(oauth.as_ref().map(SecretString::expose), Some("access"));
+    assert!(extract_secret_token(br#"{"refresh_token":"refresh"}"#).is_none());
     let single = extract_secret_token(br#"{"pat":"abc123","host":"example.com"}"#);
     assert_eq!(single.as_ref().map(SecretString::expose), Some("abc123"));
     let ambiguous = extract_secret_token(br#"{"a":"1","b":"2"}"#);

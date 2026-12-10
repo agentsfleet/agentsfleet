@@ -59,5 +59,5 @@ const PANEL_TITLES = new Map<string, string>([
 ]);
 
 export function receiptPanelTitle(name: string) {
-  return PANEL_TITLES.get(name) ?? (name.startsWith("mcp__") ? "Result" : undefined);
+  return PANEL_TITLES.get(name);
 }

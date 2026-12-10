@@ -24,6 +24,7 @@ pub(super) struct Outbound {
 /// What [`outbound`] consumes, moved out of the plane's parts whole.
 #[derive(Debug)]
 pub(super) struct OutboundParts {
+    pub(super) platform_admin: Option<af_core::id::Uuid7>,
     pub(super) bus: afd_bus::Handle,
     pub(super) schedule_caps: afd_cron::ScheduleCaps,
     pub(super) turns: Turns,
@@ -35,6 +36,7 @@ pub(super) struct OutboundParts {
 /// Builds the outbound family.
 pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> Outbound {
     let OutboundParts {
+        platform_admin,
         bus,
         schedule_caps,
         turns,
@@ -52,7 +54,8 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
         tuning.slack_deadlines(),
     );
     let connectors =
-        platform::connect_flow(database, kek, &notices, vendor_client, tuning.connect());
+        platform::connect_flow(database, kek, &notices, vendor_client, tuning.connect())
+            .with_platform_admin(platform_admin);
     Outbound {
         schedules,
         connectors,

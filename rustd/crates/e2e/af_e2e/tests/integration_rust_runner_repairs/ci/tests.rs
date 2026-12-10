@@ -2,7 +2,6 @@
 
 use agentsfleetd::supervisor::Supervisor;
 use hyper::Method;
-use serde_json::json;
 
 use super::{LINKWARDEN, assert_reconciled_for, assert_repaired_on_named_branch, writes};
 use crate::definition_install::install_definition;

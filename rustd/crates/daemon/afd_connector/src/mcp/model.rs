@@ -264,7 +264,9 @@ pub fn extract_secret_token(plaintext: &[u8]) -> Option<SecretString> {
     }
     let mut non_host = object
         .iter()
-        .filter(|(k, _)| !k.eq_ignore_ascii_case("host"))
+        .filter(|(k, _)| {
+            !k.eq_ignore_ascii_case("host") && !k.eq_ignore_ascii_case("refresh_token")
+        })
         .filter_map(|(_, v)| v.as_str().filter(|s| !s.is_empty()));
     let only = non_host.next()?;
     if non_host.next().is_some() {

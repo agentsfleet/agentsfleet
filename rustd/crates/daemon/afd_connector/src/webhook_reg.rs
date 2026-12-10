@@ -49,7 +49,11 @@ pub const fn webhook_secret_key(provider: Provider) -> Option<&'static str> {
     match provider {
         Provider::Jira => Some("jira-webhook-secret"),
         Provider::Zoho => Some("zoho-webhook-secret"),
-        Provider::Slack | Provider::GitHub | Provider::Linear => None,
+        Provider::Slack
+        | Provider::GitHub
+        | Provider::Linear
+        | Provider::NotionMcp
+        | Provider::SentryMcp => None,
     }
 }
 

@@ -156,6 +156,10 @@ where
         (Provider::Jira, Attempt::Repeat) => posters.jira.redeliver(job).await,
         (Provider::Zoho, Attempt::First) => posters.zoho.deliver(job).await,
         (Provider::Zoho, Attempt::Repeat) => posters.zoho.redeliver(job).await,
+        // Hosted MCP servers are tool-only connectors with no outbound reply thread.
+        (Provider::NotionMcp | Provider::SentryMcp, _attempt) => {
+            unroutable(job, "no_poster_for_provider")
+        }
     }
 }
 

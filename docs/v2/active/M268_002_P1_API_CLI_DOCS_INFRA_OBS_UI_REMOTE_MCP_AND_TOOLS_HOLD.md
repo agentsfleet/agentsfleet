@@ -104,14 +104,18 @@ Workspace admin adds HTTPS MCP server (/w/{id}/integrations or `agentsfleet mcp 
 | `cli/test/` | EDIT | Add `mcp.unit.test.ts` CLI handler and `runCli` lifecycle tests |
 | `tests/fixtures/fleets/mcp-scout.json` | CREATE | Prime fixture proving `MCP` `tool_search` and execution |
 | `tests/fixtures/fleets/README.md` | EDIT | Register `mcp-scout` fixture |
-| `ui/packages/app/lib/api/mcp-servers.ts` | CREATE | Astra `UI-1`: typed server-side API client |
-| `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/mcp-actions.ts` | CREATE | Astra `UI-1`: Server Actions (`add`, `update`, `delete`, `probe`) |
-| `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection.tsx` | CREATE | Astra `UI-2`: Integrations page `MCP` servers list, dialog, probe drawer |
-| `ui/packages/app/components/domain/fleet/FleetListSections.tsx` | EDIT | Astra `UI-3`: display workspace `MCP` servers under **Can access** |
-| `ui/packages/app/components/domain/activity/tools/` | EDIT | Astra `UI-3`: render `tool_search` and `mcp__<slug>__<tool>` rows |
+| `rustd/crates/e2e/af_e2e/tests/integration_rust_runner_repairs/ci/tests.rs` | EDIT | Remove unused default-feature import (`088f323c6`) |
+| `ui/packages/app/.size-limit.mjs` | EDIT | Astra: tighten measured dashboard route budgets |
+| `ui/packages/app/lib/api/` | EDIT | Astra `UI-1`: typed server-side API client (`mcp-servers.ts`) and tests |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/` | EDIT | Astra `UI-1`/`UI-2`: MCP Server Actions, hosted Notion/Sentry sign-in, MCP server editor/rows/section |
+| `ui/packages/app/app/(dashboard)/w/[workspaceId]/fleets/[id]/` | EDIT | Astra `UI-3`: `FleetMcpAccess` workspace MCP access composition on fleet detail |
+| `ui/packages/app/components/domain/fleet/` | EDIT | Astra `UI-3`: display workspace `MCP` servers under **Can access** (`FleetListSections.tsx`, `FleetLists.test.tsx`) |
+| `ui/packages/app/components/domain/activity/tools/` | EDIT | Astra `UI-3`: render `tool_search` and `mcp__<slug>__<tool>` rows (`McpActivity.tsx`) |
+| `ui/packages/app/components/layout/ShellControls.tsx` | EDIT | Astra: workspace navigation shell controls |
+| `ui/packages/app/components/domain/shared/dialogs/intent-shell-controls.test.tsx` | EDIT | Astra: shell controls test coverage |
 | `docs/v2/active/M268_002_UI_PLAN.md` | CREATE | Astra UI plan & Playwright test matrix for simplified MCP connections |
 | `docs/human_app.html` | EDIT | Interactive HTML prototype for simplified MCP connections |
-| `ui/packages/app/tests/e2e/` | EDIT | Prototype and application Playwright specs (`human-app-mcp.spec.ts`, `ux-review.spec.ts`) |
+| `ui/packages/app/tests/` | EDIT | Astra: unit, component, helper, and Playwright specs for MCP management, hosted connections, and activity |
 | `ui/packages/design-system/src/design-system/` | EDIT | Workspace navigation refresh (`NavItem.tsx`, `NavItem.test.tsx`) |
 | `docs/architecture/connectors.md` | EDIT | Document workspace `MCP` servers and `Tools::hold` flow |
 

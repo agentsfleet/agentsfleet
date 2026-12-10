@@ -57,14 +57,19 @@ async fn test_an_unknown_provider_is_permanent_and_reaches_no_poster() {
     assert_eq!(posters.slack.calls.load(Ordering::Relaxed), 0);
 }
 
-/// Every shipped provider dispatches to its own typed poster (`M269_002` §2).
+/// Every conversational provider dispatches to its own typed poster, and
+/// hosted MCP providers without reply surfaces answer `Permanent` (`M269_002` §2).
 #[tokio::test]
 async fn test_every_shipped_provider_reaches_its_own_poster() {
     let posters: Posters<Counting> = Posters::default();
 
     for provider in Provider::ALL {
         let verdict = dispatch(&posters, &job(provider.id()), Attempt::First).await;
-        assert_eq!(verdict, Verdict::Delivered, "{}", provider.id());
+        if provider.mcp_resource().is_some() {
+            assert_eq!(verdict, Verdict::Permanent, "{}", provider.id());
+        } else {
+            assert_eq!(verdict, Verdict::Delivered, "{}", provider.id());
+        }
     }
     assert_eq!(posters.slack.calls.load(Ordering::Relaxed), 1);
     assert_eq!(posters.github.calls.load(Ordering::Relaxed), 1);

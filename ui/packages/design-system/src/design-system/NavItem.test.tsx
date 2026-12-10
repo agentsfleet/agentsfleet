@@ -20,6 +20,15 @@ describe("NavItem", () => {
     expect(link).toHaveAttribute("href", "/fleets");
   });
 
+  it("uses the accent background for the default appearance and the edge marker for the rail", () => {
+    const {rerender} = render(<NavItem href="/fleets/new" tone="accent" active>New fleet</NavItem>);
+    const link = screen.getByRole("link", {name: "New fleet"});
+    expect(link).toHaveClass("data-[active=true]:bg-primary/15", "data-[active=true]:text-foreground");
+    rerender(<NavItem href="/fleets/new" appearance="rail" tone="accent" active>New fleet</NavItem>);
+    expect(link).not.toHaveClass("data-[active=true]:bg-primary/15");
+    expect(link).toHaveClass("data-[active=true]:before:bg-current");
+  });
+
   it("accents New fleet only when its own destination is active", () => {
     const {rerender} = render(<>
       <NavItem href="/fleets/new" appearance="rail" tone="accent">New fleet</NavItem>

@@ -2479,7 +2479,7 @@ function networkSummary(view) {
 }
 function summary(view) {
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
-    ${summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>')}
+    ${mcpAccessSection()}
     ${networkSummary(view)}
   </aside>`;
   if(view==='linkwarden-restore') return linkwardenSummary(view);
@@ -3189,9 +3189,9 @@ const mcpAuthHints = {
 };
 const mcpServers = mcpScenario === 'empty' ? [] : [
   {id:'notion', name:'Notion', slug:'notion', endpoint:'https://mcp.notion.com/mcp', auth:'oauth',
-    enabled:false, needsSignIn:true, enableAfterSignIn:true},
+    enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'sentry', name:'Sentry', slug:'sentry', endpoint:'https://mcp.sentry.dev/mcp', auth:'oauth',
-    enabled:false, needsSignIn:true, enableAfterSignIn:true},
+    enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', secret:'SUPPORT_API_KEY',
     enabled:true, connected:true},
   {id:'datadog', name:'Datadog', slug:'datadog', endpoint:'https://mcp.datadoghq.com/v1/mcp', auth:'bearer_secret',
@@ -3206,6 +3206,9 @@ const mcpVaultNames = () => mcpScenario === 'empty-vault' ? [] : appState.secret
 const mcpUsesVaultSecret = auth => auth === 'bearer_secret' || auth === 'header_secret';
 const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable for all fleets after sign-in' : 'Enable for all fleets';
 
+function mcpAccessSection() {
+  return summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>');
+}
 function mcpFleetAccess() {
   const enabled = mcpServers.filter(server => server.pending === 'toggle' ? !server.enabled : server.enabled);
   if (!enabled.length) return '';
@@ -3449,6 +3452,13 @@ function switchMcpServer(server) {
     }
     server.pending = '';
     refreshMcpRow(server, 'toggle');
+    if (appState.view === 'mcp-scout') {
+      const section = $('.summary-section[aria-label="Can access"]');
+      if (section) {
+        section.outerHTML = mcpAccessSection();
+        icons($('.summary-section[aria-label="Can access"]'));
+      }
+    }
     if (!server.changeError) $('#action-announcement').textContent = `${server.name} ${server.enabled ? 'enabled' : 'disabled'} for the workspace.`;
   }, 320);
 }

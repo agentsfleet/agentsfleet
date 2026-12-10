@@ -233,3 +233,11 @@ No route, OpenAPI or scope edit is needed, because the `{provider}` routes alrea
 - [Data flow](data_flow.md): what happens to the turn an event writes.
 - [`../AUTH.md`](../AUTH.md): connector refusal codes and the sign-in surface.
 - [Runner runtime](runner_execution.md): how a minted token is used and masked in a run.
+
+### Hosted MCP sign-in
+
+The workspace connects hosted Notion and Sentry under **Connected apps → MCP servers**. Their provider IDs are `notion-mcp` and `sentry-mcp`. Register each deployment’s OAuth client with its provider, with the callback URI `https://<dashboard-host>/api/connectors/<provider-id>/callback`, authorization-code and refresh-token grants, S256 PKCE, and the provider’s supported client-secret POST authentication. Store its `client_id` and `client_secret` in the existing admin workspace vault under `<provider-id>-app`. The catalog reports **Requires platform setup** until that bag is available.
+
+Sign-in uses the connector callback’s workspace authorization, subject binding and single-use state. The daemon exchanges the code for the canonical MCP resource. One database transaction seals the grant in the workspace vault and registers the MCP server. A member enables the connection for fleets. The MCP row references the vault entry by name. Each replica locks that vault row before renewing an expired grant, rechecks the expiry under the lock, and seals the replacement access token and rotated refresh token. Disconnect removes the local grant and hosted MCP binding together.
+
+A further hosted provider can use the same lifecycle by declaring its trusted authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry. The dashboard groups registered provider IDs ending in `-mcp` with the workspace MCP connections.

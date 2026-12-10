@@ -179,7 +179,11 @@ fn account_hint_for_verification(
             let raw: Value = serde_json::from_slice(body).ok()?;
             extract_zoho_org_id(&raw)
         }
-        Provider::Linear | Provider::Slack | Provider::GitHub => None,
+        Provider::Linear
+        | Provider::Slack
+        | Provider::GitHub
+        | Provider::NotionMcp
+        | Provider::SentryMcp => None,
     }
 }
 

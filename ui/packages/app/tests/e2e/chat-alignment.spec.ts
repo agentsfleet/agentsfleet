@@ -188,7 +188,7 @@ test("reconnect leaves a fifty-message transcript and twelve loaded fleets in pl
   expect(reads).toHaveLength(before);
 });
 
-test("selected Secrets is the only filled destination in the primary navigation", async ({page, chatProbe}, info) => {
+test("selected Secrets stays unfilled and is identified as the current page", async ({page, chatProbe}, info) => {
   const phone = info.project.name === "mobile-chromium";
   await page.goto(`${chatProbe}?alignment=1&secrets=1`);
   if (phone) await page.getByRole("button", {name: "Open navigation", exact: true}).click();
@@ -198,7 +198,7 @@ test("selected Secrets is the only filled destination in the primary navigation"
   await expect(secrets).toHaveAttribute("aria-current", "page");
   await expect(create).not.toHaveAttribute("aria-current");
   await expect(create).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
-  await expect(secrets).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  await expect(secrets).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await nav.screenshot({path: info.outputPath("secrets-navigation.png"), scale: "css", animations: "disabled"});
 });
 

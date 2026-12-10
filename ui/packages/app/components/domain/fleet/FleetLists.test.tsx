@@ -13,6 +13,14 @@ const FUTURE = {id: "0199a801-1000-7000-8000-0000000000c5", kind: "email", sourc
 const READ_ONLY = {...GITHUB, kind: undefined, id: "0199a801-1000-7000-8000-0000000000d2", name: "github", scope: {repositories: ["org/docs"], access: "read"}};
 
 describe("the fleet page's lists", () => {
+  it("shows enabled MCP access when the fleet has no approved grants", async () => {
+    lists({grants: []});
+    page(<FleetListSections mcpAccess={<span>Notion</span>} />);
+    expect(within(section("Can access")).getByText("Notion")).toBeTruthy();
+    expect(screen.queryByText("No approved access")).toBeNull();
+    await screen.findByText(PIN.content, rowLabel);
+  });
+
   it("renders the fleet detail's three lists immediately and reads only pinned memory", async () => {
     lists();
     page();

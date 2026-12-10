@@ -196,6 +196,7 @@ impl ServingPlane {
             &database,
             &kek,
             surfaces::OutboundParts {
+                platform_admin: parts.platform_admin_workspace.clone(),
                 bus: parts.bus.clone(),
                 schedule_caps,
                 turns: common.turns,

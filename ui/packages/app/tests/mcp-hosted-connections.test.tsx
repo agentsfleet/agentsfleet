@@ -1,0 +1,52 @@
+import { act, render, screen } from "@testing-library/react";
+import { expect, it, vi } from "vitest";
+import { actions, button, click, notion, server, workspace } from "./helpers/mcp-management";
+import { HostedMcpConnection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/HostedMcpConnection";
+
+it("requires configuration and redirects only after a successful provider start", async () => {
+  const view = render(<HostedMcpConnection entry={{...notion, configured: false}} workspace={workspace} />);
+  expect(screen.getByText("Requires platform setup")).toBeTruthy();
+  view.rerender(<HostedMcpConnection entry={notion} workspace={workspace} />);
+  actions.connect.mockResolvedValueOnce({ok: false});
+  await click(button("Sign in to Notion"));
+  expect(screen.getByRole("alert").textContent).toMatch(/could not start/);
+  actions.connect.mockRejectedValueOnce(new Error("interrupted"));
+  await click(button("Sign in to Notion"));
+  expect(screen.getByRole("alert").textContent).toMatch(/interrupted/);
+  const destination = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  actions.connect.mockResolvedValueOnce({ok: true, data: {install_url: "/consent"}});
+  await click(button("Sign in to Notion"));
+  expect(destination).toHaveBeenCalledWith("/consent");
+  destination.mockRestore();
+});
+
+it("keeps provider failures recoverable and keeps fleet access independent of testing", async () => {
+  const entry = {...notion, connected: true};
+  const view = render(<HostedMcpConnection entry={entry} workspace={workspace} server={server} />);
+  const pending = Promise.withResolvers<unknown>();
+  actions.probe.mockReturnValueOnce(pending.promise);
+  await click(button("Test connection"));
+  await click(button("Testing…"));
+  expect(actions.probe).toHaveBeenCalledOnce();
+  await act(async () => {pending.resolve({ok: false, errorCode: "UZ-MCP-005"});});
+  expect(screen.getByRole("alert").textContent).toMatch(/UZ-MCP-005/);
+  expect(button("Sign in again")).toBeTruthy();
+  actions.probe.mockRejectedValueOnce(new Error("interrupted"));
+  await click(button("Retry"));
+  expect(screen.getByRole("alert").textContent).toMatch(/interrupted/);
+  await click(button("Retry"));
+  expect(screen.getByText("Connected")).toBeTruthy();
+  actions.edit.mockResolvedValueOnce({ok: false, errorCode: "unrecognized"});
+  await click(screen.getByRole("switch"));
+  expect(screen.getByRole("alert").textContent).toMatch(/Couldn’t complete/);
+  await click(screen.getByRole("switch"));
+  expect(actions.edit).toHaveBeenLastCalledWith(workspace, server.id, server.etag, {enabled: true});
+  view.rerender(<HostedMcpConnection entry={entry} workspace={workspace} server={{...server, enabled: true}} />);
+  expect(button("Disconnect")).toBeTruthy();
+  actions.disconnect.mockResolvedValueOnce({ok: false, status: 428});
+  await click(button("Disconnect"));
+  expect(screen.getByRole("alert").textContent).toMatch(/changed elsewhere/);
+  actions.disconnect.mockResolvedValueOnce({ok: true});
+  await click(button("Disconnect"));
+  expect(actions.disconnect).toHaveBeenLastCalledWith(notion.id, workspace);
+});
