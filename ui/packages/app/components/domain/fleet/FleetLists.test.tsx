@@ -80,8 +80,17 @@ describe("the fleet page's lists", () => {
     lists({schedules: [], triggers: [], grants: [PENDING], pinned: []});
     page();
     expect(await screen.findByText("Messages only")).toBeTruthy();
+    expect(await screen.findByText("In chat only")).toBeTruthy();
     expect(await screen.findByText("No approved access")).toBeTruthy();
     expect(await screen.findByText("No pinned memories")).toBeTruthy();
+  });
+
+  it("renders Reports to with provider, address, and quiet_ok indicator", () => {
+    lists({output_provider: "slack", output_address: "C01234567", output_mode: "quiet_ok"});
+    page();
+    const reports = section("Reports to");
+    expect(within(reports).getByText("Slack · C01234567")).toBeTruthy();
+    expect(within(reports).getByText("Quiet if clear")).toBeTruthy();
   });
 
   it("keeps a webhook's URL and event filter together behind its name", () => {

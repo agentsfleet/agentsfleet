@@ -21,8 +21,9 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
 | What does it hold at birth? | A name, a model, a thread and nothing else: no credential, no trigger, no schedule |
-| How does it get access? | It asks with `request_access`; the workspace's connection approves a connected integration, and a signed-in person approves the rest once |
+| How does it get access? | Connected workspace integrations and custom static vault secrets are granted automatically at run issue unless explicitly revoked on that fleet |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
+| Where do proactive runs report? | To its configured output destination (`output_provider`, `output_address`, `output_mode`), or in chat only when unset |
 | Who can see it? | Every member of its workspace, from the moment it exists |
 | What bounds its spending? | The payer's balance ([billing](billing.md)) |
 
@@ -36,8 +37,9 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
 | Grants | `connector.integration_grants` | The fleet asks; a person approves (see [Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
+| Output route | `fleet.fleets.output_provider`, `output_address`, `output_mode` | The fleet, with `output_set`, or a person (`PATCH` / `agentsfleet fleet output set\|clear`); shown under **Reports to** |
 | Schedules | `fleet.schedules` | The fleet, with `cron_add`, or a person ([schedules](data_flow.md#schedules)) |
-| Network | `fleet.fleets.http_egress` and `package_domains` | Off at birth; only a signed-in person turns on "Allow all" or "Packages" ([network egress](runner_execution.md#network-egress)) |
+| Network | `fleet.fleets.http_egress` and `package_domains` | Inherited from workspace `default_http_egress` (default `restricted`) at birth; only a signed-in person flips "Allow all" or "Packages" ([network egress](runner_execution.md#network-egress)) |
 
 ## Why it exists
 
@@ -69,8 +71,11 @@ The fleet shapes itself with tool calls, each only when the person's newest mess
 
 ### Access
 
-A fleet asks for a credential when it needs one, with `request_access {name, scope?}`.
-A workspace secret, GitHub and every other connected provider go through the same card.
+Connecting an integration (`github`, `slack`, `linear`, `jira`, `zoho`) or storing a custom static vault secret in a workspace grants it automatically to every active fleet in that workspace unless an explicit `revoked` row exists for `(fleet_id, service)`.
+Runs also receive read-only workspace capability names (`connected_integrations`, `mcp_servers`, `secret_names` — never secret values) in `## Workspace integrations` so a fleet sees what its workspace already has on Turn 1.
+Only `ask_user` pauses for human input; revoking a grant on one fleet blocks that fleet without affecting siblings.
+
+A fleet may still call `request_access {name, scope?}` when requesting a scoped GitHub repository binding, a bare DNS hostname for web access, or reopening a revoked grant:
 
 ```text
 Run                     agentsfleetd                         Person

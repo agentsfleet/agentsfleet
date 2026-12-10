@@ -25,6 +25,9 @@ pub(super) struct Stored {
     pub(super) tenant_model_id: Option<Uuid7>,
     pub(super) http_egress: String,
     pub(super) package_domains: bool,
+    pub(super) output_provider: Option<String>,
+    pub(super) output_address: Option<String>,
+    pub(super) output_mode: Option<String>,
     pub(super) resource_version: i64,
     #[sqlx(try_from = "StoredInstant")]
     created_at: Timestamp,
@@ -42,6 +45,16 @@ impl Stored {
     /// stored fault.
     pub(super) fn egress(&self) -> Result<HttpEgress> {
         HttpEgress::parse(&self.http_egress).ok_or_else(|| absent("http_egress"))
+    }
+
+    /// The row's proactive output mode when configured.
+    pub(super) fn output_mode(&self) -> Result<Option<af_wire::output_verb::OutputMode>> {
+        self.output_mode
+            .as_deref()
+            .map(|raw| {
+                af_wire::output_verb::OutputMode::parse(raw).ok_or_else(|| absent("output_mode"))
+            })
+            .transpose()
     }
 }
 
@@ -112,6 +125,7 @@ pub(super) fn project(
         HttpEgress::Restricted => af_wire::policy::HttpEgress::Restricted,
         HttpEgress::Public => af_wire::policy::HttpEgress::Public,
     };
+    let output_mode = row.output_mode()?;
     Ok(SavedFleet {
         etag: etag(&row.id, row.resource_version),
         id: row.id,
@@ -120,6 +134,9 @@ pub(super) fn project(
         model_ref: model::display_ref(row.tenant_model_id.as_ref()),
         http_egress,
         package_domains: row.package_domains,
+        output_provider: row.output_provider,
+        output_address: row.output_address,
+        output_mode,
         triggers,
         grants,
         memory_reads_workspace: row.memory_reads_workspace,

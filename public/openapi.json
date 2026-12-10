@@ -7945,6 +7945,144 @@ agentsfleetd 0.99.0
         ]
       }
     },
+    "/v1/runners/me/runs/{run_id}/output": {
+      "put": {
+        "tags": [
+          "Fleets"
+        ],
+        "summary": "Set or clear the running fleet's proactive output destination",
+        "description": "Sets the connected provider, destination address, and delivery mode for proactive turns without a reply thread. Send `provider: null` and `address: null` to clear the destination.",
+        "operationId": "runner_set_output",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetOutputRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated fleet output destination",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetOutputResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/runners/me/runs/{run_id}/schedules": {
       "get": {
         "tags": [
@@ -23231,6 +23369,17 @@ agentsfleetd 0.99.0
         "type": "object",
         "description": "`POST /v1/workspaces` — create one.",
         "properties": {
+          "default_http_egress": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/HttpEgress",
+                "description": "Default HTTP egress posture inherited by newly created fleets (`restricted` or `public`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "name": {
             "type": [
               "string",
@@ -26533,6 +26682,31 @@ agentsfleetd 0.99.0
             "type": "string",
             "description": "Validated instance slug."
           },
+          "output_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Destination address for [`Self::output_provider`] (e.g. a Slack channel ID),\nor `null` when unset."
+          },
+          "output_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputMode",
+                "description": "Delivery cadence for proactive reports (`always` or `quiet_ok`), or `null` when unset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Connected provider where proactive runs deliver answers when a turn has no\noriginating chat thread, or `null` when unset."
+          },
           "package_domains": {
             "type": "boolean",
             "description": "Whether its HTTP tools may also reach the package registries. A new\nfleet may not."
@@ -26632,6 +26806,31 @@ agentsfleetd 0.99.0
           "name": {
             "type": "string",
             "description": "Validated instance slug."
+          },
+          "output_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Destination address for [`Self::output_provider`] (e.g. a Slack channel ID),\nor `null` when unset."
+          },
+          "output_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputMode",
+                "description": "Delivery cadence for proactive reports (`always` or `quiet_ok`), or `null` when unset."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Connected provider where proactive runs deliver answers when a turn has no\noriginating chat thread, or `null` when unset."
           },
           "package_domains": {
             "type": "boolean",
@@ -27285,6 +27484,24 @@ agentsfleetd 0.99.0
           "version": {
             "type": "string",
             "description": "The version this binary was cut from."
+          }
+        }
+      },
+      "McpCapability": {
+        "type": "object",
+        "description": "One enabled workspace MCP server summarized for prompt context (public names only).",
+        "required": [
+          "slug",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable server display name."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Workspace-unique lowercase slug (`mcp__<slug>__*`)."
           }
         }
       },
@@ -28372,6 +28589,14 @@ agentsfleetd 0.99.0
           }
         }
       },
+      "OutputMode": {
+        "type": "string",
+        "description": "Whether a fleet posts every proactive turn or stays quiet on `NO_ACTION`.",
+        "enum": [
+          "always",
+          "quiet_ok"
+        ]
+      },
       "Page": {
         "type": "object",
         "description": "A page of schedules.",
@@ -28785,6 +29010,31 @@ agentsfleetd 0.99.0
             "description": "Validated instance slug.",
             "maxLength": 64,
             "minLength": 1
+          },
+          "output_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Proactive output destination address (e.g. Slack channel ID),\nor explicit `null` to clear."
+          },
+          "output_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputMode",
+                "description": "Proactive output delivery cadence (`always` or `quiet_ok`),\nor explicit `null` to clear."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Proactive output provider slug (`slack`, `github`, `linear`, `jira`, `zoho`),\nor explicit `null` to clear."
           },
           "package_domains": {
             "type": "boolean",
@@ -29700,6 +29950,17 @@ agentsfleetd 0.99.0
               "$ref": "#/components/schemas/DurableTaskInputCandidate"
             },
             "description": "The fleet's unfinished tasks, newest first, so the run's model can name\nthe one a person's message steers. Empty on a task-bound run, and on a\nrun that is offered no task tools."
+          },
+          "workspace_capabilities": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceCapabilities",
+                "description": "Public names of integrations, MCP servers, and vault secrets already\navailable in this fleet's workspace (never secret values)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -30874,6 +31135,79 @@ agentsfleetd 0.99.0
           "sandbox_tier": {
             "type": "string",
             "description": "The tier in force when the probe ran."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetOutputRequest": {
+        "type": "object",
+        "description": "Request body for `PUT /v1/runners/me/runs/{run_id}/output`.\n\nSetting `provider` and `address` together configures the fleet's default\nproactive report destination; omitting both (or sending `null`) clears it.",
+        "required": [
+          "fencing_token"
+        ],
+        "properties": {
+          "address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Provider-specific destination address (e.g. Slack channel ID `C...`),\nor `null` to clear."
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Run fencing token proving this runner still holds the fleet.",
+            "minimum": 0
+          },
+          "mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputMode",
+                "description": "Delivery cadence (`always` or `quiet_ok`); defaults to `always` when setting."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Connected output provider slug (`slack`, `github`, `linear`, `jira`, `zoho`),\nor `null` to clear the fleet's output destination."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SetOutputResponse": {
+        "type": "object",
+        "description": "Response body for `PUT /v1/runners/me/runs/{run_id}/output`.",
+        "properties": {
+          "output_address": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Configured output address, or `null` when cleared."
+          },
+          "output_mode": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/OutputMode",
+                "description": "Configured output mode, or `null` when cleared."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "output_provider": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Configured output provider slug, or `null` when cleared."
           }
         },
         "additionalProperties": false
@@ -33201,6 +33535,33 @@ agentsfleetd 0.99.0
           "tenant_id": {
             "type": "string",
             "description": "The account's tenant."
+          }
+        }
+      },
+      "WorkspaceCapabilities": {
+        "type": "object",
+        "description": "Public, non-secret inventory of what a fleet's workspace already has connected.\n\nCarries provider ids, MCP slugs/names, and vault secret key names ONLY —\nnever secret bytes, tokens, or URLs.",
+        "properties": {
+          "connected_integrations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Connected OAuth/App integration ids (e.g. `github`, `slack`, `linear`)."
+          },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpCapability"
+            },
+            "description": "Enabled remote HTTPS MCP servers in this workspace."
+          },
+          "secret_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Available custom workspace vault secret key names (never values)."
           }
         }
       },

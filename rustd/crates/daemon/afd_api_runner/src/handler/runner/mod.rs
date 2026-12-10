@@ -26,6 +26,7 @@ pub(crate) mod fleet_steer;
 pub(crate) mod fleets;
 pub(crate) mod memory;
 pub(crate) mod message;
+pub(crate) mod output;
 pub(crate) mod schedule;
 pub(crate) mod schedule_edit;
 pub(crate) mod schedule_run;

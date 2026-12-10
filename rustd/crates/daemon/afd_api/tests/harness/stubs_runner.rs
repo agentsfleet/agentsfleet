@@ -302,6 +302,16 @@ impl RunPlane for NoWork {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
     }
 
+    /// Refused for the reason [`NoWork::standing`] is.
+    fn set_output(
+        &self,
+        _standing: &afd_fleet::run::Standing,
+        _request: &af_wire::output_verb::SetOutputRequest<'_>,
+        _guard: &afd_fleet::run::write_fence::WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::output::FleetOutput>> + Send {
+        std::future::ready(Err(afd_fleet::Error::run_not_found()))
+    }
+
     fn define_subagent_role(
         &self,
         standing: &afd_fleet::run::Standing,

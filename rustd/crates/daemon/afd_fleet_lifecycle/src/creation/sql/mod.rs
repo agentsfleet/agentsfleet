@@ -25,8 +25,14 @@ pub(super) const EXISTS: &str = include_str!("exists.sql");
 pub(super) const INSERT: &str = include_str!("insert.sql");
 
 /// `$1` fleet, `$2` workspace, `$3` status, `$4` name, `$5` model, `$6` HTTP
-/// egress, `$7` package domains.
+/// egress, `$7` package domains, `$8` output provider, `$9` output address,
+/// `$10` output mode.
 pub(super) const UPDATE: &str = include_str!("update.sql");
+
+/// Whether the workspace holds an active connection for the named provider.
+///
+/// `$1` workspace, `$2` provider.
+pub(super) const PROVIDER_CONNECTED: &str = include_str!("provider_connected.sql");
 
 /// Marks every active fleet run before an archive or a delete commits.
 ///

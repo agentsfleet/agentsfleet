@@ -82,6 +82,24 @@ pub struct PatchFleetRequest {
     #[cfg_attr(feature = "openapi", schema(nullable = false))]
     #[garde(skip)]
     pub package_domains: Option<bool>,
+    /// Proactive output provider slug (`slack`, `github`, `linear`, `jira`, `zoho`),
+    /// or explicit `null` to clear.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[garde(skip)]
+    pub output_provider: crate::mcp::NullablePatch,
+    /// Proactive output destination address (e.g. Slack channel ID),
+    /// or explicit `null` to clear.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<String>))]
+    #[garde(skip)]
+    pub output_address: crate::mcp::NullablePatch,
+    /// Proactive output delivery cadence (`always` or `quiet_ok`),
+    /// or explicit `null` to clear.
+    #[serde(default)]
+    #[cfg_attr(feature = "openapi", schema(value_type = Option<af_wire::output_verb::OutputMode>))]
+    #[garde(skip)]
+    pub output_mode: crate::mcp::NullablePatch,
 }
 
 impl PatchFleetRequest {
@@ -90,6 +108,14 @@ impl PatchFleetRequest {
     #[must_use]
     pub const fn opens_network(&self) -> bool {
         self.http_egress.is_some() || self.package_domains.is_some()
+    }
+
+    /// Whether the patch sets or clears any proactive output destination field.
+    #[must_use]
+    pub const fn changes_output(&self) -> bool {
+        self.output_provider.is_present()
+            || self.output_address.is_present()
+            || self.output_mode.is_present()
     }
 }
 

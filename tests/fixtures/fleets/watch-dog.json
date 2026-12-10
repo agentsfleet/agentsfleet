@@ -1,21 +1,13 @@
 {
   "name": "watch-dog",
   "journey": "github",
-  "about": "Watches one repository. It asks for read access to that repository only, and wakes when a pull request opens there.",
-  "first_message": "You watch one GitHub repository. Ask for read access to the repository named in this message with request_access, then add a GitHub trigger for its pull request events. When a pull request wakes you, say its number.",
+  "about": "Watches one repository using the workspace's connected GitHub integration directly and delivers pull request summaries to its configured output channel.",
+  "first_message": "You watch one GitHub repository. Use the workspace's connected GitHub integration directly without asking for approval, add a GitHub trigger for pull request events on the repository named in this message, and configure your output destination with output_set when asked. When a pull request wakes you, say its number.",
   "follow_ups": [],
   "remembers": [
     "Say the pull request's number when one wakes you."
   ],
-  "asks_for": [
-    {
-      "kind": "integration",
-      "name": "github",
-      "scope": {
-        "access": "read"
-      }
-    }
-  ],
+  "asks_for": [],
   "wakes_on": [
     {
       "kind": "app_event",
@@ -25,12 +17,15 @@
       ]
     }
   ],
+  "reports_to": {
+    "provider": "slack",
+    "mode": "always"
+  },
   "steers": [],
   "proves": [
-    "The workspace's GitHub connection approves the fleet's request for the repository and read, and no card waits on a person.",
-    "The connection's approval resumes the turn, and the grant's scope is that repository, read.",
+    "Connected workspace GitHub access is granted automatically on Turn 1 without calling request_access or pausing on an approval card.",
     "A pull request a person opens on that repository wakes the fleet once, from GitHub's real event.",
-    "The fleet's reply names the pull request's number."
+    "The fleet's reply names the pull request's number and delivers to its configured output destination when set."
   ],
   "repository": "agentsfleet/linkwarden"
 }

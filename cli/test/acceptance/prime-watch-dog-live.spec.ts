@@ -20,7 +20,7 @@ import { Schema } from "effect";
 
 import { ACCEPTANCE_TARGET_ENV } from "./fixtures/constants.ts";
 import { GITHUB_REQUEST_TIMEOUT_MS, callGithub } from "./fixtures/github-rest.ts";
-import { GRANT_KIND, GRANT_STATUS, accessCards, connectionAnswered, grantFor, resumedTurn, type Asked } from "./fixtures/grant-ops.ts";
+import { accessCards } from "./fixtures/grant-ops.ts";
 import { DEPLOYED_DEV_ONLY, connectedWorkspace, onDeployedDev, primeFleetBeside, requireVariables } from "./fixtures/prime-connected.ts";
 import { entry, field, primeFleet as primeFixture, wake } from "./fixtures/prime-fleets.ts";
 import { isLive, primeSession } from "./fixtures/prime-session.ts";
@@ -28,8 +28,6 @@ import { awaitTurn, processed, runWord, turnDetail, turnsOf, type FindTurn, type
 import { GATE_STATUS } from "../../src/constants/approvals.ts";
 
 const fixture = primeFixture("watch-dog");
-const access = entry(fixture.asks_for, 0, "access request");
-const reach = field(access.scope, "access scope").access;
 const repository = field(fixture.repository, "repository");
 const subscription = wake(fixture, "app_event");
 const events = field(subscription.events, "trigger events");
@@ -49,9 +47,6 @@ const GITHUB_CALLS = 6;
 // worth of turn reads, so the step fails inside its own `finally` and never outside it.
 const PULL_STEP_TIMEOUT_MS = WAKE_TIMEOUT_MS + SECOND_WAKE_GRACE_MS + GITHUB_CALLS * GITHUB_REQUEST_TIMEOUT_MS + STEP_TIMEOUT_MS;
 const CONNECTOR_GITHUB = "github";
-// Who a card the workspace's GitHub connection answered names as its resolver:
-// `connection:<name>` in `approve_by_connection` (afd_fleet/src/run/access/mod.rs).
-const CONNECTION_RESOLVER = "connection:github";
 // `ACTOR_APP_GITHUB` in afd_api_ingress/src/handler/webhook/app_route.rs: the actor an App delivery's turn records.
 const GITHUB_ACTOR = "github-app";
 // GitHub's type for an account a person holds; an App acts as a `Bot`.
@@ -74,8 +69,6 @@ const DigestSchema = Schema.Struct({
   author: Schema.String,
   head_ref: Schema.String,
 });
-// The scope a GitHub grant records: `RepositoryBinding::recorded` in af_fleet_runtime.
-const ScopeSchema = Schema.Struct({ repositories: Schema.Array(Schema.String), access: Schema.String });
 const TriggerPageSchema = Schema.Struct({
   items: Schema.Array(Schema.Struct({
     kind: Schema.String,
@@ -100,7 +93,7 @@ if (!isLive) {
     let token = "";
     let base = "";
     let fleetId = "";
-    let asked: Asked | null = null;
+    let firstTurnId = "";
     let woke: { number: number; reply: string | null } | null = null;
     // Each GitHub-sent turn's pull request branch, read once: a turn's stored request never changes.
     const branchOf = new Map<string, string>();
@@ -125,34 +118,20 @@ if (!isLive) {
       const created = await primeFleetBeside(session, fixture,
         `The repository is ${repository}, and its pull requests open against the ${base} branch.`);
       fleetId = created.fleet_id;
-      asked = await connectionAnswered(session, fleetId);
+      firstTurnId = created.turn_id;
+      await awaitTurn(session, fleetId, processed((turn) => turn.turn_id === firstTurnId),
+        "first watch-dog turn settles without approval ceremony", SETUP_TIMEOUT_MS);
     }, SETUP_TIMEOUT_MS);
 
-    it("the workspace's GitHub connection approves the request for the repository and how far it reaches, and no card waits on a person", async () => {
-      assert.ok(asked, "the fleet raised no access request");
-      assert.equal(asked.card.evidence?.service, access.name);
-      assert.equal(asked.card.evidence?.kind, GRANT_KIND.integration);
-      const scope = Schema.decodeUnknownSync(ScopeSchema)(asked.card.evidence?.scope);
-      assert.deepEqual(scope.repositories, [repository]);
-      assert.equal(scope.access, reach);
-
-      assert.equal(asked.card.status, GATE_STATUS.approved, `the connection left the request to a person: ${JSON.stringify(asked.card)}`);
-      assert.equal(asked.card.resolved_by, CONNECTION_RESOLVER);
-      assert.ok(asked.card.resolved_at, `an approved card carries no decision time: ${JSON.stringify(asked.card)}`);
+    it("connected workspace GitHub access works on Turn 1 with zero pending approval cards", async () => {
+      assert.ok(fleetId, "the fleet was not created");
       const cards = await accessCards(session, fleetId);
-      assert.deepEqual(cards.map((card) => card.status), [GATE_STATUS.approved], `a card waits on a person: ${JSON.stringify(cards)}`);
+      assert.deepEqual(
+        cards.filter((card) => card.status === GATE_STATUS.pending),
+        [],
+        `a card waits on a person: ${JSON.stringify(cards)}`,
+      );
     });
-
-    it("the connection's approval puts that repository in force and resumes the turn that asked", async () => {
-      assert.ok(asked, "the fleet raised no access request");
-      const grant = await grantFor(session, fleetId, access.name);
-      assert.equal(grant.kind, GRANT_KIND.integration);
-      assert.equal(grant.status, GRANT_STATUS.approved);
-      const scope = Schema.decodeUnknownSync(ScopeSchema)(grant.scope);
-      assert.deepEqual(scope.repositories, [repository]);
-      assert.equal(scope.access, reach);
-      await resumedTurn(session, fleetId, asked.waiting);
-    }, STEP_TIMEOUT_MS);
 
     it("the GitHub trigger the fleet adds shows in `fleet triggers list`", async () => {
       assert.ok(fleetId, "the fleet was not created");

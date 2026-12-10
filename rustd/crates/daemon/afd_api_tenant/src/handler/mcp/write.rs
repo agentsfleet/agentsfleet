@@ -3,9 +3,9 @@
 use std::sync::Arc;
 
 use af_core::error_code;
-use afd_api_wire::mcp::{
-    CreateMcpServerRequest, McpServerView, NullablePatch, PatchMcpServerRequest,
-};
+#[cfg(feature = "openapi")]
+use afd_api_wire::mcp::McpServerView;
+use afd_api_wire::mcp::{CreateMcpServerRequest, NullablePatch, PatchMcpServerRequest};
 use afd_connector::mcp::{
     AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer, validate_auth_parts,
     validate_display_name,

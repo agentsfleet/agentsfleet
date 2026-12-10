@@ -24,7 +24,7 @@ use std::sync::Arc;
 use af_wire::protocol::MESSAGE_BYTES_MAX;
 use afd_http::handler::setup_input::TEXT_BODY_BYTES_MAX;
 use axum::extract::DefaultBodyLimit;
-use axum::routing::{MethodRouter, delete, get, patch, post};
+use axum::routing::{MethodRouter, delete, get, patch, post, put};
 use handler::runner::durable_task_checkpoints as checkpoints;
 use route::RunnerRoute;
 use services::RunnerPlane;
@@ -92,6 +92,7 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::Searches => post(handler::runner::web::search::<D>),
         RunnerRoute::Extracts => post(handler::runner::web::extract::<D>),
         RunnerRoute::Access => post(handler::runner::access::request::<D>),
+        RunnerRoute::Output => put(handler::runner::output::handle::<D>),
         RunnerRoute::Messages => post(handler::runner::message::handle::<D>),
         // A fleet's message to another carries text up to the one ceiling,
         // past axum's 2 MiB default once escaped.

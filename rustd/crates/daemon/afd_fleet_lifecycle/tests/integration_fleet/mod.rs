@@ -12,6 +12,7 @@ mod create;
 mod create_image;
 mod delete;
 mod fixture;
+mod output;
 mod patch;
 mod seed;
 

@@ -24,6 +24,14 @@ pub struct FleetResponse<'a, S = Value> {
     /// Whether its HTTP tools may also reach the package registries. A new
     /// fleet may not.
     pub package_domains: bool,
+    /// Connected provider where proactive runs deliver answers when a turn has no
+    /// originating chat thread, or `null` when unset.
+    pub output_provider: Option<String>,
+    /// Destination address for [`Self::output_provider`] (e.g. a Slack channel ID),
+    /// or `null` when unset.
+    pub output_address: Option<String>,
+    /// Delivery cadence for proactive reports (`always` or `quiet_ok`), or `null` when unset.
+    pub output_mode: Option<af_wire::output_verb::OutputMode>,
     /// Stored schedule observations.
     #[cfg_attr(feature = "openapi", schema(value_type = Vec<Object>))]
     pub schedules: Vec<S>,

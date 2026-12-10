@@ -20,7 +20,7 @@ import { logsEffectFromFlags } from "../../commands/fleet/logs.ts";
 import { turnsEffectFromFlags } from "../../commands/fleet/turns.ts";
 import { steerEffectFromArgs } from "../../commands/fleet/steer.ts";
 import { triggerDeleteEffect, triggersListEffect } from "../../commands/fleet/triggers.ts";
-import { fleetModelUseEffect, fleetNetworkUseEffect, NETWORK_MODES } from "../../commands/fleet/settings.ts";
+import { fleetModelUseEffect, fleetNetworkUseEffect, fleetOutputClearEffect, fleetOutputSetEffect, NETWORK_MODES, OUTPUT_MODES, OUTPUT_PROVIDERS } from "../../commands/fleet/settings.ts";
 import { approvalsCommand, grantsCommand } from "./access.command.ts";
 import { scheduleCommand } from "./schedule.command.ts";
 import { memoryCommand } from "./memory.command.ts";
@@ -179,6 +179,31 @@ const networkCommand = () => Command.make("network").pipe(
   ]),
 );
 
+const outputCommand = () => Command.make("output").pipe(
+  Command.withDescription("Configure where a fleet reports proactive turns"),
+  Command.withSubcommands([
+    Command.make("set", {
+      fleetId: fleetIdOrNameArgument,
+      provider: Argument.Literals("provider", OUTPUT_PROVIDERS).pipe(
+        Argument.withDescription("Connected provider: slack, github, linear, jira, or zoho")),
+      address: Argument.String("address").pipe(
+        Argument.withDescription("Provider-specific destination address, such as a Slack channel ID")),
+      mode: Flag.Literals("mode", OUTPUT_MODES).pipe(
+        Flag.withDescription("Delivery cadence: always (default) or quiet_ok"),
+        Flag.withMetavar(`<${OUTPUT_MODES.join("|")}>`),
+        Flag.optional),
+    }).pipe(
+      Command.withDescription("Set a fleet's proactive output destination"),
+      guardedHandler(({ fleetId, provider, address, mode }) =>
+        fleetOutputSetEffect(fleetId, { provider, address, mode: opt(mode) })),
+    ),
+    Command.make("clear", { fleetId: fleetIdOrNameArgument }).pipe(
+      Command.withDescription("Clear a fleet's proactive output destination"),
+      guardedHandler(({ fleetId }) => fleetOutputClearEffect(fleetId)),
+    ),
+  ]),
+);
+
 export const fleetCommand = () => Command.make("fleet").pipe(
   Command.withDescription(
     // The library indents only a description's first line, so the second
@@ -198,6 +223,7 @@ export const fleetCommand = () => Command.make("fleet").pipe(
     logsCommand,
     turnsCommand,
     triggersCommand(),
+    outputCommand(),
     modelCommand(),
     networkCommand(),
     approvalsCommand(),

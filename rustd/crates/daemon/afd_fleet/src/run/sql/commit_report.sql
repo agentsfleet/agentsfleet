@@ -5,9 +5,10 @@
 -- the report's explicit transaction until `apply_report_notice.sql` archives them with the
 -- final task notice/answer right before commit.
 --
--- $1..$49 as documented in `report_statement.rs`, `$50` lane status `'idle'`, `$51` lane type `'chat'`.
+-- $1..$49 as documented in `report_statement.rs`, `$50` lane status `'idle'`, `$51` lane type `'chat'`,
+-- `$52` quiet output mode (`'quiet_ok'`), `$53` quiet_suppressed (`boolean`), `$54` proactive producers (`text[]`).
 WITH scope AS MATERIALIZED (
-  SELECT f.id
+  SELECT f.id, f.output_provider, f.output_address, f.output_mode
   FROM fleet.fleets f
   JOIN identity.lock_workspace($41) w ON w.id = f.workspace_id
   WHERE f.id = $40
@@ -188,13 +189,13 @@ WITH scope AS MATERIALIZED (
          r.durable_task_id, r.durable_task_generation, r.durable_task_activity,
          r.durable_task_activity_sequence, (r.opened_at IS NOT NULL), r.created_at
   FROM removed_inbox r
-  RETURNING reply_provider, reply_address,
+  RETURNING reply_provider, reply_address, producer,
             (SELECT ri.status = $33 FROM removed_inbox ri WHERE ri.id = exec.messages.id) AS closed,
             fleet_id, id AS turn_id, workspace_id, actor, kind AS event_type,
             status, token_count, wall_ms, failure_reason, failure_detail,
             resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
 ), task_preview AS (
-  SELECT a.reply_provider, a.reply_address, (a.status = $33) AS closed,
+  SELECT a.reply_provider, a.reply_address, a.producer, (a.status = $33) AS closed,
          a.fleet_id, a.id AS turn_id, a.workspace_id, a.actor, a.kind AS event_type,
          CASE WHEN a.status = $33 THEN $26 ELSE a.status END AS status,
          CASE WHEN a.status = $33 THEN $28::bigint ELSE NULL END AS token_count,
@@ -254,11 +255,24 @@ WITH scope AS MATERIALIZED (
   INSERT INTO thread.deliveries
     (id, fleet_id, workspace_id, provider, destination, turn_id, answer,
      receipt, claim_expires_at, delivered_at, attempt_count, created_at, updated_at)
-  SELECT $37, m.fleet_id, m.workspace_id, d.reply_provider, d.reply_address, m.turn_id,
+  SELECT $37, m.fleet_id, m.workspace_id,
+         COALESCE(d.reply_provider, sc.output_provider),
+         CASE WHEN d.reply_provider IS NOT NULL THEN d.reply_address ELSE sc.output_address END,
+         m.turn_id,
          COALESCE(NULLIF($27::text, ''), $45::text), $38, clock_timestamp(), NULL, 0, now(), now()
   FROM moved m
+  CROSS JOIN scope sc
   CROSS JOIN settled d
-  WHERE d.reply_provider = ANY($39::text[])
+  WHERE (
+          (d.reply_provider IS NOT NULL AND d.reply_provider = ANY($39::text[]))
+          OR (
+            d.reply_provider IS NULL
+            AND d.producer = ANY($54::text[])
+            AND sc.output_provider = ANY($39::text[])
+            AND sc.output_address IS NOT NULL
+            AND NOT (sc.output_mode = $52::text AND $53::boolean)
+          )
+        )
     AND COALESCE(NULLIF($27::text, ''), $45::text) IS NOT NULL
   ON CONFLICT ON CONSTRAINT uq_deliveries_fleet_id_turn_id DO NOTHING
   RETURNING id
@@ -273,7 +287,13 @@ SELECT
     (p.fencing_token >= p.live_fence
      AND (p.live_attempt_id IS NULL OR p.live_attempt_id = p.id)) AS fence_holds,
     p.durable_task_id IS NOT NULL AS has_durable_task,
-    (SELECT reply_provider FROM settled) AS reply_provider,
+    COALESCE(
+      (SELECT reply_provider FROM settled),
+      (SELECT sc.output_provider FROM scope sc, settled d
+        WHERE d.producer = ANY($54::text[])
+          AND sc.output_address IS NOT NULL
+          AND NOT (sc.output_mode = $52::text AND $53::boolean))
+    ) AS reply_provider,
     (SELECT id FROM owed) AS owed_id,
     (SELECT tool_calls::text FROM saved_trace) AS resolved_tool_calls,
     CASE WHEN tk.input_tokens <= $44::bigint THEN tk.input_tokens::bigint END

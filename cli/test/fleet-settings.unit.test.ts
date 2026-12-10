@@ -4,7 +4,7 @@
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit } from "effect";
 import { runCli } from "../src/cli.ts";
-import { fleetModelUseEffect } from "../src/commands/fleet/settings.ts";
+import { fleetModelUseEffect, fleetOutputSetEffect } from "../src/commands/fleet/settings.ts";
 import { ValidationError } from "../src/errors/index.ts";
 import { bufferStream, cliEnv } from "./helpers-cli-state.ts";
 import { FLEET } from "./helpers-fleet.ts";
@@ -126,5 +126,62 @@ describe("fleet network use", () => {
     expect(result.code).toBe(3);
     expect(result.out).toBe("");
     expect(JSON.parse(result.err).error).toMatchObject({ code: "UZ-AUTH-001", request_id: "req_net" });
+  });
+});
+
+describe("fleet output", () => {
+  test("set patches output_provider, output_address and optional mode", async () => {
+    const result = await run(
+      ["fleet", "output", "set", FLEET.id, "slack", "C01234567", "--mode", "quiet_ok"],
+      patched({ output_provider: "slack", output_address: "C01234567", output_mode: "quiet_ok" }),
+    );
+    expect(result.code).toBe(0);
+    expect(sent(result.calls)).toEqual([`GET ${FLEET_PATH}`, `PATCH ${FLEET_PATH}`]);
+    expect(patchOf(result.calls)?.headers["if-match"]).toBe(FLEET.etag);
+    expect(JSON.parse(patchOf(result.calls)?.body ?? "{}")).toEqual({
+      output_provider: "slack",
+      output_address: "C01234567",
+      output_mode: "quiet_ok",
+    });
+    expect(result.out).toContain("Fleet argo now reports proactive turns to slack:C01234567 (quiet_ok).");
+  });
+
+  test("set omits output_mode when --mode is not supplied", async () => {
+    const result = await run(
+      ["fleet", "output", "set", FLEET.id, "slack", "C01234567"],
+      patched({ output_provider: "slack", output_address: "C01234567" }),
+    );
+    expect(result.code).toBe(0);
+    expect(JSON.parse(patchOf(result.calls)?.body ?? "{}")).toEqual({
+      output_provider: "slack",
+      output_address: "C01234567",
+    });
+    expect(result.out).toContain("Fleet argo now reports proactive turns to slack:C01234567 (always).");
+  });
+
+  test("clear sends explicit nulls for output fields", async () => {
+    const result = await run(
+      ["fleet", "output", "clear", FLEET.id],
+      patched({ output_provider: null, output_address: null, output_mode: null }),
+    );
+    expect(result.code).toBe(0);
+    expect(JSON.parse(patchOf(result.calls)?.body ?? "{}")).toEqual({
+      output_provider: null,
+      output_address: null,
+      output_mode: null,
+    });
+    expect(result.out).toContain("Fleet argo now reports proactive turns in chat only.");
+  });
+
+  test("blank address fails validation without making a network request", async () => {
+    const rec = makeRecorder();
+    const exit = await Effect.runPromiseExit(
+      fleetOutputSetEffect(FLEET.id, { provider: "slack", address: "   ", mode: undefined }).pipe(Effect.provide(makeLayer(rec))),
+    );
+    if (Exit.isSuccess(exit)) throw new Error("expected a usage refusal");
+    const error = Cause.squash(exit.cause);
+    expect(error).toBeInstanceOf(ValidationError);
+    expect(error).toMatchObject({ detail: "an output address is required" });
+    expect(rec.requests).toEqual([]);
   });
 });

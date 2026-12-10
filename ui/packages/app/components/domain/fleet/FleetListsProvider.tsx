@@ -11,7 +11,8 @@ import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
 export type ListResource<T> = {kind: "loading"} | {kind: "ready"; items: readonly T[]} | {kind: "failed"; message: string};
-export type FleetListSeed = Partial<Pick<NativeFleetDetail, "schedules" | "triggers" | "grants">>;
+export type FleetOutput = {provider: string; address: string; mode: "always" | "quiet_ok"};
+export type FleetListSeed = Partial<Pick<NativeFleetDetail, "schedules" | "triggers" | "grants" | "output_provider" | "output_address" | "output_mode">>;
 export type Removal = {kind: "schedule"; schedule: Schedule} | {kind: "trigger"; trigger: FleetTrigger}
   | {kind: "grant"; grant: FleetGrant} | {kind: "memory"; memory: PinnedMemory};
 export type FleetLists = {
@@ -19,6 +20,7 @@ export type FleetLists = {
   triggers: ListResource<FleetTrigger>;
   grants: ListResource<FleetGrant>;
   pinned: ListResource<PinnedMemory>;
+  output: FleetOutput | null;
   /** Reads all four lists again, cancelling a read still out. */
   reload: () => void;
   /** Resolves with the refusal's sentence, or null once the row is gone. */
@@ -78,8 +80,19 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
       return requestErrorMessage(cause);
     }
   }, [workspace, fleet, setSchedules, setTriggers, setGrants, setPinned]);
-  const value = useMemo(() => ({schedules, triggers, grants, pinned, reload, remove}),
-    [schedules, triggers, grants, pinned, reload, remove]);
+  const outputProvider = initial?.output_provider;
+  const outputAddress = initial?.output_address;
+  const outputMode = initial?.output_mode;
+  const output = useMemo<FleetOutput | null>(() => {
+    if (!outputProvider || !outputAddress) return null;
+    return {
+      provider: outputProvider,
+      address: outputAddress,
+      mode: outputMode ?? "always",
+    };
+  }, [outputProvider, outputAddress, outputMode]);
+  const value = useMemo(() => ({schedules, triggers, grants, pinned, output, reload, remove}),
+    [schedules, triggers, grants, pinned, output, reload, remove]);
   return <Context value={value}>{children}</Context>;
 }
 

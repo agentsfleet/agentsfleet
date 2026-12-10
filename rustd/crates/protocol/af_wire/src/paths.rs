@@ -78,6 +78,8 @@ pub const RUN_TRIGGERS_SUFFIX: &str = "triggers";
 /// Trailing segment of the per-run access sub-resource: a request for one
 /// secret or integration a person approves. See [`RUN_ITEMS_SUFFIX`].
 pub const RUN_ACCESS_SUFFIX: &str = "access";
+/// A held run's proactive fleet output destination.
+pub const RUN_OUTPUT_SUFFIX: &str = "output";
 /// A held run's searches through the platform web vendors.
 pub const RUN_SEARCHES_SUFFIX: &str = "searches";
 /// A held run's vendor page reads.
@@ -151,6 +153,8 @@ pub const RUN_TRIGGER: &str = concatcp!(RUN_TRIGGERS, "/{trigger_id}");
 
 /// `POST` — the held fleet asks for one secret or integration.
 pub const RUN_ACCESS: &str = concatcp!(RUN, RUN_ACCESS_SUFFIX);
+/// `PUT` — the held fleet sets or clears its proactive output destination.
+pub const RUN_OUTPUT: &str = concatcp!(RUN, RUN_OUTPUT_SUFFIX);
 /// Search the web for a held run.
 pub const RUN_SEARCHES: &str = concatcp!(RUN, RUN_SEARCHES_SUFFIX);
 /// Read a web page for a held run.

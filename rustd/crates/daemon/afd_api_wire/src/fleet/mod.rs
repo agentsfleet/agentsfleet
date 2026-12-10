@@ -8,6 +8,7 @@ mod memory;
 mod output;
 mod trigger;
 
+pub use af_wire::output_verb::OutputMode;
 pub use collection::{FleetSummary, FleetsResponse};
 pub use durable_task::{
     DurableTaskControlState, DurableTaskResponse, DurableTaskSummary, DurableTasksResponse,

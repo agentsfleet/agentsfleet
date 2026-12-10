@@ -18,7 +18,7 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 
 | Fact | Value | Source |
 |---|---|---|
-| Who starts a task | The fleet's own model, with `task_start`, from a person's message or a task stop report | `afd_fleet::durable_task::bindings` |
+| Who starts a task | The fleet's own model, with `task_start`, from a person's message, a task stop report, or an automated event (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`) | `afd_fleet::durable_task::bindings` |
 | Who judges it done | A decision model, from the task's statements | `af_providers::decision` |
 | Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
@@ -76,7 +76,8 @@ Each chat run receives the fleet's unfinished task records (title, state, genera
 The daemon refuses a binding, writing nothing, unless every check holds:
 
 - The source turn is the run's head turn or one folded into it.
-- The source turn is a person's message or a task stop report (`durable_task_report`). A webhook, schedule or API key turn is refused `UZ-DT-007`.
+- The source turn is a person's message, a task stop report (`durable_task_report`), or an automated event (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`). Only an unauthorized caller or replay is refused (`UZ-DT-007`).
+- A new item targeting an existing pull request (`ExistingPr`) deduplicates against any active task already holding that exact target so duplicate webhook deliveries do not fork concurrent tasks.
 - A new item's target is valid and holds at least one statement, each with a stable key and nonblank text.
 - A `task_input` text fits the run frame; oversized text is refused whole.
 - A steer or control names an unfinished task of this fleet; anything else is `UZ-DT-001`.

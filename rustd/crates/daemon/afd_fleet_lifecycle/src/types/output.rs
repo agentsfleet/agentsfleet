@@ -27,6 +27,13 @@ pub struct SavedFleet {
     pub http_egress: af_wire::policy::HttpEgress,
     /// Whether its HTTP tools may also reach the package registries.
     pub package_domains: bool,
+    /// Connected provider where proactive runs deliver answers when a turn has no
+    /// originating chat thread, if configured.
+    pub output_provider: Option<String>,
+    /// Destination address for [`Self::output_provider`], if configured.
+    pub output_address: Option<String>,
+    /// Delivery cadence for proactive reports (`always` or `quiet_ok`), if configured.
+    pub output_mode: Option<af_wire::output_verb::OutputMode>,
     /// Its `fleet.triggers` rows, oldest first.
     pub triggers: Vec<TriggerRow>,
     /// Every grant it asked for, newest first.

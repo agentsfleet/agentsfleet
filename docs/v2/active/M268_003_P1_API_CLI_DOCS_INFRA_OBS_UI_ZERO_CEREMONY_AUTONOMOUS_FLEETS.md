@@ -81,25 +81,33 @@ Later (2 AM webhook / cron / GitHub event):
 | `rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql` | EDIT | Add `default_http_egress` column for new fleets |
 | `rustd/crates/daemon/afd_tenant/src/` | EDIT | Persist optional `default_http_egress` on workspace creation |
 | `rustd/crates/daemon/afd_fleet_lifecycle/src/` | EDIT | Inherit workspace `default_http_egress` on create and support `output_provider`/`output_address`/`output_mode` in read/patch |
+| `rustd/crates/daemon/afd_fleet_lifecycle/tests/` | EDIT | Live Postgres proofs for workspace default egress inheritance and fleet output validation |
 | `rustd/crates/daemon/afd_api_wire/src/` | EDIT | Add workspace `default_http_egress` and fleet output destination wire fields |
 | `rustd/crates/daemon/afd_http/src/` | EDIT | Add `RunnerRoute::Output` for `output_set` verb |
 | `rustd/crates/daemon/afd_api_tenant/src/` | EDIT | Wire workspace `default_http_egress` and fleet output destination fields |
 | `rustd/crates/daemon/afd_api_runner/src/` | EDIT | Mount `PUT /v1/runners/me/runs/{run_id}/output` fenced handler |
 | `rustd/crates/daemon/afd_api/tests/` | EDIT | Update route inventory/meta total and OpenAPI checks |
 | `rustd/crates/daemon/afd_gate/src/policy/` | EDIT | Auto-include connected non-revoked workspace integrations + static vault secrets; offer `output_set` |
+| `rustd/crates/daemon/afd_turns/src/` | EDIT | Declare `Producer::PROACTIVE_OUTPUT` closed constant for fallback delivery |
 | `rustd/crates/protocol/af_wire/src/` | EDIT | Add `workspace_capabilities` names-only struct to `RunPayload` and `output_verb` request/response |
-| `rustd/crates/runner/afr_agent/src/` | EDIT | Render `## Workspace integrations` block (names only, zero secrets) and update golden offered tools |
+| `rustd/crates/protocol/af_wire/tests/` | EDIT | Snapshot `RUN_OUTPUT` route template |
+| `rustd/crates/runner/afr_agent/src/` | EDIT | Render `## Workspace integrations` block (names only, zero secrets) |
+| `rustd/crates/runner/afr_agent/tests/golden/offered_tools.json` | EDIT | Add `output_set` golden tool specification |
 | `rustd/crates/runner/afr_supervisor/src/` | EDIT | Wire `output_set` control-plane verb client |
 | `rustd/crates/daemon/afd_fleet/src/` | EDIT | Auto-grant non-revoked workspace credentials, build `workspace_capabilities`, lift `UZ-DT-007` + PR target dedup, report output destination fallback |
+| `rustd/crates/daemon/afd_fleet/tests/` | EDIT | Live Postgres proofs for output fallback, `quiet_ok`, event-triggered durable tasks, and PR target dedup |
 | `rustd/crates/runner/afr_tools/src/` | EDIT | Implement `output_set` fenced runner verb tool |
 | `public/openapi.json` | EDIT | Regenerate with workspace `default_http_egress` and fleet output destination fields |
 | `cli/` | EDIT | Add `agentsfleet fleet output set\|clear`, golden help, command matrix, and unit tests |
 | `ui/packages/app/public/fleet-starters.json` | EDIT | Replace interview starters with inspect-and-propose starters |
 | `ui/packages/app/lib/api/fleet-detail.ts` | EDIT | Parse optional fleet output destination fields |
 | `ui/packages/app/components/domain/fleet/` | EDIT | Render **Reports to** beside **Wakes on** |
+| `ui/packages/app/tests/helpers/fleet-lists-fixture.tsx` | EDIT | Support optional output destination fields in fleet lists test fixture |
 | `tests/fixtures/fleets/watch-dog.json` | EDIT | Remove `request_access` ceremony; add output destination |
 | `tests/fixtures/fleets/night-owl.json` | EDIT | Add output destination and webhook-triggered durable task proof |
-| `docs/architecture/{user_flow.md,durable_tasks.md,run_flow.md}` | EDIT | Update access, output routing, and event-triggered task rules |
+| `docs/architecture/user_flow.md` | EDIT | Update auto-grant access and output routing flow |
+| `docs/architecture/durable_tasks.md` | EDIT | Update event-triggered durable task rules and PR target dedup |
+| `docs/architecture/run_flow.md` | EDIT | Update `watch-dog` zero-ceremony access and proactive output delivery flow |
 
 ## Applicable Rules
 

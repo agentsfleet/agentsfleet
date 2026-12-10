@@ -10,7 +10,7 @@ use afd_api_wire::fleet::PatchFleetRequest;
 use serde_json::json;
 use sqlx::{Connection as _, PgConnection};
 
-use super::{ARCHIVED, CONTEXT, Creations, etag, model, read, sql};
+use super::{ARCHIVED, CONTEXT, Creations, etag, model, output, read, sql};
 use crate::{
     Access, Result,
     error::{
@@ -32,6 +32,9 @@ struct Changed<'a> {
     tenant_model_id: Option<Uuid7>,
     http_egress: HttpEgress,
     package_domains: bool,
+    output_provider: Option<&'a str>,
+    output_address: Option<&'a str>,
+    output_mode: Option<&'a str>,
 }
 
 impl Creations {
@@ -57,9 +60,10 @@ impl Creations {
             && patch.name.is_none()
             && patch.model_ref.is_none()
             && !patch.opens_network()
+            && !patch.changes_output()
         {
             return Err(invalid(
-                "A name, status, model or network setting is required",
+                "A name, status, model, network or output setting is required",
             ));
         }
         if let Some(name) = &patch.name {
@@ -85,6 +89,7 @@ impl Creations {
             ),
             _ => (row.tenant_model_id.clone(), false),
         };
+        let resolved_output = output::resolve(&mut tx, access.workspace, &row, patch).await?;
         let changed = Changed {
             status: patch
                 .status
@@ -93,6 +98,11 @@ impl Creations {
             tenant_model_id,
             http_egress: patch.http_egress.map_or(row.egress()?, stored_egress),
             package_domains: patch.package_domains.unwrap_or(row.package_domains),
+            output_provider: resolved_output.provider.as_deref(),
+            output_address: resolved_output.address.as_deref(),
+            output_mode: resolved_output
+                .mode
+                .map(af_wire::output_verb::OutputMode::as_str),
         };
         update(&mut tx, access.workspace, fleet, &changed).await?;
         if model_changed {
@@ -112,6 +122,17 @@ impl Creations {
             Vec::new()
         };
         tx.commit().await.map_err(query(CONTEXT))?;
+        if resolved_output.changed {
+            tracing::info!(
+                event = output::EVENT_OUTPUT_CHANGED,
+                workspace_id = access.workspace.as_str(),
+                fleet_id = fleet.as_str(),
+                provider = resolved_output.provider.as_deref().unwrap_or("none"),
+                mode = resolved_output
+                    .mode
+                    .map_or("none", af_wire::output_verb::OutputMode::as_str),
+            );
+        }
         if model_changed {
             afd_turns::view::activity::announce(&self.turns.streams(), fleet).await;
         }
@@ -144,6 +165,9 @@ async fn update(
         .bind(changed.tenant_model_id.as_ref())
         .bind(changed.http_egress.as_str())
         .bind(changed.package_domains)
+        .bind(changed.output_provider)
+        .bind(changed.output_address)
+        .bind(changed.output_mode)
         .execute(connection)
         .await
         .map_err(|source| {

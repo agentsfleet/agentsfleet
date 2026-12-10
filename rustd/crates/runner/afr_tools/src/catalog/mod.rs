@@ -23,8 +23,8 @@ use crate::runtime::{CatalogTool, Runtime};
 use crate::selection::Offered;
 use crate::selection::Selection;
 use crate::verbs::{
-    FleetActivity, FleetSteer, RequestAccess, TaskControl, TaskInput, TaskStart, TriggerAdd,
-    TriggerList, TriggerRemove,
+    FleetActivity, FleetSteer, OutputSet, RequestAccess, TaskControl, TaskInput, TaskStart,
+    TriggerAdd, TriggerList, TriggerRemove,
 };
 
 /// One published tool: its name and the runtime it executes in.
@@ -90,6 +90,8 @@ pub const TRIGGER_ADD: Entry = Entry::new("trigger_add", Runtime::Supervisor);
 pub const TRIGGER_LIST: Entry = Entry::new("trigger_list", Runtime::Supervisor);
 /// Removes one trigger of the fleet.
 pub const TRIGGER_REMOVE: Entry = Entry::new("trigger_remove", Runtime::Supervisor);
+/// Sets or clears the fleet's proactive output destination (`Reports to`).
+pub const OUTPUT_SET: Entry = Entry::new("output_set", Runtime::Supervisor);
 /// Asks a person to approve one secret or integration; the run ends waiting
 /// on the card unless an approved grant already covers it.
 pub const REQUEST_ACCESS: Entry = Entry::new("request_access", Runtime::Supervisor);
@@ -134,7 +136,7 @@ pub fn is_browser_tool(name: &str) -> bool {
 }
 
 /// Every published tool.
-pub const PUBLISHED: [&Entry; 32] = [
+pub const PUBLISHED: [&Entry; 33] = [
     &HTTP_REQUEST,
     &WEB_FETCH,
     &NOTIFY,
@@ -152,6 +154,7 @@ pub const PUBLISHED: [&Entry; 32] = [
     &TRIGGER_ADD,
     &TRIGGER_LIST,
     &TRIGGER_REMOVE,
+    &OUTPUT_SET,
     &REQUEST_ACCESS,
     &TASK_START,
     &TASK_INPUT,
@@ -265,6 +268,7 @@ impl Catalog {
             Typed::boxed(TriggerAdd),
             Typed::boxed(TriggerList),
             Typed::boxed(TriggerRemove),
+            Typed::boxed(OutputSet),
             Typed::boxed(RequestAccess),
             Typed::boxed(TaskStart),
             Typed::boxed(TaskInput),

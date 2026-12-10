@@ -22,6 +22,7 @@ use afd_turns::{Producer, Reply};
 use crate::report_commit::{RESPONSE_ACCEPTED, RESPONSE_POSTGRES_REFUSES};
 use crate::seed::PROVIDER;
 
+mod output_fallback;
 pub(crate) mod stage;
 
 use self::stage::{Delivery, deliveries, owed_by, stage};

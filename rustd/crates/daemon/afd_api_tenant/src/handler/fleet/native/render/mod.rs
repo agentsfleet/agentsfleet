@@ -94,6 +94,9 @@ fn payload<'s, D: TenantPlane>(
         model_ref: saved.model_ref.clone(),
         http_egress: saved.http_egress,
         package_domains: saved.package_domains,
+        output_provider: saved.output_provider.clone(),
+        output_address: saved.output_address.clone(),
+        output_mode: saved.output_mode,
         schedules: crate::handler::schedule::views(schedules, services.now()),
         triggers: saved
             .triggers

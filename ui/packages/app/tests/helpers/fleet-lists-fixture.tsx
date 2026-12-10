@@ -27,8 +27,24 @@ export let calls: {method: string; path: string; body?: unknown; headers?: Heade
 export let detail: NativeFleetDetail;
 
 export function serve(method: string, path: string, route: Route) {routes.set(`${method} ${path}`, route);}
-export function lists({schedules = [SCHEDULE], triggers = [WEBHOOK], grants = [GITHUB, PENDING], pinned = [PIN]}: {schedules?: unknown[]; triggers?: unknown[]; grants?: unknown[]; pinned?: unknown[]} = {}) {
-  detail = FleetDetailSchema.parse({...FLEET_DETAIL, schedules, triggers, grants});
+export function lists({
+  schedules = [SCHEDULE],
+  triggers = [WEBHOOK],
+  grants = [GITHUB, PENDING],
+  pinned = [PIN],
+  output_provider = null,
+  output_address = null,
+  output_mode = null,
+}: {
+  schedules?: unknown[];
+  triggers?: unknown[];
+  grants?: unknown[];
+  pinned?: unknown[];
+  output_provider?: string | null;
+  output_address?: string | null;
+  output_mode?: "always" | "quiet_ok" | null;
+} = {}) {
+  detail = FleetDetailSchema.parse({...FLEET_DETAIL, schedules, triggers, grants, output_provider, output_address, output_mode});
   serve("GET", `${BASE}/schedules`, () => response({schedules}));
   serve("GET", `${BASE}/triggers`, () => response({items: triggers}));
   serve("GET", `${BASE}/integration-grants`, () => response({items: grants}));

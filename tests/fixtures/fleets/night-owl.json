@@ -1,8 +1,8 @@
 {
   "name": "night-owl",
   "journey": "wake-ups",
-  "about": "Wakes up on its own. It schedules itself and listens for a signed webhook.",
-  "first_message": "You report when you are woken. Schedule yourself with the cron tools when asked, and add a webhook trigger when asked.",
+  "about": "Wakes up on its own via schedule or signed webhook, launches a durable task directly from automated events, and delivers reports to its configured output destination.",
+  "first_message": "You report when you are woken. Schedule yourself with the cron tools when asked, add a webhook trigger when asked, configure your output destination with output_set when asked, and start a durable task directly when an event needs multi-step work.",
   "follow_ups": [
     "Wake yourself every minute and say what woke you.",
     "Add a webhook named owl-post, signed with the secret owl-post-key."
@@ -22,11 +22,15 @@
       "secret_name": "owl-post-key"
     }
   ],
+  "reports_to": {
+    "provider": "slack",
+    "mode": "quiet_ok"
+  },
   "steers": [],
   "proves": [
-    "A schedule the fleet added wakes it into its chat.",
+    "A schedule the fleet added wakes it and delivers its answer to the configured output destination unless quiet_ok suppresses a NO_ACTION run.",
     "The person keeps chatting after a scheduled wake.",
-    "A signed delivery to its webhook wakes it exactly once.",
+    "A signed delivery to its webhook wakes it exactly once and can call task_start directly without UZ-DT-007.",
     "A replayed delivery wakes nothing; a wrong signature is refused."
   ]
 }

@@ -152,7 +152,11 @@ impl StopReport {
         let Some(answer) = question else {
             return Ok(StagedReport::Queued);
         };
-        let delivery = match self.destination() {
+        let destination = match self.destination() {
+            Some((provider, address)) => Some((provider, address.to_owned())),
+            None => fleet_output_destination(connection, &self.scope).await?,
+        };
+        let delivery = match destination {
             Some((provider, destination)) => {
                 runs.owe_delivery(
                     connection,
@@ -160,7 +164,7 @@ impl StopReport {
                         fleet_id: &self.scope.fleet_id,
                         workspace_id: &self.scope.workspace_id,
                         provider,
-                        destination,
+                        destination: &destination,
                         turn_id: &id,
                         answer,
                     },
@@ -212,6 +216,24 @@ impl StopReport {
         );
         tracing::info!(event, durable_task_id, generation, state);
     }
+}
+
+async fn fleet_output_destination(
+    connection: &mut PgConnection,
+    scope: &DurableTaskScope,
+) -> Result<Option<(afd_connector::Provider, String)>> {
+    let row: Option<(Option<String>, Option<String>)> = sqlx::query_as(
+        "SELECT output_provider, output_address FROM fleet.fleets WHERE id = $1 AND workspace_id = $2",
+    )
+    .bind(&scope.fleet_id)
+    .bind(&scope.workspace_id)
+    .fetch_optional(connection)
+    .await
+    .map_err(crate::error::query("read fleet output destination"))?;
+    let Some((Some(provider), Some(address))) = row else {
+        return Ok(None);
+    };
+    Ok(afd_connector::Provider::parse(&provider).map(|parsed| (parsed, address)))
 }
 
 #[cfg(test)]

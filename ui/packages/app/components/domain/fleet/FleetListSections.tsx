@@ -1,10 +1,10 @@
 "use client";
 
 import type { ReactNode } from "react";
-import type { ListResource, Removal } from "./FleetListsProvider";
+import type { FleetOutput, ListResource, Removal } from "./FleetListsProvider";
 import { Fragment, useState } from "react";
 import { Button, ConfirmDialog, IconAction, List, ListItem, Spinner, cn } from "@agentsfleet/design-system";
-import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
+import { BrainIcon, CaretRightIcon, ClockIcon, GlobeIcon, KeyIcon, LightningIcon, LockKeyIcon, PaperPlaneRightIcon, TrashIcon, XIcon } from "@phosphor-icons/react/ssr";
 import { GRANT_STATUS, TRIGGER_KIND, githubGrantScope, type FleetGrant, type FleetTrigger, type GithubScope } from "@/lib/api/fleet-detail";
 import { isGithubRepository } from "@/lib/fleet-sources";
 import { scheduleStateText } from "@/lib/api/schedule-status";
@@ -44,6 +44,7 @@ export function FleetListSections() {
   }), triggerRow);
   return <>
     <ListSection title="Wakes on" empty="Messages only" unavailable="Wake-ups unavailable" retry={lists.reload} onRemove={ask} resource={wakes} />
+    <ReportsToSection output={lists.output} />
     <ListSection title="Can access" empty="No approved access" unavailable="Access list unavailable" retry={lists.reload} onRemove={ask}
       resource={rows(lists.grants, grant => grant.status === GRANT_STATUS.approved ? [grantRow(grant)] : [])} />
     <ListSection title="Remembers" empty="No pinned memories" unavailable="Memory list unavailable" retry={lists.reload} onRemove={ask}
@@ -54,6 +55,27 @@ export function FleetListSections() {
       onConfirm={removing ? () => confirm(removing) : undefined} />
   </>;
 }
+
+function ReportsToSection({output}: {output: FleetOutput | null}) {
+  const providerLabel = output ? PROVIDER_LABEL[output.provider] ?? output.provider : null;
+  return <WorkSection title="Reports to">
+    {output ? <div className={cn(SUMMARY_ROW, "min-h-9 items-center text-label leading-label")}>
+      <PaperPlaneRightIcon className={SUMMARY_ICON} aria-hidden="true" />
+      <span className="min-w-0 flex-1 truncate font-medium" title={`${providerLabel} · ${output.address}`}>
+        {providerLabel} · {output.address}
+      </span>
+      {output.mode === "quiet_ok" ? <span className="shrink-0 text-eyebrow text-muted-foreground">Quiet if clear</span> : null}
+    </div> : <p className="text-label leading-label text-muted-foreground">In chat only</p>}
+  </WorkSection>;
+}
+
+const PROVIDER_LABEL: Record<string, string> = {
+  slack: "Slack",
+  github: "GitHub",
+  linear: "Linear",
+  jira: "Jira",
+  zoho: "Zoho",
+};
 
 function ListSection({title, empty, unavailable, resource, retry, onRemove, footer = null}: {title: string; empty: string; unavailable: string; resource: ListResource<Row>; retry: () => void; onRemove: (removal: Removal) => void; footer?: ReactNode}) {
   return <WorkSection title={title}>

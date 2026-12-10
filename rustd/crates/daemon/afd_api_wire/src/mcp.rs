@@ -27,6 +27,14 @@ pub enum NullablePatch {
     Set(String),
 }
 
+impl NullablePatch {
+    /// Whether the caller explicitly provided this field (either `null` or a string).
+    #[must_use]
+    pub const fn is_present(&self) -> bool {
+        !matches!(self, Self::Absent)
+    }
+}
+
 impl<'de> Deserialize<'de> for NullablePatch {
     fn deserialize<D>(deserializer: D) -> Result<Self, D::Error>
     where

@@ -5,6 +5,8 @@ import { ScheduleSchema } from "./schedule-types";
 
 /** A fleet's network: private by default, and only a signed-in person opens it. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
+/** A fleet's proactive report cadence. */
+export const OUTPUT_MODE = {always: "always", quietOk: "quiet_ok"} as const;
 /** `afd_api_wire::grant::status`: a deny is stored as revoked. */
 export const GRANT_STATUS = {pending: "pending", approved: "approved", revoked: "revoked"} as const;
 /** Canonical ASCII DNS hostname returned by the host grant API. */
@@ -44,6 +46,8 @@ export const FleetListSchema = z.object({
 export const FleetDetailSchema = z.object({
   id: z.uuidv7(), name: z.string(), status: z.string(), etag: z.string(),
   model_ref: z.string().min(1), http_egress: z.enum([HTTP_EGRESS.restricted, HTTP_EGRESS.public]), package_domains: z.boolean(),
+  output_provider: z.string().nullish(), output_address: z.string().nullish(),
+  output_mode: z.enum([OUTPUT_MODE.always, OUTPUT_MODE.quietOk]).nullish(),
   schedules: z.array(ScheduleSchema), triggers: z.array(TriggerSchema), grants: z.array(GrantSchema),
   memory_access: z.object({read: z.boolean(), publish: z.boolean()}),
   created_at: Instant, updated_at: Instant,

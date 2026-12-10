@@ -82,6 +82,8 @@ pub enum RunnerRoute {
     Trigger,
     /// The held fleet asking a person for a secret or an integration.
     Access,
+    /// Setting or clearing the held fleet's proactive output destination.
+    Output,
     /// Platform vendor searches for the held run.
     Searches,
     /// Platform vendor page reads for the held run.
@@ -137,6 +139,7 @@ impl RunnerRoute {
         Self::Triggers,
         Self::Trigger,
         Self::Access,
+        Self::Output,
         Self::Searches,
         Self::Extracts,
         Self::Messages,
@@ -162,6 +165,7 @@ impl RunnerRoute {
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
             Self::DurableTaskCheckpointPage => &[Verb::Get, Verb::Put],
+            Self::Output => &[Verb::Put],
             Self::Subagents => &[Verb::Get, Verb::Post, Verb::Delete],
             Self::Schedules
             | Self::ScheduleRuns
@@ -240,6 +244,7 @@ impl RunnerRoute {
             Self::Searches => paths::RUN_SEARCHES,
             Self::Extracts => paths::RUN_EXTRACTS,
             Self::Access => paths::RUN_ACCESS,
+            Self::Output => paths::RUN_OUTPUT,
             Self::Messages => paths::RUN_MESSAGES,
             Self::Steers => paths::RUN_STEERS,
             Self::Fleets => paths::RUN_FLEETS,

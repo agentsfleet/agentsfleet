@@ -51,6 +51,7 @@ mod durable_task;
 mod fenced;
 mod fleet_steer;
 mod fleets;
+mod output;
 mod tasks;
 mod triggers;
 
@@ -63,6 +64,7 @@ pub use self::calls::{
 pub use self::fenced::Fenced;
 pub(crate) use self::fleet_steer::FleetSteer;
 pub(crate) use self::fleets::FleetActivity;
+pub(crate) use self::output::OutputSet;
 pub(crate) use self::tasks::{TaskControl, TaskInput, TaskStart};
 pub(crate) use self::triggers::{TriggerAdd, TriggerList, TriggerRemove};
 
@@ -217,6 +219,15 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
     /// Asks a person to approve `request`'s name for the fleet, fenced by the
     /// run whatever fence `request` names, and answers what the request did.
     async fn access(&self, _request: AccessRequest<'_>) -> Result<AccessAnswer, Unanswered> {
+        Err(Unanswered::Refused(None))
+    }
+
+    /// Sets or clears the held fleet's proactive output destination under the
+    /// run's fence.
+    async fn set_output(
+        &self,
+        _request: af_wire::output_verb::SetOutputRequest<'_>,
+    ) -> Result<af_wire::output_verb::SetOutputResponse<'static>, Unanswered> {
         Err(Unanswered::Refused(None))
     }
 

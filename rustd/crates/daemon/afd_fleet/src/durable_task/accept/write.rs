@@ -12,7 +12,7 @@ use super::{input, insert, prepare::Wake, source::Source};
 use crate::Result;
 use crate::error::query;
 use af_core::id::Uuid7;
-use af_wire::durable_task::{DurableTaskState, DurableTaskTarget};
+use af_wire::durable_task::DurableTaskState;
 use afd_turns::{PreparedTurn, Producer};
 
 pub(super) struct Writer<'a> {
@@ -126,8 +126,8 @@ impl Writer<'_> {
         connection: &mut sqlx::PgConnection,
         task: &super::super::PreparedDurableTask,
     ) -> Result<Option<(Uuid7, i64)>> {
-        let Ok(DurableTaskTarget::ExistingPr { .. }) =
-            serde_json::from_str::<DurableTaskTarget>(&task.target_json)
+        let Ok(super::super::github::StoredTarget::ExistingPr(_)) =
+            serde_json::from_str::<super::super::github::StoredTarget>(&task.target_json)
         else {
             return Ok(None);
         };

@@ -9,7 +9,7 @@
 use std::borrow::Cow;
 
 /// Every published tool but the two task tools.
-pub const PUBLISHED: [&str; 29] = [
+pub const PUBLISHED: [&str; 30] = [
     "http_request",
     "web_fetch",
     "notify",
@@ -27,6 +27,7 @@ pub const PUBLISHED: [&str; 29] = [
     "trigger_add",
     "trigger_list",
     "trigger_remove",
+    "output_set",
     "request_access",
     "run_command",
     "manage_process",
@@ -85,7 +86,7 @@ mod tests {
     #[test]
     fn a_judged_run_is_offered_every_tool_and_the_task_tools() {
         let tools = offered(true);
-        assert_eq!(tools.len(), 36);
+        assert_eq!(tools.len(), 37);
         for name in PUBLISHED.iter().chain(&SUB_AGENTS).chain(&TASK_TOOLS) {
             assert!(tools.iter().any(|tool| tool == name), "{name} is offered");
         }
@@ -94,7 +95,7 @@ mod tests {
     #[test]
     fn a_run_that_cannot_be_judged_is_offered_no_task_tool() {
         let tools = offered(false);
-        assert_eq!(tools.len(), 33);
+        assert_eq!(tools.len(), 34);
         for name in TASK_TOOLS {
             assert!(!tools.iter().any(|tool| tool == name), "{name} is withheld");
         }
