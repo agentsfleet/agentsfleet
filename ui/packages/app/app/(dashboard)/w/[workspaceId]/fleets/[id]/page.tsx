@@ -1,3 +1,5 @@
+import { Suspense } from "react";
+import { FleetMcpAccess } from "./components/FleetMcpAccess";
 import { claims, requireCredential } from "@/lib/auth/credential";
 import { expandScopes, SCOPE } from "@/lib/auth/scopes";
 import { notFound, redirect } from "next/navigation";
@@ -96,7 +98,7 @@ async function loadChatView(
       fleetId={fleet.id}
       schedules={fleet.schedules}
       senderLabel={fleet.name}
-      lists={<><FleetListSections /><FleetNetworkSection /></>}
+      lists={<><FleetListSections mcpAccess={<Suspense fallback={null}><FleetMcpAccess workspace={workspaceId} /></Suspense>} /><FleetNetworkSection /></>}
       modelLabel={runtimeModelLabel(models, fleet.model_ref)}
       initial={turns}
       historyCursor={threadResult?.next_cursor ?? null}
