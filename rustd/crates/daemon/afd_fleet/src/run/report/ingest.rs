@@ -100,6 +100,13 @@ mod tests {
 
     #[tokio::test]
     async fn a_vault_outage_prevents_memory_ingestion_without_masking() {
-        assert!(plane().workspace_scrubber(&id(1)).await.is_err());
+        assert_eq!(
+            plane()
+                .workspace_scrubber(&id(1))
+                .await
+                .err()
+                .map(|e| e.code()),
+            Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE)
+        );
     }
 }

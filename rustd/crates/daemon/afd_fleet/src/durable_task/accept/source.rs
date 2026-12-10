@@ -317,8 +317,11 @@ mod tests {
                 [super::DurableTaskInputAction::NewWork].into_iter(),
             )
             .expect("event can start work");
-            assert!(
-                super::check(&source, [super::DurableTaskInputAction::Steer].into_iter()).is_err()
+            let refused = super::check(&source, [super::DurableTaskInputAction::Steer].into_iter())
+                .expect_err("event cannot steer");
+            assert_eq!(
+                refused.code(),
+                af_core::error_code::DURABLE_TASK_INPUT_AMBIGUOUS
             );
         }
     }

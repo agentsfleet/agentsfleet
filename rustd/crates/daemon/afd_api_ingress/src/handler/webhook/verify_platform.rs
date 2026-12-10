@@ -317,9 +317,16 @@ mod scope_tests {
             body: Bytes::new(),
             signing_workspace: Some(first.clone()),
         };
-        assert!(proof.authorize(Some(first)).is_ok());
-        assert!(proof.authorize(Some(other)).is_err());
-        assert!(proof.authorize(None).is_err());
+        assert_eq!(
+            proof.authorize(Some(first.clone())).ok().flatten(),
+            Some(first)
+        );
+        for route in [Some(other), None] {
+            assert_eq!(
+                proof.authorize(route).err().map(|refusal| refusal.status()),
+                Some(http::StatusCode::UNAUTHORIZED)
+            );
+        }
         Ok(())
     }
 }
