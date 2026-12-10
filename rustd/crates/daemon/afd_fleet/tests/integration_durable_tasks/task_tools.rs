@@ -206,7 +206,7 @@ async fn integration_a_report_turn_may_start_a_task() {
             let source = case.source(producer, actor).await;
             case.assign(&source).await;
             let before = case.counts().await;
-            let bad_start = task_start(
+            let start_call = task_start(
                 case,
                 &source,
                 &afd_db::test_util::mint_id(),
@@ -223,17 +223,22 @@ async fn integration_a_report_turn_may_start_a_task() {
                     text: "disallowed webhook steer".to_owned(),
                 }],
             };
-            for refused in [
-                case.tasks.interpret(case.run(), &valid(bad_start)).await,
-                case.tasks.interpret(case.run(), &valid(bad_steer)).await,
-            ] {
+            let start = case.tasks.interpret(case.run(), &valid(start_call)).await;
+            if producer == Producer::Steer {
                 assert_eq!(
-                    refused.err().map(|refusal| refusal.code()),
-                    Some(error_code::DURABLE_TASK_INPUT_AMBIGUOUS),
-                    "{producer:?}"
+                    start.expect_err("machine steer").code(),
+                    error_code::DURABLE_TASK_INPUT_AMBIGUOUS
                 );
+                assert_eq!(case.counts().await.0, before.0);
+            } else {
+                start.expect("event starts a task");
+                assert_eq!(case.counts().await.0, before.0 + 1);
             }
-            assert_eq!(case.counts().await.0, before.0, "no task row");
+            let refused = case.tasks.interpret(case.run(), &valid(bad_steer)).await;
+            assert_eq!(
+                refused.expect_err("event cannot steer another task").code(),
+                error_code::DURABLE_TASK_INPUT_AMBIGUOUS
+            );
         }
     })
     .await;

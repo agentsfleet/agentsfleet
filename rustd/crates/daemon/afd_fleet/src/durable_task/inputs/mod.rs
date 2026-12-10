@@ -303,7 +303,7 @@ async fn current_message(
     current: &guard::RunRow,
 ) -> Result<Option<String>> {
     let source = super::accept::source::load(connection, current, &current.source_turn_id).await?;
-    let message = if super::accept::source::check_human(&source).is_ok() {
+    let message = if super::accept::source::check_start(&source).is_ok() {
         Some(source.message()?.into_owned())
     } else {
         None

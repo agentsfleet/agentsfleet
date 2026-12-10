@@ -1,6 +1,7 @@
 //! Source identity is proved from native turns, never model prose.
 
 use af_core::id::Uuid7;
+use af_wire::durable_task::DurableTaskInputAction;
 use afd_turns::Producer;
 use sqlx::PgConnection;
 
@@ -77,13 +78,15 @@ pub(in crate::durable_task) fn check_assignment(
     Ok(())
 }
 
-fn is_task_source(actor: &str, producer: &str, slack_person_allowed: bool) -> bool {
-    if producer == Producer::DurableTaskReport.as_str()
-        || producer == Producer::Webhook.as_str()
+pub(super) fn is_event_source(producer: &str) -> bool {
+    producer == Producer::Webhook.as_str()
         || producer == Producer::WebhookApp.as_str()
         || producer == Producer::ScheduleFire.as_str()
         || producer == Producer::TimerFire.as_str()
-    {
+}
+
+fn is_human_or_report(actor: &str, producer: &str, slack_person_allowed: bool) -> bool {
+    if producer == Producer::DurableTaskReport.as_str() {
         return true;
     }
     if producer == Producer::SlackMention.as_str() {
@@ -94,17 +97,12 @@ fn is_task_source(actor: &str, producer: &str, slack_person_allowed: bool) -> bo
         && actor != afd_turns::view::ACTOR_MACHINE
 }
 
-pub(in crate::durable_task) fn check_human(source: &Source) -> Result<()> {
-    if is_task_source(&source.actor, &source.producer, source.slack_person_allowed) {
-        Ok(())
-    } else {
-        Err(DurableTaskRefusal::InputAmbiguous.into())
-    }
+pub(in crate::durable_task) fn check_start(source: &Source) -> Result<()> {
+    check(source, std::iter::once(DurableTaskInputAction::NewWork))
 }
 
 /// Server-derived default `TaskSource` for a turn whose `resumes_turn_id`
-/// chain starts at `id`, using the exact source check that [`check`] validates
-/// at `task_start` and `task_input`.
+/// chain starts at `id`, including event turns eligible for `task_start`.
 pub(crate) fn human_task_source(
     id: &Uuid7,
     actor: &str,
@@ -112,7 +110,7 @@ pub(crate) fn human_task_source(
     slack_person_allowed: bool,
     request_json: &str,
 ) -> Option<af_wire::run::TaskSource> {
-    if !is_task_source(actor, producer, slack_person_allowed) {
+    if !is_event_source(producer) && !is_human_or_report(actor, producer, slack_person_allowed) {
         return None;
     }
     let message = message_for(producer, request_json).ok()?;
@@ -122,8 +120,18 @@ pub(crate) fn human_task_source(
     })
 }
 
-pub(super) fn check(source: &Source) -> Result<()> {
-    check_human(source)
+pub(in crate::durable_task) fn check(
+    source: &Source,
+    mut actions: impl Iterator<Item = DurableTaskInputAction>,
+) -> Result<()> {
+    if is_human_or_report(&source.actor, &source.producer, source.slack_person_allowed)
+        || (is_event_source(&source.producer)
+            && actions.all(|action| action == DurableTaskInputAction::NewWork))
+    {
+        Ok(())
+    } else {
+        Err(DurableTaskRefusal::InputAmbiguous.into())
+    }
 }
 
 impl Source {
@@ -158,7 +166,7 @@ pub(in crate::durable_task) fn message_for<'a>(
 mod tests {
     use afd_turns::Producer;
 
-    use super::{Source, check_human};
+    use super::{Source, check_start};
 
     fn steer_from(actor: &str) -> Source {
         Source {
@@ -178,20 +186,20 @@ mod tests {
     /// cannot start a durable task, which only a person's message or task
     /// report may.
     #[test]
-    fn check_human_refuses_a_fleet_actor() {
+    fn check_start_refuses_a_fleet_actor() {
         let fleet = steer_from("fleet:0190d5c2-7e1a-7000-8000-00000000f001");
-        let refused = check_human(&fleet).expect_err("a fleet's steer is not a person's");
+        let refused = check_start(&fleet).expect_err("a fleet's steer is not a person's");
         assert_eq!(
             refused.code(),
             af_core::error_code::DURABLE_TASK_INPUT_AMBIGUOUS,
             "the refusal is the disallowed-source one"
         );
-        check_human(&steer_from("steer:user_2abc")).expect("a person's steer may start a task");
+        check_start(&steer_from("steer:user_2abc")).expect("a person's steer may start a task");
         let report = Source {
             producer: Producer::DurableTaskReport.as_str().to_owned(),
             ..steer_from("durable_task:0190d5c2-7e1a-7000-8000-00000000f001")
         };
-        check_human(&report).expect("a task stop report may start or steer a task");
+        check_start(&report).expect("a task stop report may start or steer a task");
     }
 
     fn mention(allowed: bool, request_json: &str) -> Source {
@@ -210,8 +218,8 @@ mod tests {
     #[test]
     fn a_slack_mention_counts_as_human_only_for_an_allowed_person() {
         let body = r#"{"human_message":"rerun the flaky check"}"#;
-        check_human(&mention(true, body)).expect("an allowed person's mention is human");
-        let refused = check_human(&mention(false, body))
+        check_start(&mention(true, body)).expect("an allowed person's mention is human");
+        let refused = check_start(&mention(false, body))
             .expect_err("a mention from a person the workspace has not allowed is refused");
         assert_eq!(
             refused.code(),
@@ -304,7 +312,14 @@ mod tests {
                 producer: producer.as_str().to_owned(),
                 ..steer_from(actor)
             };
-            check_human(&source).expect("automated event producer may start durable tasks");
+            super::check(
+                &source,
+                [super::DurableTaskInputAction::NewWork].into_iter(),
+            )
+            .expect("event can start work");
+            assert!(
+                super::check(&source, [super::DurableTaskInputAction::Steer].into_iter()).is_err()
+            );
         }
     }
 }

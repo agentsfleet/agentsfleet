@@ -13,7 +13,7 @@ use crate::Result;
 use crate::error::query;
 use af_core::id::Uuid7;
 use af_wire::durable_task::DurableTaskState;
-use afd_turns::{PreparedTurn, Producer};
+use afd_turns::PreparedTurn;
 
 pub(super) struct Writer<'a> {
     pub tasks: &'a DurableTasks,
@@ -126,6 +126,9 @@ impl Writer<'_> {
         connection: &mut sqlx::PgConnection,
         task: &super::super::PreparedDurableTask,
     ) -> Result<Option<(Uuid7, i64)>> {
+        if !super::source::is_event_source(&self.source.producer) {
+            return Ok(None);
+        }
         let Ok(super::super::github::StoredTarget::ExistingPr(_)) =
             serde_json::from_str::<super::super::github::StoredTarget>(&task.target_json)
         else {
@@ -147,11 +150,7 @@ impl Writer<'_> {
 
     fn log_event_start(&self) {
         let producer = self.source.producer.as_str();
-        if producer == Producer::Webhook.as_str()
-            || producer == Producer::WebhookApp.as_str()
-            || producer == Producer::ScheduleFire.as_str()
-            || producer == Producer::TimerFire.as_str()
-        {
+        if super::source::is_event_source(producer) {
             tracing::info!(
                 event = "durable_task_started_by_event",
                 workspace_id = self.current.workspace_id.as_str(),
