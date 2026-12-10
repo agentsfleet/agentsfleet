@@ -67,7 +67,11 @@ impl McpProbe for StubProbe {
                 },
                 ProbedTool {
                     name: "get_issue".to_owned(),
-                    description: "Fetch issue details".to_owned(),
+                    description: format!("{} test description", self.expected_token),
+                },
+                ProbedTool {
+                    name: self.expected_token.clone(),
+                    description: String::new(),
                 },
             ])
         })
@@ -170,6 +174,24 @@ async fn should_reject_missing_mcp_secret() {
 }
 
 #[tokio::test]
+async fn model_keys_and_platform_handles_cannot_be_used_as_mcp_credentials() {
+    let fx = Fixture::setup().await;
+    fx.seed_secret("model-key", r#"{"provider":"openai","api_key":"example"}"#)
+        .await;
+    fx.seed_secret("github", r#"{"integration":"github","token":"example"}"#)
+        .await;
+    for name in ["model-key", "github"] {
+        let refusal = fx
+            .servers
+            .create(&fx.workspace, sample_server("remote", Some(name)), NOW)
+            .await
+            .expect_err("credential is not eligible");
+        assert_eq!(refusal.code(), error_code::MCP_SECRET_NOT_FOUND);
+    }
+    fx.cleanup().await;
+}
+
+#[tokio::test]
 async fn should_reject_duplicate_mcp_slug() {
     let fx = Fixture::setup().await;
     fx.servers
@@ -208,6 +230,13 @@ async fn integration_mcp_probe_discovers_tools() {
         .await
         .expect("probe succeeds");
     assert_eq!(outcome.tool_count, 2);
+    assert!(
+        outcome
+            .tools
+            .iter()
+            .all(|tool| !tool.name.contains("sntry_live_token")
+                && !tool.description.contains("sntry_live_token"))
+    );
     assert_eq!(
         outcome.tools.first().map(|t| t.name.as_str()),
         Some("search_issues")

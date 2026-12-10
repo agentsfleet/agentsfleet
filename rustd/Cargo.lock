@@ -765,6 +765,7 @@ dependencies = [
  "af_crypto",
  "af_validate",
  "afd_db",
+ "afd_identity",
  "afd_turns",
  "afd_vault",
  "axum",

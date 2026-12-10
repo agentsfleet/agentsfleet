@@ -17,7 +17,7 @@ use garde::Validate as _;
 use http::{HeaderMap, StatusCode};
 
 use super::{EVENT_WRITE, parse_if_match, parse_server_id, respond_record};
-use crate::auth::WorkspaceContext;
+use crate::auth::{Acting, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::handler::input::{body as parse_body, expected};
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
@@ -31,7 +31,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
     summary = "Register a workspace remote MCP server",
     description = concat!(
         "Registers a remote HTTPS MCP server for every fleet in this workspace. ",
-        "Requires the `connector:write` scope. Plaintext tokens are never stored; ",
+        "Requires `connector:write` and, for a vault credential, `secret:write`. Supply vault references only; ",
         "authenticated servers reference an existing workspace vault secret.",
     ),
     params(afd_http::openapi::path::Workspace),
@@ -52,6 +52,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 pub(crate) async fn create<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
+    Acting(principal): Acting,
     raw_body: Bytes,
 ) -> Result<Response, Refusal> {
     let req: CreateMcpServerRequest = parse_body(&raw_body)?;
@@ -66,6 +67,7 @@ pub(crate) async fn create<D: TenantPlane>(
     let auth_kind = AuthKind::parse(&req.auth_kind).ok_or_else(|| {
         Refusal::malformed("auth_kind must be none, bearer_secret, or header_secret")
     })?;
+    super::authorize_credential(&principal, auth_kind)?;
     let (secret_name, auth_header) = validate_auth_parts(
         auth_kind,
         req.secret_name.as_deref(),
@@ -112,7 +114,7 @@ pub(crate) async fn create<D: TenantPlane>(
     summary = "Update a workspace remote MCP server",
     description = concat!(
         "Updates display name, endpoint URL, authentication config, or enabled state. ",
-        "Requires the `connector:write` scope and the current `ETag` in `If-Match`.",
+        "Requires `connector:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings.",
     ),
     params(
         afd_http::openapi::path::WorkspaceMcpServer,
@@ -137,6 +139,7 @@ pub(crate) async fn create<D: TenantPlane>(
 pub(crate) async fn update<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
+    Acting(principal): Acting,
     Path((_workspace, server_id)): Path<(String, String)>,
     headers: HeaderMap,
     raw_body: Bytes,
@@ -182,9 +185,13 @@ pub(crate) async fn update<D: TenantPlane>(
         NullablePatch::Set(v) => Some(Some(v)),
     };
 
-    let saved = services
-        .connectors()
-        .mcp()
+    let servers = services.connectors().mcp();
+    let current = servers
+        .get(&owned.workspace, &id)
+        .await
+        .map_err(Refusal::at(EVENT_WRITE))?;
+    super::authorize_credential(&principal, auth_kind.unwrap_or(current.auth_kind))?;
+    let saved = servers
         .update(
             &owned.workspace,
             &id,

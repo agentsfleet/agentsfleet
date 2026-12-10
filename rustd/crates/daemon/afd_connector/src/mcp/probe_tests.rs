@@ -21,6 +21,9 @@ fn parses_json_and_sse_mcp_tools_list() -> crate::Result<()> {
 
 #[cfg(feature = "test-util")]
 async fn mock_mcp_handler(
+    axum::extract::State(initialized): axum::extract::State<
+        std::sync::Arc<std::sync::atomic::AtomicBool>,
+    >,
     headers: axum::http::HeaderMap,
     raw: String,
 ) -> impl axum::response::IntoResponse {
@@ -51,26 +54,27 @@ async fn mock_mcp_handler(
                     .to_string(),
             )
         }
+        "notifications/initialized" => {
+            initialized.store(true, std::sync::atomic::Ordering::Relaxed);
+            (StatusCode::ACCEPTED, resp_headers, String::new())
+        }
         "tools/list" => {
             let sid = headers
                 .get("mcp-session-id")
                 .and_then(|v| v.to_str().ok())
                 .unwrap_or_default();
-            if sid != "sess-42" {
+            if sid != "sess-42" || !initialized.load(std::sync::atomic::Ordering::Relaxed) {
                 return (StatusCode::BAD_REQUEST, resp_headers, "{}".to_owned());
             }
+            let result = if body.pointer("/params/cursor").and_then(Value::as_str) == Some("next") {
+                json!({"tools":[{"name":"get_issue","description":"Fetch one issue"}]})
+            } else {
+                json!({"tools":[{"name":"search_issues","description":"Search issues"}],"nextCursor":"next"})
+            };
             (
                 StatusCode::OK,
                 resp_headers,
-                json!({
-                    "jsonrpc":"2.0",
-                    "id":2,
-                    "result":{"tools":[
-                        {"name":"search_issues","description":"Search issues"},
-                        {"name":"get_issue","description":"Fetch one issue"}
-                    ]}
-                })
-                .to_string(),
+                json!({"jsonrpc":"2.0","id":body.get("id"),"result":result}).to_string(),
             )
         }
         _ => (StatusCode::BAD_REQUEST, resp_headers, "{}".to_owned()),
@@ -98,7 +102,11 @@ async fn http_mcp_probe_runs_initialize_session_and_tools_list()
 
     let listener = TcpListener::bind("127.0.0.1:0").await?;
     let addr = listener.local_addr()?;
-    let app = Router::new().route("/mcp", post(mock_mcp_handler));
+    let app = Router::new()
+        .route("/mcp", post(mock_mcp_handler))
+        .with_state(std::sync::Arc::new(std::sync::atomic::AtomicBool::new(
+            false,
+        )));
     let handle = tokio::spawn(async move {
         drop(axum::serve(listener, app).await);
     });

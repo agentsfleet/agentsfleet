@@ -221,6 +221,10 @@ No route, OpenAPI or scope edit is needed, because the `{provider}` routes alrea
 - [`../AUTH.md`](../AUTH.md): connector refusal codes and the sign-in surface.
 - [Runner runtime](runner_execution.md): how a minted token is used and masked in a run.
 
+### Workspace MCP credentials
+
+Creating or editing an authenticated binding and testing it require both `connector:write` and `secret:write`. Unauthenticated servers use `connector:write`. A custom server can reference a workspace custom secret. Platform keys, model credentials and other connector grants are ineligible. Hosted OAuth grants are bound to their provider’s registered HTTPS resource.
+
 ### Hosted MCP sign-in
 
 The workspace connects hosted Notion and Sentry under **Connected apps → MCP servers**. Their provider IDs are `notion-mcp` and `sentry-mcp`. Register each deployment’s OAuth client with its provider, with the callback URI `https://<dashboard-host>/api/connectors/<provider-id>/callback`, authorization-code and refresh-token grants, S256 PKCE, and the provider’s supported client-secret POST authentication. Store its `client_id` and `client_secret` in the existing admin workspace vault under `<provider-id>-app`. The catalog reports **Requires platform setup** until that bag is available.

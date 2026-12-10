@@ -87,11 +87,19 @@ pub(crate) fn grant(provider: Provider, response: &Value, now: Timestamp) -> Opt
 }
 
 pub(crate) fn check_destination(
-    name: &afd_vault::SecretName,
+    name: &str,
     endpoint: &str,
     kind: super::AuthKind,
 ) -> crate::error::Result<()> {
-    if let Some(resource) = Provider::parse(name.as_str()).and_then(Provider::mcp_resource)
+    if name == afd_vault::CHECKPOINT_KEY_NAME
+        || Provider::ALL.iter().any(|provider| {
+            provider.app_key() == name
+                || (provider.grant_key() == name && provider.mcp_resource().is_none())
+        })
+    {
+        return Err(crate::error::raise::mcp_secret_not_found());
+    }
+    if let Some(resource) = Provider::parse(name).and_then(Provider::mcp_resource)
         && (resource != endpoint || kind != super::AuthKind::BearerSecret)
     {
         return Err(crate::error::raise::mcp_invalid_input(

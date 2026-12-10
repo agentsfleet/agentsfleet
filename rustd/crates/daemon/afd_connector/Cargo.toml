@@ -22,6 +22,7 @@ categories.workspace = true
 test-util = ["af_core/test-util", "afd_db/test-util", "afd_vault/test-util", "dep:axum"]
 
 [dependencies]
+afd_identity.workspace = true
 # Identifiers, the instant a row is stamped with, and the registry codes.
 af_core = { workspace = true, features = ["sqlx"] }
 # The Postgres pool the install rows are written on.
