@@ -71,6 +71,44 @@ impl Thread {
     }
 }
 
+/// A channel-level report or a reply to a particular message.
+#[derive(Debug, Clone)]
+pub struct Destination {
+    /// Channel to post in.
+    pub channel_id: String,
+    /// Parent message when the post belongs in a thread.
+    pub thread_ts: Option<String>,
+}
+
+impl Destination {
+    /// Reads the channel ID used by fleet outputs or a stored mention thread.
+    #[must_use]
+    pub fn parse(address: &str) -> Option<Self> {
+        let address = address.trim();
+        if let Some(id) = address.strip_prefix(['C', 'G', 'D'])
+            && !id.is_empty()
+            && id
+                .bytes()
+                .all(|byte| byte.is_ascii_uppercase() || byte.is_ascii_digit())
+        {
+            return Some(Self {
+                channel_id: address.to_owned(),
+                thread_ts: None,
+            });
+        }
+        Thread::parse(address).map(Into::into)
+    }
+}
+
+impl From<Thread> for Destination {
+    fn from(thread: Thread) -> Self {
+        Self {
+            channel_id: thread.channel_id,
+            thread_ts: Some(thread.thread_ts),
+        }
+    }
+}
+
 /// Refuses a string field that is present and empty.
 fn non_empty<'de, D: serde::Deserializer<'de>>(deserializer: D) -> Result<String, D::Error> {
     let value = String::deserialize(deserializer)?;

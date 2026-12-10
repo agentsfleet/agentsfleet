@@ -111,7 +111,7 @@ fn test_the_body_escapes_an_answer_carrying_json_punctuation() {
     };
     let round_tripped: Option<serde_json::Value> = serde_json::to_vec(&Message {
         channel: "C123",
-        thread_ts: "1700000000.000100",
+        thread_ts: Some("1700000000.000100"),
         text: answer,
         metadata: marker.metadata(),
     })
@@ -139,7 +139,7 @@ fn every_post_carries_its_answer_marker() {
     };
     let body: Option<serde_json::Value> = serde_json::to_vec(&Message {
         channel: "C123",
-        thread_ts: "1700000000.000100",
+        thread_ts: Some("1700000000.000100"),
         text: "the answer",
         metadata: marker.metadata(),
     })

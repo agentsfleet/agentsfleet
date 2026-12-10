@@ -36,6 +36,7 @@ afd_approval.workspace = true
 afd_ingress.workspace = true
 # A fleet's model resolves through the owner's registry; the model list.
 afd_credential.workspace = true
+afd_connector.workspace = true
 # Entropy, and the SHA-256 a create's replay receipt stores.
 af_crypto.workspace = true
 # A fleet's name and its stored network scope.

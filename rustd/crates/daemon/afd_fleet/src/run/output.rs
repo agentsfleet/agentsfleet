@@ -123,6 +123,11 @@ fn validate_request(request: &SetOutputRequest<'_>) -> Result<FleetOutput> {
                     "address must be a non-empty string with no NUL characters",
                 ));
             }
+            if provider == "slack" && afd_connector::slack::Destination::parse(&address).is_none() {
+                return Err(rejected(
+                    "Slack output requires a channel ID or thread address",
+                ));
+            }
             Ok(FleetOutput {
                 provider: Some(provider),
                 address: Some(address),

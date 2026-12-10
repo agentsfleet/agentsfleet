@@ -29,6 +29,27 @@ fn thread_holding(marker: &AnswerMarker) -> String {
 }
 
 #[tokio::test]
+async fn channel_output_posts_at_the_root_and_checks_channel_history_on_retry() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    fixture.seal_grant(BOT_TOKEN).await;
+    let slack = slack_answering(200, r#"{"ok":true}"#).await;
+    let poster = fixture.poster(&slack.api_base());
+    let mut job = fixture.job();
+    job.destination = CHANNEL.to_owned();
+    assert_eq!(poster.deliver(&job).await, Verdict::Delivered);
+    let post = received(&slack);
+    assert_eq!(post.field("channel"), Some(CHANNEL));
+    assert!(post.body.get("thread_ts").is_none());
+    slack.answer(CHANNEL, 200, &thread_holding(&marker(&fixture)));
+    assert_eq!(poster.redeliver(&job).await, Verdict::Delivered);
+    assert_eq!(slack.reads(), 1);
+    let requests = slack.requests();
+    assert_eq!(requests.iter().filter(|r| r.is_post()).count(), 1);
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
 async fn a_first_attempt_posts_its_marker_and_reads_nothing() {
     // The common path pays nothing for the check: a first attempt posts
     // straight away, and the post carries what a later repeat looks for.

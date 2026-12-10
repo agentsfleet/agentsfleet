@@ -61,6 +61,11 @@ pub(super) async fn resolve(
             })
         }
         (Some(provider), Some(address)) => {
+            if provider == "slack" && afd_connector::slack::Destination::parse(&address).is_none() {
+                return Err(invalid(
+                    "Slack output requires a channel ID or thread address",
+                ));
+            }
             ensure_provider_connected(connection, workspace, &provider).await?;
             Ok(ResolvedOutput {
                 provider: Some(provider),

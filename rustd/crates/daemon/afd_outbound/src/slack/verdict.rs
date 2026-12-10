@@ -5,7 +5,7 @@
 //! classification of its answer read apart. Nothing here makes a request.
 
 use crate::delivery::Outgoing;
-use afd_connector::slack::Thread;
+use afd_connector::slack::Destination;
 
 use super::{
     Accepted, REASON_ADDRESS_UNREADABLE, STATUS_OK, STATUS_SERVER_ERROR_FLOOR,
@@ -15,12 +15,10 @@ use crate::poster::Verdict;
 
 /// Where the answer goes, read from the job's recorded address.
 ///
-/// Not JSON, missing a field, or naming an empty channel or thread — one
-/// answer for all of them, because a caller does the same thing with each: the
-/// job names nowhere this poster can post, and no retry changes that. Nothing
-/// has been read or requested when it answers.
-pub(super) fn destination(job: &Outgoing) -> Result<Thread, Verdict> {
-    Thread::parse(&job.destination)
+/// Accepts the channel ID of a fleet output or the stored address of a thread.
+/// An unreadable destination fails before the grant is opened.
+pub(super) fn destination(job: &Outgoing) -> Result<Destination, Verdict> {
+    Destination::parse(&job.destination)
         .ok_or_else(|| failed(job, REASON_ADDRESS_UNREADABLE, Verdict::Permanent))
 }
 

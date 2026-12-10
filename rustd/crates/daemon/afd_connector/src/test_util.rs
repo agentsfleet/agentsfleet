@@ -52,6 +52,7 @@ const STALL: std::time::Duration = std::time::Duration::from_secs(6);
 /// The path Slack serves thread reads on — the vendor's own, which a pinned
 /// exchange keeps.
 const REPLIES_PATH: &str = "/api/conversations.replies";
+const HISTORY_PATH: &str = "/api/conversations.history";
 /// The path Slack serves posts on.
 const POST_MESSAGE_PATH: &str = "/api/chat.postMessage";
 /// Where Slack's methods hang off the origin, as `SLACK_API_BASE` spells it.
@@ -174,18 +175,19 @@ impl FakeSlack {
             reads: AtomicUsize::new(0),
             stalled: Notify::new(),
         });
-        let reading = Arc::clone(&shared);
+        let reading = |path: &'static str| {
+            let shared = Arc::clone(&shared);
+            post(
+                move |headers: HeaderMap, Form(fields): Form<HashMap<String, String>>| {
+                    let shared = Arc::clone(&shared);
+                    async move { read(&shared, path, &headers, fields).await }
+                },
+            )
+        };
         let posting = Arc::clone(&shared);
         let router = Router::new()
-            .route(
-                REPLIES_PATH,
-                post(
-                    move |headers: HeaderMap, Form(fields): Form<HashMap<String, String>>| {
-                        let shared = Arc::clone(&reading);
-                        async move { read(&shared, &headers, fields).await }
-                    },
-                ),
-            )
+            .route(REPLIES_PATH, reading(REPLIES_PATH))
+            .route(HISTORY_PATH, reading(HISTORY_PATH))
             .route(
                 POST_MESSAGE_PATH,
                 post(move |headers: HeaderMap, sent: String| {
@@ -274,10 +276,18 @@ fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 /// Records a thread read and answers it from whichever script this fake has.
-async fn read(shared: &Shared, headers: &HeaderMap, fields: HashMap<String, String>) -> Response {
+async fn read(
+    shared: &Shared,
+    path: &'static str,
+    headers: &HeaderMap,
+    fields: HashMap<String, String>,
+) -> Response {
     shared.reads.fetch_add(1, Ordering::SeqCst);
-    let thread = fields.get(FIELD_TS).cloned();
-    record(shared, REPLIES_PATH, headers, fields, Value::Null);
+    let thread = fields
+        .get(FIELD_TS)
+        .or_else(|| fields.get("channel"))
+        .cloned();
+    record(shared, path, headers, fields, Value::Null);
     // `None` scripts by thread; `Some(None)` is an ordered script run out.
     let ordered = locked(&shared.in_order).as_mut().map(VecDeque::pop_front);
     let reply = ordered.unwrap_or_else(|| {
