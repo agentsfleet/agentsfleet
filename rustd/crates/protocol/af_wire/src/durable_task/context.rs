@@ -4,7 +4,7 @@ use std::borrow::Cow;
 
 use serde::{Deserialize, Serialize};
 
-use super::{DurableTaskLimits, DurableTaskState, DurableTaskUsage};
+use super::{DurableTaskState, DurableTaskUsage};
 
 /// Context for a task-bound run; ordinary runs omit this owner.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -51,11 +51,6 @@ pub struct DurableTaskContext<'a> {
     /// Commit the saved checkpoint was captured at; absent for API-only or unsaved tasks.
     #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
     pub checkpoint_commit_oid: Option<Cow<'a, str>>,
-    /// Existing wall deadline; waking does not extend it.
-    #[serde(with = "crate::instant")]
-    pub expires_at: jiff::Timestamp,
-    /// Cumulative bounds, clamped by existing fleet/credit ceilings.
-    pub limits: DurableTaskLimits,
     /// Already consumed and reserved work.
     pub usage: DurableTaskUsage,
 }
@@ -84,8 +79,6 @@ impl DurableTaskContext<'_> {
             checkpoint_commit_oid: self
                 .checkpoint_commit_oid
                 .map(|oid| Cow::Owned(oid.into_owned())),
-            expires_at: self.expires_at,
-            limits: self.limits,
             usage: self.usage,
         }
     }

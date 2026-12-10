@@ -25,7 +25,7 @@ export function DurableTaskDetailView({workspaceId, fleetId, task, inline, onCha
   const evidence = detail && <div className="space-y-sm">
       <DurableTaskRepositoryProgress detail={detail} />
       <dl className="space-y-xs text-eyebrow text-muted-foreground">
-        <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs} of {detail.context.limits.runs}</dd></div>
+        <div className="flex flex-wrap gap-x-md"><dt>Attempts used</dt><dd>{detail.context.usage.runs}</dd></div>
         <div className="flex flex-wrap gap-x-md"><dt>Recovery point</dt><dd>{detail.context.checkpoint_id ? "Saved" : "None saved"}</dd></div>
       </dl>
     </div>;

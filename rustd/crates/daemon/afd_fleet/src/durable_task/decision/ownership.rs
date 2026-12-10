@@ -115,7 +115,6 @@ pub(super) async fn execution(
                 || current.durable_task_stop_generation
                     != i64::try_from(task.context.stop_generation).ok()
                 || task.context.state != af_wire::durable_task::DurableTaskState::Running
-                || task.context.expires_at <= current.checked_at
             {
                 return Err(DurableTaskRefusal::StaleState.into());
             }

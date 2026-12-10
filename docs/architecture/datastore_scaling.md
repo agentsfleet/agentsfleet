@@ -79,7 +79,7 @@ Replicas can overshoot it between samples.
 
 ### Timers and scheduled wakes
 
-`thread.timers` stores one-shot agent timers, native recurring crons, and system sweeps (`wait_recheck`, `lease_reaper`, `expired_task_sweep`, `approval_sweep`, `head_refresh_retry`) inside Postgres with zero external scheduler service.
+`thread.timers` stores one-shot agent timers, native recurring crons, and system sweeps (`wait_recheck`, `lease_reaper`, `approval_sweep`, `head_refresh_retry`) inside Postgres with zero external scheduler service.
 `TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) queries `MIN(fire_at)` on active rows and sleeps adaptively until the earliest due instant, capped at 30 s.
 Whenever a timer is inserted or rescheduled, the writer publishes a best-effort `af.timers.wake` hint on NATS (debounced at 100 ms per replica) so sub-second timers wake promptly without polling storms; if NATS drops the hint, the 30 s bounded read still claims the row via `FOR UPDATE SKIP LOCKED`.
 

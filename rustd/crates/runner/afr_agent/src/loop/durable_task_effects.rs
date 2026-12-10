@@ -21,12 +21,15 @@ impl Harness<'_, '_> {
         let verbs = self.shared.run.verbs;
         // The commit of the last publication this walk saw confirmed.
         let mut own_head = None;
-        // Each task has a cumulative publication limit. The bounded page walk
-        // includes refused attempts as well as confirmations and uncertainties.
-        for page_number in 0..64 {
+        // The walk reads every publication after the reconciled ordinal,
+        // refused attempts as well as confirmations and uncertainties. A page
+        // that promises more must advance that ordinal: one that advances
+        // nothing disagrees with itself, and walking it again would spin.
+        loop {
             if self.stop.is_cancelled() {
                 return Err(unavailable());
             }
+            let page_start = self.reconciled_effect_ordinal;
             let page = verbs
                 .durable_task_effects(DurableTaskEffectsQuery {
                     fencing_token: self.shared.fencing_token,
@@ -69,7 +72,7 @@ impl Harness<'_, '_> {
             if page.next_cursor.is_none() {
                 break;
             }
-            if page_number == 63 {
+            if self.reconciled_effect_ordinal == page_start {
                 return Err(unavailable());
             }
         }

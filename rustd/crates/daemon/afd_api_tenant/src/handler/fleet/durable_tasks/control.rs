@@ -43,7 +43,7 @@ const SENTENCES: Sentences = Sentences::new(
     patch, path = "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/durable_tasks/{durable_task_id}",
     tag = afd_http::openapi::tag::FLEETS, operation_id = "patch_fleet_durable_task",
     summary = "Control fleet work or edit its completion statements",
-    description = "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal, cumulative usage and deadline. Ready resumes paused or blocked work within its remaining allowance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
+    description = "Requires FleetWrite and the current strong If-Match tag. Native version and generation checks run while holding the durable task lock. Controls preserve the accepted goal and cumulative usage. Ready resumes paused or blocked work, however much it has used, funded by the payer's balance; cancellation does not claim rollback of issued effects. A statement edit replaces `questions`, writes a new goal digest and raises the generation by one. It needs a signed-in person; an API key receives 403. A stale generation receives 412 `UZ-DT-013`.",
     params(afd_http::openapi::path::Fleet,
         ("durable_task_id" = String, Path, description = "Durable task UUIDv7."),
         ("If-Match" = String, Header, description = "Required current strong resource tag.")),
@@ -54,7 +54,7 @@ const SENTENCES: Sentences = Sentences::new(
         (status = 409, description = "Generation or lifecycle refuses mutation"),
         (status = 412, description = "Stale resource tag; problem body carries the current etag"),
         (status = 413, description = "Body too large"), (status = 428, description = "Missing tag"),
-        (status = 429, description = "Durable task allowance or request limit reached"), (status = 500, description = afd_http::openapi::INTERNAL),
+        (status = 429, description = "Durable task counter or request limit reached"), (status = 500, description = afd_http::openapi::INTERNAL),
         (status = 503, description = afd_http::openapi::UNAVAILABLE))
 ))]
 pub(crate) async fn change<D: TenantPlane>(

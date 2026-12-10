@@ -71,9 +71,6 @@ WITH instant AS MATERIALIZED (
            SELECT 1 FROM fleet.durable_tasks t
            WHERE t.id = l.id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
              AND t.status IN ($9, $10) AND t.terminal_at IS NULL
-             AND t.expires_at > i.checked_at
-             AND t.used_runs < t.max_runs
-             AND t.used_running_nanos < t.max_running_nanos
              AND EXISTS (
                SELECT 1 FROM exec.inbox ti
                WHERE ti.lane_id = l.id AND ti.durable_task_id = t.id

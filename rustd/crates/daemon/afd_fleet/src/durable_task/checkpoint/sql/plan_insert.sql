@@ -1,7 +1,7 @@
 WITH counter AS (
 UPDATE fleet.durable_tasks SET checkpoint_sequence = COALESCE(checkpoint_sequence, 0) + 1,
-    checkpoint_cleanup_at = LEAST(expires_at, clock_timestamp() + make_interval(secs => $21)), updated_at = now()
-WHERE id = $2 RETURNING id, checkpoint_sequence, expires_at
+    checkpoint_cleanup_at = clock_timestamp() + make_interval(secs => $21), updated_at = now()
+WHERE id = $2 RETURNING id, checkpoint_sequence
 ), checkpoint AS (
 INSERT INTO runner.checkpoints (id, durable_task_id, lane_id, fleet_id, workspace_id, generation, durable_task_generation,
     stop_generation, mode, repository, scope_id, checkpoint_base_id,
@@ -13,7 +13,7 @@ SELECT $1, t.id, t.id, $3, $4,
     t.checkpoint_sequence,
     $5, $6, $9, $10, $28, $11, $12, $13, $14, $15, $16, 0,
     $17, $18, 0, 0, $19, $20,
-    LEAST(t.expires_at, clock_timestamp() + make_interval(secs => $21)),
+    clock_timestamp() + make_interval(secs => $21),
     $22, CASE WHEN $22::text IS NOT NULL THEN clock_timestamp() END, $24, $25, $26, $27, now(), now()
 FROM counter t
 RETURNING id

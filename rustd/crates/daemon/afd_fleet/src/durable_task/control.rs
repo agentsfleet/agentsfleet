@@ -26,7 +26,6 @@ struct Locked {
     state: String,
     resource_version: i64,
     generation: i64,
-    can_resume: bool,
 }
 
 enum Auth<'a> {
@@ -296,9 +295,6 @@ async fn transition(
             return Err(conflict(previous));
         }
         if control == DurableTaskControl::Resume {
-            if !locked.can_resume {
-                return Err(DurableTaskRefusal::LimitExhausted.into());
-            }
             let next_generation = row::counter(locked.generation, "generation")?
                 .checked_add(1)
                 .ok_or(DurableTaskRefusal::LimitExhausted)?;

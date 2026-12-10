@@ -55,7 +55,7 @@ it("cancels owned mutations on unmount and hides controls for terminal work", as
   expect(signal.aborted).toBe(true);
   await act(async () => finish({kind: "confirmed", value: p.detail}));
   expect(p.onChanged).not.toHaveBeenCalled();
-  for (const status of ["done", "cancelled", "exhausted"] as const) {
+  for (const status of ["done", "cancelled"] as const) {
     const terminal = render(<DurableTaskControls {...p} detail={detail(summary(undefined, status))} />);
     expect(screen.queryByRole("button")).toBeNull();
     terminal.unmount();

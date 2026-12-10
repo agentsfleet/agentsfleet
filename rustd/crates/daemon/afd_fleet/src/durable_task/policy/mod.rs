@@ -1,11 +1,8 @@
 //! Acceptance policy a deployment configures; unset, a knob limits nothing.
 
-mod defaults;
 mod new_work;
 
-pub use defaults::DurableTaskDefaults;
-
-use af_wire::durable_task::{BuildCacheCaps, DurableTaskLimits};
+use af_wire::durable_task::BuildCacheCaps;
 use garde::Validate;
 use serde::Deserialize;
 use std::time::Duration;
@@ -26,9 +23,6 @@ pub struct DurableTaskSettings {
     /// Bytes in the authored question and its criteria together.
     #[garde(range(min = 1))]
     pub max_authored_question_bytes: usize,
-    /// Allowances saved on new objectives only.
-    #[garde(dive)]
-    pub defaults: DurableTaskDefaults,
 }
 
 impl Default for DurableTaskSettings {
@@ -38,7 +32,6 @@ impl Default for DurableTaskSettings {
             max_title_bytes: usize::MAX,
             max_question_text_bytes: usize::MAX,
             max_authored_question_bytes: usize::MAX,
-            defaults: DurableTaskDefaults::default(),
         }
     }
 }
@@ -56,10 +49,6 @@ impl DurableTaskPolicy {
         Self {
             settings: **settings,
         }
-    }
-
-    pub(super) const fn limits(self) -> DurableTaskLimits {
-        self.settings.defaults.snapshot()
     }
 }
 

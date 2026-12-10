@@ -107,7 +107,7 @@ Nine producers write turns. A producer that queues work commits its row, then at
 | `timer_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `timer:<timer_id>` | `timer:{timer_id}:{fired_count}` | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
-| `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
+| `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
 | `slack_mention` | `POST /v1/connectors/slack/events` | `slack:<team_id>:<user>` | `<team_id>:<event_id>` | The Slack thread |
 
 The `event_id` of a webhook is the signed body's SHA-256, or the Svix delivery ID for `svix-v1`.

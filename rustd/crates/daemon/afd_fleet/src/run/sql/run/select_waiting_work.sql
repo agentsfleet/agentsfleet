@@ -29,9 +29,6 @@ WITH live AS MATERIALIZED (
                 AND t.workspace_id = a.workspace_id
                 AND t.status IN ($3, $4)
                 AND t.terminal_at IS NULL
-                AND t.expires_at > statement_timestamp()
-                AND t.used_runs < t.max_runs
-                AND t.used_running_nanos < t.max_running_nanos
           ))
           AND a.lane_id NOT IN (SELECT id FROM live)
     ) AS pending
@@ -61,9 +58,6 @@ SELECT
                     AND t.workspace_id = a.workspace_id
                     AND t.status IN ($3, $4)
                     AND t.terminal_at IS NULL
-                    AND t.expires_at > statement_timestamp()
-                    AND t.used_runs < t.max_runs
-                    AND t.used_running_nanos < t.max_running_nanos
               ))
               AND a.lane_id NOT IN (SELECT id FROM live)
           )

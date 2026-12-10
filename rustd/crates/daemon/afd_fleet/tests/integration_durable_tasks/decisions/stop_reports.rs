@@ -1,5 +1,6 @@
 //! `M265_001` §5 Dimension 5.1: every task stop (`done`, `blocked`, `paused`,
-//! `cancelled`, `exhausted`, question) writes one `durable_task_report` turn.
+//! `cancelled`, question) writes one `durable_task_report` turn; metering
+//! heavy usage writes none.
 
 use std::{borrow::Cow, sync::Arc};
 
@@ -178,22 +179,22 @@ async fn verify_control_cancel(case: &Case) {
     assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
 }
 
-#[expect(
-    clippy::future_not_send,
-    reason = "a thread-local trace `Capture` lives across `.await`; one thread polls it"
-)]
-async fn verify_metering_exhausted(case: &Case) {
-    let task_id = start_one_task(case, "stop-exhausted").await;
+/// Metering a run on a task with a thousand running hours writes no stop
+/// report: usage totals stop nothing, so the task keeps running.
+async fn verify_heavy_metering_stops_nothing(case: &Case) {
+    let task_id = start_one_task(case, "heavy-metering").await;
     case.attach(&task_id).await;
     case.held
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query("UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1")
-        .bind(&task_id)
-        .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-        .await
-        .expect("spend the running time");
+    sqlx::query(
+        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
+    )
+    .bind(&task_id)
+    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+    .await
+    .expect("a thousand running hours");
     let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
     let lines = [RequestUsage {
         seq: 1,
@@ -205,8 +206,8 @@ async fn verify_metering_exhausted(case: &Case) {
         cache_write_1h_tokens: 0,
         output_tokens: 500,
     }];
-    let captured = Capture::install();
-    let outcome = case
+    // The wallet decides whether the run renews; the task's totals do not.
+    let _renewal = case
         .held
         .fixtures
         .plane()
@@ -218,11 +219,16 @@ async fn verify_metering_exhausted(case: &Case) {
             at,
         )
         .await;
-    let event = captured.only(WRITTEN);
-    drop(captured);
-    assert!(outcome.is_err(), "exhausted task loses renewal lease");
-    assert_eq!(event.field("state"), Some("exhausted"));
-    assert_eq!(report_turns_for(case, &task_id).await.len(), 1);
+    assert_eq!(report_turns_for(case, &task_id).await.len(), 0);
+    assert_eq!(
+        case.tasks
+            .read(&case.scope, &task_id)
+            .await
+            .expect("task")
+            .context
+            .state,
+        DurableTaskState::Running
+    );
 }
 
 #[expect(
@@ -318,7 +324,7 @@ async fn integration_one_report_turn_per_stop() {
     exercise(verify_done_and_replay).await;
     exercise(verify_preexisting_report_is_reused).await;
     exercise(verify_control_cancel).await;
-    exercise(verify_metering_exhausted).await;
+    exercise(verify_heavy_metering_stops_nothing).await;
     exercise(async |case| verify_question_and_continue(case, true).await).await;
     exercise(async |case| verify_question_and_continue(case, false).await).await;
 }

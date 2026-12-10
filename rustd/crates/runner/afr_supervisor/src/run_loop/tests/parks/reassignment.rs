@@ -112,10 +112,9 @@ async fn an_unchanged_egress_keeps_the_park() {
 #[tokio::test(start_paused = true)]
 async fn a_task_run_keeps_the_fleets_parked_sandbox() {
     use super::tests::{healthy, parking_rig as park_rig, parks_nothing};
-    use crate::test_support::{GRANTED_UNTIL, OUTCOME, PROCESSED, reported};
+    use crate::test_support::{OUTCOME, PROCESSED, reported};
     use af_wire::durable_task::{
-        DurableTaskContext, DurableTaskLimits, DurableTaskState, DurableTaskTarget,
-        DurableTaskUsage,
+        DurableTaskContext, DurableTaskState, DurableTaskTarget, DurableTaskUsage,
     };
 
     const OTHER_FLEET: &str = "01890a5d-ac96-774b-bcce-b302099a80bb";
@@ -152,8 +151,6 @@ async fn a_task_run_keeps_the_fleets_parked_sandbox() {
         checkpoint_id: None,
         checkpoint_generation: None,
         checkpoint_commit_oid: None,
-        expires_at: GRANTED_UNTIL,
-        limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),
     });
     rig.run(&task_run).await.unwrap();

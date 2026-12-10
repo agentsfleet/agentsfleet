@@ -8,7 +8,7 @@ use af_wire::{
     decision::NamedQuestion,
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskContext, DurableTaskEffectInput,
-        DurableTaskFileChange, DurableTaskLimits, DurableTaskTarget,
+        DurableTaskFileChange, DurableTaskTarget,
     },
     report::{FailureClass, Outcome, ReportCheckpoint, ReportRequest, ReportTelemetry},
 };
@@ -90,7 +90,6 @@ pub(super) async fn bind_shared_pr_tasks(fixture: &Decisions<'_>, titles: &[&str
                 questions.clone(),
                 digest,
                 target.clone(),
-                DurableTaskLimits::default(),
             )
         })
         .collect();

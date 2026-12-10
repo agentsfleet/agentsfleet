@@ -6,7 +6,6 @@ use af_core::{etag::sha256_hex, id::Uuid7};
 use af_crypto::entropy::Entropy;
 use af_wire::{
     decision::{DecisionQuestion, NamedQuestion, NoulCriteria},
-    durable_task::DurableTaskLimits,
     turn::TurnKind,
 };
 use afd_db::test_util::TestDatabase;
@@ -94,21 +93,11 @@ impl Case {
     }
 
     pub(super) fn plan(&self, digest: &str, count: usize) -> PreparedPlan {
-        Self::source_plan(
-            self.held.turn_id.clone(),
-            digest,
-            count,
-            DurableTaskLimits::default(),
-        )
+        Self::source_plan(self.held.turn_id.clone(), digest, count)
     }
 
-    pub(super) fn source_plan(
-        source: Uuid7,
-        digest: &str,
-        count: usize,
-        limits: DurableTaskLimits,
-    ) -> PreparedPlan {
-        PreparedPlan::from_parts(source, digest.to_owned(), items(count, limits))
+    pub(super) fn source_plan(source: Uuid7, digest: &str, count: usize) -> PreparedPlan {
+        PreparedPlan::from_parts(source, digest.to_owned(), items(count))
     }
 
     /// The forthcoming input API owns this assignment in production. Seeding it here
@@ -190,7 +179,7 @@ impl Case {
     }
 }
 
-pub(super) fn items(count: usize, limits: DurableTaskLimits) -> Vec<PreparedDurableTask> {
+pub(super) fn items(count: usize) -> Vec<PreparedDurableTask> {
     GOALS
         .iter()
         .take(count)
@@ -201,7 +190,6 @@ pub(super) fn items(count: usize, limits: DurableTaskLimits) -> Vec<PreparedDura
                 questions(),
                 sha256_hex(goal.as_bytes()),
                 json!({"kind":"api_only"}).to_string(),
-                limits,
             )
         })
         .collect()

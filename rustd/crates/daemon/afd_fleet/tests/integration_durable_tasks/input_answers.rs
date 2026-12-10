@@ -4,7 +4,6 @@ use af_core::{error_code, id::Uuid7};
 use af_wire::{
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskInputMode, DurableTaskInputReceiptInput,
-        DurableTaskLimits,
     },
     turn::TurnKind,
 };
@@ -42,12 +41,7 @@ async fn separate_source_answers_owe_one_reply_to_the_original_destination() {
 
 async fn scenario(case: &Case, reply: Reply<'_>) {
     let source = source(case, reply).await;
-    let plan = Case::source_plan(
-        source.clone(),
-        &"a".repeat(64),
-        3,
-        DurableTaskLimits::default(),
-    );
+    let plan = Case::source_plan(source.clone(), &"a".repeat(64), 3);
     let bindings = case
         .tasks
         .bind(case.run(), &plan)

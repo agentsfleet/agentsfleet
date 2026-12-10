@@ -223,7 +223,7 @@ it("shows the native target immediately and its wait after expanding, without an
 });
 
 it("distinguishes paused and attention-needed work while retaining a confirmed recovery point", async () => {
-  const tasks = [summary(DURABLE_TASK_IDS[0], "paused"), summary(DURABLE_TASK_IDS[1], "blocked"), summary(DURABLE_TASK_IDS[2], "exhausted")];
+  const tasks = [summary(DURABLE_TASK_IDS[0], "paused"), summary(DURABLE_TASK_IDS[1], "blocked")];
   const network = vi.fn<typeof fetch>().mockImplementation(async input => {
     const task = tasks.find(task => requestPath(input).endsWith(task.id));
     return task ? Response.json(detail(task, DURABLE_TASK_IDS[0])) : page(tasks);
@@ -232,8 +232,7 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
   render(<DurableTaskPanel {...SCOPE} />);
   const taskList = await screen.findByRole("region", {name: "Durable tasks"});
   const titles = within(taskList).getAllByRole("button", {name: /PR #\d+ repair/}).map(button => button.textContent);
-  expect(titles).toEqual([expect.stringMatching(/PR #124 repair.*Blocked/),
-    expect.stringMatching(/PR #125 repair.*Attempts exhausted/), expect.stringMatching(/PR #123 repair.*Paused/)]);
+  expect(titles).toEqual([expect.stringMatching(/PR #124 repair.*Blocked/), expect.stringMatching(/PR #123 repair.*Paused/)]);
   const paused = within(taskList).getByRole("button", {name: /PR #123 repair.*Paused/});
   await userEvent.click(paused);
   expect(await screen.findByText("Saved", {selector: "dd"})).toBeTruthy();
@@ -255,7 +254,7 @@ it("puts a blocked task’s next step and controls behind its single row", async
   const details = within(screen.getByLabelText("PR #123 repair details"));
   expect(await details.findByText(/Check the conversation/)).toBeTruthy();
   expect(details.getByText("Completion checks")).toBeTruthy();
-  expect(details.getByText("2 of 12")).toBeTruthy();
+  expect(details.getByText("2", {selector: "dd"})).toBeTruthy();
   expect(details.getByText("None saved")).toBeTruthy();
   expect(row.parentElement?.parentElement?.querySelector('button[aria-label="Cancel"]')).toBeTruthy();
   await userEvent.click(details.getByText("Goal and checks"));

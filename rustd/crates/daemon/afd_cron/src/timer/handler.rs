@@ -48,7 +48,7 @@ pub trait TimerHandler: Send + Sync + fmt::Debug {
     async fn handle_cron(&self, timer: &ClaimedTimer) -> Result<TimerOutcome>;
 
     /// Handles a claimed internal system timer (`wait_recheck`, `lease_reaper`,
-    /// `expired_task_sweep`, `approval_sweep`, or `head_refresh_retry`).
+    /// `approval_sweep`, or `head_refresh_retry`).
     async fn handle_system(&self, timer: &ClaimedTimer) -> Result<TimerOutcome>;
 }
 

@@ -38,7 +38,6 @@ const TASK_STATUS: Record<DurableTaskStatus, StatusView> = {
   paused: {label: "Paused", Icon: PauseCircleIcon, color: "text-warning"},
   done: {label: "Done", Icon: CheckCircleIcon, color: "text-success"},
   cancelled: {label: "Canceled", Icon: XCircleIcon, color: "text-muted-foreground"},
-  exhausted: {label: "Attempts exhausted", Icon: WarningCircleIcon, color: "text-warning", attention: true},
 };
 
 /** Standalone consumers share the same owner; the fleet chat supplies it above both surfaces. */

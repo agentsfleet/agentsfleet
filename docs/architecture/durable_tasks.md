@@ -22,7 +22,7 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 | Who judges it done | A decision model, from the task's statements | `af_providers::decision` |
 | Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
-| States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled`, `exhausted` | `af_wire::durable_task::state` |
+| States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `thread.threads` row | [`data_flow.md`](./data_flow.md) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
 | Example fleet | [`stubborn-mule`](../../tests/fixtures/fleets/stubborn-mule.json) | prime fixture set |
@@ -101,7 +101,7 @@ A stale tag answers 412 `UZ-DT-013`, a missing tag 428 `UZ-FLEET-003`, and an AP
 ### How a task runs
 
 Each attempt is a run of a continuation turn: `TurnKind::Continuation`, producer `DurableTaskContinuation`, actor `durable_task:<id>`.
-The run gets a slice of at most ten minutes, further limited by the task's remaining running time.
+The run gets a slice of at most ten minutes; the task's running time so far never shortens it.
 The runner stops starting new work with three minutes left: one minute for the goal check, two for checkpoint and report.
 
 At the end of each attempt, the decision model answers the task's statements and picks the next action.
@@ -148,7 +148,7 @@ A redelivered body wakes the task once, keyed by its replay digest (`afd_fleet/s
 
 Each attempt holds the grants approved for the fleet when that run is issued.
 A grant approved while the task waits reaches its next run, and a revoked one is gone from it.
-`done`, `cancelled` and `exhausted` are final; a greeting or late event cannot revive them.
+`done` and `cancelled` are final; a greeting or late event cannot revive them.
 
 ### Goal evaluation
 
@@ -309,27 +309,19 @@ Changes publish `durable_task_changed` on the fleet's stream; the browser reads 
 
 ## Limits
 
-Each task saves its own allowances when it starts.
-A task has no model-spend limit: the payer's balance is the only bound on paid spend, and a task that runs away stops at the first allowance below or when the balance runs out.
-Smaller run limits and the payer's balance always win, and no fleet has a budget of its own.
+A task carries no cap of its own: no deadline, running-time, run, publication or decision-call limit.
+The payer's balance is the only bound on paid spend; a task that runs away runs until the balance cannot fund its next slice, and then the renewal refuses with `UZ-RUN-012` and cancels the run and its subagents.
+No fleet has a budget of its own.
 
-| Allowance per task | Default | Source |
-|---|---|---|
-| Wall deadline, waits included | 7 days | same |
-| Running time | 2 hours | same |
-| Runs | 12 | same |
-| Publications | 8 | same |
-| Decision calls, retries included | 128 | same |
+The task still counts what it used, for reporting: model spend, running time, runs, publications and decision calls.
+A decision call counts once, on its first report.
 
 No unfinished-task cap, per-message action cap, read-batch cap or completion-statement cap exists in code or deploy configs.
-
-Gates compare spent against the maximum and reserve nothing, so concurrent decision calls can pass the decision-call allowance by one call.
-A decision call counts against its allowance once, on its first report.
 
 What is not built:
 
 - The only timer pass for tasks is checkpoint maintenance ([checkpoints](checkpoints.md#limits)): nothing reclaims abandoned input claims or reconciles unknown effects.
-- An expired task is simply no longer assigned.
+- A task is never too old to assign; it ends only when it is done, cancelled or its payer runs dry.
 - A message cannot name a task directly; only the fleet's model links it with `task_input`.
 
 Every task failure is a `UZ-DT-` code. The registry in `rustd/crates/foundation/af_core/src/error_code/durable_task.rs` owns each code's status and meaning, and the codes this page names stay in its prose.

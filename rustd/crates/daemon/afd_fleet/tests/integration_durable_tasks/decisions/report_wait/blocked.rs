@@ -4,8 +4,7 @@
 
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
-    DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskLimits, DurableTaskReport,
-    DurableTaskState,
+    DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
 };
 use afd_fleet::durable_task::{DurableTaskCheck, DurableTaskLifecycle as _, DurableTasks};
 use serde_json::json;
@@ -234,10 +233,7 @@ async fn second_goal(case: &Case) -> Uuid7 {
     let source = case.assigned_source().await;
     let bound = case
         .tasks
-        .bind(
-            case.run(),
-            &Case::source_plan(source, "second-goal", 1, DurableTaskLimits::default()),
-        )
+        .bind(case.run(), &Case::source_plan(source, "second-goal", 1))
         .await
         .expect("a second goal");
     id(&bound

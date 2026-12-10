@@ -99,11 +99,6 @@ fn task() -> DurableTaskContext<'static> {
         checkpoint_id: None,
         checkpoint_generation: None,
         checkpoint_commit_oid: None,
-        expires_at: af_core::clock::after(
-            af_core::clock::now(),
-            std::time::Duration::from_hours(1),
-        ),
-        limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),
     }
 }

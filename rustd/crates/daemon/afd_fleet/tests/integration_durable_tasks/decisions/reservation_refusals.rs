@@ -57,27 +57,26 @@ async fn an_archived_fleet_reserves_no_decision() {
     .await;
 }
 
-// Value: protects=a goal decision is reserved only for a live task;
-// fails_when=the expiry check is dropped from goal preparation; seam=the
-// production bind and reserve verbs over live Postgres; no_claim=the
-// running-state check, which the run's lock refuses first.
+// Value: protects=a task carries no decision-call, running-time or age cap,
+// so a year-old task that has made ten thousand calls still reserves its goal
+// check; fails_when=goal preparation or reservation compares usage or age to
+// a limit; seam=the production bind and reserve verbs over live Postgres;
+// no_claim=the payer's balance, which the funding check owns.
 #[tokio::test]
-async fn a_goal_decision_needs_a_live_durable_task() {
+async fn a_heavily_used_year_old_task_still_reserves_its_goal_decision() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
         let task = fixture.bind_goal().await;
         write(
             case,
-            "UPDATE fleet.durable_tasks SET expires_at = created_at WHERE fleet_id=$1",
+            "UPDATE fleet.durable_tasks SET used_decision_calls = 10000, \
+             used_running_nanos = 3600000000000000, created_at = created_at - interval '365 days' \
+             WHERE fleet_id=$1",
         )
         .await;
-        refused(
-            &fixture,
-            &fixture.goal_reservation(&task),
-            error_code::DURABLE_TASK_STALE_STATE,
-        )
-        .await;
-        assert_eq!(fixture.counts().await, (0, 0, 0));
+        let (issued, _) = fixture.reserve(&fixture.goal_reservation(&task)).await;
+        assert!(issued, "the goal check is reserved");
+        assert_eq!(fixture.counts().await.0, 1, "one decision call is written");
         fixture.model.finish().await.expect("model cleanup");
     })
     .await;

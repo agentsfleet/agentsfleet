@@ -148,7 +148,7 @@ Durable tasks defer decision-model calls (`assess_durable_task`) to answer, yiel
 
 When a parent calls `invoke_subagent`, the daemon opens an independent child row in `exec.lanes` and returns `conversation_id` immediately so the parent can end its turn and sleep at zero tokens.
 When the child settles, asks a question, or fails to boot, the daemon atomically inserts a `[Source: subagent]` `subagent_msg` into the parent's `exec.inbox` (carrying any `share` diff overlay) and cancels matching sleep timers.
-If parallel children exhaust the shared wallet, or the root task runs out of running time, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
+If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
 
 ### 6. The next push
 

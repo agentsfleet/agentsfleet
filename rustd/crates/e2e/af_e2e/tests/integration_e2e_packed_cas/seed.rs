@@ -171,13 +171,12 @@ async fn insert_task_rows(
          (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title, \
           objective, questions, goal_digest, target, status, resource_version, generation, \
           stop_generation, input_sequence, covered_input_sequence, effect_cursor, \
-          confirmed_effect_watermark, used_model_nanos, max_running_nanos, \
-          used_running_nanos, max_runs, used_runs, max_publications, used_publications, \
-          max_decision_calls, used_decision_calls, expires_at, created_at, updated_at) \
+          confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs, \
+          used_publications, used_decision_calls, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, 'run packed cas task', '[]'::jsonb, repeat('b', 64), \
                  $7::jsonb, 'ready', 1, 1, 0, 0, 0, 0, 0, \
-                 0, 600000000000, 0, 10, 0, 10, 0, 10, 0, \
-                 now() + interval '1 hour', now(), now())",
+                 0, 0, 0, 0, 0, \
+                 now(), now())",
     )
     .bind(durable_task_id)
     .bind(&scene.fleet)

@@ -50,7 +50,7 @@ const NOTE_LINE = `${MEMORY_KEY} (note): ${MEMORY_VALUE}`;
 const GOAL_QUESTION_PREFIX = "goal.";
 const PERSON_ACTOR_PREFIX = "steer:";
 // The statuses a task rests in once its runs are over.
-const FINISHED: readonly string[] = [DURABLE_TASK_STATUS.done, DURABLE_TASK_STATUS.blocked, DURABLE_TASK_STATUS.cancelled, DURABLE_TASK_STATUS.exhausted];
+const FINISHED: readonly string[] = [DURABLE_TASK_STATUS.done, DURABLE_TASK_STATUS.blocked, DURABLE_TASK_STATUS.cancelled];
 const TasksSchema = z.object({items: z.array(z.object({id: z.uuidv7(), title: z.string().min(1), status: z.string()}))});
 const Criteria = z.object({true: z.string().min(1), false: z.string().min(1)});
 const TaskSchema = z.object({context: z.object({

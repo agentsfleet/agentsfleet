@@ -213,7 +213,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 | Sandbox build fails | The turn keeps going; sandbox calls answer `sandbox_unavailable` | Nothing runs outside a sandbox |
 | Admission check fails | The run reports `fleet_error` as `startup_posture` before the turn runs | Egress and checkout plans are checked first |
 
-The three-run cap counts every run a turn was issued, whatever ended it. A durable task's turn is exempt, because its own run allowance bounds it.
+The three-run cap counts every run a turn was issued, whatever ended it. A durable task's turn is exempt, because the payer's balance bounds it.
 
 The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#run-lease-and-renewal) owns the lease timing.
 

@@ -4,7 +4,6 @@ use super::{
     DurableTaskRefusal, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot, guard, read, sql,
 };
 use crate::{Result, error::query};
-use af_core::clock;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{DecisionDurableTaskVersion, DurableTaskState};
 use sqlx::PgConnection;
@@ -69,14 +68,8 @@ pub(super) async fn attached(
         || current.durable_task_stop_generation
             != i64::try_from(snapshot.context.stop_generation).ok()
         || snapshot.context.state != DurableTaskState::Running
-        || snapshot.context.expires_at <= clock::now()
     {
         return Err(DurableTaskRefusal::StaleState.into());
-    }
-    if snapshot.context.usage.running_nanos
-        >= u64::from(snapshot.context.limits.running_seconds) * 1_000_000_000
-    {
-        return Err(DurableTaskRefusal::LimitExhausted.into());
     }
     Ok(Owned {
         current,

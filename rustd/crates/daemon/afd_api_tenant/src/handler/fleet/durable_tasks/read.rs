@@ -133,7 +133,6 @@ fn render(page: DurableTaskPage) -> DurableTasksResponse<'static> {
                 resource_version: item.resource_version,
                 generation: item.generation,
                 created_at: item.created_at,
-                expires_at: item.expires_at,
             })
             .collect(),
         next_cursor,

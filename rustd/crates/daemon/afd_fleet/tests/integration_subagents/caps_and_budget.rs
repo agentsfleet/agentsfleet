@@ -1,14 +1,13 @@
 //! Depth/fan-out caps (`UZ-SUBAGENT-001`), recursive CTE `kill` racing a
-//! concurrent depth-2 `spawn`, child model spend rolling into the root
-//! durable task's usage without cancelling the tree, and running-time
-//! exhaustion emitting `Down::Cancel` to the parent and its active children.
+//! concurrent depth-2 `spawn`, child model spend and heavy usage rolling into
+//! the root durable task without cancelling the tree, and an exhausted payer
+//! wallet emitting `Down::Cancel` to the parent and its active children.
 
 use std::time::Duration;
 
 use af_core::{error_code, etag::sha256_hex, id::Uuid7};
 use af_crypto::entropy::Entropy;
 use af_wire::decision::{DecisionQuestion, NamedQuestion, NoulCriteria};
-use af_wire::durable_task::DurableTaskLimits;
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_billing::Nanos;
 use afd_bus::{Command, Received, Subject};
@@ -167,7 +166,6 @@ pub(super) async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) ->
         turns,
         DurableTaskDependencies::from(&fixtures.plane()),
     );
-    let limits = DurableTaskLimits::default();
     let questions = vec![NamedQuestion {
         name: "done".to_owned(),
         question: DecisionQuestion::Noul {
@@ -185,7 +183,6 @@ pub(super) async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) ->
         questions,
         sha256_hex(goal.as_bytes()),
         json!({"kind": "api_only"}).to_string(),
-        limits,
     );
     let plan = PreparedPlan::from_parts(
         tree.parent_turn_id.clone(),
@@ -296,31 +293,42 @@ async fn verify_child_spend_rolls_up_without_cancelling_tree(
         "spend never cancels the tree: {attempts:?}"
     );
     drop(conn);
-    verify_running_time_exhaustion_cancels_tree(fixtures, tree, &task_id, &child_run_id).await;
+    verify_wallet_exhaustion_cancels_tree(fixtures, tree, &task_id, &child_run_id).await;
 }
 
-/// Once the root task's running time is spent, the next usage report on the
-/// parent's run loses its lease and cancels the whole tree: `Down::Cancel`
-/// reaches the parent and the active child.
-async fn verify_running_time_exhaustion_cancels_tree(
+/// A thousand running hours and ten thousand runs, publications and decision
+/// calls leave the parent's run renewing; once the payer has no wallet to
+/// fund another slice, the next usage report on the parent's run is refused
+/// and cancels the whole tree: `Down::Cancel` reaches the parent and the
+/// active child.
+async fn verify_wallet_exhaustion_cancels_tree(
     fixtures: &Fixtures,
     tree: &SeededTree,
     task_id: &Uuid7,
     child_run_id: &Uuid7,
 ) {
+    let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1",
+        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000, used_runs = 10000, \
+         used_publications = 10000, used_decision_calls = 10000, \
+         created_at = created_at - interval '365 days' WHERE id = $1",
     )
     .bind(task_id)
-    .execute(&mut *fixtures.database.acquire().await.expect("conn"))
+    .execute(&mut *conn)
     .await
-    .expect("spend the task's running time");
+    .expect("heavy usage on a year-old task");
+    sqlx::query("DELETE FROM billing.wallets WHERE tenant_id = $1")
+        .bind(&tree.tenant)
+        .execute(&mut *conn)
+        .await
+        .expect("the payer has no wallet left");
+    drop(conn);
     let mut sub = fixtures
         .bus()
         .subscribe(&Subject::RunnerCommand(tree.runner_id.clone()))
         .await
         .expect("subscribe runner commands");
-    fixtures
+    let refused = fixtures
         .plane()
         .record_usage_report(
             &tree.runner_id,
@@ -330,7 +338,8 @@ async fn verify_running_time_exhaustion_cancels_tree(
             tree.now,
         )
         .await
-        .expect_err("an exhausted task's run loses its lease");
+        .expect_err("a payer that cannot fund a slice loses the run");
+    assert_eq!(refused.code(), error_code::RUN_RENEWAL_NO_CREDITS);
 
     let mut cancelled_runs = Vec::new();
     for _ in 0..2 {
@@ -352,7 +361,7 @@ async fn verify_running_time_exhaustion_cancels_tree(
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_subagent_caps_recursive_kill_race_spend_rollup_and_exhaustion_cancel() {
+async fn integration_subagent_caps_recursive_kill_race_spend_rollup_and_wallet_exhaustion_cancel() {
     let fixtures = Fixtures::create().await;
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
     let tree = seed_tree(&fixtures, &mut cleanup).await;

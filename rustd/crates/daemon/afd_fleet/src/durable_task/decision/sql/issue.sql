@@ -68,7 +68,7 @@ WITH workspace AS MATERIALIZED (
   FOR SHARE OF l
 ), task AS MATERIALIZED (
   -- Only when the run names a task; a run that names none takes no task lock.
-  SELECT t.id, t.expires_at
+  SELECT t.id
   FROM fleet.durable_tasks t
   JOIN run ON true
   WHERE $34::uuid IS NOT NULL AND t.id = $34 AND t.fleet_id = $5 AND t.workspace_id = $6
@@ -121,7 +121,7 @@ WITH workspace AS MATERIALIZED (
   WHERE thread.run_expires_at > i.at AND run.run_expires_at > i.at
     AND COALESCE(r.capability_report @> jsonb_build_object($33::text, true), false)
     AND ($34::uuid IS NULL OR (
-      EXISTS (SELECT 1 FROM task WHERE task.expires_at > i.at)
+      EXISTS (SELECT 1 FROM task)
       AND fleet.durable_task_person_allowed($34, $37, $38, $39, $40)))
     AND ($16::uuid IS NULL OR EXISTS (SELECT 1 FROM parent))
     AND ($17::timestamptz IS NULL OR $17::timestamptz > i.at)

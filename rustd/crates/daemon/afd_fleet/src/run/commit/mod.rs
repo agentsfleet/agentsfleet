@@ -244,7 +244,7 @@ impl Runs {
         settled: SettledReport,
         durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
     ) -> Result<Committed> {
-        let (notice, stop_report, root_exhausted) = self
+        let (notice, stop_report) = self
             .settle_durable_task_in_tx(&mut transaction, report, &settled, durable_task_settlement)
             .await?;
         if settled.owed.is_none() {
@@ -271,12 +271,7 @@ impl Runs {
             }
         }
         let subagent_rollup = self
-            .rollup_reported_subagent(
-                &mut transaction,
-                report,
-                settled.model_nanos,
-                root_exhausted,
-            )
+            .rollup_reported_subagent(&mut transaction, report, settled.model_nanos)
             .await?;
         let succeeded = report.outcome.verdict.succeeded();
         let read_through = report.folded_through_sequence.filter(|_| succeeded);

@@ -10,7 +10,6 @@ export const TASK_RUN_STATE_LABEL: Record<DurableTaskStatus, string> = {
   paused: "Paused",
   done: "Done",
   cancelled: "Canceled",
-  exhausted: "Attempts exhausted",
 };
 
 const TASK_RUN_STATE_TONE: Record<DurableTaskStatus, string> = {
@@ -21,7 +20,6 @@ const TASK_RUN_STATE_TONE: Record<DurableTaskStatus, string> = {
   paused: "text-warning",
   done: "text-success",
   cancelled: "text-muted-foreground",
-  exhausted: "text-warning",
 };
 
 export function TaskRunHeading({title, state, lastConfirmed}: {title: string; state?: DurableTaskStatus; lastConfirmed: boolean}) {

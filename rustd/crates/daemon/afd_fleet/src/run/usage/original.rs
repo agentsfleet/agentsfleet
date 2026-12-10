@@ -59,25 +59,16 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
-        let (outcome, _spent) =
-            super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
-        let turns = outcome.exhausted.as_ref().map(|_| self.turns());
-        let stop_inserted = match (&outcome.exhausted, &turns) {
-            (Some(stop), Some(turns)) => stop.stage(turns, &mut tx).await?,
-            _ => false,
-        };
+        super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
         tx.commit()
             .await
             .map_err(query("commit original request accounting"))?;
-        if let (Some(stop), Some(turns)) = (outcome.exhausted, turns) {
-            stop.confirm(&turns, stop_inserted).await;
-        }
         Ok(settlement)
     }
 
     /// Records mid-run model request lines idempotently and answers the highest
-    /// recorded model sequence together with whether any durable task allowance
-    /// still permits execution. When `subagent_lane_id` is present, rolls newly
+    /// recorded model sequence together with whether the run's durable task is
+    /// still running. When `subagent_lane_id` is present, rolls newly
     /// spent `model_nanos` into any owning root durable task inside the same
     /// transaction.
     pub(crate) async fn record_usage_lines(
@@ -98,7 +89,7 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
-        let (outcome, spent) =
+        let (task_running, spent) =
             super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
         if let Some(lane_id) = subagent_lane_id
             && spent.as_i64() > 0
@@ -112,18 +103,10 @@ impl crate::run::Runs {
             .fetch_one(&mut *tx)
             .await
             .map_err(query("read highest recorded usage sequence"))?;
-        let turns = outcome.exhausted.as_ref().map(|_| self.turns());
-        let stop_inserted = match (&outcome.exhausted, &turns) {
-            (Some(stop), Some(turns)) => stop.stage(turns, &mut tx).await?,
-            _ => false,
-        };
         tx.commit()
             .await
             .map_err(query("commit mid-run usage report"))?;
-        if let (Some(stop), Some(turns)) = (outcome.exhausted, turns) {
-            stop.confirm(&turns, stop_inserted).await;
-        }
         let recorded_through = max_seq.map(|seq| u32::try_from(seq.max(0)).unwrap_or(u32::MAX));
-        Ok((recorded_through, outcome.allowed, spent))
+        Ok((recorded_through, task_running, spent))
     }
 }

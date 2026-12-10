@@ -19,8 +19,8 @@ use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointEntry, CheckpointMode, CheckpointObject,
     CheckpointObjectStatus, CheckpointObjectsInput, CheckpointObjectsPage, CheckpointPage,
     CheckpointPageInput, CheckpointPin, CheckpointPlan, CheckpointPlanInput,
-    CheckpointUploadsInput, DurableTaskContext, DurableTaskLimits, DurableTaskState,
-    DurableTaskTarget, DurableTaskUsage,
+    CheckpointUploadsInput, DurableTaskContext, DurableTaskState, DurableTaskTarget,
+    DurableTaskUsage,
 };
 use serde::de::DeserializeOwned;
 use std::{
@@ -65,8 +65,6 @@ fn task() -> DurableTaskContext<'static> {
         checkpoint_id: Some(ID.into()),
         checkpoint_generation: Some(1),
         checkpoint_commit_oid: None,
-        expires_at: clock::after(clock::now(), Duration::from_hours(1)),
-        limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),
     }
 }

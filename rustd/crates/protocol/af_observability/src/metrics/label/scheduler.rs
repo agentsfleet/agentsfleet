@@ -64,8 +64,6 @@ closed_set! {
         WaitRecheck => "wait_recheck",
         /// Multi-replica runner lease expiry reaper.
         LeaseReaper => "lease_reaper",
-        /// Periodic expired durable-task sweeper.
-        ExpiredTaskSweep => "expired_task_sweep",
         /// Periodic expired approval-gate sweeper.
         ApprovalSweep => "approval_sweep",
         /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.

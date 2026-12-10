@@ -172,9 +172,7 @@ async fn publication_context(
         .fetch_one(&mut *connection)
         .await
         .map_err(query("check unresolved publication barrier"))?;
-    if !free
-        || owned.snapshot.context.usage.publications >= owned.snapshot.context.limits.publications
-    {
+    if !free {
         return Err(DurableTaskRefusal::EffectUncertain.into());
     }
     Ok(target)

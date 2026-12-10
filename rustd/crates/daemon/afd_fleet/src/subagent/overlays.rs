@@ -52,28 +52,15 @@ impl Runs {
     }
 
     /// Builds and applies the parent wakeup + durable-task rollup for a settling
-    /// subagent report inside the report's open transaction, or cancels active
-    /// descendant subagents when a root durable task stops.
+    /// subagent report inside the report's open transaction.
     pub(crate) async fn rollup_reported_subagent(
         &self,
         connection: &mut PgConnection,
         report: &TerminalReport<'_>,
         model_nanos: Nanos,
-        root_exhausted: bool,
     ) -> Result<Option<RollupOutcome>> {
         if !report.run.is_subagent() {
-            if !root_exhausted {
-                return Ok(None);
-            }
-            let cancel_targets = self
-                .cancel_tree_in_tx(connection, &report.run.lane_id)
-                .await?;
-            return Ok((!cancel_targets.is_empty()).then_some(RollupOutcome {
-                wake_parent: None,
-                cancel_targets,
-                cancelled_parent_timers: 0,
-                settle_tail: None,
-            }));
+            return Ok(None);
         }
         let status = if report.outcome.verdict.waiting() {
             "waiting"

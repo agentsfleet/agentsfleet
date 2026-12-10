@@ -21,15 +21,13 @@ pub enum DurableTaskState {
     Done,
     /// An authorized stop fenced subsequent effects.
     Cancelled,
-    /// A cumulative allowance or the wall deadline was exhausted.
-    Exhausted,
 }
 
 impl DurableTaskState {
     /// Whether a later event is forbidden from reopening this owner.
     #[must_use]
     pub const fn is_terminal(self) -> bool {
-        matches!(self, Self::Done | Self::Cancelled | Self::Exhausted)
+        matches!(self, Self::Done | Self::Cancelled)
     }
 
     /// The stored spelling, kept equal to the shared serde vocabulary.
@@ -46,7 +44,6 @@ impl DurableTaskState {
             Self::Paused => "paused",
             Self::Done => "done",
             Self::Cancelled => "cancelled",
-            Self::Exhausted => "exhausted",
         }
     }
 }
