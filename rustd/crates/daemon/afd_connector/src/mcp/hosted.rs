@@ -92,10 +92,8 @@ pub(crate) fn check_destination(
     kind: super::AuthKind,
 ) -> crate::error::Result<()> {
     if name == afd_vault::CHECKPOINT_KEY_NAME
-        || Provider::ALL.iter().any(|provider| {
-            provider.app_key() == name
-                || (provider.grant_key() == name && provider.mcp_resource().is_none())
-        })
+        || Provider::from_app_key(name).is_some()
+        || Provider::parse(name).is_some_and(|provider| provider.mcp_resource().is_none())
     {
         return Err(crate::error::raise::mcp_secret_not_found());
     }

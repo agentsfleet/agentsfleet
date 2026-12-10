@@ -134,6 +134,15 @@ impl McpServers {
                 .await
                 .map_err(query("list enabled workspace mcp servers"))?
         };
+        Ok(self.prepare_enabled(workspace, servers).await)
+    }
+
+    /// Check bound destinations and refresh hosted credentials after releasing the DB connection.
+    pub async fn prepare_enabled(
+        &self,
+        workspace: &Uuid7,
+        servers: Vec<EnabledMcpServer>,
+    ) -> Vec<EnabledMcpServer> {
         let mut ready = Vec::with_capacity(servers.len());
         let now = af_core::clock::now();
         for server in servers {
@@ -153,7 +162,7 @@ impl McpServers {
                 tracing::warn!(event = "mcp_server_connect_failed", slug = %server.slug);
             }
         }
-        Ok(ready)
+        ready
     }
 
     /// Reads enabled MCP servers on an existing Postgres connection (used inside run assembly).

@@ -49,13 +49,20 @@ impl RunService {
         let mcp_policies = build_mcp_policies(&enabled_mcp);
         let credential_names =
             collect_credential_names(&approved, &revoked, &enabled_mcp, &workspace_vault);
-        let declared = afd_credential::secrets::declared(
+        let mut declared = afd_credential::secrets::declared(
             &self.vault,
             &checked.acquired.workspace_id,
             &credential_names,
             self.broker.connectors(),
         )
         .await?;
+        for name in enabled_mcp
+            .iter()
+            .filter_map(|server| server.secret_name.as_deref())
+            .filter(|name| hosted_grant(name))
+        {
+            declared.keep_access_token(name);
+        }
         let approved = approved.with_workspace_defaults(&revoked, &declared);
         let capabilities = build_workspace_capabilities(&declared, &enabled_mcp);
         // An unreadable approved scope ends the event in the assembly below.
@@ -147,13 +154,20 @@ impl RunService {
         let mut connection = self.runs.pool().acquire().await?;
         let approved = Approved::read_on(&mut connection, &acquired.fleet_id).await?;
         let revoked = Approved::read_revoked_on(&mut connection, &acquired.fleet_id).await?;
-        let enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
+        let mut enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
             &mut connection,
             &acquired.workspace_id,
         )
         .await
         .map_err(crate::error::query("list enabled workspace mcp servers"))?;
         drop(connection);
+        if let Some(directory) = &self.runs.workspace_mcp {
+            enabled_mcp = directory
+                .prepare_enabled(&acquired.workspace_id, enabled_mcp)
+                .await;
+        } else {
+            enabled_mcp.retain(|server| !server.secret_name.as_deref().is_some_and(hosted_grant));
+        }
         let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())
             .list(&acquired.workspace_id)
             .await?;
@@ -240,6 +254,18 @@ fn build_mcp_policies(
         .collect()
 }
 
+fn hosted_grant(name: &str) -> bool {
+    afd_connector::Provider::parse(name)
+        .and_then(afd_connector::Provider::mcp_resource)
+        .is_some()
+}
+
+fn reserved_for_platform(name: &str) -> bool {
+    hosted_grant(name)
+        || name == afd_vault::CHECKPOINT_KEY_NAME
+        || afd_connector::Provider::from_app_key(name).is_some()
+}
+
 fn collect_credential_names<'a>(
     approved: &'a Approved,
     revoked: &std::collections::BTreeSet<String>,
@@ -247,8 +273,12 @@ fn collect_credential_names<'a>(
     workspace_vault: &'a [String],
 ) -> Vec<&'a str> {
     let mut names = approved.names();
+    names.retain(|name| !reserved_for_platform(name));
     for secret in workspace_vault {
-        if !revoked.contains(secret) && !names.contains(&secret.as_str()) {
+        if !reserved_for_platform(secret)
+            && !revoked.contains(secret)
+            && !names.contains(&secret.as_str())
+        {
             names.push(secret.as_str());
         }
     }

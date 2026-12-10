@@ -113,6 +113,12 @@ impl Provider {
             .find(|provider| provider.id() == segment)
     }
 
+    /// Resolve a platform app credential name without opening its vault entry.
+    #[must_use]
+    pub fn from_app_key(name: &str) -> Option<Self> {
+        name.strip_suffix(APP_KEY_SUFFIX).and_then(Self::parse)
+    }
+
     /// The admin-workspace vault key holding this provider's platform app.
     ///
     /// One OAuth app per connector serving every tenant, which is why the key

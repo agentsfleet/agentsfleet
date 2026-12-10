@@ -172,22 +172,38 @@ async fn resolve_mcp_headers(
     let token = {
         let egress = run.egress.lock().await;
         let statics = egress.statics();
-        let preferred = ["token", "access_token", "value", "api_key", "key", "bearer"]
-            .into_iter()
-            .find_map(|field| statics.field(secret_name, field));
-        let fallback = statics.field_names(secret_name).and_then(|fields| {
-            fields
-                .into_iter()
-                .find(|field| *field != "host")
-                .and_then(|field| statics.field(secret_name, field))
-        });
-        preferred.or(fallback).map(str::to_owned).ok_or_else(|| {
+        let missing = || {
             refused(
                 tool,
                 run.run_id,
                 &Error::secret_not_found(secret_name, "token"),
             )
-        })?
+        };
+        if statics.field(secret_name, "provider").is_some() {
+            return Err(missing());
+        }
+        let token = ["token", "access_token", "api_key", "key", "value", "bearer"]
+            .into_iter()
+            .find_map(|field| {
+                statics
+                    .field(secret_name, field)
+                    .filter(|value| !value.is_empty())
+            })
+            .or_else(|| {
+                let fields = statics.field_names(secret_name)?;
+                let mut values = fields
+                    .into_iter()
+                    .filter(|field| {
+                        !field.eq_ignore_ascii_case("host")
+                            && !field.eq_ignore_ascii_case("refresh_token")
+                    })
+                    .filter_map(|field| {
+                        statics.field(secret_name, field).filter(|s| !s.is_empty())
+                    });
+                let only = values.next()?;
+                values.next().is_none().then_some(only)
+            });
+        token.map(str::to_owned).ok_or_else(missing)?
     };
     match auth_kind {
         "bearer_secret" => Ok(vec![(

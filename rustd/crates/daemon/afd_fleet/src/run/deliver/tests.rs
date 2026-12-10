@@ -129,3 +129,20 @@ async fn unread_grants_are_raised_and_nothing_is_issued() {
     assert!(fault.is_datastore_unavailable(), "{fault}");
     assert_eq!(emitted, 0, "nothing is issued without its grants");
 }
+
+#[test]
+fn disabled_hosted_connections_and_provider_app_credentials_stay_in_the_vault() {
+    let available = [
+        "notion-mcp",
+        "sentry-mcp-app",
+        "checkpoint_key",
+        "manual-token",
+    ]
+    .map(str::to_owned);
+    let approved = afd_gate::policy::approved::Approved::none();
+    let revoked = std::collections::BTreeSet::new();
+    assert_eq!(
+        super::collect_credential_names(&approved, &revoked, &[], &available),
+        ["manual-token"]
+    );
+}

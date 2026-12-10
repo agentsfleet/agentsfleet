@@ -94,6 +94,14 @@ impl Declared {
         &self.secrets_map
     }
 
+    /// Limit a hosted MCP grant to the bearer the runner may present. Its refresh
+    /// credential and OAuth metadata belong only to the daemon.
+    pub fn keep_access_token(&mut self, name: &str) {
+        if let Some(Value::Object(fields)) = self.secrets_map.get_mut(name) {
+            fields.retain(|key, value| key == "access_token" && value.is_string());
+        }
+    }
+
     /// The credentials the runner must mint.
     #[must_use]
     pub fn mintable(&self) -> &[Mintable] {

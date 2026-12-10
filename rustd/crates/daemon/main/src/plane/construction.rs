@@ -66,6 +66,7 @@ impl Common {
 }
 
 pub(super) struct NativeInputs<'a> {
+    pub(super) mcp: afd_connector::mcp::McpServers,
     pub(super) runtime: crate::preflight::RuntimeSettings,
     pub(super) database: &'a Db,
     pub(super) kek: Arc<Kek>,
@@ -120,6 +121,7 @@ impl NativeInputs<'_> {
         }
         runs.runs = runs
             .runs
+            .with_workspace_mcp(self.mcp)
             .with_wake(self.wake.clone())
             .with_clock(self.runtime.clock)
             .with_checkpoint_resume(self.runtime.resume_from_checkpoint)

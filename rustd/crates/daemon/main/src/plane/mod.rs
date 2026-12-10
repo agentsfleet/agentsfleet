@@ -206,6 +206,7 @@ impl ServingPlane {
             },
         );
         let native = construction::NativeInputs {
+            mcp: outbound.connectors.mcp(),
             runtime: parts.runtime,
             database: &database,
             kek,

@@ -184,3 +184,21 @@ fn a_declaration_never_renders_its_stored_values() {
     assert!(rendered.contains("fly"));
     assert!(rendered.contains("github"));
 }
+
+#[test]
+fn hosted_oauth_runners_receive_only_the_access_token() {
+    let mut declared = Declared::with_parts(
+        [(
+            "notion-mcp",
+            json!({
+                "access_token": "fixture-access", "refresh_token": "fixture-refresh", "resource":"https://mcp.notion.com/mcp"
+            }),
+        )],
+        [],
+    );
+    declared.keep_access_token("notion-mcp");
+    assert_eq!(
+        declared.secrets_map().get("notion-mcp"),
+        Some(&json!({"access_token": "fixture-access"}))
+    );
+}
