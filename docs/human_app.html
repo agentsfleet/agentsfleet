@@ -2479,7 +2479,7 @@ function networkSummary(view) {
 }
 function summary(view) {
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
-    ${summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>')}
+    ${mcpAccessSection()}
     ${networkSummary(view)}
   </aside>`;
   if(view==='linkwarden-restore') return linkwardenSummary(view);
@@ -3206,6 +3206,9 @@ const mcpVaultNames = () => mcpScenario === 'empty-vault' ? [] : appState.secret
 const mcpUsesVaultSecret = auth => auth === 'bearer_secret' || auth === 'header_secret';
 const mcpEnableLabel = auth => auth === 'oauth' ? 'Enable for all fleets after sign-in' : 'Enable for all fleets';
 
+function mcpAccessSection() {
+  return summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>');
+}
 function mcpFleetAccess() {
   const enabled = mcpServers.filter(server => server.pending === 'toggle' ? !server.enabled : server.enabled);
   if (!enabled.length) return '';
@@ -3449,6 +3452,13 @@ function switchMcpServer(server) {
     }
     server.pending = '';
     refreshMcpRow(server, 'toggle');
+    if (appState.view === 'mcp-scout') {
+      const section = $('.summary-section[aria-label="Can access"]');
+      if (section) {
+        section.outerHTML = mcpAccessSection();
+        icons($('.summary-section[aria-label="Can access"]'));
+      }
+    }
     if (!server.changeError) $('#action-announcement').textContent = `${server.name} ${server.enabled ? 'enabled' : 'disabled'} for the workspace.`;
   }, 320);
 }

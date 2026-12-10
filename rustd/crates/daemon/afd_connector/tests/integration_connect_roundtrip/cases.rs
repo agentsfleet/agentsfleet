@@ -210,7 +210,11 @@ async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
         assert_eq!(rows.len(), 1);
         let server = rows.first().expect("hosted server");
         assert!(!server.enabled);
-        assert!(servers.delete(&round.workspace, &server.id).await.is_err());
+        let refusal = servers
+            .delete(&round.workspace, &server.id)
+            .await
+            .expect_err("disconnect hosted providers through Connected apps");
+        assert_eq!(refusal.code(), af_core::error_code::INVALID_REQUEST);
         assert_eq!(
             server.endpoint_url.as_str(),
             provider.mcp_resource().expect("hosted endpoint")
