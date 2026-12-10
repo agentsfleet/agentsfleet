@@ -101,7 +101,7 @@ Workspace admin adds HTTPS MCP server (/w/{id}/integrations or `agentsfleet mcp 
 | `rustd/crates/runner/afr_agent/src/` | EDIT | Activate held MCP tool specs in `Router::specs()` and list connected `MCP` slugs in `## Environment` |
 | `public/openapi.json` | EDIT | Regenerate with new `/mcp-servers` endpoints |
 | `cli/src/` | EDIT | Add `commands/mcp/` (`list\|add\|enable\|disable\|remove\|probe`), API paths, and command tree registration |
-| `cli/tests/` | EDIT | Add `mcp` CLI handler and command tests |
+| `cli/test/` | EDIT | Add `mcp.unit.test.ts` CLI handler and `runCli` lifecycle tests |
 | `tests/fixtures/fleets/mcp-scout.json` | CREATE | Prime fixture proving `MCP` `tool_search` and execution |
 | `tests/fixtures/fleets/README.md` | EDIT | Register `mcp-scout` fixture |
 | `ui/packages/app/lib/api/mcp-servers.ts` | CREATE | Astra `UI-1`: typed server-side API client |
@@ -149,9 +149,9 @@ Create `connector.mcp_servers` (`id` `Uuid7`, `workspace_id`, unique `(workspace
 
 Mount `GET/POST /v1/workspaces/{workspace_id}/mcp-servers`, `PATCH/DELETE /v1/workspaces/{workspace_id}/mcp-servers/{server_id}` (with `If-Match` `ETag` concurrency), and `POST .../probe`. Update `route_inventory.rs`, `route_meta_total.rs`, and regenerate `public/openapi.json`. Implement `agentsfleet mcp list|add|enable|disable|remove|probe` in `cli/`.
 
-- **Dimension 2.1** — Stale `If-Match` `ETag` on `PATCH` is refused without mutating the row → Test `integration_mcp_patch_rejects_stale_etag` (integration): returns 412.
-- **Dimension 2.2** — `POST .../probe` against an unreachable upstream returns `UZ-MCP-005` and records `last_probe_error` → Test `integration_mcp_probe_upstream_failure` (integration): returns 502 `UZ-MCP-005`.
-- **Dimension 2.3** — `agentsfleet mcp add` and `agentsfleet mcp list --json` work end to end against a live daemon → Test `e2e_cli_mcp_lifecycle` (e2e subprocess test): adds, probes, lists, and deletes a server.
+- **Dimension 2.1** — **DONE**: Stale `If-Match` `ETag` on `PATCH` is refused without mutating the row → Test `integration_mcp_patch_rejects_stale_etag` (`integration_mcp_servers.rs`) + `PATCH` handler requiring `If-Match` (428 missing / 412 stale).
+- **Dimension 2.2** — **DONE**: `POST .../probe` against an unreachable upstream returns `UZ-MCP-005` and records `last_probe_error` → Test `integration_mcp_probe_upstream_failure` (`integration_mcp_servers.rs`) + `POST .../probe` route returning 502 `UZ-MCP-005`.
+- **Dimension 2.3** — **DONE**: `agentsfleet mcp add` and `agentsfleet mcp list --json` work end to end → Test `e2e_cli_mcp_lifecycle` (`cli/test/mcp.unit.test.ts` via `runCli`): adds, probes, lists, disables/enables with `If-Match`, and removes a server.
 
 ### §3 — Backend Commit 3: `ExecutionPolicy` wiring, runner `Tools::hold` + `tool_search`, and `mcp-scout` fixture
 

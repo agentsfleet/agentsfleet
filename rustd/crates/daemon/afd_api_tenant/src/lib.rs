@@ -165,5 +165,14 @@ pub fn connector_handler_for<D: TenantPlane>(verb: ConnectorRoute) -> Option<Met
         ConnectorRoute::Connect => Some(post(handler::connector::connect::start::<D>)),
         ConnectorRoute::Complete => Some(post(handler::connector::callback::complete::<D>)),
         ConnectorRoute::Events => None,
+        ConnectorRoute::McpServers => {
+            Some(get(handler::mcp::read::list::<D>).post(handler::mcp::write::create::<D>))
+        }
+        ConnectorRoute::McpServer => Some(
+            get(handler::mcp::read::one::<D>)
+                .patch(handler::mcp::write::update::<D>)
+                .delete(handler::mcp::write::remove::<D>),
+        ),
+        ConnectorRoute::McpServerProbe => Some(post(handler::mcp::probe::probe::<D>)),
     }
 }

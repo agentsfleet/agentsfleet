@@ -30,6 +30,7 @@ pub mod grant;
 pub mod health;
 pub mod identity;
 pub mod ingress;
+pub mod mcp;
 pub mod models;
 pub mod onboarding;
 pub mod operator;

@@ -146,6 +146,9 @@ const SUBAGENT_ADDITIONS: usize = 5;
 /// route and `POST .../schedules/{id}/sync`.
 const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
 
+/// Workspace remote HTTP MCP servers: collection, item, and live probe (`M268_002`).
+const MCP_SERVER_ADDITIONS: usize = 3;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -164,6 +167,7 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + RUN_WEB_ADDITIONS
     + RUN_TIMER_ADDITIONS
     + SUBAGENT_ADDITIONS
+    + MCP_SERVER_ADDITIONS
     - RETIRED_WEBHOOK_ROUTES
     - RETIRED_RUNNER_HTTP_ROUTES
     - RETIRED_CATALOGUE_ROUTES

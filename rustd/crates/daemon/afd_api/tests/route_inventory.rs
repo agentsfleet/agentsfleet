@@ -94,6 +94,10 @@ const INVENTORY: &[&str] = &[
     "/v1/workspaces/{workspace_id}/onboarding",
     // The workspace's model choices, which a fleet's `model_ref` copies.
     "/v1/workspaces/{workspace_id}/models",
+    // Workspace remote HTTP MCP servers (M268_002).
+    "/v1/workspaces/{workspace_id}/mcp-servers",
+    "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}",
+    "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe",
 ];
 
 /// The path segments of the setup surface a fleet no longer has: a draft, a
