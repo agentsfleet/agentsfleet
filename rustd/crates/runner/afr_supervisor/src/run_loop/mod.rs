@@ -108,6 +108,9 @@ pub(super) struct Run<'a> {
     started: Instant,
     /// Where the run's time went, for its last line.
     timeline: Timeline,
+    /// Starting commit OID captured before a `share` subagent runs, so committed
+    /// changes made during the child's run are included in its handback patch.
+    share_base_oid: parking_lot::Mutex<Option<String>>,
 }
 
 /// Which of a run's side tasks are still going.
@@ -159,6 +162,7 @@ impl Lessee {
             meter: Arc::new(Meter::new(Arc::clone(&self.clock))),
             started: Instant::now(),
             timeline: Timeline::default(),
+            share_base_oid: parking_lot::Mutex::new(None),
         };
         let _busy = self.parks.occupy(crate::parks::Occupant {
             run: run.ids.run.clone(),

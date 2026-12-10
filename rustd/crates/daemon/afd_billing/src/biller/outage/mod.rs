@@ -58,10 +58,11 @@ impl<B: Biller> Biller for FailOpen<B> {
     async fn deduct(
         &self,
         payer: &Account,
+        attempt_id: Option<&af_core::id::Uuid7>,
         spent: crate::Nanos,
         headroom: crate::Nanos,
     ) -> Result<Funds> {
-        self.inner.deduct(payer, spent, headroom).await
+        self.inner.deduct(payer, attempt_id, spent, headroom).await
     }
 
     async fn mark_attempt_settled(

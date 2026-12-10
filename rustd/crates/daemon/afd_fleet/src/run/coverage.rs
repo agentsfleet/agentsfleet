@@ -35,7 +35,7 @@ impl RunService {
     pub(crate) async fn funds_cover_at(
         &self,
         run: &Renewing,
-        _run_key: &Uuid7,
+        run_key: &Uuid7,
         run_id: &str,
         spent: Nanos,
         estimate: core::result::Result<Estimate, std::sync::Arc<crate::Error>>,
@@ -54,7 +54,10 @@ impl RunService {
             tenant: run.tenant_id.clone(),
             workspace: run.workspace_id.clone(),
         };
-        let funds = self.biller.deduct(&payer, spent, estimate.floor()).await;
+        let funds = self
+            .biller
+            .deduct(&payer, Some(run_key), spent, estimate.floor())
+            .await;
 
         match funds {
             Ok(Funds::Covered | Funds::Unconfirmed) => Ok(()),

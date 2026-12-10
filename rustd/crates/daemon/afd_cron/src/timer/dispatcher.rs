@@ -10,7 +10,7 @@ use afd_bus::Subscription;
 use afd_db::Db;
 use tokio_util::sync::CancellationToken;
 
-use super::claim::{self, CLAIM_BATCH_LIMIT};
+use super::claim::{self, CLAIM_BATCH_LIMIT, PendingClaim};
 use super::handler::{TimerHandler, TimerOutcome};
 use super::model::{ClaimedTimer, TimerType};
 use crate::error::Result;
@@ -69,10 +69,10 @@ impl TimerDispatcher {
     /// # Errors
     /// Propagates database errors encountered during the claim transaction.
     pub async fn claim_and_dispatch_once(&self) -> Result<usize> {
-        let claimed = claim::claim_batch(&self.database).await?;
+        let claimed = claim::claim_pending_batch(&self.database).await?;
         let count = claimed.len();
-        for timer in claimed {
-            self.dispatch_one(&timer).await;
+        for pending in &claimed {
+            self.dispatch_one(pending).await;
         }
         Ok(count)
     }
@@ -104,7 +104,8 @@ impl TimerDispatcher {
         }
     }
 
-    async fn dispatch_one(&self, timer: &ClaimedTimer) {
+    async fn dispatch_one(&self, pending: &PendingClaim) {
+        let timer = &pending.timer;
         let lag = fire_lag(timer);
         let outcome = match timer.timer_type {
             TimerType::OneShot => self.handler.handle_one_shot(timer).await,
@@ -117,10 +118,13 @@ impl TimerDispatcher {
         };
         match outcome {
             Ok(outcome) => {
-                if outcome == TimerOutcome::CancelledRace
-                    && let Err(failure) =
+                if outcome == TimerOutcome::CancelledRace {
+                    if let Err(failure) =
                         claim::mark_cancelled_race(&self.database, &timer.id).await
-                {
+                    {
+                        log_error(EVENT_DISPATCH_FAILED, &failure);
+                    }
+                } else if let Err(failure) = claim::complete_claim(&self.database, pending).await {
                     log_error(EVENT_DISPATCH_FAILED, &failure);
                 }
                 let final_outcome = if timer.exhausted && outcome == TimerOutcome::Fired {
@@ -138,6 +142,10 @@ impl TimerDispatcher {
                 let timer_type = timer.timer_type.as_str();
                 let event = EVENT_DISPATCH_FAILED;
                 tracing::warn!(timer_id, timer_type, error_code, reason, event);
+                if let Err(release_err) = claim::release_failed_claim(&self.database, pending).await
+                {
+                    log_error(EVENT_DISPATCH_FAILED, &release_err);
+                }
             }
         }
     }

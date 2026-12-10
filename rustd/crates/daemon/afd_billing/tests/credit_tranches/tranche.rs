@@ -54,6 +54,7 @@ async fn integration_credit_tranche_bounds_overdraft_and_reclaims_crashed_replic
     let during_drain = replica_one
         .deduct(
             &scene.payer(),
+            None,
             Nanos::from_i64(PER_REPORT_SPEND_NANOS),
             Nanos::from_i64(HEADROOM_NANOS),
         )
@@ -167,7 +168,12 @@ async fn run_two_hundred_concurrent_reports(
             )
             .await;
             let funds = biller
-                .deduct(&payer, spent, Nanos::from_i64(HEADROOM_NANOS))
+                .deduct(
+                    &payer,
+                    Some(&attempt),
+                    spent,
+                    Nanos::from_i64(HEADROOM_NANOS),
+                )
                 .await
                 .expect("deduct succeeds");
             assert_eq!(funds, Funds::Covered);
@@ -184,6 +190,7 @@ async fn verify_mid_run_exhaustion() {
     let exhausted = replica
         .deduct(
             &low.payer(),
+            None,
             Nanos::from_i64(30_000_000),
             Nanos::from_i64(HEADROOM_NANOS),
         )

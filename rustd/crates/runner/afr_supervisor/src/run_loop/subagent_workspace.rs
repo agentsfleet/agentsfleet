@@ -46,6 +46,11 @@ impl Run<'_> {
                     checkout_branch(sandbox.agent(), cwd, &branch).await;
                 }
             }
+            if ctx.workspace_mode == WorkspaceMode::Share {
+                let cwd = repos.first().map_or(".", String::as_str);
+                let base_oid = resolve_head_oid(sandbox.agent(), cwd).await;
+                *self.share_base_oid.lock() = base_oid;
+            }
         }
         if !self.payload.share_overlays.is_empty() {
             let cwd = repos.first().map_or(".", String::as_str);
@@ -69,7 +74,8 @@ impl Run<'_> {
         let sandbox = kept?.sandbox.as_ref();
         let repos = repo_cwds(&self.payload.policy);
         let cwd = repos.first().map_or(".", String::as_str);
-        let diff = capture_git_diff(sandbox.agent(), cwd).await?;
+        let base_oid = self.share_base_oid.lock().clone();
+        let diff = capture_git_diff(sandbox.agent(), cwd, base_oid.as_deref()).await?;
         let branch = ctx.share_branch.as_deref().map_or_else(
             || format!("agentsfleet/subagent/{}", ctx.lane_id),
             str::to_owned,
@@ -127,13 +133,31 @@ async fn checkout_branch(agent: &dyn GuestAgent, cwd: &str, branch: &str) {
     }
 }
 
-async fn capture_git_diff(agent: &dyn GuestAgent, cwd: &str) -> Option<String> {
+fn is_hex_oid(oid: &str) -> bool {
+    matches!(oid.len(), 40 | 64) && oid.bytes().all(|b| b.is_ascii_hexdigit())
+}
+
+async fn resolve_head_oid(agent: &dyn GuestAgent, cwd: &str) -> Option<String> {
+    let (ok, stdout, truncated) = run_git(agent, cwd, &["rev-parse", "--verify", "HEAD"]).await?;
+    let trimmed = stdout.trim();
+    (ok && !truncated && is_hex_oid(trimmed)).then(|| trimmed.to_owned())
+}
+
+async fn capture_git_diff(
+    agent: &dyn GuestAgent,
+    cwd: &str,
+    base_oid: Option<&str>,
+) -> Option<String> {
     let (added, _, _) = run_git(agent, cwd, &["add", "-A"]).await?;
     if !added {
         tracing::warn!(event = "subagent_overlay_stage_add_failed", cwd);
         return None;
     }
-    let (ok, patch, truncated) = run_git(agent, cwd, &["diff", "--cached", "--binary"]).await?;
+    let diff_args: Vec<&str> = base_oid.filter(|oid| is_hex_oid(oid)).map_or_else(
+        || vec!["diff", "--cached", "--binary"],
+        |base| vec!["diff", "--cached", "--binary", base, "--"],
+    );
+    let (ok, patch, truncated) = run_git(agent, cwd, &diff_args).await?;
     if truncated {
         tracing::warn!(
             event = "subagent_overlay_diff_too_large",

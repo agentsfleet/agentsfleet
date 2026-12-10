@@ -13,7 +13,10 @@ use af_wire::subagent_verb::ShareOverlay;
 use afr_guest_client::{Events, GuestAgent, Process, ProcessId, Spawn};
 use bytes::Bytes;
 
-use super::{SHARE_OVERLAY_MAX_BYTES, apply_overlay, capture_git_diff, is_safe_lane_component};
+use super::{
+    SHARE_OVERLAY_MAX_BYTES, apply_overlay, capture_git_diff, is_safe_lane_component,
+    resolve_head_oid,
+};
 
 #[derive(Debug)]
 struct ScriptedAgent {
@@ -80,7 +83,7 @@ async fn capture_git_diff_uses_safe_flags_and_refuses_oversized_or_failed_stage(
         (Ending::Exited(0), Vec::new()),
         (Ending::Exited(0), b"diff --git a/x b/x\n".to_vec()),
     ]);
-    let patch = capture_git_diff(&ok_agent, "repo").await;
+    let patch = capture_git_diff(&ok_agent, "repo", None).await;
     assert_eq!(patch.as_deref(), Some("diff --git a/x b/x\n"));
     let first_spawn = ok_agent.spawns.lock().unwrap().first().cloned().unwrap();
     assert!(
@@ -95,14 +98,52 @@ async fn capture_git_diff_uses_safe_flags_and_refuses_oversized_or_failed_stage(
             .any(|arg| arg == "protocol.file.allow=never")
     );
 
+    // With a starting base OID, diff compares staged tree against that base so
+    // commits created by the `share` subagent are included in the overlay patch.
+    let base_oid = "0123456789abcdef0123456789abcdef01234567";
+    let head_agent = ScriptedAgent::new(vec![(
+        Ending::Exited(0),
+        format!("{base_oid}\n").into_bytes(),
+    )]);
+    assert_eq!(
+        resolve_head_oid(&head_agent, "repo").await.as_deref(),
+        Some(base_oid)
+    );
+    let committed_agent = ScriptedAgent::new(vec![
+        (Ending::Exited(0), Vec::new()),
+        (
+            Ending::Exited(0),
+            b"diff --git a/c b/c\n+committed\n".to_vec(),
+        ),
+    ]);
+    let committed_patch = capture_git_diff(&committed_agent, "repo", Some(base_oid)).await;
+    assert_eq!(
+        committed_patch.as_deref(),
+        Some("diff --git a/c b/c\n+committed\n")
+    );
+    let diff_spawn = committed_agent
+        .spawns
+        .lock()
+        .unwrap()
+        .get(1)
+        .cloned()
+        .unwrap();
+    assert!(diff_spawn.ends_with(&[
+        "diff".to_owned(),
+        "--cached".to_owned(),
+        "--binary".to_owned(),
+        base_oid.to_owned(),
+        "--".to_owned(),
+    ]));
+
     let failed_add = ScriptedAgent::new(vec![(Ending::Exited(1), Vec::new())]);
-    assert_eq!(capture_git_diff(&failed_add, "repo").await, None);
+    assert_eq!(capture_git_diff(&failed_add, "repo", None).await, None);
 
     let oversized = ScriptedAgent::new(vec![
         (Ending::Exited(0), Vec::new()),
         (Ending::Exited(0), vec![b'a'; SHARE_OVERLAY_MAX_BYTES + 1]),
     ]);
-    assert_eq!(capture_git_diff(&oversized, "repo").await, None);
+    assert_eq!(capture_git_diff(&oversized, "repo", None).await, None);
 }
 
 #[tokio::test]

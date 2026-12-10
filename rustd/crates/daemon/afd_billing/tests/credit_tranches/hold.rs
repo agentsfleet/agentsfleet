@@ -76,12 +76,27 @@ async fn integration_low_balance_hundred_parallel_assignments_zero_overdraft() {
     scene.close().await;
 }
 
-async fn verify_hold_settlement_and_postures(
+async fn verify_own_hold_deduct_headroom(
     scene: &Scene,
     biller: &TrancheBiller,
     winner: &af_core::id::Uuid7,
+    spent: i64,
 ) {
-    let spent = 5_000_000_i64;
+    // Before any usage event is logged, the winner's own unreleased hold covers
+    // its headroom even though `available_before == 0`.
+    assert_eq!(
+        biller
+            .deduct(
+                &scene.payer(),
+                Some(winner),
+                Nanos::from_i64(0),
+                Nanos::from_i64(FLOOR_NANOS),
+            )
+            .await
+            .expect("winner initial deduct answers"),
+        Funds::Covered,
+        "freshly admitted attempt can spend its own hold before first usage event"
+    );
     log_event(
         scene,
         winner,
@@ -89,6 +104,64 @@ async fn verify_hold_settlement_and_postures(
         vec![rated_line(LineKind::Runtime, 0, spent, clock::now())],
     )
     .await;
+    // The winner reserved the entire $0.01 balance (`available_before == 0`), so
+    // its own mid-run `deduct` must spend its remaining $0.005 hold while a
+    // sibling attempt without a hold sees zero available balance.
+    assert_eq!(
+        biller
+            .deduct(
+                &scene.payer(),
+                Some(winner),
+                Nanos::from_i64(spent),
+                Nanos::from_i64(FLOOR_NANOS),
+            )
+            .await
+            .expect("winner mid-run deduct answers"),
+        Funds::Covered,
+        "running attempt can spend its own remaining hold"
+    );
+    let sibling = mint_id();
+    assert!(
+        matches!(
+            biller
+                .deduct(
+                    &scene.payer(),
+                    Some(&sibling),
+                    Nanos::from_i64(0),
+                    Nanos::from_i64(FLOOR_NANOS),
+                )
+                .await
+                .expect("sibling deduct answers"),
+            Funds::Short { .. }
+        ),
+        "sibling attempt must not spend another attempt's hold"
+    );
+    // Once the winner's next-call headroom exceeds its remaining hold ($0.005),
+    // deduct must refuse cleanly.
+    assert!(
+        matches!(
+            biller
+                .deduct(
+                    &scene.payer(),
+                    Some(winner),
+                    Nanos::from_i64(spent),
+                    Nanos::from_i64(ONE_CENT_NANOS),
+                )
+                .await
+                .expect("oversized headroom deduct answers"),
+            Funds::Short { .. }
+        ),
+        "headroom exceeding remaining own hold must return Funds::Short"
+    );
+}
+
+async fn verify_hold_settlement_and_postures(
+    scene: &Scene,
+    biller: &TrancheBiller,
+    winner: &af_core::id::Uuid7,
+) {
+    let spent = 5_000_000_i64;
+    verify_own_hold_deduct_headroom(scene, biller, winner, spent).await;
     // A `$0` final report (`has_usage = false`) must NOT release the hold while
     // earlier mid-run usage for the same attempt is still queued for settlement.
     biller

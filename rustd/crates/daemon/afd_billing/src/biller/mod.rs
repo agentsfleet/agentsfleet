@@ -204,13 +204,23 @@ pub trait Biller: Send + Sync + std::fmt::Debug {
 
     /// Deducts mid-run `Up::UsageReport` spend from a replica's active credit
     /// tranche (replenishing only when exhausted/expired) and verifies headroom
-    /// for continuing the attempt.
+    /// for continuing `attempt_id`, allowing an attempt to spend its own
+    /// unreleased credit hold without exposing sibling attempts' reservations.
     ///
     /// # Errors
     /// Propagates datastore or missing-wallet errors.
-    async fn deduct(&self, payer: &Account, _spent: Nanos, headroom: Nanos) -> Result<Funds> {
+    async fn deduct(
+        &self,
+        payer: &Account,
+        attempt_id: Option<&Uuid7>,
+        _spent: Nanos,
+        headroom: Nanos,
+    ) -> Result<Funds> {
+        let work_id = attempt_id
+            .cloned()
+            .unwrap_or_else(|| payer.workspace.clone());
         self.check(&Ask {
-            work: WorkKey::FleetRun(payer.workspace.clone()),
+            work: WorkKey::FleetRun(work_id),
             payer: payer.clone(),
             next: headroom,
         })

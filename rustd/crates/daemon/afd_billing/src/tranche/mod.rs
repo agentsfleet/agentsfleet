@@ -30,7 +30,8 @@ pub use self::config::{
 };
 
 use self::store::{
-    HoldRow, LeaseRow, LocalTranche, ReleaseRow, TenantLock, TenantLocks, parse_tier,
+    AttemptHoldRow, HoldRow, LeaseRow, LocalTranche, ReleaseRow, TenantLock, TenantLocks,
+    parse_tier,
 };
 
 const CONTEXT_TRANCHE: &str = "credit tranche operation";
@@ -266,10 +267,18 @@ impl Biller for TrancheBiller {
             .await
     }
 
-    async fn deduct(&self, payer: &Account, spent: Nanos, headroom: Nanos) -> Result<Funds> {
-        let charged = spent.as_i64().max(0);
-        let head = headroom.as_i64().max(0);
-        let now = clock::now();
+    async fn deduct(
+        &self,
+        payer: &Account,
+        attempt_id: Option<&Uuid7>,
+        spent: Nanos,
+        headroom: Nanos,
+    ) -> Result<Funds> {
+        let (charged, head, now) = (
+            spent.as_i64().max(0),
+            headroom.as_i64().max(0),
+            clock::now(),
+        );
         if self.try_consume_local(&payer.tenant, charged, head, now) {
             return Ok(Funds::Covered);
         }
@@ -278,8 +287,7 @@ impl Biller for TrancheBiller {
         if self.try_consume_local(&payer.tenant, charged, head, now) {
             return Ok(Funds::Covered);
         }
-        let absorbed = self.retire_local(&payer.tenant).await?;
-        let uncovered_spend = charged.saturating_sub(absorbed);
+        let uncovered_spend = charged.saturating_sub(self.retire_local(&payer.tenant).await?);
         let leased = self.lease_tranche(&payer.tenant, now).await?;
         if leased.leased {
             if let Some(local) = self.tranches.lock().get_mut(&payer.tenant) {
@@ -290,7 +298,13 @@ impl Biller for TrancheBiller {
             }
             return Ok(Funds::Covered);
         }
-        let effective = leased.available_before.saturating_sub(uncovered_spend);
+        let effective = AttemptHoldRow::resolve_headroom(
+            &self.database,
+            attempt_id,
+            leased.available_before,
+            uncovered_spend,
+        )
+        .await?;
         if effective >= head && effective > 0 {
             return Ok(Funds::Covered);
         }
@@ -302,24 +316,7 @@ impl Biller for TrancheBiller {
     }
 
     async fn mark_attempt_settled(&self, attempt_id: &Uuid7, has_usage: bool) -> Result<()> {
-        let mut conn = self.database.acquire().await?;
-        if has_usage {
-            sqlx::query(sql::MARK_HOLD_SETTLED)
-                .bind(attempt_id)
-                .execute(&mut *conn)
-                .await
-                .map_err(query(CONTEXT_HOLD))?;
-        } else {
-            let released: Option<Uuid7> = sqlx::query_scalar(sql::RELEASE_HOLD_IMMEDIATE)
-                .bind(attempt_id)
-                .fetch_optional(&mut *conn)
-                .await
-                .map_err(query(CONTEXT_HOLD))?;
-            if released.is_some() {
-                metrics::tranche_replenishment(TrancheTier::Hold, TrancheOutcome::Released);
-            }
-        }
-        Ok(())
+        AttemptHoldRow::mark_settled(&self.database, attempt_id, has_usage).await
     }
 
     async fn release_all_tranches(&self) -> Result<u64> {

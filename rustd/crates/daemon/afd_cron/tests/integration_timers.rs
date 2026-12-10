@@ -624,3 +624,130 @@ async fn integration_once_schedule_timer_emits_schedule_fire_and_retires_row() {
 
     fixture.cleanup().await;
 }
+
+#[derive(Debug)]
+struct FailOnceHandler {
+    attempts: std::sync::atomic::AtomicUsize,
+    failing: TurnTimerHandler,
+    inner: TurnTimerHandler,
+}
+
+#[async_trait::async_trait]
+impl afd_cron::TimerHandler for FailOnceHandler {
+    async fn handle_one_shot(
+        &self,
+        timer: &afd_cron::ClaimedTimer,
+    ) -> afd_cron::Result<afd_cron::TimerOutcome> {
+        if self
+            .attempts
+            .fetch_add(1, std::sync::atomic::Ordering::SeqCst)
+            == 0
+        {
+            return self.failing.handle_one_shot(timer).await;
+        }
+        self.inner.handle_one_shot(timer).await
+    }
+
+    async fn handle_cron(
+        &self,
+        timer: &afd_cron::ClaimedTimer,
+    ) -> afd_cron::Result<afd_cron::TimerOutcome> {
+        self.inner.handle_cron(timer).await
+    }
+
+    async fn handle_system(
+        &self,
+        timer: &afd_cron::ClaimedTimer,
+    ) -> afd_cron::Result<afd_cron::TimerOutcome> {
+        self.inner.handle_system(timer).await
+    }
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_one_shot_timer_retries_after_transient_handler_error() {
+    let _serial = DISPATCHER_SERIAL.lock().await;
+    let fixture = TimerFixture::seed().await;
+    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
+    let store = TimerStore::new(fixture.database.clone(), bus.clone(), Entropy::new());
+    let past = af_core::clock::now()
+        .checked_sub(SignedDuration::from_secs(2))
+        .expect("past instant");
+    let created = store
+        .create(NewTimer {
+            id: None,
+            workspace_id: Some(&fixture.workspace),
+            fleet_id: Some(&fixture.fleet),
+            thread_id: Some(&fixture.fleet),
+            schedule_id: None,
+            durable_task_id: None,
+            timer_type: TimerType::OneShot,
+            prompt: "must survive transient admission error",
+            fire_at: past,
+            cancel_condition: CancelCondition::Never,
+            cancel_sender_id: None,
+            cron_expression: None,
+            timezone: None,
+            exact_timing: false,
+            max_iterations: None,
+            daemon: false,
+            created_by_run_id: None,
+        })
+        .await
+        .expect("create due timer");
+
+    let failing_turns = Turns::for_tests(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+    );
+    let turns = Turns::for_tests(fixture.database.clone(), bus);
+    let handler = Arc::new(FailOnceHandler {
+        attempts: std::sync::atomic::AtomicUsize::new(0),
+        failing: TurnTimerHandler::new(failing_turns),
+        inner: TurnTimerHandler::new(turns),
+    });
+    let dispatcher = TimerDispatcher::new(fixture.database.clone(), handler);
+
+    // First dispatch fails transiently: timer must remain unfired and retryable.
+    assert_eq!(
+        dispatcher
+            .claim_and_dispatch_once()
+            .await
+            .expect("first try"),
+        1
+    );
+    let (fired_at_after_err, count_after_err): (Option<jiff_sqlx::Timestamp>, i32) =
+        sqlx::query_as("SELECT fired_at, fired_count FROM thread.timers WHERE id = $1")
+            .bind(&created.id)
+            .fetch_one(&mut *fixture.database.acquire().await.expect("db conn"))
+            .await
+            .expect("read timer after failure");
+    assert!(
+        fired_at_after_err.is_none(),
+        "failed delivery leaves fired_at NULL"
+    );
+    assert_eq!(count_after_err, 0, "failed delivery leaves fired_count 0");
+    assert_eq!(fixture.turn_count().await, 0);
+
+    // Second dispatch succeeds: turn admitted once and fired_at stamped.
+    assert_eq!(
+        dispatcher
+            .claim_and_dispatch_once()
+            .await
+            .expect("retry succeeds"),
+        1
+    );
+    let (fired_at_after_ok, count_after_ok): (Option<jiff_sqlx::Timestamp>, i32) =
+        sqlx::query_as("SELECT fired_at, fired_count FROM thread.timers WHERE id = $1")
+            .bind(&created.id)
+            .fetch_one(&mut *fixture.database.acquire().await.expect("db conn"))
+            .await
+            .expect("read timer after retry");
+    assert!(
+        fired_at_after_ok.is_some(),
+        "successful delivery stamps fired_at"
+    );
+    assert_eq!(count_after_ok, 1);
+    assert_eq!(fixture.turn_count().await, 1);
+
+    fixture.cleanup().await;
+}

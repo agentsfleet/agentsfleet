@@ -120,6 +120,84 @@ pub(super) struct ReleaseRow {
     pub(super) unused_nanos: i64,
 }
 
+#[derive(sqlx::FromRow)]
+pub(super) struct AttemptHoldRow {
+    pub(super) held_nanos: i64,
+    pub(super) queued_nanos: i64,
+    pub(super) has_events: bool,
+}
+
+impl AttemptHoldRow {
+    pub(super) async fn mark_settled(
+        database: &afd_db::Db,
+        attempt_id: &Uuid7,
+        has_usage: bool,
+    ) -> crate::Result<()> {
+        let mut conn = database.acquire().await?;
+        if has_usage {
+            sqlx::query(super::sql::MARK_HOLD_SETTLED)
+                .bind(attempt_id)
+                .execute(&mut *conn)
+                .await
+                .map_err(crate::error::query(super::CONTEXT_HOLD))?;
+        } else {
+            let released: Option<Uuid7> = sqlx::query_scalar(super::sql::RELEASE_HOLD_IMMEDIATE)
+                .bind(attempt_id)
+                .fetch_optional(&mut *conn)
+                .await
+                .map_err(crate::error::query(super::CONTEXT_HOLD))?;
+            if released.is_some() {
+                af_observability::producers::billing::tranche_replenishment(
+                    TrancheTier::Hold,
+                    af_observability::metrics::label::billing::TrancheOutcome::Released,
+                );
+            }
+        }
+        Ok(())
+    }
+
+    /// Reads an attempt's active hold + queued spend and returns effective
+    /// low-balance headroom without exposing sibling attempts' holds.
+    pub(super) async fn resolve_headroom(
+        database: &afd_db::Db,
+        attempt_id: Option<&Uuid7>,
+        available_before: i64,
+        uncovered_spend: i64,
+    ) -> crate::Result<i64> {
+        let Some(attempt_id) = attempt_id else {
+            return Ok(available_before.saturating_sub(uncovered_spend));
+        };
+        let mut conn = database.acquire().await?;
+        let hold: Self = sqlx::query_as(super::sql::ATTEMPT_HOLD_HEADROOM)
+            .bind(attempt_id)
+            .fetch_one(&mut *conn)
+            .await
+            .map_err(crate::error::query(super::CONTEXT_HOLD))?;
+        Ok(hold.effective_balance(available_before, uncovered_spend))
+    }
+
+    /// Computes effective headroom for a low-balance attempt, crediting back
+    /// only its own unreleased hold minus its unsettled spend.
+    pub(super) const fn effective_balance(
+        &self,
+        available_before: i64,
+        uncovered_spend: i64,
+    ) -> i64 {
+        if self.held_nanos > 0 {
+            let pending = if self.has_events {
+                self.queued_nanos
+            } else {
+                uncovered_spend
+            };
+            available_before
+                .saturating_add(self.held_nanos)
+                .saturating_sub(pending)
+        } else {
+            available_before.saturating_sub(uncovered_spend)
+        }
+    }
+}
+
 pub(super) fn parse_tier(stored: Option<&str>) -> Option<TrancheTier> {
     match stored {
         Some(value) if value == TrancheTier::High.as_str() => Some(TrancheTier::High),
