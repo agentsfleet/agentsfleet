@@ -78,7 +78,12 @@ pub(in crate::durable_task) fn check_assignment(
 }
 
 fn is_task_source(actor: &str, producer: &str, slack_person_allowed: bool) -> bool {
-    if producer == Producer::DurableTaskReport.as_str() {
+    if producer == Producer::DurableTaskReport.as_str()
+        || producer == Producer::Webhook.as_str()
+        || producer == Producer::WebhookApp.as_str()
+        || producer == Producer::ScheduleFire.as_str()
+        || producer == Producer::TimerFire.as_str()
+    {
         return true;
     }
     if producer == Producer::SlackMention.as_str() {
@@ -285,5 +290,21 @@ mod tests {
             )
             .is_none()
         );
+    }
+
+    #[test]
+    fn should_admit_webhook_cron_and_github_app_as_task_sources() {
+        for (producer, actor) in [
+            (Producer::Webhook, "webhook:sentry"),
+            (Producer::ScheduleFire, "schedule:nightly"),
+            (Producer::TimerFire, "timer:followup"),
+            (Producer::WebhookApp, "github:pull_request"),
+        ] {
+            let source = Source {
+                producer: producer.as_str().to_owned(),
+                ..steer_from(actor)
+            };
+            check_human(&source).expect("automated event producer may start durable tasks");
+        }
     }
 }

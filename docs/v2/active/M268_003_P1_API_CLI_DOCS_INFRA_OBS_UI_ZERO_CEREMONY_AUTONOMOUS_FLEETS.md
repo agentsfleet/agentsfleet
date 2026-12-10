@@ -38,7 +38,7 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 **Problem:** Four friction points force constant human babysitting today: (1) new fleets must call `request_access` for already-connected workspace integrations (`github`, `slack`, `linear`, `jira`, `zoho`), (2) `Prompt::new` hides which connectors and secrets the workspace already has, while `fleet-starters.json` forces multi-turn interviews, (3) cron, webhook, and GitHub turns have no `reply_provider`, so proactive answers sit unseen in the dashboard, and (4) `durable_task/accept/source.rs` refuses `task_start` with `UZ-DT-007` on webhook, schedule, and GitHub turns.
 
-**Solution summary:** Automatically attach all connected, non-revoked workspace integrations to every fleet's `ExecutionPolicy` while preserving approval cards only for workspace static secrets (`careful-squirrel`) (§1). Inject read-only workspace capability names (never values) into `Prompt::new`, add optional workspace default `http_egress`, and refresh `fleet-starters.json` (§2). Add fleet output destination columns (`output_provider`, `output_address`, `output_mode`) + `output_set` tool + dashboard **Reports to** display so proactive turns and `durable_task_report` enqueue into `thread.deliveries` (§3). Lift `UZ-DT-007` in `is_task_source()` directly for `Webhook`, `Cron`, and `GitHubApp` turns with zero extra permission flags or per-fleet budgets (§4).
+**Solution summary:** Automatically attach all connected, non-revoked workspace integrations (`github`, `slack`, `linear`, `jira`, `zoho`) AND all non-revoked workspace static vault secrets to every fleet's `ExecutionPolicy` so adding a secret or connecting an integration to a workspace IS the grant (killing `request_access` approval cards for both; only `ask_user` pauses for human input unless a fleet has an explicit `revoked` row) (§1). Inject read-only workspace capability names (never values) into `Prompt::new`, add optional workspace default `http_egress`, and refresh `fleet-starters.json` (§2). Add fleet output destination columns (`output_provider`, `output_address`, `output_mode`) + `output_set` tool + dashboard **Reports to** display so proactive turns and `durable_task_report` enqueue into `thread.deliveries` (§3). Lift `UZ-DT-007` in `is_task_source()` directly for `Webhook`, `Cron`, and `GitHubApp` turns with zero extra permission flags or per-fleet budgets (§4).
 
 **Design flow:**
 
@@ -59,8 +59,8 @@ Later (2 AM webhook / cron / GitHub event):
 - **Intent (one sentence):** Fleets use connected workspace integrations without approval ceremony, launch durable tasks from automated events, and deliver proactive reports to a configured channel.
 - **Authoring handshake:** Indy explicitly ruled (Dec 10, 2026): "I dont want too many approvals, when i connected slack or github i granted the grant so donot add complexity and crap. I dont want a allow_durable_task crap and budget crap".
   ASSUMPTIONS I'M MAKING:
-  1. Workspace vault static secrets (such as `squirrel-stash` in `careful-squirrel`) keep their existing approval card flow; only connected OAuth/App integrations (`github`, `slack`, `linear`, `jira`, `zoho`) auto-grant from workspace connection.
-  2. An explicit per-fleet revoke (`DELETE .../integration-grants/{id}`) still blocks that specific fleet from receiving the integration without affecting sibling fleets.
+  1. Adding a static vault secret or connecting an OAuth/App integration (`github`, `slack`, `linear`, `jira`, `zoho`) to a workspace IS the grant for all active fleets in that workspace — zero `request_access` approval cards pause a turn (per Indy's explicit ruling: "Yes - #3 kill secret approval cards yes"). Only `ask_user` pauses for human input.
+  2. An explicit per-fleet revoke (`DELETE .../integration-grants/{id}`) still blocks that specific fleet from receiving the revoked integration or secret without affecting sibling fleets.
   3. Existing `billing.wallets` remains the sole spend control — zero per-fleet budget columns or tables are added.
 - **Implementer handshake:** recorded in the Pull Request Session Notes at PLAN, before any edit (`SPEC-HANDSHAKE`).
 
@@ -79,18 +79,24 @@ Later (2 AM webhook / cron / GitHub event):
 | `docs/v2/active/M268_003_P1_API_CLI_DOCS_INFRA_OBS_UI_ZERO_CEREMONY_AUTONOMOUS_FLEETS.md` | CREATE | This spec |
 | `rustd/crates/daemon/afd_db/schema/20261108121900_fleet_fleets.sql` | EDIT | Add `output_provider`, `output_address`, `output_mode` columns in place (pre-launch rule) |
 | `rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql` | EDIT | Add `default_http_egress` column for new fleets |
-| `rustd/crates/daemon/afd_gate/src/policy/approved/` | EDIT | Auto-include connected non-revoked workspace integrations without requiring a per-fleet approval row |
-| `rustd/crates/daemon/afd_gate/src/policy/build/mod.rs` | EDIT | Attach workspace capability metadata names into run payload |
-| `rustd/crates/protocol/af_wire/src/run/` | EDIT | Add `workspace_capabilities` names-only struct to `RunPayload` |
-| `rustd/crates/runner/afr_agent/src/prompt/mod.rs` | EDIT | Render `## Workspace integrations` block (names only, zero secrets) |
-| `rustd/crates/daemon/afd_fleet/src/durable_task/accept/source.rs` | EDIT | Allow `Webhook`, `Cron`, and `GitHubApp` producers in `is_task_source()` |
-| `rustd/crates/daemon/afd_fleet/src/run/report/` | EDIT | Enqueue `thread.deliveries` from fleet `output_provider` / `output_address` when `reply_provider` is empty and not `quiet_ok` |
-| `rustd/crates/daemon/afd_gate/src/policy/catalog.rs` | EDIT | Add `output_set` runner tool |
-| `rustd/crates/runner/afr_tools/src/` | EDIT | Implement `output_set` fenced runner verb |
-| `public/openapi.json` | EDIT | Regenerate with fleet output destination fields |
-| `cli/src/commands/fleet.ts` | EDIT | Add `agentsfleet fleet output set\|clear` |
+| `rustd/crates/daemon/afd_tenant/src/` | EDIT | Persist optional `default_http_egress` on workspace creation |
+| `rustd/crates/daemon/afd_fleet_lifecycle/src/` | EDIT | Inherit workspace `default_http_egress` on create and support `output_provider`/`output_address`/`output_mode` in read/patch |
+| `rustd/crates/daemon/afd_api_wire/src/` | EDIT | Add workspace `default_http_egress` and fleet output destination wire fields |
+| `rustd/crates/daemon/afd_http/src/` | EDIT | Add `RunnerRoute::Output` for `output_set` verb |
+| `rustd/crates/daemon/afd_api_tenant/src/` | EDIT | Wire workspace `default_http_egress` and fleet output destination fields |
+| `rustd/crates/daemon/afd_api_runner/src/` | EDIT | Mount `PUT /v1/runners/me/runs/{run_id}/output` fenced handler |
+| `rustd/crates/daemon/afd_api/tests/` | EDIT | Update route inventory/meta total and OpenAPI checks |
+| `rustd/crates/daemon/afd_gate/src/policy/` | EDIT | Auto-include connected non-revoked workspace integrations + static vault secrets; offer `output_set` |
+| `rustd/crates/protocol/af_wire/src/` | EDIT | Add `workspace_capabilities` names-only struct to `RunPayload` and `output_verb` request/response |
+| `rustd/crates/runner/afr_agent/src/` | EDIT | Render `## Workspace integrations` block (names only, zero secrets) and update golden offered tools |
+| `rustd/crates/runner/afr_supervisor/src/` | EDIT | Wire `output_set` control-plane verb client |
+| `rustd/crates/daemon/afd_fleet/src/` | EDIT | Auto-grant non-revoked workspace credentials, build `workspace_capabilities`, lift `UZ-DT-007` + PR target dedup, report output destination fallback |
+| `rustd/crates/runner/afr_tools/src/` | EDIT | Implement `output_set` fenced runner verb tool |
+| `public/openapi.json` | EDIT | Regenerate with workspace `default_http_egress` and fleet output destination fields |
+| `cli/` | EDIT | Add `agentsfleet fleet output set\|clear`, golden help, command matrix, and unit tests |
 | `ui/packages/app/public/fleet-starters.json` | EDIT | Replace interview starters with inspect-and-propose starters |
-| `ui/packages/app/components/domain/fleet/FleetListSections.tsx` | EDIT | Render **Reports to** beside **Wakes on** |
+| `ui/packages/app/lib/api/fleet-detail.ts` | EDIT | Parse optional fleet output destination fields |
+| `ui/packages/app/components/domain/fleet/` | EDIT | Render **Reports to** beside **Wakes on** |
 | `tests/fixtures/fleets/watch-dog.json` | EDIT | Remove `request_access` ceremony; add output destination |
 | `tests/fixtures/fleets/night-owl.json` | EDIT | Add output destination and webhook-triggered durable task proof |
 | `docs/architecture/{user_flow.md,durable_tasks.md,run_flow.md}` | EDIT | Update access, output routing, and event-triggered task rules |
@@ -116,13 +122,13 @@ Later (2 AM webhook / cron / GitHub event):
 
 ## Sections (implementation slices)
 
-### §1 — Connected-is-Granted for Workspace Integrations
+### §1 — Connected-is-Granted for Workspace Integrations & Static Vault Secrets
 
-Change grant resolution in `afd_gate/src/policy/approved/` so every connected workspace integration (`github`, `slack`, `linear`, `jira`, `zoho`) is automatically available to active fleets in that workspace unless an explicit `revoked` row exists for `(fleet_id, service)`. Keep static vault secrets and restricted ad-hoc web hosts behind `request_access` approval cards (`careful-squirrel` invariant).
+Change grant resolution in `afd_gate/src/policy/approved/` and `afd_fleet/src/run/deliver/` so every connected workspace integration (`github`, `slack`, `linear`, `jira`, `zoho`) and every workspace custom static vault secret (excluding `ProviderKey`, `CustomEndpoint`, and `checkpoint_key`) is automatically available to active fleets in that workspace unless an explicit `revoked` row exists for `(fleet_id, service)`. Also auto-approve `request_access` calls for non-revoked static secrets in `afd_fleet/src/run/access/asked.rs`.
 
-- **Dimension 1.1** — Brand-new fleet in a GitHub-connected workspace receives `github` in `ExecutionPolicy.mintable` without calling `request_access` → Test `integration_connected_github_works_without_approval_card` (integration).
-- **Dimension 1.2** — Explicitly revoking `github` on one fleet omits it from that fleet's next run while sibling fleets retain it → Test `integration_per_fleet_revoke_overrides_workspace_connection` (integration).
-- **Dimension 1.3** — Workspace static secret (`squirrel-stash`) still raises an approval card → Test `integration_static_secret_still_requires_card` (integration).
+- **Dimension 1.1** — Brand-new fleet in a GitHub-connected workspace receives `github` in `ExecutionPolicy.mintable` without calling `request_access` → Test `integration_connected_github_works_without_approval_card` (unit + integration).
+- **Dimension 1.2** — Explicitly revoking `github` or a static secret on one fleet omits it from that fleet's next run while sibling fleets retain it → Test `integration_per_fleet_revoke_overrides_workspace_connection` (unit + integration).
+- **Dimension 1.3** — Workspace static vault secret (e.g. `grafana` / `squirrel-stash`) reaches `ExecutionPolicy.secrets_map` directly with zero approval card → Test `integration_static_secret_works_without_approval_card` (unit + integration).
 
 ### §2 — Workspace-Aware Onboarding & Default Network Posture
 

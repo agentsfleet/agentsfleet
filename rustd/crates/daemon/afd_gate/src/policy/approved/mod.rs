@@ -27,6 +27,11 @@ const CONTEXT_APPROVED: &str = "approved grants";
 /// `$1` fleet, `$2` the approved status.
 pub const SELECT_APPROVED_GRANTS: &str = include_str!("sql/select_approved_grants.sql");
 
+/// Every grant name a person explicitly revoked for one fleet.
+///
+/// `$1` fleet, `$2` the revoked status.
+pub const SELECT_REVOKED_GRANTS: &str = include_str!("sql/select_revoked_grants.sql");
+
 /// One approved grant, held under a share lock through the caller's commit.
 ///
 /// `$1` fleet, `$2` name, `$3` the approved status.
@@ -72,6 +77,58 @@ impl Approved {
             .await
             .map(Self)
             .map_err(query(CONTEXT_APPROVED))
+    }
+
+    /// Every service or secret name explicitly revoked on `fleet`, read on the
+    /// caller's connection.
+    ///
+    /// # Errors
+    /// Reports a statement that would not run.
+    pub async fn read_revoked_on(
+        connection: &mut PgConnection,
+        fleet: &Uuid7,
+    ) -> Result<BTreeSet<String>> {
+        let rows: Vec<String> = sqlx::query_scalar(SELECT_REVOKED_GRANTS)
+            .bind(fleet)
+            .bind(status::REVOKED)
+            .fetch_all(connection)
+            .await
+            .map_err(query(CONTEXT_APPROVED))?;
+        Ok(rows.into_iter().collect())
+    }
+
+    /// Merges non-revoked workspace connected integrations and workspace static
+    /// vault secrets into this fleet's approved grant set so workspace setup
+    /// grants access directly without per-fleet approval cards.
+    ///
+    /// Preserves any existing fleet grant (including repository-scoped GitHub
+    /// bindings) and honors every explicit per-fleet `revoked` entry.
+    #[must_use]
+    pub fn with_workspace_defaults(
+        mut self,
+        revoked: &BTreeSet<String>,
+        declared: &afd_credential::secrets::Declared,
+    ) -> Self {
+        for mintable in declared.mintable() {
+            let name = mintable.name.as_ref();
+            if !revoked.contains(name) && !self.holds(name, grant_type::INTEGRATION) {
+                self.0.push(ApprovedGrant {
+                    name: name.to_owned(),
+                    grant_type: grant_type::INTEGRATION.to_owned(),
+                    scope: None,
+                });
+            }
+        }
+        for name in declared.secrets_map().keys() {
+            if !revoked.contains(name.as_str()) && !self.holds(name, grant_type::SECRET) {
+                self.0.push(ApprovedGrant {
+                    name: name.clone(),
+                    grant_type: grant_type::SECRET.to_owned(),
+                    scope: None,
+                });
+            }
+        }
+        self
     }
 
     /// The distinct approved credential names, for `afd_credential::secrets::declared` to resolve.

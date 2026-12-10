@@ -60,6 +60,19 @@ pub trait TenantWorkspaces: Send + Sync + std::fmt::Debug + 'static {
         chosen: Option<Chosen>,
         now: Timestamp,
     ) -> impl Future<Output = afd_tenant::Result<Created>> + Send;
+
+    /// Creates one workspace with an optional default HTTP egress posture
+    /// (`restricted` or `public`) inherited by new fleets.
+    fn create_with_egress(
+        &self,
+        tenant: &Uuid7,
+        chosen: Option<Chosen>,
+        default_http_egress: Option<&str>,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_tenant::Result<Created>> + Send {
+        let _ = default_http_egress;
+        self.create(tenant, chosen, now)
+    }
 }
 
 /// The production directory answers it directly.
@@ -88,6 +101,16 @@ impl TenantWorkspaces for afd_tenant::workspace::Workspaces {
         now: Timestamp,
     ) -> impl Future<Output = afd_tenant::Result<Created>> + Send {
         Self::create(self, tenant, chosen, now)
+    }
+
+    fn create_with_egress(
+        &self,
+        tenant: &Uuid7,
+        chosen: Option<Chosen>,
+        default_http_egress: Option<&str>,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_tenant::Result<Created>> + Send {
+        Self::create_with_egress(self, tenant, chosen, default_http_egress, now)
     }
 }
 

@@ -29,6 +29,7 @@ pub(super) struct ServerRow {
 #[derive(sqlx::FromRow)]
 pub(super) struct EnabledRow {
     slug: String,
+    display_name: String,
     endpoint_url: String,
     auth_kind: String,
     secret_name: Option<String>,
@@ -61,6 +62,7 @@ impl EnabledRow {
     pub(super) fn into_enabled(self) -> EnabledMcpServer {
         EnabledMcpServer {
             slug: self.slug,
+            display_name: self.display_name,
             endpoint_url: self.endpoint_url,
             auth_kind: AuthKind::parse(&self.auth_kind).unwrap_or(AuthKind::None),
             secret_name: self.secret_name,

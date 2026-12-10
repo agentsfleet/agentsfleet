@@ -1,5 +1,6 @@
 SELECT
     slug,
+    display_name,
     endpoint_url,
     auth_kind,
     secret_name,

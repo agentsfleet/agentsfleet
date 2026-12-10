@@ -61,7 +61,7 @@ impl RunService {
             return Ok(Asked {
                 kind: GrantKind::Secret,
                 scope: None,
-                connected: false,
+                connected: true,
             });
         }
         self.require_connected(connection, &standing.workspace_id, name, &stored)

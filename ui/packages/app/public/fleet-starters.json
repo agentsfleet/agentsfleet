@@ -1,14 +1,14 @@
 [
   {
     "title": "Check a deploy",
-    "prompt": "Check a deployment and tell me whether it is healthy. Ask which environment and release to check, and which evidence should count as success."
+    "prompt": "Check a deployment and keep me posted when anything degrades.\n\nInspect the connected workspace apps, MCP servers, and vault secrets already listed in your prompt first. Propose a concrete monitoring plan on turn 1 using what is connected (including a schedule and output channel if Slack is connected), and ask only for the missing target environment or URL."
   },
   {
     "title": "Watch a pull request",
-    "prompt": "Review GitHub pull requests for me.\n\nAsk me which repositories to review, when to run, and where I want your findings. Do not assume a repository or destination.\n\nReview the exact pull request I provide and its current head. Read the relevant diff, source, tests, and check results. Report concrete correctness, security, and regression risks with file/line or check evidence. A clean review is a valid result; do not invent findings.\n\nKeep the work unfinished when required evidence is missing or a required check is pending, and explain the next useful action.\n\nComment only. Do not push code, approve, merge, close, or deploy."
+    "prompt": "Review GitHub pull requests automatically when they open or update.\n\nInspect your workspace integrations first. Propose a concrete GitHub pull_request trigger and output destination on turn 1, asking only which repository to watch if not named.\n\nReview each pull request head directly from its diff, source, tests, and check results. Report concrete correctness, security, and regression risks with file/line or check evidence. A clean review is a valid result; do not invent findings.\n\nComment only. Do not push code, approve, merge, close, or deploy."
   },
   {
     "title": "Coordinate fleet work",
-    "prompt": "Act as Chief of Staff for my workspace. Read fleet activity, ask which fleet should take a request, and delegate the work to that fleet. For example, ask Bob for a deploy update and bring his report back to me."
+    "prompt": "Act as Chief of Staff for my workspace. Inspect the active fleets, connected integrations, and MCP servers available right now, propose how you will route incoming requests and post summaries on turn 1, and delegate work cleanly to specialist fleets."
   }
 ]

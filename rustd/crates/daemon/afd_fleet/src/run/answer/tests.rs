@@ -100,6 +100,7 @@ fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
             resume_from_checkpoint,
             subagent: None,
             share_overlays: Vec::new(),
+            workspace_capabilities: None,
         },
     );
     serde_json::to_value(af_wire::protocol::Down::Run {

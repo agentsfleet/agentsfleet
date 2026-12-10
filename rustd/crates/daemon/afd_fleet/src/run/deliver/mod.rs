@@ -44,9 +44,11 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
-        let (approved, enabled_mcp) = self.read_grants_and_mcp(&checked.acquired).await?;
+        let (approved, revoked, enabled_mcp, workspace_vault) =
+            self.read_grants_and_mcp(&checked.acquired).await?;
         let mcp_policies = build_mcp_policies(&enabled_mcp);
-        let credential_names = collect_credential_names(&approved, &enabled_mcp);
+        let credential_names =
+            collect_credential_names(&approved, &revoked, &enabled_mcp, &workspace_vault);
         let declared = afd_credential::secrets::declared(
             &self.vault,
             &checked.acquired.workspace_id,
@@ -54,6 +56,8 @@ impl RunService {
             self.broker.connectors(),
         )
         .await?;
+        let approved = approved.with_workspace_defaults(&revoked, &declared);
+        let capabilities = build_workspace_capabilities(&declared, &enabled_mcp);
         // An unreadable approved scope ends the event in the assembly below.
         let binding = approved.repository_binding().ok().flatten();
         let durable_task =
@@ -117,23 +121,51 @@ impl RunService {
                 return Ok(Step::Stop);
             }
         }
-        self.issue_ready(runner_id, &checked, policy, now, began, emit)
-            .await
+        self.issue_ready(
+            runner_id,
+            &checked,
+            issue::PreparedPolicy {
+                policy,
+                capabilities,
+            },
+            now,
+            began,
+            emit,
+        )
+        .await
     }
 
     async fn read_grants_and_mcp(
         &self,
         acquired: &Acquired,
-    ) -> Result<(Approved, Vec<afd_connector::mcp::EnabledMcpServer>)> {
+    ) -> Result<(
+        Approved,
+        std::collections::BTreeSet<String>,
+        Vec<afd_connector::mcp::EnabledMcpServer>,
+        Vec<String>,
+    )> {
         let mut connection = self.runs.pool().acquire().await?;
         let approved = Approved::read_on(&mut connection, &acquired.fleet_id).await?;
+        let revoked = Approved::read_revoked_on(&mut connection, &acquired.fleet_id).await?;
         let enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
             &mut connection,
             &acquired.workspace_id,
         )
         .await
         .map_err(crate::error::query("list enabled workspace mcp servers"))?;
-        Ok((approved, enabled_mcp))
+        drop(connection);
+        let vault_entries = afd_vault::Directory::new(self.runs.pool().clone())
+            .list(&acquired.workspace_id)
+            .await?;
+        let workspace_vault = vault_entries
+            .into_iter()
+            .filter(|entry| {
+                entry.kind() == afd_vault::Kind::CustomSecret
+                    && entry.name != afd_vault::CHECKPOINT_KEY_NAME
+            })
+            .map(|entry| entry.name)
+            .collect();
+        Ok((approved, revoked, enabled_mcp, workspace_vault))
     }
 
     /// The branch a write-bound run may author on.
@@ -210,9 +242,16 @@ fn build_mcp_policies(
 
 fn collect_credential_names<'a>(
     approved: &'a Approved,
+    revoked: &std::collections::BTreeSet<String>,
     enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+    workspace_vault: &'a [String],
 ) -> Vec<&'a str> {
     let mut names = approved.names();
+    for secret in workspace_vault {
+        if !revoked.contains(secret) && !names.contains(&secret.as_str()) {
+            names.push(secret.as_str());
+        }
+    }
     for server in enabled_mcp {
         if let Some(secret) = server.secret_name.as_deref()
             && !names.contains(&secret)
@@ -221,6 +260,37 @@ fn collect_credential_names<'a>(
         }
     }
     names
+}
+
+fn build_workspace_capabilities(
+    declared: &afd_credential::secrets::Declared,
+    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+) -> Option<af_wire::run::WorkspaceCapabilities<'static>> {
+    use std::borrow::Cow;
+
+    let connected_integrations: Vec<Cow<'static, str>> = declared
+        .mintable()
+        .iter()
+        .map(|entry| Cow::Owned(entry.name.as_ref().to_owned()))
+        .collect();
+    let mcp_servers: Vec<af_wire::run::McpCapability<'static>> = enabled_mcp
+        .iter()
+        .map(|server| af_wire::run::McpCapability {
+            slug: Cow::Owned(server.slug.clone()),
+            display_name: Cow::Owned(server.display_name.clone()),
+        })
+        .collect();
+    let secret_names: Vec<Cow<'static, str>> = declared
+        .secrets_map()
+        .keys()
+        .map(|name| Cow::Owned(name.clone()))
+        .collect();
+    let capabilities = af_wire::run::WorkspaceCapabilities {
+        connected_integrations,
+        mcp_servers,
+        secret_names,
+    };
+    (!capabilities.is_empty()).then_some(capabilities)
 }
 
 #[cfg(test)]

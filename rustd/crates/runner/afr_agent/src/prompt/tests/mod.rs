@@ -69,6 +69,48 @@ fn should_ask_the_events_message_under_the_fixed_text() {
 }
 
 #[test]
+fn should_include_workspace_names_and_never_values_in_prompt() {
+    use af_wire::run::{McpCapability, WorkspaceCapabilities};
+
+    let mut run = payload(&[], unbounded());
+    run.workspace_capabilities = Some(WorkspaceCapabilities {
+        connected_integrations: vec![Cow::Borrowed("github"), Cow::Borrowed("slack")],
+        mcp_servers: vec![McpCapability {
+            slug: Cow::Borrowed("linear"),
+            display_name: Cow::Borrowed("Linear MCP"),
+        }],
+        secret_names: vec![Cow::Borrowed("grafana"), Cow::Borrowed("squirrel-stash")],
+    });
+
+    let rendered = prompt(&run);
+
+    assert!(rendered.instructions.contains("## Workspace integrations"));
+    assert!(
+        rendered
+            .instructions
+            .contains("Connected apps: github, slack")
+    );
+    assert!(
+        rendered
+            .instructions
+            .contains("MCP servers: Linear MCP (linear)")
+    );
+    assert!(
+        rendered
+            .instructions
+            .contains("Vault secrets: grafana, squirrel-stash")
+    );
+    assert!(
+        !rendered.instructions.contains(crate::fixture::GITHUB_TOKEN),
+        "secret token values must never appear in prompt"
+    );
+    assert!(
+        !rendered.instructions.contains(crate::fixture::API_KEY),
+        "provider api key must never appear in prompt"
+    );
+}
+
+#[test]
 fn a_runs_prompt_carries_the_turns_date_outside_the_digest() -> Result<(), jiff::Error> {
     let mut run = payload(&[], unbounded());
     run.event.created_at = "2026-11-26T09:00:00Z".parse()?;

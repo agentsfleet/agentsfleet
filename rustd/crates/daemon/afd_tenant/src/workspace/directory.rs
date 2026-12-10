@@ -172,12 +172,33 @@ impl Workspaces {
         chosen: Option<Chosen>,
         now: Timestamp,
     ) -> Result<Created> {
+        self.create_with_egress(tenant, chosen, None, now).await
+    }
+
+    /// Creates one workspace with an optional default HTTP egress posture
+    /// (`restricted` or `public`) inherited by newly created fleets.
+    ///
+    /// # Errors
+    /// Same refusals as [`Self::create`].
+    pub async fn create_with_egress(
+        &self,
+        tenant: &Uuid7,
+        chosen: Option<Chosen>,
+        default_http_egress: Option<&str>,
+        now: Timestamp,
+    ) -> Result<Created> {
         let mut connection = self.database.acquire().await?;
 
         if let Some(name) = chosen {
             let id = self.entropy.uuid7(now)?;
             return match self
-                .insert(&mut connection, &id, tenant, name.as_str())
+                .insert(
+                    &mut connection,
+                    &id,
+                    tenant,
+                    name.as_str(),
+                    default_http_egress,
+                )
                 .await
             {
                 Ok(()) => Ok(Created {
@@ -198,7 +219,10 @@ impl Workspaces {
         loop {
             let name = name::generate(&self.entropy)?;
             let id = self.entropy.uuid7(now)?;
-            match self.insert(&mut connection, &id, tenant, &name).await {
+            match self
+                .insert(&mut connection, &id, tenant, &name, default_http_egress)
+                .await
+            {
                 Ok(()) => return Ok(Created { id, name }),
                 Err(source)
                     if violates_unique(&source, NAME_CONSTRAINT)
@@ -223,11 +247,13 @@ impl Workspaces {
         id: &Uuid7,
         tenant: &Uuid7,
         name: &str,
+        default_http_egress: Option<&str>,
     ) -> std::result::Result<(), sqlx::Error> {
         sqlx::query(sql::INSERT_WORKSPACE)
             .bind(id)
             .bind(tenant)
             .bind(name)
+            .bind(default_http_egress)
             .execute(connection.as_mut())
             .await
             .map(|_outcome| ())

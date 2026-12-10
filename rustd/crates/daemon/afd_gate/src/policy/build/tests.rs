@@ -259,6 +259,78 @@ fn should_offer_tool_search_and_allow_mcp_host_and_secret_when_mcp_servers_enabl
 }
 
 #[test]
+fn integration_connected_github_works_without_approval_card() -> Outcome {
+    let declared = Declared::with_parts([], [("github", "github"), ("slack", "slack")]);
+    let effective =
+        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let resolved = provider(None);
+    let policy = ready(inputs(&effective, &declared, &resolved))?;
+
+    let names: Vec<&str> = policy.mintable.iter().map(|m| m.name.as_ref()).collect();
+    assert_eq!(names, ["github", "slack"]);
+    assert!(allow(&policy).contains(&"api.github.com"));
+    Ok(())
+}
+
+#[test]
+fn integration_per_fleet_revoke_overrides_workspace_connection() -> Outcome {
+    let declared = Declared::with_parts(
+        [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
+        [("github", "github"), ("slack", "slack")],
+    );
+    let revoked = std::collections::BTreeSet::from(["github".to_owned(), "grafana".to_owned()]);
+    let fleet_a = Approved::none().with_workspace_defaults(&revoked, &declared);
+    let fleet_b =
+        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let resolved = provider(None);
+
+    let policy_a = ready(inputs(&fleet_a, &declared, &resolved))?;
+    let policy_b = ready(inputs(&fleet_b, &declared, &resolved))?;
+
+    assert_eq!(
+        policy_a
+            .mintable
+            .iter()
+            .map(|m| m.name.as_ref())
+            .collect::<Vec<_>>(),
+        ["slack"]
+    );
+    assert!(policy_a.secrets_map.is_none());
+    assert_eq!(
+        policy_b
+            .mintable
+            .iter()
+            .map(|m| m.name.as_ref())
+            .collect::<Vec<_>>(),
+        ["github", "slack"]
+    );
+    assert!(policy_b.secrets_map.is_some());
+    Ok(())
+}
+
+#[test]
+fn integration_static_secret_works_without_approval_card() -> Outcome {
+    let declared = Declared::with_parts(
+        [(
+            "squirrel-stash",
+            json!({"token": "acorn-secret", "host": "vault.squirrel.test"}),
+        )],
+        [],
+    );
+    let effective =
+        Approved::none().with_workspace_defaults(&std::collections::BTreeSet::new(), &declared);
+    let resolved = provider(None);
+    let policy = ready(inputs(&effective, &declared, &resolved))?;
+
+    assert_eq!(
+        policy.secrets_map,
+        Some(json!({"squirrel-stash": {"token": "acorn-secret", "host": "vault.squirrel.test"}}))
+    );
+    assert_eq!(allow(&policy), ["vault.squirrel.test"]);
+    Ok(())
+}
+
+#[test]
 fn an_unreadable_approved_scope_fails_the_run_permanently() -> Outcome {
     let approved = approved(&[], &[], Some(r#"{"access":"read"}"#));
     let (declared, resolved) = (Declared::default(), provider(None));

@@ -26,6 +26,9 @@ pub struct CreateWorkspaceRequest<'a> {
     /// What the workspace will be called, when the caller cares.
     #[serde(borrow, default)]
     pub name: Option<Cow<'a, str>>,
+    /// Default HTTP egress posture inherited by newly created fleets (`restricted` or `public`).
+    #[serde(default)]
+    pub default_http_egress: Option<af_wire::policy::HttpEgress>,
 }
 
 /// What creating answers with.

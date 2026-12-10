@@ -20,7 +20,7 @@ use std::fmt;
 
 use af_wire::memory::{LOAD_WINDOW_BYTES, MemoryDelta, PINNED_CATEGORY};
 use af_wire::policy::{ExecutionPolicy, HttpEgress, McpServerPolicy, RepositoryAccess};
-use af_wire::run::{RunPayload, Turn};
+use af_wire::run::{RunPayload, Turn, WorkspaceCapabilities};
 use af_wire::turn::{TurnKind, message_of};
 use afr_memory::Seed;
 use afr_tools::sandbox::{Checkout, checkouts};
@@ -40,6 +40,7 @@ const DEFAULT_BRANCH: &str = "its default branch";
 /// What separates two blocks of the system prompt.
 const BLOCK_BREAK: &str = "\n\n";
 const ENVIRONMENT: &str = "## Environment";
+const WORKSPACE_INTEGRATIONS: &str = "## Workspace integrations";
 
 /// The text every run's system prompt opens with, the fleet's name filled in;
 /// a task's run opens with the task it is, so it never answers the chat.
@@ -111,6 +112,10 @@ impl Prompt {
         let repair = RepairContext::of(&run.policy).map(|context| context.to_string());
         let workspace = Workspace::of(&run.policy).map(|workspace| workspace.to_string());
         let subagent = run.subagent.as_ref().map(subagent_block);
+        let capabilities = run
+            .workspace_capabilities
+            .as_ref()
+            .and_then(capabilities_block);
         let overlays = overlays_block(&run.share_overlays);
         let task_context = Tasks::of(run).map(|tasks| tasks.to_string());
         let date = run.event.created_at.to_zoned_datetime(TimeZone::UTC);
@@ -123,6 +128,7 @@ impl Prompt {
                 image_input,
                 &run.policy.mcp_servers,
             )),
+            capabilities,
             repair,
             workspace,
             overlays,
@@ -299,6 +305,38 @@ impl fmt::Display for Workspace<'_> {
             )
         })
     }
+}
+
+fn capabilities_block(capabilities: &WorkspaceCapabilities<'_>) -> Option<String> {
+    if capabilities.is_empty() {
+        return None;
+    }
+    let mut lines = vec![WORKSPACE_INTEGRATIONS.to_owned()];
+    if !capabilities.connected_integrations.is_empty() {
+        let names: Vec<&str> = capabilities
+            .connected_integrations
+            .iter()
+            .map(AsRef::as_ref)
+            .collect();
+        lines.push(format!("Connected apps: {}", names.join(", ")));
+    }
+    if !capabilities.mcp_servers.is_empty() {
+        let servers: Vec<String> = capabilities
+            .mcp_servers
+            .iter()
+            .map(|server| format!("{} ({})", server.display_name, server.slug))
+            .collect();
+        lines.push(format!("MCP servers: {}", servers.join(", ")));
+    }
+    if !capabilities.secret_names.is_empty() {
+        let secrets: Vec<&str> = capabilities
+            .secret_names
+            .iter()
+            .map(AsRef::as_ref)
+            .collect();
+        lines.push(format!("Vault secrets: {}", secrets.join(", ")));
+    }
+    Some(lines.join("\n"))
 }
 
 fn subagent_block(ctx: &af_wire::subagent_verb::SubagentContext<'_>) -> String {

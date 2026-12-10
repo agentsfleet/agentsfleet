@@ -47,6 +47,8 @@ pub struct McpServerRecord {
 pub struct EnabledMcpServer {
     /// Workspace-unique lowercase slug.
     pub slug: String,
+    /// Human-readable display label.
+    pub display_name: String,
     /// Remote `https://` endpoint URL.
     pub endpoint_url: String,
     /// Authentication mode (`none`, `bearer_secret`, `header_secret`).

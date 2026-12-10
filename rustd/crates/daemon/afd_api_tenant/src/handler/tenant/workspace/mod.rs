@@ -155,9 +155,14 @@ pub(crate) async fn create<D: TenantPlane>(
     // in practice; it carries this verb's sentence all the same.
     let tenant = super::tenant_of(&services, person, DETAIL_CREATE_NO_TENANT, EVENT_TENANT).await?;
 
+    let default_egress = request.default_http_egress.map(|egress| match egress {
+        af_wire::policy::HttpEgress::Public => "public",
+        af_wire::policy::HttpEgress::Restricted => "restricted",
+    });
+
     let created = services
         .workspace_directory()
-        .create(&tenant, chosen, services.now())
+        .create_with_egress(&tenant, chosen, default_egress, services.now())
         .await
         .map_err(Refusal::conflict_or_at(
             EVENT_CREATE,
