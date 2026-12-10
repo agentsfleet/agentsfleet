@@ -98,7 +98,7 @@ async function loadChatView(
       fleetId={fleet.id}
       schedules={fleet.schedules}
       senderLabel={fleet.name}
-      lists={<><FleetListSections mcpAccess={<Suspense fallback={null}><FleetMcpAccess workspace={workspaceId} /></Suspense>} /><FleetNetworkSection /></>}
+      lists={<><Suspense fallback={<FleetListSections />}><FleetMcpAccess workspace={workspaceId} /></Suspense><FleetNetworkSection /></>}
       modelLabel={runtimeModelLabel(models, fleet.model_ref)}
       initial={turns}
       historyCursor={threadResult?.next_cursor ?? null}

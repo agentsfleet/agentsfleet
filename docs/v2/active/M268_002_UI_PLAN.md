@@ -40,14 +40,9 @@ OAuth is the standard for interactive sign-in to protected remote MCP servers. T
 
 The API currently models one credential header. Provider setups that require multiple simultaneous headers need an explicit schema decision. Keep the bearer and custom header examples scoped to the provider’s documented single-header path.
 
-### Browser sign-in for more than one MCP provider
+### Hosted browser sign-in
 
-The HTML demonstrates one **Browser sign-in (OAuth)** option for any HTTPS endpoint. Notion and Sentry begin in **OAuth sign-in required**. An added server follows the same row action and consent preview. After approval, the row shows **Connected**. The fleet summary includes it when enabled. **App connections** is for built-in connectors such as the GitHub App, while hosted Notion and Sentry remain in **MCP servers**.
-
-- Extend the workspace MCP API with an OAuth auth kind, connection state and a start-sign-in action linked to the saved server ID. Use the existing workspace credential and capability checks. Keep server connection status separate from the enablement switch.
-- Discover the authorization server from the remote endpoint’s MCP protected-resource metadata. Use supported client registration and an authorization-code flow with Proof Key for Code Exchange (PKCE). Rotate the one-time state and bind it to the authorizing person, workspace, server, and return route.
-- Exchange the authorization code on the backend and store the access token and any refresh credential in the workspace vault. Resolve the token for calls to the authorized resource, refresh the credential when supported, and show **Sign in again** after revocation or expiry. Never serialize tokens into the dashboard, activity or analytics.
-- Exercise the same flow against two provider fixtures and a newly added server. Cover canceled consent, token expiry, workspace switching and explicit fleet enablement. Provider setup that needs a registered client ID should show its required configuration. The real flow requires a backend OAuth addition to the locked API surface before the React UI can rely on it.
+Hosted Notion and Sentry use the connector callback and workspace vault. Each provider signs in against its registered MCP resource, and a successful callback creates a disabled workspace MCP connection. A member enables it for fleets. The API returns public status and the secret name. Deployment setup and credential rotation are described in [Connectors](../../architecture/connectors.md#hosted-mcp-sign-in).
 
 ## UI-1 · Typed MCP API and Server Actions
 

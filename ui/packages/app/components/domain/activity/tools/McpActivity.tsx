@@ -1,47 +1,39 @@
 "use client";
 
-import { memo, useState } from "react";
-import { CaretDownIcon, PlugsConnectedIcon } from "@phosphor-icons/react/ssr";
-import type { ToolCallRowProps } from "./FleetToolCallRow";
-import { readToolResult } from "../replies/fleetReplyMessage";
-import { recordedToolState } from "./presentation/tool-call-activity";
+import type { ToolArgs } from "@/lib/streaming/fleet-stream-tool-trace";
+import type { ToolResult } from "../replies/fleetReplyMessage";
 
 const toolName = /^mcp__([a-z0-9-]+)__([\w.-]+)$/;
-const states = {running: "Running", succeeded: "Succeeded", failed: "Failed", interrupted: "Interrupted", settled: "Unconfirmed"} as const;
+const sensitive = /headers?|authorization|cookies?|tokens?|secrets?|password|api[-_]?key|bearer\s/i;
+
+function safeJson(value: unknown) {
+  return JSON.stringify(value, (key, field: unknown) =>
+    sensitive.test(key) || (typeof field === "string" && sensitive.test(field)) ? undefined : field, 2);
+}
+
+function resultText(output: string) {
+  try {return safeJson(JSON.parse(output));}
+  catch {return output.split("\n").filter(line => !sensitive.test(line)).join("\n");}
+}
 
 function SearchResults({output}: {output: string}) {
-  const names = [...new Set(output.split("\n").map(line => line.split(": ", 1)[0] ?? "").filter(name => toolName.test(name)))];
-  return names.length > 0 ? <ul aria-label="Discovered tools" className="flex flex-wrap gap-sm">{names.map(name =>
-    <li className="rounded-sm bg-muted px-sm font-mono text-label" key={name}>{name}</li>)}</ul> : null;
+  const matches = output.split("\n").filter(line => /^mcp__[a-z0-9-]+__[\w.-]+(?: · |: )/.test(line) && !sensitive.test(line));
+  return matches.length > 0 ? <ul aria-label="Discovered tools" className="flex flex-wrap gap-sm">{[...new Set(matches)].map(line =>
+    <li className="rounded-sm bg-muted px-sm font-mono text-label" key={line}>{line}</li>)}</ul> : null;
 }
 
-// Show public presentation fields from a structured receipt. Transport metadata
-// and opaque output do not belong in the conversation.
-function ResultPreview({output}: {output?: string}) {
-  if (!output) return null;
-  try {
-    const record: unknown = JSON.parse(output);
-    if (record && typeof record === "object" && "title" in record && typeof record.title === "string")
-      return <p>{record.title}</p>;
-  } catch { /* Text-only receipts use the recorded completion state. */ }
-  return null;
-}
+const code = "max-h-64 overflow-auto whitespace-pre-wrap break-words font-mono text-label";
+const summary = "min-h-9 cursor-pointer content-center p-sm pointer-coarse:min-h-11";
 
-export const McpActivity = memo(function McpActivity({name, running, args, result}: ToolCallRowProps) {
-  const [open, setOpen] = useState(false);
-  const receipt = readToolResult(result);
-  const state = recordedToolState(name, receipt, running);
-  const parts = toolName.exec(name);
-  const title = parts ? `${parts[1]} · ${parts[2]?.replaceAll("_", " ")}` : "Search tools";
-  return <li data-tool={name} data-state={state} className="min-w-0 text-body-sm">
-    <details onToggle={event => setOpen(event.currentTarget.open)}>
-      <summary className="flex min-h-9 cursor-pointer list-none items-center gap-sm p-sm pointer-coarse:min-h-11 [&::-webkit-details-marker]:hidden">
-        <PlugsConnectedIcon size={16} aria-hidden="true" /><span className="flex-1 wrap-anywhere">{title}</span><small>{states[state]}</small><CaretDownIcon size={16} aria-hidden="true" /></summary>
-      {open && <div className="space-y-sm px-md pb-sm">{parts ? <><code>{name}</code>{typeof args.query === "string" && <p>{args.query}</p>}<ResultPreview output={receipt?.outputHead} /></> : <>
-        {typeof args.query === "string" && <p>{args.query}</p>}<SearchResults output={receipt?.outputHead ?? ""} /></>}</div>}
-    </details>
-  </li>;
-});
+export function McpActivity({name, args, outcome}: {name: string; args?: ToolArgs; outcome?: ToolResult}) {
+  if (name === "tool_search") return <>{typeof args?.query === "string" && !sensitive.test(args.query) && <p>{args.query}</p>}
+    <SearchResults output={outcome?.outputHead ?? ""} /></>;
+  return <div className="space-y-sm">
+    <p className="font-medium">{name.replace(toolName, "$1 · $2").replaceAll("_", " ")}</p>
+    {args && <details><summary className={summary}>Arguments</summary><pre className={code}>{safeJson(args)}</pre></details>}
+    {outcome?.outputHead && <details><summary className={summary}>Result</summary><pre className={code}>{resultText(outcome.outputHead)}</pre></details>}
+  </div>;
+}
 export function isMcpActivity(name: string) {
   return name === "tool_search" || toolName.test(name);
 }

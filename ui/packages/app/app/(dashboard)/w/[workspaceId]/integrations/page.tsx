@@ -10,8 +10,8 @@ export default async function IntegrationsPage({ params }: {params: Promise<{ wo
   const { workspaceId } = await params;
   const token = await requireCredential();
   const [servers, secrets] = await Promise.allSettled([listMcpServers(workspaceId, token), listSecrets(workspaceId, token)]);
-  return <div className="grid gap-xl"><ConnectorStatus workspaceId={workspaceId} />
-    <McpServersSection key={workspaceId} workspace={workspaceId}
+  return <div className="grid gap-xl"><ConnectorStatus workspaceId={workspaceId} mcp={hosted =>
+    <McpServersSection hosted={hosted} key={workspaceId} workspace={workspaceId}
       servers={servers.status === "fulfilled" ? servers.value.items : null}
-      secrets={secrets.status === "fulfilled" ? secrets.value.secrets.filter(secret => secret.kind === "custom_secret").map(secret => secret.name) : null} /></div>;
+      secrets={secrets.status === "fulfilled" ? secrets.value.secrets.filter(secret => secret.kind === "custom_secret").map(secret => secret.name) : null} />} /></div>;
 }

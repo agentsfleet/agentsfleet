@@ -3189,9 +3189,9 @@ const mcpAuthHints = {
 };
 const mcpServers = mcpScenario === 'empty' ? [] : [
   {id:'notion', name:'Notion', slug:'notion', endpoint:'https://mcp.notion.com/mcp', auth:'oauth',
-    enabled:false, needsSignIn:true, enableAfterSignIn:true},
+    enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'sentry', name:'Sentry', slug:'sentry', endpoint:'https://mcp.sentry.dev/mcp', auth:'oauth',
-    enabled:false, needsSignIn:true, enableAfterSignIn:true},
+    enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', secret:'SUPPORT_API_KEY',
     enabled:true, connected:true},
   {id:'datadog', name:'Datadog', slug:'datadog', endpoint:'https://mcp.datadoghq.com/v1/mcp', auth:'bearer_secret',
