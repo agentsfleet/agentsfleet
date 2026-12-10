@@ -300,6 +300,7 @@ impl Biller for TrancheBiller {
         }
         let effective = AttemptHoldRow::resolve_headroom(
             &self.database,
+            &payer.tenant,
             attempt_id,
             leased.available_before,
             uncovered_spend,

@@ -751,3 +751,170 @@ async fn integration_one_shot_timer_retries_after_transient_handler_error() {
 
     fixture.cleanup().await;
 }
+
+#[derive(Debug)]
+struct StaleTakeoverHandler {
+    database: Db,
+    takeover_dispatcher: Arc<TimerDispatcher>,
+    failing: Option<TurnTimerHandler>,
+    extra_advances: usize,
+}
+
+#[async_trait::async_trait]
+impl afd_cron::TimerHandler for StaleTakeoverHandler {
+    async fn handle_one_shot(
+        &self,
+        _timer: &afd_cron::ClaimedTimer,
+    ) -> afd_cron::Result<afd_cron::TimerOutcome> {
+        Ok(afd_cron::TimerOutcome::Fired)
+    }
+
+    async fn handle_cron(
+        &self,
+        timer: &afd_cron::ClaimedTimer,
+    ) -> afd_cron::Result<afd_cron::TimerOutcome> {
+        // Simulate lease expiry while this replica's handler is still running,
+        // then let another replica reclaim and advance the cron timer.
+        for _ in 0..=self.extra_advances {
+            sqlx::query(
+                "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1",
+            )
+            .bind(&timer.id)
+            .execute(&mut *self.database.acquire().await.expect("db conn"))
+            .await
+            .expect("expire lease for takeover");
+            assert_eq!(
+                self.takeover_dispatcher
+                    .claim_and_dispatch_once()
+                    .await
+                    .expect("takeover replica advances cron"),
+                1
+            );
+        }
+        if let Some(failing) = &self.failing {
+            failing.handle_cron(timer).await
+        } else {
+            Ok(afd_cron::TimerOutcome::Fired)
+        }
+    }
+
+    async fn handle_system(
+        &self,
+        _timer: &afd_cron::ClaimedTimer,
+    ) -> afd_cron::Result<afd_cron::TimerOutcome> {
+        Ok(afd_cron::TimerOutcome::Fired)
+    }
+}
+
+async fn read_cron_state(database: &Db, id: &Uuid7) -> (Timestamp, i32) {
+    let (fire_at, count): (jiff_sqlx::Timestamp, i32) =
+        sqlx::query_as("SELECT fire_at, fired_count FROM thread.timers WHERE id = $1")
+            .bind(id)
+            .fetch_one(&mut *database.acquire().await.expect("db conn"))
+            .await
+            .expect("read cron state");
+    (fire_at.to_jiff(), count)
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_stale_cron_claim_cannot_overwrite_newer_progress() {
+    let _serial = DISPATCHER_SERIAL.lock().await;
+    let fixture = TimerFixture::seed().await;
+    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
+    let store = TimerStore::new(fixture.database.clone(), bus.clone(), Entropy::new());
+    let past = af_core::clock::now()
+        .checked_sub(SignedDuration::from_secs(2))
+        .expect("past instant");
+    let created = store
+        .create(NewTimer {
+            id: None,
+            workspace_id: Some(&fixture.workspace),
+            fleet_id: Some(&fixture.fleet),
+            thread_id: Some(&fixture.fleet),
+            schedule_id: None,
+            durable_task_id: None,
+            timer_type: TimerType::Cron,
+            prompt: "cron guarded by claim CAS",
+            fire_at: past,
+            cancel_condition: CancelCondition::Never,
+            cancel_sender_id: None,
+            cron_expression: Some("*/5 * * * *"),
+            timezone: Some("UTC"),
+            exact_timing: true,
+            max_iterations: None,
+            daemon: true,
+            created_by_run_id: None,
+        })
+        .await
+        .expect("create due cron timer");
+
+    let turns = Turns::for_tests(fixture.database.clone(), bus);
+    let takeover = Arc::new(TimerDispatcher::new(
+        fixture.database.clone(),
+        Arc::new(TurnTimerHandler::new(turns)),
+    ));
+    let failing = TurnTimerHandler::new(Turns::for_tests(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+    ));
+
+    // Case 1: Stale failure must NOT rewind `fired_count` or `fire_at` after replica B advances 0 -> 1.
+    let stale_err = TimerDispatcher::new(
+        fixture.database.clone(),
+        Arc::new(StaleTakeoverHandler {
+            database: fixture.database.clone(),
+            takeover_dispatcher: Arc::clone(&takeover),
+            failing: Some(failing),
+            extra_advances: 0,
+        }),
+    );
+    assert_eq!(
+        stale_err
+            .claim_and_dispatch_once()
+            .await
+            .expect("stale err"),
+        1
+    );
+    let (fire_after_err, count_after_err) = read_cron_state(&fixture.database, &created.id).await;
+    assert_eq!(
+        count_after_err, 1,
+        "stale failure must not rewind fired_count"
+    );
+    assert!(
+        fire_after_err > af_core::clock::now(),
+        "stale failure must not rewind fire_at to due"
+    );
+
+    // Case 2: Stale success must NOT overwrite newer progress after replica B advances 1 -> 3.
+    sqlx::query(
+        "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1",
+    )
+    .bind(&created.id)
+    .execute(&mut *fixture.database.acquire().await.expect("db conn"))
+    .await
+    .expect("make due for stale ok test");
+    let stale_ok = TimerDispatcher::new(
+        fixture.database.clone(),
+        Arc::new(StaleTakeoverHandler {
+            database: fixture.database.clone(),
+            takeover_dispatcher: takeover,
+            failing: None,
+            extra_advances: 1,
+        }),
+    );
+    assert_eq!(
+        stale_ok.claim_and_dispatch_once().await.expect("stale ok"),
+        1
+    );
+    let (fire_after_ok, count_after_ok) = read_cron_state(&fixture.database, &created.id).await;
+    assert_eq!(
+        count_after_ok, 3,
+        "stale completion must not rewind fired_count from 3 to 2"
+    );
+    assert!(
+        fire_after_ok > af_core::clock::now(),
+        "stale completion must preserve replica B's scheduled fire_at"
+    );
+
+    fixture.cleanup().await;
+}

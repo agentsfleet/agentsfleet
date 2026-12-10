@@ -172,6 +172,47 @@ async fn verify_hold_settlement_and_postures(
         scene.wallet_state().await.1 > 0,
         "hold stays reserved while usage events are queued in usage_settlement_queue"
     );
+    // Settle the mid-run $0.005 event while the attempt is still active
+    // (`settle_ready = false`). The wallet balance drops to $0.005 while the
+    // $0.01 hold remains reserved (`available = -$0.005`); a single-snapshot
+    // deduct must still see $0.005 remaining — never $0.01.
+    settler::settle_all(&scene.db, clock::now())
+        .await
+        .expect("settler drains mid-run event while keeping active hold");
+    assert_eq!(
+        scene.wallet_state().await,
+        (ONE_CENT_NANOS - spent, ONE_CENT_NANOS),
+        "wallet debited $0.005 while active hold stays reserved"
+    );
+    assert_eq!(
+        biller
+            .deduct(
+                &scene.payer(),
+                Some(winner),
+                Nanos::from_i64(0),
+                Nanos::from_i64(FLOOR_NANOS),
+            )
+            .await
+            .expect("post-settlement winner deduct answers"),
+        Funds::Covered,
+        "post-settlement snapshot still covers remaining $0.005"
+    );
+    assert_eq!(
+        biller
+            .deduct(
+                &scene.payer(),
+                Some(winner),
+                Nanos::from_i64(0),
+                Nanos::from_i64(ONE_CENT_NANOS),
+            )
+            .await
+            .expect("post-settlement oversized deduct answers"),
+        Funds::Short {
+            available: Nanos::from_i64(ONE_CENT_NANOS - spent),
+            asked: Nanos::from_i64(ONE_CENT_NANOS),
+        },
+        "settled spend must never reappear as available credit"
+    );
     biller
         .mark_attempt_settled(winner, true)
         .await
@@ -185,6 +226,10 @@ async fn verify_hold_settlement_and_postures(
         "settled attempt debits exact spend and releases its hold"
     );
 
+    verify_byok_and_db_outage(scene, biller).await;
+}
+
+async fn verify_byok_and_db_outage(scene: &Scene, biller: &TrancheBiller) {
     // Self-managed (BYOK) skips holds/tranches while still logging zero-rated usage.
     let byok_attempt = mint_id();
     let byok = biller

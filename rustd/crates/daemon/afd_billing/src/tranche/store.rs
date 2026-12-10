@@ -122,6 +122,7 @@ pub(super) struct ReleaseRow {
 
 #[derive(sqlx::FromRow)]
 pub(super) struct AttemptHoldRow {
+    pub(super) available_nanos: i64,
     pub(super) held_nanos: i64,
     pub(super) queued_nanos: i64,
     pub(super) has_events: bool,
@@ -156,10 +157,12 @@ impl AttemptHoldRow {
         Ok(())
     }
 
-    /// Reads an attempt's active hold + queued spend and returns effective
-    /// low-balance headroom without exposing sibling attempts' holds.
+    /// Reads the tenant wallet's available balance together with the attempt's
+    /// active hold and queued spend in one consistent snapshot, returning
+    /// effective low-balance headroom without exposing sibling attempts' holds.
     pub(super) async fn resolve_headroom(
         database: &afd_db::Db,
+        tenant_id: &Uuid7,
         attempt_id: Option<&Uuid7>,
         available_before: i64,
         uncovered_spend: i64,
@@ -169,31 +172,28 @@ impl AttemptHoldRow {
         };
         let mut conn = database.acquire().await?;
         let hold: Self = sqlx::query_as(super::sql::ATTEMPT_HOLD_HEADROOM)
+            .bind(tenant_id)
             .bind(attempt_id)
             .fetch_one(&mut *conn)
             .await
             .map_err(crate::error::query(super::CONTEXT_HOLD))?;
-        Ok(hold.effective_balance(available_before, uncovered_spend))
+        Ok(hold.effective_balance(uncovered_spend))
     }
 
-    /// Computes effective headroom for a low-balance attempt, crediting back
-    /// only its own unreleased hold minus its unsettled spend.
-    pub(super) const fn effective_balance(
-        &self,
-        available_before: i64,
-        uncovered_spend: i64,
-    ) -> i64 {
+    /// Computes effective headroom for a low-balance attempt from a single
+    /// snapshot of wallet availability, own hold, and queued spend.
+    pub(super) const fn effective_balance(&self, uncovered_spend: i64) -> i64 {
         if self.held_nanos > 0 {
             let pending = if self.has_events {
                 self.queued_nanos
             } else {
                 uncovered_spend
             };
-            available_before
+            self.available_nanos
                 .saturating_add(self.held_nanos)
                 .saturating_sub(pending)
         } else {
-            available_before.saturating_sub(uncovered_spend)
+            self.available_nanos.saturating_sub(uncovered_spend)
         }
     }
 }

@@ -13,5 +13,6 @@ pub(super) const CANCEL_TIMER_BY_ID: &str = include_str!("cancel_timer_by_id.sql
 pub(super) const CLAIM_DUE_TIMERS: &str = include_str!("claim_due_timers.sql");
 pub(super) const STAMP_FIRED: &str = include_str!("stamp_fired.sql");
 pub(super) const RESCHEDULE_CLAIMED: &str = include_str!("reschedule_claimed.sql");
+pub(super) const RELEASE_CLAIMED: &str = include_str!("release_claimed.sql");
 pub(super) const MARK_CANCELLED_RACE: &str = include_str!("mark_cancelled_race.sql");
 pub(super) const NEXT_DUE_DELAY: &str = include_str!("next_due_delay.sql");
