@@ -59,7 +59,7 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
-        super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
+        super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref()).await?;
         tx.commit()
             .await
             .map_err(query("commit original request accounting"))?;
@@ -90,7 +90,7 @@ impl crate::run::Runs {
             .original_requests(&mut tx, run, runner, requests)
             .await?;
         let (task_running, spent) =
-            super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
+            super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref()).await?;
         if let Some(lane_id) = subagent_lane_id
             && spent.as_i64() > 0
         {
