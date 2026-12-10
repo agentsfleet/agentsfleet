@@ -337,4 +337,21 @@ async fn test_the_pool_plus_live_runs_never_pass_the_admission_bound() {
     slots.shutdown().await;
 
     assert_eq!(offered, Some(51));
+
+    // Small hosts clamp warm slots below `sandboxes_max` so credits never drop to 0.
+    let small = AdmissionBound::lesser(
+        Overcommitted::of(6 << 30, 1, sandbox),
+        Overcommitted::of(u64::MAX, 1, sandbox),
+    );
+    assert_eq!(small.sandboxes_max, 2);
+    let small_slots = isolated(
+        &Arc::new(Counting {
+            bound: Some(small),
+            ..Counting::default()
+        }),
+        4,
+    );
+    let small_offered = small_slots.admission_bound().map(|b| b.sandboxes_max);
+    small_slots.shutdown().await;
+    assert_eq!(small_offered, Some(1));
 }

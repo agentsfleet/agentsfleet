@@ -53,8 +53,8 @@ async fn starting_over_reaps_the_disconnected_browser_before_opening_another() {
     let requests = fixture.guest.processes.spawned();
     assert_eq!(requests.len(), 1);
     let argv = requests.first().unwrap().argv();
-    assert_eq!(&argv[..2], ["/usr/bin/python3", "-c"]);
-    assert_eq!(&argv[3..], [BROWSER_EXECUTABLE, BROWSER_SANDBOX_HELPER]);
+    assert_eq!(&argv[..3], ["/usr/bin/python3", "-I", "-c"]);
+    assert_eq!(&argv[4..], [BROWSER_EXECUTABLE, BROWSER_SANDBOX_HELPER]);
     let read = browser.act(Action::Read { find: None }).await.unwrap();
     assert_eq!(read.source.title.as_deref(), Some("Reading"));
     let opened = browser.open(SECOND).await.unwrap();

@@ -4,8 +4,8 @@
 
 use std::fs;
 use std::num::NonZeroU32;
-use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gix::protocol::handshake::Ref;
 use gix::refs::transaction::PreviousValue;
@@ -78,34 +78,55 @@ pub(super) fn fetch(
             }
         }
     }
-    // Clone preparation reads configuration before initializing the repository.
+    // Clone into a sibling temp directory and swap atomically so an aborted
+    // initial fetch never leaves a half-populated bare mirror at `mirror`.
     mirror.parent().map(fs::create_dir_all).transpose()?;
-    let (spec, tags, shallow) = shallow_branch.map_or_else(
-        || (ORIGIN_REFSPEC.to_owned(), Tags::All, Shallow::NoChange),
-        |branch| {
-            (
-                branch_refspec(branch),
-                Tags::None,
-                Shallow::DepthAtRemote(NonZeroU32::MIN),
-            )
-        },
-    );
-    let mut prepare = gix::clone::PrepareFetch::new(
-        url,
-        mirror,
-        gix::create::Kind::Bare,
-        gix::create::Options::default(),
-        options(),
-    )?
-    .configure_remote(move |remote| {
-        Ok(remote
-            .with_refspecs([spec.as_str()], Direction::Fetch)?
-            .with_fetch_tags(tags))
-    })
-    .with_shallow(shallow);
-    let (repository, outcome) = prepare.fetch_only(gix::progress::Discard, stop)?;
-    preserve_detached_head(&repository, &outcome)?;
+    let staging = staging_path(mirror);
+    let _cleanup = fs::remove_dir_all(&staging);
+    let result = (|| -> GitResult<()> {
+        let (spec, tags, shallow) = shallow_branch.map_or_else(
+            || (ORIGIN_REFSPEC.to_owned(), Tags::All, Shallow::NoChange),
+            |branch| {
+                (
+                    branch_refspec(branch),
+                    Tags::None,
+                    Shallow::DepthAtRemote(NonZeroU32::MIN),
+                )
+            },
+        );
+        let mut prepare = gix::clone::PrepareFetch::new(
+            url,
+            &staging,
+            gix::create::Kind::Bare,
+            gix::create::Options::default(),
+            options(),
+        )?
+        .configure_remote(move |remote| {
+            Ok(remote
+                .with_refspecs([spec.as_str()], Direction::Fetch)?
+                .with_fetch_tags(tags))
+        })
+        .with_shallow(shallow);
+        let (repository, outcome) = prepare.fetch_only(gix::progress::Discard, stop)?;
+        preserve_detached_head(&repository, &outcome)?;
+        drop(repository);
+        fs::rename(&staging, mirror)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _removed = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
     Ok(Fetched::Cloned)
+}
+
+fn staging_path(mirror: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = mirror
+        .file_name()
+        .map_or_else(|| "mirror".to_owned(), |n| n.to_string_lossy().into_owned());
+    mirror.with_file_name(format!("{name}.tmp-{}-{seq}", std::process::id()))
 }
 
 /// Refspec mapping one remote branch into `refs/remotes/origin/<branch>`.
@@ -184,7 +205,10 @@ fn update(
 
 /// Opening options that read no configuration from this host, so no system
 /// or user setting and no credential helper takes part, with `header` set in
-/// memory only.
+/// memory only and terminal credential prompts disabled.
 fn isolated(header: &str) -> gix::open::Options {
-    gix::open::Options::isolated().config_overrides([format!("{EXTRA_HEADER}={header}")])
+    gix::open::Options::isolated().config_overrides([
+        format!("{EXTRA_HEADER}={header}"),
+        "gitoxide.credentials.terminalPrompt=false".to_owned(),
+    ])
 }

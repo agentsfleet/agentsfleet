@@ -36,6 +36,9 @@ pub(crate) struct Egress {
     /// The registry hosts every `allow_list_egress` run reaches: the
     /// operator's, or [`PACKAGE_MANAGER_DOMAINS`] when the operator named none.
     registry: Arc<[Box<str>]>,
+    /// Whether `registry` came from the operator's explicit allowlist (which
+    /// may point at a private mirror) rather than the public default baseline.
+    operator_registry: bool,
 }
 
 impl Egress {
@@ -44,6 +47,7 @@ impl Egress {
         Self {
             policy: NetworkPolicy::DenyAllEgress,
             registry: Arc::from([]),
+            operator_registry: false,
         }
     }
 
@@ -51,6 +55,7 @@ impl Egress {
     /// [`PACKAGE_MANAGER_DOMAINS`] when it names none.
     pub(crate) fn assigned(assigned: &AssignedPolicy<'_>) -> Self {
         let named = &assigned.registry_allowlist;
+        let operator_registry = !named.is_empty();
         let registry = if named.is_empty() {
             PACKAGE_MANAGER_DOMAINS.map(Box::from).into()
         } else {
@@ -62,6 +67,7 @@ impl Egress {
         Self {
             policy: assigned.network_policy,
             registry,
+            operator_registry,
         }
     }
 
@@ -70,10 +76,15 @@ impl Egress {
     /// and named once, in the order first named. A host named by both is the
     /// registry's.
     pub(crate) fn hosts(&self, fleet: &FleetNetwork<'_>) -> Vec<(String, Named)> {
+        let registry_source = if self.operator_registry {
+            Named::Registry
+        } else {
+            Named::Fleet
+        };
         let registry = self
             .registry
             .iter()
-            .map(|host| (host.to_string(), Named::Registry));
+            .map(|host| (host.to_string(), registry_source));
         let fleet_named = fleet
             .allow
             .iter()

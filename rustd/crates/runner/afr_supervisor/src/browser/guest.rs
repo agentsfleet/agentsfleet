@@ -6,8 +6,12 @@ use guffbolt::tools::Refusal;
 
 use super::{peer::Peer, unavailable};
 
+/// Maximum bytes read while waiting for Chromium's `DevTools` announcement line.
+const READY_LINE_MAX_BYTES: usize = 4096;
+
 pub(super) async fn spawn(agent: &dyn GuestAgent) -> Result<Process, Refusal> {
     let command = Spawn::program("/usr/bin/python3").args([
+        "-I",
         "-c",
         include_str!("launch.py"),
         BROWSER_EXECUTABLE,
@@ -43,6 +47,9 @@ async fn address(process: &mut Process) -> Result<(u32, String), Refusal> {
                 stream: Stream::Stdout,
                 data,
             } => {
+                if ready.len().saturating_add(data.len()) > READY_LINE_MAX_BYTES {
+                    return Err(closed());
+                }
                 ready.extend_from_slice(&data);
                 if ready.contains(&b'\n') {
                     let line = std::str::from_utf8(&ready).ok().ok_or_else(closed)?;

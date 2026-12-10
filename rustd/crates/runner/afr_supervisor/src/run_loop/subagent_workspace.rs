@@ -17,6 +17,15 @@ use crate::report::Ending;
 const SHARE_OVERLAY_MAX_BYTES: usize = 256 * 1024;
 /// Timeout for short local `git` branch/diff/apply operations inside the sandbox.
 const GIT_OP_TIMEOUT: Duration = Duration::from_secs(30);
+/// Hardened `git` prefix disabling tenant hooks, fsmonitor, and `file:` transport.
+const GIT_SAFE_ARGS: [&str; 6] = [
+    "-c",
+    "core.hooksPath=/dev/null",
+    "-c",
+    "core.fsmonitor=false",
+    "-c",
+    "protocol.file.allow=never",
+];
 
 impl Run<'_> {
     /// Applies subagent branch isolation (`share` / `branch`) or merges settled
@@ -88,45 +97,66 @@ fn repo_cwds(policy: &af_wire::policy::ExecutionPolicy<'_>) -> Vec<String> {
     }
 }
 
-async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bool, String)> {
+async fn run_git(agent: &dyn GuestAgent, cwd: &str, args: &[&str]) -> Option<(bool, String, bool)> {
     let spawn = Spawn::program("git")
-        .args(args.iter().copied())
+        .args(GIT_SAFE_ARGS.iter().copied().chain(args.iter().copied()))
         .cwd(cwd)
         .timeout(GIT_OP_TIMEOUT);
     let process = agent.spawn(&spawn).await.ok()?;
     let mut stdout = Vec::new();
+    let mut truncated = false;
     let ended = process
         .ended(|stream, bytes| {
-            if stream == Stream::Stdout && stdout.len() < SHARE_OVERLAY_MAX_BYTES {
+            if stream == Stream::Stdout && !truncated {
                 let remaining = SHARE_OVERLAY_MAX_BYTES.saturating_sub(stdout.len());
-                let take = remaining.min(bytes.len());
-                if let Some(slice) = bytes.get(..take) {
-                    stdout.extend_from_slice(slice);
+                if bytes.len() > remaining {
+                    truncated = true;
+                } else {
+                    stdout.extend_from_slice(&bytes);
                 }
             }
         })
         .await?;
     let ok = matches!(ended, GuestEnding::Exited(0));
-    Some((ok, String::from_utf8_lossy(&stdout).into_owned()))
+    Some((ok, String::from_utf8_lossy(&stdout).into_owned(), truncated))
 }
 
 async fn checkout_branch(agent: &dyn GuestAgent, cwd: &str, branch: &str) {
-    if let Some((false, _)) = run_git(agent, cwd, &["checkout", "-B", branch]).await {
+    if let Some((false, _, _)) = run_git(agent, cwd, &["checkout", "-B", branch, "--"]).await {
         tracing::warn!(event = "subagent_branch_checkout_failed", cwd, branch);
     }
 }
 
 async fn capture_git_diff(agent: &dyn GuestAgent, cwd: &str) -> Option<String> {
-    let _ = run_git(agent, cwd, &["add", "-A"]).await?;
-    let (ok, patch) = run_git(agent, cwd, &["diff", "--cached", "--binary"]).await?;
+    let (added, _, _) = run_git(agent, cwd, &["add", "-A"]).await?;
+    if !added {
+        tracing::warn!(event = "subagent_overlay_stage_add_failed", cwd);
+        return None;
+    }
+    let (ok, patch, truncated) = run_git(agent, cwd, &["diff", "--cached", "--binary"]).await?;
+    if truncated {
+        tracing::warn!(
+            event = "subagent_overlay_diff_too_large",
+            cwd,
+            limit_bytes = SHARE_OVERLAY_MAX_BYTES
+        );
+        return None;
+    }
     (ok && !patch.trim().is_empty()).then_some(patch)
+}
+
+fn is_safe_lane_component(id: &str) -> bool {
+    !id.is_empty()
+        && id
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'-' | b'_'))
 }
 
 async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay<'_>) {
     let Some(patch) = overlay.diff_patch.as_deref() else {
         return;
     };
-    if patch.trim().is_empty() {
+    if patch.trim().is_empty() || !is_safe_lane_component(overlay.child_lane_id.as_ref()) {
         return;
     }
     let patch_name = format!(".agentsfleet_overlay_{}.patch", overlay.child_lane_id);
@@ -149,18 +179,17 @@ async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay
     let applied = run_git(
         agent,
         cwd,
-        &["apply", "--3way", "--whitespace=nowarn", &patch_name],
+        &["apply", "--3way", "--whitespace=nowarn", "--", &patch_name],
     )
     .await;
-    if matches!(applied, Some((true, _))) {
-        let _ = run_git(agent, cwd, &["rm", "-f", "--ignore-unmatch", &patch_name]).await;
-        let remove = Spawn::program("rm")
-            .args(["-f", &patch_name])
-            .cwd(cwd)
-            .timeout(GIT_OP_TIMEOUT);
-        if let Ok(proc_handle) = agent.spawn(&remove).await {
-            let _ended = proc_handle.ended(|_, _| ()).await;
-        }
+    if matches!(applied, Some((true, _, false))) {
+        let _ = run_git(
+            agent,
+            cwd,
+            &["rm", "-f", "--ignore-unmatch", "--", &patch_name],
+        )
+        .await;
+        let _deleted = agent.delete_file(&patch_path).await;
     } else {
         tracing::warn!(
             event = "subagent_overlay_merge_conflict",
@@ -171,3 +200,7 @@ async fn apply_overlay(agent: &dyn GuestAgent, cwd: &str, overlay: &ShareOverlay
         );
     }
 }
+
+#[cfg(test)]
+#[path = "subagent_workspace_tests.rs"]
+mod tests;

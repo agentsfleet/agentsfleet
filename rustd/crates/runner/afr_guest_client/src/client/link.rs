@@ -1,7 +1,7 @@
 //! The task that owns one guest agent stream.
 
 use std::borrow::Cow;
-use std::collections::HashMap;
+use std::collections::{HashMap, hash_map::Entry};
 use std::sync::Arc;
 
 use af_core::error_code;
@@ -238,11 +238,17 @@ impl Link {
     fn register(&mut self, raw: &RawValue) -> Result<Process> {
         let started: SpawnResult = decoded(raw)?;
         let id = ProcessId::new(started.process_id);
+        let Entry::Vacant(slot) = self.processes.entry(id) else {
+            return Err(error::refused(
+                jsonrpsee_types::error::INTERNAL_ERROR_CODE,
+                "guest agent returned a duplicate live process_id",
+            ));
+        };
         let (feed, mut events) = Events::keeping(self.edge_bytes);
         events.on_connection(self.lost.clone());
         let ids = Arc::clone(&self.ids);
         events.on_abandon(call::kill_on_abandon(self.outbox.clone(), ids, id));
-        self.processes.insert(id, feed);
+        slot.insert(feed);
         Ok(Process { id, events })
     }
 

@@ -109,7 +109,7 @@ impl Client {
         chunk_limit: usize,
     ) -> Result<()> {
         let (raw_tx, raw_rx) = mpsc::channel::<io::Result<Bytes>>(2);
-        let (item_tx, mut item_rx) = mpsc::channel::<Result<TarStreamItem>>(2);
+        let (item_tx, item_rx) = mpsc::channel::<Result<TarStreamItem>>(2);
         let parser = tokio::task::spawn_blocking(move || {
             let reader = ChannelReader {
                 rx: raw_rx,
@@ -146,6 +146,7 @@ impl Client {
         };
 
         let sender = async {
+            let mut item_rx = item_rx;
             while let Some(item) = item_rx.recv().await {
                 match item? {
                     TarStreamItem::Entry { path, mode, entry } => {
@@ -164,7 +165,6 @@ impl Client {
         };
 
         let ((), sent) = tokio::join!(feeder, sender);
-        drop(item_rx);
         let _joined = parser.await;
         sent
     }

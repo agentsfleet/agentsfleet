@@ -301,3 +301,48 @@ async fn a_second_renewal_for_a_run_already_renewing_ends_at_once() {
     assert_eq!(drain(&mut calls), Vec::new());
     assert!(futures_util::poll!(&mut first).is_pending());
 }
+
+#[tokio::test(start_paused = true)]
+async fn lease_extension_during_in_flight_usage_report_keeps_run_alive_and_none_ack_backs_off() {
+    let seen = Arc::new(AtomicUsize::new(0));
+    let seen_calls = Arc::clone(&seen);
+    let (plane, _calls) = plane(move |_call| {
+        if seen_calls.fetch_add(1, Ordering::SeqCst) == 0 {
+            usage_ack(None)
+        } else {
+            Answer::Stall
+        }
+    });
+    let run = Uuid7::parse(RUN_ID).unwrap();
+    let clock = clock();
+    let meter = Arc::new(Meter::default());
+    meter.add(Usage {
+        input: 10,
+        output: 5,
+        ..Usage::default()
+    });
+    let first_grant = Timestamp::constant(30, 0);
+    let extended_grant = Timestamp::constant(60, 0);
+    let started = Instant::now();
+
+    let keeping = Renewal::new(&plane, &run, FENCING, first_grant, &clock, &meter).keep();
+    let extend = async {
+        // First call returns recorded_through: None and backs off for USAGE_RETRY_BACKOFF;
+        // second call stalls while the lease extension arrives mid-flight.
+        tokio::time::sleep(USAGE_RETRY_BACKOFF + Duration::from_secs(1)).await;
+        assert_eq!(
+            seen.load(Ordering::SeqCst),
+            2,
+            "non-advancing ack must back off rather than spin"
+        );
+        plane.stream.renewing.extend_host_lease(extended_grant);
+    };
+    let (class, ()) = tokio::join!(keeping, extend);
+
+    assert_eq!(class, FailureClass::RenewalTerminate);
+    assert!(
+        started.elapsed() > budget(first_grant),
+        "mid-flight lease extension must advance deadline past initial grant: {:?}",
+        started.elapsed()
+    );
+}

@@ -10,7 +10,7 @@
 //! credits as it admits.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     num::NonZeroU64,
     sync::Arc,
 };
@@ -48,8 +48,9 @@ struct State {
     stopped: HashSet<Uuid7>,
     /// Registered runs whose inbox received an `InboxReady` wakeup since their last check.
     fold_waits: HashSet<Uuid7>,
-    /// `InboxReady` wakeups (keyed by lane or run id) that arrived ahead of `Down::Run`.
-    early_fold_waits: HashSet<Uuid7>,
+    /// `InboxReady` wakeups (keyed by lane or run id) that arrived ahead of `Down::Run`,
+    /// bounded FIFO so stale entries evict rather than saturating permanently.
+    early_fold_waits: VecDeque<Uuid7>,
     capacity: usize,
     assignments_seen: u64,
     next_ready: NonZeroU64,
@@ -62,7 +63,7 @@ impl Default for State {
             lanes: HashMap::new(),
             stopped: HashSet::new(),
             fold_waits: HashSet::new(),
-            early_fold_waits: HashSet::new(),
+            early_fold_waits: VecDeque::new(),
             capacity: 0,
             assignments_seen: 0,
             next_ready: NonZeroU64::MIN,
@@ -143,9 +144,9 @@ impl Running {
             stop.cancel();
         }
         state.runs.insert(run.clone(), stop.clone());
-        let mut woke = state.early_fold_waits.remove(&run);
+        let mut woke = take_early_wait(&mut state.early_fold_waits, &run);
         if let Some(lane_id) = lane {
-            woke |= state.early_fold_waits.remove(&lane_id);
+            woke |= take_early_wait(&mut state.early_fold_waits, &lane_id);
             state.lanes.insert(run.clone(), lane_id);
         }
         if woke {
@@ -199,8 +200,11 @@ impl Running {
         } else if state.runs.contains_key(lane_id) {
             state.fold_waits.insert(lane_id.clone());
             woke = true;
-        } else if state.early_fold_waits.len() < RUNS_MAX {
-            state.early_fold_waits.insert(lane_id.clone());
+        } else if !state.early_fold_waits.contains(lane_id) {
+            if state.early_fold_waits.len() >= RUNS_MAX {
+                state.early_fold_waits.pop_front();
+            }
+            state.early_fold_waits.push_back(lane_id.clone());
         }
         drop(state);
         if woke {
@@ -217,6 +221,8 @@ impl Running {
     pub(crate) async fn wait_inbox_ready(&self, run: &Uuid7) {
         loop {
             let notified = self.inbox_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             if self.state.lock().fold_waits.contains(run) {
                 return;
             }
@@ -230,6 +236,13 @@ impl Running {
             stop.cancel();
         }
     }
+}
+
+/// Removes all queued early wakeups matching `target` and returns whether any were present.
+fn take_early_wait(queue: &mut VecDeque<Uuid7>, target: &Uuid7) -> bool {
+    let before = queue.len();
+    queue.retain(|item| item != target);
+    queue.len() < before
 }
 
 /// Logs the host's bound holding its credits below `worker_count`: the

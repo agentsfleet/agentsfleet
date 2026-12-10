@@ -74,6 +74,10 @@ impl WarmSlots {
     /// Keeps `slots` sandboxes with `limits` from `inner` ready, each built
     /// once a kind of network is assigned. Zero slots makes every start cold.
     pub fn start(inner: Arc<dyn Engine>, slots: usize, limits: Limits) -> Self {
+        let slots = inner.admission_bound().map_or(slots, |bound| {
+            let cap = usize::try_from(bound.sandboxes_max.saturating_sub(1)).unwrap_or(usize::MAX);
+            slots.min(cap)
+        });
         let (claims, requests) = mpsc::channel(1);
         let (kind, assigned) = watch::channel(None);
         let keeper = tokio::spawn(keep(

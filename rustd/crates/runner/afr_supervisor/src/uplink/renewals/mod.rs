@@ -68,9 +68,11 @@ impl Renewals {
         run: &Uuid7,
         deadline: Instant,
     ) -> Result<Registration> {
-        let initial = self.host_lease.lock().map(Renewed::LeaseExtended);
+        let host_lease = self.host_lease.lock();
+        let initial = host_lease.map(Renewed::LeaseExtended);
         let (updates, watching) = watch::channel(initial);
         let lifetime = self.insert(run, deadline, updates)?;
+        drop(host_lease);
         Ok(Registration {
             lifetime,
             updates: watching,
@@ -111,12 +113,12 @@ impl Renewals {
             return;
         }
         *current = Some(lease_expires_at);
-        drop(current);
         let targets: Vec<Arc<Run>> = self
             .runs
             .iter()
             .map(|entry| Arc::clone(entry.value()))
             .collect();
+        drop(current);
         for run in targets {
             run.updates
                 .send_replace(Some(Renewed::LeaseExtended(lease_expires_at)));

@@ -105,7 +105,7 @@ impl<'a> Renewal<'a> {
             }
             let pending_usage = self.meter.backlog() > 0 && usage_retry.is_none();
             if pending_usage {
-                match self.flush_usage(deadline).await {
+                match self.flush_usage(&mut registration).await {
                     UsageFlush::Acked => continue,
                     UsageFlush::RetryLater => {
                         usage_retry = Some(Instant::now() + USAGE_RETRY_BACKOFF);
@@ -163,25 +163,48 @@ impl<'a> Renewal<'a> {
         }
     }
 
-    async fn flush_usage(&self, deadline: Instant) -> UsageFlush {
+    async fn flush_usage(
+        &self,
+        registration: &mut crate::uplink::renewals::Registration,
+    ) -> UsageFlush {
         let lines = self.meter.unrecorded();
         let Some(seq) = lines.0.iter().map(|line| line.seq).max() else {
             return UsageFlush::Acked;
         };
+        let before_backlog = self.meter.backlog();
         let send = self
             .plane
             .usage_report(self.run_id, self.fencing_token, seq, lines);
-        let outcome = tokio::select! {
-            biased;
-            () = tokio::time::sleep_until(deadline) => return UsageFlush::Stop(self.expired()),
-            outcome = send => outcome,
+        tokio::pin!(send);
+        let outcome = loop {
+            let deadline = registration.lifetime.deadline();
+            tokio::select! {
+                biased;
+                () = tokio::time::sleep_until(deadline) => return UsageFlush::Stop(self.expired()),
+                changed = registration.updates.changed() => {
+                    if changed.is_err() {
+                        return UsageFlush::Stop(self.expired());
+                    }
+                    let update = *registration.updates.borrow_and_update();
+                    if let Some(update) = update
+                        && let Some(class) = self.apply_update(&registration.lifetime, update)
+                    {
+                        return UsageFlush::Stop(class);
+                    }
+                }
+                outcome = &mut send => break outcome,
+            }
         };
         match outcome {
             Ok(ack) => {
                 if let Some(recorded) = ack.recorded_through {
                     self.meter.recorded_through(recorded);
                 }
-                UsageFlush::Acked
+                if self.meter.backlog() < before_backlog {
+                    UsageFlush::Acked
+                } else {
+                    UsageFlush::RetryLater
+                }
             }
             Err(error) if error.is_retryable() => {
                 let error_code = error.code().as_str();

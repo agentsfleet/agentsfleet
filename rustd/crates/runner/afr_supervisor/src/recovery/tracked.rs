@@ -14,6 +14,8 @@ use afr_guest_client::Spawn;
 
 /// Upper bound on guest `git ls-files -z` runtime before falling back.
 const LS_FILES_TIMEOUT: Duration = Duration::from_secs(10);
+/// Maximum stdout bytes buffered from guest `git ls-files -z` before falling back.
+const LS_FILES_MAX_BYTES: usize = 32 * 1024 * 1024;
 
 /// Returns workspace-relative paths tracked by Git inside `sandbox`.
 pub(crate) async fn tracked_paths(
@@ -46,6 +48,8 @@ async fn guest_ls_files(sandbox: &dyn Sandbox, cwd: Option<&str>) -> Option<BTre
             "-c",
             "core.hooksPath=/dev/null",
             "-c",
+            "core.fsmonitor=false",
+            "-c",
             "protocol.file.allow=never",
             "ls-files",
             "-z",
@@ -56,14 +60,19 @@ async fn guest_ls_files(sandbox: &dyn Sandbox, cwd: Option<&str>) -> Option<BTre
     }
     let process = sandbox.agent().spawn(&spawn).await.ok()?;
     let mut stdout = Vec::new();
+    let mut overflow = false;
     let ending = process
         .ended(|stream, data| {
-            if stream == Stream::Stdout {
-                stdout.extend_from_slice(&data);
+            if stream == Stream::Stdout && !overflow {
+                if stdout.len().saturating_add(data.len()) > LS_FILES_MAX_BYTES {
+                    overflow = true;
+                } else {
+                    stdout.extend_from_slice(&data);
+                }
             }
         })
         .await?;
-    if !matches!(ending, Ending::Exited(0)) {
+    if overflow || !matches!(ending, Ending::Exited(0)) {
         return None;
     }
     let mut paths = BTreeSet::new();
