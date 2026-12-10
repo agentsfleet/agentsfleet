@@ -51,7 +51,9 @@ fn main() -> guffbolt_ai::Result<()> {
 
 `Models::with_client` lets several providers reuse one `reqwest::Client` and its connection pool. Build that client with `reqwest::redirect::Policy::none()` to keep keys on each provider's configured host. The default transport uses that policy.
 
-Before sending a stream, Guffbolt estimates input tokens locally as one token for every two bytes of the encoded request, for every provider and model, with no tokenizer and no count request. It refuses a request that fills the model's context window and uses the estimate to set the remaining reply budget. Billing uses the provider's reported usage.
+Before sending a stream, Guffbolt estimates input locally: one token for every two bytes of the encoded request. That holds for every provider and model, with no tokenizer and no count request. It refuses a request that fills the model's context window and uses the estimate to set the remaining reply budget.
+
+Billing uses the provider's reported usage.
 
 ## Features
 

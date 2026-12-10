@@ -132,7 +132,8 @@ They carry the operation identifier, generations, group count, reserved output, 
 - Compaction spends model calls and output tokens, metered like any other call; a refused save keeps its charge.
 - The payer's balance, output limits and a person's Stop still end work.
 - A request that cannot fit even after compaction fails before any provider call.
-- The byte estimate is not an upper bound; text a model's vocabulary splits into more than one token per two bytes can pass its window first.
+- The byte estimate is not an upper bound.
+  Text that a model's vocabulary splits into more than one token per two bytes can pass its window first.
 - Saved summaries are ordinary database JSON, not encrypted per document.
 - Debug output omits summary contents, but ordinary strings holding conversation text are not wiped on release.
 - A summary cannot select a pull request, authorize a write or prove a remote action finished.

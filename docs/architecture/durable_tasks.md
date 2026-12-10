@@ -310,8 +310,11 @@ Changes publish `durable_task_changed` on the fleet's stream; the browser reads 
 ## Limits
 
 A task carries no cap of its own: no deadline, running-time, run, publication or decision-call limit.
-The payer's balance is the only bound on paid spend; a task that runs away runs until the balance cannot fund its next slice, and then the renewal refuses with `UZ-RUN-012` and cancels the run and its subagents.
+The payer's balance is the only bound on paid spend.
 No fleet has a budget of its own.
+
+A runaway task runs until the balance cannot fund its next slice.
+The renewal then refuses with `UZ-RUN-012` and cancels the run and its subagents.
 
 The task still counts what it used, for reporting: model spend, running time, runs, publications and decision calls.
 A decision call counts once, on its first report.
