@@ -37,7 +37,7 @@ export const DurableTaskDetailSchema = Schema.Struct({
     objective: Schema.String, goal_digest: Schema.String,
     questions: Schema.Array(question), covered_input_sequence: count,
     effect_cursor: count, confirmed_effect_watermark: count, checkpoint_id: Schema.NullOr(identity),
-    usage: Schema.Struct({model_nanos: nanosSchema, running_nanos: count,
+    usage: Schema.Struct({model_nanos: nanosSchema, running_nanos: nanosSchema,
       runs: count, publications: count, decision_calls: count}),
   }),
 });

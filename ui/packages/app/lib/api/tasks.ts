@@ -46,7 +46,7 @@ const Detail = z.object({
     covered_input_sequence: Count, effect_cursor: Count, confirmed_effect_watermark: Count,
     checkpoint_id: Identity.nullable(),
     usage: z.object({model_nanos: nanosSchema,
-      running_nanos: Count, runs: Count, publications: Count, decision_calls: Count}),
+      running_nanos: nanosSchema, runs: Count, publications: Count, decision_calls: Count}),
   }),
 });
 

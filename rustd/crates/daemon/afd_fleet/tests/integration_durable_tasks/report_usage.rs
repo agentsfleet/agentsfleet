@@ -11,7 +11,9 @@ use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTaskReportOwner 
 use std::sync::Arc;
 
 /// A thousand hours of measured running time.
-const HEAVY_RUNNING_NANOS: u64 = 3_600_000_000_000_000;
+/// Past 2^53 nanoseconds (about 116 days), where a JSON number loses
+/// precision in a JavaScript reader.
+const HEAVY_RUNNING_NANOS: i64 = 10_000_000_000_000_000;
 
 #[tokio::test]
 async fn heavy_measured_usage_never_exhausts_a_task_at_report() {
@@ -24,7 +26,7 @@ async fn heavy_measured_usage_never_exhausts_a_task_at_report() {
              WHERE id = $1",
         )
         .bind(&durable_task)
-        .bind(i64::try_from(HEAVY_RUNNING_NANOS).expect("fits a bigint"))
+        .bind(HEAVY_RUNNING_NANOS)
         .execute(
             &mut *case
                 .held

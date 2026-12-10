@@ -10,6 +10,6 @@ export function durableTaskDetail(): DurableTaskDetail {
     covered_input_sequence: 1, effect_cursor: 1, confirmed_effect_watermark: 0, checkpoint_id: null,
     target: {kind: "existing_pr", repository: "agentsfleet/agentsfleet", number: 803, branch: "work", head: HEAD, tree: HEAD,
       url: "https://github.com/agentsfleet/agentsfleet/pull/803"},
-    usage: {model_nanos: "0", running_nanos: 0, runs: 1, publications: 0, decision_calls: 1},
+    usage: {model_nanos: "0", running_nanos: "9007199254740993", runs: 1, publications: 0, decision_calls: 1},
   }};
 }

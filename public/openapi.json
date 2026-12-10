@@ -25306,10 +25306,8 @@
             "minimum": 0
           },
           "running_nanos": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Cumulative measured running time, in nanoseconds.",
-            "minimum": 0
+            "$ref": "#/components/schemas/Nanos",
+            "description": "Cumulative measured running time, in nanoseconds."
           },
           "runs": {
             "type": "integer",

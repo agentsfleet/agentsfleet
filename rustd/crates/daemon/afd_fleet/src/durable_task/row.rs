@@ -96,7 +96,7 @@ impl DurableTaskRow {
                 checkpoint_commit_oid: self.checkpoint_commit_oid.map(Cow::Owned),
                 usage: DurableTaskUsage {
                     model_nanos: self.used_model_nanos,
-                    running_nanos: counter(self.used_running_nanos, "used_running_nanos")?,
+                    running_nanos: self.used_running_nanos,
                     runs: small_counter(self.used_runs, "used_runs")?,
                     publications: small_counter(self.used_publications, "used_publications")?,
                     decision_calls: small_counter(self.used_decision_calls, "used_decision_calls")?,

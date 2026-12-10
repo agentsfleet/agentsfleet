@@ -11,8 +11,12 @@ pub struct DurableTaskUsage {
     #[serde(with = "crate::nanos")]
     #[cfg_attr(feature = "openapi", schema(value_type = crate::nanos::Decimal))]
     pub model_nanos: i64,
+    // A decimal string: an uncapped task passes 2^53 nanoseconds (about 104
+    // days), past which a JSON number loses precision in JavaScript readers.
     /// Cumulative measured running time, in nanoseconds.
-    pub running_nanos: u64,
+    #[serde(with = "crate::nanos")]
+    #[cfg_attr(feature = "openapi", schema(value_type = crate::nanos::Decimal))]
+    pub running_nanos: i64,
     /// Distinct issued runs.
     pub runs: u32,
     /// Physical publication attempts.
