@@ -177,9 +177,11 @@ async fn test_every_sql_file_prepares() {
     let api_statements = on_disk
         .iter()
         .filter(|(name, sql)| {
-            !name.starts_with("daemon/afd_db/src/migrate/")
-                && !name.starts_with("daemon/afd_db/src/test_util/")
-                && !(name.starts_with("daemon/afd_memory/") && sql.contains("memory.entries"))
+            let migrator = name.starts_with("daemon/afd_db/src/migrate/")
+                || name.starts_with("daemon/afd_db/src/test_util/");
+            let memory_only =
+                name.starts_with("daemon/afd_memory/") && sql.contains("memory.entries");
+            !(migrator || memory_only)
         })
         .chain(joined.iter())
         .cloned();
