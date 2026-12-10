@@ -2,25 +2,24 @@
 //!
 //! One pipeline, each step refusing with what it found: the method; where
 //! each placeholder stands; HTTPS; the host in the allowlist; an address
-//! literal outside the private ranges; each credential bound to this host; and
-//! the host's origin rules. Two steps are strict because one host serves many
-//! tenants: a misplaced placeholder refuses under every policy, and an
-//! allowlisted host still never reaches a private address (the resolver in
-//! `network.rs` holds that line for names).
+//! literal outside the private ranges; and each credential bound to this host.
+//! Two steps are strict because one host serves many tenants: a misplaced
+//! placeholder refuses under every policy, and an allowlisted host still never
+//! reaches a private address (the resolver in `network.rs` holds that line for
+//! names).
 
 use std::borrow::Cow;
 use std::fmt;
 
 use af_secrets::{FIELD_HOST, FIELD_TOKEN, StaticSecrets};
 use af_wire::policy::{
-    ExecutionPolicy, HttpEgress, HttpOriginPolicy, Mintable, NetworkPolicy, PACKAGE_MANAGER_DOMAINS,
+    ExecutionPolicy, HttpEgress, Mintable, NetworkPolicy, PACKAGE_MANAGER_DOMAINS,
 };
 use reqwest::header::{AUTHORIZATION, HOST};
 use reqwest::{Method, Url};
 
 use crate::allowlist::{self, allowlist_host};
 use crate::error::{Error, Result, raise};
-use crate::origin;
 use crate::placeholder::{self, SecretRef};
 use crate::resolve::blocked_literal;
 
@@ -89,7 +88,6 @@ pub(crate) struct Allowed {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct EgressPolicy<'p> {
     network: &'p NetworkPolicy<'p>,
-    origins: &'p [HttpOriginPolicy<'p>],
     mintable: &'p [Mintable<'p>],
     statics: StaticSecrets<'p>,
 }
@@ -99,7 +97,6 @@ impl<'p> EgressPolicy<'p> {
     pub(crate) fn new(policy: &'p ExecutionPolicy<'p>) -> Self {
         Self {
             network: &policy.network_policy,
-            origins: &policy.http_origin_policies,
             mintable: &policy.mintable,
             statics: StaticSecrets::new(policy.secrets_map.as_ref()),
         }
@@ -146,7 +143,6 @@ impl<'p> EgressPolicy<'p> {
         credentials
             .into_iter()
             .try_for_each(|secret| self.bound(secret, host))?;
-        self.allows_origin(&method, &url, draft.body.as_deref())?;
         Ok(Allowed {
             method,
             url,
@@ -226,21 +222,16 @@ impl<'p> EgressPolicy<'p> {
         let host = url.host_str().unwrap_or_default();
         reachable(&url, host)?;
         self.listed(&url, host)?;
-        self.allows_origin(&Method::GET, &url, None)?;
         Ok(self.names(&url, host))
     }
 
-    /// Whether `secret` may be sent to `host`: a minted one where the host's
-    /// origin policy names it, a static one only to its own `host` field.
+    /// Whether `secret` may be sent to `host`: a minted integration token is
+    /// governed by the run's network policy (`Allow all`, `Packages`, or
+    /// `allow[]`); a static secret is bound to its own `host` field.
     fn bound(self, secret: SecretRef<'_>, host: &str) -> Result<()> {
         let sent_here = match self.mints(secret.name) {
             Some(_minted) if secret.field != FIELD_TOKEN => return Err(self.unknown(secret)),
-            Some(_minted) => self.origin(host).is_some_and(|origin| {
-                origin
-                    .credential_names
-                    .iter()
-                    .any(|name| name == secret.name)
-            }),
+            Some(_minted) => true,
             None => {
                 self.statics
                     .field(secret.name, secret.field)
@@ -253,29 +244,6 @@ impl<'p> EgressPolicy<'p> {
         sent_here
             .then_some(())
             .ok_or_else(|| raise::credential_host_not_allowed(secret.name, host))
-    }
-
-    fn origin(self, host: &str) -> Option<&'p HttpOriginPolicy<'p>> {
-        self.origins
-            .iter()
-            .find(|origin| allowlist::names_host(&origin.host, host))
-    }
-
-    /// Whether the host's origin rules allow the request: a host with no
-    /// rules allows it, and a host whose rules allow nothing of this shape
-    /// refuses it.
-    fn allows_origin(self, method: &Method, url: &Url, body: Option<&str>) -> Result<()> {
-        let host = url.host_str().unwrap_or_default();
-        match self.origin(host) {
-            None => Ok(()),
-            Some(origin) if origin::allows(origin, method, url, body) => Ok(()),
-            Some(origin) => Err(raise::request_policy_not_allowed(
-                host,
-                method.as_str(),
-                url.path(),
-                origin::closed_refusal(origin, method, url, body),
-            )),
-        }
     }
 }
 
@@ -326,8 +294,6 @@ fn reachable(url: &Url, host: &str) -> Result<()> {
     }
 }
 
-#[cfg(test)]
-mod continuation_tests;
 #[cfg(test)]
 mod tests;
 

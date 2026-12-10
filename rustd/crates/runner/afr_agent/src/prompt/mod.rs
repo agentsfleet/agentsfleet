@@ -19,8 +19,7 @@ mod tasks;
 use std::fmt;
 
 use af_wire::memory::{LOAD_WINDOW_BYTES, MemoryDelta, PINNED_CATEGORY};
-use af_wire::policy::repository::{self, FIELD_REF, REFS_HEADS, REFS_PATH};
-use af_wire::policy::{ExecutionPolicy, HttpEgress, HttpMethod, RepositoryAccess};
+use af_wire::policy::{ExecutionPolicy, HttpEgress, RepositoryAccess};
 use af_wire::run::{RunPayload, Turn};
 use af_wire::turn::{TurnKind, message_of};
 use afr_memory::Seed;
@@ -218,38 +217,29 @@ struct RepairEntry<'p> {
 
 /// What a write-bound run may publish.
 ///
-/// Read from the daemon's binding and the ref rules it locked, never from the
-/// event: the branch is the one value the model must not choose.
+/// Read from the daemon's binding (`RepositoryBinding.repair_branch`), never
+/// from the event: the branch is the one value the daemon names per event.
 struct RepairContext<'p>(Vec<RepairEntry<'p>>);
 
 impl<'p> RepairContext<'p> {
     /// The context `policy` authorises; `None` for a read-bound or unbound
-    /// run, and for a write binding the daemon compiled no ref rules for.
+    /// run, or a write binding that carries no repair branch.
     fn of(policy: &'p ExecutionPolicy<'_>) -> Option<Self> {
         let binding = policy
             .repository_binding
             .as_ref()
             .filter(|binding| binding.access == RepositoryAccess::Write)?;
+        let branch = binding
+            .repair_branch
+            .as_deref()
+            .filter(|branch| !branch.is_empty())?;
         let entries: Vec<RepairEntry<'p>> = binding
             .repositories
             .iter()
-            .filter_map(|repository| {
-                let refs = repository::path(repository, REFS_PATH);
-                let branch = policy
-                    .http_origin_policies
-                    .iter()
-                    .flat_map(|origin| &origin.requests)
-                    .filter(|rule| rule.method == HttpMethod::Post && rule.path == refs)
-                    .flat_map(|rule| &rule.json_fields)
-                    .find(|field| field.name == FIELD_REF)?
-                    .string_value
-                    .as_deref()?
-                    .strip_prefix(REFS_HEADS)?;
-                Some(RepairEntry {
-                    repository: repository.as_ref(),
-                    branch,
-                    base: binding.base_for(repository),
-                })
+            .map(|repository| RepairEntry {
+                repository: repository.as_ref(),
+                branch,
+                base: binding.base_for(repository),
             })
             .collect();
         (!entries.is_empty()).then_some(Self(entries))

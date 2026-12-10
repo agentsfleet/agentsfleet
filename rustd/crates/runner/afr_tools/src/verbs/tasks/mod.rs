@@ -114,8 +114,8 @@ pub(crate) struct TaskStart;
 
 #[async_trait::async_trait]
 impl Handler for TaskStart {
-    // A chat run never pushes to an existing pull request's branch: only the
-    // daemon's publisher advances it, for a task (`afd_gate` policy::egress).
+    // Only the daemon's publisher advances an existing pull request's branch
+    // on a durable task run.
     const GUIDANCE: &'static str = "Use task_start when the newest message or task report asks for work that must continue beyond this run, such as any change to an existing pull request, which only a task can publish.";
     const ENTRY: &'static Entry = &TASK_START;
     const DESCRIPTION: &'static str = "Call this tool only when the newest message or task report \

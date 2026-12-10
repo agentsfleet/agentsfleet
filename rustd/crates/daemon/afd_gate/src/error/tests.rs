@@ -4,25 +4,13 @@ use std::error::Error as _;
 
 use af_core::error_code;
 
-use super::{Error, query, rejected};
-
-#[test]
-fn a_caller_refusal_preserves_its_sentence_and_is_not_an_outage() {
-    let failure = rejected("approval mode is not supported");
-
-    assert_eq!(failure.code(), error_code::INVALID_REQUEST);
-    assert_eq!(failure.detail(), "approval mode is not supported");
-    assert!(failure.is_rejected());
-    assert!(!failure.is_datastore_unavailable());
-    assert!(failure.source().is_none());
-}
+use super::{Error, query};
 
 #[test]
 fn a_query_failure_keeps_the_database_cause() {
     let failure: Error = query("gate coverage query")(sqlx::Error::PoolClosed);
 
     assert_eq!(failure.code(), error_code::INTERNAL_DB_QUERY);
-    assert!(!failure.is_rejected());
     assert!(!failure.is_datastore_unavailable());
     assert!(failure.source().is_some());
 }

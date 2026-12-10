@@ -27,7 +27,6 @@ fn scrub() -> Scrub {
         "secrets_map": {"github": {"token": GITHUB_TOKEN, "host": "api.github.com"}},
         "mintable": [], "provider": "anthropic", "api_key": API_KEY,
         "inference_host": "h", "base_url": null, "repository_binding": null,
-        "http_origin_policies": [],
         "context": {"tool_window": 0, "memory_checkpoint_every": 0,
             "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": 0}
     });

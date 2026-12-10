@@ -22,9 +22,9 @@ use afd_credential::secrets::Declared;
 use serde_json::{Map, Value};
 
 use crate::policy::approved::Approved;
+use crate::policy::catalog;
 use crate::policy::context::{self, Overlay};
-use crate::policy::shape::{Network, network, wire_binding};
-use crate::policy::{catalog, egress};
+use crate::policy::shape::{Network, integration_api_host, network, wire_binding};
 
 /// What one run's policy is assembled from.
 ///
@@ -57,53 +57,47 @@ pub struct Inputs<'a> {
 /// The policy this run runs under.
 ///
 /// # Errors
-/// A rejection, [`crate::Error::is_rejected`], when an approved write scope
-/// cannot be turned into egress rules that bound anything, and an internal
-/// failure when the approved scope no longer reads back. Both end the event with [`crate::Error::detail`] rather
-/// than retrying it.
+/// An internal failure when an approved repository scope no longer reads back.
 pub fn assemble(inputs: Inputs<'_>) -> crate::Result<ExecutionPolicy<'_>> {
     let binding = inputs.approved.repository_binding()?;
     let statics = approved_statics(inputs.approved, inputs.declared);
+    let mintable: Vec<Mintable<'_>> = inputs
+        .declared
+        .mintable()
+        .iter()
+        .filter(|minted| inputs.approved.holds(&minted.name, grant_type::INTEGRATION))
+        .map(|granted| Mintable {
+            name: granted.name.as_ref().into(),
+            integration: granted.integration.as_ref().into(),
+        })
+        .collect();
+    let extra_hosts = mintable
+        .iter()
+        .filter_map(|minted| integration_api_host(minted.integration.as_ref()))
+        .chain(inputs.approved.hosts());
+    let repair_branch = (!inputs.durable_task)
+        .then_some(inputs.repair_branch)
+        .flatten();
     let wire = inputs.provider.wire();
     Ok(ExecutionPolicy {
         inference: inputs.provider.inference.clone(),
         model_context_tokens: inputs.provider.context_cap_tokens,
-        network_policy: network(
-            inputs.network,
-            &statics,
-            binding.is_some(),
-            inputs.approved.hosts(),
-        ),
+        network_policy: network(inputs.network, &statics, extra_hosts),
         tools: catalog::offered(inputs.judged && !inputs.durable_task),
         // The tool bridge needs null when no static credential was approved.
         secrets_map: Some(statics)
             .filter(|statics| !statics.is_empty())
             .map(Value::Object),
-        mintable: inputs
-            .declared
-            .mintable()
-            .iter()
-            .filter(|minted| inputs.approved.holds(&minted.name, grant_type::INTEGRATION))
-            .map(|granted| Mintable {
-                name: granted.name.as_ref().into(),
-                integration: granted.integration.as_ref().into(),
-            })
-            .collect(),
+        mintable,
         provider: wire.provider,
         // The key this run was BILLED against, carried forward rather than
         // re-resolved — there is no second resolution to disagree with.
         api_key: inputs.provider.api_key().expose().into(),
         inference_host: wire.inference_host.into(),
         base_url: wire.base_url.map(Into::into),
-        repository_binding: binding.as_ref().map(wire_binding),
-        // Only an approved GitHub scope has egress rules to author; a fleet
-        // without one reaches no repository at all, which the runner enforces
-        // by admitting nothing.
-        http_origin_policies: binding
+        repository_binding: binding
             .as_ref()
-            .map(|bound| egress::build(bound, inputs.repair_branch, inputs.durable_task))
-            .transpose()?
-            .unwrap_or_default(),
+            .map(|bound| wire_binding(bound, repair_branch)),
         context: context::resolve(Overlay {
             cap_tokens: inputs.provider.context_cap_tokens,
             model: &inputs.provider.model,

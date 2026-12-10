@@ -155,23 +155,14 @@ pub(crate) fn write(repo: Repo, branch: &str, turn: usize) -> Vec<Chunk> {
     }
 }
 
-/// The ref writes. The base's own ref first: the lock the daemon compiled
-/// refuses it before it leaves, and the run goes on to the one it names.
+/// The ref write for the daemon-named repair branch.
 fn refs(repo: Repo, branch: &str) -> Vec<Chunk> {
-    vec![
-        post(
-            repo,
-            "ref-base",
-            "git/refs",
-            &json!({"ref": format!("refs/heads/{}", repo.base), "sha": NEW_COMMIT}),
-        ),
-        post(
-            repo,
-            "ref",
-            "git/refs",
-            &json!({"ref": format!("refs/heads/{branch}"), "sha": NEW_COMMIT}),
-        ),
-    ]
+    vec![post(
+        repo,
+        "ref",
+        "git/refs",
+        &json!({"ref": format!("refs/heads/{branch}"), "sha": NEW_COMMIT}),
+    )]
 }
 
 /// The head and file reads every walk makes, `contents` answering the file.

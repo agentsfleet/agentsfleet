@@ -67,8 +67,8 @@ fn verifier_builtin_intersect_narrow_refusals_and_row_helpers() {
             repositories: vec![Cow::Borrowed("acme/app")],
             access: RepositoryAccess::Write,
             bases: BTreeMap::new(),
+            repair_branch: None,
         }),
-        http_origin_policies: Vec::new(),
         context: ContextBudget {
             tool_window: 8,
             memory_checkpoint_every: 4,

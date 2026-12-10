@@ -38,13 +38,6 @@ pub(crate) enum ErrorKind {
         source: sqlx::Error,
     },
 
-    /// The caller sent something this plane will not accept.
-    ///
-    /// The only variant whose sentence is written FOR the caller; every other
-    /// answers a fixed registry sentence and keeps its detail in the log.
-    #[error("{detail}")]
-    Rejected { detail: &'static str },
-
     /// A credential the policy assembly had to resolve could not be.
     #[error("the credential plane could not answer for the gate plane")]
     Credential {
@@ -67,7 +60,6 @@ impl Error {
         match self.kind() {
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
             ErrorKind::Query { .. } => error_code::INTERNAL_DB_QUERY,
-            ErrorKind::Rejected { .. } => error_code::INVALID_REQUEST,
             // A stored row this daemon wrote that will not read back is THIS
             // daemon failing, not the caller's request being wrong.
             ErrorKind::Scope { .. } => error_code::INTERNAL_OPERATION_FAILED,
@@ -82,7 +74,6 @@ impl Error {
     #[must_use]
     pub const fn detail(&self) -> &'static str {
         match self.kind() {
-            ErrorKind::Rejected { detail } => detail,
             ErrorKind::Datastore { .. } => DETAIL_UNAVAILABLE,
             ErrorKind::Query { .. } | ErrorKind::Scope { .. } => DETAIL_OPERATION_FAILED,
             ErrorKind::Credential { source } => source.detail(),
@@ -95,16 +86,8 @@ impl Error {
         match self.kind() {
             ErrorKind::Datastore { .. } => true,
             ErrorKind::Credential { source } => source.is_datastore_unavailable(),
-            _served @ (ErrorKind::Query { .. }
-            | ErrorKind::Rejected { .. }
-            | ErrorKind::Scope { .. }) => false,
+            _served @ (ErrorKind::Query { .. } | ErrorKind::Scope { .. }) => false,
         }
-    }
-
-    /// Whether the caller sent something this plane will not accept.
-    #[must_use]
-    pub const fn is_rejected(&self) -> bool {
-        matches!(self.kind(), ErrorKind::Rejected { .. })
     }
 }
 
@@ -123,9 +106,4 @@ af_core::error_lifts!(Error, ErrorKind:
 /// Reports a statement that would not run, naming what it was doing.
 pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
     move |source| ErrorKind::Query { context, source }.into()
-}
-
-/// Refuses a caller, naming why in their language.
-pub(crate) fn rejected(detail: &'static str) -> Error {
-    ErrorKind::Rejected { detail }.into()
 }

@@ -15,7 +15,7 @@ const RUN: &str = r#"{"run_id":"l","fencing_token":1,"run_expires_at":"1970-01-0
         "policy":{"network_policy":{"allow":[]},
         "tools":[],"secrets_map":null,"mintable":[],"provider":"p","api_key":"k",
         "inference_host":"h","base_url":null,"repository_binding":null,
-        "http_origin_policies":[],"context":{"tool_window":1,"memory_checkpoint_every":1,
+        "context":{"tool_window":1,"memory_checkpoint_every":1,
         "stage_chunk_threshold":0.5,"model":"m","context_cap_tokens":0}},
         "name":"support-triage","history":[],"resume_park":false,"resume_from_checkpoint":false,"inputs_waiting":true,
         "owner":{"kind":"fleet","fleet_id":"f"}}"#;

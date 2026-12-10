@@ -2,8 +2,7 @@
 
 use afd_api_wire::grant::grant_type;
 
-use super::{Approved, ApprovedGrant};
-use crate::policy::egress::CREDENTIAL_GITHUB;
+use super::{Approved, ApprovedGrant, CREDENTIAL_GITHUB};
 
 type Outcome = Result<(), Box<dyn std::error::Error>>;
 

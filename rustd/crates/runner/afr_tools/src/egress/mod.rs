@@ -52,7 +52,6 @@ impl From<Refusal> for ToolErrorCode {
             Refusal::PlacementNotAllowed => Self::CredentialPlacementNotAllowed,
             Refusal::CredentialHostNotAllowed => Self::CredentialHostNotAllowed,
             Refusal::SecretNotFound => Self::SecretNotFound,
-            Refusal::RequestPolicyNotAllowed => Self::RequestPolicyNotAllowed,
             Refusal::CredentialMintRefused => Self::CredentialMintRefused,
             Refusal::UpstreamUnreachable => Self::UpstreamUnreachable,
         }

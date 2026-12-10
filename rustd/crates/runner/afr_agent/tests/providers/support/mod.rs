@@ -224,7 +224,7 @@ pub(crate) fn payload(provider: &str, tools: &[&str], message: &str) -> RunPaylo
         "policy": {"model_context_tokens": 200_000,"network_policy": {"allow": []},
             "tools": tools, "secrets_map": {"github": {"token": TOKEN, "host": "api.github.com"}},
             "mintable": [], "provider": provider, "api_key": KEY, "inference_host": "",
-            "base_url": null, "repository_binding": null, "http_origin_policies": [],
+            "base_url": null, "repository_binding": null,
             "context": {"tool_window": 0, "memory_checkpoint_every": 0,
                 "stage_chunk_threshold": 0.75, "model": "model-1", "context_cap_tokens": 200_000}},
         "name": "support-triage", "history": [], "resume_park": false, "resume_from_checkpoint": false, "inputs_waiting": true,

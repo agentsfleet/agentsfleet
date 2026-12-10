@@ -1,3 +1,4 @@
+agentsfleetd 0.99.0
 {
   "openapi": "3.1.0",
   "info": {
@@ -25483,7 +25484,6 @@
           "provider",
           "api_key",
           "inference_host",
-          "http_origin_policies",
           "context"
         ],
         "properties": {
@@ -25501,13 +25501,6 @@
           "context": {
             "$ref": "#/components/schemas/ContextBudget",
             "description": "Context-budget knobs for the run."
-          },
-          "http_origin_policies": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HttpOriginPolicy"
-            },
-            "description": "Per-host request boundaries."
           },
           "inference": {
             "oneOf": [
@@ -26384,121 +26377,6 @@
           "restricted",
           "public"
         ]
-      },
-      "HttpJsonFieldRule": {
-        "type": "object",
-        "description": "One required top-level JSON field, with exactly one expected value set.",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "boolean_value": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Expected boolean value, when the rule locks a boolean."
-          },
-          "name": {
-            "type": "string",
-            "description": "The field name the rule locks."
-          },
-          "string_value": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Expected string value, when the rule locks a string."
-          }
-        }
-      },
-      "HttpMethod": {
-        "type": "string",
-        "description": "HTTP methods allowed by a server-defined request rule.",
-        "enum": [
-          "get",
-          "head",
-          "post",
-          "patch"
-        ]
-      },
-      "HttpOriginPolicy": {
-        "type": "object",
-        "description": "The provider-neutral request boundary for one exact host.",
-        "required": [
-          "host",
-          "credential_names",
-          "requests"
-        ],
-        "properties": {
-          "credential_names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Credentials admitted at this host."
-          },
-          "host": {
-            "type": "string",
-            "description": "The host this boundary governs."
-          },
-          "requests": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HttpRequestRule"
-            },
-            "description": "Requests admitted at this host."
-          }
-        }
-      },
-      "HttpPathMatch": {
-        "type": "string",
-        "description": "Whether a request path must equal the authored bytes or begin with them.",
-        "enum": [
-          "exact",
-          "prefix"
-        ]
-      },
-      "HttpRequestRule": {
-        "type": "object",
-        "description": "An allowed HTTP method and path.\n\nLocked fields must match. When `permitted_fields` is present, only locked and listed\nfields are allowed; query strings are refused. When absent, other fields and query strings\nare allowed.",
-        "required": [
-          "method",
-          "path",
-          "path_match",
-          "json_fields"
-        ],
-        "properties": {
-          "json_fields": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HttpJsonFieldRule"
-            },
-            "description": "Fields whose values the rule locks."
-          },
-          "method": {
-            "$ref": "#/components/schemas/HttpMethod",
-            "description": "The method this rule admits."
-          },
-          "path": {
-            "type": "string",
-            "description": "The path this rule admits."
-          },
-          "path_match": {
-            "$ref": "#/components/schemas/HttpPathMatch",
-            "description": "Whether `path` is matched exactly or as a prefix."
-          },
-          "permitted_fields": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "Additional allowed field names. An empty list permits only locked fields. When\nomitted, other fields and query strings are allowed."
-          }
-        }
       },
       "IdentityAnswer": {
         "oneOf": [
@@ -28492,6 +28370,13 @@
             "propertyNames": {
               "type": "string"
             }
+          },
+          "repair_branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional daemon-authored repair branch for write-bound runs."
           },
           "repositories": {
             "type": "array",

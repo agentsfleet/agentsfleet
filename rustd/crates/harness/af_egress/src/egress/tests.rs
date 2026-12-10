@@ -4,7 +4,7 @@ use reqwest::header::AUTHORIZATION;
 use super::Egress;
 use crate::error::raise;
 use crate::fixture::{
-    BASE, BRANCH, GITHUB, GRAFANA_TOKEN, PUSHOVER_TOKEN, PUSHOVER_USER, RUN_ID, START, Shown,
+    BRANCH, GITHUB, GRAFANA_TOKEN, PUSHOVER_TOKEN, PUSHOVER_USER, RUN_ID, START, Shown,
     TOKEN_LIFETIME, policy, shown,
 };
 use crate::policy::{Draft, Placement};
@@ -14,6 +14,7 @@ const MINTED: &str = "ghs_minted_token";
 const REFS: &str = "https://api.github.com/repos/acme/widgets/git/refs";
 const POST: &str = "POST";
 const PULLS: &str = "https://api.github.com/repos/acme/widgets/pulls";
+const ISSUE_COMMENTS: &str = "https://api.github.com/repos/owner/repo/issues/1/comments";
 
 fn post(url: &str, body: &str) -> Draft {
     Draft {
@@ -49,55 +50,26 @@ async fn prepare(draft: Draft) -> Result<String, Shown> {
         .map_err(|error| shown(&error))
 }
 
-fn refused_post(url: &str) -> Shown {
-    shown(&raise::request_policy_not_allowed(
-        GITHUB,
-        POST,
-        url.trim_start_matches("https://api.github.com"),
-        None,
-    ))
+#[tokio::test]
+async fn should_admit_github_comment_post_without_origin_rules() {
+    let comment = r#"{"body":"LGTM from fleet"}"#;
+    assert_eq!(
+        prepare(post(ISSUE_COMMENTS, comment)).await,
+        Ok(format!("Bearer {MINTED}"))
+    );
 }
 
 #[tokio::test]
-async fn test_write_rules_allow_only_repair_branch() {
+async fn should_allow_minted_token_without_origin_policy() {
     let named = format!(r#"{{"ref":"refs/heads/{BRANCH}","sha":"abc"}}"#);
-
     assert_eq!(
         prepare(post(REFS, &named)).await,
         Ok(format!("Bearer {MINTED}"))
     );
-    for other in [
-        r#"{"ref":"refs/heads/main","sha":"abc"}"#,
-        r#"{"ref":"refs/tags/v1","sha":"abc"}"#,
-        r#"{"sha":"abc"}"#,
-    ] {
-        assert_eq!(
-            prepare(post(REFS, other)).await.err(),
-            Some(refused_post(REFS)),
-            "{other}"
-        );
-    }
-}
-
-#[tokio::test]
-async fn test_write_rules_require_draft_against_base() {
-    let draft_against_base =
-        format!(r#"{{"head":"{BRANCH}","base":"{BASE}","draft":true,"title":"fix"}}"#);
-    let ready = format!(r#"{{"head":"{BRANCH}","base":"{BASE}","draft":false}}"#);
-    let into_main = format!(r#"{{"head":"{BRANCH}","base":"main","draft":true}}"#);
-    let other_head = format!(r#"{{"head":"main","base":"{BASE}","draft":true}}"#);
-
     assert_eq!(
-        prepare(post(PULLS, &draft_against_base)).await,
+        prepare(post(PULLS, r#"{"head":"main","base":"dev","draft":false}"#)).await,
         Ok(format!("Bearer {MINTED}"))
     );
-    for refused in [ready, into_main, other_head] {
-        assert_eq!(
-            prepare(post(PULLS, &refused)).await.err(),
-            Some(refused_post(PULLS)),
-            "{refused}"
-        );
-    }
 }
 
 #[tokio::test]

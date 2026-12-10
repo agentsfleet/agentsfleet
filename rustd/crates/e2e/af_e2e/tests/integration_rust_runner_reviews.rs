@@ -11,7 +11,6 @@
 )]
 
 use af_wire::turn::TurnKind;
-use afr_tools::ToolErrorCode;
 use agentsfleetd::supervisor::Supervisor;
 use hyper::Method;
 use serde_json::json;
@@ -20,7 +19,7 @@ use crate::definition_install::install_definition;
 use crate::definition_repair::{GITHUB, github_auth};
 use crate::definition_run::{posts, run_event};
 use crate::e2e::{REQUEST_JSON, Scenario};
-use crate::fake_model::{FakeModel, Transcript, http, say};
+use crate::fake_model::{FakeModel, http, say};
 use crate::https::{Reply, Route, Upstream};
 
 /// The Pull Request the reviewer is pointed at.
@@ -29,14 +28,13 @@ const REVIEWS: &str = "/repos/agentsfleet/linkwarden/pulls/7/reviews";
 
 /// The reviewer reads the diff in the media type it names and
 /// posts its findings as one `COMMENT` review; an operator steer reads and
-/// posts nothing. No write rule admits a review post yet, so today the post
-/// is refused before it leaves and the refusal is what the model reads.
+/// posts nothing.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_pr_reviewer_posts_one_review() {
     let mut supervisor = Supervisor::new();
     let scene = install_definition(&mut supervisor, "github-pr-reviewer", &[], None).await;
     let upstream = Upstream::serve(review_routes()).await;
-    let (model, transcript) = review_script();
+    let (model, _transcript) = review_script();
 
     let settled = run_event(&scene, &scene.turn_id, &upstream, model).await;
 
@@ -48,12 +46,12 @@ async fn test_pr_reviewer_posts_one_review() {
         .and_then(|request| request.headers.get("accept"))
         .and_then(|value| value.to_str().ok());
     assert_eq!(accept, Some("application/vnd.github.diff"));
-    assert!(
-        posts(&seen).is_empty(),
-        "no review reached GitHub: {:?}",
+    assert_eq!(
+        posts(&seen),
+        [REVIEWS],
+        "the review post reached GitHub without origin-rule refusal: {:?}",
         posts(&seen)
     );
-    assert_post_refused(&transcript);
 
     assert_steer_reads_and_posts_nothing(&scene).await;
 
@@ -84,7 +82,7 @@ fn review_routes() -> Vec<Route> {
 
 /// The reviewer's walk: read the diff, post one `COMMENT` review with two
 /// findings, then answer.
-fn review_script() -> (FakeModel, Transcript) {
+fn review_script() -> (FakeModel, crate::fake_model::Transcript) {
     let review = json!({"event": "COMMENT", "body": "Two findings.", "comments": [
         {"path": "src/a.ts", "line": 1, "body": "`user` may be undefined here."},
         {"path": "src/a.ts", "line": 1, "body": "No test covers the missing user."}]});
@@ -102,23 +100,6 @@ fn review_script() -> (FakeModel, Transcript) {
         )],
         vec![say("Posted one review with two findings.")],
     ])
-}
-
-/// The last result the model read is the policy's refusal of the review post.
-fn assert_post_refused(transcript: &Transcript) {
-    let refused = format!("[{}]", ToolErrorCode::RequestPolicyNotAllowed.as_str());
-    let results = &transcript
-        .asked()
-        .last()
-        .expect("the model was asked")
-        .results
-        .clone();
-    assert!(
-        results
-            .last()
-            .is_some_and(|result| result.starts_with(&refused)),
-        "{results:#?}"
-    );
 }
 
 /// A steer: the event's own text is what the model is asked, and the

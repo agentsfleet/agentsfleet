@@ -233,6 +233,7 @@ fn run(
             repositories: vec!["acme/widget".into()],
             access: RepositoryAccess::Write,
             bases: std::collections::BTreeMap::from([("acme/widget".into(), "main".into())]),
+            repair_branch: None,
         });
     }
     if let Some(recovery) = recovery {

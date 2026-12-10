@@ -254,7 +254,6 @@ static CLOSED: LazyLock<ExecutionPolicy<'static>> = LazyLock::new(|| ExecutionPo
     inference_host: Cow::Borrowed(""),
     base_url: None,
     repository_binding: None,
-    http_origin_policies: Vec::new(),
     context: ContextBudget {
         tool_window: 0,
         memory_checkpoint_every: 0,

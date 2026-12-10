@@ -48,6 +48,7 @@ fn bound(mut payload: RunPayload<'static>) -> RunPayload<'static> {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
         bases: std::collections::BTreeMap::from([(REPOSITORY.into(), FIXTURE_BRANCH.into())]),
+        repair_branch: None,
     });
     payload
 }

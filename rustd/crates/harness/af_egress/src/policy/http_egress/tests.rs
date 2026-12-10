@@ -1,4 +1,5 @@
-//! Broader host scope never grants credentials, private addresses or writes.
+//! Broader host scope never grants static credentials to foreign hosts or
+//! opens private addresses.
 
 use af_wire::policy::{HttpEgress, PACKAGE_MANAGER_DOMAINS};
 
@@ -10,11 +11,12 @@ use crate::refusal::Refusal;
 const UNLISTED: &str = "https://downloads.example.net/log.txt";
 
 #[test]
-fn should_allow_public_hosts_only_when_selected() -> crate::Result<()> {
+fn should_refuse_unlisted_host_when_restricted() -> crate::Result<()> {
     let mut policy = policy();
     policy.network_policy.allow.clear();
+    policy.network_policy.package_manager_domains = false;
     let refused = EgressPolicy::new(&policy)
-        .allow(draft("GET", UNLISTED, &[], None))
+        .allow(draft("GET", "https://unlisted.example/", &[], None))
         .err();
     assert_eq!(
         refused.as_ref().and_then(crate::Error::refusal),
@@ -26,7 +28,7 @@ fn should_allow_public_hosts_only_when_selected() -> crate::Result<()> {
     );
     assert!(matches!(
         refused.as_ref().map(crate::Error::kind),
-        Some(crate::error::ErrorKind::HostNotAllowed { host }) if host == "downloads.example.net"
+        Some(crate::error::ErrorKind::HostNotAllowed { host }) if host == "unlisted.example"
     ));
     policy.network_policy.http_egress = HttpEgress::Public;
     EgressPolicy::new(&policy).allow(draft("GET", UNLISTED, &[], None))?;
@@ -34,7 +36,7 @@ fn should_allow_public_hosts_only_when_selected() -> crate::Result<()> {
 }
 
 #[test]
-fn should_allow_only_exact_preset_and_additional_hosts_in_restricted_mode() -> crate::Result<()> {
+fn should_admit_package_domains_only_when_toggled() -> crate::Result<()> {
     let mut policy = policy();
     policy.network_policy.allow = vec!["extra.example.net".into()];
     policy.network_policy.package_manager_domains = true;
@@ -43,10 +45,10 @@ fn should_allow_only_exact_preset_and_additional_hosts_in_restricted_mode() -> c
         .into_iter()
         .chain(["extra.example.net"])
     {
-        egress_policy.allow(draft("GET", &format!("https://{host}/index"), &[], None))?;
+        egress_policy.allow(draft("GET", &format!("https://{host}/simple/"), &[], None))?;
     }
     for host in [
-        "other.example.net",
+        "unlisted.example",
         "sub.registry.npmjs.org",
         "registry.npmjs.org.evil.example",
     ] {
@@ -62,7 +64,7 @@ fn should_allow_only_exact_preset_and_additional_hosts_in_restricted_mode() -> c
 }
 
 #[test]
-fn should_preserve_boundaries_with_public_http_egress() {
+fn should_refuse_http_and_private_ip_under_allow_all() {
     let mut policy = policy();
     policy.network_policy.http_egress = HttpEgress::Public;
     let egress_policy = EgressPolicy::new(&policy);
@@ -98,48 +100,24 @@ fn should_preserve_boundaries_with_public_http_egress() {
 }
 
 #[test]
-fn should_restrict_credentials_and_repository_with_public_http_egress() {
+fn should_restrict_static_credentials_with_public_http_egress() {
     let mut policy = policy();
     policy.network_policy.http_egress = HttpEgress::Public;
     let egress_policy = EgressPolicy::new(&policy);
-    let cases = [
-        (
-            draft(
-                "GET",
-                UNLISTED,
-                &[("Authorization", "Bearer ${secrets.github.token}")],
-                None,
-            ),
-            Refusal::CredentialHostNotAllowed,
-        ),
-        (
-            draft(
-                "GET",
-                UNLISTED,
-                &[("Authorization", "Bearer ${secrets.grafana.token}")],
-                None,
-            ),
-            Refusal::CredentialHostNotAllowed,
-        ),
-        (
-            draft(
-                "GET",
-                "https://api.github.com/repos/acme/other/pulls",
-                &[],
-                None,
-            ),
-            Refusal::RequestPolicyNotAllowed,
-        ),
-    ];
-    for (draft, expected) in cases {
-        let refused = egress_policy.allow(draft).err();
-        assert_eq!(
-            refused.as_ref().and_then(crate::Error::refusal),
-            Some(expected),
-            "{:?}",
-            refused.as_ref().map(shown)
-        );
-    }
+    let refused = egress_policy
+        .allow(draft(
+            "GET",
+            UNLISTED,
+            &[("Authorization", "Bearer ${secrets.grafana.token}")],
+            None,
+        ))
+        .err();
+    assert_eq!(
+        refused.as_ref().and_then(crate::Error::refusal),
+        Some(Refusal::CredentialHostNotAllowed),
+        "{:?}",
+        refused.as_ref().map(shown)
+    );
 }
 
 /// A public fleet may write to any public host: no method is held back for a
@@ -163,11 +141,8 @@ fn should_allow_a_credential_free_post_to_an_unlisted_host_with_public_http_egre
 }
 
 #[test]
-fn the_dns_root_label_preserves_host_approval_credentials_and_origin_rules() -> crate::Result<()> {
-    let mut policy = policy();
-    for origin in &mut policy.http_origin_policies {
-        origin.host = format!("{}.", origin.host).into();
-    }
+fn the_dns_root_label_preserves_host_approval_and_static_credentials() -> crate::Result<()> {
+    let policy = policy();
     let guard = EgressPolicy::new(&policy);
     let github = [("Authorization", "Bearer ${secrets.github.token}")];
     let grafana = [("Authorization", "Bearer ${secrets.grafana.token}")];
@@ -179,12 +154,6 @@ fn the_dns_root_label_preserves_host_approval_credentials_and_origin_rules() -> 
         assert_eq!(
             denied.as_ref().and_then(crate::Error::refusal),
             Some(Refusal::CredentialHostNotAllowed)
-        );
-        let outside = format!("https://{host}/repos/acme/other/pulls");
-        let denied = guard.allow(draft("GET", &outside, &[], None)).err();
-        assert_eq!(
-            denied.as_ref().and_then(crate::Error::refusal),
-            Some(Refusal::RequestPolicyNotAllowed)
         );
     }
     for host in ["demo-grafana.internal", "demo-grafana.internal."] {

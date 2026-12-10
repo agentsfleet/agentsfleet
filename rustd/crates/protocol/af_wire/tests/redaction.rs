@@ -38,7 +38,6 @@ fn policy() -> ExecutionPolicy<'static> {
         inference_host: Cow::Borrowed("api.example"),
         base_url: None,
         repository_binding: None,
-        http_origin_policies: vec![],
         context: ContextBudget {
             tool_window: 20,
             memory_checkpoint_every: 5,

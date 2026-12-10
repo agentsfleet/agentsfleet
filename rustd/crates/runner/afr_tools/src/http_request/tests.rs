@@ -52,16 +52,8 @@ async fn test_http_request_refuses_unlisted_host() {
 }
 
 #[tokio::test]
-async fn test_http_request_enforces_origin_rules() {
+async fn test_http_request_admits_minted_post_without_origin_rules() {
     let headers = json!({"Authorization": GITHUB_AUTH});
-    let other_ref = json!({"url": REFS, "method": "POST", "headers": headers, "body": r#"{"ref":"refs/heads/main","sha":"abc"}"#});
-    let (refused, sent) = request(other_ref).await;
-    assert_eq!(
-        refused.error_code,
-        Some(ToolErrorCode::RequestPolicyNotAllowed.into())
-    );
-    assert_eq!(sent, Vec::new());
-
     let locked = format!(r#"{{"ref":"refs/heads/{BRANCH}","sha":"abc"}}"#);
     let (admitted, sent) =
         request(json!({"url": REFS, "method": "POST", "headers": headers, "body": locked})).await;

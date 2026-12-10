@@ -1,5 +1,6 @@
-//! Where a credential may be sent: its own host, an origin policy naming it,
-//! and nowhere at all from a tool that carries none.
+//! Where a credential may be sent: static secrets to their own host, minted
+//! credentials to any host allowed by the network policy, and nowhere at all
+//! from a tool that carries none.
 
 use super::Placement;
 use super::tests::{allow, draft, misplaced, refused};
@@ -66,7 +67,7 @@ fn should_send_a_static_credential_only_to_its_own_host() {
 }
 
 #[test]
-fn should_send_a_minted_credential_only_where_an_origin_policy_names_it() {
+fn should_refuse_unknown_field_on_minted_secret() {
     let github = [("Authorization", "Bearer ${secrets.github.token}")];
 
     assert!(
@@ -78,27 +79,25 @@ fn should_send_a_minted_credential_only_where_an_origin_policy_names_it() {
         ))
         .is_ok_and(|url| url.contains(GITHUB))
     );
-    assert_eq!(
-        refused(draft(
+    assert!(
+        allow(draft(
             "GET",
             "https://demo-grafana.internal/",
             &github,
             None
-        )),
-        Some(shown(&raise::credential_host_not_allowed(
-            "github", GRAFANA
-        )))
+        ))
+        .is_ok_and(|url| url.contains(GRAFANA))
     );
     assert_eq!(
         refused(draft(
             "GET",
             "https://api.github.com/repos/acme/widgets/",
-            &[("Authorization", "${secrets.github.password}")],
+            &[("Authorization", "${secrets.github.bogus}")],
             None
         )),
         Some((
             Some(Refusal::SecretNotFound),
-            "this fleet's secret github has no field password; its fields are token".to_owned()
+            "this fleet's secret github has no field bogus; its fields are token".to_owned()
         )),
         "a wrong field of a secret the fleet has names the fields it has"
     );

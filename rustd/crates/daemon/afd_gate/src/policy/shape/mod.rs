@@ -11,10 +11,22 @@ use af_fleet_runtime::config::{Access, HttpEgress as Stored, RepositoryBinding a
 use af_wire::policy::{HttpEgress, NetworkPolicy, RepositoryAccess, RepositoryBinding};
 use serde_json::{Map, Value};
 
-use crate::policy::egress::API_HOST;
-
 /// The field of a static secret naming the one host it may be sent to.
 const FIELD_HOST: &str = "host";
+
+/// The standard API host for a connected first-party provider integration,
+/// assembled uniformly into `network_policy.allow` alongside static secret
+/// hosts, approved web hosts, and enabled MCP server hosts.
+pub(super) fn integration_api_host(integration: &str) -> Option<&'static str> {
+    match integration {
+        "github" => Some("api.github.com"),
+        "slack" => Some("slack.com"),
+        "linear" => Some("api.linear.app"),
+        "jira" => Some("api.atlassian.com"),
+        "zoho" => Some("desk.zoho.com"),
+        _ => None,
+    }
+}
 
 /// The fleet row's two network toggles, as a person set them.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -27,23 +39,17 @@ pub struct Network {
 }
 
 /// The fleet's network policy: its two toggles, and an `allow` list naming
-/// the explicit web hosts and credential hosts a person approved.
-///
-/// Each approved web host contributes its name. Each approved static
-/// secret contributes its own `host` field, the one host it is ever sent to,
-/// and an approved GitHub scope contributes the API host its origin rules
-/// govern. A secret with no readable `host` contributes nothing.
+/// every allowed host uniformly — static secret hosts, approved web hosts,
+/// connected provider API hosts, and enabled MCP server hosts.
 pub(super) fn network<'a>(
     toggles: Network,
     statics: &'a Map<String, Value>,
-    github: bool,
-    approved_hosts: impl IntoIterator<Item = &'a str>,
+    extra_hosts: impl IntoIterator<Item = &'a str>,
 ) -> NetworkPolicy<'static> {
     let hosts = statics
         .values()
         .filter_map(|stored| stored.get(FIELD_HOST).and_then(Value::as_str))
-        .chain(github.then_some(API_HOST))
-        .chain(approved_hosts);
+        .chain(extra_hosts);
     let allow = hosts.fold(Vec::new(), |mut allow: Vec<Cow<'static, str>>, host| {
         if !allow.iter().any(|named| named.eq_ignore_ascii_case(host)) {
             allow.push(Cow::Owned(host.to_owned()));
@@ -66,7 +72,10 @@ pub(super) fn network<'a>(
 /// rather than a value silently dropped on the way to the runner — which is
 /// what makes the runner's refusal and the mint's scoping agree about one
 /// binding. Owned, because the binding is parsed per run from the grant row.
-pub(super) fn wire_binding(approved: &Approved) -> RepositoryBinding<'static> {
+pub(super) fn wire_binding(
+    approved: &Approved,
+    repair_branch: Option<&str>,
+) -> RepositoryBinding<'static> {
     RepositoryBinding {
         repositories: approved
             .repositories()
@@ -82,6 +91,7 @@ pub(super) fn wire_binding(approved: &Approved) -> RepositoryBinding<'static> {
             .iter()
             .map(|(repo, base)| (Cow::Owned(repo.to_string()), Cow::Owned(base.to_string())))
             .collect(),
+        repair_branch: repair_branch.map(|branch| Cow::Owned(branch.to_owned())),
     }
 }
 

@@ -48,6 +48,7 @@ fn binding(
             .copied()
             .map(|repository| (Cow::Borrowed(repository), Cow::Borrowed(branch)))
             .collect(),
+        repair_branch: None,
     }
 }
 

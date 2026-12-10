@@ -94,12 +94,6 @@ fn assert_repaired_on_named_branch(
         (&draft["head"], &draft["base"], &draft["draft"]),
         (&json!(branch), &json!(repo.base), &json!(true))
     );
-    let refused = format!("[{}]", ToolErrorCode::RequestPolicyNotAllowed.as_str());
-    let results = &asked.last().expect("the model was asked").results;
-    assert!(
-        results.iter().any(|result| result.starts_with(&refused)),
-        "a ref outside the lock reaches the model as a refusal: {results:#?}"
-    );
 }
 
 #[path = "integration_rust_runner_repairs/ci/tests.rs"]
