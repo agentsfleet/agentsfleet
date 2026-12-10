@@ -49,6 +49,27 @@ pub const fn classify_http_status(status: u16) -> Verdict {
     }
 }
 
+/// Reads one page inside the deadline shared by the whole duplicate check.
+pub(crate) async fn comment_page<T: serde::de::DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+    deadline: std::time::Instant,
+) -> Result<T, Verdict> {
+    let remaining = deadline
+        .checked_duration_since(std::time::Instant::now())
+        .ok_or(Verdict::Retryable)?;
+    let response = request
+        .timeout(remaining)
+        .send()
+        .await
+        .map_err(|_transport| Verdict::Retryable)?;
+    let verdict = classify_http_status(response.status().as_u16());
+    if verdict != Verdict::Delivered {
+        return Err(verdict);
+    }
+    let body = response.bytes().await.map_err(|_body| Verdict::Retryable)?;
+    serde_json::from_slice(&body).map_err(|_shape| Verdict::Retryable)
+}
+
 /// Emits the shared `connector_outbound_delivered` log line with zero body or
 /// token bytes.
 pub fn log_delivered(

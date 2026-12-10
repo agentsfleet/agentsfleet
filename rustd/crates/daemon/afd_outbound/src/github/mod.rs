@@ -107,34 +107,30 @@ impl<T: TokenSource> GitHubPoster<T> {
         dest: &Destination,
         token: &af_crypto::secret::SecretString,
         job: &Outgoing,
-    ) -> bool {
-        let url = format!("{}?per_page=30", self.comments_url(dest));
-        let Ok(response) = self
-            .http
-            .get(&url)
-            .bearer_auth(token.expose())
-            .header(http::header::ACCEPT, ACCEPT_GITHUB)
-            .header(http::header::USER_AGENT, USER_AGENT_VALUE)
-            .timeout(self.check_deadline)
-            .send()
-            .await
-        else {
-            return false;
-        };
-        if !response.status().is_success() {
-            return false;
+    ) -> Result<bool, Verdict> {
+        const PAGE_SIZE: usize = 100;
+        let deadline = Instant::now() + self.check_deadline;
+        let url = self.comments_url(dest);
+        let mut page = 1_u64;
+        loop {
+            let request = self
+                .http
+                .get(format!("{url}?per_page={PAGE_SIZE}&page={page}"))
+                .bearer_auth(token.expose())
+                .header(http::header::ACCEPT, ACCEPT_GITHUB)
+                .header(http::header::USER_AGENT, USER_AGENT_VALUE);
+            let items: Vec<CommentItem> = crate::marker::comment_page(request, deadline).await?;
+            if items
+                .iter()
+                .any(|item| contains_turn_marker(&item.body, &job.turn_id))
+            {
+                return Ok(true);
+            }
+            if items.len() < PAGE_SIZE {
+                return Ok(false);
+            }
+            page += 1;
         }
-        let Ok(body) = response.text().await else {
-            return false;
-        };
-        serde_json::from_str::<Vec<CommentItem>>(&body).map_or_else(
-            |_| contains_turn_marker(&body, &job.turn_id),
-            |items| {
-                items
-                    .iter()
-                    .any(|item| contains_turn_marker(&item.body, &job.turn_id))
-            },
-        )
     }
 
     async fn post_comment(
@@ -199,7 +195,13 @@ impl<T: TokenSource> Deliver for GitHubPoster<T> {
             Err(verdict) => return verdict,
         };
         let started = Instant::now();
-        if self.already_posted(&dest, &token, job).await {
+        let seen = match self.already_posted(&dest, &token, job).await {
+            Ok(seen) => seen,
+            Err(verdict) => {
+                return log_failed("github", job, "github_comment_check_failed", verdict);
+            }
+        };
+        if seen {
             log_delivered(
                 "github",
                 &job.workspace_id,

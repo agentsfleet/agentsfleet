@@ -24,6 +24,14 @@ struct Destination {
     cloud_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct CommentPage {
+    start_at: usize,
+    total: usize,
+    comments: Vec<serde_json::Value>,
+}
+
 /// Posts settled fleet answers as Jira Cloud REST v3 issue comments.
 #[derive(Debug, Clone)]
 pub struct JiraPoster<T = Grants> {
@@ -96,26 +104,36 @@ impl<T: TokenSource> JiraPoster<T> {
         issue_key: &str,
         auth: &OutboundAuth,
         job: &Outgoing,
-    ) -> bool {
-        let url = format!("{}?maxResults=25", self.comment_url(cloud_id, issue_key));
-        let Ok(response) = self
-            .http
-            .get(&url)
-            .bearer_auth(auth.token.expose())
-            .header(http::header::ACCEPT, "application/json")
-            .timeout(self.check_deadline)
-            .send()
-            .await
-        else {
-            return false;
-        };
-        if !response.status().is_success() {
-            return false;
+    ) -> Result<bool, Verdict> {
+        let deadline = Instant::now() + self.check_deadline;
+        let url = self.comment_url(cloud_id, issue_key);
+        let mut start = 0;
+        loop {
+            let request = self
+                .http
+                .get(format!("{url}?startAt={start}&maxResults=100"))
+                .bearer_auth(auth.token.expose())
+                .header(http::header::ACCEPT, "application/json");
+            let page: CommentPage = crate::marker::comment_page(request, deadline).await?;
+            if page.start_at != start {
+                return Err(Verdict::Retryable);
+            }
+            if page
+                .comments
+                .iter()
+                .filter_map(|comment| comment.get("body"))
+                .any(|body| contains_turn_marker(&body.to_string(), &job.turn_id))
+            {
+                return Ok(true);
+            }
+            start += page.comments.len();
+            if start >= page.total {
+                return Ok(false);
+            }
+            if page.comments.is_empty() {
+                return Err(Verdict::Retryable);
+            }
         }
-        response
-            .text()
-            .await
-            .is_ok_and(|text| contains_turn_marker(&text, &job.turn_id))
     }
 
     async fn post_comment(
@@ -197,10 +215,14 @@ impl<T: TokenSource> Deliver for JiraPoster<T> {
             return log_failed("jira", job, "jira_cloud_id_missing", Verdict::Permanent);
         };
         let started = Instant::now();
-        if self
+        let seen = match self
             .already_posted(cloud_id, &dest.issue_key, &auth, job)
             .await
         {
+            Ok(seen) => seen,
+            Err(verdict) => return log_failed("jira", job, "jira_comment_check_failed", verdict),
+        };
+        if seen {
             log_delivered(
                 "jira",
                 &job.workspace_id,

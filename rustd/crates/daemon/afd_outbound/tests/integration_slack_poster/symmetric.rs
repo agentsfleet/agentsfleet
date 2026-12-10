@@ -75,12 +75,7 @@ impl MockVendor {
                             body: body.clone(),
                         });
                         if method == "GET" || is_graphql_read {
-                            let items: Vec<serde_json::Value> = guard
-                                .comments
-                                .iter()
-                                .map(|c| serde_json::json!({ "body": c }))
-                                .collect();
-                            (200, serde_json::to_string(&items).unwrap_or_default())
+                            (200, comments_response(&path, &guard.comments).to_string())
                         } else {
                             let code = guard.post_status;
                             if (200..=299).contains(&code) {
@@ -109,6 +104,10 @@ impl MockVendor {
         }
     }
 
+    fn seed_older_comments(&self) {
+        self.state.lock().expect("state lock").comments = vec!["Older comment".to_owned(); 101];
+    }
+
     fn set_post_status(&self, status: u16) {
         self.state.lock().expect("state lock").post_status = status;
     }
@@ -128,6 +127,32 @@ impl MockVendor {
 
     fn comments(&self) -> Vec<String> {
         self.state.lock().expect("state lock").comments.clone()
+    }
+}
+
+/// Serve the native pagination contract of the two REST comment APIs.
+fn comments_response(path: &str, comments: &[String]) -> serde_json::Value {
+    let url = reqwest::Url::parse(&format!("http://localhost{path}")).expect("mock request URL");
+    let param = |name: &str| {
+        url.query_pairs().find_map(|(key, value)| {
+            (key == name).then(|| value.parse::<usize>().expect("numeric parameter"))
+        })
+    };
+    let jira = path.starts_with("/ex/jira/");
+    let size = param("maxResults")
+        .or_else(|| param("per_page"))
+        .unwrap_or(30);
+    let start = param("startAt").unwrap_or_else(|| (param("page").unwrap_or(1) - 1) * size);
+    let items: Vec<_> = comments
+        .iter()
+        .skip(start)
+        .take(size)
+        .map(|body| serde_json::json!({ "body": body }))
+        .collect();
+    if jira {
+        serde_json::json!({ "comments": items, "total": comments.len(), "startAt": start })
+    } else {
+        serde_json::json!(items)
     }
 }
 
@@ -159,6 +184,7 @@ async fn integration_github_poster_delivers_and_dedupes_retry() {
         .await;
 
     let vendor = MockVendor::start().await;
+    vendor.seed_older_comments();
     let poster = GitHubPoster::new(fixture.grants(), http_client(), &vendor.base_url);
     let job = Outgoing {
         provider: Provider::GitHub.id().to_owned(),
@@ -175,7 +201,7 @@ async fn integration_github_poster_delivers_and_dedupes_retry() {
     assert!(
         vendor
             .comments()
-            .first()
+            .last()
             .is_some_and(|c| c.contains("PR #42 looks clean.") && c.contains(&marker)),
         "comment must carry both answer and turn marker"
     );
@@ -240,6 +266,7 @@ async fn integration_symmetric_connectors_receive_events_and_reply_in_origin_thr
 
     let linear_mock = MockVendor::start().await;
     let jira_mock = MockVendor::start().await;
+    jira_mock.seed_older_comments();
     let zoho_mock = MockVendor::start().await;
     let github_mock = MockVendor::start().await;
 
