@@ -78,7 +78,7 @@ fleet.fleets (http_egress, package_domains) + approved secrets/hosts + connected
 | `rustd/crates/protocol/af_wire/src/policy/repository.rs` | DELETE | Remove GitHub-only path/field rule constants |
 | `rustd/crates/protocol/af_wire/src/redact.rs` | EDIT | Remove `http_origin_policies` redaction field |
 | `rustd/crates/protocol/af_wire/tests/` | EDIT | Update wire policy, strictness, redaction, and validation tests |
-| `rustd/crates/harness/af_egress/src/` | EDIT | Delete `origin/` and `policy/continuation_tests.rs`; drop `RequestPolicyNotAllowed` and minted origin-table check; add `Allow all`/`Packages` tests |
+| `rustd/crates/harness/af_egress/` | EDIT | Remove unused `serde` dep in `Cargo.toml`; delete `origin/` and `policy/continuation_tests.rs`; drop `RequestPolicyNotAllowed` and minted origin-table check; add `Allow all`/`Packages` tests |
 | `rustd/crates/harness/af_providers/src/connect/tests.rs` | EDIT | Remove deleted `http_origin_policies` field from test JSON |
 | `rustd/crates/harness/af_secrets/tests/scrub/mod.rs` | EDIT | Remove deleted `http_origin_policies` field from scrub fixture |
 | `rustd/crates/daemon/afd_gate/src/` | EDIT | Delete `policy/egress/` and unused `ErrorKind::Rejected`; remove special GitHub `API_HOST` branch; assemble uniform `allow[]` and pass `repair_branch` |
