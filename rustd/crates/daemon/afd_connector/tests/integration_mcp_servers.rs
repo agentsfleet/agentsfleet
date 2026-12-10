@@ -229,6 +229,24 @@ async fn integration_mcp_probe_discovers_tools() {
         .expect("list_enabled");
     assert_eq!(enabled.len(), 1);
     assert_eq!(enabled.first().map(|s| s.slug.as_str()), Some("sentry"));
+    let changed = fx
+        .servers
+        .update(
+            &fx.workspace,
+            &created.id,
+            McpServerPatch {
+                endpoint_url: Some(
+                    McpEndpointUrl::parse("https://docs.example.org/mcp").expect("url"),
+                ),
+                ..McpServerPatch::default()
+            },
+            NOW,
+        )
+        .await
+        .expect("update endpoint");
+    assert_eq!(changed.cached_tool_count, 0);
+    assert!(changed.last_probed_at.is_none());
+    assert!(changed.last_probe_error.is_none());
 
     fx.cleanup().await;
 }

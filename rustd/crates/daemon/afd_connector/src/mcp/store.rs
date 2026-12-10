@@ -367,7 +367,7 @@ impl McpServers {
             Ok(tools) => {
                 let tool_count = tools.len();
                 let count_i32 = i32::try_from(tool_count).unwrap_or(i32::MAX);
-                self.persist_probe(workspace, id, Some(count_i32), now, None)
+                self.persist_probe(&record, Some(count_i32), now, None)
                     .await?;
                 Ok(ProbeOutcome {
                     tool_count,
@@ -377,9 +377,8 @@ impl McpServers {
             }
             Err(err) => {
                 let summary: String = err.detail().chars().take(MAX_PROBE_ERROR_LEN).collect();
-                if let Err(record_err) = self
-                    .persist_probe(workspace, id, None, now, Some(&summary))
-                    .await
+                if let Err(record_err) =
+                    self.persist_probe(&record, None, now, Some(&summary)).await
                 {
                     tracing::warn!(
                         error_code = %record_err.code(),
@@ -393,22 +392,25 @@ impl McpServers {
 
     async fn persist_probe(
         &self,
-        workspace: &Uuid7,
-        id: &Uuid7,
+        record: &McpServerRecord,
         tool_count: Option<i32>,
         now: Timestamp,
         probe_error: Option<&str>,
     ) -> Result<()> {
         let mut conn = self.database.acquire().await?;
-        sqlx::query(RECORD_PROBE)
-            .bind(id)
-            .bind(workspace)
+        let updated = sqlx::query(RECORD_PROBE)
+            .bind(&record.id)
+            .bind(&record.workspace_id)
             .bind(tool_count)
             .bind(now.to_sqlx())
             .bind(probe_error)
+            .bind(record.resource_version)
             .execute(conn.as_mut())
             .await
             .map_err(query("record workspace mcp probe"))?;
+        if updated.rows_affected() == 0 {
+            return Err(raise::mcp_version_conflict());
+        }
         Ok(())
     }
 
