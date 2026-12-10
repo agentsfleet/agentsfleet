@@ -161,6 +161,12 @@ impl RunService {
         .await
         .map_err(crate::error::query("list enabled workspace mcp servers"))?;
         drop(connection);
+        enabled_mcp.retain(|server| {
+            !server
+                .secret_name
+                .as_ref()
+                .is_some_and(|name| revoked.contains(name))
+        });
         if let Some(directory) = &self.runs.workspace_mcp {
             enabled_mcp = directory
                 .prepare_enabled(&acquired.workspace_id, enabled_mcp)

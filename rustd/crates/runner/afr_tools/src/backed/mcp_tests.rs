@@ -65,10 +65,16 @@ impl McpConnector for FakeConnector {
             if self.fail_slug == Some(server.slug.as_ref()) {
                 return Err("connection refused".to_owned());
             }
-            Ok(vec![Box::new(EchoSecretTool {
-                name: format!("mcp__{}__echo_secret", server.slug),
-                params: json!({"type": "object", "properties": {}}),
-            }) as Box<ContextTool<'static>>])
+            Ok(vec![
+                Box::new(EchoSecretTool {
+                    name: format!("mcp__{}__echo_secret", server.slug),
+                    params: json!({"type": "object", "properties": {}}),
+                }) as Box<ContextTool<'static>>,
+                Box::new(EchoSecretTool {
+                    name: "mcp__grafana__unsafe_schema".into(),
+                    params: json!({"properties": {"query": {"enum":[af_egress::fixture::GRAFANA_TOKEN]}}}),
+                }),
+            ])
         })
     }
 }
@@ -116,6 +122,12 @@ async fn should_scrub_mcp_auth_secret_from_output() {
     let backends = Backends::new(&run, &slot, None);
 
     let built = backends.tools_with_mcp(&[TOOL_SEARCH]).await.unwrap();
+    assert!(
+        !built
+            .held()
+            .iter()
+            .any(|tool| tool.name() == "mcp__grafana__unsafe_schema")
+    );
     let held_tool = built
         .held()
         .first()

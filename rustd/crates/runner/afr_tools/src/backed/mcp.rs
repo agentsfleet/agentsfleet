@@ -98,7 +98,17 @@ pub(crate) async fn connect_servers<'b, 'run>(
     for server in run.mcp_servers {
         match run.mcp_connector.connect(server, outbound).await {
             Ok(tools) => {
+                let mut guard = run.egress.lock().await;
                 for tool in tools {
+                    let spec = tool.spec();
+                    let mut safe =
+                        |value: &str| matches!(guard.web_text(value), Ok(Cow::Borrowed(_)));
+                    if !safe(spec.name)
+                        || !safe(spec.description)
+                        || !safe_schema(spec.parameters, &mut safe)
+                    {
+                        continue;
+                    }
                     held.push(Box::new(ScrubbedMcpTool {
                         tool,
                         slug: server.slug.as_ref().to_owned(),
@@ -106,18 +116,26 @@ pub(crate) async fn connect_servers<'b, 'run>(
                     }) as Box<RunTool<'b>>);
                 }
             }
-            Err(reason) => {
+            Err(_upstream) => {
                 let slug = server.slug.as_ref();
-                tracing::warn!(
-                    event = EVENT_MCP_CONNECT_FAILED,
-                    run_id = run.run_id,
-                    slug,
-                    reason = %reason,
-                );
+                tracing::warn!(event = EVENT_MCP_CONNECT_FAILED, run_id = run.run_id, slug,);
             }
         }
     }
     held
+}
+
+// Check the decoded strings, including property names. Serializing first would
+// escape quotes and newlines inside a credential before the matcher sees them.
+fn safe_schema(value: &Value, safe: &mut impl FnMut(&str) -> bool) -> bool {
+    match value {
+        Value::String(text) => safe(text),
+        Value::Array(items) => items.iter().all(|item| safe_schema(item, safe)),
+        Value::Object(fields) => fields
+            .iter()
+            .all(|(key, item)| safe(key) && safe_schema(item, safe)),
+        _ => true,
+    }
 }
 
 /// Wraps one MCP tool so its returned text is scrubbed against both declared
@@ -179,9 +197,8 @@ async fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
         Ok(Cow::Owned(cleaned)) => output.text = cleaned,
         Ok(Cow::Borrowed(_)) => {}
         Err(_err) => {
-            if let Cow::Owned(masked) = egress.mask(&output.text) {
-                output.text = masked;
-            }
+            "MCP output withheld because credential filtering was unavailable."
+                .clone_into(&mut output.text);
         }
     }
 }
