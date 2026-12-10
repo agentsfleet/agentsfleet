@@ -49,10 +49,10 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await page.setViewportSize({width: 1120, height: 660});
   await page.goto(review("linkwarden-restore"));
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  const restore = nav.getByRole("button", {name: "Linkwarden restore", exact: true});
+  const restore = nav.getByRole("button", {name: "Restore and verify", exact: true});
   await expect(restore).toBeVisible();
-  await expect(restore.locator(".overflow-label > span")).toHaveText("Linkwarden restore");
-  await expect(nav.getByRole("button", {name: /Edit Linkwarden restore/})).toHaveCount(0);
+  await expect(restore.locator(".overflow-label > span")).toHaveText("Restore and verify");
+  await expect(nav.getByRole("button", {name: /Edit Restore and verify/})).toHaveCount(0);
   await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);
   await expect(page.getByRole("button", {name: "Model proposal"})).toHaveCount(0);
@@ -75,47 +75,76 @@ test("Conversation opens the single Linkwarden review fleet", async ({page}) => 
   const conversation = tabs.getByRole("button", {name: "Conversation", exact: true});
   await conversation.click();
   await expect(page).toHaveURL(review("linkwarden-restore"));
-  await expect(tabs.getByRole("button", {name: /^(Fleet chat review|Fleet handoff|Activity|Error|Wake-up|Web search)$/})).toHaveCount(0);
+  await expect(tabs.getByRole("button", {name: /^(Fleet chat review|Fleet handoff|Activity|Error|Wake-up|Web search|MCP scout)$/i})).toHaveCount(0);
 
   const nav = page.getByRole("navigation", {name: "Main navigation"});
   const fleets = nav.getByRole("button", {name: "Your Fleets", exact: true});
   if (await fleets.getAttribute("aria-expanded") === "false") await fleets.click();
-  await expect(nav.getByRole("region", {name: "Fleet conversations"}).getByRole("button")).toHaveText(["Linkwarden restore"]);
-  await nav.getByRole("button", {name: "Linkwarden restore", exact: true}).click();
+  await expect(nav.getByRole("region", {name: "Fleet conversations"}).getByRole("button")).toHaveText(["Restore and verify"]);
+  await nav.getByRole("button", {name: "Restore and verify", exact: true}).click();
   await expect(page).toHaveURL(review("linkwarden-restore"));
-  await expect(page.locator("#page-title")).toHaveText("Linkwarden restore");
+  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
   await expect(conversation).toHaveAttribute("aria-current", "page");
 });
 
-test("the four Linkwarden destinations stay in the conversation navigation and survive history navigation", async ({page}) => {
+test("the Linkwarden destinations stay in the fleet navigation and survive history navigation", async ({page}) => {
   await page.goto(review("review"));
-  await expect(page.getByRole("main").locator('a[href^="#linkwarden"], a[href^="#guffbolt"]')).toHaveCount(0);
+  await expect(page.getByRole("main").locator('a[href^="#linkwarden"], a[href^="#guffbolt"], a[href="#mcp-scout"]')).toHaveCount(0);
   await page.locator('.review-links [data-view="conversation"]').click();
   const nav = page.getByRole("navigation", {name: "Main navigation"});
-  const links = nav.getByRole("group", {name: "Linkwarden restore views", includeHidden: true});
+  const links = nav.getByRole("group", {name: "Restore and verify views", includeHidden: true});
   const follow = async (label: string) => {
     const target = links.getByRole("link", {name: label, exact: true});
     if (!await target.isVisible()) await nav.getByRole("button", {name: "Your Fleets"}).click();
     await target.press("Enter");
   };
-  await expect(links.locator("a")).toHaveText(["PR #11 record", "Tool examples", "Walkthrough", "Model retry"]);
-  await follow("PR #11 record");
+  await expect(links.locator("a")).toHaveText([
+    "With a restore check", "With review evidence", "With tool examples", "With a model retry", "With MCP tools",
+  ]);
+  await follow("With review evidence");
   await expect(page).toHaveURL(review("guffbolt-review"));
   await expect(page.locator(".recorded-task-status")).toHaveText(["Blocked", "Blocked"]);
-  await follow("Tool examples");
+  await follow("With tool examples");
   await expect(page).toHaveURL(review("linkwarden-tools"));
   await page.reload();
   await expect(page.locator("#tool-reference > summary")).toBeFocused();
   await expect(page.locator('#tool-reference details[id^="tool-case-"]')).toHaveCount(catalogToolCases.length);
-  await follow("Model retry");
+  await follow("With a model retry");
   await expect(page.locator("#restore-model-error .retry-action")).toBeFocused();
   await page.goBack();
   await expect(page).toHaveURL(review("linkwarden-tools"));
-  await expect(links.locator("a[aria-current=page]")).toHaveText("Tool examples");
+  await expect(links.locator("a[aria-current=page]")).toHaveText("With tool examples");
   await page.goForward();
   await expect(page).toHaveURL(review("linkwarden-retry"));
-  await follow("Walkthrough");
+  await follow("With a restore check");
   await expect(page.locator("#restore-task-details > summary")).toBeFocused();
+  await follow("With MCP tools");
+  await expect(page).toHaveURL(review("mcp-scout"));
+  await expect(page.locator("#page-title")).toHaveText("Restore and verify");
+  await expect(page.getByText("With MCP tools · Sample conversation")).toBeVisible();
+  await expect(links.locator("a[aria-current=page]")).toHaveText("With MCP tools");
+  await expect(page.getByRole("navigation", {name: "Review views"}).getByRole("button", {name: "Conversation"})).toHaveAttribute("aria-current", "page");
+});
+
+test("the Goal and checks header is centered between its dividers", async ({ page }) => {
+  await page.goto(review("linkwarden-restore"));
+  const disclosure = page.locator("#restore-goal");
+  const summary = disclosure.locator(":scope > summary");
+  const label = summary.getByText("Goal and checks", {exact: true});
+  await expect(label).toBeVisible();
+  expect(await label.evaluate(node => {
+    const text = node.getBoundingClientRect();
+    const topDivider = node.closest("details")!.getBoundingClientRect().top;
+    const bottomDivider = node.closest(".task-journey")!.getBoundingClientRect().bottom;
+    return Math.abs((text.top - topDivider) - (bottomDivider - text.bottom));
+  })).toBeLessThanOrEqual(1);
+  await summary.press("Enter");
+  await expect(disclosure.getByRole("heading", {name: "Completion checks"})).toBeVisible();
+  expect(await label.evaluate(node => {
+    const text = node.getBoundingClientRect();
+    const row = node.closest("summary")!.getBoundingClientRect();
+    return Math.abs((text.top - row.top) - (row.bottom - text.bottom));
+  })).toBeLessThanOrEqual(1);
 });
 
 test("five files preview an inline list with a stable toggle", async ({page}) => {

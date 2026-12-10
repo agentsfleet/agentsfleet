@@ -27,7 +27,7 @@ describe("NavItem", () => {
       <NavItem href="/fleets/review" appearance="list">Readiness review</NavItem>
     </>);
     const create = screen.getByRole("link", {name: "New fleet"});
-    expect(create).toHaveClass("min-h-11", "hover:bg-primary/6", "data-[active=true]:bg-primary/15");
+    expect(create).toHaveClass("min-h-11", "data-[active=true]:text-pulse", "data-[active=true]:before:bg-current");
     expect(create).not.toHaveClass("bg-primary/10");
     expect(create).not.toHaveAttribute("aria-current");
     expect(screen.getByRole("link", {name: "Secrets"})).toHaveAttribute("aria-current", "page");
