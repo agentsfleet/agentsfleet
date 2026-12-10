@@ -66,6 +66,7 @@ pub mod exchange;
 pub mod github;
 pub mod grant;
 pub mod jira;
+pub mod mcp;
 pub mod oauth;
 pub mod provider;
 pub mod registry;

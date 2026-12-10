@@ -1,0 +1,144 @@
+use super::{extract_tools, parse_rpc_body};
+
+#[test]
+fn parses_json_and_sse_mcp_tools_list() -> crate::Result<()> {
+    let json_body = br#"{"jsonrpc":"2.0","id":2,"result":{"tools":[{"name":"search_issues","description":"Search Sentry issues"}]}}"#;
+    let parsed = parse_rpc_body("application/json", json_body)?;
+    let tools = extract_tools(&parsed)?;
+    assert_eq!(tools.len(), 1);
+    assert_eq!(
+        tools.first().map(|t| t.name.as_str()),
+        Some("search_issues")
+    );
+
+    let sse_body = b"event: message\ndata: {\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"tools\":[{\"name\":\"list_pages\",\"description\":\"List Notion pages\"},{\"name\":\"read_page\"}]}}\n\n";
+    let sse_parsed = parse_rpc_body("text/event-stream; charset=utf-8", sse_body)?;
+    let sse_tools = extract_tools(&sse_parsed)?;
+    assert_eq!(sse_tools.len(), 2);
+    assert_eq!(sse_tools.get(1).map(|t| t.name.as_str()), Some("read_page"));
+    Ok(())
+}
+
+#[cfg(feature = "test-util")]
+async fn mock_mcp_handler(
+    headers: axum::http::HeaderMap,
+    raw: String,
+) -> impl axum::response::IntoResponse {
+    use axum::http::{HeaderMap, HeaderValue, StatusCode};
+    use serde_json::{Value, json};
+
+    let auth = headers
+        .get("authorization")
+        .and_then(|v| v.to_str().ok())
+        .unwrap_or_default();
+    if auth != "Bearer test-live-tok" {
+        return (StatusCode::UNAUTHORIZED, HeaderMap::new(), "{}".to_owned());
+    }
+    let body: Value = serde_json::from_str(&raw).unwrap_or(Value::Null);
+    let method = body
+        .get("method")
+        .and_then(Value::as_str)
+        .unwrap_or_default();
+    let mut resp_headers = HeaderMap::new();
+    resp_headers.insert("content-type", HeaderValue::from_static("application/json"));
+    match method {
+        "initialize" => {
+            resp_headers.insert("mcp-session-id", HeaderValue::from_static("sess-42"));
+            (
+                StatusCode::OK,
+                resp_headers,
+                json!({"jsonrpc":"2.0","id":1,"result":{"protocolVersion":"2025-03-26"}})
+                    .to_string(),
+            )
+        }
+        "tools/list" => {
+            let sid = headers
+                .get("mcp-session-id")
+                .and_then(|v| v.to_str().ok())
+                .unwrap_or_default();
+            if sid != "sess-42" {
+                return (StatusCode::BAD_REQUEST, resp_headers, "{}".to_owned());
+            }
+            (
+                StatusCode::OK,
+                resp_headers,
+                json!({
+                    "jsonrpc":"2.0",
+                    "id":2,
+                    "result":{"tools":[
+                        {"name":"search_issues","description":"Search issues"},
+                        {"name":"get_issue","description":"Fetch one issue"}
+                    ]}
+                })
+                .to_string(),
+            )
+        }
+        _ => (StatusCode::BAD_REQUEST, resp_headers, "{}".to_owned()),
+    }
+}
+
+#[cfg(feature = "test-util")]
+#[expect(
+    clippy::disallowed_methods,
+    reason = "loopback test HTTP client needs neither proxy nor production wrapper"
+)]
+#[tokio::test]
+async fn http_mcp_probe_runs_initialize_session_and_tools_list()
+-> Result<(), Box<dyn std::error::Error>> {
+    use std::time::Duration;
+
+    use af_core::error_code;
+    use af_crypto::secret::SecretString;
+    use axum::Router;
+    use axum::routing::post;
+    use tokio::net::TcpListener;
+
+    use super::{HttpMcpProbe, McpProbe, ProbeTarget};
+    use crate::mcp::AuthKind;
+
+    let listener = TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let app = Router::new().route("/mcp", post(mock_mcp_handler));
+    let handle = tokio::spawn(async move {
+        drop(axum::serve(listener, app).await);
+    });
+
+    let client = reqwest::Client::builder()
+        .timeout(Duration::from_secs(5))
+        .no_proxy()
+        .build()?;
+    let probe = HttpMcpProbe::for_loopback_test(client, Duration::from_secs(5));
+    let url = format!("http://{addr}/mcp");
+    let secret = SecretString::new("test-live-tok".to_owned());
+    let tools = probe
+        .probe(&ProbeTarget {
+            endpoint_url: &url,
+            auth_kind: AuthKind::BearerSecret,
+            auth_header: None,
+            secret_token: Some(&secret),
+        })
+        .await?;
+    assert_eq!(tools.len(), 2);
+    assert_eq!(
+        tools.first().map(|t| t.name.as_str()),
+        Some("search_issues")
+    );
+
+    let wrong = SecretString::new("bad-tok".to_owned());
+    let err = probe
+        .probe(&ProbeTarget {
+            endpoint_url: &url,
+            auth_kind: AuthKind::BearerSecret,
+            auth_header: None,
+            secret_token: Some(&wrong),
+        })
+        .await
+        .err();
+    assert_eq!(
+        err.as_ref().map(crate::Error::code),
+        Some(error_code::MCP_PROBE_FAILED)
+    );
+
+    handle.abort();
+    Ok(())
+}

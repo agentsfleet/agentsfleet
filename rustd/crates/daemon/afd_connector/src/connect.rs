@@ -152,6 +152,17 @@ impl Default for Timing {
 }
 
 impl Connectors {
+    /// Workspace remote HTTPS MCP server store backed by this connector plane's
+    /// database pool, vault, entropy source, and HTTP client.
+    #[must_use]
+    pub fn mcp(&self) -> crate::mcp::McpServers {
+        crate::mcp::McpServers::new(
+            self.database.clone(),
+            self.grants.vault().clone(),
+            self.entropy.clone(),
+            self.client.clone(),
+        )
+    }
     /// Pins every vendor call to a lane's existing exchange boundary.
     #[cfg(feature = "test-util")]
     #[must_use]

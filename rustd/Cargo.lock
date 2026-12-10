@@ -773,6 +773,7 @@ dependencies = [
  "garde",
  "hex",
  "jiff 1.1.0",
+ "jiff-sqlx",
  "reqwest",
  "serde",
  "serde_json",
