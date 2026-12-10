@@ -67,6 +67,34 @@ pub(crate) fn installation_held_elsewhere() -> Error {
     ErrorKind::InstallationHeldElsewhere.into()
 }
 
+pub(crate) fn mcp_server_not_found() -> Error {
+    ErrorKind::McpServerNotFound.into()
+}
+
+pub(crate) fn mcp_slug_taken() -> Error {
+    ErrorKind::McpSlugTaken.into()
+}
+
+pub(crate) fn mcp_url_invalid() -> Error {
+    ErrorKind::McpUrlInvalid.into()
+}
+
+pub(crate) fn mcp_secret_not_found() -> Error {
+    ErrorKind::McpSecretNotFound.into()
+}
+
+pub(crate) fn mcp_probe_failed(reason: &'static str) -> Error {
+    ErrorKind::McpProbeFailed { reason }.into()
+}
+
+pub(crate) fn mcp_version_conflict() -> Error {
+    ErrorKind::McpVersionConflict.into()
+}
+
+pub(crate) fn mcp_invalid_input(reason: &'static str) -> Error {
+    ErrorKind::McpInvalidInput { reason }.into()
+}
+
 /// One error of every kind, for tests that walk the whole surface.
 ///
 /// The M-TEST-UTIL seam, and the same argument `afd_db::error` makes for its
@@ -153,5 +181,15 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
             installation_unresolved("no_accessible_installation"),
         ),
         ("installation held elsewhere", installation_held_elsewhere()),
+        ("mcp server not found", mcp_server_not_found()),
+        ("mcp slug taken", mcp_slug_taken()),
+        ("mcp url invalid", mcp_url_invalid()),
+        ("mcp secret not found", mcp_secret_not_found()),
+        (
+            "mcp probe failed",
+            mcp_probe_failed("remote server timed out"),
+        ),
+        ("mcp version conflict", mcp_version_conflict()),
+        ("mcp invalid input", mcp_invalid_input("invalid slug")),
     ]
 }

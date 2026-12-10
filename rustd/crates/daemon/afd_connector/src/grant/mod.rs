@@ -113,6 +113,10 @@ pub struct Grants {
 }
 
 impl Grants {
+    /// Exposes the underlying vault to sibling connector modules (such as MCP).
+    pub(crate) const fn vault(&self) -> &Vault {
+        &self.vault
+    }
     /// Binds the store to an opened vault, pool and entropy source.
     #[must_use]
     pub const fn new(vault: Vault, database: Db, entropy: Entropy) -> Self {

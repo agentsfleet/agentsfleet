@@ -26,6 +26,7 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_connector::grant::BotIdentity;
+use afd_connector::mcp::McpServers;
 use afd_connector::slack::{Replies, Thread, Unavailable};
 use afd_connector::{
     Catalogued, Connection, Connectors, Finishing, Forgotten, Landed, Provider, Rejected,
@@ -167,6 +168,9 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         token: &SecretString,
         thread: &Thread,
     ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send;
+
+    /// Returns the workspace remote HTTP MCP server store and live prober.
+    fn mcp(&self) -> McpServers;
 }
 
 /// The production flow answers every one directly.
@@ -252,5 +256,9 @@ impl WorkspaceConnectors for Connectors {
         thread: &Thread,
     ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send {
         Self::thread(self, token, thread)
+    }
+
+    fn mcp(&self) -> McpServers {
+        Self::mcp(self)
     }
 }

@@ -85,6 +85,16 @@ pub struct WorkspaceProvider {
     pub provider: String,
 }
 
+/// One remote HTTP MCP server inside one workspace.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct WorkspaceMcpServer {
+    /// Workspace identifier (version 7 universally unique identifier, or UUID).
+    pub workspace_id: String,
+    /// MCP server identifier (version 7 universally unique identifier, or UUID).
+    pub server_id: String,
+}
+
 /// One login session.
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Path)]

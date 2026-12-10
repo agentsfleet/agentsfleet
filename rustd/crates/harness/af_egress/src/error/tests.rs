@@ -21,7 +21,6 @@ fn expected(name: &str) -> (Option<Refusal>, ErrorCode) {
         "egress denied" => refused(Refusal::EgressDenied),
         "placement not allowed" => refused(Refusal::PlacementNotAllowed),
         "credential host not allowed" => refused(Refusal::CredentialHostNotAllowed),
-        "request policy not allowed" => refused(Refusal::RequestPolicyNotAllowed),
         "secret not found" | "secret field not found" => {
             (Some(Refusal::SecretNotFound), error_code::SECRET_NOT_FOUND)
         }
@@ -86,11 +85,6 @@ fn should_tell_the_model_a_fixed_refusal_is_not_worth_retrying() {
             .into_iter()
             .find_map(|(name, error)| (name == wanted).then(|| error.detail()))
     };
-
-    let policy = sample("request policy not allowed").unwrap_or_default();
-    assert!(policy.starts_with("no request rule at "), "{policy}");
-    assert!(policy.contains("fixed before it starts"), "{policy}");
-    assert!(policy.ends_with("or with another credential"), "{policy}");
 
     let secret = sample("secret not found").unwrap_or_default();
     assert!(secret.starts_with("this fleet has no secret "), "{secret}");

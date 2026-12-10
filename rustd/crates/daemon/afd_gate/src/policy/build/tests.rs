@@ -12,7 +12,6 @@ use super::{Inputs, assemble};
 use crate::policy::approved::Approved;
 use crate::policy::catalog;
 use crate::policy::context::ToolWindows;
-use crate::policy::egress::{API_HOST, DETAIL_NO_REPAIR_BRANCH};
 use crate::policy::fixture::{KEY, RESOLVED_CAP_TOKENS, approved, provider, resolved_with};
 use crate::policy::shape::Network;
 
@@ -64,10 +63,6 @@ fn a_bare_fleet_holds_the_catalog_and_no_secret() -> Outcome {
     assert!(policy.secrets_map.is_none());
     assert_eq!(policy.mintable, [] as [af_wire::policy::Mintable<'_>; 0]);
     assert!(policy.repository_binding.is_none());
-    assert_eq!(
-        policy.http_origin_policies,
-        [] as [af_wire::policy::HttpOriginPolicy<'_>; 0]
-    );
     assert_eq!(policy.network_policy.http_egress, HttpEgress::Restricted);
     assert_eq!(allow(&policy), [] as [&str; 0]);
     Ok(())
@@ -174,34 +169,64 @@ fn an_approved_github_scope_binds_the_repository_and_its_api_host() -> Outcome {
         .ok_or("an approved scope reaches the run")?;
     assert_eq!(binding.repositories, vec!["acme/widgets"]);
     assert!(binding.bases.is_empty());
-    assert_eq!(policy.http_origin_policies.len(), 1);
-    assert_eq!(allow(&policy), [API_HOST]);
+    assert_eq!(binding.repair_branch, None);
+    assert_eq!(allow(&policy), ["api.github.com"]);
     Ok(())
 }
 
 #[test]
-fn a_write_scope_with_no_authorised_branch_is_refused() -> Outcome {
+fn a_write_scope_carries_its_repair_branch_except_on_durable_task_runs() -> Outcome {
     let approved = approved(&[], &[], Some(WRITE_SCOPE));
     let (declared, resolved) = (Declared::default(), provider(None));
 
-    let Err(refused) = assemble(inputs(&approved, &declared, &resolved)) else {
-        return Err("a write scope needs its branch".into());
-    };
-    assert!(refused.is_rejected(), "not a fault");
-    assert_eq!(refused.detail(), DETAIL_NO_REPAIR_BRANCH);
+    let chat_policy = ready(Inputs {
+        repair_branch: Some("agentsfleet-repair/evt-1"),
+        ..inputs(&approved, &declared, &resolved)
+    })?;
+    assert_eq!(
+        chat_policy
+            .repository_binding
+            .as_ref()
+            .and_then(|binding| binding.repair_branch.as_deref()),
+        Some("agentsfleet-repair/evt-1")
+    );
 
-    // Durable task runs on a write scope stay read-only and need no repair branch.
+    // Durable task runs omit the repair branch so only the daemon's publisher
+    // advances the pull request branch.
     let task_policy = ready(Inputs {
+        repair_branch: Some("agentsfleet-repair/evt-1"),
         durable_task: true,
         ..inputs(&approved, &declared, &resolved)
     })?;
     assert_eq!(
         task_policy
-            .http_origin_policies
-            .first()
-            .map(|origin| origin.requests.len()),
-        Some(2)
+            .repository_binding
+            .as_ref()
+            .and_then(|binding| binding.repair_branch.as_deref()),
+        None
     );
+    Ok(())
+}
+
+#[test]
+fn should_admit_egress_by_allow_all_packages_and_uniform_allow_list_only() -> Outcome {
+    let approved = approved(&["grafana"], &["github"], Some(READ_SCOPE));
+    let declared = Declared::with_parts(
+        [("grafana", json!({"token": "g", "host": "grafana.internal"}))],
+        [("github", "github")],
+    );
+    let resolved = provider(None);
+    let policy = ready(Inputs {
+        network: Network {
+            http_egress: Stored::Public,
+            package_domains: true,
+        },
+        ..inputs(&approved, &declared, &resolved)
+    })?;
+
+    assert_eq!(policy.network_policy.http_egress, HttpEgress::Public);
+    assert!(policy.network_policy.package_manager_domains);
+    assert_eq!(allow(&policy), ["grafana.internal", "api.github.com"]);
     Ok(())
 }
 
@@ -213,7 +238,10 @@ fn an_unreadable_approved_scope_fails_the_run_permanently() -> Outcome {
     let Err(refused) = assemble(inputs(&approved, &declared, &resolved)) else {
         return Err("a half-declared scope binds nothing".into());
     };
-    assert!(!refused.is_rejected());
+    assert_eq!(
+        refused.code(),
+        af_core::error_code::INTERNAL_OPERATION_FAILED
+    );
     Ok(())
 }
 

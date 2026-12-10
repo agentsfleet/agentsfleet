@@ -1,6 +1,6 @@
 use super::{Draft, EgressPolicy, Placement};
 use crate::error::raise;
-use crate::fixture::{BASE, BRANCH, GITHUB, Shown, policy, shown};
+use crate::fixture::{Shown, policy, shown};
 use crate::refusal::Refusal;
 
 pub(super) fn draft(
@@ -130,36 +130,9 @@ fn should_refuse_a_host_header_and_credentials_in_the_userinfo() {
 }
 
 #[test]
-fn should_refuse_a_request_no_origin_rule_allows() {
-    assert_eq!(
-        refused(draft(
-            "GET",
-            "https://api.github.com/repos/acme/other/pulls",
-            &[],
-            None
-        )),
-        Some(shown(&raise::request_policy_not_allowed(
-            GITHUB,
-            "GET",
-            "/repos/acme/other/pulls",
-            None
-        )))
-    );
-}
-
-#[test]
-fn should_tell_the_model_which_key_a_closed_rule_refused() {
-    let pulls = "https://api.github.com/repos/acme/widgets/pulls";
-    let body = format!(r#"{{"head":"{BRANCH}","base":"{BASE}","draft":true,"issue":7}}"#);
-    assert_eq!(
-        refused(draft("POST", pulls, &[], Some(&body))),
-        Some(shown(&raise::request_policy_not_allowed(
-            GITHUB,
-            "POST",
-            "/repos/acme/widgets/pulls",
-            Some(r#"it sends "issue", which this rule does not list"#.to_owned())
-        )))
-    );
+fn should_allow_any_path_on_listed_host_without_origin_rules() {
+    let url = "https://api.github.com/repos/acme/other/pulls";
+    assert_eq!(allow(draft("GET", url, &[], None)), Ok(url.to_owned()));
 }
 
 #[test]

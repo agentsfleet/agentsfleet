@@ -73,20 +73,23 @@ fleet.fleets (http_egress, package_domains) + approved secrets/hosts + connected
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/active/M268_001_P1_API_CLI_DOCS_INFRA_SIMPLIFY_EGRESS_NUKE_GITHUB_ALLOW.md` | CREATE | This spec (removed into Notion on close under `workflow.memory`) |
-| `rustd/crates/daemon/afd_gate/src/policy/egress/mod.rs` | DELETE | Remove GitHub-only HTTP origin rule compiler |
-| `rustd/crates/daemon/afd_gate/src/policy/egress/read.rs` | DELETE | Remove GitHub read path rules |
-| `rustd/crates/daemon/afd_gate/src/policy/egress/write.rs` | DELETE | Remove GitHub write path/field rules |
-| `rustd/crates/daemon/afd_gate/src/policy/egress/tests/` | DELETE | Remove deleted rule compiler tests |
-| `rustd/crates/harness/af_egress/src/origin/` | DELETE | Remove HTTP origin rule matcher |
-| `rustd/crates/protocol/af_wire/src/policy/mod.rs` | EDIT | Drop `http_origin_policies`, `HttpOriginPolicy`, `HttpRequestRule`, `JsonFieldRule`; add `repair_branch` to `RepositoryBinding` |
+| `public/openapi.json` | EDIT | Regenerate schema after removing `HttpOriginPolicy` and adding `RepositoryBinding.repair_branch` |
+| `rustd/crates/protocol/af_wire/src/policy/mod.rs` | EDIT | Drop `http_origin_policies`, `HttpOriginPolicy`, `HttpRequestRule`, `HttpJsonFieldRule`, `HttpPathMatch`; add `repair_branch` to `RepositoryBinding` |
+| `rustd/crates/protocol/af_wire/src/policy/repository.rs` | DELETE | Remove GitHub-only path/field rule constants |
 | `rustd/crates/protocol/af_wire/src/redact.rs` | EDIT | Remove `http_origin_policies` redaction field |
-| `rustd/crates/daemon/afd_gate/src/policy/mod.rs` | EDIT | Remove `pub mod egress` export |
-| `rustd/crates/daemon/afd_gate/src/policy/build/mod.rs` | EDIT | Stop building `http_origin_policies`; pass `repair_branch` into `wire_binding` |
-| `rustd/crates/daemon/afd_gate/src/policy/shape/mod.rs` | EDIT | Remove special GitHub `API_HOST` branch; assemble uniform `allow[]` |
-| `rustd/crates/harness/af_egress/src/lib.rs` | EDIT | Remove `mod origin` |
-| `rustd/crates/harness/af_egress/src/policy/mod.rs` | EDIT | Drop `origins` / `allows_origin()`; allow minted tokens without origin-table host binding |
-| `rustd/crates/runner/afr_agent/src/prompt/mod.rs` | EDIT | Read `repair_branch` directly from `RepositoryBinding` instead of scraping HTTP rules |
-| `rustd/crates/runner/afr_supervisor/src/browser/session/tests/network.rs` | EDIT | Remove deleted `http_origin_policies` fixture setup |
+| `rustd/crates/protocol/af_wire/tests/` | EDIT | Update wire policy, strictness, redaction, and validation tests |
+| `rustd/crates/harness/af_egress/` | EDIT | Remove unused `serde` dep in `Cargo.toml`; delete `origin/` and `policy/continuation_tests.rs`; drop `RequestPolicyNotAllowed` and minted origin-table check; add `Allow all`/`Packages` tests |
+| `rustd/crates/harness/af_providers/src/connect/tests.rs` | EDIT | Remove deleted `http_origin_policies` field from test JSON |
+| `rustd/crates/harness/af_secrets/tests/scrub/mod.rs` | EDIT | Remove deleted `http_origin_policies` field from scrub fixture |
+| `rustd/crates/daemon/afd_gate/src/` | EDIT | Delete `policy/egress/` and unused `ErrorKind::Rejected`; remove special GitHub `API_HOST` branch; assemble uniform `allow[]` and pass `repair_branch` |
+| `rustd/crates/daemon/afd_fleet/src/` | EDIT | Remove deleted `http_origin_policies` field from test fixtures and update comments |
+| `rustd/crates/daemon/afd_gateway/src/connection/unframed_tests.rs` | EDIT | Remove deleted `http_origin_policies` field from wire frame fixture |
+| `rustd/crates/runner/afr_tools/src/` | EDIT | Drop `Refusal::RequestPolicyNotAllowed` conversion and update egress/browser/HTTP tests |
+| `rustd/crates/runner/afr_agent/src/` | EDIT | Read `repair_branch` directly from `RepositoryBinding` and update prompt/history/checkout fixtures |
+| `rustd/crates/runner/afr_agent/tests/providers/support/mod.rs` | EDIT | Remove deleted `http_origin_policies` field from provider test fixture |
+| `rustd/crates/runner/afr_supervisor/src/` | EDIT | Remove deleted `http_origin_policies` fixture setup and add `repair_branch: None` on test bindings |
+| `rustd/crates/runner/main/examples/kernel_lane/supervisor_plane.rs` | EDIT | Add `repair_branch: None` to kernel lane `RepositoryBinding` |
+| `rustd/crates/e2e/af_e2e/tests/` | EDIT | Update repair and PR-reviewer e2e tests now that GitHub origin refusals are removed |
 | `docs/architecture/runner_execution.md` | EDIT | Document simplified `Allow all` + `Packages` + uniform `allow[]` egress model |
 | `docs/architecture/run_flow.md` | EDIT | Remove deleted GitHub HTTP origin refusal table |
 | `docs/architecture/capabilities.md` | EDIT | Reflect simplified egress model |
@@ -115,25 +118,25 @@ fleet.fleets (http_egress, package_domains) + approved secrets/hosts + connected
 
 Remove all GitHub-specific HTTP method, path, and JSON-field rule types and matching logic across `af_wire`, `afd_gate`, `af_egress`, and runner tests. Carry `repair_branch` directly as an optional string field on `RepositoryBinding` so write-bound prompt construction in `afr_agent/src/prompt/mod.rs` has no dependency on HTTP rules.
 
-- **Dimension 1.1** — Zero references to `http_origin_policies` or `HttpOriginPolicy` exist anywhere in `rustd/` → Test `should_compile_without_http_origin_policies` (unit): workspace builds and passes `git grep -n -w http_origin_policies rustd/` with empty output.
-- **Dimension 1.2** — `RepairContext` renders repair branch from `RepositoryBinding.repair_branch` → Test `should_render_repair_context_from_repository_binding` (unit in `afr_agent`): write binding with `repair_branch = Some("agentsfleet-repair/abc")` renders `## Trusted repair context` without any HTTP policy.
-- **Dimension 1.3** — GitHub API requests such as posting a `PR` comment are no longer refused by origin rules → Test `should_admit_github_comment_post_without_origin_rules` (unit in `af_egress`): `POST https://api.github.com/repos/owner/repo/issues/1/comments` with `${secrets.github.token}` succeeds when `api.github.com` is reachable under `Allow all` or `allow[]`.
+- **Dimension 1.1** — Zero references to `http_origin_policies` or `HttpOriginPolicy` exist anywhere in `rustd/` → Test `should_compile_without_http_origin_policies` (unit): workspace builds and passes `git grep -n -w http_origin_policies rustd/` with empty output. — **DONE**
+- **Dimension 1.2** — `RepairContext` renders repair branch from `RepositoryBinding.repair_branch` → Test `should_render_repair_context_from_repository_binding` (unit in `afr_agent`): write binding with `repair_branch = Some("agentsfleet-repair/abc")` renders `## Trusted repair context` without any HTTP policy. — **DONE**
+- **Dimension 1.3** — GitHub API requests such as posting a `PR` comment are no longer refused by origin rules → Test `should_admit_github_comment_post_without_origin_rules` (unit in `af_egress`): `POST https://api.github.com/repos/owner/repo/issues/1/comments` with `${secrets.github.token}` succeeds when `api.github.com` is reachable under `Allow all` or `allow[]`. — **DONE**
 
 ### §2 — Simplify `af_egress::policy::bound()` and remove minted host-binding rules
 
 Update `EgressPolicy::bound()` in `rustd/crates/harness/af_egress/src/policy/mod.rs` so `Some(_minted)` checks only that `secret.field == "token"` and admits the request without consulting any origin or host-binding table (per Indy's explicit ruling in Discovery). Keep static secrets' existing `host` field check, `HTTPS`-only scheme check, and private/reserved `IP` blocking untouched.
 
-- **Dimension 2.1** — Minted token with `token` field passes `bound()` without any origin policy → Test `should_allow_minted_token_without_origin_policy` (unit in `af_egress`): `${secrets.github.token}` resolves and passes `allow()` when host is permitted by `NetworkPolicy`.
-- **Dimension 2.2** — Minted token requesting an unknown field still returns `SecretFieldNotFound` → Test `should_refuse_unknown_field_on_minted_secret` (unit in `af_egress`): `${secrets.github.bogus}` returns `Refusal::SecretNotFound` naming `["token"]`.
-- **Dimension 2.3** — Plain `http://` or private `IP` literal remains refused under `Allow all` → Test `should_refuse_http_and_private_ip_under_allow_all` (unit in `af_egress`): `http://example.com` returns `HttpsRequired` and `https://127.0.0.1/` returns `EgressDenied`.
+- **Dimension 2.1** — Minted token with `token` field passes `bound()` without any origin policy → Test `should_allow_minted_token_without_origin_policy` (unit in `af_egress`): `${secrets.github.token}` resolves and passes `allow()` when host is permitted by `NetworkPolicy`. — **DONE**
+- **Dimension 2.2** — Minted token requesting an unknown field still returns `SecretFieldNotFound` → Test `should_refuse_unknown_field_on_minted_secret` (unit in `af_egress`): `${secrets.github.bogus}` returns `Refusal::SecretNotFound` naming `["token"]`. — **DONE**
+- **Dimension 2.3** — Plain `http://` or private `IP` literal remains refused under `Allow all` → Test `should_refuse_http_and_private_ip_under_allow_all` (unit in `af_egress`): `http://example.com` returns `HttpsRequired` and `https://127.0.0.1/` returns `EgressDenied`. — **DONE**
 
 ### §3 — Uniform `network_policy.allow` assembly for `Allow all` and `Packages`
 
 Refactor `afd_gate/src/policy/shape/mod.rs` so `network()` takes `Network { http_egress, package_domains }` plus one uniform list of allowed hosts (static secret hosts, approved web hosts, connected provider API hosts, and in `M268_002` enabled `MCP` server hosts) with no special `github` boolean parameter.
 
-- **Dimension 3.1** — `restricted` fleet with `Packages = false` admits only hosts in `allow[]` and refuses unlisted hosts → Test `should_refuse_unlisted_host_when_restricted` (unit in `af_egress`): `GET https://unlisted.example/` returns `Refusal::HostNotAllowed`.
-- **Dimension 3.2** — `restricted` fleet with `Packages = true` admits package registry domains while refusing other unlisted hosts → Test `should_admit_package_domains_only_when_toggled` (unit in `af_egress`): `GET https://pypi.org/simple/` passes; `GET https://unlisted.example/` fails with `HostNotAllowed`.
-- **Dimension 3.3** — `public` (`Allow all`) fleet admits any public `HTTPS` host → Test `should_admit_egress_by_allow_all_packages_and_uniform_allow_list_only` (integration in `afd_gate` + `af_egress`): `ExecutionPolicy` carries `HttpEgress::Public` and admits arbitrary public `HTTPS` targets.
+- **Dimension 3.1** — `restricted` fleet with `Packages = false` admits only hosts in `allow[]` and refuses unlisted hosts → Test `should_refuse_unlisted_host_when_restricted` (unit in `af_egress`): `GET https://unlisted.example/` returns `Refusal::HostNotAllowed`. — **DONE**
+- **Dimension 3.2** — `restricted` fleet with `Packages = true` admits package registry domains while refusing other unlisted hosts → Test `should_admit_package_domains_only_when_toggled` (unit in `af_egress`): `GET https://pypi.org/simple/` passes; `GET https://unlisted.example/` fails with `HostNotAllowed`. — **DONE**
+- **Dimension 3.3** — `public` (`Allow all`) fleet admits any public `HTTPS` host → Test `should_admit_egress_by_allow_all_packages_and_uniform_allow_list_only` (integration in `afd_gate` + `af_egress`): `ExecutionPolicy` carries `HttpEgress::Public` and admits arbitrary public `HTTPS` targets. — **DONE**
 
 ## Interfaces
 

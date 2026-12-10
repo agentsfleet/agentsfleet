@@ -135,8 +135,8 @@ impl RunService {
     /// the first run's head. Authority is the approved grant, read at the
     /// mint, which is the only path to a token. Identity is the event, which
     /// is unique per run — and that is all the branch has to carry, because
-    /// `policy::egress` locks whatever name comes back as the one ref the run
-    /// may create. No fleet and no workspace in the name: an identifier read
+    /// `RepositoryBinding.repair_branch` hands that exact name to the run's
+    /// prompt. No fleet and no workspace in the name: an identifier read
     /// off a public repository says when, never whose.
     fn repair_branch(turn_id: &str, binding: Option<&RepositoryBinding>) -> Option<String> {
         binding

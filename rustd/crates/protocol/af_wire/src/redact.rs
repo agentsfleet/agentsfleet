@@ -65,7 +65,6 @@ impl Debug for ExecutionPolicy<'_> {
             .field("inference_host", &self.inference_host)
             .field("base_url", &self.base_url)
             .field("repository_binding", &self.repository_binding)
-            .field("http_origin_policies", &self.http_origin_policies)
             .field("context", &self.context)
             .finish()
     }

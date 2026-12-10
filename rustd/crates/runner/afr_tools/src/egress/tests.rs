@@ -46,10 +46,6 @@ fn should_map_every_refusal_to_its_code() {
         ),
         (Refusal::SecretNotFound, ToolErrorCode::SecretNotFound),
         (
-            Refusal::RequestPolicyNotAllowed,
-            ToolErrorCode::RequestPolicyNotAllowed,
-        ),
-        (
             Refusal::CredentialMintRefused,
             ToolErrorCode::CredentialMintRefused,
         ),

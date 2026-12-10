@@ -54,7 +54,7 @@ impl Entry {
     }
 }
 
-/// An HTTPS request under the network policy and the origin rules.
+/// An HTTPS request under the network policy.
 pub const HTTP_REQUEST: Entry = Entry::new("http_request", Runtime::Supervisor);
 /// A credential-free `GET` of a page's text.
 pub const WEB_FETCH: Entry = Entry::new("web_fetch", Runtime::Supervisor);

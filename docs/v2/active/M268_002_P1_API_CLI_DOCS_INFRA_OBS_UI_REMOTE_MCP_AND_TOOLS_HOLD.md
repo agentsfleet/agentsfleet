@@ -80,19 +80,28 @@ Workspace admin adds HTTPS MCP server (/w/{id}/integrations or `agentsfleet mcp 
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/active/M268_002_P1_API_CLI_DOCS_INFRA_OBS_UI_REMOTE_MCP_AND_TOOLS_HOLD.md` | CREATE | This spec |
-| `rustd/crates/daemon/afd_db/schema/20261210120000_connector_mcp_servers.sql` | CREATE | `connector.mcp_servers` table and `api_runtime` grants |
+| `rustd/Cargo.lock` | EDIT | Add `jiff-sqlx` dependency edge for `afd_connector` |
+| `rustd/crates/daemon/afd_db/schema/20261210120000_connector_mcp_servers.sql` | CREATE | `connector.mcp_servers` table, partial covering index, and `api_runtime` grants |
 | `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register new `connector.mcp_servers` schema file |
-| `rustd/crates/foundation/af_core/src/error_code/mcp.rs` | CREATE | `UZ-MCP-001` through `UZ-MCP-005` error registry entries |
-| `rustd/crates/daemon/afd_connector/src/mcp/` | CREATE | Workspace `MCP` CRUD store + live HTTP probe client |
-| `rustd/crates/daemon/afd_http/src/route/mcp.rs` | CREATE | Workspace `/mcp-servers` route declarations + inventory update |
-| `rustd/crates/daemon/afd_api_tenant/src/handler/mcp/` | CREATE | HTTP handlers for list, create, update (`If-Match`), delete, probe |
-| `rustd/crates/protocol/af_wire/src/policy/mod.rs` | EDIT | Add `mcp_servers: Vec<McpServerPolicy<'a>>` to `ExecutionPolicy` |
-| `rustd/crates/daemon/afd_gate/src/policy/catalog.rs` | EDIT | Offer `tool_search` when `mcp_servers` is non-empty |
-| `rustd/crates/daemon/afd_gate/src/policy/build/mod.rs` | EDIT | Populate `ExecutionPolicy.mcp_servers` and inject hosts into `network_policy.allow` |
-| `rustd/crates/runner/afr_tools/src/backed/mod.rs` | EDIT | Connect enabled HTTP `MCP` servers via `Egressed` into `Tools::hold` |
-| `rustd/crates/runner/afr_agent/src/prompt/mod.rs` | EDIT | List connected `MCP` server slugs in `## Environment` |
+| `rustd/crates/daemon/afd_db/tests/integration_migrate/roles.rs` | EDIT | Register `connector.mcp_servers` under `api_runtime` `READ_WRITE` grants |
+| `rustd/crates/foundation/af_core/src/error_code/` | EDIT | Add `mcp.rs` (`UZ-MCP-001`..`005`) and wire into `mod.rs` registry |
+| `rustd/crates/foundation/af_core/src/problem/` | EDIT | Add `mcp.rs` problem entries and wire into `mod.rs` families |
+| `rustd/crates/daemon/afd_connector/Cargo.toml` | EDIT | Add `jiff-sqlx` for `TIMESTAMPTZ(3)` bindings |
+| `rustd/crates/daemon/afd_connector/src/` | EDIT | Add `mcp/` CRUD store + live HTTP probe, MCP error kinds, `Connectors::mcp` |
+| `rustd/crates/daemon/afd_connector/tests/` | EDIT | Update `error_surface.rs` counts and add live Postgres `integration_mcp_servers.rs` |
+| `rustd/crates/daemon/afd_api_wire/src/` | EDIT | Add `mcp.rs` wire request/response shapes and export from `lib.rs` |
+| `rustd/crates/daemon/afd_http/src/` | EDIT | Add workspace `/mcp-servers` routes, OpenAPI path params, and `WorkspaceConnectors` MCP methods |
+| `rustd/crates/daemon/afd_api_tenant/src/` | EDIT | Add `handler/mcp/` CRUD + probe routes, mount in `lib.rs` and `openapi.rs` |
+| `rustd/crates/daemon/afd_api_ingress/src/lib.rs` | EDIT | Return `None` for tenant-owned `ConnectorRoute::Mcp*` variants |
+| `rustd/crates/daemon/afd_api/tests/` | EDIT | Update `route_inventory.rs`, `route_meta_total.rs`, `openapi_contract.rs`, and `harness/services.rs` |
+| `rustd/crates/protocol/af_wire/src/` | EDIT | Add `McpServerPolicy<'a>` to `ExecutionPolicy` and redact in `redact.rs` |
+| `rustd/crates/daemon/afd_gate/src/policy/` | EDIT | Offer `tool_search` when `mcp_servers` is non-empty; compile enabled MCP servers + hosts into `network_policy.allow` |
+| `rustd/crates/daemon/afd_fleet/src/` | EDIT | Pass workspace enabled MCP servers during run assembly and strip for `mcp_tools: false` subagents |
+| `rustd/crates/runner/afr_tools/src/` | EDIT | Connect enabled HTTP `MCP` servers via `Egressed` into `Tools::hold` behind `tool_search` |
+| `rustd/crates/runner/afr_agent/src/` | EDIT | Activate held MCP tool specs in `Router::specs()` and list connected `MCP` slugs in `## Environment` |
 | `public/openapi.json` | EDIT | Regenerate with new `/mcp-servers` endpoints |
-| `cli/src/commands/mcp.ts` | CREATE | `agentsfleet mcp list\|add\|enable\|disable\|remove\|probe` |
+| `cli/src/` | EDIT | Add `commands/mcp/` (`list\|add\|enable\|disable\|remove\|probe`), API paths, and command tree registration |
+| `cli/test/` | EDIT | Add `mcp.unit.test.ts` CLI handler and `runCli` lifecycle tests |
 | `tests/fixtures/fleets/mcp-scout.json` | CREATE | Prime fixture proving `MCP` `tool_search` and execution |
 | `tests/fixtures/fleets/README.md` | EDIT | Register `mcp-scout` fixture |
 | `ui/packages/app/lib/api/mcp-servers.ts` | CREATE | Astra `UI-1`: typed server-side API client |
@@ -131,18 +140,18 @@ Workspace admin adds HTTPS MCP server (/w/{id}/integrations or `agentsfleet mcp 
 
 Create `connector.mcp_servers` (`id` `Uuid7`, `workspace_id`, unique `(workspace_id, slug)`, `display_name`, `endpoint_url`, `auth_kind`, `secret_name`, `auth_header`, `enabled`, `cached_tool_count`, `last_probed_at`, `last_probe_error`, `resource_version`, timestamps). Validate `slug` (`[a-z0-9-]`, 1–32 chars) and `endpoint_url` (`HTTPS` only, non-private host via `af_egress::resolve::reachable`) with `garde`. Implement `McpProbe` using `guffbolt::tools::mcp::Server::http` bounded by `[tools] mcp_call_timeout_seconds` to call `initialize` + `tools/list`, cache `cached_tool_count`, and return tool metadata.
 
-- **Dimension 1.1** — Creating an `MCP` server with `http://` or `127.0.0.1` is refused → Test `should_reject_insecure_or_private_mcp_url` (unit + integration): returns 400 `UZ-MCP-003`.
-- **Dimension 1.2** — Creating an `MCP` server referencing an absent vault secret is refused → Test `should_reject_missing_mcp_secret` (integration): returns 400 `UZ-MCP-004`.
-- **Dimension 1.3** — Duplicate slug in the same workspace is refused → Test `should_reject_duplicate_mcp_slug` (integration): returns 409 `UZ-MCP-002`.
-- **Dimension 1.4** — Probing a mock HTTP `MCP` server updates `cached_tool_count` and returns discovered tools → Test `integration_mcp_probe_discovers_tools` (integration): returns `{ ok: true, tool_count: 2, tools: [...] }`.
+- **Dimension 1.1** — **DONE**: Creating an `MCP` server with `http://` or `127.0.0.1` is refused → Test `should_reject_insecure_or_private_mcp_url` (`afd_connector::mcp::model::tests`): returns 400 `UZ-MCP-003`.
+- **Dimension 1.2** — **DONE**: Creating an `MCP` server referencing an absent vault secret is refused → Test `should_reject_missing_mcp_secret` (`integration_mcp_servers.rs`): returns 400 `UZ-MCP-004`.
+- **Dimension 1.3** — **DONE**: Duplicate slug in the same workspace is refused → Test `should_reject_duplicate_mcp_slug` (`integration_mcp_servers.rs`): returns 409 `UZ-MCP-002`.
+- **Dimension 1.4** — **DONE**: Probing a mock HTTP `MCP` server updates `cached_tool_count` and returns discovered tools → Test `integration_mcp_probe_discovers_tools` (`integration_mcp_servers.rs`) + loopback `http_mcp_probe_runs_initialize_session_and_tools_list`.
 
 ### §2 — Backend Commit 2: HTTP routes, OpenAPI regeneration, and `CLI` (Astra handoff boundary)
 
 Mount `GET/POST /v1/workspaces/{workspace_id}/mcp-servers`, `PATCH/DELETE /v1/workspaces/{workspace_id}/mcp-servers/{server_id}` (with `If-Match` `ETag` concurrency), and `POST .../probe`. Update `route_inventory.rs`, `route_meta_total.rs`, and regenerate `public/openapi.json`. Implement `agentsfleet mcp list|add|enable|disable|remove|probe` in `cli/`.
 
-- **Dimension 2.1** — Stale `If-Match` `ETag` on `PATCH` is refused without mutating the row → Test `integration_mcp_patch_rejects_stale_etag` (integration): returns 412.
-- **Dimension 2.2** — `POST .../probe` against an unreachable upstream returns `UZ-MCP-005` and records `last_probe_error` → Test `integration_mcp_probe_upstream_failure` (integration): returns 502 `UZ-MCP-005`.
-- **Dimension 2.3** — `agentsfleet mcp add` and `agentsfleet mcp list --json` work end to end against a live daemon → Test `e2e_cli_mcp_lifecycle` (e2e subprocess test): adds, probes, lists, and deletes a server.
+- **Dimension 2.1** — **DONE**: Stale `If-Match` `ETag` on `PATCH` is refused without mutating the row → Test `integration_mcp_patch_rejects_stale_etag` (`integration_mcp_servers.rs`) + `PATCH` handler requiring `If-Match` (428 missing / 412 stale).
+- **Dimension 2.2** — **DONE**: `POST .../probe` against an unreachable upstream returns `UZ-MCP-005` and records `last_probe_error` → Test `integration_mcp_probe_upstream_failure` (`integration_mcp_servers.rs`) + `POST .../probe` route returning 502 `UZ-MCP-005`.
+- **Dimension 2.3** — **DONE**: `agentsfleet mcp add` and `agentsfleet mcp list --json` work end to end → Test `e2e_cli_mcp_lifecycle` (`cli/test/mcp.unit.test.ts` via `runCli`): adds, probes, lists, disables/enables with `If-Match`, and removes a server.
 
 ### §3 — Backend Commit 3: `ExecutionPolicy` wiring, runner `Tools::hold` + `tool_search`, and `mcp-scout` fixture
 

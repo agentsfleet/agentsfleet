@@ -21,14 +21,11 @@
 //! head. Authority is the grant, read at the mint; identity is the event, which
 //! is unique per run. That is all the name has to carry.
 //!
-//! # Why the name has to be exact
+//! # Why the name is deterministic
 //!
-//! The branch is not a label. [`crate::policy::egress`] locks it into the
-//! request rules as the only ref the run may create and the only head a Pull
-//! Request may open from, so the approval a human gave — "one branch, one
-//! draft Pull Request" — is enforceable precisely because no other branch name
-//! is admitted. A run that could choose its own branch could write anywhere in
-//! the repository the token reaches.
+//! `RepositoryBinding.repair_branch` carries this branch into the runner's
+//! prompt (`## Trusted repair context`) so each event works on its own
+//! deterministic branch without colliding with other runs on the repository.
 //!
 //! # Nothing here is hand-decoded
 //!
@@ -99,10 +96,8 @@ mod tests {
 
     #[test]
     fn one_event_always_names_the_same_branch() {
-        // `policy::egress` locks this exact string as the only ref the run may
-        // create, and the run is assembled once per delivery. A name that
-        // varied between two assemblies of one event would lock a branch the
-        // run could not push to.
+        // The run is assembled once per delivery; the branch name is
+        // deterministic per event so replays address the same branch.
         assert_eq!(branch_for(LEDGER_EVENT), branch_for(LEDGER_EVENT));
     }
 

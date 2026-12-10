@@ -10,7 +10,6 @@ use std::collections::BTreeMap;
 use serde::{Deserialize, Serialize};
 
 mod http_egress;
-pub mod repository;
 
 pub use http_egress::{HttpEgress, PACKAGE_MANAGER_DOMAINS};
 
@@ -40,85 +39,6 @@ pub struct NetworkPolicy<'a> {
     /// Exact hostnames HTTP tools may reach.
     #[serde(borrow)]
     pub allow: Vec<Cow<'a, str>>,
-}
-
-/// HTTP methods allowed by a server-defined request rule.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HttpMethod {
-    /// Read a resource.
-    Get,
-    /// Read a resource's headers only.
-    Head,
-    /// Submit a body at a server-defined endpoint.
-    Post,
-    /// Update an existing resource only at a server-defined exact path.
-    Patch,
-}
-
-/// Whether a request path must equal the authored bytes or begin with them.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "snake_case")]
-pub enum HttpPathMatch {
-    /// The path must equal the rule's path exactly.
-    Exact,
-    /// The path must begin with the rule's path.
-    Prefix,
-}
-
-/// One required top-level JSON field, with exactly one expected value set.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HttpJsonFieldRule<'a> {
-    /// The field name the rule locks.
-    #[serde(borrow)]
-    pub name: Cow<'a, str>,
-    /// Expected string value, when the rule locks a string.
-    #[serde(borrow)]
-    pub string_value: Option<Cow<'a, str>>,
-    /// Expected boolean value, when the rule locks a boolean.
-    pub boolean_value: Option<bool>,
-}
-
-/// An allowed HTTP method and path.
-///
-/// Locked fields must match. When `permitted_fields` is present, only locked and listed
-/// fields are allowed; query strings are refused. When absent, other fields and query strings
-/// are allowed.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HttpRequestRule<'a> {
-    /// The method this rule admits.
-    pub method: HttpMethod,
-    /// The path this rule admits.
-    #[serde(borrow)]
-    pub path: Cow<'a, str>,
-    /// Whether `path` is matched exactly or as a prefix.
-    pub path_match: HttpPathMatch,
-    /// Fields whose values the rule locks.
-    #[serde(borrow)]
-    pub json_fields: Vec<HttpJsonFieldRule<'a>>,
-    /// Additional allowed field names. An empty list permits only locked fields. When
-    /// omitted, other fields and query strings are allowed.
-    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
-    pub permitted_fields: Option<Vec<Cow<'a, str>>>,
-}
-
-/// The provider-neutral request boundary for one exact host.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
-pub struct HttpOriginPolicy<'a> {
-    /// The host this boundary governs.
-    #[serde(borrow)]
-    pub host: Cow<'a, str>,
-    /// Credentials admitted at this host.
-    #[serde(borrow)]
-    pub credential_names: Vec<Cow<'a, str>>,
-    /// Requests admitted at this host.
-    #[serde(borrow)]
-    pub requests: Vec<HttpRequestRule<'a>>,
 }
 
 /// An integration this run may request a short-lived credential for. Contains its identifier,
@@ -157,6 +77,9 @@ pub struct RepositoryBinding<'a> {
     /// Optional base branch per bound repository; absent means the remote's default branch.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub bases: BTreeMap<Cow<'a, str>, Cow<'a, str>>,
+    /// Optional daemon-authored repair branch for write-bound runs.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub repair_branch: Option<Cow<'a, str>>,
 }
 
 impl RepositoryBinding<'_> {
@@ -228,9 +151,6 @@ pub struct ExecutionPolicy<'a> {
     /// Repositories the run is bound to, when it is bound to any.
     #[serde(borrow)]
     pub repository_binding: Option<RepositoryBinding<'a>>,
-    /// Per-host request boundaries.
-    #[serde(borrow)]
-    pub http_origin_policies: Vec<HttpOriginPolicy<'a>>,
     /// Context-budget knobs for the run.
     #[serde(borrow)]
     pub context: ContextBudget<'a>,

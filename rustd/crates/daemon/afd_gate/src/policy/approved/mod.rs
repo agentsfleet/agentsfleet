@@ -15,7 +15,9 @@ use afd_api_wire::grant::{grant_type, status};
 use sqlx::PgConnection;
 
 use crate::error::{Result, query};
-use crate::policy::egress::CREDENTIAL_GITHUB;
+
+/// The integration name a repository-scoped GitHub grant is stored under.
+pub const CREDENTIAL_GITHUB: &str = "github";
 
 /// Statement name, for the context a query failure carries.
 const CONTEXT_APPROVED: &str = "approved grants";

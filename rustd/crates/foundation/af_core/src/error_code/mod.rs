@@ -136,6 +136,7 @@ mod fleet;
 mod integration;
 mod invite;
 mod lifecycle;
+mod mcp;
 mod request;
 mod web;
 
@@ -145,6 +146,7 @@ pub use self::fleet::*;
 pub use self::integration::*;
 pub use self::invite::*;
 pub use self::lifecycle::*;
+pub use self::mcp::*;
 pub use self::request::*;
 pub use self::web::*;
 
@@ -330,4 +332,9 @@ pub const REGISTRY: &[ErrorCode] = &[
     WEB_EXTRACT_INVALID_RESPONSE,
     WEB_EXTRACT_UNAVAILABLE,
     WEB_DEADLINE_EXCEEDED,
+    MCP_SERVER_NOT_FOUND,
+    MCP_SLUG_TAKEN,
+    MCP_URL_INVALID,
+    MCP_SECRET_NOT_FOUND,
+    MCP_PROBE_FAILED,
 ];

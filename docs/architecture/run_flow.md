@@ -102,7 +102,7 @@ GitHub                  agentsfleetd                          agentsfleet-runner
 ```
 
 The assignment reads the fleet row and its approved grant, then builds the run's policy ([assignment](data_flow.md#assignment-and-the-fence)).
-The approved read scope becomes a repository binding. The egress rules admit `GET` and `HEAD` under `/repos/agentsfleet/linkwarden/` and nothing else on `api.github.com`.
+The approved read scope becomes a repository binding (`RepositoryBinding`) carried on `ExecutionPolicy`, and `api.github.com` joins `network_policy.allow` uniformly alongside any other connected provider API host.
 
 The runner clones the bound repository into the run's workspace from outside the sandbox, so the token never enters it.
 
@@ -123,18 +123,12 @@ The answer settles the turn `processed`. A person reads it in the fleet's chat, 
 
 | Request | Outcome |
 |---|---|
-| `GET` or `HEAD` under `/repos/agentsfleet/linkwarden/` | Admitted; the runner asks the daemon to mint a token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005` before any upstream provider call) |
-| Any path outside that repository | Refused before it leaves the runner |
-| `POST …/pulls/{n}/reviews`, an issue comment or a PR comment | Refused: `[request_policy_not_allowed]` returns to the model |
-| Any write | Refused: a read grant compiles no write rule |
+| HTTPS request to `api.github.com` (including `GET`, `HEAD`, `POST …/pulls/{n}/reviews`, issue/PR comments) | Admitted by `Allow all`, `Packages`, or uniform `network_policy.allow`; the runner mints an installation token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005`) |
+| Request to an unlisted host when `http_egress = restricted` | Refused with `[host_not_allowed]` before it leaves the runner |
+| Plain `http://` or private/loopback IP | Refused with `[https_required]` or `[blocked_address]` before transport |
 
-The minted token carries the read permissions [connectors](connectors.md#github-app-from-install-to-a-routed-event) lists.
-It carries no `pull_requests` permission, because a read binding asks for none.
-
-Pinned memory and messages are prose.
-A message that says "Post a review" makes the model try one, and the policy refuses it.
-
-A write grant adds bounded write rules: Git objects, one repair-branch ref and one draft PR (`afd_gate`'s egress write rules). It still admits no review or comment ([network egress](runner_execution.md#network-egress)).
+The minted token's GitHub App permissions determine what GitHub itself permits for a read vs write binding ([connectors](connectors.md#github-app-from-install-to-a-routed-event)).
+A write binding also carries `RepositoryBinding.repair_branch` so the runner's prompt renders `## Trusted repair context` ([network egress](runner_execution.md#network-egress)).
 
 ### 5. Zero-token sleep, reactive waits, and async subagents
 
