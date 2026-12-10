@@ -10819,26 +10819,6 @@
         "summary": "Read account balance",
         "description": "Returns your account's balance, shared across its workspaces, and whether the balance is empty.",
         "operationId": "get_tenant_billing",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Token from `next_cursor` in the previous response. Omit it for the first page.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Number of records to return. The default is 50. Valid values are 1 through 200.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "OK",

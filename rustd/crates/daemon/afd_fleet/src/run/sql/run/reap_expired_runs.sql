@@ -5,9 +5,8 @@
 -- $5 runtime line kind · $6 max runtime ms · $7 pre-minted line UUIDs · $8 lane status 'idle'
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
-), due_locked AS MATERIALIZED (
-    SELECT l.id, l.lane_id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
-           l.fencing_token, l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
+), candidates AS MATERIALIZED (
+    SELECT l.id, l.lane_id,
            CASE
              WHEN l.active_conn_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
@@ -31,6 +30,21 @@ WITH instant AS MATERIALIZED (
       )
     ORDER BY l.run_expires_at ASC, l.id ASC
     LIMIT COALESCE(array_length($7::uuid[], 1), 0)
+), locked_lanes AS MATERIALIZED (
+    SELECT s.id
+    FROM exec.lanes s
+    WHERE s.id IN (SELECT lane_id FROM candidates)
+    ORDER BY s.id ASC
+    FOR NO KEY UPDATE OF s SKIP LOCKED
+), due_locked AS MATERIALIZED (
+    SELECT l.id, l.lane_id, l.runner_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+           l.fencing_token, l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
+           c.effective_expires_at
+    FROM exec.attempts l
+    JOIN candidates c ON c.id = l.id
+    JOIN locked_lanes ll ON ll.id = l.lane_id
+    WHERE l.status = $1
+    ORDER BY l.id ASC
     FOR NO KEY UPDATE OF l SKIP LOCKED
 ), due AS MATERIALIZED (
     SELECT d.*,

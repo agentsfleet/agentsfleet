@@ -67,7 +67,11 @@ impl TurnTimerHandler {
 
     /// Admits one timer-triggered turn through [`Turns::admit_runnable`].
     ///
-    /// Returns [`TimerOutcome::CancelledRace`] when the target fleet is archived or deleted.
+    /// Returns [`TimerOutcome::CancelledRace`] when the target fleet or owning
+    /// schedule is archived or deleted. One-off schedules (`once = true`) emit
+    /// the structured `ScheduleFire` payload, deduplicate against `run-now`
+    /// under `{fleet}:{schedule}:once`, and retire their `fleet.schedules` row
+    /// once admitted.
     ///
     /// # Errors
     /// Propagates transient datastore failures so callers can log and observe them.
@@ -75,43 +79,35 @@ impl TurnTimerHandler {
         let (Some(workspace), Some(fleet)) = (&timer.workspace_id, &timer.fleet_id) else {
             return Ok(TimerOutcome::CancelledRace);
         };
-        let (producer, event_type, actor) = timer.schedule_id.as_ref().map_or_else(
-            || {
-                (
-                    Producer::TimerFire,
-                    TurnKind::Cron,
-                    format!("timer:{}", timer.id.as_str()),
-                )
-            },
-            |schedule_id| {
-                (
-                    Producer::ScheduleFire,
-                    TurnKind::Cron,
-                    crate::schedule_actor(schedule_id),
-                )
-            },
-        );
-        let key = format!("timer:{}:{}", timer.id.as_str(), timer.fired_count);
-        let request_json = serde_json::to_string(&json!({
-            "message": timer.prompt,
-            "timer_id": timer.id.as_str(),
-        }))?;
+        let Some(spec) = self.resolve_turn_spec(timer, fleet).await? else {
+            return Ok(TimerOutcome::CancelledRace);
+        };
         let admitted = self
             .turns
             .admit_runnable(IncomingTurn {
-                producer,
-                key: Key::Repeated(&key),
+                producer: spec.producer,
+                key: Key::Repeated(&spec.key),
                 fleet,
                 workspace,
-                actor: &actor,
-                event_type,
-                request_json: &request_json,
+                actor: &spec.actor,
+                event_type: TurnKind::Cron,
+                request_json: &spec.request_json,
                 reply: Reply::None,
                 sender_id: None,
             })
             .await;
         match admitted {
             Ok(admitted) => {
+                if let Some(schedule_id) = spec.retire_once_schedule {
+                    let mut conn = self.turns.database().acquire().await?;
+                    let _retired = sqlx::query(crate::sql::DELETE_ONE)
+                        .bind(&schedule_id)
+                        .bind(fleet)
+                        .bind(Some(workspace))
+                        .fetch_optional(&mut *conn)
+                        .await
+                        .map_err(crate::error::query("retire one-shot schedule"))?;
+                }
                 if !admitted.replayed {
                     afd_turns::view::activity::announce(&self.turns.streams(), fleet).await;
                 }
@@ -127,6 +123,50 @@ impl TurnTimerHandler {
             Err(other) => Err(other.into()),
         }
     }
+
+    async fn resolve_turn_spec(
+        &self,
+        timer: &ClaimedTimer,
+        fleet: &af_core::id::Uuid7,
+    ) -> Result<Option<TimerTurnSpec>> {
+        let Some(schedule_id) = &timer.schedule_id else {
+            return Ok(Some(TimerTurnSpec {
+                producer: Producer::TimerFire,
+                actor: format!("timer:{}", timer.id.as_str()),
+                key: format!("timer:{}:{}", timer.id.as_str(), timer.fired_count),
+                request_json: serde_json::to_string(&json!({
+                    "message": timer.prompt,
+                    "timer_id": timer.id.as_str(),
+                }))?,
+                retire_once_schedule: None,
+            }));
+        };
+        let Some(target) =
+            crate::store::load_fire_target(self.turns.database(), schedule_id).await?
+        else {
+            return Ok(None);
+        };
+        let key = if target.once {
+            format!("{fleet}:{schedule_id}:once")
+        } else {
+            format!("timer:{}:{}", timer.id.as_str(), timer.fired_count)
+        };
+        Ok(Some(TimerTurnSpec {
+            producer: Producer::ScheduleFire,
+            actor: crate::schedule_actor(schedule_id),
+            key,
+            request_json: crate::fire::body(schedule_id, &target)?,
+            retire_once_schedule: target.once.then(|| schedule_id.clone()),
+        }))
+    }
+}
+
+struct TimerTurnSpec {
+    producer: Producer,
+    actor: String,
+    key: String,
+    request_json: String,
+    retire_once_schedule: Option<af_core::id::Uuid7>,
 }
 
 #[async_trait]

@@ -37,6 +37,10 @@ pub enum Producer {
     /// A chat mention of the bot, keyed by the provider's own event id, which
     /// the provider signs and repeats on every retry.
     SlackMention,
+    /// An initial task prompt queued when a parent lane spawns a subagent child.
+    SubagentInvoke,
+    /// A cross-lane message or settlement notice delivered between lanes in a subagent tree.
+    SubagentMessage,
 }
 
 impl Producer {
@@ -53,6 +57,8 @@ impl Producer {
             Self::DurableTaskContinuation => "durable_task_continuation",
             Self::DurableTaskReport => "durable_task_report",
             Self::SlackMention => "slack_mention",
+            Self::SubagentInvoke => "subagent_invoke",
+            Self::SubagentMessage => "subagent_message",
         }
     }
 

@@ -1,8 +1,58 @@
 //! Replica-local tranche state and SQL projection row types.
 
+use std::collections::HashMap;
+use std::sync::{Arc, Weak};
+
 use af_core::id::Uuid7;
 use af_observability::metrics::label::billing::TrancheTier;
 use jiff::Timestamp;
+use parking_lot::Mutex;
+use tokio::sync::Mutex as AsyncMutex;
+
+/// Per-tenant async lock map keyed by tenant ID.
+pub(super) type TenantLocks = Mutex<HashMap<Uuid7, Arc<AsyncMutex<()>>>>;
+
+/// Drops an idle per-tenant lock entry from the map when the last waiter leaves.
+pub(super) struct TenantLock {
+    tenant: Uuid7,
+    mutex: Arc<AsyncMutex<()>>,
+    locks: Weak<TenantLocks>,
+}
+
+impl TenantLock {
+    pub(super) fn acquire(locks: &Arc<TenantLocks>, tenant: &Uuid7) -> Self {
+        let mutex = {
+            let mut map = locks.lock();
+            Arc::clone(
+                map.entry(tenant.clone())
+                    .or_insert_with(|| Arc::new(AsyncMutex::new(()))),
+            )
+        };
+        Self {
+            tenant: tenant.clone(),
+            mutex,
+            locks: Arc::downgrade(locks),
+        }
+    }
+
+    pub(super) async fn lock(&self) -> tokio::sync::MutexGuard<'_, ()> {
+        self.mutex.lock().await
+    }
+}
+
+impl Drop for TenantLock {
+    fn drop(&mut self) {
+        if let Some(locks) = self.locks.upgrade() {
+            let mut map = locks.lock();
+            if map
+                .get(&self.tenant)
+                .is_some_and(|entry| Arc::strong_count(entry) == 2)
+            {
+                map.remove(&self.tenant);
+            }
+        }
+    }
+}
 
 /// One replica-local leased credit bucket.
 #[derive(Debug, Clone)]
@@ -31,6 +81,19 @@ pub(super) struct LeaseRow {
     pub(super) leased_nanos: i64,
     pub(super) expires_at: Option<jiff_sqlx::Timestamp>,
     pub(super) available_before: i64,
+}
+
+impl LeaseRow {
+    pub(super) const fn unleased(available_before: i64) -> Self {
+        Self {
+            wallet_found: true,
+            leased: false,
+            tier: None,
+            leased_nanos: 0,
+            expires_at: None,
+            available_before,
+        }
+    }
 }
 
 #[derive(sqlx::FromRow)]

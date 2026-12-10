@@ -7,6 +7,7 @@ mod store;
 
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use af_core::{clock, id::Uuid7};
@@ -16,7 +17,6 @@ use af_observability::producers::billing as metrics;
 use afd_db::Db;
 use jiff::Timestamp;
 use parking_lot::Mutex;
-use tokio::sync::Mutex as AsyncMutex;
 
 use crate::biller::{Account, Ask, Balance, Biller, Funds, ReserveAsk};
 use crate::error::{billing_wallet_missing, query};
@@ -29,7 +29,9 @@ pub use self::config::{
     DEFAULT_TRANCHE_TTL_SECONDS, TrancheConfig,
 };
 
-use self::store::{HoldRow, LeaseRow, LocalTranche, ReleaseRow, parse_tier};
+use self::store::{
+    HoldRow, LeaseRow, LocalTranche, ReleaseRow, TenantLock, TenantLocks, parse_tier,
+};
 
 const CONTEXT_TRANCHE: &str = "credit tranche operation";
 const CONTEXT_HOLD: &str = "credit hold operation";
@@ -47,7 +49,8 @@ pub struct TrancheBiller {
     config: TrancheConfig,
     entropy: Entropy,
     tranches: Arc<Mutex<HashMap<Uuid7, LocalTranche>>>,
-    locks: Arc<Mutex<HashMap<Uuid7, Arc<AsyncMutex<()>>>>>,
+    locks: Arc<TenantLocks>,
+    draining: Arc<AtomicBool>,
 }
 
 impl TrancheBiller {
@@ -61,6 +64,7 @@ impl TrancheBiller {
             entropy,
             tranches: Arc::new(Mutex::new(HashMap::new())),
             locks: Arc::new(Mutex::new(HashMap::new())),
+            draining: Arc::new(AtomicBool::new(false)),
         }
     }
 
@@ -82,13 +86,8 @@ impl TrancheBiller {
         self.tranches.lock().len()
     }
 
-    fn tenant_lock(&self, tenant: &Uuid7) -> Arc<AsyncMutex<()>> {
-        let mut locks = self.locks.lock();
-        Arc::clone(
-            locks
-                .entry(tenant.clone())
-                .or_insert_with(|| Arc::new(AsyncMutex::new(()))),
-        )
+    fn tenant_lock(&self, tenant: &Uuid7) -> TenantLock {
+        TenantLock::acquire(&self.locks, tenant)
     }
 
     fn try_consume_local(
@@ -121,11 +120,12 @@ impl TrancheBiller {
         let remaining = local.remaining();
         let mut conn = self.database.acquire().await?;
         if local.consumed_nanos > 0 {
-            sqlx::query(sql::MARK_TRANCHE_DEPLETED)
+            let marked: Option<Uuid7> = sqlx::query_scalar(sql::MARK_TRANCHE_DEPLETED)
                 .bind(&local.id)
-                .execute(&mut *conn)
+                .fetch_optional(&mut *conn)
                 .await
                 .map_err(query(CONTEXT_TRANCHE))?;
+            Ok(if marked.is_some() { remaining } else { 0 })
         } else {
             let released: ReleaseRow = sqlx::query_as(sql::RELEASE_TRANCHE)
                 .bind(&local.id)
@@ -138,13 +138,18 @@ impl TrancheBiller {
             {
                 metrics::tranche_replenishment(tier, TrancheOutcome::Released);
             }
+            // Unused tranche capacity was returned to the wallet; nothing was absorbed.
+            Ok(0)
         }
-        Ok(remaining)
     }
 
     async fn lease_tranche(&self, tenant: &Uuid7, now: Timestamp) -> Result<LeaseRow> {
-        let tranche_id = self.entropy.uuid7(now)?;
         let mut conn = self.database.acquire().await?;
+        if self.draining.load(Ordering::Acquire) {
+            let funds = crate::ledger::balance(&mut *conn, tenant).await?;
+            return Ok(LeaseRow::unleased(funds.balance.as_i64()));
+        }
+        let tranche_id = self.entropy.uuid7(now)?;
         let row: LeaseRow = sqlx::query_as(sql::LEASE_TRANCHE)
             .bind(tenant)
             .bind(&tranche_id)
@@ -318,6 +323,7 @@ impl Biller for TrancheBiller {
     }
 
     async fn release_all_tranches(&self) -> Result<u64> {
+        self.draining.store(true, Ordering::Release);
         let drained: Vec<LocalTranche> = self.tranches.lock().drain().map(|(_, t)| t).collect();
         let mut released_count = 0_u64;
         let mut conn = self.database.acquire().await?;

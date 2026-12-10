@@ -46,7 +46,7 @@ thiserror.workspace = true
 # expressions it accepts and the external scheduler will not honour as
 # written. The daemon's schedule routes call the same check, so this is the
 # one parser in the workspace.
-philiprehberger-cron-parser = "0.3.0"
+philiprehberger-cron-parser = { workspace = true }
 
 [dev-dependencies]
 serde_json.workspace = true

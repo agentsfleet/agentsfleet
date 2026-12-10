@@ -17,6 +17,12 @@ struct SweptTask {
     resource_version: i64,
 }
 
+#[derive(sqlx::FromRow)]
+struct KilledDescendantRun {
+    run_id: Option<Uuid7>,
+    runner_id: Option<Uuid7>,
+}
+
 impl DurableTasks {
     /// Transitions a bounded batch of overdue non-terminal durable tasks to `exhausted`,
     /// cancels their active runs and non-daemon timers, retires obsolete continuations,
@@ -45,6 +51,22 @@ impl DurableTasks {
                 .await
                 .map_err(query(CONTEXT))?;
             cancelled_runs.extend(runs);
+            let descendants: Vec<KilledDescendantRun> =
+                sqlx::query_as(crate::subagent::sql::KILL_ALL_DESCENDANTS)
+                    .bind(&task.id)
+                    .bind(&task.fleet_id)
+                    .bind(&task.workspace_id)
+                    .bind(af_core::lane::status::CANCELLED)
+                    .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+                    .bind(af_core::turn::status::CANCELLED)
+                    .fetch_all(&mut *tx)
+                    .await
+                    .map_err(query(CONTEXT))?;
+            for child in descendants {
+                if let Some(run_id) = child.run_id {
+                    cancelled_runs.push((run_id, child.runner_id));
+                }
+            }
         }
         tx.commit().await.map_err(query(CONTEXT))?;
         transaction::recycle(connection);

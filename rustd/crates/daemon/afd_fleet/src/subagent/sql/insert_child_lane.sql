@@ -14,8 +14,9 @@ WITH inserted_lane AS (
 ), inserted_inbox AS (
     INSERT INTO exec.inbox
         (id, lane_id, fleet_id, workspace_id, kind, actor, status,
-         request_json, created_at, updated_at)
+         producer, payload_digest, request_json, created_at, updated_at)
     SELECT $13::uuid, il.id, $3::uuid, $2::uuid, $14::text, $15::text, $16::text,
+           $18::text, encode(sha256(convert_to($17::jsonb::text, 'UTF8')), 'hex'),
            $17::jsonb, now(), now()
       FROM inserted_lane il
     RETURNING id

@@ -118,6 +118,7 @@ impl<'a> ReportStatement<'a> {
             )
             .bind(af_core::turn::status::CANCELLED)
             .bind(af_core::lane::status::IDLE)
+            .bind(af_core::lane::lane_type::CHAT)
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT))?;

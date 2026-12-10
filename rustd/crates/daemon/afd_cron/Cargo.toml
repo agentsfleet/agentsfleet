@@ -57,7 +57,7 @@ garde.workspace = true
 # Canonical cron grammar check shared across every schedule surface.
 af_fleet_runtime.workspace = true
 # Cron expression iteration (`next`) and human-readable wording (`run`).
-philiprehberger-cron-parser = "0.3.0"
+philiprehberger-cron-parser = { workspace = true }
 
 [dev-dependencies]
 afd_turns = { workspace = true, features = ["test-util"] }

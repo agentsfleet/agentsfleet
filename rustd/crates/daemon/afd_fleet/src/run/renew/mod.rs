@@ -183,15 +183,19 @@ impl RunService {
         }
         let posture = Pricing::posture_of(&run.posture)?;
         let (cached, pricing) = self.load_usage_pricing(&run, posture, attempt_id).await;
+        let subagent_lane_id =
+            (run.lane_type == af_core::lane::lane_type::SUBAGENT).then_some(&run.lane_id);
         let (recorded_through, task_allowed, spent_nanos) = self
             .runs
-            .record_usage_lines(runner_id, attempt_id, &pricing, lines, now)
+            .record_usage_lines(
+                runner_id,
+                attempt_id,
+                &pricing,
+                lines,
+                subagent_lane_id,
+                now,
+            )
             .await?;
-        if run.lane_type == af_core::lane::lane_type::SUBAGENT && spent_nanos.as_i64() > 0 {
-            self.runs
-                .rollup_subagent_midrun_usage(&run.lane_id, spent_nanos)
-                .await?;
-        }
         if !task_allowed {
             self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
             return Err(run_lost());

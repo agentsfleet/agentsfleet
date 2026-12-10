@@ -99,6 +99,7 @@ struct RecheckRow {
     target: Json<StoredTarget>,
     wait_expected_head: Option<String>,
     wait_cancelled_at: Option<jiff_sqlx::Timestamp>,
+    can_resume: bool,
 }
 
 /// Wakes every task waiting on `check`'s head that settles, answering how many woke.
@@ -188,6 +189,7 @@ pub(in crate::durable_task) async fn recheck_wait(
             }
         };
         let active = HEARING.contains(&row.status.as_str())
+            && row.can_resume
             && row.wait_cancelled_at.is_none()
             && row.wait_expected_head.as_deref() == Some(target.head.as_str());
         if !active {

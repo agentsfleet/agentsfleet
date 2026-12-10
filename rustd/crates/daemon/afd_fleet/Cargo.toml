@@ -175,7 +175,7 @@ afd_fleet_lifecycle.workspace = true
 # Scripted HTTP vendors observe the committed reservation before replying.
 axum = { workspace = true, features = ["json"] }
 # Parse SDK batch-delete XML.
-quick-xml = { version = "=0.41.0", features = ["serialize"] }
+quick-xml = { workspace = true }
 # The App's RSA key the GitHub authority suites sign with, and the object-store
 # fixture's TLS listener over `test_util::tls`.
 rcgen.workspace = true

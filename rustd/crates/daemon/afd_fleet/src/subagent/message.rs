@@ -130,6 +130,7 @@ impl Runs {
             .bind(af_core::timer::cancel_condition::SENDER)
             .bind(&standing.lane_id)
             .bind(af_core::lane::status::IDLE)
+            .bind(afd_turns::Producer::SubagentMessage.as_str())
             .fetch_one(&mut *tx)
             .await
             .map_err(query(CONTEXT_MESSAGE))?;

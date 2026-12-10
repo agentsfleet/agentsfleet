@@ -145,6 +145,7 @@ impl Runs {
             .bind(af_core::timer::cancel_condition::SENDER)
             .bind(&lineage.id)
             .bind(af_core::lane::status::IDLE)
+            .bind(afd_turns::Producer::SubagentMessage.as_str())
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_ROLLUP))?;
@@ -237,28 +238,28 @@ impl Runs {
         }
     }
 
-    /// Rolls mid-run subagent `model_nanos` into the owning durable task's usage (if any).
+    /// Rolls mid-run subagent `model_nanos` into the owning durable task's usage (if any)
+    /// inside the caller's open usage-recording transaction so usage lines and task rollup
+    /// commit atomically.
     ///
     /// # Errors
     /// Reports datastore failures.
-    pub(crate) async fn rollup_subagent_midrun_usage(
+    pub(crate) async fn rollup_subagent_midrun_usage_on(
         &self,
+        connection: &mut PgConnection,
         child_lane_id: &Uuid7,
         model_nanos: Nanos,
     ) -> Result<()> {
-        let mut connection = self.pool().acquire().await?;
-        let mut tx = connection.begin().await.map_err(query(CONTEXT_ROLLUP))?;
         let task_id = sqlx::query_as::<_, LaneLineage>(sql::LOAD_LANE_LINEAGE)
             .bind(child_lane_id)
-            .fetch_optional(&mut *tx)
+            .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_ROLLUP))?
             .and_then(|lineage| lineage.root_durable_task_id());
         if let Some(task_id) = task_id {
-            self.rollup_durable_task_nanos(&mut tx, &task_id, model_nanos)
+            self.rollup_durable_task_nanos(connection, &task_id, model_nanos)
                 .await?;
         }
-        tx.commit().await.map_err(query(CONTEXT_ROLLUP))?;
         Ok(())
     }
 }

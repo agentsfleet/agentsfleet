@@ -7,7 +7,7 @@
 -- $5 kind ('subagent_msg') · $6 actor · $7 turn_status ('received') ·
 -- $8 request_json · $9 cancelled_lane_status ('cancelled') ·
 -- $10 cancel_cond_any ('any') · $11 cancel_cond_sender ('sender') ·
--- $12 sender_lane_id · $13 idle_lane_status ('idle')
+-- $12 sender_lane_id · $13 idle_lane_status ('idle') · $14 producer ('subagent_message')
 WITH locked_target AS (
     SELECT l.id, l.fleet_id, l.workspace_id, l.status, l.active_attempt_id
       FROM exec.lanes l
@@ -20,9 +20,10 @@ WITH locked_target AS (
 ), inserted_msg AS (
     INSERT INTO exec.inbox
         (id, lane_id, fleet_id, workspace_id, kind, actor, status,
-         request_json, created_at, updated_at)
+         producer, payload_digest, request_json, created_at, updated_at)
     SELECT $4::uuid, lt.id, lt.fleet_id, lt.workspace_id, $5::text, $6::text,
-           $7::text, $8::jsonb, now(), now()
+           $7::text, $14::text, encode(sha256(convert_to($8::jsonb::text, 'UTF8')), 'hex'),
+           $8::jsonb, now(), now()
       FROM live_target lt
     RETURNING id
 ), cancelled_timers AS (

@@ -77,13 +77,16 @@ impl crate::run::Runs {
 
     /// Records mid-run model request lines idempotently and answers the highest
     /// recorded model sequence together with whether any durable task allowance
-    /// still permits execution.
+    /// still permits execution. When `subagent_lane_id` is present, rolls newly
+    /// spent `model_nanos` into any owning root durable task inside the same
+    /// transaction.
     pub(crate) async fn record_usage_lines(
         &self,
         runner: &Uuid7,
         run: &Uuid7,
         pricing: &Pricing,
         requests: &[RequestUsage],
+        subagent_lane_id: Option<&Uuid7>,
         now: jiff::Timestamp,
     ) -> Result<(Option<u32>, bool, afd_billing::Nanos)> {
         use sqlx::Connection as _;
@@ -97,6 +100,12 @@ impl crate::run::Runs {
             .await?;
         let (outcome, spent) =
             super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref(), true).await?;
+        if let Some(lane_id) = subagent_lane_id
+            && spent.as_i64() > 0
+        {
+            self.rollup_subagent_midrun_usage_on(&mut tx, lane_id, spent)
+                .await?;
+        }
         let max_seq: Option<i64> = sqlx::query_scalar(sql::renew::SELECT_RECORDED_THROUGH)
             .bind(run)
             .bind(LineKind::Model.as_str())

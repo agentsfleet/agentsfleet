@@ -29,6 +29,7 @@ pub use self::caps::ScheduleCaps;
 pub use self::edit::EditRequest;
 pub use self::input::{Change, FireTarget, NewSchedule};
 pub use self::refused::Refused;
+pub(crate) use self::target::load_fire_target;
 
 const CONTEXT_READ: &str = "read a schedule";
 const CONTEXT_WRITE: &str = "write a schedule";

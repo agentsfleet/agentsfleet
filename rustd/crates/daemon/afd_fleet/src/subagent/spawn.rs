@@ -311,6 +311,7 @@ async fn insert_child_row(
         .bind(&actor)
         .bind(af_core::turn::status::RECEIVED)
         .bind(sqlx::types::Json(&initial_body))
+        .bind(afd_turns::Producer::SubagentInvoke.as_str())
         .fetch_one(&mut **tx)
         .await
         .map_err(query(CONTEXT_SPAWN))

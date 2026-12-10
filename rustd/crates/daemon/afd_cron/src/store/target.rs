@@ -4,6 +4,7 @@ use super::{CONTEXT_READ, FireTarget, Schedules};
 use crate::error::{self, COLUMN_DESIRED_STATUS};
 use crate::{DesiredStatus, Result, sql};
 use af_core::id::Uuid7;
+use afd_db::Db;
 
 /// What [`sql::FIRE_TARGET`] answers, by column name, before its words are
 /// read.
@@ -43,6 +44,22 @@ impl FireRow {
     }
 }
 
+/// Resolves a schedule's fire metadata on `database`, returning `Ok(None)` when
+/// the schedule was deleted before the timer fired.
+pub(crate) async fn load_fire_target(
+    database: &Db,
+    schedule: &Uuid7,
+) -> Result<Option<FireTarget>> {
+    let mut connection = database.acquire().await?;
+    sqlx::query_as::<_, FireRow>(sql::FIRE_TARGET)
+        .bind(schedule)
+        .fetch_optional(connection.as_mut())
+        .await
+        .map_err(error::query(CONTEXT_READ))?
+        .map(FireRow::parse)
+        .transpose()
+}
+
 impl Schedules {
     /// What a signed fire resolves to.
     ///
@@ -54,13 +71,6 @@ impl Schedules {
     /// # Errors
     /// As [`Self::list`].
     pub async fn fire_target(&self, schedule: &Uuid7) -> Result<Option<FireTarget>> {
-        let mut connection = self.database.acquire().await?;
-        sqlx::query_as::<_, FireRow>(sql::FIRE_TARGET)
-            .bind(schedule)
-            .fetch_optional(connection.as_mut())
-            .await
-            .map_err(error::query(CONTEXT_READ))?
-            .map(FireRow::parse)
-            .transpose()
+        load_fire_target(&self.database, schedule).await
     }
 }

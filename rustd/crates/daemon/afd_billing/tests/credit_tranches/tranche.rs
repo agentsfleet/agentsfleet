@@ -50,6 +50,21 @@ async fn integration_credit_tranche_bounds_overdraft_and_reclaims_crashed_replic
             .expect("graceful drain of replica 1"),
         1
     );
+    // Once draining, a subsequent deduct must not lease a fresh orphaned tranche.
+    let during_drain = replica_one
+        .deduct(
+            &scene.payer(),
+            Nanos::from_i64(PER_REPORT_SPEND_NANOS),
+            Nanos::from_i64(HEADROOM_NANOS),
+        )
+        .await
+        .expect("deduct during drain answers");
+    assert_eq!(during_drain, Funds::Covered);
+    assert_eq!(
+        replica_one.active_tranche_count(),
+        0,
+        "draining replica must never cache a fresh tranche"
+    );
     reclaim_crashed_replica_tranche(&scene, replica_two).await;
     verify_mid_run_exhaustion().await;
     scene.close().await;

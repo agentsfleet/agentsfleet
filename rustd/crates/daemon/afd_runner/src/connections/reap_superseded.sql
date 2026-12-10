@@ -9,12 +9,25 @@ WITH instant AS MATERIALIZED (
         updated_at = (SELECT checked_at FROM instant)
     WHERE c.id = ANY($7::uuid[])
     RETURNING c.id, c.runner_id, LEAST(c.lease_expires_at, (SELECT checked_at FROM instant)) AS bound_at
+), locked_lanes AS MATERIALIZED (
+    SELECT s.id
+    FROM exec.lanes s
+    WHERE s.active_conn_id IN (SELECT id FROM closed_conns)
+       OR EXISTS (
+           SELECT 1
+           FROM exec.attempts l
+           JOIN closed_conns c ON c.id = l.active_conn_id
+           WHERE l.lane_id = s.id AND l.status = $1
+       )
+    ORDER BY s.id ASC
+    FOR NO KEY UPDATE OF s SKIP LOCKED
 ), due_runs AS MATERIALIZED (
-    SELECT l.id, l.runner_id, l.active_conn_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
+    SELECT l.id, l.lane_id, l.runner_id, l.active_conn_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
            l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
            GREATEST(l.last_metered_at, c.bound_at) AS metered_until
     FROM exec.attempts l
     JOIN closed_conns c ON c.id = l.active_conn_id
+    JOIN locked_lanes ll ON ll.id = l.lane_id
     WHERE l.status = $1
     FOR NO KEY UPDATE OF l SKIP LOCKED
 ), reaped_runs AS (
@@ -69,7 +82,17 @@ WITH instant AS MATERIALIZED (
         ready_at = (SELECT MIN(i.created_at) FROM exec.inbox i WHERE i.lane_id = s.id),
         updated_at = (SELECT checked_at FROM instant)
     FROM closed_conns c
-    WHERE s.active_conn_id = c.id
+    JOIN locked_lanes ll ON true
+    WHERE s.id = ll.id
+      AND s.active_conn_id = c.id
+      AND (
+          s.active_attempt_id IS NULL
+          OR EXISTS (SELECT 1 FROM reaped_runs r WHERE r.id = s.active_attempt_id)
+          OR NOT EXISTS (
+              SELECT 1 FROM exec.attempts a
+              WHERE a.id = s.active_attempt_id AND a.status = $1
+          )
+      )
     RETURNING s.fleet_id
 )
 SELECT c.id AS conn_id,

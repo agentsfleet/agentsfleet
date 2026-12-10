@@ -107,7 +107,7 @@ serde_json.workspace = true
 zeroize.workspace = true
 base64.workspace = true
 hex.workspace = true
-quick-xml = { version = "=0.41.0", features = ["serialize"] }
+quick-xml = { workspace = true }
 sqlx.workspace = true
 # The pause bench opens its workspace as the guest agent does, through a
 # directory handle.

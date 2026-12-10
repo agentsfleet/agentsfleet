@@ -1075,6 +1075,10 @@ tar = { version = "0.4.46", default-features = false }
 # through the monitor's Unix socket; the async listener over the kernel's
 # `AF_VSOCK`, rather than hand-written socket calls.
 tokio-vsock = { version = "0.7.3", default-features = false }
+# Standard 5-field cron parsing shared between `af_fleet_runtime` validation and `afd_cron` dispatch.
+philiprehberger-cron-parser = "0.3.0"
+# XML serialization/deserialization for object-store batch delete and S3 responses.
+quick-xml = { version = "=0.41.0", features = ["serialize"] }
 
 # The provider side of the agent harness: the types one model call reads and
 # writes, and the `Model` trait a provider implements. Its default build is

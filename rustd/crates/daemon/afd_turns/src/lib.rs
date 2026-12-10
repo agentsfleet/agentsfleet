@@ -143,6 +143,12 @@ impl Turns {
         Self::new(database, bus, Entropy::new())
     }
 
+    /// The database pool backing this turn ledger.
+    #[must_use]
+    pub const fn database(&self) -> &Db {
+        &self.database
+    }
+
     /// The live tails over this ledger's queue, for a producer announcing
     /// what it admitted — the handle the run plane's `streams()` is too.
     #[must_use]

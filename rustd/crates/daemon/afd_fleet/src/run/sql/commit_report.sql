@@ -5,7 +5,7 @@
 -- the report's explicit transaction until `apply_report_notice.sql` archives them with the
 -- final task notice/answer right before commit.
 --
--- $1..$49 as documented in `report_statement.rs`, plus `$50` lane status `'idle'`.
+-- $1..$49 as documented in `report_statement.rs`, `$50` lane status `'idle'`, `$51` lane type `'chat'`.
 WITH scope AS MATERIALIZED (
   SELECT f.id
   FROM fleet.fleets f
@@ -21,7 +21,7 @@ WITH scope AS MATERIALIZED (
     AND ($46::text IS NULL OR (r.token_hash = $46 AND r.connection_id IS NOT DISTINCT FROM $47::uuid))
   FOR SHARE OF r
 ), locked_lane AS MATERIALIZED (
-  SELECT s.id, s.fleet_id, s.fencing_token, s.active_attempt_id,
+  SELECT s.id, s.fleet_id, s.lane_type, s.fencing_token, s.active_attempt_id,
          CASE
            WHEN s.active_conn_id IS NULL THEN s.run_expires_at
            WHEN c.closed_at IS NULL THEN c.lease_expires_at
@@ -51,7 +51,7 @@ WITH scope AS MATERIALIZED (
            )
          END AS run_expires_at,
          l.last_metered_at,
-         l.posture, l.provider, l.model, l.durable_task_id, a.fencing_token AS live_fence,
+         l.posture, l.provider, l.model, l.durable_task_id, a.lane_type, a.fencing_token AS live_fence,
          a.active_attempt_id AS live_attempt_id,
          a.thread_expires_at, a.park_authorized
   FROM exec.attempts l
@@ -147,7 +147,7 @@ WITH scope AS MATERIALIZED (
   FROM measured m
   WHERE l.id = m.id
   RETURNING l.id, l.lane_id, l.fleet_id, l.durable_task_id, l.turn_id, l.fencing_token, l.workspace_id,
-            m.run_expires_at, m.thread_expires_at, m.park_authorized,
+            m.lane_type, m.run_expires_at, m.thread_expires_at, m.park_authorized,
             (SELECT checked_at FROM instant) AS checked_at
 ), saved_trace AS MATERIALIZED (
   SELECT CASE WHEN ($32::jsonb -> 'sources_in_items') = 'true'::jsonb THEN
@@ -230,8 +230,8 @@ WITH scope AS MATERIALIZED (
   FROM moved m
   WHERE s.id = m.lane_id AND s.fencing_token = m.fencing_token
   RETURNING s.id,
-            m.durable_task_id IS NULL AS is_chat,
-            CASE WHEN m.durable_task_id IS NULL
+            m.lane_type = $51 AS is_chat,
+            CASE WHEN m.lane_type = $51
                  AND m.run_expires_at > m.checked_at AND m.thread_expires_at > m.checked_at
                  AND m.park_authorized
                  AND $35::timestamptz > clock_timestamp()

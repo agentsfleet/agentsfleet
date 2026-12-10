@@ -46,13 +46,15 @@ WITH instant AS MATERIALIZED (
            WHERE r.id = pk.runner_id
              AND r.last_seen_at > instant.read_at - $4::interval
              AND r.status = $5 AND r.degraded_reason IS NULL))
-    AND (l.id = l.fleet_id OR (
-         host.durable_task_capable
-         AND t.id IS NOT NULL
-         AND t.status IN ($9, $10) AND t.terminal_at IS NULL
-         AND t.expires_at > instant.read_at
-         AND t.used_runs < t.max_runs
-         AND t.used_running_nanos < t.max_running_nanos))
+    AND (l.id = l.fleet_id
+         OR (l.lane_type = 'subagent' AND l.status <> 'cancelled')
+         OR (
+           host.durable_task_capable
+           AND t.id IS NOT NULL
+           AND t.status IN ($9, $10) AND t.terminal_at IS NULL
+           AND t.expires_at > instant.read_at
+           AND t.used_runs < t.max_runs
+           AND t.used_running_nanos < t.max_running_nanos))
 )
 SELECT z.fleet_id, z.durable_task_id, head.id AS turn_id, head.created_at AS turn_created_at
 FROM eligible z
@@ -66,8 +68,8 @@ JOIN LATERAL (
     ORDER BY a.sequence
     LIMIT 1
   ) a
-  WHERE ((z.durable_task_id IS NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
-      OR (z.durable_task_id IS NOT NULL AND a.durable_task_id = z.durable_task_id
+  WHERE ((z.lane_type <> 'task' AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
+      OR (z.lane_type = 'task' AND a.durable_task_id = z.durable_task_id
           AND a.durable_task_generation = z.task_generation))
 ) head ON true
 WHERE ($12::timestamptz IS NULL OR (head.created_at, head.id) > ($12, $13::uuid))

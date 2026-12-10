@@ -89,6 +89,16 @@ async fn verify_hold_settlement_and_postures(
         vec![rated_line(LineKind::Runtime, 0, spent, clock::now())],
     )
     .await;
+    // A `$0` final report (`has_usage = false`) must NOT release the hold while
+    // earlier mid-run usage for the same attempt is still queued for settlement.
+    biller
+        .mark_attempt_settled(winner, false)
+        .await
+        .expect("immediate release respects pending queued usage");
+    assert!(
+        scene.wallet_state().await.1 > 0,
+        "hold stays reserved while usage events are queued in usage_settlement_queue"
+    );
     biller
         .mark_attempt_settled(winner, true)
         .await

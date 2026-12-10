@@ -8,7 +8,7 @@ WITH fleet AS MATERIALIZED (
   WHERE f.id = $1 AND f.status = $11
     AND (placed.platform_owned OR placed.tenant_id = f.tenant_id)
 ), locked_lane AS MATERIALIZED (
-  SELECT s.id FROM exec.lanes s
+  SELECT s.id, s.lane_type, s.status FROM exec.lanes s
   WHERE s.id = COALESCE($15::uuid, $1)
   FOR NO KEY UPDATE OF s SKIP LOCKED
 ), instant AS MATERIALIZED (
@@ -38,10 +38,15 @@ WITH fleet AS MATERIALIZED (
           SELECT 1 FROM runner.connections c
           WHERE c.id = $21::uuid AND c.closed_at IS NULL AND c.lease_expires_at > instant.checked_at
         ))
-    AND ($15::uuid IS NULL OR EXISTS (
-          SELECT 1 FROM exec.inbox a
-          WHERE a.fleet_id = $1 AND a.durable_task_id = $15::uuid
-        ))
+    AND ($15::uuid IS NULL
+         OR EXISTS (
+           SELECT 1 FROM exec.inbox a
+           WHERE a.fleet_id = $1 AND a.durable_task_id = $15::uuid
+         )
+         OR EXISTS (
+           SELECT 1 FROM locked_lane ll
+           WHERE ll.lane_type <> $22 AND ll.lane_type <> $23 AND ll.status <> 'cancelled'
+         ))
     AND (EXISTS (SELECT 1 FROM locked_lane)
          OR NOT EXISTS (SELECT 1 FROM exec.lanes WHERE id = COALESCE($15::uuid, $1)))
   ON CONFLICT (id) DO UPDATE
@@ -62,6 +67,7 @@ WITH fleet AS MATERIALIZED (
                s.run_expires_at
              )
            END) < (SELECT checked_at FROM instant)
+      AND (s.lane_type IN ($22, $23) OR s.status <> 'cancelled')
       AND ($15::uuid IS NOT NULL
            OR NOT COALESCE((SELECT parked FROM prior_park), false)
            OR (SELECT keeper FROM prior_park) = $2
@@ -84,6 +90,11 @@ WITH fleet AS MATERIALIZED (
   JOIN runner.runners host ON host.id = $2
   WHERE a.lane_id = COALESCE($15::uuid, $1) AND host.cordon_reason IS NULL
     AND (($15::uuid IS NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
+         OR ($15::uuid IS NOT NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
+             AND EXISTS (
+               SELECT 1 FROM locked_lane ll
+               WHERE ll.lane_type <> $22 AND ll.lane_type <> $23 AND ll.status <> 'cancelled'
+             ))
          OR ($15::uuid IS NOT NULL AND a.durable_task_id = $15::uuid AND EXISTS (
            SELECT 1 FROM fleet.durable_tasks t JOIN runner.runners r ON r.id = $2
            WHERE t.id = a.durable_task_id AND t.generation = a.durable_task_generation
@@ -160,6 +171,12 @@ WITH fleet AS MATERIALIZED (
   WHERE l.id = p.id AND l.status = $6
   RETURNING l.id, l.runner_id, p.tenant_id, p.workspace_id, p.fleet_id, p.turn_id,
             p.posture, p.provider, p.model, p.created_at, p.last_metered_at, p.metered_until
+), bumped_holds AS (
+  UPDATE billing.credit_holds h
+  SET settle_ready = TRUE,
+      updated_at = now()
+  FROM bumped b
+  WHERE h.attempt_id = b.id AND h.released_at IS NULL
 ), bumped_measured AS MATERIALIZED (
   SELECT b.*,
          LEAST((EXTRACT(EPOCH FROM b.metered_until - b.last_metered_at) * $16::bigint)::bigint,

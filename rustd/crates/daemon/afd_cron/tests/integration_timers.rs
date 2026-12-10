@@ -12,7 +12,8 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_observability::test_util::Capture as MetricsCapture;
 use afd_cron::{
-    CancelCondition, NewTimer, TimerDispatcher, TimerStore, TimerType, TurnTimerHandler,
+    CancelCondition, NewSchedule, NewTimer, Schedules, Source, TimerDispatcher, TimerStore,
+    TimerType, TurnTimerHandler,
 };
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
 use afd_db::{Db, DbRole};
@@ -529,4 +530,97 @@ async fn verify_task_scoped_cron_cancellation(fixture: &TimerFixture, store: &Ti
             .expect("read daemon timer");
     assert!(scoped_cancelled.is_some(), "task-scoped cron cancelled");
     assert!(daemon_cancelled.is_none(), "daemon cron stays live");
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_once_schedule_timer_emits_schedule_fire_and_retires_row() {
+    let _serial = DISPATCHER_SERIAL.lock().await;
+    let fixture = TimerFixture::seed().await;
+    let (bus, _server) = afd_bus::test_util::detached().expect("in-process bus");
+    let schedules = Schedules::new(fixture.database.clone(), Entropy::new()).with_bus(bus.clone());
+    let created = schedules
+        .create(
+            &fixture.workspace,
+            NewSchedule {
+                fleet: &fixture.fleet,
+                source: Source::Api,
+                cron: "0 9 * * *",
+                timezone: "UTC",
+                message: "one-off morning digest",
+                once: true,
+                exact_timing: true,
+                max_iterations: None,
+                daemon: true,
+            },
+            af_core::clock::now(),
+        )
+        .await
+        .expect("create once schedule query")
+        .expect("create once schedule accepted");
+
+    // Backdate the armed timer so the dispatcher claims it immediately.
+    sqlx::query(
+        "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' \
+         WHERE schedule_id = $1",
+    )
+    .bind(&created.schedule_id)
+    .execute(&mut *fixture.database.acquire().await.expect("db conn"))
+    .await
+    .expect("backdate once schedule timer");
+
+    let turns = Turns::for_tests(fixture.database.clone(), bus);
+    let handler = Arc::new(TurnTimerHandler::new(turns));
+    let dispatcher = TimerDispatcher::new(fixture.database.clone(), handler);
+    assert_eq!(
+        dispatcher
+            .claim_and_dispatch_once()
+            .await
+            .expect("fire once schedule"),
+        1
+    );
+
+    let (producer, producer_key, body): (String, String, serde_json::Value) = sqlx::query_as(
+        "SELECT producer, producer_key, request_json FROM exec.inbox WHERE fleet_id = $1",
+    )
+    .bind(&fixture.fleet)
+    .fetch_one(&mut *fixture.database.acquire().await.expect("db conn"))
+    .await
+    .expect("read admitted schedule turn");
+    assert_eq!(producer, afd_turns::Producer::ScheduleFire.as_str());
+    assert_eq!(
+        producer_key,
+        format!(
+            "{}:{}:once",
+            fixture.fleet.as_str(),
+            created.schedule_id.as_str()
+        )
+    );
+    assert_eq!(
+        body.get("message").and_then(serde_json::Value::as_str),
+        Some("one-off morning digest")
+    );
+    let schedule_obj = body.get("schedule").expect("schedule object present");
+    assert_eq!(
+        schedule_obj
+            .get("schedule_id")
+            .and_then(serde_json::Value::as_str),
+        Some(created.schedule_id.as_str())
+    );
+    assert!(
+        schedule_obj
+            .get("description")
+            .and_then(serde_json::Value::as_str)
+            .is_some_and(|desc| !desc.is_empty()),
+        "schedule description populated: {body}"
+    );
+
+    let remaining_schedules: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM fleet.schedules WHERE id = $1")
+            .bind(&created.schedule_id)
+            .fetch_one(&mut *fixture.database.acquire().await.expect("db conn"))
+            .await
+            .expect("count remaining schedules");
+    assert_eq!(remaining_schedules, 0, "once schedule retired after firing");
+
+    fixture.cleanup().await;
 }

@@ -18,7 +18,7 @@ use super::{Budgets, IncomingTurn, Key, Producer, Reply};
 /// Written out rather than derived: a variant added without a spelling here
 /// fails to compile at the `match` in [`Producer::as_str`] and fails the
 /// count below, which is two failures naming the same omission.
-const EVERY_PRODUCER: [Producer; 9] = [
+const EVERY_PRODUCER: [Producer; 11] = [
     Producer::Steer,
     Producer::Webhook,
     Producer::WebhookApp,
@@ -28,6 +28,8 @@ const EVERY_PRODUCER: [Producer; 9] = [
     Producer::DurableTaskContinuation,
     Producer::DurableTaskReport,
     Producer::SlackMention,
+    Producer::SubagentInvoke,
+    Producer::SubagentMessage,
 ];
 
 /// Fixed, because [`reply`]'s digest test pins a digest over these.
