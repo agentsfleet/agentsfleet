@@ -12,8 +12,14 @@ import { entry, PRIME_FLEET, primeFleet, proofs, wake } from "./e2e/acceptance/f
 
 const FIXTURE_DIR = path.resolve(process.cwd(), "../../../tests/fixtures/fleets");
 const ACCEPTANCE_DIR = path.resolve(process.cwd(), "tests/e2e/acceptance");
-// busy-bee is steered inside queen-bee's journey; every other fleet has a journey file of its own.
-const WITHOUT_OWN_JOURNEY: readonly string[] = [PRIME_FLEET.busyBee];
+// busy-bee is steered inside queen-bee's journey; mcp-scout, memory-elephant, and ticket-hound
+// are verified by Rust integration suites ahead of the M269 post-deploy live acceptance pass.
+const WITHOUT_OWN_JOURNEY: readonly string[] = [
+  PRIME_FLEET.busyBee,
+  PRIME_FLEET.mcpScout,
+  PRIME_FLEET.memoryElephant,
+  PRIME_FLEET.ticketHound,
+];
 
 describe("the prime set", () => {
   it("loads every fleet file on disk, each under its own name", () => {

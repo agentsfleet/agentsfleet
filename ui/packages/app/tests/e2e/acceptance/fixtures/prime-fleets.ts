@@ -28,6 +28,9 @@ export const PRIME_FLEET = {
   stubbornMule: "stubborn-mule",
   watchDog: "watch-dog",
   chattyParrot: "chatty-parrot",
+  mcpScout: "mcp-scout",
+  memoryElephant: "memory-elephant",
+  ticketHound: "ticket-hound",
 } as const;
 export type PrimeFleetName = (typeof PRIME_FLEET)[keyof typeof PRIME_FLEET];
 
@@ -42,6 +45,10 @@ const Wake = z.discriminatedUnion("kind", [
   z.strictObject({kind: z.literal("app_event"), source: Text, events: z.array(Text).min(1)}),
   z.strictObject({kind: z.literal("mention"), source: Text}),
 ]);
+const ReportsTo = z.strictObject({
+  provider: z.enum(["slack", "github", "linear", "jira", "zoho"]),
+  mode: z.enum(["always", "quiet_ok"]),
+});
 const PrimeFleetSchema = z.strictObject({
   name: Text, journey: Text, about: Text, first_message: Text,
   follow_ups: z.array(Text), remembers: z.array(Text), asks_for: z.array(Access),
@@ -49,6 +56,7 @@ const PrimeFleetSchema = z.strictObject({
   // The one repository a fleet that works on GitHub is given, as `owner/name`.
   repository: Text.optional(),
   image_png: Text.optional(),
+  reports_to: ReportsTo.optional(),
 });
 export type PrimeFleet = z.infer<typeof PrimeFleetSchema>;
 type Wake = z.infer<typeof Wake>;

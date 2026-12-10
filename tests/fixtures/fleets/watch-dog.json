@@ -7,7 +7,15 @@
   "remembers": [
     "Say the pull request's number when one wakes you."
   ],
-  "asks_for": [],
+  "asks_for": [
+    {
+      "kind": "integration",
+      "name": "github",
+      "scope": {
+        "access": "read"
+      }
+    }
+  ],
   "wakes_on": [
     {
       "kind": "app_event",
@@ -24,7 +32,8 @@
   },
   "steers": [],
   "proves": [
-    "Connected workspace GitHub access is granted automatically on Turn 1 without calling request_access or pausing on an approval card.",
+    "Connected workspace GitHub access is granted automatically on Turn 1 without pausing on a human approval card.",
+    "The fleet adds a GitHub pull_request and issue_comment trigger on the named repository.",
     "A pull request a person opens on that repository wakes the fleet once, from GitHub's real event, with reply_provider=github stamped on the turn.",
     "The fleet's reply posts back on the pull request via GitHubPoster with a turn marker, and GitHub echoing that comment back is dropped without looping."
   ],
