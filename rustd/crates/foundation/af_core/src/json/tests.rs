@@ -82,6 +82,18 @@ fn the_empty_field_name_is_refused_rather_than_logged() {
     assert_eq!(super::unknown_field_of(&error), None);
 }
 
+#[test]
+fn a_key_containing_a_backtick_or_control_character_is_refused() {
+    let sneaky = format!("a`{}", "x".repeat(80));
+    let body = format!(r#"{{"provider":"a","{sneaky}":1}}"#);
+    let error = object_from_slice::<Closed>(body.as_bytes()).expect_err("refused unknown field");
+    assert_eq!(super::unknown_field_of(&error), None);
+
+    let ctrl = object_from_slice::<Closed>(br#"{"provider":"a","bad\nkey":1}"#)
+        .expect_err("refused unknown field");
+    assert_eq!(super::unknown_field_of(&ctrl), None);
+}
+
 /// A borrowing shape, so the lifetime the request handlers need is proven
 /// rather than assumed.
 #[derive(Debug, Deserialize, PartialEq, Eq)]

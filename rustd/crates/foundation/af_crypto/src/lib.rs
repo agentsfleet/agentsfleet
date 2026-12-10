@@ -37,6 +37,7 @@
 // no offsetting benefit. Crate attribute rather than a workspace lint for the
 // reason the workspace manifest gives: cargo lints apply to every target, and a
 // dev-dependency legitimately goes unused by the library's own code.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 

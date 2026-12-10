@@ -70,6 +70,11 @@ const V6_NAT64_LOCAL_USE: u16 = 0x0001;
 const V6_6TO4: u16 = 0x2002;
 /// The sixth segment of an IPv4-mapped address, `::ffff:0:0/96`.
 const V6_MAPPED: u16 = 0xffff;
+/// The first two segments of Teredo, `2001::/32`.
+const V6_TEREDO: [u16; 2] = [0x2001, 0x0000];
+/// The first six segments of SIIT's IPv4-translated addresses,
+/// `::ffff:0:0:0/96`.
+const V6_TRANSLATED: [u16; 6] = [0, 0, 0, 0, V6_MAPPED, 0];
 
 /// Whether a request on a tenant's behalf may not reach `address`.
 #[must_use]
@@ -102,17 +107,19 @@ fn is_blocked_v4(address: Ipv4Addr) -> bool {
 /// carries its IPv4 address in a layout its operator chooses, so the whole
 /// prefix is refused.
 fn is_blocked_v6(address: Ipv6Addr) -> bool {
+    if address.is_loopback() || address.is_unspecified() || address.is_multicast() {
+        return true;
+    }
     if let Some(embedded) = embedded_v4(address) {
         return is_blocked_v4(embedded);
     }
     let segments = address.segments();
-    let first = segments[0];
-    address.is_loopback()
-        || address.is_unspecified()
-        || address.is_multicast()
-        || first & V6_UNIQUE_LOCAL_MASK == V6_UNIQUE_LOCAL
+    let [first, second, third, ..] = segments;
+    first & V6_UNIQUE_LOCAL_MASK == V6_UNIQUE_LOCAL
         || first & V6_LINK_LOCAL_MASK == V6_LINK_LOCAL
-        || (segments[..2] == V6_NAT64 && segments[2] == V6_NAT64_LOCAL_USE)
+        || ([first, second] == V6_NAT64 && third == V6_NAT64_LOCAL_USE)
+        || [first, second] == V6_TEREDO
+        || segments.starts_with(&V6_TRANSLATED)
 }
 
 /// The IPv4 address an IPv6 spelling routes to: IPv4-mapped, IPv4-compatible,

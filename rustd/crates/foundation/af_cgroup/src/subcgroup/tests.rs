@@ -62,3 +62,14 @@ fn is_populated_distinguishes_populated_empty_and_missing_key() {
     fs::write(&path, "frozen 0\n").unwrap();
     assert_eq!(is_populated(&file).unwrap(), None);
 }
+
+#[test]
+fn subcgroup_create_refuses_non_component_names() {
+    let parent = tempfile::tempdir().unwrap();
+    for bad in ["", ".", "..", "../escape", "a/b", "/abs", "a\0b"] {
+        assert!(
+            SubCgroup::create(parent.path(), bad).is_err(),
+            "accepted invalid name {bad:?}"
+        );
+    }
+}

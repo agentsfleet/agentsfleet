@@ -154,6 +154,14 @@ fn https_origin_admits_a_named_https_host_and_nothing_more() {
         "https://t3.storage.dev/?x=1",
         "https://t3.storage.dev/#f",
         "t3.storage.dev",
+        " https://t3.storage.dev",
+        "https://t3.storage.dev\n",
+        "https://t3.\tstorage.dev",
+        "https://@t3.storage.dev",
+        "https://t3.storage.dev:0",
+        "https://t3.storage.dev/a/..",
+        "https://t3.storage.dev//",
+        "https://t3.storage.dev\\foo",
         "",
     ] {
         assert_eq!(

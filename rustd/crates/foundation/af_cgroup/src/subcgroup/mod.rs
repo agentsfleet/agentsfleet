@@ -10,7 +10,7 @@
 use std::fs::{self, File, OpenOptions};
 use std::io;
 use std::os::unix::fs::FileExt as _;
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 use std::time::Duration;
 
 use backon::{BlockingRetryable as _, ConstantBuilder};
@@ -59,9 +59,16 @@ impl SubCgroup {
     /// `cgroup.kill` under the caller's current credentials.
     ///
     /// # Errors
-    /// Directory creation failed or any required control file could not be opened.
+    /// `name` is not a single normal path component, directory creation failed,
+    /// or any required control file could not be opened.
     pub fn create(parent: &Path, name: impl Into<String>) -> Result<Self> {
         let name = name.into();
+        if !is_single_component(&name) {
+            return Err(cgroup("subcgroup")(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "sub-cgroup name must be a single path component",
+            )));
+        }
         let dir = parent.join(&name);
         fs::create_dir(&dir).map_err(cgroup("subcgroup"))?;
         match Self::opened(dir.clone(), name) {
@@ -102,12 +109,6 @@ impl SubCgroup {
     #[must_use]
     pub fn name(&self) -> &str {
         &self.name
-    }
-
-    /// Full filesystem path to this sub-cgroup directory.
-    #[must_use]
-    pub fn dir(&self) -> &Path {
-        &self.dir
     }
 
     /// Held `cgroup.procs` handle for async-signal-safe `write(0)` in `pre_exec`.
@@ -175,6 +176,15 @@ impl SubCgroup {
         drop(self.kill);
         remove_dir_retry(&dir)
     }
+}
+
+/// Whether `name` is a single normal path component without separators or NUL.
+fn is_single_component(name: &str) -> bool {
+    if name.is_empty() || name.contains('\0') {
+        return false;
+    }
+    let mut parts = Path::new(name).components();
+    matches!(parts.next(), Some(Component::Normal(_))) && parts.next().is_none()
 }
 
 /// Removes an empty cgroup directory, retrying briefly on `EBUSY` while kernel

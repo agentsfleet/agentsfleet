@@ -119,15 +119,27 @@ pub fn not_relative<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
 /// # Errors
 /// [`NOT_HTTPS_ORIGIN`] for anything else, including text that does not parse.
 pub fn https_origin<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
-    let origin = url::Url::parse(value).is_ok_and(|url| {
-        url.scheme() == "https"
-            && matches!(url.host(), Some(url::Host::Domain(_)))
-            && url.username().is_empty()
-            && url.password().is_none()
-            && url.path() == "/"
-            && url.query().is_none()
-            && url.fragment().is_none()
-    });
+    let raw_ok = !value
+        .bytes()
+        .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+        && value.strip_prefix("https://").is_some_and(|rest| {
+            !rest.contains('@')
+                && !rest.contains('\\')
+                && rest
+                    .split_once('/')
+                    .is_none_or(|(_, suffix)| suffix.is_empty())
+        });
+    let origin = raw_ok
+        && url::Url::parse(value).is_ok_and(|url| {
+            url.scheme() == "https"
+                && matches!(url.host(), Some(url::Host::Domain(_)))
+                && url.port() != Some(0)
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none()
+        });
     refuse_unless(origin, NOT_HTTPS_ORIGIN)
 }
 

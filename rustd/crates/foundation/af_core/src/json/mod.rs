@@ -188,14 +188,31 @@ pub fn unknown_field_of(error: &serde_json::Error) -> Option<String> {
     const NAME_MAX_CHARS: usize = 64;
     /// What `serde` opens an unknown-field refusal with.
     const PREFIX: &str = "unknown field `";
+    /// What `serde` appends when the type accepts no fields.
+    const NO_FIELDS_SUFFIX: &str = "`, there are no fields";
+    /// What separates the offending field name from serde's expected field list.
+    const EXPECTED_SPLIT: &str = "`, expected ";
+    /// What `serde_json` appends to a positioned message.
+    const POSITION: &str = " at line ";
 
     if error.classify() != serde_json::error::Category::Data {
         return None;
     }
     let rendered = error.to_string();
-    let after = rendered.strip_prefix(PREFIX)?;
-    let name = after.split('`').next()?;
-    if name.is_empty() || name.chars().count() > NAME_MAX_CHARS {
+    let body = rendered
+        .rfind(POSITION)
+        .filter(|_at| error.line() != 0)
+        .and_then(|at| rendered.get(..at))
+        .unwrap_or(&rendered);
+    let after = body.strip_prefix(PREFIX)?;
+    let name = after
+        .strip_suffix(NO_FIELDS_SUFFIX)
+        .or_else(|| after.rsplit_once(EXPECTED_SPLIT).map(|(head, _)| head))?;
+    if name.is_empty()
+        || name.chars().count() > NAME_MAX_CHARS
+        || name.contains('`')
+        || name.chars().any(char::is_control)
+    {
         return None;
     }
     Some(name.to_owned())

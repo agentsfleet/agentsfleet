@@ -149,17 +149,29 @@ fn data(message: &str, error: &serde_json::Error) -> Box<str> {
             .unwrap_or(ANY_VALUE);
         return with_expected(&format!("{prefix}{kind}"), expected);
     }
-    if SCHEMA_FIELD
+    if let Some(rest) = SCHEMA_FIELD
         .iter()
-        .any(|prefix| message.starts_with(prefix))
+        .find_map(|prefix| message.strip_prefix(prefix))
     {
-        return message.into();
+        if let Some(field) = rest.strip_suffix('`')
+            && !field.is_empty()
+            && !field.contains('`')
+            && !field.chars().any(char::is_control)
+        {
+            return message.into();
+        }
+        return UNRECOGNISED.into();
     }
     if let Some(rest) = message.strip_prefix(WRONG_LENGTH) {
         let count: String = rest.chars().take_while(char::is_ascii_digit).collect();
         return with_expected(&format!("{WRONG_LENGTH}{count}"), expected);
     }
     if message.starts_with(UNKNOWN_VARIANT) {
+        let expected = if message.ends_with("`, there are no variants") {
+            None
+        } else {
+            expected_after_backtick(message, false)
+        };
         return with_expected(UNKNOWN_VARIANT, expected);
     }
     if message.starts_with(UNKNOWN_FIELD) {
@@ -167,9 +179,26 @@ fn data(message: &str, error: &serde_json::Error) -> Box<str> {
             || UNKNOWN_FIELD.to_owned(),
             |name| format!("{UNKNOWN_FIELD} `{name}`"),
         );
+        let expected = if message.ends_with("`, there are no fields") {
+            None
+        } else {
+            expected_after_backtick(message, true)
+        };
         return with_expected(&named, expected);
     }
     UNRECOGNISED.into()
+}
+
+/// serde's `expected …` clause after a backtick-quoted key or variant so an
+/// attacker-chosen key cannot smuggle a fake `, expected ` suffix into logs.
+fn expected_after_backtick(message: &str, require_quoted_list: bool) -> Option<&str> {
+    let (_, clause) = message.rsplit_once("`, expected ")?;
+    let shape_ok =
+        !require_quoted_list || clause.starts_with('`') || clause.starts_with("one of `");
+    (shape_ok
+        && !clause.chars().any(char::is_control)
+        && clause.chars().count() <= EXPECTED_MAX_CHARS)
+        .then_some(clause)
 }
 
 /// serde's `expected …` clause, which the type being read words, when it is

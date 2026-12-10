@@ -26,6 +26,7 @@
 // test build links dev-dependencies into this same target, where a
 // test-only crate legitimately goes unused by the library's own code — the
 // claim being made is about the SHIPPED library's dependency graph.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 

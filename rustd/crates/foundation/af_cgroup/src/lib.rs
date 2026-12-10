@@ -7,6 +7,7 @@
 //! engine or a guest: only the kernel's interface
 //! (<https://docs.kernel.org/admin-guide/cgroup-v2.html>).
 
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
