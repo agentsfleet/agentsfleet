@@ -65,6 +65,19 @@ def _ensure_table(cur: psycopg.Cursor[Any]) -> None:
         WHERE visibility = 'shared'
     """)
 
+    cur.execute(f"""
+        CREATE TABLE IF NOT EXISTS {PGVECTOR_SCHEMA}.purged_scopes (
+            user_id TEXT NOT NULL,
+            agent_id TEXT,
+            UNIQUE NULLS NOT DISTINCT (user_id, agent_id)
+        )
+    """)
+
+
+def _lock_workspace(cur: psycopg.Cursor[Any], user_id: str) -> None:
+    # Use the same short transaction lock for writes and both kinds of purge.
+    cur.execute("SELECT pg_advisory_xact_lock(hashtextextended(%s, 0))", (user_id,))
+
 
 def _init_schema() -> None:
     try:
@@ -189,72 +202,84 @@ async def add_memories(
     visibility = "shared" if req.metadata.get("visibility") == "shared" else "fleet"
     results: list[dict[str, Any]] = []
 
-    with _connect() as conn:
-        with conn.cursor() as cur:
-            _ensure_table(cur)
-            for fact in facts:
-                vec = await _embed(fact)
-                vec_str = _vec_literal(vec)
+    with _connect() as conn, conn.cursor() as cur:
+        _ensure_table(cur)
+    for fact in facts:
+        vec = await _embed(fact)
+        vec_str = _vec_literal(vec)
+        with _connect() as conn, conn.cursor() as cur:
+            cur.execute(
+                f"""
+                SELECT id::text, memory
+                FROM {PGVECTOR_SCHEMA}.memories
+                WHERE user_id = %s AND agent_id = %s
+                ORDER BY embedding <=> %s::public.vector ASC
+                LIMIT 5
+                """,
+                (req.user_id, req.agent_id, vec_str),
+            )
+            existing = [{"id": row[0], "text": row[1]} for row in cur.fetchall()]
+        decision = await _chat_json(
+            "Compare new_fact against existing memories. Return JSON: "
+            "{\"action\": \"ADD\"|\"UPDATE\"|\"DELETE\"|\"NONE\", \"id\": \"...\", \"text\": \"...\"}. "
+            "Use UPDATE with the existing id whenever new_fact contradicts or supersedes an existing memory.",
+            json.dumps({"existing": existing, "new_fact": fact}),
+        )
+        action = str(decision.get("action", "ADD")).upper()
+        text = str(decision.get("text") or fact).strip()
+        target_id = decision.get("id")
+
+        if action == "NONE":
+            continue
+        updated_vec = vec_str
+        if action == "UPDATE" and target_id and text != fact:
+            updated_vec = _vec_literal(await _embed(text))
+
+        with _connect() as conn, conn.transaction(), conn.cursor() as cur:
+            _lock_workspace(cur, req.user_id)
+            cur.execute(
+                f"SELECT 1 FROM {PGVECTOR_SCHEMA}.purged_scopes "
+                "WHERE user_id = %s AND (agent_id IS NULL OR agent_id = %s)",
+                (req.user_id, req.agent_id),
+            )
+            if cur.fetchone():
+                return {"results": []}
+            if action == "UPDATE" and target_id:
                 cur.execute(
                     f"""
-                    SELECT id::text, memory
-                    FROM {PGVECTOR_SCHEMA}.memories
-                    WHERE user_id = %s AND agent_id = %s
-                    ORDER BY embedding <=> %s::public.vector ASC
-                    LIMIT 5
+                    UPDATE {PGVECTOR_SCHEMA}.memories
+                    SET memory = %s, metadata = %s::jsonb, visibility = %s,
+                        embedding = %s::public.vector, updated_at = now()
+                    WHERE id = %s::uuid AND user_id = %s AND agent_id = %s
+                    RETURNING id::text
                     """,
-                    (req.user_id, req.agent_id, vec_str),
+                    (text, json.dumps(req.metadata), visibility, updated_vec, target_id, req.user_id, req.agent_id),
                 )
-                existing = [{"id": row[0], "text": row[1]} for row in cur.fetchall()]
-                decision = await _chat_json(
-                    "Compare new_fact against existing memories. Return JSON: "
-                    "{\"action\": \"ADD\"|\"UPDATE\"|\"DELETE\"|\"NONE\", \"id\": \"...\", \"text\": \"...\"}. "
-                    "Use UPDATE with the existing id whenever new_fact contradicts or supersedes an existing memory.",
-                    json.dumps({"existing": existing, "new_fact": fact}),
-                )
-                action = str(decision.get("action", "ADD")).upper()
-                text = str(decision.get("text") or fact).strip()
-                target_id = decision.get("id")
-
-                if action == "UPDATE" and target_id:
-                    updated_vec = _vec_literal(await _embed(text)) if text != fact else vec_str
-                    cur.execute(
-                        f"""
-                        UPDATE {PGVECTOR_SCHEMA}.memories
-                        SET memory = %s, metadata = %s::jsonb, visibility = %s,
-                            embedding = %s::public.vector, updated_at = now()
-                        WHERE id = %s::uuid AND user_id = %s AND agent_id = %s
-                        RETURNING id::text
-                        """,
-                        (text, json.dumps(req.metadata), visibility, updated_vec, target_id, req.user_id, req.agent_id),
-                    )
-                    row = cur.fetchone()
-                    if row:
-                        results.append({"id": row[0], "memory": text, "event": "UPDATE"})
-                        continue
-                elif action == "DELETE" and target_id:
-                    cur.execute(
-                        f"""
-                        DELETE FROM {PGVECTOR_SCHEMA}.memories
-                        WHERE id = %s::uuid AND user_id = %s AND agent_id = %s
-                        """,
-                        (target_id, req.user_id, req.agent_id),
-                    )
-                    results.append({"id": str(target_id), "memory": text, "event": "DELETE"})
+                row = cur.fetchone()
+                if row:
+                    results.append({"id": row[0], "memory": text, "event": "UPDATE"})
                     continue
-                elif action == "NONE":
-                    continue
-
-                mem_id = str(uuid.uuid4())
+            elif action == "DELETE" and target_id:
                 cur.execute(
                     f"""
-                    INSERT INTO {PGVECTOR_SCHEMA}.memories
-                        (id, user_id, agent_id, visibility, memory, metadata, embedding)
-                    VALUES (%s::uuid, %s, %s, %s, %s, %s::jsonb, %s::public.vector)
+                    DELETE FROM {PGVECTOR_SCHEMA}.memories
+                    WHERE id = %s::uuid AND user_id = %s AND agent_id = %s
                     """,
-                    (mem_id, req.user_id, req.agent_id, visibility, text, json.dumps(req.metadata), vec_str),
+                    (target_id, req.user_id, req.agent_id),
                 )
-                results.append({"id": mem_id, "memory": text, "event": "ADD"})
+                results.append({"id": str(target_id), "memory": text, "event": "DELETE"})
+                continue
+
+            mem_id = str(uuid.uuid4())
+            cur.execute(
+                f"""
+                INSERT INTO {PGVECTOR_SCHEMA}.memories
+                    (id, user_id, agent_id, visibility, memory, metadata, embedding)
+                VALUES (%s::uuid, %s, %s, %s, %s, %s::jsonb, %s::public.vector)
+                """,
+                (mem_id, req.user_id, req.agent_id, visibility, text, json.dumps(req.metadata), vec_str),
+            )
+            results.append({"id": mem_id, "memory": text, "event": "ADD"})
 
     return {"results": results}
 
@@ -377,15 +402,22 @@ async def delete_memories(
     with _connect() as conn:
         with conn.cursor() as cur:
             _ensure_table(cur)
-            if agent_id:
+            with conn.transaction():
+                _lock_workspace(cur, user_id)
                 cur.execute(
-                    f"DELETE FROM {PGVECTOR_SCHEMA}.memories WHERE user_id = %s AND agent_id = %s",
+                    f"INSERT INTO {PGVECTOR_SCHEMA}.purged_scopes (user_id, agent_id) "
+                    "VALUES (%s, %s) ON CONFLICT DO NOTHING",
                     (user_id, agent_id),
                 )
-            else:
-                cur.execute(
-                    f"DELETE FROM {PGVECTOR_SCHEMA}.memories WHERE user_id = %s",
-                    (user_id,),
-                )
-            deleted = cur.rowcount or 0
+                if agent_id is not None:
+                    cur.execute(
+                        f"DELETE FROM {PGVECTOR_SCHEMA}.memories WHERE user_id = %s AND agent_id = %s",
+                        (user_id, agent_id),
+                    )
+                else:
+                    cur.execute(
+                        f"DELETE FROM {PGVECTOR_SCHEMA}.memories WHERE user_id = %s",
+                        (user_id,),
+                    )
+                deleted = cur.rowcount or 0
     return {"deleted": deleted}
