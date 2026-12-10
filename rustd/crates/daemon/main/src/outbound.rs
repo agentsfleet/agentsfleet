@@ -18,6 +18,7 @@ use afd_outbound::{
     GITHUB_API_BASE, GitHubPoster, JIRA_API_BASE, JiraPoster, LINEAR_API_BASE, LinearPoster,
     OutboundAuth, Posters, SlackPoster, TokenLookup, TokenSource, Worker, ZohoPoster,
 };
+use afd_vault::Vault;
 
 use crate::supervisor::Supervisor;
 
@@ -31,6 +32,7 @@ pub const OUTBOUND_WORKER: &str = "connector:outbound";
 #[derive(Debug, Clone)]
 struct BrokerTokens {
     grants: Grants,
+    vault: Vault,
     broker: Option<Arc<Broker>>,
 }
 
@@ -77,12 +79,34 @@ impl TokenSource for BrokerTokens {
             })
             .await
         {
-            Outcome::Ok(minted) => TokenLookup::Ready(OutboundAuth {
-                token: SecretString::new((*minted.token).clone()),
-                cloud_id,
-                org_id,
-                api_base,
-            }),
+            Outcome::Ok(minted) => {
+                if let (Some(posted), Some(replacement)) = (
+                    handle.field(af_core::credential::FIELD_REFRESH_TOKEN),
+                    minted.rotated_refresh_token.as_deref(),
+                ) && afd_credential::secrets::rotate_refresh_token(
+                    &self.vault,
+                    workspace,
+                    provider.grant_key(),
+                    posted,
+                    replacement,
+                )
+                .await
+                .is_err()
+                {
+                    tracing::warn!(
+                        event = "outbound_refresh_rotation_failed",
+                        workspace_id = workspace.as_str(),
+                        provider = provider.id(),
+                        "could not save the replacement refresh token"
+                    );
+                }
+                TokenLookup::Ready(OutboundAuth {
+                    token: SecretString::new((*minted.token).clone()),
+                    cloud_id,
+                    org_id,
+                    api_base,
+                })
+            }
             Outcome::MintFailed(Retry::Transient) => TokenLookup::Retryable("connector_mint_retry"),
             Outcome::MintFailed(Retry::Permanent) => {
                 TokenLookup::Permanent("connector_mint_permanent")
@@ -107,15 +131,17 @@ pub(crate) async fn spawn(
     supervisor: &mut Supervisor,
     database: &Db,
     bus: afd_bus::Handle,
-    grants: Grants,
+    vault: Vault,
     broker: Option<Arc<Broker>>,
     vendor_client: reqwest::Client,
     slack_api_base: String,
     settings: &crate::preflight::runtime::OperationalSettings,
 ) -> afd_bus::Result<()> {
     let wake = bus.subscribe(&afd_bus::Subject::DeliveryWake).await?;
+    let grants = Grants::new(vault.clone(), database.clone(), Entropy::new());
     let tokens = BrokerTokens {
         grants: grants.clone(),
+        vault,
         broker,
     };
     let worker = Worker::new(
@@ -135,3 +161,6 @@ pub(crate) async fn spawn(
     supervisor.spawn(OUTBOUND_WORKER, move |token| worker.run(token));
     Ok(())
 }
+
+#[cfg(all(test, feature = "test-util"))]
+mod integration_rotation;

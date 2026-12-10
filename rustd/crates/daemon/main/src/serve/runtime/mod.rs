@@ -189,11 +189,7 @@ pub(super) async fn spawn_background(
         supervisor,
         database,
         outbound_bus,
-        afd_connector::Grants::new(
-            afd_vault::Vault::new(database.clone(), Arc::clone(kek), Entropy::new()),
-            database.clone(),
-            Entropy::new(),
-        ),
+        afd_vault::Vault::new(database.clone(), Arc::clone(kek), Entropy::new()),
         broker,
         outbound_client,
         config.slack_api_base().to_owned(),
