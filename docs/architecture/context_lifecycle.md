@@ -77,13 +77,9 @@ Validation proves shape and source identity, and a summary can still drop a rele
 
 ### Measuring tokens
 
-`guffbolt_ai::wire::input_tokens` counts tokens with `tiktoken-rs` for models whose encoding it knows.
-Any other model gets the `o200k_base` count plus a quarter, rounded up (`PROXY_HEADROOM_PERCENT`).
-The count covers the serialized request, including tools and replay data, plus 32 tokens per history message.
-
-Near the limit, the run can ask the provider's own count endpoint, through the Responses, Messages or Gemini API.
-That check starts at 80 percent of input plus reserved output and has a ten-second deadline.
-A failed count stops that request; it never becomes a zero count or a paid retry.
+`guffbolt_ai::wire::input_tokens` estimates one token for every two UTF-8 bytes, rounded up (`BYTES_PER_TOKEN`).
+The estimate covers the serialized request each provider's wire sends, including tools and replay data.
+It runs locally for every provider and model: no tokenizer and no count request.
 
 The estimate only decides fit; provider-reported usage is what the payer is charged.
 The `model_input_calibration` trace records each call's estimate beside the provider's reported input.
@@ -136,7 +132,7 @@ They carry the operation identifier, generations, group count, reserved output, 
 - Compaction spends model calls and output tokens, metered like any other call; a refused save keeps its charge.
 - The payer's balance, output limits and a person's Stop still end work.
 - A request that cannot fit even after compaction fails before any provider call.
-- The `o200k_base` estimate is not an upper bound; a model whose tokenizer makes a third more tokens can pass its window first.
+- The byte estimate is not an upper bound; text a model's vocabulary splits into more than one token per two bytes can pass its window first.
 - Saved summaries are ordinary database JSON, not encrypted per document.
 - Debug output omits summary contents, but ordinary strings holding conversation text are not wiped on release.
 - A summary cannot select a pull request, authorize a write or prove a remote action finished.

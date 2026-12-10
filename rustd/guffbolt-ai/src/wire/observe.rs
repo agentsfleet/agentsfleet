@@ -99,13 +99,10 @@ pub struct Calibration<'a> {
     pub provider_api: &'static str,
     /// `messages`, or `tools` when the request offered tools.
     pub request_kind: &'static str,
-    /// How the measurement was taken: `byte_estimate`, `tokenizer_estimate`,
-    /// `o200k_proxy_estimate` or `provider_count`.
-    pub method: &'static str,
     /// The input the measurement allowed for.
     pub measured_input_tokens: u64,
     /// The input the provider reported.
     pub actual_input_tokens: u64,
-    /// How long the measurement took, including any provider count request.
+    /// How long the measurement took.
     pub measure_us: u64,
 }

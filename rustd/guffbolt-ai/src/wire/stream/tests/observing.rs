@@ -45,7 +45,6 @@ async fn completed_stream_has_one_timing_pair_and_content_free_first_text() {
     assert_eq!(ended.text_bytes, 7);
     let calibration = only(captured.measured());
     assert_eq!(calibration.actual_input_tokens, 3);
-    assert_eq!(calibration.method, "o200k_proxy_estimate");
     assert!(calibration.measured_input_tokens > 0);
     // The observer publishes both digests, so they are pinned to the byte:
     // the SHA-256 of the route's JSON identity and of the model's name.

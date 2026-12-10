@@ -228,7 +228,7 @@ impl Route {
     /// Preserves rig's request-shape and encoding failures.
     #[cfg(test)]
     pub(crate) fn encode(&self, model: &str, request: CompletionRequest) -> Result<Encoded> {
-        self.encode_key(model, "", request, Mode::Unary)
+        self.encode_mode(model, request, Mode::Unary)
     }
 
     /// Encodes the exact streaming request before it is sent.
@@ -236,16 +236,11 @@ impl Route {
     /// # Errors
     /// Preserves rig's request-shape and encoding failures.
     pub(crate) fn encode_stream(&self, model: &str, request: CompletionRequest) -> Result<Encoded> {
-        self.encode_key(model, "", request, Mode::Streaming)
+        self.encode_mode(model, request, Mode::Streaming)
     }
 
-    pub(crate) fn encode_key(
-        &self,
-        model: &str,
-        key: &str,
-        request: CompletionRequest,
-        mode: Mode,
-    ) -> Result<Encoded> {
+    fn encode_mode(&self, model: &str, request: CompletionRequest, mode: Mode) -> Result<Encoded> {
+        let key = "";
         match self.dialect {
             Dialect::Chat(dialect) | Dialect::Responses(dialect) => {
                 encode(&self.openai(dialect, model, key), request, mode)

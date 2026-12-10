@@ -55,24 +55,6 @@ impl From<url::ParseError> for Error {
     }
 }
 
-impl From<http::uri::InvalidUri> for Error {
-    fn from(source: http::uri::InvalidUri) -> Self {
-        Self::from(ErrorKind::KeyPath { source })
-    }
-}
-
-impl From<http::uri::InvalidUriParts> for Error {
-    fn from(source: http::uri::InvalidUriParts) -> Self {
-        Self::from(ErrorKind::KeyUri { source })
-    }
-}
-
-impl From<rig_core::http_client::Error> for Error {
-    fn from(source: rig_core::http_client::Error) -> Self {
-        Self::from(ErrorKind::CountTransport { source })
-    }
-}
-
 impl From<Error> for ProviderError {
     fn from(source: Error) -> Self {
         // Retryable, as a transport's own failure was before rig split

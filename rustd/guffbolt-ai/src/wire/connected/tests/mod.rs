@@ -1,5 +1,5 @@
-//! A connected model counts the immutable request before opening its real
-//! stream, opens a turn again only while nothing was shown or spent, and
+//! A connected model estimates the immutable request locally before opening
+//! its real stream, opens a turn again only while nothing was shown or spent, and
 //! holds the bounds an embedder set, and no others.
 
 #![expect(clippy::unwrap_used, reason = "fixture preconditions must fail loudly")]
@@ -23,8 +23,10 @@ mod events;
 mod model_id;
 
 const CONTEXT_TOKENS: u32 = 1024;
-/// Repetitions whose encoded bytes pass the native count threshold.
-const NEAR_CAPACITY: usize = 512;
+/// Repetitions of a source line that fit the window with room to answer.
+const SOURCE_REPEATS: usize = 16;
+/// Repetitions of a source line whose estimate fills the window.
+const PAST_THE_WINDOW: usize = 512;
 const KEY: &str = "private-runtime-key";
 const MODEL: &str = "model-next";
 const PROVIDER: &str = "openai";
@@ -39,19 +41,20 @@ enum Generation {
     Truncated,
 }
 
-/// A Responses provider and its count endpoint, recording each path sent.
+/// A Responses provider, recording each path sent.
 struct Physical {
     paths: Mutex<Vec<String>>,
     /// The `model` each request's body named.
     models: Mutex<Vec<String>>,
-    status: u16,
     generation: Generation,
 }
 
 impl Send for Physical {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
-        let path = request.uri().path().to_owned();
-        self.paths.lock().unwrap().push(path.clone());
+        self.paths
+            .lock()
+            .unwrap()
+            .push(request.uri().path().to_owned());
         let body: serde_json::Value = serde_json::from_slice(request.body()).unwrap();
         self.models.lock().unwrap().push(
             body.get("model")
@@ -59,14 +62,10 @@ impl Send for Physical {
                 .unwrap_or_default()
                 .to_owned(),
         );
-        let status = self.status;
         let silent = self.generation == Generation::Silent;
         let truncated = self.generation == Generation::Truncated;
         Box::pin(async move {
-            let counting = path.ends_with(INPUT);
-            let body = if counting {
-                r#"{"input_tokens":123}"#.to_owned()
-            } else if truncated {
+            let body = if truncated {
                 String::new()
             } else {
                 let response = serde_json::json!({TYPE:"response.completed","response":{
@@ -75,35 +74,26 @@ impl Send for Physical {
                     "usage":{INPUT:123,"output_tokens":2,"total_tokens":125}}});
                 format!("event: response.completed\ndata: {response}\n\n")
             };
-            let streamed: Body = if silent && !counting {
+            let streamed: Body = if silent {
                 stream::pending().boxed()
             } else {
                 stream::once(async move { Ok(Bytes::from(body)) }).boxed()
             };
             let mut response = http::Response::new(streamed);
-            *response.status_mut() =
-                http::StatusCode::from_u16(if counting { status } else { 200 }).unwrap();
             response.headers_mut().insert(
                 http::header::CONTENT_TYPE,
-                http::HeaderValue::from_static(if counting {
-                    "application/json"
-                } else {
-                    "text/event-stream"
-                }),
+                http::HeaderValue::from_static("text/event-stream"),
             );
             Ok(response)
         })
     }
 }
 
-fn turns(status: u16) -> (Connected, Arc<Physical>, Arc<Recorder>) {
-    turns_with_stream(status, Generation::Complete)
+fn turns() -> (Connected, Arc<Physical>, Arc<Recorder>) {
+    turns_with_stream(Generation::Complete)
 }
 
-fn turns_with_stream(
-    status: u16,
-    generation: Generation,
-) -> (Connected, Arc<Physical>, Arc<Recorder>) {
+fn turns_with_stream(generation: Generation) -> (Connected, Arc<Physical>, Arc<Recorder>) {
     let route = Route::new(
         Api::Responses,
         "https://api.openai.com/v1",
@@ -115,7 +105,6 @@ fn turns_with_stream(
     let physical = Arc::new(Physical {
         paths: Mutex::default(),
         models: Mutex::default(),
-        status,
         generation,
     });
     let recorder = Recorder::new();
@@ -140,7 +129,7 @@ fn request(messages: &[Message]) -> Request<'_> {
 #[tokio::test]
 async fn configured_opening_budget_stops_truncated_unpaid_generations() {
     for openings in [1, 2] {
-        let (turns, physical, recorder) = turns_with_stream(200, Generation::Truncated);
+        let (turns, physical, recorder) = turns_with_stream(Generation::Truncated);
         let turns = turns.with_retry(Retry::DEFAULT.with_openings(openings));
         let messages = [Message::User("probe".into())];
         let mut request = request(&messages);
@@ -160,10 +149,10 @@ async fn configured_opening_budget_stops_truncated_unpaid_generations() {
 }
 
 #[tokio::test]
-async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usage() {
-    let (turns, physical, recorder) = turns(200);
+async fn each_turn_is_estimated_locally_and_calibrated_against_reported_usage() {
+    let (turns, physical, recorder) = turns();
     for text in ["private first source ", "private second source "] {
-        let messages = [Message::User(text.repeat(NEAR_CAPACITY))];
+        let messages = [Message::User(text.repeat(SOURCE_REPEATS))];
         let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
         assert!(chunks.iter().all(Result::is_ok));
         assert!(
@@ -174,19 +163,14 @@ async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usag
     }
     assert_eq!(
         *physical.paths.lock().unwrap(),
-        [
-            "/v1/responses/input_tokens",
-            "/v1/responses",
-            "/v1/responses/input_tokens",
-            "/v1/responses"
-        ]
+        ["/v1/responses", "/v1/responses"]
     );
     let calibration = recorder.measured();
     assert_eq!(calibration.len(), 2);
     assert!(
         calibration
             .iter()
-            .all(|measured| measured.method == "provider_count"
+            .all(|measured| measured.measured_input_tokens > 0
                 && measured.actual_input_tokens == 123)
     );
     let rendered = format!("{:?}{turns:?}", recorder.seen());
@@ -199,21 +183,18 @@ async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usag
 // nothing was shown.
 #[tokio::test]
 async fn an_observer_that_writes_nothing_leaves_each_turn_as_it_was() {
-    let (counted, physical, _recorder) = turns(200);
+    let (counted, physical, _recorder) = turns();
     let counted = counted.with_observer(Arc::new(Unwritten));
-    let messages = [Message::User("private source ".repeat(NEAR_CAPACITY))];
+    let messages = [Message::User("private source ".repeat(SOURCE_REPEATS))];
     let chunks: Vec<_> = counted.stream(request(&messages)).collect().await;
     assert!(chunks.iter().all(Result::is_ok));
     assert!(chunks.iter().any(|chunk| matches!(
         chunk,
         Ok(Chunk::Text { text, .. }) if text == "answer"
     )));
-    assert_eq!(
-        *physical.paths.lock().unwrap(),
-        ["/v1/responses/input_tokens", "/v1/responses"]
-    );
+    assert_eq!(*physical.paths.lock().unwrap(), ["/v1/responses"]);
 
-    let (cut, physical, _recorder) = turns_with_stream(200, Generation::Truncated);
+    let (cut, physical, _recorder) = turns_with_stream(Generation::Truncated);
     let cut = cut
         .with_observer(Arc::new(Unwritten))
         .with_retry(Retry::DEFAULT.with_openings(2));
@@ -229,23 +210,25 @@ async fn an_observer_that_writes_nothing_leaves_each_turn_as_it_was() {
 }
 
 #[tokio::test]
-async fn refused_native_counts_never_open_a_paid_runtime_attempt() {
-    for status in [400, 401, 429, 500] {
-        let (turns, physical, _recorder) = turns(status);
-        let messages = [Message::User("private source ".repeat(NEAR_CAPACITY))];
-        let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
-        assert_eq!(chunks.len(), 1);
-        assert!(chunks.first().is_some_and(Result::is_err));
-        assert_eq!(
-            *physical.paths.lock().unwrap(),
-            ["/v1/responses/input_tokens"]
-        );
-    }
+async fn input_past_the_window_never_opens_a_paid_attempt() {
+    let (turns, physical, _recorder) = turns();
+    let messages = [Message::User("private source ".repeat(PAST_THE_WINDOW))];
+    let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
+    assert_eq!(chunks.len(), 1);
+    assert!(
+        chunks
+            .first()
+            .is_some_and(|chunk| chunk.as_ref().is_err_and(crate::Error::is_invalid_request))
+    );
+    assert!(
+        physical.paths.lock().unwrap().is_empty(),
+        "nothing was sent"
+    );
 }
 
 #[test]
 fn a_connected_model_prints_its_api_and_model_and_never_its_key() {
-    let (turns, _physical, _recorder) = turns(200);
+    let (turns, _physical, _recorder) = turns();
 
     let rendered = format!("{turns:?}");
 
@@ -258,7 +241,7 @@ fn a_connected_model_prints_its_api_and_model_and_never_its_key() {
 
 #[test]
 fn a_measure_counts_the_routes_own_wire() {
-    let (turns, physical, _recorder) = turns(200);
+    let (turns, physical, _recorder) = turns();
     let messages = [Message::User("hello".into())];
 
     let measured = turns.measure(request(&messages)).unwrap();

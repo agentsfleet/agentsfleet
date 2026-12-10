@@ -17,17 +17,15 @@ use super::support::{
 };
 
 const OPERATING: u32 = 8192;
-/// Lines in the tool result. Each is 4 `o200k_base` tokens and 5 with the
-/// proxy's quarter, so one read (9,000) passes the operating cap's 90 percent
-/// (7,373) and two reads (18,000) pass the larger cap's (14,400), while one
-/// read stays under it.
-const LINES: usize = 1800;
-/// The run's model, which `tiktoken-rs` does not know.
-const MODEL: &str = "model-1";
-
+/// Lines in the tool result. Each is 21 bytes on the wire (its newline
+/// escaped), so about 10.5 estimated tokens: one read (7,980) passes the
+/// operating cap's 90 percent (7,373) and two reads (15,960) pass the larger
+/// cap's (14,400), while one read and the screenshot's encoded bytes stay
+/// under it.
+const LINES: usize = 760;
 /// What the runtime estimates a sent body at.
 fn estimated(raw: &[u8]) -> u64 {
-    guffbolt_ai::wire::input_tokens(MODEL, std::str::from_utf8(raw).unwrap()) as u64
+    guffbolt_ai::wire::input_tokens(std::str::from_utf8(raw).unwrap()) as u64
 }
 const PHYSICAL: u32 = 32_768;
 const FILE: &str = "context.txt";

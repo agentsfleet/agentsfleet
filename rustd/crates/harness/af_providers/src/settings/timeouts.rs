@@ -62,26 +62,6 @@ impl Timeouts {
         }
     }
 
-    /// The same timeouts, a native token count taking at most `count` and
-    /// its reply at most `reply_bytes`.
-    #[must_use]
-    pub const fn with_count(mut self, count: Duration, reply_bytes: usize) -> Self {
-        self.wire = self.wire.with_count(count, reply_bytes);
-        self
-    }
-
-    /// How long a native token count may take.
-    #[must_use]
-    pub const fn count(self) -> Duration {
-        self.wire.count()
-    }
-
-    /// The largest native token-count reply accepted, in bytes.
-    #[must_use]
-    pub const fn count_reply_bytes(self) -> usize {
-        self.wire.count_reply_bytes()
-    }
-
     /// Physical connection establishment limit.
     #[must_use]
     pub const fn connect(self) -> Duration {

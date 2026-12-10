@@ -354,9 +354,6 @@ guffbolt = { path = "guffbolt" }
 # carries a version, and on its own line `make sync-version` moves it with the
 # workspace's.
 
-# Input token counts that bound each model call against its context window
-# (`guffbolt-ai`'s wire): exact for a model `tiktoken-rs` knows, estimated otherwise.
-tiktoken-rs = { version = "0.12.1", default-features = false }
 percent-encoding = "2.3.2"
 # Every known secret value replaced in one pass over a tool's output, a frame
 # or a reply: leftmost-longest multi-pattern matching, rather than one scan per

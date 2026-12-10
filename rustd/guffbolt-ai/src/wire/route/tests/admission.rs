@@ -1,4 +1,4 @@
-//! Catalogue-wide admission proofs; local estimates remain distinct from native counts.
+//! Catalogue-wide admission proofs over the local byte estimate.
 
 use super::{CompletionRequest, InferenceApi, Message, ModelInference, routed, settings};
 use rig_core::completion::{ToolAnnotations, ToolDefinition};
@@ -234,34 +234,10 @@ fn tool_schemas_and_pinned_instructions_cannot_be_omitted_from_admission() {
     }
 }
 
+// Value: protects=a special-token spelling in user text is counted as the
+// bytes it is, never collapsed into one control token; seam=the public counter.
 #[test]
-fn switching_to_an_unknown_tokenizer_cannot_reuse_an_openai_count() {
-    let settings = settings(InferenceApi::Chat);
-    let route = routed(&settings, PHYSICAL_WINDOW).unwrap();
-    let body = request(&"Repeated source code and logs.\n".repeat(256));
-    let known = route.measure_input("gpt-5.6-terra", &body).unwrap();
-    for model in [
-        "accounts/fireworks/models/minimax-m3p1-flash",
-        "minimax/minimax-m3.1-flash:free",
-        "unknown-provider/model-next",
-    ] {
-        let switched = route.measure_input(model, &body).unwrap();
-        // The proxy adds a quarter to the `o200k_base` count this body has
-        // under `gpt-5.6-terra`, so the switched estimate is strictly above it.
-        assert!(switched > known, "{model}: {switched} <= {known}");
-        assert_eq!(route.measure_input("gpt-5.6-terra", &body).unwrap(), known);
-    }
-}
-
-#[test]
-fn literal_special_tokens_never_become_installed_control_tokens() {
+fn literal_special_tokens_count_as_their_bytes() {
     let text = CORPUS[5];
-    let ordinary = crate::wire::input_tokens("gpt-4o", text);
-    assert_eq!(ordinary, 19);
-    // Equal only if the proxy also reads special-token spellings as text: an
-    // installed control token would collapse each into one and count lower.
-    assert_eq!(
-        crate::wire::input_tokens("unknown-provider/model-next", text),
-        24
-    );
+    assert_eq!(crate::wire::input_tokens(text), text.len().div_ceil(2));
 }

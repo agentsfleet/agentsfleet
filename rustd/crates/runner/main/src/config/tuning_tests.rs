@@ -165,15 +165,12 @@ async fn the_agent_uses_the_sizes_the_runner_sent() -> Checked {
 }
 
 #[test]
-fn provider_values_reach_decisions_and_counting() -> Checked {
+fn provider_values_reach_decisions() -> Checked {
     let selected = settings(
-        "[provider]\ndecision_connect_timeout_seconds = 2\ndecision_call_timeout_seconds = 30\n\
-         token_count_timeout_seconds = 4\nmax_token_count_reply_kib = 8\n",
+        "[provider]\ndecision_connect_timeout_seconds = 2\ndecision_call_timeout_seconds = 30\n",
     )?;
     assert_eq!(selected.tuning.decision.connect, Duration::from_secs(2));
     assert_eq!(selected.tuning.decision.physical, Duration::from_secs(30));
-    assert_eq!(selected.inference.count(), Duration::from_secs(4));
-    assert_eq!(selected.inference.count_reply_bytes(), 8 * 1024);
     // `[inference]` keeps its own keys beside `[provider]`'s.
     assert_eq!(
         selected.inference.connect(),
@@ -242,8 +239,6 @@ const ZEROES: &[(&str, &str)] = &[
     ("guest", "max_frame_mib"),
     ("provider", "decision_connect_timeout_seconds"),
     ("provider", "decision_call_timeout_seconds"),
-    ("provider", "token_count_timeout_seconds"),
-    ("provider", "max_token_count_reply_kib"),
     ("egress", "connect_timeout_seconds"),
     ("egress", "request_timeout_seconds"),
     ("egress", "max_redirects"),

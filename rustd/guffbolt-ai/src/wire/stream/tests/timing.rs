@@ -61,7 +61,6 @@ async fn clean_eof_without_a_provider_end_keeps_usage_but_refuses_completion() {
     assert_eq!(result.response.usage.output_tokens, Some(2));
     let calibration = only(captured.measured());
     assert_eq!(calibration.actual_input_tokens, 3);
-    assert_eq!(calibration.method, "o200k_proxy_estimate");
     assert!(
         !format!("{:?}", captured.seen()).contains("private prompt"),
         "partial usage calibration contains no private request"
