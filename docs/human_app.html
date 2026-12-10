@@ -2453,6 +2453,9 @@ function finishForgetMemory(confirmation) {
     target.focus({preventScroll:true});
   }
 }
+function reportsToSection() {
+  return summarySection('Reports to', '<p class="summary-empty">In chat only</p>');
+}
 function fleetLists(view) {
   const schedule = scheduleFor(view);
   const hidden = appState.removed[view] || new Set();
@@ -2462,6 +2465,7 @@ function fleetLists(view) {
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
   const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','agentsfleet/platform-images · Read and write','Revoke access: GitHub','lock-key']] : [];
   return fleetList('Wakes on',wake,'Messages only')
+    + reportsToSection()
     + fleetList('Can access',access,'No approved access')
     + pinnedMemories(view)
     + networkSummary(view);
@@ -2479,7 +2483,7 @@ function networkSummary(view) {
 }
 function summary(view) {
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
-    ${mcpAccessSection()}
+    ${reportsToSection()}${mcpAccessSection()}
     ${networkSummary(view)}
   </aside>`;
   if(view==='linkwarden-restore') return linkwardenSummary(view);
@@ -2564,9 +2568,9 @@ function workspace(view) {
     </div>${composer()}</section>${summary(view)}</div>`;
 }
 const fleetStarters = [
-  {"icon": "terminal-window", "title": "Check a deploy", "prompt": "Check a deployment and tell me whether it is healthy. Ask which environment and release to check, and which evidence should count as success."},
-  {"icon": "git-pull-request", "title": "Watch a pull request", "prompt": "Review GitHub pull requests for me.\n\nAsk me which repositories to review, when to run, and where I want your findings. Do not assume a repository or destination.\n\nReview the exact pull request I provide and its current head. Read the relevant diff, source, tests, and check results. Report concrete correctness, security, and regression risks with file/line or check evidence. A clean review is a valid result; do not invent findings.\n\nKeep the work unfinished when required evidence is missing or a required check is pending, and explain the next useful action.\n\nComment only. Do not push code, approve, merge, close, or deploy."},
-  {"icon": "users", "title": "Coordinate fleet work", "prompt": "Act as Chief of Staff for my workspace. Read fleet activity, ask which fleet should take a request, and delegate the work to that fleet. For example, ask Bob for a deploy update and bring his report back to me."},
+  {"icon": "terminal-window", "title": "Check a deploy", "prompt": "Check a deployment and keep me posted when anything degrades.\n\nInspect the connected workspace apps, MCP servers, and vault secrets already listed in your prompt first. Propose a concrete monitoring plan on turn 1 using what is connected (including a schedule and output channel if Slack is connected), and ask only for the missing target environment or URL."},
+  {"icon": "git-pull-request", "title": "Watch a pull request", "prompt": "Review GitHub pull requests automatically when they open or update.\n\nInspect your workspace integrations first. Propose a concrete GitHub pull_request trigger and output destination on turn 1, asking only which repository to watch if not named.\n\nReview each pull request head directly from its diff, source, tests, and check results. Report concrete correctness, security, and regression risks with file/line or check evidence. A clean review is a valid result; do not invent findings.\n\nComment only. Do not push code, approve, merge, close, or deploy."},
+  {"icon": "users", "title": "Coordinate fleet work", "prompt": "Act as Chief of Staff for my workspace. Inspect the active fleets, connected integrations, and MCP servers available right now, propose how you will route incoming requests and post summaries on turn 1, and delegate work cleanly to specialist fleets."},
 ];
 function emptyView() { return `<div class="empty-workspace"><div class="empty-content"><div class="empty-heading"><img src="data:image/svg+xml;base64,PHN2ZyB4bWxucz0iaHR0cDovL3d3dy53My5vcmcvMjAwMC9zdmciIHZpZXdCb3g9IjAgMCA2NCA2NCIgd2lkdGg9IjY0IiBoZWlnaHQ9IjY0Ij4KICA8dGl0bGU+YWdlbnRzZmxlZXQ8L3RpdGxlPgogIDxyZWN0IHdpZHRoPSI2NCIgaGVpZ2h0PSI2NCIgcng9IjEyIiBmaWxsPSIjMTUxNzE2Ii8+CiAgPGcgdHJhbnNmb3JtPSJ0cmFuc2xhdGUoOCA4KSBzY2FsZSgyKSIgZmlsbD0ibm9uZSIgc3Ryb2tlPSIjYjhmMGNlIiBzdHJva2Utd2lkdGg9IjEuNCIgc3Ryb2tlLWxpbmVjYXA9InJvdW5kIj4KICAgIDxwYXRoIGQ9Ik0xMiAydjZtMCA4djZNMiAxMmg2bTggMGg2TTQuOTMgNC45M2w0LjI0IDQuMjRtNS42NiA1LjY2IDQuMjQgNC4yNE00LjkzIDE5LjA3bDQuMjQtNC4yNG01LjY2LTUuNjYgNC4yNC00LjI0Ii8+CiAgICA8Y2lyY2xlIGN4PSIxMiIgY3k9IjEyIiByPSIxLjUiIGZpbGw9IiNiOGYwY2UiIHN0cm9rZT0ibm9uZSIvPgogIDwvZz4KPC9zdmc+Cg==" alt=""><h2>New fleet</h2><p>Send a message to start your fleet.</p></div>${composer(true)}<div class="empty-suggestions">${fleetStarters.map(starter=>`<button data-prompt="${esc(starter.prompt)}">${icon(starter.icon)}${esc(starter.title)}</button>`).join('')}</div></div></div>`; }
 function pageHeading(title,copy,action='') {return `<div class="page-heading"><div><h2>${title}</h2><p>${copy}</p></div>${action}</div>`;}
@@ -3075,7 +3079,7 @@ function linkwardenSummary(view) {
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${access}${wake}${output}${sources}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${reportsToSection()}${access}${output}${sources}
   </aside>`;
 }
 function linkwardenLiveAccess() {

@@ -128,7 +128,7 @@ test("the pull request starter remains editable and readable before any fleet ex
   await expect(input).toHaveValue("");
   await expect(page.getByRole("region", {name: "Unfinished setups", exact: true})).toHaveCount(0);
   await suggestion.focus(); await page.keyboard.press("Enter");
-  await expect(input).toHaveValue(/^Review GitHub pull requests for me\./);
+  await expect(input).toHaveValue(starters.find(example => example.title === "Watch a pull request")!.prompt);
   await expect(input).toHaveValue(/Comment only\. Do not push code, approve, merge, close, or deploy\.$/);
   await expect(input).not.toHaveValue(/completion questions|save the fleet/);
   const edited = `${await input.inputValue()}\n\nOnly review the API changes; preserve session expiry.`;

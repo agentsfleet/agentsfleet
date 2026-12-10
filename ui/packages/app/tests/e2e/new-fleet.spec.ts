@@ -123,6 +123,10 @@ test("a rename refreshes the fleet label and sidebar, and saved memories preserv
   const mutations: unknown[] = [];
   await page.route(`**${resource}`, async route => {
     const request = route.request();
+    if (request.method() === "GET") {
+      await route.fulfill({json: {...FLEET_DETAIL, id: NEW_FLEET.id, name, etag: name === renamed ? '"renamed"' : FLEET_DETAIL.etag}});
+      return;
+    }
     mutations.push({method: request.method(), tag: request.headers()["if-match"], body: request.postDataJSON()});
     name = renamed;
     await route.fulfill({json: {...FLEET_DETAIL, id: NEW_FLEET.id, name, etag: '"renamed"'}});
