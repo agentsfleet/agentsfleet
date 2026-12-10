@@ -22,6 +22,7 @@ const FLOOR_NANOS: i64 = 1_000_000;
 /// self-managed runs off the hold path, and fail closed on database outage.
 #[tokio::test(flavor = "multi_thread")]
 async fn integration_low_balance_hundred_parallel_assignments_zero_overdraft() {
+    let _serial = crate::fixture::serial_guard().await;
     let scene = Scene::create(ONE_CENT_NANOS, "24").await;
     let biller = Arc::new(scene.replica(TrancheConfig::default()));
     let barrier = Arc::new(Barrier::new(CALLERS));

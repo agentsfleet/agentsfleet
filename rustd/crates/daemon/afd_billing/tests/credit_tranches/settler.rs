@@ -24,6 +24,7 @@ const MODEL_EVENTS: u32 = 4;
 /// strictly append-only.
 #[tokio::test(flavor = "multi_thread")]
 async fn integration_async_settler_crash_recovery_and_activity_counters() {
+    let _serial = crate::fixture::serial_guard().await;
     let capture = Capture::install();
     let lag_before = total_lag_observations(&capture);
 

@@ -4,7 +4,7 @@
 use std::time::Duration;
 
 use af_guest_wire::Ending;
-use afr_guest_client::{GuestAgent, Spawn};
+use afr_guest_client::{GuestAgent, Process, ProcessEvent, Spawn};
 use libtest_mimic::Failed;
 
 use crate::engine::{EgressPlan, Engine, Limits, Sandbox, SandboxSpec, fresh_sandbox_id};
@@ -162,11 +162,39 @@ pub(super) async fn in_sandbox_pair(
     .await
 }
 
-/// Starts the background process in `sandbox`.
-pub(super) async fn start_background(sandbox: &dyn Sandbox) -> Result<(), Failed> {
-    let started = said(sandbox, START_BACKGROUND).await?;
-    expect(
-        started == STARTED,
-        format!("the background process starts, got {started:?}"),
-    )
+/// Starts the background process in `sandbox` as a detached daemon and waits
+/// for its readiness line without waiting for the long-lived child inside its
+/// per-process sub-cgroup to exit. Callers must hold the returned [`Process`]
+/// for as long as the background process is expected to stay alive.
+pub(super) async fn start_background(sandbox: &dyn Sandbox) -> Result<Process, Failed> {
+    let mut process = sandbox
+        .agent()
+        .spawn(&shell(START_BACKGROUND).daemon())
+        .await?;
+    let mut output = Vec::new();
+    let ready = tokio::time::timeout(COMMAND_TIMEOUT, async {
+        while let Some(event) = process.events.recv().await {
+            match event {
+                ProcessEvent::Output { data, .. } => {
+                    output.extend_from_slice(&data);
+                    if String::from_utf8_lossy(&output)
+                        .lines()
+                        .any(|line| line.trim() == STARTED)
+                    {
+                        return Ok::<_, Failed>(());
+                    }
+                }
+                ProcessEvent::Omitted { .. } => {}
+                ProcessEvent::Ended { .. } => break,
+            }
+        }
+        let started = String::from_utf8_lossy(&output).trim().to_owned();
+        expect(
+            started == STARTED,
+            format!("the background process starts, got {started:?}"),
+        )
+    })
+    .await;
+    ready.map_err(|_elapsed| Failed::from("the command hung"))??;
+    Ok(process)
 }

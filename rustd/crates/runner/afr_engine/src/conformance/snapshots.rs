@@ -139,7 +139,7 @@ pub(super) async fn no_process_survives(
     context: &Context<'_>,
 ) -> Result<(), Failed> {
     offered(engine, context, async |sandbox| {
-        start_background(sandbox).await?;
+        let _background = start_background(sandbox).await?;
         let snapshots = held(sandbox)?;
         let snapshot = snapshots.take(fresh_sandbox_id()).await?;
         snapshots.restore(&snapshot).await?;

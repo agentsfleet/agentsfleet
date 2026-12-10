@@ -1,5 +1,7 @@
 //! Shared live-Postgres fixture for credit-tranche, hold, and settler tests.
 
+use std::sync::OnceLock;
+
 use af_core::{clock, id::Uuid7};
 use af_crypto::entropy::Entropy;
 use af_wire::usage::{LineKind, UsageLine};
@@ -10,6 +12,14 @@ use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WalletSeed, mint_id};
 use jiff::Timestamp;
+use tokio::sync::{Mutex, MutexGuard};
+
+/// Serializes credit-tranche integration tests that call global `settler::settle_all`
+/// and read global metric counters on the shared test database.
+pub(crate) async fn serial_guard() -> MutexGuard<'static, ()> {
+    static LOCK: OnceLock<Mutex<()>> = OnceLock::new();
+    LOCK.get_or_init(|| Mutex::new(())).lock().await
+}
 
 pub(crate) const FLEET_NAME: &str = "tranche-test-fleet";
 pub(crate) const PROVIDER: &str = "anthropic";

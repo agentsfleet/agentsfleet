@@ -27,6 +27,7 @@ const HEADROOM_NANOS: i64 = 1_000_000;
 /// after the 30s TTL, and mid-run exhaustion refuses continuation cleanly.
 #[tokio::test(flavor = "multi_thread")]
 async fn integration_credit_tranche_bounds_overdraft_and_reclaims_crashed_replica_ttl() {
+    let _serial = crate::fixture::serial_guard().await;
     let capture = Capture::install();
     let leased_series = [
         (semconv::LABEL_TIER, TrancheTier::High.as_str()),
