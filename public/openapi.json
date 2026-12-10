@@ -18909,7 +18909,7 @@
           "Connectors"
         ],
         "summary": "Register a workspace remote MCP server",
-        "description": "Registers a remote HTTPS MCP server for every fleet in this workspace. Requires the `connector:write` scope. Plaintext tokens are never stored; authenticated servers reference an existing workspace vault secret.",
+        "description": "Registers a remote HTTPS MCP server for every fleet in this workspace. Requires `connector:write` and, for a vault credential, `secret:write`. Supply vault references only; authenticated servers reference an existing workspace vault secret.",
         "operationId": "create_workspace_mcp_server",
         "parameters": [
           {
@@ -19264,7 +19264,7 @@
           "Connectors"
         ],
         "summary": "Update a workspace remote MCP server",
-        "description": "Updates display name, endpoint URL, authentication config, or enabled state. Requires the `connector:write` scope and the current `ETag` in `If-Match`.",
+        "description": "Updates display name, endpoint URL, authentication config, or enabled state. Requires `connector:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings.",
         "operationId": "update_workspace_mcp_server",
         "parameters": [
           {
@@ -19437,7 +19437,7 @@
           "Connectors"
         ],
         "summary": "Test connection and list tools on a workspace MCP server",
-        "description": "Connects to the configured remote HTTPS MCP server, runs `initialize` and `tools/list`, caches the discovered tool count, and returns the advertised tools. Requires the `connector:write` scope.",
+        "description": "Connects to the configured remote HTTPS MCP server, runs `initialize` and `tools/list`, caches the discovered tool count, and returns the advertised tools. Requires `connector:write` and, for a vault credential, `secret:write`.",
         "operationId": "probe_workspace_mcp_server",
         "parameters": [
           {

@@ -20,6 +20,21 @@ pub(crate) const EVENT_READ: &str = "mcp_server_read_failed";
 pub(crate) const EVENT_WRITE: &str = "mcp_server_write_failed";
 pub(crate) const EVENT_PROBE: &str = "mcp_server_probe_failed";
 
+fn authorize_credential(
+    principal: &afd_auth::Principal,
+    kind: afd_connector::mcp::AuthKind,
+) -> Result<(), Refusal> {
+    if kind != afd_connector::mcp::AuthKind::None {
+        afd_auth::require_scope(principal, &[afd_auth::Scope::SecretWrite]).map_err(|denied| {
+            Refusal::coded(
+                denied.code(),
+                "Using an MCP vault credential requires secret:write",
+            )
+        })?;
+    }
+    Ok(())
+}
+
 pub(crate) fn parse_server_id(raw: &str) -> Result<Uuid7, Refusal> {
     Uuid7::parse(raw)
         .map_err(|_invalid| Refusal::malformed("MCP server identifier must be a valid UUIDv7"))
@@ -71,4 +86,38 @@ pub(crate) fn respond_record(record: &McpServerRecord, status: StatusCode) -> Re
     let view = view_of(record);
     let etag = view.etag.clone();
     (status, [(header::ETAG, etag)], Json(view)).into_response()
+}
+
+#[cfg(test)]
+mod tests {
+    use afd_auth::principal::{Person, PersonCredential, Principal, Subject};
+    use afd_auth::scope::parse_claim;
+    use afd_connector::mcp::AuthKind;
+
+    #[test]
+    fn credential_backed_servers_require_explicit_vault_authority()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let tenant = af_core::id::Uuid7::parse("0199a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a5b")?;
+        let subject = Subject::new("test-user")?;
+        for (claim, may_use_vault) in [
+            ("connector:write", false),
+            ("connector:write secret:write", true),
+        ] {
+            let person = Principal::Person(Person::new(
+                PersonCredential::CliCredential,
+                tenant.clone(),
+                subject.clone(),
+                parse_claim(claim),
+            ));
+            super::authorize_credential(&person, AuthKind::None)
+                .map_err(|_refusal| "unauthenticated MCP servers require no vault scope")?;
+            for kind in [AuthKind::BearerSecret, AuthKind::HeaderSecret] {
+                assert_eq!(
+                    super::authorize_credential(&person, kind).is_ok(),
+                    may_use_vault
+                );
+            }
+        }
+        Ok(())
+    }
 }

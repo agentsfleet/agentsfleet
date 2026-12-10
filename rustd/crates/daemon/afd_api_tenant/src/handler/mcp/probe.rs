@@ -10,7 +10,7 @@ use axum::extract::{Path, State};
 use axum::response::{IntoResponse as _, Response};
 
 use super::{EVENT_PROBE, parse_server_id};
-use crate::auth::WorkspaceContext;
+use crate::auth::{Acting, WorkspaceContext};
 use crate::handler::Refusal;
 use crate::services::{TenantPlane, WorkspaceConnectors as _};
 
@@ -24,7 +24,7 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
     description = concat!(
         "Connects to the configured remote HTTPS MCP server, runs `initialize` ",
         "and `tools/list`, caches the discovered tool count, and returns the ",
-        "advertised tools. Requires the `connector:write` scope.",
+        "advertised tools. Requires `connector:write` and, for a vault credential, `secret:write`.",
     ),
     params(afd_http::openapi::path::WorkspaceMcpServer),
     responses(
@@ -38,14 +38,19 @@ use crate::services::{TenantPlane, WorkspaceConnectors as _};
 pub(crate) async fn probe<D: TenantPlane>(
     State(services): State<Arc<D>>,
     WorkspaceContext(owned): WorkspaceContext,
+    Acting(principal): Acting,
     Path((_workspace, server_id)): Path<(String, String)>,
 ) -> Result<Response, Refusal> {
     let id = parse_server_id(&server_id)?;
     let started = Instant::now();
-    let outcome = services
-        .connectors()
-        .mcp()
-        .probe(&owned.workspace, &id, services.now())
+    let servers = services.connectors().mcp();
+    let record = servers
+        .get(&owned.workspace, &id)
+        .await
+        .map_err(Refusal::at(EVENT_PROBE))?;
+    super::authorize_credential(&principal, record.auth_kind)?;
+    let outcome = servers
+        .probe_record(record, services.now())
         .await
         .map_err(Refusal::at(EVENT_PROBE))?;
     let latency_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);

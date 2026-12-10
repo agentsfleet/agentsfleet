@@ -66,6 +66,7 @@ fn validates_slug_and_auth_combinations() -> crate::Result<()> {
 fn extracts_token_from_vault_json_object() {
     let tok = extract_secret_token(br#"{"token":"sntry_live","host":"sentry.io"}"#);
     assert_eq!(tok.as_ref().map(SecretString::expose), Some("sntry_live"));
+    assert!(extract_secret_token(br#"{"provider":"openai","api_key":"private"}"#).is_none());
     let oauth = extract_secret_token(br#"{"access_token":"access","refresh_token":"refresh"}"#);
     assert_eq!(oauth.as_ref().map(SecretString::expose), Some("access"));
     assert!(extract_secret_token(br#"{"refresh_token":"refresh"}"#).is_none());

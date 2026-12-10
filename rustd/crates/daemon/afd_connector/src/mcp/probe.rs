@@ -6,8 +6,8 @@ use std::time::Duration;
 
 use af_core::net::is_blocked;
 use af_crypto::secret::SecretString;
-use reqwest::header::{ACCEPT, AUTHORIZATION, CONTENT_TYPE, HeaderName, HeaderValue};
-use serde_json::{Value, json};
+use reqwest::header::{AUTHORIZATION, HeaderName, HeaderValue};
+use serde_json::Value;
 use url::Url;
 
 use super::model::{AuthKind, ProbedTool};
@@ -90,77 +90,42 @@ impl HttpMcpProbe {
         }
     }
 
-    async fn check_dns(&self, endpoint_url: &str) -> Result<()> {
+    async fn client_for(&self, endpoint_url: &str) -> Result<reqwest::Client> {
         if !self.enforce_public_dns {
-            return Ok(());
+            return Ok(self.client.clone());
         }
+        super::McpEndpointUrl::parse(endpoint_url)?;
         let parsed = Url::parse(endpoint_url).map_err(|_parse| raise::mcp_url_invalid())?;
         let host = parsed.host_str().ok_or_else(raise::mcp_url_invalid)?;
         let port = parsed.port_or_known_default().unwrap_or(443);
-        let resolved = tokio::time::timeout(self.timeout, tokio::net::lookup_host((host, port)))
-            .await
-            .map_err(|_elapsed| raise::mcp_probe_failed("MCP host DNS lookup timed out"))?
-            .map_err(|_io| raise::mcp_probe_failed("MCP host DNS lookup failed"))?;
-        let mut saw_any = false;
-        for addr in resolved {
-            saw_any = true;
+        let resolved = tokio::time::timeout(
+            self.timeout,
+            tokio::net::lookup_host((host.trim_start_matches('[').trim_end_matches(']'), port)),
+        )
+        .await
+        .map_err(|_elapsed| raise::mcp_probe_failed("MCP host DNS lookup timed out"))?
+        .map_err(|_io| raise::mcp_probe_failed("MCP host DNS lookup failed"))?;
+        let addresses: Vec<_> = resolved.collect();
+        for addr in &addresses {
             if is_blocked(addr.ip()) {
                 return Err(raise::mcp_url_invalid());
             }
         }
-        if !saw_any {
+        if addresses.is_empty() {
             return Err(raise::mcp_probe_failed("MCP host resolved to no address"));
         }
-        Ok(())
-    }
-
-    async fn post_rpc(
-        &self,
-        target: &ProbeTarget<'_>,
-        session_id: Option<&str>,
-        payload: &Value,
-    ) -> Result<(Option<String>, Value)> {
-        let mut req = self
-            .client
-            .post(target.endpoint_url)
-            .timeout(self.timeout)
-            .header(CONTENT_TYPE, "application/json")
-            .header(ACCEPT, "application/json, text/event-stream");
-        if let Some(session) = session_id {
-            req = req.header("mcp-session-id", session);
-        }
-        req = apply_auth(req, target)?;
-        let response = req
-            .json(payload)
-            .send()
-            .await
-            .map_err(|_req| raise::mcp_probe_failed("MCP server unreachable or timed out"))?;
-        let status = response.status();
-        let next_session = response
-            .headers()
-            .get("mcp-session-id")
-            .and_then(|v| v.to_str().ok())
-            .map(str::to_owned);
-        if !status.is_success() {
-            return Err(raise::mcp_probe_failed("MCP server rejected the request"));
-        }
-        let content_type = response
-            .headers()
-            .get(CONTENT_TYPE)
-            .and_then(|v| v.to_str().ok())
-            .unwrap_or_default()
-            .to_owned();
-        let body = response
-            .bytes()
-            .await
-            .map_err(|_body| raise::mcp_probe_failed("MCP response body could not be read"))?;
-        if body.len() > MAX_PROBE_BODY_BYTES {
-            return Err(raise::mcp_probe_failed("MCP response body exceeded limit"));
-        }
-        let parsed = parse_rpc_body(&content_type, &body)?;
-        Ok((next_session, parsed))
+        afd_identity::direct(self.timeout)
+            .https_only(true)
+            .redirect(reqwest::redirect::Policy::none())
+            .retry(reqwest::retry::never())
+            .resolve_to_addrs(host, &addresses)
+            .build()
+            .map_err(|_build| raise::mcp_probe_failed("Cannot open the MCP transport"))
     }
 }
+
+#[path = "probe_session.rs"]
+mod session;
 
 impl McpProbe for HttpMcpProbe {
     fn probe<'a>(
@@ -168,34 +133,12 @@ impl McpProbe for HttpMcpProbe {
         target: &'a ProbeTarget<'a>,
     ) -> Pin<Box<dyn Future<Output = Result<Vec<ProbedTool>>> + Send + 'a>> {
         Box::pin(async move {
-            self.check_dns(target.endpoint_url).await?;
-            let init_payload = json!({
-                "jsonrpc": "2.0",
-                "id": 1,
-                "method": "initialize",
-                "params": {
-                    "protocolVersion": "2025-03-26",
-                    "capabilities": {},
-                    "clientInfo": { "name": "agentsfleet", "version": env!("CARGO_PKG_VERSION") }
-                }
-            });
-            let (session_id, init_reply) = self.post_rpc(target, None, &init_payload).await?;
-            if init_reply.get("error").is_some() {
-                return Err(raise::mcp_probe_failed("MCP server failed initialize"));
-            }
-            let list_payload = json!({
-                "jsonrpc": "2.0",
-                "id": 2,
-                "method": "tools/list",
-                "params": {}
-            });
-            let (_session, list_reply) = self
-                .post_rpc(target, session_id.as_deref(), &list_payload)
-                .await?;
-            if list_reply.get("error").is_some() {
-                return Err(raise::mcp_probe_failed("MCP server failed tools/list"));
-            }
-            extract_tools(&list_reply)
+            tokio::time::timeout(self.timeout, async {
+                let client = self.client_for(target.endpoint_url).await?;
+                session::list_tools(&client, target).await
+            })
+            .await
+            .map_err(|_elapsed| raise::mcp_probe_failed("MCP probe timed out"))?
         })
     }
 }

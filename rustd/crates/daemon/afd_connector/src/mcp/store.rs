@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::Db;
-use afd_vault::{Directory, SecretName, Vault};
+use afd_vault::{SecretName, Vault};
 use jiff::Timestamp;
 use jiff_sqlx::ToSqlx as _;
 
@@ -137,6 +137,12 @@ impl McpServers {
         let mut ready = Vec::with_capacity(servers.len());
         let now = af_core::clock::now();
         for server in servers {
+            if let Some(name) = server.secret_name.as_deref()
+                && super::hosted::check_destination(name, &server.endpoint_url, server.auth_kind)
+                    .is_err()
+            {
+                continue;
+            }
             if self
                 .refresh_credential(workspace, server.secret_name.as_deref(), now)
                 .await
@@ -195,7 +201,11 @@ impl McpServers {
         now: Timestamp,
     ) -> Result<McpServerRecord> {
         if let Some(secret) = new.secret_name.as_ref() {
-            super::hosted::check_destination(secret, new.endpoint_url.as_str(), new.auth_kind)?;
+            super::hosted::check_destination(
+                secret.as_str(),
+                new.endpoint_url.as_str(),
+                new.auth_kind,
+            )?;
             self.ensure_secret_exists(workspace, secret).await?;
         }
         let id = self.entropy.uuid7(now)?;
@@ -264,7 +274,7 @@ impl McpServers {
         let (secret_name, auth_header) =
             validate_auth_parts(auth_kind, raw_secret.as_deref(), raw_header.as_deref())?;
         if let Some(secret) = secret_name.as_ref() {
-            super::hosted::check_destination(secret, &endpoint_url, auth_kind)?;
+            super::hosted::check_destination(secret.as_str(), &endpoint_url, auth_kind)?;
             self.ensure_secret_exists(workspace, secret).await?;
         }
         if managed
@@ -336,7 +346,19 @@ impl McpServers {
         id: &Uuid7,
         now: Timestamp,
     ) -> Result<ProbeOutcome> {
-        let record = self.get(workspace, id).await?;
+        self.probe_record(self.get(workspace, id).await?, now).await
+    }
+
+    /// Probes the exact workspace record authorized by the HTTP adapter.
+    ///
+    /// # Errors
+    /// Fails if the credential is ineligible, the probe fails, or the record changes.
+    pub async fn probe_record(
+        &self,
+        record: McpServerRecord,
+        now: Timestamp,
+    ) -> Result<ProbeOutcome> {
+        let workspace = &record.workspace_id;
         self.refresh_credential(workspace, record.secret_name.as_deref(), now)
             .await?;
         let secret_token = match (record.auth_kind, record.secret_name.as_deref()) {
@@ -344,6 +366,12 @@ impl McpServers {
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, Some(raw_name)) => {
                 let parsed_name = SecretName::parse(raw_name)
                     .map_err(|_invalid| raise::mcp_secret_not_found())?;
+                super::hosted::check_destination(
+                    parsed_name.as_str(),
+                    &record.endpoint_url,
+                    record.auth_kind,
+                )?;
+                self.ensure_secret_exists(workspace, &parsed_name).await?;
                 let bytes = self
                     .vault
                     .load(workspace, &parsed_name)
@@ -364,7 +392,18 @@ impl McpServers {
             secret_token: secret_token.as_ref(),
         };
         match self.probe.probe(&target).await {
-            Ok(tools) => {
+            Ok(mut tools) => {
+                if let Some(secret) = secret_token.as_ref() {
+                    for tool in &mut tools {
+                        if tool.name.contains(secret.expose()) {
+                            tool.name.clear();
+                        }
+                        if tool.description.contains(secret.expose()) {
+                            tool.description.clear();
+                        }
+                    }
+                    tools.retain(|tool| !tool.name.is_empty());
+                }
                 let tool_count = tools.len();
                 let count_i32 = i32::try_from(tool_count).unwrap_or(i32::MAX);
                 self.persist_probe(&record, Some(count_i32), now, None)
@@ -415,10 +454,14 @@ impl McpServers {
     }
 
     async fn ensure_secret_exists(&self, workspace: &Uuid7, name: &SecretName) -> Result<()> {
-        let listed = Directory::new(self.database.clone())
-            .list(workspace)
-            .await?;
-        if listed.iter().any(|entry| entry.name == name.as_str()) {
+        let mut conn = self.database.acquire().await?;
+        let eligible: bool = sqlx::query_scalar(include_str!("sql/eligible_secret.sql"))
+            .bind(workspace)
+            .bind(name.as_str())
+            .fetch_one(conn.as_mut())
+            .await
+            .map_err(query("check MCP credential kind"))?;
+        if eligible {
             Ok(())
         } else {
             Err(raise::mcp_secret_not_found())
