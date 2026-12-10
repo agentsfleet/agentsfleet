@@ -2,7 +2,7 @@
 
 use crate::auth::{PersonIdentity, WorkspaceContext};
 use crate::handler::Refusal;
-use crate::services::TenantPlane;
+use crate::services::{FleetMemories as _, TenantPlane};
 use afd_http::handler::fleet_refusal;
 pub(crate) use afd_http::handler::{FleetPath, parse_fleet_id};
 use axum::extract::{Path, State};
@@ -67,5 +67,9 @@ pub(crate) async fn purge<D: TenantPlane>(
         .await
         .map_err(fleet_refusal)?;
     creations.delete(held).await.map_err(fleet_refusal)?;
+    services
+        .memories()
+        .purge_fleet(&owned.workspace, &fleet)
+        .await;
     Ok(StatusCode::NO_CONTENT.into_response())
 }

@@ -21,18 +21,23 @@
 
 use af_wire::memory::{MemoryDelta, PINNED_CATEGORY};
 
-/// Scratch notes, which expire on a retention sweep.
-///
-/// Every other category is expiry-exempt by construction: the sweep binds this
-/// as a PARAMETER rather than matching a pattern, so a new category cannot
-/// accidentally become perishable.
+/// Standing fleet identity pinned ahead of recency.
+pub const IDENTITY_CATEGORY: &str = "identity";
+
+/// Standing operational rules pinned ahead of recency.
+pub const RULES_CATEGORY: &str = "rules";
+
+/// Seeded semantic recall entries returned by an external memory backend.
+pub const SEMANTIC_CATEGORY: &str = "semantic";
+
+/// Scratch notes category (persisted without automatic 72-hour expiry).
 pub const DAILY_CATEGORY: &str = "daily";
 
-/// How long a `daily` entry survives before a capture sweeps it.
-///
-/// Seventy-two hours. Scratch notes only — every other category is exempt
-/// because the sweep binds its category as a parameter.
-pub const DAILY_RETENTION: std::time::Duration = std::time::Duration::from_hours(72);
+/// Whether `category` is pinned into the system prompt ahead of recency.
+#[must_use]
+pub fn is_pinned_category(category: &str) -> bool {
+    category == PINNED_CATEGORY || category == IDENTITY_CATEGORY || category == RULES_CATEGORY
+}
 
 /// Cumulative [`MemoryDelta::bytes`] over a slice.
 #[must_use]
@@ -45,7 +50,7 @@ fn is_pinned(entry: &MemoryDelta<'_>) -> bool {
     // Anything unrecognised is windowed. Custom categories are expected — the
     // column carries no CHECK — and the default must be the safe one: an
     // unknown string that pinned itself would starve the window.
-    entry.category == PINNED_CATEGORY
+    is_pinned_category(entry.category.as_ref())
 }
 
 /// How many leading entries of `sizes` fit `budget`.
@@ -309,5 +314,26 @@ mod tests {
             total,
             "and the bytes account exactly, which is what the loss metric reports on"
         );
+    }
+
+    /// `M269_001` Dimension 2.1: identity and rules categories pin ahead of recency,
+    /// and `daily` notes remain in the window without any 72-hour expiry rule.
+    #[test]
+    fn should_not_expire_memories_after_72_hours() {
+        let kept = kept_keys(
+            vec![
+                entry("recent-daily", 64, super::DAILY_CATEGORY),
+                entry("fleet-id", 64, super::IDENTITY_CATEGORY),
+                entry("standing-rule", 64, super::RULES_CATEGORY),
+            ],
+            BUDGET,
+        );
+        assert!(kept.contains(&"recent-daily".to_owned()));
+        assert!(kept.contains(&"fleet-id".to_owned()));
+        assert!(kept.contains(&"standing-rule".to_owned()));
+        assert!(super::is_pinned_category(super::IDENTITY_CATEGORY));
+        assert!(super::is_pinned_category(super::RULES_CATEGORY));
+        assert!(super::is_pinned_category(PINNED_CATEGORY));
+        assert!(!super::is_pinned_category(super::DAILY_CATEGORY));
     }
 }

@@ -78,6 +78,9 @@ impl RunService {
                 }
                 self.announce_folds(&run, run_id.as_str(), folds, answer)
                     .await;
+                if matches!(request.outcome, af_wire::report::Outcome::Processed) {
+                    self.enqueue_memory_ingest(&run, answer, now).await;
+                }
                 if matches!(
                     request.outcome,
                     af_wire::report::Outcome::Waiting | af_wire::report::Outcome::Sleeping

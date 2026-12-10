@@ -248,6 +248,7 @@ impl Readings {
                 platform_admin_workspace,
                 checkpoint_storage,
                 slack_api_url,
+                mem0: optional_mem0(env),
                 identity_webhook_secret: optional_secret(env, IDENTITY_WEBHOOK_SECRET_KNOB),
                 sse_max_streams,
                 runner_wake,
@@ -270,6 +271,14 @@ impl Readings {
             _refused => Err(Refusal::new(faults)),
         }
     }
+}
+
+/// Optional Mem0 environment overrides, heap-boxed to keep `BootConfig` compact.
+fn optional_mem0<E: EnvSource + ?Sized>(source: &E) -> Option<Box<config::Mem0Env>> {
+    let base_url = optional(source, "MEM0_BASE_URL");
+    let api_key = optional_secret(source, "MEM0_API_KEY");
+    (base_url.is_some() || api_key.is_some())
+        .then(|| Box::new(config::Mem0Env { base_url, api_key }))
 }
 
 /// Keep optional secret configuration guarded even on a later validation failure.

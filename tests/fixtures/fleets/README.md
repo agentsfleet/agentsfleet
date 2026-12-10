@@ -17,6 +17,7 @@ Each file says what its fleet is and what running it proves.
 | `watch-dog` | GitHub | Asks for one repository, and wakes when a person opens a pull request there. |
 | `chatty-parrot` | Slack | Answers a mention in the thread it came from. |
 | `mcp-scout` | MCP | Discovers and invokes tools from an enabled workspace remote HTTPS MCP server via `tool_search`. |
+| `memory-elephant` | semantic memory | Extracts, supersedes, and semantically recalls facts across settled turns via self-hosted Mem0 on Postgres `pgvector`. |
 
 ## Fields
 

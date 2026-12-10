@@ -29,6 +29,8 @@ pub(crate) struct OperationalSettings {
     pub(crate) tuning: crate::config::tuning::Tuning,
     /// `[schedules]`, per-fleet schedule caps (defaults 16 fleet / 64 total, max 100).
     pub(crate) schedule_caps: afd_cron::ScheduleCaps,
+    /// `[memory.mem0]`, optional self-hosted Mem0 semantic memory settings.
+    pub(crate) mem0: crate::config::settings::Mem0Settings,
 }
 
 impl RuntimeSettings {
@@ -77,6 +79,7 @@ pub(crate) fn operations() -> Result<OperationalSettings, Refusal> {
             .map_err(|report| refused("telemetry.otlp", report.to_string()))?,
         tuning: crate::config::tuning::Tuning::default(),
         schedule_caps: afd_cron::ScheduleCaps::default(),
+        mem0: crate::config::settings::Mem0Settings::default(),
     })
 }
 

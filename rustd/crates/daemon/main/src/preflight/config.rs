@@ -48,6 +48,7 @@ pub struct BootConfig {
     pub(super) checkpoint_storage:
         Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
     pub(super) slack_api_url: Option<Box<str>>,
+    pub(super) mem0: Option<Box<Mem0Env>>,
     pub(super) identity_webhook_secret: Option<af_crypto::secret::SecretString>,
     pub(super) sse_max_streams: usize,
     pub(super) runner_wake: afd_bus::wake::Wake,
@@ -68,6 +69,13 @@ pub struct BootConfig {
     /// local GitHub stand-in; never an environment option.
     #[cfg(feature = "test-util")]
     pub(crate) github_client: Option<reqwest::Client>,
+}
+
+/// Environment overrides for optional self-hosted Mem0 (`MEM0_BASE_URL`, `MEM0_API_KEY`).
+#[derive(Debug)]
+pub(super) struct Mem0Env {
+    pub(super) base_url: Option<Box<str>>,
+    pub(super) api_key: Option<af_crypto::secret::SecretString>,
 }
 
 /// Where product events go, when this deployment sends any.
@@ -114,6 +122,33 @@ impl BootConfig {
     #[must_use]
     pub const fn api_pool(&self) -> &PoolConfig {
         &self.api_pool
+    }
+
+    /// Optional self-hosted Mem0 HTTP configuration (`M269_001`).
+    #[must_use]
+    pub fn mem0_config(&self) -> Option<Box<afd_memory::backend::mem0::Mem0Config>> {
+        let settings = &self.runtime.operations.mem0;
+        let base_url = self
+            .mem0
+            .as_deref()
+            .and_then(|env| env.base_url.as_deref())
+            .filter(|url| !url.trim().is_empty())
+            .or_else(|| {
+                (settings.enabled && !settings.base_url.trim().is_empty())
+                    .then_some(settings.base_url.as_str())
+            })?;
+        let api_key = self
+            .mem0
+            .as_deref()
+            .and_then(|env| env.api_key.as_ref())
+            .map(|secret| af_crypto::secret::SecretString::new(secret.expose().to_owned()));
+        Some(Box::new(afd_memory::backend::mem0::Mem0Config {
+            base_url: base_url.to_owned(),
+            api_key,
+            seed_timeout: settings.seed_timeout(),
+            recall_timeout: settings.recall_timeout(),
+            ingest_timeout: settings.ingest_timeout(),
+        }))
     }
 
     /// Settings for the event bus: the NATS seeds and this deployment's namespace.

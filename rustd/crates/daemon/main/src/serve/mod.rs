@@ -311,6 +311,17 @@ async fn start_workers(
             .settler_interval,
     );
     crate::checkpoint_maintenance::spawn(supervisor, runtime.plane.durable_tasks().clone());
+    if let Some(backend) = runtime.plane.runs().memories.backend() {
+        let worker = afd_memory::IngestWorker::new(
+            runtime.database.clone(),
+            backend,
+            runtime.plane.runs().memories.ingest_wake(),
+        )
+        .with_timeout(config.runtime.operations.mem0.ingest_timeout());
+        supervisor.spawn(crate::inventory::MEMORY_INGEST, move |token| {
+            worker.run(token)
+        });
+    }
     report_workers(supervisor, analytics);
     Ok(())
 }

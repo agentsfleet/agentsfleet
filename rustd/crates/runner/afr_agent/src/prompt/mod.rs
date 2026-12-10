@@ -14,11 +14,11 @@
 //! task ran opens with that task's title and id, so the chat reads its answer
 //! as the task's.
 
+mod memory;
 mod tasks;
 
 use std::fmt;
 
-use af_wire::memory::{LOAD_WINDOW_BYTES, MemoryDelta, PINNED_CATEGORY};
 use af_wire::policy::{ExecutionPolicy, HttpEgress, McpServerPolicy, RepositoryAccess};
 use af_wire::run::{RunPayload, Turn, WorkspaceCapabilities};
 use af_wire::turn::{TurnKind, message_of};
@@ -26,10 +26,9 @@ use afr_memory::Seed;
 use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
 
+use memory::MemoryBlocks;
 use tasks::Tasks;
 
-/// The heading the fleet's pinned memory renders under.
-const PINNED_MEMORY: &str = "## Pinned memory";
 /// The heading the trusted repair context renders under.
 const TRUSTED_REPAIR_CONTEXT: &str = "## Trusted repair context";
 /// The heading the workspace's checkouts render under.
@@ -108,7 +107,7 @@ impl Prompt {
         let raw_message = message_of(&run.event.request_json);
         let message = turn_message(&raw_message, Some(run.event.event_type), &run.event.actor);
         let fixed = fixed(run);
-        let pinned = Pinned::of(memory.window).map(|pinned| pinned.to_string());
+        let pinned = MemoryBlocks::of(memory.window).map(|blocks| blocks.to_string());
         let repair = RepairContext::of(&run.policy).map(|context| context.to_string());
         let workspace = Workspace::of(&run.policy).map(|workspace| workspace.to_string());
         let subagent = run.subagent.as_ref().map(subagent_block);
@@ -190,36 +189,6 @@ fn environment(
         block.push_str(&slugs.join(", "));
     }
     block
-}
-
-/// The fleet's pinned memory: its own `core` entries, as many as the load's
-/// byte budget holds, newest first.
-struct Pinned<'w>(Vec<&'w MemoryDelta<'w>>);
-
-impl<'w> Pinned<'w> {
-    /// The pinned entries of `window`; `None` when it holds none, so the
-    /// prompt carries no empty heading.
-    fn of(window: &'w [MemoryDelta<'w>]) -> Option<Self> {
-        let mut spent = 0_usize;
-        let pinned: Vec<&MemoryDelta<'_>> = window
-            .iter()
-            .filter(|entry| entry.category == PINNED_CATEGORY)
-            .take_while(|entry| {
-                spent = spent.saturating_add(entry.bytes());
-                spent <= LOAD_WINDOW_BYTES
-            })
-            .collect();
-        (!pinned.is_empty()).then_some(Self(pinned))
-    }
-}
-
-impl fmt::Display for Pinned<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{PINNED_MEMORY}")?;
-        self.0
-            .iter()
-            .try_for_each(|entry| write!(f, "\n- {}: {}", entry.key, entry.content))
-    }
 }
 
 /// One repository a write-bound run may publish to.

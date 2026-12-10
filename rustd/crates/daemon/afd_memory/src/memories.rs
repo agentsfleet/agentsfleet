@@ -8,6 +8,7 @@
 //! ```
 
 use std::sync::Arc;
+use std::time::Duration;
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
@@ -17,13 +18,18 @@ use afd_api_wire::fleet::{MemoryAccess, MemoryAccessRequest};
 use afd_db::Db;
 use jiff::Timestamp;
 use sqlx::Acquire as _;
+use tokio::sync::Notify;
 
 use crate::access::{Access, Directory};
 use crate::admit::admit;
+use crate::backend::MemoryBackend;
 use crate::error::{Result, entry_not_found, fleet_not_found};
 use crate::page::{After, View};
 use crate::postgres::PgStore;
 use crate::record::{Owner, Record};
+
+const DEFAULT_SEED_TIMEOUT: Duration = Duration::from_millis(500);
+const DEFAULT_RECALL_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// An admin changed a fleet's shared-memory grants.
 const EVENT_ACCESS_CHANGED: &str = "memory_access_changed";
@@ -42,6 +48,11 @@ pub struct Memories {
 struct Inner {
     directory: Directory,
     store: PgStore,
+    entropy: Entropy,
+    backend: Option<Arc<dyn MemoryBackend>>,
+    seed_timeout: Duration,
+    recall_timeout: Duration,
+    ingest_wake: Arc<Notify>,
 }
 
 /// What one capture wrote, and what it declined to.
@@ -73,10 +84,56 @@ impl Memories {
         Self {
             activity_streams: None,
             inner: Arc::new(Inner {
-                store: PgStore::new(database.clone(), entropy),
+                store: PgStore::new(database.clone(), entropy.clone()),
                 directory: Directory::new(database),
+                entropy,
+                backend: None,
+                seed_timeout: DEFAULT_SEED_TIMEOUT,
+                recall_timeout: DEFAULT_RECALL_TIMEOUT,
+                ingest_wake: Arc::new(Notify::new()),
             }),
         }
+    }
+
+    pub(crate) fn replace_backend(
+        self,
+        backend: Arc<dyn MemoryBackend>,
+        seed_timeout: Duration,
+        recall_timeout: Duration,
+    ) -> Self {
+        let prev = &self.inner;
+        Self {
+            activity_streams: self.activity_streams,
+            inner: Arc::new(Inner {
+                directory: prev.directory.clone(),
+                store: prev.store.clone(),
+                entropy: prev.entropy.clone(),
+                backend: Some(backend),
+                seed_timeout,
+                recall_timeout,
+                ingest_wake: Arc::clone(&prev.ingest_wake),
+            }),
+        }
+    }
+
+    pub(crate) fn wake_handle(&self) -> Arc<Notify> {
+        Arc::clone(&self.inner.ingest_wake)
+    }
+
+    pub(crate) fn backend_handle(&self) -> Option<Arc<dyn MemoryBackend>> {
+        self.inner.backend.as_ref().map(Arc::clone)
+    }
+
+    pub(crate) fn entropy(&self) -> &Entropy {
+        &self.inner.entropy
+    }
+
+    pub(crate) fn seed_timeout(&self) -> Duration {
+        self.inner.seed_timeout
+    }
+
+    pub(crate) fn recall_timeout(&self) -> Duration {
+        self.inner.recall_timeout
     }
 
     /// Enables best-effort history notifications after changed grants commit.

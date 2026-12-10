@@ -244,11 +244,10 @@ async fn hold_rows(
     holder
 }
 
-/// A daily entry the sweep must delete, held by another transaction past
-/// the lock bound: the upsert fails whole at the sweep, and keeps the
-/// runner plane's query code rather than claiming the entries landed.
+/// Updating an existing entry whose row another transaction holds past the lock
+/// bound fails whole with the runner plane's query code.
 #[tokio::test]
-async fn test_an_upsert_whose_sweep_waits_out_the_lock_bound_is_refused() {
+async fn test_an_upsert_whose_target_row_waits_out_the_lock_bound_is_refused() {
     let space = crate::workspace::Workspace::create().await;
     let fleet = space
         .fleet("Daily notes", crate::workspace::Grants::default())
@@ -258,26 +257,26 @@ async fn test_an_upsert_whose_sweep_waits_out_the_lock_bound_is_refused() {
         workspace: &space.id,
         fleet: &fleet,
     };
-    let aged = delta(
+    let existing = delta(
         "standup",
         afd_memory::window::DAILY_CATEGORY,
         Visibility::Fleet,
     );
     store
-        .upsert(owner, &[&aged], AT)
+        .upsert(owner, &[&existing], AT)
         .await
         .expect("the daily entry lands");
     let lane_owner = TestDatabase::shared().open(DbRole::Migrator, &[]).await;
     let holder = hold_rows(&lane_owner, &fleet).await;
     let later = AT
-        .checked_add(afd_memory::window::DAILY_RETENTION * 2)
+        .checked_add(std::time::Duration::from_hours(144))
         .expect("a later instant");
-    let fresh = delta("retro", PINNED_CATEGORY, Visibility::Fleet);
+    let updated = delta("standup", PINNED_CATEGORY, Visibility::Fleet);
 
     let refused = store
-        .upsert(owner, &[&fresh], later)
+        .upsert(owner, &[&updated], later)
         .await
-        .expect_err("the sweep cannot delete a row another transaction holds");
+        .expect_err("the upsert cannot overwrite a row another transaction holds");
 
     assert_eq!(
         (refused.code(), refused.detail()),

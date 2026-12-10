@@ -19,3 +19,5 @@ mod integration_store;
 
 #[path = "integration_capture_concurrency.rs"]
 mod integration_capture_concurrency;
+#[path = "integration_mem0.rs"]
+mod integration_mem0;

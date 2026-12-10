@@ -1,0 +1,6 @@
+UPDATE memory.ingest_jobs
+   SET completed_at = $2,
+       claimed_at = NULL,
+       last_error = NULL,
+       updated_at = $2
+ WHERE id = $1

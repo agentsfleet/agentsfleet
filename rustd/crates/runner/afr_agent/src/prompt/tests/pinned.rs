@@ -113,3 +113,37 @@ fn pinned_memory_past_the_load_budget_stays_out() {
     assert!(prompt.instructions.contains("- first: xxx"));
     assert!(!prompt.instructions.contains("second"));
 }
+
+#[test]
+fn identity_rules_and_semantic_memory_render_under_separate_headings() {
+    let window = [
+        own("persona", "Calm release operator.", "identity"),
+        own("guardrail", "Never drop production tables.", "rules"),
+        own("mem0:1", "Staging moved to eu-west.", "semantic"),
+    ];
+
+    let prompt = prompted(&window, &[]);
+
+    assert!(
+        prompt
+            .instructions
+            .contains("## Identity\n- persona: Calm release operator."),
+        "{}",
+        prompt.instructions
+    );
+    assert!(
+        prompt
+            .instructions
+            .contains("## Standing rules\n- guardrail: Never drop production tables."),
+        "{}",
+        prompt.instructions
+    );
+    assert!(
+        prompt
+            .instructions
+            .contains("## Relevant memory\n- Staging moved to eu-west."),
+        "{}",
+        prompt.instructions
+    );
+    assert!(!prompt.instructions.contains("## Pinned memory"));
+}

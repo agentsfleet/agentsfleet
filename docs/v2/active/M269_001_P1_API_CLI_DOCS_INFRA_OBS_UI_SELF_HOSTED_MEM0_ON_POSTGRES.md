@@ -81,13 +81,18 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 | `docs/v2/active/M269_001_P1_API_CLI_DOCS_INFRA_OBS_UI_SELF_HOSTED_MEM0_ON_POSTGRES.md` | CREATE | This spec |
 | `rustd/crates/daemon/afd_db/schema/20261210130000_memory_pgvector_and_ingest.sql` | CREATE | Enable `pgvector`, `mem0` schema + `mem0_runtime` role, and `memory.ingest_jobs` async queue |
 | `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `pgvector` and `memory.ingest_jobs` schema file |
-| `rustd/crates/daemon/afd_memory/src/backend/` | CREATE | `MemoryBackend` trait, `Mem0HttpBackend` client, and `PgTextBackend` (`tsvector` + `pg_trgm`) fallback |
-| `rustd/crates/daemon/afd_memory/src/ingest/` | CREATE | Async turn-settle ingestion worker with `af_secrets::Scrub` |
-| `rustd/crates/daemon/afd_memory/src/window.rs` | EDIT | Delete `DAILY_RETENTION` (72-hour expiry) and split pinned `identity`/`rules` |
-| `rustd/crates/daemon/afd_memory/src/memories.rs` | EDIT | Route `recall`, run seeding, and fleet/workspace delete cascades through `MemoryBackend` |
-| `rustd/crates/runner/afr_agent/src/prompt/mod.rs` | EDIT | Render `## Identity`, `## Standing rules`, and seeded semantic memories cleanly |
-| `docker-compose.yml` | EDIT | Switch local Postgres image to `pgvector/pgvector:pg17` and add self-hosted Mem0 service |
-| `deploy/self-host/compose.yaml` | EDIT | Add `pgvector` + self-hosted Mem0 service for self-hosters |
+| `rustd/crates/daemon/afd_db/tests/integration_migrate/` | EDIT | Prove `mem0_runtime` role isolation, `memory.ingest_jobs` grants, and `mem0` schema registration |
+| `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for `afd_memory` dependencies |
+| `rustd/crates/daemon/afd_memory/Cargo.toml` | EDIT | Add `af_secrets`, `async-trait`, `reqwest`, `serde`, `serde_json`, `tokio`, `tokio-util`, `http` |
+| `rustd/crates/daemon/afd_memory/src/` | EDIT | `MemoryBackend` trait, `Mem0HttpBackend`, `PgTextBackend`, `IngestWorker`, delete `DAILY_RETENTION`, merge semantic seed/recall |
+| `rustd/crates/daemon/afd_memory/tests/` | EDIT | Live Mem0 + `pgvector` integration proofs and 72-hour non-expiry tests |
+| `rustd/crates/daemon/afd_fleet/src/run/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs` |
+| `rustd/crates/daemon/afd_api_tenant/src/` | EDIT | Purge Mem0 fleet rows on fleet deletion |
+| `rustd/crates/daemon/main/src/` | EDIT | Add `[memory.mem0]` settings, `MEM0_BASE_URL`/`MEM0_API_KEY` preflight, backend wiring, and supervised `memory:ingest` worker |
+| `rustd/crates/runner/afr_agent/src/prompt/` | EDIT | Render `## Identity`, `## Standing rules`, `## Pinned memory`, and `## Relevant memory` cleanly |
+| `deploy/mem0/` | CREATE | Self-hosted Mem0 FastAPI service on Postgres `pgvector` and zero-download local OpenAI stub |
+| `docker-compose.yml` | EDIT | Switch local Postgres image to `pgvector/pgvector:0.8.2-pg18` and add optional `mem0` profile services |
+| `deploy/self-host/compose.yaml` | EDIT | Switch Postgres to `pgvector/pgvector:0.8.2-pg18` and add self-hosted Mem0 service |
 | `deploy/fly/mem0-dev/fly.toml` | CREATE | Lowest-tier private Fly app (`shared-cpu-1x` / `1gb`) for dev Mem0 |
 | `deploy/fly/mem0-prod/fly.toml` | CREATE | Lowest-tier initial private Fly app (`shared-cpu-1x` / `1gb`) for prod Mem0 |
 | `tests/fixtures/fleets/memory-elephant.json` | CREATE | Prime fixture proving semantic recall and fact superseding |

@@ -60,6 +60,12 @@ pub(crate) enum ErrorKind {
 
     #[error("the fleet is holding no memory entry under that key")]
     EntryNotFound,
+
+    #[error("memory ingest payload could not be encoded")]
+    Payload {
+        #[source]
+        source: serde_json::Error,
+    },
 }
 
 impl Error {
@@ -73,7 +79,7 @@ impl Error {
             ErrorKind::Query { .. } | ErrorKind::Writer { .. } => {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
-            ErrorKind::Identifier { .. } => (
+            ErrorKind::Identifier { .. } | ErrorKind::Payload { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 detail::OPERATION_FAILED,
             ),

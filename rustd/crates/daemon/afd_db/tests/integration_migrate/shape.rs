@@ -23,6 +23,8 @@ const OWNED_SCHEMAS: [&str; 10] = [
 
 /// The schema the migrator creates for sqlx's ledger.
 const LEDGER_SCHEMA: &str = "audit";
+/// The isolated schema owned by the self-hosted Mem0 runtime role (`M269_001`).
+const MEM0_SCHEMA: &str = "mem0";
 /// sqlx's ledger: the migrator's, not a slot's.
 const LEDGER_TABLE: &str = "audit._sqlx_migrations";
 
@@ -69,6 +71,7 @@ async fn test_migrate_from_empty_builds_nine_owned_schemas() {
 
     let mut expected_schemas = owned.clone();
     expected_schemas.insert(LEDGER_SCHEMA);
+    expected_schemas.insert(MEM0_SCHEMA);
     let built_schemas: BTreeSet<&str> = schemas.iter().map(String::as_str).collect();
     assert_eq!(
         built_schemas, expected_schemas,

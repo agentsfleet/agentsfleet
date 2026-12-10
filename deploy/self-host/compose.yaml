@@ -10,7 +10,7 @@ x-nats-auth: &nats-auth
 
 services:
   postgres:
-    image: docker.io/library/postgres:19-alpine
+    image: pgvector/pgvector:0.8.2-pg18
     restart: unless-stopped
     environment:
       POSTGRES_USER: agentsfleet_owner
@@ -105,6 +105,27 @@ services:
         condition: service_started
       nats-c:
         condition: service_started
+
+  mem0:
+    build:
+      context: ../mem0
+    restart: unless-stopped
+    environment:
+      PORT: "8888"
+      DATABASE_URL: "postgres://agentsfleet_mem0:${POSTGRES_MEM0_PASSWORD:?set the database mem0 password}@postgres:5432/agentsfleet?sslmode=disable"
+      OPENAI_API_KEY: "${MEM0_OPENAI_API_KEY:?set the OpenAI API key for Mem0}"
+      MEM0_API_KEY: "${MEM0_API_KEY:?set the shared Mem0 API token}"
+      LLM_MODEL: "${MEM0_LLM_MODEL:-gpt-4.1-nano}"
+      EMBEDDING_MODEL: "${MEM0_EMBEDDING_MODEL:-text-embedding-3-small}"
+      PGVECTOR_SCHEMA: "mem0"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8888/health\").read()'"]
+      interval: 10s
+      timeout: 5s
+      retries: 15
 
 volumes:
   postgres-data:

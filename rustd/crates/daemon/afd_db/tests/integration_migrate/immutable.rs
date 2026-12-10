@@ -24,9 +24,10 @@ const IMMUTABLE: [&str; 13] = [
 ];
 
 /// Every runtime role, none of which may update an immutable table.
-const RUNTIME_ROLES: [&str; 4] = [
+const RUNTIME_ROLES: [&str; 5] = [
     "api_runtime",
     "memory_runtime",
+    "mem0_runtime",
     "ops_readonly_human",
     "ops_readonly_fleet",
 ];

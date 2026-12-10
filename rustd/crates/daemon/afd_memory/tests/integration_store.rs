@@ -7,9 +7,11 @@
 )]
 
 use af_wire::memory::{PINNED_CATEGORY, Visibility};
-use afd_memory::window::DAILY_RETENTION;
 
 use crate::workspace::{Grants, Workspace, delta};
+
+/// Seventy-two hours plus margin: memories past this age must never be swept (`M269_001`).
+const PAST_SEVENTY_TWO_HOURS: std::time::Duration = std::time::Duration::from_hours(144);
 
 /// The instant the first capture lands at.
 const START_AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_000_000, 0);
@@ -66,16 +68,21 @@ async fn test_postgres_store_keeps_fleet_memory_behaviour() {
         "no grant, no change"
     );
 
-    // Sweep: a capture past the retention removes the scratch note.
-    let later = af_core::clock::after(
-        START_AT,
-        DAILY_RETENTION + std::time::Duration::from_millis(2),
-    );
-    let swept = memories
+    // `M269_001` Dimension 2.1: memories older than 72 hours are never swept or deleted.
+    let later = af_core::clock::after(START_AT, PAST_SEVENTY_TWO_HOURS);
+    let after = memories
         .capture(&fleet, &[], later)
         .await
         .expect("an empty capture");
-    assert_eq!(swept.swept, 1, "the expired daily entry is swept");
+    assert_eq!(after.swept, 0, "daily entries never expire after 72 hours");
+    let still_present = memories.load(&fleet).await.expect("a reload");
+    assert!(
+        still_present
+            .memory
+            .iter()
+            .any(|entry| entry.key == "scratch"),
+        "scratch entry survives past 72 hours"
+    );
 
     space.cleanup().await;
 }
@@ -137,22 +144,20 @@ async fn test_the_store_upsert_writes_entries_and_sweeps_expired_scratch_notes()
     keys.sort_unstable();
     assert_eq!(keys, ["pinned", "scratch"]);
 
-    let later = af_core::clock::after(
-        START_AT,
-        DAILY_RETENTION + std::time::Duration::from_millis(1),
-    );
-    let swept = store
+    let later = af_core::clock::after(START_AT, PAST_SEVENTY_TWO_HOURS);
+    let after = store
         .upsert(owner, &[], later)
         .await
         .expect("an empty upsert");
-    assert_eq!(swept.swept, 1, "the expired scratch note is swept");
-    let kept: Vec<String> = store
+    assert_eq!(after.swept, 0, "no 72-hour sweep deletes scratch notes");
+    let mut kept: Vec<String> = store
         .window(owner, false)
         .await
         .expect("a window")
         .into_iter()
         .map(|record| record.key)
         .collect();
-    assert_eq!(kept, ["pinned"]);
+    kept.sort_unstable();
+    assert_eq!(kept, ["pinned", "scratch"]);
     space.cleanup().await;
 }

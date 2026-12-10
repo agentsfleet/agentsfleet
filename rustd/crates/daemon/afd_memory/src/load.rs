@@ -5,21 +5,28 @@
 //! newest first, each naming the fleet that wrote it.
 
 use std::borrow::Cow;
+use std::collections::HashSet;
 
 use af_core::id::Uuid7;
 use af_wire::memory::{
-    LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryLoadResponse, MemoryRecallResponse, SharedMemory,
+    LOAD_SHARED_BYTES, LOAD_WINDOW_BYTES, MemoryDelta, MemoryLoadResponse, MemoryRecallResponse,
+    SharedMemory, Visibility,
 };
 use afd_api_wire::fleet::MemoryAccess;
 
 use crate::access::Access;
+use crate::backend::{MemoryHit, MemoryScope, log_degraded};
 use crate::error::Result;
 use crate::memories::Memories;
 use crate::record::{Owner, Record};
-use crate::window::{self, Window};
+use crate::window::{self, SEMANTIC_CATEGORY, Window};
 
 /// A run was seeded with a memory window.
 const EVENT_LOADED: &str = "memory_loaded";
+/// Seed query sent to the semantic backend on `Down::Run`.
+const SEED_QUERY: &str = "standing operational context facts deployments preferences";
+/// Maximum semantic hits merged into `Down::Run` seed payload.
+const SEED_HIT_LIMIT: usize = 8;
 
 impl Memories {
     /// The window that seeds one run of `fleet`.
@@ -69,10 +76,12 @@ impl Memories {
             }
         }
         let held = own.len();
-        let Window { kept, dropped } = window::select(
+        let Window { mut kept, dropped } = window::select(
             own.into_iter().map(Record::into_delta).collect(),
             LOAD_WINDOW_BYTES,
         );
+        self.merge_semantic_seed(&workspace, fleet, grants.read, &mut kept)
+            .await;
         shared.truncate(window::prefix_within(
             shared.iter().map(SharedMemory::bytes),
             LOAD_SHARED_BYTES,
@@ -110,7 +119,8 @@ impl Memories {
     }
 
     /// Entries of `fleet`'s holding `query`, and — for a granted reader — the
-    /// workspace's shared ones, key matches first, at most `limit` of each.
+    /// workspace's shared ones, semantic backend hits first, then Postgres rows,
+    /// at most `limit` of each.
     ///
     /// # Errors
     /// Refuses a fleet that is gone and reports a store that would not answer.
@@ -129,13 +139,136 @@ impl Memories {
             .store()
             .search(owner, grants.read, query, limit)
             .await?;
-        let (own, others): (Vec<Record>, Vec<Record>) = records
+        let (own_pg, other_pg): (Vec<Record>, Vec<Record>) = records
             .into_iter()
             .partition(|record| record.written_by(fleet));
-        Ok(MemoryRecallResponse {
-            memory: own.into_iter().map(Record::into_delta).collect(),
-            shared: self.named(&workspace, others).await?,
-        })
+
+        let mut memory: Vec<MemoryDelta<'static>> = Vec::new();
+        let mut shared: Vec<SharedMemory<'static>> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+
+        if let Some(backend) = self.backend() {
+            let scope = MemoryScope {
+                workspace_id: workspace.clone(),
+                fleet_id: fleet.clone(),
+                include_shared: grants.read,
+            };
+            match backend
+                .search(&scope, query, limit, self.recall_timeout())
+                .await
+            {
+                Ok(hits) => {
+                    self.collect_recall_hits(
+                        &workspace,
+                        fleet,
+                        hits,
+                        limit,
+                        &mut seen,
+                        &mut memory,
+                        &mut shared,
+                    )
+                    .await;
+                }
+                Err(err) => log_degraded("recall", &err),
+            }
+        }
+        append_pg_own(own_pg, limit, &mut seen, &mut memory);
+        append_pg_shared(
+            self.named(&workspace, other_pg).await?,
+            limit,
+            &mut seen,
+            &mut shared,
+        );
+        Ok(MemoryRecallResponse { memory, shared })
+    }
+
+    #[expect(
+        clippy::too_many_arguments,
+        reason = "internal accumulator helper separating backend hit merging from Postgres fallback"
+    )]
+    async fn collect_recall_hits(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        hits: Vec<MemoryHit>,
+        limit: usize,
+        seen: &mut HashSet<String>,
+        memory: &mut Vec<MemoryDelta<'static>>,
+        shared: &mut Vec<SharedMemory<'static>>,
+    ) {
+        let names = if hits.iter().any(|h| is_other_fleet(h, fleet)) {
+            self.directory().names(workspace).await.unwrap_or_default()
+        } else {
+            std::collections::HashMap::new()
+        };
+        for hit in hits {
+            if !seen.insert(hit.content.clone()) {
+                continue;
+            }
+            if is_other_fleet(&hit, fleet) {
+                if shared.len() < limit {
+                    let writer_id = hit.writer_fleet_id.unwrap_or_default();
+                    let writer_name = Uuid7::parse(&writer_id)
+                        .ok()
+                        .and_then(|id| names.get(&id).cloned())
+                        .unwrap_or_default();
+                    shared.push(SharedMemory {
+                        writer_fleet_name: Cow::Owned(writer_name),
+                        writer_fleet_id: Cow::Owned(writer_id),
+                        updated_at: af_core::clock::now(),
+                        key: Cow::Owned(format!("mem0:{}", hit.id)),
+                        content: Cow::Owned(hit.content),
+                        category: Cow::Borrowed(SEMANTIC_CATEGORY),
+                    });
+                }
+            } else if memory.len() < limit {
+                memory.push(hit_to_delta(hit));
+            }
+        }
+    }
+
+    async fn merge_semantic_seed(
+        &self,
+        workspace: &Uuid7,
+        fleet: &Uuid7,
+        include_shared: bool,
+        kept: &mut Vec<MemoryDelta<'static>>,
+    ) {
+        let Some(backend) = self.backend() else {
+            return;
+        };
+        let scope = MemoryScope {
+            workspace_id: workspace.clone(),
+            fleet_id: fleet.clone(),
+            include_shared,
+        };
+        let hits = match backend
+            .search(&scope, SEED_QUERY, SEED_HIT_LIMIT, self.seed_timeout())
+            .await
+        {
+            Ok(hits) => hits,
+            Err(err) => {
+                log_degraded("seed", &err);
+                return;
+            }
+        };
+        let mut used = window::total_bytes(kept);
+        let mut existing: HashSet<String> = kept
+            .iter()
+            .map(|entry| entry.content.as_ref().to_owned())
+            .collect();
+        for hit in hits {
+            if !existing.insert(hit.content.clone()) {
+                continue;
+            }
+            let delta = hit_to_delta(hit);
+            let next = used.saturating_add(delta.bytes());
+            if next > LOAD_WINDOW_BYTES {
+                break;
+            }
+            used = next;
+            kept.push(delta);
+        }
     }
 
     /// `others` as shared entries, each naming its writer; no read of the
@@ -162,5 +295,56 @@ impl Memories {
                 category: Cow::Owned(record.category),
             })
             .collect())
+    }
+}
+
+fn is_other_fleet(hit: &MemoryHit, fleet: &Uuid7) -> bool {
+    hit.writer_fleet_id
+        .as_deref()
+        .is_some_and(|writer| writer != fleet.as_str())
+}
+
+fn hit_to_delta(hit: MemoryHit) -> MemoryDelta<'static> {
+    MemoryDelta {
+        key: Cow::Owned(format!("mem0:{}", hit.id)),
+        content: Cow::Owned(hit.content),
+        category: Cow::Borrowed(SEMANTIC_CATEGORY),
+        visibility: if hit.shared {
+            Visibility::Workspace
+        } else {
+            Visibility::Fleet
+        },
+    }
+}
+
+fn append_pg_own(
+    records: Vec<Record>,
+    limit: usize,
+    seen: &mut HashSet<String>,
+    memory: &mut Vec<MemoryDelta<'static>>,
+) {
+    for record in records {
+        if memory.len() >= limit {
+            break;
+        }
+        if seen.insert(record.content.clone()) {
+            memory.push(record.into_delta());
+        }
+    }
+}
+
+fn append_pg_shared(
+    entries: Vec<SharedMemory<'static>>,
+    limit: usize,
+    seen: &mut HashSet<String>,
+    shared: &mut Vec<SharedMemory<'static>>,
+) {
+    for entry in entries {
+        if shared.len() >= limit {
+            break;
+        }
+        if seen.insert(entry.content.as_ref().to_owned()) {
+            shared.push(entry);
+        }
     }
 }

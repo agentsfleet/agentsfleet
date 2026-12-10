@@ -24,11 +24,6 @@ pub(crate) const ASSUME_MEMORY_ROLE: &str = include_str!("assume_memory_role.sql
 /// `$6` workspace, `$7` workspace-visible flags, `$8` now.
 pub(crate) const UPSERT_ENTRY: &str = include_str!("upsert_entry.sql");
 
-/// Retention sweep for one category — scratch notes older than a cutoff.
-///
-/// `$1` fleet, `$2` category, `$3` cutoff.
-pub(crate) const DELETE_AGED_IN_CATEGORY: &str = include_str!("delete_aged_in_category.sql");
-
 /// A fleet's memory window (own entries followed by optional shared workspace
 /// entries with writer fleet names), read in one round trip through
 /// `memory.window(...)`.

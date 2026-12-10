@@ -25,7 +25,7 @@
 # passwords below never listen on another interface.
 services:
   postgres:
-    image: mirror.gcr.io/library/postgres:19-alpine
+    image: pgvector/pgvector:0.8.2-pg18
     # pg_stat_statements is preloaded so a test can count the statements a path
     # executes from the SERVER's side (`afd_db::test_util`'s statement counter).
     # It only loads at server start, which is why it lives here and not in a
@@ -134,6 +134,45 @@ services:
       - --no_advertise=true
     ports:
       - "127.0.0.1:${AGENTSFLEET_NATS_PORT_3:-4224}:4222"
+
+  # Zero-download deterministic OpenAI-compatible HTTP stub for local Docker Compose
+  # Mem0 tests. Started on demand via `docker compose --profile mem0 up -d --wait mem0`.
+  mem0-openai-stub:
+    profiles: ["mem0"]
+    build:
+      context: ./deploy/mem0/fake-openai
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8080/health\").read()'"]
+      interval: 2s
+      timeout: 3s
+      retries: 15
+
+  # Self-hosted Mem0 HTTP service backed by this stack's pgvector Postgres (`mem0` schema).
+  mem0:
+    profiles: ["mem0"]
+    build:
+      context: ./deploy/mem0
+    environment:
+      PORT: "8888"
+      DATABASE_URL: "postgres://agentsfleet:agentsfleet@postgres:5432/agentsfleetdb?sslmode=disable"
+      OPENAI_BASE_URL: "http://mem0-openai-stub:8080/v1"
+      OPENAI_API_KEY: "local-dev-stub-only"
+      MEM0_API_KEY: "${AGENTSFLEET_MEM0_API_KEY:-local-dev-mem0-token}"
+      LLM_MODEL: "gpt-4.1-nano"
+      EMBEDDING_MODEL: "text-embedding-3-small"
+      PGVECTOR_SCHEMA: "mem0"
+    ports:
+      - "127.0.0.1:${AGENTSFLEET_MEM0_HOST_PORT:-8888}:8888"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      mem0-openai-stub:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "python3 -c 'import urllib.request; urllib.request.urlopen(\"http://127.0.0.1:8888/health\").read()'"]
+      interval: 2s
+      timeout: 3s
+      retries: 20
 
 volumes:
   postgres-data:

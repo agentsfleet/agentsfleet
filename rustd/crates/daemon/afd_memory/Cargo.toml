@@ -29,11 +29,21 @@ af_observability.workspace = true
 # The entry shape, its bounds and every budget, declared once for daemon and runner.
 afd_api_wire.workspace = true
 af_wire.workspace = true
+# Every turn payload leaving Postgres for Mem0 passes through the workspace scrubber.
+af_secrets.workspace = true
+# Trait-object async memory backend (`Mem0HttpBackend` / `PgTextBackend`).
+async-trait.workspace = true
 # A pushed entry is checked against the bounds `af_wire` declares on it.
 garde.workspace = true
+http.workspace = true
+reqwest.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 # `derive`: rows decode into named `FromRow` types.
 sqlx = { workspace = true, features = ["derive"] }
 thiserror.workspace = true
+tokio = { workspace = true, features = ["time", "sync"] }
+tokio-util.workspace = true
 tracing.workspace = true
 
 [dev-dependencies]
@@ -41,7 +51,8 @@ af_core = { workspace = true, features = ["test-util"] }
 af_crypto = { workspace = true, features = ["test-util"] }
 # The integration suites create and drop their own database per test.
 afd_db = { workspace = true, features = ["test-util"] }
-tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
+axum = { workspace = true, features = ["json", "query"] }
+tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net"] }
 
 [lints]
 workspace = true

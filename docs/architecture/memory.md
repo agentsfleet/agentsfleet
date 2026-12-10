@@ -24,7 +24,8 @@ Each entry is a key, its content and a category, stored as one row in `memory.en
 | Load window | 256 KiB of the fleet's own entries (`LOAD_WINDOW_BYTES`) | `af_wire::memory` |
 | Shared window | A quarter of that, 64 KiB, of other fleets' shared entries (`LOAD_SHARED_BYTES`) | `af_wire::memory` |
 | Capture cadence | Every five completed tool calls, plus the final deltas in the run's report | `afd_gate` context policy |
-| `daily` retention | 72 hours, removed on the fleet's next capture | `afd_memory::window` |
+| `daily` retention | Durable (no 72-hour expiry; superseded or forgotten explicitly) | `afd_memory::window` |
+| Semantic recall & extraction | Optional self-hosted Mem0 on Postgres `pgvector` (`mem0` schema, `mem0_runtime` role) | `afd_memory::backend`, `afd_memory::ingest` |
 | Entry count cap | None | `afd_memory::window` |
 
 ## Why it exists
@@ -61,9 +62,12 @@ Postgres checks that cascade with the table owner's authority, which grants `mem
 
 | Category | Loaded how | Expires |
 |---|---|---|
-| `core` | First, newest first, and pinned into every prompt | Never; a person removes it |
+| `identity` | First, newest first, and pinned under `## Identity` | Never; a person removes it |
+| `rules` | First, newest first, and pinned under `## Standing rules` | Never; a person removes it |
+| `core` | First, newest first, and pinned under `## Pinned memory` | Never; a person removes it |
 | `note` | The default when a call names no category; windowed by recency | Never; replaced by a store under its key |
-| `daily` | Windowed by recency | After 72 hours, on the next capture |
+| `daily` | Windowed by recency | Never (72-hour expiry removed in `M269_001`) |
+| `semantic` | Seeded from self-hosted Mem0 within a 500 ms deadline (`## Relevant memory`) | Superseded automatically when contradicted or erased on fleet delete |
 | `conversation` and any custom name | Windowed by recency | Never |
 
 Loading is a pure function of the rows and the byte budget.
@@ -132,7 +136,16 @@ The command line reads memory with `agentsfleet fleet memory list` and `search`;
 Memory belongs to a fleet, never to a Slack thread.
 A mention runs with its fleet's memory like any other turn, and [Slack mentions](./slack_mentions.md#how-a-mention-is-routed) owns the routing, including the channel with no subscriber.
 
-## Limits
+### Self-hosted Mem0 on Postgres `pgvector`
+
+When `[memory.mem0]` (or `MEM0_BASE_URL`) is configured, `afd_memory` pairs Postgres pinned core entries with a self-hosted Mem0 HTTP service backed by the isolated `mem0` schema and `mem0_runtime` role (`pgvector` cosine similarity):
+
+- **Run start (`Down::Run`):** Postgres `identity`, `rules`, and `core` load first; `MemoryBackend::search` merges top-K semantic hits within a 500 ms deadline and degrades cleanly to Postgres on timeout or 5xx (`memory_backend_degraded`).
+- **Mid-run (`memory_recall`):** Queries `MemoryBackend::search` scoped strictly by daemon-derived `workspace_id` and `fleet_id`, merging Postgres matches behind semantic hits.
+- **Turn settle (async):** Completed turns pass through `af_secrets::Scrub` into `ScrubbedTurn`, enqueue idempotently into `memory.ingest_jobs`, and drain asynchronously via `IngestWorker` so contradicted facts supersede immediately with zero 72-hour cron.
+- **Cascade deletion:** Deleting a fleet purges both its Postgres rows (`ON DELETE CASCADE`) and its scoped Mem0 rows.
+
+### Limits
 
 - A new fleet is a new `fleet_id` with empty memory; continuity needs the same fleet, or the read grant on shared memory.
 - The only scopes are fleet-private and workspace-shared; there is no account-wide memory.

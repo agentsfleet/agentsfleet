@@ -68,7 +68,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 62] = [
+const GRANTS: [(&str, &str, &[Verb]); 63] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -131,13 +131,15 @@ const GRANTS: [(&str, &str, &[Verb]); 62] = [
     ("billing.credit_holds", "api_runtime", READ_WRITE),
     ("billing.usage_daily", "api_runtime", KEPT),
     ("memory.entries", "memory_runtime", READ_WRITE),
+    ("memory.ingest_jobs", "memory_runtime", READ_WRITE),
 ];
 
 /// Every runtime role. Each table is reached by exactly the one role its row
 /// names; every other role is refused every verb.
-const RUNTIME_ROLES: [&str; 4] = [
+const RUNTIME_ROLES: [&str; 5] = [
     "api_runtime",
     "memory_runtime",
+    "mem0_runtime",
     "ops_readonly_human",
     "ops_readonly_fleet",
 ];
@@ -179,6 +181,36 @@ async fn test_every_table_grants_exactly_its_role() {
             }
         }
     }
+
+    drop(connection);
+    db.close().await;
+    database.cleanup().await;
+}
+
+/// `M269_001` Dimension 1.1: `mem0_runtime` has full access inside the isolated
+/// `mem0` schema (with `pgvector` available) and zero access on `vault.secrets`
+/// or `identity.workspaces`.
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_mem0_role_isolation() {
+    let (database, db) = migrated().await;
+    let mut connection = db.acquire().await.unwrap();
+
+    for forbidden in ["vault.secrets", "identity.workspaces", "memory.entries"] {
+        assert!(
+            !probe(&mut connection, "mem0_runtime", forbidden, Verb::Select).await,
+            "mem0_runtime must be refused SELECT on {forbidden}"
+        );
+    }
+
+    execute(&mut connection, "BEGIN".to_owned()).await;
+    execute(&mut connection, "SET LOCAL ROLE mem0_runtime".to_owned()).await;
+    sqlx::query(
+        "CREATE TABLE mem0._role_probe (id UUID PRIMARY KEY, embedding public.vector(3) NOT NULL)",
+    )
+    .execute(&mut *connection)
+    .await
+    .expect("mem0_runtime can manage pgvector tables inside the mem0 schema");
+    execute(&mut connection, "ROLLBACK".to_owned()).await;
 
     drop(connection);
     db.close().await;

@@ -62,6 +62,11 @@ pub trait FleetMemories: Send + Sync + std::fmt::Debug + 'static {
         fleet: &Uuid7,
         change: MemoryAccessRequest,
     ) -> impl Future<Output = MemoryResult<MemoryAccess>> + Send;
+
+    /// Best-effort purge of a deleted fleet's external semantic memories (`M269_001`).
+    fn purge_fleet(&self, _workspace: &Uuid7, _fleet: &Uuid7) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
 }
 
 /// The production store answers every verb directly.
@@ -93,5 +98,9 @@ impl FleetMemories for Memories {
         change: MemoryAccessRequest,
     ) -> impl Future<Output = MemoryResult<MemoryAccess>> + Send {
         Self::set_access(self, workspace, fleet, change)
+    }
+
+    fn purge_fleet(&self, workspace: &Uuid7, fleet: &Uuid7) -> impl Future<Output = ()> + Send {
+        Self::purge_fleet(self, workspace, fleet)
     }
 }

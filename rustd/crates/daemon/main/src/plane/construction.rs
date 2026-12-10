@@ -78,6 +78,8 @@ pub(super) struct NativeInputs<'a> {
     pub(super) admin_workspace: Option<Uuid7>,
     pub(super) storage_config: StorageConfig,
     pub(super) client: reqwest::Client,
+    pub(super) mem0_client: reqwest::Client,
+    pub(super) mem0: Option<Box<afd_memory::backend::mem0::Mem0Config>>,
     pub(super) stream_limit: afd_sse::StreamLimit,
     pub(super) frame_memory: af_stream::MemoryLimits,
     pub(super) analytics: Analytics,
@@ -104,6 +106,18 @@ impl NativeInputs<'_> {
             self.biller,
             self.turns.notices(),
         );
+        if let Some(mem0_cfg) = self.mem0 {
+            let mem0_cfg = *mem0_cfg;
+            let seed_timeout = mem0_cfg.seed_timeout;
+            let recall_timeout = mem0_cfg.recall_timeout;
+            let backend = Arc::new(afd_memory::backend::mem0::Mem0HttpBackend::new(
+                self.mem0_client,
+                mem0_cfg,
+            ));
+            runs.memories = runs
+                .memories
+                .with_backend(backend, seed_timeout, recall_timeout);
+        }
         runs.runs = runs
             .runs
             .with_wake(self.wake.clone())
