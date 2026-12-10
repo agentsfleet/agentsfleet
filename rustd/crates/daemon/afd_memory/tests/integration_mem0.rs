@@ -39,6 +39,10 @@ const LOCAL_MEM0_URL: &str = "http://127.0.0.1:8888";
 const LOCAL_MEM0_TOKEN: &str = "local-dev-mem0-token";
 const START_AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_100_000, 0);
 
+/// Serializes tests that drain the shared `memory.ingest_queue` table so two
+/// parallel tests do not steal each other's enqueued rows.
+static INGEST_QUEUE_LOCK: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct Mem0Endpoint {
     base_url: String,
     api_key: Option<SecretString>,
@@ -319,6 +323,7 @@ async fn integration_mem0_compose_roundtrip() {
 
 #[tokio::test]
 async fn integration_mem0_semantic_recall_beats_substring() {
+    let _queue_lock = INGEST_QUEUE_LOCK.lock().await;
     let endpoint = Mem0Endpoint::connect().await;
     let space = Workspace::create().await;
     let fleet = space.fleet("release-ops", Grants::default()).await;
@@ -427,6 +432,7 @@ async fn integration_mem0_timeout_degrades_gracefully() {
 
 #[tokio::test]
 async fn integration_mem0_extracts_on_turn_settle_supersedes_stale_fact_and_recalls_semantically() {
+    let _queue_lock = INGEST_QUEUE_LOCK.lock().await;
     let endpoint = Mem0Endpoint::connect().await;
     let space = Workspace::create().await;
     let fleet = space.fleet("memory-elephant", Grants::default()).await;
