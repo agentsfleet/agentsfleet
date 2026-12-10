@@ -12,6 +12,7 @@
 use serde_json::Value;
 use std::{
     collections::VecDeque,
+    pin::Pin,
     sync::{Arc, Mutex},
     time::Duration,
 };
@@ -33,8 +34,8 @@ pub const HOST: &str = "api.github.com";
 /// request carries unless the server was started [`Server::bearing`] another.
 pub const TOKEN: &str = "native-test-read-token";
 
-/// Optional hook invoked for each incoming HTTP request on the scripted TLS listener.
-type RequestHook = Box<dyn Fn(&str, &str) + Send>;
+/// Optional async hook invoked for each incoming HTTP request on the scripted TLS listener.
+type RequestHook = Box<dyn Fn(String, String) -> Pin<Box<dyn Future<Output = ()> + Send>> + Send>;
 
 /// A scripted `api.github.com` on an ephemeral loopback listener.
 pub struct Server {
@@ -120,9 +121,14 @@ impl Server {
         }
     }
 
-    /// Registers a hook invoked inside the TLS server as each HTTP request arrives.
-    pub fn observe_requests(&self, hook: impl Fn(&str, &str) + Send + 'static) {
-        *self.on_request.lock().expect("request hook") = Some(Box::new(hook));
+    /// Registers an async hook awaited inside the TLS server as each HTTP request arrives.
+    pub fn observe_requests<F, Fut>(&self, hook: F)
+    where
+        F: Fn(String, String) -> Fut + Send + 'static,
+        Fut: Future<Output = ()> + Send + 'static,
+    {
+        *self.on_request.lock().expect("request hook") =
+            Some(Box::new(move |method, path| Box::pin(hook(method, path))));
     }
     /// `builder`, pinned to this server as [`Self::client`] is: for a caller
     /// that brings its own client's bounds, such as a booted daemon's.

@@ -65,13 +65,8 @@ fn push_pr_checks(server: &Server, checks: &[(&str, u64, &str, Option<&str>)]) {
 }
 
 async fn read_task_wait_state(case: &Case, task: &Uuid7) -> (String, i32, i64, i64) {
-    let mut conn = case
-        .held
-        .fixtures
-        .database
-        .acquire()
-        .await
-        .expect("observer");
+    let db = &case.held.fixtures.database;
+    let mut conn = db.acquire().await.expect("observer");
     sqlx::query_as(
         "SELECT status, used_runs, \
          (SELECT count(*) FROM thread.timers WHERE durable_task_id = $1 \
@@ -219,24 +214,38 @@ async fn verify_out_of_tx_recheck(
     push_pr_checks(server, &all_passed);
 
     let db_for_hook = case.held.fixtures.database.clone();
-    let max_checked_out_during_http = Arc::new(AtomicU32::new(0));
-    let observed_http_calls = Arc::new(AtomicU32::new(0));
-    let max_ref = Arc::clone(&max_checked_out_during_http);
-    let calls_ref = Arc::clone(&observed_http_calls);
+    let (max_checked_out, observed_http) =
+        (Arc::new(AtomicU32::new(0)), Arc::new(AtomicU32::new(0)));
+    let (max_ref, calls_ref) = (Arc::clone(&max_checked_out), Arc::clone(&observed_http));
     server.observe_requests(move |_method, path| {
-        if path.contains("/pulls/") || path.contains("/check-runs") {
-            calls_ref.fetch_add(1, Ordering::SeqCst);
-            if let Some(snap) = db_for_hook.snapshot() {
-                let checked_out = snap.open.saturating_sub(snap.idle);
-                max_ref.fetch_max(checked_out, Ordering::SeqCst);
+        let (db, calls, max) = (
+            db_for_hook.clone(),
+            Arc::clone(&calls_ref),
+            Arc::clone(&max_ref),
+        );
+        async move {
+            if !path.contains("/pulls/") && !path.contains("/check-runs") {
+                return;
             }
+            calls.fetch_add(1, Ordering::SeqCst);
+            // Allow sqlx's async `after_release` hook on already-dropped connections to settle;
+            // a connection held across this HTTP call stays checked out for the entire wait.
+            let mut checked_out = 0;
+            for _ in 0..50 {
+                checked_out = db.snapshot().map_or(0, |s| s.open.saturating_sub(s.idle));
+                if checked_out == 0 {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+            max.fetch_max(checked_out, Ordering::SeqCst);
         }
     });
 
     age_wait_recheck_timer(case, durable_task).await;
     let claimed = claim_batch(&case.held.fixtures.database)
         .await
-        .expect("claim wait_recheck timer");
+        .expect("claim wait_recheck");
     let recheck_timer = claimed
         .iter()
         .find(|t| t.durable_task_id.as_ref() == Some(durable_task))
@@ -245,14 +254,14 @@ async fn verify_out_of_tx_recheck(
     let outcome = tasks
         .recheck_wait(recheck_timer)
         .await
-        .expect("out-of-tx wait_recheck succeeds");
+        .expect("out-of-tx wait_recheck");
     assert_eq!(outcome, afd_cron::TimerOutcome::Fired);
     assert!(
-        observed_http_calls.load(Ordering::SeqCst) >= 2,
-        "wait_recheck performed live GitHub PR and check-runs HTTP reads"
+        observed_http.load(Ordering::SeqCst) >= 2,
+        "live GitHub HTTP reads"
     );
     assert_eq!(
-        max_checked_out_during_http.load(Ordering::SeqCst),
+        max_checked_out.load(Ordering::SeqCst),
         0,
         "CNX violated: database pool connection was held during GitHub HTTP request"
     );
@@ -269,13 +278,8 @@ async fn verify_out_of_tx_recheck(
 }
 
 async fn age_wait_recheck_timer(case: &Case, durable_task: &Uuid7) {
-    let mut conn = case
-        .held
-        .fixtures
-        .database
-        .acquire()
-        .await
-        .expect("age timer conn");
+    let db = &case.held.fixtures.database;
+    let mut conn = db.acquire().await.expect("age timer conn");
     sqlx::query(
         "UPDATE thread.timers SET fire_at = $1 \
          WHERE durable_task_id = $2 AND timer_type = 'wait_recheck' \

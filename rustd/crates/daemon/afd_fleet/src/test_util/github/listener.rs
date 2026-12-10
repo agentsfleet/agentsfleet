@@ -22,8 +22,13 @@ pub(super) async fn respond(
     token: &str,
 ) {
     let request = read(stream).await;
-    if let Some(hook) = on_request.lock().expect("request hook").as_ref() {
-        hook(&request.method, &request.path);
+    let hook_future = on_request
+        .lock()
+        .expect("request hook")
+        .as_ref()
+        .map(|hook| hook(request.method.clone(), request.path.clone()));
+    if let Some(future) = hook_future {
+        future.await;
     }
     received
         .lock()
