@@ -11,6 +11,7 @@
 //! a handoff that type-checks whether or not it is right.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -43,6 +44,7 @@ pub(crate) struct FakeAtlassian {
     base: String,
     /// The `code` form field the token POST carried, once one arrives.
     redeemed: Arc<Mutex<Option<String>>>,
+    refreshes: Arc<AtomicUsize>,
     /// The accept loop, aborted on drop.
     serving: tokio::task::JoinHandle<()>,
 }
@@ -60,6 +62,8 @@ impl FakeAtlassian {
         let port = listener.local_addr().expect("the listener is bound").port();
         let redeemed = Arc::new(Mutex::new(None));
         let recorder = Arc::clone(&redeemed);
+        let refreshes = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&refreshes);
 
         let serving = tokio::spawn(async move {
             while let Ok((mut socket, _peer)) = listener.accept().await {
@@ -71,6 +75,9 @@ impl FakeAtlassian {
                 let body = if received.contains(SITES_PATH) {
                     sites()
                 } else {
+                    if form_field(&received, "grant_type").as_deref() == Some("refresh_token") {
+                        count.fetch_add(1, Ordering::Relaxed);
+                    }
                     if let Some(code) = form_field(&received, "code") {
                         *recorder.lock().await = Some(code);
                     }
@@ -89,8 +96,13 @@ impl FakeAtlassian {
         Self {
             base: format!("http://127.0.0.1:{port}"),
             redeemed,
+            refreshes,
             serving,
         }
+    }
+
+    pub(crate) fn refreshes(&self) -> usize {
+        self.refreshes.load(Ordering::Relaxed)
     }
 
     /// The origin every pinned call lands on.

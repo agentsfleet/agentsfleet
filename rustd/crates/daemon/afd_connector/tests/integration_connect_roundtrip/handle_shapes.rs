@@ -53,3 +53,53 @@ async fn a_landed_handle_with_a_token_answers_the_bot_and_its_user() {
     let expected = Some(("xoxb-1".to_owned(), Some("U1".to_owned())));
     assert_eq!(read_back(body).await, (true, expected));
 }
+
+#[tokio::test]
+async fn the_landed_webhook_key_takes_precedence_over_the_workspace_fallback() {
+    let vendor = FakeAtlassian::serving().await;
+    let round = Round::create(&vendor).await;
+    let grants = round.grants();
+    let workspace = &round.workspace;
+    let provider = Provider::Jira;
+    assert!(
+        grants
+            .workspace_webhook_secret(workspace, provider)
+            .await
+            .expect("empty workspace")
+            .is_none()
+    );
+    round
+        .seal_into(
+            workspace,
+            "jira-webhook-secret",
+            br#"{"webhook_secret":"fallback"}"#,
+        )
+        .await;
+    let fallback = grants
+        .workspace_webhook_secret(workspace, provider)
+        .await
+        .expect("read fallback")
+        .expect("fallback key");
+    assert_eq!(fallback.expose(), b"fallback");
+    round
+        .seal_into(
+            workspace,
+            provider.grant_key(),
+            br#"{"integration":"jira","webhook_signing_secret":"registered"}"#,
+        )
+        .await;
+    let registered = grants
+        .workspace_webhook_secret(workspace, provider)
+        .await
+        .expect("read grant")
+        .expect("registered key");
+    assert_eq!(registered.expose(), b"registered");
+    assert!(
+        grants
+            .workspace_webhook_secret(workspace, Provider::NotionMcp)
+            .await
+            .expect("no webhook fallback")
+            .is_none()
+    );
+    round.cleanup().await;
+}

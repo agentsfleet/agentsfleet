@@ -219,11 +219,23 @@ async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
             server.endpoint_url.as_str(),
             provider.mcp_resource().expect("hosted endpoint")
         );
-        let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
+        let count = vendor.refreshes();
         servers
-            .refresh_credential(&round.workspace, Some(provider.grant_key()), later)
+            .refresh_credential(&round.workspace, Some(provider.grant_key()), NOW)
             .await
-            .expect("refresh");
+            .expect("fresh token");
+        assert_eq!(vendor.refreshes(), count);
+        let later = af_core::clock::after(NOW, std::time::Duration::from_hours(24));
+        let refresh =
+            || servers.refresh_credential(&round.workspace, Some(provider.grant_key()), later);
+        let (first, second) = tokio::join!(refresh(), refresh());
+        first.expect("first caller resumes");
+        second.expect("second caller resumes");
+        assert_eq!(
+            vendor.refreshes(),
+            count + 1,
+            "one exchange for the expired workspace grant"
+        );
         let bytes = round
             .vault
             .find(&round.workspace, provider.grant_key())
@@ -249,6 +261,12 @@ async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
             .forget(&round.workspace, provider)
             .await
             .expect("disconnect");
+        let missing = servers
+            .refresh_credential(&round.workspace, Some(provider.grant_key()), later)
+            .await
+            .expect_err("a disconnected grant cannot refresh");
+        assert_eq!(missing.code(), af_core::error_code::MCP_SECRET_NOT_FOUND);
+        assert_eq!(vendor.refreshes(), count + 1);
         assert_eq!(servers.list(&round.workspace).await.expect("list").len(), 0);
         assert!(
             round
