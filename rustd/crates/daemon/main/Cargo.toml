@@ -49,6 +49,7 @@ test-util = [
 openapi = ["afd_api/openapi"]
 
 [dependencies]
+af_fleet_runtime.workspace = true
 af_config.workspace = true
 async-trait.workspace = true
 # The runner link's frame ceilings bound `[runners]`' message sizes.

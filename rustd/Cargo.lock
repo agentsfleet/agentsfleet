@@ -1773,6 +1773,7 @@ dependencies = [
  "af_config",
  "af_core",
  "af_crypto",
+ "af_fleet_runtime",
  "af_observability",
  "af_otlp",
  "af_providers",

@@ -10,8 +10,9 @@ use std::sync::Arc;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretString;
+use af_fleet_runtime::config::RepositoryBinding;
 use afd_connector::{Grants, Provider, webhook_reg};
-use afd_credential::credential::{Ask, Broker, Outcome, RepositoryBinding, Retry};
+use afd_credential::credential::{Ask, Broker, Outcome, Retry};
 use afd_db::Db;
 use afd_outbound::{
     GITHUB_API_BASE, GitHubPoster, JIRA_API_BASE, JiraPoster, LINEAR_API_BASE, LinearPoster,
