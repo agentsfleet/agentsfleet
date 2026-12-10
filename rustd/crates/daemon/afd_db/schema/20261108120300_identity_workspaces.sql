@@ -1,11 +1,10 @@
 -- Rows never change after creation, so UPDATE is refused. UNIQUE (id, tenant_id) lets composite
 -- foreign keys prove a workspace belongs to the tenant named beside it.
 CREATE TABLE identity.workspaces (
-    id                  UUID PRIMARY KEY,
-    tenant_id           UUID NOT NULL,
-    name                TEXT,
-    default_http_egress TEXT,
-    created_at          TIMESTAMPTZ(3) NOT NULL,
+    id          UUID PRIMARY KEY,
+    tenant_id   UUID NOT NULL,
+    name        TEXT,
+    created_at  TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT fk_workspaces_tenant_id FOREIGN KEY (tenant_id)
         REFERENCES identity.tenants(id) ON DELETE CASCADE,
     CONSTRAINT uq_workspaces_id_tenant_id UNIQUE (id, tenant_id)
