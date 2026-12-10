@@ -12,11 +12,11 @@ mod decision;
 mod effect;
 mod input;
 mod input_receipt;
-mod limits;
 mod report;
 mod state;
 mod statement;
 mod target;
+mod usage;
 
 pub use assessment::{DecisionAssessment, DecisionRetryDelay, DecisionUnavailableCause};
 pub use context::DurableTaskContext;
@@ -46,10 +46,10 @@ pub use dependency::{DurableTaskCheck, DurableTaskDependency};
 pub use input_receipt::{
     DurableTaskInputMode, DurableTaskInputReceiptInput, DurableTaskInputReceiptResult,
 };
-pub use limits::{DurableTaskLimits, DurableTaskUsage};
 pub use report::{DurableTaskDisposition, DurableTaskReport};
 pub use state::DurableTaskState;
 pub use statement::{DurableTaskStatement, STATEMENT_ID_MAX_BYTES, unique_statement_ids};
+pub use usage::DurableTaskUsage;
 
 /// Linux's `PATH_MAX` (`linux/limits.h`): the longest path a system call
 /// takes. A checkpointed or published path names a file in a Linux

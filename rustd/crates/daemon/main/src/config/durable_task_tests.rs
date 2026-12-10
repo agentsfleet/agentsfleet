@@ -35,24 +35,17 @@ fn durable_task_admission_settings_refuse_zero() -> TestResult {
 }
 
 #[test]
-fn durable_task_allowances_refuse_zero_counts_and_impossible_active_lifetimes() -> TestResult {
+fn durable_task_cap_table_is_refused_because_tasks_carry_no_caps() -> TestResult {
     let environment = MapEnv::default();
-    for (setting, field) in [
-        ("wall_seconds = 60\nrunning_seconds = 61", "running_seconds"),
-        ("max_runs = 0", "max_runs"),
-        ("max_publication_attempts = 0", "max_publication_attempts"),
-        ("max_decision_calls = 0", "max_decision_calls"),
-    ] {
-        let mut file = tempfile::NamedTempFile::new()?;
-        writeln!(file, "[fleet.durable_tasks.defaults]\n{setting}")?;
-        let result = ConfigBuilder::new(&environment)
-            .file(Some(file.path()))
-            .build();
-        let failure = result
-            .err()
-            .ok_or("unsafe task allowance must refuse startup")?;
-        assert_eq!(failure.knobs(), [FILE_KNOB]);
-        assert!(failure.to_string().contains(field), "{failure}");
-    }
+    let mut file = tempfile::NamedTempFile::new()?;
+    writeln!(file, "[fleet.durable_tasks.defaults]\nmax_runs = 12")?;
+    let result = ConfigBuilder::new(&environment)
+        .file(Some(file.path()))
+        .build();
+    let failure = result
+        .err()
+        .ok_or("a removed task cap table must refuse startup")?;
+    assert_eq!(failure.knobs(), [FILE_KNOB]);
+    assert!(failure.to_string().contains("defaults"), "{failure}");
     Ok(())
 }

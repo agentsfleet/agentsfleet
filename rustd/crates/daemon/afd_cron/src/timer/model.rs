@@ -20,8 +20,6 @@ pub enum TimerType {
     WaitRecheck,
     /// Multi-replica runner lease expiry reaper.
     LeaseReaper,
-    /// Periodic expired durable-task sweeper.
-    ExpiredTaskSweep,
     /// Periodic expired approval-gate sweeper.
     ApprovalSweep,
     /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.
@@ -37,7 +35,6 @@ impl TimerType {
             Self::Cron => timer_type::CRON,
             Self::WaitRecheck => timer_type::WAIT_RECHECK,
             Self::LeaseReaper => timer_type::LEASE_REAPER,
-            Self::ExpiredTaskSweep => timer_type::EXPIRED_TASK_SWEEP,
             Self::ApprovalSweep => timer_type::APPROVAL_SWEEP,
             Self::HeadRefreshRetry => timer_type::HEAD_REFRESH_RETRY,
         }
@@ -51,7 +48,6 @@ impl TimerType {
             timer_type::CRON => Some(Self::Cron),
             timer_type::WAIT_RECHECK => Some(Self::WaitRecheck),
             timer_type::LEASE_REAPER => Some(Self::LeaseReaper),
-            timer_type::EXPIRED_TASK_SWEEP => Some(Self::ExpiredTaskSweep),
             timer_type::APPROVAL_SWEEP => Some(Self::ApprovalSweep),
             timer_type::HEAD_REFRESH_RETRY => Some(Self::HeadRefreshRetry),
             _ => None,
@@ -66,7 +62,6 @@ impl TimerType {
             Self::Cron => MetricTimerType::Cron,
             Self::WaitRecheck => MetricTimerType::WaitRecheck,
             Self::LeaseReaper => MetricTimerType::LeaseReaper,
-            Self::ExpiredTaskSweep => MetricTimerType::ExpiredTaskSweep,
             Self::ApprovalSweep => MetricTimerType::ApprovalSweep,
             Self::HeadRefreshRetry => MetricTimerType::HeadRefreshRetry,
         }
@@ -77,9 +72,7 @@ impl TimerType {
     pub const fn system_lease_interval(self) -> Option<Duration> {
         match self {
             Self::LeaseReaper => Some(Duration::from_secs(5)),
-            Self::WaitRecheck | Self::ExpiredTaskSweep | Self::ApprovalSweep => {
-                Some(Duration::from_secs(30))
-            }
+            Self::WaitRecheck | Self::ApprovalSweep => Some(Duration::from_secs(30)),
             Self::OneShot | Self::Cron | Self::HeadRefreshRetry => None,
         }
     }

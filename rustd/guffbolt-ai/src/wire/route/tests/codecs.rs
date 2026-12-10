@@ -2,37 +2,19 @@
 
 use super::*;
 
+// Value: protects=every provider and model shares one estimate, so changing
+// either never bypasses the input reservation; seam=the public counter.
 #[test]
-fn known_tokenizers_count_exactly_and_unknown_models_add_a_quarter_to_o200k() {
-    assert_eq!(input_tokens("gpt-4o", "hello world"), 2);
-    // Two `o200k_base` tokens plus a quarter, rounded up: 2.5 → 3.
-    assert_eq!(input_tokens("unknown-tokenizer", "hello world"), 3);
-    assert_eq!(input_tokens("unknown-tokenizer", ""), 0);
-    assert_eq!(input_tokens("unknown-tokenizer", "🌿"), 3);
-}
-
-// Value: protects=changing providers never bypasses the shared input reservation;
-// seam=the public counter used by both setup and runtime admission.
-#[test]
-fn providers_without_a_library_tokenizer_share_the_o200k_estimate() {
-    for model in [
-        "accounts/fireworks/models/minimax-m3p1-flash",
-        "minimax/minimax-m3.1-flash:free",
-        "MiniMaxAI/MiniMax-M3.1-Flash",
-        "MiniMax-M3.1-Flash",
-        "deepseek/model-next",
-        "kimi/model-next",
+fn every_text_is_two_utf8_bytes_a_token_rounded_up() {
+    for (text, estimate) in [
+        ("", 0),
+        ("a", 1),
+        ("hello world", 6),
+        ("🌿", 2),
+        ("Cafe\u{301}", 3),
+        ("<tool_call>", 6),
     ] {
-        // The `o200k_base` counts are 0, 2, 2, 2 and 4; a quarter more, rounded up.
-        for (text, estimate) in [
-            ("", 0),
-            ("hello world", 3),
-            ("🌿", 3),
-            ("Cafe\u{301}", 3),
-            ("<tool_call>", 5),
-        ] {
-            assert_eq!(input_tokens(model, text), estimate, "{model}: {text:?}");
-        }
+        assert_eq!(input_tokens(text), estimate, "{text:?}");
     }
 }
 
@@ -104,10 +86,13 @@ fn unrecognized_providers_reserve_input_before_the_remaining_output() {
     ] {
         let request = CompletionRequest::new(Message::user("🌿 hello"));
         let route = routed(&value, 128_000).unwrap();
-        let encoded = route.encode_stream(model, request.clone()).unwrap();
+        // Measured as sent: carrying the model's whole output allowance.
+        let mut sent = request.clone();
+        sent.max_tokens = Some(u64::from(value.max_output_tokens));
+        let encoded = route.encode_stream(model, sent).unwrap();
         let body = json_request(encoded.request).unwrap();
         let text = std::str::from_utf8(body.body()).unwrap();
-        let input = u32::try_from(input_tokens(model, text) + 32).unwrap();
+        let input = u32::try_from(input_tokens(text)).unwrap();
         let route = routed(&value, input + 7).unwrap();
         let bounded = route.bound_output(model, request.clone()).unwrap();
         assert_eq!(bounded.max_tokens, Some(7));

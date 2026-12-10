@@ -12,7 +12,7 @@ use crate::harness::{Fleet, json_body, send};
 const SUBJECT_REFUSALS: &str = "user_live_fleet_schedules_refusals";
 
 #[tokio::test]
-async fn integration_invalid_cron_and_retired_qstash_routes_rejected() {
+async fn integration_invalid_and_retired_schedule_requests_write_nothing() {
     let fixture = Fixture::create(SUBJECT_REFUSALS).await;
     fixture.seed().await;
     let router = Fleet::live(

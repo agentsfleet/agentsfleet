@@ -118,7 +118,6 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
     let handler = offline_handler();
     for kind in [
         TimerType::LeaseReaper,
-        TimerType::ExpiredTaskSweep,
         TimerType::ApprovalSweep,
         TimerType::WaitRecheck,
         TimerType::HeadRefreshRetry,

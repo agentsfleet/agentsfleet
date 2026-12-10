@@ -10,7 +10,7 @@ use af_wire::{
     decision::{DecisionAssignment, DecisionProfile, DecisionRequest},
     durable_task::{
         DecisionAssessment, DecisionDurableTaskVersion, DecisionReceipt, DecisionReceiptInput,
-        DecisionReceiptResult, DecisionReservationInput, DurableTaskLimits,
+        DecisionReceiptResult, DecisionReservationInput,
     },
 };
 use afd_db::test_util::mint_id;
@@ -171,34 +171,20 @@ impl<'a> Decisions<'a> {
     }
 
     pub(super) async fn bind_goal(&self) -> DecisionDurableTaskVersion {
-        self.bind_goal_with_limits(DurableTaskLimits::default())
-            .await
-    }
-
-    pub(super) async fn bind_goal_with_limits(
-        &self,
-        limits: DurableTaskLimits,
-    ) -> DecisionDurableTaskVersion {
         self.bind_goal_on(
             json!({"repository":"example/linkwarden","repository_id":101,"installation_id":1,"number":101,
                 "branch":"repair","base":"main","head":"0".repeat(40),"tree":"1".repeat(40),
                 "url":"https://github.com/example/linkwarden/pull/101"}),
-            limits,
         )
         .await
     }
 
     /// A task that works through the API alone, bound to the fixture run.
     pub(super) async fn bind_api_only_goal(&self) -> DecisionDurableTaskVersion {
-        self.bind_goal_on(json!({"kind":"api_only"}), DurableTaskLimits::default())
-            .await
+        self.bind_goal_on(json!({"kind":"api_only"})).await
     }
 
-    async fn bind_goal_on(
-        &self,
-        target: Value,
-        limits: DurableTaskLimits,
-    ) -> DecisionDurableTaskVersion {
+    async fn bind_goal_on(&self, target: Value) -> DecisionDurableTaskVersion {
         let goal = GOALS.first().expect("accepted fixture objective");
         let questions = serde_json::from_value(json!([
             {"name":"goal.defect-fixed","question":{"type":"noul",
@@ -216,7 +202,6 @@ impl<'a> Decisions<'a> {
             questions,
             sha256_hex(goal.as_bytes()),
             target.to_string(),
-            limits,
         );
         let plan = PreparedPlan::from_parts(
             self.case.held.turn_id.clone(),

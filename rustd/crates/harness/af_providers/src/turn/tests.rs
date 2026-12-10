@@ -14,10 +14,8 @@ use guffbolt_ai::wire::{Api, Route};
 use std::sync::{Arc, Mutex};
 
 const CONTEXT_TOKENS: u32 = 1024;
-/// Repetitions that put a short phrase past the native-count threshold: about
-/// two `o200k_base` tokens each, plus the proxy's quarter, is well over 80
-/// percent of [`CONTEXT_TOKENS`]. Native counting fires only near capacity.
-const NEAR_CAPACITY: usize = 512;
+/// Repetitions of a short phrase that fit [`CONTEXT_TOKENS`] with room to answer.
+const SOURCE_REPEATS: usize = 16;
 const KEY: &str = "private-runtime-key";
 const MODEL: &str = "model-next";
 const PROVIDER: &str = "openai";
@@ -25,7 +23,7 @@ const TYPE: &str = "type";
 const ID: &str = "id";
 const INPUT: &str = "input_tokens";
 
-/// A Responses provider and its count endpoint, recording each path sent;
+/// A Responses provider, recording each path sent;
 /// a silent one sends its generation's headers and then nothing.
 struct Physical {
     paths: Mutex<Vec<String>>,
@@ -34,21 +32,18 @@ struct Physical {
 
 impl Send for Physical {
     fn send(&self, request: http::Request<Bytes>) -> Sent {
-        let path = request.uri().path().to_owned();
-        self.paths.lock().unwrap().push(path.clone());
+        self.paths
+            .lock()
+            .unwrap()
+            .push(request.uri().path().to_owned());
         let silent = self.silent;
         Box::pin(async move {
-            let counting = path.ends_with(INPUT);
-            let body = if counting {
-                r#"{"input_tokens":123}"#.to_owned()
-            } else {
-                let response = serde_json::json!({TYPE:"response.completed","response":{
-                    ID:"r","status":"completed","output":[{TYPE:"message","role":"assistant",
-                    ID:"m","content":[{TYPE:"output_text","text":"answer","annotations":[]}]}],
-                    "usage":{INPUT:123,"output_tokens":2,"total_tokens":125}}});
-                format!("event: response.completed\ndata: {response}\n\n")
-            };
-            let streamed: Body = if silent && !counting {
+            let response = serde_json::json!({TYPE:"response.completed","response":{
+                ID:"r","status":"completed","output":[{TYPE:"message","role":"assistant",
+                ID:"m","content":[{TYPE:"output_text","text":"answer","annotations":[]}]}],
+                "usage":{INPUT:123,"output_tokens":2,"total_tokens":125}}});
+            let body = format!("event: response.completed\ndata: {response}\n\n");
+            let streamed: Body = if silent {
                 Box::pin(stream::pending())
             } else {
                 Box::pin(stream::once(async move { Ok(Bytes::from(body)) }))
@@ -56,11 +51,7 @@ impl Send for Physical {
             let mut response = http::Response::new(streamed);
             response.headers_mut().insert(
                 http::header::CONTENT_TYPE,
-                http::HeaderValue::from_static(if counting {
-                    "application/json"
-                } else {
-                    "text/event-stream"
-                }),
+                http::HeaderValue::from_static("text/event-stream"),
             );
             Ok(response)
         })
@@ -101,7 +92,7 @@ fn request(messages: &[guffbolt::Message]) -> Request<'_> {
 }
 
 #[tokio::test]
-async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usage()
+async fn each_turn_is_estimated_locally_and_calibrated_against_reported_usage()
 -> std::result::Result<(), Box<dyn std::error::Error>> {
     let captured = Capture::install_filtered(crate::settings::log_filter(
         tracing::level_filters::LevelFilter::TRACE,
@@ -109,7 +100,7 @@ async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usag
     let physical = physical(false);
     let turns = turns(Arc::clone(&physical));
     for text in ["private first source ", "private second source "] {
-        let messages = [guffbolt::Message::User(text.repeat(NEAR_CAPACITY))];
+        let messages = [guffbolt::Message::User(text.repeat(SOURCE_REPEATS))];
         let chunks: Vec<_> = turns.stream(request(&messages)).collect().await;
         assert!(chunks.iter().all(Result::is_ok));
         assert!(
@@ -122,15 +113,7 @@ async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usag
         .paths
         .lock()
         .map_err(|_poisoned| "recorder poisoned")?;
-    assert_eq!(
-        *paths,
-        [
-            "/v1/responses/input_tokens",
-            "/v1/responses",
-            "/v1/responses/input_tokens",
-            "/v1/responses"
-        ]
-    );
+    assert_eq!(*paths, ["/v1/responses", "/v1/responses"]);
     let calibration: Vec<_> = captured
         .events()
         .into_iter()
@@ -140,8 +123,7 @@ async fn runtime_confirms_each_current_request_and_calibrates_authoritative_usag
     assert!(
         calibration
             .iter()
-            .all(|event| event.field("method") == Some("provider_count")
-                && event.field("actual_input_tokens") == Some("123")
+            .all(|event| event.field("actual_input_tokens") == Some("123")
                 && event.field("correlation_id") == Some("run-count"))
     );
     let rendered = format!("{:?}{turns:?}", captured.events());

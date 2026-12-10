@@ -77,32 +77,6 @@ pub(crate) enum ErrorKind {
     Multipart,
     #[error("complete inference input exhausts the model context window")]
     ContextLimit,
-    #[error("the provider count endpoint does not support this prepared input")]
-    CountUnsupported,
-    #[error("the provider input count is missing or invalid")]
-    CountReply,
-    #[error("the provider input count cannot be decoded")]
-    CountDocument {
-        #[source]
-        source: serde_json::Error,
-    },
-    #[error("the provider input count failed with HTTP status {status}")]
-    CountStatus { status: u16 },
-    #[error("the provider input count transport failed")]
-    CountTransport {
-        #[source]
-        source: rig_core::http_client::Error,
-    },
-    #[error("the count request line does not parse once its path is replaced")]
-    KeyPath {
-        #[source]
-        source: http::uri::InvalidUri,
-    },
-    #[error("the count request URI does not reassemble once its path is replaced")]
-    KeyUri {
-        #[source]
-        source: http::uri::InvalidUriParts,
-    },
     /// The provider, or the transport under it, failed the turn.
     #[error("{}", Failed(.source))]
     Provider {
@@ -213,7 +187,6 @@ impl Error {
     pub fn status(&self) -> Option<u16> {
         match self.kind() {
             ErrorKind::Provider { source } => status(source),
-            ErrorKind::CountStatus { status } => Some(*status),
             _ => None,
         }
     }
@@ -260,9 +233,6 @@ impl Error {
                 | ErrorKind::OutputLimit
                 | ErrorKind::Multipart
                 | ErrorKind::ContextLimit
-                | ErrorKind::CountUnsupported
-                | ErrorKind::KeyPath { .. }
-                | ErrorKind::KeyUri { .. }
         ) || self.is_unfound()
     }
 
@@ -304,9 +274,6 @@ impl Error {
                     _ => Failure::Unread,
                 })
             }
-            ErrorKind::CountStatus { status } => Some(Failure::Refused { status: *status }),
-            ErrorKind::CountTransport { .. } => Some(Failure::Lost),
-            ErrorKind::CountReply | ErrorKind::CountDocument { .. } => Some(Failure::Unread),
             _ => None,
         }
     }

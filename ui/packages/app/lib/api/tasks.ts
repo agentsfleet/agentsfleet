@@ -5,7 +5,7 @@ import { nanosSchema } from "./nanos";
 
 export const DURABLE_TASK_STATUS = {
   ready: "ready", running: "running", waiting: "waiting", blocked: "blocked",
-  paused: "paused", done: "done", cancelled: "cancelled", exhausted: "exhausted",
+  paused: "paused", done: "done", cancelled: "cancelled",
 } as const;
 const Status = z.enum(Object.values(DURABLE_TASK_STATUS));
 const Count = z.number().int().nonnegative().max(Number.MAX_SAFE_INTEGER);
@@ -25,7 +25,7 @@ const Statement = z.object({name: z.string().min(1), question: z.object({
 })});
 const Summary = z.object({
   id: Identity, title: z.string().min(1), status: Status, resource_version: Count,
-  generation: Count, created_at: Instant, expires_at: Instant,
+  generation: Count, created_at: Instant,
 });
 const TASK_READ_TIMEOUT_MS = 10_000;
 const TASK_WRITE_TIMEOUT_MS = 30_000;
@@ -44,11 +44,9 @@ const Detail = z.object({
     objective: z.string(), goal_digest: z.string(),
     questions: z.array(Statement).min(1), state: Status,
     covered_input_sequence: Count, effect_cursor: Count, confirmed_effect_watermark: Count,
-    checkpoint_id: Identity.nullable(), expires_at: Instant,
-    limits: z.object({wall_seconds: Count, running_seconds: Count,
-      runs: Count, publications: Count, decision_calls: Count}),
+    checkpoint_id: Identity.nullable(),
     usage: z.object({model_nanos: nanosSchema,
-      running_nanos: Count, runs: Count, publications: Count, decision_calls: Count}),
+      running_nanos: nanosSchema, runs: Count, publications: Count, decision_calls: Count}),
   }),
 });
 

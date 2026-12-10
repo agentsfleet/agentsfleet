@@ -28,13 +28,7 @@ pub(super) async fn within_budget<T>(
 
 impl Harness<'_, '_> {
     pub(super) fn durable_task_execution_budget(&self) -> Option<Duration> {
-        let task = self.task.as_ref()?;
-        let deadline = task.execution_deadline?;
-        let deadline = task
-            .inputs
-            .current_durable_task
-            .as_ref()
-            .map_or(deadline, |current| deadline.min(current.expires_at));
+        let deadline = self.task.as_ref()?.execution_deadline?;
         budget(Some(deadline), af_core::clock::now())
     }
 

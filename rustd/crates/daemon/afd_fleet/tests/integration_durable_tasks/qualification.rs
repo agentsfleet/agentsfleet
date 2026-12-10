@@ -1,7 +1,6 @@
 //! Invalid bindings leave no partial task, receipt or continuation.
 
 use af_core::error_code::{self, ErrorCode};
-use af_wire::durable_task::DurableTaskLimits;
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, PreparedPlan};
 use afd_turns::Producer;
 
@@ -14,21 +13,11 @@ async fn only_current_assigned_human_intent_can_allocate_work() {
 
 async fn source_authority(case: &Case) {
     let tasks = &case.tasks;
-    let missing = Case::source_plan(
-        afd_db::test_util::mint_id(),
-        "missing",
-        1,
-        DurableTaskLimits::default(),
-    );
+    let missing = Case::source_plan(afd_db::test_util::mint_id(), "missing", 1);
     refused(case, &missing, error_code::DURABLE_TASK_NOT_FOUND).await;
     let human = afd_turns::view::steer_actor("native_durable_task_owner");
     let source = case.source(Producer::Steer, &human).await;
-    let unassigned = Case::source_plan(
-        source.clone(),
-        "unassigned",
-        2,
-        DurableTaskLimits::default(),
-    );
+    let unassigned = Case::source_plan(source.clone(), "unassigned", 2);
     refused(case, &unassigned, error_code::DURABLE_TASK_STALE_STATE).await;
     for (producer, actor) in [
         (Producer::Webhook, human.as_str()),
@@ -37,7 +26,7 @@ async fn source_authority(case: &Case) {
     ] {
         let source = case.source(producer, actor).await;
         case.assign(&source).await;
-        let plan = Case::source_plan(source, "not-human-intent", 2, DurableTaskLimits::default());
+        let plan = Case::source_plan(source, "not-human-intent", 2);
         refused(case, &plan, error_code::DURABLE_TASK_INPUT_AMBIGUOUS).await;
     }
     case.assign(&source).await;

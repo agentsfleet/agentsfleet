@@ -51,10 +51,7 @@ WITH instant AS MATERIALIZED (
          OR (
            host.durable_task_capable
            AND t.id IS NOT NULL
-           AND t.status IN ($9, $10) AND t.terminal_at IS NULL
-           AND t.expires_at > instant.read_at
-           AND t.used_runs < t.max_runs
-           AND t.used_running_nanos < t.max_running_nanos))
+           AND t.status IN ($9, $10) AND t.terminal_at IS NULL))
 )
 SELECT z.fleet_id, z.durable_task_id, head.id AS turn_id, head.created_at AS turn_created_at
 FROM eligible z

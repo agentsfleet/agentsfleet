@@ -36,17 +36,13 @@ impl Fixture {
             checkpoint_id: Some(ID.into()),
             checkpoint_generation: Some(1),
             checkpoint_commit_oid: None,
-            expires_at: af_core::clock::after(
-                af_core::clock::now(),
-                std::time::Duration::from_mins(10),
-            ),
-            limits: af_wire::durable_task::DurableTaskLimits::default(),
             usage: af_wire::durable_task::DurableTaskUsage::default(),
         };
         run.decision = Some(Box::new(
             crate::run_loop::tests::recovery::fixture::assignment(),
         ));
-        run.run_expires_at = task.expires_at;
+        run.run_expires_at =
+            af_core::clock::after(af_core::clock::now(), std::time::Duration::from_mins(10));
         run.durable_task = Some(task.clone());
         Ok(Self {
             rig: Rig::new(

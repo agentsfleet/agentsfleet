@@ -18,23 +18,14 @@ pub(in crate::config) struct ProviderTuning {
     /// How long one decision call may take, its whole reply included.
     #[garde(range(min = 1))]
     pub decision_call_timeout_seconds: u64,
-    /// How long a token-count call may take.
-    #[garde(range(min = 1))]
-    pub token_count_timeout_seconds: u64,
-    /// Largest token-count reply accepted.
-    #[garde(range(min = 1))]
-    pub max_token_count_reply_kib: usize,
 }
 
 impl Default for ProviderTuning {
     fn default() -> Self {
         let decision = af_providers::decision::DecisionTimeouts::DEFAULT;
-        let inference = af_providers::settings::Timeouts::DEFAULT;
         Self {
             decision_connect_timeout_seconds: decision.connect.as_secs(),
             decision_call_timeout_seconds: decision.physical.as_secs(),
-            token_count_timeout_seconds: inference.count().as_secs(),
-            max_token_count_reply_kib: inference.count_reply_bytes() / KIB,
         }
     }
 }
@@ -46,17 +37,6 @@ impl ProviderTuning {
             connect: Duration::from_secs(self.decision_connect_timeout_seconds),
             physical: Duration::from_secs(self.decision_call_timeout_seconds),
         }
-    }
-
-    /// `timeouts`, a native token count bounded as this section says.
-    pub(in crate::config) const fn counting(
-        &self,
-        timeouts: af_providers::settings::Timeouts,
-    ) -> af_providers::settings::Timeouts {
-        timeouts.with_count(
-            Duration::from_secs(self.token_count_timeout_seconds),
-            self.max_token_count_reply_kib.saturating_mul(KIB),
-        )
     }
 }
 

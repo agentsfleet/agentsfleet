@@ -434,16 +434,14 @@ async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
           title, objective, questions, goal_digest, target, status, \
           resource_version, generation, stop_generation, input_sequence, covered_input_sequence, \
           effect_cursor, confirmed_effect_watermark, used_model_nanos, \
-          max_running_nanos, used_running_nanos, max_runs, used_runs, \
-          max_publications, used_publications, max_decision_calls, used_decision_calls, \
-          expires_at, created_at, updated_at) \
+          used_running_nanos, used_runs, used_publications, used_decision_calls, \
+          created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, \
                  'task scoped timer test', 'verify daemon=false cancellation', '[]'::jsonb, 'digest', '{}'::jsonb, 'running', \
                  1, 1, 0, 0, 0, \
                  0, 0, 0, \
-                 0, 0, 10, 0, \
-                 10, 0, 10, 0, \
-                 now() + interval '1 day', now(), now())",
+                 0, 0, 0, 0, \
+                 now(), now())",
     )
     .bind(&task_id)
     .bind(&fixture.fleet)

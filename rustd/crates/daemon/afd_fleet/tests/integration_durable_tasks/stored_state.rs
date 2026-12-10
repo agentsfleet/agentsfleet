@@ -31,23 +31,31 @@ async fn unreadable(case: &Case) {
         .expect("complete accepted snapshot");
     let questions =
         serde_json::to_string(&before.context.questions).expect("saved questions encode");
-    let running_limit = i64::from(before.context.limits.running_seconds) * 1_000_000_000;
-    for (status, saved_questions, max_running) in [
-        (
-            "unrecognized_saved_state",
-            questions.as_str(),
-            running_limit,
-        ),
-        ("running", "{}", running_limit),
-        ("running", questions.as_str(), 4_294_967_296_000_000_000),
+    for (status, saved_questions) in [
+        ("unrecognized_saved_state", questions.as_str()),
+        ("running", "{}"),
     ] {
-        sqlx::query(
-            "UPDATE fleet.durable_tasks SET status=$2,questions=$3::jsonb,max_running_nanos=$4 WHERE id=$1",
-        )
+        sqlx::query("UPDATE fleet.durable_tasks SET status=$2,questions=$3::jsonb WHERE id=$1")
+            .bind(task)
+            .bind(status)
+            .bind(saved_questions)
+            .execute(
+                &mut *case
+                    .held
+                    .fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("isolated storage connection"),
+            )
+            .await
+            .expect("schema-valid unreadable saved data");
+        unreadable_result(case, task, before.context.objective.as_ref()).await;
+    }
+    sqlx::query("UPDATE fleet.durable_tasks SET status=$2,questions=$3::jsonb WHERE id=$1")
         .bind(task)
-        .bind(status)
-        .bind(saved_questions)
-        .bind(max_running)
+        .bind(before.context.state.as_str())
+        .bind(&questions)
         .execute(
             &mut *case
                 .held
@@ -55,30 +63,10 @@ async fn unreadable(case: &Case) {
                 .database
                 .acquire()
                 .await
-                .expect("isolated storage connection"),
+                .expect("repair connection"),
         )
         .await
-        .expect("schema-valid unreadable saved data");
-        unreadable_result(case, task, before.context.objective.as_ref()).await;
-    }
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET status=$2,questions=$3::jsonb,max_running_nanos=$4 WHERE id=$1",
-    )
-    .bind(task)
-    .bind(before.context.state.as_str())
-    .bind(&questions)
-    .bind(running_limit)
-    .execute(
-        &mut *case
-            .held
-            .fixtures
-            .database
-            .acquire()
-            .await
-            .expect("repair connection"),
-    )
-    .await
-    .expect("restore owned saved values");
+        .expect("restore owned saved values");
     assert_eq!(
         tasks
             .read(scope, task)

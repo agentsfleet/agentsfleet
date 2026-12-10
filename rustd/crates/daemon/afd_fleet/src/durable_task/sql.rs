@@ -22,4 +22,3 @@ pub(super) const BIND_TURN: &str = include_str!("sql/bind_turn.sql");
 
 pub(super) const CONTROL_ORIGIN: &str = include_str!("sql/control_origin.sql");
 pub(super) const CANCEL_ACTIVE_TASK_RUNS: &str = include_str!("sql/cancel_active_task_runs.sql");
-pub(super) const SWEEP_EXPIRED_TASKS: &str = include_str!("sql/sweep_expired_tasks.sql");

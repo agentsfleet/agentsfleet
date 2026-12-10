@@ -59,7 +59,9 @@ failure-output = "immediate-final"
 #     tests in the lane decides whether the last caller waits that long;
 #   - a cron health snapshot counts every schedule in the deployment, so a
 #     test that measures its own change against one reads every other test's
-#     schedules.
+#     schedules;
+#   - a `TimerDispatcher` claims every due timer row in the deployment, so two
+#     timer binaries running together fire each other's rows.
 # The rest of the lane has no deployment-wide row or name and runs in parallel.
 [[profile.default.overrides]]
 filter = '''
@@ -69,6 +71,7 @@ filter = '''
 | binary_id(afd_credential::integration_rotation)
 | binary_id(afd_cron::integration_health)
 | binary_id(afd_cron::integration_timers)
+| binary_id(afd_cron::integration_timer_edges)
 | binary_id(afd_gateway::integration_skip_locked_lanes)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)

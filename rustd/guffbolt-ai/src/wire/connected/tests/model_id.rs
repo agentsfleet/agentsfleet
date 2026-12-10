@@ -7,8 +7,8 @@ use super::*;
 // connected model counts, measures and sends as the id it was connected to.
 #[tokio::test]
 async fn a_request_naming_no_model_is_counted_and_sent_as_the_connected_one() {
-    let (turns, physical, _recorder) = turns(200);
-    let messages = [Message::User("private source ".repeat(NEAR_CAPACITY))];
+    let (turns, physical, _recorder) = turns();
+    let messages = [Message::User("private source ".repeat(SOURCE_REPEATS))];
     let unnamed = Request {
         model: "",
         ..request(&messages)
@@ -19,9 +19,6 @@ async fn a_request_naming_no_model_is_counted_and_sent_as_the_connected_one() {
 
     assert_eq!(measured, turns.measure(request(&messages)).unwrap());
     assert!(chunks.iter().all(Result::is_ok), "{chunks:?}");
-    assert_eq!(
-        *physical.paths.lock().unwrap(),
-        ["/v1/responses/input_tokens", "/v1/responses"]
-    );
-    assert_eq!(*physical.models.lock().unwrap(), [MODEL, MODEL]);
+    assert_eq!(*physical.paths.lock().unwrap(), ["/v1/responses"]);
+    assert_eq!(*physical.models.lock().unwrap(), [MODEL]);
 }

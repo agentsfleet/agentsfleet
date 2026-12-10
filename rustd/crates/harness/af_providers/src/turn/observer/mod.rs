@@ -119,7 +119,6 @@ impl Observer for RunObserver {
             model_id,
             provider_api,
             request_kind,
-            method,
             measured_input_tokens,
             actual_input_tokens,
             measure_us,
@@ -132,7 +131,6 @@ impl Observer for RunObserver {
             model_id,
             provider_api,
             request_kind,
-            method,
             measured_input_tokens,
             actual_input_tokens,
             measure_us

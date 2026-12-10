@@ -17,7 +17,6 @@ struct SummaryRow {
     resource_version: Option<i64>,
     generation: Option<i64>,
     created_at: Option<jiff_sqlx::Timestamp>,
-    expires_at: Option<jiff_sqlx::Timestamp>,
 }
 
 impl SummaryRow {
@@ -29,7 +28,6 @@ impl SummaryRow {
             Some(resource_version),
             Some(generation),
             Some(created_at),
-            Some(expires_at),
         ) = (
             self.id,
             self.title,
@@ -37,7 +35,6 @@ impl SummaryRow {
             self.resource_version,
             self.generation,
             self.created_at,
-            self.expires_at,
         )
         else {
             return Ok(None);
@@ -49,7 +46,6 @@ impl SummaryRow {
             resource_version: row::counter(resource_version, "resource_version")?,
             generation: row::counter(generation, "generation")?,
             created_at: created_at.to_jiff(),
-            expires_at: expires_at.to_jiff(),
         }))
     }
 }

@@ -92,7 +92,6 @@ async fn attach_durable_task(
             .bind(DurableTaskState::Running.as_str())
             .bind(generation)
             .bind(slice_seconds)
-            .bind(NANOS_PER_SECOND)
             .bind(&acquired.fleet_id)
             .bind(&acquired.workspace_id)
             .fetch_optional(&mut *connection)
@@ -117,4 +116,3 @@ async fn attach_durable_task(
 
 /// A task's slice length, by default.
 pub(crate) const SLICE: std::time::Duration = std::time::Duration::from_mins(10);
-pub(super) const NANOS_PER_SECOND: i64 = 1_000_000_000;

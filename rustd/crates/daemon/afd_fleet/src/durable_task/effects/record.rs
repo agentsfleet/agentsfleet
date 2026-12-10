@@ -45,8 +45,7 @@ pub(super) async fn issue<'a>(
     let deadline = owned
         .current
         .run_expires_at
-        .min(owned.current.thread_expires_at)
-        .min(owned.snapshot.context.expires_at);
+        .min(owned.current.thread_expires_at);
     if deadline <= af_core::clock::now() {
         return Err(DurableTaskRefusal::StaleState.into());
     }
@@ -58,7 +57,6 @@ pub(super) async fn issue<'a>(
             "stop_generation",
         )? != effect.stop_generation
         || owned.snapshot.context.covered_input_sequence != input.covered_input_sequence
-        || owned.snapshot.context.usage.publications >= owned.snapshot.context.limits.publications
     {
         return Err(DurableTaskRefusal::StaleState.into());
     }

@@ -7,10 +7,9 @@ export function durableTaskDetail(): DurableTaskDetail {
   return {title: "Repair the callback", resource_version: 1, etag: `"${"a".repeat(64)}"`, context: {
     durable_task_id: TASK, generation: 1, stop_generation: 0, state: "waiting",
     objective: "Repair", goal_digest: "goal", questions: [{name: "repair", question: {type: "noul", instructions: "Fixed?", criteria: {true: "Fixed", false: "Broken"}}}],
-    covered_input_sequence: 1, effect_cursor: 1, confirmed_effect_watermark: 0, checkpoint_id: null, expires_at: INSTANT,
+    covered_input_sequence: 1, effect_cursor: 1, confirmed_effect_watermark: 0, checkpoint_id: null,
     target: {kind: "existing_pr", repository: "agentsfleet/agentsfleet", number: 803, branch: "work", head: HEAD, tree: HEAD,
       url: "https://github.com/agentsfleet/agentsfleet/pull/803"},
-    limits: {wall_seconds: 100, running_seconds: 100, runs: 2, publications: 2, decision_calls: 2},
-    usage: {model_nanos: "0", running_nanos: 0, runs: 1, publications: 0, decision_calls: 1},
+    usage: {model_nanos: "0", running_nanos: "9007199254740993", runs: 1, publications: 0, decision_calls: 1},
   }};
 }

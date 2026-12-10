@@ -10,7 +10,7 @@ pub const DURABLE_TASK_STALE_STATE: ErrorCode = ErrorCode::declare("UZ-DT-002");
 pub const DURABLE_TASK_REPLAY_CONFLICT: ErrorCode = ErrorCode::declare("UZ-DT-003");
 /// The requested objective has no accepted native target binding.
 pub const DURABLE_TASK_INVALID_TARGET: ErrorCode = ErrorCode::declare("UZ-DT-004");
-/// A task allowance or the unfinished-objective capacity was exhausted.
+/// A checkpoint storage ceiling or a task counter was exhausted.
 pub const DURABLE_TASK_LIMIT_EXHAUSTED: ErrorCode = ErrorCode::declare("UZ-DT-005");
 /// A reviewed decision profile, confirmed funding or its platform key is unavailable.
 pub const DURABLE_TASK_DECISION_UNAVAILABLE: ErrorCode = ErrorCode::declare("UZ-DT-006");

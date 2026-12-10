@@ -112,7 +112,6 @@ impl TimerDispatcher {
             TimerType::Cron => self.handler.handle_cron(timer).await,
             TimerType::WaitRecheck
             | TimerType::LeaseReaper
-            | TimerType::ExpiredTaskSweep
             | TimerType::ApprovalSweep
             | TimerType::HeadRefreshRetry => self.handler.handle_system(timer).await,
         };

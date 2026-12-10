@@ -1,7 +1,7 @@
 WITH locked AS MATERIALIZED (
     SELECT id
     FROM fleet.durable_tasks
-    WHERE id = $2 AND fleet_id = $8 AND workspace_id = $9
+    WHERE id = $2 AND fleet_id = $7 AND workspace_id = $8
     FOR UPDATE
 ), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at FROM locked
@@ -13,11 +13,8 @@ WITH locked AS MATERIALIZED (
     JOIN exec.attempts l ON l.id = $1 AND l.durable_task_id = locked.id
     WHERE t.id = locked.id AND l.fleet_id = t.fleet_id AND l.workspace_id = t.workspace_id
       AND t.generation = $5 AND t.status IN ($3, $4) AND t.terminal_at IS NULL
-      AND t.expires_at > instant.at AND t.used_runs < t.max_runs
-      AND t.used_running_nanos < t.max_running_nanos
     RETURNING t.id, t.generation, t.stop_generation,
-        LEAST(t.expires_at, instant.at + make_interval(secs => LEAST($6::double precision,
-            (t.max_running_nanos - t.used_running_nanos)::double precision / $7::bigint))) AS deadline,
+        instant.at + make_interval(secs => $6::double precision) AS deadline,
         instant.at
 ), bound AS (
     UPDATE exec.attempts l SET durable_task_generation = s.generation,

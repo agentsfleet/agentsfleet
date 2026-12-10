@@ -81,7 +81,6 @@ struct Waiting {
 struct Locked {
     state: String,
     generation: i64,
-    can_resume: bool,
 }
 
 #[derive(sqlx::FromRow)]
@@ -99,7 +98,6 @@ struct RecheckRow {
     target: Json<StoredTarget>,
     wait_expected_head: Option<String>,
     wait_cancelled_at: Option<jiff_sqlx::Timestamp>,
-    can_resume: bool,
 }
 
 /// Wakes every task waiting on `check`'s head that settles, answering how many woke.
@@ -189,7 +187,6 @@ pub(in crate::durable_task) async fn recheck_wait(
             }
         };
         let active = HEARING.contains(&row.status.as_str())
-            && row.can_resume
             && row.wait_cancelled_at.is_none()
             && row.wait_expected_head.as_deref() == Some(target.head.as_str());
         if !active {
@@ -398,11 +395,6 @@ async fn transition(
         if !should_wake {
             return Ok(Outcome::StillWaiting);
         }
-    }
-    if !locked.can_resume {
-        let (event, durable_task_id) = ("dt_check_wake_exhausted", id.as_str());
-        tracing::info!(event, durable_task_id);
-        return Ok(Outcome::StillWaiting);
     }
     let woken = sqlx::query_as(include_str!("sql/wake.sql"))
         .bind(id)

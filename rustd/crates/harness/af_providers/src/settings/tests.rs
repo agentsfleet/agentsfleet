@@ -126,8 +126,6 @@ fn the_default_timeouts_are_the_existing_provider_behavior() {
     assert_eq!(timeouts, Timeouts::DEFAULT);
     assert_eq!(timeouts.connect(), CONNECT_TIMEOUT);
     assert_eq!(timeouts.stream_idle(), std::time::Duration::from_secs(300));
-    assert_eq!(timeouts.count(), std::time::Duration::from_secs(10));
-    assert_eq!(timeouts.count_reply_bytes(), 16 * 1024);
     assert_eq!(timeouts.wire(), guffbolt_ai::wire::Timeouts::DEFAULT);
     let defaults = TimeoutSettings::default();
     assert_eq!(defaults.connect_timeout_seconds, 10);

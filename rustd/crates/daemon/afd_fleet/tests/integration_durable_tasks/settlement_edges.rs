@@ -1,5 +1,6 @@
-//! Settlement edge tests for cumulative/run limits, waiting-question reports,
-//! snapshot mismatches, and original-request exhaustion (`report/settle.rs`, `original.rs`).
+//! Settlement edge tests for heavy usage, waiting-question reports, snapshot
+//! mismatches, and original requests on an expired run (`report/settle.rs`,
+//! `original.rs`). No usage total stops a task.
 
 use std::{borrow::Cow, sync::Arc, time::Duration};
 
@@ -21,12 +22,12 @@ use super::{
 };
 
 #[tokio::test]
-async fn settlement_exhaustion_question_snapshot_mismatch_and_original_request_exhaustion() {
-    exercise(settle_cumulative_limit).await;
-    exercise(settle_run_limit_on_unread_input).await;
+async fn settlement_heavy_usage_question_snapshot_mismatch_and_original_request_on_expired_run() {
+    exercise(settle_heavy_running_time).await;
+    exercise(settle_many_runs_on_unread_input).await;
     exercise(settle_blocked_waiting_question).await;
     exercise(settle_snapshot_mismatch).await;
-    exercise(original_request_exhaustion_writes_stop_report).await;
+    exercise(original_request_on_expired_run_keeps_heavy_task).await;
 }
 
 async fn attach_task(case: &Case, tag: &str) -> Uuid7 {
@@ -86,12 +87,12 @@ async fn race_report_mutation(case: &Case, task: &Uuid7, sql: &'static str, at: 
     tokio::join!(fut, mutate);
 }
 
-async fn settle_cumulative_limit(case: &Case) {
-    let task = attach_task(case, "cum-limit").await;
+async fn settle_heavy_running_time(case: &Case) {
+    let task = attach_task(case, "heavy-running").await;
     Box::pin(race_report_mutation(
         case,
         &task,
-        "UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 2 WHERE id = $1",
+        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
         case.held.now,
     ))
     .await;
@@ -102,19 +103,20 @@ async fn settle_cumulative_limit(case: &Case) {
             .expect("snap")
             .context
             .state,
-        DurableTaskState::Exhausted
+        DurableTaskState::Blocked,
+        "the run's own blocked disposition settles; the total stops nothing"
     );
 }
 
-async fn settle_run_limit_on_unread_input(case: &Case) {
-    let task = attach_task(case, "run-limit").await;
+async fn settle_many_runs_on_unread_input(case: &Case) {
+    let task = attach_task(case, "many-runs").await;
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET max_runs = 1, used_runs = 1, input_sequence = 2 WHERE id = $1",
+        "UPDATE fleet.durable_tasks SET used_runs = 10000, input_sequence = 2 WHERE id = $1",
     )
     .bind(&task)
     .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
     .await
-    .expect("hit run limit");
+    .expect("ten thousand runs used");
     let req = request(case, Some(blocked_report(&task)));
     commit(case, &req).await;
     assert_eq!(
@@ -124,7 +126,8 @@ async fn settle_run_limit_on_unread_input(case: &Case) {
             .expect("snap")
             .context
             .state,
-        DurableTaskState::Exhausted
+        DurableTaskState::Ready,
+        "unread input continues however many runs the task used"
     );
 }
 
@@ -166,18 +169,20 @@ async fn settle_snapshot_mismatch(case: &Case) {
     );
 }
 
-async fn original_request_exhaustion_writes_stop_report(case: &Case) {
-    let task = attach_task(case, "orig-exhaust").await;
+async fn original_request_on_expired_run_keeps_heavy_task(case: &Case) {
+    let task = attach_task(case, "orig-heavy").await;
     case.held
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
     let mut conn = case.held.fixtures.database.acquire().await.expect("db");
-    sqlx::query("UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1")
-        .bind(&task)
-        .execute(&mut *conn)
-        .await
-        .expect("spend the running time");
+    sqlx::query(
+        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
+    )
+    .bind(&task)
+    .execute(&mut *conn)
+    .await
+    .expect("a thousand running hours");
     sqlx::query(
         "UPDATE exec.attempts SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
     )
@@ -213,7 +218,7 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
             at,
         )
         .await
-        .expect_err("expired task run refuses continuation");
+        .expect_err("an expired run refuses continuation");
     assert_eq!(
         case.tasks
             .read(&case.scope, &task)
@@ -221,7 +226,8 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
             .expect("snap")
             .context
             .state,
-        DurableTaskState::Exhausted
+        DurableTaskState::Running,
+        "the run's expiry ends the run, never the task"
     );
 }
 

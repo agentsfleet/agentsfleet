@@ -5,7 +5,6 @@ type Props = {task: Pick<DurableTaskSummary, "status" | "resource_version">; res
 
 const GUIDANCE: Partial<Record<DurableTaskSummary["status"], string>> = {
   blocked: "Check the conversation for what’s needed.",
-  exhausted: "Review the last attempt in the conversation.",
 };
 
 /** Only a current dependency can explain an outstanding wait. The full recorded goal stays readable. */

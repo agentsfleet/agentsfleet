@@ -121,7 +121,7 @@ async fn foreign_control(router: &axum::Router, fixture: &DurableTasks<'_>, tag:
 }
 
 #[tokio::test]
-async fn durable_task_resume_retains_exhausted_allowance_and_queues_nothing() {
+async fn durable_task_resume_admits_a_task_that_used_many_runs() {
     let lane = TestDatabase::shared();
     let fixture = DurableTasks::create(&lane).await;
     let router = Fleet::live(
@@ -131,32 +131,35 @@ async fn durable_task_resume_retains_exhausted_allowance_and_queues_nothing() {
     )
     .with_owned_workspace(fixture.base.workspace.clone())
     .router();
-    let (_, paused_tag) = pause(&router, &fixture).await;
+    pause(&router, &fixture).await;
     let mut connection = fixture
         .base
         .database
         .acquire()
         .await
-        .expect("exhaustion connection");
-    sqlx::query("UPDATE fleet.durable_tasks SET used_runs=max_runs WHERE id=$1")
+        .expect("usage connection");
+    sqlx::query("UPDATE fleet.durable_tasks SET used_runs=10000 WHERE id=$1")
         .bind(&fixture.ids[2])
         .execute(&mut *connection)
         .await
-        .expect("spent admitted attempts");
+        .expect("ten thousand runs used");
     drop(connection);
-    let (before, _) = read_durable_task(&router, &fixture, 2).await;
+    let (before, before_tag) = read_durable_task(&router, &fixture, 2).await;
     let response = patch(
         &router,
         &fixture,
         2,
         json!({"state":"ready","expected_generation":2}),
-        &paused_tag,
+        &before_tag,
     )
     .await;
-    assert_eq!(response.status(), StatusCode::TOO_MANY_REQUESTS);
-    assert_eq!(crate::harness::code_of(response).await, "UZ-DT-005");
+    assert_eq!(response.status(), StatusCode::OK);
     let (after, _) = read_durable_task(&router, &fixture, 2).await;
-    assert_eq!(after, before);
-    assert_eq!(queued(&fixture).await, 0, "refusal cannot create new work");
+    assert_eq!(after.pointer("/context/state"), Some(&json!("ready")));
+    assert_eq!(
+        after.pointer("/context/usage"),
+        before.pointer("/context/usage"),
+        "resuming keeps every measured counter"
+    );
     fixture.base.cleanup().await;
 }

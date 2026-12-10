@@ -1,25 +1,20 @@
 //! Integration tests covering durable-task subagent mid-run usage & settle rollup,
-//! `publish_rollup_outcome` cancel targets, `ShareOverlay` checkpoint handback,
-//! and `sweep_expired` cancelling active descendant subagent runs.
+//! `publish_rollup_outcome` cancel targets and `ShareOverlay` checkpoint handback.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
 use std::borrow::Cow;
-use std::time::Duration;
 
-use af_core::{clock, id::Uuid7, test_util::trace::Capture};
-use af_crypto::entropy::Entropy;
+use af_core::{id::Uuid7, test_util::trace::Capture};
 use af_wire::subagent_verb::{ShareOverlay, WorkspaceMode};
 use af_wire::usage::RequestUsage;
 use afd_billing::Nanos;
 use afd_db::test_util::{OwnedRows, mint_id};
-use afd_fleet::durable_task::{DurableTaskDependencies, DurableTasks};
 use afd_fleet::subagent::{
     CancelTarget, RollupOutcome, SendSubagentMessage, SettleNotice, SettleTail,
 };
-use afd_turns::Turns;
 
 use super::caps_and_budget::bind_durable_task;
 use super::seed::{SeededTree, invoke_child, open_child_run, seed_tree};
@@ -136,37 +131,8 @@ async fn verify_durable_child_usage_and_settle_rollup(
     assert!(used >= 25_000, "expected >= 25000 rolled up, got {used}");
 }
 
-async fn verify_sweep_expired_cancels_active_descendant_subagent(
-    fixtures: &Fixtures,
-    task_id: &Uuid7,
-) {
-    // Expire the durable task in the past while a live descendant child run is active (`sweep.rs:66-68,81,90`).
-    sqlx::query("UPDATE fleet.durable_tasks SET expires_at = $2, status = 'running' WHERE id = $1")
-        .bind(task_id)
-        .bind(jiff_sqlx::ToSqlx::to_sqlx(clock::before(
-            clock::now(),
-            Duration::from_secs(60),
-        )))
-        .execute(&mut *fixtures.database.acquire().await.expect("conn"))
-        .await
-        .expect("expire task");
-
-    let turns = Turns::new(
-        fixtures.database.clone(),
-        fixtures.bus().clone(),
-        Entropy::new(),
-    );
-    let tasks = DurableTasks::new(
-        fixtures.runs(),
-        turns,
-        DurableTaskDependencies::from(&fixtures.plane()),
-    );
-    let swept = tasks.sweep_expired().await.expect("sweep expired");
-    assert!(swept >= 1, "expired durable task must be swept");
-}
-
 #[tokio::test]
-async fn integration_subagent_durable_rollup_overlay_and_sweep_expired_descendants() {
+async fn integration_subagent_durable_rollup_and_overlay_handback() {
     let _capture = Capture::install();
     let fixtures = Fixtures::create().await;
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
@@ -222,21 +188,7 @@ async fn integration_subagent_durable_rollup_overlay_and_sweep_expired_descendan
     )
     .await;
 
-    // Spawn a second active child so `sweep_expired` cancels a live descendant run.
-    let child_two = invoke_child(
-        &fixtures,
-        &task_standing,
-        &guard,
-        "research",
-        "Swept Child",
-        WorkspaceMode::Inherit,
-        tree.now,
-    )
-    .await;
-    let _ = open_child_run(&fixtures, &tree, &child_two.conversation_id).await;
-
     verify_overlay_delivery(&fixtures, &tree, &task_id).await;
-    verify_sweep_expired_cancels_active_descendant_subagent(&fixtures, &task_id).await;
 
     cleanup.finish().await.expect("cleanup");
 }

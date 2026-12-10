@@ -3,7 +3,7 @@
 use super::RootRecovery;
 use super::recovery::DurableTaskRecovery;
 use af_wire::durable_task::{
-    DurableTaskContext, DurableTaskLimits, DurableTaskState, DurableTaskTarget, DurableTaskUsage,
+    DurableTaskContext, DurableTaskState, DurableTaskTarget, DurableTaskUsage,
 };
 use guffbolt::{Call, Message, Replay};
 
@@ -26,8 +26,6 @@ pub(crate) fn task() -> DurableTaskContext<'static> {
         checkpoint_id: None,
         checkpoint_generation: None,
         checkpoint_commit_oid: None,
-        expires_at: jiff::Timestamp::UNIX_EPOCH,
-        limits: DurableTaskLimits::default(),
         usage: DurableTaskUsage::default(),
     }
 }

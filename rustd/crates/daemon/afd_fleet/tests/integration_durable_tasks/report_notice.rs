@@ -1,7 +1,6 @@
-//! A task stopped at its last run owes its person a notice, even when the run
-//! answered nothing.
-use super::{fixture::exercise, report_limits::bind, report_settlement::request};
-use af_wire::durable_task::{DurableTaskDisposition, DurableTaskLimits, DurableTaskReport};
+//! A task its run could not prove complete owes its person a notice, even
+//! when the run answered nothing.
+use super::{fixture::exercise, report_settlement::request, report_usage::bind};
 use std::sync::Arc;
 
 // Value: protects=a stopped task's notice reaches the person when its run
@@ -27,25 +26,12 @@ async fn a_notice_is_owed_when_the_run_answered_nothing() {
             )
             .await
             .expect("the turn asks for its answer on a thread");
-        let task = bind(
-            case,
-            DurableTaskLimits {
-                runs: 1,
-                ..DurableTaskLimits::default()
-            },
-        )
-        .await;
-        let semantic = DurableTaskReport {
-            durable_task: task,
-            disposition: DurableTaskDisposition::Continue,
-            decision_call_id: None,
-            checkpoint_id: None,
-            covered_input_sequence: 0,
-            effect_watermark: 0,
-        };
+        bind(case).await;
+        // No task disposition: the run's completion stays unverified, so the
+        // task blocks and its notice is the answer.
         let report = af_wire::report::ReportRequest {
             response_text: std::borrow::Cow::Borrowed(""),
-            ..request(case, Some(semantic))
+            ..request(case, None)
         };
         let mut plane = case.held.fixtures.plane();
         plane.durable_task_reports = Some(Arc::new(case.tasks.clone()));

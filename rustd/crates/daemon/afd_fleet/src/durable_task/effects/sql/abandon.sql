@@ -27,5 +27,5 @@ WHERE e.id = $1 AND e.status = $3
              END) > clock_timestamp()
         AND h.last_runner_id = l.runner_id AND h.fencing_token = e.original_fence
         AND t.generation = e.durable_task_generation AND t.stop_generation = e.stop_generation
-        AND t.status = $5 AND t.expires_at > clock_timestamp()
+        AND t.status = $5
   ))
