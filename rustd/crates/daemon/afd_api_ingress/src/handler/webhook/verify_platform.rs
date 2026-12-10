@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 use af_webhook::Scheme;
 use af_webhook::{Refusal as WallRefusal, Verdict};
@@ -179,6 +180,22 @@ pub(crate) async fn verified_connector_events<D: IngressPlane>(
     )
 }
 
+/// Verified bytes and the workspace whose secret authorized them. A deployment
+/// signing key can authorize any mapped installation of its provider.
+pub(crate) struct ProvenEvent {
+    pub(crate) body: Bytes,
+    signing_workspace: Option<Uuid7>,
+}
+
+impl ProvenEvent {
+    pub(crate) fn authorize(&self, mapped: Option<Uuid7>) -> Result<Option<Uuid7>, Refusal> {
+        if self.signing_workspace.is_some() && self.signing_workspace != mapped {
+            return Err(wall(WallRefusal::Signature));
+        }
+        Ok(mapped)
+    }
+}
+
 /// Proves an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`).
 ///
 /// For platform-wide apps (`Linear`), verifies against the admin workspace's
@@ -196,7 +213,7 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
     account_hint: Option<&str>,
     headers: &HeaderMap,
     body: Bytes,
-) -> Result<ProvenApp, Refusal> {
+) -> Result<ProvenEvent, Refusal> {
     if let Some(account_id) = account_hint
         && let Some(workspace) = services
             .ingress()
@@ -209,7 +226,7 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
             .await
             .map_err(Refusal::at(EVENT_PLATFORM))?
     {
-        return checked(
+        let proof = checked(
             services,
             scheme,
             &secret,
@@ -217,10 +234,18 @@ pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
             scheme.timestamp_header(),
             headers,
             body,
-        );
+        )?;
+        return Ok(ProvenEvent {
+            body: proof.body,
+            signing_workspace: Some(workspace),
+        });
     }
 
-    verified_connector_events(services, provider, scheme, headers, body).await
+    let proof = verified_connector_events(services, provider, scheme, headers, body).await?;
+    Ok(ProvenEvent {
+        body: proof.body,
+        signing_workspace: None,
+    })
 }
 
 /// Proves an App delivery under `scheme` against the deployment's own App
@@ -276,4 +301,25 @@ pub(crate) async fn verified_approval<D: IngressPlane>(
         body,
     )
     .await
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::{Bytes, ProvenEvent};
+    use af_core::id::{ENTROPY_LEN, Uuid7};
+
+    #[test]
+    fn workspace_signatures_authorize_only_their_mapped_workspace()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let first = Uuid7::encode(jiff::Timestamp::UNIX_EPOCH, [1; ENTROPY_LEN])?;
+        let other = Uuid7::encode(jiff::Timestamp::UNIX_EPOCH, [2; ENTROPY_LEN])?;
+        let proof = ProvenEvent {
+            body: Bytes::new(),
+            signing_workspace: Some(first.clone()),
+        };
+        assert!(proof.authorize(Some(first)).is_ok());
+        assert!(proof.authorize(Some(other)).is_err());
+        assert!(proof.authorize(None).is_err());
+        Ok(())
+    }
 }

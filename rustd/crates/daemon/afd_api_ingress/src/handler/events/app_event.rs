@@ -69,7 +69,7 @@ pub(crate) async fn receive<D: IngressPlane>(
     let event = match parse(provider, &envelope, &proven.body) {
         ParsedAppEvent::Accept(event) => event,
         ParsedAppEvent::SelfLoop { account_id } => {
-            let workspace_label = resolve_workspace(services, provider, &account_id)
+            let workspace_label = resolve_workspace(services, provider, &account_id, &proven)
                 .await?
                 .map_or_else(|| account_id.clone(), |id| id.as_str().to_owned());
             log_self_loop(provider.id(), &workspace_label);
@@ -78,7 +78,8 @@ pub(crate) async fn receive<D: IngressPlane>(
         ParsedAppEvent::Drop(reason) => return Ok(dropped(provider, &proven.body, reason)),
     };
 
-    let Some(workspace) = resolve_workspace(services, provider, &event.account_id).await? else {
+    let Some(workspace) = resolve_workspace(services, provider, &event.account_id, &proven).await?
+    else {
         return Ok(dropped(provider, &proven.body, REASON_ACCOUNT_NOT_MAPPED));
     };
 
@@ -102,12 +103,14 @@ async fn resolve_workspace<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
     account_id: &str,
+    proof: &webhook::verify_platform::ProvenEvent,
 ) -> Result<Option<Uuid7>, Refusal> {
-    services
+    let workspace = services
         .ingress()
         .installation_workspace(provider.id(), account_id)
         .await
-        .map_err(Refusal::at(EVENT_APPEND))
+        .map_err(Refusal::at(EVENT_APPEND))?;
+    proof.authorize(workspace)
 }
 
 async fn deliver_to_fleets<D: IngressPlane>(
