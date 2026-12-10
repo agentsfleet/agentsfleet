@@ -85,13 +85,13 @@ fn a_rows_secret_name_is_the_vault_key() {
 /// A custom source is measured with its stored verifier.
 #[test]
 fn a_custom_source_resolves_to_its_declared_recipe() {
-    let jira = StoredTrigger {
-        secret_name: Some("jira_svix".to_owned()),
+    let zendesk = StoredTrigger {
+        secret_name: Some("zendesk_svix".to_owned()),
         verifier_scheme: Some("svix-v1".to_owned()),
-        ..row("jira")
+        ..row("zendesk")
     };
 
-    assert_eq!(binding_of(&jira).family(), af_webhook::Family::SvixV1);
+    assert_eq!(binding_of(&zendesk).family(), af_webhook::Family::SvixV1);
 }
 
 #[test]

@@ -73,12 +73,12 @@ pub(super) struct Fixture {
     /// the first fixture to commit win and every other one fail its seed.
     pub(super) subject: String,
     tenant: Uuid7,
-    workspace: Uuid7,
+    pub(super) workspace: Uuid7,
     pub(super) other_workspace: Uuid7,
     admin: Uuid7,
     pub(super) fleet: Uuid7,
     pub(super) other_fleet: Uuid7,
-    user: Uuid7,
+    pub(super) user: Uuid7,
     key: Uuid7,
     /// Each fleet's card and the action a callback names it by. The store mints
     /// them when [`Self::seed`] raises the cards; until then they name nothing.

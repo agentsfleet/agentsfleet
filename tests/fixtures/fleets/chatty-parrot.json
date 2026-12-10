@@ -1,8 +1,8 @@
 {
   "name": "chatty-parrot",
   "journey": "slack",
-  "about": "Answers when it is mentioned in Slack. It replies in the thread it was mentioned in.",
-  "first_message": "You answer Slack mentions. Add a Slack trigger for the channel named in this message. When you are mentioned, reply in that thread with one short sentence that repeats the word you were given.",
+  "about": "Answers mentions in public and private Slack channels (with thread history) as well as direct messages, replying in the same conversation.",
+  "first_message": "You answer Slack mentions in public or private channels and direct messages. Add a Slack trigger for the channel named in this message. When you are mentioned or messaged directly, reply in that thread with one short sentence that repeats the word you were given.",
   "follow_ups": [],
   "remembers": [
     "Reply in the thread you were mentioned in."
@@ -16,9 +16,9 @@
   ],
   "steers": [],
   "proves": [
-    "The fleet adds a Slack trigger for one channel.",
-    "A signed mention in that channel wakes the fleet, and the turn names Slack as its sender.",
-    "The fleet's reply is posted to Slack in the same thread.",
-    "A mention with a wrong signature is refused; a mention in another channel wakes nothing."
+    "The fleet adds a Slack trigger for one channel (public C... or private G...).",
+    "A signed mention in a public or private channel re-reads thread history (channels:history / groups:history) and replies in the same thread.",
+    "A signed Slack direct message (message.im on D...) wakes the workspace fleet and replies in the direct message.",
+    "A mention with a wrong signature is refused; an unconfigured channel sends an ephemeral hint naming active fleets without creating a turn."
   ]
 }

@@ -55,6 +55,7 @@
 #![deny(clippy::self_named_module_files)]
 
 mod complete;
+mod complete_oauth;
 mod endpoint;
 
 pub mod app;
@@ -75,6 +76,7 @@ pub mod sql;
 pub mod state;
 #[cfg(feature = "test-util")]
 pub mod test_util;
+pub mod webhook_reg;
 pub mod zoho;
 
 pub use self::app::PlatformApp;

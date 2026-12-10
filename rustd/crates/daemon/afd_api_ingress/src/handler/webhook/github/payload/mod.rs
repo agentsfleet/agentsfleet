@@ -16,6 +16,9 @@ const EVENT_PULL_REQUEST: &str = "pull_request";
 /// The `x-github-event` word for one check's result.
 const EVENT_CHECK_RUN: &str = "check_run";
 
+/// The `x-github-event` word for a pull-request or issue comment.
+const EVENT_ISSUE_COMMENT: &str = "issue_comment";
+
 /// The action GitHub sends a finished `check_run` under.
 const ACTION_COMPLETED: &str = "completed";
 
@@ -69,10 +72,41 @@ pub(super) struct PullRequest {
     pub(super) base: Branch,
 }
 
-/// Who opened a pull request.
+/// Who opened a pull request or posted a comment.
 #[derive(Debug, Deserialize)]
 pub(super) struct Actor {
     pub(super) login: String,
+    #[serde(rename = "type", default)]
+    pub(super) kind: Option<String>,
+}
+
+/// An `issue_comment` delivery's own body (`M269_002` §1).
+#[derive(Debug, Deserialize)]
+pub(super) struct IssueCommentEvent {
+    pub(super) action: String,
+    pub(super) issue: IssueSummary,
+    pub(super) comment: CommentSummary,
+}
+
+/// Minimal issue/PR reference carried on `issue_comment`.
+#[derive(Debug, Deserialize)]
+pub(super) struct IssueSummary {
+    pub(super) number: u64,
+    #[serde(default)]
+    pub(super) title: Option<String>,
+    #[serde(default)]
+    pub(super) html_url: Option<String>,
+}
+
+/// Minimal comment body and author carried on `issue_comment`.
+#[derive(Debug, Deserialize)]
+pub(super) struct CommentSummary {
+    #[serde(default)]
+    pub(super) id: u64,
+    #[serde(default)]
+    pub(super) body: String,
+    #[serde(default)]
+    pub(super) user: Option<Actor>,
 }
 
 /// One end of a pull request.
@@ -180,6 +214,8 @@ pub(super) enum Body {
     WorkflowRun(WorkflowRunEvent),
     /// One check's result: it wakes a task's wait and no fleet.
     CheckRun(CheckRunEvent),
+    /// A comment on a pull request or issue (`M269_002` §1).
+    IssueComment(IssueCommentEvent),
     /// An event kind this daemon serves no rule for; its body is not read.
     Other,
 }
@@ -211,9 +247,20 @@ impl Delivery {
             EVENT_PULL_REQUEST => Body::PullRequest(serde_json::from_slice(body)?),
             EVENT_WORKFLOW_RUN => Body::WorkflowRun(serde_json::from_slice(body)?),
             EVENT_CHECK_RUN => Body::CheckRun(serde_json::from_slice(body)?),
+            EVENT_ISSUE_COMMENT => Body::IssueComment(serde_json::from_slice(body)?),
             _ => Body::Other,
         };
         Ok(Self { envelope, body })
+    }
+
+    /// The pull-request or issue number an outbound reply comment targets
+    /// (`M269_002` §1).
+    pub(crate) const fn reply_number(&self) -> Option<u64> {
+        match &self.body {
+            Body::PullRequest(pull) => Some(pull.number),
+            Body::IssueComment(comment) => Some(comment.issue.number),
+            Body::WorkflowRun(_) | Body::CheckRun(_) | Body::Other => None,
+        }
     }
 
     /// The installation an App delivery was sent for.

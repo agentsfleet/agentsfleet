@@ -9,12 +9,14 @@
 use serde::{Deserialize, Serialize};
 
 mod answered;
+mod ephemeral;
 mod replies;
 
 pub use self::answered::{
     ANSWER_CHECK_DEADLINE, ANSWER_EVENT_TYPE, AnswerMarker, Check, INTERIM_EVENT_TYPE, Part, Stamp,
     holds_answer,
 };
+pub use self::ephemeral::post_ephemeral;
 pub use self::replies::{Message, READ_DEADLINE, Replies, Unavailable, replies};
 
 /// The Slack Web API root, which every Slack method this daemon calls hangs

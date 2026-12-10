@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-10
 product_version: 0.75.0
 executable: false
 ---
@@ -39,7 +39,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 6. The agent syncs `jira-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
-The callback resolves the chosen site's `cloud_id`, so registration holds no cloud identifier.
+The callback resolves the chosen site's `cloud_id`, records `connector.installs`, and automatically registers the tenant webhook targeting `<API_BASE>/v1/connectors/jira/events` with a per-workspace signing secret sealed in the workspace vault (and cleans it up on Disconnect).
 See Atlassian's [three-legged OAuth setup](https://developer.atlassian.com/cloud/oauth/getting-started/enabling-oauth-3lo/) and [scope reference](https://developer.atlassian.com/cloud/jira/platform/scopes-for-oauth-2-3LO-and-forge-apps/).
 
 ## Verify it works

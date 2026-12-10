@@ -157,6 +157,69 @@ impl WebhookIngress for HarnessIngress {
         }
     }
 
+    async fn provider_subscribers(
+        &self,
+        workspace: &Uuid7,
+        provider: &str,
+        event: &str,
+    ) -> IngressResult<Fanout> {
+        match self {
+            Self::Unreachable(ingress) => {
+                ingress
+                    .provider_subscribers(workspace, provider, event)
+                    .await
+            }
+            Self::Scripted(scripted) => Ok(scripted.fanout()),
+        }
+    }
+
+    async fn deliver_with_reply(
+        &self,
+        surface: Surface,
+        binding: &Binding,
+        delivery: &Delivery<'_>,
+        reply: Option<(&'static str, &str)>,
+    ) -> IngressResult<Admitted> {
+        match self {
+            Self::Unreachable(ingress) => {
+                ingress
+                    .deliver_with_reply(surface, binding, delivery, reply)
+                    .await
+            }
+            Self::Scripted(scripted) => Ok(scripted.append(surface, binding, delivery)),
+        }
+    }
+
+    async fn workspace_active_fleets(&self, workspace: &Uuid7) -> IngressResult<Vec<Subscriber>> {
+        match self {
+            Self::Unreachable(ingress) => ingress.workspace_active_fleets(workspace).await,
+            Self::Scripted(_) => Ok(Vec::new()),
+        }
+    }
+
+    async fn fleet_workspace(&self, fleet: &Uuid7) -> IngressResult<Option<Uuid7>> {
+        match self {
+            Self::Unreachable(ingress) => ingress.fleet_workspace(fleet).await,
+            Self::Scripted(_) => Ok(None),
+        }
+    }
+
+    async fn slack_person_allowed(
+        &self,
+        workspace: &Uuid7,
+        team_id: &str,
+        user_id: &str,
+    ) -> IngressResult<bool> {
+        match self {
+            Self::Unreachable(ingress) => {
+                ingress
+                    .slack_person_allowed(workspace, team_id, user_id)
+                    .await
+            }
+            Self::Scripted(_) => Ok(true),
+        }
+    }
+
     async fn owe_notice(&self, owed: NoticeOwed<'_>, now: Timestamp) -> IngressResult<Uuid7> {
         match self {
             Self::Unreachable(ingress) => ingress.owe_notice(owed, now).await,

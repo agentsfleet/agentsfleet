@@ -1,0 +1,339 @@
+//! Integration proofs for `GitHubPoster`, `LinearPoster`, `JiraPoster`, and
+//! `ZohoPoster` (`M269_002` §2 Dimensions 2.1 and 2.2).
+
+use std::sync::{Arc, Mutex};
+
+use af_core::test_util::trace::Capture;
+use afd_connector::Provider;
+use afd_outbound::marker::format_turn_marker;
+use afd_outbound::{
+    Attempt, Deliver as _, GitHubPoster, JiraPoster, LinearPoster, Outgoing, Posters, Verdict,
+    ZohoPoster, dispatch,
+};
+use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
+use tokio::net::TcpListener;
+
+use super::fixture::Fixture;
+
+#[derive(Debug, Clone)]
+struct RecordedRequest {
+    method: String,
+    path: String,
+    body: String,
+}
+
+#[derive(Debug, Default)]
+struct MockState {
+    requests: Vec<RecordedRequest>,
+    comments: Vec<String>,
+    post_status: u16,
+}
+
+struct MockVendor {
+    base_url: String,
+    state: Arc<Mutex<MockState>>,
+    handle: tokio::task::JoinHandle<()>,
+}
+
+impl MockVendor {
+    async fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0")
+            .await
+            .expect("loopback vendor binds");
+        let addr = listener.local_addr().expect("loopback addr");
+        let state = Arc::new(Mutex::new(MockState {
+            requests: Vec::new(),
+            comments: Vec::new(),
+            post_status: 201,
+        }));
+        let shared = Arc::clone(&state);
+        let handle = tokio::spawn(async move {
+            while let Ok((mut stream, _)) = listener.accept().await {
+                let shared = Arc::clone(&shared);
+                tokio::spawn(async move {
+                    let mut buf = vec![0_u8; 16_384];
+                    let Ok(n) = stream.read(&mut buf).await else {
+                        return;
+                    };
+                    let raw = String::from_utf8_lossy(buf.get(..n).unwrap_or_default());
+                    let mut lines = raw.lines();
+                    let first = lines.next().unwrap_or_default();
+                    let mut parts = first.split_whitespace();
+                    let method = parts.next().unwrap_or_default().to_owned();
+                    let path = parts.next().unwrap_or_default().to_owned();
+                    let body = raw
+                        .split_once("\r\n\r\n")
+                        .map_or_else(String::new, |(_, b)| b.to_owned());
+
+                    let (status, resp_body) = {
+                        let mut guard = shared.lock().expect("state lock");
+                        let is_graphql_read =
+                            path.contains("/graphql") && body.contains("IssueComments");
+                        guard.requests.push(RecordedRequest {
+                            method: method.clone(),
+                            path: path.clone(),
+                            body: body.clone(),
+                        });
+                        if method == "GET" || is_graphql_read {
+                            let items: Vec<serde_json::Value> = guard
+                                .comments
+                                .iter()
+                                .map(|c| serde_json::json!({ "body": c }))
+                                .collect();
+                            (200, serde_json::to_string(&items).unwrap_or_default())
+                        } else {
+                            let code = guard.post_status;
+                            if (200..=299).contains(&code) {
+                                guard.comments.push(body);
+                            }
+                            let resp = if path.contains("/graphql") {
+                                r#"{"data":{"commentCreate":{"success":true}}}"#.to_owned()
+                            } else {
+                                r#"{"id":"comment-1"}"#.to_owned()
+                            };
+                            (code, resp)
+                        }
+                    };
+                    let response = format!(
+                        "HTTP/1.1 {status} OK\r\ncontent-type: application/json\r\ncontent-length: {}\r\nconnection: close\r\n\r\n{resp_body}",
+                        resp_body.len()
+                    );
+                    drop(stream.write_all(response.as_bytes()).await);
+                });
+            }
+        });
+        Self {
+            base_url: format!("http://{addr}"),
+            state,
+            handle,
+        }
+    }
+
+    fn set_post_status(&self, status: u16) {
+        self.state.lock().expect("state lock").post_status = status;
+    }
+
+    fn post_count(&self) -> usize {
+        self.state
+            .lock()
+            .expect("state lock")
+            .requests
+            .iter()
+            .filter(|r| {
+                r.method == "POST"
+                    && !(r.path.contains("/graphql") && r.body.contains("IssueComments"))
+            })
+            .count()
+    }
+
+    fn comments(&self) -> Vec<String> {
+        self.state.lock().expect("state lock").comments.clone()
+    }
+}
+
+impl Drop for MockVendor {
+    fn drop(&mut self) {
+        self.handle.abort();
+    }
+}
+
+#[expect(
+    clippy::disallowed_methods,
+    reason = "loopback test HTTP client pointing at MockVendor"
+)]
+fn http_client() -> reqwest::Client {
+    reqwest::Client::new()
+}
+
+/// Dimension 2.1: settled GitHub PR turn posts one comment via `GitHubPoster`,
+/// embeds the hidden turn marker, and `redeliver()` skips double-posting.
+#[tokio::test]
+async fn integration_github_poster_delivers_and_dedupes_retry() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    fixture
+        .seal_provider_grant(
+            Provider::GitHub,
+            r#"{"integration":"github","access_token":"ghs-test-token"}"#.to_owned(),
+        )
+        .await;
+
+    let vendor = MockVendor::start().await;
+    let poster = GitHubPoster::new(fixture.grants(), http_client(), &vendor.base_url);
+    let job = Outgoing {
+        provider: Provider::GitHub.id().to_owned(),
+        destination: r#"{"repository":"acme/web","number":42,"installation_id":77}"#.to_owned(),
+        workspace_id: fixture.workspace().clone(),
+        fleet_id: fixture.fleet().clone(),
+        turn_id: fixture.event().clone(),
+        answer: "PR #42 looks clean.".to_owned(),
+    };
+
+    assert_eq!(poster.deliver(&job).await, Verdict::Delivered);
+    assert_eq!(vendor.post_count(), 1);
+    let marker = format_turn_marker(&job.turn_id);
+    assert!(
+        vendor
+            .comments()
+            .first()
+            .is_some_and(|c| c.contains("PR #42 looks clean.") && c.contains(&marker)),
+        "comment must carry both answer and turn marker"
+    );
+
+    assert_eq!(poster.redeliver(&job).await, Verdict::Delivered);
+    assert_eq!(
+        vendor.post_count(),
+        1,
+        "redeliver() must detect existing turn marker and avoid double-posting"
+    );
+
+    fixture.cleanup().await;
+}
+
+async fn seed_symmetric_grants(fixture: &Fixture) {
+    fixture
+        .seal_provider_grant(
+            Provider::Linear,
+            r#"{"integration":"linear","access_token":"lin-test-token"}"#.to_owned(),
+        )
+        .await;
+    fixture
+        .seal_provider_grant(
+            Provider::Jira,
+            r#"{"integration":"jira","access_token":"jira-test-token","cloud_id":"cloud-1"}"#
+                .to_owned(),
+        )
+        .await;
+    fixture
+        .seal_provider_grant(
+            Provider::Zoho,
+            r#"{"integration":"zoho","access_token":"zoho-test-token","org_id":"org-9"}"#
+                .to_owned(),
+        )
+        .await;
+}
+
+fn outgoing_job(
+    fixture: &Fixture,
+    provider: Provider,
+    destination: &str,
+    answer: &str,
+) -> Outgoing {
+    Outgoing {
+        provider: provider.id().to_owned(),
+        destination: destination.to_owned(),
+        workspace_id: fixture.workspace().clone(),
+        fleet_id: fixture.fleet().clone(),
+        turn_id: fixture.event().clone(),
+        answer: answer.to_owned(),
+    }
+}
+
+/// Dimension 2.2: `LinearPoster`, `JiraPoster`, and `ZohoPoster` post comments
+/// with markers, deduplicate retries, classify 429 vs 404/401, and emit
+/// `connector_outbound_delivered` via exhaustive `Posters` dispatch.
+#[tokio::test]
+async fn integration_symmetric_connectors_receive_events_and_reply_in_origin_thread() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    seed_symmetric_grants(&fixture).await;
+
+    let linear_mock = MockVendor::start().await;
+    let jira_mock = MockVendor::start().await;
+    let zoho_mock = MockVendor::start().await;
+    let github_mock = MockVendor::start().await;
+
+    let posters = Posters {
+        slack: fixture.poster(&github_mock.base_url),
+        github: GitHubPoster::new(fixture.grants(), http_client(), &github_mock.base_url),
+        linear: LinearPoster::new(fixture.grants(), http_client(), &linear_mock.base_url),
+        jira: JiraPoster::new(fixture.grants(), http_client(), &jira_mock.base_url),
+        zoho: ZohoPoster::new(
+            fixture.grants(),
+            http_client(),
+            Some(zoho_mock.base_url.clone()),
+        ),
+    };
+
+    let linear_job = outgoing_job(
+        &fixture,
+        Provider::Linear,
+        r#"{"issue_id":"iss-123"}"#,
+        "Linear triage complete.",
+    );
+    let jira_job = outgoing_job(
+        &fixture,
+        Provider::Jira,
+        r#"{"issue_key":"OPS-42"}"#,
+        "Jira triage complete.",
+    );
+    let zoho_job = outgoing_job(
+        &fixture,
+        Provider::Zoho,
+        r#"{"ticket_id":"tk-777"}"#,
+        "Zoho triage complete.",
+    );
+
+    let capture = Capture::install();
+    for job in [&linear_job, &jira_job, &zoho_job] {
+        assert_eq!(
+            dispatch(&posters, job, Attempt::First).await,
+            Verdict::Delivered
+        );
+    }
+    assert_eq!(
+        (
+            linear_mock.post_count(),
+            jira_mock.post_count(),
+            zoho_mock.post_count()
+        ),
+        (1, 1, 1)
+    );
+
+    let delivered_logs: Vec<_> = capture
+        .events()
+        .into_iter()
+        .filter(|e| e.field("event") == Some("connector_outbound_delivered"))
+        .collect();
+    assert_eq!(delivered_logs.len(), 3);
+    for event in &delivered_logs {
+        assert!(event.field("provider").is_some());
+        assert!(event.field("workspace_id").is_some());
+        assert!(event.field("attempt").is_some());
+        assert!(event.field("duration_ms").is_some());
+        assert!(event.field("answer").is_none(), "never log message body");
+    }
+
+    for job in [&linear_job, &jira_job, &zoho_job] {
+        assert_eq!(
+            dispatch(&posters, job, Attempt::Repeat).await,
+            Verdict::Delivered
+        );
+    }
+    assert_eq!(
+        (
+            linear_mock.post_count(),
+            jira_mock.post_count(),
+            zoho_mock.post_count()
+        ),
+        (1, 1, 1)
+    );
+
+    linear_mock.set_post_status(429);
+    assert_eq!(
+        dispatch(&posters, &linear_job, Attempt::First).await,
+        Verdict::Retryable
+    );
+    jira_mock.set_post_status(404);
+    assert_eq!(
+        dispatch(&posters, &jira_job, Attempt::First).await,
+        Verdict::Permanent
+    );
+    zoho_mock.set_post_status(401);
+    assert_eq!(
+        dispatch(&posters, &zoho_job, Attempt::First).await,
+        Verdict::Permanent
+    );
+
+    fixture.cleanup().await;
+}

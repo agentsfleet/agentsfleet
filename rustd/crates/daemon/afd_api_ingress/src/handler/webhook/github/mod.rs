@@ -34,7 +34,7 @@ use afd_api_wire::ingress::{PullRequestDigest, WorkflowRunDigest};
 use serde::Serialize;
 
 pub(crate) use payload::Delivery;
-use payload::{Body, PullRequestEvent, RunAction, WorkflowRunEvent};
+use payload::{Body, IssueCommentEvent, PullRequestEvent, RunAction, WorkflowRunEvent};
 
 mod payload;
 
@@ -115,6 +115,7 @@ impl Delivery {
         match &self.body {
             Body::WorkflowRun(run) => workflow_run(run, repository, received_at),
             Body::PullRequest(pull) => pull_request(policy, pull, repository, received_at),
+            Body::IssueComment(comment) => issue_comment(comment, repository, received_at),
             Body::CheckRun(_) | Body::Other => Ingest::Unsupported,
         }
     }
@@ -214,6 +215,40 @@ fn pull_request_digest(
         head_sha: pull.head.sha.as_str().into(),
         received_at,
     };
+    encoded(&digest)
+}
+
+/// The `issue_comment` arm (`M269_002` §1): drops bot/self-authored replies
+/// carrying the hidden turn marker before admitting any turn.
+fn issue_comment(
+    event: &IssueCommentEvent,
+    repository: &str,
+    received_at: jiff::Timestamp,
+) -> Ingest {
+    if event.action != "created" {
+        return Ingest::Ignore(REASON_UNINTERESTING_ACTION);
+    }
+    let is_bot = event
+        .comment
+        .user
+        .as_ref()
+        .and_then(|u| u.kind.as_deref())
+        .is_some_and(|kind| kind.eq_ignore_ascii_case("Bot"));
+    if is_bot || crate::handler::events::contains_self_marker(&event.comment.body) {
+        return Ingest::Ignore(crate::handler::events::REASON_SELF_LOOP);
+    }
+    let digest = serde_json::json!({
+        "event": "issue_comment",
+        "action": event.action,
+        "repo": repository,
+        "number": event.issue.number,
+        "title": event.issue.title.as_deref().unwrap_or_default(),
+        "url": event.issue.html_url.as_deref().unwrap_or_default(),
+        "comment_id": event.comment.id,
+        "author": event.comment.user.as_ref().map_or("", |u| u.login.as_str()),
+        "body": event.comment.body,
+        "received_at": received_at.to_string(),
+    });
     encoded(&digest)
 }
 

@@ -76,17 +76,18 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/active/M269_002_P1_API_CLI_DOCS_INFRA_OBS_UI_SYMMETRIC_INBOUND_OUTBOUND_CONNECTORS.md` | CREATE | This spec |
-| `rustd/crates/daemon/afd_connector/src/registry/mod.rs` | EDIT | Add `EventProducer::AppEvent`; enable `event_ingress` for `Linear`, `Jira`, `Zoho`; widen Slack/Zoho scopes |
-| `rustd/crates/daemon/afd_connector/src/complete.rs` | EDIT | Auto-register/unregister webhooks on Connect/Disconnect for Jira and Zoho, storing signing secret in vault |
-| `rustd/crates/protocol/af_webhook/src/scheme.rs` | EDIT | Add Jira and Zoho webhook signature verification arms |
+| `rustd/crates/daemon/afd_connector/` | EDIT | Add `EventProducer::AppEvent`; enable `event_ingress` for `Linear`, `Jira`, `Zoho`; widen Slack/Zoho scopes; auto-register Jira/Zoho webhooks; expose `ConnectorHandle` and Slack ephemeral hints |
+| `rustd/crates/protocol/af_webhook/` | EDIT | Add Jira (`JiraHub`) and Zoho (`ZohoDesk`) webhook signature verification arms |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/trigger/mod.rs` | EDIT | Add Jira/Zoho verified webhook sources and `ChannelId::parse_direct_message` |
+| `rustd/crates/daemon/afd_ingress/` | EDIT | Add `deliver_with_reply`, `provider_subscribers`, `workspace_active_fleets`, `fleet_workspace`, and `slack_person_allowed` |
+| `rustd/crates/daemon/afd_http/src/services/` | EDIT | Expose symmetric ingress, workspace webhook secret, and Slack ephemeral methods on service traits |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/events/` | EDIT | Route `EventProducer::AppEvent` deliveries for Linear, Jira, Zoho with anti-loop check and `reply_provider`/`reply_address` |
-| `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/` | EDIT | Stamp `reply_provider = "github"` + `reply_address` on GitHub `pull_request` / `issue_comment` deliveries + self-bot anti-loop |
-| `rustd/crates/daemon/afd_api_ingress/src/handler/mention/` | EDIT | Support Slack `message.im` (`DM`), private channel `groups:history`, unconfigured channel hint/default, and `connector.person_links` approval guard |
-| `rustd/crates/daemon/afd_outbound/src/poster/mod.rs` | EDIT | Dispatch `GitHub`, `Linear`, `Jira`, `Zoho` to concrete posters instead of `unroutable` |
-| `rustd/crates/daemon/afd_outbound/src/github/` | CREATE | `GitHubPoster` (`PR`/issue comments with turn-marker deduplication) |
-| `rustd/crates/daemon/afd_outbound/src/linear/` | CREATE | `LinearPoster` (GraphQL `commentCreate` with deduplication) |
-| `rustd/crates/daemon/afd_outbound/src/jira/` | CREATE | `JiraPoster` (REST v3 issue comment with deduplication) |
-| `rustd/crates/daemon/afd_outbound/src/zoho/` | CREATE | `ZohoPoster` (Desk ticket comment with deduplication) |
+| `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/` | EDIT | Stamp `reply_provider = "github"` + `reply_address` on GitHub `pull_request` / `issue_comment` deliveries + self-bot anti-loop + `connector.person_links` approval guard |
+| `rustd/crates/daemon/afd_api_ingress/src/handler/mention/` | EDIT | Support Slack `message.im` (`DM`), private channel `groups:history`, and unconfigured-channel ephemeral hints |
+| `rustd/crates/daemon/afd_outbound/` | EDIT | Dispatch `GitHub`, `Linear`, `Jira`, `Zoho` to concrete posters (`GitHubPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster`) with turn-marker deduplication and `TokenSource` |
+| `rustd/crates/daemon/afd_credential/src/credential/mod.rs` | EDIT | Re-export `RepositoryBinding` for GitHub outbound installation token resolution |
+| `rustd/crates/daemon/main/src/` | EDIT | Wire all 5 concrete posters with `BrokerTokens` in `outbound.rs` |
+| `rustd/crates/daemon/afd_api/tests/` | EDIT | Add integration tests for Linear/Jira/Zoho inbound, Slack private channels/DMs, and `connector.person_links` approvals |
 | `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/components/connector-rows.tsx` | EDIT | Update stale `CONNECTION_HINTS` copy to reflect automatic two-way sync |
 | `tests/fixtures/fleets/watch-dog.json` | EDIT | Assert real `PR` comment posted back via `GitHubPoster` without self-loop |
 | `tests/fixtures/fleets/chatty-parrot.json` | EDIT | Add private channel (`groups:history`) and `DM` (`message.im`) steps |

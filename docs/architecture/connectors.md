@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-10
+product_version: 0.99.0
 executable: false
 ---
 
@@ -23,7 +23,7 @@ An integration is what a fleet does with that credential, such as reading a repo
 | How does a workspace connect one? | A workspace administrator selects **Connect** once; the callback saves a handle in the workspace vault |
 | Where do the platform's app secrets live? | In the `agentsfleet-admin` workspace vault, one `<provider>-app` bag per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
-| Which URL receives Slack events? | `POST /v1/connectors/slack/events` ([Slack mentions](slack_mentions.md)) |
+| Which URL receives connector events? | `POST /v1/connectors/{slack|linear|jira|zoho}/events` ([Slack mentions](slack_mentions.md)); GitHub uses `POST /v1/ingress/github` |
 | What does a fleet need to call a provider? | An approved grant ([access](user_flow.md#access)); receiving an event needs none |
 
 "Slack connector is broken" and "Slack integration is broken" name different layers.
@@ -57,10 +57,12 @@ When a workspace has one or more enabled `MCP` servers:
 `afd_connector`'s `catalogue!` macro declares the `Provider` enum and `Provider::ALL`.
 Each variant carries its id and display name. The id is the route segment, the registry id and the vault-key stem.
 
-| Archetype | Flow | Providers | Inbound events |
-|---|---|---|---|
-| `Oauth2` | Consent, then a code exchanged for a token | `slack`, `zoho`, `jira`, `linear` | Slack mentions only; the others have none |
-| `AppInstall` | A user authorization that proves an App installation | `github` | App deliveries at `/v1/ingress/github` |
+| Archetype | Flow | Providers | Inbound events | Outbound replies |
+|---|---|---|---|---|
+| `Oauth2` | Consent, then a code exchanged for a token | `slack`, `zoho`, `jira`, `linear` | `/v1/connectors/{provider}/events` (`Mention` for Slack; `AppEvent` for Linear, Jira, Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
+| `AppInstall` | A user authorization that proves an App installation | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` (PR/issue comments with turn-marker deduplication) |
+
+Every outbound comment carries `<!-- agentsfleet:turn:<turn_id> -->` so retries deduplicate before reposting and inbound webhooks drop self-authored echoes (`connector_self_loop_dropped`). Jira and Zoho auto-register per-workspace webhooks on Connect with signing secrets sealed in the workspace vault and cleaned up on Disconnect.
 
 `Provider::parse(segment)` reads the route segment. An unknown id answers 404 `UZ-CONN-004`.
 A known id whose `<provider>-app` bag is missing answers 503 `UZ-CONN-001`.

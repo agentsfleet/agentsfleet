@@ -298,6 +298,8 @@ mod addressed;
 
 mod archived_carrier;
 
+mod dm_and_private;
+
 mod drops;
 
 mod subscribers;

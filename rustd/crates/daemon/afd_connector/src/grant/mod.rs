@@ -24,6 +24,7 @@
 //! a concurrent Disconnect (`Grants::forget`): on a first connect the two can
 //! interleave and leave a grant nothing routes to (accepted, PR #778).
 
+pub mod handle;
 pub mod holding;
 pub mod parse;
 
@@ -40,6 +41,7 @@ use crate::error::{Result, query};
 use crate::provider::Provider;
 use crate::sql;
 
+pub use self::handle::ConnectorHandle;
 pub use self::holding::{BotIdentity, Connection, Forgotten};
 pub use self::parse::{Grant, Install, InstallClaim};
 

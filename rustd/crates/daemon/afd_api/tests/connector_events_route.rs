@@ -30,12 +30,9 @@ use http::{Method, StatusCode};
 /// A provider that delivers events to this daemon.
 const DELIVERING: &str = "slack";
 
-/// A connector this daemon ships that sends no inbound events.
-///
-/// The distinction the first refusal makes is not "unknown provider" but "known
-/// provider, no inbound surface", and picking a provider that does not exist at
-/// all would pass this test without ever reaching that branch.
-const NO_EVENT_INGRESS: &str = "jira";
+/// A connector this daemon ships that delivers through `/v1/ingress/{provider}`
+/// rather than `/v1/connectors/{provider}/events` (`event_ingress() == None`).
+const NO_EVENT_INGRESS: &str = "github";
 
 /// A handshake, as Slack opens a subscription with.
 const HANDSHAKE: &str = r#"{"type":"url_verification","challenge":"3eZbrw1aB"}"#;

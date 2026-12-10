@@ -203,7 +203,12 @@ async fn route<D: IngressPlane>(
     webhook::task_wake::wake(services, &workspace, installation, &delivery, &body).await?;
     let digest = match delivery.classify(Policy::AppIngress, services.now()) {
         Ingest::Accept(digest) => digest,
-        Ingest::Ignore(reason) => return Ok(dropped(event, reason)),
+        Ingest::Ignore(reason) => {
+            if reason == crate::handler::events::REASON_SELF_LOOP {
+                crate::handler::events::log_self_loop(PROVIDER_GITHUB, workspace.as_str());
+            }
+            return Ok(dropped(event, reason));
+        }
         Ingest::Unsupported => return Ok(dropped(event, webhook::REASON_UNSUPPORTED_EVENT)),
     };
 
@@ -223,7 +228,15 @@ async fn route<D: IngressPlane>(
         }
     };
 
-    fan_out(services, &fleets, &digest, &body).await
+    let reply_address = delivery.reply_number().map(|number| {
+        serde_json::json!({
+            "repository": repository,
+            "number": number,
+            "installation_id": installation,
+        })
+        .to_string()
+    });
+    fan_out(services, &fleets, &digest, &body, reply_address.as_deref()).await
 }
 
 /// Appends the delivery once per subscribed fleet.
@@ -253,14 +266,16 @@ async fn fan_out<D: IngressPlane>(
     fleets: &[afd_ingress::Binding],
     digest: &str,
     body: &Bytes,
+    reply_address: Option<&str>,
 ) -> Result<Response, Refusal> {
     let event_id = afd_ingress::replay_id(body);
+    let reply = reply_address.map(|address| (PROVIDER_GITHUB, address));
     let mut enqueued = 0;
 
     for binding in fleets {
         let appended = services
             .ingress()
-            .deliver(
+            .deliver_with_reply(
                 Surface::App,
                 binding,
                 &Delivery {
@@ -268,6 +283,7 @@ async fn fan_out<D: IngressPlane>(
                     actor: ACTOR_APP_GITHUB,
                     request_json: digest,
                 },
+                reply,
             )
             .await
             .map_err(Refusal::at(EVENT_APPEND))?;

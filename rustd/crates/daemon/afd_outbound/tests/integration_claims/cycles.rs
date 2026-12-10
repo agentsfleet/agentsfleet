@@ -210,9 +210,7 @@ async fn a_refusal_for_a_row_another_holder_took_is_neither_stamped_nor_announce
     let poster = Recorder::refusing(event.clone()).with_gate(gate.clone());
     let token = CancellationToken::new();
     let lanes = Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         ledger.database.clone(),
         token.clone(),
     );

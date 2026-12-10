@@ -229,6 +229,7 @@ impl SlackPoster {
         })
         .unwrap_or_default();
 
+        let started = std::time::Instant::now();
         let response = self
             .http
             .post(format!("{}{METHOD_POST_MESSAGE}", self.api_base))
@@ -246,7 +247,17 @@ impl SlackPoster {
         };
         let status = response.status().as_u16();
         let payload = response.text().await.unwrap_or_default();
-        classify(status, &payload).unwrap_or_else(|reason| failed(job, reason, verdict_of(status)))
+        let verdict = classify(status, &payload)
+            .unwrap_or_else(|reason| failed(job, reason, verdict_of(status)));
+        if verdict == Verdict::Delivered {
+            crate::marker::log_delivered(
+                "slack",
+                &job.workspace_id,
+                "post",
+                crate::marker::elapsed_ms(started),
+            );
+        }
+        verdict
     }
 }
 

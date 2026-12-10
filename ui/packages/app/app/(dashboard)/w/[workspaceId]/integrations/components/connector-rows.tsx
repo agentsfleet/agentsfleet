@@ -26,10 +26,11 @@ const CONNECT_LABEL = "Connect";
 const DISCONNECT_LABEL = "Disconnect";
 const REQUEST_CONNECTOR_LABEL = "Request access";
 const CONNECTION_HINTS: Record<string, string> = {
-  slack: "Invite the app to the Slack channels your fleets use.",
-  jira: "Add a webhook to send Jira events to a fleet.",
-  linear: "Add a webhook to send Linear events to a fleet.",
-  zoho: "Fleets can read tickets after you approve access.",
+  github: "Two-way sync active: pull requests and comments wake subscribed fleets and receive replies automatically.",
+  slack: "Two-way sync active: mention the app in public or private channels, or send it a direct message.",
+  jira: "Two-way sync active: Jira issues and comments wake subscribed fleets and post replies back to the issue.",
+  linear: "Two-way sync active: Linear issues and comments wake subscribed fleets and post replies back to the issue.",
+  zoho: "Two-way sync active: Zoho Desk tickets wake subscribed fleets and post replies back to the ticket.",
 };
 
 // The card LIST comes from the catalog; this map only decorates a known provider

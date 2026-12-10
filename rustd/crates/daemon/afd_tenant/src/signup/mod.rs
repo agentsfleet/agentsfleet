@@ -292,6 +292,7 @@ impl Signups {
             .bind(workspace)
             .bind(tenant)
             .bind(&name)
+            .bind(None::<&str>)
             .execute(&mut **transaction)
             .await
             .map_err(error::query(CONTEXT_OPEN))?;

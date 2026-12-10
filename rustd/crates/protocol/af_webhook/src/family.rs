@@ -60,8 +60,8 @@ impl Family {
     #[must_use]
     pub fn for_source(source: &str) -> Option<Self> {
         Scheme::for_source(source).map(|scheme| match scheme {
-            Scheme::BodyHex => Self::BodyHexSha256,
-            Scheme::BodyHexBare => Self::BodyHex,
+            Scheme::BodyHex | Scheme::JiraHub => Self::BodyHexSha256,
+            Scheme::BodyHexBare | Scheme::ZohoDesk => Self::BodyHex,
             Scheme::SlackV0 => Self::SlackV0,
         })
     }

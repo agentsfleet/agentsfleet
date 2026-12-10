@@ -38,6 +38,8 @@ use self::harness::webhook as signed;
 use self::harness::{json_body, send, send_with_headers};
 #[path = "approval_callback_live/fixture.rs"]
 mod fixture;
+#[path = "approval_callback_live/person_link.rs"]
+mod person_link;
 
 use self::fixture::Fixture;
 

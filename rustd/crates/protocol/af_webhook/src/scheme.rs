@@ -75,6 +75,14 @@ pub enum Scheme {
     /// This is the only arm here that binds a timestamp, which is why it is the
     /// only one that can answer [`Refusal::StaleTimestamp`].
     SlackV0,
+
+    /// A hex digest over the body alone, carried behind `sha256=` in Jira's
+    /// `x-hub-signature` header.
+    JiraHub,
+
+    /// A bare hex digest over the body alone in Zoho Desk's
+    /// `x-zoho-webhook-signature` header.
+    ZohoDesk,
 }
 
 impl Scheme {
@@ -84,7 +92,13 @@ impl Scheme {
     /// variant missing from here would be verifiable but unresolvable — a fleet
     /// could sign with it and never have its trigger completed — so the suite
     /// proves the list is total over the enum.
-    pub const ALL: &'static [Self] = &[Self::BodyHex, Self::BodyHexBare, Self::SlackV0];
+    pub const ALL: &'static [Self] = &[
+        Self::BodyHex,
+        Self::BodyHexBare,
+        Self::SlackV0,
+        Self::JiraHub,
+        Self::ZohoDesk,
+    ];
 
     /// The `source` an authored trigger names this scheme's provider by.
     ///
@@ -99,6 +113,8 @@ impl Scheme {
             Self::BodyHex => "github",
             Self::BodyHexBare => "linear",
             Self::SlackV0 => "slack",
+            Self::JiraHub => "jira",
+            Self::ZohoDesk => "zoho",
         }
     }
 
@@ -129,6 +145,8 @@ impl Scheme {
             Self::BodyHex => "x-hub-signature-256",
             Self::BodyHexBare => "linear-signature",
             Self::SlackV0 => "x-slack-signature",
+            Self::JiraHub => "x-hub-signature",
+            Self::ZohoDesk => "x-zoho-webhook-signature",
         }
     }
 
@@ -138,7 +156,7 @@ impl Scheme {
     #[must_use]
     pub const fn timestamp_header(self) -> Option<&'static str> {
         match self {
-            Self::BodyHex | Self::BodyHexBare => None,
+            Self::BodyHex | Self::BodyHexBare | Self::JiraHub | Self::ZohoDesk => None,
             Self::SlackV0 => Some("x-slack-request-timestamp"),
         }
     }
@@ -147,8 +165,8 @@ impl Scheme {
     #[must_use]
     pub const fn prefix(self) -> &'static str {
         match self {
-            Self::BodyHex => GITHUB_PREFIX,
-            Self::BodyHexBare => "",
+            Self::BodyHex | Self::JiraHub => GITHUB_PREFIX,
+            Self::BodyHexBare | Self::ZohoDesk => "",
             Self::SlackV0 => SLACK_PREFIX,
         }
     }
@@ -164,7 +182,7 @@ impl Scheme {
         body: &[u8],
     ) -> Option<HmacSha256Tag> {
         match self {
-            Self::BodyHex | Self::BodyHexBare => {
+            Self::BodyHex | Self::BodyHexBare | Self::JiraHub | Self::ZohoDesk => {
                 Some(HmacSha256Tag::compute_peppered(secret, &[body]))
             }
             Self::SlackV0 => {

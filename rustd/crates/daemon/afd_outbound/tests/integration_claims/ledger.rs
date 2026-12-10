@@ -188,9 +188,7 @@ impl Ledger {
         Worker::new(
             self.database.clone(),
             wake,
-            Posters {
-                slack: poster.clone(),
-            },
+            Posters::uniform(poster.clone()),
             Entropy::new(),
         )
     }

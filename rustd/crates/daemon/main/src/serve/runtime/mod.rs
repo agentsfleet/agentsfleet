@@ -34,6 +34,8 @@ pub(super) struct Runtime {
     /// grant store over it, so boot hands one key to both rather than reading
     /// the knob twice.
     pub(super) kek: Arc<Kek>,
+    /// Shared credential broker for outbound OAuth / GitHub App minting (`M269_002`).
+    pub(super) broker: Arc<afd_credential::credential::Broker>,
     /// The answer-delivery worker's own pool, built with the plane's before
     /// anything was spawned.
     pub(super) outbound_client: reqwest::Client,
@@ -74,7 +76,7 @@ pub(super) async fn open_runtime(
         bus: &bus,
         kek: &kek,
         identity: (capabilities, sessions, signup_writeback),
-        broker,
+        broker: Arc::clone(&broker),
         live,
         storage_client: clients.storage,
         vendor_client: clients.plane,
@@ -89,6 +91,7 @@ pub(super) async fn open_runtime(
         plane: Arc::new(plane),
         bus,
         kek,
+        broker,
         outbound_client: clients.outbound,
     })
 }
@@ -161,6 +164,7 @@ pub(super) async fn spawn_background(
     config: &BootConfig,
     database: &Db,
     kek: &Arc<Kek>,
+    broker: Option<Arc<afd_credential::credential::Broker>>,
     bus: afd_bus::Handle,
     outbound_client: reqwest::Client,
 ) -> Result<(), BootFailure> {
@@ -190,6 +194,7 @@ pub(super) async fn spawn_background(
             database.clone(),
             Entropy::new(),
         ),
+        broker,
         outbound_client,
         config.slack_api_base().to_owned(),
         &config.runtime.operations,
@@ -353,6 +358,7 @@ mod tests {
             &config,
             &afd_db::test_util::unreachable_db(),
             &Arc::new(af_crypto::secret::Kek::from_bytes([0x2a; 32])),
+            None,
             Handle::new(Undrainable(afd_bus::test_util::detached()?.0)),
             reqwest::Client::new(),
         )
@@ -387,6 +393,7 @@ mod tests {
             &config,
             &afd_db::test_util::unreachable_db(),
             &Arc::new(af_crypto::secret::Kek::from_bytes([0x2a; 32])),
+            None,
             afd_bus::test_util::unreachable(),
             reqwest::Client::new(),
         )

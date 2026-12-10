@@ -179,6 +179,50 @@ pub(crate) async fn verified_connector_events<D: IngressPlane>(
     )
 }
 
+/// Proves an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`).
+///
+/// For platform-wide apps (`Linear`), verifies against the admin workspace's
+/// `<provider>-app` signing secret. For tenant-registered webhooks (`Jira`,
+/// `Zoho`), resolves the workspace's vaulted webhook secret via `account_hint`
+/// first, falling back to the platform `<provider>-app` signing secret if set.
+/// Verification always happens over untouched raw bytes before routing.
+///
+/// # Errors
+/// `UZ-WH-020` when no signing secret is configured, `UZ-WH-010` on mismatch.
+pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
+    services: &Arc<D>,
+    provider: Provider,
+    scheme: Scheme,
+    account_hint: Option<&str>,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> Result<ProvenApp, Refusal> {
+    if let Some(account_id) = account_hint
+        && let Some(workspace) = services
+            .ingress()
+            .installation_workspace(provider.id(), account_id)
+            .await
+            .map_err(Refusal::at(EVENT_PLATFORM))?
+        && let Some(secret) = services
+            .connectors()
+            .workspace_webhook_secret(&workspace, provider)
+            .await
+            .map_err(Refusal::at(EVENT_PLATFORM))?
+    {
+        return checked(
+            services,
+            scheme,
+            &secret,
+            scheme.signature_header(),
+            scheme.timestamp_header(),
+            headers,
+            body,
+        );
+    }
+
+    verified_connector_events(services, provider, scheme, headers, body).await
+}
+
 /// Proves an App delivery under `scheme` against the deployment's own App
 /// secret.
 ///

@@ -107,9 +107,14 @@ fn non_human_mentions_are_dropped() {
             REASON_UNREADABLE,
         ),
         (
-            "a direct message",
-            r#"{"type":"app_mention","user":"U01","text":"<@UBOT> hi","ts":"1","channel":"D0123456789"}"#,
+            "a channel message without im channel_type",
+            r#"{"type":"message","user":"U01","text":"hi","ts":"1","channel":"C0123456789","channel_type":"channel"}"#,
             REASON_UNSUPPORTED_EVENT,
+        ),
+        (
+            "a bot direct message",
+            r#"{"type":"message","user":"U01","bot_id":"B01","text":"hi","ts":"1","channel":"D0123456789","channel_type":"im"}"#,
+            REASON_BOT_MESSAGE,
         ),
         (
             "another event",
@@ -139,6 +144,29 @@ fn non_human_mentions_are_dropped() {
         Parsed::Dropped(REASON_UNSUPPORTED_EVENT),
         "an envelope that is not an event callback is not a mention"
     );
+}
+
+#[test]
+fn direct_messages_and_private_channels_parse() {
+    let dm = r#"{"type":"message","channel_type":"im","user":"U01","text":"check deploys","ts":"1700000000.000500","channel":"D0123456789"}"#;
+    assert_eq!(
+        parse(envelope(dm)),
+        Parsed::Asked(Asked {
+            team_id: "T024BE7LD".to_owned(),
+            event_id: "Ev01".to_owned(),
+            user: "U01".to_owned(),
+            text: "check deploys".to_owned(),
+            channel: af_fleet_runtime::config::ChannelId::parse_direct_message("D0123456789")
+                .unwrap_or_else(|_| unreachable!()),
+            ts: "1700000000.000500".to_owned(),
+            thread_ts: "1700000000.000500".to_owned(),
+        })
+    );
+    let private_channel = r#"{"type":"app_mention","user":"U01","text":"<@UBOT> status","ts":"1700000000.000600","channel":"G0123456789"}"#;
+    assert!(matches!(
+        parse(envelope(private_channel)),
+        Parsed::Asked(asked) if asked.channel.as_str() == "G0123456789" && !asked.channel.is_direct_message()
+    ));
 }
 
 /// The workspace the guard logs a fail-closed drop under.

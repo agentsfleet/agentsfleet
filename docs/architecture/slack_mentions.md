@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-10
+product_version: 0.99.0
 executable: false
 ---
 
@@ -19,9 +19,11 @@ A person mentions the bot in a Slack channel. The daemon hands the mention to on
 |---|---|
 | How does a fleet subscribe? | It adds a `mention` trigger row for one channel with `trigger_add`, when a person asks ([triggers](user_flow.md#wakes-on)) |
 | Which fleet gets a mention? | The fleet whose name leads the message, or the channel's only eligible subscriber |
-| What if no fleet subscribes? | The route answers `channel_not_configured`; no fleet is created and no model runs |
+| What if no fleet subscribes? | The route sends a best-effort Slack ephemeral hint naming active workspace fleets and answers `channel_not_configured`; no fleet is created and no model runs |
+| What about private channels and direct messages? | Private channels (`G...`) re-read thread history via `groups:history`; direct messages (`message.im` on `D...`) route across active workspace fleets |
 | Who posts the answer? | The daemon, with the workspace's bot token; no fleet holds a Slack credential |
-| What scopes does the app ask for? | `app_mentions:read`, `chat:write` and `channels:history` |
+| What scopes does the app ask for? | `app_mentions:read`, `chat:write`, `channels:history`, `groups:history`, `im:history`, and `im:read` |
+| How are Slack approval button clicks authorized? | Interactive callbacks carrying Slack user identity must match a current workspace member in `connector.person_links` before resolving the gate |
 | How is a retry kept from running twice? | The turn is keyed `<team_id>:<event_id>`, which Slack signs and repeats |
 
 ## Why it exists

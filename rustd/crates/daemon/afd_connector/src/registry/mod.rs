@@ -162,8 +162,11 @@ pub struct EventIngress {
 /// more arm returning [`EventProducer::Mention`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EventProducer {
-    /// A mention of the bot in a channel, answered in its thread.
+    /// A mention of the bot in a channel or direct message, answered in its thread.
     Mention,
+    /// An application event (issue, comment, ticket) fanned out to subscribed
+    /// fleets and answered back in the originating thread.
+    AppEvent,
 }
 
 impl Provider {
@@ -174,9 +177,9 @@ impl Provider {
             Self::Slack => Archetype::Oauth2(Oauth2Flow {
                 authorize_endpoint: "https://slack.com/oauth/v2/authorize",
                 token_endpoint: "https://slack.com/api/oauth.v2.access",
-                // Receive mentions, post replies, and read the recent thread on
-                // a mention. Whole-channel history is deliberately absent.
-                scopes: "app_mentions:read,chat:write,channels:history",
+                // Receive mentions, post replies, and read public/private channel
+                // threads and direct messages (`M269_002` §3).
+                scopes: "app_mentions:read,chat:write,channels:history,groups:history,im:history,im:read",
                 extra_query: &[],
                 // A Slack bot token is long-lived, so there is nothing to
                 // re-mint from and no refresh entry for the broker to hold.
@@ -191,7 +194,7 @@ impl Provider {
             Self::Zoho => Archetype::Oauth2(Oauth2Flow {
                 authorize_endpoint: "https://accounts.zoho.com/oauth/v2/auth",
                 token_endpoint: crate::zoho::US_TOKEN_ENDPOINT,
-                scopes: "Desk.organization.READ,Desk.basic.READ",
+                scopes: "Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE",
                 extra_query: &[("access_type", "offline"), (PARAM_PROMPT, PROMPT_CONSENT)],
                 refresh: true,
             }),
@@ -243,11 +246,14 @@ impl Provider {
                 }),
                 producer: EventProducer::Mention,
             }),
+            Self::Linear | Self::Jira | Self::Zoho => Some(EventIngress {
+                handshake: Handshake::None,
+                producer: EventProducer::AppEvent,
+            }),
             // GitHub delivers to `/v1/ingress/{provider}` — an App's events go
             // to the installation-wide surface, not to the per-workspace
             // connector one, because one App signs for every installation.
-            // Zoho, Jira and Linear are called and do not call back.
-            Self::GitHub | Self::Zoho | Self::Jira | Self::Linear => None,
+            Self::GitHub => None,
         }
     }
 

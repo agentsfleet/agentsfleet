@@ -124,11 +124,11 @@ type Job = Box<Claimed>;
 ///
 /// Cheap to clone: every clone shares the same lanes, ceiling and tracker.
 #[derive(Debug)]
-pub struct Lanes<S> {
-    inner: Arc<Inner<S>>,
+pub struct Lanes<S, G = S, L = S, J = S, Z = S> {
+    inner: Arc<Inner<S, G, L, J, Z>>,
 }
 
-impl<S> Clone for Lanes<S> {
+impl<S, G, L, J, Z> Clone for Lanes<S, G, L, J, Z> {
     fn clone(&self) -> Self {
         Self {
             inner: Arc::clone(&self.inner),
@@ -137,9 +137,9 @@ impl<S> Clone for Lanes<S> {
 }
 
 #[derive(Debug)]
-struct Inner<S> {
+struct Inner<S, G, L, J, Z> {
     retries: crate::retry::RetryPolicy,
-    posters: Posters<S>,
+    posters: Posters<S, G, L, J, Z>,
     /// The delivery ledger, for stamping what a destination actually took.
     database: Db,
     permits: Semaphore,
@@ -161,18 +161,25 @@ struct Inner<S> {
     held: dashmap::DashSet<af_core::id::Uuid7>,
 }
 
-impl<S: Deliver + 'static> Lanes<S> {
+impl<S, G, L, J, Z> Lanes<S, G, L, J, Z>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     /// Lanes delivering through `posters`, stamping deliveries in
     /// `database`, and stopping on `token`.
     #[must_use]
-    pub fn new(posters: Posters<S>, database: Db, token: CancellationToken) -> Self {
+    pub fn new(posters: Posters<S, G, L, J, Z>, database: Db, token: CancellationToken) -> Self {
         Self::renewing_every(posters, database, token, CLAIM_RENEW)
     }
 
     /// [`Lanes::new`], renewing each delivery's claim every `renew`.
     #[must_use]
     pub fn renewing_every(
-        posters: Posters<S>,
+        posters: Posters<S, G, L, J, Z>,
         database: Db,
         token: CancellationToken,
         renew: Duration,
@@ -189,7 +196,7 @@ impl<S: Deliver + 'static> Lanes<S> {
     /// Lanes with a checked delivery retry budget and claim renewal cadence.
     #[must_use]
     pub fn configured(
-        posters: Posters<S>,
+        posters: Posters<S, G, L, J, Z>,
         database: Db,
         token: CancellationToken,
         renew: Duration,
@@ -245,7 +252,14 @@ impl<S: Deliver + 'static> Lanes<S> {
     }
 }
 
-impl<S: Deliver + 'static> Inner<S> {
+impl<S, G, L, J, Z> Inner<S, G, L, J, Z>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     /// The sender for `destination`'s lane, spawning the lane if it has none.
     ///
     /// The entry holds its shard across the look and the insert, so two

@@ -149,7 +149,7 @@ impl Grants {
     ///
     /// The marker is what separates a handle this daemon wrote from any other
     /// document stored under the same name.
-    async fn landed_handle(
+    pub(super) async fn landed_handle(
         &self,
         workspace: &Uuid7,
         provider: Provider,
@@ -192,6 +192,14 @@ impl Grants {
             Deleted::Removed => Forgotten::Disconnected,
             Deleted::AlreadyAbsent => Forgotten::AlreadyAbsent,
         };
+        if let Some(secret_key) = crate::webhook_reg::webhook_secret_key(provider) {
+            let webhook_name = SecretName::parse(secret_key)?;
+            let _deleted = self
+                .vault
+                .directory()
+                .delete_in(&mut transaction, workspace, &webhook_name)
+                .await?;
+        }
         sqlx::query(sql::DELETE_WORKSPACE_INSTALLS)
             .bind(provider.id())
             .bind(workspace)

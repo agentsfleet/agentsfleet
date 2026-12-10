@@ -13,9 +13,7 @@ const _: () = assert!(CLAIM_TTL.as_secs() == 30 && CLAIM_RENEW.as_secs() == 10);
 /// Lanes delivering through `poster` over a ledger nobody answers on.
 fn lanes_over_no_ledger(poster: &Gated, token: &CancellationToken) -> Lanes<Gated> {
     Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         afd_db::test_util::unreachable_db(),
         token.clone(),
     )

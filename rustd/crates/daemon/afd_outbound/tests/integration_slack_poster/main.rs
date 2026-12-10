@@ -28,6 +28,7 @@ use afd_outbound::{Deliver as _, Verdict};
 mod fixture;
 mod interim;
 mod repeat;
+mod symmetric;
 
 use self::fixture::Fixture;
 

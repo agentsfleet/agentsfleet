@@ -287,6 +287,7 @@ async fn start_workers(
         config,
         &runtime.database,
         &runtime.kek,
+        Some(std::sync::Arc::clone(&runtime.broker)),
         runtime.bus.clone(),
         runtime.outbound_client.clone(),
     )

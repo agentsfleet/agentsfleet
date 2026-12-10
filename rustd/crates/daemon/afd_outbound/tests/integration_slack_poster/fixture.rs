@@ -61,6 +61,37 @@ impl Fixture {
         )
     }
 
+    pub(super) fn grants(&self) -> Grants {
+        Grants::new(self.vault(), self.database.clone(), Entropy::new())
+    }
+
+    pub(super) const fn workspace(&self) -> &Uuid7 {
+        &self.workspace
+    }
+
+    pub(super) const fn fleet(&self) -> &Uuid7 {
+        &self.fleet
+    }
+
+    pub(super) const fn event(&self) -> &Uuid7 {
+        &self.event
+    }
+
+    pub(super) async fn seal_provider_grant(&self, provider: Provider, body: String) {
+        let raw = serde_json::value::RawValue::from_string(body)
+            .expect("the fixture handle is an object");
+        let sealed = self
+            .vault()
+            .create(
+                &self.workspace,
+                &SecretName::parse(provider.grant_key()).expect("a provider key is storable"),
+                &SecretBody::parse(&raw).expect("the fixture handle is a storable body"),
+                jiff::Timestamp::now(),
+            )
+            .await;
+        assert!(sealed.is_ok(), "the fixture grant seals: {sealed:?}");
+    }
+
     pub(super) fn poster(&self, api_base: &str) -> afd_outbound::SlackPoster {
         self.poster_under(FIXTURE_KEK, api_base)
     }

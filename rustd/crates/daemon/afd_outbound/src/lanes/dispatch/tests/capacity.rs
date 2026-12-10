@@ -18,7 +18,7 @@ use crate::lanes::{Destination, Job, LANE_DEPTH, Lanes};
 use crate::poster::{Deliver, Posters, Verdict};
 
 /// A poster that answers every job delivered; the lane suites share it.
-#[derive(Debug)]
+#[derive(Debug, Clone)]
 pub(crate) struct UnusedPoster;
 
 impl Deliver for UnusedPoster {
@@ -55,9 +55,7 @@ fn full_lane() -> FullLane {
         MapEnv::from_pairs([(DbRole::Api.url_knob(), "postgres://nowhere/agentsfleet")]);
     let pool = PoolConfig::resolve(&environment, DbRole::Api).expect("lazy pool config resolves");
     let lanes = Lanes::new(
-        Posters {
-            slack: UnusedPoster,
-        },
+        Posters::uniform(UnusedPoster),
         Db::unreachable(&pool),
         CancellationToken::new(),
     );

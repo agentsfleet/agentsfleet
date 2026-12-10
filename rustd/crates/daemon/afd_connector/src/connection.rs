@@ -86,6 +86,21 @@ impl Connectors {
         self.app.signing_secret(admin, provider).await
     }
 
+    /// Reads the per-workspace webhook signing secret for `provider` (used by
+    /// tenant-registered webhooks such as Jira Cloud and Zoho Desk).
+    ///
+    /// # Errors
+    /// Reports a datastore or vault error.
+    pub async fn workspace_webhook_secret(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<SecretBytes>> {
+        self.grants
+            .workspace_webhook_secret(workspace, provider)
+            .await
+    }
+
     /// This workspace's connection to `provider`, or nothing.
     ///
     /// # Errors

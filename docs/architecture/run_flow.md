@@ -1,7 +1,7 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
+verified: 2026-12-10
 product_version: 0.99.0
 executable: false
 ---
@@ -73,7 +73,7 @@ A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed eve
 4. It finds the active fleets whose `app_event` row names the repository and admits the event. `watch-dog` matches.
 5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
 
-The turn has actor `github-app` and no reply destination.
+The turn has actor `github-app` and stamps `reply_provider = "github"` with `reply_address = {"repository", "number", "installation_id"}` on `pull_request` and `issue_comment` turns so settled answers post back as PR/issue comments via `GitHubPoster` with hidden turn markers (and echoed bot comments are dropped with `connector_self_loop_dropped`).
 Every `pull_request` action wakes the fleet, except one on a fleet's own repair branch.
 
 ### 3. One run, end to end
