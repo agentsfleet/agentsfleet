@@ -102,7 +102,14 @@ impl Connectors {
         let endpoint = token_endpoint(provider, location);
         let exchanged = self
             .exchange
-            .redeem(provider, &endpoint, &credentials, code, redirect_uri)
+            .redeem(
+                provider,
+                &endpoint,
+                &credentials,
+                code,
+                redirect_uri,
+                &spent.nonce,
+            )
             .await?;
 
         let grant = self
@@ -145,6 +152,9 @@ impl Connectors {
                 parse::refresh_triple(provider, &body, label, connected_at, extras)
             }
             Provider::Jira => return self.read_jira(&body, connected_at).await,
+            Provider::NotionMcp | Provider::SentryMcp => {
+                crate::mcp::hosted::grant(provider, &body, connected_at)
+            }
             Provider::Linear => parse::refresh_triple(
                 provider,
                 &body,

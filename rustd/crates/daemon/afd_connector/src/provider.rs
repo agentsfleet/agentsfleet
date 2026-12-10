@@ -85,6 +85,10 @@ catalogue! {
     Zoho => id: "zoho", display: "Zoho Desk";
     /// Jira Cloud, over Atlassian's three-legged OAuth.
     Jira => id: "jira", display: "Jira";
+    /// Hosted Notion MCP.
+    NotionMcp => id: "notion-mcp", display: "Notion";
+    /// Hosted Sentry MCP.
+    SentryMcp => id: "sentry-mcp", display: "Sentry";
     /// Linear.
     Linear => id: "linear", display: "Linear";
 }

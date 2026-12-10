@@ -35,6 +35,7 @@ pub struct McpServers {
     vault: Vault,
     entropy: Entropy,
     probe: Arc<dyn McpProbe>,
+    hosted: Option<super::refresh::HostedRefresh>,
 }
 
 impl McpServers {
@@ -45,6 +46,7 @@ impl McpServers {
             database,
             vault,
             entropy,
+            hosted: None,
             probe: Arc::new(HttpMcpProbe::new(client, DEFAULT_PROBE_TIMEOUT)),
         }
     }
@@ -62,6 +64,7 @@ impl McpServers {
             vault,
             entropy,
             probe,
+            hosted: None,
         }
     }
 
@@ -79,6 +82,45 @@ impl McpServers {
         Ok(rows.into_iter().map(ServerRow::into_record).collect())
     }
 
+    pub(crate) fn with_hosted_oauth(
+        mut self,
+        admin: Option<Uuid7>,
+        client: reqwest::Client,
+        endpoint_override: Option<&str>,
+    ) -> Self {
+        self.hosted = admin.map(|admin| super::refresh::HostedRefresh {
+            admin,
+            client,
+            endpoint_override: endpoint_override.map(str::to_owned),
+        });
+        self
+    }
+
+    /// Renew an expired hosted OAuth token before a probe or runner obtains it.
+    ///
+    /// # Errors
+    /// Returns a vault or OAuth failure when the grant cannot be renewed.
+    pub async fn refresh_credential(
+        &self,
+        workspace: &Uuid7,
+        secret: Option<&str>,
+        now: Timestamp,
+    ) -> Result<()> {
+        if let Some(provider) = secret
+            .and_then(crate::provider::Provider::parse)
+            .filter(|provider| provider.mcp_resource().is_some())
+        {
+            let refresh = self
+                .hosted
+                .as_ref()
+                .ok_or_else(|| raise::mcp_probe_failed("OAuth application is unavailable"))?;
+            refresh
+                .ensure(&self.database, &self.vault, workspace, provider, now)
+                .await?;
+        }
+        Ok(())
+    }
+
     /// Lists only `enabled = TRUE` MCP servers for run policy assembly.
     ///
     /// # Errors
@@ -90,7 +132,21 @@ impl McpServers {
             .fetch_all(conn.as_mut())
             .await
             .map_err(query("list enabled workspace mcp servers"))?;
-        Ok(rows.into_iter().map(EnabledRow::into_enabled).collect())
+        drop(conn);
+        let mut ready = Vec::with_capacity(rows.len());
+        let now = af_core::clock::now();
+        for server in rows.into_iter().map(EnabledRow::into_enabled) {
+            if self
+                .refresh_credential(workspace, server.secret_name.as_deref(), now)
+                .await
+                .is_ok()
+            {
+                ready.push(server);
+            } else {
+                tracing::warn!(event = "mcp_server_connect_failed", slug = %server.slug);
+            }
+        }
+        Ok(ready)
     }
 
     /// Reads one MCP server in `workspace`, returning `UZ-MCP-001` if absent.
@@ -123,6 +179,7 @@ impl McpServers {
         now: Timestamp,
     ) -> Result<McpServerRecord> {
         if let Some(secret) = new.secret_name.as_ref() {
+            super::hosted::check_destination(secret, new.endpoint_url.as_str(), new.auth_kind)?;
             self.ensure_secret_exists(workspace, secret).await?;
         }
         let id = self.entropy.uuid7(now)?;
@@ -166,6 +223,11 @@ impl McpServers {
         {
             return Err(raise::mcp_version_conflict());
         }
+        let managed = super::hosted::managed(
+            &current.slug,
+            current.secret_name.as_deref(),
+            &current.endpoint_url,
+        );
         let display_name = match patch.display_name {
             Some(name) => validate_display_name(&name)?,
             None => current.display_name,
@@ -186,7 +248,17 @@ impl McpServers {
         let (secret_name, auth_header) =
             validate_auth_parts(auth_kind, raw_secret.as_deref(), raw_header.as_deref())?;
         if let Some(secret) = secret_name.as_ref() {
+            super::hosted::check_destination(secret, &endpoint_url, auth_kind)?;
             self.ensure_secret_exists(workspace, secret).await?;
+        }
+        if managed
+            && !super::hosted::managed(
+                &current.slug,
+                secret_name.as_ref().map(SecretName::as_str),
+                &endpoint_url,
+            )
+        {
+            return Err(super::hosted::managed_error());
         }
         let enabled = patch.enabled.unwrap_or(current.enabled);
         let mut conn = self.database.acquire().await?;
@@ -216,14 +288,22 @@ impl McpServers {
     /// # Errors
     /// Reports datastore unavailability or query failure.
     pub async fn delete(&self, workspace: &Uuid7, id: &Uuid7) -> Result<bool> {
-        let mut conn = self.database.acquire().await?;
-        let outcome = sqlx::query(DELETE_SERVER)
+        let mut tx = sqlx::Transaction::begin(self.database.acquire().await?, None)
+            .await
+            .map_err(query("begin MCP removal"))?;
+        let removed: Option<(String, Option<String>, String)> = sqlx::query_as(DELETE_SERVER)
             .bind(id)
             .bind(workspace)
-            .execute(conn.as_mut())
+            .fetch_optional(&mut *tx)
             .await
             .map_err(query("delete workspace mcp server"))?;
-        Ok(outcome.rows_affected() > 0)
+        if let Some((slug, secret, endpoint)) = &removed
+            && super::hosted::managed(slug, secret.as_deref(), endpoint)
+        {
+            return Err(super::hosted::managed_error());
+        }
+        tx.commit().await.map_err(query("commit MCP removal"))?;
+        Ok(removed.is_some())
     }
 
     /// Runs live `initialize` + `tools/list` against the stored server, updating
@@ -241,6 +321,8 @@ impl McpServers {
         now: Timestamp,
     ) -> Result<ProbeOutcome> {
         let record = self.get(workspace, id).await?;
+        self.refresh_credential(workspace, record.secret_name.as_deref(), now)
+            .await?;
         let secret_token = match (record.auth_kind, record.secret_name.as_deref()) {
             (AuthKind::None, _) => None,
             (AuthKind::BearerSecret | AuthKind::HeaderSecret, Some(raw_name)) => {

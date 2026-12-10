@@ -255,7 +255,7 @@ fn parse_required_secret(secret_name: Option<&str>) -> Result<SecretName> {
 pub fn extract_secret_token(plaintext: &[u8]) -> Option<SecretString> {
     let value: serde_json::Value = serde_json::from_slice(plaintext).ok()?;
     let object = value.as_object()?;
-    for preferred in ["token", "api_key", "key", "value", "bearer"] {
+    for preferred in ["token", "access_token", "api_key", "key", "value", "bearer"] {
         if let Some(found) = object.get(preferred).and_then(serde_json::Value::as_str)
             && !found.is_empty()
         {
@@ -264,7 +264,9 @@ pub fn extract_secret_token(plaintext: &[u8]) -> Option<SecretString> {
     }
     let mut non_host = object
         .iter()
-        .filter(|(k, _)| !k.eq_ignore_ascii_case("host"))
+        .filter(|(k, _)| {
+            !k.eq_ignore_ascii_case("host") && !k.eq_ignore_ascii_case("refresh_token")
+        })
         .filter_map(|(_, v)| v.as_str().filter(|s| !s.is_empty()));
     let only = non_host.next()?;
     if non_host.next().is_some() {

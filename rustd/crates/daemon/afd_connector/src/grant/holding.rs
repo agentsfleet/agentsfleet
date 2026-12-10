@@ -192,6 +192,15 @@ impl Grants {
             Deleted::Removed => Forgotten::Disconnected,
             Deleted::AlreadyAbsent => Forgotten::AlreadyAbsent,
         };
+        if let Some(resource) = provider.mcp_resource() {
+            sqlx::query(include_str!("../mcp/sql/disconnect_hosted.sql"))
+                .bind(workspace)
+                .bind(provider.id())
+                .bind(resource)
+                .execute(&mut *transaction)
+                .await
+                .map_err(query(CONTEXT_FORGET))?;
+        }
         sqlx::query(sql::DELETE_WORKSPACE_INSTALLS)
             .bind(provider.id())
             .bind(workspace)

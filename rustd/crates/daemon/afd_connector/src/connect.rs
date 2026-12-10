@@ -84,6 +84,7 @@ pub struct Starting<'s> {
 #[derive(Clone)]
 pub struct Spent {
     pub(crate) authenticated_subject: String,
+    pub(crate) nonce: String,
     /// The workspace this connect lands in.
     workspace: Uuid7,
 }
@@ -110,6 +111,7 @@ impl Spent {
 /// a shared client.
 #[derive(Debug, Clone)]
 pub struct Connectors {
+    platform_admin: Option<Uuid7>,
     /// This deployment's own app credentials, and Slack's signing secret.
     pub(crate) app: PlatformApp,
     /// Where a completed connect lands.
@@ -162,6 +164,11 @@ impl Connectors {
             self.entropy.clone(),
             self.client.clone(),
         )
+        .with_hosted_oauth(
+            self.platform_admin.clone(),
+            self.client.clone(),
+            self.exchange.pinned_endpoint(),
+        )
     }
     /// Pins every vendor call to a lane's existing exchange boundary.
     #[cfg(feature = "test-util")]
@@ -188,8 +195,16 @@ impl Connectors {
             client,
             database,
             entropy,
+            platform_admin: None,
             timing: Timing::default(),
         }
+    }
+
+    /// Bind hosted token refresh to this deployment's platform app credentials.
+    #[must_use]
+    pub fn with_platform_admin(mut self, admin: Option<Uuid7>) -> Self {
+        self.platform_admin = admin;
+        self
     }
 
     /// This flow under a deployment's own state lifetime and read bound.
@@ -257,16 +272,17 @@ impl Connectors {
         // Hoisted: the `log` bridge duplicates field expressions and llvm-cov
         // scores the dead copy.
         let workspace_id = workspace.as_str();
-        let provider = provider.id();
+        let provider_id = provider.id();
         {
             let event = &"connector_connect_initiated";
-            tracing::debug!(workspace_id, provider, event);
+            tracing::debug!(workspace_id, provider = provider_id, event);
         };
         // Every shipped endpoint parses — `crate::registry`'s suite pins each
         // one — so only a registry edit that broke one reaches the refusal,
         // and refusing the connect beats sending a person to nowhere.
         Ok(
             oauth::authorize_url(flow, &credentials.client_id, redirect_uri, &state)
+                .and_then(|url| crate::mcp::hosted::authorize(provider, url, &credentials, &nonce))
                 .map_or(Started::NotConfigured, Started::Consent),
         )
     }
@@ -318,6 +334,7 @@ impl Connectors {
             .then_some(Spent {
                 workspace,
                 authenticated_subject: subject.clone(),
+                nonce: verified.nonce().to_owned(),
             }))
     }
 }
@@ -340,6 +357,7 @@ mod tests {
         let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f")
             .expect("a fixture identifier is a canonical UUIDv7");
         let spent = Spent {
+            nonce: String::new(),
             authenticated_subject: "user_who_finished_it".to_owned(),
             workspace,
         };

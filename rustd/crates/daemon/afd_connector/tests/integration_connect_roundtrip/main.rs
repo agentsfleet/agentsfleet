@@ -144,7 +144,8 @@ impl Round {
             reqwest::Client::new(),
             database.clone(),
             Entropy::new(),
-        );
+        )
+        .with_platform_admin(Some(admin.clone()));
 
         Self {
             connectors,

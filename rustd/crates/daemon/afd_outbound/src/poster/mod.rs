@@ -126,9 +126,15 @@ pub async fn dispatch<S: Deliver>(
         // Jira comment to reply on until the ingress that reads one lands. A
         // job naming one is therefore this daemon's own bug rather than a
         // vendor problem, and it is dropped rather than redelivered.
-        (Provider::GitHub | Provider::Zoho | Provider::Jira | Provider::Linear, _attempt) => {
-            unroutable(job, "no_poster_for_provider")
-        }
+        (
+            Provider::GitHub
+            | Provider::Zoho
+            | Provider::Jira
+            | Provider::Linear
+            | Provider::NotionMcp
+            | Provider::SentryMcp,
+            _attempt,
+        ) => unroutable(job, "no_poster_for_provider"),
     }
 }
 
