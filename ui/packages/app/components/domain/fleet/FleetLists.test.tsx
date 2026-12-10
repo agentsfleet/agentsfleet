@@ -101,6 +101,14 @@ describe("the fleet page's lists", () => {
     expect(within(reports).getByText("Quiet if clear")).toBeTruthy();
   });
 
+  it("renders Reports to with raw provider fallback and omits Quiet if clear on default always mode", () => {
+    lists({output_provider: "pagerduty", output_address: "oncall-primary"});
+    page();
+    const reports = section("Reports to");
+    expect(within(reports).getByText("pagerduty · oncall-primary")).toBeTruthy();
+    expect(within(reports).queryByText("Quiet if clear")).toBeNull();
+  });
+
   it("keeps a webhook's URL and event filter together behind its name", () => {
     lists({triggers: [{...WEBHOOK, events: ["issue.opened", "issue.closed"]}]});
     page();
