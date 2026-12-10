@@ -89,3 +89,58 @@ async fn should_admit_an_mcp_connection_only_to_a_host_the_policy_allows() {
     assert_eq!(refused.code, ToolErrorCode::HostNotAllowed.into());
     assert_eq!(fixture.mint.asked(), 0, "a connection mints nothing");
 }
+
+#[tokio::test]
+async fn should_attach_resolved_mcp_auth_headers_for_bearer_and_header_secrets() {
+    use af_wire::policy::McpServerPolicy;
+    use guffbolt::tools::outbound::Outbound as _;
+    use std::borrow::Cow;
+
+    let mcp_servers = [
+        McpServerPolicy {
+            slug: Cow::Borrowed("grafana"),
+            endpoint_url: Cow::Borrowed("https://demo-grafana.internal/mcp"),
+            auth_kind: Cow::Borrowed("bearer_secret"),
+            secret_name: Some(Cow::Borrowed("grafana")),
+            auth_header: None,
+        },
+        McpServerPolicy {
+            slug: Cow::Borrowed("grafana-hdr"),
+            endpoint_url: Cow::Borrowed("https://demo-grafana.internal/mcp-header"),
+            auth_kind: Cow::Borrowed("header_secret"),
+            secret_name: Some(Cow::Borrowed("grafana")),
+            auth_header: Some(Cow::Borrowed("X-MCP-Key")),
+        },
+    ];
+    let fixture = crate::testing::RunFixture::new();
+    let run = fixture.run().with_mcp_servers(&mcp_servers);
+    let egressed = super::Egressed::new(None, &run);
+
+    let Ok(bearer) = egressed
+        .connect("mcp", "https://demo-grafana.internal/mcp")
+        .await
+    else {
+        unreachable!("bearer MCP server must be admitted");
+    };
+    let Ok(header) = egressed
+        .connect("mcp", "https://demo-grafana.internal/mcp-header")
+        .await
+    else {
+        unreachable!("header MCP server must be admitted");
+    };
+
+    assert_eq!(
+        bearer.headers,
+        vec![(
+            "authorization".to_owned(),
+            format!("Bearer {}", af_egress::fixture::GRAFANA_TOKEN)
+        )]
+    );
+    assert_eq!(
+        header.headers,
+        vec![(
+            "X-MCP-Key".to_owned(),
+            af_egress::fixture::GRAFANA_TOKEN.to_owned()
+        )]
+    );
+}

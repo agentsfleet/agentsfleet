@@ -85,11 +85,23 @@ impl McpServers {
     /// Reports datastore unavailability or query failure.
     pub async fn list_enabled(&self, workspace: &Uuid7) -> Result<Vec<EnabledMcpServer>> {
         let mut conn = self.database.acquire().await?;
+        Self::list_enabled_on(conn.as_mut(), workspace)
+            .await
+            .map_err(query("list enabled workspace mcp servers"))
+    }
+
+    /// Reads enabled MCP servers on an existing Postgres connection (used inside run assembly).
+    ///
+    /// # Errors
+    /// Propagates the underlying `sqlx::Error`.
+    pub async fn list_enabled_on(
+        conn: &mut sqlx::PgConnection,
+        workspace: &Uuid7,
+    ) -> std::result::Result<Vec<EnabledMcpServer>, sqlx::Error> {
         let rows: Vec<EnabledRow> = sqlx::query_as(LIST_ENABLED_SERVERS)
             .bind(workspace)
-            .fetch_all(conn.as_mut())
-            .await
-            .map_err(query("list enabled workspace mcp servers"))?;
+            .fetch_all(conn)
+            .await?;
         Ok(rows.into_iter().map(EnabledRow::into_enabled).collect())
     }
 

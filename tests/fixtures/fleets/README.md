@@ -16,6 +16,7 @@ Each file says what its fleet is and what running it proves.
 | `stubborn-mule` | task | Keeps going until the job is done. |
 | `watch-dog` | GitHub | Asks for one repository, and wakes when a person opens a pull request there. |
 | `chatty-parrot` | Slack | Answers a mention in the thread it came from. |
+| `mcp-scout` | MCP | Discovers and invokes tools from an enabled workspace remote HTTPS MCP server via `tool_search`. |
 
 ## Fields
 

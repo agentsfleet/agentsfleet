@@ -48,6 +48,7 @@ fn policy() -> ExecutionPolicy<'static> {
         tools: Vec::new(),
         secrets_map: None,
         mintable: Vec::new(),
+        mcp_servers: Vec::new(),
         provider: Cow::Borrowed("anthropic"),
         api_key: Cow::Borrowed("fixture-key"),
         inference_host: Cow::Borrowed("api.example"),

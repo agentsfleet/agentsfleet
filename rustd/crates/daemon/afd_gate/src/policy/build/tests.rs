@@ -35,6 +35,7 @@ fn inputs<'a>(
         windows: ToolWindows::default(),
         judged: false,
         durable_task: false,
+        mcp_servers: &[],
     }
 }
 
@@ -227,6 +228,33 @@ fn should_admit_egress_by_allow_all_packages_and_uniform_allow_list_only() -> Ou
     assert_eq!(policy.network_policy.http_egress, HttpEgress::Public);
     assert!(policy.network_policy.package_manager_domains);
     assert_eq!(allow(&policy), ["grafana.internal", "api.github.com"]);
+    Ok(())
+}
+
+#[test]
+fn should_offer_tool_search_and_allow_mcp_host_and_secret_when_mcp_servers_enabled() -> Outcome {
+    let approved = approved(&[], &[], None);
+    let declared = Declared::with_parts([("sentry_tok", json!({"token": "sntryu_abc"}))], []);
+    let resolved = provider(None);
+    let mcp = [af_wire::policy::McpServerPolicy {
+        slug: Cow::Borrowed("sentry"),
+        endpoint_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
+        auth_kind: Cow::Borrowed("bearer_secret"),
+        secret_name: Some(Cow::Borrowed("sentry_tok")),
+        auth_header: None,
+    }];
+    let policy = ready(Inputs {
+        mcp_servers: &mcp,
+        ..inputs(&approved, &declared, &resolved)
+    })?;
+
+    assert!(policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
+    assert_eq!(allow(&policy), ["mcp.sentry.dev"]);
+    assert_eq!(policy.mcp_servers.len(), 1);
+    assert_eq!(
+        policy.secrets_map,
+        Some(json!({"sentry_tok": {"token": "sntryu_abc"}}))
+    );
     Ok(())
 }
 

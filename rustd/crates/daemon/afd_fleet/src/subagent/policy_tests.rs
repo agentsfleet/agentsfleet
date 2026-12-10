@@ -54,9 +54,20 @@ fn verifier_builtin_intersect_narrow_refusals_and_row_helpers() {
     // narrow_policy forces Read repo access, removes mcp__ tools, and adds send_message.
     let mut policy = ExecutionPolicy {
         network_policy: NetworkPolicy::default(),
-        tools: vec![Cow::Borrowed("mcp__slack"), Cow::Borrowed("read_file")],
+        tools: vec![
+            Cow::Borrowed("mcp__slack"),
+            Cow::Borrowed("tool_search"),
+            Cow::Borrowed("read_file"),
+        ],
         secrets_map: None,
         mintable: Vec::new(),
+        mcp_servers: vec![af_wire::policy::McpServerPolicy {
+            slug: Cow::Borrowed("sentry"),
+            endpoint_url: Cow::Borrowed("https://mcp.sentry.dev/mcp"),
+            auth_kind: Cow::Borrowed("none"),
+            secret_name: None,
+            auth_header: None,
+        }],
         provider: Cow::Borrowed("openai"),
         inference: None,
         model_context_tokens: 128_000,
@@ -91,10 +102,70 @@ fn verifier_builtin_intersect_narrow_refusals_and_row_helpers() {
     narrow_policy(&mut policy, &spec);
     assert!(policy.tools.iter().any(|t| t.as_ref() == "send_message"));
     assert!(!policy.tools.iter().any(|t| t.as_ref() == "mcp__slack"));
+    assert!(!policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
+    assert_eq!(
+        policy.mcp_servers,
+        [] as [af_wire::policy::McpServerPolicy<'_>; 0]
+    );
     assert_eq!(
         policy.repository_binding.as_ref().unwrap().access,
         RepositoryAccess::Read
     );
+}
+
+#[test]
+fn should_strip_mcp_tools_for_unprivileged_subagent() {
+    let mut policy = ExecutionPolicy {
+        network_policy: NetworkPolicy::default(),
+        tools: vec![
+            Cow::Borrowed("file_read"),
+            Cow::Borrowed("tool_search"),
+            Cow::Borrowed("mcp__linear__list_issues"),
+        ],
+        secrets_map: None,
+        mintable: Vec::new(),
+        mcp_servers: vec![af_wire::policy::McpServerPolicy {
+            slug: Cow::Borrowed("linear"),
+            endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
+            auth_kind: Cow::Borrowed("bearer_secret"),
+            secret_name: Some(Cow::Borrowed("linear_token")),
+            auth_header: None,
+        }],
+        provider: Cow::Borrowed("openai"),
+        inference: None,
+        model_context_tokens: 128_000,
+        api_key: Cow::Borrowed(""),
+        inference_host: Cow::Borrowed("api.openai.com"),
+        base_url: None,
+        repository_binding: None,
+        context: ContextBudget {
+            tool_window: 8,
+            memory_checkpoint_every: 4,
+            stage_chunk_threshold: 0.7,
+            model: Cow::Borrowed("gpt-4o-mini"),
+            context_cap_tokens: 128_000,
+        },
+    };
+    let unprivileged = SubagentSpec {
+        type_name: "research".to_owned(),
+        system_prompt: "inspect code".to_owned(),
+        allowed_tools: vec!["file_read".to_owned()],
+        write_tools: false,
+        mcp_tools: false,
+        subagent_tools: false,
+        parent_checkpoint_id: None,
+        share_branch: None,
+        root_durable_task_id: None,
+    };
+
+    narrow_policy(&mut policy, &unprivileged);
+
+    assert_eq!(
+        policy.mcp_servers,
+        [] as [af_wire::policy::McpServerPolicy<'_>; 0]
+    );
+    assert!(!policy.tools.iter().any(|t| t.as_ref() == "tool_search"));
+    assert!(!policy.tools.iter().any(|t| t.starts_with("mcp__")));
 }
 
 #[test]

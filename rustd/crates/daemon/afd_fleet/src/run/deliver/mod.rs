@@ -44,14 +44,13 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
-        let approved = {
-            let mut connection = self.runs.pool().acquire().await?;
-            Approved::read_on(&mut connection, &checked.acquired.fleet_id).await?
-        };
+        let (approved, enabled_mcp) = self.read_grants_and_mcp(&checked.acquired).await?;
+        let mcp_policies = build_mcp_policies(&enabled_mcp);
+        let credential_names = collect_credential_names(&approved, &enabled_mcp);
         let declared = afd_credential::secrets::declared(
             &self.vault,
             &checked.acquired.workspace_id,
-            &approved.names(),
+            &credential_names,
             self.broker.connectors(),
         )
         .await?;
@@ -76,6 +75,7 @@ impl RunService {
             windows: self.runs.limits().tool_windows,
             judged: checked.acquired.opened.judged,
             durable_task,
+            mcp_servers: &mcp_policies,
         }) {
             Ok(policy) => policy,
             // Assembly reads nothing and refuses only an approved scope it
@@ -119,6 +119,21 @@ impl RunService {
         }
         self.issue_ready(runner_id, &checked, policy, now, began, emit)
             .await
+    }
+
+    async fn read_grants_and_mcp(
+        &self,
+        acquired: &Acquired,
+    ) -> Result<(Approved, Vec<afd_connector::mcp::EnabledMcpServer>)> {
+        let mut connection = self.runs.pool().acquire().await?;
+        let approved = Approved::read_on(&mut connection, &acquired.fleet_id).await?;
+        let enabled_mcp = afd_connector::mcp::McpServers::list_enabled_on(
+            &mut connection,
+            &acquired.workspace_id,
+        )
+        .await
+        .map_err(crate::error::query("list enabled workspace mcp servers"))?;
+        Ok((approved, enabled_mcp))
     }
 
     /// The branch a write-bound run may author on.
@@ -170,6 +185,42 @@ fn log_issued(runner_id: &Uuid7, run_id: &Uuid7, acquired: &Acquired, issued_at:
             queue_wait_ms
         );
     };
+}
+
+fn build_mcp_policies(
+    enabled_mcp: &[afd_connector::mcp::EnabledMcpServer],
+) -> Vec<af_wire::policy::McpServerPolicy<'_>> {
+    enabled_mcp
+        .iter()
+        .map(|server| af_wire::policy::McpServerPolicy {
+            slug: std::borrow::Cow::Borrowed(&server.slug),
+            endpoint_url: std::borrow::Cow::Borrowed(&server.endpoint_url),
+            auth_kind: std::borrow::Cow::Borrowed(server.auth_kind.as_str()),
+            secret_name: server
+                .secret_name
+                .as_deref()
+                .map(std::borrow::Cow::Borrowed),
+            auth_header: server
+                .auth_header
+                .as_deref()
+                .map(std::borrow::Cow::Borrowed),
+        })
+        .collect()
+}
+
+fn collect_credential_names<'a>(
+    approved: &'a Approved,
+    enabled_mcp: &'a [afd_connector::mcp::EnabledMcpServer],
+) -> Vec<&'a str> {
+    let mut names = approved.names();
+    for server in enabled_mcp {
+        if let Some(secret) = server.secret_name.as_deref()
+            && !names.contains(&secret)
+        {
+            names.push(secret);
+        }
+    }
+    names
 }
 
 #[cfg(test)]

@@ -109,6 +109,10 @@ Workspace admin adds HTTPS MCP server (/w/{id}/integrations or `agentsfleet mcp 
 | `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection.tsx` | CREATE | Astra `UI-2`: Integrations page `MCP` servers list, dialog, probe drawer |
 | `ui/packages/app/components/domain/fleet/FleetListSections.tsx` | EDIT | Astra `UI-3`: display workspace `MCP` servers under **Can access** |
 | `ui/packages/app/components/domain/activity/tools/` | EDIT | Astra `UI-3`: render `tool_search` and `mcp__<slug>__<tool>` rows |
+| `docs/v2/active/M268_002_UI_PLAN.md` | CREATE | Astra UI plan & Playwright test matrix for simplified MCP connections |
+| `docs/human_app.html` | EDIT | Interactive HTML prototype for simplified MCP connections |
+| `ui/packages/app/tests/e2e/` | EDIT | Prototype and application Playwright specs (`human-app-mcp.spec.ts`, `ux-review.spec.ts`) |
+| `ui/packages/design-system/src/design-system/` | EDIT | Workspace navigation refresh (`NavItem.tsx`, `NavItem.test.tsx`) |
 | `docs/architecture/connectors.md` | EDIT | Document workspace `MCP` servers and `Tools::hold` flow |
 
 ## Applicable Rules
@@ -157,10 +161,10 @@ Mount `GET/POST /v1/workspaces/{workspace_id}/mcp-servers`, `PATCH/DELETE /v1/wo
 
 Compile every `enabled = true` workspace `MCP` server into `ExecutionPolicy.mcp_servers` (including resolved auth secret ref, never plaintext in prompts) and inject its host into `network_policy.allow`. In `afr_tools/src/backed/mod.rs`, connect each server via `guffbolt::tools::mcp::Server::http` through `Egressed`, namespace tools as `mcp__<slug>__<tool_name>`, and register them in `Tools::hold` behind `tool_search`. Degrade gracefully (log `mcp_server_connect_failed` and continue run) if an `MCP` server is unreachable at run boot. Scrub auth secrets from all tool outputs.
 
-- **Dimension 3.1** — Initial model request excludes raw `mcp__*` schemas; calling `tool_search` activates matching schemas on the next step and executes `mcp__<slug>__<tool>` → Test `integration_mcp_server_tools_discovered_via_tool_search_and_executed` (e2e): model discovers and calls mock `MCP` tool cleanly.
-- **Dimension 3.2** — Unreachable `MCP` server does not fail the fleet turn → Test `should_degrade_gracefully_when_mcp_server_down` (integration): run completes with warning logged.
-- **Dimension 3.3** — Subagent spawned with `mcp_tools: false` receives zero `mcp__*` tools and cannot invoke them → Test `should_strip_mcp_tools_for_unprivileged_subagent` (integration).
-- **Dimension 3.4** — Auth header token echoed by a hostile `MCP` server is scrubbed from tool output and never enters the sandbox → Test `should_scrub_mcp_auth_secret_from_output` (unit).
+- **Dimension 3.1** — **DONE**: Initial model request excludes raw `mcp__*` schemas; calling `tool_search` activates matching schemas on the next step and executes `mcp__<slug>__<tool>` → Test `integration_mcp_server_tools_discovered_via_tool_search_and_executed` (`afr_agent::loop::mcp_tests`): model discovers and calls mock `MCP` tool cleanly with secret scrubbing.
+- **Dimension 3.2** — **DONE**: Unreachable `MCP` server does not fail the fleet turn → Test `should_degrade_gracefully_when_mcp_server_down` (`afr_tools::backed::mcp::tests`): run continues with remaining tools and logs `mcp_server_connect_failed`.
+- **Dimension 3.3** — **DONE**: Subagent spawned with `mcp_tools: false` receives zero `mcp__*` tools and cannot invoke them → Test `should_strip_mcp_tools_for_unprivileged_subagent` (`afd_fleet::subagent::policy_tests`).
+- **Dimension 3.4** — **DONE**: Auth header token echoed by a hostile `MCP` server is scrubbed from tool output and never enters the sandbox → Test `should_scrub_mcp_auth_secret_from_output` (`afr_tools::backed::mcp::tests`).
 
 ### §4 — Astra `UI` Commits (`UI-1`, `UI-2`, `UI-3`)
 

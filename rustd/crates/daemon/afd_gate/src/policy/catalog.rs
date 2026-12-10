@@ -54,15 +54,26 @@ pub const SUB_AGENTS: [&str; 4] = [
 /// deciding whether it is done.
 pub const TASK_TOOLS: [&str; 3] = ["task_start", "task_input", "task_control"];
 
+/// Lazy tool discovery offered whenever a run carries enabled remote MCP servers.
+pub const TOOL_SEARCH: &str = "tool_search";
+
 /// The tools a run is offered: every published tool and every sub-agent tool,
 /// and the task tools when `judged`.
 #[must_use]
 pub fn offered<'a>(judged: bool) -> Vec<Cow<'a, str>> {
+    offered_with_mcp(judged, false)
+}
+
+/// The tools a run is offered, appending [`TOOL_SEARCH`] when `has_mcp` is true.
+#[must_use]
+pub fn offered_with_mcp<'a>(judged: bool, has_mcp: bool) -> Vec<Cow<'a, str>> {
     let tasks: &[&'static str] = if judged { &TASK_TOOLS } else { &[] };
+    let search: &[&'static str] = if has_mcp { &[TOOL_SEARCH] } else { &[] };
     PUBLISHED
         .iter()
         .chain(&SUB_AGENTS)
         .chain(tasks)
+        .chain(search)
         .map(|&name| Cow::Borrowed(name))
         .collect()
 }

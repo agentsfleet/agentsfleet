@@ -249,6 +249,7 @@ static CLOSED: LazyLock<ExecutionPolicy<'static>> = LazyLock::new(|| ExecutionPo
     tools: Vec::new(),
     secrets_map: None,
     mintable: Vec::new(),
+    mcp_servers: Vec::new(),
     provider: Cow::Borrowed(""),
     api_key: Cow::Borrowed(""),
     inference_host: Cow::Borrowed(""),

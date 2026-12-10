@@ -68,6 +68,7 @@ pub fn policy() -> ExecutionPolicy<'static> {
             name: GITHUB_CREDENTIAL.into(),
             integration: GITHUB_CREDENTIAL.into(),
         }],
+        mcp_servers: Vec::new(),
         provider: "anthropic".into(),
         api_key: "sk-test".into(),
         inference_host: "api.anthropic.com".into(),

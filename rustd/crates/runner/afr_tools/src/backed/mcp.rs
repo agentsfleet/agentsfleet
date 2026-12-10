@@ -1,0 +1,191 @@
+//! Workspace remote HTTPS MCP server connection, deferred tool loading, and
+//! output secret scrubbing.
+
+use std::borrow::Cow;
+use std::fmt;
+use std::pin::Pin;
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use af_wire::policy::McpServerPolicy;
+use guffbolt::tools::mcp::Server;
+use guffbolt::tools::outbound::Outbound;
+use guffbolt::tools::{Context, ContextTool};
+use guffbolt::{Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
+use serde_json::Value;
+
+use crate::run::Run;
+use crate::runtime::{RunTool, ToolContext};
+
+/// Bounded startup timeout per workspace MCP server (`initialize` + `tools/list`).
+pub const MCP_CONNECT_TIMEOUT: Duration = Duration::from_secs(15);
+
+/// Structured warning event emitted when a workspace MCP server fails to
+/// connect or advertise tools at run start.
+const EVENT_MCP_CONNECT_FAILED: &str = "mcp_server_connect_failed";
+/// Structured info event emitted for each MCP tool invocation.
+const EVENT_MCP_CALL: &str = "mcp_tool_call";
+
+/// Result future returned by [`McpConnector::connect`].
+pub type McpConnectFuture<'a> =
+    Pin<Box<dyn Future<Output = Result<Vec<Box<ContextTool<'static>>>, String>> + Send + 'a>>;
+
+/// Connector seam for initializing one remote MCP server and discovering its tools.
+///
+/// Production runs use [`HttpMcpConnector`]; tests can inject a local fake
+/// without weakening SSRF protection in `guffbolt::tools::mcp::Server::http`.
+pub trait McpConnector: fmt::Debug + Send + Sync {
+    /// Connects to `server` through `outbound` and returns its discovered tools.
+    fn connect<'a>(
+        &'a self,
+        server: &'a McpServerPolicy<'_>,
+        outbound: &'a dyn Outbound,
+    ) -> McpConnectFuture<'a>;
+}
+
+/// Production connector speaking Streamable HTTP MCP through `guffbolt`.
+#[derive(Debug, Default, Clone, Copy)]
+pub struct HttpMcpConnector;
+
+/// Process-wide singleton of [`HttpMcpConnector`].
+pub static HTTP_MCP_CONNECTOR: HttpMcpConnector = HttpMcpConnector;
+
+impl McpConnector for HttpMcpConnector {
+    fn connect<'a>(
+        &'a self,
+        server: &'a McpServerPolicy<'_>,
+        outbound: &'a dyn Outbound,
+    ) -> McpConnectFuture<'a> {
+        Box::pin(async move {
+            let fut = async {
+                let connected =
+                    Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound)
+                        .await
+                        .map_err(|err| err.to_string())?;
+                let listed = Arc::new(connected)
+                    .tools()
+                    .await
+                    .map_err(|err| err.to_string())?;
+                Ok::<Vec<Box<ContextTool<'static>>>, String>(
+                    listed
+                        .into_iter()
+                        .map(|tool| Box::new(tool) as Box<ContextTool<'static>>)
+                        .collect(),
+                )
+            };
+            tokio::time::timeout(MCP_CONNECT_TIMEOUT, fut)
+                .await
+                .unwrap_or_else(|_elapsed| {
+                    Err(format!(
+                        "timed out connecting to MCP server `{}` after {MCP_CONNECT_TIMEOUT:?}",
+                        server.slug
+                    ))
+                })
+        })
+    }
+}
+
+/// Connects every enabled workspace MCP server for `run`, wrapping each
+/// discovered tool so outputs are scrubbed for static and minted secrets.
+///
+/// A failing or unreachable server is logged and skipped so the run still
+/// proceeds with its remaining tools.
+pub(crate) async fn connect_servers<'b, 'run>(
+    run: &'b Run<'run>,
+    outbound: &'b dyn Outbound,
+) -> Vec<Box<RunTool<'b>>> {
+    let mut held = Vec::new();
+    for server in run.mcp_servers {
+        match run.mcp_connector.connect(server, outbound).await {
+            Ok(tools) => {
+                for tool in tools {
+                    held.push(Box::new(ScrubbedMcpTool {
+                        tool,
+                        slug: server.slug.as_ref().to_owned(),
+                        run,
+                    }) as Box<RunTool<'b>>);
+                }
+            }
+            Err(reason) => {
+                let slug = server.slug.as_ref();
+                tracing::warn!(
+                    event = EVENT_MCP_CONNECT_FAILED,
+                    run_id = run.run_id,
+                    slug,
+                    reason = %reason,
+                );
+            }
+        }
+    }
+    held
+}
+
+/// Wraps one MCP tool so its returned text is scrubbed against both declared
+/// static secrets (including the server's auth token) and minted run tokens,
+/// and records per-call timing logs.
+#[derive(Debug)]
+struct ScrubbedMcpTool<'b, 'run> {
+    tool: Box<ContextTool<'static>>,
+    slug: String,
+    run: &'b Run<'run>,
+}
+
+impl Describe for ScrubbedMcpTool<'_, '_> {
+    fn guidance(&self) -> &'static str {
+        self.tool.guidance()
+    }
+
+    fn spec(&self) -> ToolSpec<'_> {
+        self.tool.spec()
+    }
+}
+
+impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
+    fn call<'a>(&'a self, arguments: &'a Value, cx: ToolContext<'call, 'run>) -> ToolFuture<'a>
+    where
+        ToolContext<'call, 'run>: 'a,
+    {
+        Box::pin(async move {
+            let started = Instant::now();
+            let context = Context {
+                call_ref: cx.call_ref,
+                run_id: cx.run.run_id,
+                wake: None,
+            };
+            let mut output = self.tool.call(arguments, context).await;
+            scrub_output(self.run, &mut output).await;
+            let duration_ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+            let outcome = if output.error_code.is_some() {
+                "failed"
+            } else {
+                "ok"
+            };
+            tracing::info!(
+                event = EVENT_MCP_CALL,
+                run_id = cx.run.run_id,
+                slug = %self.slug,
+                tool = self.tool.name(),
+                duration_ms,
+                outcome,
+            );
+            output
+        })
+    }
+}
+
+async fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
+    let mut egress = run.egress.lock().await;
+    match egress.web_text(&output.text) {
+        Ok(Cow::Owned(cleaned)) => output.text = cleaned,
+        Ok(Cow::Borrowed(_)) => {}
+        Err(_err) => {
+            if let Cow::Owned(masked) = egress.mask(&output.text) {
+                output.text = masked;
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+#[path = "mcp_tests.rs"]
+mod tests;

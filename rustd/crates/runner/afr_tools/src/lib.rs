@@ -47,7 +47,10 @@ pub mod verbs;
 #[cfg(test)]
 mod web_fetch;
 
-pub use self::backed::{Backends, RunTools};
+pub use self::backed::{
+    Backends, HTTP_MCP_CONNECTOR, HttpMcpConnector, MCP_CONNECT_TIMEOUT, McpConnectFuture,
+    McpConnector, RunTools,
+};
 pub use self::catalog::{Catalog, Entry};
 pub use self::egress::{BrowserHost, check_browser_request};
 pub use self::error::{Error, Result};

@@ -134,11 +134,71 @@ impl Outbound for Egressed<'_, '_> {
             };
             let prepared = self.run.egress.lock().await.prepare(draft).await;
             let outbound = prepared.map_err(|failure| refused(tool, self.run.run_id, &failure))?;
+            let admitted_url = outbound.url().to_string();
+            let headers = resolve_mcp_headers(tool, self.run, url, &admitted_url).await?;
             Ok(Admitted {
-                url: outbound.url().to_string(),
-                headers: Vec::new(),
+                url: admitted_url,
+                headers,
             })
         })
+    }
+}
+
+/// Resolves authentication headers for a configured workspace MCP server.
+async fn resolve_mcp_headers(
+    tool: &str,
+    run: &Run<'_>,
+    requested_url: &str,
+    admitted_url: &str,
+) -> Result<Vec<(String, String)>, Refused> {
+    let Some(server) = run
+        .mcp_servers
+        .iter()
+        .find(|s| s.endpoint_url == requested_url || s.endpoint_url == admitted_url)
+    else {
+        return Ok(Vec::new());
+    };
+    let auth_kind = server.auth_kind.as_ref();
+    if auth_kind == "none" {
+        return Ok(Vec::new());
+    }
+    let Some(secret_name) = server.secret_name.as_deref() else {
+        return Err(refused(
+            tool,
+            run.run_id,
+            &Error::secret_not_found(server.slug.as_ref(), "token"),
+        ));
+    };
+    let token = {
+        let egress = run.egress.lock().await;
+        let statics = egress.statics();
+        let preferred = ["token", "access_token", "value", "api_key", "key", "bearer"]
+            .into_iter()
+            .find_map(|field| statics.field(secret_name, field));
+        let fallback = statics.field_names(secret_name).and_then(|fields| {
+            fields
+                .into_iter()
+                .find(|field| *field != "host")
+                .and_then(|field| statics.field(secret_name, field))
+        });
+        preferred.or(fallback).map(str::to_owned).ok_or_else(|| {
+            refused(
+                tool,
+                run.run_id,
+                &Error::secret_not_found(secret_name, "token"),
+            )
+        })?
+    };
+    match auth_kind {
+        "bearer_secret" => Ok(vec![(
+            "authorization".to_owned(),
+            format!("Bearer {token}"),
+        )]),
+        "header_secret" => {
+            let header_name = server.auth_header.as_deref().unwrap_or("x-api-key");
+            Ok(vec![(header_name.to_owned(), token)])
+        }
+        _other => Ok(Vec::new()),
     }
 }
 

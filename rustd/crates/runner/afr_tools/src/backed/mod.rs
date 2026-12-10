@@ -19,16 +19,22 @@
 //! the catalog's hosted handlers serve every run and are lent the run per
 //! call instead.
 
+mod mcp;
 mod search;
 
 use std::fmt;
+use std::sync::Arc;
 
 use af_egress::Transport;
 use afr_guest_client::AgentSource;
-use guffbolt::tools::ToolsConfig;
+use guffbolt::tools::search::{Deferred, ToolSearch};
+use guffbolt::tools::{ToolsConfig, Typed};
 use guffbolt::{Describe as _, Tools};
 
-use crate::catalog::builds;
+pub use self::mcp::{
+    HTTP_MCP_CONNECTOR, HttpMcpConnector, MCP_CONNECT_TIMEOUT, McpConnectFuture, McpConnector,
+};
+use crate::catalog::{TOOL_SEARCH, builds};
 use crate::egress::Egressed;
 use crate::error::{self, Result};
 use crate::generic::{Generic, LazySandboxEnv, RunBrowser};
@@ -114,13 +120,40 @@ impl<'b, 'run> Backends<'b, 'run> {
                 .into_iter()
                 .map(Generic::built)
                 .collect(),
+            held: Vec::new(),
+            deferred: None,
         })
+    }
+
+    /// Builds the run's backed tools and lazily connects any enabled workspace
+    /// MCP servers, holding their discovered tools behind `tool_search`.
+    ///
+    /// # Errors
+    /// Propagates any unhosted tool error from [`Self::tools`].
+    pub async fn tools_with_mcp<S: AsRef<str> + Sync>(&self, names: &[S]) -> Result<RunTools<'_>> {
+        let mut run_tools = self.tools(names)?;
+        let offers_search = names.iter().any(|name| name.as_ref() == TOOL_SEARCH);
+        if self.run.mcp_servers.is_empty() && !offers_search {
+            return Ok(run_tools);
+        }
+        let held = mcp::connect_servers(self.run, &self.outbound).await;
+        let deferred = Arc::new(Deferred::new(held.iter().map(|tool| tool.spec())));
+        if offers_search {
+            let search =
+                Generic::built(Box::new(Typed::new(ToolSearch::new(Arc::clone(&deferred)))));
+            run_tools.tools.push(search);
+        }
+        run_tools.held = held;
+        run_tools.deferred = Some(deferred);
+        Ok(run_tools)
     }
 }
 
 /// The tools one run built over its backends.
 pub struct RunTools<'b> {
     tools: Vec<Box<RunTool<'b>>>,
+    held: Vec<Box<RunTool<'b>>>,
+    deferred: Option<Arc<Deferred>>,
 }
 
 impl<'b> RunTools<'b> {
@@ -132,12 +165,32 @@ impl<'b> RunTools<'b> {
             .map(Box::as_ref)
             .find(|tool| tool.name() == name)
     }
+
+    /// Deferred tools (such as workspace MCP server tools) held unoffered until
+    /// loaded by `tool_search`.
+    #[must_use]
+    pub fn held(&self) -> &[Box<RunTool<'b>>] {
+        &self.held
+    }
+
+    /// Deferred-tool registry shared with `tool_search`, if MCP servers or
+    /// `tool_search` were enabled for this run.
+    #[must_use]
+    pub fn deferred(&self) -> Option<Arc<Deferred>> {
+        self.deferred.clone()
+    }
 }
 
 impl fmt::Debug for RunTools<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let names: Vec<&str> = self.tools.iter().map(|tool| tool.name()).collect();
-        f.debug_struct("RunTools").field("tools", &names).finish()
+        let mut s = f.debug_struct("RunTools");
+        s.field("tools", &names);
+        if !self.held.is_empty() {
+            let held: Vec<&str> = self.held.iter().map(|tool| tool.name()).collect();
+            s.field("held", &held);
+        }
+        s.finish()
     }
 }
 

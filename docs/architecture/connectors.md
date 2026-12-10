@@ -39,6 +39,17 @@ A static vendor key, such as a Grafana or Fly token, is not a connector.
 It is a workspace secret created with `agentsfleet secrets create` and used as `${secrets.<name>.<field>}`.
 It has no browser round trip and no platform app secret to protect.
 
+### Remote HTTPS MCP servers
+
+A workspace can also register remote Streamable HTTP Model Context Protocol (`MCP`) servers under `connector.mcp_servers` via `/v1/workspaces/{workspace_id}/mcp-servers*` or `agentsfleet mcp add`.
+Each server carries a workspace-unique lowercase slug, a validated public `https://` endpoint URL, an `enabled` toggle, and an authentication mode (`none`, `bearer_secret`, or `header_secret` referencing a workspace vault secret by name — never storing plaintext tokens).
+When a workspace has one or more enabled `MCP` servers:
+
+- `afd_gate` includes each enabled server in `ExecutionPolicy.mcp_servers`, adds its endpoint host to `network_policy.allow`, and adds `tool_search` to the offered tool list — no per-fleet approval card is raised.
+- At run startup, `afr_tools` connects each server on the supervisor through `guffbolt::tools::mcp::Server::http` over `Egressed::connect`, resolving `token` / `access_token` vault fields into the configured bearer or custom header.
+- Discovered tools (`mcp__<slug>__<tool>`) are held unoffered in `guffbolt::Tools::hold` behind `tool_search` so large external tool catalogs never bloat initial prompt context. Calling `tool_search` activates matching schemas on the next model step.
+- Unreachable servers degrade gracefully (`mcp_server_connect_failed` warning) without failing the run, and every `MCP` tool output is scrubbed against declared static secrets and minted run tokens before returning to the model. Unprivileged subagents (`mcp_tools: false`) strip `mcp_servers`, `tool_search`, and `mcp__*`.
+
 ## How it behaves
 
 ### The registry

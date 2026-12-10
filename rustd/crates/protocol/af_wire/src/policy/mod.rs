@@ -114,6 +114,31 @@ pub struct ContextBudget<'a> {
     pub context_cap_tokens: u32,
 }
 
+/// An enabled remote HTTPS MCP server offered to this run.
+///
+/// Carries configuration metadata only — never plaintext credentials. When
+/// `auth_kind` is `bearer_secret` or `header_secret`, `secret_name` names the
+/// entry in `ExecutionPolicy.secrets_map` that `Egressed::connect` resolves.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpServerPolicy<'a> {
+    /// Workspace-unique lowercase slug (`[a-z0-9-]`), used to namespace `mcp__<slug>__*`.
+    #[serde(borrow)]
+    pub slug: Cow<'a, str>,
+    /// Public `https://` Streamable HTTP MCP endpoint URL.
+    #[serde(borrow)]
+    pub endpoint_url: Cow<'a, str>,
+    /// Authentication mode (`none`, `bearer_secret`, or `header_secret`).
+    #[serde(borrow)]
+    pub auth_kind: Cow<'a, str>,
+    /// Vault secret key name in `secrets_map`, when authenticated.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub secret_name: Option<Cow<'a, str>>,
+    /// Custom HTTP header name when `auth_kind` is `header_secret`.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub auth_header: Option<Cow<'a, str>>,
+}
+
 /// Everything a single run is permitted to do.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Clone, PartialEq, Serialize, Deserialize)]
@@ -129,6 +154,9 @@ pub struct ExecutionPolicy<'a> {
     /// Integration credentials this run may request when needed.
     #[serde(borrow)]
     pub mintable: Vec<Mintable<'a>>,
+    /// Enabled remote HTTPS MCP servers offered lazily via `Tools::hold` and `tool_search`.
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpServerPolicy<'a>>,
     /// Inference provider name.
     #[serde(borrow)]
     pub provider: Cow<'a, str>,

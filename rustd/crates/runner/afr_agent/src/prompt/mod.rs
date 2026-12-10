@@ -19,7 +19,7 @@ mod tasks;
 use std::fmt;
 
 use af_wire::memory::{LOAD_WINDOW_BYTES, MemoryDelta, PINNED_CATEGORY};
-use af_wire::policy::{ExecutionPolicy, HttpEgress, RepositoryAccess};
+use af_wire::policy::{ExecutionPolicy, HttpEgress, McpServerPolicy, RepositoryAccess};
 use af_wire::run::{RunPayload, Turn};
 use af_wire::turn::{TurnKind, message_of};
 use afr_memory::Seed;
@@ -121,6 +121,7 @@ impl Prompt {
                 run.policy.network_policy.http_egress,
                 sandbox,
                 image_input,
+                &run.policy.mcp_servers,
             )),
             repair,
             workspace,
@@ -156,7 +157,12 @@ pub(crate) fn with_browser_line(instructions: &str, available: bool) -> String {
     )
 }
 
-fn environment(egress: HttpEgress, sandbox: bool, image_input: bool) -> String {
+fn environment(
+    egress: HttpEgress,
+    sandbox: bool,
+    image_input: bool,
+    mcp_servers: &[McpServerPolicy<'_>],
+) -> String {
     let network = match egress {
         HttpEgress::Public => "Network policy allows public web search.",
         HttpEgress::Restricted => {
@@ -171,6 +177,11 @@ fn environment(egress: HttpEgress, sandbox: bool, image_input: bool) -> String {
     }
     if !image_input {
         block.push_str("\nThis model cannot read images.");
+    }
+    if !mcp_servers.is_empty() {
+        let slugs: Vec<&str> = mcp_servers.iter().map(|s| s.slug.as_ref()).collect();
+        block.push_str("\nConnected MCP servers (discover their tools with tool_search): ");
+        block.push_str(&slugs.join(", "));
     }
     block
 }

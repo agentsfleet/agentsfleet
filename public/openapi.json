@@ -26250,6 +26250,13 @@ agentsfleetd 0.99.0
             "type": "string",
             "description": "Inference host to dial."
           },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpServerPolicy"
+            },
+            "description": "Enabled remote HTTPS MCP servers offered lazily via `Tools::hold` and `tool_search`."
+          },
           "mintable": {
             "type": "array",
             "items": {
@@ -27337,6 +27344,43 @@ agentsfleetd 0.99.0
           "name": {
             "type": "string",
             "description": "Advertised tool identifier."
+          }
+        }
+      },
+      "McpServerPolicy": {
+        "type": "object",
+        "description": "An enabled remote HTTPS MCP server offered to this run.\n\nCarries configuration metadata only — never plaintext credentials. When\n`auth_kind` is `bearer_secret` or `header_secret`, `secret_name` names the\nentry in `ExecutionPolicy.secrets_map` that `Egressed::connect` resolves.",
+        "required": [
+          "slug",
+          "endpoint_url",
+          "auth_kind"
+        ],
+        "properties": {
+          "auth_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom HTTP header name when `auth_kind` is `header_secret`."
+          },
+          "auth_kind": {
+            "type": "string",
+            "description": "Authentication mode (`none`, `bearer_secret`, or `header_secret`)."
+          },
+          "endpoint_url": {
+            "type": "string",
+            "description": "Public `https://` Streamable HTTP MCP endpoint URL."
+          },
+          "secret_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Vault secret key name in `secrets_map`, when authenticated."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Workspace-unique lowercase slug (`[a-z0-9-]`), used to namespace `mcp__<slug>__*`."
           }
         }
       },

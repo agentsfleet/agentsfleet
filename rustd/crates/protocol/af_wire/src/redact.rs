@@ -60,6 +60,7 @@ impl Debug for ExecutionPolicy<'_> {
                 }),
             )
             .field("mintable", &self.mintable)
+            .field("mcp_servers", &self.mcp_servers)
             .field("provider", &self.provider)
             .field("api_key", &redacted(&self.api_key))
             .field("inference_host", &self.inference_host)
