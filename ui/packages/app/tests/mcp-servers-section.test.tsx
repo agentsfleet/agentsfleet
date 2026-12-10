@@ -1,0 +1,92 @@
+import { act, render, screen, within, waitFor } from "@testing-library/react";
+import { expect, it } from "vitest";
+import { actions, button, change, click, notion, server, workspace } from "./helpers/mcp-management";
+import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
+
+const renderSection = (rows: typeof server[] | null) => <McpServersSection workspace={workspace} servers={rows} secrets={[]} />;
+
+it("recovers unavailable lists, saves a new server, edits it, and removes the confirmed row", async () => {
+  const view = render(renderSection(null));
+  await click(button("Retry"));
+  expect(actions.refresh).toHaveBeenCalledOnce();
+  view.rerender(renderSection([]));
+  await click(button("Add MCP server"));
+  await screen.findByRole("dialog");
+  change("Display name", server.display_name); change("Endpoint URL", server.endpoint_url);
+  await click(button("Add server"));
+  await screen.findByRole("listitem", {name: server.display_name});
+  await waitFor(() => expect(document.activeElement).toBe(button("Test connection")));
+  await click(button("Edit Support tools"));
+  await screen.findByRole("dialog");
+  await click(button("Cancel"));
+  await click(button("Edit Support tools"));
+  await screen.findByRole("dialog");
+  change("Display name", "New name");
+  actions.edit.mockResolvedValueOnce({ok: true, data: {...server, display_name: "New name"}});
+  await click(button("Save changes"));
+  expect(screen.getByRole("listitem", {name: "New name"})).toBeTruthy();
+  await click(button("Delete New name"));
+  await click(button("Cancel"));
+  expect(actions.remove).not.toHaveBeenCalled();
+  await click(button("Delete New name"));
+  actions.remove.mockRejectedValueOnce(new Error("transport"));
+  await click(button("Delete server"));
+  expect(screen.getByRole("alert").textContent).toContain("Couldn’t delete");
+  actions.remove.mockResolvedValueOnce({ok: false, errorCode: "UZ-MCP-001"});
+  await click(button("Delete server"));
+  expect(screen.getByRole("alert").textContent).toContain("no longer available");
+  await click(button("Delete server"));
+  await waitFor(() => expect(document.activeElement).toBe(button("Add MCP server")));
+  expect(screen.getByText("No MCP servers yet.")).toBeTruthy();
+});
+
+it("joins hosted entries using both slug and secret name and keeps the other rows editable", () => {
+  const owned = {...server, slug: notion.id, secret_name: notion.id};
+  const custom = {...server, id: "other", slug: notion.id, display_name: "Custom Notion", secret_name: "MY_KEY"};
+  render(<McpServersSection workspace={workspace} servers={[server, custom, owned]} secrets={null} hosted={[notion]} />);
+  expect(screen.getAllByRole("listitem")).toHaveLength(3);
+  expect(within(screen.getByRole("listitem", {name: "Custom Notion"})).getByRole("button", {name: "Edit Custom Notion"})).toBeTruthy();
+});
+
+it("serializes pending mutations and surfaces only safe retry, refusal and transport states", async () => {
+  const view = render(renderSection([server]));
+  const pending = Promise.withResolvers<{ok: boolean; data: {connected: boolean}}>();
+  actions.probe.mockReturnValueOnce(pending.promise);
+  await click(button("Test connection"));
+  await click(button("Testing…"));
+  expect(actions.probe).toHaveBeenCalledTimes(1);
+  await act(async () => {pending.resolve({ok: true, data: {connected: false}});});
+  expect(screen.getByRole("alert").textContent).toBe("Connection failed.");
+  actions.probe.mockRejectedValueOnce(new Error("transport"));
+  await click(button("Test connection"));
+  expect(screen.getByRole("alert").textContent).toMatch(/interrupted/);
+  actions.probe.mockResolvedValueOnce({ok: false, errorCode: "UZ-MCP-005", error: "private"});
+  await click(button("Test connection"));
+  expect(screen.getByRole("alert").textContent).toMatch(/UZ-MCP-005/);
+  view.rerender(renderSection([{...server, last_probe_error: "private"}]));
+  await click(button("Retry"));
+  view.rerender(renderSection([{...server, last_probed_at: "2026-01-01T12:00:00Z"}]));
+  expect(screen.getByText("Connected")).toBeTruthy();
+  actions.edit.mockResolvedValueOnce({ok: false, status: 412});
+  await click(screen.getByRole("switch"));
+  expect(screen.getByRole("alert").textContent).toMatch(/changed elsewhere/);
+  await click(screen.getByRole("switch"));
+  expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+});
+
+it("keeps other rows on an edit and preserves an unavailable list while a draft finishes saving", async () => {
+  const secondary = {...server, id: "second", slug: "archive", display_name: "Support archive"};
+  const view = render(renderSection([server, secondary]));
+  await click(screen.getByRole("switch", {name: "Enable Support tools"}));
+  expect(screen.getByRole("listitem", {name: secondary.display_name})).toBeTruthy();
+  await click(button("Edit Support tools"));
+  await screen.findByRole("dialog");
+  const pending = Promise.withResolvers<unknown>();
+  actions.edit.mockReturnValueOnce(pending.promise);
+  await click(button("Save changes"));
+  view.rerender(renderSection(null));
+  await act(async () => {pending.resolve({ok: true, data: server});});
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+  expect(screen.getByRole("alert").textContent).toContain("unavailable");
+  expect(screen.queryByRole("listitem")).toBeNull();
+});

@@ -66,6 +66,7 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
     }
     const data: McpSettings = {...draft, display_name: draft.display_name.trim(), endpoint_url: draft.endpoint_url.trim(),
       secret_name: usesSecret ? draft.secret_name : null, auth_header: draft.auth_kind === "header_secret" ? draft.auth_header?.trim() ?? null : null};
+    if (data.auth_kind === "header_secret" && !data.auth_header) {fieldError("Enter the header name.", "header"); return;}
     if (!data.display_name) {fieldError("Enter a display name.", "name"); return;}
     setError("");
     start(async () => {

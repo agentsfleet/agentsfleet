@@ -10,12 +10,12 @@ import { disconnectConnectorAction, startConnectAction } from "../connector-acti
 import { editMcpServer, testMcpServer } from "../mcp-actions";
 import { failure } from "./mcp-errors";
 
-type Action = "connect" | "disconnect" | "toggle" | "probe";
+type Action = {kind: "connect"} | {kind: "disconnect"} | {kind: "toggle" | "probe"; server: McpServer};
 
 export function HostedMcpConnection({workspace, entry, server}: {workspace: string; entry: ConnectorCatalogEntry; server?: McpServer}) {
   const [error, setError] = useState("");
   const [probeFailed, setProbeFailed] = useState(false);
-  const [operation, setOperation] = useState<Action | null>(null);
+  const [operation, setOperation] = useState<Action["kind"] | null>(null);
   const [pending, start] = useTransition();
   const [enabled, toggle] = useOptimistic(server?.enabled ?? false);
   const router = useRouter();
@@ -24,31 +24,32 @@ export function HostedMcpConnection({workspace, entry, server}: {workspace: stri
 
   function act(action: Action) {
     if (pending) return;
-    setOperation(action);
+    setOperation(action.kind);
     start(async () => {
       setError("");
       try {
-        if (action === "connect") {
+        if (action.kind === "connect") {
           const result = await startConnectAction(entry.id, workspace);
           if (result.ok) window.location.assign(result.data.install_url);
           else setError("Sign-in could not start. Try again.");
           return;
         }
-        if (action === "disconnect") {
+        if (action.kind === "disconnect") {
           const result = await disconnectConnectorAction(entry.id, workspace);
           if (!result.ok) setError(failure(result));
-        } else if (server && action === "probe") {
-          const result = await testMcpServer(workspace, server.id);
+        } else if (action.kind === "probe") {
+          const result = await testMcpServer(workspace, action.server.id);
           setProbeFailed(!result.ok || !result.data.connected);
           if (!result.ok) setError(failure(result));
-        } else if (server && action === "toggle") {
+        } else {
+          const server = action.server;
           toggle(!server.enabled);
           const result = await editMcpServer(workspace, server.id, server.etag, {enabled: !server.enabled});
           if (!result.ok) setError(failure(result));
         }
         router.refresh();
       } catch {
-        if (action === "probe") setProbeFailed(true);
+        if (action.kind === "probe") setProbeFailed(true);
         setError("Connection request interrupted. Try again.");
       }
     });
@@ -63,13 +64,13 @@ export function HostedMcpConnection({workspace, entry, server}: {workspace: stri
     <div className="flex flex-wrap items-center gap-sm">
       {entry.connected && server && <>
         <Button variant="ghost" role="switch" aria-label={`Enable ${entry.display_name}`} aria-checked={enabled} aria-disabled={pending}
-          className="gap-sm px-sm" onClick={() => act("toggle")}><SwitchIndicator checked={enabled} />{enabled ? "Enabled" : "Disabled"}</Button>
-        <Button variant="outline" aria-disabled={pending} onClick={() => act("probe")}>
+          className="gap-sm px-sm" onClick={() => act({kind: "toggle", server})}><SwitchIndicator checked={enabled} />{enabled ? "Enabled" : "Disabled"}</Button>
+        <Button variant="outline" aria-disabled={pending} onClick={() => act({kind: "probe", server})}>
           {pending && operation === "probe" ? "Testing…" : failed ? "Retry" : "Test connection"}</Button>
       </>}
-      {entry.configured && (!entry.connected || failed) && <Button variant="outline" aria-disabled={pending} onClick={() => act("connect")}>
+      {entry.configured && (!entry.connected || failed) && <Button variant="outline" aria-disabled={pending} onClick={() => act({kind: "connect"})}>
         {entry.connected ? "Sign in again" : `Sign in to ${entry.display_name}`}</Button>}
-      {entry.connected && <Button variant="ghost" aria-disabled={pending} onClick={() => act("disconnect")}>Disconnect</Button>}
+      {entry.connected && <Button variant="ghost" aria-disabled={pending} onClick={() => act({kind: "disconnect"})}>Disconnect</Button>}
     </div>
     {error && <p role="alert" className="basis-full text-label text-destructive">{error}</p>}
   </li>;

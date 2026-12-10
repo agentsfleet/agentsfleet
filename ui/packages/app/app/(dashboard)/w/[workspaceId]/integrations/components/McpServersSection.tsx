@@ -21,8 +21,8 @@ export function McpServersSection({workspace, servers, secrets, hosted = []}: Pr
   const add = useRef<HTMLButtonElement>(null);
   const editorReturnFocus = useRef<string | null>(null);
   const [editor, setEditor] = useState<McpServer | "new" | null>(null);
-  const update = (server: McpServer) => setRows(current =>
-    current?.some(row => row.id === server.id) ? current.map(row => row.id === server.id ? server : row) : [...(current ?? []), server]);
+  const update = (server: McpServer) => setRows(current => current && (
+    current.some(row => row.id === server.id) ? current.map(row => row.id === server.id ? server : row) : [...current, server]));
   return <Section aria-label="MCP servers">
     <div className="flex flex-wrap items-center justify-between gap-lg">
       <div className="min-w-0 basis-72 grow">
@@ -39,7 +39,7 @@ export function McpServersSection({workspace, servers, secrets, hosted = []}: Pr
           {rows.filter(row => !hosted.some(entry => row.slug === entry.id && row.secret_name === entry.id)).map(server =>
             <McpServerRow key={server.id} actionId={prefix + server.id} server={server} workspace={workspace} edit={() => {editorReturnFocus.current = prefix + server.id + "-edit"; setEditor(server);}} update={update}
               remove={() => {
-                setRows(current => current?.filter(row => row.id !== server.id) ?? null);
+                setRows(current => current && current.filter(row => row.id !== server.id));
                 requestAnimationFrame(() => add.current?.focus());
               }} />)}</ul>}
       </DashboardPanel>}
