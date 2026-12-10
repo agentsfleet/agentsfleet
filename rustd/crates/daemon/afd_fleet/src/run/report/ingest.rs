@@ -75,30 +75,31 @@ impl RunService {
     }
 
     async fn workspace_scrubber(&self, workspace_id: &af_core::id::Uuid7) -> crate::Result<Scrub> {
-        let names = self
-            .vault
-            .directory()
-            .list(workspace_id)
-            .await
-            .map_or_default(|entries| {
-                entries
-                    .into_iter()
-                    .map(|entry| entry.name)
-                    .collect::<Vec<_>>()
-            });
-        if names.is_empty() {
-            return Ok(Scrub::of(std::iter::empty::<(String, &str)>())?);
-        }
-        let name_refs: Vec<&str> = names.iter().map(String::as_str).collect();
+        let entries = self.vault.directory().list(workspace_id).await?;
+        let names: Vec<_> = entries
+            .iter()
+            .map(|entry| entry.name.as_str())
+            .filter(|name| *name != afd_vault::CHECKPOINT_KEY_NAME)
+            .collect();
         let declared = afd_credential::secrets::declared(
             &self.vault,
             workspace_id,
-            &name_refs,
+            &names,
             self.broker.connectors(),
         )
         .await?;
         Ok(Scrub::of(
             StaticSecrets::of_map(declared.secrets_map()).values(),
         )?)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use crate::run::test_dead::{id, plane};
+
+    #[tokio::test]
+    async fn a_vault_outage_prevents_memory_ingestion_without_masking() {
+        assert!(plane().workspace_scrubber(&id(1)).await.is_err());
     }
 }
