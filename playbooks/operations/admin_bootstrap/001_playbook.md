@@ -77,6 +77,7 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `slack-app` | `slack-app`: `client_id`, `client_secret`, `signing_secret` | Per request |
 | `linear-app`, `jira-app`, `zoho-app` | Same-named item: `client_id`, `client_secret` | At startup |
 | `typesafe` | `typesafe`: `credential`, stored as `api_key` | Per decision call |
+| `parallel`, `exa` | Same-named item: `credential`, stored as `api_key` | Per web search |
 | `blazeinfer`, `openrouter` | `blazeinfer` and `openrouter-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |
 | `cloudflare-r2` | `cloudflare-r2`: `access-key-id`, `secret-access-key`, stored as `access_key_id`, `secret_access_key` | Per task checkpoint, named by `[checkpoint.storage]` `credential_name` |
 
