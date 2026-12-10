@@ -46,14 +46,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
     let mut model = Model::start().await?;
     let (replacement, token) = seed::configure(&scene, &model.base()).await?;
     let mut first = Worker::start(&scene, &scene.token, &model)?;
-    let (step, committed, round) = saved(&scene, &mut first, &mut model).await?;
-    let (step, before) = proof::observe(
-        step,
-        &mut first,
-        &mut model,
-        (RUN_COMMAND.name(), &json!({"command_line": TREE})),
-    )
-    .await?;
+    let (step, committed, round, before) = saved(&scene, &mut first, &mut model).await?;
     let mut connection = scene.booted.database.acquire().await?;
     let mut held = connection.begin().await?;
     sqlx::query("SELECT id FROM identity.lock_workspace_storage($1)")
@@ -100,24 +93,33 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
     Ok(())
 }
 
-/// Writes the note, a new version each round, until a save of it commits:
-/// the model request that round left unanswered, the head, and the round.
+/// Write and fingerprint the tree in one tool round. A separate read after
+/// the commit could start a save of its own and race the storage lock.
 async fn saved(
     scene: &Scenario,
     first: &mut Worker,
     model: &mut Model,
-) -> Checked<(Asked, Uuid7, usize)> {
+) -> Checked<(Asked, Uuid7, usize, String)> {
     let mut step = first.next(model).await?;
-    let (mut rounds, mut committed) = (0, None);
-    while committed.is_none() {
-        assert!(rounds < ROUNDS, "{ROUNDS} rounds committed no save");
-        step.call(FILE_WRITE.name(), &note(rounds))?;
-        step = first.next(model).await?;
+    for round in 0..ROUNDS {
+        let contents = content(round);
+        let command = format!(
+            "cd /workspace && mkdir -p notes && printf '%s' '{contents}' > {NOTE_PATH} && {TREE}"
+        );
+        let (next, tree) = proof::observe(
+            step,
+            first,
+            model,
+            (RUN_COMMAND.name(), &json!({"command_line": command})),
+        )
+        .await?;
         moved(scene, None).await?;
-        committed = head(scene).await?;
-        rounds += 1;
+        if let Some(committed) = head(scene).await? {
+            return Ok((next, committed, round, tree));
+        }
+        step = next;
     }
-    Ok((step, committed.ok_or("a committed save")?, rounds - 1))
+    Err(format!("{ROUNDS} rounds committed no save").into())
 }
 
 /// Writes the note again, a new version each round after `round`, until a
