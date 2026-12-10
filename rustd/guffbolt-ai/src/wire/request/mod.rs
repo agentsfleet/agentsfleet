@@ -56,8 +56,10 @@ pub(crate) fn request(wire: Wire, request: &Request<'_>) -> Result<CompletionReq
         // conversation, beside the markers on its static prefix.
         Wire::Messages => built = built.cache(CacheRetention::Short),
         Wire::Responses => {
-            built.additional_params =
-                Some(serde_json::json!({ FIELD_PROMPT_CACHE_KEY: request.cache_key }));
+            if !request.cache_key.is_empty() {
+                built.additional_params =
+                    Some(serde_json::json!({ FIELD_PROMPT_CACHE_KEY: request.cache_key }));
+            }
         }
         // Chat gateways refuse a field they do not know; the native Gemini and
         // Ollama wires take no explicit cache control.

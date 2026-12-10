@@ -64,13 +64,26 @@ pub(super) struct LiveState {
     pub(super) status_polls_since_event: u32,
 }
 
-/// Aborts a spawned watcher task if the owning entry is dropped.
+/// Aborts a spawned watcher task if the owning entry is dropped before it
+/// finishes cleanly.
 #[derive(Debug)]
-pub(super) struct AbortGuard(pub(super) tokio::task::AbortHandle);
+pub(super) struct AbortGuard(Option<tokio::task::AbortHandle>);
+
+impl AbortGuard {
+    pub(super) const fn new(handle: tokio::task::AbortHandle) -> Self {
+        Self(Some(handle))
+    }
+
+    pub(super) fn disarm(&mut self) {
+        self.0 = None;
+    }
+}
 
 impl Drop for AbortGuard {
     fn drop(&mut self) {
-        self.0.abort();
+        if let Some(handle) = self.0.take() {
+            handle.abort();
+        }
     }
 }
 
@@ -174,7 +187,10 @@ pub(super) fn move_to_finished(
     elapsed_ms: u64,
 ) {
     let mut book = book.lock().unwrap_or_else(PoisonError::into_inner);
-    if let Some(entry) = book.open.remove(&id) {
+    if let Some(mut entry) = book.open.remove(&id) {
+        if let Some(watcher) = entry.watcher.as_mut() {
+            watcher.disarm();
+        }
         book.insert_finished(
             id,
             entry.command_line,

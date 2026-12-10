@@ -112,6 +112,20 @@ fn a_provider_failure_is_named_by_what_failed_and_the_providers_code() {
         assert_eq!(failure.failure(), Some(kind));
         assert_eq!(failure.provider_code(), None);
     }
+    let count_status = Error::from(ErrorKind::CountStatus { status: 503 });
+    assert_eq!(count_status.status(), Some(503));
+    assert_eq!(
+        count_status.failure(),
+        Some(Failure::Refused { status: 503 })
+    );
+    let count_transport = Error::from(ErrorKind::CountTransport {
+        source: rig_http::Error::permanent(std::io::Error::other("reset")),
+    });
+    assert_eq!(count_transport.failure(), Some(Failure::Lost));
+    assert_eq!(
+        Error::from(ErrorKind::CountReply).failure(),
+        Some(Failure::Unread)
+    );
 }
 
 #[test]

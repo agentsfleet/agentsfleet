@@ -156,6 +156,8 @@ impl Sessions {
     pub async fn next_event(&self) -> ProcessEvent {
         loop {
             let notified = self.event_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
             let event = self
                 .events
                 .lock()
@@ -268,7 +270,7 @@ impl Sessions {
             event_notify: Arc::clone(&self.event_notify),
             observer: self.observer.clone(),
         };
-        entry.watcher = Some(AbortGuard(spawn_watcher(
+        entry.watcher = Some(AbortGuard::new(spawn_watcher(
             target,
             process,
             notification_timeout,

@@ -145,8 +145,7 @@ impl Connected {
         let count = self
             .route
             .confirm_input(request.model, &self.key.0, &built, &counting, &control)
-            .await
-            .map_err(|failure| Error::provider(ProviderError::from(failure)))?;
+            .await?;
         let built = self.route.bound_counted_output(built, &count)?;
         let retried = Retried::new(
             Arc::clone(&self.transport),

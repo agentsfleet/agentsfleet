@@ -261,8 +261,12 @@ async fn quieted<C: Conversation + ?Sized>(
 }
 
 /// Keeps what the model said and called, scrubbed by the embedder, then the
-/// results of its calls.
-fn remember<C: Conversation + ?Sized>(conversation: &mut C, step: Step, results: Vec<Message>) {
+/// results of its calls; returns the scrubbed answer text.
+fn remember<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    step: Step,
+    results: Vec<Message>,
+) -> String {
     let Step {
         mut text,
         mut calls,
@@ -270,6 +274,7 @@ fn remember<C: Conversation + ?Sized>(conversation: &mut C, step: Step, results:
         ..
     } = step;
     conversation.scrub(&mut text, &mut calls);
+    let saved = text.clone();
     let transcript = conversation.transcript();
     transcript.push(Message::Assistant {
         text,
@@ -277,6 +282,7 @@ fn remember<C: Conversation + ?Sized>(conversation: &mut C, step: Step, results:
         replay,
     });
     transcript.extend(results);
+    saved
 }
 
 /// Deals with step `number`, which asked for no call: an answer, unless it is
@@ -296,38 +302,35 @@ where
     if number == 1 && step.text.trim().is_empty() {
         return Next::End(Ending::Failed(conversation.silent(step.cut)));
     }
-    if conversation.has_active_background_work() {
-        let said = step.text.clone();
-        remember(conversation, step, Vec::new());
+    let (said, pending_step) = if conversation.has_active_background_work() {
+        let said = remember(conversation, step, Vec::new());
         state.completed();
-        return match event_wait::wait_for_event(conversation, state, number).await {
-            Next::Done => {
-                if !said.trim().is_empty() {
-                    state.answers.push(said);
-                }
-                Next::Done
-            }
-            other => other,
-        };
-    }
-    match extension.on_answer(conversation, &step.text).await {
+        match event_wait::wait_for_event(conversation, state, number).await {
+            Next::Done => (said, None),
+            other => return other,
+        }
+    } else {
+        (step.text.clone(), Some(step))
+    };
+    match extension.on_answer(conversation, &said).await {
         Answer::Accept => {}
         Answer::End(ending) => return Next::End(ending),
         Answer::Continue(why) => {
-            remember(conversation, step, Vec::new());
-            state.completed();
+            if let Some(step) = pending_step {
+                remember(conversation, step, Vec::new());
+                state.completed();
+            }
             conversation
                 .transcript()
                 .push(Message::User(harness_text(&why)));
             return Next::Again;
         }
     }
-    // The answer is remembered before input is taken, so input that arrived
-    // while it was written lands after it: the next call reads the answer, then
-    // the correction, and no message already sent is edited.
-    let said = step.text.clone();
-    remember(conversation, step, Vec::new());
-    state.completed();
+    let said = pending_step.map_or(said, |step| {
+        let said = remember(conversation, step, Vec::new());
+        state.completed();
+        said
+    });
     if !said.trim().is_empty() {
         state.answers.push(said);
     }

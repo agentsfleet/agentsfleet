@@ -262,7 +262,7 @@ async fn a_silent_provider_ends_at_the_idle_timeout() {
     let messages = [Message::User("hello".into())];
     let started = tokio::time::Instant::now();
 
-    let chunks: Vec<_> = model.stream(request(&messages)).collect().await;
+    let chunks: Vec<_> = model.stream(asked(&messages)).collect().await;
 
     let failed = failure(chunks);
     assert_eq!(started.elapsed(), Duration::from_secs(300), "{failed:?}");

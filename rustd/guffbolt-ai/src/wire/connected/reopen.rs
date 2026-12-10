@@ -101,12 +101,17 @@ impl Reading {
         let result = self.stream.finish().await;
         let reported = &result.response.usage;
         let known = reported.is_reported();
+        let deadline_or_cancelled = matches!(
+            result.cause,
+            Some(crate::wire::FailureCause::Deadline | crate::wire::FailureCause::Cancelled)
+        );
         match result.failure {
             None => Step::Continue(Pass::Ending(Box::new(ending(api, result.response)))),
             Some(failure)
                 if self.reopen
                     && !known
                     && !self.shown
+                    && !deadline_or_cancelled
                     && self.attempt < connected.retry.openings()
                     && reopens(&failure) =>
             {

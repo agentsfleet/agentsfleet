@@ -27,10 +27,11 @@ const SKIPPED: &str = ".git";
 impl LocalEnv {
     /// Answers `search` from the files under the root.
     pub(super) async fn search_files(&self, search: &Search) -> Result<Found> {
+        let root = self.root.clone();
         let full = self.resolve(&search.path).await?;
         let search = search.clone();
         search_result(tokio::task::spawn_blocking(move || {
-            searched(&full, &search)
+            searched(&root, &full, &search)
         }))
         .await
     }
@@ -61,8 +62,8 @@ async fn a_cancelled_search_returns_the_worker_failure() {
     );
 }
 
-/// `search` over the directory or file at `full`.
-fn searched(full: &Path, search: &Search) -> Result<Found> {
+/// `search` over the directory or file at `full` under `root`.
+fn searched(root: &Path, full: &Path, search: &Search) -> Result<Found> {
     let refused = |reason: String| EnvError::new(EnvErrorKind::Unavailable, reason);
     let glob = search
         .glob
@@ -76,7 +77,7 @@ fn searched(full: &Path, search: &Search) -> Result<Found> {
         .map(|pattern| line_matcher(pattern).map(|matcher| (matcher, pattern)))
         .transpose()
         .map_err(|failure| refused(failure.to_string()))?;
-    let mut files = files(full, &search.path)?;
+    let mut files = files(root, full, &search.path)?;
     files.retain(|(shown, _path)| glob.as_ref().is_none_or(|glob| glob.is_match(shown)));
     files.sort_unstable();
     Ok(if let Some((matcher, pattern)) = matcher {
@@ -88,7 +89,7 @@ fn searched(full: &Path, search: &Search) -> Result<Found> {
 
 /// Every regular file at or below `full`, by the path a hit names it by and
 /// its place on the host: a file named alone keeps the name it was asked by.
-fn files(full: &Path, asked: &str) -> Result<Vec<(String, PathBuf)>> {
+fn files(root: &Path, full: &Path, asked: &str) -> Result<Vec<(String, PathBuf)>> {
     let metadata = std::fs::metadata(full).map_err(|failure| failed(&failure))?;
     if !metadata.is_dir() {
         let alone = metadata
@@ -96,18 +97,29 @@ fn files(full: &Path, asked: &str) -> Result<Vec<(String, PathBuf)>> {
             .then(|| (asked.to_owned(), full.to_owned()));
         return Ok(alone.into_iter().collect());
     }
-    let walk = WalkBuilder::new(full)
+    let mut builder = WalkBuilder::new(full);
+    builder
         .standard_filters(false)
         .hidden(false)
-        .parents(true)
+        .parents(false)
         .git_ignore(true)
         .git_exclude(true)
         .require_git(false)
         .follow_links(false)
         .filter_entry(|entry| {
             entry.file_name() != SKIPPED || entry.file_type().is_none_or(|kind| !kind.is_dir())
-        })
-        .build();
+        });
+    if let Ok(rel) = full.strip_prefix(root) {
+        let mut cursor = root.to_path_buf();
+        for component in rel.components() {
+            let ignore = cursor.join(".gitignore");
+            if ignore.is_file() {
+                builder.add_ignore(ignore);
+            }
+            cursor.push(component);
+        }
+    }
+    let walk = builder.build();
     Ok(walk
         .filter_map(core::result::Result::ok)
         .filter(|entry| entry.metadata().is_ok_and(|metadata| metadata.is_file()))

@@ -8,7 +8,7 @@
 //! model pages a large file instead of taking it whole into its window. The
 //! environment reads at most its [`Env::max_read_bytes`] of a file, from its
 //! top; a file longer than that is paged up to there, and its last line names
-//! `shell` for the rest.
+//! `run_command` for the rest.
 
 use std::num::NonZeroUsize;
 
@@ -28,7 +28,7 @@ const READ_ON: &str = "read on with offset";
 const CUT_AT: &str = "was cut at";
 /// How a read that reached the end of what one environment read carries ends.
 const CONTINUES_PAST: &str = "... the file continues past";
-const READ_REST: &str = "read the rest with shell";
+const READ_REST: &str = "read the rest with run_command";
 
 /// `file_read`'s arguments.
 #[derive(Debug, Deserialize, JsonSchema)]

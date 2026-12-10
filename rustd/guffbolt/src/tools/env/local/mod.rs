@@ -108,6 +108,12 @@ impl LocalEnv {
                 }
                 break;
             }
+            if tokio::fs::symlink_metadata(part)
+                .await
+                .is_ok_and(|meta| meta.file_type().is_symlink())
+            {
+                return Err(EnvError::new(EnvErrorKind::PathRefused, LEAVES_ROOT));
+            }
             probe = part.parent();
         }
         Ok(full)

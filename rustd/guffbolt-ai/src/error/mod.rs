@@ -213,6 +213,7 @@ impl Error {
     pub fn status(&self) -> Option<u16> {
         match self.kind() {
             ErrorKind::Provider { source } => status(source),
+            ErrorKind::CountStatus { status } => Some(*status),
             _ => None,
         }
     }
@@ -291,18 +292,23 @@ impl Error {
     /// for a failure that is neither's.
     #[must_use]
     pub fn failure(&self) -> Option<Failure> {
-        let ErrorKind::Provider { source } = self.kind() else {
-            return None;
-        };
-        if let Some(status) = status(source) {
-            return Some(Failure::Refused { status });
+        match self.kind() {
+            ErrorKind::Provider { source } => {
+                if let Some(status) = status(source) {
+                    return Some(Failure::Refused { status });
+                }
+                Some(match source {
+                    ProviderError::Http(_) | ProviderError::Truncated => Failure::Lost,
+                    ProviderError::Provider(_) => Failure::Ended,
+                    _ if source.provider_response().is_some() => Failure::Ended,
+                    _ => Failure::Unread,
+                })
+            }
+            ErrorKind::CountStatus { status } => Some(Failure::Refused { status: *status }),
+            ErrorKind::CountTransport { .. } => Some(Failure::Lost),
+            ErrorKind::CountReply | ErrorKind::CountDocument { .. } => Some(Failure::Unread),
+            _ => None,
         }
-        Some(match source {
-            ProviderError::Http(_) | ProviderError::Truncated => Failure::Lost,
-            ProviderError::Provider(_) => Failure::Ended,
-            _ if source.provider_response().is_some() => Failure::Ended,
-            _ => Failure::Unread,
-        })
     }
 
     /// The provider's own name for the failure, such as

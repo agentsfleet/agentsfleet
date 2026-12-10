@@ -34,7 +34,7 @@ pub(crate) enum ErrorKind {
         #[source]
         source: toml::de::Error,
     },
-    #[error("configuration {} failed validation", path.display())]
+    #[error("configuration {} failed validation ({source})", path.display())]
     Validation {
         path: PathBuf,
         #[source]

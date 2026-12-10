@@ -363,3 +363,21 @@ fn should_hand_back_a_written_replay_exactly_as_rig_recorded_it() {
         "the record reads back whole"
     );
 }
+
+#[test]
+fn should_omit_empty_prompt_cache_key_on_responses_wire() {
+    let messages = [Message::User(QUESTION.to_owned())];
+    let turn = Request {
+        model: MODEL,
+        instructions: INSTRUCTIONS,
+        messages: &messages,
+        tools: &[],
+        cache_key: "",
+        max_output_tokens: None,
+        single_attempt: false,
+    };
+
+    let sent = request(Wire::Responses, &turn).unwrap();
+
+    assert_eq!(sent.additional_params, None);
+}

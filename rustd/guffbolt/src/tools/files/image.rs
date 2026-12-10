@@ -51,6 +51,10 @@ const WEBP_MAGIC: &[u8] = b"WEBP";
 const WEBP_MAGIC_AT: usize = 8;
 /// What a call reads back when the model's wire takes no image.
 const NO_IMAGE_INPUT: &str = "this model's wire takes no image in a tool result";
+/// Maximum decoded pixel allocation accepted by `image` to bound decompression bombs.
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum source pixel dimension decoded before refusing a picture.
+const MAX_DECODE_DIMENSION: u32 = 16_384;
 /// The quality a scaled JPEG is written at.
 const JPEG_QUALITY: u8 = 85;
 /// Where an ICC profile names its data's color space.
@@ -286,9 +290,13 @@ fn fitted(
             &format!("{path} does not decode as a {} image", named(kind)),
         )
     };
-    let mut decoder = ImageReader::with_format(Cursor::new(data.as_ref()), format_of(kind))
-        .into_decoder()
-        .map_err(undecodable)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_DIMENSION);
+    limits.max_image_height = Some(MAX_DECODE_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    let mut reader = ImageReader::with_format(Cursor::new(data.as_ref()), format_of(kind));
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(undecodable)?;
     let metadata = Metadata {
         icc_profile: decoder
             .icc_profile()

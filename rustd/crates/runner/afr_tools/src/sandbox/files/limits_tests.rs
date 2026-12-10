@@ -52,7 +52,7 @@ async fn a_file_past_one_read_is_cut_for_reading_and_refused_for_editing() {
 
     assert!(
         read.text.ends_with(&format!(
-            "... the file continues past {MAX_READ_BYTES} bytes; read the rest with shell"
+            "... the file continues past {MAX_READ_BYTES} bytes; read the rest with run_command"
         )),
         "{}",
         read.text.len()
@@ -74,7 +74,7 @@ async fn a_file_past_one_read_is_cut_for_reading_and_refused_for_editing() {
     );
     assert!(
         past.text.ends_with(&format!(
-            "of the first {MAX_READ_BYTES} bytes of big.txt; read the rest with shell"
+            "of the first {MAX_READ_BYTES} bytes of big.txt; read the rest with run_command"
         )),
         "an offset past one read points at shell: {}",
         past.text

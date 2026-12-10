@@ -73,7 +73,7 @@ async fn an_extension_keeps_an_already_written_answer_when_the_runtime_reports_n
     let ending = drive(&mut run, &mut extension, &mut crate::DriveState::default()).await;
 
     assert_eq!(answered(&ending), Some("Finished."));
-    assert_eq!(extension.seen, ["before 1", "step 0"]);
+    assert_eq!(extension.seen, ["before 1", "step 0", "answer Finished."]);
 }
 
 #[tokio::test]

@@ -201,3 +201,46 @@ async fn a_not_modified_response_does_not_follow_its_location() {
     assert_eq!(requests(&seen), ["GET /start"]);
     assert_eq!(lookup.asked(), Vec::<String>::new());
 }
+
+#[tokio::test]
+async fn overlapping_secrets_and_location_headers_are_masked_longest_first() {
+    let response = "HTTP/1.1 304 Not Modified\r\nLocation: https://public.test/cb?t=secret-token-long\r\nContent-Length: 0\r\n\r\n";
+    let (address, root, _seen) = fake(&[("/start", response)]).await;
+    let outbound = LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root)
+        .with_secret("a", "short", "secret")
+        .with_secret("b", "long", "secret-token-long");
+
+    let answer = sent(&outbound, "https://public.test/start")
+        .await
+        .expect("304 response");
+
+    assert_eq!(
+        answer.location.as_deref(),
+        Some("https://public.test/cb?t=[masked]")
+    );
+    assert_eq!(
+        outbound
+            .mask("prefix secret-token-long suffix".to_owned())
+            .await,
+        "prefix [masked] suffix"
+    );
+}
+
+#[tokio::test]
+async fn a_truncated_response_stream_or_overall_timeout_fails_as_unreachable() {
+    let broken = "HTTP/1.1 200 OK\r\nContent-Length: 100\r\nConnection: close\r\n\r\nshort";
+    let (address, root, _seen) = fake(&[("/cut", broken)]).await;
+    let mut outbound =
+        LocalOutbound::routed(Arc::new(FixedLookup::default()), PUBLIC, address, root);
+
+    let refused = sent(&outbound, "https://public.test/cut")
+        .await
+        .expect_err("truncated body must fail rather than return partial 200");
+    assert_eq!(refused.code, code::UPSTREAM_UNREACHABLE);
+
+    outbound.timeout = std::time::Duration::ZERO;
+    let timed_out = sent(&outbound, "https://public.test/cut")
+        .await
+        .expect_err("zero deadline must time out");
+    assert_eq!(timed_out.code, code::UPSTREAM_UNREACHABLE);
+}
