@@ -13,6 +13,8 @@ describe("logs (paginated event tail)", () => {
   test("`logs <fleet_id>` with no events prints the empty-state message and exits 0", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
+        [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/subagents`]:
+          () => jsonResponse(200, { subagents: [] }),
         [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`]:
           () => jsonResponse(200, { items: [], next_cursor: null }),
       };
@@ -25,11 +27,13 @@ describe("logs (paginated event tail)", () => {
         );
         expect(code).toBe(0);
         expect(out.read()).toMatch(/no turns yet/i);
-        expect(calls).toHaveLength(1);
+        expect(calls).toHaveLength(2);
         expect(calls[0]?.method).toBe("GET");
-        expect(calls[0]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`);
+        expect(calls[0]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/subagents`);
+        expect(calls[1]?.method).toBe("GET");
+        expect(calls[1]?.path).toBe(`/v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/turns`);
         // The default limit=20 query is preserved on the wire.
-        expect(calls[0]?.search).toContain("limit=20");
+        expect(calls[1]?.search).toContain("limit=20");
       });
     });
   });

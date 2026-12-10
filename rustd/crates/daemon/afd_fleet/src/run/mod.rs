@@ -57,7 +57,7 @@ pub mod start_check;
 pub mod store;
 mod terminal;
 #[cfg(all(test, feature = "test-util"))]
-mod test_dead;
+pub(crate) mod test_dead;
 mod tool_detail;
 mod tool_trace;
 pub mod trigger;
@@ -85,7 +85,7 @@ pub use self::installed::Installed;
 pub use self::issue::{Billed, Issued, Refused};
 pub use self::limits::{RunLimits, TurnCheckpointLimits};
 pub use self::pull::RunService;
-pub use self::renew::{Renewed, Renewing};
+pub use self::renew::Renewing;
 pub use self::scope::MintScope;
 pub use self::settle::Reported;
 pub use self::standing::Standing;

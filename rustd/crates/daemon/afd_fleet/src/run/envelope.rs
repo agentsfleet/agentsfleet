@@ -32,6 +32,21 @@ impl Kind {
 pub struct Acquired {
     /// Previous issued attempt, for diagnostics; recovery uses stable event/task identity.
     pub predecessor_run_id: Option<Uuid7>,
+    /// The `exec.lanes` row this assignment holds (`fleet_id` for chat, `durable_task_id`
+    /// for tasks, or minted `UUIDv7` for cross-turn subagents).
+    pub lane_id: Uuid7,
+    /// The lane category (`chat`, `task`, `subagent`).
+    pub lane_type: String,
+    /// Parent lane identifier when `lane_type == "subagent"`.
+    pub parent_lane_id: Option<Uuid7>,
+    /// Per-invocation subagent role label.
+    pub role_name: Option<String>,
+    /// Optional subagent model override validated at spawn time.
+    pub model_override: Option<String>,
+    /// Workspace isolation mode (`inherit`, `share`, `branch`) for subagent lanes.
+    pub workspace_mode: Option<String>,
+    /// Immutable spawn-time subagent specification.
+    pub subagent_spec: Option<crate::subagent::SubagentSpec>,
     /// The fleet whose thread this runner now holds.
     pub fleet_id: Uuid7,
     /// The durable task whose fence row this runner holds, or `None` for the
@@ -79,11 +94,17 @@ pub struct Acquired {
 }
 
 impl Acquired {
-    /// The `thread.threads` row id this assignment holds: the task's id for a
-    /// task queue, or the fleet's id for its chat queue.
+    /// The `exec.lanes` row id this assignment holds: chat lane (`fleet_id`),
+    /// task lane (`durable_task_id`), or subagent lane (`lane_id`).
     #[must_use]
     pub fn thread_row_id(&self) -> &Uuid7 {
-        self.durable_task_id.as_ref().unwrap_or(&self.fleet_id)
+        &self.lane_id
+    }
+
+    /// Whether this assignment executes a cross-turn async subagent lane.
+    #[must_use]
+    pub fn is_subagent(&self) -> bool {
+        self.lane_type == af_core::lane::lane_type::SUBAGENT
     }
 }
 

@@ -120,7 +120,6 @@ impl Observer for RunObserver {
             provider_api,
             request_kind,
             method,
-            revision,
             measured_input_tokens,
             actual_input_tokens,
             measure_us,
@@ -134,7 +133,6 @@ impl Observer for RunObserver {
             provider_api,
             request_kind,
             method,
-            revision,
             measured_input_tokens,
             actual_input_tokens,
             measure_us

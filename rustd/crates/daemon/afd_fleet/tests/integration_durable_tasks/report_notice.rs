@@ -12,23 +12,21 @@ use std::sync::Arc;
 #[tokio::test]
 async fn a_notice_is_owed_when_the_run_answered_nothing() {
     exercise(async |case| {
-        sqlx::query(
-            "UPDATE thread.turns SET reply_provider = $2, reply_address = $3 WHERE id = $1",
-        )
-        .bind(&case.held.turn_id)
-        .bind(afd_connector::Provider::Slack.id())
-        .bind("C0FIXTURE:1700000000.000100")
-        .execute(
-            &mut *case
-                .held
-                .fixtures
-                .database
-                .acquire()
-                .await
-                .expect("producer"),
-        )
-        .await
-        .expect("the turn asks for its answer on a thread");
+        sqlx::query("UPDATE exec.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
+            .bind(&case.held.turn_id)
+            .bind(afd_connector::Provider::Slack.id())
+            .bind("C0FIXTURE:1700000000.000100")
+            .execute(
+                &mut *case
+                    .held
+                    .fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("producer"),
+            )
+            .await
+            .expect("the turn asks for its answer on a thread");
         let task = bind(
             case,
             DurableTaskLimits {
@@ -64,7 +62,7 @@ async fn a_notice_is_owed_when_the_run_answered_nothing() {
 
         let (owed, answered): (Option<String>, String) = sqlx::query_as(
             "SELECT (SELECT o.answer FROM thread.deliveries o WHERE o.turn_id = e.id), \
-                    e.answer_text FROM thread.turns e WHERE e.id = $1",
+                    e.answer_text FROM exec.messages e WHERE e.id = $1",
         )
         .bind(&case.held.turn_id)
         .fetch_one(

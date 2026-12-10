@@ -82,7 +82,8 @@ async fn accept(
 ) -> Result<()> {
     let uploaded = super::objects::ids(uploaded)?;
     let workspace = owner.current.workspace_id.clone();
-    checkpoint::lock_storage(&mut owner.tx, &workspace).await?;
+    let lane_key = owner.current.fleet_id.as_str().to_owned();
+    checkpoint::lock_lane_storage(&mut owner.tx, &workspace, &lane_key).await?;
     checkpoint::accept(
         &mut owner.tx,
         &workspace,

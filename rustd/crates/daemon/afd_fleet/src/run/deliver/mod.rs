@@ -64,7 +64,7 @@ impl RunService {
         } else {
             Self::repair_branch(checked.acquired.turn_id.as_str(), binding.as_ref())
         };
-        let policy = match build::assemble(build::Inputs {
+        let mut policy = match build::assemble(build::Inputs {
             network: Network {
                 http_egress: checked.installed.http_egress,
                 package_domains: checked.installed.package_domains,
@@ -95,6 +95,9 @@ impl RunService {
                     .map(|()| Step::Stop);
             }
         };
+        if let Some(spec) = checked.acquired.subagent_spec.as_ref() {
+            crate::subagent::policy::narrow_policy(&mut policy, spec);
+        }
         if let (Some(durable_task_id), Some(owner)) = (
             checked.acquired.durable_task_id.as_ref(),
             self.durable_task_reports.as_ref(),
@@ -104,10 +107,13 @@ impl RunService {
                 workspace_id: checked.acquired.workspace_id.clone(),
             };
             if owner
-                .refresh_head(scope, durable_task_id.clone(), &approved)
+                .refresh_head(scope.clone(), durable_task_id.clone(), &approved)
                 .await?
                 == crate::durable_task::HeadRefresh::Unavailable
             {
+                owner
+                    .schedule_head_refresh_retry(scope, durable_task_id.clone(), now)
+                    .await?;
                 return Ok(Step::Stop);
             }
         }

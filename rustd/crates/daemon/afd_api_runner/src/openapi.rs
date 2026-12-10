@@ -34,6 +34,7 @@ afd_http::plane_collector! {
         crate::handler::runner::durable_task_checkpoints::uploads::handle,
         crate::handler::runner::durable_task_checkpoints::authorize::handle,
         crate::handler::runner::durable_task_checkpoints::pin::handle,
+        crate::handler::runner::durable_task_checkpoints::pin_release::handle,
         crate::handler::runner::durable_task_checkpoints::commit::handle,
         crate::handler::runner::durable_task_input_receipts::handle,
         crate::handler::runner::durable_task_inputs::read,
@@ -58,6 +59,9 @@ afd_http::plane_collector! {
         crate::handler::runner::schedule_edit::update,
         crate::handler::runner::schedule_run::run,
         crate::handler::runner::schedule_run::runs,
+        crate::handler::runner::timers::create,
+        crate::handler::runner::timers::list,
+        crate::handler::runner::timers::cancel,
         crate::handler::runner::trigger::add,
         crate::handler::runner::trigger::list,
         crate::handler::runner::trigger::remove,
@@ -66,6 +70,12 @@ afd_http::plane_collector! {
         crate::handler::runner::web::extract,
         crate::handler::runner::self_record::handle,
         crate::handler::runner::stream::handle,
+        crate::handler::runner::subagents::define::handle,
+        crate::handler::runner::subagents::invoke::handle,
+        crate::handler::runner::subagents::message::handle,
+        crate::handler::runner::subagents::manage::list,
+        crate::handler::runner::subagents::manage::kill_one,
+        crate::handler::runner::subagents::manage::kill_all,
     )
 }
 

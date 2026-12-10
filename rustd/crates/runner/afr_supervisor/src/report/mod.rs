@@ -44,10 +44,10 @@ pub(crate) enum Ending {
 }
 
 impl Ending {
-    /// Whether the run ended as the fleet meant it to: the report says
-    /// `processed`, which is the one ending whose sandbox is worth parking.
-    pub(crate) fn processed(&self) -> bool {
-        verdict(self).0 == Outcome::Processed
+    /// Whether the run ended cleanly enough that its warm sandbox is worth
+    /// parking for the fleet's next turn (`processed` or `sleeping`).
+    pub(crate) fn parkable(&self) -> bool {
+        matches!(verdict(self).0, Outcome::Processed | Outcome::Sleeping)
     }
 
     /// This ending, for a run the daemon or the runner ended before the run
@@ -168,6 +168,7 @@ pub(crate) fn report<'a>(
         // ending leaves them for the fleet's next run.
         folded_through_sequence: folded_through(ending, outcome),
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 
@@ -187,6 +188,10 @@ fn verdict(ending: &Ending) -> (Outcome, Option<FailureClass>, Cow<'_, str>) {
                 outcome: ResultOutcome::Waiting,
                 ..
             } => (Outcome::Waiting, None, Cow::Borrowed("")),
+            ExecutionResult {
+                outcome: ResultOutcome::Sleeping,
+                ..
+            } => (Outcome::Sleeping, None, Cow::Borrowed("")),
             ExecutionResult { .. } => (Outcome::Processed, None, Cow::Borrowed("")),
         },
         Ending::Failed { class, detail } => {

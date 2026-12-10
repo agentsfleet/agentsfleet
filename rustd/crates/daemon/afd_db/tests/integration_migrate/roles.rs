@@ -19,11 +19,12 @@ use super::*;
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// The schemas the product's tables live in.
-const PRODUCT_SCHEMAS: [&str; 9] = [
+const PRODUCT_SCHEMAS: [&str; 10] = [
     "identity",
     "fleet",
     "runner",
     "thread",
+    "exec",
     "connector",
     "model",
     "billing",
@@ -67,7 +68,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 52] = [
+const GRANTS: [(&str, &str, &[Verb]); 61] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -93,7 +94,11 @@ const GRANTS: [(&str, &str, &[Verb]); 52] = [
     ("connector.person_links", "api_runtime", READ_WRITE),
     ("connector.oauth_nonces", "api_runtime", WRITE_ONCE),
     ("connector.channels", "api_runtime", APPEND_ONLY),
-    ("thread.turns", "api_runtime", KEPT),
+    ("exec.lanes", "api_runtime", READ_WRITE),
+    ("exec.subagent_roles", "api_runtime", READ_WRITE),
+    ("exec.attempts", "api_runtime", READ_WRITE),
+    ("exec.inbox", "api_runtime", READ_WRITE),
+    ("exec.messages", "api_runtime", APPEND_ONLY),
     ("thread.items", "api_runtime", READ_WRITE),
     ("fleet.approval_gates", "api_runtime", KEPT),
     ("thread.deliveries", "api_runtime", KEPT),
@@ -101,15 +106,17 @@ const GRANTS: [(&str, &str, &[Verb]); 52] = [
     ("fleet.triggers", "api_runtime", WRITE_ONCE),
     ("fleet.activity_counters", "api_runtime", READ_ONLY),
     ("runner.runners", "api_runtime", READ_WRITE),
-    ("thread.runs", "api_runtime", READ_WRITE),
+    ("runner.connections", "api_runtime", READ_WRITE),
+    ("runner.parks", "api_runtime", READ_WRITE),
     ("thread.run_web_calls", "api_runtime", KEPT),
     ("runner.decision_calls", "api_runtime", KEPT),
     ("runner.decision_payloads", "api_runtime", READ_WRITE),
-    ("thread.threads", "api_runtime", KEPT),
+    ("thread.timers", "api_runtime", READ_WRITE),
     ("thread.compactions", "api_runtime", READ_WRITE),
     ("runner.history", "api_runtime", APPEND_ONLY),
     ("runner.checkpoint_bases", "api_runtime", READ_WRITE),
     ("runner.checkpoints", "api_runtime", READ_WRITE),
+    ("runner.checkpoint_heads", "api_runtime", READ_WRITE),
     ("runner.checkpoint_pages", "api_runtime", READ_WRITE),
     ("runner.checkpoint_purges", "api_runtime", READ_WRITE),
     ("runner.checkpoint_objects", "api_runtime", READ_WRITE),
@@ -117,7 +124,10 @@ const GRANTS: [(&str, &str, &[Verb]); 52] = [
     ("runner.checkpoint_pins", "api_runtime", READ_WRITE),
     ("thread.replay_receipts", "api_runtime", WRITE_ONCE),
     ("billing.wallets", "api_runtime", READ_WRITE),
-    ("billing.usage_lines", "api_runtime", APPEND_ONLY),
+    ("billing.usage_events", "api_runtime", APPEND_ONLY),
+    ("billing.usage_settlement_queue", "api_runtime", WRITE_ONCE),
+    ("billing.credit_tranches", "api_runtime", READ_WRITE),
+    ("billing.credit_holds", "api_runtime", READ_WRITE),
     ("billing.usage_daily", "api_runtime", KEPT),
     ("memory.entries", "memory_runtime", READ_WRITE),
 ];
@@ -191,8 +201,9 @@ async fn assert_money_is_integral(connection: &mut PgConnection) {
         .unwrap();
     let names: BTreeSet<&str> = nanos.iter().map(|(name, _)| name.as_str()).collect();
     for expected in [
-        "billing.usage_lines.charged_nanos",
+        "billing.usage_events.charged_nanos",
         "billing.wallets.balance_nanos",
+        "billing.wallets.reserved_nanos",
     ] {
         assert!(
             names.contains(expected),

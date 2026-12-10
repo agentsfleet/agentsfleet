@@ -90,7 +90,8 @@ async fn a_runner_on_another_protocol_version_is_refused() {
         "agentsfleet.runner.v3",
         "agentsfleet.runner.v8",
         "agentsfleet.runner.v9",
-        "agentsfleet.runner.v11",
+        "agentsfleet.runner.v10",
+        "agentsfleet.runner.v12",
     ] {
         let response = Session::opening(&router, &enrolled.token, version).await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST, "{version}");
@@ -118,7 +119,7 @@ async fn a_runner_on_another_protocol_version_is_refused() {
         owner.is_none(),
         "an unsupported protocol cannot acquire ownership"
     );
-    let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE runner_id=$1")
+    let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE runner_id=$1")
         .bind(&enrolled.runner)
         .fetch_one(&mut *connection)
         .await

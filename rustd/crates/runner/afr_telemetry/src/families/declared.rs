@@ -91,3 +91,19 @@ pub const MODEL_CACHE_WRITE: Declared<CounterKind> =
 /// Inline windows and load fallback choices, counted once per working run.
 pub const MEMORY_SOURCES: Declared<CounterKind> =
     Declared::new("agentsfleet_runner_memory_sources_total");
+
+/// Auto-backgrounded commands counted by daemon flag and closed exit kind.
+pub const BACKGROUND_PROCESSES: Declared<CounterKind> =
+    Declared::new("agentsfleet_background_processes_total");
+
+/// Packed checkpoint bundles committed, by tier.
+pub const CHECKPOINT_BUNDLES: Declared<CounterKind> =
+    Declared::new("agentsfleet_checkpoint_bundles_total");
+
+/// Files packed per committed checkpoint bundle, by tier.
+pub const CHECKPOINT_BUNDLE_FILES: Declared<HistogramKind> =
+    Declared::new("agentsfleet_checkpoint_bundle_files");
+
+/// Build-cache entries trimmed deterministically during capture, by reason.
+pub const CHECKPOINT_CACHE_TRIMMED: Declared<CounterKind> =
+    Declared::new("agentsfleet_checkpoint_cache_trimmed_total");

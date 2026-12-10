@@ -141,6 +141,9 @@ pub trait TenantPlane: Shared {
     /// Authoritative task lifecycle over the same fleet run and turn stores.
     fn tasks(&self) -> &dyn afd_fleet::durable_task::DurableTaskLifecycle;
 
+    /// Read-only subagent lane listing scoped to a workspace and fleet.
+    fn subagents(&self) -> &afd_fleet::subagent::SubagentReads;
+
     /// A fleet's create from its first message, its read, change and delete,
     /// its trigger rows and the workspace's model choices.
     fn creations(&self) -> &afd_fleet_lifecycle::Creations;

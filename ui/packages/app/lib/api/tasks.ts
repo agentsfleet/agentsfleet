@@ -27,6 +27,8 @@ const Summary = z.object({
   id: Identity, title: z.string().min(1), status: Status, resource_version: Count,
   generation: Count, created_at: Instant, expires_at: Instant,
 });
+const TASK_READ_TIMEOUT_MS = 10_000;
+const TASK_WRITE_TIMEOUT_MS = 30_000;
 const Page = z.object({items: z.array(Summary), next_cursor: z.string().min(1).nullable()});
 const Detail = z.object({
   publication: z.object({effect_id: Identity, ordinal: Count,
@@ -43,7 +45,7 @@ const Detail = z.object({
     questions: z.array(Statement).min(1), state: Status,
     covered_input_sequence: Count, effect_cursor: Count, confirmed_effect_watermark: Count,
     checkpoint_id: Identity.nullable(), expires_at: Instant,
-    limits: z.object({model_nanos: nanosSchema, wall_seconds: Count, running_seconds: Count,
+    limits: z.object({wall_seconds: Count, running_seconds: Count,
       runs: Count, publications: Count, decision_calls: Count}),
     usage: z.object({model_nanos: nanosSchema,
       running_nanos: Count, runs: Count, publications: Count, decision_calls: Count}),
@@ -88,7 +90,7 @@ export function readDurableTask(workspaceId: string, fleetId: string, durableTas
 }
 
 async function read<T>(path: string, schema: z.ZodType<T>, signal: AbortSignal, tagged = false): Promise<DurableTaskRead<T>> {
-  const timeout = AbortSignal.timeout(10_000);
+  const timeout = AbortSignal.timeout(TASK_READ_TIMEOUT_MS);
   const bounded = AbortSignal.any([signal, timeout]);
   let response: Response;
   try {
@@ -136,7 +138,7 @@ async function changeDurableTask(workspace: string, fleet: string, task: Durable
   if (!task.etag) return {kind: "failed", reason: "changed"};
   try {
     const response = await fetch(`/live${fleetPath(workspace, fleet)}/durable_tasks/${encodeURIComponent(task.context.durable_task_id)}`, {
-      method: "PATCH", redirect: "manual", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(30_000)]),
+      method: "PATCH", redirect: "manual", cache: "no-store", signal: AbortSignal.any([signal, AbortSignal.timeout(TASK_WRITE_TIMEOUT_MS)]),
       headers: {"Content-Type": "application/json", "If-Match": task.etag},
       body: JSON.stringify({...mutation, expected_generation: task.context.generation}),
     });

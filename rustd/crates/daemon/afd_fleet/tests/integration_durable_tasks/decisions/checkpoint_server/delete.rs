@@ -1,7 +1,10 @@
 //! S3 multi-object deletion acknowledges precisely the requested private keys.
 
 use super::protocol::Request;
-use std::{collections::BTreeMap, fmt::Write as _};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    fmt::Write as _,
+};
 
 const NAMESPACE: &str = "http://s3.amazonaws.com/doc/2006-03-01/";
 
@@ -26,7 +29,13 @@ struct Object {
     key: String,
 }
 
-pub(super) fn objects(request: &Request, objects: &mut BTreeMap<String, Vec<u8>>) -> Vec<u8> {
+/// Deletes every named key but those in `undeletable`, which the reply lists
+/// under `<Errors>` as S3 does for a key it could not delete.
+pub(super) fn objects(
+    request: &Request,
+    objects: &mut BTreeMap<String, Vec<u8>>,
+    undeletable: &BTreeSet<String>,
+) -> Vec<u8> {
     assert_eq!(
         request.path, "/checkpoint-test",
         "delete names the configured bucket"
@@ -55,6 +64,14 @@ pub(super) fn objects(request: &Request, objects: &mut BTreeMap<String, Vec<u8>>
                 .all(|byte| byte.is_ascii_alphanumeric() || byte == b'/' || byte == b'-'),
             "fixture native keys have no XML escapes or arbitrary path syntax"
         );
+        if undeletable.contains(&key) {
+            write!(
+                response,
+                "<Error><Key>{key}</Key><Code>AccessDenied</Code><Message>Access Denied</Message></Error>"
+            )
+            .expect("write XML response to String");
+            continue;
+        }
         objects.remove(&format!("/checkpoint-test/{key}"));
         write!(response, "<Deleted><Key>{key}</Key></Deleted>")
             .expect("write XML response to String");

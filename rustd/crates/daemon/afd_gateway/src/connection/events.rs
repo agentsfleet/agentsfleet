@@ -17,7 +17,7 @@ pub(super) enum ConnectionEvent {
     Frame(IncomingFrame),
     Completed(OperationCompletion),
     Command(Command),
-    FoldWaits(Vec<Uuid7>),
+    InboxReady(Vec<Uuid7>),
     AssignRequested(AssignTrigger),
     DrainRequested,
     Superseded,
@@ -71,8 +71,8 @@ impl EventSource {
             }
             () = handle.rechecks.notified(), if !connection.command_running => Ok(ConnectionEvent::Command(Command::Recheck)),
             () = handle.fold_wake.notified() => {
-                let runs = std::mem::take(&mut *handle.fold_waits.lock());
-                Ok(ConnectionEvent::FoldWaits(runs.into_iter().collect()))
+                let lanes = std::mem::take(&mut *handle.fold_waits.lock());
+                Ok(ConnectionEvent::InboxReady(lanes.into_iter().collect()))
             }
             frame = self.frames.control.recv(), if connection.slots.available(StreamKind::Control) => frame_event(frame),
             pass = self.passes.recv(), if !connection.assign_running => {

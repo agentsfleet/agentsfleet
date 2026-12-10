@@ -1,5 +1,5 @@
-//! A tree crosses the link a chunk per frame, and a transfer that cannot
-//! finish is given up rather than left to the guest agent's spool.
+//! A tree crosses the link as typed `fs/import_stream` frames, and a transfer
+//! that cannot finish is aborted rather than committed.
 #![expect(
     clippy::unwrap_used,
     clippy::indexing_slicing,
@@ -13,6 +13,7 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use serde_json::{Value, json};
+use tar::{Builder, EntryType, Header};
 use tokio::io::{AsyncRead, AsyncWrite, BufReader, ReadBuf};
 use tokio::net::UnixStream;
 
@@ -21,13 +22,13 @@ use crate::client::Client;
 use crate::client::tests::answer;
 use af_guest_wire::Sizes;
 use af_guest_wire::protocol::{
-    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_TRANSFER_DROP, transfer_chunk_bytes,
+    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_STREAM, METHOD_TRANSFER_DROP,
+    transfer_chunk_bytes,
 };
 
 /// How long a test waits for anything that should be prompt.
 const PATIENCE: Duration = Duration::from_secs(10);
-/// A frame small enough that a few hundred bytes of tree fill a chunk.
+/// A frame small enough that a few hundred bytes of file split across chunks.
 const FRAME: usize = 2048;
 /// The transfer every answer here names.
 const TRANSFER: u64 = 4;
@@ -50,7 +51,26 @@ fn methods(calls: &[Value]) -> Vec<&str> {
         .collect()
 }
 
-/// A tree that fails to read, after the guest agent opened its spool.
+/// The `frame` tags of `fs/import_stream` calls.
+fn frames(calls: &[Value]) -> Vec<&str> {
+    calls
+        .iter()
+        .map(|call| call["params"]["frame"].as_str().unwrap())
+        .collect()
+}
+
+/// Packs one regular file into a tar archive in memory.
+fn tar_of(name: &str, body: &[u8]) -> Vec<u8> {
+    let mut builder = Builder::new(Vec::new());
+    let mut header = Header::new_gnu();
+    header.set_entry_type(EntryType::Regular);
+    header.set_mode(0o644);
+    header.set_size(u64::try_from(body.len()).unwrap());
+    builder.append_data(&mut header, name, body).unwrap();
+    builder.into_inner().unwrap()
+}
+
+/// A tree that fails to read after the guest agent opens the stream.
 struct Unreadable;
 
 impl AsyncRead for Unreadable {
@@ -84,91 +104,63 @@ impl AsyncWrite for Closed {
     }
 }
 
-/// Answers an import of `writes` chunks, then returns what the guest agent saw.
-async fn importing(agent: &mut BufReader<UnixStream>, writes: usize) -> Vec<Value> {
+/// Answers an import stream of `steps` entry/chunk frames, then returns what the agent saw.
+async fn importing(agent: &mut BufReader<UnixStream>, steps: usize) -> Vec<Value> {
     let mut calls = vec![answer(agent, json!({ "transfer_id": TRANSFER })).await];
-    for _ in 0..writes {
+    for _ in 0..steps {
         calls.push(answer(agent, Value::Null).await);
     }
-    calls.push(answer(agent, json!({ "entries": 2, "bytes": 11 })).await);
+    calls.push(answer(agent, json!({ "entries": 1, "bytes": 11 })).await);
     calls
 }
 
-/// The bytes a write call carries.
+/// The bytes a chunk frame carries.
 fn carried(call: &Value) -> Vec<u8> {
     let text = call["params"]["data"].as_str().unwrap();
     base64::prelude::BASE64_STANDARD.decode(text).unwrap()
 }
 
 #[tokio::test]
-async fn a_tree_is_sent_a_chunk_at_a_time_and_ends_on_an_empty_read_when_it_fills_the_last_chunk() {
+async fn a_tree_is_sent_as_entry_and_bounded_chunk_frames_then_committed() {
     let (client, mut agent) = small_frame();
     let chunk = transfer_chunk_bytes(FRAME);
-    let tree: Vec<u8> = (0..2 * chunk)
-        .map(|at| u8::try_from(at % 251).unwrap())
+    let body: Vec<u8> = (0..chunk + 5)
+        .map(|at| u8::try_from((at % 250) + 1).unwrap())
         .collect();
-    let mut source = tree.as_slice();
+    let archive = tar_of("file.bin", &body);
+    let mut source = archive.as_slice();
 
     let (imported, calls) = tokio::time::timeout(PATIENCE, async {
-        tokio::join!(client.import("work", &mut source), importing(&mut agent, 2))
+        tokio::join!(client.import("work", &mut source), importing(&mut agent, 3))
     })
     .await
     .unwrap();
 
     let imported = imported.unwrap();
-    assert_eq!((imported.entries, imported.bytes), (2, 11));
+    assert_eq!((imported.entries, imported.bytes), (1, 11));
+    assert_eq!(methods(&calls), [METHOD_IMPORT_STREAM; 5]);
     assert_eq!(
-        methods(&calls),
-        [
-            METHOD_IMPORT_OPEN,
-            METHOD_IMPORT_WRITE,
-            METHOD_IMPORT_WRITE,
-            METHOD_IMPORT_COMMIT
-        ]
+        frames(&calls),
+        ["open", "entry", "chunk", "chunk", "commit"]
     );
-    assert_eq!(calls[1]["params"]["offset"], 0);
-    assert_eq!(calls[2]["params"]["offset"], chunk);
-    assert_eq!([carried(&calls[1]), carried(&calls[2])].concat(), tree);
-    assert_eq!(calls[3]["params"], json!({ "transfer_id": TRANSFER }));
+    assert_eq!(calls[1]["params"]["path"], "file.bin");
+    assert_eq!([carried(&calls[2]), carried(&calls[3])].concat(), body);
+    assert_eq!(
+        calls[4]["params"],
+        json!({ "frame": "commit", "transfer_id": TRANSFER })
+    );
 }
 
 #[tokio::test]
-async fn a_tree_ending_inside_a_chunk_is_committed_after_that_chunk_with_no_further_read() {
-    let (client, mut agent) = small_frame();
-    let chunk = transfer_chunk_bytes(FRAME);
-    let tree = vec![b'x'; chunk + 5];
-    let mut source = tree.as_slice();
-
-    let (imported, calls) = tokio::time::timeout(PATIENCE, async {
-        tokio::join!(client.import("work", &mut source), importing(&mut agent, 2))
-    })
-    .await
-    .unwrap();
-
-    imported.unwrap();
-    assert_eq!(
-        methods(&calls),
-        [
-            METHOD_IMPORT_OPEN,
-            METHOD_IMPORT_WRITE,
-            METHOD_IMPORT_WRITE,
-            METHOD_IMPORT_COMMIT
-        ]
-    );
-    assert_eq!(carried(&calls[2]), vec![b'x'; 5]);
-    assert_eq!(calls[2]["params"]["offset"], chunk);
-}
-
-#[tokio::test]
-async fn a_tree_that_cannot_be_read_gives_its_transfer_up_and_commits_nothing() {
+async fn a_tree_that_cannot_be_read_aborts_its_import_stream_and_commits_nothing() {
     let (client, mut agent) = small_frame();
     let mut source = Unreadable;
 
     let (failed, calls) = tokio::time::timeout(PATIENCE, async {
         tokio::join!(client.import("work", &mut source), async {
             let open = answer(&mut agent, json!({ "transfer_id": TRANSFER })).await;
-            let dropped = answer(&mut agent, Value::Null).await;
-            [open, dropped]
+            let aborted = answer(&mut agent, Value::Null).await;
+            [open, aborted]
         })
     })
     .await
@@ -180,8 +172,15 @@ async fn a_tree_that_cannot_be_read_gives_its_transfer_up_and_commits_nothing() 
         "{}",
         failure.wire_message()
     );
-    assert_eq!(methods(&calls), [METHOD_IMPORT_OPEN, METHOD_TRANSFER_DROP]);
-    assert_eq!(calls[1]["params"], json!({ "transfer_id": TRANSFER }));
+    assert_eq!(
+        methods(&calls),
+        [METHOD_IMPORT_STREAM, METHOD_IMPORT_STREAM]
+    );
+    assert_eq!(frames(&calls), ["open", "abort"]);
+    assert_eq!(
+        calls[1]["params"],
+        json!({ "frame": "abort", "transfer_id": TRANSFER })
+    );
 }
 
 /// A destination that refuses the last chunk leaves nothing to give up: the
@@ -221,4 +220,115 @@ async fn a_destination_that_refuses_a_chunk_gives_the_transfer_up_unless_it_was_
         );
         assert_eq!(methods(&calls), expected, "end {end}");
     }
+}
+
+#[tokio::test]
+async fn guest_agent_covers_process_status_hole_abort_and_default_refusals() {
+    use crate::api::GuestAgent;
+    use crate::{Process, ProcessId, Spawn};
+    use bytes::Bytes;
+
+    #[derive(Debug)]
+    struct MinimalAgent;
+    #[async_trait::async_trait]
+    impl GuestAgent for MinimalAgent {
+        async fn spawn(&self, _: &Spawn) -> af_guest_wire::Result<Process> {
+            unreachable!()
+        }
+        async fn write(&self, _: ProcessId, _: Bytes) -> af_guest_wire::Result<()> {
+            unreachable!()
+        }
+        async fn kill(&self, _: ProcessId) -> af_guest_wire::Result<()> {
+            unreachable!()
+        }
+    }
+    let minimal = MinimalAgent;
+    let _ = minimal.list_processes().await.unwrap_err();
+    let _ = minimal.process_status(ProcessId::new(1)).await.unwrap_err();
+
+    let (client, mut agent) = small_frame();
+    let dyn_client: &dyn GuestAgent = &client;
+    let (status, hole, abort, calls) = tokio::time::timeout(PATIENCE, async {
+        tokio::join!(
+            dyn_client.process_status(ProcessId::new(9)),
+            dyn_client.import_stream_hole(TRANSFER, 4096),
+            dyn_client.import_stream_abort(TRANSFER),
+            async {
+                let c1 = answer(
+                    &mut agent,
+                    json!({
+                        "process_id": 9,
+                        "status": "running",
+                        "daemon": false,
+                        "elapsed_ms": 12
+                    }),
+                )
+                .await;
+                let c2 = answer(&mut agent, Value::Null).await;
+                let c3 = answer(&mut agent, Value::Null).await;
+                vec![c1, c2, c3]
+            }
+        )
+    })
+    .await
+    .unwrap();
+    assert_eq!(status.unwrap().process_id, 9);
+    hole.unwrap();
+    abort.unwrap();
+    assert_eq!(calls.len(), 3);
+}
+
+#[tokio::test]
+async fn import_tree_handles_channel_reader_eof_and_early_sender_abort() {
+    use std::io::Read as _;
+
+    use super::ChannelReader;
+
+    // Empty closed channel returns Ok(0) EOF (`tree.rs:260`).
+    let (tx, rx) = tokio::sync::mpsc::channel(1);
+    drop(tx);
+    let mut reader = ChannelReader {
+        rx,
+        buf: bytes::Bytes::new(),
+    };
+    let eof = tokio::task::spawn_blocking(move || {
+        let mut scratch = [0_u8; 8];
+        reader.read(&mut scratch).unwrap()
+    })
+    .await
+    .unwrap();
+    assert_eq!(eof, 0);
+
+    // Build a multi-entry tar (~200 KiB) so both `raw_tx` (cap 2) and `item_tx` (cap 2) back up
+    // when the guest peer closes mid-stream, exercising `tree.rs:121,136`.
+    let tar_bytes = {
+        let mut buf = Vec::new();
+        let mut builder = Builder::new(&mut buf);
+        let body = vec![0x5Au8; 64 * 1024];
+        for idx in 0..4 {
+            let mut hdr = Header::new_gnu();
+            hdr.set_size(u64::try_from(body.len()).unwrap());
+            hdr.set_mode(0o644);
+            hdr.set_cksum();
+            builder
+                .append_data(&mut hdr, format!("f{idx}.bin"), body.as_slice())
+                .unwrap();
+        }
+        builder.finish().unwrap();
+        drop(builder);
+        buf
+    };
+
+    let (client, mut agent) = small_frame();
+    let mut cursor = tar_bytes.as_slice();
+    let res = tokio::time::timeout(PATIENCE, async {
+        tokio::join!(client.import_tree("/workspace", &mut cursor), async {
+            let _open = answer(&mut agent, json!({"transfer_id": TRANSFER})).await;
+            // Closing the guest peer aborts `sender` immediately while `feeder`/`parser` are mid-stream.
+            drop(agent);
+        })
+    })
+    .await
+    .unwrap();
+    let _ = res.0.unwrap_err();
 }

@@ -12,10 +12,11 @@ use std::time::Instant;
 use tracing::{Instrument as _, Span};
 
 use super::Mark;
+use super::parallel::{is_read_only_parallel, run_read_only_batch};
 use crate::agents::{Caller, Me, SPAWN_AGENT};
 use crate::conversation::Conversation;
 use crate::observe::{CallEnd, Observe};
-use crate::step::{Step, Waiting};
+use crate::step::{Sleeping, Step, Waiting};
 use crate::tool::{ErrorCode, ToolFuture, ToolOutput};
 use crate::transcript::CallRef;
 use guffbolt_ai::{Call, Message};
@@ -33,29 +34,64 @@ pub(super) struct Place<'a> {
     pub(super) me: Me,
 }
 
+/// Whether a step's calls paused the loop for a person's answer or yielded to
+/// sleep on an armed timer.
+pub(super) struct CallsOutcome {
+    pub(super) results: Vec<Message>,
+    pub(super) asked: Option<Waiting>,
+    pub(super) sleeping: Option<Sleeping>,
+}
+
 /// Runs the calls of `step`, at `at`, in order, or answers each unrun when
 /// the step was cut, and answers their results: fewer than its calls when
 /// the loop was stopped partway. Each call is dispatched with its
 /// [`CallRef`], and ends carrying the newest input's mark when the step
 /// began. A call that asked the person a question has no result yet: it is
 /// the question the run waits on, and a second question in the same step is
-/// answered that one is asked at a time. A step that starts a child keeps a
-/// copy of the transcript before it, which a child forked from this loop
-/// starts from.
+/// answered that one is asked at a time. A call that yields the turn records
+/// its result in the transcript and settles the loop as [`crate::Ending::Sleeping`]
+/// once the step finishes. A step that starts a child keeps a copy of the
+/// transcript before it, which a child forked from this loop starts from.
 pub(super) async fn run_calls<C: Conversation + ?Sized>(
     conversation: &mut C,
     step: &Step,
     at: Place<'_>,
-) -> (Vec<Message>, Option<Waiting>) {
-    let mut results = Vec::with_capacity(step.calls.len());
-    let mut asked: Option<Waiting> = None;
-    let spawns = step.calls.iter().any(|call| call.name == SPAWN_AGENT);
+) -> CallsOutcome {
+    let mut outcome = CallsOutcome {
+        results: Vec::with_capacity(step.calls.len()),
+        asked: None,
+        sleeping: None,
+    };
+    let spawns = !step.cut && step.calls.iter().any(|call| call.name == SPAWN_AGENT);
     let history = if spawns {
         conversation.transcript().messages().to_vec()
     } else {
         Vec::new()
     };
-    for (call, index) in step.calls.iter().zip(0_u64..) {
+    let mut cursor = 0;
+    while let Some(call) = step.calls.get(cursor) {
+        let index = u64::try_from(cursor).unwrap_or(u64::MAX);
+        if !step.cut {
+            let remaining = step.calls.get(cursor..).unwrap_or_default();
+            let count = remaining
+                .iter()
+                .take_while(|next| is_read_only_parallel(next))
+                .count();
+            if count > 1 {
+                let (batch, _) = remaining.split_at(count);
+                let (completed, stopped) =
+                    run_read_only_batch(&*conversation, batch, index, at, &history).await;
+                for (batch_call, output) in batch.iter().zip(completed) {
+                    record_output(conversation, batch_call, output, &mut outcome).await;
+                }
+                if stopped {
+                    break;
+                }
+                cursor += count;
+                continue;
+            }
+        }
+        cursor += 1;
         let call_ref = CallRef {
             step: at.step,
             index,
@@ -67,29 +103,44 @@ pub(super) async fn run_calls<C: Conversation + ?Sized>(
             me: at.me,
             history: &history,
         };
-        let Some(mut output) = run(&*conversation, call, lent, step.cut).await else {
+        let Some(output) = run(&*conversation, call, lent, step.cut).await else {
             break;
         };
-        if let Some(question) = output.asks.take() {
-            if asked.is_none() {
-                asked = Some(Waiting {
-                    call_id: call.id.clone(),
-                    question,
-                });
-                conversation.called().await;
-                continue;
-            }
-            output = ToolOutput::failed(ErrorCode::QUESTION_PENDING, ONE_QUESTION);
-        }
-        // The image a call read rides its result alone.
-        results.push(Message::ToolResult {
-            call_id: call.id.clone(),
-            output: output.text,
-            image: output.image,
-        });
-        conversation.called().await;
+        record_output(conversation, call, output, &mut outcome).await;
     }
-    (results, asked)
+    outcome
+}
+
+async fn record_output<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    call: &Call,
+    mut output: ToolOutput,
+    outcome: &mut CallsOutcome,
+) {
+    if let Some(question) = output.asks.take() {
+        if outcome.asked.is_none() {
+            outcome.asked = Some(Waiting {
+                call_id: call.id.clone(),
+                question,
+            });
+            conversation.called().await;
+            return;
+        }
+        output = ToolOutput::failed(ErrorCode::QUESTION_PENDING, ONE_QUESTION);
+    }
+    if output.yields_turn() && outcome.sleeping.is_none() {
+        outcome.sleeping = Some(Sleeping {
+            call_id: call.id.clone(),
+            summary: output.text.clone(),
+        });
+    }
+    // The image a call read rides its result alone.
+    outcome.results.push(Message::ToolResult {
+        call_id: call.id.clone(),
+        output: output.text,
+        image: output.image,
+    });
+    conversation.called().await;
 }
 
 /// What one call is run with: where it sits, the newest input's mark when its

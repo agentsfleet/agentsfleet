@@ -512,13 +512,10 @@ jobs:
       #
       # `approval-signing` is the deployment-level HMAC key. `agentsfleetd` reads
       # it as an admin-workspace vault row, never from the environment; without
-      # it every provider answers 503 UZ-CONN-001. `qstash` is the scheduler's
-      # token and signing keys, read the same way; without it no schedule
-      # registers and every fire is refused.
+      # it every provider answers 503 UZ-CONN-001.
       - name: Seed platform vault secrets
         run: |
           ENV=prod ./playbooks/lib/platform_secret_sync.sh approval-signing
-          ENV=prod ./playbooks/lib/platform_secret_sync.sh qstash
         env:
           OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
           VAULT: ${{ vars.VAULT_PROD }}

@@ -173,6 +173,8 @@ impl<'a> FleetSeed<'a> {
             .bind(self.resource_version.unwrap_or(FIRST_RESOURCE_VERSION))
             .bind(self.created_at.map(Timestamp::to_sqlx))
             .bind(self.updated_at.map(Timestamp::to_sqlx))
+            .bind(af_core::lane::lane_type::CHAT)
+            .bind(af_core::lane::status::IDLE)
             .execute(executor)
             .await
             .map_err(|source| error::query(CONTEXT, source))?;

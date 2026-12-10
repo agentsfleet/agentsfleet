@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -17,7 +17,7 @@ The parts are `agentsfleetd` API replicas, Postgres, the NATS bus, and runner ho
 | Fact | Value | Source |
 |---|---|---|
 | Bus connections | One NATS connection per replica, bound by the machine's file descriptors | `afd_bus::nats::connect` |
-| Idle scheduler statements | None; no timer runs, and [a lost wake waits for the next event](./datastore_scaling.md#when-a-signal-is-lost) | `afd_gateway/src/scheduler/mod.rs` |
+| Idle scheduler statements | None for turn polling; `TimerDispatcher` reads `MIN(fire_at)` from `thread.timers` at most once per 30 s when idle | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
 | Per-replica ceilings | Server-Sent Events (SSE) streams and API requests in flight; each refuses past its ceiling | [Tuning for performance](./config_reference.md#tuning-for-performance) |
 | Workers per runner host | 1 by default, at most 64 | `worker_count`; `MAX_WORKERS` in `af_core/src/limits.rs` |
 | What binds first | API replicas and Postgres writes on the run and report path | [What binds first](#what-binds-first) |
@@ -33,8 +33,8 @@ This page names the unit for each part.
 ### What binds first
 
 The run and report path does the durable writes.
-A run opens its turn; renewals log usage; the report settles the turn, writes usage, releases the thread and owes any delivery.
-That report is one statement (`afd_fleet/src/run/sql/commit_report.sql`).
+Steady-state active runs issue zero mid-run updates to `exec.attempts`, `exec.lanes`, or `billing.wallets`: one host `Up::LeaseHeartbeat` every 15 s updates a single `runner.connections` row, mid-run `Up::UsageReport` frames append to `billing.usage_events`, and the 2-second `billing_settler` drains `billing.usage_settlement_queue` in batches.
+Settlement prunes the finished row from `exec.inbox`, appends it to `exec.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
 Both `agentsfleetd` replicas and Postgres scale out, and the hot path is shardable per fleet.
 The symptom is a climbing run or report p99, with Postgres connections saturated or rows contended.
@@ -47,7 +47,7 @@ Runners add compute, not control-plane throughput.
 | Limit | Value | Where |
 |---|---|---|
 | NATS nodes | Two in production, two in development, three locally | [Datastores](./datastore_scaling.md#deployment) |
-| Postgres `max_connections` | 25 on each PlanetScale cluster today | `deploy/fly/agentsfleetd-*/fly.toml` |
+| Postgres `max_connections` | Production `[database.api] max_connections = 100` (`deploy/fly/agentsfleetd-prod/agentsfleetd.toml`); keep sum across replicas under cluster limit | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` |
 | Postgres pool per replica | `DATABASE_POOL_SIZE`; each deployment sets its own | `afd_db/src/config/sizing.rs` |
 | Pooler | PlanetScale's PgBouncer on port 6432 for the API; the migrator stays on 5432 | `playbooks/founding/02_preflight/02_credentials.sh` |
 | Region | Production Postgres in `us-east` beside Fly `iad`; development in `aws-us-east-2` | `playbooks/operations/database_region_move/` |
@@ -71,21 +71,23 @@ The daemon neither raises `RLIMIT_NOFILE` nor checks `SSE_MAX_STREAMS` against i
 The in-flight ceiling covers API routes only, through tower's `GlobalConcurrencyLimitLayer` under `LoadShedLayer`.
 A shed request gets 429 `UZ-API-001` with `Retry-After: 1`; probe and stream routes sit outside it.
 
+### Hot-table storage and lock isolation
+
+Hot mutable tables (`exec.lanes`, `exec.inbox`, `runner.parks`, `fleet.durable_tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, and `fleet.activity_counters`) run with `fillfactor = 70`, and `runner.connections` runs with `fillfactor = 50` so 15-second host-lease heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn or page splits under 5,000+ concurrent runs.
+Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so host updates never contend with lease heartbeats, and `billing.wallets` locks only on tranche replenishment or 2-second asynchronous settlement rather than on every model call.
+Normal per-lane checkpoint commits take a shared workspace advisory lock plus an exclusive per-lane (or per-repository) advisory lock (`identity.lock_lane_storage`), allowing parallel fleets in one workspace to checkpoint concurrently while workspace key rotation and orphan Garbage Collection (GC) serialize strictly via `identity.lock_workspace_storage`.
+`RunCache` partitions misses per run so durable tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries, and `[nats] default_wake_queue_size` defaults to `1,024` (NATS broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts without evictions.
+
 ### Assignment cost
 
-An assignment pass first asks whether any turn waits (`afd_fleet/src/run/sql/run/select_waiting_work.sql`).
-An empty queue ends the pass with no fleet scan.
+Assignment claims ready lanes directly from `exec.lanes` via the partial index `idx_lanes_ready_schedule` (`WHERE ready_at IS NOT NULL`) joined to `fleet.fleets` for `required_tags`, locking disjoint candidates across replicas with `FOR NO KEY UPDATE SKIP LOCKED` (`afd_fleet/src/run/sql/run/claim_ready_lane.sql`).
+An empty ready set returns immediately with no full-fleet scan.
+Because broadcast `Subject::LaneReady` wakes every replica with eligible runner capacity and `SKIP LOCKED` distributes rows without rollback, tagged lanes are never dropped by mismatched replicas.
 
-When work waits, discovery reads each eligible fleet's oldest unsettled turn through `idx_turns_thread_id_sequence_unsettled`.
-The 64-candidate limit bounds what returns, not how many active fleets Postgres examines.
-So size Postgres against active fleet count and pass rate together.
-
-Candidates come out in the order [placement](./runner_fleet.md#placement) gives.
-Assignment locks the thread row and head turn, stamps the fence and commits before pushing the run.
+Assignment updates the claimed lane's `fencing_token` and `active_attempt_id`, opens an `exec.attempts` row bound to the host's `active_conn_id`, and commits before pushing `Down::Run`.
 
 An index in `afd_db/schema` serves each recurring read.
-The reads are a fleet's active run, a workspace's or a fleet's turn page, the fleet list and the runner list.
-A statistics object, `stx_turns_workspace_id_thread_id`, tells the planner that a thread implies its workspace.
+The reads are ready lanes, a fleet's active attempt, a workspace's or a lane's turn page across `exec.inbox` and `exec.messages`, the fleet list, and the runner list.
 
 Fleet memory load sorts on purpose: it reads a fleet's whole memory with no `LIMIT`, where a sort beats an ordered index scan.
 
@@ -124,12 +126,12 @@ Inputs: R replicas, N runner hosts, Z fleets, S peak SSE viewers, P_conn NATS co
 1. **Adding runners to fix run or report latency.** Scale replicas and Postgres.
 2. **Ordering candidates by a fixed key that ignores queue age.** Such an order can starve eligible fleets; [placement](./runner_fleet.md#placement) ages each head.
 3. **Raising `publish_deadline_ms` to ride out an outage.** The gap marker recovers the frame; a longer wait buys nothing.
-4. **Reading the backlog from a gauge.** Count unsettled `thread.turns` rows in Postgres.
+4. **Reading the backlog from a gauge.** Count rows in `exec.inbox` in Postgres.
 
 ### Runner host loss and add
 
 A dead host leaks no datastore or bus connection.
-Its runs lapse at `run_expires_at`, and the next assignment re-issues each turn under a higher fence.
+Its host lease lapses at `runner.connections.lease_expires_at`, `TimerDispatcher` bulk-reaps its `exec.attempts` on `active_conn_id`, stamps `billed_at`, sets `ready_at` on the affected `exec.lanes`, and broadcasts wakes so another runner re-issues each turn under a higher fence.
 [Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
 
 A new host opens its connection and advertises capacity, and existing runs keep their owners.

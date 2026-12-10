@@ -1,22 +1,21 @@
-//! A renewal finds its one turn even at the fleet backlog limit.
+//! Mid-run usage lookup finds its one turn by primary key even at the fleet backlog limit.
 
 use super::{relation_scans, run};
 use crate::report_seed::Held;
-use afd_fleet::run::sql::meter::METER_RUN;
+use afd_fleet::run::sql::renew::ORIGINAL_REQUEST_OWNER as OWNER_SQL;
 use sqlx::PgConnection;
 
-const BACKLOG: &str = "INSERT INTO thread.turns \
-    (id,thread_id,workspace_id,producer,producer_key,payload_digest,actor,kind,status, \
+const BACKLOG: &str = "INSERT INTO exec.inbox \
+    (id,lane_id,fleet_id,workspace_id,producer,producer_key,payload_digest,actor,kind,status, \
     request_json,created_at,updated_at) \
-    SELECT uuidv7(),f.id,f.workspace_id,'steer','meter-plan-'||n,'fixture','fixture', \
+    SELECT uuidv7(),f.id,f.id,f.workspace_id,'steer','meter-plan-'||n,'fixture','fixture', \
     'chat','queued','{}',now(),now() FROM fleet.fleets f,generate_series(1,$2::integer) n \
     WHERE f.id=$1";
-const PREPARE: &str = "PREPARE ledger_meter \
-    (uuid,uuid,bigint,text,interval,text) AS ";
+const PREPARE: &str = "PREPARE ledger_meter (uuid,uuid) AS ";
 
 pub(super) async fn assert_point_lookups(connection: &mut PgConnection, held: &Held) {
     run(connection, super::FORCE_GENERIC).await;
-    run(connection, &format!("{PREPARE}{METER_RUN}")).await;
+    run(connection, &format!("{PREPARE}{OWNER_SQL}")).await;
     for size in [1250, 2500, 5000, 10_000] {
         run(connection, "SAVEPOINT meter_backlog").await;
         sqlx::query(BACKLOG)
@@ -25,17 +24,17 @@ pub(super) async fn assert_point_lookups(connection: &mut PgConnection, held: &H
             .execute(&mut *connection)
             .await
             .expect("per-fleet backlog");
-        run(connection, "ANALYZE thread.turns").await;
+        run(connection, "ANALYZE exec.inbox").await;
         let plan = meter_plan(connection, held).await;
         assert_indexed_turn(&plan, size);
         run(connection, "ROLLBACK TO SAVEPOINT meter_backlog").await;
     }
     run(connection, "DEALLOCATE ledger_meter").await;
-    run(connection, "ANALYZE thread.turns").await;
+    run(connection, "ANALYZE exec.inbox").await;
 }
 
 fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {
-    let scans: Vec<_> = relation_scans(plan, "turns")
+    let scans: Vec<_> = relation_scans(plan, "inbox")
         .into_iter()
         .filter(|node| {
             node["Node Type"]
@@ -43,10 +42,10 @@ fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {
                 .is_some_and(|kind| kind.ends_with("Scan"))
         })
         .collect();
-    assert_eq!(scans.len(), 1, "the guard's one read: {plan}");
+    assert_eq!(scans.len(), 1, "the guard's inbox read: {plan}");
     let mut executed = 0;
     for scan in scans {
-        assert_eq!(scan["Index Name"], "turns_pkey", "backlog {size}: {plan}");
+        assert_eq!(scan["Index Name"], "inbox_pkey", "backlog {size}: {plan}");
         assert!(
             scan["Index Cond"].as_str().is_some_and(|condition| {
                 condition.contains("id =") && condition.contains("turn_id")
@@ -63,14 +62,9 @@ fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {
 
 async fn meter_plan(connection: &mut PgConnection, held: &Held) -> serde_json::Value {
     sqlx::query_scalar(sqlx::AssertSqlSafe(format!(
-        "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE ledger_meter \
-        ('{run}','{runner}',{ms},'{active}','{ttl} seconds','{running}')",
+        "EXPLAIN (ANALYZE, FORMAT JSON) EXECUTE ledger_meter ('{run}','{runner}')",
         run = held.run_key.as_str(),
         runner = held.runner.as_str(),
-        ms = afd_billing::nanos::MS_PER_SEC,
-        active = afd_state::sql::RUN_STATUS_ACTIVE,
-        ttl = afd_runner::timing::RUN_TTL.as_secs_f64(),
-        running = af_wire::durable_task::DurableTaskState::Running.as_str(),
     )))
     .fetch_one(connection)
     .await

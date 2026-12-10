@@ -61,24 +61,23 @@ fn native_folds_validate_the_nested_cursor_and_run_bound() -> TestResult {
 }
 
 #[test]
-fn native_renewals_refuse_malformed_and_retired_request_shapes() -> TestResult {
-    for request in [
+fn native_usage_reports_refuse_malformed_and_retired_request_shapes() -> TestResult {
+    for lines in [
         "",
         "not-json",
         "null",
-        "[]",
-        r#"{"requests":"x"}"#,
-        r#"{"requests":[],"input_tokens":1,"cached_input_tokens":2,"output_tokens":3}"#,
+        r#""x""#,
+        r#"{"input_tokens":1,"cached_input_tokens":2,"output_tokens":3}"#,
     ] {
         let body = format!(
-            r#"{{"type":"renew_batch","request_id":1,"runs":[{{"run_id":"{RUN}","request":{request}}}]}}"#
+            r#"{{"type":"usage_report","request_id":1,"attempt_id":"{RUN}","fencing_token":1,"seq":0,"lines":{lines}}}"#
         );
         let error = serde_json::from_str::<Up<'_>>(&body)
             .err()
-            .ok_or("an invalid renewal was accepted")?;
+            .ok_or("an invalid usage report was accepted")?;
         assert!(
             matches!(error.classify(), Category::Syntax | Category::Data),
-            "{request}"
+            "{lines}"
         );
     }
     Ok(())
@@ -91,10 +90,16 @@ fn usage(seq: u32) -> Value {
 }
 
 #[test]
-fn native_renewals_keep_request_line_count_and_sequence_bounds() -> TestResult {
+fn native_usage_reports_keep_request_line_count_and_sequence_bounds() -> TestResult {
     for (count, sequence, allowed) in [(0, 0, true), (2_000, u32::MAX, true)] {
-        let bytes = json!({"type":"renew_batch","request_id":1,"runs":[{
-            "run_id":RUN,"request":{"requests":vec![usage(sequence);count]}}]})
+        let bytes = json!({
+            "type": "usage_report",
+            "request_id": 1,
+            "attempt_id": RUN,
+            "fencing_token": 1,
+            "seq": sequence,
+            "lines": vec![usage(sequence); count]
+        })
         .to_string();
         let command: Up<'_> = serde_json::from_str(&bytes)?;
         if allowed {
@@ -104,7 +109,7 @@ fn native_renewals_keep_request_line_count_and_sequence_bounds() -> TestResult {
                 .validate()
                 .err()
                 .ok_or("invalid native usage was accepted")?;
-            assert!(error.to_string().contains("requests"), "{error}");
+            assert!(error.to_string().contains("lines"), "{error}");
         }
     }
     Ok(())

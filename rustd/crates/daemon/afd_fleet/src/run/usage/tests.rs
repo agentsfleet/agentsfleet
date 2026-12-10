@@ -13,7 +13,7 @@ use afd_billing::{
 };
 use tracing::Level;
 
-use super::{EVENT_TOKENS_UNPRICED, Pricing, Slice, charged};
+use super::{EVENT_TOKENS_UNPRICED, Pricing, Slice};
 use crate::run::test_dead;
 
 /// One second of runtime.
@@ -149,8 +149,13 @@ async fn requests_keep_their_numbers_and_runtime_is_numbered_by_its_slice() {
             (LineKind::Runtime, 2_000)
         ]
     );
+    let total: i64 = settlement
+        .lines
+        .iter()
+        .map(|line| line.charged.as_i64())
+        .sum();
     assert_eq!(
-        charged(Some(&settlement)).as_i64(),
+        total,
         afd_billing::RUN_NANOS_PER_SEC,
         "one second of runtime is the whole self-managed charge"
     );

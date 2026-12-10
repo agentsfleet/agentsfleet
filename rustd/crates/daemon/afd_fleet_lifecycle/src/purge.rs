@@ -10,15 +10,11 @@
 //! commits or none does. A live run that survives is deleted here, and its
 //! runner learns at its next renewal, which answers `RUN_NOT_FOUND`.
 //!
-//! # Schedules go first, and upstream
+//! # Schedules and timers cascade in PostgreSQL
 //!
-//! A schedule row cascades with the fleet, but the external scheduler holds a
-//! registration for it that no cascade reaches. The caller removes every
-//! schedule upstream, and its row, before the purge and on its transaction
-//! (`afd_cron`'s `release_fleet_on`); [`delete_locked`] refuses a fleet that
-//! still holds one, read under the row lock a schedule insert waits on, so a
-//! schedule the release did not remove stops the purge instead of cascading
-//! away registered.
+//! Native PostgreSQL schedules (`fleet.schedules`) and their active timers
+//! (`thread.timers`) cascade from the fleet row inside the same transaction,
+//! with no external scheduler round-trips.
 //!
 //! # What goes, and what stays
 //!
@@ -38,7 +34,7 @@
 //! deletes those in the same transaction, before the row, as the cascade used
 //! to.
 //!
-//! `billing.usage_lines` survives deliberately, WITH its attribution:
+//! `billing.usage_events` survives deliberately, WITH its attribution:
 //! `fleet_id` is no foreign key, so a charge the wallet was already debited for
 //! outlives the fleet still naming which fleet it paid for, beside the
 //! `fleet_name` captured when the money moved. Erasing one would falsify the
@@ -56,7 +52,6 @@ use crate::sql;
 /// The contexts a failed statement on this path reports under.
 const CONTEXT_PARENT: &str = "purge fleet row";
 const CONTEXT_RUNS: &str = "purge fleet live runs";
-const CONTEXT_SCHEDULES: &str = "purge fleet schedule check";
 
 /// Deletes `fleet`'s live runs, then its row, inside the caller's
 /// transaction.
@@ -66,27 +61,13 @@ const CONTEXT_SCHEDULES: &str = "purge fleet schedule check";
 /// commits all of it or none of it. It commits nothing itself; after the
 /// caller commits, it owes the workspace's fleet-set notice.
 ///
-/// A fleet still holding a schedule is refused: the caller removes the
-/// fleet's schedules from the external scheduler first, and the cascade must
-/// not take a row whose registration may still stand.
-///
 /// # Errors
-/// Reports a fleet that is not in `workspace`, a fleet that still holds a
-/// schedule (`UZ-SCHED-012`), and datastore failures.
+/// Reports a fleet that is not in `workspace`, and datastore failures.
 pub async fn delete_locked(
     connection: &mut sqlx::PgConnection,
     workspace: &Uuid7,
     fleet: &Uuid7,
 ) -> Result<()> {
-    let scheduled: bool = sqlx::query_scalar(sql::SELECT_FLEET_HAS_SCHEDULES)
-        .bind(fleet)
-        .bind(workspace)
-        .fetch_one(&mut *connection)
-        .await
-        .map_err(error::query(CONTEXT_SCHEDULES))?;
-    if scheduled {
-        return Err(ErrorKind::SchedulesRegistered.into());
-    }
     sqlx::query(sql::DELETE_ACTIVE_RUNS)
         .bind(fleet)
         .bind(RUN_STATUS_ACTIVE)

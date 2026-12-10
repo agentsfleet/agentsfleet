@@ -140,6 +140,10 @@ impl<'f, 't> guffbolt::Extension<crate::family::Chat<'f, 't>> for Quieting<'_> {
         _state: &DriveState,
     ) -> Option<guffbolt::Ending<crate::script::Failure>> {
         if number == 2 {
+            assert!(
+                self.agents.pause().await.is_none(),
+                "a checkpoint cannot pause while a child is active"
+            );
             let _never = self.agents.quiet().await;
         }
         None
@@ -204,4 +208,52 @@ async fn a_question_waits_for_a_running_child_to_answer() {
         "the child ran to its answer before the run waited"
     );
     assert_eq!(family.script.sent_by(&agent(1)).len(), 2);
+}
+
+#[tokio::test]
+async fn a_child_that_schedules_a_sleep_finishes_with_the_timer_summary() {
+    let directory = tempfile::tempdir().expect("a directory for the scheduler");
+    let scheduler = guffbolt::tools::LocalScheduler::open(directory.path()).expect("opens");
+    let (agents, requests) = Agents::new(CAPS);
+    let names = TOOLS.into_iter().chain(["schedule"]);
+    let tools = Tools::builder()
+        .with_agents(&agents)
+        .with_scheduler(&scheduler)
+        .build(&ToolsConfig::new(names).expect("tool names"))
+        .expect("the child and timer tools are available");
+    let spawn = json!({"message": "set a timer", "fork_turns": "none"});
+    let root = [
+        call(SPAWN_AGENT, spawn),
+        call(WAIT_AGENT, json!({"target": 1})),
+        Play::Say("scheduled"),
+    ];
+    let timer = json!({"duration_seconds": 30, "prompt": "check build"});
+    let script = Script::default()
+        .plays(ROOT, root)
+        .plays(agent(1), [call("schedule", timer)]);
+    let family = Family {
+        agents: agents.clone(),
+        script,
+        tools: &tools,
+    };
+
+    let mut state = DriveState::default();
+    let (ending, _) = family
+        .run(requests, vec![user("go")], &mut Plain, &mut state)
+        .await;
+
+    assert_eq!(answered(&ending), Some("scheduled"));
+    let summary = agents
+        .wait(1, Some(std::time::Duration::ZERO))
+        .await
+        .and_then(|status| match status {
+            guffbolt::agents::Status::Done(summary) => Some(summary),
+            _ => None,
+        })
+        .expect("the child is done");
+    let timer =
+        serde_json::from_str::<serde_json::Value>(&summary).expect("the timer summary is JSON");
+    assert_eq!(crate::family::at(&timer, "/timer_id"), "timer-1");
+    assert_eq!(crate::family::at(&timer, "/prompt"), "check build");
+    assert_eq!(family.script.sent_by(&agent(1)).len(), 1);
 }

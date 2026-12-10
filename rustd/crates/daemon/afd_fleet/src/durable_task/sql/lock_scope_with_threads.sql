@@ -8,7 +8,7 @@ WITH workspace AS MATERIALIZED (
     FOR KEY SHARE OF f
 ), threads AS MATERIALIZED (
     SELECT s.id
-    FROM thread.threads s
+    FROM exec.lanes s
     JOIN fleet f ON f.id = s.fleet_id
     ORDER BY s.id
     FOR NO KEY UPDATE OF s

@@ -80,7 +80,7 @@ it.each([
 });
 
 const scheduled = {schedule_id: "wake-1", fleet_id: "fleet-1", cron: "0 9 9 12 *", timezone: "UTC", message: "Check the Linkwarden title",
-  status: "active", sync: "synced", description: "At 9 AM UTC", run_state: "scheduled",
+  status: "active", description: "At 9 AM UTC", run_state: "scheduled",
   next_run_at: "2026-12-09T09:00:00Z", created_at: "2026-12-08T09:00:00Z", updated_at: "2026-12-08T09:00:00Z"};
 const trigger = {id: "trigger-1", kind: "app_event", source: "github", repositories: ["agentsfleet/linkwarden"],
   events: ["pull_request"], created_at: scheduled.created_at};
@@ -107,13 +107,9 @@ it("formats set, list, remove and empty receipts through live completion and sav
 });
 
 it.each([
-  ["cron_add", {...scheduled, sync: "syncing", run_state: "activation_pending"}, "Activation pending"],
-  ["cron_add", {...scheduled, sync: "failed", run_state: "next_run_unavailable", last_error: "Scheduler offline"}, "Registration failed"],
-  ["cron_update", {...scheduled, status: "paused", sync: "syncing"}, "Pause requested"],
-  ["cron_update", {...scheduled, status: "paused", sync: "failed"}, "Pause failed"],
-  ["cron_remove", {...scheduled, status: "deleting", sync: "syncing"}, "Removal requested"],
-  ["cron_remove", {...scheduled, status: "deleting", sync: "failed"}, "Removal failed"],
-  ["cron_remove", {...scheduled, status: "removed"}, "Removed"],
+  ["cron_add", {...scheduled, run_state: "next_run_unavailable", next_run_at: null}, "Next run unavailable"],
+  ["cron_update", {...scheduled, status: "paused", run_state: "paused", next_run_at: null}, "Paused"],
+  ["cron_remove", {...scheduled, run_state: "retired"}, "Status unavailable"],
 ] as const)("keeps %s in its recorded state without promising another run", (name, value, state) => {
   const lines = toolReceipt(name, {}, JSON.stringify(value), PLAIN)?.join("\n");
   expect(lines).toContain(state);

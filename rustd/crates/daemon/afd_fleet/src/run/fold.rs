@@ -15,7 +15,7 @@ use sqlx::PgConnection;
 
 use afd_turns::view::Closed;
 
-use crate::error::{Result, query};
+use crate::error::{Result, query, stale_fence};
 use crate::run::pull::RunService;
 use crate::run::settle::Reported;
 use crate::run::sql;
@@ -33,12 +33,14 @@ const EVENT_FOLDS_ASSIGNED: &str = "folds_assigned";
 /// A committed report settled the messages its run folded and read.
 const EVENT_SETTLED: &str = "folds_settled";
 
-/// One assigned message, as the assignment reads it.
+/// One assigned message, or a `fenced = true` sentinel when the caller's fence
+/// or `active_attempt_id` is stale.
 #[derive(Debug, sqlx::FromRow)]
 struct AssignedRow {
-    id: Uuid7,
-    sequence: i64,
-    request_json: String,
+    id: Option<Uuid7>,
+    sequence: Option<i64>,
+    request_json: Option<String>,
+    fenced: bool,
 }
 
 /// What a report's folds leave its caller with: each message's closed event,
@@ -101,12 +103,13 @@ impl Runs {
     /// The messages `run_id`'s fleet received after `after_sequence`,
     /// assigned for the run under `fencing_token`, oldest first.
     ///
-    /// A run that is not this runner's, not live, or superseded assignments
-    /// nothing, which reads as no message: the run learns it lost the run
-    /// from its renewal, as it would without this call.
+    /// A run that is not this runner's assigns nothing; a run belonging to this
+    /// runner whose fencing token or `exec.lanes.active_attempt_id` is stale or
+    /// mismatched is refused with [`stale_fence`] (HTTP 409) without mutating
+    /// `exec.inbox`.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer.
+    /// Reports a stale fencing token (`409`) or a datastore that would not answer.
     pub async fn assign_folds(
         &self,
         runner_id: &Uuid7,
@@ -114,7 +117,7 @@ impl Runs {
         fencing_token: u64,
         after_sequence: i64,
     ) -> Result<FoldResponse<'static>> {
-        let fence = i64::try_from(fencing_token).unwrap_or(i64::MAX);
+        let fence = i64::try_from(fencing_token).map_err(|_overflow| stale_fence())?;
         let mut connection = self.pool().acquire().await?;
         let rows: Vec<AssignedRow> = sqlx::query_as(sql::run::ASSIGN_INPUTS)
             .bind(run_id)
@@ -133,24 +136,27 @@ impl Runs {
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_ASSIGN))?;
-        let (run, assigned, event) = (run_id.as_str(), rows.len(), EVENT_FOLDS_ASSIGNED);
+        if rows.iter().any(|row| row.fenced) {
+            return Err(stale_fence());
+        }
+        let inputs: Vec<FoldedInput<'static>> = rows
+            .into_iter()
+            .filter_map(|row| match (row.id, row.sequence, row.request_json) {
+                (Some(id), Some(sequence), Some(request_json)) => Some(FoldedInput {
+                    text: af_wire::turn::message_of(&request_json).into_owned().into(),
+                    turn_id: id.into(),
+                    sequence,
+                }),
+                _ => None,
+            })
+            .collect();
+        let (run, assigned, event) = (run_id.as_str(), inputs.len(), EVENT_FOLDS_ASSIGNED);
         tracing::debug!(run_id = run, after_sequence, assigned, event);
         producers::fleet::fold::folds(
             FoldOutcome::Assigned,
             u64::try_from(assigned).unwrap_or(u64::MAX),
         );
-        Ok(FoldResponse {
-            inputs: rows
-                .into_iter()
-                .map(|row| FoldedInput {
-                    text: af_wire::turn::message_of(&row.request_json)
-                        .into_owned()
-                        .into(),
-                    turn_id: row.id.into(),
-                    sequence: row.sequence,
-                })
-                .collect(),
-        })
+        Ok(FoldResponse { inputs })
     }
 
     /// Settles the messages `run` assigned and a completed model call read,

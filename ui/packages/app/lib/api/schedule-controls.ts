@@ -24,12 +24,6 @@ export function changeSchedule(workspace: string, current: ScheduleDetail, chang
     headers: {"If-Match": current.etag}, body: change}, ScheduleSchema, signal);
 }
 
-/** The schedule's `:sync` action (`FleetRoute::ScheduleSync`), a POST with no body: retries its registration. */
-export function syncSchedule(workspace: string, schedule: Schedule, signal: AbortSignal): Promise<Schedule> {
-  return liveRequest({path: `${path(workspace, schedule)}/sync`, method: REQUEST_METHOD.post}, ScheduleSchema, signal);
-}
-
 export function deleteSchedule(workspace: string, schedule: Schedule, signal: AbortSignal): Promise<Schedule | null> {
-  // A 200 means deregistration is still pending; only 204 means it is gone.
   return liveRequest({path: path(workspace, schedule), method: REQUEST_METHOD.delete}, ScheduleSchema.nullable(), signal);
 }

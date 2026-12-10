@@ -27,6 +27,7 @@ import {
   type FleetTurnStatus,
 } from "./fleet-stream-row";
 import { applyToolFrame } from "./fleet-stream-tool-frames";
+import { applyLifecycleFrame } from "./fleet-stream-lifecycle";
 import { applyContextProgress } from "./fleet-stream-context";
 import { interruptOpenCalls, settleTools } from "./fleet-stream-tool-trace";
 import { adoptInstant, applyTurnAdmitted, receivedUpdate, startWaiting } from "./fleet-stream-admitted";
@@ -75,6 +76,12 @@ export function applyLiveFrame(
     case FRAME_KIND.TOOL_CALL_PROGRESS:
     case FRAME_KIND.TOOL_CALL_COMPLETED:
       return applyToolFrame(prev, frame, nowMs);
+    case FRAME_KIND.SUBAGENT_SPAWNED:
+    case FRAME_KIND.SUBAGENT_MESSAGED:
+    case FRAME_KIND.SUBAGENT_SETTLED:
+    case FRAME_KIND.PROCESS_STARTED:
+    case FRAME_KIND.PROCESS_EXITED:
+      return applyLifecycleFrame(prev, frame);
     default:
       // Install frames are forked off this path by the registry and never reach
       // the message list. Anything else is a frame the backend shipped ahead of
@@ -297,6 +304,8 @@ export function mergeBackfill(
       ...(reconciled.text.length > 0 ? {} : { text: e.text, textTrimmed: e.textTrimmed }),
       reply: reconciled.reply.length > 0 ? reconciled.reply : e.reply,
       durableTaskActivity: mergeDurableTaskActivity(e.durableTaskActivity, reconciled.durableTaskActivity),
+      ...(e.subagents === undefined ? {} : { subagents: e.subagents }),
+      ...(e.processes === undefined ? {} : { processes: e.processes }),
       runRestarted: e.runRestarted,
       reasoning: e.reasoning,
       reasoningStartedAtMs: e.reasoningStartedAtMs,
@@ -329,10 +338,7 @@ export function mergeBackfill(
 // the daemon's, but the backfill that recovers a gap is keyed on rows the list
 // has served, and the 2 s overlap it re-reads is cheaper than a watermark a
 // dropped frame could push past the rows it never saw.
-export function maxServerCreatedAt(
-  current: number | null,
-  rows: TurnRow[],
-): number | null {
+export function maxServerCreatedAt(current: number | null, rows: TurnRow[]): number | null {
   let max = current;
   for (const r of rows) {
     const at = instantMs(r.created_at);

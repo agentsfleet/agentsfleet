@@ -211,11 +211,15 @@ async fn deciding_tasks(fixtures: &Fixtures, admin: &Uuid7) -> DurableTasks {
 
 /// The status `turn` is in.
 async fn status_of(fixtures: &Fixtures, turn: &Uuid7) -> String {
-    sqlx::query_scalar("SELECT status FROM thread.turns WHERE id = $1")
-        .bind(turn)
-        .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
-        .await
-        .expect("the turn's status")
+    sqlx::query_scalar(
+        "SELECT status FROM exec.inbox WHERE id = $1 \
+         UNION ALL \
+         SELECT status FROM exec.messages WHERE id = $1",
+    )
+    .bind(turn)
+    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("the turn's status")
 }
 
 /// The source turn of every decision call `run` issued.

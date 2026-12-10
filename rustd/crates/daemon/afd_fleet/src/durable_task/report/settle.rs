@@ -12,7 +12,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use af_wire::durable_task::{DurableTaskDisposition, DurableTaskEffectState, DurableTaskState};
-use sqlx::{Connection as _, PgConnection};
+use sqlx::PgConnection;
 
 /// Outcome of settling a task run's semantic disposition.
 #[derive(Debug, Default)]
@@ -131,9 +131,17 @@ pub(crate) async fn apply(
     }
     transition(connection, &current, state, reason).await?;
     // Only a WAIT and a published task's stop read the head. Either waits on
-    // it while it is open there: its next finished check wakes the task once.
+    // it while it is open there: its next settled check wakes the task once.
     if let Some((status, target)) = settlement.plan.open_at_head() {
-        waits::arm(connection, &current.durable_task_id, target, status).await?;
+        waits::arm(
+            connection,
+            settlement.plan.tasks.runs.entropy(),
+            &settlement.plan.scope,
+            &current.durable_task_id,
+            target,
+            status,
+        )
+        .await?;
     }
     Ok(SettledTask {
         notice: None,
@@ -278,6 +286,9 @@ async fn transition(
         .execute(&mut *connection)
         .await
         .map_err(query("commit task state before releasing ordinary run"))?;
+    if state.is_terminal() {
+        afd_cron::TimerStore::cancel_for_task(&mut *connection, &current.durable_task_id).await?;
+    }
     tracing::info!(
         event = "dt_transition",
         durable_task_id = current.durable_task_id.as_str(),
@@ -300,31 +311,19 @@ async fn continue_ready(
     turn: afd_turns::PreparedTurn<'_>,
     reason: Option<&str>,
 ) -> Result<SettledTask> {
-    let mut savepoint = connection
-        .begin()
-        .await
-        .map_err(query("begin task continuation savepoint"))?;
-    let admitted = match plan.tasks.turns.stage(&mut savepoint, turn).await {
-        Ok(admitted) => admitted,
-        Err(fault) if fault.is_over_capacity() => {
-            savepoint.rollback().await.map_err(query(
-                "roll back refused continuation without discarding measured usage",
-            ))?;
-            tracing::warn!(event = "dt_continuation_refused", durable_task_id = current.durable_task_id.as_str(), error_code = %fault.code());
-            return stop_blocked(connection, current, "continuation_unavailable").await;
-        }
-        Err(fault) => return Err(fault.into()),
-    };
-    transition(&mut savepoint, current, DurableTaskState::Ready, reason).await?;
+    let turn_id = plan
+        .tasks
+        .turns
+        .stage_prepared_for_lane_without_fleet_lock(connection, turn, &current.durable_task_id)
+        .await?;
+    transition(connection, current, DurableTaskState::Ready, reason).await?;
     sqlx::query(crate::durable_task::sql::BIND_TURN)
         .bind(&current.durable_task_id)
-        .bind(&admitted.stored.id)
-        .execute(&mut *savepoint)
+        .bind(&turn_id)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
+        .execute(&mut *connection)
         .await
-        .map_err(query("bind continuation before report releases its thread"))?;
-    savepoint
-        .commit()
-        .await
-        .map_err(query("commit staged task continuation"))?;
+        .map_err(query("bind continuation before report releases its lane"))?;
     Ok(SettledTask::default())
 }

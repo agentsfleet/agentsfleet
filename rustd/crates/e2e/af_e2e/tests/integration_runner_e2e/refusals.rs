@@ -39,12 +39,13 @@ pub(super) async fn assert_credential_and_duplicate_refusals(
     http: &reqwest::Client,
     scene: &Scenario,
     run_id: &str,
+    fence: u64,
 ) {
     let mint = post(
         http,
         scene,
         "/v1/runners/me/credentials/mint",
-        &json!({"run_id": run_id, "integration": "anthropic", "scope": null}),
+        &json!({"run_id": run_id, "fencing_token": fence, "integration": "anthropic", "scope": null}),
     )
     .await;
     assert_eq!(mint.status().as_u16(), 403);

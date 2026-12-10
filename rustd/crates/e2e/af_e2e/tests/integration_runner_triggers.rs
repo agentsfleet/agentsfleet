@@ -25,7 +25,6 @@ use serde_json::{Value, json};
 
 use crate::definition_install::seal;
 use crate::schedules::{Assigned, itemized};
-use crate::verbs::FakeQStash;
 
 /// The vault entry a fixture webhook is signed with.
 const SIGNING_SECRET: &str = "deploys-hook";
@@ -119,8 +118,7 @@ async fn refused(
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_adds_lists_and_removes_its_own_trigger() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_signing_secret(&held).await;
     let body = webhook(&held, "deploys");
 
@@ -163,8 +161,7 @@ async fn test_fleet_adds_lists_and_removes_its_own_trigger() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_an_app_event_trigger_needs_github_connected() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = triggers(&held, "");
 
     let unconnected = refused(&held, Method::POST, &path, Some(&app_event(&held))).await;
@@ -191,8 +188,7 @@ async fn test_an_app_event_trigger_needs_github_connected() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_triggers_refuse_what_the_workspace_cannot_back() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let path = triggers(&held, "");
 
     let unsigned = refused(&held, Method::POST, &path, Some(&webhook(&held, "deploys"))).await;
@@ -254,8 +250,7 @@ fn unheld(held: &Assigned) -> Vec<Case> {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_triggers_refuse_a_run_that_is_not_held() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     store_signing_secret(&held).await;
 
     for (method, path, body, (status, code)) in unheld(&held) {

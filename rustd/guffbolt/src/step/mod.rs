@@ -94,6 +94,19 @@ pub enum Ending<F> {
     /// the embedder delivers the question, and resumes the run with
     /// [`crate::DriveState::resume`] once it has an answer.
     Waiting(Waiting),
+    /// A call armed an external wake (such as a durable timer) and yielded the
+    /// turn so the caller can release compute until the follow-up turn arrives.
+    Sleeping(Sleeping),
+}
+
+/// A call that yielded the current turn to sleep until an external wake fires.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Sleeping {
+    /// The call that yielded the turn.
+    pub call_id: String,
+    /// The tool output recorded for the yielding call.
+    pub summary: String,
 }
 
 /// A question a call asked the person, which the run waits on.
@@ -118,6 +131,7 @@ impl<F> Ending<F> {
             Self::Failed(_) => "failed",
             Self::Stopped => "stopped",
             Self::Waiting(_) => "waiting",
+            Self::Sleeping(_) => "sleeping",
         }
     }
 }

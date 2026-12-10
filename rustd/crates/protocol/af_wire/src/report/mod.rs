@@ -28,6 +28,12 @@ pub enum Outcome {
     /// `response_text` carries the question. The runner saved a checkpoint at
     /// the asking call, and the answer resumes the run from it.
     Waiting,
+    /// The run armed a durable timer and yielded the turn to sleep until it
+    /// fires.
+    ///
+    /// The daemon releases the thread and runner slot immediately; the runner
+    /// may park its warm sandbox while waiting for the follow-up turn.
+    Sleeping,
 }
 
 impl Outcome {
@@ -44,6 +50,7 @@ impl Outcome {
             Self::FleetError => "fleet_error",
             Self::Stopped => "stopped",
             Self::Waiting => "waiting",
+            Self::Sleeping => "sleeping",
         }
     }
 }
@@ -75,33 +82,6 @@ pub enum FailureClass {
     /// (`crate::protocol::MESSAGE_BYTES_MAX`). Set by `agentsfleetd`, never a
     /// runner: the run is failed at assignment and never sent.
     FrameTooLarge,
-}
-
-/// One run's native renewal acknowledgement.
-///
-/// The authoritative new kill deadline. A non-`200` means stop renewing and kill
-/// the child — the run is over.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
-pub struct RenewResponse {
-    /// The new deadline.
-    #[serde(with = "crate::instant")]
-    pub run_expires_at: jiff::Timestamp,
-    /// Highest usage record saved. Discard records through this number and resend later ones.
-    /// An unreadable body saves no records, even when renewal succeeds.
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub recorded_through: Option<u32>,
-}
-
-/// Usage since the last confirmed renewal, one record per provider request. Repeating records
-/// does not add charges. The server measures runtime separately.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, Default, garde::Validate)]
-#[serde(deny_unknown_fields)]
-pub struct RenewRequest {
-    /// One line per provider request, possibly none.
-    #[garde(dive)]
-    pub requests: crate::usage::RequestLines,
 }
 
 /// Latency the runner observed for one run.
@@ -226,6 +206,10 @@ pub struct ReportRequest<'a> {
     /// past 262144 bytes in total are dropped and counted, never refused.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub memory: Vec<crate::memory::MemoryDelta<'a>>,
+    /// Optional diff overlay produced by a `share`-mode subagent for runner-mediated
+    /// merge onto the parent workspace on wakeup.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub share_overlay: Option<crate::subagent_verb::ShareOverlay<'a>>,
 }
 
 /// The exact local park the daemon accepted with a terminal report.

@@ -210,7 +210,6 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
   { args: ["fleet", "schedule", "update"], missingArgName: "fleet_id" },
   { args: ["fleet", "schedule", "delete"], missingArgName: "fleet_id" },
   { args: ["fleet", "schedule", "show"], missingArgName: "fleet_id" },
-  { args: ["fleet", "schedule", "sync"], missingArgName: "fleet_id" },
 ];
 
 // Every command node that owns subcommands AND does nothing itself. Invoked

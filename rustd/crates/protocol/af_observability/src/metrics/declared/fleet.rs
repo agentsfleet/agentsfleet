@@ -18,10 +18,7 @@ pub const SIGNUP_REPLAYED_TOTAL: Declared<CounterKind> =
 pub const SIGNUP_FAILED_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_signup_failed_total");
 
-/// The denominator for the candidates count below.
-pub const RUN_POLLS_TOTAL: Declared<CounterKind> = Declared::new("agentsfleet_run_polls_total");
-
-/// Rate ÷ polls = fan-out per poll.
+/// Candidates examined per assignment pass.
 pub const RUN_POLL_CANDIDATES_SCANNED_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_run_poll_candidates_scanned_total");
 
@@ -161,3 +158,15 @@ pub const RUNNER_STREAM_NATIVE_RETRANSMITTED_BYTES_TOTAL: Declared<CounterKind> 
 /// Committed automatic quarantine and lift transitions, labelled only by change.
 pub const RUNNER_CORDON_CHANGES_TOTAL: Declared<CounterKind> =
     Declared::new("agentsfleet_runner_cordon_changes_total");
+
+/// Expired or superseded host connections bulk-reaped by outcome and attempt bucket.
+pub const CONNECTION_REAPS_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_connection_reaps_total");
+
+/// Cross-turn subagent invocations by workspace mode, nesting depth, and outcome.
+pub const SUBAGENTS_INVOKED_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_subagents_invoked_total");
+
+/// Admitted cross-lane subagent messages by routing direction.
+pub const SUBAGENT_MESSAGES_TOTAL: Declared<CounterKind> =
+    Declared::new("agentsfleet_subagent_messages_total");

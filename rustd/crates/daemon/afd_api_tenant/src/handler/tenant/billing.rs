@@ -45,9 +45,6 @@ pub const DETAIL_LIMIT_NOT_NUMERIC: &str = "limit must be a positive integer";
     operation_id = "get_tenant_billing",
     summary = "Read account balance",
     description = "Returns your account's balance, shared across its workspaces, and whether the balance is empty.",
-    params(
-        afd_http::openapi::query::Page,
-    ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = BillingResponse),
         afd_http::openapi::GuardedFailures,

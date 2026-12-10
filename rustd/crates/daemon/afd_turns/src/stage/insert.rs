@@ -13,11 +13,13 @@ const CONTEXT_ADMIT: &str = "admit one message";
 
 /// What a new key is checked against beside the fleet's own row.
 #[derive(Debug, Clone, Copy)]
-pub(crate) struct Gates {
+pub(crate) struct Gates<'a> {
     /// The sampled deployment estimate, compared with the ceiling.
     pub(crate) estimate: u64,
     /// The status a new key needs; `None` admits a fleet in any status.
     pub(crate) runnable: Option<FleetStatus>,
+    /// Target execution lane when staging onto a non-chat lane; `None` targets the fleet chat lane.
+    pub(crate) lane: Option<&'a Uuid7>,
 }
 
 impl Turns {
@@ -29,9 +31,13 @@ impl Turns {
         turn: &IncomingTurn<'_>,
         key: Option<&str>,
         digest: &str,
-        gates: Gates,
+        gates: Gates<'_>,
     ) -> Result<Ledger> {
-        let Gates { estimate, runnable } = gates;
+        let Gates {
+            estimate,
+            runnable,
+            lane,
+        } = gates;
         let limit = self.budgets.deployment_backlog;
         let reply = ReplyBinds::from(turn.reply);
         let answer = sqlx::query_as::<_, Answer>(sql::ADMIT_ONE)
@@ -51,6 +57,10 @@ impl Turns {
             .bind(reply.inherited.as_ref())
             .bind(runnable.map(FleetStatus::as_str))
             .bind(af_core::turn::status::QUEUED)
+            .bind(turn.sender_id)
+            .bind(af_core::timer::cancel_condition::ANY)
+            .bind(af_core::timer::cancel_condition::SENDER)
+            .bind(lane)
             .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_ADMIT))?;

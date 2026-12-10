@@ -114,7 +114,7 @@ fn populated_columns<'a>(columns: &'a [String], row: &sqlx::postgres::PgRow) -> 
 /// One column of a run row, as text.
 pub(crate) async fn run_column(scene: &Scenario, run: &str, column: &str) -> Option<String> {
     let statement = AssertSqlSafe(format!(
-        "SELECT {column}::text FROM thread.runs WHERE id = $1"
+        "SELECT {column}::text FROM exec.attempts WHERE id = $1"
     ));
     let mut connection = scene
         .booted
@@ -147,9 +147,17 @@ pub(crate) async fn event_column_of(
     event: &Uuid7,
     column: &str,
 ) -> Option<String> {
+    let inbox_expr = match column {
+        "answer_text" | "tool_calls" | "token_count" | "wall_ms" | "failure_reason"
+        | "failure_detail" | "settled_at" => "NULL::text".to_owned(),
+        _ => format!("{column}::text"),
+    };
     let statement = AssertSqlSafe(format!(
-        "SELECT {column}::text FROM thread.turns \
-         WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL"
+        "SELECT {inbox_expr} FROM exec.inbox \
+          WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
+         UNION ALL \
+         SELECT {column}::text FROM exec.messages \
+          WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
     ));
     let mut connection = scene
         .booted
@@ -166,8 +174,34 @@ pub(crate) async fn event_column_of(
         .map(|row| row.try_get(0).expect("the column must be readable as text"))
 }
 
-/// The scenario tenant's current balance.
+/// The scenario tenant's settled balance, waiting for the booted daemon's
+/// 2-second async settler when queued usage events exist for the tenant.
 pub(crate) async fn balance(scene: &Scenario) -> Option<i64> {
+    let _settled = tokio::time::timeout(std::time::Duration::from_secs(6), async {
+        loop {
+            let mut conn = scene
+                .booted
+                .database
+                .acquire()
+                .await
+                .expect("a pooled connection");
+            let pending: bool = sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM billing.usage_settlement_queue q \
+                                 JOIN billing.usage_events e ON e.id = q.event_id \
+                                WHERE e.tenant_id = $1)",
+            )
+            .bind(&scene.tenant)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("settlement queue read");
+            if !pending {
+                break;
+            }
+            drop(conn);
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+    })
+    .await;
     let mut connection = scene
         .booted
         .database
@@ -187,7 +221,7 @@ pub(crate) async fn balance(scene: &Scenario) -> Option<i64> {
 pub(crate) async fn ledger_rows(scene: &Scenario) -> i64 {
     count_lines(
         scene,
-        "SELECT count(*) FROM billing.usage_lines WHERE turn_id = $1",
+        "SELECT count(*) FROM billing.usage_events WHERE turn_id = $1",
     )
     .await
 }
@@ -196,7 +230,7 @@ pub(crate) async fn ledger_rows(scene: &Scenario) -> i64 {
 pub(crate) async fn line_output_tokens(scene: &Scenario) -> i64 {
     count_lines(
         scene,
-        "SELECT COALESCE(sum(output_token_count), 0)::bigint FROM billing.usage_lines \
+        "SELECT COALESCE(sum(output_token_count), 0)::bigint FROM billing.usage_events \
          WHERE turn_id = $1",
     )
     .await
@@ -234,7 +268,7 @@ pub(crate) async fn run_rows(scene: &Scenario) -> i64 {
         .acquire()
         .await
         .expect("a pooled connection");
-    sqlx::query("SELECT count(*) FROM thread.runs WHERE runner_id = $1 AND fleet_id = $2")
+    sqlx::query("SELECT count(*) FROM exec.attempts WHERE runner_id = $1 AND fleet_id = $2")
         .bind(&scene.runner_id)
         .bind(&scene.fleet)
         .fetch_one(&mut *connection)

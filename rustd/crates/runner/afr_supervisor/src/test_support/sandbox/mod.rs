@@ -97,7 +97,16 @@ pub(crate) struct FakeEngine {
     pub(crate) freezes: bool,
     /// Its guest agents' quiesce record, shared so a suite can commit a quiesce unpacked.
     pub(crate) quiesces: Arc<std::sync::Mutex<af_guest_wire::tree::Quiesces>>,
+    /// How many `fs/export` calls its guest agents served.
+    pub(crate) exports: Arc<AtomicUsize>,
+    /// How many `fs/import_stream` transfers its guest agents opened.
+    pub(crate) import_streams_opened: Arc<AtomicUsize>,
+    /// `(parent, walked_roots)` recorded for each `quiesce_walk` call.
+    pub(crate) walked: Walked,
 }
+
+/// Recorded `(parent, walked_roots)` pairs from `quiesce_walk` calls.
+pub(crate) type Walked = Arc<std::sync::Mutex<Vec<(Option<String>, Vec<PathBuf>)>>>;
 
 impl FakeEngine {
     /// A sandbox built for the fixture run with the default limits, named by
@@ -212,6 +221,10 @@ impl Engine for FakeEngine {
                 freezes: self.freezes,
                 steps: self.steps.clone(),
                 quiesces: Arc::clone(&self.quiesces),
+                exports: Arc::clone(&self.exports),
+                import_streams_opened: Arc::clone(&self.import_streams_opened),
+                walked: Arc::clone(&self.walked),
+                ..FakeGuest::default()
             },
         }))
     }

@@ -3,7 +3,7 @@
 
 use super::{Catalog, HistoryChunk, PLACEHOLDER, files};
 use crate::{Result, error};
-use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointPage};
 use std::collections::BTreeMap;
 use zeroize::Zeroizing;
 
@@ -53,7 +53,7 @@ impl Catalog {
                 )
             })
             .collect::<Result<_>>()?;
-        pages.finish(history)
+        pages.finish(history, self.cache_trimmed)
     }
 
     fn mapped_entry(
@@ -64,20 +64,35 @@ impl Catalog {
     ) -> Result<CheckpointEntry> {
         let mut entry = original.clone();
         if let CheckpointEntry::File(file) = &mut entry {
-            let keys = self
-                .file_chunks
+            let keyed = self
+                .files
                 .get(path)
                 .ok_or_else(|| error::config("checkpoint file mapping is absent"))?;
-            file.objects = match ids {
-                None => vec![PLACEHOLDER.to_owned(); keys.len()],
-                Some(ids) => keys
-                    .iter()
-                    .map(|key| {
+            // Before registration a page is laid out with a placeholder of
+            // an identity's length in place of each object.
+            let object = |key: &String| {
+                ids.map_or_else(
+                    || Ok(PLACEHOLDER.to_owned()),
+                    |ids| {
                         ids.get(key).cloned().ok_or_else(|| {
                             error::config("checkpoint file registration is incomplete")
                         })
-                    })
-                    .collect::<Result<_>>()?,
+                    },
+                )
+            };
+            file.content = match keyed {
+                CheckpointContent::Chunked { objects } => CheckpointContent::Chunked {
+                    objects: objects.iter().map(object).collect::<Result<_>>()?,
+                },
+                CheckpointContent::Packed {
+                    bundle_object_id,
+                    offset,
+                    length,
+                } => CheckpointContent::Packed {
+                    bundle_object_id: object(bundle_object_id)?,
+                    offset: *offset,
+                    length: *length,
+                },
             };
         }
         Ok(entry)

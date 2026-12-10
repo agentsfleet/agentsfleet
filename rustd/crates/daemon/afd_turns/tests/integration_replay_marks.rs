@@ -97,6 +97,7 @@ impl Seeded {
                 event_type: TurnKind::Chat,
                 request_json: r#"{"message":"replay fixture"}"#,
                 reply: ReplyTo::None,
+                sender_id: None,
             })
             .await
             .expect("the ledger answers")
@@ -122,7 +123,7 @@ impl Seeded {
 
 /// The one reader of every thread's wake on `bus`, opened before anything rings.
 async fn wake_reader(bus: &Handle) -> Subscription {
-    bus.subscribe_thread_wakes()
+    bus.subscribe(&Subject::LaneReady)
         .await
         .expect("an open in-process bus takes a reader")
 }
@@ -134,7 +135,7 @@ async fn wake_reader(bus: &Handle) -> Subscription {
 /// before it is all the reader holds, with no deadline to guess.
 async fn rung(server: &Server, reader: &mut Subscription) -> Vec<String> {
     let mut rung = Vec::new();
-    server.publish(&Subject::ThreadWake(mint_id()), DRAINED);
+    server.publish(&Subject::LaneReady, DRAINED);
     loop {
         let received = reader
             .recv()
@@ -184,7 +185,7 @@ async fn a_retry_republishes_a_lost_notification_for_the_same_turn() {
         "the retry publishes again"
     );
     let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE producer IS NOT NULL AND thread_id = $1",
+        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&fleet.fleet)
     .fetch_one(&mut *fleet.database.acquire().await.expect("a pooled connection"))

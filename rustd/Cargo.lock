@@ -178,6 +178,7 @@ dependencies = [
  "afd_tenant",
  "afd_turns",
  "afd_vault",
+ "afg_agent",
  "afg_entry",
  "afr_agent",
  "afr_engine",
@@ -189,6 +190,7 @@ dependencies = [
  "agentsfleetd",
  "async-trait",
  "axum",
+ "base64 0.23.1",
  "boring",
  "cap-std",
  "clap",
@@ -196,15 +198,18 @@ dependencies = [
  "garde",
  "guffbolt",
  "guffbolt-ai",
+ "hex",
  "hyper",
  "hyper-util",
  "jiff 1.1.0",
  "jiff-sqlx",
+ "quick-xml",
  "reqwest",
  "rustls",
+ "serde",
  "serde_json",
  "sqlx",
- "syn 2.0.119",
+ "syn 3.0.10",
  "tempfile",
  "tokio",
  "tokio-rustls",
@@ -410,6 +415,7 @@ dependencies = [
  "garde",
  "serde",
  "serde_json",
+ "url",
 ]
 
 [[package]]
@@ -515,7 +521,6 @@ dependencies = [
  "hyper",
  "hyper-util",
  "jiff 1.1.0",
- "jsonwebtoken",
  "reqwest",
  "serde",
  "serde_json",
@@ -542,7 +547,6 @@ dependencies = [
  "afd_approval",
  "afd_auth",
  "afd_connector",
- "afd_cron",
  "afd_fleet",
  "afd_gate",
  "afd_http",
@@ -723,11 +727,13 @@ dependencies = [
  "futures-util",
  "jiff 1.1.0",
  "jiff-sqlx",
+ "parking_lot",
  "serde",
  "serde_json",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tracing",
 ]
 
@@ -824,26 +830,20 @@ dependencies = [
  "afd_api_wire",
  "afd_bus",
  "afd_db",
- "afd_fleet_lifecycle",
  "afd_turns",
- "afd_vault",
  "async-trait",
- "backon",
- "base64 0.23.1",
+ "blake3",
  "const_format",
  "garde",
  "jiff 1.1.0",
  "jiff-sqlx",
- "jsonwebtoken",
  "philiprehberger-cron-parser",
- "reqwest",
- "serde",
  "serde_json",
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tokio-util",
  "tracing",
- "url",
 ]
 
 [[package]]
@@ -889,6 +889,7 @@ dependencies = [
  "afd_bus",
  "afd_connector",
  "afd_credential",
+ "afd_cron",
  "afd_db",
  "afd_fleet_lifecycle",
  "afd_gate",
@@ -1015,6 +1016,7 @@ dependencies = [
  "afd_billing",
  "afd_bus",
  "afd_credential",
+ "afd_cron",
  "afd_db",
  "afd_fleet",
  "afd_http",
@@ -1343,12 +1345,13 @@ name = "afg_agent"
 version = "0.99.0"
 dependencies = [
  "af_cgroup",
+ "af_chunk_store",
  "af_core",
  "af_guest_wire",
+ "af_wire",
  "base64 0.23.1",
  "bytes",
  "cap-std",
- "cap-tempfile",
  "futures-util",
  "globset",
  "grep-regex",
@@ -1363,6 +1366,7 @@ dependencies = [
  "tokio",
  "tokio-util",
  "tracing",
+ "zeroize",
 ]
 
 [[package]]
@@ -1382,6 +1386,8 @@ dependencies = [
  "procfs-core 0.18.0",
  "proptest",
  "rustix 1.1.6",
+ "serde",
+ "serde_json",
  "tempfile",
  "thiserror 2.0.21",
  "tokio",
@@ -1795,6 +1801,7 @@ dependencies = [
  "afd_tenant",
  "afd_turns",
  "afd_vault",
+ "async-trait",
  "axum",
  "clap",
  "futures-util",
@@ -1937,6 +1944,12 @@ checksum = "84a22b5d51209f6de83d37a0b33d320acb8da88823e42a94c075140708f032a5"
 dependencies = [
  "rustversion",
 ]
+
+[[package]]
+name = "arrayvec"
+version = "0.7.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "47a64a0fd06e123e9e3cf3ad01432af17dcab8185e8023edcf184fe696f9675d"
 
 [[package]]
 name = "askama"
@@ -2445,6 +2458,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "blake3"
+version = "1.8.9"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "68fe79e887dd9b3d00ffb29973ff39df3d99b81e6fefbde49636989bd56264d6"
+dependencies = [
+ "arrayvec",
+ "cc",
+ "cfg-if",
+ "constant_time_eq",
+ "cpufeatures 0.3.1",
+]
+
+[[package]]
 name = "block-buffer"
 version = "0.10.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2455,9 +2481,9 @@ dependencies = [
 
 [[package]]
 name = "block-buffer"
-version = "0.12.1"
+version = "0.12.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "d2f6c7dbe95a6ed67ad9f18e57daf93a2f034c524b99fd2b76d18fdfeb6660aa"
+checksum = "b0f73270c90b44a606fe795a9343b4dcdde2ba004e100a2657480afc6c70dfd7"
 dependencies = [
  "hybrid-array",
 ]
@@ -2611,20 +2637,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "cap-tempfile"
-version = "4.0.3"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "038b3f6a5d4b5641b1bb99d638eb7a22013de84f81c528d8930de06d7383fbd5"
-dependencies = [
- "cap-std",
- "rand 0.9.5",
- "rustix 1.1.6",
- "rustix-linux-procfs",
- "uuid",
- "windows-sys 0.61.2",
-]
-
-[[package]]
 name = "castaway"
 version = "0.2.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -2763,7 +2775,7 @@ version = "0.5.2"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "e8cf2a2c93cd704877c0858356ed03480ff301ee950b43f1cbe4573b088bfa6c"
 dependencies = [
- "block-buffer 0.12.1",
+ "block-buffer 0.12.2",
  "crypto-common 0.2.2",
  "inout",
 ]
@@ -2942,6 +2954,15 @@ dependencies = [
  "proc-macro2",
  "quote",
  "unicode-xid",
+]
+
+[[package]]
+name = "constant_time_eq"
+version = "0.6.2"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "144e7f1de087984240b7816d47f698b414979faa6f40839c5b86d6bd47db57b7"
+dependencies = [
+ "rustversion",
 ]
 
 [[package]]
@@ -3407,7 +3428,7 @@ version = "0.11.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "f1dd6dbb5841937940781866fa1281a1ff7bd3bf827091440879f9994983d5c2"
 dependencies = [
- "block-buffer 0.12.1",
+ "block-buffer 0.12.2",
  "const-oid",
  "crypto-common 0.2.2",
  "ctutils",
@@ -5343,9 +5364,9 @@ dependencies = [
 
 [[package]]
 name = "hyper"
-version = "1.13.0"
+version = "1.13.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "229c6ff5584df4c6becbfe00567128bac768c8cd32ebc8a8366bd81ed072e8f3"
+checksum = "0b4103e2402359816f712c8d94e2258d6a1af36030e67bdec27448b22526eb0c"
 dependencies = [
  "atomic-waker",
  "bytes",
@@ -7053,9 +7074,9 @@ dependencies = [
 
 [[package]]
 name = "posthog"
-version = "1.17.0"
+version = "1.18.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "47cc530042e1231b17be344468d3026873e5ad24489600c9a2130012166cdf33"
+checksum = "d93561a52cdb7085af8d710f06c3171867ba6413f44a11177aa074dba1591c69"
 dependencies = [
  "brotli",
  "bytes",
@@ -7503,9 +7524,9 @@ dependencies = [
 
 [[package]]
 name = "rcgen"
-version = "0.14.11"
+version = "0.14.12"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "83cc7c8e8367375810f3aaec74e67c1eeecbd2a32efabeaaa7fd210dc61f0ceb"
+checksum = "583c44c2a24fa99b42f798a62fb22a13ec819d1d381d58a424453ebfda8e724e"
 dependencies = [
  "aws-lc-rs",
  "pem",
@@ -8011,9 +8032,9 @@ dependencies = [
 
 [[package]]
 name = "serde_json"
-version = "1.0.156"
+version = "1.0.157"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "5ff6772e1658675ee7446b4443a9723add91340a1081c4e31432767c910f7cc3"
+checksum = "debc07d7854b58dfc9e9b75c1ed833dbc8fa7e5a1458fc0c7e33d217567eb9cc"
 dependencies = [
  "foldhash",
  "indexmap 2.14.2",

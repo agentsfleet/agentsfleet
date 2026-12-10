@@ -7,7 +7,7 @@ use af_core::id::Uuid7;
 use afd_state::FleetStatus;
 
 use crate::Repeated;
-use crate::admit::Ledger;
+use crate::admit::{CancelledTimers, Ledger};
 use crate::error::{ErrorKind, Result, query};
 
 /// Context a malformed answer row carries.
@@ -27,6 +27,8 @@ pub(crate) struct Answer {
     pub(crate) digest: Option<String>,
     pub(crate) fleet: Option<Uuid7>,
     pub(crate) created_at: Option<jiff_sqlx::Timestamp>,
+    pub(crate) cancelled_any_count: i64,
+    pub(crate) cancelled_sender_count: i64,
 }
 
 /// What the caller bound: the status a runnable turn needs, and the
@@ -80,6 +82,7 @@ pub(crate) fn decide(answer: &Answer, bound: Bound) -> Result<Ledger> {
         return Ok(Ledger {
             stored,
             inserted: false,
+            cancelled_timers: CancelledTimers::default(),
         });
     }
     if let Some(required) = bound.runnable {
@@ -95,6 +98,10 @@ pub(crate) fn decide(answer: &Answer, bound: Bound) -> Result<Ledger> {
         .map(|stored| Ledger {
             stored,
             inserted: true,
+            cancelled_timers: CancelledTimers::from_counts(
+                answer.cancelled_any_count,
+                answer.cancelled_sender_count,
+            ),
         })
         .ok_or_else(|| query(CONTEXT)(sqlx::Error::RowNotFound))
 }

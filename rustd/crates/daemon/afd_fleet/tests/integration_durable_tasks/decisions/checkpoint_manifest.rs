@@ -3,8 +3,8 @@
 use af_core::{error_code, etag::sha256_hex};
 use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
-    CheckpointCommitInput, CheckpointEntry, CheckpointFile, CheckpointMode, CheckpointPage,
-    CheckpointPageInput,
+    CheckpointCommitInput, CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointMode,
+    CheckpointPage, CheckpointPageInput,
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 
@@ -205,6 +205,7 @@ const fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: vec![],
+        cache_trimmed: false,
     }
 }
 
@@ -225,12 +226,14 @@ fn invalid_pages() -> [CheckpointPage; 5] {
             path: "file".into(),
             executable: false,
             size: 1,
-            objects: vec![],
+            content: CheckpointContent::Chunked { objects: vec![] },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })]),
         CheckpointPage {
             page_number: 0,
             entries: vec![],
             history_objects: vec![afd_db::test_util::mint_id().into()],
+            cache_trimmed: false,
         },
     ]
 }
@@ -242,7 +245,10 @@ fn safe_page() -> CheckpointPage {
             path: "a/empty".into(),
             executable: true,
             size: 0,
-            objects: vec![],
+            content: CheckpointContent::Chunked {
+                objects: Vec::new(),
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::Symlink {
             path: "a/link".into(),

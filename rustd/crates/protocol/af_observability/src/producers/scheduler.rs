@@ -2,7 +2,9 @@
 use crate::error::Result;
 use crate::metrics::declared::scheduler as declared;
 use crate::metrics::instrument::{Instruments, Reading};
-use crate::metrics::label::scheduler::{FireOutcome, ScheduleState, SyncOutcome};
+use crate::metrics::label::scheduler::{
+    FireOutcome, ScheduleState, SyncOutcome, TimerExactTiming, TimerOutcome, TimerType,
+};
 use crate::metrics::observed::Observed;
 use crate::producers::installed;
 use crate::semconv;
@@ -20,6 +22,8 @@ pub struct Handles {
     duration: Histogram<f64>,
     lag: Histogram<f64>,
     syncs: Counter<u64>,
+    timers_fired: Counter<u64>,
+    timers_fire_lag: Histogram<f64>,
 }
 impl Handles {
     pub(super) fn claim(instruments: &Instruments) -> Result<Self> {
@@ -41,6 +45,8 @@ impl Handles {
             duration: instruments.histogram_f64(&declared::CALLBACK_DURATION)?,
             lag: instruments.histogram_f64(&declared::DISPATCH_LAG)?,
             syncs: instruments.counter_u64(&declared::SYNCS)?,
+            timers_fired: instruments.counter_u64(&declared::TIMERS_FIRED)?,
+            timers_fire_lag: instruments.histogram_f64(&declared::TIMERS_FIRE_LAG)?,
         })
     }
 }
@@ -129,6 +135,37 @@ pub fn fired(replayed: bool) {
         producers.scheduler.fires.add(
             1,
             &[KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str())],
+        );
+    }
+}
+
+/// Records one resolved PostgreSQL timer claim by bounded type and outcome.
+pub fn timer_fired(timer_type: TimerType, outcome: TimerOutcome) {
+    if let Some(producers) = installed() {
+        producers.scheduler.timers_fired.add(
+            1,
+            &[
+                KeyValue::new(semconv::LABEL_TIMER_TYPE, timer_type.as_str()),
+                KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str()),
+            ],
+        );
+    }
+}
+
+/// Records elapsed seconds between a timer's `fire_at` and its dispatcher claim.
+pub fn timer_fire_lag(timer_type: TimerType, exact_timing: bool, lag: Duration) {
+    if let Some(producers) = installed() {
+        let exact = if exact_timing {
+            TimerExactTiming::True
+        } else {
+            TimerExactTiming::False
+        };
+        producers.scheduler.timers_fire_lag.record(
+            lag.as_secs_f64(),
+            &[
+                KeyValue::new(semconv::LABEL_TIMER_TYPE, timer_type.as_str()),
+                KeyValue::new(semconv::LABEL_EXACT_TIMING, exact.as_str()),
+            ],
         );
     }
 }

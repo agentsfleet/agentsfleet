@@ -40,7 +40,7 @@ async fn ask_user_waits_at_the_root_and_fails_a_childs_turn() {
 
     let waiting = match ending {
         Ending::Waiting(waiting) => Some(waiting),
-        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped => None,
+        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped | Ending::Sleeping(_) => None,
     }
     .expect("the root waits on its question");
     assert_eq!(waiting.question, "Which region?\n\n1. eu\n2. us");

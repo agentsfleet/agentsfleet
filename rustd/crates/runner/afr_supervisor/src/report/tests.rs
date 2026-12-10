@@ -117,7 +117,33 @@ fn a_waiting_run_reports_waiting() {
     assert_eq!(report.failure_reason, None);
     assert_eq!(report.failure_detail, "");
     assert_eq!(report.response_text, "Ship it?");
-    assert!(!ending.processed(), "a waiting run parks no sandbox");
+    assert!(!ending.parkable(), "a waiting run parks no sandbox");
+}
+
+#[test]
+fn a_sleeping_run_reports_sleeping_and_remains_parkable() {
+    let run = payload(RUN_ID, FLEET_ID);
+    let mut output = answer();
+    output.result = ExecutionResult {
+        outcome: ResultOutcome::Sleeping,
+        content: "".into(),
+        ..output.result
+    };
+    let ending = Ending::Ran {
+        output: Box::new(output),
+        first_chunk: None,
+    };
+
+    let report = report(&run, &ending, &Meter::default(), Duration::ZERO, None, None);
+
+    assert_eq!(report.outcome, Outcome::Sleeping);
+    assert_eq!(report.failure_reason, None);
+    assert_eq!(report.failure_detail, "");
+    assert_eq!(report.response_text, "");
+    assert!(
+        ending.parkable(),
+        "a sleeping run may park its warm sandbox"
+    );
 }
 
 #[test]

@@ -7,9 +7,11 @@ use afd_db::test_util::mint_id;
 use super::*;
 
 /// The immutable tables: rows written once, then read or removed.
-const IMMUTABLE: [&str; 11] = [
-    "billing.usage_lines",
+const IMMUTABLE: [&str; 13] = [
+    "billing.usage_events",
+    "billing.usage_settlement_queue",
     "connector.oauth_nonces",
+    "exec.messages",
     "fleet.triggers",
     "identity.memberships",
     "identity.tenants",

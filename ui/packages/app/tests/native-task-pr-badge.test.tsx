@@ -22,7 +22,7 @@ function response() {
 function network() {
   const fetcher = vi.fn<typeof fetch>().mockImplementation(async input => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    return Response.json(path.includes("?limit=") ? {items: [summary()], next_cursor: null} : response());
+    return Response.json(path.endsWith("/durable_tasks") || path.includes("/durable_tasks?") ? {items: [summary()], next_cursor: null} : response());
   });
   vi.stubGlobal("fetch", fetcher);
   return fetcher;
@@ -89,7 +89,7 @@ it("marks retained PR evidence stale during a failed refresh, then clears the ca
   let status = 503;
   fetcher.mockImplementation(async input => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    return path.includes("?limit=") ? Response.json({items: [summary()], next_cursor: null}) : new Response(null, {status});
+    return path.endsWith("/durable_tasks") || path.includes("/durable_tasks?") ? Response.json({items: [summary()], next_cursor: null}) : new Response(null, {status});
   });
   view.rerender(<FleetDurableTaskProvider {...SCOPE} revision={1}>{content}</FleetDurableTaskProvider>);
   await screen.findByText(/Last confirmed details are shown/);
@@ -111,7 +111,7 @@ it("presents the explicitly associated native target as a result card with retai
   expect(fetcher).toHaveBeenCalledTimes(2);
   fetcher.mockImplementation(async input => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    return path.includes("?limit=") ? Response.json({items: [summary()], next_cursor: null}) : new Response(null, {status: 503});
+    return path.endsWith("/durable_tasks") || path.includes("/durable_tasks?") ? Response.json({items: [summary()], next_cursor: null}) : new Response(null, {status: 503});
   });
   view.rerender(<FleetDurableTaskProvider {...SCOPE} revision={1}>{content}</FleetDurableTaskProvider>);
   await screen.findByText(/last confirmed/);
@@ -123,7 +123,7 @@ it("reserves linked-result space while the native detail is pending and withhold
   const fetcher = network();
   fetcher.mockImplementation(async input => {
     const path = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
-    return path.includes("?limit=") ? Response.json({items: [summary()], next_cursor: null}) : pending.promise;
+    return path.endsWith("/durable_tasks") || path.includes("/durable_tasks?") ? Response.json({items: [summary()], next_cursor: null}) : pending.promise;
   });
   const content = <NativeDurableTaskPrBadge activity={activity([DURABLE_TASK_IDS[0]])} />;
   const view = render(<FleetDurableTaskProvider {...SCOPE}>{content}</FleetDurableTaskProvider>);

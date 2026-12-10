@@ -15,12 +15,18 @@ use super::script::{Cue, Failure, answer, calling, said, user};
 struct Recording {
     seen: Vec<String>,
     end_before: Option<u64>,
-    end_after_step: bool,
+    step_action: Option<StepAction>,
     continue_once: Option<&'static str>,
     end_answer: Option<&'static str>,
     end_after_group: bool,
     budget: Option<Budget>,
     spent: bool,
+}
+
+#[derive(Clone, Copy)]
+enum StepAction {
+    End,
+    Cancel,
 }
 
 impl Extension<Scripted> for Recording {
@@ -45,9 +51,16 @@ impl Extension<Scripted> for Recording {
         )
     }
 
-    fn after_step(&mut self, _conversation: &Scripted, step: &Step) -> Option<Ending<Failure>> {
+    fn after_step(&mut self, conversation: &Scripted, step: &Step) -> Option<Ending<Failure>> {
         self.seen.push(format!("step {}", step.calls.len()));
-        self.end_after_step.then_some(Ending::Stopped)
+        match self.step_action {
+            Some(StepAction::End) => Some(Ending::Stopped),
+            Some(StepAction::Cancel) => {
+                conversation.stop.cancel();
+                None
+            }
+            None => None,
+        }
     }
 
     fn on_answer(
@@ -75,6 +88,7 @@ impl Extension<Scripted> for Recording {
 #[tokio::test]
 async fn an_extension_hears_every_point_in_order() {
     let mut run = Scripted::new([calling(1), answer("Done.")]);
+    run.sends("include the run output");
     let mut extension = Recording::default();
     drive(&mut run, &mut extension, &mut crate::DriveState::default()).await;
     assert_eq!(
@@ -88,6 +102,7 @@ async fn an_extension_hears_every_point_in_order() {
             "answer Done."
         ]
     );
+    assert!(run.call_read(0, "include the run output"));
 }
 
 #[tokio::test]
@@ -106,7 +121,7 @@ async fn an_extension_that_ends_before_the_model_makes_no_call() {
 async fn an_extension_can_refuse_a_step_before_its_calls_run() {
     let mut run = Scripted::new([calling(2)]);
     let mut extension = Recording {
-        end_after_step: true,
+        step_action: Some(StepAction::End),
         ..Recording::default()
     };
     assert!(matches!(
@@ -203,3 +218,6 @@ async fn a_loop_that_ends_within_its_budget_ends_as_it_would_unbounded() {
     assert_eq!(answered(&ending), Some("Done."));
     assert!(!extension.spent, "the budget did not run out");
 }
+
+#[path = "extension_cases.rs"]
+mod cases;

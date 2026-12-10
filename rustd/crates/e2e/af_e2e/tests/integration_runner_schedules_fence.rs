@@ -14,14 +14,12 @@ use afd_fleet::run::write_fence::WriteFence;
 use agentsfleetd::supervisor::Supervisor;
 
 use crate::schedules::Assigned;
-use crate::verbs::FakeQStash;
 
 /// Greptile on #731: an old holder resumed after a reassignment must not write.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_write_fence_holds_only_for_the_live_holder() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     let run = assigned.run_id.clone();
     let runner = assigned.scene.runner_id.clone();
     let held = WriteFence::new(runner.clone(), run.clone(), assigned.fence);
@@ -44,7 +42,7 @@ async fn test_a_write_fence_holds_only_for_the_live_holder() {
     );
 
     // A reassignment moves the fleet's live sequence past the old holder's token.
-    sqlx::query("UPDATE thread.threads SET fencing_token = fencing_token + 1 WHERE fleet_id = $1")
+    sqlx::query("UPDATE exec.lanes SET fencing_token = fencing_token + 1 WHERE fleet_id = $1")
         .bind(&assigned.scene.fleet)
         .execute(&mut *connection)
         .await

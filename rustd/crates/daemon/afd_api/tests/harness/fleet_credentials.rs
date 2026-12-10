@@ -2,24 +2,6 @@
 use super::*;
 
 impl Fleet {
-    /// An instance holding the scheduler's signing keys.
-    ///
-    /// Blank by default, which is the fail-closed state a fire is refused in.
-    pub(crate) fn with_schedule_keys(mut self, current: &str, next: &str) -> Self {
-        self.scheduler = fixed_scheduler(Some(afd_cron::SigningKeys {
-            current: af_crypto::secret::SecretString::new(current.to_owned()),
-            next: af_crypto::secret::SecretString::new(next.to_owned()),
-        }));
-        self
-    }
-
-    /// An instance whose fire route verifies through `scheduler`, for a suite
-    /// injecting a failure the fixture scheduler cannot produce.
-    pub(crate) fn with_scheduler(mut self, scheduler: Arc<dyn afd_cron::Scheduler>) -> Self {
-        self.scheduler = scheduler;
-        self
-    }
-
     /// An instance that configured a platform admin workspace.
     ///
     /// `None` is the default and it is a real deployment state rather than an
@@ -68,24 +50,4 @@ impl Fleet {
         self.identity_webhook_secret = Some(SecretBytes::new(secret.as_bytes().to_vec()));
         self
     }
-}
-
-/// The fixture scheduler, verifying against `keys` when a suite sets them.
-///
-/// No keys is the fail-closed default: every fire is refused as unverified.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the fixture scheduler client names a reserved .test host that never resolves; a proxy rule and a deadline are not what the router suites prove"
-)]
-pub(super) fn fixed_scheduler(keys: Option<afd_cron::SigningKeys>) -> Arc<dyn afd_cron::Scheduler> {
-    let fixed = afd_cron::QStash::fixed(
-        reqwest::Client::new(),
-        af_crypto::secret::SecretString::new(String::new()),
-        SCHEDULE_DESTINATION.to_owned(),
-        SCHEDULE_API_BASE.to_owned(),
-    );
-    Arc::new(match keys {
-        Some(keys) => fixed.with_keys(keys),
-        None => fixed,
-    })
 }

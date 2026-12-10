@@ -16,6 +16,7 @@ use afd_fleet::test_util::github::Server;
 use serde_json::Value;
 use std::sync::Arc;
 
+mod aggregation;
 mod authority;
 mod blocked;
 mod recheck;

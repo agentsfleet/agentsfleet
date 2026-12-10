@@ -175,6 +175,36 @@ impl Server {
         &self.url
     }
 
+    pub(in crate::recovery) async fn put_sink() -> Result<Self> {
+        Self::configured(
+            Reply {
+                status: StatusCode::OK,
+                body: Vec::new(),
+                chunked: false,
+                headers: HeaderMap::new(),
+                payloads: BTreeMap::new(),
+                barrier: None,
+                refuse: None,
+            },
+            0,
+        )
+        .await
+    }
+
+    pub(in crate::recovery) async fn finish_puts(mut self) -> Result<BTreeMap<String, Vec<u8>>> {
+        self.stop
+            .send(())
+            .map_err(|()| "fixture listener stopped early")?;
+        tokio::time::timeout(Duration::from_secs(5), self.worker).await???;
+        let mut stored = BTreeMap::new();
+        while let Ok(seen) = self.seen.try_recv() {
+            if seen.method == Method::PUT {
+                stored.insert(seen.path, seen.bytes.to_vec());
+            }
+        }
+        Ok(stored)
+    }
+
     pub(crate) async fn finish(self) -> Result<()> {
         self.stop
             .send(())
@@ -245,7 +275,7 @@ async fn answer(
     headers: HeaderMap,
 ) -> std::result::Result<Response<Body>, Infallible> {
     let (parts, incoming) = request.into_parts();
-    let Ok(bytes) = to_bytes(Body::new(incoming), 4096).await else {
+    let Ok(bytes) = to_bytes(Body::new(incoming), 16 * 1024 * 1024).await else {
         return Ok(Response::new(Body::empty()));
     };
     let _sent = sender.send(Seen {

@@ -114,11 +114,12 @@ async fn retention_collects_a_second_owner_while_the_first_head_is_locked() -> C
     };
     let mut connection = older.case.fixtures.database.acquire().await?;
     let mut held = connection.begin().await?;
-    let locked: Uuid7 =
-        sqlx::query_scalar("SELECT id FROM thread.turns WHERE id=$1 FOR NO KEY UPDATE")
-            .bind(&older.case.acquired.turn_id)
-            .fetch_one(&mut *held)
-            .await?;
+    let locked: Uuid7 = sqlx::query_scalar(
+        "SELECT turn_id FROM runner.checkpoint_heads WHERE turn_id=$1 FOR NO KEY UPDATE",
+    )
+    .bind(&older.case.acquired.turn_id)
+    .fetch_one(&mut *held)
+    .await?;
     assert_eq!(locked, older.case.acquired.turn_id);
 
     let tasks = newer.case.tasks();
@@ -202,8 +203,20 @@ async fn age_source(files: &Files) -> Checked {
     let mut connection = files.case.fixtures.database.acquire().await?;
     assert_eq!(
         sqlx::query(
-            "UPDATE thread.turns
-             SET settled_at=clock_timestamp()-interval '8 days', updated_at=now() WHERE id=$1",
+            "WITH moved AS (DELETE FROM exec.inbox WHERE id=$1 RETURNING *)
+             INSERT INTO exec.messages
+               (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+                resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+                settled_at, durable_task_id, durable_task_generation, durable_task_activity,
+                durable_task_activity_sequence, opening_counted, created_at)
+             SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+                    producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+                    resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+                    clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,
+                    durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL),
+                    created_at
+             FROM moved",
         )
         .bind(&files.case.acquired.turn_id)
         .execute(&mut *connection)
@@ -218,8 +231,8 @@ async fn age_source(files: &Files) -> Checked {
 async fn public_source(files: &Files) -> Checked<String> {
     let mut connection = files.case.fixtures.database.acquire().await?;
     Ok(sqlx::query_scalar(
-        "SELECT (to_jsonb(t) - 'head_checkpoint_id' - 'next_checkpoint_generation')::text
-         FROM thread.turns t WHERE t.id=$1 AND t.opened_at IS NOT NULL",
+        "SELECT to_jsonb(t)::text
+         FROM exec.messages t WHERE t.id=$1 AND t.opened_at IS NOT NULL",
     )
     .bind(&files.case.acquired.turn_id)
     .fetch_one(&mut *connection)
@@ -230,7 +243,7 @@ async fn private_rows(files: &Files) -> Checked<(i64, i64, i64)> {
     let mut connection = files.case.fixtures.database.acquire().await?;
     Ok(sqlx::query_as(
         "SELECT
-         (SELECT count(*) FROM thread.turns WHERE id=$1 AND next_checkpoint_generation IS NOT NULL),
+         (SELECT count(*) FROM runner.checkpoint_heads WHERE turn_id=$1),
          (SELECT count(*) FROM runner.checkpoints WHERE turn_id=$1),
          (SELECT count(*) FROM thread.replay_receipts WHERE scope LIKE $2)",
     )
@@ -263,12 +276,19 @@ async fn idle_owners(files: &Files, count: usize) -> Checked<Vec<Uuid7>> {
                 event_type: af_wire::turn::TurnKind::Chat,
                 request_json: &body,
                 reply: afd_turns::Reply::None,
+                sender_id: None,
             })
             .await?;
-        sqlx::query("UPDATE thread.turns SET next_checkpoint_generation = 1 WHERE id = $1")
-            .bind(&admitted.stored.id)
-            .execute(&mut *connection)
-            .await?;
+        sqlx::query(
+            "INSERT INTO runner.checkpoint_heads
+               (turn_id, lane_id, workspace_id, next_checkpoint_generation, created_at, updated_at)
+             VALUES ($1, $2, $3, 1, now(), now())",
+        )
+        .bind(&admitted.stored.id)
+        .bind(&files.case.acquired.fleet_id)
+        .bind(&files.case.acquired.workspace_id)
+        .execute(&mut *connection)
+        .await?;
         owners.push(admitted.stored.id);
     }
     Ok(owners)
@@ -285,12 +305,26 @@ async fn retention_resumes_after_a_full_page_of_owners() -> Checked {
     let owners = idle_owners(&files, 101).await?;
     let last = owners.iter().max().ok_or("owners")?.clone();
     let mut connection = files.case.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE thread.turns SET settled_at=clock_timestamp()-interval '8 days', updated_at=now() WHERE id=$1")
-        .bind(&last)
-        .execute(&mut *connection)
-        .await?;
-    let head =
-        "SELECT count(*) FROM thread.turns WHERE id=$1 AND next_checkpoint_generation IS NOT NULL";
+    sqlx::query(
+        "WITH moved AS (DELETE FROM exec.inbox WHERE id=$1 RETURNING *)
+         INSERT INTO exec.messages
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity,
+            durable_task_activity_sequence, opening_counted, created_at)
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+                resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
+                clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,
+                durable_task_activity, durable_task_activity_sequence, (opened_at IS NOT NULL),
+                created_at
+         FROM moved",
+    )
+    .bind(&last)
+    .execute(&mut *connection)
+    .await?;
+    let head = "SELECT count(*) FROM runner.checkpoint_heads WHERE turn_id=$1";
 
     let tasks = files.case.tasks();
     let mut cursor = CheckpointMaintenanceCursor::default();
@@ -311,11 +345,9 @@ async fn retention_resumes_after_a_full_page_of_owners() -> Checked {
         kept, 0,
         "the next pass resumes after the full page and collects it"
     );
-    let total: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE next_checkpoint_generation IS NOT NULL",
-    )
-    .fetch_one(&mut *connection)
-    .await?;
+    let total: i64 = sqlx::query_scalar("SELECT count(*) FROM runner.checkpoint_heads")
+        .fetch_one(&mut *connection)
+        .await?;
     assert_eq!(total, 100, "every unsettled owner keeps its head");
     drop(connection);
     drop(tasks);
@@ -373,7 +405,7 @@ async fn retention_skips_an_owner_that_went_while_it_waited() -> Checked {
             )
         } else {
             (
-                "UPDATE thread.turns SET head_checkpoint_id=NULL, next_checkpoint_generation=NULL WHERE id=$1",
+                "DELETE FROM runner.checkpoint_heads WHERE turn_id=$1",
                 &files.case.acquired.turn_id,
             )
         };

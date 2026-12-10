@@ -130,3 +130,6 @@ pub(crate) const RESOLVE_GATE: &str = include_str!("resolve_gate.sql");
 /// `resolved_by`, only so the decode is total.
 /// `$1` action, `$2` fleet filter (empty disables).
 pub(crate) const SELECT_GATE_BY_ACTION: &str = include_str!("select_gate_by_action.sql");
+
+/// Expires a bounded batch of overdue unanswered gates (`M266_001` §4).
+pub(crate) const SWEEP_EXPIRED_GATES: &str = include_str!("sweep_expired_gates.sql");

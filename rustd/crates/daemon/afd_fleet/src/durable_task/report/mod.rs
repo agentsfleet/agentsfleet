@@ -38,6 +38,18 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
         let _ = (scope, durable_task_id, approved);
         Box::pin(async { Ok(HeadRefresh::Proceed) })
     }
+
+    /// Schedule bounded exponential retry backoff after transient `HeadRefresh::Unavailable`,
+    /// transitioning the task to `blocked` once retries exhaust (`M266_001` §4).
+    fn schedule_head_refresh_retry(
+        &self,
+        scope: DurableTaskScope,
+        durable_task_id: Uuid7,
+        now: jiff::Timestamp,
+    ) -> DurableTaskFuture<'_, super::HeadRefreshRetryOutcome> {
+        let _ = (scope, durable_task_id, now);
+        Box::pin(async { Ok(super::HeadRefreshRetryOutcome::Skipped) })
+    }
 }
 
 /// Immutable native preparation with no credential or model-selected authority.
@@ -96,6 +108,17 @@ impl DurableTaskReportOwner for DurableTasks {
             async move { super::head::refresh(self, &scope, &durable_task_id, approved).await },
         )
     }
+
+    fn schedule_head_refresh_retry(
+        &self,
+        scope: DurableTaskScope,
+        durable_task_id: Uuid7,
+        now: jiff::Timestamp,
+    ) -> DurableTaskFuture<'_, super::HeadRefreshRetryOutcome> {
+        Box::pin(
+            async move { super::head::schedule_retry(self, &scope, &durable_task_id, now).await },
+        )
+    }
 }
 
 /// One report's prepared turn borrows its native continuation until commit.
@@ -152,6 +175,9 @@ impl PreparedReport {
                 && Some(snapshot.context.generation)
                     == self.snapshot.context.generation.checked_add(1)
             {
+                let subject = afd_bus::Subject::TimersWake;
+                let publication = self.tasks.runs.streams().publish(&subject, "").await;
+                afd_bus::observe_notification(&subject, publication);
                 self.recheck(snapshot.context.generation).await;
             }
         }
@@ -169,9 +195,9 @@ impl PreparedReport {
     /// Reads the head once more after this report armed its wait. A check
     /// that finished between the report's first read and the arming commit
     /// was delivered while no wait was armed, so this read stands in for that
-    /// delivery and wakes the task.
+    /// delivery and wakes the task once the head's checks settle.
     async fn recheck(&self, generation: u64) {
-        let (Some(github), Some(reader), Some((saved, target))) = (
+        let (Some(github), Some(reader), Some((_saved, target))) = (
             self.tasks.dependencies.github.as_ref(),
             self.reader.clone(),
             self.open_at_head(),
@@ -180,7 +206,7 @@ impl PreparedReport {
         };
         let id = &self.durable_task_id;
         let woke = match github.resumed_read(reader).status(target).await {
-            Ok(status) if status.finished_since(saved, target) => {
+            Ok(status) if status.wait_settled(target) => {
                 super::waits::on_recheck(&self.tasks, &self.scope, id, target, generation).await
             }
             Ok(_) => Ok(false),

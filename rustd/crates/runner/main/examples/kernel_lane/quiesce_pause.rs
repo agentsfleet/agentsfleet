@@ -11,7 +11,7 @@ use afr_guest_client::GuestAgent;
 use libtest_mimic::Failed;
 
 use crate::lane::{Lane, id_of, isolated};
-use crate::run::{expect, run, runtime, shell, within};
+use crate::run::{expect, runtime, shell, within};
 use crate::trials::Body;
 
 /// A tenant loop detached from the call that started it, counting into the
@@ -58,7 +58,7 @@ fn freezes_tenant_code(lane: &Lane) -> Result<(), Failed> {
         let paused = within(sandbox, async |sandbox| {
             let monitor = fs::read_to_string(&procs)?;
             let agent = sandbox.agent();
-            run(agent, shell(START_COUNTER)).await?;
+            let _counter = agent.spawn(&shell(START_COUNTER).daemon()).await?;
             let started = first_count(agent).await?;
             agent.freeze_tenant().await?;
             let frozen = count(agent).await?;

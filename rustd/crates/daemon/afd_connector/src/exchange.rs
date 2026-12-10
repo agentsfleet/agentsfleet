@@ -206,7 +206,7 @@ impl Exchange {
         // Read as text rather than through `Response::json`: this workspace
         // resolves `reqwest` without its `json` feature, and turning one on for
         // one call site would put `serde_json` inside every other crate's HTTP
-        // client too. `afd_cron::qstash` reads its own answer the same way.
+        // Read as text so malformed responses keep their bounded body shape.
         Ok(Exchanged {
             body: SecretString::new(answer.text().await?),
         })

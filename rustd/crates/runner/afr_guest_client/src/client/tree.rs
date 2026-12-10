@@ -1,27 +1,30 @@
-//! `import`, `export` and a quiesce's walk: a tar stream crossing the link a
-//! chunk per frame.
+//! Direct streaming `import_stream`, tar-to-stream `import`, `export`, and
+//! quiesce walks crossing the guest link in bounded frames.
 
 use std::borrow::Cow;
-use std::io;
+use std::io::{self, Read};
 
 use bytes::Bytes;
 use tokio::io::{AsyncRead, AsyncReadExt as _, AsyncWrite, AsyncWriteExt as _};
+use tokio::sync::mpsc;
 
 use super::Client;
 use af_guest_wire::Imported;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
-    ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
-    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP,
-    QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, TransferOpened, TransferParams,
-    transfer_chunk_bytes,
+    ExportChunk, ExportOpenParams, ExportReadParams, ImportEntryKind, ImportStreamParams,
+    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_STREAM, METHOD_QUIESCE_RELEASE,
+    METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP, QuiesceReleaseParams, QuiesceWalkParams,
+    QuiesceWalked, TransferOpened, TransferParams, transfer_chunk_bytes,
 };
+use af_guest_wire::tree::{TarStreamItem, feed_tar_stream};
 
 /// Why an export's chunk is not one a stream ends or goes on with: an empty
 /// chunk that is not the last moves the offset nowhere, and asking again
 /// would ask for it again.
 const EMPTY_CHUNK: &str = "the guest agent answered an empty chunk before the export's end";
+/// Raw read buffer size when streaming a tar archive into `fs/import_stream`.
+const TAR_READ_BYTES: usize = 64 * 1024;
 
 impl Client {
     /// The most of a tree one frame of this link carries.
@@ -29,56 +32,141 @@ impl Client {
         transfer_chunk_bytes(self.sizes.max_frame_bytes)
     }
 
-    /// Sends `tree` a chunk at a time, then commits it under `at`; a stream
-    /// that fails to read gives the transfer up rather than leave its spool.
+    /// Opens a direct streaming import under `at`.
+    pub(super) async fn import_stream_open(&self, at: &str, clean_target: bool) -> Result<u64> {
+        let open = ImportStreamParams::Open {
+            at: Cow::Borrowed(at),
+            clean_target,
+        };
+        let TransferOpened { transfer_id } = self.fetch(METHOD_IMPORT_STREAM, &open).await?;
+        Ok(transfer_id)
+    }
+
+    /// Declares one entry in an open streaming import.
+    pub(super) async fn import_stream_entry(
+        &self,
+        transfer_id: u64,
+        path: &str,
+        mode: u32,
+        entry: ImportEntryKind<'_>,
+    ) -> Result<()> {
+        let frame = ImportStreamParams::Entry {
+            transfer_id,
+            path: Cow::Borrowed(path),
+            mode,
+            entry,
+        };
+        self.order(METHOD_IMPORT_STREAM, &frame).await
+    }
+
+    /// Appends data bytes to the currently open file in a streaming import.
+    pub(super) async fn import_stream_chunk(&self, transfer_id: u64, data: Bytes) -> Result<()> {
+        let frame = ImportStreamParams::Chunk { transfer_id, data };
+        self.order(METHOD_IMPORT_STREAM, &frame).await
+    }
+
+    /// Advances the currently open file in a streaming import by `bytes` sparse zeros.
+    pub(super) async fn import_stream_hole(&self, transfer_id: u64, bytes: u64) -> Result<()> {
+        let frame = ImportStreamParams::Hole { transfer_id, bytes };
+        self.order(METHOD_IMPORT_STREAM, &frame).await
+    }
+
+    /// Commits a streaming import and returns its totals.
+    pub(super) async fn import_stream_commit(&self, transfer_id: u64) -> Result<Imported> {
+        let frame = ImportStreamParams::Commit { transfer_id };
+        self.fetch(METHOD_IMPORT_STREAM, &frame).await
+    }
+
+    /// Aborts a streaming import and wipes partial writes on the guest.
+    pub(super) async fn import_stream_abort(&self, transfer_id: u64) -> Result<()> {
+        let frame = ImportStreamParams::Abort { transfer_id };
+        self.order(METHOD_IMPORT_STREAM, &frame).await
+    }
+
+    /// Streams tar archive `tree` directly into `fs/import_stream` without any
+    /// host or guest archive spool; aborts and removes partial writes on error.
     pub(super) async fn import_tree(
         &self,
         at: &str,
         tree: &mut (dyn AsyncRead + Send + Unpin),
     ) -> Result<Imported> {
-        let open = ImportOpenParams {
-            at: Cow::Borrowed(at),
-        };
-        let TransferOpened { transfer_id } = self.fetch(METHOD_IMPORT_OPEN, &open).await?;
-        let commit = TransferParams { transfer_id };
-        match self.send_chunks(transfer_id, tree).await {
-            Ok(()) => self.fetch(METHOD_IMPORT_COMMIT, &commit).await,
+        let transfer_id = self.import_stream_open(at, false).await?;
+        let chunk_limit = self.chunk_bytes();
+        let outcome = self.stream_tar(transfer_id, tree, chunk_limit).await;
+        match outcome {
+            Ok(()) => self.import_stream_commit(transfer_id).await,
             Err(failure) => {
-                self.give_up(transfer_id).await;
+                let _aborted = self.import_stream_abort(transfer_id).await;
                 Err(failure)
             }
         }
     }
 
-    /// Writes `tree` into transfer `transfer_id`, each chunk at its offset.
-    async fn send_chunks(
+    async fn stream_tar(
         &self,
         transfer_id: u64,
         tree: &mut (dyn AsyncRead + Send + Unpin),
+        chunk_limit: usize,
     ) -> Result<()> {
-        let chunk = self.chunk_bytes();
-        let most = u64::try_from(chunk).unwrap_or(u64::MAX);
-        let mut offset = 0_u64;
-        loop {
-            let mut data = Vec::with_capacity(chunk);
-            let sent = (&mut *tree).take(most).read_to_end(&mut data).await?;
-            if sent == 0 {
-                return Ok(());
-            }
-            let full = sent == chunk;
-            let data = Bytes::from(data);
-            let sent = u64::try_from(sent).unwrap_or(u64::MAX);
-            let write = ImportWriteParams {
-                transfer_id,
-                offset,
-                data,
+        let (raw_tx, raw_rx) = mpsc::channel::<io::Result<Bytes>>(2);
+        let (item_tx, item_rx) = mpsc::channel::<Result<TarStreamItem>>(2);
+        let parser = tokio::task::spawn_blocking(move || {
+            let reader = ChannelReader {
+                rx: raw_rx,
+                buf: Bytes::new(),
             };
-            self.order(METHOD_IMPORT_WRITE, &write).await?;
-            offset = offset.saturating_add(sent);
-            if !full {
-                return Ok(());
+            let parsed = feed_tar_stream(reader, chunk_limit, |item| {
+                item_tx
+                    .blocking_send(Ok(item))
+                    .map_err(|_gone| io::Error::from(io::ErrorKind::BrokenPipe).into())
+            });
+            if let Err(failure) = parsed {
+                let _sent = item_tx.blocking_send(Err(failure));
             }
-        }
+        });
+
+        let feeder = async {
+            let mut buf = vec![0_u8; TAR_READ_BYTES];
+            loop {
+                match tree.read(&mut buf).await {
+                    Ok(0) => break,
+                    Ok(read) => {
+                        let chunk = Bytes::copy_from_slice(buf.get(..read).unwrap_or_default());
+                        if raw_tx.send(Ok(chunk)).await.is_err() {
+                            break;
+                        }
+                    }
+                    Err(failure) => {
+                        let _sent = raw_tx.send(Err(failure)).await;
+                        break;
+                    }
+                }
+            }
+            drop(raw_tx);
+        };
+
+        let sender = async {
+            let mut item_rx = item_rx;
+            while let Some(item) = item_rx.recv().await {
+                match item? {
+                    TarStreamItem::Entry { path, mode, entry } => {
+                        self.import_stream_entry(transfer_id, &path, mode, entry)
+                            .await?;
+                    }
+                    TarStreamItem::Chunk(data) => {
+                        self.import_stream_chunk(transfer_id, data).await?;
+                    }
+                    TarStreamItem::Hole(bytes) => {
+                        self.import_stream_hole(transfer_id, bytes).await?;
+                    }
+                }
+            }
+            Ok::<(), af_guest_wire::Error>(())
+        };
+
+        let ((), sent) = tokio::join!(feeder, sender);
+        let _joined = parser.await;
+        sent
     }
 
     /// Packs `paths` on the guest agent and copies the stream into `into` a
@@ -151,11 +239,33 @@ impl Client {
     }
 
     /// Tells the guest agent to forget a transfer this client will not finish.
-    /// Its answer changes nothing: the caller already has the failure that
-    /// ended the transfer, and a closed link took the spool with it.
     async fn give_up(&self, transfer_id: u64) {
         let forget = TransferParams { transfer_id };
         let _forgotten = self.order(METHOD_TRANSFER_DROP, &forget).await;
+    }
+}
+
+/// Adapts a bounded async byte channel into a synchronous [`Read`] for `tar`.
+struct ChannelReader {
+    rx: mpsc::Receiver<io::Result<Bytes>>,
+    buf: Bytes,
+}
+
+impl Read for ChannelReader {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        while self.buf.is_empty() {
+            match self.rx.blocking_recv() {
+                Some(Ok(bytes)) => self.buf = bytes,
+                Some(Err(failure)) => return Err(failure),
+                None => return Ok(0),
+            }
+        }
+        let copied = self.buf.len().min(buf.len());
+        buf.get_mut(..copied)
+            .unwrap_or_default()
+            .copy_from_slice(self.buf.get(..copied).unwrap_or_default());
+        let _taken = self.buf.split_to(copied);
+        Ok(copied)
     }
 }
 

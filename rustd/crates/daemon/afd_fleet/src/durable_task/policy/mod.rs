@@ -5,7 +5,7 @@ mod new_work;
 
 pub use defaults::DurableTaskDefaults;
 
-use af_wire::durable_task::DurableTaskLimits;
+use af_wire::durable_task::{BuildCacheCaps, DurableTaskLimits};
 use garde::Validate;
 use serde::Deserialize;
 use std::time::Duration;
@@ -89,6 +89,8 @@ pub struct DurableTaskTimes {
     pub orphan_after: Duration,
     /// Objects deleted per storage call.
     pub delete_batch_size: u32,
+    /// Best-effort build-cache byte and entry ceilings, enforced independently of required state.
+    pub build_cache: BuildCacheCaps,
 }
 
 impl Default for DurableTaskTimes {
@@ -104,6 +106,7 @@ impl Default for DurableTaskTimes {
             restore_pin: super::checkpoint::PIN,
             orphan_after: super::checkpoint::ORPHAN,
             delete_batch_size: super::checkpoint::GC_BATCH,
+            build_cache: BuildCacheCaps::DEFAULT,
         }
     }
 }

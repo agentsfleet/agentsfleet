@@ -6,6 +6,6 @@
 SELECT i.turn_id, i.fencing_token, i.sequence, i.tool, i.status,
        i.arguments::text AS arguments, i.output
   FROM thread.items i
-  JOIN thread.runs r ON r.id = i.run_id
+  JOIN exec.attempts r ON r.id = i.run_id
  WHERE r.fleet_id = $1 AND r.turn_id = $2 AND r.id <> $3 AND i.tool IS NOT NULL
  ORDER BY i.fencing_token, i.sequence

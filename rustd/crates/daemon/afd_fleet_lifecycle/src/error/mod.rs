@@ -44,8 +44,6 @@ af_core::error_shell!(
 mod kind;
 pub(crate) use self::kind::ErrorKind;
 
-/// The state a refused purge names: the fleet's delete stopped part way.
-const STATE_DELETING: &str = "deleting";
 /// The state an archived fleet's refusal names: the fleet's stored status.
 const STATE_ARCHIVED: &str = afd_state::FleetStatus::Archived.as_str();
 
@@ -74,10 +72,6 @@ impl Error {
                 (error_code::INTERNAL_DB_QUERY, detail::DATABASE_ERROR)
             }
             ErrorKind::NotFound => (error_code::AGENTSFLEET_NOT_FOUND, detail::NOT_FOUND),
-            ErrorKind::SchedulesRegistered => (
-                error_code::SCHEDULE_STILL_REGISTERED,
-                detail::SCHEDULES_REGISTERED,
-            ),
             ErrorKind::Archived => (error_code::AGENTSFLEET_ARCHIVED, detail::ARCHIVED),
             ErrorKind::Invalid { detail } => (error_code::INVALID_REQUEST, detail),
             ErrorKind::Validation { .. } | ErrorKind::Name { .. } => {
@@ -137,7 +131,6 @@ impl Error {
     #[must_use]
     pub const fn current_state(&self) -> Option<&'static str> {
         match self.kind() {
-            ErrorKind::SchedulesRegistered => Some(STATE_DELETING),
             ErrorKind::Archived => Some(STATE_ARCHIVED),
             ErrorKind::Replay => Some("accepted"),
             ErrorKind::NameExists => Some("name_exists"),

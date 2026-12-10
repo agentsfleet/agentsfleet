@@ -16,7 +16,7 @@ import { expect, test } from "@playwright/test";
 import { z } from "zod";
 import type { TurnDetail } from "@/lib/api/turns";
 import { TRIGGER_KIND, TriggerSchema } from "@/lib/api/fleet-detail";
-import { SCHEDULE_SYNC, ScheduleSchema, type Schedule } from "@/lib/api/schedule-types";
+import { SCHEDULE_RUN_STATE, ScheduleSchema, type Schedule } from "@/lib/api/schedule-types";
 import { signInAs } from "./fixtures/auth";
 import { clientFor } from "./fixtures/api-client";
 import { POST_DEPLOY_TAG } from "./fixtures/constants";
@@ -117,18 +117,18 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
       `Call ${CRON_ADD} once with these exact arguments. Copy the entire message into the tool call.\n${JSON.stringify(scheduleArgs)}`);
     assertPassed(classifyTerminalTurn(asked));
     expect(toolsCalled(asked)).toContain(CRON_ADD);
-    const synced = await pollFor(async () => {
+    const scheduled = await pollFor(async () => {
       const rows = await schedules();
       expect(rows.map((row) => row.cron), "the fleet added the one schedule it was asked for").toEqual([schedule.cron]);
-      return rows.find((row) => row.sync !== SCHEDULE_SYNC.syncing) ?? null;
+      return rows.find((row) => row.run_state === SCHEDULE_RUN_STATE.scheduled) ?? null;
     }, SYNC_TIMEOUT_MS);
-    expect(synced, "the scheduler never answered for the schedule").toMatchObject({sync: SCHEDULE_SYNC.synced});
-    expect(synced?.message).toContain(token);
+    expect(scheduled, "the native scheduler never armed the schedule").toMatchObject({run_state: SCHEDULE_RUN_STATE.scheduled});
+    expect(scheduled?.message).toContain(token);
 
-    const actor = `${CRON_ACTOR_PREFIX}${synced?.schedule_id}`;
+    const actor = `${CRON_ACTOR_PREFIX}${scheduled?.schedule_id}`;
     const woken = await settledTurn(workspaceId, primed().id, (turn) => turn.actor === actor, WAKE_TIMEOUT_MS + RUN_TIMEOUT_MS);
-    // The schedule is stored and the scheduler holds it; a wake that never arrives is the scheduler not reaching the daemon.
-    if (woken === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: `the scheduler holds schedule ${synced?.schedule_id} and no wake reached the fleet`});
+    // The schedule is stored in PostgreSQL; a wake that never arrives means the dispatcher never fired it.
+    if (woken === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: `the scheduler holds schedule ${scheduled?.schedule_id} and no wake reached the fleet`});
     expect(woken.event_type).toBe(TURN_KIND_CRON);
     assertPassed(classifyTerminalTurn(woken));
     expect(woken.response_text).toContain(probeReply(token));

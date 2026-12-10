@@ -16,8 +16,6 @@ mod apply_patch;
 #[cfg(test)]
 mod browser;
 #[cfg(test)]
-mod exec_session;
-#[cfg(test)]
 mod files;
 #[cfg(test)]
 mod git;
@@ -26,11 +24,11 @@ mod image;
 #[cfg(test)]
 mod oneshot;
 #[cfg(test)]
+mod process_tools;
+#[cfg(test)]
 mod read;
 #[cfg(test)]
 mod sessions;
-#[cfg(test)]
-mod shell;
 
 pub use self::repositories::{CREDENTIAL_GITHUB, Checkout, checkouts};
 #[cfg(any(test, feature = "test-util"))]

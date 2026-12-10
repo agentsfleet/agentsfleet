@@ -93,10 +93,7 @@ test.describe("auth e2e wire", () => {
     // prior interrupted run left a fleet that couldn't be deleted
     // (agentsfleetd has a known ConnectionBusy bug on delete; orphans stick).
     const tag = Math.random().toString(36).slice(2, 8);
-    // The create path is also the QStash-visibility probe: a deployment whose
-    // schedule credentials are unseeded 503s here (the cron trigger sync runs
-    // inside fleet creation). Surface that as the typed recovery diagnosis
-    // instead of a raw wire error the operator has to decode.
+    // Surface any typed recovery diagnosis instead of a raw wire error.
     const seeded = await seedFleet(FIXTURE_KEY.regular, ws, {
       name: `fixture-roundtrip-${tag}`,
     }).catch((error: unknown) => {

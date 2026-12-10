@@ -1,11 +1,5 @@
-//! The serving plane's three configured surfaces: setup, the outbound
-//! family that dials vendors, and device-flow login.
-//!
-//! Each takes something [`PlaneParts`](super::PlaneParts) carries by value — a
-//! transport, a schedule configuration, a login configuration — which is what
-//! separates them from the pool-only stores in [`super::stores`]: the order the
-//! plane builds them in is decided by who moves what, and each builder below
-//! documents its own.
+//! The serving plane's configured surfaces: outbound (schedules, connectors,
+//! interjector) and device-flow login.
 
 use std::sync::Arc;
 
@@ -15,28 +9,23 @@ use afd_db::Db;
 use afd_tenant::session::Sessions as Logins;
 use afd_turns::Turns;
 
-use super::config::{LoginConfig, ScheduleConfig};
+use super::config::LoginConfig;
 use super::{config, platform};
 
-/// What the plane sends outbound: schedules registered with the external
-/// scheduler, the connect flow, and the interim message poster.
+/// What the plane drives outbound: native PostgreSQL schedules, the connect
+/// flow, and the interim message poster.
 #[derive(Debug)]
 pub(super) struct Outbound {
     pub(super) schedules: afd_http::services::SchedulePlane,
-    /// The scheduler the fire route verifies through.
-    pub(super) scheduler: Arc<dyn afd_cron::Scheduler>,
     pub(super) connectors: afd_connector::Connectors,
     pub(super) interjector: afd_outbound::Interjector,
 }
 
 /// What [`outbound`] consumes, moved out of the plane's parts whole.
-///
-/// Grouped so the call site names the five values the builder consumes apart
-/// from the two it only borrows.
 #[derive(Debug)]
 pub(super) struct OutboundParts {
-    pub(super) schedule: ScheduleConfig,
-    pub(super) admin: Option<af_core::id::Uuid7>,
+    pub(super) bus: afd_bus::Handle,
+    pub(super) schedule_caps: afd_cron::ScheduleCaps,
     pub(super) turns: Turns,
     pub(super) vendor_client: reqwest::Client,
     pub(super) slack_api_base: String,
@@ -44,30 +33,17 @@ pub(super) struct OutboundParts {
 }
 
 /// Builds the outbound family.
-///
-/// The scheduler is shared BEFORE the schedule plane takes it, because the
-/// plane keeps it to verify a fire: it reads the signing keys from the
-/// `qstash` bag on each one. Its callback is derived from the API url this
-/// deployment already knows, so a schedule registered upstream calls back to
-/// the daemon that registered it; preflight refuses an API url that cannot
-/// form one — see `qstash::destination_url`.
-///
-/// The exchange dials the vendor and the Jira site listing dials it again, so
-/// the interjector and the connect flow both take `vendor_client`: one pool for
-/// everything this family sends outbound — see `crate::credentials`. The
-/// interjector clones it, so the connect flow can take it last.
 pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> Outbound {
     let OutboundParts {
-        schedule,
-        admin,
+        bus,
+        schedule_caps,
         turns,
         vendor_client,
         slack_api_base,
         tuning,
     } = parts;
-    let upstream = platform::qstash(database, kek, admin, schedule);
     let notices = turns.notices();
-    let schedules = config::schedule_plane(database, Arc::clone(&upstream), turns);
+    let schedules = config::schedule_plane(database, bus, schedule_caps, turns);
     let interjector = platform::interjector(
         database,
         kek,
@@ -79,7 +55,6 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
         platform::connect_flow(database, kek, &notices, vendor_client, tuning.connect());
     Outbound {
         schedules,
-        scheduler: upstream,
         connectors,
         interjector,
     }
@@ -94,9 +69,6 @@ pub(super) struct Login {
 }
 
 /// Builds the login surface over its own session store.
-///
-/// The surface BORROWS the dashboard url, so it is built before the url moves
-/// into the returned value.
 pub(super) fn login(
     login: LoginConfig,
     database: &Db,

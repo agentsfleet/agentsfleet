@@ -1,6 +1,9 @@
 //! Ledger discovery and fenced transitions. Lock order is thread, turn, run.
 
-/// Eligible fleets and their oldest unsettled turn.
+/// Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `exec.lanes`.
+pub const CLAIM_READY_LANE: &str = include_str!("run/claim_ready_lane.sql");
+
+/// Eligible fleets and their oldest unsettled turn (recovery and lapsed-lane fallback).
 pub const SELECT_CANDIDATES: &str = include_str!("run/select_ledger_candidates.sql");
 
 /// Whether any work waits, and which probed tenant runners have none to take.
@@ -20,3 +23,5 @@ pub const ASSIGN_HEAD: &str = include_str!("run/assign_turn_head.sql");
 pub(crate) const LOCK_TURN: &str = include_str!("run/lock_turn.sql");
 /// Refusals and terminal redeliveries settle only a row with a durable ending.
 pub(crate) const SETTLE_TERMINAL: &str = include_str!("run/settle_terminal.sql");
+/// Reap overdue active attempts, meter their tail runtime, and stamp `billed_at`.
+pub(crate) const REAP_EXPIRED_RUNS: &str = include_str!("run/reap_expired_runs.sql");

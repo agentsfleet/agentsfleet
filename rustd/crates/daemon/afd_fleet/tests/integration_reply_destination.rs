@@ -33,8 +33,8 @@ const THREAD_A: &str =
 const THREAD_B: &str =
     r#"{"team_id":"T024BE7LD","channel_id":"C0123456789","thread_ts":"1700000000.000200"}"#;
 
-/// The check slot 918 names.
-const BOTH_OR_NEITHER: &str = "ck_turns_reply_both_or_neither";
+/// The check `exec.inbox` enforces.
+const BOTH_OR_NEITHER: &str = "ck_inbox_reply_both_or_neither";
 
 /// Every producer that owns no reply surface, which is every one but the
 /// continuation.
@@ -139,7 +139,7 @@ async fn reply_destination_is_both_or_neither() {
         .acquire()
         .await
         .expect("a pooled connection");
-    let refused = sqlx::query("UPDATE thread.turns SET reply_address = NULL WHERE id = $1")
+    let refused = sqlx::query("UPDATE exec.inbox SET reply_address = NULL WHERE id = $1")
         .bind(&admitted.stored.id)
         .execute(&mut *connection)
         .await
@@ -252,12 +252,11 @@ async fn retried_key_with_a_new_destination_keeps_the_first() {
         .acquire()
         .await
         .expect("a pooled connection");
-    let stored: String =
-        sqlx::query_scalar("SELECT payload_digest FROM thread.turns WHERE id = $1")
-            .bind(&first.stored.id)
-            .fetch_one(&mut *connection)
-            .await
-            .expect("the row is there");
+    let stored: String = sqlx::query_scalar("SELECT payload_digest FROM exec.inbox WHERE id = $1")
+        .bind(&first.stored.id)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("the row is there");
     assert_ne!(
         stored,
         retry.payload_digest(),

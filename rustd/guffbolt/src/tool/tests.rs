@@ -98,6 +98,7 @@ fn only_the_offered_tools_are_named_to_the_model_in_order() {
 
     assert_eq!(names, ["read", "write"]);
     assert_eq!(specs, names);
+    assert_eq!(tools.guidance_for("read"), None);
 }
 
 #[test]
@@ -165,4 +166,23 @@ fn taking_a_tools_citations_keeps_its_pending_child_action() {
     let mut output = ToolOutput::ordering(order.clone()).with_sources(vec![source.clone()]);
     assert_eq!(output.take_sources(), [source]);
     assert_eq!(output.take_order(), Some(order));
+}
+
+#[test]
+fn taking_citations_twice_preserves_a_yield_and_leaves_plain_output_empty() {
+    let source = super::Source {
+        url: "https://docs.test/".into(),
+        title: None,
+    };
+    let mut plain = ToolOutput::succeeded("plain");
+    let mut timer = ToolOutput::yield_turn("scheduled").with_sources(vec![source.clone()]);
+
+    assert_eq!(plain.take_sources(), []);
+    let mut cited = plain.with_sources(vec![source.clone()]);
+    assert_eq!(cited.take_sources(), std::slice::from_ref(&source));
+    assert_eq!(cited, ToolOutput::succeeded("plain"));
+    assert_eq!(timer.take_sources(), [source]);
+    assert_eq!(timer.take_sources(), []);
+    assert!(timer.yields_turn());
+    assert_eq!(timer.text, "scheduled");
 }

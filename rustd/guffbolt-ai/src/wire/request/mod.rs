@@ -56,8 +56,10 @@ pub(crate) fn request(wire: Wire, request: &Request<'_>) -> Result<CompletionReq
         // conversation, beside the markers on its static prefix.
         Wire::Messages => built = built.cache(CacheRetention::Short),
         Wire::Responses => {
-            built.additional_params =
-                Some(serde_json::json!({ FIELD_PROMPT_CACHE_KEY: request.cache_key }));
+            if !request.cache_key.is_empty() {
+                built.additional_params =
+                    Some(serde_json::json!({ FIELD_PROMPT_CACHE_KEY: request.cache_key }));
+            }
         }
         // Chat gateways refuse a field they do not know; the native Gemini and
         // Ollama wires take no explicit cache control.
@@ -178,4 +180,22 @@ mod image_tests;
 /// A tool result lacks its assistant call, or the group cannot be encoded.
 pub fn context_document(messages: &[Message]) -> Result<String> {
     serde_json::to_string(&Conversation::default().map(messages)?).map_err(Error::unreadable)
+}
+
+#[cfg(test)]
+#[test]
+fn the_context_document_keeps_user_messages_in_order() -> Result<()> {
+    let messages = [
+        Message::User("first question".into()),
+        Message::User("second question".into()),
+    ];
+    let document = context_document(&messages)?;
+    let decoded: serde_json::Value = serde_json::from_str(&document)?;
+    assert!(decoded.is_array());
+    let positions = (
+        document.find("first question"),
+        document.find("second question"),
+    );
+    assert!(matches!(positions, (Some(first), Some(second)) if first < second));
+    Ok(())
 }

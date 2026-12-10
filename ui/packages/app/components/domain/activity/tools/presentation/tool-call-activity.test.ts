@@ -34,7 +34,7 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.FILE_WRITE, {path: "a.ts"}, "Writing", "Wrote", "a.ts"],
     [TOOL_NAME.FILE_EDIT, {path: "a.ts"}, "Editing", "Edited", "a.ts"],
     [TOOL_NAME.APPLY_PATCH, {}, "Editing files", "Edited files", ""],
-    [TOOL_NAME.EXEC_COMMAND, {cmd: "bun run test\necho later"}, "Running command", "Ran command", "bun run test"],
+    [TOOL_NAME.RUN_COMMAND, {cmd: "bun run test\necho later"}, "Running command", "Ran command", "bun run test"],
     [TOOL_NAME.SHELL, {command: "ls"}, "Running command", "Ran command", "ls"],
     [TOOL_NAME.MEMORY_STORE, {key: "finding"}, "Saving memory", "Saved memory", "finding"],
     [TOOL_NAME.MEMORY_FORGET, {key: "finding"}, "Forgetting memory", "Forgot memory", "finding"],
@@ -45,8 +45,11 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.CRON_UPDATE, {paused: true}, "Pausing schedule", "Paused schedule", ""],
     [TOOL_NAME.CRON_UPDATE, {paused: false}, "Resuming schedule", "Resumed schedule", ""],
     [TOOL_NAME.CRON_UPDATE, {}, "Updating schedule", "Updated schedule", ""],
-    [TOOL_NAME.WRITE_STDIN, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", "session 27"],
-    [TOOL_NAME.WRITE_STDIN, {session_id: 27}, "Reading session output", "Read session output", "session 27"],
+    [TOOL_NAME.MANAGE_PROCESS, {session_id: 27, chars: "\n"}, "Sending session input", "Sent session input", "session 27"],
+    [TOOL_NAME.MANAGE_PROCESS, {session_id: 27}, "Reading session output", "Read session output", "session 27"],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "send_input", process_id: 31, input: "y\n"}, "Sending session input", "Sent session input", "session 31"],
+    [TOOL_NAME.MANAGE_PROCESS, {action: "status", process_id: 31}, "Reading session output", "Read session output", "session 31"],
+    [TOOL_NAME.RUN_COMMAND, {command_line: "cargo test"}, "Running command", "Ran command", "cargo test"],
     [TOOL_NAME.GIT, {args: ["rev-parse", "--show-toplevel"]}, "Scoping workspace", "Scoped workspace", ""],
     [TOOL_NAME.GIT, {args: ["status", "--short"]}, "Checking changes", "Checked changes", ""],
     [TOOL_NAME.GIT, {args: ["diff"]}, "Checking changes", "Checked changes", ""],
@@ -71,7 +74,7 @@ describe("recorded tool activity", () => {
     [TOOL_NAME.HTTP_REQUEST, {url: "https://api.example.test/readyz", method: "POST"}, "Making request", "Made request", "POST https://api.example.test/readyz"],
     [TOOL_NAME.HTTP_REQUEST, {url: "https://user:password@example.test/path?token=hidden#fragment"}, "Making request", "Made request", "GET https://example.test/path"],
     [TOOL_NAME.HTTP_REQUEST, {url: "data:text/plain,private"}, "Making request", "Made request", ""],
-    [TOOL_NAME.WRITE_STDIN, {}, "Reading session output", "Read session output", ""],
+    [TOOL_NAME.MANAGE_PROCESS, {}, "Reading session output", "Read session output", ""],
     [TOOL_NAME.UPDATE_PLAN, {}, "Updating plan", "Updated plan", ""],
     [TOOL_NAME.UPDATE_PLAN, {plan: [{}]}, "Updating plan", "Updated plan", "1 step"],
     [TOOL_NAME.HTTP_REQUEST, {url: "not a URL"}, "Making request", "Made request", ""],
@@ -88,7 +91,7 @@ describe("recorded tool activity", () => {
     }
     expect(toolActivity(TOOL_NAME.FILE_READ, undefined, RUNNING).target).toBe(ARGS_NOT_RECORDED);
     expect(toolActivity(TOOL_NAME.HTTP_REQUEST, undefined, RUNNING).target).toBe(ARGS_NOT_RECORDED);
-    expect(toolActivity(TOOL_NAME.EXEC_COMMAND, undefined, RUNNING).target).toBe("");
+    expect(toolActivity(TOOL_NAME.RUN_COMMAND, undefined, RUNNING).target).toBe("");
     expect(toolActivity(TOOL_NAME.GIT, undefined, RUNNING).label).toBe("Running Git command");
   });
 
@@ -108,8 +111,8 @@ describe("recorded tool activity", () => {
     expect(toolGroupActivity([part("file_read", CELL_STATE.INTERRUPTED), part("file_read", SUCCESS)], [0, 1], false).state).toBe(CELL_STATE.INTERRUPTED);
     expect(toolGroupActivity([part("unknown")], [0], false)).toMatchObject({label: "Interrupted: using", target: "unknown"});
     expect(toolGroupActivity([{...part("unknown"), result: {}}], [0], false)).toMatchObject({label: "Outcome unavailable: using", target: "unknown"});
-    expect(toolGroupActivity([part("file_read", SUCCESS), part("exec_command", SUCCESS)], [0, 1], false).label).toBe("Worked · 1 tool, 1 command");
-    expect(toolGroupActivity([part("shell", SUCCESS), part("exec_command", SUCCESS)], [0, 1], false).label).toBe("Worked · 2 commands");
+    expect(toolGroupActivity([part("file_read", SUCCESS), part("run_command", SUCCESS)], [0, 1], false).label).toBe("Worked · 1 tool, 1 command");
+    expect(toolGroupActivity([part("shell", SUCCESS), part("run_command", SUCCESS)], [0, 1], false).label).toBe("Worked · 2 commands");
     expect(toolGroupActivity([part("file_read", CELL_STATE.INTERRUPTED), part("unknown", SUCCESS)], [0, 1], false).label).toBe("Interrupted · 2 tools");
     expect(toolGroupActivity([{...part("unknown"), result: {}}, part("file_read", SUCCESS)], [0, 1], false).label).toBe("Outcome unavailable · 2 tools");
     expect(toolGroupActivity(content, [1, 99], false)).toMatchObject({label: "Tool activity", state: CELL_STATE.SETTLED});
@@ -147,18 +150,18 @@ describe("recorded tool activity", () => {
     [138000, "Worked for 2m 18s"], [0, "Worked for 0s"],
     [undefined, "Worked"], [null, "Worked"], [NaN, "Worked"], [-1, "Worked"],
   ])("shows only valid recorded duration %s", (wallMs, label) => {
-    const content = [part("file_read", SUCCESS), part("exec_command", SUCCESS)];
+    const content = [part("file_read", SUCCESS), part("run_command", SUCCESS)];
     expect(toolGroupActivity(content, [0, 1], false, wallMs).label).toBe(`${label} · 1 tool, 1 command`);
   });
 });
 
 function part(toolName: string, state?: Exclude<(typeof CELL_STATE)[keyof typeof CELL_STATE], "running" | "settled">): Extract<MessageState["content"][number], {type: "tool-call"}> {
   return {type: "tool-call", toolCallId: toolName, toolName, args: {path: "a.ts"}, argsText: '{"path":"a.ts"}',
-    ...(state === undefined ? {} : {result: {status: state, exitCode: toolName === "exec_command" && state === CELL_STATE.SUCCEEDED ? 0 : undefined}})};
+    ...(state === undefined ? {} : {result: {status: state, exitCode: toolName === "run_command" && state === CELL_STATE.SUCCEEDED ? 0 : undefined}})};
 }
 
 it("retains an unknown command outcome in the collapsed work group", () => {
-  const call = {...part("exec_command"), result: {status: "succeeded", outputHead: "Process running with session ID 231"}};
+  const call = {...part("run_command"), result: {status: "succeeded", outputHead: "Process running with session ID 231"}};
   expect(toolGroupActivity([call], [0], false).state).toBe(CELL_STATE.SETTLED);
 });
 

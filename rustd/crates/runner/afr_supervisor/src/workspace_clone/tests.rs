@@ -104,6 +104,7 @@ impl Fixture {
                 base,
             },
             token: TOKEN,
+            expected_head: None,
         };
         self.mirrors.check_out(request, workspace, interrupt).await
     }
@@ -121,6 +122,7 @@ fn a_request_prints_without_its_token() {
             base: Some(BASE),
         },
         token: TOKEN,
+        expected_head: None,
     };
 
     let printed = format!("{request:?}");

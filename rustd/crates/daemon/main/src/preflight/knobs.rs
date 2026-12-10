@@ -31,10 +31,9 @@ pub(super) const WHY_IDENTITY_PROXY: &str =
 
 /// The workspace holding this deployment's own platform credentials.
 ///
-/// The GitHub App, the OAuth clients the credential broker mints through and
-/// the scheduler's `qstash` bag live as ordinary vault rows in ONE workspace,
-/// so this knob names which. Optional: a deployment that has connected no third
-/// party mints nothing, and without the bag it registers no schedule.
+/// The GitHub App and OAuth clients the credential broker mints through live
+/// as ordinary vault rows in ONE workspace, so this knob names which. Optional:
+/// a deployment that has connected no third party mints nothing.
 pub const PLATFORM_ADMIN_WORKSPACE_KNOB: &str = "PLATFORM_ADMIN_WORKSPACE_ID";
 
 /// The key a device-flow verification code's digest is taken under.
@@ -65,7 +64,7 @@ pub(super) const WHY_SLACK_API_URL: &str = "an https URL, or http only on a loop
 /// Optional, and its absence is FAIL-CLOSED rather than a degradation: the
 /// route refuses every delivery, because accepting an unverified one on a
 /// public endpoint that creates accounts would be strictly worse than serving
-/// none. The scheduler's fire route takes the same posture, for the same reason.
+/// none.
 pub const IDENTITY_WEBHOOK_SECRET_KNOB: &str = "CLERK_WEBHOOK_SECRET";
 
 /// Where a person goes to approve a command-line login.
@@ -92,10 +91,9 @@ pub const API_URL_KNOB: &str = "API_URL";
 /// The deployment [`API_URL_KNOB`] falls back to.
 pub(super) const API_URL_DEFAULT: &str = "https://api.agentsfleet.net";
 
-/// Why [`API_URL_KNOB`] must form a callback: the scheduler calls every fire back
-/// under it.
+/// Why [`API_URL_KNOB`] must be a clean HTTP(S) origin.
 pub(super) const WHY_API_URL: &str = "an absolute http(s) URL with no query or fragment; \
-     the scheduler calls every schedule fire back under it";
+     webhook callbacks and minted credentials record it as this deployment's origin";
 
 /// The `PostHog` project this deployment reports product events to.
 ///
@@ -122,7 +120,7 @@ pub(super) const WHY_SSE_MAX_STREAMS: &str =
     "a whole number of concurrent event streams, at least 1";
 
 /// Why a set platform-admin workspace has to be an identifier.
-pub(super) const WHY_PLATFORM_ADMIN: &str = "the workspace holding this deployment's platform credentials, as a UUIDv7; unset it to serve without on-demand credential minting, the scheduler or any other platform bag";
+pub(super) const WHY_PLATFORM_ADMIN: &str = "the workspace holding this deployment's platform credentials, as a UUIDv7; unset it to serve without on-demand credential minting or platform vault bags";
 
 /// Why the daemon needs the API database role.
 pub(super) const WHY_DATABASE: &str = "the API role's Postgres connection URL";

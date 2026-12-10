@@ -67,8 +67,10 @@ async fn retained_base_inspection_returns_verified_paths_without_restoring_histo
         requests.iter().map(|call| call.verb).collect::<Vec<_>>(),
         [
             Verb::DurableTaskCheckpointAuthorizations,
-            Verb::DurableTaskCheckpointPage
-        ]
+            Verb::DurableTaskCheckpointPage,
+            Verb::DurableTaskCheckpointPinRelease,
+        ],
+        "the inspection's reader pin is released when it ends"
     );
     Ok(())
 }

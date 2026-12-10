@@ -3,9 +3,10 @@
 use garde::Validate as _;
 
 use super::{
-    HAS_NUL, NOT_ASCII_DIGITS, NOT_EXACTLY, NOT_FINITE, OUTSIDE_CHARSET, RELATIVE_SEGMENT,
+    HAS_NUL, NOT_ASCII_DIGITS, NOT_EXACTLY, NOT_FINITE, NOT_HTTPS_ORIGIN, OUTSIDE_CHARSET,
+    RELATIVE_SEGMENT,
 };
-use super::{ascii_digits, charset, exactly, finite, not_relative, nul_free};
+use super::{ascii_digits, charset, exactly, finite, https_origin, not_relative, nul_free};
 
 /// The rules as an author declares them: beside garde's own bounds, through
 /// the attribute, on borrowed and owned text alike.
@@ -130,6 +131,43 @@ fn exactly_admits_only_its_one_value() {
             rule(refused, &()).map_err(|error| error.message().to_owned()),
             Err(NOT_EXACTLY.to_owned()),
             "{refused:?}"
+        );
+    }
+}
+
+#[test]
+fn https_origin_admits_a_named_https_host_and_nothing_more() {
+    for admitted in [
+        "https://t3.storage.dev",
+        "https://fly.storage.tigris.dev/",
+        "https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com",
+        "https://minio.internal.example:9000",
+    ] {
+        assert_eq!(https_origin(admitted, &()), Ok(()), "{admitted}");
+    }
+    for refused in [
+        "http://t3.storage.dev",
+        "https://169.254.169.254/",
+        "https://[::1]/",
+        "https://user:secret@t3.storage.dev",
+        "https://t3.storage.dev/bucket",
+        "https://t3.storage.dev/?x=1",
+        "https://t3.storage.dev/#f",
+        "t3.storage.dev",
+        " https://t3.storage.dev",
+        "https://t3.storage.dev\n",
+        "https://t3.\tstorage.dev",
+        "https://@t3.storage.dev",
+        "https://t3.storage.dev:0",
+        "https://t3.storage.dev/a/..",
+        "https://t3.storage.dev//",
+        "https://t3.storage.dev\\foo",
+        "",
+    ] {
+        assert_eq!(
+            https_origin(refused, &()).map_err(|error| error.message().to_owned()),
+            Err(NOT_HTTPS_ORIGIN.to_owned()),
+            "{refused}"
         );
     }
 }

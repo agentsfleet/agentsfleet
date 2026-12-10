@@ -29,6 +29,7 @@ pub mod outbound;
 mod run_cache;
 mod runner_run;
 pub mod scheduler;
+pub mod subagent;
 
 #[cfg(test)]
 mod spelling_tests;

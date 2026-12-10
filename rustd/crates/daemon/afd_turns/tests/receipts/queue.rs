@@ -64,7 +64,7 @@ pub(crate) struct Rings {
 
 impl Rings {
     async fn open(bus: &Handle, server: Server) -> Fallible<Self> {
-        let reader = bus.subscribe_thread_wakes().await?;
+        let reader = bus.subscribe(&Subject::LaneReady).await?;
         Ok(Self { server, reader })
     }
 
@@ -76,7 +76,7 @@ impl Rings {
     pub(crate) async fn taken(&mut self) -> Fallible<Vec<String>> {
         let Self { server, reader } = self;
         let mut rung = Vec::new();
-        server.publish(&Subject::ThreadWake(afd_db::test_util::mint_id()), DRAINED);
+        server.publish(&Subject::LaneReady, DRAINED);
         loop {
             let Received::Message(message) = reader.recv().await? else {
                 return Err("a wake reader lost rings it was owed".into());
@@ -134,6 +134,7 @@ pub(crate) async fn admit_against(lane: &Lane, turns: &Turns) -> Run<afd_turns::
         event_type: TurnKind::Chat,
         request_json: REQUEST_JSON,
         reply: ReplyTo::None,
+        sender_id: None,
     }))
     .await
 }

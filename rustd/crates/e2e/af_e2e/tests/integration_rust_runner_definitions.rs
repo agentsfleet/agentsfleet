@@ -178,9 +178,9 @@ async fn assert_code_trace(scene: &crate::e2e::Scenario) {
     assert_eq!(
         ended,
         [
-            (Some("shell"), Some("failed"), Some(1)),
+            (Some("run_command"), Some("failed"), Some(1)),
             (Some("apply_patch"), Some("succeeded"), None),
-            (Some("shell"), Some("succeeded"), Some(0)),
+            (Some("run_command"), Some("succeeded"), Some(0)),
             (Some("git"), Some("succeeded"), Some(0)),
         ],
         "{trace}"

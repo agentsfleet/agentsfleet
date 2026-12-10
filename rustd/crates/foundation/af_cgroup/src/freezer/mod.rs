@@ -19,14 +19,13 @@ use std::time::Duration;
 
 use backon::{BlockingRetryable as _, ConstantBuilder};
 
+use crate::CGROUP_EVENTS;
 use crate::error::{Result, cgroup, cgroup_unreadable, cgroup_unsettled};
 use crate::events::event_count;
 
 /// Writing `1` stops every process in the cgroup and its descendants; `0`
 /// lets them run on.
 const CGROUP_FREEZE: &str = "cgroup.freeze";
-/// The cgroup's own state, its `frozen` key among it.
-const CGROUP_EVENTS: &str = "cgroup.events";
 /// The `cgroup.events` key that reports the freeze.
 const FROZEN_KEY: &str = "frozen";
 /// What `cgroup.freeze` is written when stopped.
@@ -100,11 +99,16 @@ impl Freezer {
     /// Whether the kernel reports the cgroup frozen.
     ///
     /// # Errors
-    /// `cgroup.events` cannot be read.
+    /// `cgroup.events` cannot be read, lacks a `frozen` key, or reports a value
+    /// other than `0` or `1`.
     pub fn is_frozen(&self) -> Result<bool> {
-        let frozen =
-            event_count(&self.events, FROZEN_KEY).map_err(cgroup_unreadable(CGROUP_EVENTS))?;
-        Ok(frozen == Some(ALL_STOPPED))
+        match event_count(&self.events, FROZEN_KEY).map_err(cgroup_unreadable(CGROUP_EVENTS))? {
+            Some(ALL_STOPPED) => Ok(true),
+            Some(0) => Ok(false),
+            Some(_) | None => Err(cgroup_unreadable(CGROUP_EVENTS)(io::Error::from(
+                io::ErrorKind::InvalidData,
+            ))),
+        }
     }
 
     /// Writes `wanted`'s value to `cgroup.freeze`, then waits for `frozen` to

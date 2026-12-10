@@ -31,7 +31,7 @@ async fn main() -> Result<(), guffbolt_ai::Error> {
     match chat.prompt("Which crate parses TOML in Rust?").await {
         Ending::Answered(text) => println!("{text}"),
         Ending::Failed(why) => eprintln!("the model failed: {why}"),
-        Ending::Stopped | Ending::Waiting(_) => {}
+        Ending::Stopped | Ending::Waiting(_) | Ending::Sleeping(_) => {}
     }
     Ok(())
 }

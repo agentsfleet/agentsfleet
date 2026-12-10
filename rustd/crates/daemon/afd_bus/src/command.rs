@@ -12,6 +12,9 @@ pub enum Command {
     },
     /// Reload the runner's status, connection owner and credential digest.
     Recheck,
+    /// A repository base in a workspace the runner holds a task run for became
+    /// ready; its connection tells the runner, whose waiting captures plan again.
+    BaseReady,
 }
 
 impl Command {

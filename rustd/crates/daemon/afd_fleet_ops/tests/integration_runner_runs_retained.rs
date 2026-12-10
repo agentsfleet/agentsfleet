@@ -31,13 +31,13 @@ WITH runner AS (
     VALUES ($4, $7, $8, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, true, now(), now(), now(), true)
 ), event AS (
-    INSERT INTO thread.turns
-      (thread_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
-       failure_reason, failure_detail, opened_at, settled_at, created_at, updated_at)
-    VALUES ($3, $2, $6, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
-            NULL, NULL, now(), now(), now(), now())
+    INSERT INTO exec.messages
+      (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
+       failure_reason, failure_detail, opened_at, settled_at, created_at)
+    VALUES ($3, $3, $2, $6, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
+            NULL, NULL, now(), now(), now())
 ), line AS (
-    INSERT INTO billing.usage_lines
+    INSERT INTO billing.usage_events
       (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,
        provider, model, posture, requested_at, input_token_count,
        cached_input_token_count, cache_write_token_count, cache_write_5m_token_count,
@@ -47,11 +47,11 @@ WITH runner AS (
             'anthropic', 'model-a', 'platform', now(), 10, 2, 0, 0, 0, 3, 0, NULL, 15, 0,
             now())
 )
-INSERT INTO thread.runs
-  (id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO exec.attempts
+  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token, run_expires_at, status,
    created_at, updated_at)
-VALUES ($5, $4, $3, $2, $1, $6, now(), 'platform',
+VALUES ($5, $3, $4, $3, $2, $1, $6, now(), 'platform',
         'anthropic', 'model-a', now(), 1, now(), 'reported', now(), now())
 ";
 

@@ -127,10 +127,9 @@ fn project(native: Native, model: &str, uri: &http::Uri, body: &mut Value) -> Re
                 .path()
                 .strip_suffix(":streamGenerateContent")
                 .ok_or(ErrorKind::CountReply)?;
-            if let Some(object) = body.as_object_mut() {
-                let model = model.strip_prefix("models/").unwrap_or(model);
-                object.insert("model".into(), json!(format!("models/{model}")));
-            }
+            let object = body.as_object_mut().ok_or(ErrorKind::CountReply)?;
+            let model = model.strip_prefix("models/").unwrap_or(model);
+            object.insert("model".into(), json!(format!("models/{model}")));
             *body = json!({"generateContentRequest": body});
             format!("{path}:countTokens")
         }
@@ -177,4 +176,12 @@ async fn read(
         .and_then(Value::as_u64)
         .filter(|count| *count > 0)
         .ok_or_else(|| ErrorKind::CountReply.into())
+}
+
+#[cfg(test)]
+#[test]
+fn a_gemini_count_refuses_a_non_object_generation_body() {
+    let uri = http::Uri::from_static("/v1beta/models/sample:streamGenerateContent");
+    let failed = project(Native::Gemini, "sample", &uri, &mut Value::Null);
+    assert!(matches!(failed, Err(error) if matches!(error.kind(), ErrorKind::CountReply)));
 }

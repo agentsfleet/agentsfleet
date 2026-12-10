@@ -127,7 +127,11 @@ fn a_tenant_holds_every_descriptor_close_on_exec() {
 
     let tenant = leaf.tenant();
 
-    for held in [&tenant.procs, &tenant.events, &tenant.pids_events] {
+    for held in [
+        tenant.procs.as_ref().unwrap(),
+        &tenant.events,
+        &tenant.pids_events,
+    ] {
         let flags = rustix::io::fcntl_getfd(held).unwrap();
         assert!(flags.contains(FdFlags::CLOEXEC), "{flags:?}");
     }

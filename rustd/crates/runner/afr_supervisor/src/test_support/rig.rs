@@ -46,6 +46,9 @@ pub(crate) struct Rig {
     /// What each fake run's sandbox source lent it, read by [`Rig::lent`];
     /// empty for an engine that is not the fake agent.
     lent: mpsc::UnboundedReceiver<Option<Unavailable>>,
+    /// Drives host lease heartbeats for active runs inside the test rig.
+    #[expect(dead_code, reason = "aborts rig heartbeat loop on drop")]
+    heartbeat: tokio_util::task::AbortOnDropHandle<()>,
 }
 
 impl Rig {
@@ -153,6 +156,7 @@ impl Rig {
             whoami: Whoami::default(),
             recovery: crate::recovery::RecoveryResources::new().unwrap(),
         });
+        let heartbeat = spawn_rig_heartbeat(lessee.plane.stream.clone(), shutdown.clone());
         let (runs, peak, prepared, destroyed) = counters;
         // No agent lends through this one: its sender is gone, so it reads
         // back empty.
@@ -168,6 +172,7 @@ impl Rig {
             prepared,
             destroyed,
             lent,
+            heartbeat,
         }
     }
 
@@ -251,6 +256,10 @@ pub(crate) fn daemon(
             if call.verb == Verb::Report {
                 return acknowledge_report(call);
             }
+            // A healthy daemon releases a restore's reader pin with no body.
+            if call.verb == Verb::DurableTaskCheckpointPinRelease {
+                return Answer::Reply(bytes::Bytes::new());
+            }
             let body = replies.get(&call.verb).unwrap_or_else(|| {
                 panic!(
                     "unexpected fake daemon request: {} {}",
@@ -294,4 +303,44 @@ pub(crate) fn reported(calls: &[Call]) -> serde_json::Value {
 /// Where the first call of `verb` falls among `calls`.
 pub(crate) fn position(calls: &[Call], verb: Verb) -> Option<usize> {
     calls.iter().position(|call| call.verb == verb)
+}
+
+fn spawn_rig_heartbeat(
+    stream: crate::uplink::StreamHandle,
+    shutdown: CancellationToken,
+) -> tokio_util::task::AbortOnDropHandle<()> {
+    tokio_util::task::AbortOnDropHandle::new(tokio::spawn(async move {
+        let request = af_wire::runner::HeartbeatRequest {
+            capability_report: None,
+            selftest: None,
+            parked: af_wire::runner::ParkedFleets::default(),
+            closing: false,
+            host: af_wire::runner::HostFacts::default(),
+        };
+        loop {
+            tokio::select! {
+                () = shutdown.cancelled() => return,
+                () = stream.renewing.beats().notified() => {}
+            }
+            let active = stream.renewing.active_ids();
+            if active.is_empty() {
+                continue;
+            }
+            match stream.lease_heartbeat(&request).await {
+                Ok(ack) => {
+                    stream.renewing.extend_host_lease(ack.lease_expires_at);
+                    for id in &ack.cancel_attempts {
+                        stream.renewing.refuse(id, af_core::error_code::RUN_LOST);
+                    }
+                }
+                Err(failure) if !failure.is_retryable() => {
+                    let code = failure.refusal_code().unwrap_or_else(|| failure.code());
+                    for id in &active {
+                        stream.renewing.refuse(id, code);
+                    }
+                }
+                Err(_) => {}
+            }
+        }
+    }))
 }

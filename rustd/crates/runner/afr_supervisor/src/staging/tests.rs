@@ -43,6 +43,7 @@ const fn request() -> Request<'static> {
             base: Some(FIXTURE_BRANCH),
         },
         token: TOKEN,
+        expected_head: None,
     }
 }
 

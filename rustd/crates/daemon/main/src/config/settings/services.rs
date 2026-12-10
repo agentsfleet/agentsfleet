@@ -56,6 +56,4 @@ pub(in crate::config) struct Connectors {
     pub slack: crate::config::tuning::SlackTuning,
     #[garde(dive)]
     pub mail: crate::config::tuning::MailTuning,
-    #[garde(dive)]
-    pub qstash: crate::config::tuning::QstashTuning,
 }

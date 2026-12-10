@@ -65,18 +65,12 @@ pub(crate) enum Verb {
     Items,
     /// The runner's own row: which runner this is, as the daemon names it.
     Me,
-    /// A schedule created for the held fleet.
-    ScheduleCreate,
-    /// The held fleet's schedules.
-    ScheduleList,
-    /// A change to a schedule the fleet made.
-    ScheduleUpdate,
-    /// A schedule the fleet made, deleted.
-    ScheduleDelete,
-    /// A run of a schedule, created now.
-    ScheduleRun,
-    /// A schedule's runs.
-    ScheduleRuns,
+    /// A PostgreSQL timer or recurring cron armed for the held fleet.
+    TimerCreate,
+    /// The held fleet's active timers.
+    TimerList,
+    /// An armed timer of the held fleet, cancelled.
+    TimerCancel,
     /// A line said to the held turn's thread.
     Message,
     /// The held fleet's workspace's fleets.
@@ -139,6 +133,20 @@ pub(crate) enum Verb {
     DurableTaskCheckpointAuthorizations,
     /// Versioned native reader or writer pin renewal.
     DurableTaskCheckpointPin,
+    /// A restore's reader pin, released when the restore ends.
+    DurableTaskCheckpointPinRelease,
+    /// Define a custom subagent role scoped to the root conversation.
+    SubagentDefine,
+    /// Spawn a cross-turn asynchronous subagent lane.
+    SubagentInvoke,
+    /// Deliver a cross-lane message within the conversation tree.
+    SubagentMessage,
+    /// List subagent lanes in the conversation tree.
+    SubagentList,
+    /// Recursively cancel one subagent lane and its descendants.
+    SubagentKill,
+    /// Recursively cancel all descendant subagent lanes.
+    SubagentKillAll,
 }
 
 impl Verb {
@@ -147,21 +155,24 @@ impl Verb {
         match self {
             Self::Load
             | Self::Me
-            | Self::ScheduleList
-            | Self::ScheduleRuns
+            | Self::TimerList
             | Self::FleetList
             | Self::FleetTurns
             | Self::TriggerList
             | Self::DurableTaskInputs
             | Self::DurableTaskEffects
             | Self::DurableTaskEffect
-            | Self::DurableTaskCheckpointPage => Method::Get,
+            | Self::DurableTaskCheckpointPage
+            | Self::SubagentList => Method::Get,
             Self::DurableTaskCheckpointPageWrite => Method::Put,
-            Self::ScheduleUpdate
-            | Self::DurableTaskDecisionRecord
+            Self::DurableTaskDecisionRecord
             | Self::DurableTaskCheckpointCommit
             | Self::DurableTaskCheckpointPin => Method::Patch,
-            Self::ScheduleDelete | Self::TriggerRemove => Method::Delete,
+            Self::TimerCancel
+            | Self::TriggerRemove
+            | Self::DurableTaskCheckpointPinRelease
+            | Self::SubagentKill
+            | Self::SubagentKillAll => Method::Delete,
             Self::Open
             | Self::Heartbeat
             | Self::Renew
@@ -171,8 +182,7 @@ impl Verb {
             | Self::Recall
             | Self::Mint
             | Self::Items
-            | Self::ScheduleCreate
-            | Self::ScheduleRun
+            | Self::TimerCreate
             | Self::Message
             | Self::FleetSteer
             | Self::TriggerAdd
@@ -191,7 +201,10 @@ impl Verb {
             | Self::DurableTaskCheckpointPlan
             | Self::DurableTaskCheckpointObjectsRegister
             | Self::DurableTaskCheckpointUploads
-            | Self::DurableTaskCheckpointAuthorizations => Method::Post,
+            | Self::DurableTaskCheckpointAuthorizations
+            | Self::SubagentDefine
+            | Self::SubagentInvoke
+            | Self::SubagentMessage => Method::Post,
         }
     }
 
@@ -209,12 +222,9 @@ impl Verb {
             Self::Mint => "mint",
             Self::Items => "items",
             Self::Me => "me",
-            Self::ScheduleCreate => "schedule_create",
-            Self::ScheduleList => "schedule_list",
-            Self::ScheduleUpdate => "schedule_update",
-            Self::ScheduleDelete => "schedule_delete",
-            Self::ScheduleRun => "schedule_run",
-            Self::ScheduleRuns => "schedule_runs",
+            Self::TimerCreate => "timer_create",
+            Self::TimerList => "timer_list",
+            Self::TimerCancel => "timer_cancel",
             Self::Message => "message",
             Self::FleetList => "fleet_list",
             Self::FleetTurns => "fleet_turns",
@@ -248,6 +258,13 @@ impl Verb {
             Self::DurableTaskCheckpointUploads => "durable_task_checkpoint_uploads",
             Self::DurableTaskCheckpointAuthorizations => "durable_task_checkpoint_authorizations",
             Self::DurableTaskCheckpointPin => "task_checkpoint_pin",
+            Self::DurableTaskCheckpointPinRelease => "task_checkpoint_pin_release",
+            Self::SubagentDefine => "subagent_define",
+            Self::SubagentInvoke => "subagent_invoke",
+            Self::SubagentMessage => "subagent_message",
+            Self::SubagentList => "subagent_list",
+            Self::SubagentKill => "subagent_kill",
+            Self::SubagentKillAll => "subagent_kill_all",
         }
     }
 
@@ -263,12 +280,9 @@ impl Verb {
             | Self::Mint
             | Self::Items
             | Self::Me
-            | Self::ScheduleCreate
-            | Self::ScheduleList
-            | Self::ScheduleUpdate
-            | Self::ScheduleDelete
-            | Self::ScheduleRun
-            | Self::ScheduleRuns
+            | Self::TimerCreate
+            | Self::TimerList
+            | Self::TimerCancel
             | Self::Message
             | Self::FleetList
             | Self::FleetTurns
@@ -299,7 +313,14 @@ impl Verb {
             | Self::DurableTaskCheckpointObjectsRegister
             | Self::DurableTaskCheckpointUploads
             | Self::DurableTaskCheckpointAuthorizations
-            | Self::DurableTaskCheckpointPin => error_code::INTERNAL_OPERATION_FAILED,
+            | Self::DurableTaskCheckpointPin
+            | Self::DurableTaskCheckpointPinRelease
+            | Self::SubagentDefine
+            | Self::SubagentInvoke
+            | Self::SubagentMessage
+            | Self::SubagentList
+            | Self::SubagentKill
+            | Self::SubagentKillAll => error_code::INTERNAL_OPERATION_FAILED,
         }
     }
 }

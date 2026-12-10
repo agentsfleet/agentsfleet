@@ -53,3 +53,8 @@ pub use self::error::{Error, Failure, Result};
 pub use self::logs::log_filter;
 #[cfg(feature = "reqwest")]
 pub use self::models::{Models, Provider, Spec};
+
+/// The provider setup example, checked with the transport it uses.
+#[cfg(all(doctest, feature = "reqwest"))]
+#[doc = include_str!("../README.md")]
+pub struct ReadmeDoctests;

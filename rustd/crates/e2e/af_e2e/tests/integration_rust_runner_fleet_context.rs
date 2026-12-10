@@ -85,6 +85,7 @@ async fn chat(scene: &Scenario, message: &str) -> Uuid7 {
             event_type: TurnKind::Chat,
             request_json: &request,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await
         .expect("the ledger admits the chat")
@@ -116,8 +117,11 @@ async fn covered_through(scene: &Scenario) -> Option<u64> {
 /// summary covering through it replaced.
 async fn covered_messages(scene: &Scenario, sequence: u64) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM thread.turns \
-         WHERE thread_id = $1 AND sequence <= $2 AND request_json ? 'message'",
+        "SELECT request_json->>'message' FROM exec.inbox \
+          WHERE fleet_id = $1 AND sequence <= $2 AND request_json ? 'message' \
+         UNION ALL \
+         SELECT request_json->>'message' FROM exec.messages \
+          WHERE fleet_id = $1 AND sequence <= $2 AND request_json ? 'message'",
     )
     .bind(&scene.fleet)
     .bind(i64::try_from(sequence).expect("a sequence fits a column"))

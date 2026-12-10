@@ -135,10 +135,27 @@ pub(super) struct CheckRunEvent {
     check_run: CheckRun,
 }
 
-/// The commit one check ran on.
+/// The app owning a `check_run`, when GitHub includes it.
+#[derive(Debug, Default, Deserialize)]
+struct CheckApp {
+    #[serde(default)]
+    slug: String,
+}
+
+/// The check details a task's wait aggregates.
 #[derive(Debug, Deserialize)]
 struct CheckRun {
     head_sha: String,
+    #[serde(default)]
+    id: u64,
+    #[serde(default)]
+    name: String,
+    #[serde(default)]
+    status: String,
+    #[serde(default)]
+    conclusion: Option<String>,
+    #[serde(default)]
+    app: Option<CheckApp>,
 }
 
 /// A run with no stated attempt is its first — `orelse 1`, mirrored.
@@ -232,6 +249,46 @@ impl Delivery {
             _ => return None,
         };
         (!head.is_empty()).then_some(head)
+    }
+
+    /// The individual completed check carried by this delivery, when the payload
+    /// identifies a specific check or workflow run (`M266_001` §4).
+    pub(crate) fn delivered_check(&self) -> Option<afd_fleet::durable_task::DeliveredCheck<'_>> {
+        match &self.body {
+            Body::CheckRun(event) if event.action == ACTION_COMPLETED => {
+                let run = &event.check_run;
+                if run.id == 0 && run.name.is_empty() && run.conclusion.is_none() {
+                    return None;
+                }
+                let status = if run.status.is_empty() {
+                    ACTION_COMPLETED
+                } else {
+                    run.status.as_str()
+                };
+                Some(afd_fleet::durable_task::DeliveredCheck {
+                    id: run.id,
+                    name: run.name.as_str(),
+                    app: run.app.as_ref().map_or("", |app| app.slug.as_str()),
+                    status,
+                    conclusion: run.conclusion.as_deref(),
+                })
+            }
+            Body::WorkflowRun(event) if event.action == RunAction::Completed => {
+                let run = &event.workflow_run;
+                let id = u64::try_from(run.id).unwrap_or(0);
+                if id == 0 && run.name.is_empty() && run.conclusion.is_empty() {
+                    return None;
+                }
+                Some(afd_fleet::durable_task::DeliveredCheck {
+                    id,
+                    name: run.name.as_str(),
+                    app: "github-actions",
+                    status: ACTION_COMPLETED,
+                    conclusion: (!run.conclusion.is_empty()).then_some(run.conclusion.as_str()),
+                })
+            }
+            _ => None,
+        }
     }
 }
 

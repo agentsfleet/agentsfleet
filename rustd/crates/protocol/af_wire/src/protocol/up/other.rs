@@ -1,6 +1,6 @@
 //! Non-report commands use ordinary tagged decoding; raw report data stays borrowed separately.
 
-use super::{ActivityRequest, FoldRequest, HeartbeatRequest, Renewal, Up};
+use super::{ActivityRequest, FoldRequest, HeartbeatRequest, ParkedFleets, Up};
 use serde::Deserialize;
 use std::{borrow::Cow, num::NonZeroU64};
 
@@ -9,6 +9,8 @@ use std::{borrow::Cow, num::NonZeroU64};
 pub(super) enum Other<'a> {
     Hello {
         request_id: NonZeroU64,
+        #[serde(default, borrow, skip_serializing_if = "Option::is_none")]
+        connection_id: Option<Cow<'a, str>>,
         #[serde(borrow)]
         running: Vec<Cow<'a, str>>,
         credits: usize,
@@ -25,18 +27,29 @@ pub(super) enum Other<'a> {
         revision: NonZeroU64,
         observed_assignments: u64,
     },
-    Heartbeat {
+    LeaseHeartbeat {
         request_id: NonZeroU64,
         #[serde(borrow)]
-        request: HeartbeatRequest<'a>,
+        connection_id: Cow<'a, str>,
+        #[serde(borrow)]
+        host_facts: HeartbeatRequest<'a>,
+        #[serde(default, borrow)]
+        active_attempts: Vec<Cow<'a, str>>,
+        #[serde(default, borrow)]
+        parked: ParkedFleets<'a>,
+        #[serde(default)]
+        closing: bool,
     },
     Ping {
         request_id: NonZeroU64,
     },
-    RenewBatch {
+    UsageReport {
         request_id: NonZeroU64,
         #[serde(borrow)]
-        runs: Vec<Renewal<'a>>,
+        attempt_id: Cow<'a, str>,
+        fencing_token: u64,
+        seq: u32,
+        lines: crate::usage::RequestLines,
     },
     Progress {
         #[serde(borrow)]
@@ -83,6 +96,7 @@ impl<'a> From<Other<'a>> for Up<'a> {
             value,
             Hello {
                 request_id,
+                connection_id,
                 running,
                 credits,
                 unconfirmed_connection_id
@@ -96,12 +110,22 @@ impl<'a> From<Other<'a>> for Up<'a> {
                 revision,
                 observed_assignments
             },
-            Heartbeat {
+            LeaseHeartbeat {
                 request_id,
-                request
+                connection_id,
+                host_facts,
+                active_attempts,
+                parked,
+                closing
             },
             Ping { request_id },
-            RenewBatch { request_id, runs },
+            UsageReport {
+                request_id,
+                attempt_id,
+                fencing_token,
+                seq,
+                lines
+            },
             Progress { run_id, request },
             Folds {
                 request_id,

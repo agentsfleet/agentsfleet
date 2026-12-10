@@ -16,6 +16,7 @@ mod plan;
 mod retire;
 mod row;
 pub(crate) mod sandbox;
+mod tier_bytes;
 mod transfer;
 
 pub(super) use commit::publish;
@@ -25,7 +26,7 @@ pub(super) use maintenance::maintain;
 pub(crate) use object_row::Object as StoredObject;
 pub(super) use objects::register;
 pub(super) use page::{read, write};
-pub(super) use pins::renew;
+pub(super) use pins::{release, renew};
 pub(super) use plan::create;
 pub(crate) use retire::{retire, rotate};
 pub(super) use transfer::{authorize, list, uploads};
@@ -40,7 +41,7 @@ use crate::{Result, error::query};
 use af_core::id::Uuid7;
 use std::time::Duration;
 
-/// Serializes one workspace's checkpoint storage writes until the transaction ends.
+/// Serializes workspace-wide checkpoint maintenance and key rotation until the transaction ends.
 pub(crate) async fn lock_storage(
     connection: &mut sqlx::PgConnection,
     workspace: &Uuid7,
@@ -50,6 +51,23 @@ pub(crate) async fn lock_storage(
         .fetch_one(connection)
         .await
         .map_err(query("lock workspace checkpoint storage"))?;
+    Ok(())
+}
+
+/// Acquires the shared workspace checkpoint lock plus an exclusive per-lane (or
+/// per-repository) lock so different fleets commit checkpoints concurrently while
+/// still strictly serializing against workspace key rotation and orphan GC.
+pub(crate) async fn lock_lane_storage(
+    connection: &mut sqlx::PgConnection,
+    workspace: &Uuid7,
+    scope_key: &str,
+) -> Result<()> {
+    sqlx::query_scalar::<_, Uuid7>(include_str!("sql/lock_lane_storage.sql"))
+        .bind(workspace)
+        .bind(scope_key)
+        .fetch_one(connection)
+        .await
+        .map_err(query("lock lane checkpoint storage"))?;
     Ok(())
 }
 

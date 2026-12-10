@@ -213,6 +213,7 @@ async fn catalog(
                 Some(source),
                 Zeroizing::new(Vec::new()),
                 (Vec::new(), lineage),
+                None,
                 af_wire::run::TURN_CHECKPOINT_PAGE_BYTES,
                 stop,
             )

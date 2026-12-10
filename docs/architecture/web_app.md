@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -142,6 +142,10 @@ Streaming updates share one animation-frame update, and unmount cancels queued w
 A message sent while the fleet's run is live folds into that run.
 Its row reads `Added to the current run` until the run answers it (`lib/streaming/fleet-stream-row.ts`).
 Logout and identity change close the streams and clear every cached reply (`lib/streaming/fleet-stream-registry.ts`).
+
+The stream also carries five lifecycle frames — `subagent_spawned`, `subagent_messaged`, `subagent_settled`, `process_started`, and `process_exited` — keyed by `turn_id` (`lib/api/turns-types.ts`, `lib/streaming/fleet-stream-lifecycle.ts`).
+A same-origin proxy at `/live/v1/workspaces/{workspaceId}/fleets/{fleetId}/subagents` serves reconnect backfill from `GET F/subagents`, and `mergeLifecycleCards` deduplicates subagent and background process cards by `child_lane_id` and `process_id`.
+`FleetLifecycleCards` (`components/domain/activity/tools/FleetLifecycleCards.tsx`) displays concise role, workspace mode, and running/settled status while hiding internal cgroup paths and fencing tokens.
 
 ### Sending and reconnecting
 

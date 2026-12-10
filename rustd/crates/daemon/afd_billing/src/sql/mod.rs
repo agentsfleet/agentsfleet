@@ -2,11 +2,11 @@
 //! tables a money decision reads.
 //!
 //! The wallet read, the rate reads and the tenant's charges pages. The rest of
-//! the money path sits beside its callers: the run renewal and report
+//! the money path sits beside its callers: the run usage and report
 //! statements in `afd_fleet/src/run/sql/` and the ledger's `ledger/sql/` log
-//! the usage lines, the `billing.usage_lines` triggers charge each line as it
-//! is written, and `INSERT_WALLET` in `afd_tenant` opens a wallet with its
-//! starter grant.
+//! immutable rows into `billing.usage_events`, the async settler settles
+//! wallets and daily rollups, and `INSERT_WALLET` in `afd_tenant` opens a wallet
+//! with its starter grant.
 //!
 //! Each is a `.sql` file beside this module, schema-qualified (RULE NSQ), and
 //! checked against the rebuilt schema by `afd_db`'s
@@ -33,7 +33,7 @@ pub const SELECT_PRICE_BOOK: &str = include_str!("select_price_book.sql");
 /// `$1` model UUID · `$2` reviewed revision UUID · `$3` native call timestamp.
 pub const SELECT_DECISION_PRICE_BOOK: &str = include_str!("select_decision_price_book.sql");
 
-/// The stored spellings of `billing.usage_lines.work_type` (RULE STS: the
+/// The stored spellings of `billing.usage_events.work_type` (RULE STS: the
 /// schema names none of them).
 pub mod work {
     /// A fleet run's run.
@@ -47,7 +47,7 @@ pub mod charge {
     pub const STAGE: &str = "stage";
 }
 
-/// The `billing.usage_lines.posture` values, as the resolver spells them.
+/// The `billing.usage_events.posture` values, as the resolver spells them.
 ///
 /// The column is written by this codebase only, so an unknown spelling read
 /// back is a data-integrity fault to surface rather than a value to guess at —
@@ -64,7 +64,7 @@ pub mod posture {
 
 /// The tenant's first charges page: newest first, no boundary.
 ///
-/// Every charge is a usage line in `billing.usage_lines`, one row per line,
+/// Every charge is a usage event in `billing.usage_events`, one row per line,
 /// read by the `(tenant_id, created_at, id)` index. A line names its own fleet,
 /// so the page joins nothing. `cached_input_token_count` is not selected: the
 /// charges response does not carry it.

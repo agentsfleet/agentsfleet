@@ -5,7 +5,7 @@
 
 use std::collections::BTreeSet;
 
-use guffbolt::agents::TOOLS;
+use guffbolt::tools::subagents::SUBAGENT_TOOLS as TOOLS;
 
 use super::*;
 use crate::stub::Stub;
@@ -192,18 +192,9 @@ fn an_entry_reads_back_the_name_and_runtime_it_was_built_with() {
 fn the_hosted_catalog_offers_every_schedule_and_message_tool() {
     let (transport, _sent) = crate::testing::replying(200, "");
     let catalog = Catalog::hosted(transport);
-    let eight = [
-        MESSAGE.name(),
-        SCHEDULE.name(),
-        CRON_ADD.name(),
-        CRON_LIST.name(),
-        CRON_REMOVE.name(),
-        CRON_UPDATE.name(),
-        CRON_RUN.name(),
-        CRON_RUNS.name(),
-    ];
-    let selection = catalog.select(&eight).unwrap();
-    assert_eq!(names(&selection), eight);
+    let two = [MESSAGE.name(), SCHEDULE.name()];
+    let selection = catalog.select(&two).unwrap();
+    assert_eq!(names(&selection), two);
     assert!(!selection.needs_sandbox());
 }
 
@@ -272,7 +263,7 @@ fn fleet_tools_are_offered_only_when_declared() {
 
     let with = catalog.select(&hosted).unwrap();
     assert!(hosted.iter().all(|name| with.offers(name)));
-    assert_eq!(PUBLISHED.len(), 39);
+    assert_eq!(PUBLISHED.len(), 32);
 }
 
 /// A tool a run builds over its own backends is offered with no handler, and

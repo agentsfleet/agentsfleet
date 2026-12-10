@@ -29,29 +29,70 @@ fn query(
 async fn human_input_pages_keep_complete_fifo_messages_without_assigning_or_consuming() {
     exercise(async |case| {
         let actor = afd_turns::view::steer_actor("native_durable_task_owner");
-        let first = case.source_message(afd_turns::Producer::Steer, &actor, "First: café 🦉").await;
-        let second = case.source_message(afd_turns::Producer::Steer, &actor, "Second: preserve middleware").await;
-        let page = case.tasks.inputs(case.run(), &query(case, None, None)).await.expect("first FIFO page");
+        let first = case
+            .source_message(afd_turns::Producer::Steer, &actor, "First: café 🦉")
+            .await;
+        let second = case
+            .source_message(
+                afd_turns::Producer::Steer,
+                &actor,
+                "Second: preserve middleware",
+            )
+            .await;
+        let page = case
+            .tasks
+            .inputs(case.run(), &query(case, None, None))
+            .await
+            .expect("first FIFO page");
         assert_eq!(page.source_turn_id, case.held.turn_id);
-        assert_eq!(page.current_message.as_deref(), Some(GOALS.join("; ").as_str()));
+        assert_eq!(
+            page.current_message.as_deref(),
+            Some(GOALS.join("; ").as_str())
+        );
         assert_eq!(page.inputs.len(), 1);
         let item = page.inputs.first().expect("first human message");
         assert_eq!(item.source_turn_id, first.as_str());
         assert_eq!(item.message, "First: café 🦉");
         assert!(item.accepted.is_none());
         let cursor = page.next_cursor.expect("second input remains");
-        assert_eq!(cursor, Cursor::Text { value: item.sequence.to_string(), id: first.to_string() }.to_string());
-        let next = case.tasks.inputs(case.run(), &query(case, Some(cursor), None)).await.expect("second FIFO page");
+        assert_eq!(
+            cursor,
+            Cursor::Text {
+                value: item.sequence.to_string(),
+                id: first.to_string()
+            }
+            .to_string()
+        );
+        let next = case
+            .tasks
+            .inputs(case.run(), &query(case, Some(cursor), None))
+            .await
+            .expect("second FIFO page");
         assert_eq!(next.inputs.len(), 1);
         let later = next.inputs.first().expect("second human message");
         assert_eq!(later.source_turn_id, second.as_str());
         assert_eq!(later.message, "Second: preserve middleware");
         assert!(later.sequence > item.sequence);
         assert!(next.next_cursor.is_none());
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.turns WHERE id IN ($1,$2) AND settled_at IS NULL AND input_run_id IS NULL")
-            .bind(first).bind(second).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("read-only ownership observer")).await.expect("unconsumed inputs");
+        let count: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM exec.inbox WHERE id IN ($1,$2) AND input_run_id IS NULL",
+        )
+        .bind(first)
+        .bind(second)
+        .fetch_one(
+            &mut *case
+                .held
+                .fixtures
+                .database
+                .acquire()
+                .await
+                .expect("read-only ownership observer"),
+        )
+        .await
+        .expect("unconsumed inputs");
         assert_eq!(count, 2);
-    }).await;
+    })
+    .await;
 }
 
 #[tokio::test]
@@ -72,7 +113,7 @@ async fn malformed_input_cursor_refuses_without_assigning_a_human_source() {
             assert_eq!(error.code(), error_code::INVALID_REQUEST);
         }
         let unassigned: bool = sqlx::query_scalar(
-            "SELECT input_run_id IS NULL AND settled_at IS NULL FROM thread.turns WHERE id=$1",
+            "SELECT EXISTS (SELECT 1 FROM exec.inbox WHERE id=$1 AND input_run_id IS NULL)",
         )
         .bind(source)
         .fetch_one(

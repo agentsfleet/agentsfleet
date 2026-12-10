@@ -18,7 +18,7 @@ use super::{
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
-use afr_tools::catalog::{FILE_READ, FILE_WRITE, SHELL};
+use afr_tools::catalog::{FILE_READ, FILE_WRITE, RUN_COMMAND};
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::json;
 use sqlx::Connection as _;
@@ -51,7 +51,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
         step,
         &mut first,
         &mut model,
-        (SHELL.name(), &json!({"command": TREE})),
+        (RUN_COMMAND.name(), &json!({"command_line": TREE})),
     )
     .await?;
     let mut connection = scene.booted.database.acquire().await?;
@@ -82,7 +82,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
         resumed,
         &mut second,
         &mut model,
-        (SHELL.name(), &json!({"command": TREE})),
+        (RUN_COMMAND.name(), &json!({"command_line": TREE})),
     )
     .await?;
     assert_eq!(after, before, "the replacement holds the committed tree");
@@ -186,7 +186,7 @@ async fn processed(scene: &Scenario) -> Checked {
         loop {
             let mut connection = scene.booted.database.acquire().await?;
             let done: Option<Uuid7> =
-                sqlx::query_scalar("SELECT id FROM thread.turns WHERE id=$1 AND status=$2")
+                sqlx::query_scalar("SELECT id FROM exec.messages WHERE id=$1 AND status=$2")
                     .bind(&scene.turn_id)
                     .bind(af_core::turn::status::PROCESSED)
                     .fetch_optional(&mut *connection)

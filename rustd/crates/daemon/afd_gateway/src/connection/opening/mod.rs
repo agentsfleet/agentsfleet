@@ -3,6 +3,8 @@
 mod confirmation;
 mod control;
 mod request;
+#[cfg(all(test, feature = "test-util"))]
+mod supersede_tests;
 #[cfg(test)]
 mod tests;
 

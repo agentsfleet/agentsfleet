@@ -101,8 +101,6 @@ dev_load_environment() {
   export AGENTSFLEET_DEV_NAMESPACE="$DEV_ID"
   export API_URL
   API_URL="$(dev_api_origin)"
-  # The scheduler's credentials are the admin workspace's `qstash` bag, which
-  # the acceptance bootstrap seeds from the local emulator; nothing goes by env.
 }
 
 dev_api_origin() {

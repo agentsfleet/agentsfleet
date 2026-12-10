@@ -19,7 +19,9 @@ async fn runner_run_satellite_routes_parse_and_render() {
 
     // Refused before the plane is asked: the stub would answer 503 below.
     for run in ["x", &"a".repeat(4_096)] {
-        let body = format!(r#"{{"run_id":"{run}","integration":"github","scope":null}}"#);
+        let body = format!(
+            r#"{{"run_id":"{run}","fencing_token":1,"integration":"github","scope":null}}"#
+        );
         let refused = send(&router, Method::POST, mint_path, Some(RUNNER_TOKEN), &body).await;
         assert_eq!(refused.status(), StatusCode::BAD_REQUEST, "{}", run.len());
         assert_eq!(code_of(refused).await, "UZ-REQ-001");
@@ -30,7 +32,9 @@ async fn runner_run_satellite_routes_parse_and_render() {
         Method::POST,
         mint_path,
         Some(RUNNER_TOKEN),
-        &format!(r#"{{"run_id":"{RUN_ID}","integration":"github","scope":null}}"#),
+        &format!(
+            r#"{{"run_id":"{RUN_ID}","fencing_token":1,"integration":"github","scope":null}}"#
+        ),
     )
     .await;
     assert_eq!(unconfigured.status(), StatusCode::SERVICE_UNAVAILABLE);
@@ -50,10 +54,14 @@ async fn runner_conflicts_name_the_state_that_refuses_them() {
     let recall_path = format!("{memory_path}/recall");
     let recall = r#"{"fencing_token":1,"query":"x","limit":5}"#;
     let capture = r#"{"fencing_token":7,"memory":[]}"#;
+    let mint =
+        format!(r#"{{"run_id":"{RUN_ID}","fencing_token":1,"integration":"github","scope":null}}"#);
+    let mint_path = "/v1/runners/me/credentials/mint".to_owned();
     for (method, path, body) in [
         (Method::GET, &memory_path, ""),
         (Method::POST, &recall_path, recall),
         (Method::POST, &memory_path, capture),
+        (Method::POST, &mint_path, mint.as_str()),
     ] {
         let refused = send(&fenced, method.clone(), path, Some(RUNNER_TOKEN), body).await;
         assert_eq!(refused.status(), StatusCode::CONFLICT, "{method} {path}");
@@ -77,7 +85,9 @@ async fn runner_conflicts_name_the_state_that_refuses_them() {
         Method::POST,
         "/v1/runners/me/credentials/mint",
         Some(RUNNER_TOKEN),
-        &format!(r#"{{"run_id":"{RUN_ID}","integration":"github","scope":null}}"#),
+        &format!(
+            r#"{{"run_id":"{RUN_ID}","fencing_token":1,"integration":"github","scope":null}}"#
+        ),
     )
     .await;
     assert_eq!(minted.status(), StatusCode::CONFLICT);
@@ -178,7 +188,9 @@ async fn a_granted_mint_renders_only_the_token_and_its_expiry() {
         Method::POST,
         "/v1/runners/me/credentials/mint",
         Some(RUNNER_TOKEN),
-        &format!(r#"{{"run_id":"{RUN_ID}","integration":"github","scope":null}}"#),
+        &format!(
+            r#"{{"run_id":"{RUN_ID}","fencing_token":1,"integration":"github","scope":null}}"#
+        ),
     )
     .await;
     assert_eq!(minted.status(), StatusCode::OK);

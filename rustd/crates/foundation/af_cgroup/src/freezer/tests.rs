@@ -104,12 +104,18 @@ fn test_frozen_is_read_from_its_own_key_and_value_only() {
     for (events, frozen) in [
         (SETTLED_FROZEN, true),
         (SETTLED_THAWED, false),
-        ("populated 1\n", false),
-        ("frozen 10\n", false),
         ("unfrozen 1\nfrozen 0\n", false),
     ] {
         let freezer = reporting(dir.path(), events);
         assert_eq!(freezer.is_frozen().unwrap(), frozen, "{events:?}");
+    }
+    for malformed in ["populated 1\n", "frozen 10\n"] {
+        let freezer = reporting(dir.path(), malformed);
+        let err = freezer.is_frozen().unwrap_err().to_string();
+        assert!(
+            err.contains("the cgroup file cgroup.events could not be read"),
+            "{malformed:?}: {err}"
+        );
     }
 }
 

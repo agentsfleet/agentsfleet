@@ -140,6 +140,10 @@ impl Sandbox for Vm {
         &self.client
     }
 
+    fn is_virgin(&self) -> bool {
+        self.client.is_virgin()
+    }
+
     fn state(&self) -> SandboxState {
         self.monitor()
     }
@@ -298,10 +302,7 @@ impl Parked for Stopped {
         ParkMode::Stop
     }
 
-    /// Boots a fresh guest on the kept disk, held to the plan given last,
-    /// and dials its guest agent again. A host at its admission bound refuses
-    /// before any monitor starts, and the disk goes, as any refused resume's
-    /// does.
+    /// Boots a fresh guest on the kept disk under the last egress plan.
     async fn resume(self: Box<Self>) -> Result<Box<dyn Sandbox>> {
         let Self { shared, kept } = *self;
         let dir = kept.layout.dir().to_owned();
@@ -310,7 +311,11 @@ impl Parked for Stopped {
             Err(refused) => Err(refused),
         };
         match booted {
-            Ok(vm) => Ok(Box::new(vm)),
+            Ok(vm) => {
+                // Resumed disks are never virgin, so snapshot restore must renew.
+                vm.client.mark_used();
+                Ok(Box::new(vm))
+            }
             Err(error) => {
                 let _left_for_the_sweep = fs::remove_dir_all(dir);
                 Err(error)
@@ -324,15 +329,12 @@ impl Parked for Stopped {
     }
 }
 
-/// Has the guest resolve `allowlist`'s names and no others: its hosts file
-/// is replaced whole, and every lookup inside reads the new one, before this
-/// returns, as the tap's set holds the addresses.
+/// Replaces the guest hosts file so every lookup resolves `allowlist` only.
 async fn resolve(client: &Client, allowlist: &Allowlist) -> Result<()> {
     Ok(client.hosts(&allowlist.hosts_file()).await?)
 }
 
-/// Removes a sandbox's directory, image included, leaving what will not go
-/// for the boot sweep.
+/// Removes a sandbox's directory, leaving what will not go for the boot sweep.
 fn remove(kept: &Kept) {
     let _left_for_the_sweep = fs::remove_dir_all(kept.layout.dir());
 }

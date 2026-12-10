@@ -77,6 +77,7 @@ fn numbered(page_number: u32, entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     }
 }
 
@@ -139,7 +140,10 @@ async fn a_manifest_that_reorders_orphans_or_removes_a_path_restores_nothing() -
         path: "dir/file".to_owned(),
         executable: false,
         size: 0,
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     });
     let removal = CheckpointEntry::Remove {
         path: "gone".to_owned(),
@@ -206,7 +210,10 @@ async fn a_manifest_naming_more_file_bytes_than_can_be_counted_restores_nothing(
             path: path.to_owned(),
             executable: false,
             size: u64::MAX,
-            objects: Vec::new(),
+            content: CheckpointContent::Chunked {
+                objects: Vec::new(),
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })
     };
     let pages = vec![numbered(0, vec![unbounded("first"), unbounded("second")])];

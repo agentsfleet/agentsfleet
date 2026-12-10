@@ -19,13 +19,13 @@ WITH lines AS (
     SELECT fleet_id, fleet_name, model, (created_at AT TIME ZONE 'UTC')::date AS day,
            charged_nanos, input_token_count, output_token_count, runtime_ms, unpriced_token_count,
            (fleet_id = $4 OR $4::uuid IS NULL) AS selected
-      FROM billing.usage_lines
+      FROM billing.usage_events
      WHERE tenant_id = $1
        AND (created_at AT TIME ZONE 'UTC')::date
            BETWEEN ($2::timestamptz AT TIME ZONE 'UTC')::date AND ($3::timestamptz AT TIME ZONE 'UTC')::date
 ), first_slices AS (
     SELECT DISTINCT ON (run_id) fleet_id, created_at
-      FROM billing.usage_lines WHERE tenant_id = $1 AND kind = $5
+      FROM billing.usage_events WHERE tenant_id = $1 AND kind = $5
      ORDER BY run_id, seq
 ), runs AS (
     SELECT fleet_id, COUNT(*) AS runs FROM first_slices

@@ -24,8 +24,8 @@ export function RecordedWakeups({workspace, schedules}: {workspace: string; sche
     const saved = applied.get(original.schedule_id);
     const row = saved?.base === JSON.stringify(original) ? saved.value : original;
     return row && row.status !== "removed" && row.status !== "expired" ? [row] : [];
-  }).sort((a, b) => Number(b.sync !== "synced") - Number(a.sync !== "synced")
-    || (a.next_run_at ? Date.parse(a.next_run_at) : Infinity) - (b.next_run_at ? Date.parse(b.next_run_at) : Infinity));
+  }).sort((a, b) =>
+    (a.next_run_at ? Date.parse(a.next_run_at) : Infinity) - (b.next_run_at ? Date.parse(b.next_run_at) : Infinity));
   const [next, ...rest] = visible;
   const row = (schedule: Schedule) => <WakeupRow key={schedule.schedule_id} schedule={schedule} pending={control.pending}
     onRefresh={control.refresh}

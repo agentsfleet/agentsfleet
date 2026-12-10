@@ -102,6 +102,7 @@ impl Continuation {
             event_type: TurnKind::Continuation,
             request_json: &self.payload,
             reply: Reply::None,
+            sender_id: None,
         }
     }
 

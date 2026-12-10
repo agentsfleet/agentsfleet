@@ -1,7 +1,7 @@
-//! The built-in biller: wallets and the usage log, both in Postgres.
+//! The built-in biller: wallets and the append-only usage log, both in Postgres.
 //!
 //! A line is charged as it is written: the statement that inserts it debits
-//! the payer's wallet and adds it to the daily rollups (the `billing.usage_lines`
+//! the payer's wallet and adds it to the daily rollups (via `billing.usage_events`
 //! triggers), so a funds check is one read of the wallet. It runs under the API
 //! login's lock and statement bounds (`afd_db::login`), so a read stuck behind a
 //! lock gives up unanswered rather than holding the run path.
@@ -104,7 +104,7 @@ pub async fn balance<'e>(executor: impl sqlx::PgExecutor<'e>, tenant: &Uuid7) ->
         .map_err(query(CONTEXT_BALANCE))?;
     let wallet = wallet.ok_or_else(billing_wallet_missing)?;
     Ok(Balance {
-        balance: wallet.balance,
+        balance: wallet.available(),
         exhausted_at: wallet.exhausted_at,
     })
 }

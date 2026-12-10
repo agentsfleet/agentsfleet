@@ -249,8 +249,13 @@ pub async fn lock<'a>(
     work: Work<'_>,
     work_tenant: Option<&Uuid7>,
 ) -> Result<Option<Capacity>> {
-    let Some((runner_id, host)) = locked(transaction, guard, work_tenant, sql::LOCK_HOST).await?
-    else {
+    // Renewals share the host row (FOR KEY SHARE) so concurrent heartbeats
+    // (FOR NO KEY UPDATE) never block; new assignments take FOR UPDATE.
+    let statement = match work {
+        Work::Fleet(_) => sql::LOCK_HOST,
+        Work::Existing => sql::SHARE_HOST,
+    };
+    let Some((runner_id, host)) = locked(transaction, guard, work_tenant, statement).await? else {
         return Ok(None);
     };
     let census = sqlx::query_as::<_, Census>(sql::CENSUS)

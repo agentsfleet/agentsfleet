@@ -120,7 +120,7 @@ pub(super) async fn publish(
     native: &Publisher,
     agent: &afr_guest_client::AgentSlot<'_>,
 ) -> crate::Result<crate::RunOutput> {
-    let tool = &afr_tools::catalog::EXEC_COMMAND;
+    let tool = &afr_tools::catalog::RUN_COMMAND;
     let engine = super::super::super::tests::engine(vec![Canned::boxed(tool, "unused")], script);
     let this_run = assigned_run(&[tool.name()], 16_384);
     let prepared = PreparedDurableTask {

@@ -26,31 +26,24 @@ pub struct View<'s> {
     /// What the fleet is asked to do.
     #[serde(borrow)]
     pub message: Cow<'s, str>,
-    /// Who made it: `api` for a person, `trigger` for the fleet's own
-    /// document, `fleet` for the fleet while it ran. Only a `fleet` schedule
-    /// can be changed by the fleet.
+    /// Who made it: `api` for a person, `fleet` for the fleet while it ran.
+    /// Only a `fleet` schedule can be changed by the fleet.
     #[serde(borrow)]
     pub source: Cow<'s, str>,
     /// Whether it retires after its first fire.
     pub once: bool,
+    /// When true, fires on the exact cron boundary without jitter.
+    pub exact_timing: bool,
+    /// Optional cap on total recurring fires before stopping automatically.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub max_iterations: Option<i32>,
+    /// Whether this schedule outlives its owning durable task.
+    pub daemon: bool,
     /// What the operator wants it to be doing.
     #[serde(borrow)]
     pub status: Cow<'s, str>,
-    // Rendered rather than hidden: a schedule that saved and did not register
-    // is the one state a person needs to see, and a view that showed only the
-    // intent would report a schedule as live when it fires nowhere.
-    /// How far agentsfleet has brought the external scheduler in line.
-    ///
-    /// A schedule can save without registering. This field shows you that
-    /// state.
-    #[serde(borrow)]
-    pub sync: Cow<'s, str>,
     /// The schedule's current `ETag`; send it in `If-Match` to change it.
     pub etag: String,
-    /// Why the last push failed, when one did.
-    #[serde(borrow)]
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub last_error: Option<Cow<'s, str>>,
     /// The expression in words, with the zone it is read in, for example
     /// `At 9:00 AM (Asia/Kolkata)`.
     pub description: String,
@@ -69,19 +62,17 @@ pub struct View<'s> {
 }
 
 /// Whether a schedule will run, so a client never computes a run time for one
-/// that is paused, unregistered or unreadable.
+/// that is paused or unreadable.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "snake_case")]
 pub enum RunState {
-    /// Registered and active; `next_run_at` names the next run.
+    /// Active; `next_run_at` names the next run.
     Scheduled,
     /// Stored without firing until it is resumed.
     Paused,
-    /// Saved but not yet registered with the scheduler.
-    ActivationPending,
-    /// It will not run on its own: registration failed, it is being deleted,
-    /// a one-off's instant has passed, or its expression has no future match.
+    /// It will not run on its own: a one-off's instant has passed or its
+    /// expression has no future match.
     NextRunUnavailable,
 }
 

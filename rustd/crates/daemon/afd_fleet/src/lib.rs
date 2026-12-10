@@ -31,6 +31,7 @@
 pub mod durable_task;
 pub mod error;
 pub mod run;
+pub mod subagent;
 #[cfg(feature = "test-util")]
 pub mod test_util;
 

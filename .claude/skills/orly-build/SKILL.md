@@ -16,6 +16,7 @@ it applies are the standards listed in `AGENTS.md`; tests follow
 ## Steps
 
 1. **Check the setup.** Run `orly doctor` and stop on any red line.
+   When `.orly/orly.json` enables `workflow.memory`, load Notion `Core Rules`, `Projects`, and latest `Sessions` (`MEM-BOOT`) before planning.
 2. **Open the stream (CHORE(open)).** Fetch `origin/main`. A product repository
    gets a worktree on `feat/m{N}-<slug>`; a rules repository cuts the branch in
    its main checkout.
@@ -24,16 +25,19 @@ it applies are the standards listed in `AGENTS.md`; tests follow
 4. **Plan.** Restate the intent and list `ASSUMPTIONS I'M MAKING`. A mismatch
    with the spec's Intent stops the work. Keep the restatement for the Pull
    Request Session Notes.
-5. **Build each Section.** Read the standards for the files the Section touches.
-   Write a test per Dimension and a negative test per failure mode. Add an
-   integration test when the diff crosses a module boundary with real
-   input/output.
-6. **Commit.** The pre-commit hook runs `orly gate work`; if hooks did not run,
-   run it yourself. Mark the Section's Dimensions `DONE` in the same commit as
-   their code and tests. Never use `--no-verify`.
-7. **When stuck.** Use gstack `/investigate` for a failure you cannot explain,
-   and gstack `/qa` to exercise a user-facing path. Outside Claude Code their
-   names carry a `gstack-` prefix.
+5. **Build each Section.** Run `orly rules --spec <ACTIVE_SPEC>` once to load
+   the minimal applicable standards for the Section. Write a test per Dimension
+   and a negative test per failure mode.
+
+   When a Stop-Trigger fires or `triggers.decided` blocks a commit, pause with a
+   5-part Decision Packet. Record the owner's ruling via
+   `orly note "<QUOTE>" --trigger <PATTERN>` and Notion `Decisions`.
+6. **Commit.** The pre-commit hook runs `orly gate work` (enforcing `conform`,
+   active spec `Files Changed` scope via `spec.scope`, and `triggers.decided`);
+   if hooks did not run, run it yourself. Mark the Section's Dimensions `DONE`
+   in the same commit as their code and tests.
+7. **When stuck or pausing.** Use gstack `/qa` to exercise a user-facing path.
+   When pausing mid-stream with `workflow.memory` active, write one Notion handoff row (`MEM-HANDOFF`) instead of committing a handoff file.
 8. **Hand off.** When every Dimension is `DONE`, continue with `orly-ship`.
 
 ## Codex cloud tasks

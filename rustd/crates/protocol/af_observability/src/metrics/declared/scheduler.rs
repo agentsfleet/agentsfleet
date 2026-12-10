@@ -14,3 +14,8 @@ pub const DISPATCH_LAG: Declared<HistogramKind> =
 pub const SYNCS: Declared<CounterKind> = Declared::new("agentsfleet_schedule_syncs_total");
 /// Current intent, sync and overdue-one-shot counts.
 pub const SCHEDULES: Declared<GaugeKind> = Declared::new("agentsfleet_schedules");
+/// PostgreSQL timers resolved by the dispatcher.
+pub const TIMERS_FIRED: Declared<CounterKind> = Declared::new("agentsfleet_timers_fired_total");
+/// Elapsed seconds between a timer's `fire_at` and its dispatcher claim.
+pub const TIMERS_FIRE_LAG: Declared<HistogramKind> =
+    Declared::new("agentsfleet_timers_fire_lag_seconds");

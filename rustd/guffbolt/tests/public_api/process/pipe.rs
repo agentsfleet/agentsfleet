@@ -46,6 +46,22 @@ fn a_chunk_across_the_heads_edge_is_cut_there_and_read_whole() {
     assert!(finished);
 }
 
+#[test]
+fn a_chunk_that_exactly_fills_the_head_leaves_the_next_chunk_in_order() {
+    let (feed, mut events) = pipe();
+    feed.output(Stream::Stdout, Bytes::from(vec![b'h'; EDGE_BYTES]));
+    feed.output(Stream::Stdout, Bytes::from_static(b"tail"));
+    drop(feed);
+
+    let (ready, finished) = drained(&mut events);
+
+    assert!(finished);
+    assert_eq!(
+        ready,
+        [output(vec![b'h'; EDGE_BYTES]), output(b"tail".to_vec())]
+    );
+}
+
 /// A character the head's last chunk started, whose rest fell into the gap,
 /// joins the gap rather than reading as noise before it.
 #[test]
@@ -91,12 +107,13 @@ async fn a_reader_waits_for_the_feed_and_reads_to_the_ending() {
     feed.output(Stream::Stdout, Bytes::from(vec![b'y'; EDGE_BYTES]));
     feed.end(Ending::Signaled(15), true);
     let mut heard = Vec::new();
+    let mut hear = |stream, data: Bytes| heard.push((stream, data.len()));
 
     let ending = Process {
         id: ProcessId::new(1),
         events: Box::new(events),
     }
-    .ended(|stream, data| heard.push((stream, data.len())))
+    .ended(&mut hear)
     .await;
     let (gone, nothing) = pipe();
     drop(gone);
@@ -104,7 +121,7 @@ async fn a_reader_waits_for_the_feed_and_reads_to_the_ending() {
         id: ProcessId::new(2),
         events: Box::new(nothing),
     }
-    .ended(|_, _| {})
+    .ended(&mut hear)
     .await;
 
     assert_eq!(

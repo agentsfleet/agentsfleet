@@ -13,6 +13,8 @@ use std::io;
 use af_guest_wire::HOST_CID;
 
 #[cfg(target_os = "linux")]
+mod cgroup;
+#[cfg(target_os = "linux")]
 mod linux;
 #[cfg(target_os = "linux")]
 mod loopback;

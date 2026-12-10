@@ -20,7 +20,7 @@ use crate::{
 };
 use af_core::id::Uuid7;
 use af_stream::Budget;
-use af_wire::{protocol::StreamKind, report::RenewRequest};
+use af_wire::{protocol::StreamKind, usage::RequestLines};
 use serde_json::{Value, json};
 use std::{collections::HashSet, task::Poll};
 use tokio::{
@@ -114,6 +114,7 @@ impl Harness {
     fn connect(&self) -> Peer {
         let (queues, outgoing) = Queues::new();
         let sender = Arc::new(SessionSender {
+            connection_id: Uuid7::parse(crate::test_util::RUNNER_ID).expect("fixture UUIDv7"),
             requests: Requests::new(),
             queues,
             budget: Budget::default(),
@@ -193,10 +194,10 @@ fn folded(request: &Value, text: &str) -> Value {
             "sequence":1,"text":text}]}}})
 }
 
-fn renewed(request: &Value, through: u32) -> Value {
-    json!({"type":"renewed","request_id":(*request.pointer("/request_id").expect("native response field")),
-        "runs":[{"run_id":(*request.pointer("/runs/0/run_id").expect("native response field")),"answer":{"status":"ok",
-            "response":{"run_expires_at":"2030-01-01T00:00:00Z","recorded_through":through}}}]})
+fn usage_ack(request: &Value, through: u32) -> Value {
+    json!({"type":"usage_ack","request_id":(*request.pointer("/request_id").expect("native response field")),
+        "attempt_id":(*request.pointer("/attempt_id").expect("native response field")),"answer":{"status":"ok",
+            "response":{"recorded_through":through}}})
 }
 
 #[tokio::test(start_paused = true)]
@@ -238,19 +239,24 @@ async fn a_late_fold_answer_cannot_complete_the_next_caller_after_cancellation()
 }
 
 #[tokio::test(start_paused = true)]
-async fn a_late_renewal_answer_cannot_acknowledge_a_new_callers_usage() -> Result<()> {
+async fn a_late_usage_ack_cannot_acknowledge_a_new_callers_usage() -> Result<()> {
     let harness = Harness::new();
     let mut peer = harness.connect();
     let run = payload();
-    let usage = RenewRequest {
-        requests: af_wire::usage::RequestLines::default(),
-    };
-    let mut abandoned = Box::pin(harness.plane.renew(&run, &usage));
+    let mut abandoned = Box::pin(
+        harness
+            .plane
+            .usage_report(&run, 1, 7, RequestLines::default()),
+    );
     assert!(matches!(futures_util::poll!(&mut abandoned), Poll::Pending));
     let previous = peer.next(StreamKind::Control).await;
     drop(abandoned);
     peer.released();
-    let mut current = Box::pin(harness.plane.renew(&run, &usage));
+    let mut current = Box::pin(
+        harness
+            .plane
+            .usage_report(&run, 1, 7, RequestLines::default()),
+    );
     assert!(matches!(futures_util::poll!(&mut current), Poll::Pending));
     let request = peer.next(StreamKind::Control).await;
     assert_ne!(
@@ -262,7 +268,7 @@ async fn a_late_renewal_answer_cannot_acknowledge_a_new_callers_usage() -> Resul
             .expect("native response field"))
     );
     harness
-        .deliver(&peer, StreamKind::Control, &renewed(&previous, 99))
+        .deliver(&peer, StreamKind::Control, &usage_ack(&previous, 99))
         .await?;
     assert!(matches!(futures_util::poll!(&mut current), Poll::Pending));
     assert!(
@@ -270,7 +276,7 @@ async fn a_late_renewal_answer_cannot_acknowledge_a_new_callers_usage() -> Resul
         "a late answer to nobody does not prove the session"
     );
     harness
-        .deliver(&peer, StreamKind::Control, &renewed(&request, 7))
+        .deliver(&peer, StreamKind::Control, &usage_ack(&request, 7))
         .await?;
     assert_eq!(current.await?.recorded_through, Some(7));
     assert!(

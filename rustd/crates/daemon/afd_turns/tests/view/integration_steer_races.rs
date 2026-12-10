@@ -125,6 +125,7 @@ async fn test_a_key_another_fleet_holds_is_refused() {
             event_type: TurnKind::Chat,
             request_json: REQUEST_JSON,
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("the holder's row is admitted");
@@ -176,8 +177,8 @@ async fn sixty_four_concurrent_sends_to_one_fleet_each_land_once() {
         "every send is its own event"
     );
     let (rows, sequences): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(DISTINCT sequence) FROM thread.turns \
-         WHERE producer IS NOT NULL AND thread_id = $1",
+        "SELECT count(*), count(DISTINCT sequence) FROM exec.inbox \
+         WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.connection().await)

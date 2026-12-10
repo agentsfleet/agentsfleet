@@ -31,6 +31,8 @@ pub(crate) mod schedule_edit;
 pub(crate) mod schedule_run;
 pub(crate) mod self_record;
 pub(crate) mod stream;
+pub(crate) mod subagents;
+pub(crate) mod timers;
 pub(crate) mod tool_call;
 pub(crate) mod trigger;
 pub(crate) mod web;

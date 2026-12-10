@@ -27,8 +27,8 @@ pub(crate) struct OperationalSettings {
     pub(crate) tasks: afd_fleet::durable_task::policy::DurableTaskPolicy,
     /// Every checked numeric section of the deployment file.
     pub(crate) tuning: crate::config::tuning::Tuning,
-    /// `[connectors.qstash]`, proved to end inside its call budget.
-    pub(crate) scheduler_retries: afd_cron::qstash::RetryPolicy,
+    /// `[schedules]`, per-fleet schedule caps (defaults 16 fleet / 64 total, max 100).
+    pub(crate) schedule_caps: afd_cron::ScheduleCaps,
 }
 
 impl RuntimeSettings {
@@ -76,7 +76,7 @@ pub(crate) fn operations() -> Result<OperationalSettings, Refusal> {
             .validate()
             .map_err(|report| refused("telemetry.otlp", report.to_string()))?,
         tuning: crate::config::tuning::Tuning::default(),
-        scheduler_retries: afd_cron::qstash::RetryPolicy::default(),
+        schedule_caps: afd_cron::ScheduleCaps::default(),
     })
 }
 
@@ -147,7 +147,7 @@ mod tests {
     fn the_loaded_configuration_is_announced_with_its_resolved_budgets()
     -> Result<(), Box<dyn std::error::Error>> {
         let environment = MapEnv::from_pairs([
-            ("AGENTSFLEET_RUN_TTL_SECONDS", "40"),
+            ("AGENTSFLEET_RUN_TTL_SECONDS", "45"),
             ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "true"),
             ("AGENTSFLEET_RECOVERY_CONCURRENT_ASSIGNMENTS", "3"),
             ("AGENTSFLEET_MAX_IN_FLIGHT_REQUESTS", "17"),
@@ -156,7 +156,7 @@ mod tests {
         let capture = Capture::install();
         settings.announce();
         let event = capture.only("daemon_configuration_loaded");
-        assert_eq!(event.field("run_ttl_seconds"), Some("40"));
+        assert_eq!(event.field("run_ttl_seconds"), Some("45"));
         assert_eq!(event.field("resume_from_checkpoint"), Some("true"));
         assert_eq!(event.field("max_concurrent_assignments"), Some("3"));
         assert_eq!(event.field("max_in_flight_requests"), Some("17"));

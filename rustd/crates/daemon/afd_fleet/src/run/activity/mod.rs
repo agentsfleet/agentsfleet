@@ -238,7 +238,9 @@ fn first_visible_candidate_ms(frames: &[ActivityFrame<'_>]) -> Option<u64> {
         | ActivityFrame::ToolCallStarted(_)
         | ActivityFrame::FleetResponseChunk(_)
         | ActivityFrame::ToolCallCompleted(_)
-        | ActivityFrame::ToolCallProgress(_) => None,
+        | ActivityFrame::ToolCallProgress(_)
+        | ActivityFrame::ProcessStarted(_)
+        | ActivityFrame::ProcessExited(_) => None,
     })
 }
 

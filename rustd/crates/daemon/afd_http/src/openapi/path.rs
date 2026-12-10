@@ -135,6 +135,26 @@ pub struct RunSchedule {
     pub schedule_id: String,
 }
 
+/// One armed timer of the fleet a held run runs.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct RunTimer {
+    /// Run identifier (version 7 universally unique identifier, or UUID).
+    pub run_id: String,
+    /// Timer identifier (version 7 universally unique identifier, or UUID).
+    pub timer_id: String,
+}
+
+/// One cross-turn asynchronous subagent lane beneath a held run's conversation tree.
+#[derive(Debug, IntoParams)]
+#[into_params(parameter_in = Path)]
+pub struct RunSubagent {
+    /// Run identifier (version 7 universally unique identifier, or UUID).
+    pub run_id: String,
+    /// Subagent lane identifier (version 7 universally unique identifier, or UUID).
+    pub child_id: String,
+}
+
 /// One hosted schedule.
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Path)]

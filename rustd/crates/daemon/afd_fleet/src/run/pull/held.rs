@@ -29,15 +29,17 @@ use crate::run::issue::Refused;
 
 /// What a pass must let go of when it issues no run.
 struct Held {
+    lane_id: Uuid7,
     fleet_id: Uuid7,
-    durable_task_id: Option<Uuid7>,
     fence: Fence,
     turn_id: Uuid7,
+    attempt_id: Uuid7,
+    hold_reserved: bool,
 }
 
 impl Held {
-    fn thread_row_id(&self) -> &Uuid7 {
-        self.durable_task_id.as_ref().unwrap_or(&self.fleet_id)
+    const fn thread_row_id(&self) -> &Uuid7 {
+        &self.lane_id
     }
 }
 
@@ -59,17 +61,23 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
-        let held = Held {
+        let attempt_id = self.runs.entropy().uuid7(now)?;
+        let mut held = Held {
+            lane_id: acquired.lane_id.clone(),
             fleet_id: acquired.fleet_id.clone(),
-            durable_task_id: acquired.durable_task_id.clone(),
             fence: acquired.fence,
             turn_id: acquired.turn_id.clone(),
+            attempt_id,
+            hold_reserved: false,
         };
         clock.identify(held.turn_id.as_str(), held.fleet_id.as_str());
-        let checked = self.check_assigned(acquired, runner_id, now).await;
+        let checked = self
+            .check_assigned(acquired, &held.attempt_id, runner_id, now)
+            .await;
         clock.mark(AssignStage::Admit);
         let pass = match checked.map(Step::proceed) {
             Ok(Ok(checked)) => {
+                held.hold_reserved = true;
                 let delivered = {
                     let mut timed = |run: RunPayload<'_>, assigned: AssignedRun| {
                         clock.mark(AssignStage::Issue);
@@ -118,57 +126,23 @@ impl RunService {
     /// Frees the assignment through the one best-effort release every
     /// run-less ending shares, and answers whether it did.
     async fn let_go(&self, held: &Held) -> bool {
+        if held.hold_reserved
+            && let Err(error) = self
+                .biller
+                .mark_attempt_settled(&held.attempt_id, false)
+                .await
+        {
+            let reason = error.to_string();
+            tracing::warn!(
+                event = "billing_hold_release_failed",
+                attempt_id = held.attempt_id.as_str(),
+                reason
+            );
+        }
         self.runs.let_go(held.thread_row_id(), held.fence).await
     }
 }
 
 #[cfg(all(test, feature = "test-util"))]
-mod tests {
-    #![expect(
-        clippy::expect_used,
-        reason = "a test asserts by panicking; the restriction set is for the daemon"
-    )]
-
-    use af_core::test_util::trace::Capture;
-
-    use crate::run::affinity::EVENT_ASSIGNMENT_RELEASE_FAILED;
-    use crate::run::test_dead;
-
-    /// A fault after the assignment reaches the caller as the fault, and the assignment
-    /// is still let go — here the release is refused too, so it is logged
-    /// under the fault's own code and the assignment lapses at its expiry instead.
-    #[tokio::test]
-    async fn should_raise_the_fault_and_log_a_release_the_datastore_refuses() {
-        let log = Capture::install();
-        // Installed, so the pass gets past the row the assignment carried and
-        // reaches its first read after it, which a dead datastore refuses.
-        let acquired = test_dead::acquired();
-        let fleet = acquired.fleet_id.clone();
-
-        let fault = test_dead::plane()
-            .run_assigned_with(
-                acquired,
-                &test_dead::id(9),
-                test_dead::AT,
-                std::time::Instant::now(),
-                &mut af_observability::verb_span::VerbClock::untimed(),
-                &mut |_run, _metadata| (),
-            )
-            .await
-            .expect_err("a read after the assignment with no datastore is a fault, not a decision");
-
-        // The first read after the assignment is the credential plane's, because the
-        // assignment carries the fleet row; whichever read it is, its fault is the
-        // caller's, and the release below carries the same code.
-        let line = log.only(EVENT_ASSIGNMENT_RELEASE_FAILED).fields;
-        assert_eq!(
-            line.get("fleet_id").map(String::as_str),
-            Some(fleet.as_str())
-        );
-        assert_eq!(
-            line.get("error_code").map(String::as_str),
-            Some(fault.code().as_str()),
-            "the refused release carries the same outage's code"
-        );
-    }
-}
+#[path = "held_tests.rs"]
+mod tests;

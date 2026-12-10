@@ -141,7 +141,7 @@ Signed-in accounts read it through `GET /v1/models`, keyset-paged, with a `versi
 The fleet's model picker lists only eligible owner entries and the enabled platform default.
 
 The curated set lives in `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`.
-A Bun validator checks each identity, source, exact decimal rate, date range and context evidence, and refuses zero rates.
+A Bun validator checks each identity, source, exact decimal rate, date range and context evidence, and refuses a zero rate without an end date.
 The [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md) reviews a diff, then applies it in one transaction.
 
 Native Gemini is provider `gemini`, and Gemini through OpenRouter is provider `openrouter`.

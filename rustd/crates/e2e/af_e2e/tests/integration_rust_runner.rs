@@ -27,7 +27,7 @@ const SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The newest run the fleet was issued, by status.
 const LATEST_RUN_STATUS: &str =
-    "SELECT status FROM thread.runs WHERE fleet_id = $1 ORDER BY created_at DESC LIMIT 1";
+    "SELECT status FROM exec.attempts WHERE fleet_id = $1 ORDER BY created_at DESC LIMIT 1";
 
 /// The content one fleet memory key holds.
 const REMEMBERED_CONTENT: &str =
@@ -37,7 +37,7 @@ const REMEMBERED_CONTENT: &str =
 const REMEMBERED_KEY: &str = "rust-runner-roundtrip";
 
 /// The tool the scripted run calls.
-const TOOL: &str = "shell";
+const TOOL: &str = "run_command";
 
 /// What the scripted run says, streamed as its answer.
 const ANSWER: &str = "the scripted scene is done";

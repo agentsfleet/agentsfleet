@@ -1,7 +1,8 @@
 //! Two tasks starting on one pull-request head share the repository base the
-//! first one saves, and a base whose saver ran out of time or died holds nobody.
+//! first one saves, the save wakes the runner waiting on it, and a base whose
+//! saver ran out of time or died holds nobody.
 
-use std::sync::Arc;
+use std::{sync::Arc, time::Duration};
 
 use af_core::{error_code, etag::sha256_hex, id::Uuid7};
 use af_crypto::checkpoint_digest;
@@ -9,6 +10,7 @@ use af_wire::durable_task::{
     CheckpointCommitInput, CheckpointMode, CheckpointPage, CheckpointPageInput, CheckpointPlan,
     CheckpointPlanInput, DecisionDurableTaskVersion,
 };
+use afd_bus::{Command, Received, Subject};
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
 use afd_fleet::test_util::github::{Server, script_head_check};
 
@@ -66,6 +68,54 @@ async fn share(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
+// Value: protects=a task waiting on another task's base plans again as soon
+// as that base is saved, not at its next back-off pause; fails_when=the base
+// commit publishes nothing, publishes before it commits, or the pending
+// refusal itself wakes the runner; why_new=item 4 of M266_003 §1 carries the
+// wake on the runner's own connection; seam=the production plan and commit
+// verbs over live Postgres and NATS.
+#[tokio::test]
+async fn integration_a_saved_base_wakes_the_runner_waiting_on_it() {
+    exercise(wake).await;
+}
+
+async fn wake(case: &Case) {
+    let (fixture, server, [run_a, run_b]) = Box::pin(two_runs(case)).await;
+    let tasks = storage(&fixture);
+    let mut commands = case
+        .held
+        .fixtures
+        .bus()
+        .subscribe(&Subject::RunnerCommand(case.held.runner.clone()))
+        .await
+        .expect("subscribe to the runner's commands");
+
+    let planned_a = plan(&tasks, case, &run_a, base_request(case, &run_a))
+        .await
+        .expect("A allocates the base");
+    let pending = plan(&tasks, case, &run_b, base_request(case, &run_b))
+        .await
+        .expect_err("B's base is still being saved");
+    assert_eq!(pending.code(), error_code::DURABLE_TASK_BASE_PENDING);
+    save(&tasks, case, &run_a, &planned_a)
+        .await
+        .expect("A saves the base");
+
+    // The first command the runner hears is the wake: the refusal sent none.
+    let received = tokio::time::timeout(Duration::from_secs(2), commands.recv())
+        .await
+        .expect("the wake is published with the commit")
+        .expect("a command frame");
+    let command = match received {
+        Received::Message(message) => serde_json::from_str::<Command>(&message.payload).ok(),
+        _ => None,
+    };
+    assert_eq!(command, Some(Command::BaseReady));
+
+    server.finish().await;
+    fixture.model.finish().await.expect("fixture cleanup");
+}
+
 /// A's base plan outlives its transfer window unsaved: B's plan retires that
 /// base and allocates its own, and A can no longer save over the retired one.
 #[tokio::test]
@@ -111,7 +161,8 @@ async fn integration_a_base_whose_saver_died_holds_no_other_task() {
 }
 
 async fn dead_saver(case: &Case) {
-    let lapse = "UPDATE thread.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1";
+    let lapse =
+        "UPDATE exec.attempts SET run_expires_at = now() - interval '1 minute' WHERE id = $1";
     saver_gone(case, lapse).await;
 }
 
@@ -124,7 +175,7 @@ async fn integration_a_base_whose_saver_settled_holds_no_other_task() {
 async fn settled_saver(case: &Case) {
     saver_gone(
         case,
-        "UPDATE thread.runs SET status = 'reported' WHERE id = $1",
+        "UPDATE exec.attempts SET status = 'reported' WHERE id = $1",
     )
     .await;
 }
@@ -198,7 +249,7 @@ async fn set(case: &Case, statement: &'static str, row: &Uuid7) {
 }
 
 /// Two `pull-request` tasks of the fixture fleet, both assigned on `H0`.
-async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
+pub(super) async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
     let fixture = Decisions::create(case).await;
     let _default = crate::integration_run_gates::seed::seed_provider_resolution(
         &case.held.fixtures,
@@ -226,7 +277,7 @@ async fn two_runs(case: &Case) -> (Decisions<'_>, Server, [IssuedTaskRun; 2]) {
     (fixture, server, runs)
 }
 
-fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
+pub(super) fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
     DecisionDurableTaskVersion {
         durable_task_id: run.task.durable_task_id.to_string(),
         generation: run.task.generation,
@@ -234,13 +285,13 @@ fn version(run: &IssuedTaskRun) -> DecisionDurableTaskVersion {
 }
 
 /// A base capture of `H0` by `run`, as a runner starting the task sends it.
-fn base_request(case: &Case, run: &IssuedTaskRun) -> CheckpointPlanInput {
+pub(super) fn base_request(case: &Case, run: &IssuedTaskRun) -> CheckpointPlanInput {
     let mut request = input(&version(run), case, CheckpointMode::RetainBase, None, H0);
     request.fencing_token = run.fence;
     request
 }
 
-async fn plan(
+pub(super) async fn plan(
     tasks: &DurableTasks,
     case: &Case,
     run: &IssuedTaskRun,
@@ -252,7 +303,7 @@ async fn plan(
 }
 
 /// Freezes `plan`'s one empty page and commits it under `run`.
-async fn save(
+pub(super) async fn save(
     tasks: &DurableTasks,
     case: &Case,
     run: &IssuedTaskRun,
@@ -262,6 +313,7 @@ async fn save(
         page_number: 0,
         entries: vec![],
         history_objects: vec![],
+        cache_trimmed: false,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("page JSON"));
     let page = plan.page_ids.first().expect("one allocated page");

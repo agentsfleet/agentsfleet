@@ -73,11 +73,18 @@ impl Custody for TurnReading<'_, '_, '_> {
             .await?;
         let (transfers, workspace) = (&self.session.transfers, &self.session.workspace);
         let chunks: BTreeMap<String, Zeroizing<Vec<u8>>> = stream::iter(frames)
-            .map(async |mut object| {
+            .map(async |object| {
                 let bytes = transfers.download(&object).await?;
-                let plaintext = af_chunk_store::open(workspace, &mut object, bytes)?;
-                let plaintext = Zeroizing::new(plaintext.expose().to_vec());
-                Ok::<_, crate::Error>((object.object_id.clone(), plaintext))
+                // Decrypting and hashing is CPU work; it runs off the
+                // runtime's workers so the window's other downloads move.
+                let workspace = workspace.clone();
+                tokio::task::spawn_blocking(move || {
+                    let mut object = object;
+                    let plaintext = af_chunk_store::open(&workspace, &mut object, bytes)?;
+                    let plaintext = Zeroizing::new(plaintext.expose().to_vec());
+                    Ok::<_, crate::Error>((object.object_id.clone(), plaintext))
+                })
+                .await?
             })
             .buffered(READ_WINDOW)
             .try_collect()

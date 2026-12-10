@@ -52,7 +52,7 @@ async fn boot(
     }
 }
 
-async fn latest(database: &afd_db::Db) -> Result<Option<Timestamp>> {
+pub(crate) async fn latest(database: &afd_db::Db) -> Result<Option<Timestamp>> {
     let at: Option<jiff_sqlx::Timestamp> =
         sqlx::query_scalar(include_str!("select_outstanding_run_expiry.sql"))
             .bind(afd_state::sql::RUN_STATUS_ACTIVE)

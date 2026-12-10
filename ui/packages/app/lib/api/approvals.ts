@@ -10,6 +10,7 @@ import { APPROVAL_DECISION } from "./approvals-types";
 import type { ApprovalDecision } from "./approvals-types";
 import { checkedApproval, confirmedApprovalResolution } from "./approval-resolution";
 import type { ApprovalIdentity, CheckedApproval } from "./approval-resolution";
+import { approvalReadTimeoutMs, proxyWriteTimeoutMs } from "./timeouts";
 
 // Mirrors the server's inbox gate row
 // (`GateRow` in rustd/crates/daemon/afd_approval/src/inbox/row.rs)
@@ -87,9 +88,6 @@ export type ListApprovalsOpts = {
   limit?: number;
 };
 
-// The selected approval's status read and the inbox read share the status deadline.
-const APPROVAL_READ_TIMEOUT_MS = 10_000;
-
 export async function listApprovals(
   workspaceId: string,
   token: string,
@@ -106,13 +104,13 @@ export async function listApprovals(
     ? `/v1/workspaces/${workspaceId}/approvals?${qs}`
     : `/v1/workspaces/${workspaceId}/approvals`;
   return request<ApprovalsListResponse>(path, {
-    method: "GET", cache: "no-store", signal: AbortSignal.timeout(APPROVAL_READ_TIMEOUT_MS),
+    method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs()),
   }, token);
 }
 /** Fetch the selected gate. Return only its verified status and decision attribution. */
 export async function getApprovalStatus(identity: ApprovalIdentity, token: string): Promise<CheckedApproval> {
   const path = `/v1/workspaces/${encodeURIComponent(identity.workspace_id)}/approvals/${encodeURIComponent(identity.gate_id)}`;
-  const row = await request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(APPROVAL_READ_TIMEOUT_MS)}, token);
+  const row = await request<unknown>(path, {method: "GET", cache: "no-store", signal: AbortSignal.timeout(approvalReadTimeoutMs())}, token);
   const checked = checkedApproval(row, identity);
   if (!checked) throw new ApiError("The request status could not be confirmed.", 502, "UZ-UNKNOWN");
   return checked;
@@ -147,6 +145,7 @@ async function resolveAction(
         Authorization: `Bearer ${token}`,
       },
       body,
+      signal: AbortSignal.timeout(proxyWriteTimeoutMs()),
     });
   } catch (cause) {
     throw classifyTransportFailure(cause, url);

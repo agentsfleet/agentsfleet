@@ -22,7 +22,7 @@ use serde::{Deserialize, Serialize};
 
 /// What one usage line bills.
 ///
-/// Stored in `billing.usage_lines.kind` by [`LineKind::as_str`]; the spellings
+/// Stored in `billing.usage_events.kind` by [`LineKind::as_str`]; the spellings
 /// live here, not in a schema `CHECK` (RULE STS).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
@@ -40,7 +40,7 @@ impl LineKind {
     /// Every kind, for a reader that must name them all.
     pub const ALL: [Self; 3] = [Self::Model, Self::Runtime, Self::Decision];
 
-    /// The spelling `billing.usage_lines.kind` stores.
+    /// The spelling `billing.usage_events.kind` stores.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {
@@ -135,7 +135,7 @@ pub struct RequestLines(#[garde(dive)] pub Vec<RequestUsage>);
 
 /// One priced unit of work: a provider request, or a runtime-only slice.
 ///
-/// What the biller charges and `billing.usage_lines` stores. A request line
+/// What the biller charges and `billing.usage_events` stores. A request line
 /// carries no runtime; a runtime line carries no tokens.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Validate)]
 #[serde(deny_unknown_fields)]

@@ -34,11 +34,17 @@ const SETTLE_DEADLINE: Duration = Duration::from_secs(90);
 /// How often the event row is read while waiting.
 const SETTLE_POLL: Duration = Duration::from_millis(250);
 /// The statuses an event ends in (`af_core::turn::status`).
-const SETTLED: [&str; 4] = ["processed", "fleet_error", "gate_blocked", "waiting"];
+const SETTLED: [&str; 5] = [
+    "processed",
+    "fleet_error",
+    "gate_blocked",
+    "waiting",
+    "sleeping",
+];
 
 /// A settled event's answer, NULL when no run produced one.
-const ANSWER: &str = "SELECT answer_text FROM thread.turns \
-                      WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL";
+const ANSWER: &str = "SELECT answer_text FROM exec.messages \
+                      WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL";
 
 /// How one run's event ended.
 #[derive(Debug)]
@@ -225,7 +231,7 @@ pub(crate) fn offered_catalog(browser: bool) -> Vec<&'static str> {
         .filter(|entry| !afr_tools::catalog::is_task_tool(entry.name()))
         .filter(|entry| browser || !afr_tools::catalog::is_browser_tool(entry.name()))
         .map(afr_tools::Entry::name)
-        .chain(guffbolt::agents::TOOLS)
+        .chain(guffbolt::tools::subagents::SUBAGENT_TOOLS)
         .collect();
     offered.sort_unstable();
     offered

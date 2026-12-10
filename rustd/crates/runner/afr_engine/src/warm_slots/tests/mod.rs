@@ -324,17 +324,19 @@ async fn test_a_keeper_that_dies_is_reported_at_shutdown() {
 #[tokio::test]
 async fn test_the_pool_plus_live_runs_never_pass_the_admission_bound() {
     let sandbox = NonZeroU64::new((2 << 30) + (16 << 20)).unwrap();
-    let memory = Overcommitted::of(28 << 30, 4, sandbox);
-    let bound = AdmissionBound::lesser(memory, Overcommitted::of(u64::MAX, 1, sandbox));
-    assert_eq!(bound.sandboxes_max, 55);
-    let inner = Arc::new(Counting {
-        bound: Some(bound),
-        ..Counting::default()
-    });
-    let slots = isolated(&inner, 4);
-
-    let offered = slots.admission_bound().map(|bound| bound.sandboxes_max);
-    slots.shutdown().await;
-
-    assert_eq!(offered, Some(51));
+    for (mem_gib, factor, raw, offered) in [(28, 4, 55, 51), (6, 1, 2, 1)] {
+        let bound = AdmissionBound::lesser(
+            Overcommitted::of(mem_gib << 30, factor, sandbox),
+            Overcommitted::of(u64::MAX, 1, sandbox),
+        );
+        assert_eq!(bound.sandboxes_max, raw);
+        let inner = Arc::new(Counting {
+            bound: Some(bound),
+            ..Counting::default()
+        });
+        let slots = isolated(&inner, 4);
+        let got = slots.admission_bound().map(|b| b.sandboxes_max);
+        slots.shutdown().await;
+        assert_eq!(got, Some(offered));
+    }
 }

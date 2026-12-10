@@ -17,6 +17,7 @@ use tempfile::TempDir;
 
 mod apply_patch;
 mod apply_patch_refusals;
+mod attachment;
 mod grep;
 mod image;
 mod listing;

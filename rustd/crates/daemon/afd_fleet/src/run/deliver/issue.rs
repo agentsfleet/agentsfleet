@@ -41,7 +41,7 @@ impl RunService {
     {
         let issued = match self
             .runs
-            .issue(
+            .issue_with_id(
                 runner,
                 &checked.acquired,
                 Billed {
@@ -50,6 +50,7 @@ impl RunService {
                     provider: &checked.billed.provider,
                     model: &checked.billed.model,
                 },
+                checked.attempt_id.clone(),
                 now,
             )
             .await?
@@ -62,9 +63,6 @@ impl RunService {
                 .publish_restarted(&checked.acquired, &issued)
                 .await;
         }
-        self.runs
-            .latest()
-            .observe(checked.acquired.opened.catalogue_version);
         af_observability::producers::fleet::runner::run_taken(runner.as_str());
         super::log_issued(
             runner,
@@ -72,8 +70,7 @@ impl RunService {
             &checked.acquired,
             super::queue_wait::issued_at(now, began),
         );
-        self.render_assignment(runner, checked, policy, issued, emit)
-            .await
+        Box::pin(self.render_assignment(runner, checked, policy, issued, emit)).await
     }
 
     async fn render_assignment<T, F>(
@@ -127,6 +124,12 @@ impl RunService {
             .await;
         let memory = self.window_for(&checked.acquired).await;
         let task_source = self.task_source(checked, &issued).await;
+        let subagent = crate::subagent::context_for_acquired(&checked.acquired);
+        let share_overlays = self
+            .runs
+            .load_share_overlays(&checked.acquired.lane_id)
+            .await
+            .unwrap_or_default();
         let metadata = metadata(&issued, checked);
         let body = history::fit_frame(payload(
             &issued.run_id,
@@ -146,6 +149,8 @@ impl RunService {
                 expires_at: issued.expires_at,
                 unfinished_tasks,
                 resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
+                subagent,
+                share_overlays,
             },
         ));
         Ok(Step::Go(Assigned(emit(body, metadata))))
@@ -171,12 +176,8 @@ impl RunService {
         }
     }
 
-    /// The default `task_source` for `task_start`, from the turn that opened
-    /// the run's chain: read only for a run that holds a decision profile and
-    /// no task, so any other run skips the origin read.
-    ///
-    /// The default is optional, so a read that fails costs the run its
-    /// default, never the run: `task_start` then names its source turn itself.
+    /// Default `task_source` for `task_start`; best-effort so a read failure
+    /// still lets the run issue without a default.
     async fn task_source(&self, checked: &CheckedFleetWork, issued: &Issued) -> Option<TaskSource> {
         if issued.decision.is_none() || issued.task.is_some() {
             return None;
@@ -186,10 +187,13 @@ impl RunService {
             .await
             .unwrap_or_else(|failure| {
                 let Logged { error_code, reason } = failure.logged();
-                let (event, fleet_id) = (EVENT_TASK_SOURCE_UNREAD, acquired.fleet_id.as_str());
-                let message =
-                    format_args!("the run issues without a default task source; the read failed");
-                tracing::warn!(message, event, error_code, fleet_id, reason);
+                tracing::warn!(
+                    event = EVENT_TASK_SOURCE_UNREAD,
+                    error_code,
+                    fleet_id = acquired.fleet_id.as_str(),
+                    reason,
+                    "the run issues without a default task source; the read failed"
+                );
                 None
             })
     }
@@ -281,10 +285,11 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
             timing_eligible: true,
             fence: acquired.fence.as_i64(),
         }),
-        // The columns `select_run_for_report.sql` reads, as this issue
-        // wrote them. A durable task's run keeps none: it renews on the
-        // per-run path, which reads its task's authority.
+        // Columns `select_run_for_report.sql` reads; durable tasks renew on their own path.
         reported: issued.task.is_none().then(|| crate::run::Reported {
+            lane_id: acquired.lane_id.clone(),
+            lane_type: acquired.lane_type.clone(),
+            parent_lane_id: acquired.parent_lane_id.clone(),
             fleet_id: acquired.fleet_id.clone(),
             workspace_id: acquired.workspace_id.clone(),
             tenant_id: checked.billed.tenant_id.clone(),
@@ -324,10 +329,7 @@ mod tests {
             .count()
     }
 
-    // Value: protects=a run with no judge is offered no task tool, whether its
-    // host is not task-capable or the run carries no decision profile;
-    // fails_when=the catalog offers task tools unjudged, or the issue keeps
-    // them for a run with no profile; seam=the catalog and the issue's filter.
+    // Withhold task tools when no judge profile is present.
     #[test]
     fn a_run_without_a_decision_profile_is_offered_no_task_tools() {
         let mut incapable = offered(false);

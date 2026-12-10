@@ -128,45 +128,37 @@ pub const SCHEDULE_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-SCHED-002");
 /// This fleet already holds as many schedules as it may.
 pub const SCHEDULE_LIMIT_REACHED: ErrorCode = ErrorCode::declare("UZ-SCHED-003");
 
-/// This fleet already registered a schedule under that upstream key.
-pub const SCHEDULE_KEY_TAKEN: ErrorCode = ErrorCode::declare("UZ-SCHED-008");
-
-/// Another syncer holds this schedule.
-///
-/// Distinct from a not-found: the row EXISTS and the caller may retry in a
-/// moment, so the two answers send a caller to different places.
-pub const SCHEDULE_SYNCING: ErrorCode = ErrorCode::declare("UZ-SCHED-006");
-
 /// The fleet already holds as many schedules as it may create itself.
 ///
 /// A 409 beside [`SCHEDULE_LIMIT_REACHED`], and a separate code because the
 /// remedy differs: the fleet removes one of its own, where a full fleet needs
-/// a person to remove one of theirs. Numbered past `UZ-SCHED-008` so no client
-/// reads it as a code it already knows.
+/// a person to remove one of theirs.
 pub const SCHEDULE_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SCHED-009");
 
 /// The fleet asked to change or delete a schedule a person made.
 ///
 /// A 403: the schedule is the fleet's to read and not to rewrite. A fleet that
-/// could edit an `api` or `trigger` schedule could undo what its operator set,
+/// could edit an `api` schedule could undo what its operator set,
 /// and a row of another fleet's answers [`SCHEDULE_NOT_FOUND`] instead.
 pub const SCHEDULE_NOT_FLEET_OWNED: ErrorCode = ErrorCode::declare("UZ-SCHED-010");
 
 /// The fleet asked to run a schedule now that would not fire on its own.
 ///
-/// A 409 carrying `current_state`: `paused` or `deleting` for a schedule the
-/// scheduler would drop, and `scheduled_run` for a run a schedule started,
+/// A 409 carrying `current_state`: `paused` for a paused schedule,
+/// and `scheduled_run` for a run a schedule started,
 /// which may not start another so that a schedule cannot wake its fleet in a
-/// loop. A run-now overrides neither a person's pause nor a retirement.
+/// loop. A run-now does not override a person's pause.
 pub const SCHEDULE_NOT_RUNNABLE: ErrorCode = ErrorCode::declare("UZ-SCHED-011");
 
-/// A fleet's delete stopped because one of its schedules is still registered
-/// with the external scheduler.
-///
-/// A 409 naming `current_state` `deleting`: the delete removed what the
-/// scheduler would let go and kept the fleet, so the remedy is to repeat the
-/// delete, where [`SCHEDULE_SYNCING`] asks for a retry of one schedule's edit.
-pub const SCHEDULE_STILL_REGISTERED: ErrorCode = ErrorCode::declare("UZ-SCHED-012");
+/// Subagent invocation exceeded the depth or concurrent-open subagent cap.
+pub const SUBAGENT_CAP_REACHED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-001");
+
+/// A custom subagent role with the requested name is already defined on this lane.
+pub const SUBAGENT_ROLE_EXISTS: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-002");
+
+/// A subagent role or invocation requested tools, capabilities, or a model
+/// outside its parent's execution policy.
+pub const SUBAGENT_PRIVILEGE_DENIED: ErrorCode = ErrorCode::declare("UZ-SUBAGENT-003");
 
 /// A workspace in this tenant already uses the requested name.
 pub const WORKSPACE_NAME_EXISTS: ErrorCode = ErrorCode::declare("UZ-WORKSPACE-001");

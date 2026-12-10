@@ -89,6 +89,7 @@ fn report<'a>(fixture: &'a Fixture, task: &str, call: &str) -> ReportRequest<'a>
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 
@@ -101,7 +102,7 @@ async fn settled(fixture: &Fixture, task: &str) -> (String, String) {
         .fetch_one(&mut *connection)
         .await
         .expect("the task");
-    let answer = sqlx::query_scalar("SELECT answer_text FROM thread.turns WHERE id = $1")
+    let answer = sqlx::query_scalar("SELECT answer_text FROM exec.messages WHERE id = $1")
         .bind(&fixture.run.source)
         .fetch_one(&mut *connection)
         .await

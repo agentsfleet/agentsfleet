@@ -21,6 +21,8 @@ pub enum TurnKind {
     Cron,
     /// A re-enqueue continuing an earlier run.
     Continuation,
+    /// An asynchronous cross-lane subagent prompt, reply, escalation, or peer message.
+    SubagentMsg,
 }
 
 /// The stored spellings, declared once (RULE UFS).
@@ -34,6 +36,7 @@ const CHAT: &str = "chat";
 const WEBHOOK: &str = "webhook";
 const CRON: &str = "cron";
 const CONTINUATION: &str = "continuation";
+const SUBAGENT_MSG: &str = "subagent_msg";
 
 impl TurnKind {
     /// The type `stored` names, or nothing when it names none.
@@ -49,6 +52,7 @@ impl TurnKind {
             WEBHOOK => Some(Self::Webhook),
             CRON => Some(Self::Cron),
             CONTINUATION => Some(Self::Continuation),
+            SUBAGENT_MSG => Some(Self::SubagentMsg),
             _unknown => None,
         }
     }
@@ -66,6 +70,7 @@ impl TurnKind {
             Self::Webhook => WEBHOOK,
             Self::Cron => CRON,
             Self::Continuation => CONTINUATION,
+            Self::SubagentMsg => SUBAGENT_MSG,
         }
     }
 }

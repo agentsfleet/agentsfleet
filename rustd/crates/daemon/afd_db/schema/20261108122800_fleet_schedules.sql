@@ -1,26 +1,22 @@
--- `provider_schedule_id` is the external scheduler's key; a signed fire resolves back through it.
--- `resource_version` is positive: zero would make "never synced" and "synced at version zero" one
--- state.
+-- `resource_version` is positive for optimistic concurrency (`ETag` / `If-Match`).
+-- Active clock state (`fire_at`, `fired_count`) lives solely in `thread.timers`
+-- (`SQL-ONEFACT`); deleting a schedule or fleet cascades its timer rows.
 CREATE TABLE fleet.schedules (
-    id                     UUID PRIMARY KEY,
-    fleet_id               UUID    NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
-    source                 TEXT    NOT NULL,
-    provider_schedule_id   TEXT    NOT NULL,
-    cron_expression        TEXT    NOT NULL,
-    timezone               TEXT    NOT NULL,
-    message                TEXT    NOT NULL,
-    once                   BOOLEAN NOT NULL,
-    fire_at                TIMESTAMPTZ(3),
-    desired_status         TEXT    NOT NULL,
-    sync_status            TEXT    NOT NULL,
-    resource_version       BIGINT  NOT NULL,
-    sync_token             UUID,
-    sync_run_expires_at  TIMESTAMPTZ(3),
-    last_error             TEXT,
-    created_at             TIMESTAMPTZ(3)  NOT NULL,
-    updated_at             TIMESTAMPTZ(3)  NOT NULL,
-    CONSTRAINT ck_schedules_resource_version_positive CHECK (resource_version > 0),
-    CONSTRAINT uq_schedules_fleet_id_provider_schedule_id UNIQUE (fleet_id, provider_schedule_id)
+    id               UUID PRIMARY KEY,
+    fleet_id         UUID    NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
+    source           TEXT    NOT NULL,
+    cron_expression  TEXT    NOT NULL,
+    timezone         TEXT    NOT NULL,
+    message          TEXT    NOT NULL,
+    once             BOOLEAN NOT NULL,
+    exact_timing     BOOLEAN NOT NULL,
+    max_iterations   INTEGER,
+    daemon           BOOLEAN NOT NULL,
+    desired_status   TEXT    NOT NULL,
+    resource_version BIGINT  NOT NULL,
+    created_at       TIMESTAMPTZ(3) NOT NULL,
+    updated_at       TIMESTAMPTZ(3) NOT NULL,
+    CONSTRAINT ck_schedules_resource_version_positive CHECK (resource_version > 0)
 );
 
 CREATE INDEX idx_schedules_fleet_id_created_at ON fleet.schedules (fleet_id, created_at);

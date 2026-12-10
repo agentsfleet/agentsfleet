@@ -43,7 +43,8 @@ fn healthy(_call: &Call) -> Option<Answer> {
 }
 
 fn renewal_lost(call: &Call) -> Option<Answer> {
-    (call.verb == Verb::Renew).then(|| Answer::Fail(error::refused(Verb::Renew, 409, None)))
+    matches!(call.verb, Verb::Heartbeat | Verb::Renew)
+        .then(|| Answer::Fail(error::refused(call.verb, 409, None)))
 }
 
 mod build;

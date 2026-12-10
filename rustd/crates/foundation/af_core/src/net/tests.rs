@@ -118,6 +118,10 @@ fn should_refuse_every_v6_spelling_of_a_private_v4_address() {
         "2002:a9fe:a9fe::",
         "::a00:5",
         "::7f00:1",
+        "2001::1",
+        "2001:0:4136:e378:8000:63bf:3fff:fdd2",
+        "::ffff:0:127.0.0.1",
+        "::ffff:0:8.8.8.8",
     ] {
         assert!(blocks(spelled), "{spelled} reaches a private address");
     }
@@ -125,7 +129,12 @@ fn should_refuse_every_v6_spelling_of_a_private_v4_address() {
 
 #[test]
 fn should_pass_a_v6_spelling_of_a_public_v4_address() {
-    for spelled in ["64:ff9b::808:808", "2002:808:808::1", "2606:4700::1111"] {
+    for spelled in [
+        "64:ff9b::808:808",
+        "2002:808:808::1",
+        "2606:4700::1111",
+        "2001:4860:4860::8888",
+    ] {
         assert!(!blocks(spelled), "{spelled} is public");
     }
 }

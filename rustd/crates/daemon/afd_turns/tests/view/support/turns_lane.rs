@@ -118,32 +118,58 @@ impl TurnsLane {
     /// a fixture that stamped rows with "now" could only ever seed one instant.
     pub(crate) async fn seed_event(&self, turn_id: &Uuid7, created_at: Timestamp) {
         let mut connection = self.connection().await;
-        sqlx::query(
-            "INSERT INTO thread.turns AS t
-               (thread_id, workspace_id, id, actor, kind, status,
-                request_json, opened_at, settled_at, created_at, updated_at)
-             VALUES ($1, $2, $3, 'steer:api', 'chat', 'completed',
-                     '{}'::jsonb, $4, $4, $4, $4)
-             ON CONFLICT (id) DO UPDATE SET status = EXCLUDED.status,
-                 opened_at = EXCLUDED.opened_at, settled_at = EXCLUDED.settled_at,
-                 created_at = EXCLUDED.created_at, updated_at = EXCLUDED.updated_at
-             WHERE t.opened_at IS NULL",
+        let moved: Option<Uuid7> = sqlx::query_scalar(
+            "WITH moved AS (
+                 DELETE FROM exec.inbox WHERE id = $1 RETURNING *
+             )
+             INSERT INTO exec.messages
+               (id, sequence, lane_id, fleet_id, workspace_id, actor, kind, status,
+                producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
+                resumes_turn_id, run_fence, input_run_id, input_fence,
+                opened_at, interpreted_at, settled_at,
+                durable_task_id, durable_task_generation, durable_task_activity,
+                durable_task_activity_sequence, opening_counted, created_at)
+             SELECT m.id, m.sequence, m.lane_id, m.fleet_id, m.workspace_id, m.actor, m.kind, 'completed',
+                    m.producer, m.producer_key, m.payload_digest, m.request_json,
+                    m.reply_provider, m.reply_address, m.resumes_turn_id, m.run_fence,
+                    m.input_run_id, m.input_fence, $2, m.interpreted_at, $2,
+                    m.durable_task_id, m.durable_task_generation, m.durable_task_activity,
+                    m.durable_task_activity_sequence, (m.opened_at IS NOT NULL), $2
+             FROM moved m
+             RETURNING id",
         )
-        .bind(&self.fleet)
-        .bind(&self.workspace)
         .bind(turn_id)
         .bind(created_at.to_sqlx())
-        .execute(&mut *connection)
+        .fetch_optional(&mut *connection)
         .await
-        .expect("seeding a fleet event");
+        .expect("settling an inbox turn in fixture");
+        if moved.is_none() {
+            sqlx::query(
+                "INSERT INTO exec.messages
+                   (lane_id, fleet_id, workspace_id, id, actor, kind, status,
+                    request_json, opened_at, settled_at, created_at)
+                 VALUES ($1, $1, $2, $3, 'steer:api', 'chat', 'completed',
+                         '{}'::jsonb, $4, $4, $4)
+                 ON CONFLICT (id) DO NOTHING",
+            )
+            .bind(&self.fleet)
+            .bind(&self.workspace)
+            .bind(turn_id)
+            .bind(created_at.to_sqlx())
+            .execute(&mut *connection)
+            .await
+            .expect("seeding a fleet event");
+        }
     }
 
     /// Whether the lane holds a row under `turn_id`.
     pub(crate) async fn has_event(&self, turn_id: &Uuid7) -> bool {
         let mut connection = self.connection().await;
         let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM thread.turns
-             WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+            "SELECT (SELECT count(*) FROM exec.inbox
+                      WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL)
+                  + (SELECT count(*) FROM exec.messages
+                      WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL)",
         )
         .bind(&self.fleet)
         .bind(turn_id)

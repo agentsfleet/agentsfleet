@@ -104,7 +104,7 @@ async fn mint_rotating(fixtures: &Fixtures, handle: &str, during: During) -> (Bo
     let minted = plane
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_ZOHO),
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_ZOHO),
             fixtures.enrolled_at(),
         )
         .await

@@ -108,9 +108,10 @@ impl Fixture {
     pub(super) async fn counts(&self) -> (i64, i64, i64) {
         sqlx::query_as(
             "SELECT (SELECT count(*) FROM fleet.fleets WHERE workspace_id=$1), \
-             (SELECT count(*) FROM thread.threads t JOIN fleet.fleets f ON f.id=t.fleet_id \
+             (SELECT count(*) FROM exec.lanes t JOIN fleet.fleets f ON f.id=t.fleet_id \
                WHERE f.workspace_id=$1), \
-             (SELECT count(*) FROM thread.turns WHERE workspace_id=$1)",
+             ((SELECT count(*) FROM exec.inbox WHERE workspace_id=$1) \
+              + (SELECT count(*) FROM exec.messages WHERE workspace_id=$1))",
         )
         .bind(&self.workspace)
         .fetch_one(&mut *self.connection().await)
@@ -121,7 +122,11 @@ impl Fixture {
     /// The `(actor, status)` of every turn `fleet` holds, oldest first.
     pub(super) async fn turns(&self, fleet: &Uuid7) -> Vec<(String, String)> {
         sqlx::query_as(
-            "SELECT actor, status FROM thread.turns WHERE thread_id=$1 ORDER BY sequence",
+            "SELECT actor, status FROM ( \
+                 SELECT actor, status, sequence FROM exec.inbox WHERE fleet_id=$1 \
+                 UNION ALL \
+                 SELECT actor, status, sequence FROM exec.messages WHERE fleet_id=$1 \
+             ) t ORDER BY sequence",
         )
         .bind(fleet)
         .fetch_all(&mut *self.connection().await)

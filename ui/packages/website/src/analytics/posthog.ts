@@ -34,6 +34,9 @@ type RuntimeConfig = {
 };
 
 const POSTHOG_DEFAULT_HOST = "https://us.i.posthog.com";
+// Distinct events queue in arrival order while the analytics client loads;
+// the bound is this tab's memory, not a server rule, if loading stalls.
+const MAX_PENDING_EVENTS = 20;
 const ALLOWED_PROPERTY_KEYS = new Set([
   "source",
   "surface",
@@ -190,7 +193,7 @@ export function track(event: AnalyticsEventName, properties: AnalyticsProps): vo
     captureSafely(posthogModule, event, sanitized);
     return;
   }
-  pendingEvents.push([event, sanitized]);
+  if (pendingEvents.length < MAX_PENDING_EVENTS) pendingEvents.push([event, sanitized]);
   ensureLoader(readRuntimeConfig());
 }
 

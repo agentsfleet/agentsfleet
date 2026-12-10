@@ -195,3 +195,40 @@ async fn a_restore_larger_than_the_granted_disk_is_refused() {
     );
     assert!(bare.held().nodes.is_empty());
 }
+
+/// A virgin sandbox skips `env/renew` on its first restore, flips non-virgin
+/// once the import runs, and calls `env/renew` on any subsequent restore.
+#[tokio::test]
+async fn a_virgin_sandbox_skips_renew_once_and_a_reused_sandbox_renews() {
+    let (source, snapshot) = saved().await;
+    let (files, spools) = snapshots(&Arc::new(MemoryStore::default()));
+    let guest = Guest::virgin(files);
+
+    restore_workspace(&guest, spools.path(), &snapshot, &*source)
+        .await
+        .unwrap();
+    assert_eq!(
+        guest.held().renewed,
+        0,
+        "virgin sandbox skips env/renew on initial restore"
+    );
+    assert_eq!(
+        guest.held().nodes.get("notes"),
+        Some(&file(b"saved", false))
+    );
+
+    guest.put("after", file(b"dirty", false));
+    restore_workspace(&guest, spools.path(), &snapshot, &*source)
+        .await
+        .unwrap();
+    assert_eq!(
+        guest.held().renewed,
+        1,
+        "reused sandbox must call env/renew before restoring"
+    );
+    assert!(!guest.held().nodes.contains_key("after"));
+    assert_eq!(
+        guest.held().nodes.get("notes"),
+        Some(&file(b"saved", false))
+    );
+}

@@ -34,6 +34,7 @@ impl Armed {
             repository_id: self.repository,
             head: &self.head,
             delivery,
+            check: None,
         }
     }
 }

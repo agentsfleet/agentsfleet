@@ -1,0 +1,96 @@
+//! Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `exec.lanes`.
+
+use af_core::id::Uuid7;
+use af_observability::metrics::label::fleet::ParkedAssignment;
+use af_observability::producers;
+use sqlx::Connection as _;
+
+use super::ledger::CONTEXT;
+use super::row::HeadTurn;
+use crate::error::{Result, query};
+use crate::run::envelope::Acquired;
+use crate::run::runner_runs;
+use crate::run::sql::{self, queue};
+use crate::run::store::Runs;
+
+impl Runs {
+    /// Claims one disjoint ready lane via `idx_lanes_ready_schedule` (`FOR NO KEY UPDATE SKIP LOCKED`)
+    /// in a single transaction with zero candidate collisions across concurrent assigners.
+    pub(super) async fn claim_ready_lane(
+        &self,
+        connection: &mut sqlx::PgConnection,
+        runner: &Uuid7,
+        parked: &[&Uuid7],
+        hint: Option<&Uuid7>,
+    ) -> Result<Option<Acquired>> {
+        let runtime_line_id = self.entropy().uuid7(af_core::clock::now())?;
+        let mut transaction = connection.begin().await.map_err(query(CONTEXT))?;
+        let row: Option<HeadTurn> = sqlx::query_as(queue::CLAIM_READY_LANE)
+            .bind(runner)
+            .bind(sql::FLEET_STATUS_ACTIVE)
+            .bind(self.clock().ttl())
+            .bind(self.clock().offline_after())
+            .bind(sql::RUNNER_STATUS_ACTIVE)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .bind(sql::RUN_STATUS_EXPIRED)
+            .bind(af_wire::durable_task::CAPABILITY)
+            .bind(af_wire::durable_task::DurableTaskState::Ready.as_str())
+            .bind(af_wire::durable_task::DurableTaskState::Running.as_str())
+            .bind(af_core::turn::status::RECEIVED)
+            .bind(self.checkpoint_resume_enabled())
+            .bind(afd_turns::Producer::QuestionAnswer.as_str())
+            .bind(afd_billing::nanos::MS_PER_SEC)
+            .bind(afd_billing::RUN_NANOS_PER_SEC)
+            .bind(af_wire::usage::LineKind::Runtime.as_str())
+            .bind(i64::from(u32::MAX))
+            .bind(&runtime_line_id)
+            .bind(self.active_connection())
+            .bind(parked)
+            .bind(hint)
+            .bind(af_core::lane::lane_type::CHAT)
+            .bind(af_core::lane::lane_type::TASK)
+            .bind(af_core::lane::status::RUNNING)
+            .fetch_optional(&mut *transaction)
+            .await
+            .map_err(query(CONTEXT))?;
+        let Some(row) = row else {
+            // `won_lane` is gated on `EXISTS (SELECT 1 FROM locked)`, so an empty
+            // answer wrote nothing; committing avoids needless rollback churn.
+            transaction.commit().await.map_err(query(CONTEXT))?;
+            return Ok(None);
+        };
+        let acquired = commit_head_turn(transaction, row, runner).await?;
+        Ok(Some(acquired))
+    }
+}
+
+pub(super) async fn commit_head_turn(
+    transaction: sqlx::Transaction<'_, sqlx::Postgres>,
+    row: HeadTurn,
+    runner: &Uuid7,
+) -> Result<Acquired> {
+    let displaced_park = row.parked && row.keeper.as_ref() != Some(runner);
+    let expired = row.expired_runner_id.clone();
+    let fleet = row.fleet_id.clone();
+    let acquired = row.acquired(&fleet, runner);
+    transaction.commit().await.map_err(query(CONTEXT))?;
+    let row_kind = if acquired.durable_task_id.is_some() {
+        "task"
+    } else {
+        "fleet"
+    };
+    let (event, fleet_id, durable_task_id, fencing_token) = (
+        "thread_fence_assigned",
+        fleet.as_str(),
+        acquired.durable_task_id.as_ref().map(Uuid7::as_str),
+        acquired.fence.as_i64(),
+    );
+    tracing::info!(event, fleet_id, row_kind, durable_task_id, fencing_token);
+    if let Some(expired) = &expired {
+        runner_runs::expired(expired);
+    }
+    if displaced_park {
+        producers::fleet::park::assigned(ParkedAssignment::OtherAfterLapse);
+    }
+    Ok(acquired)
+}

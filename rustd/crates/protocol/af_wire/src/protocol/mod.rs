@@ -3,16 +3,16 @@
 mod down;
 mod up;
 
-pub use down::{Answer, Down, RenewalAnswer};
-pub use up::{Renewal, Up};
+pub use down::{Answer, Down, LeaseAckResponse, UsageAckResponse};
+pub use up::Up;
 
 /// The one revision this build speaks, negotiated before the server accepts
 /// a runner session; a runner sending any other is refused at hello.
 ///
-/// Every assignment is a fleet's turn: its payload carries the fleet's name
-/// and unfinished tasks and no installed instructions, and a hello names no
-/// work kinds.
-pub const VERSION: &str = "agentsfleet.runner.v10";
+/// Active runs renew via one host-connection lease (`LeaseHeartbeat` / `LeaseAck`),
+/// model completions stream via `UsageReport` / `UsageAck`, inbox wakeups arrive
+/// via `InboxReady`, and a saved repository base wakes its waiters via `BaseReady`.
+pub const VERSION: &str = "agentsfleet.runner.v11";
 /// Application version; independent of the negotiated HTTP version.
 pub const VERSION_HEADER: &str = "agentsfleet-runner-protocol";
 /// Which independently flow-controlled request this stream serves.

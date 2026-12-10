@@ -19,7 +19,7 @@ SELECT day::text AS day, fleet_id, model, charged_nanos,
 const SELECT_LEDGER_DAILY: &str = "\
 WITH opening AS (
     SELECT DISTINCT ON (run_id) id
-      FROM billing.usage_lines WHERE tenant_id = $1 AND runtime_ms > 0
+      FROM billing.usage_events WHERE tenant_id = $1 AND runtime_ms > 0
      ORDER BY run_id, seq
 )
 SELECT (u.created_at AT TIME ZONE 'UTC')::date::text AS day, u.fleet_id, u.model,
@@ -27,7 +27,7 @@ SELECT (u.created_at AT TIME ZONE 'UTC')::date::text AS day, u.fleet_id, u.model
        SUM(u.output_token_count)::bigint AS output_tokens, SUM(u.runtime_ms)::bigint AS runtime_ms,
        COUNT(*)::bigint AS line_count, COUNT(o.id)::bigint AS run_count,
        SUM(u.unpriced_token_count)::bigint AS unpriced_tokens
-  FROM billing.usage_lines u
+  FROM billing.usage_events u
   LEFT JOIN opening o ON o.id = u.id
  WHERE u.tenant_id = $1
  GROUP BY 1, u.fleet_id, u.model
@@ -48,7 +48,7 @@ const SELECT_LEDGER_RUNS: &str = "\
 SELECT (first.created_at AT TIME ZONE 'UTC')::date::text AS day,
        first.fleet_id, COUNT(*)::bigint AS runs
   FROM (SELECT DISTINCT ON (run_id) fleet_id, created_at
-          FROM billing.usage_lines WHERE tenant_id = $1 AND kind = $2
+          FROM billing.usage_events WHERE tenant_id = $1 AND kind = $2
          ORDER BY run_id, seq) AS first
  GROUP BY 1, first.fleet_id
  ORDER BY 1, first.fleet_id NULLS FIRST";

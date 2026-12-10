@@ -103,6 +103,7 @@ af_context.workspace = true
 async-trait.workspace = true
 # The harness's frozen instant and every stamp a fixture writes.
 jiff.workspace = true
+af_observability = { workspace = true, features = ["test-util"] }
 hex.workspace = true
 # The harness stubs the runner plane, whose request and report types are the
 # shared protocol.
@@ -119,19 +120,12 @@ base64.workspace = true
 afd_identity.workspace = true
 af_webhook.workspace = true
 afd_ingress = { workspace = true, features = ["test-util"] }
-# `QStash::fixed` and the error samples the fire-route suites inject.
+# Native schedule and timer error samples and harness types.
 afd_cron = { workspace = true, features = ["test-util"] }
-# The schedule-fire suite mints its own scheduler tokens. A pasted fixture
-# string can assert one shape; the cases that matter all differ from a good
-# token in exactly ONE claim — right signature over the wrong body, right body
-# under the wrong key — so each has to be signed here. `afd_cron`'s own
-# verifier suite carries these two for the same reason.
-jsonwebtoken.workspace = true
 # `test_util::FakeSlack`, the loopback Slack a mention's thread read is
 # answered by.
 afd_connector = { workspace = true, features = ["test-util"] }
-# The harness assembles the production schedules plane over stores that are not
-# there, which needs the client type its constructor takes.
+# The harness assembles the production connector clients over unreachable addresses.
 reqwest.workspace = true
 afd_admin = { workspace = true, features = ["test-util"] }
 afd_approval.workspace = true

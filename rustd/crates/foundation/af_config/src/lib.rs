@@ -2,6 +2,7 @@
 
 #![forbid(unsafe_code)]
 #![deny(unused_crate_dependencies)]
+#![deny(clippy::self_named_module_files)]
 
 mod error;
 mod merge;
@@ -126,11 +127,12 @@ impl<'a> ConfigBuilder<'a> {
 fn parse(contents: &str, path: &Path) -> Result<toml::Value> {
     Ok(toml::from_str(contents).map_err(|source: toml::de::Error| {
         let line = source.span().map_or(1, |span| {
-            contents[..span.start]
-                .bytes()
-                .filter(|byte| *byte == b'\n')
+            contents
+                .as_bytes()
+                .get(..span.start)
+                .unwrap_or(contents.as_bytes())
+                .split(|byte| *byte == b'\n')
                 .count()
-                + 1
         });
         ErrorKind::Syntax {
             path: path.to_owned(),

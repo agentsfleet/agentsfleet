@@ -7,7 +7,7 @@ use crate::{
     test_support::{self, Answer, Lander},
 };
 use af_wire::durable_task::{
-    CheckpointAuthorizations, CheckpointEntry, CheckpointFile, CheckpointObject,
+    CheckpointAuthorizations, CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
     CheckpointObjectStatus, CheckpointPage, CheckpointPlaintext, CheckpointTransfer,
 };
 use base64::Engine as _;
@@ -141,6 +141,7 @@ fn session<'a>(
         progress,
         transfers: server.transfers(),
         stop,
+        authorized: crate::recovery::authorized::Authorized::default(),
     }
 }
 
@@ -234,7 +235,10 @@ fn listed(path: &str, executable: bool, places: usize) -> CheckpointEntry {
         path: path.to_owned(),
         executable,
         size: crate::byte_count(CONTENT.len() * places),
-        objects: vec![OBJECT.to_owned(); places],
+        content: CheckpointContent::Chunked {
+            objects: vec![OBJECT.to_owned(); places],
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 
@@ -247,6 +251,7 @@ fn paged(
         page_number: 0,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     let mut plan = plan(object);

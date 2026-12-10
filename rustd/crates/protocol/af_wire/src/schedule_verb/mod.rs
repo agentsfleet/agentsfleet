@@ -104,5 +104,122 @@ pub struct ScheduleRun<'a> {
 /// keyset pair every list takes (`af_core::paging`).
 pub const QUERY_FENCING_TOKEN: &str = "fencing_token";
 
+/// Early-cancel condition for one-shot timers.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum TimerCancelCondition {
+    /// Never cancel early when incoming messages arrive.
+    #[default]
+    Never,
+    /// Cancel atomically when any incoming message arrives on the thread.
+    Any,
+    /// Cancel atomically when a message carrying `cancel_sender_id` arrives.
+    Sender,
+}
+
+/// `POST /v1/runners/me/runs/{run_id}/timers` request.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct TimerCreateRequest<'a> {
+    /// The run's fencing token; a holder the fleet has superseded is refused.
+    pub fencing_token: u64,
+    /// The item this call is: a `UUIDv7` the runner mints once per call.
+    #[serde(borrow)]
+    pub item_id: Cow<'a, str>,
+    /// The call's number within its run, from 1.
+    pub call_number: u64,
+    /// Prompt delivered to the fleet when the timer fires.
+    #[serde(borrow)]
+    pub prompt: Cow<'a, str>,
+    /// One-shot timer delay in seconds (mutually exclusive with `cron_expression`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub duration_seconds: Option<u64>,
+    /// Early-cancel condition for one-shot timers (`never`, `any`, or `sender`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub timer_condition: Option<TimerCancelCondition>,
+    /// Required `UUIDv7` sender id when `timer_condition` is `sender`.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub cancel_sender_id: Option<Cow<'a, str>>,
+    /// Five-field cron expression (mutually exclusive with `duration_seconds`).
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub cron_expression: Option<Cow<'a, str>>,
+    /// IANA timezone for `cron_expression`; defaults to `UTC`.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<Cow<'a, str>>,
+    /// Disable deterministic Blake3 jitter for recurring crons.
+    #[serde(default)]
+    pub exact_timing: bool,
+    /// Optional maximum recurring fire count before the cron retires.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_iterations: Option<u32>,
+    /// Keep the recurring timer alive after its owning task completes.
+    #[serde(default)]
+    pub daemon: bool,
+}
+
+/// `201 Created` body answered by `POST /v1/runners/me/runs/{run_id}/timers`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerCreated<'a> {
+    /// Identifier of the created timer (`UUIDv7`).
+    #[serde(borrow)]
+    pub timer_id: Cow<'a, str>,
+    /// First scheduled fire instant.
+    #[serde(with = "crate::instant")]
+    pub fire_at: jiff::Timestamp,
+}
+
+/// One active timer row returned by `GET /v1/runners/me/runs/{run_id}/timers`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerSummary<'a> {
+    /// Timer identifier (`UUIDv7`).
+    #[serde(borrow)]
+    pub timer_id: Cow<'a, str>,
+    /// Timer kind (`one_shot` or `cron`).
+    #[serde(borrow)]
+    pub timer_type: Cow<'a, str>,
+    /// Prompt delivered when the timer fires.
+    #[serde(borrow)]
+    pub prompt: Cow<'a, str>,
+    /// Next scheduled fire instant.
+    #[serde(with = "crate::instant")]
+    pub fire_at: jiff::Timestamp,
+    /// Early-cancel condition (`never`, `any`, or `sender`).
+    pub cancel_condition: TimerCancelCondition,
+    /// Matched sender identifier when `cancel_condition` is `sender`.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub cancel_sender_id: Option<Cow<'a, str>>,
+    /// Cron expression for recurring timers.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub cron_expression: Option<Cow<'a, str>>,
+    /// IANA timezone for recurring timers.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub timezone: Option<Cow<'a, str>>,
+    /// Whether deterministic jitter is disabled.
+    pub exact_timing: bool,
+    /// Maximum recurring fires before retirement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub max_iterations: Option<u32>,
+    /// Completed fire count.
+    pub fired_count: u32,
+    /// Whether the timer stays active after the owning task ends.
+    pub daemon: bool,
+    /// Creation instant.
+    #[serde(with = "crate::instant")]
+    pub created_at: jiff::Timestamp,
+}
+
+/// `200 OK` body answered by `GET /v1/runners/me/runs/{run_id}/timers`.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct TimerListResponse<'a> {
+    /// Active user-visible timers for the fleet, ordered earliest fire first.
+    #[serde(borrow)]
+    pub timers: Vec<TimerSummary<'a>>,
+}
+
 #[cfg(test)]
 mod tests;

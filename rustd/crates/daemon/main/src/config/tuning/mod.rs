@@ -13,7 +13,7 @@ use std::time::Duration;
 
 pub(crate) use auth::AuthTuning;
 pub(crate) use connectors::{
-    CredentialsTuning, GithubTuning, MailTuning, QstashTuning, SlackTuning,
+    CredentialsTuning, GithubTuning, MailTuning, SchedulesTuning, SlackTuning,
 };
 pub(crate) use runtime::{ApiTuning, BillingTuning, ContextTuning, RunnersTuning, TurnsTuning};
 pub(crate) use tasks::{DurableTasksTuning, FleetCreateTuning};
@@ -41,7 +41,7 @@ const DAY_MINUTES: u32 = 1_440;
 
 /// What the plane reads: every section above, checked, plus the keys of the
 /// sections that predate them.
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Default)]
 pub(crate) struct Tuning {
     pub server: ServerTimes,
     pub api: ApiTuning,
@@ -124,7 +124,7 @@ impl From<&super::settings::ConfigToml> for Tuning {
             turns: settings.turns,
             context: settings.context,
             billing: settings.billing,
-            tasks: settings.durable_tasks,
+            tasks: settings.durable_tasks.clone(),
             fleet_create: settings.fleet.create,
             save_ceilings: afd_fleet::run::save_ceilings::SaveCeilings {
                 turn: settings.checkpoint.turn_save_ceiling_bytes,

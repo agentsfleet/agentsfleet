@@ -159,4 +159,11 @@ pub struct RunPayload<'a> {
     /// Whose work this is: the fleet `event.fleet_id` names.
     #[serde(borrow)]
     pub owner: super::Owner<'a>,
+    /// Subagent lane metadata when this run serves an async subagent lane.
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub subagent: Option<crate::subagent_verb::SubagentContext<'a>>,
+    /// Settled `share`-mode child diff overlays queued for runner-mediated merge
+    /// onto this parent's workspace before the turn begins.
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub share_overlays: Vec<crate::subagent_verb::ShareOverlay<'a>>,
 }

@@ -1,21 +1,21 @@
 //! `/v1/runners/me/runs/{run_id}/schedules/{schedule_id}/runs` — one
 //! schedule's runs: the ones that ran, and a new one to fire it now.
 //!
-//! A run is an event whose actor is `cron:<schedule_id>`, which a `QStash` fire
+//! A run is an event whose actor is `cron:<schedule_id>`, which a timer fire
 //! and a run-now both record (`afd_cron::schedule_actor`). Running now admits
-//! through the same producer `QStash`'s callback does, keyed by the event the
-//! run runs, so a retried post, from this run or one a reassignment handed the
-//! event to, answers the run it already created rather than a second one. A
-//! run joins this list once a runner has taken it: until then it is queued
-//! work, not history.
+//! through the same producer the native timer dispatcher does, keyed by the
+//! event the run runs, so a retried post, from this run or one a reassignment
+//! handed the event to, answers the run it already created rather than a
+//! second one. A run joins this list once a runner has taken it: until then it
+//! is queued work, not history.
 //!
 //! # A run-now fires only what would fire
 //!
-//! The `QStash` callback drops a fire for a paused or retiring schedule and for
-//! a fleet that will not take work, and a run-now answers those with a 409
-//! rather than overriding them. A run a schedule started may not run one now
-//! either: without that, each run could wake the next, and a fleet steered by
-//! what it read could fan its own queue out without end.
+//! The timer dispatcher skips a paused schedule and a fleet that will not take
+//! work, and a run-now answers those with a 409 rather than overriding them. A
+//! run a schedule started may not run one now either: without that, each run
+//! could wake the next, and a fleet steered by what it read could fan its own
+//! queue out without end.
 
 use std::borrow::Cow;
 use std::collections::BTreeMap;
@@ -59,7 +59,7 @@ const DETAIL_FLEET_NOT_RUNNABLE: &str = "The fleet is not taking new work, so no
 const STATE_SCHEDULED_RUN: &str = "scheduled_run";
 
 /// The `current_state` a fleet whose stored status this build cannot read
-/// names: refused as not runnable, as the `QStash` callback drops it.
+/// names: refused as not runnable.
 const STATE_FLEET_UNREADABLE: &str = "unknown";
 
 /// The refusal a cursor this daemon did not mint earns.
@@ -227,8 +227,8 @@ pub(crate) async fn runs<D: RunnerPlane>(
 /// Refuses a run-now the scheduler's own fire would not make, or one a
 /// schedule's run asked for.
 ///
-/// The fleet first, as the `QStash` callback orders it: a fleet that is not
-/// active runs nothing, whatever its schedules say.
+/// The fleet first: a fleet that is not active runs nothing, whatever its
+/// schedules say.
 fn runnable(run: &Standing, target: &FireTarget) -> Result<(), Refusal> {
     let fleet = FleetStatus::parse(&target.fleet_status);
     if !fleet.is_some_and(FleetStatus::is_runnable) {

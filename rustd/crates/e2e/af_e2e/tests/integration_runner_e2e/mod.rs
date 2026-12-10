@@ -57,7 +57,7 @@ async fn test_runner_suite_vs_rust_daemon() {
     refusals::assert_unknown_credential_is_refused(&http, &scene).await;
     prove_runner_ready(&http, &scene).await;
     let (run_id, fence) = assigned_seeded_run(&scene).await;
-    prove_live_run_satellites(&http, &scene, &run_id).await;
+    prove_live_run_satellites(&http, &scene, &run_id, fence).await;
     capture_memory(&http, &scene, &run_id, fence).await;
     settle_report(&scene, &run_id, fence).await;
     refusals::assert_unsupported_event_ends(&scene).await;
@@ -136,11 +136,16 @@ async fn settle_report(scene: &Scenario, run_id: &str, fence: u64) {
 }
 
 /// The side-channel verbs operate on the same live run and identity.
-async fn prove_live_run_satellites(http: &reqwest::Client, scene: &Scenario, run_id: &str) {
+async fn prove_live_run_satellites(
+    http: &reqwest::Client,
+    scene: &Scenario,
+    run_id: &str,
+    fence: u64,
+) {
     assert_memory_loads(http, scene, run_id).await;
-    assert_run_renews(scene, run_id).await;
+    assert_run_renews(scene, run_id, fence).await;
     assert_activity_degrades_gracefully(scene, run_id).await;
-    refusals::assert_credential_and_duplicate_refusals(http, scene, run_id).await;
+    refusals::assert_credential_and_duplicate_refusals(http, scene, run_id, fence).await;
 }
 
 async fn assert_memory_loads(http: &reqwest::Client, scene: &Scenario, run_id: &str) {
@@ -151,34 +156,34 @@ async fn assert_memory_loads(http: &reqwest::Client, scene: &Scenario, run_id: &
     assert_eq!(json(loaded).await, json!({"memory": []}));
 }
 
-async fn assert_run_renews(scene: &Scenario, run_id: &str) {
-    let body = json!({"requests": [{
+async fn assert_run_renews(scene: &Scenario, run_id: &str, fence: u64) {
+    let lines: af_wire::usage::RequestLines = serde_json::from_value(json!([{
         "seq": 0, "at": af_core::clock::now().to_string(),
         "input_tokens": 10, "cached_input_tokens": 2, "cache_write_tokens": 0,
         "cache_write_5m_tokens": 0, "cache_write_1h_tokens": 0, "output_tokens": 3,
-    }]});
-    let request = serde_json::from_value(body).expect("current renewal fixture");
-    let renewed = scene
+    }]))
+    .expect("current usage line fixture");
+    let ack = scene
         .native_session()
         .await
-        .renew(
+        .usage_report(
             &af_core::id::Uuid7::parse(run_id).expect("issued run"),
-            &request,
+            fence,
+            0,
+            lines,
         )
         .await
-        .expect("native renewal acknowledged");
-    let renewed = serde_json::to_value(renewed).expect("renewal response");
+        .expect("native usage report acknowledged");
     assert_eq!(
-        field(&renewed, "recorded_through"),
-        &json!(0),
-        "the renewal recorded the one request line it carried"
+        ack.recorded_through,
+        Some(0),
+        "the usage report recorded the one request line it carried"
     );
-    assert!(
-        field(&renewed, "run_expires_at")
-            .as_str()
-            .and_then(|expires| expires.parse::<jiff::Timestamp>().ok())
-            .is_some_and(|expires| expires > scene.seeded_at),
-        "renewal returns the live deadline the datastore advanced"
+    let beat = crate::wire::heartbeat(scene, &capable_beat()).await;
+    assert_eq!(
+        field(&beat, "degraded"),
+        &json!(false),
+        "the host-connection lease heartbeat stays live while the run is active"
     );
 }
 

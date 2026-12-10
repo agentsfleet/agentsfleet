@@ -112,7 +112,7 @@ export const requiredIdFlag = (name: string, description: string) =>
 
 // The verbs every resource group spells, named once.
 export const VERB = Object.freeze({
-  list: "list", show: "show", create: "create", update: "update", delete: "delete", sync: "sync",
+  list: "list", show: "show", create: "create", update: "update", delete: "delete",
 } as const);
 
 // A parsed optional flag as the command Effects take it.

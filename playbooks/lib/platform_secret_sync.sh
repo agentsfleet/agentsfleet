@@ -34,7 +34,17 @@ case "$env_name" in
     ;;
 esac
 
+# The 1Password item holding a model provider's key.
+provider_item() {
+  case "$1" in
+    openrouter) echo "openrouter-api-token" ;;
+    *) echo "$1" ;;
+  esac
+}
+
 declare -a field_refs
+# Fields whose value is fixed by the bag, not read from 1Password.
+declare -a field_literals=()
 case "$secret_name" in
   github-app)
     field_refs=(
@@ -108,12 +118,15 @@ case "$secret_name" in
       "api_key|$secret_name/credential"
     )
     ;;
-  qstash)
+  blazeinfer | openrouter)
+    # A platform model provider's key. The daemon resolves the platform
+    # default's key from the admin workspace row named after the provider,
+    # which must name that provider (`afd_credential::provider::managed`).
     field_refs=(
-      "token|qstash/token"
-      "current_signing_key|qstash/current-signing-key"
-      "next_signing_key|qstash/next-signing-key"
-      "url|qstash/url"
+      "api_key|$(provider_item "$secret_name")/credential"
+    )
+    field_literals=(
+      "provider|$secret_name"
     )
     ;;
   *)
@@ -166,6 +179,9 @@ for entry in "${field_refs[@]}"; do
   fi
   printf '%s\0%s\0' "$json_key" "$value" >>"$pairs_file"
   unset value
+done
+for entry in ${field_literals[@]+"${field_literals[@]}"}; do
+  printf '%s\0%s\0' "${entry%%|*}" "${entry#*|}" >>"$pairs_file"
 done
 
 jq -Rs '

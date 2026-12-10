@@ -27,10 +27,11 @@ const BLOCKING: &str =
     "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))";
 
 /// How many runs name the turn, whatever their status.
-const RUNS_FOR_TURN: &str = "SELECT count(*) FROM thread.runs WHERE turn_id = $1";
+const RUNS_FOR_TURN: &str = "SELECT count(*) FROM exec.attempts WHERE turn_id = $1";
 
 /// Whether the run carries Stop's durable cancel mark.
-const CANCEL_MARKED: &str = "SELECT cancel_requested_at IS NOT NULL FROM thread.runs WHERE id = $1";
+const CANCEL_MARKED: &str =
+    "SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id = $1";
 
 /// The placement version the issue's insert compares.
 const RUN_VERSION: &str = "SELECT run_version FROM runner.runners WHERE id = $1";
@@ -271,6 +272,8 @@ async fn insert_run(
         run_version,
         held_until: held.held_until,
         durable_task_id: held.durable_task_id.as_ref(),
+        lane_id: held.thread_row_id(),
+        active_conn_id: None,
     }
     .insert(connection)
     .await

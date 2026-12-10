@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-27
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -17,7 +17,7 @@ A checkpoint is a saved copy of a run's progress. A replacement runner restores 
 | Question | Answer |
 |---|---|
 | What it holds | The conversation, accepted answers, finished child-agent results, memory changes and the folded messages it covers; workspace files when the run has a sandbox |
-| Who owns it | One ordinary turn (`thread.turns.head_checkpoint_id`) or one durable task (`fleet.durable_tasks.checkpoint_id`), never both |
+| Who owns it | One execution lane (`runner.checkpoints.lane_id NOT NULL` referencing `exec.lanes`, covering chat, durable task, and subagent lanes uniformly) |
 | Where history lives | Sealed under the workspace's checkpoint key, in Postgres |
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
 | What seals them | One key per workspace, in that workspace's vault; `[checkpoint] cipher` names the cipher |
@@ -62,11 +62,13 @@ The record is a hint a restore never trusts. A guest agent without it (a new con
 
 A durable task's saves take the same quiesce. Its retained base and its final checkpoint quiesce the workspace as a boundary's save does.
 
-The final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint. Otherwise it walks the whole workspace ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout is still exported once, to prove it matches its head before the base is saved.
+The final checkpoint is a delta on the task's last save when this run committed it and it is still the task's checkpoint. Otherwise it builds on the retained base walk catalog (when the task has no prior checkpoint yet, keeping `parent = None`) or walks the whole workspace ([final capture](../../rustd/crates/runner/afr_supervisor/src/run_loop/recovery.rs)). A fresh pull-request checkout uses single-branch shallow fetch (`depth = 1`) into the host mirror, verifies `HEAD` OID on host before streaming over `fs/import_stream`, and skips `env/renew` and egress re-enforcement only on virgin microVMs.
 
 A save over its parent writes a delta: the changed entries and a `Remove` for each path gone, with `parent_checkpoint_id` naming the parent. A restore applies the chain's full manifest, then each delta in order ([chain](../../rustd/crates/protocol/af_chunk_store/src/chain.rs)).
 
 A save writes a full manifest, with no parent, once the chain's delta pages plus its own would outnumber a full manifest's pages. Both counts come from the save's own layout ([lineage](../../rustd/crates/runner/afr_supervisor/src/recovery/lineage.rs)).
+
+Small files (< 1 MiB) pack into separate 4 MiB encrypted bundles by tier (`required` vs `build_cache`). Untracked files under `[durable_tasks.checkpoints.build_cache]` directories (`target`, `node_modules`, `.venv`, `.next`, `dist`, `.turbo` by default) are classified as `build_cache` (Git-tracked files discovered inside the sandbox via `git ls-files -z` always remain `required`). The `build_cache` tier is capped independently of `required`'s 1 GiB / 400,000-entry limit (`512 MiB` and `200,000` entries by default). When over cap, the runner trims cache entries deterministically (largest cache directory first, then reverse lexicographical path), emits `agentsfleet_checkpoint_cache_trimmed_total`, marks the manifest page `cache_trimmed = true`, and restores log a structured warning while proceeding cleanly ([build_cache](../../rustd/crates/runner/afr_supervisor/src/recovery/build_cache.rs)).
 
 The foreign key has no cascade. Postgres refuses to delete an ancestor a delta names, and purge skips it. A superseded chain goes newest first.
 
@@ -76,32 +78,33 @@ A checkpoint names its turn and owner, never a version of the fleet. A restore u
 
 | Workload | Saved state | Owner |
 |---|---|---|
-| Ordinary turn, no files | Encrypted history root in Postgres | The turn's head on `thread.turns` |
-| Ordinary turn with files | The same root, plus an ordered manifest and encrypted file chunks in R2 | The same turn head |
-| Durable task | Task history and a file manifest over a shared repository base | The task's checkpoint and generation |
+| Chat lane, no files | Encrypted history root in Postgres | `exec.lanes.head_checkpoint_id` (and the turn's head reference) |
+| Chat lane, with files | The same root, plus an ordered manifest and encrypted file chunks in R2 | The same lane head |
+| Durable task lane | Task history and a file manifest over a shared repository base | `exec.lanes.head_checkpoint_id` and `fleet.durable_tasks.checkpoint_id` |
 
 ```text
-thread.turns.head_checkpoint_id ──┐        ┌── fleet.durable_tasks.checkpoint_id
-                                  ▼        ▼
-                         runner.checkpoints (turn_id XOR durable_task_id)
-                           │ pages · pins · object_refs
-                           ▼
-                         runner.checkpoint_objects        vault.secrets (checkpoint_key, one per workspace)
-                           │ delete trigger
-                           ▼
-                         runner.checkpoint_purges
+exec.lanes.head_checkpoint_id ──┐        ┌── fleet.durable_tasks.checkpoint_id
+                                ▼        ▼
+                       runner.checkpoints (lane_id NOT NULL -> exec.lanes.id)
+                         │ pages · pins · object_refs
+                         ▼
+                       runner.checkpoint_objects        vault.secrets (checkpoint_key, one per workspace)
+                         │ delete trigger
+                         ▼
+                       runner.checkpoint_purges
 
 runner.checkpoint_bases: a workspace's verified repository base, shared by task checkpoints
 thread.replay_receipts:  scope <workspace>:turn:<turn>:checkpoint, (scope, operation_id) unique
 ```
 
-The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) enforces one owner per row. A base outlives the task that first captured it ([bases](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql)).
+The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) binds every checkpoint directly to one `exec.lanes` row through `lane_id NOT NULL` (eliminating polymorphic dual-owner constraints). A base outlives the task that first captured it ([bases](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql)).
 
 Two tasks that start on one pull-request head share one base. The first plan allocates it and saves it. The daemon refuses a second plan for the same commit with `409 UZ-DT-011` and `current_state` `saving` until the first commits ([base selection](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/base.rs)).
 
 ```text
-task A ── plan ──► base allocated ── upload ── commit ──► base ready
-task B ── plan ──► 409 UZ-DT-011 ── wait on backoff ── plan again ──► shares A's base
+task A ── plan ──► base allocated ── upload ── commit ──► base ready ── Down::BaseReady ─┐
+task B ── plan ──► 409 UZ-DT-011 ── wait: backoff or BaseReady ◄──────────────────────────┘
+                        │                     └── plan again ──► shares A's base
                         │
                         └─ A's run is gone, or A's transfer window ended:
                            B's next plan retires A's base and allocates its own
@@ -109,10 +112,13 @@ task B ── plan ──► 409 UZ-DT-011 ── wait on backoff ── plan ag
 
 The runner sends the same plan operation again on its backoff. It gives the host's file slot back for each pause and holds one again before it plans ([wait](../../rustd/crates/runner/afr_supervisor/src/recovery/capture_wait.rs)).
 
+Once the commit that makes a base ready is durable, the daemon publishes `Command::BaseReady` to every runner with a live task run in the base's workspace ([commit](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/commit.rs)). Each runner's gateway passes it down that runner's connection as `Down::BaseReady`, which ends every waiting capture's pause, so the capture plans again at once. The message grants nothing; the plan decides. A lost message costs its waiter one backoff pause.
+
 The next plan retires an unfinished base once no live run with an unexpired plan still saves it ([statement](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/retire_unfinished_base.sql)). The daemon refuses a commit over a retired base with `409 UZ-DT-002` and `current_state` `retired`, so it publishes no checkpoint over one.
 
-Storage writes for one workspace run one at a time. Object registration, verification, purge acknowledgement, base removal and a key rotation's object removal first call `identity.lock_workspace_storage`.
-It takes `FOR NO KEY UPDATE` on the workspace row, so the key-share locks of `identity.lock_workspace` and foreign keys stay free ([function](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)).
+Checkpoint storage writes use a reader-writer advisory lock protocol ([workspace lock functions](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)):
+- **Normal commits and object registration** call `identity.lock_lane_storage(workspace_id, scope_key)`, taking the **shared** workspace lock `pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1))` plus an **exclusive** lock `pg_advisory_xact_lock(hashtextextended(scope_key, 2))` on `lane_id` (or `workspace_id:repository` for repo-scoped tasks sharing `checkpoint_bases`). Parallel lanes in the same workspace commit concurrently without blocking one another. If two concurrent saves in one repository register the same unverified chunk, the daemon returns `Busy` without inserting brand-new rows from that batch, and the runner waits out only the busy batch in ascending chunk-key order (bounded by the plan's `operation_deadline` and run cancellation) so concurrent saves neither fail transiently nor AB/BA deadlock.
+- **Workspace key rotation and orphan Garbage Collection (GC)** call `identity.lock_workspace_storage(workspace_id)`, taking the **exclusive** workspace lock `pg_advisory_xact_lock(hashtextextended(workspace_id::text, 1))` so rotation and GC block until all active lane commits finish, preventing split-key or tombstoned-attach races.
 
 ### Publication
 
@@ -138,7 +144,7 @@ A snapshot records the environment it was taken on: the engine, the toolbox dige
 
 A snapshot holds files, so a restore compares only the kind of root, before it reads the store. A save taken on a toolbox root restores on any engine, toolbox or guest agent build. A runner deploy that changes one of them leaves every saved workspace restorable.
 
-A restore reads every chunk before the guest agent renews, so a read that fails leaves the workspace as it was. The VM monitor keeps running through it.
+A restore streams each resolved entry directly from the read-ahead window into the guest agent's `fs/import_stream` with zero host tar spool and zero guest archive file ([stream](../../rustd/crates/runner/afr_engine/src/file_snapshots/stream.rs)). If a chunk read, digest check, or write fails mid-stream, the runner sends `Abort` so the guest wipes partial writes. The VM monitor keeps running through it.
 
 | Saved state | Restores on | Never on, and why |
 |---|---|---|
@@ -220,6 +226,8 @@ one transaction
 answer: retired_generations, retired_objects      the next save uploads everything again
 ```
 
+Maintenance purges recorded deletes in batches. Each round claims up to 1,000 due rows, the most one S3 `DeleteObjects` request names, and sends them in one request. A row clears only when the bucket confirms its key; a key the reply lists under `<Errors>`, or every key of a request that failed whole, stays claimed and is due again one maintenance period later ([purge](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs)).
+
 A key row that is missing, will not open or did not seal the head ends the same way. The daemon finds it when it assigns the replacement run, and no byte of the old checkpoint is served ([resume](../../rustd/crates/daemon/afd_fleet/src/run/turn_checkpoint/head.rs)).
 
 Restore checks the ciphertext digest, the authentication tag and the plaintext identity before writing any file. A mismatch keeps the previous checkpoint and blocks that restore.
@@ -239,6 +247,19 @@ Restore checks the ciphertext digest, the authentication tag and the plaintext i
 | Transfer window and restore pin | 15 minutes; pin 2 minutes for turns, 30 for tasks | [configuration reference](config_reference.md) |
 
 A restore window holds up to four 8 MiB chunks and can span files. Two windows hold at most 64 MiB of plaintext before transport overhead ([window](../../rustd/crates/runner/afr_engine/src/file_snapshots/ahead.rs)).
+
+Checkpoint format 2 names where each file's bytes sit ([manifest](../../rustd/crates/protocol/af_wire/src/durable_task/checkpoint/manifest.rs)):
+
+```text
+chunked   the file's own objects, in byte order; none for an empty file
+packed    an offset and a length inside one bundle object that many small files share
+```
+
+The daemon refuses a manifest page naming a file its objects do not hold: chunk sizes add up to the file's size, and a packed slice is the file's size and ends inside its bundle, every sum checked. A restore reads a bundle once for the run of files beside it and cuts each file from the held plaintext, refusing a slice past the bundle's end before anything lands. A save packs each file of at least one byte and under 1 MiB, in path order, into bundles of at most 4 MiB, and stores a larger file `chunked`. Its second read packs the same files again and uploads a bundle only when its bytes still hash to what the first read registered. Both refuse a checkpoint of another format.
+
+A task restore authorizes ahead of its reads. One authorization names up to 256 objects: the window being read and the objects after it in read order. Downloads stay a window at a time, so the batch size never raises memory. A link that would expire within one object request's 60 seconds is authorized again before its read ([authorized](../../rustd/crates/runner/afr_supervisor/src/recovery/authorized.rs)). Each chunk decrypts on a blocking thread; `af_chunk_store::open` checks the ciphertext digest once, before decryption.
+
+A task restore and a retained-base inspection each hold a reader pin. Both release it when they end, success or failure, with `DELETE /v1/runners/me/runs/{run_id}/durable_tasks/checkpoints/{checkpoint_id}/pins/{pin_id}?fencing_token=`. A release already done answers the same `204`; another run's or an older fence's answers `409`. A release that fails is logged as `checkpoint_pin_release_failed` and left to the pin's expiry.
 
 Remote object reads and writes run outside the database transaction. The daemon rechecks the pin deadline and custody before recording a verified upload.
 

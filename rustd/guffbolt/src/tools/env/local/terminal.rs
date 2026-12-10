@@ -10,7 +10,7 @@
 //! ended, and a runtime waits for its blocking pool when it stops.
 
 use std::fs::File;
-use std::io::{self, Read as _, Write as _};
+use std::io::{self, Read, Write};
 use std::os::fd::OwnedFd;
 use std::process::Stdio;
 
@@ -21,6 +21,10 @@ use tokio::process::{Child, Command};
 
 use super::process::{Queued, READ_CHUNK, Said};
 use crate::tools::env::Stream;
+
+#[cfg(test)]
+#[path = "terminal_tests.rs"]
+mod tests;
 
 /// The name a terminal's reader thread carries in a stack dump.
 const READER_THREAD: &str = "guffbolt-terminal-reader";
@@ -56,19 +60,21 @@ pub(super) fn on_terminal(mut command: Command, said: Said, queued: Queued) -> i
     // async-signal-safe calls are sound. `setsid` and the `TIOCSCTTY` ioctl
     // are single system calls, the second on a descriptor opened before the
     // fork, and nothing is allocated.
-    unsafe { command.pre_exec(move || lead(&controlling)) };
+    unsafe { command.pre_exec(lead(controlling)) };
     let child = command.spawn()?;
     // Every copy of the far end this process holds closes here, or reading
     // the near end would never see the process finish.
     drop(command);
     let reader = File::from(near.try_clone()?);
     let writer = File::from(near);
+    let read = move || read_terminal(reader, &said);
+    let write = move || write_terminal(writer, queued);
     std::thread::Builder::new()
         .name(READER_THREAD.to_owned())
-        .spawn(move || read_terminal(reader, &said))?;
+        .spawn(read)?;
     std::thread::Builder::new()
         .name(WRITER_THREAD.to_owned())
-        .spawn(move || write_terminal(writer, queued))?;
+        .spawn(write)?;
     Ok(child)
 }
 
@@ -102,18 +108,19 @@ fn far_end(near: &OwnedFd) -> io::Result<OwnedFd> {
     Ok(rustix::fs::open(name.as_c_str(), flags, Mode::empty())?)
 }
 
-/// Makes the calling process lead a new session whose controlling terminal
-/// is `terminal`.
-fn lead(terminal: &OwnedFd) -> io::Result<()> {
-    rustix::process::setsid()?;
-    rustix::process::ioctl_tiocsctty(terminal)?;
-    Ok(())
+/// Builds the callback that creates a session controlled by `terminal`.
+fn lead(terminal: OwnedFd) -> impl FnMut() -> io::Result<()> {
+    move || {
+        rustix::process::setsid()?;
+        rustix::process::ioctl_tiocsctty(&terminal)?;
+        Ok(())
+    }
 }
 
 /// Reads the terminal until it closes or no one takes its output. A closed
 /// terminal reads as an end on one platform and as a failure on another;
 /// both stop the reading.
-fn read_terminal(mut reader: File, said: &Said) {
+fn read_terminal(mut reader: impl Read, said: &Said) {
     let mut buffer = vec![0; READ_CHUNK];
     loop {
         let read = match reader.read(&mut buffer) {
@@ -135,7 +142,7 @@ fn read_terminal(mut reader: File, said: &Said) {
 
 /// Writes queued input to the terminal, in order, until the queue closes or
 /// a write fails; a write blocks while the terminal is full.
-fn write_terminal(mut writer: File, mut queued: Queued) {
+fn write_terminal(mut writer: impl Write, mut queued: Queued) {
     while let Some(data) = queued.blocking_recv() {
         if writer
             .write_all(&data)

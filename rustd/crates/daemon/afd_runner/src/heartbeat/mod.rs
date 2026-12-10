@@ -75,9 +75,13 @@ pub struct Beat {
     /// Whether this beat cleared a degradation the row still held: the one
     /// moment work the issue refused on that row can be assigned.
     pub recovered: bool,
+    /// Extended host-connection lease deadline (`Some` for every connected lease beat).
+    pub lease_expires_at: Option<Timestamp>,
+    /// Reported active attempts that are cancelled, superseded, or no longer running.
+    pub cancel_attempts: Vec<Uuid7>,
 }
 
-use crate::capacity::authority::{Authority, Decision, Refusal};
+use crate::capacity::authority::{Decision, Refusal};
 use policy::PolicyRow;
 
 impl Runners {
@@ -113,55 +117,6 @@ impl Runners {
             Decision::Allowed(beat) => Ok(beat),
             Decision::Refused(_) => Err(runner_vanished()),
         }
-    }
-
-    /// Record liveness only after the same policy read proves this physical owner.
-    ///
-    /// # Errors
-    /// Preserves database failures; changed credentials and owners are explicit refusals.
-    pub async fn heartbeat_connected(
-        &self,
-        authority: &Authority,
-        beat: &HeartbeatRequest<'_>,
-        parked: Option<&Valid<ParkedFleets<'_>>>,
-        now: Timestamp,
-    ) -> Result<Decision<Beat>> {
-        let mut connection = self.pool().acquire().await?;
-        let row = match policy::read(&mut connection, authority.runner(), Some(authority)).await? {
-            Decision::Allowed(row) => row,
-            Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
-        };
-        self.record_beat(&mut connection, authority.runner(), beat, parked, now, row)
-            .await
-    }
-
-    /// Recheck ownership and policy without pretending that a silent host sent a heartbeat.
-    ///
-    /// # Errors
-    /// Preserves database failures; callers keep their previous confirmed deadlines.
-    pub async fn recheck_connection(&self, authority: &Authority) -> Result<Decision<Beat>> {
-        let row = match policy::read(
-            &mut *self.pool().acquire().await?,
-            authority.runner(),
-            Some(authority),
-        )
-        .await?
-        {
-            Decision::Allowed(row) => row,
-            Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
-        };
-        let report = capability(row.capability_report_json.as_deref());
-        // A stored assignment outside its wire enums fails here, before a
-        // verdict is answered for it.
-        row.assignment.decode()?;
-        let verdict = reconcile(report.as_ref());
-        Ok(Decision::Allowed(Beat {
-            assignment: row.assignment,
-            verdict,
-            selftest_requested: row.selftest_requested,
-            release_parked: Vec::new(),
-            recovered: false,
-        }))
     }
 
     async fn record_beat(
@@ -237,6 +192,8 @@ impl Runners {
             assignment: row.assignment,
             verdict,
             recovered: row.stored.cleared_by(verdict),
+            lease_expires_at: None,
+            cancel_attempts: Vec::new(),
         }))
     }
 
@@ -339,6 +296,7 @@ fn report(event: &'static str, runner: &Uuid7, error: &Error) {
 
 mod cordon;
 mod host;
+mod lease;
 pub mod parked;
 pub(crate) use host::RefusedFacts;
 mod policy;

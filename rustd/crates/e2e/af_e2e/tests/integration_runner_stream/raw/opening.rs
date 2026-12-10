@@ -26,6 +26,10 @@ pub(super) async fn read(reader: &mut Reader<IncomingReader>) -> af_stream::Resu
     reader.next().await?.map(|frame| frame.decode()).transpose()
 }
 
+#[expect(
+    clippy::too_many_arguments,
+    reason = "internal test handshake helper takes stream primitives directly"
+)]
 pub(super) async fn control_hello(
     connection: &mut Connection,
     endpoint: &Endpoint,
@@ -34,16 +38,20 @@ pub(super) async fn control_hello(
     stop: &CancellationToken,
     deadline: Instant,
     running: &[af_core::id::Uuid7],
+    previous_connection_id: Option<&str>,
 ) -> Pipe {
     let (mut writer, body) = Outgoing::pipe();
-    let opening = Request::post(endpoint.uri().clone())
+    let mut builder = Request::post(endpoint.uri().clone())
         .header(protocol::VERSION_HEADER, protocol::VERSION)
         .header(protocol::STREAM_KIND_HEADER, StreamKind::Control.as_str())
-        .header("authorization", format!("Bearer {token}"))
-        .body(body)
-        .expect("opening metadata");
+        .header("authorization", format!("Bearer {token}"));
+    if let Some(prev) = previous_connection_id {
+        builder = builder.header(protocol::CONNECTION_HEADER, prev);
+    }
+    let opening = builder.body(body).expect("opening metadata");
     let hello = json!({
         "type":"hello", "request_id":1,
+        "connection_id":previous_connection_id,
         "running":running, "credits":0
     });
     let frame = af_stream::encode(&hello, budget, StreamKind::Control, stop, deadline)

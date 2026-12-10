@@ -39,12 +39,19 @@ mod model_tests;
 mod pack;
 mod patch;
 mod quiesces;
+mod stream_io;
+mod stream_unpack;
+#[cfg(test)]
+mod stream_unpack_tests;
+mod tar_stream;
 mod track;
 mod unpack;
 mod walk;
 
 pub use self::pack::{SecondNames, pack};
 pub use self::quiesces::{QuiesceWalk, Quiesces};
+pub use self::stream_unpack::StreamUnpacker;
+pub use self::tar_stream::{TarStreamItem, feed_tar_stream};
 pub use self::track::{Touched, Tracked, Tracker, Untracked, Whole};
 pub use self::unpack::unpack;
 

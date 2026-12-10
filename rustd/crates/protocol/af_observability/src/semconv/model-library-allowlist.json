@@ -251,6 +251,49 @@
       ]
     },
     {
+      "provider": "openrouter", "model_name": "meta/muse-ember",
+      "display_name": "Muse Ember", "advanced": false,
+      "inference": {"api": "chat", "base_url": "https://openrouter.ai/api/v1", "dialect": "openrouter", "max_output_tokens": 943718},
+      "context": {"tokens":1048576,"source_url":"https://openrouter.ai/api/v1/models#meta/muse-ember","verified_at":"2026-12-09T12:30:00Z"},
+      "context_unverified_reason": null,
+      "prices": [
+      { "effective_from": "2026-12-09T00:00:00Z", "effective_until": null, "prompt_tokens_above": 0,
+        "input": "0.10", "cached_input": "0.004", "cache_write": "0.125", "cache_write_5m": null, "cache_write_1h": null, "output": "0.50",
+        "source_url": "https://openrouter.ai/api/v1/models", "verified_at": "2026-12-09T12:30:00Z",
+        "conditions": "Standard synchronous text inference; exact rates from OpenRouter's models API." }
+      ]
+    },
+    {
+      "provider": "meta", "model_name": "muse-ember-1.1",
+      "display_name": "Muse Ember 1.1", "advanced": false,
+      "inference": {"api": "chat", "base_url": "https://api.meta.ai/v1", "max_output_tokens": 524288},
+      "context": {"tokens":1048576,"source_url":"https://openrouter.ai/api/v1/models/meta/muse-ember-1.1:free/endpoints#meta","verified_at":"2026-12-09T07:30:00Z"},
+      "context_unverified_reason": null,
+      "prices": [
+      { "effective_from": "2026-12-08T00:00:00Z", "effective_until": "2026-12-16T08:00:00Z", "prompt_tokens_above": 0,
+        "input": "0", "cached_input": "0", "cache_write": null, "cache_write_5m": null, "cache_write_1h": null, "output": "0",
+        "source_url": "https://dev.meta.ai/docs/pricing-rate-limits#muse-ember-pricing", "verified_at": "2026-12-09T07:30:00Z",
+        "conditions": "Meta waives the charge until 23:59 Pacific on 2026-12-15 (150 requests and 3,000,000 tokens per minute while free). A workspace runs this row on its own Meta key; the platform holds none." },
+      { "effective_from": "2026-12-16T08:00:00Z", "effective_until": null, "prompt_tokens_above": 0,
+        "input": "0.07", "cached_input": "0.002", "cache_write": null, "cache_write_5m": null, "cache_write_1h": null, "output": "0.35",
+        "source_url": "https://dev.meta.ai/docs/pricing-rate-limits#muse-ember-pricing", "verified_at": "2026-12-09T07:30:00Z",
+        "conditions": "Standard mode list rate, one rate at every context length, after the free window. Output is capped at 524,288 tokens, Meta's documented limit. A workspace runs this row on its own Meta key; the platform holds none." }
+      ]
+    },
+    {
+      "provider": "blazeinfer", "model_name": "qwen/qwen4-35b-a3b",
+      "display_name": "Qwen4 35B A3B", "advanced": false,
+      "inference": {"api": "chat", "base_url": "https://blaze.e2enetworks.net/v1", "max_output_tokens": 262144},
+      "context": {"tokens":1048576,"source_url":"https://blaze.e2enetworks.net/v1/models#qwen/qwen4-35b-a3b","verified_at":"2026-12-09T13:00:00Z"},
+      "context_unverified_reason": null,
+      "prices": [
+      { "effective_from": "2026-12-09T00:00:00Z", "effective_until": null, "prompt_tokens_above": 0,
+        "input": "0.06", "cached_input": "0.006", "cache_write": null, "cache_write_5m": null, "cache_write_1h": null, "output": "0.48",
+        "source_url": "https://blazeinfer.ai/models", "verified_at": "2026-12-09T11:30:00Z",
+        "conditions": "Standard synchronous text inference on BF16 weights, as listed on blazeinfer.ai/models. Output is capped at 262,144 tokens, the page's stated maximum." }
+      ]
+    },
+    {
       "provider": "groq", "model_name": "openai/gpt-oss-120b",
       "display_name": "GPT OSS 120B", "advanced": false,
       "inference": {"api": "chat", "base_url": "https://api.groq.com/openai/v1", "dialect": "groq", "max_output_tokens": 65536},

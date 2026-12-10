@@ -17,7 +17,7 @@ use std::borrow::Cow;
 
 pub(in crate::durable_task) use http::Reader;
 pub(in crate::durable_task) use preflight::LiveHead;
-pub(super) use publish::Reconciled;
+pub(super) use publish::{Published, Reconciled};
 pub(super) use types::BoundPr;
 pub(in crate::durable_task) use types::StoredTarget;
 
@@ -102,6 +102,7 @@ impl Github {
     ) -> Result<http::Session<'_>> {
         let request = MintCredentialRequest {
             run_id: Cow::Borrowed(run.run_id.as_str()),
+            fencing_token: run.fencing_token,
             integration: Cow::Borrowed("github"),
             scope: None,
         };
@@ -117,7 +118,7 @@ impl Github {
         let scope = self
             .plane
             .runs
-            .mint_scope(run.runner_id, run.run_id)
+            .mint_scope(run.runner_id, run.run_id, run.fencing_token)
             .await?
             .ok_or(super::DurableTaskRefusal::StaleState)?;
         let installation = self.workspace_installation(&scope.workspace_id).await?;

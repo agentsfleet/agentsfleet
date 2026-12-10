@@ -88,6 +88,7 @@ fn request() -> ReportRequest<'static> {
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 

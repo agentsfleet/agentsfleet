@@ -124,6 +124,7 @@ impl Creations {
                 event_type: TurnKind::Chat,
                 request_json: &payload,
                 reply: Reply::None,
+                sender_id: None,
             })
             .await?;
         let mut connection = self.database.acquire().await?;
@@ -291,6 +292,8 @@ async fn insert(
         .bind(af_fleet_runtime::config::HttpEgress::Restricted.as_str())
         .bind(false)
         .bind(INITIAL_VERSION)
+        .bind(af_core::lane::lane_type::CHAT)
+        .bind(af_core::lane::status::IDLE)
         .fetch_optional(connection)
         .await
         .map_err(query(CONTEXT))?;

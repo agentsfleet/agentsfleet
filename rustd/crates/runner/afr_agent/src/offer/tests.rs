@@ -14,12 +14,11 @@ use afr_tools::catalog::{
 };
 use afr_tools::{Backends, Catalog, Run};
 use guffbolt::ToolSpec;
-use guffbolt::agents::{Agents, TOOLS};
+use guffbolt::tools::subagents::SUBAGENT_TOOLS as TOOLS;
 use tokio_util::sync::CancellationToken;
 
 use super::{names, tools};
 use crate::fixture::{Canned, Script, decision_assignment, payload, say, unbounded};
-use crate::harness::shared::CAPS;
 use crate::harness::tests::{drive, engine};
 
 /// A run with no sandbox, as a supervisor-side run has.
@@ -39,8 +38,7 @@ fn the_offered_tool_specs_match_their_golden_file() {
     let selection = catalog.select(&names).unwrap();
     let run = Run::default().with_image_input(true);
     let slot = no_sandbox();
-    let (agents, _requests) = Agents::new(CAPS);
-    let backends = Backends::new(&run, &slot, catalog.transport()).with_agents(&agents);
+    let backends = Backends::new(&run, &slot, catalog.transport());
     let built = backends.tools(&names).unwrap();
     let offered = tools(&selection, &built);
     let rows: Vec<_> = offered.specs().map(|spec| {
@@ -219,8 +217,7 @@ fn agentsfleet_defines_no_subagent_tool() {
     let catalog = Catalog::new(Vec::new());
     let selection = catalog.select(&TOOLS).unwrap();
     let (run, slot) = (Run::default(), no_sandbox());
-    let (agents, _requests) = Agents::new(CAPS);
-    let backends = Backends::new(&run, &slot, None).with_agents(&agents);
+    let backends = Backends::new(&run, &slot, None);
     let backed = backends.tools(&TOOLS).unwrap();
 
     let offered = tools(&selection, &backed);

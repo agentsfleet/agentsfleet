@@ -13,7 +13,7 @@
 )]
 
 use afd_connector::{Connectors, Exchange, Grants, PlatformApp};
-use afd_cron::{Fire, QStash, ScheduleService, Schedules as CronSchedules};
+use afd_cron::{Fire, ScheduleCaps, Schedules as CronSchedules};
 use afd_ingress::Ingress;
 
 use super::*;
@@ -129,19 +129,23 @@ impl Fleet {
         self
     }
 
-    /// Admit a verified schedule fire to the live ledger and notify through `bus`.
+    /// Admit a schedule fire to the live ledger and notify through `bus`.
     pub(crate) fn with_live_fire(mut self, database: Db, bus: afd_bus::Handle) -> Self {
+        let ledger = afd_turns::Turns::for_tests(database.clone(), bus.clone());
+        self.schedules = SchedulePlane::new(
+            CronSchedules::new(database, Entropy::new()).with_bus(bus),
+            Fire::new(ledger),
+            Entropy::new(),
+        );
+        self
+    }
+
+    /// Configures per-fleet schedule caps on this live fixture.
+    pub(crate) fn with_schedule_caps(mut self, database: Db, caps: ScheduleCaps) -> Self {
+        let bus = afd_bus::test_util::unreachable();
         let ledger = afd_turns::Turns::for_tests(database.clone(), bus);
         self.schedules = SchedulePlane::new(
-            ScheduleService::new(
-                CronSchedules::new(database, Entropy::new()),
-                Arc::new(QStash::fixed(
-                    reqwest::Client::new(),
-                    af_crypto::secret::SecretString::new(String::new()),
-                    SCHEDULE_DESTINATION.to_owned(),
-                    SCHEDULE_API_BASE.to_owned(),
-                )),
-            ),
+            CronSchedules::new(database, Entropy::new()).with_caps(caps),
             Fire::new(ledger),
             Entropy::new(),
         );

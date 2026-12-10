@@ -80,3 +80,47 @@ async fn a_lock_wait_past_its_timeout_is_admitted_unconfirmed() {
         assert_eq!(open.check(&ask()).await.ok(), Some(Funds::Unconfirmed));
     }
 }
+
+#[tokio::test]
+async fn fail_open_forwards_tranche_and_hold_methods_and_default_biller_impls() {
+    #[derive(Debug)]
+    struct OkBiller;
+    #[async_trait::async_trait]
+    impl Biller for OkBiller {
+        async fn check(&self, _ask: &Ask) -> Result<Funds> {
+            Ok(Funds::Covered)
+        }
+        async fn balance(&self, _payer: &Account) -> Result<Balance> {
+            Ok(Balance {
+                balance: crate::Nanos::from_i64(100),
+                exhausted_at: None,
+            })
+        }
+    }
+    let open = FailOpen::new(OkBiller);
+    let id = afd_db::test_util::mint_id();
+    let payer = Account {
+        tenant: id.clone(),
+        workspace: id.clone(),
+    };
+    let reserve_ask = crate::biller::ReserveAsk {
+        work: WorkKey::FleetRun(id.clone()),
+        payer: payer.clone(),
+        posture: crate::Posture::Platform,
+        floor: crate::Nanos::from_i64(1),
+    };
+    assert_eq!(open.reserve(&reserve_ask).await.ok(), Some(Funds::Covered));
+    assert_eq!(
+        open.deduct(
+            &payer,
+            None,
+            crate::Nanos::from_i64(1),
+            crate::Nanos::from_i64(1)
+        )
+        .await
+        .ok(),
+        Some(Funds::Covered)
+    );
+    assert_eq!(open.mark_attempt_settled(&id, false).await.ok(), Some(()));
+    assert_eq!(open.release_all_tranches().await.ok(), Some(0));
+}

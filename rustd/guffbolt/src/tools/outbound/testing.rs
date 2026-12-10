@@ -13,8 +13,9 @@ use std::net::SocketAddr;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
+use futures_util::{Stream, StreamExt as _, stream};
 use reqwest::dns::{Addrs, Name, Resolve, Resolving};
-use tokio::net::TcpListener;
+use tokio::net::{TcpListener, TcpStream};
 
 /// A lookup that answers each name it holds with fixed addresses, refuses
 /// any other, and records every name it was asked, in order.
@@ -76,13 +77,10 @@ impl Counted {
             .local_addr()
             .expect("a bound listener has an address");
         let connections = Arc::new(AtomicUsize::new(0));
-        let counted = Arc::clone(&connections);
-        tokio::spawn(async move {
-            while let Ok((socket, _peer)) = listener.accept().await {
-                counted.fetch_add(1, Ordering::SeqCst);
-                drop(socket);
-            }
-        });
+        tokio::spawn(count_connections(
+            incoming(listener),
+            Arc::clone(&connections),
+        ));
         Self {
             address,
             connections,
@@ -93,4 +91,60 @@ impl Counted {
     pub(crate) fn connections(&self) -> usize {
         self.connections.load(Ordering::SeqCst)
     }
+}
+
+pub(super) fn incoming(listener: TcpListener) -> impl Stream<Item = TcpStream> + Send {
+    stream::unfold(listener, async |listener| {
+        listener
+            .accept()
+            .await
+            .ok()
+            .map(|(socket, _peer)| (socket, listener))
+    })
+}
+
+async fn count_connections(incoming: impl Stream<Item = TcpStream>, counted: Arc<AtomicUsize>) {
+    let mut incoming = std::pin::pin!(incoming);
+    while let Some(socket) = incoming.next().await {
+        counted.fetch_add(1, Ordering::SeqCst);
+        drop(socket);
+    }
+}
+
+#[tokio::test]
+async fn the_connection_counter_exits_when_its_input_stream_closes() {
+    use tokio::io::AsyncReadExt as _;
+
+    let listener = TcpListener::bind("127.0.0.1:0")
+        .await
+        .expect("bind loopback");
+    let address = listener.local_addr().expect("bound address");
+    let (client, connection) = tokio::join!(TcpStream::connect(address), listener.accept());
+    let mut client = client.expect("loopback connection");
+    let (socket, _) = connection.expect("accepted connection");
+    let counted = Arc::new(AtomicUsize::new(0));
+
+    count_connections(stream::iter([socket]), Arc::clone(&counted)).await;
+
+    assert_eq!(counted.load(Ordering::SeqCst), 1);
+    assert_eq!(client.read(&mut [0]).await.expect("socket closes"), 0);
+}
+
+#[tokio::test]
+async fn the_connection_counter_records_a_socket_before_closing_it() {
+    use tokio::io::AsyncReadExt as _;
+
+    let counted = Counted::listen().await;
+    let mut stream = TcpStream::connect(counted.address)
+        .await
+        .expect("connect to the test listener");
+    let mut byte = [0];
+
+    let result = stream
+        .read(&mut byte)
+        .await
+        .expect("read from the test listener");
+
+    assert_eq!(result, 0);
+    assert_eq!(counted.connections(), 1);
 }

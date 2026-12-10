@@ -10,7 +10,7 @@
 
 use std::path::{Path, PathBuf};
 
-use sqlx::{AssertSqlSafe, Executor as _, SqlSafeStr as _};
+use sqlx::{AssertSqlSafe, Connection as _, Executor as _, SqlSafeStr as _};
 
 use super::*;
 
@@ -59,6 +59,30 @@ async fn refusals(
             refused.push(format!("{name}: {error}"));
         }
     }
+    refused
+}
+
+/// `name: error` for every statement in `statements` that does not prepare
+/// inside a transaction (using a savepoint per statement so one failure never
+/// aborts the transaction for subsequent checks).
+async fn refusals_under_role(
+    connection: &mut PgConnection,
+    set_role_sql: &'static str,
+    statements: impl IntoIterator<Item = (String, String)>,
+) -> Vec<String> {
+    let mut tx = connection.begin().await.unwrap();
+    sqlx::query(set_role_sql).execute(&mut *tx).await.unwrap();
+    let mut refused = Vec::new();
+    for (name, sql) in statements {
+        let mut sp = tx.begin().await.unwrap();
+        if let Err(error) = sp.prepare(AssertSqlSafe(sql).into_sql_str()).await {
+            refused.push(format!("{name}: {error}"));
+            sp.rollback().await.unwrap();
+        } else {
+            sp.commit().await.unwrap();
+        }
+    }
+    tx.rollback().await.unwrap();
     refused
 }
 
@@ -121,23 +145,76 @@ async fn test_every_sql_file_prepares() {
 
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();
-    let on_disk = files.iter().map(|file| {
-        let name = file.strip_prefix(crates_root()).unwrap_or(file);
-        (
-            name.display().to_string(),
-            std::fs::read_to_string(file).unwrap(),
-        )
-    });
-    let joined = JOINED
+    let on_disk: Vec<(String, String)> = files
         .iter()
-        .map(|(name, sql)| ((*name).to_owned(), (*sql).to_owned()));
-    let total = files.len() + JOINED.len();
-    let refused = refusals(&mut connection, on_disk.chain(joined)).await;
+        .map(|file| {
+            let name = file.strip_prefix(crates_root()).unwrap_or(file);
+            (
+                name.display().to_string(),
+                std::fs::read_to_string(file).unwrap(),
+            )
+        })
+        .collect();
+    let joined: Vec<(String, String)> = JOINED
+        .iter()
+        .map(|(name, sql)| ((*name).to_owned(), (*sql).to_owned()))
+        .collect();
+    let total = on_disk.len() + joined.len();
+    let refused = refusals(
+        &mut connection,
+        on_disk.iter().chain(joined.iter()).cloned(),
+    )
+    .await;
     assert!(
         refused.is_empty(),
         "{} of {total} statements do not prepare:\n{}",
         refused.len(),
         refused.join("\n")
+    );
+
+    // Every non-migrator statement must also PREPARE under its runtime role
+    // (`api_runtime` or `memory_runtime`), catching schema/function privilege drift.
+    let api_statements = on_disk
+        .iter()
+        .filter(|(name, sql)| {
+            let migrator = name.starts_with("daemon/afd_db/src/migrate/")
+                || name.starts_with("daemon/afd_db/src/test_util/");
+            let memory_only =
+                name.starts_with("daemon/afd_memory/") && sql.contains("memory.entries");
+            !(migrator || memory_only)
+        })
+        .chain(joined.iter())
+        .cloned();
+    let api_refused = refusals_under_role(
+        &mut connection,
+        "SET LOCAL ROLE api_runtime",
+        api_statements,
+    )
+    .await;
+    assert!(
+        api_refused.is_empty(),
+        "{} statements refused under api_runtime:\n{}",
+        api_refused.len(),
+        api_refused.join("\n")
+    );
+
+    let mem_statements = on_disk
+        .iter()
+        .filter(|(name, sql)| {
+            name.starts_with("daemon/afd_memory/") && sql.contains("memory.entries")
+        })
+        .cloned();
+    let mem_refused = refusals_under_role(
+        &mut connection,
+        "SET LOCAL ROLE memory_runtime",
+        mem_statements,
+    )
+    .await;
+    assert!(
+        mem_refused.is_empty(),
+        "{} statements refused under memory_runtime:\n{}",
+        mem_refused.len(),
+        mem_refused.join("\n")
     );
 
     // The walk is only worth its green if it can go red: a statement naming a

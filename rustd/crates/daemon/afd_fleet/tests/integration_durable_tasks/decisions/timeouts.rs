@@ -38,7 +38,7 @@ async fn blocked(case: &Case, capture: &Capture) {
         .begin()
         .await
         .expect("source blocker transaction");
-    sqlx::query("SELECT id FROM thread.turns WHERE id=$1 FOR UPDATE")
+    sqlx::query("SELECT id FROM exec.inbox WHERE id=$1 FOR UPDATE")
         .bind(&case.held.turn_id)
         .execute(&mut *blocker)
         .await

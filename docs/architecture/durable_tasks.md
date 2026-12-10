@@ -265,6 +265,8 @@ Before sending, the daemon rebuilds the candidate tree from its base and compare
 The daemon saves each effect, its expected head and request digest before the remote call.
 Only one unresolved publication may be outstanding per task.
 After a lost acknowledgement, the effect is `unknown` (`UZ-DT-010`) until a read of the branch settles it; nothing resends blindly.
+GitHub's `Expected branch to point to` error on `createCommitOnBranch` is definite: nothing was written. The effect is `refused`, and the task moves to the live head, as when the head moved before the call ([publish](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs)).
+A timeout, a 5xx answer or any other GraphQL error stays `unknown`.
 
 A run offered `propose_change` reads one guidance line: changes reach the pull request only through it, and `git push` is refused.
 The root logs `task_publication_offered` with the task, `offered`, `target_kind` and, when withheld, `withheld_by` (`no_shell` or `api_only`).
@@ -308,11 +310,11 @@ Changes publish `durable_task_changed` on the fleet's stream; the browser reads 
 ## Limits
 
 Each task saves its own allowances when it starts.
+A task has no model-spend limit: the payer's balance is the only bound on paid spend, and a task that runs away stops at the first allowance below or when the balance runs out.
 Smaller run limits and the payer's balance always win, and no fleet has a budget of its own.
 
 | Allowance per task | Default | Source |
 |---|---|---|
-| Paid-model spend | USD 5 | `DurableTaskLimits::default()` |
 | Wall deadline, waits included | 7 days | same |
 | Running time | 2 hours | same |
 | Runs | 12 | same |
@@ -321,7 +323,7 @@ Smaller run limits and the payer's balance always win, and no fleet has a budget
 
 No unfinished-task cap, per-message action cap, read-batch cap or completion-statement cap exists in code or deploy configs.
 
-Gates compare spent against the maximum and reserve nothing, so concurrent decision calls can pass the model allowance by one call's cost.
+Gates compare spent against the maximum and reserve nothing, so concurrent decision calls can pass the decision-call allowance by one call.
 A decision call counts against its allowance once, on its first report.
 
 What is not built:

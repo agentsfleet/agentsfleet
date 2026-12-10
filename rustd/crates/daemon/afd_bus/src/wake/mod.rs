@@ -158,15 +158,17 @@ impl Wake {
         self.generation.subscribe()
     }
 
-    /// Own the one listener over every thread's wake in the returned task
-    /// set; dropping it aborts the listener.
+    /// Own the listeners over broadcast `Subject::LaneReady` and wildcard thread wakes;
+    /// dropping the returned task set aborts both listeners.
     ///
     /// # Errors
     /// Returns a failed subscription.
     pub async fn listen(&self, bus: &Handle, stop: &CancellationToken) -> Result<JoinSet<()>> {
-        let subscription = bus.subscribe_thread_wakes().await?;
+        let lane_ready = bus.subscribe(&crate::Subject::LaneReady).await?;
+        let thread_wakes = bus.subscribe_thread_wakes().await?;
         let mut workers = JoinSet::new();
-        workers.spawn(receive(self.clone(), subscription, stop.clone()));
+        workers.spawn(receive(self.clone(), lane_ready, stop.clone()));
+        workers.spawn(receive(self.clone(), thread_wakes, stop.clone()));
         Ok(workers)
     }
 }

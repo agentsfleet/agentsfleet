@@ -2,7 +2,7 @@
 //!
 //! # Why nanos, and why an integer
 //!
-//! `billing.usage_lines.charged_nanos` is `BIGINT`, and every drain in
+//! `billing.usage_events.charged_nanos` is `BIGINT`, and every drain in
 //! this product is a whole number of nanos. One US dollar is
 //! [`NANOS_PER_USD`], which [`af_core::money`] declares because an account
 //! balance is denominated in it too. The rates below are this crate's alone:

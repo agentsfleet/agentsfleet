@@ -15,7 +15,7 @@ const call = (name: string, args: FleetToolCall["args"], outputHead?: string, ex
   ({name, args, done: true, startedAtMs: 1, ms: 1, status: "succeeded", outputHead, ...extra});
 const spawn = (task?: string) => call("spawn", {task: task ?? ""}, '{"child_id":7}');
 const wait = (outputHead: string) => call("wait_agent", {child_id: 7}, outputHead);
-const preview = (detail: string) => call("exec_command", {cmd: "bun run preview"}, detail, {outputTail: "Process running with session ID 12"});
+const preview = (detail: string) => call("run_command", {cmd: "bun run preview"}, detail, {outputTail: "Process running with session ID 12"});
 
 it("keeps a repository in Sources until Can access already names it", () => {
   vi.stubGlobal("fetch", vi.fn(async () => Response.json({items: [], next_cursor: null})));
@@ -102,11 +102,11 @@ it("correlates observed children and sessions with their own run, and links a pr
 
 it("groups interleaved session and child receipts by kind, preserving order and hiding each empty group", () => {
   const tools = [
-    call("exec_command", {cmd: "worker"}, "Process running with session ID 7"),
+    call("run_command", {cmd: "worker"}, "Process running with session ID 7"),
     spawn("worker"),
     preview("Ready"),
     call("spawn", {task: "Second helper"}, '{"child_id":12}'),
-    call("exec_command", {cmd: "one-shot check"}, "ok", {exitCode: 0}),
+    call("run_command", {cmd: "one-shot check"}, "ok", {exitCode: 0}),
   ];
   const {rows} = recordedRunResources(ev({actor: "operator", role: "user", tools}));
   const view = render(<RunResources rows={rows} />);
@@ -127,10 +127,10 @@ it("preserves unknown states, ignores malformed results, and distinguishes termi
     call("unrelated", {}), call("spawn", {}, "", {status: "failed"}), call("spawn", {}, undefined),
     ...['null','[]','{','2','{"child_id":-1}','{}'].map(output => call("spawn", {}, output)),
     spawn(), wait('{"status":false}'), wait('{"status":"new-status"}'), wait('{"status":"running"}'),
-    call("exec_command", {}, "Process running with session ID 1"), call("exec_command",{cmd:""},"Process running with session ID 4"),
-    call("exec_command",{cmd:"task\nsecond"},"Process running with session ID 2"), call("write_stdin",{session_id:3},""),
-    call("write_stdin",{session_id:2},""), call("write_stdin",{},""), call("write_stdin",undefined,""), call("write_stdin",{session_id:"2"},"",{exitCode:0}), call("write_stdin",{session_id:2},"",{status:"interrupted"}), call("write_stdin",{session_id:2},"",{status:"failed",exitCode:1}),
-    preview("Ready"), call("write_stdin",{session_id:12},"",{exitCode:0}),
+    call("run_command", {}, "Process running with session ID 1"), call("run_command",{cmd:""},"Process running with session ID 4"),
+    call("run_command",{cmd:"task\nsecond"},"Process running with session ID 2"), call("manage_process",{session_id:3},""),
+    call("manage_process",{session_id:2},""), call("manage_process",{},""), call("manage_process",undefined,""), call("manage_process",{session_id:"2"},"",{exitCode:0}), call("manage_process",{session_id:2},"",{status:"interrupted"}), call("manage_process",{session_id:2},"",{status:"failed",exitCode:1}),
+    preview("Ready"), call("manage_process",{session_id:12},"",{exitCode:0}),
   ];
   expect(recordedRunResources(ev({actor:"operator",role:"user",})).rows).toEqual([]);
   const event=ev({actor:"operator",role:"user",status:"processed",tools});
@@ -162,7 +162,7 @@ it("rejects uncorroborated URLs, malformed hosts and credentials", () => {
 
 it("accepts a preview URL printed by a later poll of the same session", () => {
   const run = ev({actor: "operator", role: "user", reply: "[Launch preview](" + href + ")"});
-  const poll = (session_id: number) => call("write_stdin", {session_id}, href);
+  const poll = (session_id: number) => call("manage_process", {session_id}, href);
   expect(recordedRunResources({...run, tools: [preview("Starting"), poll(6)]}).previews).toEqual([]);
   expect(recordedRunResources({...run, tools: [preview("Starting"), poll(12), poll(12)]}).previews).toEqual([href]);
 });
@@ -184,10 +184,10 @@ it("records explicit process endings without an exit code and keeps an unknown p
   for (const [ending, state] of [
     ["Process timed out", "Failed"], ["Process interrupted before its ending arrived", "Interrupted"], ["Session is busy", "Running"], [undefined, "Running"],
   ] as const) {
-    const close = call("write_stdin", {session_id: 12}, ending, {status: "failed"});
+    const close = call("manage_process", {session_id: 12}, ending, {status: "failed"});
     expect(recordedRunResources({...run, tools: [preview("Starting"), close]}).rows[0]?.state).toBe(state);
   }
-  const tail = call("write_stdin", {session_id: 12}, "Earlier output", {status: "failed", outputTail: "Output\nProcess timed out"});
+  const tail = call("manage_process", {session_id: 12}, "Earlier output", {status: "failed", outputTail: "Output\nProcess timed out"});
   expect(recordedRunResources({...run, tools: [preview("Starting"), tail]}).rows[0]?.detail).toContain("Process timed out");
 });
 

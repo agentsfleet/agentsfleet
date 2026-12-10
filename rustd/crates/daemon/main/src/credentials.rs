@@ -37,16 +37,6 @@ use afd_vault::Vault;
 /// trip to a vendor, not an interactive one.
 const EXCHANGE_TIMEOUT: Duration = Duration::from_secs(10);
 
-/// How long one call to the external scheduler may take.
-///
-/// The scheduler is called inside a tenant's request — creating, editing or
-/// removing a schedule — and carries this deployment's bearer token. With no
-/// bound, a scheduler that accepts the connection and never answers holds that
-/// request, and the token's connection, for as long as it likes. Ten seconds,
-/// the same bound as a vendor exchange: one management round trip to a hosted
-/// API.
-const SCHEDULE_TIMEOUT: Duration = Duration::from_secs(10);
-
 /// Builds the broker this deployment mints through.
 ///
 /// Answers a broker holding NOTHING when no admin workspace is configured, and
@@ -67,7 +57,7 @@ pub async fn resolve(
             let (event, message) = (
                 &"credential_broker_static_only",
                 format_args!(
-                    "no platform admin workspace is set; no on-demand credentials will be minted and no platform bag, the scheduler's `qstash` among them, can be read"
+                    "no platform admin workspace is set; no on-demand credentials will be minted and no platform vault bag can be read"
                 ),
             );
             tracing::info!(message, event);
@@ -131,32 +121,4 @@ pub fn with_exchanger(exchanger: Arc<dyn afd_credential::credential::Exchanger>)
 /// things this client exists to refuse.
 pub(crate) fn vendor_exchange_client() -> reqwest::Result<reqwest::Client> {
     afd_identity::direct(EXCHANGE_TIMEOUT).build()
-}
-
-/// The client the scheduler's management calls go out on.
-///
-/// It honours an environment proxy, as the default client it replaced did: a
-/// deployment whose egress runs through one still reaches the scheduler. What
-/// it adds is a deadline, so a scheduler that stops answering fails the
-/// tenant's schedule write instead of holding it open.
-///
-/// # Errors
-/// A builder that will not build, which refuses boot.
-#[expect(
-    clippy::disallowed_methods,
-    reason = "the scheduler's client honours an environment proxy, which afd_identity::direct refuses"
-)]
-pub(crate) fn schedule_client() -> reqwest::Result<reqwest::Client> {
-    reqwest::Client::builder().timeout(SCHEDULE_TIMEOUT).build()
-}
-
-/// [`schedule_client`], for the suite that proves it honours an environment
-/// proxy: that suite writes the process environment, so it is a binary of its
-/// own and cannot reach a crate-private item.
-///
-/// # Errors
-/// As [`schedule_client`].
-#[cfg(feature = "test-util")]
-pub fn proxied_schedule_client() -> reqwest::Result<reqwest::Client> {
-    schedule_client()
 }

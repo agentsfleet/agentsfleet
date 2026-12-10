@@ -258,11 +258,11 @@ async fn a_twin_committed_behind_the_fleet_lock_is_answered_under_a_spent_ceilin
         .await
         .expect("holder backend");
     let mut hold = connection.begin().await.expect("open the holder");
-    sqlx::query("SELECT 1 FROM fleet.fleets WHERE id = $1 FOR UPDATE")
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::text, 3))")
         .bind(&lane.fleet)
         .execute(&mut *hold)
         .await
-        .expect("hold the fleet row");
+        .expect("hold the lane intake lock");
     let lane = std::sync::Arc::new(lane);
     let waiting = tokio::spawn({
         let lane = std::sync::Arc::clone(&lane);
@@ -310,6 +310,7 @@ async fn a_twin_committed_behind_the_fleet_lock_is_answered_under_a_spent_ceilin
             event_type: af_wire::turn::TurnKind::Chat,
             request_json: REQUEST_JSON,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await
         .expect("prepare the twin");

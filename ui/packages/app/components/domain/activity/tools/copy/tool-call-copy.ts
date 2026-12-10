@@ -3,7 +3,7 @@ import { TOOL_CALL_STATUS } from "@/lib/streaming/fleet-stream-tool-trace";
 import { RUNNER_COPY, TAKES_NO_ARGS, patchRows } from "./tool-call-copy-runner";
 import { lineRows, type DiffRow } from "../diff/tool-call-diff";
 import { ARGS_NOT_RECORDED, TOOL_BODY, TOOL_NAME, plainCopy, type ToolCopy, type Verbs } from "../presentation/tool-call-shape";
-import { clipMarked, compactArgs, firstLine, mayBeClipped, outputLines, pathArg, stringArg } from "../presentation/tool-call-text";
+import { clipMarked, compactArgs, firstLine, firstString, mayBeClipped, outputLines, pathArg, stringArg } from "../presentation/tool-call-text";
 
 // What a tool call says in the thread: a
 // verb that is `-ing` while the call runs and past tense once it returns, the
@@ -52,6 +52,7 @@ const ARG = {
   METHOD: "method",
   KEY: "key",
   CMD: "cmd",
+  COMMAND_LINE: "command_line",
   COMMAND: "command",
   PATCH: "patch",
 } as const;
@@ -75,7 +76,7 @@ const COPY: ReadonlyMap<string, (args: ToolArgs) => ToolCopy> = new Map([
   }],
   [TOOL_NAME.MEMORY_STORE, (args) => plainCopy(VERBS.REMEMBER, clipMarked(stringArg(args, ARG.KEY) ?? ""))],
   [TOOL_NAME.MEMORY_FORGET, (args) => plainCopy(VERBS.FORGET, clipMarked(stringArg(args, ARG.KEY) ?? ""))],
-  [TOOL_NAME.EXEC_COMMAND, (args) => commandCopy(stringArg(args, ARG.CMD))],
+  [TOOL_NAME.RUN_COMMAND, (args) => commandCopy(firstString(args, [ARG.COMMAND_LINE, ARG.CMD]))],
   [TOOL_NAME.SHELL, (args) => commandCopy(stringArg(args, ARG.COMMAND))],
   ...RUNNER_COPY,
 ]);

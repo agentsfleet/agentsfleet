@@ -7,9 +7,8 @@ use af_stream::OwnedFrame;
 use af_wire::{
     activity::ActivityRequest,
     fold::{FoldRequest, FoldResponse},
-    protocol::{Answer, Renewal, RenewalAnswer, Up},
-    report::{RenewResponse, ReportRequest, ReportResponse},
-    runner::{HeartbeatRequest, HeartbeatResponse},
+    protocol::{Answer, Up},
+    report::{ReportRequest, ReportResponse},
 };
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
@@ -41,13 +40,6 @@ pub(crate) trait Command: Send + Sync {
 pub(super) struct Answered<'a, T> {
     #[serde(borrow)]
     pub(super) answer: Answer<'a, T>,
-}
-
-/// The per-run answers of a renewal batch already correlated to it.
-#[derive(Deserialize)]
-struct Renewed<'a> {
-    #[serde(borrow)]
-    runs: Vec<RenewalAnswer<'a>>,
 }
 
 impl StreamHandle {
@@ -118,29 +110,6 @@ impl<T> Outcome<T> {
 }
 
 impl ControlPlane {
-    pub(crate) async fn heartbeat(&self, request: &HeartbeatRequest<'_>) -> Result<Body> {
-        self.stream.compute(Heartbeat(request.clone())).await
-    }
-
-    /// Renews one run alone; production renews in batches, so only tests
-    /// and the test-util session call this.
-    #[cfg(any(test, feature = "test-util"))]
-    pub(crate) async fn renew(
-        &self,
-        run_id: &Uuid7,
-        spent: &af_wire::report::RenewRequest,
-    ) -> Result<RenewResponse> {
-        let batch = RenewalBatch {
-            ids: vec![run_id.clone()],
-            runs: vec![Renewal {
-                run_id: run_id.as_str().into(),
-                request: spent.clone(),
-            }],
-        };
-        let mut replies = self.stream.compute(batch).await?;
-        replies.pop().ok_or(ErrorKind::StreamProtocol)?.1.accepted()
-    }
-
     pub(crate) async fn activity(
         &self,
         run_id: &Uuid7,
@@ -175,51 +144,6 @@ impl ControlPlane {
                 },
             })
             .await
-    }
-}
-
-struct Heartbeat<'a>(HeartbeatRequest<'a>);
-
-impl Command for Heartbeat<'_> {
-    const VERB: Option<Verb> = Some(Verb::Heartbeat);
-    type Output = Body;
-    fn expected(&self) -> Expected {
-        Expected::Heartbeat
-    }
-    fn outgoing(&self, request_id: NonZeroU64) -> Up<'_> {
-        Up::Heartbeat {
-            request_id,
-            request: self.0.clone(),
-        }
-    }
-    fn decode(reply: &OwnedFrame) -> Result<Body> {
-        let Answered { answer } = reply.decode::<Answered<'_, HeartbeatResponse<'_>>>()?;
-        Body::encoded(Verb::Heartbeat, &Outcome::try_from(answer)?.accepted()?)
-    }
-}
-
-pub(crate) struct RenewalBatch<'a> {
-    pub(crate) ids: Vec<Uuid7>,
-    pub(crate) runs: Vec<Renewal<'a>>,
-}
-
-impl Command for RenewalBatch<'_> {
-    const VERB: Option<Verb> = Some(Verb::Renew);
-    type Output = Vec<(Uuid7, Outcome<RenewResponse>)>;
-    fn expected(&self) -> Expected {
-        Expected::Renewed(self.ids.clone())
-    }
-    fn outgoing(&self, request_id: NonZeroU64) -> Up<'_> {
-        Up::RenewBatch {
-            request_id,
-            runs: self.runs.clone(),
-        }
-    }
-    fn decode(reply: &OwnedFrame) -> Result<Self::Output> {
-        let Renewed { runs } = reply.decode()?;
-        runs.into_iter()
-            .map(|run| Ok((Uuid7::parse(&run.run_id)?, Outcome::try_from(run.answer)?)))
-            .collect()
     }
 }
 

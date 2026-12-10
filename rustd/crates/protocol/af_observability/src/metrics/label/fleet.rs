@@ -288,3 +288,40 @@ closed_set! {
         Lifted => "lifted"
     }
 }
+
+closed_set! {
+    /// Why a host connection was bulk-reaped.
+    ConnectionReapOutcome {
+        /// The host connection lease lapsed past `lease_expires_at`.
+        Expired => "expired",
+        /// A clean runner restart superseded an earlier connection.
+        Superseded => "superseded"
+    }
+}
+
+closed_set! {
+    /// Coarse bucket for attempts reaped from one host connection.
+    AttemptsBucket {
+        /// No live attempts were open on the reaped connection.
+        Zero => "0",
+        /// One live attempt was reaped.
+        One => "1",
+        /// Between two and eight live attempts were reaped.
+        TwoToEight => "2_8",
+        /// Nine or more live attempts were reaped.
+        NinePlus => "9_plus"
+    }
+}
+
+impl AttemptsBucket {
+    /// Maps an exact reaped attempt count to its bounded census bucket.
+    #[must_use]
+    pub const fn from_count(count: usize) -> Self {
+        match count {
+            0 => Self::Zero,
+            1 => Self::One,
+            2..=8 => Self::TwoToEight,
+            _ => Self::NinePlus,
+        }
+    }
+}

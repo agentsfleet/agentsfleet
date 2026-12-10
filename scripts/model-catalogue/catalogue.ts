@@ -21,19 +21,23 @@ const OPENROUTER_PROVIDER = "openrouter";
 const MIN_CURATED_INPUT_PRICE = "0.0001";
 const FIREWORKS_PROVIDER = "fireworks";
 const GEMINI_PROVIDER = "gemini";
-const PROVIDERS = ["anthropic", OPENAI_PROVIDER, FIREWORKS_PROVIDER, OPENROUTER_PROVIDER, "groq", "mistral", GEMINI_PROVIDER] as const;
+const PROVIDERS = ["anthropic", OPENAI_PROVIDER, FIREWORKS_PROVIDER, OPENROUTER_PROVIDER, "meta", "blazeinfer", "groq", "mistral", GEMINI_PROVIDER] as const;
 type Provider = (typeof PROVIDERS)[number];
 const CONTEXT_APIS = {
   anthropic: "https://api.anthropic.com/v1/models/", openai: "https://api.openai.com/v1/models/",
   fireworks: "https://api.fireworks.ai/v1/", openrouter: "https://openrouter.ai/api/v1/models#",
   groq: "https://api.groq.com/openai/v1/models/", mistral: "https://api.mistral.ai/v1/models/",
   gemini: "https://generativelanguage.googleapis.com/v1beta/models/",
+  meta: "https://api.meta.ai/v1/models/", blazeinfer: "https://blaze.e2enetworks.net/v1/models#",
 } as const;
 // Providers whose own models API answers only to a key (or, for OpenAI, omits the limit):
 // OpenRouter's keyless endpoints list carries each upstream's served limit; the fragment is the
 // standard endpoint's exact tag, so a regional or fast-tier variant (`mistral/eu`) cannot stand in.
 const OPENROUTER_ENDPOINTS = /^\/api\/v1\/models\/[^/]+\/[^/]+\/endpoints$/;
 const KEYLESS_CONTEXT_PROVIDERS: ReadonlySet<Provider> = new Set([FIREWORKS_PROVIDER, OPENROUTER_PROVIDER]);
+// Providers whose models list, not a per-model path, carries the limit: BlazeInfer answers 404 for
+// `/v1/models/<publisher>/<model>`, so the source names the list and the fragment names the model.
+const LISTED_CONTEXT_PROVIDERS: ReadonlySet<Provider> = new Set([OPENROUTER_PROVIDER, "blazeinfer"]);
 const GEMINI_ENDPOINT_TAG = "google-ai-studio";
 
 export const priceSchema = z.strictObject({
@@ -79,9 +83,10 @@ const modelSchema = z.strictObject({
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: only gpt-5.6-terra is advanced` });
   if (model.prices.every((price) => new Decimal(price.input).lt(MIN_CURATED_INPUT_PRICE)))
     context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: sentinel-sized input prices cannot enter the curated catalogue` });
-  if (model.prices.some((price) => [price.input, price.cached_input, price.output,
-    price.cache_write, price.cache_write_5m, price.cache_write_1h].some((amount) => amount !== null && new Decimal(amount).isZero())))
-    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: zero prices are not allowed in the curated catalogue` });
+  // A provider's free window is a dated price: an open-ended zero would keep billing nothing
+  // after the provider starts charging, so a zero amount needs `effective_until`.
+  if (model.prices.some((price) => price.effective_until === null && hasZeroRate(price)))
+    context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: a zero price needs an effective_until` });
   const tiers = new Map<number, Price[]>();
   for (const price of model.prices) {
     if (!isOfficialPriceSource(model.provider, price.source_url))
@@ -95,7 +100,35 @@ const modelSchema = z.strictObject({
       context.addIssue({ code: CUSTOM_ISSUE, message: `${model.model_name}: overlapping price dates` });
     tiers.set(price.prompt_tokens_above, [...previous, price]);
   }
+  // A free window hands over to the paid rate with no gap, in its own tier, and the tier
+  // ends paid and open-ended: otherwise requests after the window find no price at all.
+  for (const tier of tiers.values()) {
+    if (!tier.some(hasZeroRate)) continue;
+    const ordered = tier.toSorted((left, right) => Date.parse(left.effective_from) - Date.parse(right.effective_from));
+    const handsOver = ordered.every((price, index) => {
+      if (!hasZeroRate(price)) return true;
+      const next = ordered[index + 1];
+      return next !== undefined && price.effective_until !== null
+        && Date.parse(next.effective_from) === Date.parse(price.effective_until) && isPaidRate(next);
+    });
+    const last = ordered[ordered.length - 1];
+    if (!handsOver || last === undefined || last.effective_until !== null || !isPaidRate(last))
+      context.addIssue({ code: CUSTOM_ISSUE,
+        message: `${model.model_name}: a free window needs a paid rate from its effective_until onward in the same tier` });
+  }
 });
+
+function rateAmounts(price: Price): Array<string | null> {
+  return [price.input, price.cached_input, price.output, price.cache_write, price.cache_write_5m, price.cache_write_1h];
+}
+
+function hasZeroRate(price: Price): boolean {
+  return rateAmounts(price).some((amount) => amount !== null && new Decimal(amount).isZero());
+}
+
+function isPaidRate(price: Price): boolean {
+  return !hasZeroRate(price) && new Decimal(price.input).gte(MIN_CURATED_INPUT_PRICE);
+}
 
 const documentSchema = z.strictObject({
   verified_at: INSTANT, pricing_unit: z.literal(PRICING_UNIT),
@@ -118,7 +151,7 @@ export type Catalogue = z.infer<typeof documentSchema>;
 function providerContextSource(model: Pick<Model, "provider" | "model_name">, sourceUrl: string): boolean {
   const source = new URL(sourceUrl);
   if (servedEndpointSource(model.provider, source)) return true;
-  if (model.provider !== OPENROUTER_PROVIDER) source.hash = "";
+  if (!LISTED_CONTEXT_PROVIDERS.has(model.provider)) source.hash = "";
   return source.href === `${CONTEXT_APIS[model.provider]}${model.model_name}`;
 }
 

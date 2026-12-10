@@ -61,12 +61,17 @@ impl Writer<'_> {
                 }
             };
             if should_queue {
+                let task_lane_id = binding
+                    .durable_task_id
+                    .as_ref()
+                    .ok_or(super::super::DurableTaskRefusal::InvalidTarget)?;
                 let admitted = self
                     .tasks
                     .turns
-                    .stage(
+                    .stage_for_lane(
                         connection,
                         continuation.ok_or(super::super::DurableTaskRefusal::StaleState)?,
+                        task_lane_id,
                     )
                     .await?;
                 insert::bind_turn(connection, &admitted.stored.id, binding).await?;

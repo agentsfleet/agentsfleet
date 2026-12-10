@@ -7,10 +7,7 @@ use crate::{
 };
 use af_core::{clock, id::Uuid7};
 use af_wire::runner::{HeartbeatRequest, ParkedFleets};
-use afd_billing::Posture;
-use afd_fleet::run::sql::meter::Metering;
-use afd_fleet::run::usage::Pricing;
-use afd_fleet::run::{Billed, Renewed};
+use afd_fleet::run::Billed;
 use jiff::Timestamp;
 
 pub(super) struct Running {
@@ -79,29 +76,18 @@ impl Running {
         }
     }
 
-    pub(super) async fn renew_from_old_request(&self) -> Renewed {
-        let pricing = Pricing::load(
-            &self.fixtures.database,
-            Posture::SelfManaged,
-            seed::PROVIDER,
-            seed::MODEL,
-            self.run.as_str(),
-        )
-        .await;
+    pub(super) async fn renew_from_old_request(&self) -> afd_fleet::Result<Option<u32>> {
+        let fence = self.fence().await;
         self.fixtures
-            .runs()
-            .extend(
-                Metering {
-                    run_id: &self.run,
-                    runner_id: &self.runner,
-                    requests: &[],
-                },
+            .plane()
+            .record_usage_report(
+                &self.runner,
                 &self.run,
-                &pricing,
+                fence,
+                &[],
                 clock::before(self.now, std::time::Duration::from_millis(10_000)),
             )
             .await
-            .expect("renewal is a verdict")
     }
 
     pub(super) async fn cleanup(self) {

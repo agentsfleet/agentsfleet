@@ -1,8 +1,8 @@
 //! Every refusal the schedules verbs make before a schedule is touched,
 //! one family to a case.
 //!
-//! Booted as `integration_runner_schedules` is; after every case the fake
-//! scheduler has been told nothing.
+//! Booted as `integration_runner_schedules` is; after every case no schedule
+//! row was written.
 //!
 //! Named `integration_*` like the rest of the live-service suite; run by
 //! `make test-integration`.
@@ -16,7 +16,6 @@ use reqwest::Method;
 use serde_json::{Value, json};
 
 use crate::schedules::{Assigned, WEEKLY, itemized};
-use crate::verbs::FakeQStash;
 
 /// A schedule id no fleet holds.
 const UNKNOWN: &str = "0195b4ba-8d3a-7fff-8abc-ffffffffffff";
@@ -25,11 +24,10 @@ const UNKNOWN: &str = "0195b4ba-8d3a-7fff-8abc-ffffffffffff";
 type Case = (Method, String, Option<Value>, u16, &'static str);
 
 /// Boots a run, sends each of `cases(run)`, and checks every answer and
-/// that the scheduler heard nothing.
+/// that no schedule row was written.
 async fn refuses(cases: impl FnOnce(&Assigned) -> Vec<Case>) {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     for (method, path, body, status, code) in cases(&held) {
         let (answered, refusal) = held.call(method.clone(), &path, body.as_ref()).await;
         assert_eq!(
@@ -38,7 +36,7 @@ async fn refuses(cases: impl FnOnce(&Assigned) -> Vec<Case>) {
             "{method} {path}: {refusal}"
         );
     }
-    assert!(qstash.told().is_empty(), "no refusal reached the scheduler");
+    assert_eq!(held.held(None).await, 0, "no refusal wrote a schedule row");
     held.finish(supervisor).await;
 }
 

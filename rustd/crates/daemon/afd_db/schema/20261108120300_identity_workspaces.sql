@@ -40,16 +40,36 @@ REVOKE ALL ON FUNCTION identity.lock_workspace(UUID) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION identity.lock_workspace(UUID) TO api_runtime;
 
--- Checkpoint storage writes for one workspace run one at a time: object registration and
--- verification, purge acknowledgement, base removal and a key rotation's object removal take this
--- lock first.
--- FOR NO KEY UPDATE leaves the KEY SHARE locks of `lock_workspace` and foreign keys free.
+-- Exclusive workspace checkpoint storage lock for key rotation and orphan GC.
+-- Shares lock space `hashtextextended(workspace_id::text, 1)` with `lock_lane_storage`
+-- so rotation and GC block until all active shared lane commits finish.
 CREATE FUNCTION identity.lock_workspace_storage(workspace_id UUID) RETURNS TABLE (id UUID)
-LANGUAGE sql VOLATILE SECURITY DEFINER
-SET search_path = pg_catalog, pg_temp AS $$
-    SELECT w.id FROM identity.workspaces w WHERE w.id = $1 FOR NO KEY UPDATE OF w
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, identity AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock(hashtextextended(workspace_id::text, 1));
+    RETURN QUERY SELECT w.id FROM identity.workspaces w WHERE w.id = workspace_id;
+END;
 $$;
 
 REVOKE ALL ON FUNCTION identity.lock_workspace_storage(UUID) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION identity.lock_workspace_storage(UUID) TO api_runtime;
+
+-- Reader-writer checkpoint storage lock for normal per-lane (or repo-scoped) commits:
+-- takes the shared workspace lock so different lanes commit concurrently, plus an
+-- exclusive lock on `scope_key` (`lane_id` or `workspace_id:repository`) to serialize
+-- writes within one lane or shared repository base.
+CREATE FUNCTION identity.lock_lane_storage(workspace_id UUID, scope_key TEXT) RETURNS TABLE (id UUID)
+LANGUAGE plpgsql VOLATILE SECURITY DEFINER
+SET search_path = pg_catalog, identity AS $$
+BEGIN
+    PERFORM pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1));
+    PERFORM pg_advisory_xact_lock(hashtextextended(scope_key, 2));
+    RETURN QUERY SELECT w.id FROM identity.workspaces w WHERE w.id = workspace_id;
+END;
+$$;
+
+REVOKE ALL ON FUNCTION identity.lock_lane_storage(UUID, TEXT) FROM PUBLIC;
+
+GRANT EXECUTE ON FUNCTION identity.lock_lane_storage(UUID, TEXT) TO api_runtime;

@@ -63,7 +63,29 @@ fn report_req(
         parked_until: None,
         durable_task,
         folded_through_sequence: None,
+        share_overlay: None,
     }
+}
+
+async fn assign_pair(
+    plane: &RunService,
+    case: &Case,
+    server: &Server,
+    task_a: &Uuid7,
+    task_b: &Uuid7,
+) -> (IssuedTaskRun, IssuedTaskRun) {
+    script_head_check(server, H0);
+    let first = assign_task(plane, case).await.expect("first task");
+    script_head_check(server, H0);
+    let second = assign_task(plane, case).await.expect("second task");
+    let (run_a, run_b) = if first.task.durable_task_id == task_a.as_str() {
+        (first, second)
+    } else {
+        (second, first)
+    };
+    assert_eq!(run_a.task.durable_task_id, task_a.as_str());
+    assert_eq!(run_b.task.durable_task_id, task_b.as_str());
+    (run_a, run_b)
 }
 
 async fn startup_posture_and_moved_report_edges(case: &Case) {
@@ -93,10 +115,7 @@ async fn startup_posture_and_moved_report_edges(case: &Case) {
     );
     settle_chat_run(&plane, case).await;
 
-    script_head_check(&server, H0);
-    let run_a = assign_task(&plane, case).await.expect("task A");
-    script_head_check(&server, H0);
-    let run_b = assign_task(&plane, case).await.expect("task B");
+    let (run_a, run_b) = assign_pair(&plane, case, &server, &task_a, &task_b).await;
     assert_startup_posture_prepares(case, &tasks, &plane, &server, &task_a, &run_a).await;
     assert_moved_head_semantic_report(case, &tasks, &plane, &server, &task_b, &run_b).await;
 
@@ -212,10 +231,7 @@ async fn commit_time_github_evidence_edges(case: &Case) {
     plane.durable_task_reports = Some(Arc::new(tasks.clone()));
     settle_chat_run(&plane, case).await;
 
-    script_head_check(&server, H0);
-    let run_a = assign_task(&plane, case).await.expect("task A");
-    script_head_check(&server, H0);
-    let run_b = assign_task(&plane, case).await.expect("task B");
+    let (run_a, run_b) = assign_pair(&plane, case, &server, &task_a, &task_b).await;
 
     race_report_with_mutation(
         case,
@@ -278,7 +294,7 @@ async fn race_report_with_mutation(
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM thread.turns WHERE id = $1 FOR UPDATE")
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.inbox WHERE id = $1 FOR UPDATE")
         .bind(Uuid7::parse(&run.turn_id).expect("turn id"))
         .fetch_one(&mut *tx)
         .await

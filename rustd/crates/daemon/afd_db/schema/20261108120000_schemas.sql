@@ -8,6 +8,8 @@ CREATE SCHEMA runner;
 
 CREATE SCHEMA thread;
 
+CREATE SCHEMA exec;
+
 CREATE SCHEMA connector;
 
 CREATE SCHEMA model;

@@ -253,7 +253,7 @@ async fn ownership(case: &Case) {
 /// on its reply or its row.
 async fn stored_deadline(case: &Case, reply: &DurableTaskBindings) {
     let stored: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
-        "SELECT durable_task_execution_deadline_at FROM thread.runs WHERE id=$1",
+        "SELECT durable_task_execution_deadline_at FROM exec.attempts WHERE id=$1",
     )
     .bind(case.run().run_id)
     .fetch_one(

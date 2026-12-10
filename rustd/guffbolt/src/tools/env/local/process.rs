@@ -62,6 +62,12 @@ pub(super) fn on_pipes(mut command: Command, said: Said, queued: Queued) -> io::
         .stdout(Stdio::piped())
         .stderr(Stdio::piped());
     let mut child = command.spawn()?;
+    forward_pipes(&mut child, said, queued);
+    Ok(child)
+}
+
+/// Forward each pipe the spawned child supplied.
+fn forward_pipes(child: &mut Child, said: Said, queued: Queued) {
     if let Some(stdin) = child.stdin.take() {
         tokio::spawn(feed_input(stdin, queued));
     }
@@ -71,7 +77,26 @@ pub(super) fn on_pipes(mut command: Command, said: Said, queued: Queued) -> io::
     if let Some(stderr) = child.stderr.take() {
         tokio::spawn(read_pipe(stderr, Stream::Stderr, said));
     }
-    Ok(child)
+}
+
+#[cfg(all(test, unix))]
+#[tokio::test]
+#[expect(clippy::expect_used, reason = "test process setup must succeed")]
+async fn forwarding_a_child_with_no_pipes_closes_both_channels() {
+    let mut child = Command::new("true")
+        .stdin(Stdio::null())
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .expect("spawn fixture");
+    let (input, queued) = mpsc::unbounded_channel();
+    let (said, mut output) = mpsc::unbounded_channel();
+
+    forward_pipes(&mut child, said, queued);
+
+    assert!(input.is_closed());
+    assert_eq!(output.recv().await, None);
+    assert!(child.wait().await.expect("the child exits").success());
 }
 
 /// Writes what the calls queue to the process's input, until it closes it.

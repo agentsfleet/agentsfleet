@@ -1,7 +1,6 @@
 //! The daemon suite's scripted external model, reused by the kernel lane.
 
 /// Shared tool, call and field spellings in the fixture.
-const CRON_RUN: &str = "cron_run";
 const WRITE: &str = "write";
 const PUSH: &str = "push";
 const SCHEDULE: &str = "schedule";
@@ -13,7 +12,7 @@ const CONTENT: &str = "content";
 const GIT: &str = "git";
 const COMMIT: &str = "commit";
 const PATH: &str = "path";
-const SCHEDULE_FIELD: &str = "schedule_id";
+const TIMER_FIELD: &str = "timer_id";
 const MESSAGE: &str = "message";
 const ORIGIN: &str = "origin";
 
@@ -57,8 +56,8 @@ pub(crate) fn edit_calls() -> Vec<Call> {
         grafana_call(),
         call(
             "confinement",
-            "shell",
-            json!({ "command":
+            "run_command",
+            json!({ "command_line":
                 "cat /proc/self/status; (echo x > /opt/outside) 2>/dev/null && echo leaked || echo confined; env; cat widget/.git/config"
             }),
         ),
@@ -96,9 +95,9 @@ pub(crate) fn supervisor_calls() -> Vec<Call> {
         ),
     );
     calls.push(call(
-        "run",
-        CRON_RUN,
-        json!({ SCHEDULE_FIELD: SCHEDULE_ID }),
+        "cancel",
+        SCHEDULE,
+        json!({ "action": "cancel", TIMER_FIELD: SCHEDULE_ID }),
     ));
     calls.push(grafana_call());
     calls
@@ -123,8 +122,8 @@ pub(crate) fn refused_calls() -> Vec<Call> {
         call("invalid", GIT, json!({ ARGS: true })),
         call(
             SCHEDULE,
-            CRON_RUN,
-            json!({ SCHEDULE_FIELD: "../another-fleet" }),
+            SCHEDULE,
+            json!({ "action": "cancel", TIMER_FIELD: "../another-fleet" }),
         ),
     ]
 }
@@ -132,8 +131,8 @@ pub(crate) fn mutations() -> Vec<Call> {
     vec![
         call(
             SCHEDULE,
-            "cron_add",
-            json!({ "cron": "0 9 * * 1", "timezone": "Asia/Kolkata", MESSAGE: "check fleet" }),
+            SCHEDULE,
+            json!({ "cron_expression": "0 9 * * 1", "timezone": "Asia/Kolkata", "prompt": "check fleet" }),
         ),
         call(MESSAGE, MESSAGE, json!({ "text": "fleet checked" })),
     ]

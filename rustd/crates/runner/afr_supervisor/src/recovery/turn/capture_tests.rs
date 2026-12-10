@@ -287,7 +287,7 @@ pub(super) fn snapshot(scope: TurnScope) -> TurnSnapshot {
     }
 }
 
-/// A workspace of four one-chunk files, one per fixture object.
+/// A workspace of four small files, which a capture packs into one bundle.
 pub(super) fn workspace() -> Checked<tempfile::TempDir> {
     let root = tempfile::tempdir()?;
     for index in 0..4 {
@@ -317,7 +317,7 @@ fn files(pages: &[CheckpointPage]) -> Vec<(String, u64)> {
 
 #[tokio::test]
 async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
+    let Encrypted { objects, payloads } = captured()?;
     let mut server = Server::simultaneous(payloads.clone()).await?;
     let root = workspace()?;
     let remote = Arc::new(Mutex::new(Remote::new(objects, &server.url, None)?));
@@ -331,15 +331,14 @@ async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages(
         .capture(snapshot(scope()), Some(&tree(&root, &stop)), &stop, false)
         .await?;
 
-    for _ in 0..4 {
-        let seen = server.seen.try_recv()?;
-        let path = seen.path.split('?').next().ok_or("missing request path")?;
-        assert_eq!(seen.method, http::Method::PUT);
-        assert_eq!(
-            seen.bytes.as_ref(),
-            payloads.get(path).ok_or("unknown PUT")?
-        );
-    }
+    let seen = server.seen.try_recv()?;
+    let path = seen.path.split('?').next().ok_or("missing request path")?;
+    assert_eq!(seen.method, http::Method::PUT);
+    assert_eq!(
+        seen.bytes.as_ref(),
+        payloads.get(path).ok_or("unknown PUT")?,
+        "the four files upload as their one sealed bundle"
+    );
     let (head, abandoned, uploads, named) = {
         let owner = remote.lock().map_err(|_poisoned| "the owner panicked")?;
         (
@@ -351,7 +350,7 @@ async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages(
     };
     assert_eq!(head.as_ref(), Some(&saved));
     assert_eq!(abandoned, 0);
-    assert_eq!(uploads, 1, "four small chunks share one batch");
+    assert_eq!(uploads, 1, "the bundle goes in one batch");
     assert_eq!(
         named,
         (0..4)
@@ -402,13 +401,13 @@ async fn a_file_backed_capture_uploads_each_missing_chunk_and_commits_its_pages(
 #[tokio::test]
 async fn a_capture_the_owner_cannot_honour_is_abandoned_without_a_head() -> Checked {
     for fault in [Fault::BusyChunk, Fault::ShortPlan] {
-        let Encrypted { objects, .. } = encrypted()?;
+        let Encrypted { objects, .. } = captured()?;
         let root = workspace()?;
-        let remote = Arc::new(Mutex::new(Remote::new(
-            objects,
-            "https://objects.invalid",
-            Some(fault),
-        )?));
+        let mut owner = Remote::new(objects, "https://objects.invalid", Some(fault))?;
+        if matches!(fault, Fault::BusyChunk) {
+            owner.custody.1 = Duration::from_millis(200);
+        }
+        let remote = Arc::new(Mutex::new(owner));
         let (plane, _calls) = capture_plane(Arc::clone(&remote));
         let run = Uuid7::parse(ID)?;
         let transfers = Transfers::new()?;
@@ -430,7 +429,7 @@ async fn a_capture_the_owner_cannot_honour_is_abandoned_without_a_head() -> Chec
 
 #[tokio::test]
 async fn a_page_acknowledged_with_other_bytes_ends_the_capture() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
+    let Encrypted { objects, payloads } = captured()?;
     let server = Server::simultaneous(payloads).await?;
     let root = workspace()?;
     let remote = Arc::new(Mutex::new(Remote::new(
@@ -461,7 +460,7 @@ async fn a_page_acknowledged_with_other_bytes_ends_the_capture() -> Checked {
 
 #[tokio::test]
 async fn a_capture_refuses_a_wrong_reply_or_a_root_its_scope_does_not_name() -> Checked {
-    let Encrypted { objects, .. } = encrypted()?;
+    let Encrypted { objects, .. } = captured()?;
     let root = workspace()?;
     let remote = Arc::new(Mutex::new(Remote::new(
         objects,
@@ -515,7 +514,7 @@ async fn a_capture_refuses_a_wrong_reply_or_a_root_its_scope_does_not_name() -> 
 
 #[tokio::test]
 async fn a_capture_whose_pin_is_about_to_lapse_renews_custody_as_it_works() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
+    let Encrypted { objects, payloads } = captured()?;
     let server = Server::simultaneous(payloads).await?;
     let root = workspace()?;
     let mut owner = Remote::new(objects, &server.url, None)?;
@@ -562,7 +561,7 @@ async fn a_capture_stops_when_custody_changes_hands_or_has_ended() -> Checked {
         ),
         (None, Duration::ZERO, Duration::ZERO),
     ] {
-        let Encrypted { objects, .. } = encrypted()?;
+        let Encrypted { objects, .. } = captured()?;
         let root = workspace()?;
         let mut owner = Remote::new(objects, "https://objects.invalid", fault)?;
         owner.custody = (pin_lasts, capture_lasts);

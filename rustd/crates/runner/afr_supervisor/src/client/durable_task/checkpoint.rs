@@ -154,6 +154,30 @@ impl ControlPlane {
     }
 }
 
+impl ControlPlane {
+    /// Releases a restore's reader pin at `fence`; one already released is
+    /// the same success.
+    pub(crate) async fn durable_task_checkpoint_pin_release(
+        &self,
+        run: &Uuid7,
+        checkpoint: &Uuid7,
+        pin: &Uuid7,
+        fence: u64,
+    ) -> Result<()> {
+        let path = Cow::Owned(
+            checkpoint_path(paths::RUN_DURABLE_TASK_CHECKPOINT_PIN, run, checkpoint)
+                .replace("{pin_id}", pin.as_str()),
+        );
+        self.send(
+            Verb::DurableTaskCheckpointPinRelease,
+            queried(path, fence, |_none| {}),
+            None,
+        )
+        .await
+        .map(drop)
+    }
+}
+
 fn checkpoint_path(template: &str, run: &Uuid7, checkpoint: &Uuid7) -> Cow<'static, str> {
     member(template, run, "{checkpoint_id}", checkpoint)
 }

@@ -7,7 +7,7 @@ use super::{
 };
 use af_wire::{
     durable_task::{
-        CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPlaintext,
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPlaintext,
         CheckpointTransferPurpose, CheckpointUpload,
     },
     run::{
@@ -110,9 +110,13 @@ pub(super) async fn publish(
             path: "state.txt".into(),
             size: u64::try_from(CONTENT.len())?,
             executable: true,
-            objects: vec![object.into()],
+            content: CheckpointContent::Chunked {
+                objects: vec![object.into()],
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })],
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     assert!(matches!(
@@ -177,7 +181,7 @@ async fn read(files: &Files, descriptor: TurnResume, digest: &str) -> Checked {
             checkpoint: reference.clone(),
             purpose: CheckpointTransferPurpose::Restore,
             object_ids: file
-                .objects
+                .objects()
                 .iter()
                 .cloned()
                 .map(CheckpointOperationId)

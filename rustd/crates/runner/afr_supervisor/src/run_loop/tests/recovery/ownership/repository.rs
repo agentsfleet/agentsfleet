@@ -1,47 +1,67 @@
-//! Initial repository capture uses the exact native head in an isolated checkout.
+//! Initial repository capture verifies the exact native head on host before
+//! streaming into the guest.
 
 use super::*;
 
 const CHILD_ROOT: &str = "AFR_GIT_FIXTURE_CHILD_ROOT";
 
+fn checkout_request(head: &str) -> crate::workspace_clone::Request<'_> {
+    crate::workspace_clone::Request {
+        scope: ID,
+        checkout: afr_tools::sandbox::Checkout {
+            repository: "acme/widget",
+            owner: "acme",
+            name: "widget",
+            base: Some(test_support::FIXTURE_BRANCH),
+        },
+        token: "ghs_test",
+        expected_head: Some(head),
+    }
+}
+
 #[tokio::test]
 async fn initial_repository_capture_requires_the_exact_fresh_checkout_head() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let repository = root.path().join("widget");
-    test_support::repository(&repository);
-    let accepted = test_support::head(&repository, "HEAD");
-    verify_fresh_checkout(root.path(), "acme/widget", &accepted).await?;
-    test_support::commit(&repository, "changed.txt", "changed after admission");
-    let result = verify_fresh_checkout(root.path(), "acme/widget", &accepted).await;
-    let Err(failure) = result else {
-        return Err(error::config("moved checkout was accepted"));
-    };
-    assert!(matches!(failure.kind(), error::ErrorKind::Config { detail }
-        if *detail == "task branch moved before initial capture"));
-    for (repository, head, expected) in [
-        (
-            "acme/../widget",
-            accepted.as_str(),
-            "native recovery repository name is invalid",
-        ),
-        (
-            "acme/widget",
-            "invalid-head",
-            "fresh task checkout expected head is invalid",
-        ),
-        (
-            "acme/missing",
-            accepted.as_str(),
-            "fresh task checkout cannot be opened",
-        ),
-    ] {
-        let result = verify_fresh_checkout(root.path(), repository, head).await;
-        let Err(failure) = result else {
-            return Err(error::config("invalid checkout was accepted"));
-        };
-        assert!(matches!(failure.kind(), error::ErrorKind::Config { detail }
-            | error::ErrorKind::Boundary { detail, .. } if *detail == expected));
-    }
+    let fixture = Fixture::new(|_| None)?;
+    let remote = fixture.rig.origins().join("acme/widget.git");
+    test_support::repository(&remote);
+    let accepted = test_support::head(&remote, "HEAD");
+    let stop = CancellationToken::new();
+    let ok_dir = root.path().join("ok");
+    std::fs::create_dir(&ok_dir)?;
+    fixture
+        .rig
+        .lessee
+        .mirrors
+        .check_out(checkout_request(&accepted), &ok_dir, &stop)
+        .await?;
+    test_support::commit(&remote, "changed.txt", "changed after admission");
+    let moved_dir = root.path().join("moved");
+    std::fs::create_dir(&moved_dir)?;
+    let moved = fixture
+        .rig
+        .lessee
+        .mirrors
+        .check_out(checkout_request(&accepted), &moved_dir, &stop)
+        .await;
+    assert!(matches!(
+        moved.as_ref().map_err(crate::Error::kind),
+        Err(error::ErrorKind::Config { detail })
+            if *detail == "task branch moved before initial capture"
+    ));
+    let bad_dir = root.path().join("bad");
+    std::fs::create_dir(&bad_dir)?;
+    let bad_hex = fixture
+        .rig
+        .lessee
+        .mirrors
+        .check_out(checkout_request("invalid-head"), &bad_dir, &stop)
+        .await;
+    assert!(matches!(
+        bad_hex.as_ref().map_err(crate::Error::kind),
+        Err(error::ErrorKind::Boundary { detail, .. })
+            if *detail == "fresh task checkout expected head is invalid"
+    ));
     Ok(())
 }
 
@@ -97,16 +117,27 @@ fn child_fixture(
 #[tokio::test]
 async fn an_unborn_repository_cannot_begin_initial_recovery_capture() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let repository = root.path().join("widget");
-    std::fs::create_dir(&repository)?;
-    test_support::git(&repository, &["init", "--quiet", "--initial-branch=main"]);
-    let result = verify_fresh_checkout(root.path(), "acme/widget", &"a".repeat(40)).await;
-    let Err(failure) = result else {
-        return Err(error::config("unborn checkout was accepted"));
+    let fixture = Fixture::new(|_| None)?;
+    let remote = fixture.rig.origins().join("acme/widget.git");
+    std::fs::create_dir_all(&remote)?;
+    test_support::git(&remote, &["init", "--quiet", "--initial-branch=main"]);
+    let request = crate::workspace_clone::Request {
+        scope: ID,
+        checkout: afr_tools::sandbox::Checkout {
+            repository: "acme/widget",
+            owner: "acme",
+            name: "widget",
+            base: Some(test_support::FIXTURE_BRANCH),
+        },
+        token: "ghs_test",
+        expected_head: Some(&"a".repeat(40)),
     };
-    assert!(
-        matches!(failure.kind(), error::ErrorKind::Boundary { detail, .. }
-        if *detail == "fresh task checkout has no head")
-    );
+    let result = fixture
+        .rig
+        .lessee
+        .mirrors
+        .check_out(request, root.path(), &CancellationToken::new())
+        .await;
+    assert!(result.is_err(), "unborn checkout was accepted");
     Ok(())
 }

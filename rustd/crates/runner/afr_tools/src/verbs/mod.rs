@@ -19,7 +19,7 @@
 //!
 //! # The runner keeps no clock and no channel credential
 //!
-//! A schedule lives in `agentsfleetd` and fires through `QStash`; a line is
+//! A schedule lives in `agentsfleetd` and fires via PostgreSQL timers; a line is
 //! posted by `agentsfleetd`, which holds the Slack token. The tools here only
 //! say what to do. [`RunVerbs`] is the seam the supervisor implements over
 //! its control plane, carrying the run's id and fencing token itself, so a
@@ -57,7 +57,9 @@ mod triggers;
 pub use durable_task::DecisionEvaluation;
 
 pub(crate) use self::access::RequestAccess;
-pub use self::calls::{AccessAnswer, FleetsCall, NewTrigger, ScheduleCall, TriggerCall};
+pub use self::calls::{
+    AccessAnswer, FleetsCall, NewTrigger, ScheduleCall, SubagentCall, TriggerCall,
+};
 pub use self::fenced::Fenced;
 pub(crate) use self::fleet_steer::FleetSteer;
 pub(crate) use self::fleets::FleetActivity;
@@ -204,6 +206,11 @@ pub trait RunVerbs: Send + Sync + fmt::Debug {
 
     /// Sends one triggers call and answers the reply body of a success.
     async fn triggers(&self, _call: TriggerCall<'_>) -> Result<String, Unanswered> {
+        Err(Unanswered::Refused(None))
+    }
+
+    /// Sends one cross-turn async subagent call and answers the reply JSON body.
+    async fn subagents(&self, _call: SubagentCall<'_>) -> Result<String, Unanswered> {
         Err(Unanswered::Refused(None))
     }
 

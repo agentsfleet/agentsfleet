@@ -27,8 +27,7 @@ pub(super) async fn check_on(
 }
 
 fn goal(task: &DurableTaskContext<'_>) -> Result<()> {
-    if task.usage.model_nanos >= task.limits.model_nanos
-        || task.usage.running_nanos >= u64::from(task.limits.running_seconds) * 1_000_000_000
+    if task.usage.running_nanos >= u64::from(task.limits.running_seconds) * 1_000_000_000
         || task.usage.decision_calls >= task.limits.decision_calls
     {
         return Err(DurableTaskRefusal::LimitExhausted.into());

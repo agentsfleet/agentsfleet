@@ -25,11 +25,14 @@ af_stream.workspace = true
 af_validate.workspace = true
 af_wire.workspace = true
 afd_auth.workspace = true
+afd_billing.workspace = true
 afd_bus.workspace = true
+afd_cron.workspace = true
 afd_db.workspace = true
 afd_fleet.workspace = true
 afd_http.workspace = true
 afd_runner.workspace = true
+af_crypto.workspace = true
 # The run and runner status spellings its statements bind.
 afd_state.workspace = true
 afd_sse.workspace = true
@@ -55,10 +58,8 @@ tracing.workspace = true
 [dev-dependencies]
 # The capture a test reads a failure's log line back through.
 af_core = { workspace = true, features = ["sqlx", "test-util"] }
-af_crypto.workspace = true
 # The services a gateway composes, for a gateway built the way boot builds it.
 afd_approval.workspace = true
-afd_billing.workspace = true
 afd_credential.workspace = true
 afd_identity.workspace = true
 afd_memory.workspace = true

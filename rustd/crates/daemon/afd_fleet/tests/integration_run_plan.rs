@@ -47,10 +47,10 @@ async fn backlog_growth_does_not_expand_each_fleets_head_probe() {
         let ids: Vec<_> = (previous..size)
             .map(|_| afd_db::test_util::mint_id())
             .collect();
-        sqlx::query("INSERT INTO thread.turns (id, thread_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, request_json, created_at, updated_at) SELECT id,$1,$2,'steer',id,'fixture','fixture','chat','queued','{}',now(),now() FROM unnest($3) id")
+        sqlx::query("INSERT INTO exec.inbox (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, request_json, created_at, updated_at) SELECT id,$1,$1,$2,'steer',id,'fixture','fixture','chat','queued','{}',now(),now() FROM unnest($3) id")
             .bind(&fleet).bind(&workspace).bind(&ids).execute(&mut *tx).await.expect("grow backlog");
         let plan = head_plan(&mut tx, &runner).await;
-        let scans = relation_scans(&plan, "turns");
+        let scans = relation_scans(&plan, "inbox");
         assert_eq!(
             scans.len(),
             3,
@@ -61,27 +61,25 @@ async fn backlog_growth_does_not_expand_each_fleets_head_probe() {
             .filter(|scan| {
                 scan["Index Cond"]
                     .as_str()
-                    .is_some_and(|s| s.contains("thread_id"))
+                    .is_some_and(|s| s.contains("lane_id"))
             })
             .collect();
         assert_eq!(
             fleet_scoped.len(),
             2,
-            "the work check and the head are both per fleet: {plan}"
+            "the work check and the head are both per lane: {plan}"
         );
         assert!(
             fleet_scoped
                 .iter()
-                .any(|scan| scan["Index Name"] == "idx_turns_thread_id_sequence_unsettled"),
-            "the fleet head reads in sequence order: {plan}"
+                .any(|scan| scan["Index Name"] == "uq_inbox_lane_id_sequence"),
+            "the lane head reads in sequence order: {plan}"
         );
         for scan in fleet_scoped {
-            // Any partial index of unsettled rows that leads on the fleet serves the
-            // work check; the head's order needs `idx_turns_thread_id_sequence_unsettled`.
             assert!(
                 scan["Index Name"]
                     .as_str()
-                    .is_some_and(|name| name.starts_with("idx_turns_")),
+                    .is_some_and(|name| name.contains("inbox_lane_id")),
                 "{plan}"
             );
             assert!(

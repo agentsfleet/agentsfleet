@@ -65,6 +65,7 @@ pub(super) struct Plan {
     cwd: PathBuf,
     env: BTreeMap<String, String>,
     terminal: bool,
+    daemon: bool,
     timeout: Option<Duration>,
     /// The environment it runs in; none runs it where the guest agent runs.
     inner: Option<Arc<dyn InnerEnvironment>>,
@@ -88,6 +89,7 @@ impl Plan {
             cwd: workspace.directory(params.cwd.as_deref())?,
             env,
             terminal: params.pty,
+            daemon: params.daemon,
             timeout: params.timeout_ms.map(Duration::from_millis),
             inner: None,
         })
@@ -108,6 +110,11 @@ impl Plan {
     /// When it is killed, if ever.
     pub(super) const fn time_limit(&self) -> Option<Duration> {
         self.timeout
+    }
+
+    /// Whether this command was started as a background daemon.
+    pub(super) const fn daemon(&self) -> bool {
+        self.daemon
     }
 }
 
@@ -132,10 +139,10 @@ mod terminal;
 pub use self::inner::{Entry, InnerEnvironment};
 #[cfg(any(test, feature = "test-util"))]
 pub(crate) use self::tenant::Inherit;
-pub(crate) use self::tenant::Placement;
-pub use self::tenant::Tenant;
 #[cfg(test)]
 pub(crate) use self::tenant::freeze_tests::Leaf;
+pub use self::tenant::{DirectRootOps, RootOps, Tenant};
+pub(crate) use self::tenant::{Placement, ProcessPlacement, prepare_process};
 #[cfg(test)]
 pub(crate) use self::tests::Inside;
 
@@ -145,7 +152,7 @@ pub(crate) use self::tests::Inside;
 /// a write fails.
 pub(super) fn launch(
     plan: &Plan,
-    placement: &Arc<dyn Placement>,
+    placement: &Arc<dyn ProcessPlacement>,
     input: mpsc::Receiver<Bytes>,
 ) -> Result<Spawned> {
     if plan.terminal {
@@ -158,7 +165,7 @@ pub(super) fn launch(
 /// Starts `plan` with its standard input, output and error as three pipes.
 fn on_pipes(
     plan: &Plan,
-    placement: &Arc<dyn Placement>,
+    placement: &Arc<dyn ProcessPlacement>,
     input: mpsc::Receiver<Bytes>,
 ) -> Result<Spawned> {
     let mut command = tokio::process::Command::new(&plan.program);

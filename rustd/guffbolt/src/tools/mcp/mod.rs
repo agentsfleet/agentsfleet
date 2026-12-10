@@ -12,36 +12,33 @@
 //!
 //! A stdio server runs where the run's commands run: its process is started
 //! through the [`Env`], never on the host behind the harness's back. A
-//! remote server is connected to only once the [`Outbound`] hook admits its
+//! remote server is connected to only once the [`Outbound`](crate::tools::outbound::Outbound) hook admits its
 //! URL, and every request to it carries what the hook said to carry. Its
 //! host is never a private address: a literal is refused before the client
-//! is built, and a name is looked up through [`Outbound::lookup`] and judged
+//! is built, and a name is looked up through [`Outbound::lookup`](crate::tools::outbound::Outbound::lookup) and judged
 //! then and again by the client's own resolver as it connects. What a server
 //! answers is text the model reads; a server's error is a failed call, never
 //! a failed run.
 
+mod http;
 pub mod resources;
 mod stdio;
 
-use std::collections::HashMap;
 use std::fmt;
 use std::sync::Arc;
 use std::time::Duration;
 
-use reqwest::Url;
-use reqwest::header::{HeaderName, HeaderValue, InvalidHeaderName, InvalidHeaderValue};
+use reqwest::header::{InvalidHeaderName, InvalidHeaderValue};
 use rmcp::ServiceError;
 use rmcp::model::{CallToolRequestParams, CallToolResult};
 use rmcp::service::{ClientInitializeError, RunningService};
-use rmcp::transport::StreamableHttpClientTransport;
-use rmcp::transport::streamable_http_client::StreamableHttpClientTransportConfig;
 use rmcp::{RoleClient, ServiceExt as _};
 use serde_json::Value;
 use tokio::time::error::Elapsed;
 
 use crate::tool::{Describe, Tool, ToolFuture, ToolOutput};
 use crate::tools::env::{Env, EnvError, Spawn};
-use crate::tools::outbound::{Outbound, Refused, client, reachable};
+use crate::tools::outbound::Refused;
 use crate::tools::{Context, code};
 use guffbolt_ai::ToolSpec;
 
@@ -56,8 +53,6 @@ const SEPARATOR: &str = "__";
 const NAME_MAX: usize = 64;
 /// How long one request to a server may take.
 pub const CALL_TIMEOUT: Duration = Duration::from_secs(300);
-/// What the outbound hook names an MCP connection's tool as.
-const TOOL: &str = "mcp";
 
 /// What a fallible MCP call answers.
 pub type Result<T, E = McpError> = core::result::Result<T, E>;
@@ -138,30 +133,6 @@ impl From<ClientInitializeError> for McpError {
     }
 }
 
-impl From<url::ParseError> for McpError {
-    fn from(source: url::ParseError) -> Self {
-        Self::Url(source)
-    }
-}
-
-impl From<InvalidHeaderName> for McpError {
-    fn from(source: InvalidHeaderName) -> Self {
-        Self::HeaderName(source)
-    }
-}
-
-impl From<InvalidHeaderValue> for McpError {
-    fn from(source: InvalidHeaderValue) -> Self {
-        Self::HeaderValue(source)
-    }
-}
-
-impl From<reqwest::Error> for McpError {
-    fn from(source: reqwest::Error) -> Self {
-        Self::Client(source)
-    }
-}
-
 impl From<Elapsed> for McpError {
     fn from(source: Elapsed) -> Self {
         Self::Timeout(source)
@@ -197,34 +168,6 @@ impl Server {
     pub async fn stdio(name: impl Into<String>, env: Arc<dyn Env>, spawn: &Spawn) -> Result<Self> {
         let process = env.spawn(spawn).await?;
         let transport = EnvStdio::new(env, process);
-        let service = ().serve(transport).await?;
-        Ok(Self {
-            name: name.into(),
-            service,
-        })
-    }
-
-    /// Connects to the server at `url` over streamable HTTP, once `outbound`
-    /// admits it and its host is not a private address.
-    ///
-    /// # Errors
-    /// The hook refused the URL, its host is or resolves to a private
-    /// address (`[egress_denied]`), or the server would not initialize.
-    pub async fn http(name: impl Into<String>, url: &str, outbound: &dyn Outbound) -> Result<Self> {
-        let admitted = outbound.connect(TOOL, url).await?;
-        let lookup = outbound.lookup();
-        let target = Url::parse(&admitted.url)?;
-        reachable(&target, &*lookup).await?;
-        let mut headers = HashMap::new();
-        for (name, value) in admitted.headers {
-            let name = HeaderName::try_from(name)?;
-            let value = HeaderValue::try_from(value)?;
-            headers.insert(name, value);
-        }
-        let config =
-            StreamableHttpClientTransportConfig::with_uri(admitted.url).custom_headers(headers);
-        let client = client(CALL_TIMEOUT, lookup).build()?;
-        let transport = StreamableHttpClientTransport::with_client(client, config);
         let service = ().serve(transport).await?;
         Ok(Self {
             name: name.into(),
@@ -390,3 +333,7 @@ fn resource_uri(part: &Value) -> String {
 #[cfg(test)]
 #[path = "http_tests.rs"]
 mod http_tests;
+
+#[cfg(test)]
+#[path = "error_tests.rs"]
+mod error_tests;

@@ -1,8 +1,8 @@
 //! A running fleet changes and deletes only its own schedules, and only
 //! its own fleet's.
 //!
-//! Booted as `integration_runner_schedules` is, against a fake scheduler that
-//! records what it is told.
+//! Booted as `integration_runner_schedules` is, against native PostgreSQL
+//! scheduling.
 //!
 //! Named `integration_*` like the rest of the live-service suite; run by
 //! `make test-integration`.
@@ -18,17 +18,15 @@ use agentsfleetd::supervisor::Supervisor;
 use reqwest::Method;
 use serde_json::{Value, json};
 
-use crate::schedules::{Assigned, Seeded, WEEKLY, itemized};
-use crate::verbs::{FakeQStash, Told};
+use crate::schedules::{Assigned, Seeded, itemized};
 
 /// A person's schedule is the fleet's to read, not to change or
 /// delete.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_cannot_touch_human_schedules() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    let schedule = held.seed(Source::Api, "person-api").await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
+    let schedule = held.seed(Source::Api).await;
     let member = format!("/{schedule}");
     let patch = itemized(json!({"fencing_token": held.fence, "message": "taken over"}));
     let (status, refused) = held
@@ -57,22 +55,18 @@ async fn test_fleet_cannot_touch_human_schedules() {
         [&json!("seeded")],
         "the person's row is unchanged"
     );
-    assert!(qstash.told().is_empty(), "{:?}", qstash.told());
     held.finish(supervisor).await;
 }
 
 /// Invariant: a run reaches only its own fleet's schedules. Another fleet's
 /// schedule answers every verb exactly as one that never existed, and nothing
-/// is admitted, changed or told to the scheduler.
+/// is admitted or changed.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_cannot_reach_another_fleets_schedule() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let other = held.other_fleet().await;
-    let foreign = held
-        .seed_row(&other, Seeded::active(Source::Fleet, "foreign"))
-        .await;
+    let foreign = held.seed_row(&other, Seeded::active(Source::Fleet)).await;
     let member = format!("/{foreign}");
     let patch = itemized(json!({"fencing_token": held.fence, "message": "taken over"}));
 
@@ -95,30 +89,22 @@ async fn test_fleet_cannot_reach_another_fleets_schedule() {
         );
     }
     assert_eq!(held.admitted(&foreign).await, 0, "no fire was admitted");
-    assert!(qstash.told().is_empty(), "{:?}", qstash.told());
     held.finish_with(supervisor, &other).await;
 }
 
-/// A delete removes the schedule from `QStash`, then the row.
+/// A delete removes the schedule row and cascades its native timer row.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_deletes_its_schedule() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = held.create(false).await;
     let schedule_id = created["schedule_id"].as_str().expect("an id");
     let member = format!("/{schedule_id}");
+    assert_eq!(held.timers(schedule_id).await, 1);
 
     let (status, _) = held.call(Method::DELETE, &held.fenced(&member), None).await;
     assert_eq!(status, 204);
-    assert_eq!(
-        qstash.told(),
-        [
-            Told::Upsert(WEEKLY.to_owned()),
-            Told::Delete(format!("fleet-schedule-{schedule_id}"))
-        ],
-        "the id the schedule was registered under is the id it is removed by"
-    );
+    assert_eq!(held.timers(schedule_id).await, 0);
     assert_eq!(held.held(None).await, 0);
     held.finish(supervisor).await;
 }
@@ -129,8 +115,7 @@ async fn test_fleet_deletes_its_schedule() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_schedule_patch_is_idempotent() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = held.create(false).await;
     let member = format!("/{}", created["schedule_id"].as_str().expect("an id"));
     let fields = json!({"fencing_token": held.fence, "message": "daily check", "paused": true});
@@ -179,8 +164,7 @@ async fn test_fleet_schedule_patch_is_idempotent() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_retried_edit_of_a_deleted_schedule_answers_its_first_change() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let held = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let held = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = held.create(false).await;
     let member = format!("/{}", created["schedule_id"].as_str().expect("an id"));
     let patch = itemized(json!({"fencing_token": held.fence, "message": "daily check"}));

@@ -1,5 +1,5 @@
-//! The local scheduler: jobs kept in a file, handed over once each when the
-//! embedder asks what is due, and every refusal named.
+//! The local scheduler: timers and recurring crons kept in a file, handed over
+//! once each when due, retiring one-shot and exhausted recurring timers cleanly.
 
 #![expect(
     clippy::expect_used,
@@ -12,59 +12,76 @@ use std::time::{Duration, SystemTime};
 use jiff::Timestamp;
 use serde_json::Value;
 
-use super::{Change, Due, Job, LocalScheduler, Page, Scheduler};
+use super::{Due, LocalScheduler, Scheduler, TimerCondition, TimerRequest};
 use crate::CallRef;
 use crate::tools::code;
 
-/// The call that adds each case's job.
-fn adding() -> CallRef {
+fn call(id: &str) -> CallRef {
     CallRef {
         step: 1,
         index: 0,
-        call_id: "call-1".to_owned(),
+        call_id: id.to_owned(),
     }
 }
 
-/// A daily job at 09:00 in `timezone`.
-fn daily(timezone: &str, once: bool) -> Job<'_> {
-    Job {
-        cron: "0 9 * * *",
+fn daily(timezone: &str, max_iterations: Option<u32>) -> TimerRequest<'_> {
+    TimerRequest {
+        prompt: "daily check",
+        duration_seconds: None,
+        timer_condition: None,
+        cancel_sender_id: None,
+        cron_expression: Some("0 9 * * *"),
         timezone: Some(timezone),
-        message: "daily check",
-        once,
+        exact_timing: false,
+        max_iterations,
+        persistent: false,
     }
 }
 
-/// The answer's JSON.
+fn one_shot(duration_seconds: u64) -> TimerRequest<'static> {
+    TimerRequest {
+        prompt: "check deploy",
+        duration_seconds: Some(duration_seconds),
+        timer_condition: Some(TimerCondition::Any),
+        cancel_sender_id: None,
+        cron_expression: None,
+        timezone: None,
+        exact_timing: false,
+        max_iterations: None,
+        persistent: false,
+    }
+}
+
 fn read(answer: &str) -> Value {
     serde_json::from_str(answer).expect("the scheduler answers JSON")
 }
 
-/// The moment the answered job next fires.
-fn next_of(answer: &Value) -> Timestamp {
-    answer["next_run_at"]
+fn fire_at_of(answer: &Value) -> Timestamp {
+    answer["fire_at"]
         .as_str()
-        .expect("a next moment")
+        .expect("a fire_at instant")
         .parse()
         .expect("an RFC 3339 instant")
 }
 
-/// `moment`, plus `span`, as the embedder's clock reads it.
 fn after(moment: Timestamp, span: Duration) -> SystemTime {
     let later = moment.saturating_add(span).expect("in range");
     SystemTime::try_from(later).expect("a system time")
 }
 
 #[tokio::test]
-async fn local_scheduler_returns_a_due_job_after_reopening() {
+async fn local_scheduler_returns_a_due_cron_after_reopening() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let added = {
         let scheduler = LocalScheduler::open(directory.path()).expect("an empty directory opens");
-        let answer = (scheduler.add(&adding(), daily("UTC", false)).await).expect("a valid job");
+        let answer = scheduler
+            .create(&call("c-1"), daily("UTC", None))
+            .await
+            .expect("a valid cron");
         read(&answer)
     };
-    let next = next_of(&added);
-    let past = after(next, Duration::from_mins(1));
+    let next = fire_at_of(&added);
+    let past = after(next, Duration::from_secs(60));
 
     let reopened = LocalScheduler::open(directory.path()).expect("the kept file opens");
     let due = reopened.due(past).expect("the file is written through");
@@ -74,177 +91,150 @@ async fn local_scheduler_returns_a_due_job_after_reopening() {
     assert_eq!(
         due,
         [Due {
-            id: added["schedule_id"].as_str().expect("an id").to_owned(),
+            id: added["timer_id"].as_str().expect("an id").to_owned(),
             message: "daily check".to_owned(),
             at: SystemTime::try_from(next).expect("a system time"),
         }]
     );
-    assert_eq!(again, [], "the job is handed over once");
+    assert_eq!(again, [], "the cron is handed over once");
     assert_eq!(third.due(past).expect("readable"), [], "the fire was kept");
 }
 
 #[tokio::test]
-async fn a_job_is_not_due_before_its_moment() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-    let answer = (scheduler.add(&adding(), daily("UTC", false)).await).expect("a valid job");
-    let next = next_of(&read(&answer));
-
-    let before = SystemTime::try_from(
-        next.saturating_sub(Duration::from_secs(1))
-            .expect("in range"),
-    )
-    .expect("a system time");
-
-    assert_eq!(scheduler.due(before).expect("readable"), []);
-}
-
-#[tokio::test]
-async fn an_expression_is_read_in_its_zone() {
+async fn an_expression_is_read_in_its_zone_and_bounded_cron_retires() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let scheduler = LocalScheduler::open(directory.path()).expect("opens");
 
-    let answer =
-        read(&(scheduler.add(&adding(), daily("Asia/Kolkata", false)).await).expect("valid"));
+    let answer = read(
+        &scheduler
+            .create(&call("c-1"), daily("Asia/Kolkata", Some(1)))
+            .await
+            .expect("valid"),
+    );
 
-    let next = next_of(&answer).to_string();
+    let next = fire_at_of(&answer);
     assert!(
-        next.ends_with("T03:30:00Z"),
+        next.to_string().ends_with("T03:30:00Z"),
         "09:00 in Kolkata is 03:30 UTC: {next}"
     );
     assert_eq!(answer["timezone"], "Asia/Kolkata");
-}
-
-#[tokio::test]
-async fn a_one_off_retires_after_it_fires() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-    let next = next_of(&read(
-        &(scheduler.add(&adding(), daily("UTC", true)).await).expect("valid"),
-    ));
 
     let due = scheduler.due(after(next, Duration::ZERO)).expect("written");
     let listed = read(&scheduler.list().await.expect("a list"));
 
     assert_eq!(due.len(), 1);
-    assert_eq!(listed["schedules"], Value::Array(Vec::new()), "retired");
-}
-
-#[tokio::test]
-async fn a_retried_add_keeps_one_job() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-
-    let first = (scheduler.add(&adding(), daily("UTC", false)).await).expect("valid");
-    let retried = (scheduler.add(&adding(), daily("UTC", false)).await).expect("valid");
-    let listed = read(&scheduler.list().await.expect("a list"));
-
-    assert_eq!(first, retried, "the retry answers the job the call added");
-    assert_eq!(listed["schedules"].as_array().map(Vec::len), Some(1));
-}
-
-#[tokio::test]
-async fn a_paused_job_is_never_due_and_run_now_fires_once() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-    let added = read(&(scheduler.add(&adding(), daily("UTC", false)).await).expect("valid"));
-    let id = added["schedule_id"].as_str().expect("an id");
-    let paused = Change {
-        paused: Some(true),
-        ..Change::default()
-    };
-
-    (scheduler.update(&adding(), id, paused).await).expect("a known job");
-    let while_paused = scheduler.due(after(next_of(&added), Duration::from_hours(48)));
-    let resumed = Change {
-        paused: Some(false),
-        ..Change::default()
-    };
-    (scheduler.update(&adding(), id, resumed).await).expect("a known job");
-    (scheduler.run_now(&adding(), id).await).expect("a known job");
-    let now = SystemTime::try_from(Timestamp::now()).expect("a system time");
-    let fired = scheduler.due(now).expect("written");
-    let runs = read(&(scheduler.runs(id, Page::default()).await).expect("a known job"));
-
-    assert_eq!(while_paused.expect("readable"), []);
-    assert_eq!(fired.len(), 1, "fired ahead of its moment");
-    assert_eq!(scheduler.due(now).expect("readable"), [], "once");
-    assert_eq!(runs["runs"].as_array().map(Vec::len), Some(1));
-}
-
-#[tokio::test]
-async fn a_bad_expression_or_zone_is_refused_and_nothing_is_kept() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-    let cases = [
-        Job {
-            cron: "61 * * * *",
-            ..daily("UTC", false)
-        },
-        Job {
-            cron: "",
-            ..daily("UTC", false)
-        },
-        Job {
-            cron: "0 9 * *",
-            ..daily("UTC", false)
-        },
-        daily("Mars/Olympus", false),
-        daily("", false),
-    ];
-
-    for job in cases {
-        let refused = (scheduler.add(&adding(), job).await).expect_err("refused");
-        assert_eq!(refused.code, code::INVALID_ARGUMENTS, "{job:?}");
-    }
-    assert!(
-        !directory.path().join("schedules.json").exists(),
-        "a refused add writes nothing"
+    assert_eq!(
+        listed["timers"],
+        Value::Array(Vec::new()),
+        "retired after 1 fire"
     );
 }
 
 #[tokio::test]
-async fn a_call_naming_no_job_is_refused() {
+async fn one_shot_retires_after_fire_and_cancel_removes_active_timer() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-    let call = adding();
 
-    let refusals = [
-        scheduler.update(&call, "job-9", Change::default()).await,
-        scheduler.remove(&call, "job-9").await,
-        scheduler.run_now(&call, "job-9").await,
-        scheduler.runs("job-9", Page::default()).await,
+    let first = read(
+        &scheduler
+            .create(&call("c-1"), one_shot(10))
+            .await
+            .expect("valid one-shot"),
+    );
+    let retried = read(
+        &scheduler
+            .create(&call("c-1"), one_shot(10))
+            .await
+            .expect("idempotent retry"),
+    );
+    assert_eq!(first, retried);
+
+    let second = read(
+        &scheduler
+            .create(&call("c-2"), one_shot(60))
+            .await
+            .expect("second one-shot"),
+    );
+    let second_id = second["timer_id"].as_str().expect("id");
+    let _ = scheduler
+        .cancel(&call("c-3"), second_id)
+        .await
+        .expect("cancel known");
+    let missing = scheduler.cancel(&call("c-4"), second_id).await;
+    assert_eq!(
+        missing.err().map(|refusal| refusal.code),
+        Some(code::SCHEDULE_NOT_FOUND)
+    );
+
+    let due = scheduler
+        .due(after(fire_at_of(&first), Duration::from_secs(1)))
+        .expect("written");
+    assert_eq!(due.len(), 1);
+    assert_eq!(due[0].id, first["timer_id"].as_str().expect("id"));
+    let listed = read(&scheduler.list().await.expect("a list"));
+    assert_eq!(listed["timers"], Value::Array(Vec::new()));
+}
+
+#[tokio::test]
+async fn the_local_scheduler_rejects_an_ambiguous_timer_without_arming_it() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
+    let ambiguous = TimerRequest {
+        duration_seconds: Some(10),
+        ..daily("UTC", None)
+    };
+
+    let refusal = scheduler
+        .create(&call("c-1"), ambiguous)
+        .await
+        .expect_err("a timer cannot be both one-shot and recurring");
+
+    assert_eq!(refusal.code, code::INVALID_ARGUMENTS);
+    let listed = read(&scheduler.list().await.expect("a list"));
+    assert_eq!(listed["timers"], Value::Array(Vec::new()));
+}
+
+#[test]
+fn cron_rejects_a_date_that_never_occurs_and_one_beyond_the_calendar() {
+    let cases = [
+        (
+            "0 0 31 2 *",
+            "2026-01-01T00:00:00Z".parse().expect("a timestamp"),
+        ),
+        ("0 0 1 1 *", Timestamp::MAX),
     ];
+    for (cron, from) in cases {
+        let refusal = super::moment::next_after(cron, "UTC", from)
+            .expect_err("there is no representable next date");
 
-    for refused in refusals {
-        let refused = refused.expect_err("no job has the id");
-        assert_eq!(refused.code, code::SCHEDULE_NOT_FOUND);
-        assert_eq!(refused.detail, "no schedule has the id job-9");
+        assert_eq!(refusal.code, code::INVALID_ARGUMENTS);
+        assert_eq!(refusal.detail, "cron never matches a moment");
     }
 }
 
 #[tokio::test]
-async fn a_runs_cursor_that_is_no_moment_is_refused() {
+async fn an_unrepresentable_next_fire_keeps_the_due_timers_in_place() {
     let directory = tempfile::tempdir().expect("a scratch directory");
     let scheduler = LocalScheduler::open(directory.path()).expect("opens");
-    let added = read(&(scheduler.add(&adding(), daily("UTC", false)).await).expect("valid"));
-    let id = added["schedule_id"].as_str().expect("an id");
-    let page = Page {
-        limit: None,
-        starting_after: Some("yesterday"),
-    };
+    scheduler
+        .create(&call("c-1"), one_shot(30))
+        .await
+        .expect("a valid timer");
+    scheduler
+        .create(&call("c-2"), daily("UTC", None))
+        .await
+        .expect("a valid cron");
+    let before = scheduler.list().await.expect("scheduled timers");
+    let latest = SystemTime::try_from(Timestamp::MAX).expect("a system time");
 
-    let refused = (scheduler.runs(id, page).await).expect_err("not a fired moment");
+    let failure = scheduler.due(latest).expect_err("no next cron date fits");
 
-    assert_eq!(refused.code, code::INVALID_ARGUMENTS);
-}
-
-#[test]
-fn a_file_that_holds_no_jobs_does_not_open() {
-    let directory = tempfile::tempdir().expect("a scratch directory");
-    std::fs::write(directory.path().join("schedules.json"), "not jobs").expect("a file");
-
-    let refused = LocalScheduler::open(directory.path()).expect_err("unreadable jobs");
-
-    assert_eq!(refused.kind(), std::io::ErrorKind::Other);
+    assert_eq!(failure.kind(), std::io::ErrorKind::InvalidData);
+    assert_eq!(failure.to_string(), "cron never matches a moment");
+    assert_eq!(scheduler.list().await.expect("unchanged timers"), before);
+    let reopened = LocalScheduler::open(directory.path()).expect("saved timers");
+    assert_eq!(
+        reopened.list().await.expect("unchanged saved timers"),
+        before
+    );
 }

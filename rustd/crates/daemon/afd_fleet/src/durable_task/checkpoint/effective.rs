@@ -1,14 +1,18 @@
-//! Validate expanded base plus overlay, including links through other links.
+//! Validate expanded base plus overlay, including links through other links
+//! and independent required versus build-cache ceilings.
 
 use crate::{Result, durable_task::DurableTaskRefusal};
-use af_wire::durable_task::{CheckpointEntry, CheckpointPage};
+use af_wire::durable_task::{BuildCacheCaps, CheckpointEntry, CheckpointPage, CheckpointTier};
 use std::collections::{BTreeMap, BTreeSet};
 
 const MAX_LINKS: usize = 40;
+/// Maximum required workspace entries admitted in one expanded checkpoint tree.
+pub(super) const MAX_REQUIRED_ENTRIES: usize = 400_000;
 
 struct Node {
     directory: bool,
     size: u64,
+    tier: CheckpointTier,
     target: Option<String>,
 }
 
@@ -18,12 +22,31 @@ struct Resolved {
     substitutions: usize,
 }
 
-#[derive(Default)]
 pub(super) struct Tree {
     nodes: BTreeMap<String, Node>,
+    caps: BuildCacheCaps,
+    required_entries: usize,
+    cache_entries: usize,
+    cache_bytes: u64,
+}
+
+impl Default for Tree {
+    fn default() -> Self {
+        Self::new(BuildCacheCaps::DEFAULT)
+    }
 }
 
 impl Tree {
+    pub(super) const fn new(caps: BuildCacheCaps) -> Self {
+        Self {
+            nodes: BTreeMap::new(),
+            caps,
+            required_entries: 0,
+            cache_entries: 0,
+            cache_bytes: 0,
+        }
+    }
+
     pub(super) fn apply(&mut self, entry: CheckpointEntry) -> Result<()> {
         let (path, node) = match entry {
             CheckpointEntry::File(file) => (
@@ -31,6 +54,7 @@ impl Tree {
                 Node {
                     directory: false,
                     size: file.size,
+                    tier: file.tier,
                     target: None,
                 },
             ),
@@ -39,6 +63,7 @@ impl Tree {
                 Node {
                     directory: true,
                     size: 0,
+                    tier: CheckpointTier::Required,
                     target: None,
                 },
             ),
@@ -47,30 +72,77 @@ impl Tree {
                 Node {
                     directory: false,
                     size: 0,
+                    tier: CheckpointTier::Required,
                     target: Some(target),
                 },
             ),
             CheckpointEntry::Remove { path } => {
-                self.nodes.remove(&path);
-                let prefix = format!("{path}/");
-                let descendants: Vec<_> = self
-                    .nodes
-                    .range(prefix.clone()..)
-                    .take_while(|(path, _node)| path.starts_with(&prefix))
-                    .map(|(path, _node)| path.clone())
-                    .collect();
-                for path in descendants {
-                    self.nodes.remove(&path);
-                }
+                self.remove_subtree(&path);
                 return Ok(());
             }
         };
-        self.nodes.insert(path, node);
-        // Bound expansion even before later pages can remove or replace entries.
-        if self.nodes.len() > 400_000 {
-            return Err(DurableTaskRefusal::LimitExhausted.into());
+        let tier = node.tier;
+        let size = node.size;
+        if let Some(previous) = self.nodes.insert(path, node) {
+            self.unaccount(&previous);
+        }
+        self.account(tier, size)
+    }
+
+    fn account(&mut self, tier: CheckpointTier, size: u64) -> Result<()> {
+        match tier {
+            CheckpointTier::Required => {
+                self.required_entries = self.required_entries.saturating_add(1);
+                if self.required_entries > MAX_REQUIRED_ENTRIES {
+                    return Err(DurableTaskRefusal::LimitExhausted.into());
+                }
+            }
+            CheckpointTier::BuildCache => {
+                self.cache_entries = self.cache_entries.saturating_add(1);
+                self.cache_bytes = self
+                    .cache_bytes
+                    .checked_add(size)
+                    .ok_or(DurableTaskRefusal::LimitExhausted)?;
+                let max_entries =
+                    usize::try_from(self.caps.effective_max_entries()).unwrap_or(usize::MAX);
+                if self.cache_entries > max_entries
+                    || self.cache_bytes > self.caps.effective_max_bytes()
+                {
+                    return Err(DurableTaskRefusal::LimitExhausted.into());
+                }
+            }
         }
         Ok(())
+    }
+
+    fn unaccount(&mut self, node: &Node) {
+        match node.tier {
+            CheckpointTier::Required => {
+                self.required_entries = self.required_entries.saturating_sub(1);
+            }
+            CheckpointTier::BuildCache => {
+                self.cache_entries = self.cache_entries.saturating_sub(1);
+                self.cache_bytes = self.cache_bytes.saturating_sub(node.size);
+            }
+        }
+    }
+
+    fn remove_subtree(&mut self, path: &str) {
+        if let Some(removed) = self.nodes.remove(path) {
+            self.unaccount(&removed);
+        }
+        let prefix = format!("{path}/");
+        let descendants: Vec<_> = self
+            .nodes
+            .range(prefix.clone()..)
+            .take_while(|(candidate, _node)| candidate.starts_with(&prefix))
+            .map(|(candidate, _node)| candidate.clone())
+            .collect();
+        for descendant in descendants {
+            if let Some(removed) = self.nodes.remove(&descendant) {
+                self.unaccount(&removed);
+            }
+        }
     }
 
     /// Applies one stored page of a generation the plan's pages are a delta

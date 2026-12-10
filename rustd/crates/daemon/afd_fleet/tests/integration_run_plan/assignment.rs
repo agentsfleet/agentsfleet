@@ -7,23 +7,34 @@ use afd_db::config::DbRole;
 use afd_fleet::run::sql::queue::ASSIGN_HEAD;
 use sqlx::{Connection as _, PgConnection};
 
-const RETAINED: &str = "WITH events AS (INSERT INTO thread.turns \
-    (thread_id,workspace_id,id,actor,kind,status,request_json,opened_at,settled_at, \
-    created_at,updated_at) \
-    SELECT l.fleet_id,l.workspace_id,uuidv7(),'fixture','chat','processed','{}',now(),now(), \
-    now(),now() \
-    FROM thread.runs l,generate_series(1,4000) n WHERE l.id=$1 RETURNING id AS turn_id) \
-    INSERT INTO thread.runs (id,runner_id,fleet_id,workspace_id,tenant_id,turn_id, \
+const RETAINED: &str = "WITH events AS (INSERT INTO exec.messages \
+    (lane_id,fleet_id,workspace_id,id,actor,kind,status,request_json,opened_at,settled_at, \
+    created_at) \
+    SELECT l.lane_id,l.fleet_id,l.workspace_id,uuidv7(),'fixture','chat','processed','{}',now(),now(), \
+    now() \
+    FROM exec.attempts l,generate_series(1,4000) n WHERE l.id=$1 RETURNING id AS turn_id) \
+    INSERT INTO exec.attempts (id,lane_id,runner_id,fleet_id,workspace_id,tenant_id,turn_id, \
     turn_created_at,posture,provider,model,last_metered_at,fencing_token,run_expires_at, \
     status,created_at,updated_at) \
-    SELECT uuidv7(),l.runner_id,l.fleet_id,l.workspace_id,l.tenant_id,e.turn_id,l.turn_created_at, \
+    SELECT uuidv7(),l.lane_id,l.runner_id,l.fleet_id,l.workspace_id,l.tenant_id,e.turn_id,l.turn_created_at, \
     l.posture,l.provider,l.model,l.last_metered_at,0,l.run_expires_at,$2,l.created_at,now() \
-    FROM thread.runs l CROSS JOIN events e WHERE l.id=$1";
-const FRESH: &str = "WITH ended AS (UPDATE thread.turns SET settled_at=now() \
-    WHERE thread_id=$1 AND settled_at IS NULL RETURNING thread_id,workspace_id) \
-    INSERT INTO thread.turns (id,thread_id,workspace_id,producer,producer_key,payload_digest, \
+    FROM exec.attempts l CROSS JOIN events e WHERE l.id=$1";
+const FRESH: &str = "WITH ended AS (DELETE FROM exec.inbox \
+    WHERE fleet_id=$1 RETURNING *) \
+    , archived AS (INSERT INTO exec.messages \
+      (id,sequence,lane_id,fleet_id,workspace_id,kind,actor,status,producer,producer_key, \
+       payload_digest,request_json,reply_provider,reply_address,resumes_turn_id,run_fence, \
+       input_run_id,input_fence,opened_at,interpreted_at,settled_at,durable_task_id, \
+       durable_task_generation,durable_task_activity,durable_task_activity_sequence, \
+       opening_counted,created_at) \
+      SELECT id,sequence,lane_id,fleet_id,workspace_id,kind,actor,status,producer,producer_key, \
+             payload_digest,request_json,reply_provider,reply_address,resumes_turn_id,run_fence, \
+             input_run_id,input_fence,opened_at,interpreted_at,now(),durable_task_id, \
+             durable_task_generation,durable_task_activity,durable_task_activity_sequence, \
+             (opened_at IS NOT NULL),created_at FROM ended) \
+    INSERT INTO exec.inbox (id,lane_id,fleet_id,workspace_id,producer,producer_key,payload_digest, \
     actor,kind,status,request_json,created_at,updated_at) \
-    SELECT uuidv7(),thread_id,workspace_id,'steer','fresh-plan','fixture','fixture','chat', \
+    SELECT uuidv7(),fleet_id,fleet_id,workspace_id,'steer','fresh-plan','fixture','fixture','chat', \
     'queued','{}',now(),now() FROM ended";
 
 // Value: protects=indexed run-transition lookups; fails_when=identity lookup
@@ -42,16 +53,14 @@ async fn prior_run_lookup_probes_the_run_event_index_for_fresh_and_reassigned_he
         .execute(&mut *tx)
         .await
         .expect("retained history");
-    for table in ["thread.turns", "thread.runs"] {
+    for table in ["exec.inbox", "exec.messages", "exec.attempts"] {
         run(&mut tx, &format!("ANALYZE {table}")).await;
     }
-    sqlx::query(
-        "UPDATE thread.threads SET run_expires_at=now()-interval '1 second' WHERE fleet_id=$1",
-    )
-    .bind(&held.fleet)
-    .execute(&mut *tx)
-    .await
-    .expect("expired thread");
+    sqlx::query("UPDATE exec.lanes SET run_expires_at=now()-interval '1 second' WHERE id=$1")
+        .bind(&held.fleet)
+        .execute(&mut *tx)
+        .await
+        .expect("expired thread");
     run(&mut tx, super::FORCE_GENERIC).await;
     for fresh in [false, true] {
         run(&mut tx, "SAVEPOINT assignment_probe").await;
@@ -64,9 +73,9 @@ async fn prior_run_lookup_probes_the_run_event_index_for_fresh_and_reassigned_he
         }
         let plan = assignment_plan(&mut tx, &held.fleet, &held.runner).await;
         // Runs carry the event they ran, so the prior-run lookup is one
-        // index probe on `thread.runs` by `turn_id`. The assignment reads
+        // index probe on `exec.attempts` by `turn_id`. The assignment reads
         // `thread.turns` for its head and opens it in the same update.
-        let prior = relation_scans(&plan, "runs");
+        let prior = relation_scans(&plan, "attempts");
         assert!(
             prior.iter().any(|scan| scan["Index Cond"]
                 .as_str()
@@ -104,6 +113,15 @@ async fn assignment_plan(
     .bind(true)
     .bind(afd_turns::Producer::QuestionAnswer.as_str())
     .bind(None::<&Uuid7>)
+    .bind(afd_billing::nanos::MS_PER_SEC)
+    .bind(afd_billing::RUN_NANOS_PER_SEC)
+    .bind(af_wire::usage::LineKind::Runtime.as_str())
+    .bind(i64::from(u32::MAX))
+    .bind(afd_db::test_util::mint_id())
+    .bind(None::<&Uuid7>)
+    .bind(af_core::lane::lane_type::CHAT)
+    .bind(af_core::lane::lane_type::TASK)
+    .bind(af_core::lane::status::RUNNING)
     .fetch_one(connection)
     .await
     .expect("prepared production assignment plan")

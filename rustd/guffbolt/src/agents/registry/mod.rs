@@ -269,3 +269,38 @@ impl Book {
         }
     }
 }
+
+#[cfg(test)]
+#[test]
+fn closing_an_unknown_child_leaves_other_children_untouched() {
+    let (agents, _requests) = Agents::new(Caps { depth: 1, open: 1 });
+    assert_eq!(
+        agents.reserve(Me::ROOT, Vec::new(), Vec::new(), "work".to_owned()),
+        Ok(1)
+    );
+    let mut book = agents.book();
+
+    book.close(9);
+
+    assert_eq!(
+        (book.next, book.open, book.started, book.running),
+        (1, 1, 1, 1)
+    );
+    let child = book.children.get(&1);
+    assert!(child.is_some_and(|entry| !entry.closing && !entry.life.is_cancelled()));
+    book.close(1);
+    assert!(
+        book.children
+            .get(&1)
+            .is_some_and(|entry| entry.closing && entry.life.is_cancelled())
+    );
+    drop(book);
+    agents.ended(1, Status::Interrupted, None);
+    let mut book = agents.book();
+    assert_eq!(book.open, 0);
+    book.close(1);
+    assert_eq!(
+        book.open, 0,
+        "closing an already closed child does not release another seat"
+    );
+}

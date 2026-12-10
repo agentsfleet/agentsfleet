@@ -14,19 +14,19 @@ async fn cumulative_limits_and_wall_expiry_refuse_resume_without_erasing_progres
 async fn exhausted(case: &Case) {
     let (tasks, scope) = (&case.tasks, &case.scope);
     let accepted = tasks
-        .bind(case.run(), &case.plan("bounded-goals", 3))
+        .bind(case.run(), &case.plan("bounded-goals", 2))
         .await
         .expect("initial goals");
     let source = case.assigned_source().await;
-    let fourth = tasks
+    let third = tasks
         .bind(
             case.run(),
-            &Case::source_plan(source, "fourth-goal", 1, DurableTaskLimits::default()),
+            &Case::source_plan(source, "third-goal", 1, DurableTaskLimits::default()),
         )
         .await
-        .expect("fourth independent goal");
-    let all = accepted.items.into_iter().chain(fourth.items);
-    for (binding, resource) in all.zip(["model", "running", "runs", "wall"]) {
+        .expect("third independent goal");
+    let all = accepted.items.into_iter().chain(third.items);
+    for (binding, resource) in all.zip(["running", "runs", "wall"]) {
         refused_resume(
             case,
             binding
@@ -43,8 +43,9 @@ async fn exhausted(case: &Case) {
         .expect("unfinished work read");
     assert_eq!(page.items, Vec::new(), "cancelled work leaves the list");
     assert!(!page.more);
-    // Two sources, four continuations, and one report turn per pause and cancel (4 * 2).
-    assert_eq!(case.counts().await, (4, 4, 14));
+    // Three tasks and items; two sources, three continuations, and one report turn per pause
+    // and cancel (3 * 2).
+    assert_eq!(case.counts().await, (3, 3, 11));
 }
 
 async fn refused_resume(case: &Case, task: &Uuid7, resource: &str) {
@@ -60,7 +61,7 @@ async fn refused_resume(case: &Case, task: &Uuid7, resource: &str) {
         )
         .await
         .expect("pause before exhaustion");
-    sqlx::query("UPDATE fleet.durable_tasks SET used_model_nanos=CASE WHEN $2='model' THEN max_model_nanos ELSE 50 END, used_running_nanos=CASE WHEN $2='running' THEN max_running_nanos ELSE 10 END, used_runs=CASE WHEN $2='runs' THEN max_runs ELSE used_runs END, created_at=CASE WHEN $2='wall' THEN created_at-interval '8 days' ELSE created_at END, expires_at=CASE WHEN $2='wall' THEN expires_at-interval '8 days' ELSE expires_at END WHERE id=$1")
+    sqlx::query("UPDATE fleet.durable_tasks SET used_model_nanos=50, used_running_nanos=CASE WHEN $2='running' THEN max_running_nanos ELSE 10 END, used_runs=CASE WHEN $2='runs' THEN max_runs ELSE used_runs END, created_at=CASE WHEN $2='wall' THEN created_at-interval '8 days' ELSE created_at END, expires_at=CASE WHEN $2='wall' THEN expires_at-interval '8 days' ELSE expires_at END WHERE id=$1")
         .bind(task).bind(resource)
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("usage connection"))
         .await.expect("retained cumulative usage");

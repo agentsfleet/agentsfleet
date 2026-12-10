@@ -15,7 +15,7 @@ pub(super) async fn execute(
         afr_tools::Catalog::hosted(Arc::new(transport)),
         script.replay(),
     );
-    let this_run = assigned_run(&[afr_tools::catalog::EXEC_COMMAND.name()], 16_384);
+    let this_run = assigned_run(&[afr_tools::catalog::RUN_COMMAND.name()], 16_384);
     let prepared = PreparedDurableTask {
         execution_deadline: inputs.execution_deadline,
         inputs,
@@ -93,8 +93,8 @@ async fn open_command_is_stopped_before_publication_and_requires_fresh_validatio
     let script = Script::new([vec![
         call(
             "background",
-            "exec_command",
-            serde_json::json!({"cmd":"tail -f build.log","yield_time_ms":250}),
+            "run_command",
+            serde_json::json!({"command_line":"tail -f build.log","wait_ms_before_async":50}),
         ),
         publication_call(),
         ended(false),

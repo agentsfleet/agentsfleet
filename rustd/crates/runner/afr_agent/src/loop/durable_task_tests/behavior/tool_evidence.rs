@@ -6,19 +6,22 @@ async fn goal_evidence_pairs_each_tool_result_with_the_call_that_returned_it() -
 {
     let store = &afr_tools::catalog::MEMORY_STORE;
     let recall = &afr_tools::catalog::MEMORY_RECALL;
-    let script = Script::new([vec![
-        call(
-            "write",
-            store.name(),
-            serde_json::json!({"key": "count-to-three", "content": "three"}),
-        ),
-        call(
-            "read",
-            recall.name(),
-            serde_json::json!({"query": "count-to-three"}),
-        ),
-        ended(false),
-    ]]);
+    let script = Script::new([
+        vec![
+            call(
+                "write",
+                store.name(),
+                serde_json::json!({"key": "count-to-three", "content": "three"}),
+            ),
+            call(
+                "read",
+                recall.name(),
+                serde_json::json!({"query": "count-to-three"}),
+            ),
+            ended(false),
+        ],
+        vec![ended(false)],
+    ]);
     let engine = super::super::super::tests::engine(
         vec![
             Canned::boxed(store, "stored count-to-three"),
@@ -68,10 +71,12 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
             ),
             ended(false),
         ],
+        vec![ended(false)],
         vec![
             call("read", read, serde_json::json!({"query": "count-to-three"})),
             ended(false),
         ],
+        vec![ended(false)],
     ]);
     let (transport, _sent) = af_egress::testing::RecordingTransport::replying(200, "");
     let engine = crate::Loop::new(
@@ -114,10 +119,13 @@ async fn the_second_goal_check_can_verify_the_real_memory_read_without_replaying
 #[tokio::test]
 async fn a_failed_tool_keeps_its_observed_output_under_its_own_name() -> crate::Result<()> {
     let tool = afr_tools::catalog::MEMORY_RECALL.name();
-    let script = Script::new([vec![
-        call("failed", tool, serde_json::json!({"query": 42})),
-        ended(false),
-    ]]);
+    let script = Script::new([
+        vec![
+            call("failed", tool, serde_json::json!({"query": 42})),
+            ended(false),
+        ],
+        vec![ended(false)],
+    ]);
     let (transport, _sent) = af_egress::testing::RecordingTransport::replying(200, "");
     let engine = crate::Loop::new(
         afr_tools::Catalog::hosted(std::sync::Arc::new(transport)),

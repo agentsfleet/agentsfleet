@@ -64,6 +64,7 @@ impl Error {
             ErrorKind::Billing { ref source } => source.code(),
             ErrorKind::Runner { ref source } => source.code(),
             ErrorKind::Triggers { ref source } => source.code(),
+            ErrorKind::Cron { ref source } => source.code(),
             ErrorKind::TurnWrite { ref source }
             | ErrorKind::DurableTaskControlTurn { ref source, .. } => source.code(),
             ErrorKind::Context { ref source } => source.code(),
@@ -89,6 +90,7 @@ impl Error {
             ErrorKind::DurableTaskControlConflict { .. } => error_code::DURABLE_TASK_STALE_STATE,
             ErrorKind::DurableTaskRefused { reason } => reason.code(),
             ErrorKind::FleetRefused { reason } => reason.code(),
+            ErrorKind::SubagentRefused { reason } => reason.code(),
             ErrorKind::TurnCheckpointRefused { reason }
             | ErrorKind::TurnCheckpointFailure { reason, .. } => reason.code(),
             ErrorKind::Mint { .. }

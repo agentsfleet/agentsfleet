@@ -30,7 +30,7 @@ async fn counts(fixture: &Fixture) -> (i64, i64, i64) {
         "SELECT (SELECT count(*) FROM runner.decision_calls WHERE original_run_id = $1), \
          (SELECT count(*) FROM runner.decision_payloads p JOIN runner.decision_calls c \
             ON c.id = p.decision_call_id WHERE c.original_run_id = $1), \
-         (SELECT count(*) FROM billing.usage_lines WHERE run_id = $1 AND kind = $2)",
+         (SELECT count(*) FROM billing.usage_events WHERE run_id = $1 AND kind = $2)",
     )
     .bind(&fixture.run.id)
     .bind(LineKind::Decision.as_str())
@@ -164,6 +164,9 @@ async fn record(fixture: &Fixture, item: &str, receipt: &Value, call_id: &str) {
         assert_eq!(field(&recorded, "/replayed"), &json!(replayed));
         assert_eq!(counts(fixture).await, (1, 1, 1), "one charge");
     }
+    afd_billing::settler::settle_all(&fixture.database, af_core::clock::now())
+        .await
+        .expect("settler drains decision charges");
     assert!(
         balance(fixture).await < BALANCE,
         "the known call is charged"

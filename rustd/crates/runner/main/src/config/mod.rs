@@ -19,6 +19,20 @@ pub(super) const ENV_CONFIG_FILE: &str = "AGENTSFLEET_RUNNER_CONFIG_FILE";
 
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
+struct DurableTasksSection {
+    #[garde(dive)]
+    checkpoints: DurableTaskCheckpointsSection,
+}
+
+#[derive(Default, Deserialize, Validate)]
+#[serde(default, deny_unknown_fields)]
+struct DurableTaskCheckpointsSection {
+    #[garde(dive)]
+    build_cache: af_wire::durable_task::BuildCacheSettings,
+}
+
+#[derive(Default, Deserialize, Validate)]
+#[serde(default, deny_unknown_fields)]
 struct Profile {
     #[garde(dive)]
     inference: af_providers::settings::TimeoutSettings,
@@ -42,6 +56,8 @@ struct Profile {
     telemetry: TelemetryTuning,
     #[garde(dive)]
     firecracker: firecracker::FirecrackerSection,
+    #[garde(dive)]
+    durable_tasks: DurableTasksSection,
 }
 
 pub(super) struct Settings {
@@ -60,6 +76,8 @@ pub(super) struct Settings {
     pub(super) egress: af_egress::Limits,
     /// Spans one run may export.
     pub(super) max_run_spans: u32,
+    /// Best-effort build-cache tier settings for durable-task captures.
+    pub(super) build_cache: af_wire::durable_task::BuildCacheSettings,
 }
 
 pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
@@ -78,6 +96,7 @@ pub(super) fn read(env: &impl EnvSource) -> Result<Settings, ExitCode> {
         run_limits: profile.tools.run_limits(sizes),
         egress: profile.egress.limits(),
         max_run_spans: profile.telemetry.max_spans_per_run,
+        build_cache: profile.durable_tasks.checkpoints.build_cache.clone(),
     })
 }
 

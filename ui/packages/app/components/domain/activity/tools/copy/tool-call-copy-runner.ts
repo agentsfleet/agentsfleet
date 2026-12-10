@@ -76,7 +76,7 @@ export const RUNNER_COPY: ReadonlyMap<string, (args: ToolArgs) => ToolCopy> = ne
   [TOOL_NAME.BROWSER, browserCopy],
   [TOOL_NAME.SCREENSHOT, () => plainCopy(VERBS.SCREENSHOT, "")],
   [TOOL_NAME.GIT, gitCopy],
-  [TOOL_NAME.WRITE_STDIN, stdinCopy],
+  [TOOL_NAME.MANAGE_PROCESS, stdinCopy],
   [TOOL_NAME.DELEGATE, (args) => plainCopy(VERBS.DELEGATE, firstLine(stringArg(args, ARG.TASK) ?? ""))],
   [TOOL_NAME.SPAWN, (args) => plainCopy(VERBS.SPAWN, firstLine(stringArg(args, ARG.TASK) ?? ""))],
   [TOOL_NAME.SCHEDULE, scheduleCopy],

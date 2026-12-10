@@ -23,8 +23,9 @@ use af_chunk_store::Resolved;
 use af_core::id::Uuid7;
 use af_wire::{
     durable_task::{
-        CheckpointEntry, CheckpointFile, CheckpointObject, CheckpointObjectStatus as Status,
-        CheckpointPage, CheckpointPlaintext, CheckpointTransferPurpose, CheckpointUpload,
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
+        CheckpointObjectStatus as Status, CheckpointPage, CheckpointPlaintext,
+        CheckpointTransferPurpose, CheckpointUpload,
     },
     run::{
         CheckpointOperationId, TurnCheckpointAbandon, TurnCheckpointAction as Action,
@@ -80,7 +81,7 @@ async fn begun(files: &Files, head: &TurnResume, resolved: &Tree) -> Checked<Pen
     let begin = Action::Begin(TurnCheckpointBegin {
         expected_head: Some(head.checkpoint_id.clone()),
         parent: Some(head.checkpoint_id.clone()),
-        format_version: 1,
+        format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
         workspace,
         history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
         page_count: 1,
@@ -177,7 +178,10 @@ async fn committed(
             path: (*path).to_owned(),
             size: u64::try_from(content.len())?,
             executable: false,
-            objects: vec![object.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![object.object_id.clone()],
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }));
     }
     let page = pending.plan.page_ids.first().ok_or("page")?.clone();
@@ -249,7 +253,7 @@ async fn fetched(
         checkpoint: reference.clone(),
         purpose: CheckpointTransferPurpose::Restore,
         object_ids: file
-            .objects
+            .objects()
             .iter()
             .cloned()
             .map(CheckpointOperationId)
@@ -257,7 +261,7 @@ async fn fetched(
     });
     let frames: Vec<CheckpointObject> = answered(files, authorize, "authorized").await?;
     let mut bytes = Vec::new();
-    for id in &file.objects {
+    for id in file.objects() {
         let frame = frames.iter().find(|frame| frame.object_id == *id);
         let frame = frame.ok_or("the object's restore frame")?;
         let url = &frame.transfer.as_ref().ok_or("download link")?.url;

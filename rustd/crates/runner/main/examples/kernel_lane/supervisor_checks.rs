@@ -5,10 +5,8 @@ const POST: &str = "POST";
 const FENCING_FIELD: &str = "fencing_token";
 /// The item a retried effect names, so the daemon lands it once.
 pub(crate) const ITEM_FIELD: &str = "item_id";
-/// The call's number in its run, which the item is keyed on.
-const CALL_FIELD: &str = "call_number";
 
-use af_wire::paths::{RUN_MEMORY_SUFFIX, RUN_SCHEDULES_SUFFIX, RUNNER_RUNS, SCHEDULE_RUNS_SUFFIX};
+use af_wire::paths::{RUN_MEMORY_SUFFIX, RUN_TIMERS_SUFFIX, RUNNER_RUNS};
 use afr_supervisor::test_util::{FENCING, RUN_ID};
 use libtest_mimic::Failed;
 use serde_json::json;
@@ -16,7 +14,7 @@ use serde_json::json;
 use crate::run::expect;
 use crate::supervisor::Observed;
 use crate::supervisor_model::{ANSWER, NAME, STEER};
-use crate::supervisor_plane::{GRAFANA, Received, SCHEDULE_ID, SCHEDULE_TURN_ID, TOKEN};
+use crate::supervisor_plane::{GRAFANA, Received, SCHEDULE_ID, TOKEN};
 
 fn is_memory(path: &str) -> bool {
     path.strip_prefix(RUNNER_RUNS)
@@ -74,9 +72,7 @@ pub(crate) fn finished(observed: &Observed, preparations: usize) -> Result<(), F
 
 fn fenced(observed: &Observed) -> Result<(), Failed> {
     for request in &observed.received {
-        let mutation = request.path.ends_with("/schedules")
-            || request.path.ends_with("/messages")
-            || request.path.ends_with("/runs");
+        let mutation = request.path.ends_with("/timers") || request.path.ends_with("/messages");
         if mutation {
             expect(
                 request.method == POST
@@ -166,46 +162,31 @@ pub(crate) fn supervisor_results(observed: &Observed) -> Result<(), Failed> {
 }
 
 fn schedules_sent(observed: &Observed) -> Result<(), Failed> {
-    let schedule = received(observed, "/schedules")?;
+    let timer = received(observed, "/timers")?;
     expect(
-        schedule.body.get("cron") == Some(&json!("0 9 * * 1")),
+        timer.body.get("cron_expression") == Some(&json!("0 9 * * 1")),
         "cron expression forwarded",
     )?;
     expect(
-        schedule.body.get("timezone") == Some(&json!("Asia/Kolkata")),
-        "schedule timezone forwarded",
+        timer.body.get("timezone") == Some(&json!("Asia/Kolkata")),
+        "timer timezone forwarded",
     )?;
     expect(
         observed.output("schedule")?.contains(SCHEDULE_ID),
-        "the created schedule identifier reaches the model",
+        "the created timer identifier reaches the model",
     )?;
-    let path = format!(
-        "{RUNNER_RUNS}/{RUN_ID}/{RUN_SCHEDULES_SUFFIX}/{SCHEDULE_ID}/{SCHEDULE_RUNS_SUFFIX}"
-    );
-    let run = received(observed, &path)?;
-    // Since a retried effect lands once, a run-now also names its call's
-    // item, which the runner mints, so only its shape is checked.
+    let path = format!("{RUNNER_RUNS}/{RUN_ID}/{RUN_TIMERS_SUFFIX}/{SCHEDULE_ID}");
+    let cancel = received(observed, &path)?;
     expect(
-        run.method == POST
-            && run.body.get(FENCING_FIELD) == Some(&json!(FENCING))
-            && run
-                .body
-                .get(ITEM_FIELD)
-                .and_then(serde_json::Value::as_str)
-                .is_some_and(|item| af_core::id::Uuid7::parse(item).is_ok())
-            && run
-                .body
-                .get(CALL_FIELD)
-                .is_some_and(serde_json::Value::is_u64)
-            && run.body.as_object().is_some_and(|fields| fields.len() == 3),
+        cancel.method == "DELETE",
         format!(
-            "run-now targets the created schedule with the run's fence and its call's item, got {}",
-            run.body
+            "cancel targets the created timer with DELETE, got {}",
+            cancel.method
         ),
     )?;
     expect(
-        observed.output("run")?.contains(SCHEDULE_TURN_ID),
-        "the admitted run's event identifier reaches the model",
+        observed.output("cancel")?.contains("done"),
+        "the cancelled timer acknowledgement reaches the model",
     )
 }
 

@@ -211,7 +211,7 @@ pub(super) async fn validate(
     for entry in &page.entries {
         match entry {
             CheckpointEntry::File(file) => {
-                for id in &file.objects {
+                for id in file.objects() {
                     ids.insert(
                         Uuid7::parse(id).map_err(super::root::invalid("turn object identity"))?,
                     );
@@ -252,18 +252,12 @@ pub(super) async fn validate(
 }
 
 pub(super) fn sizes_match(page: &CheckpointPage, sizes: &BTreeMap<String, i64>) -> Result<()> {
+    let size = |id: &str| u64::try_from(*sizes.get(id)?).ok();
     for entry in &page.entries {
-        if let CheckpointEntry::File(file) = entry {
-            let size = file
-                .objects
-                .iter()
-                .try_fold(0_u64, |sum, id| {
-                    sum.checked_add(u64::try_from(*sizes.get(id)?).ok()?)
-                })
-                .ok_or(TurnCheckpointRefusal::Incompatible)?;
-            if size != file.size {
-                return Err(TurnCheckpointRefusal::Incompatible.into());
-            }
+        if let CheckpointEntry::File(file) = entry
+            && !file.fits(size)
+        {
+            return Err(TurnCheckpointRefusal::Incompatible.into());
         }
     }
     Ok(())

@@ -34,8 +34,6 @@ pub enum FleetRoute {
     Schedules,
     /// One hosted schedule.
     Schedule,
-    /// Forcing a schedule to sync now.
-    ScheduleSync,
     /// The fleet's turn history.
     Turns,
     /// The fleet's live turn stream.
@@ -58,6 +56,8 @@ pub enum FleetRoute {
     Triggers,
     /// Removing one trigger.
     Trigger,
+    /// Cross-turn asynchronous subagent lanes belonging to this fleet.
+    Subagents,
 }
 
 impl FleetRoute {
@@ -69,7 +69,6 @@ impl FleetRoute {
         Self::DurableTask,
         Self::Schedules,
         Self::Schedule,
-        Self::ScheduleSync,
         Self::Turns,
         Self::TurnsStream,
         Self::Turn,
@@ -81,6 +80,7 @@ impl FleetRoute {
         Self::Grant,
         Self::Triggers,
         Self::Trigger,
+        Self::Subagents,
     ];
 
     /// The verbs this route identity serves.
@@ -97,10 +97,10 @@ impl FleetRoute {
             | Self::Item
             | Self::Memories
             | Self::Grants
-            | Self::Triggers => &[Verb::Get],
+            | Self::Triggers
+            | Self::Subagents => &[Verb::Get],
             Self::DurableTask | Self::Turn => &[Verb::Get, Verb::Patch],
             Self::Memory | Self::Grant | Self::Trigger => &[Verb::Delete],
-            Self::ScheduleSync => &[Verb::Post],
             Self::MemoryAccess => &[Verb::Patch],
             Self::Messages | Self::Schedules => &[Verb::Get, Verb::Post],
             Self::Detail | Self::Schedule => &[Verb::Get, Verb::Patch, Verb::Delete],
@@ -124,7 +124,6 @@ impl FleetRoute {
             | Self::DurableTask
             | Self::Schedules
             | Self::Schedule
-            | Self::ScheduleSync
             | Self::Turns
             | Self::Turn
             | Self::Item
@@ -134,7 +133,8 @@ impl FleetRoute {
             | Self::Grants
             | Self::Grant
             | Self::Triggers
-            | Self::Trigger => RouteClass::Api,
+            | Self::Trigger
+            | Self::Subagents => RouteClass::Api,
         }
     }
 
@@ -147,22 +147,6 @@ impl FleetRoute {
             Self::DurableTask => fleet_path!("/durable_tasks/{durable_task_id}"),
             Self::Schedules => fleet_path!("/schedules"),
             Self::Schedule => fleet_path!("/schedules/{schedule_id}"),
-            // `/sync` as its own segment rather than the custom verb
-            // `…/{schedule_id}:sync`. The same choice the approval decision
-            // took — see [`crate::route::WorkspaceRoute::ApprovalResolve`].
-            //
-            // The reason is the router: `matchit` refuses any literal after a
-            // parameter inside one segment (`tree.rs:783`, "Prefixes after route
-            // parameters are not supported"), so a custom verb cannot be part of
-            // a pattern here at all. The alternative was capturing the whole leaf
-            // and stripping the suffix in the handler, which works but leaves the
-            // verb invisible to the route table — and this table exists so that
-            // every fact about a route is stated in one place.
-            //
-            // A published-surface change, so it travels with its clients:
-            // `cli/src/lib/api-paths.ts` and `public/openapi.json` name the new
-            // spelling in the same diff.
-            Self::ScheduleSync => fleet_path!("/schedules/{schedule_id}/sync"),
             Self::Turns => fleet_path!("/turns"),
             Self::TurnsStream => fleet_path!("/turns/stream"),
             Self::Turn => fleet_path!("/turns/{turn_id}"),
@@ -174,6 +158,7 @@ impl FleetRoute {
             Self::Grant => fleet_path!("/integration-grants/{grant_id}"),
             Self::Triggers => fleet_path!("/triggers"),
             Self::Trigger => fleet_path!("/triggers/{trigger_id}"),
+            Self::Subagents => fleet_path!("/subagents"),
         }
     }
 
@@ -192,13 +177,13 @@ impl FleetRoute {
             // scope its messages take.
             Self::Messages | Self::DurableTask | Self::Turn => Scopes::rw(FLEET_READ, FLEET_WRITE),
             Self::Schedules | Self::Schedule => Scopes::rw(SCHEDULE_READ, SCHEDULE_WRITE),
-            Self::ScheduleSync => Scopes::Always(SCHEDULE_WRITE),
             Self::DurableTasks
             | Self::Turns
             | Self::TurnsStream
             | Self::Item
             | Self::Memories
-            | Self::Triggers => Scopes::Always(FLEET_READ),
+            | Self::Triggers
+            | Self::Subagents => Scopes::Always(FLEET_READ),
             Self::Grants => Scopes::Always(GRANT_READ),
             // A revoke also needs a signed-in person, which its handler's
             // extractor asks.

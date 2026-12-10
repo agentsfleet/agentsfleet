@@ -1,8 +1,8 @@
 ---
 type: reference
 audience: operator
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -57,12 +57,12 @@ Each row reads as: what you see, the key, which way to move it, and what the mov
 | Callers get `429` with `UZ-API-001` and `Retry-After: 1`, while CPU and the pool have room | `[server] max_in_flight_requests` (256) | Raise | More requests compete for CPU and database connections at once |
 | Requests get slower as load rises, but few are refused | `[server] max_in_flight_requests` | Lower | More callers get `429` and retry |
 | Dashboards get `503` with `UZ-API-002` when opening live streams | `[server] max_sse_streams` (256) | Raise | Each open stream holds memory for minutes |
-| Requests wait for a database connection; Postgres has free slots | `[database] max_connections` (20), or `[database.api] max_connections` | Raise | Uses Postgres slots; keep the sum across replicas under Postgres `max_connections` |
+| Requests wait for a database connection; Postgres has free slots | `[database] max_connections` (20; prod `[database.api]` sets 100), or `[database.api] max_connections` | Raise | Uses Postgres slots; keep the sum across replicas under Postgres `max_connections` |
 | The first requests after a quiet spell are slow | `[database] min_connections` (unset: a quarter of the pool, 5 of 20) | Raise | Idle connections sit open on Postgres |
 | Short load spikes fail with `UZ-INTERNAL-001` | `[database] acquire_timeout_seconds` (5) | Raise | Callers wait longer before they see a failure |
 | Turns wait while runners sit idle | `[runners] turns_per_assignment_pass` (64) | Raise | Each assignment pass reads more rows |
 | After a NATS wake link restart or a garbled wake-up, waiting work reaches runners slowly | `[runner.scheduling] max_concurrent_recovery_assignments` (8) | Raise | That catch-up puts more load on the database at once |
-| `agentsfleet_fleet_ready_wake_queue_events_total` shows `evicted` wake-ups | `[nats] wake_queue_capacity_fleets` (unset: `default_wake_queue_size`, 64) | Raise | More memory per daemon; evicted work is not lost, it stays in Postgres |
+| `agentsfleet_fleet_ready_wake_queue_events_total` shows `evicted` wake-ups | `[nats] wake_queue_capacity_fleets` (unset: `default_wake_queue_size`, 1,024) | Raise | More memory per daemon; evicted work is not lost, it stays in Postgres |
 | New messages are refused during a burst that runners can absorb | `[turns] max_queued_turns` (100,000) | Raise | A larger backlog waits longer for a runner |
 | Clients page through long lists one small page at a time | `[api] default_page_size` (50) | Raise | Each list read returns more rows |
 | One large list read slows the API or the database | `[api] max_page_size` (100) | Lower | Clients need more requests for a full list |
@@ -157,10 +157,10 @@ Each key overrides `[database]` and the environment for that role only.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `run.ttl_seconds` | 38 | A run's lease lapses on a slow link; shorter finds a dead runner sooner |
-| `health.heartbeat_interval_seconds` | 10 | Runners should report more or less often |
-| `health.offline_after_seconds` | unset: 3 × `ttl_seconds` (114) | Runners are marked offline too fast or too slow |
-| `health.healthy_before_uncordon_seconds` | 30 | A recovered runner should get work sooner or later |
+| `run.ttl_seconds` | 45 | A host connection's lease lapses on a slow link; shorter finds a dead runner sooner (`15 s < 45 s - 9 s`) |
+| `health.heartbeat_interval_seconds` | 15 | Host-lease heartbeats (`Up::LeaseHeartbeat`) should fire more or less often |
+| `health.offline_after_seconds` | unset: 3 × `ttl_seconds` (135) | Runners are marked offline too fast or too slow |
+| `health.healthy_before_uncordon_seconds` | 45 | A recovered runner should get work sooner or later |
 | `sandboxes.max_idle_park_seconds` | 600 | Frozen sandboxes hold host resources too long, or follow-ups miss a warm sandbox |
 
 #### `[runner.recovery]` and `[runner.scheduling]`
@@ -176,8 +176,10 @@ Each key overrides `[database]` and the environment for that role only.
 |---|---|---|
 | `max_message_mib` | 32 | You want runners to frame smaller messages; it cannot go above 32 |
 | `max_control_message_mib` | 2 | You want runners to frame smaller control messages; it cannot go above 2 |
-| `turns_per_assignment_pass` | 64 | Turns wait while runners sit idle, or each pass reads slowly |
+| `turns_per_assignment_pass` | 64 | Ready lanes wait while runners sit idle, or each pass claims slowly |
 | `max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
+
+Retired keys refused at boot: `[runners] fallback_renewals_in_flight` (replaced by single-write host-connection leases) and per-run renewal `FUNDS_CHECK_TICKS` (replaced by credit tranches).
 
 The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
 
@@ -187,7 +189,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 |---|---|---|
 | `dev_namespace` | `AGENTSFLEET_DEV_NAMESPACE` | Several developers share one NATS cluster |
 | `wake_queue_capacity_fleets` | `AGENTSFLEET_RUNNER_WAKE_QUEUE_CAPACITY`, then `default_wake_queue_size` | Wake-ups are evicted under load |
-| `default_wake_queue_size` | 64 | You want another queue size when neither of the above names one |
+| `default_wake_queue_size` | 1,024 | You want another queue size when neither of the above names one |
 | `max_wake_queue_size` | 65,536 | You need a wake queue larger than 65,536 |
 
 #### `[turns]` and `[turns.checkpoints]`
@@ -216,7 +218,14 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `billing.price_book_cache_count` | 1,024 | You meter more models than the cache holds |
+| `price_book_cache_count` | 1,024 | You meter more models than the cache holds |
+| `tranche_high_threshold_nanodollars` | 100,000,000,000 ($100) | Accounts should switch into high-tier tranches at a higher or lower available balance |
+| `tranche_high_size_nanodollars` | 5,000,000,000 ($5) | High-balance replicas should lease larger (fewer wallet locks) or smaller (tighter worst-case unsettled bound) tranches |
+| `tranche_mid_threshold_nanodollars` | 10,000,000,000 ($10) | Accounts should switch from per-attempt holds into mid-tier tranches at a different balance |
+| `tranche_mid_size_nanodollars` | 1,000,000,000 ($1) | Mid-balance replicas should lease larger or smaller tranches |
+| `credit_hold_size_nanodollars` | 250,000,000 ($0.25) | Low-balance (< $10) accounts should reserve more or less per active attempt |
+| `tranche_ttl_seconds` | 30 | A crashed replica's unused tranche reserve should expire faster or slower |
+| `settler_interval_ms` | 2,000 | Asynchronous settlement of `billing.usage_settlement_queue` into `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets` should run more or less often (minimum 50 ms) |
 
 #### `[durable_tasks]` and `[durable_tasks.checkpoints]`
 
@@ -232,6 +241,10 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `checkpoints.restore_pin_minutes` | 30 | A restore loses its checkpoint to deletion mid-way |
 | `checkpoints.orphan_after_minutes` | 60 | Uploads that never finished hold storage too long |
 | `checkpoints.objects_per_delete_call` | 256 | One maintenance pass should collect more or fewer objects |
+| `checkpoints.build_cache.enabled` | `true` | Best-effort build-cache separation and trimming should be enabled or disabled |
+| `checkpoints.build_cache.directories` | `["target", "node_modules", ".venv", ".next", "dist", ".turbo"]` | Untracked directory names classified as best-effort build caches (Git-tracked files stay `required`) |
+| `checkpoints.build_cache.max_bytes` | `536870912` (512 MiB) | Independent byte ceiling for the build-cache tier before deterministic trimming |
+| `checkpoints.build_cache.max_entries` | `200000` | Independent file-entry ceiling for the build-cache tier before deterministic trimming |
 
 #### `[fleet.durable_tasks]` and `[fleet.durable_tasks.defaults]`
 
@@ -247,7 +260,6 @@ Unset, each `[fleet.durable_tasks]` limit allows any amount. The defaults apply 
 | `max_completion_questions` | no limit | Objectives carry too many completion questions |
 | `max_question_text_bytes` | no limit | Completion questions are too long |
 | `max_authored_question_bytes` | no limit | A question and its criteria together are too long |
-| `defaults.model_budget_nanodollars` | 5,000,000,000 | New objectives need a larger or smaller model allowance |
 | `defaults.wall_seconds` | 604,800 | New objectives should live longer or shorter |
 | `defaults.running_seconds` | 7,200 | New objectives need more or less active time |
 | `defaults.max_runs` | 12 | New objectives need more or fewer runs |
@@ -295,10 +307,15 @@ Within the window, a create that repeats its `operation_id` answers the first fl
 | `slack.answer_check_timeout_seconds` | 3 | Checking for an earlier answer times out |
 | `slack.thread_read_timeout_ms` | 1,500 | Reading Slack threads times out |
 | `mail.send_timeout_seconds` | 10 | Invite emails time out |
-| `qstash.attempt_timeout_ms` | 2,500 | Calls to QStash, the schedule service, time out |
-| `qstash.call_budget_seconds` | 10 | All QStash tries together need more or less time |
-| `qstash.max_attempts` | 3 | QStash calls fail on short outages |
-| `qstash.max_retry_delay_ms` | 800 | QStash tries should wait longer between each other |
+
+#### `[schedules]`
+
+PostgreSQL (`thread.timers`) and `TimerDispatcher` run all scheduled wakes with compiled bounds (`30 s` max poll sleep, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
+
+| Key | Default | Change it when… |
+|---|---|---|
+| `max_fleet_authored_per_fleet` | 16 | A fleet needs more or fewer self-authored schedules (bounded by 100) |
+| `max_total_per_fleet` | 64 | A fleet needs more or fewer total schedules across API and fleet authors (bounded by 100) |
 
 #### `[outbound.retries]`
 
@@ -360,13 +377,15 @@ The numbers are Indy's (Nov 28, 2026).
 | `task_base_save_ceiling_bytes` | 17,179,869,184 | A task's retained base grows past 16 GiB |
 | `task_increment_save_ceiling_bytes` | 1,073,741,824 | A task changes more than 1 GiB between saves |
 
-Without `[checkpoint.storage]`, the daemon stores no task checkpoints in R2, Cloudflare's object storage.
+Without `[checkpoint.storage]`, the daemon stores no task checkpoints. Storage is any S3 service: Cloudflare R2, Tigris, or another.
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `endpoint` | none | You turn on checkpoint storage; an `r2.cloudflarestorage.com` account address |
+| `endpoint` | none | You turn on checkpoint storage; an `https://` origin named by host, such as an `r2.cloudflarestorage.com` account address or `https://t3.storage.dev` |
 | `bucket` | none | You turn on checkpoint storage |
-| `credential_name` | none | The vault row holding the R2 credentials changes |
+| `credential_name` | none | The vault row holding the bucket's access key pair changes |
+
+The endpoint takes no IP address, credentials, path, query or fragment. Before the first checkpoint, the daemon proves the bucket refuses a second create of one name and a body unlike its bound SHA-256; a bucket that fails either stays unavailable ([verify_bucket](../../rustd/crates/daemon/afd_fleet/src/durable_task/storage/transfer.rs)).
 
 ### `agentsfleet-runner` keys
 
@@ -439,7 +458,7 @@ Every build parses it, and only the Firecracker engine uses it (`main/src/config
 | `max_image_mib` | 5 | Images are refused as too large |
 | `max_sleep_hours` | 12 | Runs need to sleep longer, or sleep too long |
 | `max_subagent_wait_seconds` | 3,600 | Runs give up on slow subagents too soon |
-| `max_open_subagents` | 6 | Runs need more subagents at once, or use too many |
+| `max_open_subagents` | 8 | Runs need more subagents at once, or use too many |
 | `max_subagent_depth` | 2 | You want subagents to start fewer levels of their own |
 | `max_file_read_mib` | 8 | File tools refuse or cut files the model needs whole, or one read holds too much memory |
 | `output_edge_kib` | 512 | Command output loses the middle the model needs, or each running command holds too much memory |
@@ -478,11 +497,12 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |
 | daemon | `max_message_mib` over 32; `max_control_message_mib` over 2 | the runner frame sizes |
 | daemon | `ttl_seconds` outside 29 to 3,600, or an uncordon time outside the heartbeat and offline times | a lease must outlive several heartbeats |
-| daemon | a heartbeat above the least of 24 seconds, `ttl_seconds` − 28, `ttl_seconds` / 3 − 1 and half the offline time − 1 | each heartbeat is also the run's renewal round |
+| daemon | a heartbeat above the least of 24 seconds, `ttl_seconds` − 28, `ttl_seconds` − 10 (self-fence margin) and half the offline time − 1 | each `Up::LeaseHeartbeat` renews the host connection lease ahead of self-fence |
+| daemon | `[billing]` `tranche_high_threshold_nanodollars` at or below `tranche_mid_threshold_nanodollars`, tranche size above its threshold, or `settler_interval_ms` under 50 | tranche tiers must stay ordered and settlement bounded |
 | daemon | `max_udp_payload_bytes` outside 1,200 to 65,507; a control buffer under 12 MiB; a data buffer under 64 MiB | the network path and the largest frame |
 | daemon | `lock_max_attempts` over 1,000, or attempts × `lock_retry_interval_ms` over 300,000 | a migration wait must end |
 | daemon | `[outbound.retries]` over 10 attempts or a backoff over 30,000 ms | retries delay the answers queued behind them |
-| daemon | `[connectors.qstash]` tries that cannot end inside `call_budget_seconds`, a budget of 30 seconds or more, or `max_retry_delay_ms` under 200 | the schedule service's call budget |
+| daemon | `[schedules]` caps of 0, over 100, or `max_fleet_authored_per_fleet` above `max_total_per_fleet` | schedule pages hold at most 100 rows |
 | daemon | `[auth]` lifetimes over one day, provider calls over 60 seconds, or more than 10 wrong codes | each would weaken sign-in |
 | daemon | `installation_token_ttl_minutes` over 60 | GitHub's own ceiling |
 | runner | `min_command_output_wait_ms` above `max_command_output_wait_ms`; `[egress] connect_timeout_seconds` above `request_timeout_seconds` | the pair would contradict itself |

@@ -17,6 +17,7 @@ use crate::metrics::label::http as http_labels;
 use crate::metrics::label::library as library_labels;
 use crate::metrics::label::outbound as outbound_labels;
 use crate::metrics::label::scheduler as scheduler_labels;
+use crate::metrics::label::subagent as subagent_labels;
 use crate::metrics::registry::{Policy, Registry};
 
 /// Where a sent message went, and the folds a live run was assigned and settled.
@@ -127,6 +128,14 @@ fn pool_schedule_products() -> Vec<(&'static str, usize)> {
             scheduler_labels::ScheduleState::ALL.len(),
         ),
         (
+            scheduler::TIMERS_FIRED.wire_name(),
+            scheduler_labels::TimerType::ALL.len() * scheduler_labels::TimerOutcome::ALL.len(),
+        ),
+        (
+            scheduler::TIMERS_FIRE_LAG.wire_name(),
+            scheduler_labels::TimerType::ALL.len() * scheduler_labels::TimerExactTiming::ALL.len(),
+        ),
+        (
             database::POOL_CONNECTIONS.wire_name(),
             database_labels::PoolRole::ALL.len() * database_labels::PoolState::ALL.len(),
         ),
@@ -182,11 +191,17 @@ fn durable_task_products() -> [(&'static str, usize); 2] {
     ]
 }
 
-fn billing_products() -> [(&'static str, usize); 1] {
-    [(
-        billing::BILLING_FUNDS_CHECK_TOTAL.wire_name(),
-        billing_labels::WorkType::ALL.len() * billing_labels::FundsOutcome::ALL.len(),
-    )]
+fn billing_products() -> [(&'static str, usize); 2] {
+    [
+        (
+            billing::BILLING_TRANCHE_REPLENISHMENTS_TOTAL.wire_name(),
+            billing_labels::TrancheTier::ALL.len() * billing_labels::TrancheOutcome::ALL.len(),
+        ),
+        (
+            billing::BILLING_SETTLER_LAG_SECONDS.wire_name(),
+            billing_labels::SettlerBatchBucket::ALL.len(),
+        ),
+    ]
 }
 
 fn http_products() -> [(&'static str, usize); 2] {
@@ -202,8 +217,23 @@ fn http_products() -> [(&'static str, usize); 2] {
     ]
 }
 
-fn fleet_products() -> [(&'static str, usize); 9] {
+fn fleet_products() -> [(&'static str, usize); 12] {
     [
+        (
+            fleet::CONNECTION_REAPS_TOTAL.wire_name(),
+            fleet_labels::ConnectionReapOutcome::ALL.len()
+                * fleet_labels::AttemptsBucket::ALL.len(),
+        ),
+        (
+            fleet::SUBAGENTS_INVOKED_TOTAL.wire_name(),
+            subagent_labels::SubagentWorkspaceMode::ALL.len()
+                * subagent_labels::SubagentDepth::ALL.len()
+                * subagent_labels::SubagentInvokeOutcome::ALL.len(),
+        ),
+        (
+            fleet::SUBAGENT_MESSAGES_TOTAL.wire_name(),
+            subagent_labels::SubagentMessageDirection::ALL.len(),
+        ),
         (
             fleet::RUNNER_CORDON_CHANGES_TOTAL.wire_name(),
             fleet_labels::CordonChange::ALL.len(),

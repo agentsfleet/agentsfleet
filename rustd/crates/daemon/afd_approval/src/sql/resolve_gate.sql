@@ -16,7 +16,7 @@ WITH fleet AS MATERIALIZED (
 ), thread AS MATERIALIZED (
   -- In id order, as the renewal batch takes threads, locking chat and task rows alike.
   SELECT s.id, s.fleet_id
-  FROM thread.threads s
+  FROM exec.lanes s
   WHERE s.fleet_id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s

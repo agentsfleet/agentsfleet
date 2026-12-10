@@ -23,7 +23,7 @@ pub(super) async fn kill_leaves_nothing(
     _context: &Context<'_>,
 ) -> Result<(), Failed> {
     let (before, killed, after) = within(build(engine, Limits::DEFAULT).await?, async |sandbox| {
-        start_background(sandbox).await?;
+        let _background = start_background(sandbox).await?;
         let before = sandbox.quiesce().await?;
         let killed = sandbox.kill().await;
         Ok((before, killed, sandbox.quiesce().await?))
@@ -70,10 +70,13 @@ async fn parked(engine: &dyn Engine, mode: ParkMode, process: &str) -> Result<()
         start_background(&*sandbox).await
     }
     .await;
-    if let Err(failed) = prepared {
-        sandbox.destroy().await?;
-        return Err(failed);
-    }
+    let _background = match prepared {
+        Ok(background) => background,
+        Err(failed) => {
+            sandbox.destroy().await?;
+            return Err(failed);
+        }
+    };
     let parked = match (declared, sandbox.park(mode).await) {
         (true, Ok(parked)) => parked,
         (true, Err(refused)) => {

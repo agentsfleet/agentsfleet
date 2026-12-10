@@ -77,6 +77,7 @@ impl Agents {
                 steps: child.steps,
                 status: child.status.borrow().clone(),
                 transcript: child.transcript.clone(),
+                inbox: child.inbox.clone(),
                 state: child.state.clone(),
             })
             .collect();
@@ -97,7 +98,7 @@ fn child_of(counted: &Counted, status: Status, life: CancellationToken) -> Child
         tools: counted.tools.clone(),
         calls: counted.calls,
         status,
-        inbox: Vec::new(),
+        inbox: counted.inbox.clone(),
         life,
         turn: None,
         begun: false,

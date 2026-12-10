@@ -4,7 +4,7 @@
 -- generation and is written with it in the same statement. It goes with its thread, which goes
 -- with its fleet.
 CREATE TABLE thread.compactions (
-    thread_id           UUID PRIMARY KEY REFERENCES thread.threads(id) ON DELETE CASCADE,
+    thread_id           UUID PRIMARY KEY REFERENCES exec.lanes(id) ON DELETE CASCADE,
     resource_version    BIGINT NOT NULL,
     document            JSONB NOT NULL,
     created_at          TIMESTAMPTZ(3) NOT NULL,

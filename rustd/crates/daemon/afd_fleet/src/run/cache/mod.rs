@@ -10,7 +10,6 @@
 //! crosses between replicas, because none is needed.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, Ordering};
 
 use af_observability::metrics::label::fleet::{CacheOutcome, RunCache};
 use af_observability::producers::fleet::cache::looked_up;
@@ -125,71 +124,5 @@ impl PriceBooks {
         };
         looked_up(RunCache::PriceBook, outcome);
         Ok(entry.into_value())
-    }
-}
-
-/// What a price book read for a host's renewal names in its log line, which
-/// serves every run of its model.
-pub(crate) const LABEL_BATCH: &str = "renew_batch";
-
-/// A catalogue version no statement has answered yet.
-const UNKNOWN: i64 = i64::MIN;
-
-/// The newest catalogue version this replica has read.
-///
-/// Every assignment reads it, so a host's renewal frame can name it without
-/// its pre-read. The renewal statement guards on it, so a stale value writes
-/// nothing; the run takes the per-run path, and the version is forgotten
-/// until a read answers it again.
-///
-/// One pointer wide: every run store carries it, and the store rides inside
-/// futures clippy bounds by size.
-#[derive(Debug, Clone, Default)]
-pub struct Latest(Arc<Catalogue>);
-
-/// What [`Latest`] shares between its clones.
-#[derive(Debug)]
-struct Catalogue(AtomicI64);
-
-impl Default for Catalogue {
-    fn default() -> Self {
-        Self(AtomicI64::new(UNKNOWN))
-    }
-}
-
-impl Latest {
-    /// A statement answered the catalogue as `catalogue`. Versions only move
-    /// forward, so the larger is kept.
-    pub(crate) fn observe(&self, catalogue: i64) {
-        self.0.0.fetch_max(catalogue, Ordering::Relaxed);
-    }
-
-    /// The catalogue version, when one is known.
-    pub(crate) fn known(&self) -> Option<i64> {
-        Some(self.0.0.load(Ordering::Relaxed)).filter(|catalogue| *catalogue != UNKNOWN)
-    }
-
-    /// A guard found the version moved: it is not named again until a read
-    /// answers it.
-    pub(crate) fn forget(&self) {
-        self.0.0.store(UNKNOWN, Ordering::Relaxed);
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::Latest;
-
-    #[test]
-    fn the_catalogue_version_only_moves_forward_until_forgotten() {
-        let latest = Latest::default();
-        assert_eq!(latest.known(), None);
-
-        latest.observe(7);
-        latest.observe(3);
-        assert_eq!(latest.known(), Some(7));
-
-        latest.forget();
-        assert_eq!(latest.known(), None);
     }
 }

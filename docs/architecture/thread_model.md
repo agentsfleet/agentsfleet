@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-29
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -12,64 +12,72 @@ Read this when you need the thread vocabulary, or the reason a thread table keep
 
 ## What it is
 
-A conversation is a **thread**, and each input on it is a **turn**.
-Each try at answering a turn is a **run**, and each tool call a run makes is an **item**.
-Each answer owed to a chat destination is a **delivery**.
+A conversation or task executes on an **execution lane** (`exec.lanes`), and each input on it is a **turn** staged in the hot queue (`exec.inbox`) and archived on settlement into the append-only transcript (`exec.messages`).
+Each try at answering a turn is an **attempt** (`exec.attempts`), and each tool call an attempt makes is an **item** (`thread.items`).
+Each answer owed to a chat destination is a **delivery** (`thread.deliveries`).
 
-These nouns are tables in the `thread` Postgres schema.
+Execution tables live in the `exec` Postgres schema, while conversation artifacts (`items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`) stay in the `thread` schema and runner liveness (`connections`, `parks`) lives in the `runner` schema.
 This page holds their vocabulary and their key design.
 Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
 
 ## Why it exists
 
-One fleet has one conversation, and every part of it needs one home.
-Each `thread.threads` row (one for chat, one per active task) serializes its queue, holding at most one active run at once.
-The turn rows are the work queue, so accepted work survives any process or bus loss.
+One fleet owns a chat lane (`lane_type = 'chat'`), optional durable-task lanes (`lane_type = 'task'`), and cross-turn subagent lanes (`lane_type = 'subagent'`), all sharing one unified scheduler and fencing model.
+Each `exec.lanes` row serializes its lane, holding at most one active attempt at once (`active_attempt_id`) and advertising work readiness through a nullable `ready_at` timestamp.
+Separating the hot queue (`exec.inbox`, pruned on settlement) from the append-only cold transcript (`exec.messages`) keeps scheduling index scans compact while preserving accepted work across process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
 
 ## How it behaves
 
-### thread.threads
+### exec.lanes and runner.parks
 
-One chat row per fleet is written when the fleet is created (`20261108123650_thread_threads.sql`).
-Its `id` equals `fleet_id`, and each durable task that runs gets its own row with `id` equal to the task's id.
-Deleting the fleet cascades to every row through `fleet_id`.
+One chat lane per fleet is written when the fleet is created (`20261108123200_exec_lanes.sql`), with `id = fleet_id` and `lane_type = 'chat'`.
+Each durable task attaches 1:1 onto its own lane (`id = task_id`, `lane_type = 'task'`, `fk_durable_tasks_lane`).
+Deleting the fleet cascades to every lane through `fleet_id`.
 
-Each row carries its fence, live run lease, and sticky runner.
-Only the fleet's chat row (`id = fleet_id`) holds a sandbox park (`park_expires_at`).
+Each lane carries `status`, `fencing_token`, `active_attempt_id`, `active_conn_id`, `head_checkpoint_id`, `next_ckpt_gen`, `ready_at`, `parent_lane_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
+`required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
 
-`fencing_token` rises once per assignment, and every write from a run must match it ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
-A new thread starts with its lease already lapsed, and `last_runner_id` is `ON DELETE SET NULL`.
+`fencing_token` rises once per assignment, and every mutation from a run (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_attempt_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
+The scheduler indexes ready rows through the partial index `idx_lanes_ready_schedule ON exec.lanes (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
 
-An assignment claims the row with one conditional upsert (`afd_fleet`'s `run/sql/shared/assign_thread.sql`).
-It raises the fence only when no live run or other runner's park blocks it.
+Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `lane_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
 
-### thread.turns
+### exec.subagent_roles and cross-turn subagents
 
-One row per input on a thread (`20261108125100_thread_turns.sql`).
-Intake writes a turn `queued`. The assignment that first runs it stamps its fence and sets `opened_at`, and the report settles it by setting `settled_at`.
+Reusable custom subagent roles live in `exec.subagent_roles` (`20261207140000_exec_subagent_roles.sql`), scoped by `root_lane_id` with unique `(root_lane_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
 
-A history-only receipt, such as a model change, is written opened and settled with no producer, so nothing runs it.
+- **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
+- **Workspace isolation.** `inherit` opens a read-only clone; `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the waking parent via runner-mediated patch merge; `branch` keeps an independent branch and checkpoint lineage.
+- **Transactional wakeup and recursive termination.** Child settlement, child `Ending::Waiting`, or child boot failure atomically inserts a fenced `subagent_msg` into the parent's `exec.inbox` while cancelling matching `thread.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` roll up into the shared `TenantTranche` and owning durable task's `used_model_nanos`.
+
+### exec.inbox and exec.messages
+
+Incoming messages are admitted into the hot queue `exec.inbox` (`20261108125100_exec_inbox.sql`) without locking `fleet.fleets`.
+Intake sets `ready_at` on an idle lane (or emits `Down::InboxReady` to an already running attempt), cancels matching `thread.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
+When an attempt settles a turn, the commit deletes the settled row from `exec.inbox` and appends the immutable completed record into `exec.messages` (`20261108125105_exec_messages.sql`), preserving `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}` via read adapters.
+
+A history-only receipt, such as a model change, writes directly into `exec.messages` with no producer, so nothing runs it.
 The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
 `afd_turns::view::activity::commit` commits that transaction, then tells open tails; a refused commit announces nothing.
 
 Chat requests may store `images` beside `message` in `request_json`, and the retry digest includes them.
-An image sent during a live run stays queued for its own turn, so the model receives the complete message.
+An image sent during a live run stays queued in `exec.inbox` for its own turn, so the model receives the complete message.
 
 The columns that carry a design rule:
 
-- **Order.** `sequence` orders a thread's turns, and `UNIQUE (thread_id, sequence)` holds it.
-- **Retry key.** `producer`, `producer_key` and `payload_digest` are all set or all NULL, and `UNIQUE (producer, producer_key)` stops a duplicate.
+- **Order.** `sequence` orders a lane's turns across `exec.inbox` and `exec.messages`.
+- **Retry key.** `producer`, `producer_key` and `payload_digest` are all set or all NULL; `UNIQUE (lane_id, producer, producer_key)` deduplicates matching digests and refuses mismatched `payload_digest` replays with HTTP 409.
 - **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
-- **Run stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the run that folded it in.
+- **Attempt stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the attempt that folded it in.
 - **Answer.** `tool_calls` is a summary, and `thread.items` holds the detail.
 
-Foreign keys go to `thread.threads` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
-`fk_turns_durable_task_id_scope` points at `fleet.durable_tasks` by `(id, fleet_id, workspace_id)`.
-`fk_turns_head_checkpoint` is added by `ALTER` in the checkpoint table's file, because the two tables point at each other.
+Foreign keys on `exec.inbox` and `exec.messages` reference `exec.lanes` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
+`head_checkpoint_id` references `runner.checkpoints` via `lane_id`.
+Durable-task continuations insert into `exec.inbox` inside the same flat settlement transaction (`exec.lanes` → `exec.inbox` → `exec.attempts`) with no `SAVEPOINT` subtransaction and without locking `fleet.fleets`.
 
-Two triggers count a turn in `fleet.activity_counters` once, when it opens.
+`exec.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens, and the 2-second billing settler (`billing.settle_usage_events`) updates `budget_used_nanos` and any uncounted `attempt_opened` events asynchronously.
 
 The stored statuses are named in `af_core::turn::status`:
 
@@ -82,16 +90,27 @@ The stored statuses are named in `af_core::turn::status`:
 | `fleet_error` | The run failed, or lapsed with no holder left to report |
 | `gate_blocked` | The daemon refused the assigned work, so no runner reports it |
 | `waiting` | The run asked the person a question; the answer arrives as a new turn |
+| `sleeping` | The run yielded on an armed `thread.timers` sleep and released its runner slot until fire or early-cancel |
 | `cancelled` | A person pressed Stop |
 
-### thread.runs
+### thread.timers
 
-One row per try at a turn (`20261108123200_thread_runs.sql`), with the statuses `active`, `reported`, `expired` and `stopped`.
-A run copies its scope and its turn's intake time, so billing and history read without a join.
-`cancel_requested_at` is the durable Stop mark, and `last_metered_at` is the metering cursor, which never passes `run_expires_at`.
+One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_thread_timers.sql`).
+`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `lease_reaper`, `expired_task_sweep`, `approval_sweep`, `head_refresh_retry`).
 
-`runner_id` is the only foreign key.
-A settled run is history that outlives its fleet, turn and task, so those ids are held without a foreign key.
+- **Single-fire authority.** `TimerDispatcher` claims due rows (`fire_at <= statement_timestamp()`) in batches of up to 64 with `FOR UPDATE SKIP LOCKED` on `idx_timers_due`, stamping `fired_at` (for one-shot or exhausted crons) or advancing `fire_at` to the next jittered future boundary atomically.
+- **Atomic early-cancel.** `afd_turns`'s `admit_one.sql` CTE and `Turns::stage` stamp `cancelled_at` on matching `cancel_condition = 'any'` or `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)` rows in the same PostgreSQL transaction as turn intake, preventing post-cancel fires.
+- **Transactional ownership.** Cron timers reference `fleet.schedules (id) ON DELETE CASCADE`, and task-scoped non-daemon (`daemon = false`) timers cancel automatically when their owning durable task finishes. Cluster-wide system timers deduplicate through a unique partial index on `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL`.
+
+### exec.attempts
+
+One row per try at a lane's head turn (`20261108123210_exec_attempts.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
+An attempt copies its scope and its turn's intake time, so billing and history read without a join.
+`active_conn_id` links an active attempt to its host's `runner.connections` lease, so steady-state heartbeats update only `runner.connections.lease_expires_at` and issue zero mid-run updates on `exec.attempts`.
+`cancel_requested_at` is the durable Stop mark, and `billed_at` records bounded runtime settlement when an attempt finishes or is bulk-reaped on connection expiry.
+
+`runner_id` and `active_conn_id` are the foreign keys (`ON DELETE SET NULL`).
+A settled attempt is history that outlives its fleet, turn and task, so those ids are held without a foreign key.
 
 ### thread.items
 
@@ -123,7 +142,7 @@ It is append-only and has no foreign keys, so a key outlives what it created.
 ## Limits
 
 - Two turn references carry no foreign key; [Postgres schemas](postgres_schemas.md#limits) lists them.
-- `thread.runs` names no fleet or turn by foreign key, so a fleet purge deletes its active runs in its own statement.
+- `exec.attempts` names no fleet or turn by foreign key, so a fleet purge deletes its active attempts in its own statement.
 - Nothing deletes `runner.history` rows or settled runs; no retention policy exists.
 - `durable_task_activity` has no length cap in the schema.
 

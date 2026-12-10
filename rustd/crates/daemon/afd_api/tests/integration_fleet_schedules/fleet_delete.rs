@@ -1,11 +1,5 @@
-//! A fleet's delete removes its schedules from the scheduler before the fleet,
-//! and stops while one is still registered.
-//!
-//! The scheduler is unreachable here (see the suite note), so these cases
-//! stand at the refusal: the removal that cannot happen stops the delete, and
-//! a delete refused for its tag touches no schedule. The removal that
-//! succeeds is `afd_cron`'s `integration_release_fleet`, against a stub
-//! scheduler.
+//! Deleting a fleet cascades its native PostgreSQL schedules and timers in one
+//! transaction, while a stale `If-Match` tag refuses before touching anything.
 
 use af_core::error_code;
 use afd_auth::scope::{Scope, ScopeSet};
@@ -15,14 +9,10 @@ use serde_json::{Value, json};
 use super::{Fixture, NIGHTLY, create_with, field};
 use crate::harness::{Fleet, json_body, send, send_with_headers};
 
-/// The subjects these cases authenticate as, one per test: a subject is
-/// globally unique and every case seeds its own tenant.
-const SUBJECT_HELD: &str = "user_live_fleet_delete_schedule_held";
+const SUBJECT_CASCADE: &str = "user_live_fleet_delete_schedule_cascade";
 const SUBJECT_STALE: &str = "user_live_fleet_delete_stale_tag";
 const SUBJECT_EMPTY: &str = "user_live_fleet_delete_no_schedules";
 
-/// A router over the fixture's live stores, scoped to delete fleets and
-/// write their schedules.
 fn router(fixture: &Fixture, subject: &str) -> axum::Router {
     Fleet::live(
         fixture.database.clone(),
@@ -38,7 +28,6 @@ fn router(fixture: &Fixture, subject: &str) -> axum::Router {
     .router()
 }
 
-/// The fleet's own path.
 fn fleet_path(fixture: &Fixture) -> String {
     format!(
         "/v1/workspaces/{}/fleets/{}",
@@ -47,7 +36,6 @@ fn fleet_path(fixture: &Fixture) -> String {
     )
 }
 
-/// The fleet's current tag, from its read.
 async fn fleet_tag(router: &axum::Router, fixture: &Fixture) -> String {
     let read = send(
         router,
@@ -65,7 +53,6 @@ async fn fleet_tag(router: &axum::Router, fixture: &Fixture) -> String {
         .to_owned()
 }
 
-/// `DELETE` of the fleet under `tag`, as its status and document.
 async fn delete_fleet(router: &axum::Router, fixture: &Fixture, tag: &str) -> (StatusCode, Value) {
     let response = send_with_headers(
         router,
@@ -77,7 +64,6 @@ async fn delete_fleet(router: &axum::Router, fixture: &Fixture, tag: &str) -> (S
     )
     .await;
     let status = response.status();
-    // A `204` carries no body, which reads as `null`.
     let bytes = axum::body::to_bytes(response.into_body(), usize::MAX)
         .await
         .expect("a test response body is small and in memory");
@@ -89,7 +75,6 @@ async fn delete_fleet(router: &axum::Router, fixture: &Fixture, tag: &str) -> (S
     (status, document)
 }
 
-/// One schedule's document, read back through the surface.
 async fn schedule(router: &axum::Router, fixture: &Fixture, id: &str) -> Value {
     let read = send(
         router,
@@ -103,7 +88,6 @@ async fn schedule(router: &axum::Router, fixture: &Fixture, id: &str) -> Value {
     json_body(read).await
 }
 
-/// A schedule on the fixture's fleet, saved and not registered upstream.
 async fn nightly(router: &axum::Router, fixture: &Fixture) -> String {
     let (status, created) = create_with(
         router,
@@ -116,36 +100,31 @@ async fn nightly(router: &axum::Router, fixture: &Fixture) -> String {
 }
 
 #[tokio::test]
-async fn a_fleet_delete_stops_while_a_schedule_is_still_registered() {
-    let fixture = Fixture::create(SUBJECT_HELD).await;
+async fn a_fleet_delete_cascades_native_schedules_and_timers() {
+    let fixture = Fixture::create(SUBJECT_CASCADE).await;
     fixture.seed().await;
-    let router = router(&fixture, SUBJECT_HELD);
-    let id = nightly(&router, &fixture).await;
+    let router = router(&fixture, SUBJECT_CASCADE);
+    let _id = nightly(&router, &fixture).await;
     let tag = fleet_tag(&router, &fixture).await;
 
-    let (status, refused) = delete_fleet(&router, &fixture, &tag).await;
+    let (status, body) = delete_fleet(&router, &fixture, &tag).await;
 
-    assert_eq!(status, StatusCode::CONFLICT, "{refused}");
-    assert_eq!(
-        field(&refused, "error_code"),
-        error_code::SCHEDULE_STILL_REGISTERED.as_str()
-    );
-    assert_eq!(field(&refused, "current_state"), "deleting");
-    assert_eq!(
-        field(&refused, "detail"),
-        "Fleet schedules still registered; repeat the delete"
-    );
-    assert_eq!(
-        fleet_tag(&router, &fixture).await,
-        tag,
-        "the fleet survives unchanged, so the repeated delete names the same tag"
-    );
-    let kept = schedule(&router, &fixture, &id).await;
-    assert_eq!(
-        field(&kept, "status"),
-        "deleting",
-        "the removal is recorded, and a repeated delete finishes it: {kept}"
-    );
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
+    let mut conn = fixture.database.acquire().await.expect("db conn");
+    let schedules_left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM fleet.schedules WHERE fleet_id = $1")
+            .bind(&fixture.fleet)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("count schedules");
+    let timers_left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE fleet_id = $1")
+            .bind(&fixture.fleet)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("count timers");
+    assert_eq!(schedules_left, 0);
+    assert_eq!(timers_left, 0);
     fixture.cleanup().await;
 }
 
@@ -176,7 +155,7 @@ async fn a_stale_fleet_tag_refuses_before_any_schedule_is_removed() {
 }
 
 #[tokio::test]
-async fn a_fleet_with_no_schedules_deletes_without_asking_the_scheduler() {
+async fn a_fleet_with_no_schedules_deletes_cleanly() {
     let fixture = Fixture::create(SUBJECT_EMPTY).await;
     fixture.seed().await;
     let router = router(&fixture, SUBJECT_EMPTY);
@@ -184,11 +163,7 @@ async fn a_fleet_with_no_schedules_deletes_without_asking_the_scheduler() {
 
     let (status, body) = delete_fleet(&router, &fixture, &tag).await;
 
-    assert_eq!(
-        status,
-        StatusCode::NO_CONTENT,
-        "nothing is registered, so the unreachable scheduler is never needed: {body}"
-    );
+    assert_eq!(status, StatusCode::NO_CONTENT, "{body}");
     let gone = send(
         &router,
         Method::GET,

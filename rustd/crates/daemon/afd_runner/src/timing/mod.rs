@@ -10,57 +10,42 @@
 use std::time::Duration;
 
 use af_core::timing::{
-    MAX_RUN_SECONDS, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT,
-    STREAM_RECOVERY_BUDGET,
+    HOST_LEASE_INTERVAL, HOST_LEASE_TTL, LEASE_SELF_FENCE_MARGIN, MAX_RUN_SECONDS, RENEWAL_WINDOW,
+    STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
 };
 
 mod run;
 pub use run::{MIN_HEARTBEAT_SECONDS, MIN_RUN_SECONDS, RunClock, RunSettings};
 
-/// How long an issued run or thread assignment stays valid before the thread
-/// becomes reassignable, and the increment each renewal adds.
-///
-/// Deliberately short: it is the backstop
-/// against a runner that dies silently, and a live runner extends it through
-/// the renew verb rather than being handed a long run up front.
-pub const RUN_TTL: Duration = Duration::from_secs(38);
+/// How long a host connection lease stays valid before the daemon bulk-reaps its attempts,
+/// and the span each `Up::LeaseHeartbeat` extends it by.
+pub const RUN_TTL: Duration = HOST_LEASE_TTL;
 
 /// Silence after which a runner is DERIVED offline by a fleet read.
 ///
-/// Three run TTLs: an idle host
-/// heartbeats every cycle, and a busy one is reported `busy` by the live-run
-/// check before this threshold is ever consulted — so a long execution that
-/// stops beating is never mistaken for a dead host.
+/// Three host lease lifetimes: an idle host beats every cycle, and a busy one
+/// is reported `busy` by the live-run check before this threshold is consulted.
 pub const RUNNER_OFFLINE_AFTER: Duration = RUN_TTL.saturating_mul(3);
-/// How often a runner's one clock fires a round: a host heartbeat and, for the runs it
-/// holds, their renewal batch.
+
+/// How often a runner sends `Up::LeaseHeartbeat` to extend its host-connection lease.
 ///
-/// The default of the daemon's `heartbeat_interval_seconds`. The daemon serves the value
-/// it runs with in each connection's welcome, and the runner rounds on that, so a host
-/// never holds its own copy.
-/// Strictly below [`RUNNER_OFFLINE_AFTER`], which is what guarantees an idle
-/// host beats before a fleet read would derive it offline.
-pub const HEARTBEAT_INTERVAL: Duration = Duration::from_secs(10);
+/// The default of the daemon's `heartbeat_interval_seconds`, advertised in `Down::Welcome`.
+pub const HEARTBEAT_INTERVAL: Duration = HOST_LEASE_INTERVAL;
+
 /// Continuous healthy native heartbeats required to lift automatic quarantine.
 pub const UNCORDON_AFTER: Duration = HEARTBEAT_INTERVAL.saturating_mul(3);
 
 /// The default of `[runner.sandboxes] max_idle_park_seconds`.
-///
-/// The longest a daemon lets a runner's frozen sandbox keep protecting its fleet after a
-/// run ends. A runner parks for its own span and reports it; a park past this ceiling
-/// protects nothing.
 pub const SANDBOX_PARK_IDLE: Duration = Duration::from_mins(10);
-
-/// How many renewal frames pass between funds checks of one payer.
-///
-/// A two-round chat then pays two thirds of a check instead of four statements,
-/// and a run overruns its payer's balance by at most this many slices.
-pub const FUNDS_CHECK_TICKS: u64 = 3;
 
 // The relationships, proven at compile time, as `af_core`'s are.
 const _: () = assert!(
+    HEARTBEAT_INTERVAL.as_nanos() < RUN_TTL.saturating_sub(LEASE_SELF_FENCE_MARGIN).as_nanos(),
+    "a host lease heartbeat cadence must stay strictly below the runner self-fence deadline"
+);
+const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos() < RUN_TTL.as_nanos(),
-    "a held run's round must find a silent stream before an unrenewed run lapses"
+    "a host lease heartbeat must find a silent stream before the host lease lapses"
 );
 const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
@@ -77,17 +62,11 @@ const _: () = assert!(
         + STREAM_RECOVERY_BUDGET.as_nanos()
         + RENEWAL_WINDOW.as_nanos()
         < RUN_TTL.as_nanos(),
-    "a failed renewal and bounded reconnect must leave a complete renewal window"
+    "a failed lease heartbeat and bounded reconnect must leave a complete renewal window"
 );
 const _: () = assert!(
     RENEWAL_WINDOW.as_nanos() < RUN_TTL.as_nanos(),
     "a renewal must be attempted with slack left to retry before the deadline"
-);
-// A cadence of zero would check once per session and never again, and one as
-// long as a run lives would let a run pass its balance unchecked.
-const _: () = assert!(
-    FUNDS_CHECK_TICKS >= 1 && FUNDS_CHECK_TICKS * HEARTBEAT_INTERVAL.as_secs() < RUN_TTL.as_secs(),
-    "funds are checked at least once, and well inside a run's life"
 );
 const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() < RUNNER_OFFLINE_AFTER.as_nanos(),
@@ -100,7 +79,7 @@ const _: () = assert!(
 );
 const _: () = assert!(
     RUN_TTL.as_secs() <= MAX_RUN_SECONDS,
-    "the default run lifetime must be one a deployment may configure"
+    "the default host lease lifetime must be one a deployment may configure"
 );
 
 #[cfg(test)]

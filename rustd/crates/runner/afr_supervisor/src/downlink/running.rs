@@ -10,7 +10,7 @@
 //! credits as it admits.
 
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, VecDeque},
     num::NonZeroU64,
     sync::Arc,
 };
@@ -32,18 +32,25 @@ const EVENT_CAPACITY_BOUNDED: &str = "runner_capacity_bounded";
 pub(crate) struct Running {
     state: Mutex<State>,
     pub(crate) changed: Notify,
+    inbox_notify: Notify,
+    /// Wakes every capture waiting for a repository base when the daemon says
+    /// one was saved (`Down::BaseReady`).
+    pub(crate) bases_ready: Notify,
 }
 
 /// Capacity and registrations share one snapshot and one insertion bound.
 #[derive(Debug)]
 struct State {
     runs: HashMap<Uuid7, CancellationToken>,
+    /// Lane (`fleet_id` or task lane) owned by each registered run.
+    lanes: HashMap<Uuid7, Uuid7>,
     /// The registered runs the daemon stopped; each leaves with its registration.
     stopped: HashSet<Uuid7>,
-    /// Registered runs whose inbox received a `FoldWaits` wakeup since their last check.
+    /// Registered runs whose inbox received an `InboxReady` wakeup since their last check.
     fold_waits: HashSet<Uuid7>,
-    /// `FoldWaits` frames that arrived on Control ahead of `Down::Run` on Work.
-    early_fold_waits: HashSet<Uuid7>,
+    /// `InboxReady` wakeups (keyed by lane or run id) that arrived ahead of `Down::Run`,
+    /// bounded FIFO so stale entries evict rather than saturating permanently.
+    early_fold_waits: VecDeque<Uuid7>,
     capacity: usize,
     assignments_seen: u64,
     next_ready: NonZeroU64,
@@ -53,9 +60,10 @@ impl Default for State {
     fn default() -> Self {
         Self {
             runs: HashMap::new(),
+            lanes: HashMap::new(),
             stopped: HashSet::new(),
             fold_waits: HashSet::new(),
-            early_fold_waits: HashSet::new(),
+            early_fold_waits: VecDeque::new(),
             capacity: 0,
             assignments_seen: 0,
             next_ready: NonZeroU64::MIN,
@@ -89,7 +97,12 @@ impl Running {
         state.next_ready = NonZeroU64::MIN;
         state.early_fold_waits.clear();
         let active: Vec<Uuid7> = state.runs.keys().cloned().collect();
+        let woke = !active.is_empty();
         state.fold_waits.extend(active);
+        drop(state);
+        if woke {
+            self.inbox_notify.notify_waiters();
+        }
     }
 
     pub(crate) fn ready(&self) -> Result<Up<'static>> {
@@ -107,7 +120,17 @@ impl Running {
         self.state.lock().runs.keys().cloned().collect()
     }
 
+    #[cfg(test)]
     pub(crate) fn assign(self: &Arc<Self>, run: Uuid7, cancelled: bool) -> Result<RunRegistration> {
+        self.assign_lane(run, None, cancelled)
+    }
+
+    pub(crate) fn assign_lane(
+        self: &Arc<Self>,
+        run: Uuid7,
+        lane: Option<Uuid7>,
+        cancelled: bool,
+    ) -> Result<RunRegistration> {
         let mut state = self.state.lock();
         if state.runs.len() >= RUNS_MAX || state.runs.contains_key(&run) {
             return Err(ErrorKind::StreamProtocol.into());
@@ -121,11 +144,19 @@ impl Running {
             stop.cancel();
         }
         state.runs.insert(run.clone(), stop.clone());
-        if state.early_fold_waits.remove(&run) {
+        let mut woke = take_early_wait(&mut state.early_fold_waits, &run);
+        if let Some(lane_id) = lane {
+            woke |= take_early_wait(&mut state.early_fold_waits, &lane_id);
+            state.lanes.insert(run.clone(), lane_id);
+        }
+        if woke {
             state.fold_waits.insert(run.clone());
         }
         drop(state);
         self.changed.notify_one();
+        if woke {
+            self.inbox_notify.notify_waiters();
+        }
         Ok(RunRegistration {
             running: Arc::clone(self),
             run,
@@ -152,21 +183,51 @@ impl Running {
         self.state.lock().stopped.contains(run)
     }
 
-    /// Records that a foldable turn arrived for `run`. Frames that overtake
-    /// `Down::Run` on the control lane are retained up to `RUNS_MAX` until
-    /// `assign` registers the run.
-    pub(crate) fn mark_fold_waits(&self, run: &Uuid7) {
+    /// Records that a foldable turn arrived for `lane_id` (matching any active run
+    /// on that lane, or retained up to `RUNS_MAX` until `assign_lane` registers it).
+    pub(crate) fn mark_inbox_ready(&self, lane_id: &Uuid7) {
         let mut state = self.state.lock();
-        if state.runs.contains_key(run) {
-            state.fold_waits.insert(run.clone());
-        } else if state.early_fold_waits.len() < RUNS_MAX {
-            state.early_fold_waits.insert(run.clone());
+        let matching: Vec<Uuid7> = state
+            .lanes
+            .iter()
+            .filter(|(_, lane)| *lane == lane_id)
+            .map(|(run, _)| run.clone())
+            .collect();
+        let mut woke = false;
+        if !matching.is_empty() {
+            state.fold_waits.extend(matching);
+            woke = true;
+        } else if state.runs.contains_key(lane_id) {
+            state.fold_waits.insert(lane_id.clone());
+            woke = true;
+        } else if !state.early_fold_waits.contains(lane_id) {
+            if state.early_fold_waits.len() >= RUNS_MAX {
+                state.early_fold_waits.pop_front();
+            }
+            state.early_fold_waits.push_back(lane_id.clone());
+        }
+        drop(state);
+        if woke {
+            self.inbox_notify.notify_waiters();
         }
     }
 
-    /// Consumes a pending `FoldWaits` wakeup for `run`.
+    /// Consumes a pending `InboxReady` wakeup for `run`.
     pub(crate) fn take_fold_waits(&self, run: &Uuid7) -> bool {
         self.state.lock().fold_waits.remove(run)
+    }
+
+    /// Waits cancel-safely until an `InboxReady` wakeup is pending for `run`.
+    pub(crate) async fn wait_inbox_ready(&self, run: &Uuid7) {
+        loop {
+            let notified = self.inbox_notify.notified();
+            tokio::pin!(notified);
+            notified.as_mut().enable();
+            if self.state.lock().fold_waits.contains(run) {
+                return;
+            }
+            notified.await;
+        }
     }
 
     pub(crate) fn cancel_all(&self) {
@@ -175,6 +236,13 @@ impl Running {
             stop.cancel();
         }
     }
+}
+
+/// Removes all queued early wakeups matching `target` and returns whether any were present.
+fn take_early_wait(queue: &mut VecDeque<Uuid7>, target: &Uuid7) -> bool {
+    let before = queue.len();
+    queue.retain(|item| item != target);
+    queue.len() < before
 }
 
 /// Logs the host's bound holding its credits below `worker_count`: the
@@ -212,6 +280,7 @@ impl Drop for RunRegistration {
     fn drop(&mut self) {
         let mut state = self.running.state.lock();
         state.runs.remove(&self.run);
+        state.lanes.remove(&self.run);
         state.stopped.remove(&self.run);
         state.fold_waits.remove(&self.run);
         drop(state);
@@ -220,104 +289,5 @@ impl Drop for RunRegistration {
 }
 
 #[cfg(test)]
-mod tests {
-    #![expect(
-        clippy::unwrap_used,
-        reason = "test target: a fixture that cannot be built is a broken test"
-    )]
-
-    use std::num::NonZeroU64;
-    use std::sync::Arc;
-
-    use af_core::id::Uuid7;
-    use afr_engine::{AdmissionBound, Overcommitted};
-
-    use super::Running;
-    use crate::test_support::RUN_ID;
-
-    const MIB: u64 = 1024 * 1024;
-    const GIB: u64 = 1024 * MIB;
-
-    /// The credits the next ready frame offers, as the wire carries them.
-    fn credits(running: &Running) -> Option<u64> {
-        let frame = serde_json::to_value(running.ready().unwrap()).unwrap();
-        frame.get("credits").and_then(serde_json::Value::as_u64)
-    }
-
-    #[test]
-    fn test_credits_stop_at_the_overcommitted_memory_bound() {
-        let sandbox = NonZeroU64::new(2 * GIB + 16 * MIB).unwrap();
-        let image = NonZeroU64::new(10 * GIB).unwrap();
-        // 400 GiB free at 8 to 1 admits 320 workspaces of 10 GiB; 40 GiB, 32.
-        let bound = |ratio, disk_free| {
-            AdmissionBound::lesser(
-                Overcommitted::of(28 * GIB, ratio, sandbox),
-                Overcommitted::of(disk_free, 8, image),
-            )
-        };
-        let running = Running::default();
-
-        let overcommitted = bound(4, 400 * GIB);
-        running.capacity(64, Some(overcommitted));
-        assert_eq!(overcommitted.sandboxes_max, 55);
-        assert_eq!(credits(&running), Some(55));
-
-        let exact = bound(1, 400 * GIB);
-        running.capacity(64, Some(exact));
-        assert_eq!(exact.sandboxes_max, 13);
-        assert_eq!(credits(&running), Some(13));
-
-        running.capacity(64, Some(bound(4, 40 * GIB)));
-        assert_eq!(credits(&running), Some(32), "disk admits fewer than memory");
-
-        running.capacity(8, Some(overcommitted));
-        assert_eq!(credits(&running), Some(8), "fewer workers than the bound");
-        running.capacity(64, None);
-        assert_eq!(credits(&running), Some(64), "no bound, the workers");
-    }
-
-    #[test]
-    fn only_a_daemon_stop_marks_a_run_stopped() {
-        let running = Arc::new(Running::default());
-        let run = Uuid7::parse(RUN_ID).unwrap();
-        let registration = running.assign(run.clone(), false).unwrap();
-
-        assert!(running.cancel(&run, false));
-        assert!(registration.stop.is_cancelled());
-        assert!(!running.stopped(&run), "a plain cancel is not a Stop");
-
-        assert!(running.cancel(&run, true));
-        assert!(running.stopped(&run));
-
-        drop(registration);
-        assert!(
-            !running.stopped(&run),
-            "the mark leaves with its registration"
-        );
-        assert!(!running.cancel(&run, true), "no run is registered any more");
-        assert!(
-            !running.stopped(&run),
-            "an unregistered run is never marked"
-        );
-    }
-
-    #[test]
-    fn cancel_all_trips_every_run_and_stops_none() {
-        let running = Arc::new(Running::default());
-        let run = Uuid7::parse(RUN_ID).unwrap();
-        let registration = running.assign(run.clone(), false).unwrap();
-        running.cancel_all();
-        assert!(registration.stop.is_cancelled());
-        assert!(!running.stopped(&run));
-    }
-
-    #[test]
-    fn early_fold_waits_carried_into_assign_and_taken_once() {
-        let running = Arc::new(Running::default());
-        let run = Uuid7::parse(RUN_ID).unwrap();
-        running.mark_fold_waits(&run);
-        let _registration = running.assign(run.clone(), false).unwrap();
-        assert!(running.take_fold_waits(&run));
-        assert!(!running.take_fold_waits(&run));
-    }
-}
+#[path = "running_tests.rs"]
+mod tests;

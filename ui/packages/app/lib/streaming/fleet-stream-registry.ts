@@ -67,13 +67,12 @@ private adopt(workspaceId: string, fleetId: string, initial: TurnRow[]): LiveEnt
 }
 
 private connect(entry: LiveEntry, fleetId: string): void {
-  const sweep = (): void => readStalledReplies(entry, fleetId, entry.apply, entry.isCurrent);
   const connection = new ChatConnection({
     url: streamFleetTurnsUrl(entry.workspaceId, fleetId),
     events: [...ROUTED_FRAME_KINDS, FRAME_KIND.ACCESS_REVOKED],
     onOpen: (recovered) => { if (recovered) recoverGap(entry, fleetId); },
     onInterrupted: () => markReplyGap(entry),
-    onHeartbeat: sweep,
+    onHeartbeat: () => readStalledReplies(entry, fleetId, entry.apply, entry.isCurrent, connection.silenceTimeoutMs()),
     onStatus: (connectionStatus) => {
       if (entry.snapshot.connectionStatus !== connectionStatus) patchSnapshot(entry, {connectionStatus});
     },
@@ -86,7 +85,11 @@ private connect(entry: LiveEntry, fleetId: string): void {
       }
       const frame = parseLiveFrame(data);
       if (!frame) return false;
-      onFrame(entry, fleetId, frame); sweep();
+      if (frame.kind === FRAME_KIND.HELLO && typeof frame.keep_alive_ms === "number") {
+        connection.setKeepAliveMs(frame.keep_alive_ms);
+      }
+      onFrame(entry, fleetId, frame);
+      readStalledReplies(entry, fleetId, entry.apply, entry.isCurrent, connection.silenceTimeoutMs());
       return true;
     },
   });

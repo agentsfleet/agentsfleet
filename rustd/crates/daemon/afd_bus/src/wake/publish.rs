@@ -6,10 +6,11 @@ use crate::{Handle, Subject};
 /// Publish only after commit; failure cannot reject work already accepted. The bus
 /// bounds the publish at its configured `publish_deadline_ms`.
 ///
-/// `owner` is the waiting work's thread, named by its fleet's id.
+/// Broadcasts `Subject::LaneReady` so every daemon replica with matching idle
+/// runners wakes and claims disjoint rows via `FOR UPDATE SKIP LOCKED`.
 pub async fn publish(bus: &Handle, owner: Uuid7) {
     let payload = owner.to_string();
-    let Err(failure) = bus.publish(&Subject::ThreadWake(owner), &payload).await else {
+    let Err(failure) = bus.publish(&Subject::LaneReady, &payload).await else {
         return;
     };
     producers::fleet::ready_wake_failed(ReadyWake::Ring);

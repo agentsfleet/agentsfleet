@@ -91,6 +91,7 @@ pub struct ToolOutput {
 struct Details {
     sources: Vec<Source>,
     order: Option<Order>,
+    yield_turn: bool,
 }
 
 impl ToolOutput {
@@ -137,6 +138,20 @@ impl ToolOutput {
         }
     }
 
+    /// A call that succeeded with `text` and yields the current turn to sleep
+    /// until an external wake (such as an armed timer) starts the next turn.
+    #[must_use]
+    pub fn yield_turn(text: impl Into<String>) -> Self {
+        Self {
+            details: Some(Box::new(Details {
+                sources: Vec::new(),
+                order: None,
+                yield_turn: true,
+            })),
+            ..Self::succeeded(text)
+        }
+    }
+
     /// A subagent call's answer: `order`, which the loop runs in the calling
     /// loop's place before the call ends, and whose answer the model reads.
     #[must_use]
@@ -145,6 +160,7 @@ impl ToolOutput {
             details: Some(Box::new(Details {
                 order: Some(order),
                 sources: Vec::new(),
+                yield_turn: false,
             })),
             ..Self::succeeded(String::new())
         }
@@ -190,10 +206,18 @@ impl ToolOutput {
             return Vec::new();
         };
         let sources = std::mem::take(&mut details.sources);
-        if details.order.is_none() {
+        if details.order.is_none() && !details.yield_turn {
             self.details = None;
         }
         sources
+    }
+
+    /// Whether this call asks the loop to settle the turn as [`crate::Ending::Sleeping`].
+    #[must_use]
+    pub fn yields_turn(&self) -> bool {
+        self.details
+            .as_deref()
+            .is_some_and(|details| details.yield_turn)
     }
 
     pub(crate) fn take_order(&mut self) -> Option<Order> {

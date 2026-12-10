@@ -11,9 +11,9 @@ use afd_fleet::run::Committed;
 
 const FAIL_SETTLE: &str = "CREATE FUNCTION fleet.refuse_turn_settlement() RETURNS trigger \
     LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected settlement failure'; END $$; \
-    CREATE TRIGGER refuse_turn_settlement BEFORE UPDATE OF settled_at ON thread.turns \
+    CREATE TRIGGER refuse_turn_settlement BEFORE INSERT ON exec.messages \
     FOR EACH ROW EXECUTE FUNCTION fleet.refuse_turn_settlement()";
-const RESTORE_SETTLE: &str = "DROP TRIGGER refuse_turn_settlement ON thread.turns; \
+const RESTORE_SETTLE: &str = "DROP TRIGGER refuse_turn_settlement ON exec.messages; \
     DROP FUNCTION fleet.refuse_turn_settlement()";
 
 #[tokio::test]
@@ -60,7 +60,7 @@ async fn failed_turn_settlement_rolls_back_the_report_and_retry_settles_once() {
 async fn a_report_cannot_settle_a_turn_with_a_different_fence() {
     let held = held_in(Fixtures::create_isolated().await).await;
     let mut connection = held.fixtures.database.acquire().await.expect("database");
-    sqlx::query("UPDATE thread.turns SET run_fence = run_fence + 1 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET run_fence = run_fence + 1 WHERE id = $1")
         .bind(&held.turn_id)
         .execute(&mut *connection)
         .await
@@ -78,7 +78,7 @@ async fn a_report_cannot_settle_a_turn_with_a_different_fence() {
         held.fixtures.text(Row::Run(&held.run_key), "status").await,
         Some(afd_state::sql::RUN_STATUS_ACTIVE.to_owned())
     );
-    sqlx::query("UPDATE thread.turns SET run_fence = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET run_fence = $2 WHERE id = $1")
         .bind(&held.turn_id)
         .bind(held.fence.as_i64())
         .execute(&mut *connection)

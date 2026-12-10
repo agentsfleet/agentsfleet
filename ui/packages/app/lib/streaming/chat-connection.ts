@@ -58,6 +58,14 @@ export class ChatConnection {
     this.#detach?.(); this.#detach = null;
   }
 
+  setKeepAliveMs(keepAliveMs: number): void {
+    this.#window.setKeepAliveMs(keepAliveMs);
+  }
+
+  silenceTimeoutMs(): number {
+    return this.#window.silenceTimeoutMs();
+  }
+
   #recover(): void {
     if (this.#source) {this.options.onInterrupted(); this.#interrupted = true;}
     if (this.#isDisposed()) return;

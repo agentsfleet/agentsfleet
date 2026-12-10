@@ -32,6 +32,7 @@ const EVENT_CHECKOUT_STOPPED: &str = "repository_checkout_stopped";
 #[derive(Debug)]
 pub(super) struct Plan<'p> {
     pub(super) wanted: Vec<Checkout<'p>>,
+    pub(super) expected_head: Option<&'p str>,
     scope: Uuid7,
 }
 
@@ -46,13 +47,17 @@ impl Run<'_> {
     ) -> Result<Option<Plan<'p>>, Box<Ending>> {
         let mut wanted =
             checkouts(&self.payload.policy).map_err(|refusal| Box::new(self.unready(&refusal)))?;
+        let mut expected_head = None;
         if let Some(task) =
             prepared.and_then(|prepared| prepared.inputs.current_durable_task.as_ref())
         {
             match &task.target {
                 af_wire::durable_task::DurableTaskTarget::ApiOnly => wanted.clear(),
                 af_wire::durable_task::DurableTaskTarget::ExistingPr {
-                    repository, branch, ..
+                    repository,
+                    branch,
+                    head,
+                    ..
                 } => {
                     wanted.retain(|checkout| checkout.repository.eq_ignore_ascii_case(repository));
                     let [checkout] = wanted.as_mut_slice() else {
@@ -61,6 +66,7 @@ impl Run<'_> {
                         ))));
                     };
                     checkout.base = Some(branch.as_str());
+                    expected_head = Some(head.as_str());
                 }
             }
         }
@@ -71,7 +77,11 @@ impl Run<'_> {
         // read as an identifier before it is joined onto anything.
         let scope = Uuid7::parse(&self.payload.event.workspace_id)
             .map_err(|refusal| Box::new(self.unready(&refusal)))?;
-        Ok(Some(Plan { wanted, scope }))
+        Ok(Some(Plan {
+            wanted,
+            expected_head,
+            scope,
+        }))
     }
 
     /// Checks `plan`'s repositories out into `sandbox`'s workspace. A cancelled
@@ -87,7 +97,13 @@ impl Run<'_> {
         plan: &Plan<'_>,
         stop: &CancellationToken,
     ) -> Result<(), Ended> {
-        let minting = credentials::mint(&self.lessee.plane, &self.ids.run, CREDENTIAL_GITHUB, None);
+        let minting = credentials::mint(
+            &self.lessee.plane,
+            &self.ids.run,
+            self.payload.fencing_token,
+            CREDENTIAL_GITHUB,
+            None,
+        );
         // A mint dropped mid-call leaves a short-lived token unused; it lapses.
         let token = tokio::select! {
             minted = minting => minted.map_err(|failure| unfinished(&failure))?,
@@ -98,6 +114,7 @@ impl Run<'_> {
                 scope: plan.scope.as_str(),
                 checkout: *checkout,
                 token: token.expose(),
+                expected_head: plan.expected_head,
             };
             async move {
                 self.check_out_one(sandbox, request, stop)

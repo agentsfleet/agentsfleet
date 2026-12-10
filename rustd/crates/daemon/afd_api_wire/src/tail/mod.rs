@@ -39,93 +39,14 @@
 //! completion carries [`TailRow`], the turns-list row with its two scope
 //! columns left off.
 
+mod frame_text;
+mod row;
+pub use self::frame_text::FrameText;
+pub use self::row::TailRow;
+
 use std::borrow::Cow;
 
 use serde::Serialize;
-
-use af_wire::turn::TurnSummary;
-
-/// The terminal row as a completion carries it: [`TurnSummary`] without the
-/// two scope columns the channel already names.
-///
-/// Field for field the listing's shape and order past those two, so the
-/// client folds a completion with the decoder it uses for a backfilled page.
-/// Built only from a summary, so the one row-to-wire mapping stays the
-/// summary's; the test below pins that nothing but the scope is dropped.
-#[derive(Debug, Clone, PartialEq, Eq, Serialize)]
-pub struct TailRow<'a> {
-    /// The canonical turn identifier.
-    pub turn_id: Cow<'a, str>,
-    /// Who or what produced the turn.
-    pub actor: Cow<'a, str>,
-    /// How the turn entered the system, as stored.
-    pub event_type: Cow<'a, str>,
-    /// Where the turn's run got to, as stored.
-    pub status: Cow<'a, str>,
-    /// Tokens the run spent, absent until a runner reports.
-    pub tokens: Option<i64>,
-    /// Wall milliseconds the run took, absent until a runner reports.
-    pub wall_ms: Option<i64>,
-    /// What refused or failed the run, absent on a clean one.
-    pub failure_label: Option<Cow<'a, str>>,
-    /// The operator-readable cause line, absent when none was carried.
-    pub failure_detail: Option<Cow<'a, str>>,
-    /// The turn this one continues, set on a continuation.
-    pub resumes_turn_id: Option<Cow<'a, str>>,
-    /// When the row was created.
-    #[serde(with = "af_wire::instant")]
-    pub created_at: jiff::Timestamp,
-    /// When the row last changed.
-    #[serde(with = "af_wire::instant")]
-    pub updated_at: jiff::Timestamp,
-    /// What this turn actually cost, summed over its telemetry rows.
-    #[serde(with = "af_wire::nanos::option")]
-    pub cost_nanos: Option<i64>,
-    /// Durable task this turn ran for, absent on ordinary chat turns.
-    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
-    pub durable_task_id: Option<Cow<'a, str>>,
-    /// Title of the durable task this turn ran for, absent on ordinary chat turns.
-    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
-    pub durable_task_title: Option<Cow<'a, str>>,
-}
-
-impl<'a> From<TurnSummary<'a>> for TailRow<'a> {
-    fn from(row: TurnSummary<'a>) -> Self {
-        let TurnSummary {
-            turn_id,
-            actor,
-            event_type,
-            status,
-            tokens,
-            wall_ms,
-            failure_label,
-            failure_detail,
-            resumes_turn_id,
-            created_at,
-            updated_at,
-            cost_nanos,
-            durable_task_id,
-            durable_task_title,
-            ..
-        } = row;
-        Self {
-            turn_id,
-            actor,
-            event_type,
-            status,
-            tokens,
-            wall_ms,
-            failure_label,
-            failure_detail,
-            resumes_turn_id,
-            created_at,
-            updated_at,
-            cost_nanos,
-            durable_task_id,
-            durable_task_title,
-        }
-    }
-}
 
 /// Where a fleet's counters stand, as the database has them.
 ///
@@ -300,57 +221,62 @@ pub enum TailFrame<'a> {
         #[serde(flatten)]
         counters: Option<FleetCounters>,
     },
-}
-
-/// A person's text as one live frame carries it: at most a bound, cut on a
-/// character boundary, and whether it was cut.
-///
-/// A frame rides one bus message, so a text near the ceiling would make the
-/// frame one the broker refuses, and the screen would lose the marker
-/// entirely. The head is enough to show the message is there; the turn the
-/// frame names holds every character.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct FrameText<'a> {
-    /// The text, or its head.
-    pub text: &'a str,
-    /// Whether `text` is only the head of what was typed.
-    pub trimmed: bool,
-}
-
-impl<'a> FrameText<'a> {
-    /// `text`, kept to at most `max_bytes` once written as a JSON string,
-    /// its two quotes aside: the size it takes in the frame. Escaping can
-    /// widen a character to six bytes, so its UTF-8 length is no bound.
-    #[must_use]
-    pub fn within(text: &'a str, max_bytes: usize) -> Self {
-        if af_validate::serialized_within(text, max_bytes.saturating_add(2)) {
-            return Self {
-                text,
-                trimmed: false,
-            };
-        }
-        let mut used = 0_usize;
-        let end = text
-            .char_indices()
-            .find_map(|(at, character)| {
-                used = used.saturating_add(escaped_len(character));
-                (used > max_bytes).then_some(at)
-            })
-            .unwrap_or(text.len());
-        let (head, rest) = text.split_at(end);
-        Self {
-            text: head,
-            trimmed: !rest.is_empty(),
-        }
-    }
-}
-
-/// The bytes `character` takes inside a JSON string, as serde writes it.
-fn escaped_len(character: char) -> usize {
-    let mut utf8 = [0; 4];
-    let alone: &str = character.encode_utf8(&mut utf8);
-    // Measuring a string cannot fail; were it to, the widest escape stands in.
-    af_validate::serialized_len(alone).map_or(6, |quoted| quoted.saturating_sub(2))
+    /// A cross-turn asynchronous subagent lane was spawned beneath a parent lane.
+    SubagentSpawned {
+        /// Parent turn that initiated the spawn.
+        turn_id: Cow<'a, str>,
+        /// Direct parent lane identifier.
+        parent_lane_id: Cow<'a, str>,
+        /// Newly created child subagent lane identifier.
+        child_lane_id: Cow<'a, str>,
+        /// Per-invocation role label.
+        role: Cow<'a, str>,
+        /// Workspace isolation mode (`inherit`, `share`, or `branch`).
+        workspace_mode: Cow<'a, str>,
+        /// Current child lane status (`idle`, `running`, etc.).
+        status: Cow<'a, str>,
+        /// Optional absolute fleet counters snapshot.
+        #[serde(flatten)]
+        counters: Option<FleetCounters>,
+    },
+    /// A cross-lane subagent message was delivered between parent, child, or peer.
+    SubagentMessaged {
+        /// Turn that delivered the message.
+        turn_id: Cow<'a, str>,
+        /// Sending or parent lane identifier.
+        parent_lane_id: Cow<'a, str>,
+        /// Target or child subagent lane identifier.
+        child_lane_id: Cow<'a, str>,
+        /// Role label for display.
+        role: Cow<'a, str>,
+        /// Workspace isolation mode.
+        workspace_mode: Cow<'a, str>,
+        /// Message direction (`parent_to_child`, `child_to_parent`, `peer`).
+        direction: Cow<'a, str>,
+        /// Delivery status (`delivered`, `woken`).
+        status: Cow<'a, str>,
+        /// Optional absolute fleet counters snapshot.
+        #[serde(flatten)]
+        counters: Option<FleetCounters>,
+    },
+    /// A cross-turn asynchronous subagent lane settled or was cancelled.
+    SubagentSettled {
+        /// Turn that observed or triggered settlement.
+        turn_id: Cow<'a, str>,
+        /// Direct parent lane identifier.
+        parent_lane_id: Cow<'a, str>,
+        /// Settled child subagent lane identifier.
+        child_lane_id: Cow<'a, str>,
+        /// Per-invocation role label.
+        role: Cow<'a, str>,
+        /// Workspace isolation mode.
+        workspace_mode: Cow<'a, str>,
+        /// Settlement outcome (`completed`, `waiting`, `failed`, `cancelled`).
+        status: Cow<'a, str>,
+        /// Optional absolute fleet counters snapshot.
+        #[serde(flatten)]
+        counters: Option<FleetCounters>,
+    },
 }
 
 #[cfg(test)]

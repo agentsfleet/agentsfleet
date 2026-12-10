@@ -1,54 +1,35 @@
-//! The renew verb: a live run pushing its own kill deadline forward.
+//! Mid-run usage accounting (`Up::UsageReport`).
 //!
-//! What makes this more than a `SET run_expires_at` is that reassignability
-//! and the kill deadline live on two different rows — see
-//! [`crate::run::sql::meter::METER_RUN`]. Both move together under one fence,
-//! or the runner is told the run is gone.
-//!
-//! # Three gates, three postures, all stated here
-//!
-//! The tenant's balance and the fleet's ceiling both gate a renewal, and they
-//! fail in opposite directions on purpose:
-//!
-//! A datastore fault reading either one ADMITS the renewal. A metering outage
-//! must not kill every run in flight, and a run admitted for one more slice is
-//! recoverable where a killed agent is not.
-//!
-//! A stored budget that will not PARSE refuses. A ceiling this daemon cannot
-//! read is not a ceiling it may ignore, and unlike an outage it will not clear
-//! on its own.
-//!
-//! The two postures are the shape of this file: each gate answers a value or
-//! an [`Error`](crate::Error), and the posture is applied once, where a reader
-//! can see both halves at once.
+//! Liveness belongs to the runner's single host-connection lease
+//! (`runner.connections`), so active runs issue zero mid-run `UPDATE`s to
+//! `thread.runs` or `thread.threads`. Instead, runners stream each completed
+//! model request through [`RunService::record_usage_report`], which validates
+//! ownership and fencing, prices the lines, records them idempotently, and
+//! answers the highest recorded request sequence.
 
 use af_core::id::Uuid7;
-use af_wire::report::RenewRequest;
+use af_wire::usage::RequestUsage;
 use jiff::Timestamp;
 
-use crate::error::{Result, query, run_cancelled, run_lost, run_not_found};
+use crate::error::{Result, query, run_cancelled, run_lost, run_not_found, stale_fence};
 use crate::run::pull::RunService;
 use crate::run::sql;
-use crate::run::sql::meter::Metering;
 use crate::run::store::Runs;
-use crate::run::usage::{self, Pricing};
-use afd_billing::Nanos;
-use afd_billing::biller::Settlement;
+use crate::run::usage::Pricing;
 
 /// Statement name, for the context a query failure carries.
-const CONTEXT_LOAD: &str = "renew run load";
+const CONTEXT_LOAD: &str = "usage report run load";
 
-mod batch;
-mod extend;
-
-pub use self::batch::{Renewals, funds_due};
-
-/// The run a renewal is about, as the row holds it.
+/// The run a mid-run usage or decision check is about, as the row holds it.
 #[derive(Debug, Clone)]
 pub struct Renewing {
-    /// A committed Kill survives notification loss and refuses the next renewal.
+    /// The `exec.lanes` row this attempt executes.
+    pub lane_id: Uuid7,
+    /// The lane category (`chat`, `task`, `subagent`).
+    pub lane_type: String,
+    /// A committed Kill survives notification loss and refuses further execution.
     pub cancelled: bool,
-    /// The tenant whose balance gates the renewal.
+    /// The tenant whose balance gates continued execution.
     pub tenant_id: Uuid7,
     /// The fleet whose own ceiling gates it too.
     pub fleet_id: Uuid7,
@@ -62,32 +43,20 @@ pub struct Renewing {
     pub model: String,
     /// Whether the run is still `active`.
     pub status: String,
+    /// Fencing token minted on this run row.
+    pub run_fence: i64,
+    /// Current live fencing token on the owning lane row.
+    pub live_fence: i64,
+    /// Currently active attempt recorded on the owning lane row.
+    pub live_attempt_id: Option<Uuid7>,
+    /// Whether the run's effective host-connection or run lease is still live.
+    pub lease_live: bool,
     /// Whether this run owns a durable task.
     pub is_durable_task: bool,
+    /// Current authoritative connection owner recorded on `runner.runners`.
+    pub host_connection_id: Option<Uuid7>,
     /// Catalogue version read alongside the run, when available for price caching.
     pub catalogue_version: Option<i64>,
-}
-
-/// What the extend-and-meter statement decided.
-///
-/// Only an extended run carries a new deadline. Refused authority may still
-/// carry known usage that must settle without granting another execution slice.
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub enum Renewed {
-    /// A committed Kill forbids another execution slice.
-    Cancelled,
-    /// Both rows advanced. Carries the new deadline and the slice's usage line,
-    /// logged in the same transaction and still to be settled; `None` when the
-    /// slice measured nothing.
-    Extended {
-        /// The instant both rows now expire at.
-        expires_at: Timestamp,
-        /// The slice's priced line, as its biller charges it.
-        settlement: Option<Box<Settlement>>,
-    },
-    /// The run is no longer this runner's, only half the extend applied, or
-    /// its durable task's own execution limit passed.
-    Lost,
 }
 
 impl Runs {
@@ -95,9 +64,7 @@ impl Runs {
     ///
     /// # Errors
     /// Reports a datastore that would not answer, and a row whose identifier
-    /// columns are not identifiers. A transient fault here must NOT become a
-    /// 404 — that would kill a healthy long-running child over a pool blip,
-    /// which is why this propagates rather than answering `None`.
+    /// columns are not identifiers.
     pub async fn load_for_renew(
         &self,
         run_id: &Uuid7,
@@ -105,6 +72,21 @@ impl Runs {
     ) -> Result<Option<Renewing>> {
         let mut connection = self.pool().acquire().await?;
         Self::load_for_renew_on(&mut connection, run_id, runner_id).await
+    }
+
+    pub(crate) async fn load_for_usage(
+        &self,
+        run_id: &Uuid7,
+        runner_id: &Uuid7,
+    ) -> Result<Option<Renewing>> {
+        let mut connection = self.pool().acquire().await?;
+        let found: Option<RunForRenew> = sqlx::query_as(sql::renew::SELECT_RUN_FOR_USAGE)
+            .bind(run_id)
+            .bind(runner_id)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_LOAD))?;
+        Ok(found.map(Renewing::from))
     }
 
     pub(crate) async fn load_for_renew_on(
@@ -122,26 +104,11 @@ impl Runs {
     }
 }
 
-/// The column of [`sql::meter::METER_RUN`]'s answer a renewal reads.
-///
-/// A run that did not advance is `Lost`, whatever failed: it is not ours, not
-/// active, its fence moved, or a durable task's own limit passed. No run ends
-/// at an age, so no refusal says the runner's result is still wanted.
-#[derive(sqlx::FromRow)]
-pub(crate) struct RenewAnswer {
-    new_until: Option<jiff_sqlx::Timestamp>,
-}
-
-impl RenewAnswer {
-    /// The new deadline, when both rows advanced.
-    pub(crate) fn extended(&self) -> Option<Timestamp> {
-        self.new_until.map(jiff_sqlx::Timestamp::to_jiff)
-    }
-}
-
 /// [`sql::renew::SELECT_RUN_FOR_RENEW`]'s row, retaining native identifiers.
 #[derive(sqlx::FromRow)]
 struct RunForRenew {
+    lane_id: Uuid7,
+    lane_type: String,
     cancelled: bool,
     tenant_id: Uuid7,
     fleet_id: Uuid7,
@@ -150,13 +117,20 @@ struct RunForRenew {
     provider: String,
     model: String,
     status: String,
+    run_fence: i64,
+    live_fence: i64,
+    live_attempt_id: Option<Uuid7>,
+    lease_live: bool,
     is_durable_task: bool,
+    host_connection_id: Option<Uuid7>,
     catalogue_version: Option<i64>,
 }
 
 impl From<RunForRenew> for Renewing {
     fn from(row: RunForRenew) -> Self {
         Self {
+            lane_id: row.lane_id,
+            lane_type: row.lane_type,
             cancelled: row.cancelled,
             tenant_id: row.tenant_id,
             fleet_id: row.fleet_id,
@@ -165,36 +139,101 @@ impl From<RunForRenew> for Renewing {
             provider: row.provider,
             model: row.model,
             status: row.status,
+            run_fence: row.run_fence,
+            live_fence: row.live_fence,
+            live_attempt_id: row.live_attempt_id,
+            lease_live: row.lease_live,
             is_durable_task: row.is_durable_task,
+            host_connection_id: row.host_connection_id,
             catalogue_version: row.catalogue_version,
         }
     }
 }
 
 impl RunService {
-    /// Extend one live run, metering the slice since its last renewal.
-    ///
-    /// Answers the new deadline and what the slice drained.
+    /// Records completed model request lines for a live run without updating
+    /// `thread.runs` or `thread.threads`, answering the highest recorded model
+    /// request sequence.
     ///
     /// # Errors
-    /// Refuses a run that is not this runner's, one that is no longer active,
-    /// and one whose tenant or fleet has run out of money — each with its own
-    /// registry code, because the runner acts
-    /// differently on every one. Also reports a datastore that would not
-    /// answer, which the runner retries at its next renewal tick rather than
-    /// treating as terminal.
-    pub async fn renew(
+    /// Refuses unknown runs (`404`), stale fencing tokens (`409`), cancelled or
+    /// lost attempts, and exhausted tenant balances; known request lines are
+    /// recorded idempotently before cancellation or balance refusals are raised.
+    pub async fn record_usage_report(
         &self,
         runner_id: &Uuid7,
-        run_id: &Uuid7,
-        request: RenewRequest,
+        attempt_id: &Uuid7,
+        fencing_token: u64,
+        lines: &[RequestUsage],
         now: Timestamp,
-    ) -> Result<(Timestamp, Nanos)> {
-        let Some(run) = self.runs.load_for_renew(run_id, runner_id).await? else {
+    ) -> Result<Option<u32>> {
+        let Some(run) = self.runs.load_for_usage(attempt_id, runner_id).await? else {
             return Err(run_not_found());
         };
-        let run_key = run_id;
+        let presented_fence = i64::try_from(fencing_token).ok();
+        let attempt_matches = run
+            .live_attempt_id
+            .as_ref()
+            .is_none_or(|live| live == attempt_id);
+        if presented_fence != Some(run.run_fence)
+            || run.run_fence < run.live_fence
+            || !attempt_matches
+        {
+            return Err(stale_fence());
+        }
         let posture = Pricing::posture_of(&run.posture)?;
+        let (cached, pricing) = self.load_usage_pricing(&run, posture, attempt_id).await;
+        let subagent_lane_id =
+            (run.lane_type == af_core::lane::lane_type::SUBAGENT).then_some(&run.lane_id);
+        let (recorded_through, task_allowed, spent_nanos) = self
+            .runs
+            .record_usage_lines(
+                runner_id,
+                attempt_id,
+                &pricing,
+                lines,
+                subagent_lane_id,
+                now,
+            )
+            .await?;
+        if !task_allowed {
+            self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
+            return Err(run_lost());
+        }
+        if run.cancelled {
+            return Err(run_cancelled());
+        }
+        let connection_ok = self
+            .runs
+            .active_connection()
+            .is_none_or(|conn| run.host_connection_id.as_ref() == Some(conn));
+        if run.status != sql::RUN_STATUS_ACTIVE || !run.lease_live || !connection_ok {
+            return Err(run_lost());
+        }
+        let estimate = match &cached {
+            Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
+                .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
+            Err(fault) => Err(std::sync::Arc::clone(fault)),
+        };
+        if let Err(err) = self
+            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
+            .await
+        {
+            self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;
+            return Err(err);
+        }
+        Ok(recorded_through)
+    }
+
+    async fn load_usage_pricing(
+        &self,
+        run: &Renewing,
+        posture: afd_billing::rates::Posture,
+        attempt_id: &Uuid7,
+    ) -> (
+        Result<std::sync::Arc<Pricing>, std::sync::Arc<crate::Error>>,
+        std::sync::Arc<Pricing>,
+    ) {
         let cached = self
             .runs
             .prices()
@@ -206,55 +245,19 @@ impl RunService {
                 run.catalogue_version,
             )
             .await;
-        let admission = if run.cancelled {
-            Err(run_cancelled())
-        } else if run.status == sql::RUN_STATUS_ACTIVE {
-            let estimate = match &cached {
-                Ok(pricing) => afd_billing::Accounts::estimate_from(pricing.book(), posture, now)
-                    .map_err(|fault| std::sync::Arc::new(crate::Error::from(fault))),
-                Err(fault) => Err(std::sync::Arc::clone(fault)),
-            };
-            self.funds_cover_at(&run, run_key, run_id.as_str(), estimate)
-                .await
-        } else {
-            Err(run_lost())
-        };
-        let pricing = match cached {
-            Ok(pricing) => pricing,
+        let pricing = match &cached {
+            Ok(pricing) => std::sync::Arc::clone(pricing),
             Err(_fault) => std::sync::Arc::new(
                 Pricing::load(
                     self.runs.pool(),
                     posture,
                     &run.provider,
                     &run.model,
-                    run_id.as_str(),
+                    attempt_id.as_str(),
                 )
                 .await,
             ),
         };
-        if let Err(refusal) = admission {
-            let _known = self
-                .runs
-                .record_known_requests(runner_id, run_key, &pricing, &request.requests.0, now)
-                .await?;
-            return Err(refusal);
-        }
-        let metering = Metering {
-            run_id,
-            runner_id,
-            requests: &request.requests.0,
-        };
-        match self
-            .runs
-            .extend_for(metering, run_key, &pricing, now, run.is_durable_task)
-            .await?
-        {
-            Renewed::Extended {
-                expires_at,
-                settlement,
-            } => Ok((expires_at, usage::charged(settlement.as_deref()))),
-            Renewed::Cancelled => Err(run_cancelled()),
-            Renewed::Lost => Err(run_lost()),
-        }
+        (cached, pricing)
     }
 }

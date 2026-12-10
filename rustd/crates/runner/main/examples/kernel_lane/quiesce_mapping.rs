@@ -139,7 +139,10 @@ async fn mapped_twice(
         "setsid python3 -c \"$1\" {held} >/dev/null 2>&1 </dev/null & \
          until [ -e /workspace/ready ]; do sleep 0.02; done"
     );
-    run(agent, shell(&start).arg("sh").arg(MAPPER)).await?;
+    let _mapper = agent
+        .spawn(&shell(&start).arg("sh").arg(MAPPER).daemon())
+        .await?;
+    said(agent, "ready").await?;
     tokio::time::sleep(PAST_A_TICK).await;
     let (first, _whole) = quiesce(agent, None).await?;
     agent.quiesce_release(first.quiesce, Some("g1")).await?;

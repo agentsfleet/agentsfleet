@@ -19,9 +19,9 @@ use axum::body::BodyDataStream;
 
 use self::fixture::{Fixture, SUBJECT, Wall, data_of, next_chunk, stream_ends};
 
-/// More frames than the bus's per-reader buffer (256) holds, so a body
+/// More frames than the bus's per-reader buffer (4,096) holds, so a body
 /// nobody reads falls behind and the fan-in reports the gap.
-const GAP_FRAMES: usize = 400;
+const GAP_FRAMES: usize = 4_300;
 
 /// How many chunks to read looking for the gap and the greeting behind it —
 /// a few, in case the first published frames land before the overflow.

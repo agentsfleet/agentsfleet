@@ -5,11 +5,27 @@ use std::collections::{BTreeMap, VecDeque};
 /// Follow links in filesystem order after individual paths and targets were validated.
 ///
 /// # Errors
-/// Refuses root escapes, cycles and bounded-expansion failures across link chains.
+/// Refuses absolute, empty, NUL-bearing or duplicate links, root escapes,
+/// cycles, and bounded-expansion failures across link chains.
 pub fn checkpoint_links<'a>(links: impl Iterator<Item = (&'a str, &'a str)>) -> garde::Result {
-    let links: BTreeMap<_, _> = links.collect();
-    for (&path, &target) in &links {
-        resolve(path, target, &links)?;
+    let mut map = BTreeMap::new();
+    for (path, target) in links {
+        if path.is_empty() || path.starts_with('/') || path.contains('\0') {
+            return Err(garde::Error::new(
+                "checkpoint link path must be a relative NUL-free path",
+            ));
+        }
+        if target.is_empty() || target.starts_with('/') || target.contains('\0') {
+            return Err(garde::Error::new(
+                "checkpoint link target must be a relative NUL-free path",
+            ));
+        }
+        if map.insert(path, target).is_some() {
+            return Err(garde::Error::new("duplicate checkpoint link path"));
+        }
+    }
+    for (&path, &target) in &map {
+        resolve(path, target, &map)?;
     }
     Ok(())
 }
@@ -59,4 +75,48 @@ fn resolve<'a>(
         }
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::checkpoint_links;
+
+    #[test]
+    fn admits_contained_relative_and_chained_links() {
+        let links = [
+            ("a/b", "../c/file.txt"),
+            ("c/link", "./nested/target"),
+            ("c/nested/target", "../../ok.txt"),
+        ];
+        assert_eq!(checkpoint_links(links.into_iter()), Ok(()));
+    }
+
+    #[test]
+    fn refuses_absolute_empty_nul_and_duplicate_links() {
+        for bad in [
+            vec![("a", "/etc/passwd")],
+            vec![("/etc/a", "b")],
+            vec![("", "b")],
+            vec![("a", "")],
+            vec![("a\0b", "c")],
+            vec![("a", "b\0c")],
+            vec![("a", "b"), ("a", "c")],
+        ] {
+            assert!(checkpoint_links(bad.iter().copied()).is_err(), "{bad:?}");
+        }
+    }
+
+    #[test]
+    fn refuses_root_escape_direct_and_through_chains() {
+        assert!(checkpoint_links([("a", "../outside")].into_iter()).is_err());
+        assert!(checkpoint_links([("sub/a", "../../outside")].into_iter()).is_err());
+        assert!(checkpoint_links([("sub/a", "../b"), ("b", "../outside")].into_iter()).is_err());
+    }
+
+    #[test]
+    fn refuses_cycles_and_excessive_expansion() {
+        assert!(checkpoint_links([("a", "b"), ("b", "a")].into_iter()).is_err());
+        let deep = format!("{}x", "./".repeat(8200));
+        assert!(checkpoint_links([("a", deep.as_str())].into_iter()).is_err());
+    }
 }

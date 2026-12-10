@@ -5,14 +5,14 @@
 use std::sync::{Arc, mpsc};
 use std::time::Duration;
 
-use af_wire::paths::{RUNNER_CREDENTIALS_MINT, RUNNER_STREAM, SCHEDULE_RUNS_SUFFIX};
+use af_wire::paths::{RUNNER_CREDENTIALS_MINT, RUNNER_STREAM};
 use af_wire::policy::{RepositoryAccess, RepositoryBinding};
 use af_wire::run::RunPayload;
 use af_wire::runner::{AssignedPolicy, NetworkPolicy, SandboxTier};
-use af_wire::schedule_verb::ScheduleRun;
 use afr_supervisor::test_util::{FENCING, FLEET_ID, Healthy, RUN_ID, RUN_JSON};
 use axum::extract::State;
 use axum::http::{Method, StatusCode, Uri};
+use axum::response::{IntoResponse, Response};
 use axum::{Json, Router};
 use libtest_mimic::Failed;
 use serde_json::{Value, json};
@@ -24,7 +24,6 @@ use crate::supervisor_model::{NAME, STEER};
 pub(crate) const TOKEN: &str = "kernel-fixture-credential";
 pub(crate) const GRAFANA: &str = "grafana.example.test";
 pub(crate) const SCHEDULE_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805a";
-pub(crate) const SCHEDULE_TURN_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805c";
 const WORKSPACE_ID: &str = "01890a5d-ac96-774b-bcce-b302099a805b";
 /// How long the fixture grants a run and a minted credential for.
 const GRANTED_FOR: Duration = Duration::from_secs(60);
@@ -144,7 +143,7 @@ async fn reply(
     method: Method,
     uri: Uri,
     body: Option<Json<Value>>,
-) -> (StatusCode, Json<Value>) {
+) -> Response {
     let path = uri.path();
     let body = body.map_or(Value::Null, |Json(value)| value);
     plane
@@ -155,26 +154,32 @@ async fn reply(
             body: body.clone(),
         })
         .unwrap_or_else(|_| unreachable!("the trial retains its HTTP transcript"));
+    // The daemon answers a cancelled timer with 204 and no body.
+    if method == Method::DELETE && path.contains("/timers/") {
+        return StatusCode::NO_CONTENT.into_response();
+    }
     if path.contains("/durable_tasks/")
         && let Some(recovery) = &plane.recovery
     {
         let response = recovery.lock().await.reply(&method, &uri, body);
         return match response {
-            Ok(value) => (StatusCode::OK, Json(value)),
+            Ok(value) => (StatusCode::OK, Json(value)).into_response(),
             Err(failure) => (
                 StatusCode::INTERNAL_SERVER_ERROR,
                 Json(json!({"fixture_error":format!("{failure:?}")})),
-            ),
+            )
+                .into_response(),
         };
     }
-    let mutation = path.ends_with("/schedules") || path.ends_with("/messages");
+    let mutation = path.ends_with("/timers") || path.ends_with("/messages");
     if mutation && plane.fail_mutations {
         return (
             StatusCode::SERVICE_UNAVAILABLE,
             Json(json!({ "error": "fixture unavailable" })),
-        );
+        )
+            .into_response();
     }
-    (StatusCode::OK, Json(response(&plane, &method, path)))
+    (StatusCode::OK, Json(response(&plane, &method, path))).into_response()
 }
 
 fn response(plane: &Plane, method: &Method, path: &str) -> Value {
@@ -186,9 +191,9 @@ fn response(plane: &Plane, method: &Method, path: &str) -> Value {
             })
         }
         _ if path.ends_with("/messages") => json!({ "delivered": true }),
-        _ if path.ends_with("/schedules") => json!({ "schedule_id": SCHEDULE_ID }),
-        _ if path.ends_with(&format!("/{SCHEDULE_RUNS_SUFFIX}")) => json!(ScheduleRun {
-            turn_id: SCHEDULE_TURN_ID.into()
+        _ if path.ends_with("/timers") => json!({
+            "timer_id": SCHEDULE_ID,
+            "fire_at": "2026-12-08T09:00:00Z"
         }),
         _ if path.ends_with("/recall") => json!({
             "memory": [{ "key": "prior", "content": "earlier fleet finding", "category": "core" }],

@@ -4,7 +4,14 @@ export type { TurnRow, TurnsPage } from "./turn-history-schema";
 
 import type { ContextProgress } from "../context-progress";
 import { buildQuery } from "./turns-types";
-import type { TurnsQuery, FRAME_KIND } from "./turns-types";
+import type {
+  FRAME_KIND,
+  ProcessLiveFrame,
+  SubagentListResponse,
+  SubagentLiveFrame,
+  TurnsQuery,
+} from "./turns-types";
+export type { SubagentListResponse, SubagentSummary } from "./turns-types";
 
 // The fleet-scoped `/v1` routes hang off this segment; the ids are encoded
 // here, once, so a caller-controlled value carrying `/`, `?` or `#` can never
@@ -129,6 +136,18 @@ export async function getFleetTurn(
 ): Promise<TurnDetail> {
   return request<TurnDetail>(
     `${fleetScope(workspaceId, fleetId)}/turns/${encodeURIComponent(turnId)}`,
+    { method: "GET" },
+    token,
+  );
+}
+
+export async function listFleetSubagents(
+  workspaceId: string,
+  fleetId: string,
+  token: string,
+): Promise<SubagentListResponse> {
+  return request<SubagentListResponse>(
+    `${fleetScope(workspaceId, fleetId)}/subagents`,
     { method: "GET" },
     token,
   );
@@ -261,6 +280,8 @@ export type ActivityLiveFrame = (
       resolved_by: string;
       pending_approvals: number;
     } & FleetCountersSnapshot)
+  | SubagentLiveFrame<FleetCountersSnapshot>
+  | ProcessLiveFrame
 ) & { fencing_token?: string };
 
 export type WorkspaceHelloFrame = {
@@ -273,6 +294,8 @@ export type WorkspaceHelloFrame = {
    * has standing for it.
    */
   counters?: Record<string, FleetCountersSnapshot>;
+  /** Server-configured SSE heartbeat cadence in milliseconds. */
+  keep_alive_ms?: number;
 };
 
 export type WorkspaceCatchingUpFrame = {

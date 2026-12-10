@@ -12,6 +12,7 @@ use af_wire::runner::Kvm;
 use afr_engine::{Allowlist, Engine as _, Limits, Network, ParkMode};
 use afr_engine_firecracker::{Binaries, FirecrackerTuning, KVM_PATH};
 use afr_firewall::far::{FAR_LISTED, FAR_UNLISTED};
+use afr_guest_client::{GuestAgent, Process, ProcessEvent};
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
@@ -44,6 +45,44 @@ pub(crate) const START_BACKGROUND: &str = "setsid sh -c 'echo $$ > /workspace/.b
 /// identifier: a scan of command lines would match the starting script's own.
 pub(crate) const BACKGROUND_ALIVE: &str =
     "kill -0 \"$(cat /workspace/.background)\" 2>/dev/null && echo alive || echo gone";
+/// Marker printed once [`START_BACKGROUND`] has recorded its detached daemon.
+const BACKGROUND_STARTED: &str = "started";
+/// How long [`start_background`] waits for its readiness marker.
+const BACKGROUND_START_WITHIN: Duration = Duration::from_secs(60);
+
+/// Starts [`START_BACKGROUND`] as a detached daemon and returns its handle once
+/// the child has recorded `/workspace/.background`, without waiting for the
+/// long-lived `sleep 600` inside its sub-cgroup to exit.
+pub(crate) async fn start_background(agent: &dyn GuestAgent) -> Result<Process, Failed> {
+    let script = format!("{START_BACKGROUND}; echo {BACKGROUND_STARTED}");
+    let mut process = agent.spawn(&shell(&script).daemon()).await?;
+    let mut output = Vec::new();
+    let ready = tokio::time::timeout(BACKGROUND_START_WITHIN, async {
+        while let Some(event) = process.events.recv().await {
+            match event {
+                ProcessEvent::Output { data, .. } => {
+                    output.extend_from_slice(&data);
+                    if String::from_utf8_lossy(&output)
+                        .lines()
+                        .any(|line| line.trim() == BACKGROUND_STARTED)
+                    {
+                        return Ok::<_, Failed>(());
+                    }
+                }
+                ProcessEvent::Omitted { .. } => {}
+                ProcessEvent::Ended { .. } => break,
+            }
+        }
+        let started = String::from_utf8_lossy(&output).trim().to_owned();
+        expect(
+            started == BACKGROUND_STARTED,
+            format!("the background process starts, got {started:?}"),
+        )
+    })
+    .await;
+    ready.map_err(|_elapsed| Failed::from("the command hung"))??;
+    Ok(process)
+}
 /// Whether that background process runs anywhere a new inner environment
 /// sees: its own `/proc` shows its own processes alone, so an old process
 /// that survived a restore would have to have been carried into it.
@@ -187,19 +226,24 @@ fn stopped_resumes(lane: &Lane) -> Result<(), Failed> {
                 Network::Allowed(&first),
             )?)
             .await?;
-        let script = format!("echo kept > /workspace/kept; {START_BACKGROUND}; {BACKGROUND_ALIVE}");
-        let started = run(sandbox.agent(), shell(&script))
-            .await
-            .and_then(|started| {
-                expect(
-                    started.output == "alive\n",
-                    format!("the background process runs before the stop, got {started:?}"),
-                )
-            });
-        if let Err(failed) = started {
-            sandbox.destroy().await?;
-            return Err(failed);
+        let started = async {
+            run(sandbox.agent(), shell("echo kept > /workspace/kept")).await?;
+            let background = start_background(sandbox.agent()).await?;
+            let checked = run(sandbox.agent(), shell(BACKGROUND_ALIVE)).await?;
+            expect(
+                checked.output == "alive\n",
+                format!("the background process runs before the stop, got {checked:?}"),
+            )?;
+            Ok::<_, Failed>(background)
         }
+        .await;
+        let _background = match started {
+            Ok(background) => background,
+            Err(failed) => {
+                sandbox.destroy().await?;
+                return Err(failed);
+            }
+        };
         // A park or a resume that fails has destroyed the sandbox itself.
         let parked = sandbox.park(ParkMode::Stop).await?;
         let leaf = engine.config().cgroup_root.join(id.as_str());
@@ -250,9 +294,10 @@ fn restored_in_place(lane: &Lane) -> Result<(), Failed> {
                 .await?;
             let mut checkpoint = Vec::new();
             agent.export(&["."], &mut checkpoint).await?;
+            let _background = start_background(agent).await?;
             let script = format!(
                 "for tree in {WRITTEN}; do echo before > $tree/before; done; \
-                 {START_BACKGROUND}; {BACKGROUND_ALIVE}; {IPC_HELD}make"
+                 {BACKGROUND_ALIVE}; {IPC_HELD}make"
             );
             let made = run(agent, shell(&script)).await?.output;
             agent.renew().await?;

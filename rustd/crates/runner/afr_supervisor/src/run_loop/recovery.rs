@@ -8,11 +8,7 @@ use afr_agent::{DurableTaskRecovery, PreparedDurableTask};
 use afr_engine::{Quiesced, Quiescence, Sandbox};
 use zeroize::Zeroizing;
 
-use super::{
-    Run,
-    build::Build,
-    quiesce::{QuiesceSource, release},
-};
+use super::{Run, build::Build, durable_task_workspace::is_missing_reused_base_chunk};
 use crate::{
     Result, error,
     recovery::{Capture, FileSlot, Lineage, Restore, Taken},
@@ -25,6 +21,9 @@ pub(super) struct State {
     pub(super) turn: Option<afr_agent::TurnRecovery>,
     pub(super) base: Option<CheckpointPlan>,
     pub(super) base_paths: Vec<String>,
+    /// Retained base walk catalog keyed by `base_commit_oid`, so the first save
+    /// after cold startup walks only edited paths while keeping `parent = None`.
+    pub(super) base_walk: Option<(String, Lineage)>,
     /// The tree of the task's last save this run committed, which its final
     /// checkpoint is a delta on.
     pub(super) saved: Option<Lineage>,
@@ -38,6 +37,24 @@ impl State {
             self.saved = saved;
         }
         self
+    }
+
+    /// Retained base walk lineage matching `task`'s current pull-request head
+    /// when the task has no committed checkpoint yet.
+    pub(super) fn base_walk_for(
+        &self,
+        task: &af_wire::durable_task::DurableTaskContext<'_>,
+    ) -> Option<&Lineage> {
+        if task.checkpoint_id.is_some() {
+            return None;
+        }
+        let DurableTaskTarget::ExistingPr { head, .. } = &task.target else {
+            return None;
+        };
+        self.base_walk
+            .as_ref()
+            .filter(|(oid, _)| oid == head)
+            .map(|(_, lineage)| lineage)
     }
 }
 
@@ -145,33 +162,44 @@ impl Run<'_> {
             let taken = Taken::in_sandbox(sandbox.environment())
                 .ok_or_else(|| error::config("task toolbox is unavailable for capture"))?;
             let scope = Uuid7::parse(&self.payload.event.workspace_id)?;
-            let lineage = state.saved.as_ref().filter(|lineage| {
-                recovery.task.checkpoint_id.as_deref() == Some(lineage.head().as_str())
-            });
-            let spools = self.lessee.staging.root();
-            let quiesced = quiesce_task(sandbox, spools, lineage.map(Lineage::head)).await?;
-            let saved = Capture {
-                plane: &self.lessee.plane,
-                transfers: &self.lessee.recovery.transfers,
-                run: &self.ids.run,
-                workspace: &scope,
-                fence: self.payload.fencing_token,
-                task: &recovery.task,
-                taken: &taken,
-                mode: CheckpointMode::Incremental,
-                base: state.base.as_ref(),
-                stop: &self.interrupt,
-                lineage,
-                slot: None,
-            }
-            .run(
-                Some(&QuiesceSource(&*quiesced)),
-                recovery.history.clone(),
-                state.base_paths.clone(),
-            )
-            .await;
-            release(quiesced, committed(saved.as_ref().ok()).as_ref()).await;
-            let saved = saved?;
+            let lineage = state
+                .saved
+                .as_ref()
+                .filter(|lineage| {
+                    recovery.task.checkpoint_id.as_deref() == Some(lineage.head().as_str())
+                })
+                .or_else(|| state.base_walk_for(&recovery.task));
+            let saved = self
+                .capture_task_quiesce(
+                    sandbox,
+                    Some(state),
+                    &scope,
+                    &taken,
+                    &recovery.task,
+                    recovery.history.clone(),
+                    lineage,
+                    &self.interrupt,
+                )
+                .await;
+            let (saved, _) = match saved {
+                Err(ref failure)
+                    if lineage.is_some_and(Lineage::is_base_walk)
+                        && is_missing_reused_base_chunk(failure) =>
+                {
+                    self.capture_task_quiesce(
+                        sandbox,
+                        Some(state),
+                        &scope,
+                        &taken,
+                        &recovery.task,
+                        recovery.history.clone(),
+                        None,
+                        &self.interrupt,
+                    )
+                    .await?
+                }
+                other => other?,
+            };
             if let Some(report) = output.task.as_mut() {
                 report.checkpoint_id = Some(saved.checkpoint_id);
             }
@@ -215,6 +243,7 @@ impl Run<'_> {
                 stop: &self.interrupt,
                 lineage: None,
                 slot: None,
+                build_cache: None,
             }
             .run(None, recovery.history.clone(), Vec::new())
             .await?;
@@ -249,37 +278,6 @@ pub(super) fn capture_unavailable(ending: &mut Ending) {
         output.recovery = None;
         output.result.content = "The task is blocked because its durable state could not be saved. No automatic continuation was authorized.".into();
     }
-}
-
-/// Only a newly created checkout, exported into its stage, may be read by
-/// Git on the host. Recovered or tenant-modified repositories never take
-/// this path.
-pub(super) async fn verify_fresh_checkout(
-    root: &std::path::Path,
-    repository: &str,
-    head: &str,
-) -> Result<()> {
-    let name = repository
-        .split_once('/')
-        .map(|(_, name)| name)
-        .filter(|name| !name.is_empty() && !name.contains('/') && !matches!(*name, "." | ".."))
-        .ok_or_else(|| error::config("native recovery repository name is invalid"))?;
-    let destination = root.join(name);
-    let expected = gix::hash::ObjectId::from_hex(head.as_bytes()).map_err(|source| {
-        error::boundary("fresh task checkout expected head is invalid", source)
-    })?;
-    tokio::task::spawn_blocking(move || {
-        let repository = gix::open_opts(destination, gix::open::Options::isolated())
-            .map_err(|source| error::boundary("fresh task checkout cannot be opened", source))?;
-        let actual = repository
-            .head_id()
-            .map_err(|source| error::boundary("fresh task checkout has no head", source))?;
-        if actual.detach() != expected {
-            return Err(error::config("task branch moved before initial capture"));
-        }
-        Ok(())
-    })
-    .await?
 }
 
 /// A restored history carries the cursors authenticated by its saved manifest.

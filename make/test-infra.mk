@@ -1,16 +1,14 @@
 .PHONY: _ensure-test-infra _reset-test-db
 
 # Fixed host ports from scripts/test-infra-ports.sh: a linked worktree derives
-# its own, a primary checkout (CI) keeps 5432/8080. Exported, never written to
+# its own, a primary checkout (CI) keeps 5432/7006/4222. Exported, never written to
 # `.env`: CI's container wrote it as root and moved ports under the workflow.
 # `?=` so an override wins.
 TEST_INFRA_PORTS := $(shell bash scripts/test-infra-ports.sh 2>/dev/null)
-AGENTSFLEET_PG_HOST_PORT     ?= $(or $(word 1,$(TEST_INFRA_PORTS)),5432)
-AGENTSFLEET_QSTASH_HOST_PORT ?= $(or $(word 2,$(TEST_INFRA_PORTS)),8080)
+AGENTSFLEET_PG_HOST_PORT  ?= $(or $(word 1,$(TEST_INFRA_PORTS)),5432)
 # The daemon container's API port, in the mailpit service's namespace.
-AGENTSFLEET_API_HOST_PORT ?= $(or $(word 3,$(TEST_INFRA_PORTS)),7006)
+AGENTSFLEET_API_HOST_PORT ?= $(or $(word 2,$(TEST_INFRA_PORTS)),7006)
 export AGENTSFLEET_PG_HOST_PORT
-export AGENTSFLEET_QSTASH_HOST_PORT
 export AGENTSFLEET_API_HOST_PORT
 # Mailpit SMTP and web, the next two ports in this worktree's slot.
 # Every `$(shell …)` default below is simply expanded, under an `origin` guard
@@ -47,7 +45,7 @@ export TEST_DATABASE_URL TEST_DATABASE_URL_API
 
 # Three core NATS nodes advertise nothing, so clients take every node as a seed
 # and a test that stops one reconnects to a peer.
-AGENTSFLEET_NATS_BASE_PORT ?= $(or $(word 4,$(TEST_INFRA_PORTS)),4222)
+AGENTSFLEET_NATS_BASE_PORT ?= $(or $(word 3,$(TEST_INFRA_PORTS)),4222)
 ifeq ($(origin AGENTSFLEET_NATS_PORT_2),undefined)
 AGENTSFLEET_NATS_PORT_2 := $(shell echo $$(( $(AGENTSFLEET_NATS_BASE_PORT) + 1 )))
 endif
@@ -68,14 +66,6 @@ export TEST_CATALOGUE_SUITE
 TEST_MAILPIT_SMTP_PORT ?= $(AGENTSFLEET_MAILPIT_SMTP_PORT)
 TEST_MAILPIT_URL ?= http://127.0.0.1:$(AGENTSFLEET_MAILPIT_UI_PORT)
 export TEST_MAILPIT_SMTP_PORT TEST_MAILPIT_URL
-# QStash's local emulator. The token is the emulator's hardcoded identity,
-# derived from its plain parts so no credential-shaped blob sits in the repo.
-# The base must carry `/v2`: without it every push 404s and reads as an outage.
-AGENTSFLEET_QSTASH_LIVE_URL ?= http://127.0.0.1:$(AGENTSFLEET_QSTASH_HOST_PORT)/v2
-ifeq ($(origin AGENTSFLEET_QSTASH_LIVE_TOKEN),undefined)
-AGENTSFLEET_QSTASH_LIVE_TOKEN := $(shell printf '{"UserID":"%s","Password":"%s"}' defaultUser defaultPassword | base64 | tr -d '\n')
-endif
-export AGENTSFLEET_QSTASH_LIVE_URL AGENTSFLEET_QSTASH_LIVE_TOKEN
 
 # Idempotent: `up --wait` is a no-op when everything is healthy.
 _ensure-test-infra:
@@ -85,10 +75,10 @@ _ensure-test-infra:
 	fi
 	@# No stale-container sweep: compose namespaces per project, and a sweep by
 	@# fixed name once destroyed a sibling worktree's run mid-flight.
-	@echo "→ [infra] Host ports: postgres=$(AGENTSFLEET_PG_HOST_PORT) qstash=$(AGENTSFLEET_QSTASH_HOST_PORT) api=$(AGENTSFLEET_API_HOST_PORT) mailpit=$(AGENTSFLEET_MAILPIT_SMTP_PORT)/$(AGENTSFLEET_MAILPIT_UI_PORT) nats=$(AGENTSFLEET_NATS_BASE_PORT)-$(AGENTSFLEET_NATS_PORT_3)"
-	@echo "→ [infra] Starting postgres + qstash + mailpit + nats (waiting for healthchecks)..."
-	@docker compose up -d --wait --remove-orphans postgres qstash mailpit ant bee elk
-	@echo "✓ [infra] postgres + qstash + mailpit + nats ready"
+	@echo "→ [infra] Host ports: postgres=$(AGENTSFLEET_PG_HOST_PORT) api=$(AGENTSFLEET_API_HOST_PORT) mailpit=$(AGENTSFLEET_MAILPIT_SMTP_PORT)/$(AGENTSFLEET_MAILPIT_UI_PORT) nats=$(AGENTSFLEET_NATS_BASE_PORT)-$(AGENTSFLEET_NATS_PORT_3)"
+	@echo "→ [infra] Starting postgres + mailpit + nats (waiting for healthchecks)..."
+	@docker compose up -d --wait --remove-orphans postgres mailpit ant bee elk
+	@echo "✓ [infra] postgres + mailpit + nats ready"
 
 # Drops every app schema, since suites leave fixture rows behind. The bus keeps
 # nothing (core NATS), so there is nothing else to reset.

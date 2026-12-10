@@ -149,8 +149,18 @@ pub(super) async fn context(
         .await
         .map_err(query("read the reserving run"))?
         .ok_or_else(run_not_found)?;
-    if !row.capable || !fence_holds(row.fence, row.live_fence, run.fencing_token) {
+    let attempt_matches = row
+        .live_attempt_id
+        .as_ref()
+        .is_none_or(|live| live == &row.run_id);
+    if !row.capable
+        || !fence_holds(row.fence, row.live_fence, run.fencing_token)
+        || !attempt_matches
+    {
         return Err(stale_fence());
+    }
+    if !row.run_active || !row.runner_matches || !row.lease_and_person_ok {
+        return Err(run_not_found());
     }
     Ok(row)
 }

@@ -54,9 +54,7 @@ async fn test_an_assignment_after_the_park_lapsed_builds_fresh() {
     live(&fixtures, &keeper).await;
     park(&runs, &fixtures, &fleet, &keeper, until(&fixtures)).await;
     let lapse = SANDBOX_PARK_IDLE.saturating_mul(2);
-    fixtures
-        .age(Row::Thread(&fleet), "park_expires_at", lapse)
-        .await;
+    fixtures.age(Row::Park(&fleet), "expires_at", lapse).await;
 
     assert!(!resumes(&runs, &fleet, &keeper).await, "lapsed");
     assert!(

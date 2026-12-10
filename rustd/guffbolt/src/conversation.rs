@@ -101,4 +101,18 @@ pub trait Conversation: Send + Sync {
     fn called(&mut self) -> impl Future<Output = ()> + Send {
         async {}
     }
+
+    /// True when non-daemon background processes or pending runtime events
+    /// should park the loop in zero-token `EventWait` instead of ending when a
+    /// step has no tool calls.
+    fn has_active_background_work(&self) -> bool {
+        false
+    }
+
+    /// Waits cancel-safely for the next [`crate::RuntimeEvent`] during a
+    /// zero-token `EventWait` pause. Returning `None` ends the wait so the
+    /// loop can finish cleanly.
+    fn next_runtime_event(&mut self) -> impl Future<Output = Option<crate::RuntimeEvent>> + Send {
+        ready(None)
+    }
 }

@@ -29,6 +29,7 @@ pub mod error;
 pub mod admin;
 pub mod bounds;
 pub mod capacity;
+pub mod connections;
 mod cordon;
 mod decision;
 mod decision_profile;
@@ -49,6 +50,7 @@ pub mod validate;
 pub mod view;
 
 pub use self::admin::SelftestRequested;
+pub use self::connections::ConnectionReapSummary;
 pub use self::decision_profile::{DecisionSelection, UnreadableProfile, decision_assignment_on};
 pub use self::edit::{RunnerEdit, RunnerEdited};
 pub use self::error::{
@@ -60,6 +62,7 @@ pub use self::policy::{AssignmentColumns, StoredVerdict};
 pub use self::reconcile::{Verdict, reconcile};
 pub use self::record::SelfRow;
 pub use self::scope::RunnerScope;
+pub use self::silence::SilenceOutcome;
 pub use self::store::{Enrolled, Runners};
 pub use self::view::{
     KeysetCursor, RunnerDetail, RunnerHistoryFilter, RunnerHistoryPage, RunnerItem, RunnerPage,

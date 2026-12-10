@@ -78,6 +78,10 @@ export const wsFleetTurnsStreamPath = (
 ): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/turns/stream`;
 
+// Workspace-scoped per-fleet cross-turn async subagents list.
+export const wsFleetSubagentsPath = (wsId: string, fleetId: string): string =>
+  `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/subagents`;
+
 // Workspace-scoped per-fleet durable-memory entries (read-only).
 export const wsFleetMemoriesPath = (wsId: string, fleetId: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/fleets/${enc(fleetId)}/memories`;
@@ -90,15 +94,6 @@ export const wsFleetSchedulePath = (
   fleetId: string,
   scheduleId: string,
 ): string => `${wsFleetSchedulesPath(wsId, fleetId)}/${enc(scheduleId)}`;
-
-// `/sync` as its own segment. The daemon's router binds one parameter per path
-// segment and refuses a literal after it, so the custom verb cannot ride the
-// identifier — see `FleetRoute::ScheduleSync` in `rustd/crates/daemon/afd_api`.
-export const wsFleetScheduleSyncPath = (
-  wsId: string,
-  fleetId: string,
-  scheduleId: string,
-): string => `${wsFleetSchedulePath(wsId, fleetId, scheduleId)}/sync`;
 
 // Workspace-scoped per-fleet triggers: what lets a webhook, a GitHub App event
 // or a Slack mention wake the fleet. A run adds one; a person lists and removes.

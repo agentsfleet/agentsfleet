@@ -107,21 +107,14 @@ impl Chat {
         };
         // A run the fleet finished after the event a case runs.
         let later = mint_id();
+        let request = serde_json::json!({ "message": message }).to_string();
         TurnSeed::new(&self.fleet, &self.workspace, &later, kind)
+            .request_json(&request)
+            .answer_text(answer)
             .at(at)
             .insert(&mut *connection)
             .await
             .expect("seeding a finished test_run");
-        sqlx::query(
-            "UPDATE thread.turns SET request_json = $2::jsonb, answer_text = $3 \
-             WHERE id = $1",
-        )
-        .bind(&later)
-        .bind(serde_json::json!({ "message": message }).to_string())
-        .bind(answer)
-        .execute(&mut *connection)
-        .await
-        .expect("the finished test_run carries its turn");
     }
 
     /// The fleet every run here is for.
@@ -218,6 +211,7 @@ impl Chat {
             tool_calls: None,
             parked_until: None,
             memory,
+            share_overlay: None,
         };
         self.fixtures
             .plane()

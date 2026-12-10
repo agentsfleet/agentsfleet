@@ -107,8 +107,8 @@ impl Custody {
     }
 }
 
-/// The storage location, held to the daemon's own bounds: the account
-/// identifier must spell a private R2 account endpoint, and the bucket an R2
+/// The storage location, held to the daemon's own bounds: the R2 account
+/// endpoint the identifier spells must be an HTTPS origin, and the bucket a
 /// bucket name. A refusal names the variable at fault, never its value.
 fn location(account: &str, bucket: &str) -> Checked<String> {
     let config = CheckpointStorageConfig {

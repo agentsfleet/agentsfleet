@@ -1,28 +1,25 @@
-//! A saved tree packed into the tar stream a guest agent's import takes.
+//! A saved tree streamed directly from a chunk source into the guest agent's
+//! `fs/import_stream` with zero host or guest archive spool.
 //!
 //! ```text
-//!   tree ─► room? ─► entries, each file's objects read a window ahead ─► channel
-//!   blocking thread: channel ─► tar builder ─► spool, handed back from its start
+//!   tree ─► room? ─► fs/import_stream(Open) ─► Ahead(READ_WINDOW) ─► Entry/Chunk/Hole ─► Commit
 //! ```
 //!
-//! The objects are read a window ahead ([`Ahead`]) on the runtime, and the
-//! spool is written on a blocking thread across a one-slot channel, so no
-//! runtime thread waits on the disk and the restore holds a window of
-//! plaintext and a chunk in hand, no more. A tree whose files claim more than
-//! the disk the run was granted is refused before any object is read: every
-//! name, a second name of one file too, lands as a file of its own.
+//! Objects are fetched a window ahead ([`Ahead`]) and decrypted plaintext slices
+//! stream directly over the guest link in bounded frames. All-zero blocks cross
+//! as sparse [`GuestAgent::import_stream_hole`] advances. Any error mid-stream
+//! aborts the guest transfer so partial files are wiped cleanly.
 
-use std::convert::identity;
-use std::fs::File;
-use std::io::{self, Read, Seek as _};
-use std::path::Path;
+use std::borrow::Cow;
+use std::io;
 
 use af_chunk_store::{ChunkSource, Resolved};
-use af_wire::durable_task::CheckpointEntry;
-use tar::{Builder, EntryType, Header};
-use tokio::sync::mpsc;
-use zeroize::Zeroizing;
+use af_guest_wire::protocol::{ImportEntryKind, transfer_chunk_bytes};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry};
+use afr_guest_client::GuestAgent;
+use bytes::Bytes;
 
+use super::WHOLE;
 use super::ahead::Ahead;
 use super::byte_count;
 use super::pack::{SHORT_FILE, invalid};
@@ -34,39 +31,17 @@ const DIRECTORY_MODE: u32 = 0o755;
 const FILE_MODE: u32 = 0o644;
 const EXECUTABLE_MODE: u32 = 0o755;
 const LINK_MODE: u32 = 0o777;
+/// Block size used to detect sparse zero runs when streaming file payloads.
+const HOLE_SCAN_BYTES: usize = 64 * 1024;
 /// Why a tree is not one this sandbox's disk takes.
 const PAST_DISK: &str = "the saved tree is larger than the disk the run was granted";
 
-/// One step of a tree on its way to the spool.
-enum Piece {
-    Directory(String),
-    Symlink {
-        path: String,
-        target: String,
-    },
-    /// A file whose content is the [`Piece::Bytes`] that follow it.
-    File {
-        path: String,
-        executable: bool,
-        size: u64,
-    },
-    Bytes(Zeroizing<Vec<u8>>),
-}
-
-/// Packs `tree` into a fresh spool under `spools`, each file's objects read
-/// from `source` a window ahead and written in order, and hands the spool
-/// back from its start.
+/// Verifies that `tree`'s claimed file bytes fit within `room`, before any
+/// chunk is fetched or the workspace is touched.
 ///
 /// # Errors
-/// The tree's files claim more than `room`, refused before any object is
-/// read; an object would not read; a file's objects do not add up to its
-/// size; or the spool would not write.
-pub(super) async fn pack(
-    tree: &Resolved,
-    source: &dyn ChunkSource,
-    spools: &Path,
-    room: u64,
-) -> Result<File> {
+/// The tree claims more bytes than `room`.
+pub(super) fn check_room(tree: &Resolved, room: u64) -> Result<()> {
     let claimed = tree
         .entries()
         .values()
@@ -80,137 +55,185 @@ pub(super) async fn pack(
     if claimed > room {
         return Err(io::Error::new(io::ErrorKind::FileTooLarge, PAST_DISK).into());
     }
-    let spools = spools.to_owned();
-    let (pieces, taken) = mpsc::channel(1);
-    let writing = tokio::task::spawn_blocking(move || write(&spools, taken));
-    let sent = send_tree(tree, source, &pieces).await;
-    drop(pieces);
-    let written = writing.await.map_err(crate::Error::from).and_then(identity);
-    sent?;
-    written
+    Ok(())
 }
 
-/// Hands `send` every entry of `tree`, each file's objects after it; stops,
-/// with no error, once the writer is gone, which says why itself.
-async fn send_tree(
+/// Streams `tree` directly from `source` into `agent` via `fs/import_stream`
+/// with zero intermediate archive spool on host or guest.
+///
+/// # Errors
+/// The tree exceeds `room`, an object fails to read or authenticate, a file's
+/// bytes do not match its declared size, or the guest agent refuses an entry.
+pub(super) async fn stream_into(
     tree: &Resolved,
     source: &dyn ChunkSource,
-    send: &mpsc::Sender<Piece>,
+    agent: &dyn GuestAgent,
+    room: u64,
+) -> Result<()> {
+    check_room(tree, room)?;
+    let transfer_id = agent.import_stream_open(WHOLE, true).await?;
+    let chunk_limit = transfer_chunk_bytes(agent.sizes().max_frame_bytes).max(1);
+    if let Err(failure) = send_entries(tree, source, agent, transfer_id, chunk_limit).await {
+        let _aborted = agent.import_stream_abort(transfer_id).await;
+        return Err(failure);
+    }
+    agent.import_stream_commit(transfer_id).await?;
+    Ok(())
+}
+
+async fn send_entries(
+    tree: &Resolved,
+    source: &dyn ChunkSource,
+    agent: &dyn GuestAgent,
+    transfer_id: u64,
+    chunk_limit: usize,
 ) -> Result<()> {
     let mut ahead = Ahead::new(tree, source);
     for (path, entry) in tree.entries() {
-        let path = path.clone();
-        let (piece, objects) = match entry {
-            CheckpointEntry::Directory { .. } => (Piece::Directory(path), 0),
+        match entry {
+            CheckpointEntry::Directory { .. } => {
+                agent
+                    .import_stream_entry(
+                        transfer_id,
+                        path,
+                        DIRECTORY_MODE,
+                        ImportEntryKind::Directory,
+                    )
+                    .await?;
+            }
             CheckpointEntry::Symlink { target, .. } => {
-                let target = target.clone();
-                (Piece::Symlink { path, target }, 0)
+                agent
+                    .import_stream_entry(
+                        transfer_id,
+                        path,
+                        LINK_MODE,
+                        ImportEntryKind::Symlink {
+                            target: Cow::Borrowed(target.as_str()),
+                        },
+                    )
+                    .await?;
             }
             CheckpointEntry::File(file) => {
-                let (executable, size) = (file.executable, file.size);
-                let piece = Piece::File {
-                    path,
-                    executable,
-                    size,
+                let mode = if file.executable {
+                    EXECUTABLE_MODE
+                } else {
+                    FILE_MODE
                 };
-                (piece, file.objects.len())
+                agent
+                    .import_stream_entry(
+                        transfer_id,
+                        path,
+                        mode,
+                        ImportEntryKind::File { size: file.size },
+                    )
+                    .await?;
+                send_file_content(
+                    &file.content,
+                    file.size,
+                    &mut ahead,
+                    agent,
+                    transfer_id,
+                    chunk_limit,
+                )
+                .await?;
             }
-            // A resolved tree has applied every removal.
-            CheckpointEntry::Remove { .. } => continue,
-        };
-        if send.send(piece).await.is_err() {
-            return Ok(());
-        }
-        for _object in 0..objects {
-            if send.send(Piece::Bytes(ahead.next().await?)).await.is_err() {
-                return Ok(());
-            }
+            CheckpointEntry::Remove { .. } => {}
         }
     }
     Ok(())
 }
 
-/// Writes every piece `pieces` brings into a tar stream in a fresh spool
-/// under `spools`, and hands it back from its start.
-fn write(spools: &Path, mut pieces: mpsc::Receiver<Piece>) -> Result<File> {
-    let mut builder = Builder::new(tempfile::tempfile_in(spools)?);
-    while let Some(piece) = pieces.blocking_recv() {
-        let mut header = Header::new_gnu();
-        header.set_size(0);
-        match piece {
-            Piece::Directory(path) => {
-                header.set_entry_type(EntryType::Directory);
-                header.set_mode(DIRECTORY_MODE);
-                builder.append_data(&mut header, path, io::empty())?;
+async fn send_file_content(
+    content: &CheckpointContent,
+    expected_size: u64,
+    ahead: &mut Ahead<'_>,
+    agent: &dyn GuestAgent,
+    transfer_id: u64,
+    chunk_limit: usize,
+) -> Result<()> {
+    let mut left = expected_size;
+    match content {
+        CheckpointContent::Chunked { objects } => {
+            for object in objects {
+                let bytes = ahead.chunk(object).await?;
+                left = left
+                    .checked_sub(byte_count(bytes.len()))
+                    .ok_or_else(|| invalid(SHORT_FILE))?;
+                send_bytes(bytes.as_slice(), agent, transfer_id, chunk_limit).await?;
             }
-            Piece::Symlink { path, target } => {
-                header.set_entry_type(EntryType::Symlink);
-                header.set_mode(LINK_MODE);
-                builder.append_link(&mut header, path, target)?;
-            }
-            Piece::File {
-                path,
-                executable,
-                size,
-            } => {
-                header.set_entry_type(EntryType::Regular);
-                header.set_mode(if executable {
-                    EXECUTABLE_MODE
-                } else {
-                    FILE_MODE
-                });
-                header.set_size(size);
-                let content = Content {
-                    pieces: &mut pieces,
-                    left: size,
-                    chunk: Zeroizing::new(Vec::new()),
-                    taken: 0,
-                };
-                builder.append_data(&mut header, path, content)?;
-            }
-            // Bytes no file claimed: a file's objects past its size.
-            Piece::Bytes(_) => return Err(invalid(SHORT_FILE)),
         }
-    }
-    let mut spool = builder.into_inner()?;
-    spool.rewind()?;
-    Ok(spool)
-}
-
-/// One file's content as the pieces after its entry bring it: exactly the
-/// size its entry claims, or a failure.
-struct Content<'a> {
-    pieces: &'a mut mpsc::Receiver<Piece>,
-    /// What the file is still owed, beyond `chunk`.
-    left: u64,
-    chunk: Zeroizing<Vec<u8>>,
-    /// How much of `chunk` was read.
-    taken: usize,
-}
-
-impl Read for Content<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        while self.taken == self.chunk.len() {
-            if self.left == 0 {
-                return Ok(0);
-            }
-            let Some(Piece::Bytes(bytes)) = self.pieces.blocking_recv() else {
-                return Err(io::Error::new(io::ErrorKind::InvalidData, SHORT_FILE));
-            };
-            self.left = self
-                .left
+        CheckpointContent::Packed {
+            bundle_object_id,
+            offset,
+            length,
+        } => {
+            let bytes = ahead.slice(bundle_object_id, *offset, *length).await?;
+            left = left
                 .checked_sub(byte_count(bytes.len()))
-                .ok_or_else(|| io::Error::new(io::ErrorKind::InvalidData, SHORT_FILE))?;
-            (self.chunk, self.taken) = (bytes, 0);
+                .ok_or_else(|| invalid(SHORT_FILE))?;
+            send_bytes(bytes.as_slice(), agent, transfer_id, chunk_limit).await?;
         }
-        let held = self.chunk.get(self.taken..).unwrap_or_default();
-        let copied = held.len().min(buf.len());
-        buf.get_mut(..copied)
-            .unwrap_or_default()
-            .copy_from_slice(held.get(..copied).unwrap_or_default());
-        self.taken += copied;
-        Ok(copied)
     }
+    if left != 0 {
+        return Err(invalid(SHORT_FILE));
+    }
+    Ok(())
+}
+
+async fn send_bytes(
+    bytes: &[u8],
+    agent: &dyn GuestAgent,
+    transfer_id: u64,
+    chunk_limit: usize,
+) -> Result<()> {
+    let block = chunk_limit.clamp(1, HOLE_SCAN_BYTES);
+    let mut pending_hole = 0_u64;
+    let mut pending_data: Vec<u8> = Vec::new();
+    for slice in bytes.chunks(block) {
+        if slice.iter().all(|&byte| byte == 0) {
+            if !pending_data.is_empty() {
+                agent
+                    .import_stream_chunk(
+                        transfer_id,
+                        Bytes::from(std::mem::take(&mut pending_data)),
+                    )
+                    .await?;
+            }
+            pending_hole = pending_hole.saturating_add(byte_count(slice.len()));
+        } else {
+            if pending_hole > 0 {
+                agent
+                    .import_stream_hole(transfer_id, std::mem::take(&mut pending_hole))
+                    .await?;
+            }
+            if pending_data.len() + slice.len() > chunk_limit {
+                agent
+                    .import_stream_chunk(
+                        transfer_id,
+                        Bytes::from(std::mem::take(&mut pending_data)),
+                    )
+                    .await?;
+            }
+            pending_data.extend_from_slice(slice);
+            if pending_data.len() >= chunk_limit {
+                agent
+                    .import_stream_chunk(
+                        transfer_id,
+                        Bytes::from(std::mem::take(&mut pending_data)),
+                    )
+                    .await?;
+            }
+        }
+    }
+    if !pending_data.is_empty() {
+        agent
+            .import_stream_chunk(transfer_id, Bytes::from(pending_data))
+            .await?;
+    }
+    if pending_hole > 0 {
+        agent.import_stream_hole(transfer_id, pending_hole).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

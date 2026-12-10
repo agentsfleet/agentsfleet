@@ -276,6 +276,7 @@ async fn fold_access_follow_up(
             event_type: af_wire::turn::TurnKind::Chat,
             request_json: r#"{"message":"Use the Sentry workspace secret."}"#,
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("follow-up admitted");

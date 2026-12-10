@@ -1,60 +1,47 @@
-//! A tree crossing as a tar stream: unpacked under a workspace path, or
-//! packed from workspace paths, through [`crate::tree`] over the workspace
-//! handle.
-//!
-//! The stream waits in a spool, an anonymous file on the workspace disk that
-//! no name reaches, so an import is checked whole before its first entry is
-//! written.
+//! Workspace tree transfers: direct streaming unpack (`fs/import_stream`) with
+//! zero guest archive buffer, and streaming tar exports for reads and quiesce
+//! walks through [`af_guest_wire::tree`] over the workspace handle.
 
-use std::fs::File;
 use std::io;
-use std::os::unix::fs::FileExt as _;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::AtomicBool;
 use std::sync::mpsc::{Receiver, SyncSender, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
-use cap_tempfile::TempFile;
-
 use super::{Workspace, still_open};
-use af_guest_wire::Imported;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::transfer_chunk_bytes;
-use af_guest_wire::tree::{self, QuiesceWalk, Quiesces, SecondNames, Tracker};
+use af_guest_wire::tree::{self, QuiesceWalk, Quiesces, SecondNames, StreamUnpacker, Tracker};
 
 impl Workspace {
-    /// A fresh spool on the workspace disk that no name reaches.
-    pub(in crate::server) fn spool(&self) -> Result<File> {
-        Ok(TempFile::new_anonymous(&self.dir)?.into_std())
-    }
-
-    /// Writes one chunk of an import's stream at `offset` in its spool.
-    pub(in crate::server) fn write_chunk(spool: &File, offset: u64, data: &[u8]) -> Result<()> {
-        Ok(spool.write_all_at(data, offset)?)
-    }
-
-    /// The workspace path an import unpacks under, refused before any chunk
-    /// is sent when it leaves the workspace.
+    /// The workspace path an import unpacks under, refused before any entry
+    /// arrives when it leaves the workspace.
     pub(in crate::server) fn import_root(&self, at: &str) -> Result<PathBuf> {
         Ok(self.inside(at)?.to_owned())
     }
 
-    /// Checks every entry of the stream in `spool`, then unpacks it under
-    /// `at`, made when absent.
-    pub(in crate::server) fn import(&self, at: &Path, spool: &File) -> Result<Imported> {
-        let spool = WhileOpen {
-            spool,
-            closed: &self.closed,
-        };
-        tree::unpack(&self.dir, at, spool)
+    /// Opens a direct streaming unpack under `at` inside the workspace with
+    /// zero intermediate archive file on disk.
+    pub(in crate::server) fn open_import_stream(
+        &self,
+        at: &Path,
+        clean_target: bool,
+    ) -> Result<StreamUnpacker> {
+        let dir = self.dir.try_clone()?;
+        StreamUnpacker::open(
+            dir,
+            at.to_path_buf(),
+            clean_target,
+            Arc::clone(&self.closed),
+        )
     }
 
     /// Packs `paths`, and everything below each, as a tar stream on a thread
     /// of its own, handed over in chunks of at most `chunk_bytes`. The
     /// channel holds one chunk, so the pack runs no further ahead than its
-    /// reader and nothing is spooled: a workspace of any size exports into
-    /// no space of its own. The stream ends when the channel closes; a pack
-    /// that failed says why as its last item.
+    /// reader and nothing is buffered to disk: a workspace of any size exports
+    /// into no space of its own. The stream ends when the channel closes; a
+    /// pack that failed says why as its last item.
     ///
     /// # Errors
     /// A path that leaves the workspace, refused before anything is packed.
@@ -140,26 +127,6 @@ impl Workspace {
 
 /// The name of the thread that packs one export.
 const EXPORT_THREAD: &str = "agent-export";
-
-/// An import's spool, read only while its connection is open: an unpack reads
-/// each entry's header through it, so it stops at the first one read after.
-struct WhileOpen<'a> {
-    spool: &'a File,
-    closed: &'a AtomicBool,
-}
-
-impl io::Read for WhileOpen<'_> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        still_open(self.closed)?;
-        self.spool.read(buf)
-    }
-}
-
-impl io::Seek for WhileOpen<'_> {
-    fn seek(&mut self, pos: io::SeekFrom) -> io::Result<u64> {
-        self.spool.seek(pos)
-    }
-}
 
 /// A writer that hands a tar stream on in chunks of at most `chunk_bytes`,
 /// waiting while its reader has not taken the last one, and refusing once its

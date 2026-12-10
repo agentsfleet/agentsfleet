@@ -98,10 +98,15 @@ mod window;
 
 pub use self::chat::{Chat, ChatFailure};
 pub use self::conversation::Conversation;
-pub use self::drive::{ANSWER_JOIN, DriveState, HARNESS_TAG, Input, Mark, drive};
+pub use self::drive::{
+    ANSWER_JOIN, DriveState, EventWaitSource, HARNESS_TAG, Input, MAX_PARALLEL_READ_CALLS, Mark,
+    RuntimeEvent, drive, is_read_only_parallel,
+};
+#[cfg(feature = "tools")]
+pub use self::drive::{SessionsEventSource, format_process_event};
 pub use self::extension::{Answer, Budget, Extension, Plain};
 pub use self::observe::{CallEnd, CallOutcome, Observe, StepEnd, StepOutcome, Unobserved};
-pub use self::step::{Ending, Listen, Step, Waiting};
+pub use self::step::{Ending, Listen, Sleeping, Step, Waiting};
 pub use self::tool::{Describe, ErrorCode, Source, Tool, ToolFuture, ToolOutput, Tools};
 pub use self::transcript::{CallRef, Transcript};
 pub use self::window::{Fitted, Window};
@@ -116,10 +121,3 @@ pub use guffbolt_ai::{
 #[cfg(all(doctest, feature = "tools"))]
 #[doc = include_str!("../GUIDE.md")]
 pub struct ReadmeDoctests;
-
-/// guffbolt-ai's README, compiled here because its chat runs on guffbolt,
-/// and guffbolt-ai never depends on guffbolt. `cfg(doctest)` keeps the path
-/// out of every other build, so a published copy never reads it.
-#[cfg(doctest)]
-#[doc = include_str!("../../guffbolt-ai/README.md")]
-pub struct ProviderReadmeDoctests;

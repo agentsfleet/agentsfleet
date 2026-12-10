@@ -1,10 +1,10 @@
 {
   "schema_version": 1,
-  "orly_version": "0.60.4",
   "packs": [
     "language.rust",
     "persona.indy",
-    "product.agentsfleet"
+    "product.agentsfleet",
+    "workflow.memory"
   ],
   "commands": {
     "verify.lint": [
@@ -33,12 +33,20 @@
     ],
     "burst.integration": [
       [
+        "env",
+        "CARGO_INCREMENTAL=0",
+        "CARGO_PROFILE_DEV_DEBUG=0",
+        "CARGO_PROFILE_TEST_DEBUG=0",
         "make",
         "test-integration"
       ]
     ],
     "burst.unit": [
       [
+        "env",
+        "CARGO_INCREMENTAL=0",
+        "CARGO_PROFILE_DEV_DEBUG=0",
+        "CARGO_PROFILE_TEST_DEBUG=0",
         "make",
         "-k",
         "test-unit"
@@ -188,7 +196,7 @@
       [
         "bash",
         "-c",
-        "source scripts/local-dev.sh && dev_state && cd rustd && cargo build --locked --bin agentsfleetd --bin agentsfleet-runner --target-dir \"$DEV_SHARED/build\""
+        "source scripts/local-dev.sh && dev_state && cd rustd && CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 cargo build --locked --bin agentsfleetd --bin agentsfleet-runner --target-dir \"$DEV_SHARED/build\""
       ],
       [
         "bash",
@@ -214,7 +222,7 @@
       [
         "bash",
         "-c",
-        "cd rustd && cargo test --locked --workspace --all-features --test '*' --no-run"
+        "cd rustd && CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0 cargo nextest run --no-run --locked --workspace --all-features"
       ]
     ],
     "secrets": {
@@ -256,7 +264,11 @@
       ]
     }
   },
+  "memory": {
+    "project": "agentsfleet"
+  },
   "managed": [
+    ".agents/agents/orly-standards-reviewer.md",
     ".agents/skills/orly-build/SKILL.md",
     ".agents/skills/orly-burst/SKILL.md",
     ".agents/skills/orly-ship/SKILL.md",
@@ -266,11 +278,13 @@
     ".claude/skills/orly-burst/SKILL.md",
     ".claude/skills/orly-ship/SKILL.md",
     ".claude/skills/orly-spec/SKILL.md",
+    ".opencode/agents/orly-standards-reviewer.md",
     ".opencode/skills/orly-build/SKILL.md",
     ".opencode/skills/orly-burst/SKILL.md",
     ".opencode/skills/orly-ship/SKILL.md",
     ".opencode/skills/orly-spec/SKILL.md",
     ".orly/AGENTS.md",
+    ".orly/docs/MEMORY.md",
     ".orly/standards/changelog.md",
     ".orly/standards/code.md",
     ".orly/standards/docs-pages.md",
@@ -286,6 +300,7 @@
     ".orly/standards/languages/rust.md",
     ".orly/standards/languages/shell.md",
     ".orly/standards/languages/typescript.md",
+    ".orly/standards/memory.md",
     ".orly/standards/pr.md",
     ".orly/standards/spec-template.md",
     ".orly/standards/spec.md",

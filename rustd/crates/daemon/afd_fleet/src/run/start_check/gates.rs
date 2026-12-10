@@ -7,7 +7,7 @@
 use af_core::error_code;
 use af_core::id::Uuid7;
 
-use afd_billing::biller::{Account, Biller};
+use afd_billing::biller::{Account, Biller, Funds, ReserveAsk, WorkKey};
 use afd_billing::rates::Estimate;
 
 use crate::run::start_check::fault::BALANCE;
@@ -37,6 +37,7 @@ pub(super) async fn balance<F: error_code::Coded + Sync>(
     estimate: Result<Estimate, &F>,
     biller: &dyn Biller,
     request: &Request<'_>,
+    attempt_id: &Uuid7,
     tenant_id: &Uuid7,
 ) -> Option<Declined> {
     let estimate = match estimate {
@@ -48,13 +49,17 @@ pub(super) async fn balance<F: error_code::Coded + Sync>(
         tenant: tenant_id.clone(),
         workspace: request.workspace_id.clone(),
     };
-    let available = match biller.balance(&payer).await {
-        Ok(funds) => funds.balance,
+    let ask = ReserveAsk {
+        work: WorkKey::FleetRun(attempt_id.clone()),
+        payer,
+        floor,
+        posture: request.posture,
+    };
+    match biller.reserve(&ask).await {
+        Ok(Funds::Covered | Funds::Unconfirmed) => return None,
+        Ok(Funds::Short { .. }) => {}
         Err(fault) if fault.is_wallet_missing() => return Some(exhausted()),
         Err(fault) => return BALANCE.absorb(&fault),
-    };
-    if available.covers(floor) {
-        return None;
     }
 
     // Hoisted: the `log` bridge duplicates field expressions and llvm-cov

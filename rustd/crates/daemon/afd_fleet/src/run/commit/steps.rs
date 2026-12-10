@@ -9,6 +9,7 @@ use super::{CONTEXT_COMMIT, TerminalReport};
 use crate::error::{Result, query};
 use crate::run::settle::Reported;
 use crate::run::sql::report_statement::{HeldFacts, ReportAnswer, SettledReport};
+use crate::run::store::Runs;
 
 /// Logged when a stored reply connector names no connector this build knows.
 const EVENT_REPLY_PROVIDER_UNKNOWN: &str = "report_reply_provider_unknown";
@@ -59,13 +60,17 @@ pub(super) async fn release(transaction: sqlx::Transaction<'_, sqlx::Postgres>) 
 pub(super) async fn apply_notice(
     connection: &mut PgConnection,
     report: &TerminalReport<'_>,
-    notice: &str,
+    notice: Option<&str>,
+    resolved_tool_calls: Option<&str>,
     (delivery_id, receipt): &(Uuid7, Uuid7),
 ) -> Result<()> {
+    let outcome = &report.outcome;
+    let final_answer = notice.unwrap_or(outcome.response_text);
+    let failure_reason = outcome.verdict.label();
     let _events: i64 = sqlx::query_scalar(crate::run::sql::report_statement::APPLY_REPORT_NOTICE)
         .bind(&report.run.fleet_id)
         .bind(&report.run.turn_id)
-        .bind(notice)
+        .bind(final_answer)
         .bind(delivery_id)
         .bind(receipt)
         .bind(
@@ -74,6 +79,14 @@ pub(super) async fn apply_notice(
                 .map(|provider| provider.id())
                 .collect::<Vec<_>>(),
         )
+        .bind(outcome.verdict.status())
+        .bind(outcome.tokens)
+        .bind(outcome.wall_ms)
+        .bind(failure_reason.as_deref())
+        .bind(outcome.verdict.detail())
+        .bind(resolved_tool_calls.or(outcome.tool_calls))
+        .bind(af_core::turn::status::RECEIVED)
+        .bind(notice.is_some())
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT_COMMIT))?;
@@ -116,7 +129,10 @@ pub(super) fn finish_plain(
     if settled.owed.is_none() {
         warn_unknown_reply(report.run, settled.reply_provider.as_deref());
     }
-    crate::run::runner_runs::reported(report.runner_id, report.outcome.verdict.succeeded());
+    crate::run::runner_runs::reported(
+        report.runner_id,
+        report.outcome.verdict.succeeded() || report.outcome.verdict.sleeping(),
+    );
     super::Committed::Settled {
         accepted_park: settled.accepted_park,
         charged: settled.charged,
@@ -148,6 +164,55 @@ pub(super) fn warn_unknown_reply(run: &Reported, stored: Option<&str>) {
     };
 }
 
+impl Runs {
+    /// Records durable-task model usage, settles the task verdict, and applies any task notice.
+    pub(super) async fn settle_durable_task_in_tx(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        report: &TerminalReport<'_>,
+        settled: &SettledReport,
+        durable_task_settlement: Option<crate::durable_task::DurableTaskSettlement<'_>>,
+    ) -> Result<(
+        Option<&'static str>,
+        Option<crate::durable_task::stop_report::StopReport>,
+        bool,
+    )> {
+        if !settled.has_durable_task {
+            return Ok((None, None, false));
+        }
+        let usage =
+            crate::durable_task::usage::record(transaction, report.run_key, settled.model_nanos)
+                .await?;
+        let root_exhausted = usage.exhausted.is_some();
+        let settled_task = crate::durable_task::settle_report(
+            transaction,
+            report.run_key,
+            report.runner_id,
+            durable_task_settlement,
+            report.outcome.verdict.waiting(),
+            report.outcome.response_text,
+        )
+        .await?;
+        let owed = (
+            self.entropy().uuid7(report.now)?,
+            self.entropy().uuid7(report.now)?,
+        );
+        apply_notice(
+            transaction,
+            report,
+            settled_task.notice,
+            settled.resolved_tool_calls.as_deref(),
+            &owed,
+        )
+        .await?;
+        Ok((
+            settled_task.notice,
+            usage.exhausted.or(settled_task.stop_report),
+            root_exhausted,
+        ))
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::{Step, next_step};
@@ -170,6 +235,7 @@ mod tests {
             closed: None,
             owed: None,
             reply_provider: None,
+            resolved_tool_calls: None,
             tokens: RunTokens::default(),
             charged: afd_billing::Nanos::from_i64(0),
             model_nanos: afd_billing::Nanos::from_i64(0),

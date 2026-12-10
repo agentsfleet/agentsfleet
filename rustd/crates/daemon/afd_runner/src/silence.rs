@@ -24,6 +24,17 @@ use crate::{sql, store::Runners};
 const CONTEXT_LAST_SEEN: &str = "runner last beat read";
 const CONTEXT_OFFLINE: &str = "liveness offline visit";
 
+/// Structured outcome of a runner silence visit (`M266_001` §4).
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct SilenceOutcome {
+    /// Whether this visit found the runner still silent at `observed` and recorded it offline.
+    pub recorded_offline: bool,
+    /// Whether this visit newly cordoned the runner for missed heartbeats.
+    pub cordoned: bool,
+    /// Fleets with chat threads parked on this runner that should wake immediately.
+    pub parked_fleets: Vec<Uuid7>,
+}
+
 impl Runners {
     /// Silence after which a runner is recorded offline.
     #[must_use]
@@ -51,6 +62,10 @@ impl Runners {
     /// the beat its connection's end read. `now` mints the history rows'
     /// identifiers; the database stamps them.
     ///
+    /// Returns [`SilenceOutcome`] naming whether the runner was recorded offline
+    /// and which parked fleets must be woken immediately so chat threads do not
+    /// wait for the 10-minute park window to expire.
+    ///
     /// # Errors
     /// Reports a datastore that would not answer, a statement Postgres
     /// refused, and an identifier that would not mint.
@@ -59,7 +74,7 @@ impl Runners {
         runner: &Uuid7,
         observed: Timestamp,
         now: Timestamp,
-    ) -> Result<()> {
+    ) -> Result<SilenceOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut transaction = connection.begin().await.map_err(query(CONTEXT_OFFLINE))?;
         let Some(cordoned) = sqlx::query_scalar::<_, bool>(sql::runner::MARK_RUNNER_SILENT)
@@ -73,7 +88,7 @@ impl Runners {
             .map_err(query(CONTEXT_OFFLINE))?
         else {
             // It beat again, or is gone: the dropped transaction wrote nothing.
-            return Ok(());
+            return Ok(SilenceOutcome::default());
         };
         sqlx::query(sql::runner::INSERT_OFFLINE_HISTORY)
             .bind(self.entropy().uuid7(now)?)
@@ -119,6 +134,12 @@ impl Runners {
             )
             .await?;
         }
+        let parked_fleets: Vec<Uuid7> =
+            sqlx::query_scalar(sql::runner::SELECT_PARKED_FLEETS_FOR_RUNNER)
+                .bind(runner)
+                .fetch_all(&mut *transaction)
+                .await
+                .map_err(query(CONTEXT_OFFLINE))?;
         transaction.commit().await.map_err(query(CONTEXT_OFFLINE))?;
         if cordoned {
             af_observability::producers::fleet::runner::cordon_changed(
@@ -133,7 +154,11 @@ impl Runners {
             );
             tracing::info!(event, runner_id, reason);
         }
-        Ok(())
+        Ok(SilenceOutcome {
+            recorded_offline: true,
+            cordoned,
+            parked_fleets,
+        })
     }
 
     async fn history(

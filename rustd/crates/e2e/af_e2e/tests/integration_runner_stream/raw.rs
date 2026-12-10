@@ -46,25 +46,75 @@ impl Native {
         Self::connect_running(address, token, transport, &[]).await
     }
 
+    pub(crate) async fn connect_at_with_trust(
+        address: std::net::SocketAddr,
+        token: &str,
+        transport: Transport,
+        trust: &af_stream::tls::Trust,
+    ) -> Self {
+        Self::connect_with_trust(address, token, transport, &[], None, trust).await
+    }
+
     pub(crate) async fn connect_running(
         address: std::net::SocketAddr,
         token: &str,
         transport: Transport,
         running: &[af_core::id::Uuid7],
     ) -> Self {
+        Self::connect_with(address, token, transport, running, None).await
+    }
+
+    pub(crate) async fn connect_resuming(
+        address: std::net::SocketAddr,
+        token: &str,
+        transport: Transport,
+        running: &[af_core::id::Uuid7],
+        previous_connection_id: &str,
+    ) -> Self {
+        Self::connect_with(
+            address,
+            token,
+            transport,
+            running,
+            Some(previous_connection_id),
+        )
+        .await
+    }
+
+    async fn connect_with(
+        address: std::net::SocketAddr,
+        token: &str,
+        transport: Transport,
+        running: &[af_core::id::Uuid7],
+        previous_connection_id: Option<&str>,
+    ) -> Self {
+        let trust = agentsfleetd::test_util::runner_stream::trust();
+        Self::connect_with_trust(
+            address,
+            token,
+            transport,
+            running,
+            previous_connection_id,
+            &trust,
+        )
+        .await
+    }
+
+    async fn connect_with_trust(
+        address: std::net::SocketAddr,
+        token: &str,
+        transport: Transport,
+        running: &[af_core::id::Uuid7],
+        previous_connection_id: Option<&str>,
+        trust: &af_stream::tls::Trust,
+    ) -> Self {
         let stop = CancellationToken::new();
         let deadline = Instant::now() + STREAM_ANSWER_TIMEOUT;
         let endpoint = Endpoint::parse(&format!("https://localhost:{}", address.port()))
             .expect("native fixture origin");
-        let mut connection = Connection::connect(
-            transport,
-            &endpoint,
-            &agentsfleetd::test_util::runner_stream::trust(),
-            &stop,
-            deadline,
-        )
-        .await
-        .expect("native transport connects");
+        let mut connection = Connection::connect(transport, &endpoint, trust, &stop, deadline)
+            .await
+            .expect("native transport connects");
         let budget = Budget::default();
         let mut control = control_hello(
             &mut connection,
@@ -74,6 +124,7 @@ impl Native {
             &stop,
             deadline,
             running,
+            previous_connection_id,
         )
         .await;
         let owner = confirm(&mut control, &budget, &stop, deadline).await;
@@ -135,7 +186,7 @@ impl Native {
                 continue;
             }
             let frame_type = crate::wire::pointer(&value, "/type");
-            if kind == StreamKind::Control && frame_type == "fold_waits" {
+            if kind == StreamKind::Control && frame_type == "inbox_ready" {
                 continue;
             }
             assert_eq!((*frame_type), "policy", "unexpected native frame");
@@ -147,11 +198,17 @@ impl Native {
         self.send(
             StreamKind::Control,
             &json!({
-                "type":"heartbeat", "request_id":3, "request":crate::wire::capable_beat()
+                "type":"lease_heartbeat",
+                "request_id":3,
+                "connection_id":self.owner,
+                "host_facts":crate::wire::capable_beat(),
+                "active_attempts":[],
+                "parked":[],
+                "closing":false
             }),
         )
         .await;
-        let beat = self.expect(StreamKind::Control, "heartbeat").await;
+        let beat = self.expect(StreamKind::Control, "lease_ack").await;
         assert_eq!((*crate::wire::pointer(&beat, "/answer/status")), "ok");
     }
 

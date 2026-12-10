@@ -5,6 +5,10 @@ use af_core::id::Uuid7;
 /// Each thread belongs to one fleet and is named by the fleet's id.
 #[derive(Debug, Clone, PartialEq, Eq, Hash)]
 pub enum Subject {
+    /// A ready execution lane is waiting to be claimed (`FOR UPDATE SKIP LOCKED`).
+    /// Broadcast to every daemon replica (no queue group) so replicas with matching
+    /// runner tags claim disjoint lanes without cross-replica drop hazards.
+    LaneReady,
     /// A queued turn is waiting on this thread. Every replica reads every
     /// thread's wake through one wildcard subscription.
     ThreadWake(Uuid7),
@@ -15,6 +19,9 @@ pub enum Subject {
     /// An owed delivery was committed; a worker should claim now rather than
     /// at its next pass. Lossy: a missed ping costs one pass.
     DeliveryWake,
+    /// A PostgreSQL timer row was inserted or moved earlier; `TimerDispatcher`
+    /// should check due timers instead of waiting for its bounded poll cap.
+    TimersWake,
     /// An account's members changed; every open stream in the account re-reads
     /// whether its viewer may still watch. Payload-free.
     Members(Uuid7),
@@ -30,10 +37,12 @@ impl Subject {
     #[must_use]
     pub const fn kind(&self) -> &'static str {
         match self {
+            Self::LaneReady => "lane_ready",
             Self::ThreadWake(_) => "thread_wake",
             Self::ThreadItems(_) => "thread_items",
             Self::RunnerCommand(_) => "runner_command",
             Self::DeliveryWake => "delivery_wake",
+            Self::TimersWake => "timers_wake",
             Self::Members(_) => "members",
             Self::Fleets(_) => "fleets",
             Self::Gap => "gap",

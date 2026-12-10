@@ -65,6 +65,7 @@ pub struct ServingPlane {
     runner_streams: afd_gateway::Gateway,
     runner_commands: afd_bus::Handle,
     tasks: afd_fleet::durable_task::DurableTasks,
+    subagents: afd_fleet::subagent::SubagentReads,
     /// What a signup event from the identity provider is verified against.
     identity_webhook_secret: Option<SecretBytes>,
     platform_admin_workspace: Option<Uuid7>,
@@ -85,6 +86,30 @@ impl ServingPlane {
     #[must_use]
     pub const fn durable_tasks(&self) -> &afd_fleet::durable_task::DurableTasks {
         &self.tasks
+    }
+
+    /// The run service shared by the runner plane and the lease reaper timer.
+    #[must_use]
+    pub const fn runs(&self) -> &RunService {
+        &self.runs
+    }
+
+    /// The credit-tranche biller drained on daemon shutdown.
+    #[must_use]
+    pub fn biller(&self) -> Arc<dyn afd_billing::biller::Biller> {
+        Arc::clone(&self.runs.biller)
+    }
+
+    /// The runner registry shared by the runner plane and host-connection lease reaper.
+    #[must_use]
+    pub const fn runners(&self) -> &Runners {
+        &self.runners
+    }
+
+    /// The approval inbox whose expired gates the timer dispatcher sweeps.
+    #[must_use]
+    pub const fn approvals(&self) -> &afd_approval::Inbox {
+        &self.activity.approvals
     }
 
     /// Keeps a daemon integration lane's connector calls on its local vendor.
@@ -151,7 +176,8 @@ impl ServingPlane {
     #[must_use]
     pub fn new(parts: PlaneParts) -> Self {
         let common = construction::Common::new(&parts);
-        let tuning = parts.runtime.operations.tuning;
+        let tuning = parts.runtime.operations.tuning.clone();
+        let schedule_caps = parts.runtime.operations.schedule_caps;
         let database = parts.database;
         let kek = parts.kek;
         let admin = stores::admin(&database);
@@ -169,12 +195,12 @@ impl ServingPlane {
             &database,
             &kek,
             surfaces::OutboundParts {
-                schedule: parts.schedule,
-                admin: parts.platform_admin_workspace.clone(),
+                bus: parts.bus.clone(),
+                schedule_caps,
                 turns: common.turns,
                 vendor_client: parts.vendor_client,
                 slack_api_base: parts.slack_api_base,
-                tuning,
+                tuning: tuning.clone(),
             },
         );
         let native = construction::NativeInputs {
@@ -204,6 +230,7 @@ impl ServingPlane {
             login: surfaces::login(parts.login, &database, &tuning.auth),
             probes: LiveDependencies::new(database.clone(), parts.bus),
             signup_writeback: parts.signup_writeback,
+            subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
             authenticator: authenticator(database, parts.capabilities, parts.sessions),
             runners: native.runners,
             runner_streams: native.streams,
@@ -234,7 +261,7 @@ mod services;
 mod stores;
 mod surfaces;
 
-pub use self::config::{LoginConfig, PlaneParts, ScheduleConfig};
+pub use self::config::{LoginConfig, PlaneParts};
 
 /// The plane every runner verb acts through: runs, gates, grants, wallets,
 /// memory, provider keys, the chat thread and declared credentials.
@@ -262,24 +289,19 @@ fn run_plane(
         durable_task_reports: None,
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(keys),
         runs: Runs::new(database.clone(), bus, Entropy::new()),
-        // The same surface the activity group's `grants` holds, over the
-        // same table: a delivery that finds no grant asks through the crate
-        // that owns the row rather than writing one.
+        // The same surface the activity group's `grants` holds, over the same table.
         grants: IntegrationGrants::new(database.clone(), Entropy::new()),
         accounts: Accounts::new(database.clone()),
         biller,
         memories: Memories::new(database.clone(), Entropy::new()).with_activity_notices(notices),
         providers,
-        // The thread a chat run reads its earlier turns and their tool
-        // calls from.
         thread: Arc::new(Conversations::new(database)),
         vault,
         broker,
     }
 }
 
-/// What seals stored state: the vault's master key, and the checkpoint cipher
-/// `[checkpoint] cipher` names.
+/// What seals stored state: the vault's master key and checkpoint cipher.
 struct Sealing {
     kek: Arc<af_crypto::secret::Kek>,
     cipher: af_wire::durable_task::CheckpointCipher,
@@ -291,11 +313,7 @@ impl Dependencies for ServingPlane {
     }
 }
 
-/// The plane, ready to hand to the router.
-///
-/// `Arc` because axum clones the state per request and every field behind it is
-/// a handle: cloning the plane itself would clone a pool handle, an entropy
-/// selector and two registries per request, which is work with no product.
+/// The plane, ready to hand to the router (`Arc` avoids cloning registries per request).
 pub type Shared = Arc<ServingPlane>;
 
 #[cfg(test)]
@@ -310,28 +328,22 @@ fn durable_task_plane(
     client: reqwest::Client,
     policy: afd_fleet::durable_task::policy::DurableTaskPolicy,
 ) -> afd_fleet::durable_task::DurableTasks {
+    use afd_fleet::durable_task::{
+        DurableTaskDependencies, DurableTasks, Github, storage::R2CheckpointStore,
+    };
+    let keys = runs.turn_checkpoints.keys().clone();
     let storage = storage_config
         .zip(admin_workspace.clone())
-        .map(|(config, admin)| {
-            afd_fleet::durable_task::storage::R2CheckpointStore::new(
-                config,
-                admin,
-                runs.turn_checkpoints.keys().clone(),
-                client.clone(),
-            )
-        });
+        .map(|(cfg, admin)| R2CheckpointStore::new(cfg, admin, keys, client.clone()));
     runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
-    let tasks = afd_fleet::durable_task::DurableTasks::new(
-        runs.runs.clone(),
-        turns,
-        afd_fleet::durable_task::DurableTaskDependencies {
-            policy,
-            admin_workspace,
-            storage,
-            github: Some(afd_fleet::durable_task::Github::new(runs.clone(), client)),
-            ..afd_fleet::durable_task::DurableTaskDependencies::from(&*runs)
-        },
-    );
+    let deps = DurableTaskDependencies {
+        policy,
+        admin_workspace,
+        storage,
+        github: Some(Github::new(runs.clone(), client)),
+        ..DurableTaskDependencies::from(&*runs)
+    };
+    let tasks = DurableTasks::new(runs.runs.clone(), turns, deps);
     runs.durable_task_reports = Some(Arc::new(tasks.clone()));
     tasks
 }

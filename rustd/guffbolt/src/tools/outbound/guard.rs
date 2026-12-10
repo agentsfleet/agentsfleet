@@ -107,15 +107,15 @@ fn is_denied_v4(address: Ipv4Addr) -> bool {
 /// it through a relay; and SIIT's translated addresses, which route only
 /// through a translator.
 fn is_denied_v6(address: Ipv6Addr) -> bool {
+    if address.is_loopback() || address.is_unspecified() || address.is_multicast() {
+        return true;
+    }
     if let Some(embedded) = embedded_v4(address) {
         return is_denied_v4(embedded);
     }
     let segments = address.segments();
     let [first, second, third, ..] = segments;
-    address.is_loopback()
-        || address.is_unspecified()
-        || address.is_multicast()
-        || first & V6_UNIQUE_LOCAL_MASK == V6_UNIQUE_LOCAL
+    first & V6_UNIQUE_LOCAL_MASK == V6_UNIQUE_LOCAL
         || first & V6_LINK_LOCAL_MASK == V6_LINK_LOCAL
         || ([first, second] == V6_NAT64 && third == V6_NAT64_LOCAL_USE)
         || [first, second] == V6_TEREDO
@@ -204,7 +204,16 @@ pub(crate) async fn reachable(url: &Url, lookup: &dyn Resolve) -> Result<(), Ref
     let Some(Host::Domain(host)) = url.host() else {
         return Ok(());
     };
-    let name: Name = host.parse().map_err(|invalid| {
+    reachable_domain(host, host.parse::<Name>(), lookup).await
+}
+
+/// Resolve a domain only after the HTTP library has accepted it as a DNS name.
+async fn reachable_domain(
+    host: &str,
+    parsed: Result<Name, impl fmt::Display>,
+    lookup: &dyn Resolve,
+) -> Result<(), Refused> {
+    let name = parsed.map_err(|invalid| {
         Refused::new(
             code::INVALID_ARGUMENTS,
             format!("{host} is not a host name: {invalid}"),

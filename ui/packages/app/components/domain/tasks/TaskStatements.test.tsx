@@ -22,7 +22,7 @@ beforeEach(() => {
     calls.push({method, path, body: typeof init.body === "string" ? JSON.parse(init.body) : undefined, headers: init.headers});
     const task = summary();
     if (method === "PATCH") return patch();
-    if (path.includes("?limit=")) return Response.json({items: [{...task, generation}], next_cursor: null});
+    if (path.endsWith("/durable_tasks") || path.includes("/durable_tasks?")) return Response.json({items: [{...task, generation}], next_cursor: null});
     const read = detail({...task, generation});
     return Response.json(read, {headers: {etag: TAG}});
   }));

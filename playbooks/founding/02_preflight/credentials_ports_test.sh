@@ -37,7 +37,7 @@ cat >"$stub_dir/op" <<'STUB'
 #!/usr/bin/env bash
 ref="${2:-}"
 case "$ref" in
-  */issuer|*/grafana-url|*/qstash/url|*/discord-*-webhook/credential)
+  */issuer|*/grafana-url|*/discord-*-webhook/credential)
     printf 'https://provider.example.test\n'
     ;;
   */migrator-connection-string)

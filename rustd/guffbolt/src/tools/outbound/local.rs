@@ -82,6 +82,8 @@ pub struct LocalOutbound {
     allowlist: Allowlist,
     /// Each secret's fields, by the secret's name.
     secrets: BTreeMap<String, BTreeMap<String, String>>,
+    /// End-to-end deadline bounding redirects and body reads for one request.
+    timeout: Duration,
 }
 
 impl fmt::Debug for LocalOutbound {
@@ -115,6 +117,7 @@ impl LocalOutbound {
             lookup,
             allowlist,
             secrets: BTreeMap::new(),
+            timeout: REQUEST_TIMEOUT,
         })
     }
 
@@ -178,13 +181,20 @@ impl LocalOutbound {
         placed
     }
 
-    /// `text` with every secret's value masked.
+    /// `text` with every secret's value masked, longest values first so a
+    /// shorter secret never corrupts a longer one sharing its substring.
     fn masked(&self, text: String) -> String {
-        self.secrets
+        let mut secrets: Vec<&str> = self
+            .secrets
             .values()
             .flat_map(BTreeMap::values)
+            .map(String::as_str)
             .filter(|secret| !secret.is_empty())
-            .fold(text, |text, secret| text.replace(secret.as_str(), MASKED))
+            .collect();
+        secrets.sort_unstable_by_key(|secret| std::cmp::Reverse(secret.len()));
+        secrets
+            .into_iter()
+            .fold(text, |text, secret| text.replace(secret, MASKED))
     }
 
     async fn sent(&self, request: Request) -> Result<Response, Refused> {
@@ -246,7 +256,7 @@ impl LocalOutbound {
                 followed += 1;
                 continue;
             }
-            return Ok(self.read(response, location, followed).await);
+            return self.read(response, location, followed).await;
         }
     }
 
@@ -256,7 +266,7 @@ impl LocalOutbound {
         mut response: reqwest::Response,
         location: Option<String>,
         followed_redirects: u8,
-    ) -> Response {
+    ) -> Result<Response, Refused> {
         let status = response.status().as_u16();
         let content_type = response
             .headers()
@@ -265,7 +275,7 @@ impl LocalOutbound {
             .map(str::to_owned);
         let mut bytes = Vec::new();
         let mut truncated = false;
-        while let Ok(Some(chunk)) = response.chunk().await {
+        while let Some(chunk) = response.chunk().await.map_err(unreached)? {
             let room = RESPONSE_MAX_BYTES.saturating_sub(bytes.len());
             if chunk.len() > room {
                 bytes.extend_from_slice(chunk.get(..room).unwrap_or_default());
@@ -276,15 +286,15 @@ impl LocalOutbound {
         }
         let body = String::from_utf8_lossy(&bytes);
         let lossy = matches!(body, std::borrow::Cow::Owned(_));
-        Response {
+        Ok(Response {
             status,
-            location,
+            location: location.map(|value| self.masked(value)),
             content_type: content_type.map(|value| self.masked(value)),
             body: self.masked(body.into_owned()),
             truncated,
             lossy,
             followed_redirects,
-        }
+        })
     }
 }
 
@@ -308,7 +318,16 @@ impl Outbound for LocalOutbound {
     }
 
     fn send<'a>(&'a self, _tool: &'a str, request: Request) -> OutboundFuture<'a, Response> {
-        Box::pin(self.sent(request))
+        Box::pin(async move {
+            tokio::time::timeout(self.timeout, self.sent(request))
+                .await
+                .unwrap_or_else(|_elapsed| {
+                    Err(Refused::new(
+                        code::UPSTREAM_UNREACHABLE,
+                        "request timed out",
+                    ))
+                })
+        })
     }
 
     fn mask(&self, text: String) -> Pin<Box<dyn Future<Output = String> + Send + '_>> {

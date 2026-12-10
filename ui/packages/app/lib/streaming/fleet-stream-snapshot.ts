@@ -33,7 +33,7 @@ export function setTurns(
   const latest = latestFigures(turns);
   const replying = replyTurnId === undefined ? undefined : entry.snapshot.turns.find(turn => turn.id === replyTurnId);
   // A preview link can arrive in a reply after its command records the URL.
-  const textOnly = replying && !replying.tools?.some(tool => tool.name === "exec_command" && isPreviewCommand(tool.args?.cmd));
+  const textOnly = replying && !replying.tools?.some(tool => tool.name === "run_command" && isPreviewCommand(tool.args?.cmd));
   entry.snapshot = {
     ...entry.snapshot,
     ...facts,

@@ -12,7 +12,6 @@ import { Workspaces } from "../../services/workspaces.ts";
 import {
   HEADER_IF_MATCH,
   wsFleetSchedulePath,
-  wsFleetScheduleSyncPath,
   wsFleetSchedulesPath,
 } from "../../lib/api-paths.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
@@ -48,7 +47,6 @@ const USAGE_LIST = "usage: agentsfleet fleet schedule list <fleet_id>";
 const USAGE_UPDATE =
   "usage: agentsfleet fleet schedule update <fleet_id> <schedule_id> [--cron <expr>] [--message <text>] [--timezone <tz>] [--status active|paused]";
 const USAGE_DELETE = "usage: agentsfleet fleet schedule delete <fleet_id> <schedule_id>";
-const USAGE_SYNC = "usage: agentsfleet fleet schedule sync <fleet_id> <schedule_id>";
 const USAGE_SHOW = "usage: agentsfleet fleet schedule show <fleet_id> <schedule_id>";
 
 
@@ -243,21 +241,4 @@ export const scheduleStatusEffectFromArgs = (
       token: ctx.token,
     });
     yield* printSchedule(ctx.output, row, flags.stdoutIsTty, "schedule");
-  });
-
-export const scheduleSyncEffectFromArgs = (
-  fleetIdRaw: string | undefined,
-  scheduleIdRaw: string | undefined,
-  flags: ScheduleCommonFlags,
-): Effect.Effect<void, CliError, CliConfig | Credentials | HttpClient | Output | Workspaces> =>
-  Effect.gen(function* () {
-    const fleetId = yield* requireValidId(fleetIdRaw, FIELD_FLEET_ID, USAGE_SYNC);
-    const scheduleId = yield* requireValidId(scheduleIdRaw, FIELD_SCHEDULE_ID, USAGE_SYNC);
-    const ctx = yield* scheduleContext(flags);
-    const row = yield* ctx.http.request<unknown>({
-      path: wsFleetScheduleSyncPath(ctx.wsId, fleetId, scheduleId),
-      method: HTTP_METHOD.post,
-      token: ctx.token,
-    });
-    yield* printSchedule(ctx.output, row, flags.stdoutIsTty, "synced");
   });

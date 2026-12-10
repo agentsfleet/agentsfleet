@@ -177,6 +177,10 @@ impl TenantPlane for ServingPlane {
         &self.tasks
     }
 
+    fn subagents(&self) -> &afd_fleet::subagent::SubagentReads {
+        &self.subagents
+    }
+
     fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }
@@ -288,7 +292,6 @@ impl afd_api_operator::OperatorPlane for ServingPlane {
 impl afd_api_ingress::services::IngressPlane for ServingPlane {
     type Ingress = afd_ingress::Ingress;
     type Approvals = Inbox;
-    type Schedules = SchedulePlane;
     type Connectors = afd_connector::Connectors;
     type Signups = afd_tenant::signup::Signups;
     type SignupMetadata = SignupWriteback;
@@ -305,10 +308,6 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
         &self.tasks
     }
 
-    fn schedules(&self) -> &Self::Schedules {
-        &self.outbound.schedules
-    }
-
     fn connectors(&self) -> &Self::Connectors {
         &self.outbound.connectors
     }
@@ -319,10 +318,6 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
 
     fn signup_metadata(&self) -> &Self::SignupMetadata {
         &self.signup_writeback
-    }
-
-    fn scheduler(&self) -> &dyn afd_cron::Scheduler {
-        self.outbound.scheduler.as_ref()
     }
 
     fn platform_admin_workspace(&self) -> Option<&af_core::id::Uuid7> {

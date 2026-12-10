@@ -22,6 +22,15 @@ use tokio_rustls::TlsAcceptor;
 const KEY: &str = "fixture-minimax-key";
 const MODEL: &str = "MiniMax-M3.1-Flash";
 
+#[test]
+fn a_connected_provider_refuses_an_invalid_base_url() {
+    let models = Models::new().with(providers::minimax().with_base_url("not an absolute URL"));
+    let failure = models.connect_with_key("minimax", MODEL, KEY).unwrap_err();
+
+    assert!(failure.is_invalid_request(), "{failure:?}");
+    assert_eq!(failure.to_string(), "inference endpoint is not a valid URL");
+}
+
 /// What the fake provider saw of one request.
 #[derive(Debug, Clone, PartialEq, Eq)]
 struct Seen {

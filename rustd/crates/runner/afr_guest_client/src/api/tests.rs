@@ -5,6 +5,7 @@ use bytes::Bytes;
 
 use super::{GuestAgent, Process, ProcessId, Search, Spawn};
 use af_guest_wire::error::{Result, file_calls_unsupported, no_inner_environment, no_tenant_leaf};
+use af_guest_wire::protocol::ImportEntryKind;
 
 /// A guest agent that serves processes and inherits every file call.
 #[derive(Debug)]
@@ -48,6 +49,15 @@ async fn an_agent_that_serves_no_files_refuses_every_file_call_alike() {
         agent.recovery_idle().await.err(),
         agent.calls_idle().await.err(),
         agent.import(PATH, &mut tokio::io::empty()).await.err(),
+        agent.import_stream_open(PATH, false).await.err(),
+        agent
+            .import_stream_entry(0, PATH, 0o644, ImportEntryKind::Directory)
+            .await
+            .err(),
+        agent.import_stream_chunk(0, Bytes::new()).await.err(),
+        agent.import_stream_hole(0, 1).await.err(),
+        agent.import_stream_commit(0).await.err(),
+        agent.import_stream_abort(0).await.err(),
         agent.export(&[PATH], &mut tokio::io::sink()).await.err(),
         agent.quiesce_walk(None, &mut tokio::io::sink()).await.err(),
         agent.quiesce_release(1, None).await.err(),

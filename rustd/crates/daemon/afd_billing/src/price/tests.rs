@@ -271,6 +271,45 @@ fn test_effective_dates_switch_at_utc_midnight() {
     assert_eq!(output(DECEMBER), 20_000_000_000);
 }
 
+/// A provider's free window is a priced zero up to its `effective_until`,
+/// and the paid rate takes over at that instant: the window's last request is
+/// free and attributed to the free tier, the cutover instant bills the paid one.
+#[test]
+fn a_free_window_hands_over_to_the_paid_rate_at_its_end() {
+    let book = PriceBook::from_tiers(vec![
+        tier(BASE_ID, price(YEAR_START, Some(DECEMBER), 0, 0, 0, 0)),
+        tier(
+            LATER_ID,
+            price(
+                DECEMBER,
+                None,
+                0,
+                usd_per_mtok(DIME),
+                usd_per_mtok(100),
+                usd_per_mtok(TEN_DOLLARS),
+            ),
+        ),
+    ]);
+    let rater = Rater::new(&book, Posture::Platform, wide());
+    let free = rater
+        .rate(&line(LAST_NOVEMBER_INSTANT, MILLION, MILLION))
+        .expect("prices");
+    let paid = rater
+        .rate(&line(DECEMBER, MILLION, MILLION))
+        .expect("prices");
+    let free_id = Uuid7::parse(BASE_ID).expect("the fixture id is a UUIDv7");
+    let paid_id = Uuid7::parse(LATER_ID).expect("the fixture id is a UUIDv7");
+    assert_eq!(
+        (free.price, free.charged.as_i64(), free.unpriced_tokens),
+        (Some(free_id), 0, 0)
+    );
+    // A million input at 0.10 and a million output at 10.00 USD per million.
+    assert_eq!(
+        (paid.price, paid.charged.as_i64(), paid.unpriced_tokens),
+        (Some(paid_id), 10_100_000_000, 0)
+    );
+}
+
 #[test]
 fn test_cache_writes_bill_at_their_rate() {
     let book = tiered();

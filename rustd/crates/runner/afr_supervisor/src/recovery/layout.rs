@@ -26,6 +26,7 @@ impl Pages {
                 .map_err(|source| error::boundary("checkpoint page count overflow", source))?,
             entries: Vec::new(),
             history_objects: Vec::new(),
+            cache_trimmed: false,
         };
         self.bytes = serde_json::to_vec(&page).map_err(error::encode)?.len();
         self.items.push(page);
@@ -57,7 +58,14 @@ impl Pages {
         Ok(())
     }
 
-    pub(super) fn finish(mut self, history: Vec<String>) -> Result<Vec<CheckpointPage>> {
+    pub(super) fn finish(
+        mut self,
+        history: Vec<String>,
+        cache_trimmed: bool,
+    ) -> Result<Vec<CheckpointPage>> {
+        if cache_trimmed && let Some(first) = self.items.first_mut() {
+            first.cache_trimmed = true;
+        }
         let page = self
             .items
             .last_mut()

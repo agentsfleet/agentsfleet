@@ -18,6 +18,7 @@ use crate::script::{Failure, Play, Script, call, lock, results};
 mod answers;
 mod calls;
 mod endings;
+mod traces;
 
 /// The key every request of this file's loop carries.
 const KEY: &str = "plain";
@@ -121,6 +122,7 @@ struct Chat {
     pending: Vec<Input>,
     /// What the next window fitting says, once; the whole transcript after.
     fit: Option<Fitted<Failure>>,
+    background_active: bool,
     transcript: Transcript,
 }
 
@@ -136,6 +138,7 @@ impl Chat {
             watch: Watch::default(),
             pending: Vec::new(),
             fit: None,
+            background_active: false,
             transcript: Transcript::new(vec![Message::User(opening.to_owned())]),
         }
     }
@@ -201,13 +204,17 @@ impl Conversation for Chat {
     fn silent(&self, cut: bool) -> Failure {
         Failure::Silent(cut)
     }
+
+    fn has_active_background_work(&self) -> bool {
+        self.background_active
+    }
 }
 
 /// The text of an answered ending.
 fn answered(ending: &Ending<Failure>) -> Option<&str> {
     match ending {
         Ending::Answered(text) => Some(text),
-        Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) => None,
+        Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) | Ending::Sleeping(_) => None,
     }
 }
 

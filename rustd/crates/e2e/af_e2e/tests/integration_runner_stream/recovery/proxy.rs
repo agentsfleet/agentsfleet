@@ -88,6 +88,13 @@ impl FaultProxy {
         self.state.dropped.load(Ordering::SeqCst)
     }
 
+    pub(in crate::integration_runner_stream) fn connections(&self, carrier: Transport) -> usize {
+        match carrier {
+            Transport::H2 => self.state.tcp_connections.load(Ordering::SeqCst),
+            Transport::H3 => self.state.udp_paths.load(Ordering::SeqCst),
+        }
+    }
+
     pub(in crate::integration_runner_stream) fn assert_initial_carrier(&self, carrier: Transport) {
         match carrier {
             Transport::H2 => assert!(self.state.tcp_connections.load(Ordering::SeqCst) > 0),

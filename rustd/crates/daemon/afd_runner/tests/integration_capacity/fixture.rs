@@ -123,13 +123,21 @@ impl Fixture {
         .await
         .expect("seed a fleet distinct from the live run");
         sqlx::query(
-            "INSERT INTO thread.threads \
-             (id, fleet_id, last_runner_id, fencing_token, run_expires_at, \
-              park_expires_at, created_at, updated_at) \
-             VALUES ($1, $1, $2, 1, clock_timestamp(), $3, now(), now()) \
-             ON CONFLICT (id) DO UPDATE SET last_runner_id = EXCLUDED.last_runner_id, \
-               fencing_token = 1, run_expires_at = EXCLUDED.run_expires_at, \
-               park_expires_at = EXCLUDED.park_expires_at, updated_at = now()",
+            "UPDATE exec.lanes \
+             SET last_runner_id = $2, fencing_token = 1, \
+                 run_expires_at = clock_timestamp(), updated_at = now() \
+             WHERE id = $1",
+        )
+        .bind(&fleet)
+        .bind(&self.runner)
+        .execute(&mut *connection)
+        .await
+        .expect("seed this fleet's lane");
+        sqlx::query(
+            "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+             VALUES ($1, $2, $3, now(), now()) \
+             ON CONFLICT (lane_id) DO UPDATE SET runner_id = EXCLUDED.runner_id, \
+               expires_at = EXCLUDED.expires_at, updated_at = now()",
         )
         .bind(&fleet)
         .bind(&self.runner)
@@ -160,7 +168,7 @@ impl Fixture {
         let millis = i64::try_from(after.as_millis()).expect("a test interval fits");
         let mut connection = self.owner.acquire().await.expect("run update connection");
         sqlx::query(
-            "UPDATE thread.runs \
+            "UPDATE exec.attempts \
              SET run_expires_at = clock_timestamp() + $2 * interval '1 millisecond' \
              WHERE runner_id = $1",
         )

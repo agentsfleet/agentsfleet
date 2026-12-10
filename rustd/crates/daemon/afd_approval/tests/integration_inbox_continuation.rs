@@ -139,11 +139,15 @@ async fn resolving_a_gate_does_not_reopen_the_turn_that_waited() {
 
 /// The waiting turn's status and settlement instant, as text.
 async fn waiting_row(lane: &Lane, turn: &Uuid7) -> (String, Option<String>) {
-    sqlx::query_as("SELECT status, settled_at::text FROM thread.turns WHERE id = $1")
-        .bind(turn)
-        .fetch_one(&mut *lane.pool.acquire().await.expect("the lane must answer"))
-        .await
-        .expect("the waiting turn is readable")
+    sqlx::query_as(
+        "SELECT status, NULL::text AS settled_at FROM exec.inbox WHERE id = $1 \
+         UNION ALL \
+         SELECT status, settled_at::text FROM exec.messages WHERE id = $1",
+    )
+    .bind(turn)
+    .fetch_one(&mut *lane.pool.acquire().await.expect("the lane must answer"))
+    .await
+    .expect("the waiting turn is readable")
 }
 
 /// A gate nobody answered inside its window is still answerable HOURS later,

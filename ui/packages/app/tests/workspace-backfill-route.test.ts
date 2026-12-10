@@ -68,7 +68,11 @@ describe("workspace backfill route", () => {
       Authorization: `Bearer ${TOKEN}`,
       Accept: CONTENT_TYPE_JSON,
     });
-    expect((init as RequestInit).signal).toBe(controller.signal);
+    const upstreamSignal = (init as RequestInit).signal;
+    expect(upstreamSignal).toBeInstanceOf(AbortSignal);
+    expect(upstreamSignal?.aborted).toBe(false);
+    controller.abort();
+    expect(upstreamSignal?.aborted).toBe(true);
     expect(res.headers.get("cache-control")).toBe("no-store");
     expect(await res.text()).toBe(UPSTREAM_PAGE);
   });

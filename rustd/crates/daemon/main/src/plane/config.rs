@@ -86,8 +86,6 @@ pub struct PlaneParts {
     /// resolved it and a second reader could disagree with the first. `None`
     /// refuses every delivery — see `preflight::IDENTITY_WEBHOOK_SECRET_KNOB`.
     pub identity_webhook_secret: Option<SecretBytes>,
-    /// What the schedules surface and the fire ingress need from configuration.
-    pub schedule: ScheduleConfig,
     /// Which Slack API an interim message is posted to — the outbound
     /// worker's, resolved once by `preflight`.
     pub slack_api_base: String,
@@ -96,22 +94,6 @@ pub struct PlaneParts {
     /// Built by boot rather than here, so a client that will not build
     /// refuses boot before this constructor runs — see `crate::credentials`.
     pub vendor_client: reqwest::Client,
-}
-
-/// What the schedules surface and the fire ingress need from configuration.
-///
-/// No credential: the scheduler's token and signing keys live in the admin
-/// workspace's `qstash` bag and are read on use, as the invite mailer reads
-/// `smtp-relay` — see `afd_cron::QStash`.
-#[derive(Debug, Clone)]
-pub struct ScheduleConfig {
-    /// The client the management calls go out on.
-    pub client: reqwest::Client,
-    /// This deployment's own base URL; the scheduler adapter derives the
-    /// callback a fire returns to from it.
-    pub api_url: Box<str>,
-    /// How often and how long each scheduler call is tried.
-    pub retries: afd_cron::qstash::RetryPolicy,
 }
 
 /// What the device-flow login surface needs from configuration.
@@ -136,19 +118,19 @@ pub struct LoginConfig {
     pub api_url: Box<str>,
 }
 
-/// The schedule plane over `scheduler`: the management service and its
-/// scheduler client, and the fire verb over the shared turns ledger.
+/// The native PostgreSQL schedule plane: configured per-fleet caps, NATS timer
+/// wake bus, and shared turns ledger.
 pub(super) fn schedule_plane(
     database: &Db,
-    scheduler: Arc<dyn afd_cron::Scheduler>,
+    bus: afd_bus::Handle,
+    caps: afd_cron::ScheduleCaps,
     turns: afd_turns::Turns,
 ) -> afd_http::services::SchedulePlane {
     afd_http::services::SchedulePlane::new(
-        afd_cron::ScheduleService::new(
-            afd_cron::Schedules::new(database.clone(), Entropy::new())
-                .with_activity_notices(turns.notices()),
-            scheduler,
-        ),
+        afd_cron::Schedules::new(database.clone(), Entropy::new())
+            .with_caps(caps)
+            .with_bus(bus)
+            .with_activity_notices(turns.notices()),
         afd_cron::Fire::new(turns),
         Entropy::new(),
     )

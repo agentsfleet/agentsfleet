@@ -15,13 +15,16 @@ use super::{
     checkpoint::{input, valid},
 };
 
+mod build_cache;
 mod custody;
 mod manifest;
 mod objects;
+mod packed;
 mod pin_clock;
 mod plan;
 mod purge;
 mod readers;
+mod release;
 
 /// The case database, for the reads and alterations a scenario makes beside the verbs.
 async fn connection(case: &Case) -> PoolConnection<sqlx::Postgres> {
@@ -84,6 +87,7 @@ fn page(number: u32, entries: Vec<CheckpointEntry>, history: Vec<String>) -> Che
         page_number: number,
         entries,
         history_objects: history,
+        cache_trimmed: false,
     }
 }
 

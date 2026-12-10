@@ -165,15 +165,19 @@ async fn witness(files: &Files) -> Checked<(serde_json::Value, serde_json::Value
     Ok(sqlx::query_as(
         "SELECT
         jsonb_build_object(
-          'head', (SELECT jsonb_build_array(id,head_checkpoint_id,next_checkpoint_generation)
-                   FROM thread.turns WHERE id=$1 AND next_checkpoint_generation IS NOT NULL),
+          'head', (SELECT jsonb_build_array(turn_id,head_checkpoint_id,next_checkpoint_generation)
+                   FROM runner.checkpoint_heads WHERE turn_id=$1),
           'plans', (SELECT jsonb_agg(jsonb_build_array(id,ready_at,abandoned_at,generation) ORDER BY id)
                     FROM runner.checkpoints WHERE turn_id=$1),
           'pins', (SELECT jsonb_agg(jsonb_build_array(p.id,p.resource_version) ORDER BY p.id)
                    FROM runner.checkpoint_pins p JOIN runner.checkpoints c
                    ON c.id=p.checkpoint_id WHERE c.turn_id=$1)),
         (SELECT jsonb_agg(jsonb_build_array(id,run_fence,input_run_id,input_fence) ORDER BY id)
-         FROM thread.turns WHERE thread_id=$2)",
+         FROM (
+             SELECT id, run_fence, input_run_id, input_fence FROM exec.inbox WHERE fleet_id=$2
+             UNION ALL
+             SELECT id, run_fence, input_run_id, input_fence FROM exec.messages WHERE fleet_id=$2
+         ) t)",
     ).bind(&files.case.acquired.turn_id).bind(&files.case.acquired.fleet_id)
       .fetch_one(&mut *files.case.fixtures.database.acquire().await?).await?)
 }

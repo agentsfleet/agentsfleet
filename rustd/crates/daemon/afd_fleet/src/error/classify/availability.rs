@@ -24,6 +24,7 @@ impl Error {
             }
             ErrorKind::Runner { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Triggers { ref source } => source.is_datastore_unavailable(),
+            ErrorKind::Cron { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Memory { ref source } => source.is_datastore_unavailable(),
             ErrorKind::Approval { ref source } => source.is_datastore_unavailable(),
             ErrorKind::DurableTaskStorageSigning { .. }
@@ -44,6 +45,7 @@ impl Error {
             | ErrorKind::DurableTaskPrecondition { .. }
             | ErrorKind::DurableTaskRefused { .. }
             | ErrorKind::FleetRefused { .. }
+            | ErrorKind::SubagentRefused { .. }
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
@@ -106,10 +108,12 @@ impl Error {
             | ErrorKind::DurableTaskPrecondition { .. }
             | ErrorKind::DurableTaskRefused { .. }
             | ErrorKind::FleetRefused { .. }
+            | ErrorKind::SubagentRefused { .. }
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
             | ErrorKind::Triggers { .. }
+            | ErrorKind::Cron { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
             | ErrorKind::Gate { .. }
@@ -170,10 +174,12 @@ impl Error {
             | ErrorKind::DurableTaskPrecondition { .. }
             | ErrorKind::DurableTaskRefused { .. }
             | ErrorKind::FleetRefused { .. }
+            | ErrorKind::SubagentRefused { .. }
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
             | ErrorKind::Triggers { .. }
+            | ErrorKind::Cron { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
             | ErrorKind::Gate { .. }

@@ -2,16 +2,13 @@
 //! one transaction under one lock and one tag check, so a refused or failed
 //! delete changes nothing.
 //!
-//! A fleet's schedules live in an external scheduler too, which no
-//! transaction reaches. [`Creations::hold_delete`] locks the row and checks
-//! the tag first, and the caller removes the schedules upstream on that same
-//! transaction while the lock stands, so a fleet change waits rather than
-//! staling the tag between the check and the purge. A delete that still finds
-//! a registered schedule commits only the removals that landed
-//! ([`Creations::keep`]); the purge refuses a fleet that still holds one.
+//! [`Creations::hold_delete`] locks the row and checks the tag first so a
+//! concurrent fleet change waits rather than staling the tag before the purge.
+//! Schedules (`fleet.schedules`) and timers (`thread.timers`) cascade cleanly
+//! when the fleet row is deleted inside [`Creations::delete`].
 
 use af_core::id::Uuid7;
-use afd_turns::view::activity::{self, Announcement, Notices};
+use afd_turns::view::activity;
 use sqlx::{PgConnection, Postgres, Transaction};
 
 use super::{CONTEXT, Creations, etag, read};
@@ -27,7 +24,7 @@ use read::Stored;
 ///
 /// Dropped, it rolls back and changes nothing.
 #[derive(Debug)]
-#[must_use = "a held delete either purges, keeps its schedule removals, or rolls back"]
+#[must_use = "a held delete either purges or rolls back"]
 pub struct HeldDelete {
     transaction: Transaction<'static, Postgres>,
     workspace: Uuid7,
@@ -71,27 +68,13 @@ impl Creations {
         })
     }
 
-    /// Commits what `held` wrote besides the purge, then announces those
-    /// `receipts`: the schedule removals of a delete that still found one
-    /// registered. The fleet stays, under the same tag.
-    ///
-    /// # Errors
-    /// A refused commit, which announces nothing.
-    pub async fn keep(&self, held: HeldDelete, receipts: Announcement) -> Result<()> {
-        let notices = Notices::new(self.turns.streams(), activity::DEFAULT_ACTIVITY_NOTICES);
-        activity::commit(held.transaction, receipts, Some(&notices))
-            .await
-            .map_err(query(CONTEXT))
-    }
-
     /// Ends the held fleet's live runs and deletes it, then commits.
     ///
     /// Runners hear their Cancel only after the commit, so no runner stops for
     /// a delete that rolled back; the workspace's open walls hear after it too.
     ///
     /// # Errors
-    /// A fleet that still holds a schedule (`UZ-SCHED-012`), and datastore
-    /// failures; either rolls back the whole delete.
+    /// Datastore failures; any error rolls back the whole delete.
     pub async fn delete(&self, held: HeldDelete) -> Result<()> {
         let HeldDelete {
             mut transaction,

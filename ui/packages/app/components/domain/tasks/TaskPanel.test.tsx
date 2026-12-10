@@ -21,6 +21,10 @@ function page(items: DurableTaskSummary[]): Response {return Response.json({item
 function requestPath(input: RequestInfo | URL): string {
   return typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
 }
+function isTaskList(input: RequestInfo | URL): boolean {
+  const path = requestPath(input);
+  return path.endsWith("/durable_tasks") || path.includes("/durable_tasks?");
+}
 
 it("reconciles stream readiness without opening a task", async () => {
   const network = vi.fn<typeof fetch>().mockResolvedValueOnce(page([]))
@@ -86,7 +90,7 @@ it("keeps the other tasks closed when an expanded task leaves current work", asy
 
 it("retains confirmed work during a failed read, then clears it on access loss", async () => {
   let list: Response = page([summary()]);
-  const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? list.clone() : Response.json(detail()));
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => isTaskList(input) ? list.clone() : Response.json(detail()));
   vi.stubGlobal("fetch", network);
   const view = render(<DurableTaskPanel {...SCOPE} />);
   await userEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
@@ -147,7 +151,7 @@ it.each([[1, "Request details unavailable."], [2, "Request details unavailable."
 
 it("recovers failed details and preserves previous evidence until a missing response removes it", async () => {
   let response = new Response(null, {status: 503});
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([summary()]) : response.clone()));
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => isTaskList(input) ? page([summary()]) : response.clone()));
   const view = render(<DurableTaskPanel {...SCOPE} />);
   await userEvent.click(await screen.findByRole("button", {name: /PR #123 repair/}));
   expect(await screen.findByText("Couldn’t load task details.")).toBeTruthy();
@@ -191,7 +195,7 @@ it("shows the native target immediately and its wait after expanding, without an
   let current = summary();
   let refreshFailed = false;
   const network = vi.fn<typeof fetch>().mockImplementation(async input => {
-    if (requestPath(input).includes("?limit=")) return page([current]);
+    if (isTaskList(input)) return page([current]);
     return refreshFailed ? new Response(null, {status: 503}) : Response.json(saved);
   });
   vi.stubGlobal("fetch", network);
@@ -239,7 +243,7 @@ it("distinguishes paused and attention-needed work while retaining a confirmed r
 
 it("puts a blocked task’s next step and controls behind its single row", async () => {
   const task = summary(DURABLE_TASK_IDS[0], "blocked");
-  const network = vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(detail(task)));
+  const network = vi.fn<typeof fetch>().mockImplementation(async input => isTaskList(input) ? page([task]) : Response.json(detail(task)));
   vi.stubGlobal("fetch", network);
   render(<DurableTaskPanel {...SCOPE} />);
   const taskList = await screen.findByRole("region", {name: "Durable tasks"});
@@ -264,7 +268,7 @@ it("keeps a multi-line goal out of the row and its full instructions in the disc
   const value = detail(task);
   const objective = "Check the builds on all supported platforms.\nPost the results in the release channel after the PR merges.";
   const saved = {...value, context: {...value.context, objective}};
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(saved)));
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => isTaskList(input) ? page([task]) : Response.json(saved)));
   render(<DurableTaskPanel {...SCOPE} />);
   const row = await screen.findByRole("button", {name: /PR #123 repair/});
   expect(row.textContent).not.toContain(objective);
@@ -279,7 +283,7 @@ it("shows a blocked task’s recorded wait without repeating its title as a goal
   const value = detail(task);
   const dependency = {active: true, head: "a".repeat(40), updated_at: task.created_at, checks: []};
   const saved = {...value, context: {...value.context, objective: task.title}, dependency};
-  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => requestPath(input).includes("?limit=") ? page([task]) : Response.json(saved)));
+  vi.stubGlobal("fetch", vi.fn<typeof fetch>().mockImplementation(async input => isTaskList(input) ? page([task]) : Response.json(saved)));
   const view = render(<DurableTaskPanel {...SCOPE} />);
   const row = await screen.findByRole("button", {name: /PR #123 repair.*Blocked/});
   await userEvent.click(row);
@@ -297,7 +301,7 @@ it("keeps open work details usable when another queued task arrives before its d
   let tasks = [summary()];
   const network = vi.fn<typeof fetch>().mockImplementation(async input => {
     const path = requestPath(input);
-    if (path.includes("?limit=")) return page(tasks);
+    if (isTaskList(input)) return page(tasks);
     return path.endsWith(DURABLE_TASK_IDS[1]) ? second.promise : Response.json(detail(tasks[0]!));
   });
   vi.stubGlobal("fetch", network);

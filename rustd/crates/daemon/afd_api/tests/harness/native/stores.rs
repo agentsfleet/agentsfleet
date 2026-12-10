@@ -10,11 +10,22 @@ impl Fleet {
         self
     }
 
-    fn native_gateway(&self, database: Db) -> Gateway {
+    pub(crate) fn with_live_runs(mut self, database: Db) -> Self {
+        let service = self.native_run_service(database);
+        self.runs = NoWork::live(service);
+        self
+    }
+
+    pub(crate) fn with_live_run_service(mut self, service: RunService) -> Self {
+        self.runs = NoWork::live(service);
+        self
+    }
+
+    fn native_run_service(&self, database: Db) -> RunService {
         let bus = self.runner_commands.clone();
         let biller = Arc::new(afd_billing::ledger::LedgerBiller::new(database.clone()));
         let key = Arc::new(Kek::from_bytes(FIXTURE_KEK));
-        let runs = RunService {
+        RunService {
             // The task owner the router serves, as the daemon's plane wires it.
             durable_task_reports: Some(Arc::new(self.tasks.clone())),
             turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(
@@ -24,7 +35,7 @@ impl Fleet {
                     af_wire::durable_task::CheckpointCipher::default(),
                 ),
             ),
-            runs: Runs::new(database.clone(), bus.clone(), Entropy::new()),
+            runs: Runs::new(database.clone(), bus, Entropy::new()),
             accounts: afd_billing::Accounts::new(database.clone()),
             biller,
             memories: Memories::new(database.clone(), Entropy::new()),
@@ -40,10 +51,13 @@ impl Fleet {
                 )),
             )),
             grants: IntegrationGrants::new(database.clone(), Entropy::new()),
-            thread: Arc::new(afd_fleet::run::history::Conversations::new(
-                database.clone(),
-            )),
-        };
+            thread: Arc::new(afd_fleet::run::history::Conversations::new(database)),
+        }
+    }
+
+    fn native_gateway(&self, database: Db) -> Gateway {
+        let bus = self.runner_commands.clone();
+        let runs = self.native_run_service(database.clone());
         Gateway::new(GatewayDependencies {
             recovery: afd_gateway::RecoverySettings::default(),
             database,

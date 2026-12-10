@@ -43,6 +43,7 @@ fn kept(fixture: &Fixture, sandbox: Box<dyn Sandbox>) -> Result<Kept> {
             turn: None,
             base: None,
             base_paths: Vec::new(),
+            base_walk: None,
             saved: None,
         }),
         sandbox,

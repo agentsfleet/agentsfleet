@@ -6,30 +6,29 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use crate::tools::Refusal;
 use crate::tools::message::{Channel, ChannelFuture, Posted};
 use crate::tools::notify::{Notification, Notifier, NotifyFuture, Priority};
-use crate::tools::schedule::{Change, Job, Page, ScheduleFuture, Scheduler};
+use crate::tools::schedule::{ScheduleFuture, Scheduler, TimerCondition, TimerRequest};
 use crate::transcript::CallRef;
 
 /// One call a fake backend was handed, in owned form.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum Asked {
-    /// `add`: the call's place, and the job.
-    Add(CallRef, String, Option<String>, String, bool),
+    /// `create`: the call's place, and the armed timer request.
+    Create {
+        call: CallRef,
+        prompt: String,
+        duration_seconds: Option<u64>,
+        timer_condition: Option<TimerCondition>,
+        cancel_sender_id: Option<String>,
+        cron_expression: Option<String>,
+        timezone: Option<String>,
+        exact_timing: bool,
+        max_iterations: Option<u32>,
+        persistent: bool,
+    },
     /// `list`.
     List,
-    /// `update`: the id, and the new expression, zone, message and pause.
-    Update(
-        String,
-        Option<String>,
-        Option<String>,
-        Option<String>,
-        Option<bool>,
-    ),
-    /// `remove`: the id.
-    Remove(String),
-    /// `run_now`: the id.
-    RunNow(String),
-    /// `runs`: the id, the limit and the cursor.
-    Runs(String, Option<u32>, Option<String>),
+    /// `cancel`: the timer id.
+    Cancel(String),
     /// `post`: the call's place and the line.
     Post(CallRef, String),
     /// `notify`: the call's place, the message, the title and the priority.
@@ -83,49 +82,27 @@ fn owned(text: Option<&str>) -> Option<String> {
 }
 
 impl Scheduler for Fake {
-    fn add<'a>(&'a self, call: &'a CallRef, job: Job<'a>) -> ScheduleFuture<'a> {
-        self.record(Asked::Add(
-            call.clone(),
-            job.cron.to_owned(),
-            owned(job.timezone),
-            job.message.to_owned(),
-            job.once,
-        ))
+    fn create<'a>(&'a self, call: &'a CallRef, request: TimerRequest<'a>) -> ScheduleFuture<'a> {
+        self.record(Asked::Create {
+            call: call.clone(),
+            prompt: request.prompt.to_owned(),
+            duration_seconds: request.duration_seconds,
+            timer_condition: request.timer_condition,
+            cancel_sender_id: owned(request.cancel_sender_id),
+            cron_expression: owned(request.cron_expression),
+            timezone: owned(request.timezone),
+            exact_timing: request.exact_timing,
+            max_iterations: request.max_iterations,
+            persistent: request.persistent,
+        })
     }
 
     fn list(&self) -> ScheduleFuture<'_> {
         self.record(Asked::List)
     }
 
-    fn update<'a>(
-        &'a self,
-        _call: &'a CallRef,
-        id: &'a str,
-        change: Change<'a>,
-    ) -> ScheduleFuture<'a> {
-        self.record(Asked::Update(
-            id.to_owned(),
-            owned(change.cron),
-            owned(change.timezone),
-            owned(change.message),
-            change.paused,
-        ))
-    }
-
-    fn remove<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
-        self.record(Asked::Remove(id.to_owned()))
-    }
-
-    fn run_now<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
-        self.record(Asked::RunNow(id.to_owned()))
-    }
-
-    fn runs<'a>(&'a self, id: &'a str, page: Page<'a>) -> ScheduleFuture<'a> {
-        self.record(Asked::Runs(
-            id.to_owned(),
-            page.limit,
-            owned(page.starting_after),
-        ))
+    fn cancel<'a>(&'a self, _call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a> {
+        self.record(Asked::Cancel(timer_id.to_owned()))
     }
 }
 

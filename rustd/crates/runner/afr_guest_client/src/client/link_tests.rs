@@ -70,3 +70,23 @@ async fn output_and_an_ending_for_a_process_the_link_does_not_track_are_dropped(
     assert_eq!(read, [(Stream::Stdout, Bytes::from_static(b"kept"))]);
     assert_eq!(ended, Some(Ending::Exited(0)));
 }
+
+#[tokio::test]
+async fn duplicate_live_process_id_is_refused() {
+    use crate::Spawn;
+    use crate::api::GuestAgent as _;
+    use crate::client::tests::answer;
+
+    let (client, mut agent, _first) = started().await;
+    let cmd = Spawn::program("true");
+    let (second, _) = tokio::time::timeout(PATIENCE, async {
+        tokio::join!(
+            client.spawn(&cmd),
+            answer(&mut agent, json!({ "process_id": PROCESS })),
+        )
+    })
+    .await
+    .unwrap();
+    let err = second.unwrap_err();
+    assert!(err.wire_message().contains("duplicate live process_id"));
+}

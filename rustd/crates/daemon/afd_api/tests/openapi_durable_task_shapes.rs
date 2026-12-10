@@ -7,7 +7,7 @@
 
 use af_wire::{
     decision::DecisionAnswer,
-    durable_task::{CheckpointEntry, CheckpointFile},
+    durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile},
 };
 use serde_json::{Value, json};
 
@@ -20,7 +20,10 @@ fn tagged_checkpoint_files_fit_every_closed_member_without_widening_the_wire() {
         path: "src/main.rs".to_owned(),
         executable: false,
         size: 0,
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     }))
     .expect("actual file entry serializes");
     let file = document

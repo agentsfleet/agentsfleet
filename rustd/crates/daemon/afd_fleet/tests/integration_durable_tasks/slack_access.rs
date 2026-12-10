@@ -123,6 +123,7 @@ async fn integration_a_task_from_a_slack_person_who_lost_access_is_refused() {
                 event_type: TurnKind::Chat,
                 request_json: r#"{"message":"[Slack] fix lint","human_message":"fix lint"}"#,
                 reply: Reply::None,
+                sender_id: None,
             })
             .await
             .expect("slack mention turn")

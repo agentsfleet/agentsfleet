@@ -38,7 +38,7 @@ afd_ingress.workspace = true
 af_observability.workspace = true
 # What an access request did: raised a card, found one open, or was covered.
 afd_approval.workspace = true
-# Run-now refuses a fleet that is not taking work, as the QStash callback does.
+# Run-now refuses a fleet that is not taking work.
 afd_fleet_lifecycle.workspace = true
 afd_state.workspace = true
 afd_http.workspace = true

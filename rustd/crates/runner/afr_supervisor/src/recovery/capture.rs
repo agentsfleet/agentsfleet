@@ -1,7 +1,10 @@
 //! Capture commits once every new object's PUT is accepted and every ordered
 //! page is written.
 
-use super::{Lineage, Session, catalog::Catalog, transfer::Transfers, tree::ChangeSource, uploads};
+use super::{
+    BuildCachePolicy, Lineage, Session, catalog::Catalog, transfer::Transfers, tree::ChangeSource,
+    uploads,
+};
 use crate::{Result, client::ControlPlane, error};
 use af_core::id::Uuid7;
 use af_wire::activity::{
@@ -9,8 +12,10 @@ use af_wire::activity::{
 };
 use af_wire::durable_task::{
     CHECKPOINT_FORMAT, CheckpointCommitInput, CheckpointMode, CheckpointPageInput, CheckpointPlan,
-    CheckpointPlanInput, DecisionDurableTaskVersion, DurableTaskContext, DurableTaskTarget,
+    CheckpointPlanInput, CheckpointTier, DecisionDurableTaskVersion, DurableTaskContext,
+    DurableTaskTarget,
 };
+use afr_telemetry::labels::CheckpointBundleTier;
 use zeroize::Zeroizing;
 
 #[derive(Debug)]
@@ -32,6 +37,8 @@ pub(crate) struct Capture<'a> {
     /// The host's file slot this capture runs under, given back while it
     /// only waits for another task to save its base.
     pub(crate) slot: Option<&'a super::FileSlot<'a>>,
+    /// Best-effort build-cache classification and trim policy; `None` on base captures.
+    pub(crate) build_cache: Option<BuildCachePolicy<'a>>,
 }
 
 impl Capture<'_> {
@@ -117,10 +124,12 @@ impl Capture<'_> {
             source,
             history,
             (base_paths, self.lineage),
+            self.build_cache.as_ref(),
             af_wire::durable_task::CHECKPOINT_PAGE_BYTES,
             self.stop,
         )
         .await?;
+        catalog.trim.record_and_warn();
         if self.stop.is_cancelled() {
             return Err(error::config("checkpoint capture was cancelled"));
         }
@@ -136,7 +145,8 @@ impl Capture<'_> {
             ));
         }
         if plan.manifest_root.is_some() && self.mode == CheckpointMode::RetainBase {
-            return Ok((plan, None));
+            let walk_id = Uuid7::parse(&plan.checkpoint_id)?;
+            return Ok((plan, Some(catalog.base_walk(walk_id))));
         }
         let mut session = Session {
             plane: self.plane,
@@ -149,6 +159,7 @@ impl Capture<'_> {
             progress,
             transfers: self.transfers.clone(),
             stop: self.stop,
+            authorized: super::authorized::Authorized::default(),
         };
         let published = uploads::publish(&mut session, &catalog, source).await?;
         session
@@ -164,7 +175,19 @@ impl Capture<'_> {
         let saved = session
             .commit_catalog(&catalog, &published, self.task)
             .await?;
-        let lineage = catalog.lineage(Uuid7::parse(&saved.checkpoint_id)?);
+        for &(tier, files) in &catalog.bundle_files {
+            let label = match tier {
+                CheckpointTier::Required => CheckpointBundleTier::Required,
+                CheckpointTier::BuildCache => CheckpointBundleTier::BuildCache,
+            };
+            afr_telemetry::record::checkpoint_bundle(label, files);
+        }
+        let head = Uuid7::parse(&saved.checkpoint_id)?;
+        let lineage = if self.mode == CheckpointMode::RetainBase {
+            catalog.base_walk(head)
+        } else {
+            catalog.lineage(head)
+        };
         Ok((saved, Some(lineage)))
     }
 

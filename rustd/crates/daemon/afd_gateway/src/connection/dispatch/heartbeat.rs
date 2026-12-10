@@ -1,21 +1,40 @@
-//! A heartbeat carries the current owner check in its policy read and never holds for work.
+//! A host-connection lease heartbeat extends the single `runner.connections`
+//! deadline, reconciles parked sandboxes, and returns any cancelled attempts.
 
+use std::borrow::Cow;
 use std::num::NonZeroU64;
 
-use af_wire::{protocol::Answer, runner::HeartbeatRequest};
+use af_core::id::Uuid7;
+use af_wire::{
+    protocol::{Answer, LeaseAckResponse},
+    runner::{HeartbeatRequest, ParkedFleets},
+};
 use afd_runner::heartbeat::parked;
 
 use super::super::{ConnectionServices, Message, context::answer, opening::allowed};
-use crate::{Operation, Result};
+use crate::{Operation, Result, error::ErrorKind};
 
 impl ConnectionServices {
-    pub(in super::super) async fn heartbeat(
+    pub(in super::super) async fn lease_heartbeat(
         &self,
         request_id: NonZeroU64,
-        mut request: HeartbeatRequest<'_>,
+        connection_id: &str,
+        mut host_facts: HeartbeatRequest<'_>,
+        active_attempts: Vec<Cow<'_, str>>,
+        parked_sandboxes: ParkedFleets<'_>,
+        closing: bool,
     ) -> Result<()> {
-        let parked = garde::Unvalidated::new(std::mem::take(&mut request.parked)).validate()?;
+        if connection_id != self.authority.connection().as_str() {
+            return Err(ErrorKind::Protocol.into());
+        }
+        host_facts.closing |= closing;
+        let parked = garde::Unvalidated::new(parked_sandboxes).validate()?;
         let listed = parked::fleets(&parked);
+        let attempts = active_attempts
+            .iter()
+            .map(|id| Uuid7::parse(id.as_ref()))
+            .collect::<af_core::error::Result<Vec<_>>>()?;
+        let credits = i32::try_from(self.handle.snapshot.lock().credits).unwrap_or(i32::MAX);
         self.handle.liveness.received();
         let result = self
             .operation(Operation::Heartbeat, async {
@@ -24,10 +43,12 @@ impl ConnectionServices {
                         .inner
                         .dependencies
                         .runners
-                        .heartbeat_connected(
+                        .renew_lease(
                             &self.authority,
-                            &request,
+                            &host_facts,
                             Some(&parked),
+                            &attempts,
+                            Some(credits),
                             self.gateway.inner.dependencies.wall_clock.now(),
                         )
                         .await?,
@@ -37,22 +58,36 @@ impl ConnectionServices {
         match result {
             Ok(beat) => {
                 self.handle.snapshot.lock().parked = listed;
+                let lease_expires_at = beat.lease_expires_at.unwrap_or_else(|| {
+                    af_core::clock::after(
+                        self.gateway.inner.dependencies.wall_clock.now(),
+                        af_core::timing::HOST_LEASE_TTL,
+                    )
+                });
+                *self.handle.lease_expires_at.lock() = Some(lease_expires_at);
+                self.cache.extend_all(lease_expires_at);
                 self.apply_policy(&beat);
-                self.send(&Message::Heartbeat {
+                let cancel_attempts = beat
+                    .cancel_attempts
+                    .iter()
+                    .map(|id| Cow::Borrowed(id.as_str()))
+                    .collect();
+                self.send(&Message::LeaseAck {
                     request_id,
                     answer: Answer::Ok {
-                        response: Self::policy(&beat)?,
+                        response: LeaseAckResponse {
+                            lease_expires_at,
+                            cancel_attempts,
+                            policy: Self::policy(&beat)?,
+                        },
                     },
                 })
                 .await?;
-                // No cancellation read rides the beat: a cancel is pushed as a runner
-                // command, and a lost one is re-read on the command subscription's
-                // gap or resubscribe, as a booting daemon's gap also forces.
             }
             Err(error) => {
                 let terminal = !error.retryable();
                 let code = error.code().as_str();
-                self.send(&Message::Heartbeat {
+                self.send(&Message::LeaseAck {
                     request_id,
                     answer: answer(Err(error)),
                 })

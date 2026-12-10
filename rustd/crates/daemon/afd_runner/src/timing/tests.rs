@@ -31,13 +31,13 @@ fn default_and_validated_clocks_share_all_default_durations() -> Checked {
 #[test]
 fn omitted_offline_threshold_follows_ttl_and_an_explicit_threshold_wins() -> Checked {
     let mut settings = RunSettings {
-        ttl_seconds: 40,
+        ttl_seconds: 50,
         ..RunSettings::default()
     };
     let derived = garde::Unvalidated::new(settings).validate()?;
     assert_eq!(
         RunClock::new(&derived).offline_after(),
-        Duration::from_secs(120)
+        Duration::from_secs(150)
     );
     settings.offline_after_seconds = Some(90);
     let explicit = garde::Unvalidated::new(settings).validate()?;

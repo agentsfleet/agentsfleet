@@ -13,10 +13,12 @@ use serde::{Deserialize, Serialize};
 use crate::tool_trace::{FileChange, ToolCallStatus, WebSource, changes_fit, edge_fits};
 
 mod durable_task;
+mod process;
 pub use durable_task::{
     DurableTaskActivity, DurableTaskActivityHistory, DurableTaskActivityOperation,
     DurableTaskActivityPhase, DurableTaskActivityRecord, DurableTaskTransferBytes,
 };
+pub use process::{ProcessExited, ProcessStarted};
 
 /// A tool call started. `args_redacted` contains JSON text with secret values masked, never
 /// the resolved secrets.
@@ -175,6 +177,12 @@ pub enum ActivityFrame<'a> {
     /// A long-running tool is still working.
     #[serde(borrow)]
     ToolCallProgress(#[garde(dive)] ToolCallProgress<'a>),
+    /// A guest command auto-backgrounded into its own sub-cgroup.
+    #[serde(borrow)]
+    ProcessStarted(#[garde(dive)] ProcessStarted<'a>),
+    /// A background guest process terminated.
+    #[serde(borrow)]
+    ProcessExited(#[garde(dive)] ProcessExited<'a>),
 }
 
 impl ActivityFrame<'_> {
@@ -195,7 +203,9 @@ impl ActivityFrame<'_> {
             | Self::ToolCallStarted(_)
             | Self::FleetResponseChunk(_)
             | Self::ToolCallCompleted(_)
-            | Self::ToolCallProgress(_) => None,
+            | Self::ToolCallProgress(_)
+            | Self::ProcessStarted(_)
+            | Self::ProcessExited(_) => None,
         }
     }
 
@@ -210,7 +220,9 @@ impl ActivityFrame<'_> {
             | Self::ContextProgress(_)
             | Self::DurableTaskDecisionStarted(_)
             | Self::DurableTaskDecisionCompleted(_)
-            | Self::DurableTaskTransferProgress(_) => None,
+            | Self::DurableTaskTransferProgress(_)
+            | Self::ProcessStarted(_)
+            | Self::ProcessExited(_) => None,
         }
     }
 

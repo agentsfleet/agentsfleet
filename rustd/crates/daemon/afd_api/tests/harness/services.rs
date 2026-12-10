@@ -171,6 +171,10 @@ impl TenantPlane for Fleet {
         &self.tasks
     }
 
+    fn subagents(&self) -> &afd_fleet::subagent::SubagentReads {
+        &self.subagents
+    }
+
     fn creations(&self) -> &afd_fleet_lifecycle::Creations {
         &self.creations
     }
@@ -292,7 +296,6 @@ impl OperatorPlane for Fleet {
 impl IngressPlane for Fleet {
     type Ingress = HarnessIngress;
     type Approvals = Inbox;
-    type Schedules = SchedulePlane;
     type Connectors = Connectors;
     type Signups = afd_tenant::signup::Signups;
     type SignupMetadata = RecordingWriteback;
@@ -309,10 +312,6 @@ impl IngressPlane for Fleet {
         &self.tasks
     }
 
-    fn schedules(&self) -> &Self::Schedules {
-        &self.schedules
-    }
-
     fn connectors(&self) -> &Self::Connectors {
         &self.connectors
     }
@@ -323,12 +322,6 @@ impl IngressPlane for Fleet {
 
     fn signup_metadata(&self) -> &Self::SignupMetadata {
         &self.signup_writeback
-    }
-
-    /// The fixture scheduler: blank signing keys unless a suite set them, which
-    /// is the fail-closed default — see `fleet_credentials::fixed_scheduler`.
-    fn scheduler(&self) -> &dyn afd_cron::Scheduler {
-        self.scheduler.as_ref()
     }
 
     /// The deployment's own admin workspace, when a suite configured one.

@@ -280,6 +280,7 @@ fn child(id: u64, status: guffbolt::agents::Status) -> crate::Result<guffbolt::a
             "answers": [format!("child answer {}", crate::fixture::API_KEY)],
             "completed_steps": 1
         }))?,
+        inbox: Vec::new(),
     })
 }
 

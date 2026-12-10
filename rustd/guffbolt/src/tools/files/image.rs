@@ -51,6 +51,10 @@ const WEBP_MAGIC: &[u8] = b"WEBP";
 const WEBP_MAGIC_AT: usize = 8;
 /// What a call reads back when the model's wire takes no image.
 const NO_IMAGE_INPUT: &str = "this model's wire takes no image in a tool result";
+/// Maximum decoded pixel allocation accepted by `image` to bound decompression bombs.
+const MAX_DECODE_ALLOC_BYTES: u64 = 64 * 1024 * 1024;
+/// Maximum source pixel dimension decoded before refusing a picture.
+const MAX_DECODE_DIMENSION: u32 = 16_384;
 /// The quality a scaled JPEG is written at.
 const JPEG_QUALITY: u8 = 85;
 /// Where an ICC profile names its data's color space.
@@ -286,9 +290,13 @@ fn fitted(
             &format!("{path} does not decode as a {} image", named(kind)),
         )
     };
-    let mut decoder = ImageReader::with_format(Cursor::new(data.as_ref()), format_of(kind))
-        .into_decoder()
-        .map_err(undecodable)?;
+    let mut limits = image::Limits::default();
+    limits.max_image_width = Some(MAX_DECODE_DIMENSION);
+    limits.max_image_height = Some(MAX_DECODE_DIMENSION);
+    limits.max_alloc = Some(MAX_DECODE_ALLOC_BYTES);
+    let mut reader = ImageReader::with_format(Cursor::new(data.as_ref()), format_of(kind));
+    reader.limits(limits);
+    let mut decoder = reader.into_decoder().map_err(undecodable)?;
     let metadata = Metadata {
         icc_profile: decoder
             .icc_profile()
@@ -440,33 +448,5 @@ const fn named(kind: ImageKind) -> &'static str {
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    // Value: an encoder that refuses the scaled picture is the model's
-    // refusal, naming the kind it was written as and the scaling, never a
-    // picture sent half-written.
-    #[test]
-    fn a_scaled_picture_the_encoder_refuses_is_refused_naming_its_scaling() {
-        let scaled = Scaled {
-            from: (4096, 1024),
-            to: (0, 0),
-        };
-        let none = Metadata {
-            icc_profile: None,
-            exif: None,
-        };
-        let refused = encoded(&DynamicImage::new_rgba8(0, 0), ImageKind::Jpeg, none);
-
-        let shown = rewritten("wide.jpg", ImageKind::Jpeg, scaled, refused);
-
-        assert_eq!(
-            shown.err().map(|refusal| refusal.text),
-            Some(
-                "[not_an_image] wide.jpg could not be written again as a JPEG image once scaled \
-                 from 4096x1024 to 0x0"
-                    .to_owned()
-            )
-        );
-    }
-}
+#[path = "image_tests.rs"]
+mod tests;

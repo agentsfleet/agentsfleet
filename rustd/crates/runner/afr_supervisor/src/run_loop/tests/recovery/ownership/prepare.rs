@@ -158,6 +158,15 @@ async fn a_fresh_pull_request_retains_its_checkout_as_the_base_before_the_model_
         serde_json::from_slice(planned).map_err(error::encode)?;
     assert_eq!(planned.mode, CheckpointMode::RetainBase);
     assert_eq!(planned.commit_oid.as_deref(), Some(head.as_str()));
+    assert_eq!(
+        engine.exports.load(Ordering::SeqCst),
+        0,
+        "cold PR startup verifies OID on host with zero guest exports"
+    );
+    assert!(
+        state.base_walk.is_some(),
+        "cold PR startup retains the base walk catalog keyed by base_commit_oid"
+    );
     assert!(
         calls
             .iter()
@@ -168,25 +177,42 @@ async fn a_fresh_pull_request_retains_its_checkout_as_the_base_before_the_model_
 }
 
 #[tokio::test]
-async fn a_pull_request_checkout_that_moved_is_refused_before_any_capture() -> Result<()> {
+async fn a_pull_request_checkout_that_moved_is_refused_before_any_import() -> Result<()> {
     let root = tempfile::tempdir()?;
-    let repository = root.path().join("widget");
-    test_support::repository(&repository);
     let mut fixture = Fixture::new(retained)?;
-    pull_request(&mut fixture, &"c".repeat(40))?;
-    let (_, sandbox) = sandbox(root.path(), Parking::Works).await?;
-    let owner = OnceLock::new();
+    let remote = fixture.rig.origins().join("acme/widget.git");
+    test_support::repository(&remote);
+    let (engine, sandbox) = sandbox(root.path(), Parking::Works).await?;
+    let staged = fixture.rig.lessee.staging.stage(sandbox.id())?;
+    let request = crate::workspace_clone::Request {
+        scope: ID,
+        checkout: afr_tools::sandbox::Checkout {
+            repository: "acme/widget",
+            owner: "acme",
+            name: "widget",
+            base: Some(test_support::FIXTURE_BRANCH),
+        },
+        token: "ghs_test",
+        expected_head: Some(&"c".repeat(40)),
+    };
 
     let result = fixture
-        .run()?
-        .prepare_recovery(sandbox.as_ref(), &fixture.build(&owner))
+        .rig
+        .lessee
+        .mirrors
+        .land(request, &staged, sandbox.agent(), &CancellationToken::new())
         .await;
 
     assert!(matches!(
         result.as_ref().map_err(crate::Error::kind),
         Err(error::ErrorKind::Config { detail }) if *detail == "task branch moved before initial capture"
     ));
-    assert!(owner.get().is_none());
+    assert_eq!(
+        engine.import_streams_opened.load(Ordering::SeqCst),
+        0,
+        "a moved branch aborts on host before streaming anything to the guest"
+    );
+    assert_eq!(engine.exports.load(Ordering::SeqCst), 0);
     assert_eq!(fixture.rig.calls().len(), 0, "nothing was planned");
     Ok(())
 }

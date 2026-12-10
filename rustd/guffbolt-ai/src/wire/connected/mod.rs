@@ -129,9 +129,7 @@ impl Connected {
         &self.route
     }
 
-    /// Opens the turn `request` asks for: measured, confirmed by the
-    /// provider's own count near the window, bounded to the output left, then
-    /// sent.
+    /// Opens the turn after estimating input size and setting its output budget.
     ///
     /// # Errors
     /// The conversation cannot be sent, the input leaves no room to answer,
@@ -144,14 +142,11 @@ impl Connected {
             ..TurnControl::default()
         };
         let counting = HttpTransport::new(Arc::clone(&self.transport)).with_bound(self.reply_bound);
-        let mut count = self
+        let count = self
             .route
             .confirm_input(request.model, &self.key.0, &built, &counting, &control)
-            .await
-            .map_err(|failure| Error::provider(ProviderError::from(failure)))?;
-        let built = self
-            .route
-            .bound_counted_output(request.model, built, &mut count)?;
+            .await?;
+        let built = self.route.bound_counted_output(built, &count)?;
         let retried = Retried::new(
             Arc::clone(&self.transport),
             self.retry,

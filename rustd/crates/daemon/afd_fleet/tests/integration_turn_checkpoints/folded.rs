@@ -64,7 +64,7 @@ async fn reader_expiry_during_a_fold_lock_wait_rolls_back_every_adopted_assignme
     ).bind(Uuid7::parse(&reference.pin_id.0)?).fetch_one(&mut *connection).await?;
     let mut held = connection.begin().await?;
     let controller: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid() FROM thread.turns WHERE id=$1 FOR UPDATE")
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM exec.inbox WHERE id=$1 FOR UPDATE")
             .bind(Uuid7::parse(&fold.turn_id.0)?)
             .fetch_one(&mut *held)
             .await?;
@@ -105,7 +105,7 @@ async fn commit_covering(files: &Files, fold: &FoldRef) -> Checked<Response> {
         .execute(Action::Begin(TurnCheckpointBegin {
             expected_head: None,
             parent: None,
-            format_version: 1,
+            format_version: af_wire::run::TURN_CHECKPOINT_FORMAT,
             workspace,
             history_digest: af_core::etag::sha256_hex(history.history.as_bytes()),
             page_count: 1,
@@ -167,6 +167,7 @@ async fn empty_manifest(
         page_number: 0,
         entries: Vec::new(),
         history_objects: Vec::new(),
+        cache_trimmed: false,
     };
     let digest = af_core::etag::sha256_hex(&serde_json::to_vec(&page)?);
     files
@@ -224,6 +225,7 @@ async fn incorporate(files: &Files) -> Checked<FoldRef> {
             event_type: af_wire::turn::TurnKind::Chat,
             request_json: &body,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await?;
     let assigned = files
@@ -274,6 +276,10 @@ struct Assignment {
 
 async fn assignment(files: &Files, fold: &FoldRef) -> Checked<Assignment> {
     let mut connection = files.case.fixtures.database.acquire().await?;
-    Ok(sqlx::query_as("SELECT input_run_id AS owner,input_fence AS fence,settled_at IS NOT NULL AS settled FROM thread.turns WHERE id=$1")
+    Ok(sqlx::query_as(
+        "SELECT input_run_id AS owner, input_fence AS fence, false AS settled FROM exec.inbox WHERE id=$1
+         UNION ALL
+         SELECT input_run_id AS owner, input_fence AS fence, true AS settled FROM exec.messages WHERE id=$1",
+    )
         .bind(Uuid7::parse(&fold.turn_id.0)?).fetch_one(&mut *connection).await?)
 }

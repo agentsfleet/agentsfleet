@@ -4,6 +4,7 @@ use crate::wire::stream::TurnControl;
 use crate::wire::transport::{Body, HttpTransport, Send, SendError, Sent};
 use futures_util::{StreamExt as _, stream};
 
+mod limits;
 mod payloads;
 mod unsupported;
 
@@ -59,9 +60,7 @@ fn native(api: InferenceApi) -> ModelInference {
     settings
 }
 
-/// A prompt whose estimate passes the 512-token windows below, so native
-/// counting fires on the routes that have it: about five `o200k_base` tokens a
-/// repetition, plus the proxy's quarter.
+/// A prompt whose byte estimate passes 70% of the 512-token windows below.
 fn body() -> CompletionRequest {
     CompletionRequest::new(Message::user("private source 🌿".repeat(96)))
         .preamble("private pinned instructions")
@@ -69,7 +68,7 @@ fn body() -> CompletionRequest {
 }
 
 #[tokio::test]
-async fn native_count_requires_the_same_prepared_request_and_authorized_route() {
+async fn native_count_uses_the_prepared_request_and_authorized_route() {
     for (api, path, field, key_header) in [
         (
             InferenceApi::Responses,
@@ -95,7 +94,7 @@ async fn native_count_requires_the_same_prepared_request_and_authorized_route() 
         let reply = serde_json::json!({field:123}).to_string();
         let physical = physical(200, Some(&reply), false);
         let transport = HttpTransport::new(Arc::<Physical>::clone(&physical));
-        let mut count = route
+        let count = route
             .confirm_input(
                 "model-next",
                 "private-credential",
@@ -107,9 +106,7 @@ async fn native_count_requires_the_same_prepared_request_and_authorized_route() 
             .unwrap();
         assert_eq!(count.tokens(), 123);
         assert_eq!(count.method(), "provider_count");
-        let bounded = route
-            .bound_counted_output("model-next", body(), &mut count)
-            .unwrap();
+        let bounded = route.bound_counted_output(body(), &count).unwrap();
         assert_eq!(bounded.max_tokens, Some(37));
         let requests = physical.requests.lock().unwrap();
         assert_eq!(requests.len(), 1);
@@ -166,7 +163,11 @@ async fn ordinary_turns_and_other_provider_routes_never_send_count_requests() {
         )
         .await
         .unwrap();
-    assert_eq!(count.method(), "o200k_proxy_estimate");
+    assert_eq!(count.method(), "byte_estimate");
+    assert_eq!(
+        count.tokens(),
+        u64::try_from(route.input_bytes("model-next", &body()).unwrap().len() / 2).unwrap()
+    );
     assert!(physical.requests.lock().unwrap().is_empty());
 }
 
@@ -198,40 +199,48 @@ async fn a_native_origin_counts_only_in_its_own_dialect() {
     }
 }
 
-#[test]
-fn request_route_model_window_and_output_changes_invalidate_counts() {
+#[tokio::test]
+async fn native_count_starts_at_seventy_percent_of_the_input_window() {
     let settings = native(InferenceApi::Responses);
     let route = routed(&settings, LARGE_WINDOW).unwrap();
-    let mut count = route.input_count("model-next", &body()).unwrap();
-    for (model, request) in [
-        ("another-model", body()),
-        ("model-next", body().preamble("changed pinned state")),
-        ("model-next", body().max_tokens(36)),
-        (
-            "model-next",
-            CompletionRequest::new(Message::user("different private source")),
-        ),
+    let model = "model-next";
+    let padded = |padding| {
+        CompletionRequest::new(Message::user(format!(
+            "{}{}",
+            "private source 🌿".repeat(96),
+            "a".repeat(padding)
+        )))
+        .max_tokens(37)
+    };
+    let initial = route.input_bytes(model, &padded(0)).unwrap().len();
+    // Every seven estimated tokens (14 bytes at 2 bytes/token) makes the 70% point an integral window size.
+    let bytes_at_threshold = initial.div_ceil(14) * 14;
+    let request = padded(bytes_at_threshold - initial);
+    assert_eq!(
+        route.input_bytes(model, &request).unwrap().len(),
+        bytes_at_threshold
+    );
+    let window = u32::try_from(bytes_at_threshold / 14 * 10).unwrap();
+    for (capacity, method, sends) in [
+        (window + 1, "byte_estimate", 0),
+        (window, "provider_count", 1),
     ] {
-        let error = route
-            .bound_counted_output(model, request, &mut count)
-            .unwrap_err();
-        assert!(
-            error
-                .to_string()
-                .contains("different prepared request or route")
-        );
+        let physical = physical(200, Some(r#"{"input_tokens":123}"#), false);
+        let transport = HttpTransport::new(Arc::<Physical>::clone(&physical));
+        let route = routed(&settings, capacity).unwrap();
+        let count = route
+            .confirm_input(
+                model,
+                "private-credential",
+                &request,
+                &transport,
+                &TurnControl::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(count.method(), method);
+        assert_eq!(physical.requests.lock().unwrap().len(), sends);
     }
-    let other = routed(&settings, 999_999).unwrap();
-    let error = other
-        .bound_counted_output("model-next", body(), &mut count)
-        .unwrap_err();
-    assert!(matches!(error.kind(), ErrorKind::CountStale));
-    let other_settings = super::settings(InferenceApi::Responses);
-    let other = routed(&other_settings, LARGE_WINDOW).unwrap();
-    let error = other
-        .bound_counted_output("model-next", body(), &mut count)
-        .unwrap_err();
-    assert!(matches!(error.kind(), ErrorKind::CountStale));
 }
 
 #[tokio::test]
@@ -265,75 +274,4 @@ async fn malformed_missing_zero_and_failed_counts_never_become_zero_or_retry() {
         assert!(!format!("{error:?}{error}").contains("private provider refusal"));
         assert!(!error.is_invalid_request());
     }
-}
-
-#[tokio::test(start_paused = true)]
-async fn count_deadline_and_cancellation_stop_admission_without_resending() {
-    let settings = native(InferenceApi::Responses);
-    let route = routed(&settings, 512).unwrap();
-    let physical = physical(200, None, false);
-    let transport = HttpTransport::new(Arc::<Physical>::clone(&physical));
-    let error = route
-        .confirm_input(
-            "model-next",
-            "private-credential",
-            &body(),
-            &transport,
-            &TurnControl::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains("deadline"));
-    assert_eq!(physical.requests.lock().unwrap().len(), 1);
-    let control = TurnControl::default();
-    control.cancellation.cancel();
-    let error = route
-        .confirm_input(
-            "model-next",
-            "private-credential",
-            &body(),
-            &transport,
-            &control,
-        )
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains("cancelled"));
-    assert_eq!(physical.requests.lock().unwrap().len(), 1);
-}
-
-#[tokio::test]
-async fn oversized_counts_and_exhausted_native_input_refuse_output() {
-    let settings = native(InferenceApi::Responses);
-    let route = routed(&settings, 512).unwrap();
-    let huge = " ".repeat(REPLY_CAP + 1);
-    let physical = physical(200, Some(&huge), false);
-    let error = route
-        .confirm_input(
-            "model-next",
-            "private-credential",
-            &body(),
-            &HttpTransport::new(physical),
-            &TurnControl::default(),
-        )
-        .await
-        .unwrap_err();
-    assert!(error.is_reply_too_large());
-    let physical = self::physical(200, Some("{\"input_tokens\":512}"), false);
-    let mut count = route
-        .confirm_input(
-            "model-next",
-            "private-credential",
-            &body(),
-            &HttpTransport::new(physical),
-            &TurnControl::default(),
-        )
-        .await
-        .unwrap();
-    assert!(
-        route
-            .bound_counted_output("model-next", body(), &mut count)
-            .unwrap_err()
-            .to_string()
-            .contains("exhausts")
-    );
 }

@@ -8,8 +8,8 @@ use af_wire::{
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
     },
-    report::{Outcome, RenewRequest, ReportRequest},
-    usage::{RequestLines, RequestUsage},
+    report::{Outcome, ReportRequest},
+    usage::RequestUsage,
 };
 use afd_fleet::durable_task::{DurableTaskControl, DurableTaskLifecycle as _};
 use afd_turns::{IncomingTurn, Key, Producer, Reply, Turns};
@@ -30,9 +30,13 @@ pub(super) type ReportRow = (Uuid7, String, Option<String>, Option<String>);
 pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow> {
     let prefix = format!("{}:%", task.as_str());
     sqlx::query_as(
-        "SELECT id, producer_key, reply_provider, reply_address FROM thread.turns \
-         WHERE thread_id = $1 AND producer = $2 AND producer_key LIKE $3 \
-           AND durable_task_id IS NULL ORDER BY sequence",
+        "SELECT id, producer_key, reply_provider, reply_address FROM ( \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.inbox \
+             WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
+             UNION ALL \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.messages \
+             WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
+         ) t ORDER BY sequence",
     )
     .bind(&case.held.fleet)
     .bind(Producer::DurableTaskReport.as_str())
@@ -126,6 +130,7 @@ async fn verify_preexisting_report_is_reused(case: &Case) {
         event_type: af_wire::turn::TurnKind::Chat,
         request_json: r#"{"message":"Task completed","kind":"durable_task_report"}"#,
         reply: Reply::None,
+        sender_id: None,
     };
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     let staged = turns
@@ -184,30 +189,34 @@ async fn verify_metering_exhausted(case: &Case) {
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query("UPDATE fleet.durable_tasks SET max_model_nanos = 1 WHERE id = $1")
+    sqlx::query("UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1")
         .bind(&task_id)
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
         .await
-        .expect("set low model budget");
+        .expect("spend the running time");
     let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
-    let renew = RenewRequest {
-        requests: RequestLines(vec![RequestUsage {
-            seq: 1,
-            at,
-            input_tokens: 1_000,
-            cached_input_tokens: 0,
-            cache_write_tokens: 0,
-            cache_write_5m_tokens: 0,
-            cache_write_1h_tokens: 0,
-            output_tokens: 500,
-        }]),
-    };
+    let lines = [RequestUsage {
+        seq: 1,
+        at,
+        input_tokens: 1_000,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: 0,
+        output_tokens: 500,
+    }];
     let captured = Capture::install();
     let outcome = case
         .held
         .fixtures
         .plane()
-        .renew(&case.held.runner, &case.held.run_key, renew, at)
+        .record_usage_report(
+            &case.held.runner,
+            &case.held.run_key,
+            case.held.fence.as_u64(),
+            &lines,
+            at,
+        )
         .await;
     let event = captured.only(WRITTEN);
     drop(captured);
@@ -249,12 +258,12 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     sqlx::query(
         "INSERT INTO runner.checkpoints \
-            (id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+            (id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
              format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
              logical_bytes, entry_count, manifest_root, durable_task_generation, stop_generation, \
              mode, repository, covered_input_sequence, effect_watermark, expires_at, ready_at, \
              created_at, updated_at) \
-         VALUES ($1, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
+         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
              0, 0, 'root', 1, 0, 'overlay', '', 0, 0, clock_timestamp() + interval '1 hour', \
              clock_timestamp(), now(), now())",
     )

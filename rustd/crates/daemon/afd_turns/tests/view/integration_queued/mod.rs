@@ -37,17 +37,18 @@ const BODY: &str = r#"{"message": "wait for me"}"#;
 const PAGE: i64 = 26;
 
 /// What an assignment writes to the turn when a runner takes it: its fence.
-const MARK_DELIVERED: &str = "UPDATE thread.turns SET run_fence = 1 \
-     WHERE thread_id = $1 AND run_fence IS NULL";
+const MARK_DELIVERED: &str = "UPDATE exec.inbox SET run_fence = 1 \
+     WHERE fleet_id = $1 AND run_fence IS NULL";
 
-/// The index the thread read walks, waiting turns and opened ones alike: the
-/// thread's turns newest first (`afd_db/schema/20261108125100_thread_turns.sql`).
-const IN_FLIGHT_INDEXES: [&str; 1] = ["idx_turns_thread_id_created_at_id"];
+/// The indexes the thread read walks across `exec.messages` and `exec.inbox`.
+const IN_FLIGHT_INDEXES: [&str; 2] = [
+    "idx_messages_fleet_id_created_at_id",
+    "idx_inbox_fleet_id_sequence",
+];
 
 /// Ledger history, most of it delivered and settled, across many fleets of one workspace:
-/// `$1` tenant, `$2` instant, `$3` fleets, `$4` turns per fleet, and every
-/// fleet on model `$5` with network `$6`. Each turn is a millisecond after the
-/// one before it.
+/// `$1` tenant, `$2` instant, `$3` fleets, `$4` turns per fleet, and `$5` network.
+/// Each turn is a millisecond after the one before it.
 const SEED_LEDGER: &str = "
 WITH workspace AS (
     INSERT INTO identity.workspaces (id, tenant_id, name, created_at)
@@ -61,23 +62,33 @@ WITH workspace AS (
     SELECT uuidv7(), workspace.id, $1, 'queued-plan-' || f, 'active', NULL, $5, false,
            '{}'::text[], false, false, 1, $2::timestamptz, $2::timestamptz
       FROM workspace, generate_series(1, $3) f
-    RETURNING id, workspace_id
-), threads AS (
-    INSERT INTO thread.threads (id, fleet_id, fencing_token, run_expires_at, created_at, updated_at)
-    SELECT id, id, 0, $2::timestamptz, $2::timestamptz, $2::timestamptz FROM fleets
+    RETURNING id, workspace_id, tenant_id
+), lanes AS (
+    INSERT INTO exec.lanes
+      (id, workspace_id, fleet_id, tenant_id, lane_type, status, fencing_token,
+       run_expires_at, created_at, updated_at)
+    SELECT id, workspace_id, id, tenant_id, 'chat', 'idle', 0,
+           $2::timestamptz, $2::timestamptz, $2::timestamptz FROM fleets
+), settled AS (
+    INSERT INTO exec.messages
+      (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
+       kind, status, request_json, run_fence, settled_at, created_at)
+    SELECT uuidv7(), fleets.id, fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,
+           'digest', 'steer:api', 'chat', 'queued', '{}', 1,
+           $2::timestamptz + a * interval '1 millisecond',
+           $2::timestamptz + a * interval '1 millisecond'
+      FROM fleets, generate_series(1, $4) a
+     WHERE a % 50 <> 0
 )
-INSERT INTO thread.turns
-  (id, thread_id, workspace_id, producer, producer_key, payload_digest, actor,
-   kind, status, request_json, run_fence,
-   settled_at, created_at, updated_at)
-SELECT uuidv7(), fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,
-       'digest', 'steer:api', 'chat', 'queued', '{}',
-       CASE WHEN a % 50 = 0 THEN NULL ELSE 1 END,
-       CASE WHEN a % 50 = 0 THEN NULL
-            ELSE $2::timestamptz + a * interval '1 millisecond' END,
+INSERT INTO exec.inbox
+  (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
+   kind, status, request_json, run_fence, created_at, updated_at)
+SELECT uuidv7(), fleets.id, fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,
+       'digest', 'steer:api', 'chat', 'queued', '{}', NULL,
        $2::timestamptz + a * interval '1 millisecond',
        $2::timestamptz + a * interval '1 millisecond'
-  FROM fleets, generate_series(1, $4) a";
+  FROM fleets, generate_series(1, $4) a
+ WHERE a % 50 = 0";
 
 /// A page smaller than what waits, so the walk must cross a page boundary.
 const SMALL_PAGE: i64 = 2;

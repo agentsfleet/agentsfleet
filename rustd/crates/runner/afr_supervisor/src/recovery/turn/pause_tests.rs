@@ -6,7 +6,7 @@ use self::fixture::{
     Log, Recording, owner, quiesce_files, quiesced, recorded_plane, sandbox, save, save_against,
 };
 use super::capture_tests::{Checked, Fault, Remote, snapshot, workspace};
-use super::{Encrypted, ID, encrypted, scope};
+use super::{Encrypted, ID, captured, scope};
 use crate::recovery::NativeTurn;
 use crate::recovery::transfer::http_tests::server::Server;
 use crate::run_loop::quiesce::{QuiesceSource, release};
@@ -22,7 +22,7 @@ mod fixture;
 
 #[tokio::test]
 async fn a_save_resumes_before_it_registers_or_uploads() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
+    let Encrypted { objects, payloads } = captured()?;
     let mut server = Server::simultaneous(payloads).await?;
     let (root, staged) = (workspace()?, tempfile::tempdir()?);
     let (sandbox, steps) = sandbox(root.path()).await?;
@@ -44,9 +44,11 @@ async fn a_save_resumes_before_it_registers_or_uploads() -> Checked {
             "release"
         ]
     );
-    for _ in 0..4 {
-        assert_eq!(server.seen.try_recv()?.method, http::Method::PUT);
-    }
+    assert_eq!(
+        server.seen.try_recv()?.method,
+        http::Method::PUT,
+        "the workspace's one bundle"
+    );
     assert_eq!(
         quiesce_files(staged.path())?,
         0,
@@ -59,7 +61,7 @@ async fn a_save_resumes_before_it_registers_or_uploads() -> Checked {
 /// daemon call, so none runs while the run waits under the pause.
 #[tokio::test]
 async fn a_pin_about_to_lapse_is_renewed_only_after_the_resume() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
+    let Encrypted { objects, payloads } = captured()?;
     let mut server = Server::simultaneous(payloads).await?;
     let (root, staged) = (workspace()?, tempfile::tempdir()?);
     let (sandbox, steps) = sandbox(root.path()).await?;
@@ -88,17 +90,19 @@ async fn a_pin_about_to_lapse_is_renewed_only_after_the_resume() -> Checked {
         .collect();
     assert!(!renewals.is_empty(), "{steps:?}");
     assert!(renewals.iter().all(|at| *at > resumed), "{steps:?}");
-    for _ in 0..4 {
-        assert_eq!(server.seen.try_recv()?.method, http::Method::PUT);
-    }
+    assert_eq!(
+        server.seen.try_recv()?.method,
+        http::Method::PUT,
+        "the workspace's one bundle"
+    );
     server.finish().await
 }
 
 #[tokio::test]
 async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
-    // The second save's third PUT is refused: requests five to eight are its.
-    let server = Server::refusing(payloads, Some(7)).await?;
+    let Encrypted { objects, payloads } = captured()?;
+    // The second save's PUT is refused: each save uploads one bundle.
+    let server = Server::refusing(payloads, Some(2)).await?;
     let (root, staged) = (workspace()?, tempfile::tempdir()?);
     let (sandbox, steps) = sandbox(root.path()).await?;
     let (log, stop) = (Log::default(), CancellationToken::new());
@@ -109,8 +113,8 @@ async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> C
     let (run, transfers) = (Uuid7::parse(ID)?, server.transfers());
     let mut native = NativeTurn::new(&plane, &run, 1, &transfers);
     let previous = save(&mut native, sandbox.as_ref(), &volume, &stop).await??;
-    // Every chunk is new to the owner again, and the next save reads the
-    // whole workspace, so it uploads all four.
+    // Every object is new to the owner again, and the next save reads the
+    // whole workspace, so it uploads the bundle again.
     owner(&remote)?.uploaded = false;
     let logs = Capture::install();
 
@@ -151,7 +155,7 @@ async fn a_publication_failing_after_resume_keeps_the_previous_generation() -> C
 /// parent the owner refuses.
 #[tokio::test]
 async fn a_save_after_a_lost_commit_reply_reads_the_whole_workspace() -> Checked {
-    let Encrypted { objects, payloads } = encrypted()?;
+    let Encrypted { objects, payloads } = captured()?;
     let server = Server::simultaneous(payloads).await?;
     let (root, staged) = (workspace()?, tempfile::tempdir()?);
     let (sandbox, steps) = sandbox(root.path()).await?;
@@ -196,7 +200,7 @@ async fn a_runner_killed_between_resume_and_commit_keeps_the_previous_generation
     let Encrypted {
         objects,
         mut payloads,
-    } = encrypted()?;
+    } = captured()?;
     let first = payloads.clone();
     // One more than the save sends: the second save's PUTs wait at the
     // fixture's barrier until the runner is killed under them.

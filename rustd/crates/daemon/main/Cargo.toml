@@ -50,6 +50,7 @@ openapi = ["afd_api/openapi"]
 
 [dependencies]
 af_config.workspace = true
+async-trait.workspace = true
 # The runner link's frame ceilings bound `[runners]`' message sizes.
 af_wire.workspace = true
 toml.workspace = true
@@ -211,13 +212,6 @@ workspace = true
 [[test]]
 name = "daemon_suite"
 path = "tests/daemon_suite.rs"
-
-# A binary of its own: its one test writes the process environment, which is
-# sound only while no other test runs beside it.
-[[test]]
-name = "schedule_proxy"
-path = "tests/schedule_proxy.rs"
-required-features = ["test-util"]
 
 # Owns the global tracing subscriber, like a real daemon boot.
 [[test]]

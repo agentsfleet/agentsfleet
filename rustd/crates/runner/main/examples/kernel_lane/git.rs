@@ -12,7 +12,7 @@ use afr_engine::{Engine as _, Sandbox};
 use afr_supervisor::staging::Staging;
 use afr_supervisor::workspace_clone::{Mirrors, Request};
 use afr_tools::Run;
-use afr_tools::catalog::{GIT, SHELL};
+use afr_tools::catalog::{GIT, RUN_COMMAND};
 use afr_tools::sandbox::Checkout;
 use guffbolt::ToolOutput;
 use libtest_mimic::Failed;
@@ -83,9 +83,9 @@ fn git(args: &[&str]) -> (&'static str, Value) {
     (GIT.name(), json!({ "args": args }))
 }
 
-/// `shell`'s arguments.
+/// `run_command`'s arguments.
 fn shell(command: &str) -> (&'static str, Value) {
-    (SHELL.name(), json!({ "command": command }))
+    (RUN_COMMAND.name(), json!({ "command_line": command }))
 }
 
 /// The repository the supervisor checks out, as a run names it.
@@ -124,6 +124,7 @@ impl afr_engine::conformance::Checkout for LaneCheckout {
             scope: SCOPE,
             checkout: CHECKOUT,
             token,
+            expected_head: None,
         };
         let staged = Staging::sweep(&root.join(STAGING))?.stage(sandbox.id())?;
         mirrors
@@ -162,7 +163,7 @@ async fn work(
     let run = Run::default().with_checkouts(vec![CHECKOUT]);
     let mut outputs = Vec::with_capacity(calls.len());
     for (step, (name, arguments)) in (1_u64..).zip(calls) {
-        if ![GIT.name(), SHELL.name()].contains(name) {
+        if ![GIT.name(), RUN_COMMAND.name()].contains(name) {
             return Err(format!("{name} is not one of the trial's tools").into());
         }
         outputs.push(called(sandbox.agent(), &run, step, name, arguments).await?);

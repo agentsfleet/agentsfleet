@@ -73,6 +73,7 @@ pub mod run;
 pub mod runner;
 pub mod schedule_verb;
 pub mod steer_verb;
+pub mod subagent_verb;
 #[cfg(feature = "test-util")]
 pub mod test_util;
 pub mod tool_detail;

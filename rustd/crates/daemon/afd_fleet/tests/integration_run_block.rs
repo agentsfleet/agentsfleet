@@ -41,7 +41,7 @@ async fn failure_of(fixtures: &Fixtures, fleet: &Uuid7, event: &Uuid7) -> (Strin
         .expect("a pooled connection");
     let row = sqlx::query(
         "SELECT status, failure_reason, failure_detail
-           FROM thread.turns WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+           FROM exec.messages WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
     )
     .bind(fleet)
     .bind(event)

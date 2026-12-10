@@ -2,14 +2,14 @@
 //! holds, through `guffbolt`'s one builder.
 //!
 //! ```text
-//!  Run ─┬─ guest agent source ─► LazySandboxEnv ─► with_env ─┬► shell, files, git, browser
-//!       ├─ sessions ─────────────────────────► with_sessions ┴► exec_command, write_stdin
+//!  Run ─┬─ guest agent source ─► LazySandboxEnv ─► with_env ─┬► files, git, browser
+//!       ├─ sessions ─────────────────────────► with_sessions ┴► run_command, manage_process
 //!       ├─ guard, transport ─► Egressed ──────► with_outbound ─► http_request, web_fetch
 //!       ├─ memory ────────────────────────────► with_memory ───► memory_*
-//!       ├─ verbs, guard ─► Fenced ────────────► with_scheduler ─► cron_*, schedule
-//!       │                                    └► with_channel ───► message
-//!       ├─ guard, transport ─► Pushover ──────► with_notifier ──► notify
-//!       └─ children ──────────────────────────► with_agents ────► guffbolt's subagent tools
+//!       ├─ verbs, guard ─► Fenced ────────────► with_scheduler ─► schedule
+//!       │                                    ├► with_channel ───► message
+//!       │                                    └► with_subagents ─► define/invoke/send/manage
+//!       └─ guard, transport ─► Pushover ──────► with_notifier ──► notify
 //!                                    │
 //!                     build(names the run offers) ─► RunTools
 //! ```
@@ -25,7 +25,6 @@ use std::fmt;
 
 use af_egress::Transport;
 use afr_guest_client::AgentSource;
-use guffbolt::agents::Agents;
 use guffbolt::tools::ToolsConfig;
 use guffbolt::{Describe as _, Tools};
 
@@ -49,17 +48,13 @@ pub struct Backends<'b, 'run> {
     outbound: Egressed<'b, 'run>,
     fenced: Fenced<'b, 'run>,
     pushover: Pushover<'b, 'run>,
-    /// The run's children; `None` builds no subagent tool.
-    agents: Option<&'b Agents>,
 }
 
 impl<'b, 'run> Backends<'b, 'run> {
     /// The backends of `run`: the sandbox `agent` hands over, held to the
-    /// sizes `run` names, its memory
-    /// and sessions, its verbs as its scheduler and channel, and its guard
-    /// sending web requests and Pushover notifications through `transport`.
-    /// No subagent tool is built until [`Backends::with_agents`] gives the
-    /// run's children.
+    /// sizes `run` names, its memory and sessions, its verbs as its scheduler,
+    /// channel, and async subagent backend, and its guard sending web requests
+    /// and Pushover notifications through `transport`.
     #[must_use]
     pub const fn new(
         run: &'b Run<'run>,
@@ -73,16 +68,7 @@ impl<'b, 'run> Backends<'b, 'run> {
             outbound: Egressed::new(transport, run),
             fenced: Fenced::new(run),
             pushover: Pushover::new(Egressed::new(transport, run)),
-            agents: None,
         }
-    }
-
-    /// The same backends, `guffbolt`'s subagent tools starting and steering
-    /// the run's children `agents` keeps.
-    #[must_use]
-    pub const fn with_agents(mut self, agents: &'b Agents) -> Self {
-        self.agents = Some(agents);
-        self
     }
 
     /// The tools among `names` this run builds over its backends, in the
@@ -111,15 +97,13 @@ impl<'b, 'run> Backends<'b, 'run> {
             .with_memory(&run.memory)
             .with_scheduler(&self.fenced)
             .with_channel(&self.fenced)
+            .with_subagents(&self.fenced)
             .with_notifier(&self.pushover)
             .with_limits(run.limits);
         // In the one repository the run holds; with several, the model names
         // one itself.
         if let [only] = run.checkouts.as_slice() {
             builder = builder.with_repository(only.name);
-        }
-        if let Some(agents) = self.agents {
-            builder = builder.with_agents(agents);
         }
         let tools = builder
             .build(&config)

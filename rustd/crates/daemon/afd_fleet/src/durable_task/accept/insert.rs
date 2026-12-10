@@ -68,7 +68,6 @@ pub(super) async fn task(
         .bind(&item.goal_digest)
         .bind(&item.target_json)
         .bind(DurableTaskState::Ready.as_str())
-        .bind(item.limits.model_nanos)
         .bind(i64::from(item.limits.running_seconds) * 1_000_000_000)
         .bind(i64::from(item.limits.runs))
         .bind(i64::from(item.limits.publications))
@@ -76,6 +75,8 @@ pub(super) async fn task(
         .bind(&source.reply_provider)
         .bind(&source.reply_address)
         .bind(f64::from(item.limits.wall_seconds))
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT))?;
@@ -95,6 +96,8 @@ pub(super) async fn bind_turn(
                 .ok_or(DurableTaskRefusal::InvalidTarget)?,
         )
         .bind(turn)
+        .bind(af_core::lane::lane_type::TASK)
+        .bind(af_core::lane::status::IDLE)
         .execute(connection)
         .await
         .map_err(query(CONTEXT))?;

@@ -111,3 +111,47 @@ async fn an_oversized_expression_and_zone_are_each_refused_by_their_own_rule() {
         )
     );
 }
+
+#[tokio::test]
+async fn schedule_create_and_patch_refuse_zero_max_iterations() {
+    let (status, document) = create(&json!({
+        "cron": NIGHTLY,
+        "message": "run",
+        "max_iterations": 0,
+    }))
+    .await;
+    assert_eq!(status, StatusCode::BAD_REQUEST);
+    assert_eq!(
+        refusal(&document),
+        (
+            error_code::INVALID_REQUEST.as_str(),
+            "max_iterations must be at least 1"
+        )
+    );
+
+    let router = Fleet::new()
+        .with_person(
+            TENANT_KEY,
+            SUBJECT,
+            ScopeSet::from_scopes(&[Scope::ScheduleWrite]),
+        )
+        .router();
+    let path = format!("/v1/workspaces/{OWNED_WORKSPACE}/fleets/{FLEET}/schedules/{FLEET}");
+    let resp = harness::send(
+        &router,
+        Method::PATCH,
+        &path,
+        Some(TENANT_KEY),
+        &json!({ "max_iterations": 0 }).to_string(),
+    )
+    .await;
+    assert_eq!(resp.status(), StatusCode::BAD_REQUEST);
+    let doc = harness::json_body(resp).await;
+    assert_eq!(
+        refusal(&doc),
+        (
+            error_code::INVALID_REQUEST.as_str(),
+            "max_iterations must be at least 1"
+        )
+    );
+}

@@ -130,7 +130,7 @@ pub(super) fn encrypt(
         workspace_id: workspace,
         repository: &object.repository,
         object_id: &id,
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     Ok(chunk_cipher(object.cipher).seal(

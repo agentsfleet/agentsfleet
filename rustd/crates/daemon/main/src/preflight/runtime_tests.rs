@@ -10,8 +10,8 @@ type TestResult = Result<(), Box<dyn std::error::Error>>;
 #[test]
 fn deployment_defaults_keep_the_current_recovery_budget() -> TestResult {
     let settings = read(&MapEnv::default())?;
-    assert_eq!(settings.clock.ttl(), Duration::from_secs(38));
-    assert_eq!(settings.clock.offline_after(), Duration::from_secs(114));
+    assert_eq!(settings.clock.ttl(), Duration::from_secs(45));
+    assert_eq!(settings.clock.offline_after(), Duration::from_secs(135));
     assert_eq!(settings.assignments.get(), 8);
     assert_eq!(settings.requests.get(), 256);
     assert!(!settings.resume_from_checkpoint);
@@ -21,13 +21,13 @@ fn deployment_defaults_keep_the_current_recovery_budget() -> TestResult {
 #[test]
 fn configured_clock_and_budget_reach_the_typed_settings() -> TestResult {
     let settings = read(&MapEnv::from_pairs([
-        ("AGENTSFLEET_RUN_TTL_SECONDS", "40"),
+        ("AGENTSFLEET_RUN_TTL_SECONDS", "50"),
         ("AGENTSFLEET_RECOVERY_CONCURRENT_ASSIGNMENTS", "4"),
         ("AGENTSFLEET_MAX_IN_FLIGHT_REQUESTS", "128"),
         ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "true"),
     ]))?;
-    assert_eq!(settings.clock.ttl(), Duration::from_secs(40));
-    assert_eq!(settings.clock.offline_after(), Duration::from_secs(120));
+    assert_eq!(settings.clock.ttl(), Duration::from_secs(50));
+    assert_eq!(settings.clock.offline_after(), Duration::from_secs(150));
     assert_eq!(settings.assignments.get(), 4);
     assert_eq!(settings.requests.get(), 128);
     assert!(settings.resume_from_checkpoint);

@@ -2,6 +2,57 @@
 
 use super::*;
 
+#[tokio::test(start_paused = true)]
+async fn git_distinguishes_a_confirmed_timeout_oom_and_a_missing_ending() {
+    let fake = Fake::acting([
+        Act::End {
+            said: "progress",
+            ending: Ending::TimedOut,
+            abandoned: false,
+        },
+        Act::End {
+            said: "progress",
+            ending: Ending::OutOfMemory,
+            abandoned: false,
+        },
+        Act::Hang,
+    ]);
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+    let args = json!({"args": ["status"], "timeout_ms": 25});
+
+    let timed_out = call(&tools, "git", args.clone()).await;
+    assert_eq!(timed_out.text, "progress\nProcess timed out after 25 ms");
+    assert_eq!(timed_out.error_code, Some(code::TIMED_OUT));
+    assert_eq!(timed_out.exit_code, None);
+    let oom = call(&tools, "git", args.clone()).await;
+    assert_eq!(oom.text, "progress\nProcess killed: out of memory");
+    assert_eq!(oom.error_code, Some(code::OUT_OF_MEMORY));
+    assert_eq!(oom.exit_code, Some(137));
+    let missing = call(&tools, "git", args).await;
+    assert_eq!(missing.text, INTERRUPTED);
+    assert_eq!(missing.error_code, Some(guffbolt::ErrorCode::INTERRUPTED));
+    assert_eq!(missing.exit_code, None);
+    assert!(sessions.is_quiescent());
+}
+
+#[tokio::test]
+async fn git_reports_spawn_refusal_without_guessing_an_exit_code() {
+    let fake = Fake {
+        refuse_spawn: Some(EnvError::new(EnvErrorKind::Unavailable, "no process slots")),
+        ..Fake::default()
+    };
+    let sessions = Sessions::default();
+    let tools = tools(&fake, &sessions, None);
+
+    let denied = call(&tools, "git", json!({"args": ["status"]})).await;
+
+    assert_eq!(denied.text, "[sandbox_unavailable] no process slots");
+    assert_eq!(denied.error_code, Some(code::SANDBOX_UNAVAILABLE));
+    assert_eq!(denied.exit_code, None);
+    assert_eq!(lock(&fake.spawned).len(), 1);
+}
+
 /// Every subcommand that reaches a remote is refused before anything runs,
 /// wherever it sits after git's own options.
 #[tokio::test]

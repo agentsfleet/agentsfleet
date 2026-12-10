@@ -408,180 +408,147 @@
   },
   {
     "name": "schedule",
-    "description": "Schedule one more run at a given moment, with a message saying what to do then. It is removed after it runs. Call it only when the person's newest message asks for a later run.",
+    "description": "Arm a durable one-shot sleep timer (`duration_seconds`), arm a recurring cron (`cron_expression`), list active timers (`action: \"list\"`), or cancel a timer (`action: \"cancel\"`, `timer_id`). One-shot timers yield the turn by default so you release compute until the timer fires or an early-cancel message arrives.\nExample arguments\n{\"duration_seconds\":120,\"prompt\":\"Check CI status\",\"timer_condition\":\"any\"}\nExample arguments\n{\"cron_expression\":\"0 9 * * 1\",\"timezone\":\"UTC\",\"prompt\":\"Weekly review\"}\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"cancel\",\"timer_id\":\"timer-1\"}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "at": {
-          "type": "string",
-          "description": "When to run again, as an RFC 3339 instant such as\n`2026-10-06T09:00:00+05:30`, within the next year. Read to the minute."
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "create",
+              "description": "Arm a one-shot timer or recurring cron (default when omitted)."
+            },
+            {
+              "type": "string",
+              "const": "list",
+              "description": "List active timers and schedules."
+            },
+            {
+              "type": "string",
+              "const": "cancel",
+              "description": "Cancel an armed timer by identifier."
+            }
+          ],
+          "description": "Operation to perform: `create` (default), `list`, or `cancel`.",
+          "default": "create"
         },
-        "message": {
-          "type": "string",
-          "description": "What the run is asked to do then."
-        }
-      },
-      "required": [
-        "at",
-        "message"
-      ],
-      "description": "`schedule`'s arguments."
-    }
-  },
-  {
-    "name": "cron_add",
-    "description": "Schedule a run on a recurring cron expression, with a message saying what to do each time it fires. Call it only when the person's newest message asks for a recurring run.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cron": {
-          "type": "string",
-          "description": "Five numeric fields: minute, hour, day of month, month, day of week,\nsuch as `0 9 * * 1` for Mondays at 09:00."
+        "prompt": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Prompt delivered when the timer or cron fires (required for `create`).",
+          "default": null
+        },
+        "duration_seconds": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "One-shot delay in seconds (`1..=31536000`, mutually exclusive with `cron_expression`).",
+          "default": null
+        },
+        "timer_condition": {
+          "anyOf": [
+            {
+              "oneOf": [
+                {
+                  "type": "string",
+                  "const": "never",
+                  "description": "Never cancel early; always fire at the scheduled instant."
+                },
+                {
+                  "type": "string",
+                  "const": "any",
+                  "description": "Cancel early when any incoming message arrives on the thread."
+                },
+                {
+                  "type": "string",
+                  "const": "sender",
+                  "description": "Cancel early when a message from `cancel_sender_id` arrives."
+                }
+              ],
+              "description": "Early-cancel condition evaluated when an incoming message arrives before a\none-shot timer fires."
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Early-cancel condition for one-shot timers (`never`, `any`, or `sender`).",
+          "default": null
+        },
+        "cancel_sender_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Sender identifier required when `timer_condition` is `sender`.",
+          "default": null
+        },
+        "cron_expression": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Five-field cron expression (mutually exclusive with `duration_seconds`).",
+          "default": null
         },
         "timezone": {
           "type": [
             "string",
             "null"
           ],
-          "description": "An IANA zone such as `Asia/Kolkata`; UTC when absent."
+          "description": "IANA timezone for `cron_expression`; defaults to `UTC`.",
+          "default": null
         },
-        "message": {
-          "type": "string",
-          "description": "What the run is asked to do each time it fires."
-        }
-      },
-      "required": [
-        "cron",
-        "message"
-      ],
-      "description": "`cron_add`'s arguments."
-    }
-  },
-  {
-    "name": "cron_list",
-    "description": "List the schedules, each with its expression, zone, message and who made it.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "`cron_list`'s arguments: none."
-    }
-  },
-  {
-    "name": "cron_remove",
-    "description": "Delete a recurring schedule and return the outcome. Use cron_list to find its schedule_id. Use cron_update to pause it while keeping its definition.\nExample arguments\n{\"schedule_id\":\"review\"}",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "The arguments naming one schedule: `cron_remove`'s and `cron_run`'s."
-    }
-  },
-  {
-    "name": "cron_update",
-    "description": "Change a schedule’s expression, zone or message, or pause or resume it, and return the outcome. Use cron_list to find its schedule_id. Use cron_remove to delete it.\nExample arguments\n{\"schedule_id\":\"review\",\"paused\":true}",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
-        },
-        "cron": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "A new five-field expression."
-        },
-        "timezone": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "A new IANA zone."
-        },
-        "message": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "A new message."
-        },
-        "paused": {
+        "exact_timing": {
           "type": [
             "boolean",
             "null"
           ],
-          "description": "`true` stops it firing, `false` starts it again."
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "`cron_update`'s arguments."
-    }
-  },
-  {
-    "name": "cron_run",
-    "description": "Run a schedule now, as if it had fired; the run is queued behind this one.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
-        }
-      },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "The arguments naming one schedule: `cron_remove`'s and `cron_run`'s."
-    }
-  },
-  {
-    "name": "cron_runs",
-    "description": "List the runs a schedule fired, newest first.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "schedule_id": {
-          "type": "string",
-          "description": "The schedule's id, as `cron_list` names it."
+          "description": "Disable deterministic jitter on recurring crons; fires on the exact boundary.",
+          "default": null
         },
-        "limit": {
+        "max_iterations": {
           "type": [
             "integer",
             "null"
           ],
           "format": "uint32",
           "minimum": 0,
-          "description": "How many runs to read; one page of the backend's size when absent."
+          "description": "Optional maximum recurring fire count before the cron retires.",
+          "default": null
         },
-        "starting_after": {
+        "persistent": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Keep a recurring cron alive after the current task finishes (default `false`).",
+          "default": null
+        },
+        "yield_turn": {
+          "type": [
+            "boolean",
+            "null"
+          ],
+          "description": "Yield the current turn to sleep after arming (defaults to `true` for one-shot timers, `false` for recurring crons).",
+          "default": null
+        },
+        "timer_id": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The `next_cursor` of the page before, to read further back."
+          "description": "Timer identifier to cancel (required for `cancel`).",
+          "default": null
         }
       },
-      "required": [
-        "schedule_id"
-      ],
-      "description": "`cron_runs`' arguments."
+      "description": "`schedule`'s arguments."
     }
   },
   {
@@ -916,66 +883,53 @@
     }
   },
   {
-    "name": "shell",
-    "description": "Run one shell command in the working directory and read back its output and exit code. The command is killed once timeout_ms passes. To keep a process running across calls, use exec_command.",
+    "name": "run_command",
+    "description": "Execute a shell command in the working directory. Commands that finish within wait_ms_before_async return their output and exit code inline. Commands still running after wait_ms_before_async continue in the background and return a process_id; the runtime pushes ProcessEvent notifications when they stall or exit so you do not need to poll manage_process(status). Set daemon=true for long-running servers.\nExample arguments\n{\"command_line\":\"cargo test\",\"wait_ms_before_async\":5000,\"notification_timeout_ms\":60000}\nExample arguments\n{\"command_line\":\"npm run dev\",\"wait_ms_before_async\":2000,\"daemon\":true}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "command": {
+        "command_line": {
           "type": "string",
-          "description": "The command, as `sh -c` runs it in the working directory."
+          "description": "Shell command executed via `/bin/sh -c`."
         },
-        "timeout_ms": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0,
-          "description": "How long it may run, in milliseconds: 10000 when absent.",
-          "default": null
-        }
-      },
-      "required": [
-        "command"
-      ],
-      "description": "`shell`'s arguments."
-    }
-  },
-  {
-    "name": "exec_command",
-    "description": "Start a shell command in the working directory and keep it running across calls. Answers with the output that arrived within yield_time_ms and, while the process runs, its session ID; use write_stdin to send it input or read more. The session ends when the process exits or the run ends.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "cmd": {
-          "type": "string",
-          "description": "The command, as `sh -c` runs it."
-        },
-        "workdir": {
+        "cwd": {
           "type": [
             "string",
             "null"
           ],
-          "description": "The directory to run it in, relative to the working directory; the\nworking directory itself when absent.",
+          "description": "Working directory relative to the root working directory.",
           "default": null
         },
-        "tty": {
-          "type": "boolean",
-          "description": "Whether to run it on a pseudo-terminal, for a program that needs one;\npipes when absent.",
-          "default": false
-        },
-        "yield_time_ms": {
+        "wait_ms_before_async": {
           "type": [
             "integer",
             "null"
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "How long to wait for output before answering, in milliseconds: 10000 when absent, between 250 and 30000.",
+          "description": "Milliseconds to wait for inline completion before auto-backgrounding: 5000 when absent, up to 30000.",
           "default": null
+        },
+        "notification_timeout_ms": {
+          "type": [
+            "integer",
+            "null"
+          ],
+          "format": "uint64",
+          "minimum": 0,
+          "description": "Optional milliseconds after auto-backgrounding before pushing a\n`StillRunning` notification (suppressed when `daemon` is true).",
+          "default": null
+        },
+        "daemon": {
+          "type": "boolean",
+          "description": "Whether this command is a long-running background server (suppresses\nstall alerts and allows mid-run checkpoints).",
+          "default": false
+        },
+        "tty": {
+          "type": "boolean",
+          "description": "Whether to allocate a pseudo-terminal instead of pipes.",
+          "default": false
         },
         "max_output_tokens": {
           "type": [
@@ -984,59 +938,71 @@
           ],
           "format": "uint",
           "minimum": 0,
-          "description": "The most output tokens to read back: 10000 when absent, at most\n262144.",
+          "description": "Maximum output tokens returned inline (default 10000).",
           "default": null
         }
       },
       "required": [
-        "cmd"
+        "command_line"
       ],
-      "description": "`exec_command`'s arguments."
+      "description": "`run_command` arguments."
     }
   },
   {
-    "name": "write_stdin",
-    "description": "Write to a session exec_command started and read back what it printed within yield_time_ms. Send empty chars to only read. Answers the exit code once the process has ended.",
+    "name": "manage_process",
+    "description": "Inspect, feed input to, or kill background processes started by run_command. Use action='list' to view processes, 'status' to read a process's state and tail, 'send_input' to deliver stdin, or 'kill' to terminate its entire process tree.\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"status\",\"process_id\":1}\nExample arguments\n{\"action\":\"kill\",\"process_id\":1}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "session_id": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The session id an earlier `exec_command` answered with."
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "list",
+              "description": "List all tracked running and recently exited background processes."
+            },
+            {
+              "type": "string",
+              "const": "status",
+              "description": "Inspect status and recent output tail for one `process_id`."
+            },
+            {
+              "type": "string",
+              "const": "send_input",
+              "description": "Write `input` bytes to a running `process_id`'s standard input."
+            },
+            {
+              "type": "string",
+              "const": "kill",
+              "description": "Terminate `process_id` and its entire sub-cgroup tree."
+            }
+          ],
+          "description": "Action to perform: `list`, `status`, `send_input`, or `kill`."
         },
-        "chars": {
-          "type": "string",
-          "description": "What to write to the process's input; empty to only read what arrived.",
-          "default": ""
-        },
-        "yield_time_ms": {
+        "process_id": {
           "type": [
             "integer",
             "null"
           ],
           "format": "uint64",
           "minimum": 0,
-          "description": "How long to wait for output before answering, in milliseconds: 10000 when absent, between 250 and 30000; an empty write waits at least 5000.",
+          "description": "Target `process_id` returned by an earlier `run_command` call.\nRequired for `status`, `send_input`, and `kill`.",
           "default": null
         },
-        "max_output_tokens": {
+        "input": {
           "type": [
-            "integer",
+            "string",
             "null"
           ],
-          "format": "uint",
-          "minimum": 0,
-          "description": "The most output tokens to read back: 10000 when absent, at most\n262144.",
+          "description": "Input text to write to standard input. Required for `send_input`.",
           "default": null
         }
       },
       "required": [
-        "session_id"
+        "action"
       ],
-      "description": "`write_stdin`'s arguments."
+      "description": "`manage_process` arguments."
     }
   },
   {
@@ -1360,17 +1326,156 @@
     }
   },
   {
-    "name": "spawn_agent",
-    "description": "Start a child agent on a well-scoped task and return an agent_id for wait_agent, send_input, followup_task, close_agent and interrupt_agent. The child can use only your tools or the subset you grant, with the same permissions. It cannot acquire capabilities you do not hold. Use fork_turns none for only the child’s task, a number for that many of your latest turns, or all for your whole history. Answer directly when the work is small. Use wait_agent to collect its answer.\nExample arguments\n{\"message\":\"Summarise the test failure.\",\"tools\":[\"file_read\"],\"fork_turns\":\"none\"}",
+    "name": "define_subagent",
+    "description": "Define a reusable custom subagent role that can be invoked with `invoke_subagent`. Requested capabilities (`write_tools`, `mcp_tools`, `subagent_tools`) are strictly intersected with the parent's execution policy.\nExample arguments\n{\"name\":\"sql_auditor\",\"description\":\"Audits SQL schema migrations\",\"system_prompt\":\"Review migrations for lock safety and missing indexes.\",\"write_tools\":false}",
     "parameters": {
       "type": "object",
       "additionalProperties": false,
       "properties": {
+        "name": {
+          "type": "string",
+          "description": "Unique role name referenced later by `invoke_subagent.type_name`."
+        },
+        "description": {
+          "type": "string",
+          "description": "Brief description of what this subagent role owns and when to invoke it."
+        },
+        "system_prompt": {
+          "type": "string",
+          "description": "System prompt instructions bound to invocations of this role."
+        },
+        "write_tools": {
+          "type": "boolean",
+          "description": "Request write tools (`file_write`, `file_edit`, `apply_patch`, `run_command`);\nalways intersected with the parent's policy.",
+          "default": false
+        },
+        "mcp_tools": {
+          "type": "boolean",
+          "description": "Request MCP tool access; always intersected with the parent's policy.",
+          "default": false
+        },
+        "subagent_tools": {
+          "type": "boolean",
+          "description": "Request permission for this role to spawn nested subagents (bounded by depth cap).",
+          "default": false
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "system_prompt"
+      ],
+      "description": "Arguments accepted by `define_subagent`."
+    }
+  },
+  {
+    "name": "invoke_subagent",
+    "description": "Launch an asynchronous subagent on its own isolated lane and return its `conversation_id` immediately. The subagent pushes a message back when it settles or blocks, so you do not need to poll. Use `workspace: \"share\"` for isolated edits whose diff hands back on settle, `inherit` for read-only work, or `branch` for an independent lineage.\nExample arguments\n{\"type_name\":\"research\",\"role\":\"Schema Auditor\",\"prompt\":\"List every table referencing exec.lanes.\",\"workspace\":\"inherit\"}\nExample arguments\n{\"type_name\":\"coder\",\"role\":\"Parser Fix\",\"prompt\":\"Fix the edge case in src/parser.rs and run tests.\",\"workspace\":\"share\"}",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type_name": {
+          "type": "string",
+          "description": "Built-in type (`research`, `coder`, `verifier`) or a custom role from `define_subagent`."
+        },
+        "role": {
+          "type": "string",
+          "description": "Distinct short label for this worker instance (e.g. `API Reviewer`)."
+        },
+        "prompt": {
+          "type": "string",
+          "description": "Complete task instructions including what the subagent should return."
+        },
+        "model": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "description": "Optional model override permitted by the parent's policy.",
+          "default": null
+        },
+        "workspace": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "inherit",
+              "description": "Clones the parent's latest committed checkpoint read-only (`write_tools = false`)."
+            },
+            {
+              "type": "string",
+              "const": "share",
+              "description": "Clones onto a dedicated branch and hands back a diff overlay to the parent on settle."
+            },
+            {
+              "type": "string",
+              "const": "branch",
+              "description": "Keeps an independent branch and checkpoint lineage."
+            }
+          ],
+          "description": "Workspace isolation mode: `inherit` (read-only clone), `share` (branch with diff handback\non settle), or `branch` (independent branch and checkpoint lineage).",
+          "default": "inherit"
+        }
+      },
+      "required": [
+        "type_name",
+        "role",
+        "prompt"
+      ],
+      "description": "Arguments accepted by `invoke_subagent`."
+    }
+  },
+  {
+    "name": "send_message",
+    "description": "Send a message to another lane in this conversation tree (parent, child, or peer), waking it automatically if idle. Not a channel to the human user.\nExample arguments\n{\"recipient\":\"0199f3c2-7a1b-7c3d-8e4f-0123456789ab\",\"message\":\"Also cover empty input edge cases.\"}",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "recipient": {
+          "type": "string",
+          "description": "Exact `conversation_id` of the parent, child, or peer lane to message."
+        },
         "message": {
           "type": "string",
-          "description": "The child's first task, as the message it reads."
+          "description": "Message content delivered to the recipient's inbox."
+        }
+      },
+      "required": [
+        "recipient",
+        "message"
+      ],
+      "description": "Arguments accepted by `send_message`."
+    }
+  },
+  {
+    "name": "manage_subagents",
+    "description": "Manage subagents under this lane: `list` reports each subagent's `conversation_id`, `role`, `workspace_mode`, and live state; `kill` terminates the specified `conversation_ids` and all their descendants; `kill_all` terminates all descendant subagents.\nExample arguments\n{\"action\":\"list\"}\nExample arguments\n{\"action\":\"kill\",\"conversation_ids\":[\"0199f3c2-7a1b-7c3d-8e4f-0123456789ab\"]}\nExample arguments\n{\"action\":\"kill_all\"}",
+    "parameters": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "action": {
+          "oneOf": [
+            {
+              "type": "string",
+              "const": "list",
+              "description": "Report direct and descendant subagents with their identifiers and live states."
+            },
+            {
+              "type": "string",
+              "const": "kill",
+              "description": "Terminate the specified subagent lanes and all their descendants."
+            },
+            {
+              "type": "string",
+              "const": "kill_all",
+              "description": "Terminate every open descendant subagent lane."
+            }
+          ],
+          "description": "Action to perform: `list`, `kill`, or `kill_all`."
         },
-        "tools": {
+        "conversation_ids": {
           "type": [
             "array",
             "null"
@@ -1378,151 +1483,14 @@
           "items": {
             "type": "string"
           },
-          "description": "The tools the child holds, each one you hold; every one you hold when\nabsent.",
-          "default": null
-        },
-        "fork_turns": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "How much of your history the child starts from, before its task:\n`all` (the default) for every turn, `none` for its task alone, or a\nnumber for your last that many turns.",
+          "description": "Subagent conversation identifiers to terminate (required only when `action` is `kill`).",
           "default": null
         }
       },
       "required": [
-        "message"
+        "action"
       ],
-      "description": "`spawn_agent`'s arguments."
-    }
-  },
-  {
-    "name": "send_input",
-    "description": "Queue a message for a child agent: a running child reads it on its next step, an idle one with its next task. Answers whether it was accepted; a closed child accepts none. To give an idle child work, use followup_task.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        },
-        "message": {
-          "type": "string",
-          "description": "What the child reads."
-        }
-      },
-      "required": [
-        "target",
-        "message"
-      ],
-      "description": "A child named by the id `spawn_agent` answered, and a message for it."
-    }
-  },
-  {
-    "name": "followup_task",
-    "description": "Give a child agent another task. An idle child runs again with its whole history; a running one reads the task on its next step. Answers whether it was accepted; a closed child accepts none.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        },
-        "message": {
-          "type": "string",
-          "description": "What the child reads."
-        }
-      },
-      "required": [
-        "target",
-        "message"
-      ],
-      "description": "A child named by the id `spawn_agent` answered, and a message for it."
-    }
-  },
-  {
-    "name": "wait_agent",
-    "description": "Wait for a child agent's turn to end and read its answer. Answers its status, with its answer once done or its detail once failed, and running when the timeout passed first.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        },
-        "timeout_ms": {
-          "type": [
-            "integer",
-            "null"
-          ],
-          "format": "uint64",
-          "minimum": 0,
-          "description": "How long to wait for the child's turn to end, in milliseconds: 30000 when absent, at most 3600000; 0 only looks.",
-          "default": null
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "description": "`wait_agent`'s arguments."
-    }
-  },
-  {
-    "name": "list_agents",
-    "description": "List every child agent of this run: its agent_id, status, depth and how many calls it made.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "description": "Takes no arguments."
-    }
-  },
-  {
-    "name": "close_agent",
-    "description": "Close a child agent, and every child it started, once it is no longer needed. A closed child keeps no history and frees its place, so another may start. Answers its status before it closed.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "description": "A child named by the id `spawn_agent` answered."
-    }
-  },
-  {
-    "name": "interrupt_agent",
-    "description": "Interrupt a child agent's current turn, if it runs one, and answer its status before. The child stays open for messages and follow-up tasks.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "target": {
-          "type": "integer",
-          "format": "uint64",
-          "minimum": 0,
-          "description": "The `agent_id` `spawn_agent` answered with."
-        }
-      },
-      "required": [
-        "target"
-      ],
-      "description": "A child named by the id `spawn_agent` answered."
+      "description": "Arguments accepted by `manage_subagents`."
     }
   }
 ]

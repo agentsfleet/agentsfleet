@@ -2,17 +2,15 @@
 //! together: the children ride the root's drive state.
 
 use af_secrets::Scrub;
-use af_wire::{
-    durable_task::DurableTaskContext,
-    run::{EarlierCall, TurnWorkspace},
-};
+use af_wire::{durable_task::DurableTaskContext, run::TurnWorkspace};
 use afr_memory::Loaded;
-use guffbolt::{DriveState, Message, agents::Pause};
+use guffbolt::{DriveState, Message};
 
+use super::recovery_notes::{daemon_stopped_note, finished_note};
 use super::{Ending, Harness, recovery_receipt::Owner};
 use crate::{
     DurableTaskRecovery, RecoverySkip, RecoverySnapshot, RecoveryState, Result, TurnSnapshot,
-    engine::{AgentRun, RootRecovery},
+    engine::{AgentRun, RootRecovery, StoppedDaemon},
     error::recovery_invalid,
 };
 
@@ -59,6 +57,9 @@ pub(super) fn prepare_root<'run>(
         .into_owned();
     let memory = if let Some(saved) = &mut state {
         opening = std::mem::take(&mut saved.messages);
+        let daemons = scrub
+            .text(&daemon_stopped_note(&saved.stopped_daemons))
+            .into_owned();
         // An answer resumes at the asking call: its result is the next message.
         if run.run.event.question_answer().is_none() {
             let moved = run.recovered_durable_task.and_then(|r| r.moved_head.as_deref()).map_or_else(
@@ -66,8 +67,10 @@ pub(super) fn prepare_root<'run>(
                 |c| format!(" The pull request head moved to commit {c}; this run starts on a fresh checkout of that commit and your unpublished edits were not carried."),
             );
             opening.push(Message::User(format!(
-                "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{finished}"
+                "Resume the accepted objective from this authenticated history. Reconcile native inputs and confirmed effects before taking another action.{moved}{daemons}{finished}"
             )));
+        } else if !daemons.is_empty() {
+            opening.push(Message::User(daemons.trim_start().to_owned()));
         }
         Loaded::recover(run.memory, std::mem::take(&mut saved.memory), scrub)?
     } else {
@@ -90,32 +93,12 @@ pub(super) fn prepare_root<'run>(
     })
 }
 
-/// Each call an earlier run of the turn finished, one line apiece: its tool,
-/// what it was called with and what it answered. Empty when there were none.
-pub(super) fn finished_note(calls: &[EarlierCall<'_>]) -> String {
-    use std::fmt::Write as _;
-    if calls.is_empty() {
-        return String::new();
-    }
-    let mut out = String::from(
-        "\n\nAn earlier run of this turn died after finishing these calls; their effects stand, so do not repeat them:",
-    );
-    for call in calls {
-        let args = serde_json::Value::Object(call.arguments.clone());
-        let _written = write!(out, "\n- {} {args} -> {}", call.tool, call.output).is_ok();
-    }
-    out
-}
-
 impl<'run> Harness<'_, 'run> {
     pub(super) async fn capture_durable_task_root(
         &self,
         task: DurableTaskContext<'static>,
-        pause: Option<&Pause>,
     ) -> Result<DurableTaskRecovery> {
-        let pause = pause
-            .ok_or_else(|| recovery_invalid("child cleanup did not grant a terminal boundary"))?;
-        let root = self.root_snapshot(&self.driver, pause).await?;
+        let root = self.root_snapshot(&self.driver).await?;
         DurableTaskRecovery::capture(
             task,
             self.shared.model,
@@ -124,15 +107,20 @@ impl<'run> Harness<'_, 'run> {
         )
     }
 
-    /// The root as a checkpoint saves it: its transcript, and its loop's
-    /// progress with the run's children written in under `pause`.
-    async fn root_snapshot(&self, driver: &DriveState, pause: &Pause) -> Result<RootRecovery> {
-        let mut driver = driver.clone();
-        if !self.shared.registry.save(pause, &mut driver) {
-            return Err(recovery_invalid(
-                "the child capture permit belongs to another run",
-            ));
-        }
+    /// The root as a checkpoint saves it: its transcript and loop progress.
+    async fn root_snapshot(&self, driver: &DriveState) -> Result<RootRecovery> {
+        let driver = driver.clone();
+        let stopped_daemons = self
+            .shared
+            .run
+            .sessions
+            .running_daemons()
+            .into_iter()
+            .map(|daemon| StoppedDaemon {
+                process_id: daemon.process_id,
+                command_line: daemon.command_line,
+            })
+            .collect();
         let root = RootRecovery {
             messages: self.transcript.messages().to_vec(),
             driver,
@@ -140,9 +128,8 @@ impl<'run> Harness<'_, 'run> {
             pinned: self.context.pinned,
             folds: self.folded_inputs.clone(),
             task_source: self.shared.run.task_source.lock().await.clone(),
+            stopped_daemons,
         };
-        // Checked as a restore will check it, so a checkpoint whose children
-        // could not come back is skipped rather than saved.
         root.check()?;
         Ok(root)
     }
@@ -172,26 +159,16 @@ impl<'run> Harness<'_, 'run> {
             }
             Owner::Ended(ending) => return Some(ending),
         }
-        let Some(pause) = self.shared.registry.pause().await else {
-            skipped(RecoverySkip::BusyChildren);
-            return None;
-        };
         // An ordinary turn's boundary save is optional; a task's keeps retrying.
-        self.save_under(sink, workspace, driver, &pause, self.task.is_none())
+        self.save_under(sink, workspace, driver, self.task.is_none())
             .await
     }
 
-    pub(super) async fn save_waiting(&mut self, pause: Option<&Pause>) {
+    pub(super) async fn save_waiting(&mut self) {
         let started = std::time::Instant::now();
         let driver = self.driver.clone();
         if let Some((sink, workspace)) = self.boundary(&driver) {
-            if let Some(pause) = pause {
-                let _ending = self
-                    .save_under(sink, workspace, &driver, pause, false)
-                    .await;
-            } else {
-                skipped(RecoverySkip::BusyChildren);
-            }
+            let _ending = self.save_under(sink, workspace, &driver, false).await;
             self.spent(started);
         }
     }
@@ -237,7 +214,6 @@ impl<'run> Harness<'_, 'run> {
         sink: &dyn crate::RecoveryBoundarySink,
         workspace: Option<TurnWorkspace>,
         driver: &DriveState,
-        pause: &Pause,
         optional: bool,
     ) -> Option<Ending> {
         if !self.shared.run.sessions.is_quiescent() {
@@ -251,7 +227,7 @@ impl<'run> Harness<'_, 'run> {
                 return None;
             }
         };
-        let snapshot = match self.snapshot_state(driver, pause, workspace).await {
+        let snapshot = match self.snapshot_state(driver, workspace).await {
             Ok(state) => RecoverySnapshot {
                 run_id: self.shared.run_id.to_owned(),
                 turn_id: self.shared.payload.event.turn_id.to_string(),
@@ -272,10 +248,9 @@ impl<'run> Harness<'_, 'run> {
     async fn snapshot_state(
         &self,
         driver: &DriveState,
-        pause: &Pause,
         workspace: Option<TurnWorkspace>,
     ) -> Result<RecoveryState> {
-        let root = self.root_snapshot(driver, pause).await?;
+        let root = self.root_snapshot(driver).await?;
         if let Some(mut task) = self
             .task
             .as_ref()

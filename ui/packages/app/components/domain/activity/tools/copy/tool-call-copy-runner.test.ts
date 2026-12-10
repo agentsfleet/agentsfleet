@@ -46,11 +46,11 @@ describe("runner tool copy", () => {
       // A word that is not a string still shows, rather than vanishing from the command.
       [TOOL_NAME.GIT, { args: ["log", "-n", 5] }, "Running git log -n 5", "Ran git log -n 5"],
       [TOOL_NAME.GIT, { args: "push --force" }, 'Running ({"args":"push --force"})', 'Ran ({"args":"push --force"})'],
-      [TOOL_NAME.WRITE_STDIN, { session_id: 3, chars: "y\n" }, 'Writing to terminal 3: "y\\n"', 'Wrote to terminal 3: "y\\n"'],
+      [TOOL_NAME.MANAGE_PROCESS, { session_id: 3, chars: "y\n" }, 'Writing to terminal 3: "y\\n"', 'Wrote to terminal 3: "y\\n"'],
       // Enter and Ctrl-C, the keys a session mostly gets, drawn so they show.
-      [TOOL_NAME.WRITE_STDIN, { session_id: 3, chars: "\n" }, 'Writing to terminal 3: "\\n"', 'Wrote to terminal 3: "\\n"'],
-      [TOOL_NAME.WRITE_STDIN, { session_id: 3, chars: "\u0003" }, 'Writing to terminal 3: "\\u0003"', 'Wrote to terminal 3: "\\u0003"'],
-      [TOOL_NAME.WRITE_STDIN, { session_id: 3 }, "Waiting for terminal 3", "Waited for terminal 3"],
+      [TOOL_NAME.MANAGE_PROCESS, { session_id: 3, chars: "\n" }, 'Writing to terminal 3: "\\n"', 'Wrote to terminal 3: "\\n"'],
+      [TOOL_NAME.MANAGE_PROCESS, { session_id: 3, chars: "\u0003" }, 'Writing to terminal 3: "\\u0003"', 'Wrote to terminal 3: "\\u0003"'],
+      [TOOL_NAME.MANAGE_PROCESS, { session_id: 3 }, "Waiting for terminal 3", "Waited for terminal 3"],
       [TOOL_NAME.DELEGATE, { task: "Summarise the logs" }, "Delegating Summarise the logs", "Delegated Summarise the logs"],
       [TOOL_NAME.SPAWN, { task: "Watch the queue" }, "Starting agent Watch the queue", "Started agent Watch the queue"],
       [TOOL_NAME.SCHEDULE, { at: "2026-10-05T09:00:00Z", message: "Check the deploy" }, "Scheduling Check the deploy at 2026-10-05T09:00:00Z", "Scheduled Check the deploy at 2026-10-05T09:00:00Z"],
@@ -68,7 +68,7 @@ describe("runner tool copy", () => {
       [TOOL_NAME.SPAWN, { tools: [] }, "Starting agent", "Started agent"],
       [TOOL_NAME.BROWSER, { action: "read", find: "reserved" }, "Reading reserved", "Read reserved"],
       [TOOL_NAME.BROWSER, { target: "e3" }, "Browsing e3", "Browsed e3"],
-      [TOOL_NAME.WRITE_STDIN, { chars: "q" }, 'Writing to terminal: "q"', 'Wrote to terminal: "q"'],
+      [TOOL_NAME.MANAGE_PROCESS, { chars: "q" }, 'Writing to terminal: "q"', 'Wrote to terminal: "q"'],
       [TOOL_NAME.SCHEDULE, { message: "Check" }, "Scheduling Check", "Scheduled Check"],
       [TOOL_NAME.CRON_ADD, { cron: "0 9 * * *" }, "Adding schedule 0 9 * * *", "Added schedule 0 9 * * *"],
     ];
@@ -120,7 +120,7 @@ describe("runner tool copy", () => {
     const cut = "m".repeat(ARGS_LEAF_MAX_BYTES);
     expect(toolCopy(TOOL_NAME.GIT, { args: ["commit", "-m", cut, "--quiet"] }).target).toBe(`git commit -m ${cut}${CLIP_MARK} --quiet`);
     // Keys the runner may have cut carry the mark after their quotes.
-    expect(header(TOOL_NAME.WRITE_STDIN, { chars: cut }, CELL_STATE.SUCCEEDED)).toBe(`Wrote to terminal: "${cut}"${CLIP_MARK}`);
+    expect(header(TOOL_NAME.MANAGE_PROCESS, { chars: cut }, CELL_STATE.SUCCEEDED)).toBe(`Wrote to terminal: "${cut}"${CLIP_MARK}`);
   });
 
   it("draws a patch's lines as rows, its file headers and hunk marks left out", () => {

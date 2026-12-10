@@ -45,7 +45,7 @@ export function recordedRunResources(turn: FleetTurn): RunResources {
 
 export function observeRunTool(tool: FleetToolCall, turnId: string, running: "Running" | "Last seen running", rows: Map<string, RunResource>): RunResource | undefined {
   const {name, args} = tool;
-  if (name === TOOL_NAME.WRITE_STDIN && (tool.status === TOOL_CALL_STATUS.SUCCEEDED || tool.status === TOOL_CALL_STATUS.FAILED)) {
+  if (name === TOOL_NAME.MANAGE_PROCESS && (tool.status === TOOL_CALL_STATUS.SUCCEEDED || tool.status === TOOL_CALL_STATUS.FAILED)) {
     if (typeof args?.session_id !== "number") return;
     const row = rows.get(turnId + ":process:" + args.session_id);
     if (!row) return;
@@ -76,7 +76,7 @@ export function observeRunTool(tool: FleetToolCall, turnId: string, running: "Ru
         return record(rows, {...row, state, detail});
       }
     }
-  } else if (name === TOOL_NAME.EXEC_COMMAND) {
+  } else if (name === TOOL_NAME.RUN_COMMAND) {
     return observeProcess(tool, turnId, running, rows);
   }
 }

@@ -15,7 +15,7 @@ use super::{
 use crate::{
     Result,
     durable_task::{
-        checkpoint::{self, StoredObject, lock_storage},
+        checkpoint::{self, StoredObject, lock_lane_storage},
         storage::{
             WorkspaceKey, recorded,
             registration::{self, NewObject, ObjectScope, Registration},
@@ -79,7 +79,8 @@ async fn register_content(
     let format = i32::try_from(custody.plan.format_version)
         .map_err(|_overflow| TurnCheckpointRefusal::Incompatible)?;
     let workspace = custody.owner.current.workspace_id.clone();
-    lock_storage(&mut custody.owner.tx, &workspace).await?;
+    let lane_key = custody.owner.current.fleet_id.as_str().to_owned();
+    lock_lane_storage(&mut custody.owner.tx, &workspace, &lane_key).await?;
     let key = storage
         .keys()
         .for_save(&mut custody.owner.tx, &workspace)

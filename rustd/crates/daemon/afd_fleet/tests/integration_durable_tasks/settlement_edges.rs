@@ -8,8 +8,8 @@ use af_wire::{
     durable_task::{
         DecisionDurableTaskVersion, DurableTaskDisposition, DurableTaskReport, DurableTaskState,
     },
-    report::{Outcome, RenewRequest},
-    usage::{RequestLines, RequestUsage},
+    report::Outcome,
+    usage::RequestUsage,
 };
 use afd_fleet::durable_task::DurableTaskLifecycle as _;
 use sqlx::Connection as _;
@@ -67,7 +67,7 @@ async fn race_report_mutation(case: &Case, task: &Uuid7, sql: &'static str, at: 
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM thread.turns WHERE id = $1 FOR UPDATE")
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.inbox WHERE id = $1 FOR UPDATE")
         .bind(&case.held.turn_id)
         .fetch_one(&mut *tx)
         .await
@@ -91,7 +91,7 @@ async fn settle_cumulative_limit(case: &Case) {
     Box::pin(race_report_mutation(
         case,
         &task,
-        "UPDATE fleet.durable_tasks SET max_model_nanos = 1, used_model_nanos = 2 WHERE id = $1",
+        "UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 2 WHERE id = $1",
         case.held.now,
     ))
     .await;
@@ -173,45 +173,47 @@ async fn original_request_exhaustion_writes_stop_report(case: &Case) {
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
     let mut conn = case.held.fixtures.database.acquire().await.expect("db");
-    sqlx::query("UPDATE fleet.durable_tasks SET max_model_nanos = 1 WHERE id = $1")
+    sqlx::query("UPDATE fleet.durable_tasks SET max_running_nanos = 1, used_running_nanos = 1 WHERE id = $1")
         .bind(&task)
         .execute(&mut *conn)
         .await
-        .expect("cap budget");
+        .expect("spend the running time");
     sqlx::query(
-        "UPDATE thread.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
+        "UPDATE exec.attempts SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
     )
     .bind(&case.held.run_key)
     .execute(&mut *conn)
     .await
     .expect("expire run");
-    sqlx::query(
-        "UPDATE thread.threads SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
-    )
-    .bind(&task)
-    .execute(&mut *conn)
-    .await
-    .expect("expire task thread");
+    sqlx::query("UPDATE exec.lanes SET run_expires_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(&task)
+        .execute(&mut *conn)
+        .await
+        .expect("expire task thread");
     drop(conn);
     let at = af_core::clock::after(case.held.now, Duration::from_secs(5));
-    let renew = RenewRequest {
-        requests: RequestLines(vec![RequestUsage {
-            seq: 1,
-            at,
-            input_tokens: 1_000,
-            cached_input_tokens: 0,
-            cache_write_tokens: 0,
-            cache_write_5m_tokens: 0,
-            cache_write_1h_tokens: 0,
-            output_tokens: 500,
-        }]),
-    };
+    let lines = [RequestUsage {
+        seq: 1,
+        at,
+        input_tokens: 1_000,
+        cached_input_tokens: 0,
+        cache_write_tokens: 0,
+        cache_write_5m_tokens: 0,
+        cache_write_1h_tokens: 0,
+        output_tokens: 500,
+    }];
     case.held
         .fixtures
         .plane()
-        .renew(&case.held.runner, &case.held.run_key, renew, at)
+        .record_usage_report(
+            &case.held.runner,
+            &case.held.run_key,
+            case.held.fence.as_u64(),
+            &lines,
+            at,
+        )
         .await
-        .expect_err("expired task run refuses lease extension");
+        .expect_err("expired task run refuses continuation");
     assert_eq!(
         case.tasks
             .read(&case.scope, &task)

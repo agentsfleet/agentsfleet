@@ -2,9 +2,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
-use afd_http::services::{
-    FleetSchedules, Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors,
-};
+use afd_http::services::{Shared, WebhookIngress, WorkspaceApprovals, WorkspaceConnectors};
 
 use super::{SignupMetadata, Signups};
 
@@ -26,16 +24,6 @@ pub trait IngressPlane: Shared {
 
     /// The queue of approval gates.
     fn approvals(&self) -> &Self::Approvals;
-
-    /// What a scheduler's fire acts through.
-    type Schedules: FleetSchedules;
-
-    /// What a schedule is read, written and fired through.
-    fn schedules(&self) -> &Self::Schedules;
-
-    /// The external scheduler: it registers schedules and proves the fires it
-    /// sends back. A fire it does not verify is refused.
-    fn scheduler(&self) -> &dyn afd_cron::Scheduler;
 
     /// What a provider's connector event acts through.
     type Connectors: WorkspaceConnectors;

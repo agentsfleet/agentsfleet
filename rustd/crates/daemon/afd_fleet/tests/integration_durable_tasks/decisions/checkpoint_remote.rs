@@ -3,10 +3,10 @@
 use af_core::etag::sha256_hex;
 use af_crypto::checkpoint_digest;
 use af_wire::durable_task::{
-    CheckpointAuthorizationInput, CheckpointCommitInput, CheckpointEntry, CheckpointFile,
-    CheckpointMode, CheckpointObject, CheckpointObjectsInput, CheckpointPage, CheckpointPageInput,
-    CheckpointPlaintext, CheckpointPlan, CheckpointReadQuery, CheckpointTransfer,
-    CheckpointTransferPurpose, CheckpointUpload, CheckpointUploadsInput,
+    CheckpointAuthorizationInput, CheckpointCommitInput, CheckpointContent, CheckpointEntry,
+    CheckpointFile, CheckpointMode, CheckpointObject, CheckpointObjectsInput, CheckpointPage,
+    CheckpointPageInput, CheckpointPlaintext, CheckpointPlan, CheckpointReadQuery,
+    CheckpointTransfer, CheckpointTransferPurpose, CheckpointUpload, CheckpointUploadsInput,
     DecisionDurableTaskVersion,
 };
 use afd_fleet::durable_task::{DurableTaskLifecycle as _, DurableTasks};
@@ -24,7 +24,7 @@ mod incremental;
 mod keys;
 mod reuse;
 mod signature;
-pub(super) use config::configured;
+pub(super) use config::{configured, configured_at, configured_with_limits, store_at};
 use encryption::encrypt;
 
 #[tokio::test]
@@ -297,9 +297,13 @@ async fn write_page(
             path: "repair.txt".into(),
             executable: false,
             size,
-            objects: vec![object.to_owned()],
+            content: CheckpointContent::Chunked {
+                objects: vec![object.to_owned()],
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })],
         history_objects: vec![],
+        cache_trimmed: false,
     };
     let digest = sha256_hex(&serde_json::to_vec(&contents).expect("manifest bytes"));
     let page = plan.page_ids.first().expect("checkpoint manifest page");

@@ -1,7 +1,7 @@
 use super::*;
 use crate::recovery::Restore;
 use crate::test_support::Lander;
-use af_wire::durable_task::{CheckpointFile, CheckpointSandbox};
+use af_wire::durable_task::{CheckpointContent, CheckpointFile, CheckpointSandbox};
 use af_wire::runner::SandboxEngine;
 use std::{fs, os::unix::fs::PermissionsExt as _};
 use tokio_util::sync::CancellationToken;
@@ -11,7 +11,10 @@ fn empty_file(path: &str) -> CheckpointEntry {
         path: path.to_owned(),
         executable: true,
         size: 0,
-        objects: vec![],
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 
@@ -223,9 +226,14 @@ async fn empty_api_recovery_requires_its_matching_history_root() -> crate::Resul
     .await
     .unwrap_err();
     config_failure(&error, "checkpoint history root mismatch");
+    let seen = drain(&mut calls).await;
+    assert_eq!(phases(&seen).last().map(String::as_str), Some("failed"));
     assert_eq!(
-        phases(&drain(&mut calls).await).last().map(String::as_str),
-        Some("failed")
+        seen.iter()
+            .filter(|call| call.verb == Verb::DurableTaskCheckpointPinRelease)
+            .count(),
+        1,
+        "a restore that fails partway still releases its reader pin, once"
     );
     Ok(())
 }

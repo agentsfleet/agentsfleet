@@ -19,6 +19,7 @@ fn request(lane: &Lane) -> IncomingTurn<'_> {
         event_type: TurnKind::Chat,
         request_json: r#"{"message":"staged initial run"}"#,
         reply: ReplyTo::None,
+        sender_id: None,
     }
 }
 
@@ -33,7 +34,7 @@ async fn rollback_removes_staged_turn_without_a_notification() -> Fallible {
     tx.rollback().await?;
     drop(connection);
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE producer IS NOT NULL AND thread_id = $1",
+        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)
@@ -101,7 +102,7 @@ async fn an_unrepeatable_stage_leaves_producer_key_null() -> Fallible {
     assert_ne!(staged.first(), staged.last(), "two stages, two rows");
     for id in &staged {
         let key: Option<String> =
-            sqlx::query_scalar("SELECT producer_key FROM thread.turns WHERE id = $1")
+            sqlx::query_scalar("SELECT producer_key FROM exec.inbox WHERE id = $1")
                 .bind(id)
                 .fetch_one(&mut *lane.database.acquire().await?)
                 .await?;
@@ -132,7 +133,7 @@ async fn a_repeated_stage_replays_the_committed_row() -> Fallible {
     assert!(second.replayed, "the second stage is its retry");
     assert_eq!(second.stored.id, first.stored.id);
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.turns WHERE producer IS NOT NULL AND thread_id = $1",
+        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)

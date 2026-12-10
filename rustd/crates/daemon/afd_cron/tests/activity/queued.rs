@@ -8,13 +8,9 @@ use serde_json::{Value, json};
 use super::fixture::*;
 use crate::support::CronLane;
 
-/// A claim's delivered state: the turn stamped with a fence and its event opened, in place.
-const DELIVER: &str = "UPDATE thread.turns \
+const DELIVER: &str = "UPDATE exec.inbox \
     SET status=$2, opened_at=now(), run_fence=1, updated_at=now() WHERE id=$1";
 
-// Value: protects=one accepted fire is readable offline and remains one row after delivery;
-// fails_when=queued history excludes schedule_fire or retry rewrites its first payload;
-// seam=atomic SQL seeds the reachable delivered state; no_claim=signatures or native run execution.
 #[tokio::test]
 async fn queued_schedule_fire_history_survives_reload_and_single_row_promotion() {
     let lane = CronLane::open().await;
@@ -42,7 +38,7 @@ async fn queued_schedule_fire_history_survives_reload_and_single_row_promotion()
         cron: Some("0 10 * * *"),
         ..Change::default()
     };
-    change(&lane, &row, update, &CronLane::token()).await;
+    change(&lane, &row, update).await;
     let target = store.fire_target(id).await.expect("read").expect("row");
     let repeated = fire
         .deliver(id, &target, "first-fire")

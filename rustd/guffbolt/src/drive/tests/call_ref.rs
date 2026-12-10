@@ -138,6 +138,22 @@ async fn a_retried_call_keeps_its_call_ref() {
 }
 
 #[tokio::test]
+async fn stopping_after_one_tool_result_preserves_that_result_and_skips_the_next_call() {
+    let mut run = Scripted::new([calling(2)]);
+    run.stop_after_answered_index = Some(0);
+
+    let ending = drive(&mut run, &mut Plain, &mut DriveState::default()).await;
+
+    assert!(matches!(ending, Ending::Stopped));
+    assert_eq!(run.dispatched(), [at(1, 0, "call-1-0")]);
+    assert_eq!(run.results(), 1);
+    assert_eq!(
+        run.messages().last(),
+        Some(&super::script::result("call-1-0"))
+    );
+}
+
+#[tokio::test]
 async fn each_call_ref_names_its_step_and_its_place_in_that_step() {
     let mut run = Scripted::new([calling(2), calling(1), answer("Done.")]);
 
@@ -153,6 +169,95 @@ async fn each_call_ref_names_its_step_and_its_place_in_that_step() {
         ],
         "one step's calls share its number and differ by index; the next step counts one more"
     );
+}
+
+#[tokio::test]
+async fn separate_parallel_batches_keep_call_references_relative_to_the_whole_step() {
+    let mut run = Scripted::new([
+        naming([
+            (TOOL, Value::Null),
+            ("file_read", json!({"path": "first"})),
+            ("ls", Value::Null),
+            (TOOL, Value::Null),
+            ("file_read", json!({"path": "next"})),
+            ("ls", Value::Null),
+            (TOOL, Value::Null),
+            ("file_read", json!({"path": "alone"})),
+        ]),
+        answer("Done."),
+    ]);
+
+    let ending = drive(&mut run, &mut Plain, &mut DriveState::default()).await;
+
+    assert_eq!(answered(&ending), Some("Done."));
+    assert_eq!(
+        run.dispatched(),
+        [
+            at(1, 0, "call-1-0"),
+            at(1, 1, "call-1-1"),
+            at(1, 2, "call-1-2"),
+            at(1, 3, "call-1-3"),
+            at(1, 4, "call-1-4"),
+            at(1, 5, "call-1-5"),
+            at(1, 6, "call-1-6"),
+            at(1, 7, "call-1-7"),
+        ]
+    );
+    let result_ids: Vec<_> = run
+        .messages()
+        .iter()
+        .filter_map(|message| match message {
+            Message::ToolResult { call_id, .. } => Some(call_id.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert_eq!(
+        result_ids,
+        [
+            "call-1-0", "call-1-1", "call-1-2", "call-1-3", "call-1-4", "call-1-5", "call-1-6",
+            "call-1-7"
+        ]
+    );
+}
+
+#[tokio::test]
+async fn cancellation_at_the_first_parallel_read_prevents_later_dispatches() {
+    let mut run = Scripted::new([naming([
+        ("file_read", json!({"path": "first"})),
+        ("ls", Value::Null),
+        (TOOL, Value::Null),
+    ])]);
+    run.stop_after_calls = Some(0);
+
+    let ending = drive(&mut run, &mut Plain, &mut DriveState::default()).await;
+
+    assert!(matches!(ending, Ending::Stopped));
+    assert_eq!(run.dispatched(), [at(1, 0, "call-1-0")]);
+    assert_eq!(run.results(), 0);
+}
+
+#[tokio::test]
+async fn cancellation_while_parallel_reads_are_pending_prevents_the_next_write() {
+    let mut run = Scripted::new([naming([
+        ("file_read", json!({"path": "first"})),
+        ("ls", Value::Null),
+        (TOOL, Value::Null),
+    ])]);
+    run.calls_hang = true;
+    let stop = run.stop.clone();
+    let mut state = DriveState::default();
+    let mut extension = Plain;
+    let (ending, ()) = tokio::join!(drive(&mut run, &mut extension, &mut state), async {
+        tokio::task::yield_now().await;
+        stop.cancel();
+    });
+
+    assert!(matches!(ending, Ending::Stopped));
+    assert_eq!(
+        run.dispatched(),
+        [at(1, 0, "call-1-0"), at(1, 1, "call-1-1")]
+    );
+    assert_eq!(run.results(), 0);
 }
 
 #[tokio::test]

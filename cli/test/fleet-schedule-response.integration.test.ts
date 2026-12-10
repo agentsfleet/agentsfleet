@@ -9,15 +9,15 @@ const SCHEDULE = "01900000-0000-7000-8000-000000bada55";
 const PATH = `/v1/workspaces/${WS}/fleets/${FLEET}/schedules`;
 const NEXT_RUN = "2026-11-01T03:30:00Z";
 const ROW = {schedule_id: SCHEDULE, fleet_id: FLEET, cron: "0 9 * * *", timezone: "Asia/Kolkata",
-  message: "summarize", status: "active", sync: "synced", description: "At 9:00 AM (Asia/Kolkata)",
+  message: "summarize", status: "active", description: "At 9:00 AM (Asia/Kolkata)",
   run_state: "scheduled", next_run_at: NEXT_RUN, created_at: "2026-10-01T00:00:00Z", updated_at: "2026-10-01T00:00:00Z"};
 const INVALID = "SCHEDULE_RESPONSE_INVALID";
-const VERBS = ["list", "show", "create", "update", "sync"] as const;
+const VERBS = ["list", "show", "create", "update"] as const;
 type Verb = typeof VERBS[number];
 
 async function run(verb: Verb, body: unknown, json = false) {
-  const method = verb === "create" || verb === "sync" ? "POST" : verb === "update" ? "PATCH" : "GET";
-  const path = `${PATH}${verb === "list" || verb === "create" ? "" : `/${SCHEDULE}`}${verb === "sync" ? "/sync" : ""}`;
+  const method = verb === "create" ? "POST" : verb === "update" ? "PATCH" : "GET";
+  const path = `${PATH}${verb === "list" || verb === "create" ? "" : `/${SCHEDULE}`}`;
   const args = ["fleet", "schedule", verb, FLEET, ...(verb === "list" || verb === "create" ? [] : [SCHEDULE]),
     ...(verb === "create" ? ["--cron", ROW.cron, "--message", ROW.message] : []),
     ...(verb === "update" ? ["--message", ROW.message] : []), ...(json ? ["--json"] : [])];
@@ -69,7 +69,7 @@ describe("schedule responses are checked before rendering", () => {
 
   test.each([
     ["scheduled", NEXT_RUN, "Scheduled", true], ["scheduled", null, "Next run unavailable", false],
-    ["paused", NEXT_RUN, "Paused", false], ["activation_pending", NEXT_RUN, "Activation pending", false],
+    ["paused", NEXT_RUN, "Paused", false],
     ["next_run_unavailable", NEXT_RUN, "Next run unavailable", false], ["future_state", NEXT_RUN, "Status unavailable", false],
   ] as const)("renders server %s without promising a stale next run", async (run_state, next_run_at, label, showTime) => {
     for (const verb of ["list", "show"] as const) {

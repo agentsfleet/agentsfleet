@@ -13,6 +13,7 @@
 //! NOT aggregated for that reason.
 
 mod assignment_selection;
+mod checkpoint_content;
 mod decision_receipts;
 // The one rule runner and daemon read a goal check's answers by.
 mod goal_next;

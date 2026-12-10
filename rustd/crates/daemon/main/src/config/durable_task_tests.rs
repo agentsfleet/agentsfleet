@@ -35,10 +35,9 @@ fn durable_task_admission_settings_refuse_zero() -> TestResult {
 }
 
 #[test]
-fn durable_task_allowances_refuse_negative_money_and_impossible_active_lifetimes() -> TestResult {
+fn durable_task_allowances_refuse_zero_counts_and_impossible_active_lifetimes() -> TestResult {
     let environment = MapEnv::default();
     for (setting, field) in [
-        ("model_budget_nanodollars = -1", "model_budget_nanodollars"),
         ("wall_seconds = 60\nrunning_seconds = 61", "running_seconds"),
         ("max_runs = 0", "max_runs"),
         ("max_publication_attempts = 0", "max_publication_attempts"),

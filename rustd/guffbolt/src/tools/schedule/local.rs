@@ -1,82 +1,86 @@
-//! The scheduler of a standalone harness: jobs kept in one file under a
-//! directory the embedder names, so they survive a restart.
+//! The scheduler of a standalone harness: timers and recurring crons kept in
+//! one file under a directory the embedder names, so they survive a restart.
 //!
 //! It keeps no clock. The embedder calls [`LocalScheduler::due`] when it
-//! likes, and gets each job whose moment has come, once: a recurring job
-//! moves on to its next moment after `now`, so a scheduler that was down for
-//! a week fires each job once, not once per missed moment; a one-off job is
-//! retired. Every change is written through before the call answers.
+//! likes, and gets each timer whose moment has come, once: a recurring cron
+//! moves on to its next moment after `now` (skipping missed downtime ticks)
+//! until `max_iterations` is reached; a one-shot timer retires after firing.
+//! Every change is written through before the call answers.
 
 use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
-use std::time::SystemTime;
+use std::time::{Duration, SystemTime};
 
 use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 
 use super::moment::next_after;
-use super::{Change, Job, Page, ScheduleFuture, Scheduler};
+use super::{ScheduleFuture, Scheduler, TimerCondition, TimerRequest};
 use crate::tools::{Refusal, code};
 use crate::transcript::CallRef;
 
-/// The file the jobs are kept in, under the embedder's directory.
+/// The file timers are kept in, under the embedder's directory.
 const FILE: &str = "schedules.json";
 /// Where a write lands before it replaces the file, so a crash mid-write
 /// leaves the last whole one.
 const SCRATCH: &str = "schedules.json.partial";
-/// The zone an expression is read in when a job names none.
+/// The zone an expression is read in when a timer names none.
 const UTC: &str = "UTC";
-/// The most fires one job remembers, newest kept.
-const RUNS_KEPT: usize = 100;
-/// What a runs cursor that is no fired moment reads back, before it.
-const BAD_CURSOR: &str = "starting_after must be a next_cursor runs answered, not";
-/// What an id no job has reads back, before the id.
-const UNKNOWN: &str = "no schedule has the id";
+/// What an id no timer has reads back, before the id.
+const UNKNOWN: &str = "no timer has the id";
+/// What a request naming neither mode reads back.
+const BAD_MODE: &str = "specify exactly one of duration_seconds or cron_expression";
 
-/// A job whose moment came, as [`LocalScheduler::due`] hands it over.
+/// A timer whose moment came, as [`LocalScheduler::due`] hands it over.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Due {
-    /// The job's id, as `cron_list` names it.
+    /// The timer's id, as `schedule(action: "list")` names it.
     pub id: String,
-    /// What the run is asked to do.
+    /// Prompt the run is asked to process.
     pub message: String,
     /// The moment it was due.
     pub at: SystemTime,
 }
 
-/// One kept job, as the file holds it.
+/// One kept timer, as the file holds it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Kept {
     id: String,
-    cron: String,
-    timezone: String,
-    message: String,
-    once: bool,
-    paused: bool,
-    next: Timestamp,
-    /// Fired by `cron_run`, ahead of its moment.
-    fire_now: bool,
-    /// The call that added it, so a retry of that call adds nothing.
+    timer_type: String,
+    prompt: String,
+    fire_at: Timestamp,
+    cancel_condition: TimerCondition,
+    cancel_sender_id: Option<String>,
+    cron_expression: Option<String>,
+    timezone: Option<String>,
+    exact_timing: bool,
+    max_iterations: Option<u32>,
+    fired_count: u32,
+    persistent: bool,
+    /// The call that created it, so a retry of that call adds nothing.
     added_by: CallRef,
-    /// The moments it fired, oldest first.
-    fired: Vec<Timestamp>,
 }
 
 impl Kept {
     /// What the model reads of it.
     fn view(&self) -> Value {
         json!({
-            "schedule_id": self.id,
-            "cron": self.cron,
+            "timer_id": self.id,
+            "timer_type": self.timer_type,
+            "prompt": self.prompt,
+            "fire_at": self.fire_at.to_string(),
+            "cancel_condition": self.cancel_condition.as_str(),
+            "cancel_sender_id": self.cancel_sender_id,
+            "cron_expression": self.cron_expression,
             "timezone": self.timezone,
-            "message": self.message,
-            "once": self.once,
-            "paused": self.paused,
-            "next_run_at": self.next.to_string(),
+            "exact_timing": self.exact_timing,
+            "max_iterations": self.max_iterations,
+            "fired_count": self.fired_count,
+            "persistent": self.persistent,
         })
     }
 }
@@ -85,12 +89,12 @@ impl Kept {
 #[derive(Debug, Default, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Book {
-    /// The number the next job's id takes.
+    /// The number the next timer's id takes.
     next_id: u64,
-    jobs: Vec<Kept>,
+    timers: Vec<Kept>,
 }
 
-/// Jobs kept in a file, fired when the embedder asks what is due.
+/// Timers kept in a file, fired when the embedder asks what is due.
 #[derive(Debug)]
 pub struct LocalScheduler {
     directory: PathBuf,
@@ -98,12 +102,12 @@ pub struct LocalScheduler {
 }
 
 impl LocalScheduler {
-    /// The scheduler whose jobs are kept under `directory`, holding whatever
+    /// The scheduler whose timers are kept under `directory`, holding whatever
     /// an earlier one kept there.
     ///
     /// # Errors
     /// The directory cannot be made, or the file is there and cannot be read,
-    /// or does not hold jobs.
+    /// or does not hold timers.
     pub fn open(directory: impl AsRef<Path>) -> io::Result<Self> {
         let directory = directory.as_ref().to_owned();
         fs::create_dir_all(&directory)?;
@@ -118,8 +122,9 @@ impl LocalScheduler {
         })
     }
 
-    /// Every job whose moment is at or before `now`, once: each recurring one
-    /// moves to its next moment after `now`, and each one-off is retired.
+    /// Every timer whose moment is at or before `now`, once: each recurring
+    /// cron moves to its next moment after `now` (retiring once
+    /// `max_iterations` is reached), and each one-shot timer is retired.
     ///
     /// # Errors
     /// `now` is outside the range a moment is kept in, or the file could not
@@ -127,41 +132,47 @@ impl LocalScheduler {
     pub fn due(&self, now: SystemTime) -> io::Result<Vec<Due>> {
         let now = Timestamp::try_from(now).map_err(io::Error::other)?;
         let mut book = self.held();
-        let mut kept = book.jobs.clone();
+        let mut kept = book.timers.clone();
         let mut due = Vec::new();
-        for job in &mut kept {
-            let reached = job.fire_now || job.next <= now;
-            if job.paused || !reached {
+        let mut retired = Vec::new();
+        for (idx, timer) in kept.iter_mut().enumerate() {
+            if timer.fire_at > now {
                 continue;
             }
-            let at = if job.fire_now { now } else { job.next };
+            let at = timer.fire_at;
             due.push(Due {
-                id: job.id.clone(),
-                message: job.message.clone(),
+                id: timer.id.clone(),
+                message: timer.prompt.clone(),
                 at: SystemTime::try_from(at).map_err(io::Error::other)?,
             });
-            job.fire_now = false;
-            job.fired.push(at);
-            let excess = job.fired.len().saturating_sub(RUNS_KEPT);
-            job.fired.drain(..excess);
-            if !job.once {
-                job.next = next_after(&job.cron, &job.timezone, now).map_err(refused_io)?;
+            timer.fired_count = timer.fired_count.saturating_add(1);
+            let exhausted = timer
+                .max_iterations
+                .is_some_and(|max| timer.fired_count >= max);
+            match timer.cron_expression.as_deref() {
+                Some(cron) if !exhausted => {
+                    let tz = timer.timezone.as_deref().unwrap_or(UTC);
+                    timer.fire_at = next_after(cron, tz, now).map_err(refused_io)?;
+                }
+                _ => retired.push(idx),
             }
         }
         if due.is_empty() {
             return Ok(due);
         }
-        kept.retain(|job| !job.once || job.fired.is_empty());
+        for idx in retired.into_iter().rev() {
+            kept.remove(idx);
+        }
         let changed = Book {
             next_id: book.next_id,
-            jobs: kept,
+            timers: kept,
         };
         self.write(&changed)?;
         *book = changed;
         Ok(due)
     }
 
-    /// The jobs. Every change is one whole replacement, so a panicking
+    /// The timers. Every change is one whole replacement, so a panicking
     /// holder leaves them whole.
     fn held(&self) -> MutexGuard<'_, Book> {
         self.book.lock().unwrap_or_else(PoisonError::into_inner)
@@ -184,7 +195,7 @@ impl LocalScheduler {
         let mut book = self.held();
         let mut copy = Book {
             next_id: book.next_id,
-            jobs: book.jobs.clone(),
+            timers: book.timers.clone(),
         };
         let answer = change(&mut copy)?;
         self.write(&copy)
@@ -200,108 +211,68 @@ impl LocalScheduler {
 }
 
 impl Scheduler for LocalScheduler {
-    fn add<'a>(&'a self, call: &'a CallRef, job: Job<'a>) -> ScheduleFuture<'a> {
+    fn create<'a>(&'a self, call: &'a CallRef, request: TimerRequest<'a>) -> ScheduleFuture<'a> {
         Box::pin(std::future::ready(self.changed(|book| {
-            if let Some(added) = book.jobs.iter().find(|kept| kept.added_by == *call) {
+            if let Some(added) = book.timers.iter().find(|kept| kept.added_by == *call) {
                 return Ok(added.view().to_string());
             }
-            let timezone = job.timezone.unwrap_or(UTC).to_owned();
-            let next = next_after(job.cron, &timezone, Timestamp::now())?;
+            let now = Timestamp::now();
+            let (timer_type, fire_at, cron_expression, timezone) =
+                match (request.duration_seconds, request.cron_expression) {
+                    (Some(seconds), None) => {
+                        let at = now
+                            .saturating_add(Duration::from_secs(seconds))
+                            .unwrap_or(Timestamp::MAX);
+                        ("one_shot".to_owned(), at, None, None)
+                    }
+                    (None, Some(cron)) => {
+                        let tz = request.timezone.unwrap_or(UTC).to_owned();
+                        let at = next_after(cron, &tz, now)?;
+                        ("cron".to_owned(), at, Some(cron.to_owned()), Some(tz))
+                    }
+                    _ => return Err(Refusal::new(code::INVALID_ARGUMENTS, BAD_MODE)),
+                };
             book.next_id += 1;
             let kept = Kept {
-                id: format!("job-{}", book.next_id),
-                cron: job.cron.to_owned(),
+                id: format!("timer-{}", book.next_id),
+                timer_type,
+                prompt: request.prompt.to_owned(),
+                fire_at,
+                cancel_condition: request.timer_condition.unwrap_or(TimerCondition::Never),
+                cancel_sender_id: request.cancel_sender_id.map(str::to_owned),
+                cron_expression,
                 timezone,
-                message: job.message.to_owned(),
-                once: job.once,
-                paused: false,
-                next,
-                fire_now: false,
+                exact_timing: request.exact_timing,
+                max_iterations: request.max_iterations,
+                fired_count: 0,
+                persistent: request.persistent,
                 added_by: call.clone(),
-                fired: Vec::new(),
             };
             let answer = kept.view().to_string();
-            book.jobs.push(kept);
+            book.timers.push(kept);
             Ok(answer)
         })))
     }
 
     fn list(&self) -> ScheduleFuture<'_> {
         Box::pin(std::future::ready(self.read(|book| {
-            let views: Vec<Value> = book.jobs.iter().map(Kept::view).collect();
-            Ok(json!({ "schedules": views }).to_string())
+            let views: Vec<Value> = book.timers.iter().map(Kept::view).collect();
+            Ok(json!({ "timers": views }).to_string())
         })))
     }
 
-    fn update<'a>(
-        &'a self,
-        _call: &'a CallRef,
-        id: &'a str,
-        change: Change<'a>,
-    ) -> ScheduleFuture<'a> {
+    fn cancel<'a>(&'a self, _call: &'a CallRef, timer_id: &'a str) -> ScheduleFuture<'a> {
         Box::pin(std::future::ready(self.changed(|book| {
-            let job = find(book, id)?;
-            let cron = change.cron.unwrap_or(&job.cron).to_owned();
-            let timezone = change.timezone.unwrap_or(&job.timezone).to_owned();
-            job.next = next_after(&cron, &timezone, Timestamp::now())?;
-            job.cron = cron;
-            job.timezone = timezone;
-            if let Some(message) = change.message {
-                message.clone_into(&mut job.message);
+            if !book.timers.iter().any(|timer| timer.id == timer_id) {
+                return Err(unknown(timer_id));
             }
-            job.paused = change.paused.unwrap_or(job.paused);
-            Ok(job.view().to_string())
-        })))
-    }
-
-    fn remove<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
-        Box::pin(std::future::ready(self.changed(|book| {
-            find(book, id)?;
-            book.jobs.retain(|job| job.id != id);
+            book.timers.retain(|timer| timer.id != timer_id);
             Ok(String::new())
         })))
     }
-
-    fn run_now<'a>(&'a self, _call: &'a CallRef, id: &'a str) -> ScheduleFuture<'a> {
-        Box::pin(std::future::ready(self.changed(|book| {
-            let job = find(book, id)?;
-            job.fire_now = true;
-            Ok(job.view().to_string())
-        })))
-    }
-
-    fn runs<'a>(&'a self, id: &'a str, page: Page<'a>) -> ScheduleFuture<'a> {
-        Box::pin(std::future::ready(self.read(|book| {
-            let job = (book.jobs.iter().find(|job| job.id == id)).ok_or_else(|| unknown(id))?;
-            let before = match page.starting_after {
-                Some(cursor) => cursor.parse::<Timestamp>().map_err(|_unreadable| {
-                    Refusal::new(code::INVALID_ARGUMENTS, format!("{BAD_CURSOR} {cursor}"))
-                })?,
-                None => Timestamp::MAX,
-            };
-            let limit = page.limit.map_or(usize::MAX, |limit| {
-                usize::try_from(limit).unwrap_or(usize::MAX)
-            });
-            let fired: Vec<String> = (job.fired.iter().rev())
-                .filter(|fired| **fired < before)
-                .take(limit)
-                .map(ToString::to_string)
-                .collect();
-            let next_cursor = (fired.len() == limit).then(|| fired.last().cloned());
-            Ok(json!({ "runs": fired, "next_cursor": next_cursor.flatten() }).to_string())
-        })))
-    }
 }
 
-/// The job named `id`, or the refusal naming it.
-fn find<'b>(book: &'b mut Book, id: &str) -> Result<&'b mut Kept, Refusal> {
-    book.jobs
-        .iter_mut()
-        .find(|job| job.id == id)
-        .ok_or_else(|| unknown(id))
-}
-
-/// What a call naming no job's id reads back.
+/// What a call naming no timer's id reads back.
 fn unknown(id: &str) -> Refusal {
     Refusal::new(code::SCHEDULE_NOT_FOUND, format!("{UNKNOWN} {id}"))
 }

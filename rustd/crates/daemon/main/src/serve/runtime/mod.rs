@@ -78,7 +78,6 @@ pub(super) async fn open_runtime(
         live,
         storage_client: clients.storage,
         vendor_client: clients.plane,
-        schedule_client: clients.schedule,
     });
     #[cfg(feature = "test-util")]
     let plane = plane
@@ -152,19 +151,6 @@ fn login_config(config: &BootConfig) -> crate::plane::LoginConfig {
         code_pepper: config.session_code_pepper().clone(),
         app_url: config.app_url().clone(),
         api_url: config.api_url().into(),
-    }
-}
-
-/// What the plane needs to register schedules and receive their fires.
-///
-/// Neither the scheduler's credentials nor its callback are decided here: the
-/// credentials are read from the `qstash` bag on use, and the callback is the
-/// adapter's to derive from the api url (`plane::platform::qstash`).
-fn schedule_config(config: &BootConfig, client: reqwest::Client) -> crate::plane::ScheduleConfig {
-    crate::plane::ScheduleConfig {
-        client,
-        api_url: config.api_url().into(),
-        retries: config.runtime.operations.scheduler_retries,
     }
 }
 

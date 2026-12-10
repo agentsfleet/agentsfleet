@@ -46,12 +46,10 @@ use crate::support::Fixtures;
 /// A fleet status other than active: what an owner's stop leaves.
 const ARCHIVED: &str = "archived";
 
-/// The thread's park and its last runner, as stored.
+/// The lane's warm park deadline and its thread's last runner, as stored.
 async fn thread(fixtures: &Fixtures, fleet: &Uuid7) -> (Option<Timestamp>, Option<Uuid7>) {
     (
-        fixtures
-            .instant(Row::Thread(fleet), "park_expires_at")
-            .await,
+        fixtures.instant(Row::Park(fleet), "expires_at").await,
         fixtures.value(Row::Thread(fleet), "last_runner_id").await,
     )
 }
@@ -98,12 +96,12 @@ async fn park(runs: &Runs, fixtures: &Fixtures, fleet: &Uuid7, runner: &Uuid7, u
         .expect("the report's release lands");
 }
 
-/// Ages each of `fleets`' threads a full beat interval, as if their parks were
+/// Ages each of `fleets`' park rows a full beat interval, as if their parks were
 /// reported that long ago: a beat may then clear a park its list leaves out.
 async fn settle(fixtures: &Fixtures, fleets: &[&Uuid7]) {
     for fleet in fleets {
         fixtures
-            .age(Row::Thread(fleet), "updated_at", HEARTBEAT_INTERVAL)
+            .age(Row::Park(fleet), "updated_at", HEARTBEAT_INTERVAL)
             .await;
     }
 }

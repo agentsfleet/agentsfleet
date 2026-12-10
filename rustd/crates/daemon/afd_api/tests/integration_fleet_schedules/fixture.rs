@@ -93,25 +93,43 @@ impl Fixture {
         .expect("the fleet seeds");
     }
 
-    /// Seeds `count` schedules directly into the table for this fleet.
-    pub(super) async fn fill_schedules(&self, count: usize) {
+    /// Seeds `count` schedules with `source` (`api` or `fleet`) plus active timer rows.
+    pub(super) async fn fill_schedules_with_source(&self, count: usize, source: &str) {
         let mut connection = self.database.acquire().await.expect("an API connection");
-        for slot in 0..count {
+        for _ in 0..count {
+            let schedule_id = mint_id();
             sqlx::query(
                 "INSERT INTO fleet.schedules \
-                   (id, fleet_id, source, provider_schedule_id, cron_expression, timezone, \
-                    message, once, desired_status, sync_status, resource_version, \
-                    created_at, updated_at) \
-                 VALUES ($1, $2, 'api', $3, $4, 'UTC', 'seeded', false, \
-                         'active', 'failed', 1, now(), now())",
+                   (id, fleet_id, source, cron_expression, timezone, \
+                    message, once, exact_timing, max_iterations, daemon, \
+                    desired_status, resource_version, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $4, 'UTC', 'seeded', false, false, NULL, true, \
+                         'active', 1, now(), now())",
             )
-            .bind(mint_id())
+            .bind(&schedule_id)
             .bind(&self.fleet)
-            .bind(format!("seeded-{slot}"))
+            .bind(source)
             .bind(NIGHTLY)
             .execute(&mut *connection)
             .await
             .expect("a seeded schedule row");
+            sqlx::query(
+                "INSERT INTO thread.timers \
+                   (id, workspace_id, fleet_id, thread_id, schedule_id, timer_type, prompt, \
+                    fire_at, cancel_condition, cron_expression, timezone, exact_timing, \
+                    fired_count, daemon, created_at, updated_at) \
+                 VALUES ($1, $2, $3, $3, $4, 'cron', 'seeded', \
+                         now() + interval '1 hour', 'never', $5, 'UTC', false, \
+                         0, true, now(), now())",
+            )
+            .bind(mint_id())
+            .bind(&self.workspace)
+            .bind(&self.fleet)
+            .bind(&schedule_id)
+            .bind(NIGHTLY)
+            .execute(&mut *connection)
+            .await
+            .expect("a seeded timer row");
         }
     }
 

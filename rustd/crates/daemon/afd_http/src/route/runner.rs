@@ -71,6 +71,10 @@ pub enum RunnerRoute {
     Schedule,
     /// One schedule's runs: reading them, and creating one to fire it now.
     ScheduleRuns,
+    /// Armed PostgreSQL timers and recurring crons for the held fleet.
+    Timers,
+    /// One armed timer of the held fleet: cancelling it.
+    Timer,
     /// What may wake the held fleet besides its schedules: listing its
     /// triggers, and the fleet adding one.
     Triggers,
@@ -90,6 +94,14 @@ pub enum RunnerRoute {
     Fleets,
     /// One fleet's recent events, as the held fleet reads them.
     FleetTurns,
+    /// Custom subagent roles defined for the held conversation tree.
+    SubagentRoles,
+    /// Cross-turn asynchronous subagent lanes beneath the held conversation tree.
+    Subagents,
+    /// One subagent lane beneath the held conversation tree.
+    Subagent,
+    /// Cross-lane messages between parent, child, and peer subagents.
+    SubagentMessages,
 }
 
 impl RunnerRoute {
@@ -120,6 +132,8 @@ impl RunnerRoute {
         Self::Schedules,
         Self::Schedule,
         Self::ScheduleRuns,
+        Self::Timers,
+        Self::Timer,
         Self::Triggers,
         Self::Trigger,
         Self::Access,
@@ -129,6 +143,10 @@ impl RunnerRoute {
         Self::Steers,
         Self::Fleets,
         Self::FleetTurns,
+        Self::SubagentRoles,
+        Self::Subagents,
+        Self::Subagent,
+        Self::SubagentMessages,
     ];
 
     /// The verbs this route identity serves.
@@ -138,21 +156,22 @@ impl RunnerRoute {
     /// each one appends a fact rather than replacing a resource. The schedules
     /// and triggers are the resources a runner manages: collections it lists
     /// and adds to, and members it removes; a schedule is also edited, and its
-    /// runs read and created.
+    /// runs read and created. A checkpoint pin is renewed, and a restore's is
+    /// released when the restore ends.
     #[must_use]
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
             Self::DurableTaskCheckpointPage => &[Verb::Get, Verb::Put],
+            Self::Subagents => &[Verb::Get, Verb::Post, Verb::Delete],
             Self::Schedules
             | Self::ScheduleRuns
+            | Self::Timers
             | Self::Triggers
             | Self::DurableTaskEffects
             | Self::DurableTaskCheckpointObjects => &[Verb::Get, Verb::Post],
-            Self::Schedule => &[Verb::Patch, Verb::Delete],
-            Self::Trigger => &[Verb::Delete],
-            Self::DurableTaskDecision
-            | Self::DurableTaskCheckpoint
-            | Self::DurableTaskCheckpointPin => &[Verb::Patch],
+            Self::Schedule | Self::DurableTaskCheckpointPin => &[Verb::Patch, Verb::Delete],
+            Self::Timer | Self::Trigger | Self::Subagent => &[Verb::Delete],
+            Self::DurableTaskDecision | Self::DurableTaskCheckpoint => &[Verb::Patch],
             Self::SelfRecord
             | Self::MemoryLoad
             | Self::DurableTaskInputs
@@ -175,7 +194,9 @@ impl RunnerRoute {
             | Self::Searches
             | Self::Extracts
             | Self::Access
-            | Self::Steers => &[Verb::Post],
+            | Self::Steers
+            | Self::SubagentRoles
+            | Self::SubagentMessages => &[Verb::Post],
         }
     }
 
@@ -212,6 +233,8 @@ impl RunnerRoute {
             Self::Schedules => paths::RUN_SCHEDULES,
             Self::Schedule => paths::RUN_SCHEDULE,
             Self::ScheduleRuns => paths::RUN_SCHEDULE_RUNS,
+            Self::Timers => paths::RUN_TIMERS,
+            Self::Timer => paths::RUN_TIMER,
             Self::Triggers => paths::RUN_TRIGGERS,
             Self::Trigger => paths::RUN_TRIGGER,
             Self::Searches => paths::RUN_SEARCHES,
@@ -221,6 +244,10 @@ impl RunnerRoute {
             Self::Steers => paths::RUN_STEERS,
             Self::Fleets => paths::RUN_FLEETS,
             Self::FleetTurns => paths::RUN_FLEET_TURNS,
+            Self::SubagentRoles => paths::RUN_SUBAGENT_ROLES,
+            Self::Subagents => paths::RUN_SUBAGENTS,
+            Self::Subagent => paths::RUN_SUBAGENT,
+            Self::SubagentMessages => paths::RUN_SUBAGENT_MESSAGES,
         };
         RouteMeta::new(
             Guard::RunnerBearer,

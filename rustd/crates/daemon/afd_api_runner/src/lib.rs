@@ -45,7 +45,9 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
         RunnerRoute::DurableTaskCheckpointAuthorizations => {
             post(checkpoints::authorize::handle::<D>)
         }
-        RunnerRoute::DurableTaskCheckpointPin => patch(checkpoints::pin::handle::<D>),
+        RunnerRoute::DurableTaskCheckpointPin => {
+            patch(checkpoints::pin::handle::<D>).delete(checkpoints::pin_release::handle::<D>)
+        }
         RunnerRoute::DurableTaskInputReceipts => {
             post(handler::runner::durable_task_input_receipts::handle::<D>)
         }
@@ -79,6 +81,10 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             .delete(handler::runner::schedule_edit::remove::<D>),
         RunnerRoute::ScheduleRuns => get(handler::runner::schedule_run::runs::<D>)
             .post(handler::runner::schedule_run::run::<D>),
+        RunnerRoute::Timers => {
+            get(handler::runner::timers::list::<D>).post(handler::runner::timers::create::<D>)
+        }
+        RunnerRoute::Timer => delete(handler::runner::timers::cancel::<D>),
         RunnerRoute::Triggers => {
             get(handler::runner::trigger::list::<D>).post(handler::runner::trigger::add::<D>)
         }
@@ -93,5 +99,11 @@ pub fn handler_for<D: RunnerPlane>(verb: RunnerRoute) -> MethodRouter<Arc<D>> {
             .layer(DefaultBodyLimit::max(TEXT_BODY_BYTES_MAX)),
         RunnerRoute::Fleets => get(handler::runner::fleets::list::<D>),
         RunnerRoute::FleetTurns => get(handler::runner::fleets::events::<D>),
+        RunnerRoute::SubagentRoles => post(handler::runner::subagents::define::handle::<D>),
+        RunnerRoute::Subagents => get(handler::runner::subagents::manage::list::<D>)
+            .post(handler::runner::subagents::invoke::handle::<D>)
+            .delete(handler::runner::subagents::manage::kill_all::<D>),
+        RunnerRoute::Subagent => delete(handler::runner::subagents::manage::kill_one::<D>),
+        RunnerRoute::SubagentMessages => post(handler::runner::subagents::message::handle::<D>),
     }
 }

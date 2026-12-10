@@ -43,7 +43,19 @@ async fn alter(case: &Case, statement: &'static str, task: &Uuid7) {
 async fn parked(case: &Case, task: &Uuid7, status: &'static str) {
     alter(
         case,
-        "UPDATE thread.turns SET settled_at = clock_timestamp() WHERE durable_task_id = $1",
+        "WITH moved AS (DELETE FROM exec.inbox WHERE durable_task_id = $1 RETURNING *) \
+         INSERT INTO exec.messages \
+           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
+            resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
+            settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
+            durable_task_activity_sequence, opening_counted, created_at) \
+         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+                producer, producer_key, payload_digest, request_json, reply_provider, \
+                reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
+                opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
+                durable_task_generation, durable_task_activity, durable_task_activity_sequence, \
+                (opened_at IS NOT NULL), created_at FROM moved",
         task,
     )
     .await;

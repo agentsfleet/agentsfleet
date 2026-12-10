@@ -1,5 +1,5 @@
 //! The process tools and the environment they run in, through the public
-//! API: `shell`, `git`, `exec_command` and `write_stdin` built with
+//! API: `run_command`, `manage_process`, and `git` built with
 //! `Tools::builder()`, the run's `Sessions`, `LocalEnv` on this host, and the
 //! event pipe an environment feeds.
 //!
@@ -23,6 +23,7 @@ use guffbolt::tools::process::sessions::{SESSIONS_PER_RUN_MAX, Sessions};
 use guffbolt::tools::{Context, ContextTool, LocalEnv, ToolsConfig, code};
 use guffbolt::{CallRef, ToolOutput, Tools};
 use serde_json::{Value, json};
+use tokio::sync::Notify;
 
 mod abandoned;
 mod env_types;
@@ -30,6 +31,7 @@ mod exec_fake;
 mod exec_host;
 mod git;
 mod local_env;
+mod manage;
 mod pipe;
 mod sessions;
 mod shell_fake;
@@ -58,7 +60,9 @@ struct Fake {
     acts: Mutex<VecDeque<Act>>,
     refuse_spawn: Option<EnvError>,
     refuse_write: Option<EnvErrorKind>,
-    refuse_kill: bool,
+    refuse_kill: Option<EnvErrorKind>,
+    leave_killed_open: bool,
+    kill_observed: Option<std::sync::Arc<Notify>>,
     grace: Duration,
     next: AtomicU64,
     feeds: Mutex<BTreeMap<u64, Feed>>,
@@ -77,9 +81,13 @@ impl Fake {
 
     /// Process `id` says `text`.
     fn say(&self, id: u64, text: &'static str) {
+        self.output(id, Stream::Stdout, Bytes::from_static(text.as_bytes()));
+    }
+
+    fn output(&self, id: u64, stream: Stream, data: Bytes) {
         let feeds = lock(&self.feeds);
         if let Some(feed) = feeds.get(&id) {
-            feed.output(Stream::Stdout, Bytes::from_static(text.as_bytes()));
+            feed.output(stream, data);
         }
         drop(feeds);
     }
@@ -137,16 +145,26 @@ impl Env for Fake {
 
     fn kill(&self, process: ProcessId) -> EnvFuture<'_, ()> {
         lock(&self.killed).push(process.get());
-        let killed = if self.refuse_kill {
-            Err(
-                EnvError::new(EnvErrorKind::Unavailable, "the fake refused the kill")
-                    .logged_as("fake_kill_refused", "the test asked it to"),
-            )
-        } else {
-            self.end(process.get(), Ending::Signaled(9));
-            Ok(())
-        };
-        Box::pin(std::future::ready(killed))
+        let killed = self.refuse_kill.map_or_else(
+            || {
+                if !self.leave_killed_open {
+                    self.end(process.get(), Ending::Signaled(9));
+                }
+                Ok(())
+            },
+            |kind| {
+                Err(EnvError::new(kind, "the fake refused the kill")
+                    .logged_as("fake_kill_refused", "the test asked it to"))
+            },
+        );
+        Box::pin(async move {
+            if let Some(observed) = &self.kill_observed {
+                tokio::time::timeout(Duration::from_secs(1), observed.notified())
+                    .await
+                    .expect("the watcher observes the exit before kill returns");
+            }
+            killed
+        })
     }
 
     fn read_file<'a>(&'a self, _path: &'a str, _max_bytes: u64) -> EnvFuture<'a, FileContent> {
@@ -193,8 +211,7 @@ fn tools<'r>(
         Some(repository) => builder.with_repository(repository),
         None => builder,
     };
-    let config =
-        ToolsConfig::new(["shell", "git", "exec_command", "write_stdin"]).expect("four names");
+    let config = ToolsConfig::new(["run_command", "manage_process", "git"]).expect("three names");
     builder
         .build(&config)
         .expect("the env and sessions are given")
@@ -222,8 +239,7 @@ fn local() -> (tempfile::TempDir, LocalEnv) {
     (directory, env)
 }
 
-/// What the model reads of a process that ended as `ending`, after `text`.
-const EXITED_0: &str = "Process exited with code 0";
+/// What the model reads of a process that ended abnormally.
 const INTERRUPTED: &str = "Process interrupted before its ending arrived";
 const ABANDONED: &str =
     "... the process ended with its output still open; what was written after is not shown ...";

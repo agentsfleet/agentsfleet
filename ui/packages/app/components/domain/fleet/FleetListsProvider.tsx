@@ -7,7 +7,7 @@ import type { Schedule } from "@/lib/api/schedule-types";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 import { forgetPinnedMemory, readGrants, readPinnedMemory, readSchedules, readTriggers, removeTrigger, revokeGrant } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
-import { deleteSchedule, syncSchedule } from "@/lib/api/schedule-controls";
+import { deleteSchedule } from "@/lib/api/schedule-controls";
 
 /** One list beside the chat: read, or not readable right now. */
 export type ListResource<T> = {kind: "loading"} | {kind: "ready"; items: readonly T[]} | {kind: "failed"; message: string};
@@ -23,8 +23,6 @@ export type FleetLists = {
   reload: () => void;
   /** Resolves with the refusal's sentence, or null once the row is gone. */
   remove: (removal: Removal) => Promise<string | null>;
-  /** Asks the scheduler to register a schedule again; resolves like `remove`. */
-  retrySchedule: (schedule: Schedule) => Promise<string | null>;
 };
 
 const LOADING = {kind: "loading"} as const;
@@ -80,19 +78,8 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
       return requestErrorMessage(cause);
     }
   }, [workspace, fleet, setSchedules, setTriggers, setGrants, setPinned]);
-  const retrySchedule = useCallback(async (schedule: Schedule): Promise<string | null> => {
-    try {
-      const {signal} = owner.current;
-      const row = await syncSchedule(workspace, schedule, signal);
-      signal.throwIfAborted();
-      setSchedules(current => replace(current, item => item.schedule_id === row.schedule_id, row));
-      return null;
-    } catch (cause) {
-      return requestErrorMessage(cause);
-    }
-  }, [workspace, setSchedules]);
-  const value = useMemo(() => ({schedules, triggers, grants, pinned, reload, remove, retrySchedule}),
-    [schedules, triggers, grants, pinned, reload, remove, retrySchedule]);
+  const value = useMemo(() => ({schedules, triggers, grants, pinned, reload, remove}),
+    [schedules, triggers, grants, pinned, reload, remove]);
   return <Context value={value}>{children}</Context>;
 }
 

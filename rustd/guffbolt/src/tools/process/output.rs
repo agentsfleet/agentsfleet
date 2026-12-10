@@ -93,6 +93,12 @@ impl Collected {
         }
     }
 
+    /// Raw bytes collected so far.
+    #[must_use]
+    pub(super) fn raw_bytes(&self) -> &[u8] {
+        &self.bytes
+    }
+
     /// The output as text, at most `budget` bytes of it. What fits is shown
     /// whole, a marker where each gap fell; what does not is its first and
     /// last halves around one marker counting every byte not shown. Output

@@ -18,22 +18,39 @@ const LOCK_POLL: Duration = Duration::from_millis(10);
 /// `lock_timeout` (`afd_db::login::LOCK_TIMEOUT`, 2000ms).
 const LOCK_WAIT: Duration = Duration::from_millis(2000);
 
-/// A schedule row on `fleet`, as a create leaves one the scheduler holds.
-async fn schedule_on(f: &Fixture, fleet: &Uuid7) {
+/// A native PostgreSQL schedule row on `fleet` plus its backing timer row.
+async fn schedule_and_timer_on(f: &Fixture, fleet: &Uuid7) {
     let mut connection = f.connection().await;
+    let schedule_id = mint();
     sqlx::query(
         "INSERT INTO fleet.schedules \
-           (id, fleet_id, source, provider_schedule_id, cron_expression, timezone, \
-            message, once, desired_status, sync_status, resource_version, \
-            created_at, updated_at) \
-         VALUES ($1, $2, 'api', 'nightly', '0 3 * * *', 'UTC', 'run the nightly repair', \
-                 false, 'active', 'synced', 1, now(), now())",
+           (id, fleet_id, source, cron_expression, timezone, \
+            message, once, exact_timing, max_iterations, daemon, \
+            desired_status, resource_version, created_at, updated_at) \
+         VALUES ($1, $2, 'api', '0 3 * * *', 'UTC', 'run the nightly repair', \
+                 false, false, NULL, true, 'active', 1, now(), now())",
     )
-    .bind(mint())
+    .bind(&schedule_id)
     .bind(fleet)
     .execute(&mut *connection)
     .await
     .expect("a schedule row seeds");
+    sqlx::query(
+        "INSERT INTO thread.timers \
+           (id, workspace_id, fleet_id, thread_id, schedule_id, timer_type, prompt, \
+            fire_at, cancel_condition, cron_expression, timezone, exact_timing, \
+            fired_count, daemon, created_at, updated_at) \
+         VALUES ($1, $2, $3, $3, $4, 'cron', 'run the nightly repair', \
+                 now() + interval '1 hour', 'never', '0 3 * * *', 'UTC', false, \
+                 0, true, now(), now())",
+    )
+    .bind(mint())
+    .bind(&f.workspace)
+    .bind(fleet)
+    .bind(&schedule_id)
+    .execute(&mut *connection)
+    .await
+    .expect("a timer row seeds");
 }
 
 /// A fleet the owner created on the fixture's model.
@@ -76,37 +93,43 @@ async fn blocked_on(watcher: &mut sqlx::PgConnection, holder: i32) {
     }
 }
 
-// Value: protects=the cascade never takes a schedule the scheduler may still
-// hold; fails_when=the purge deletes a fleet that holds a schedule;
-// seam=`Creations::delete` over live Postgres.
+// Value: protects=deleting a fleet cascades native schedules and timers in one
+// transaction without external scheduler calls; fails_when=schedules or timers
+// block fleet deletion or survive orphaned; seam=`Creations::delete` over live
+// Postgres.
 #[tokio::test]
-async fn a_delete_of_a_fleet_holding_a_schedule_is_refused_and_changes_nothing() {
+async fn a_delete_of_a_fleet_holding_a_schedule_cascades_schedules_and_timers() {
     let f = Fixture::create().await;
     let fleet = created(&f).await;
-    schedule_on(&f, &fleet.id).await;
+    schedule_and_timer_on(&f, &fleet.id).await;
 
     let held = f
         .creations
         .hold_delete(f.access(), &fleet.id, &fleet.etag)
         .await
         .expect("the current tag holds the fleet");
-    let refused = f
-        .creations
+    f.creations
         .delete(held)
         .await
-        .expect_err("a fleet still holding a schedule must not go");
+        .expect("a fleet holding native schedules deletes cleanly via cascade");
 
-    assert_eq!(refused.code(), error_code::SCHEDULE_STILL_REGISTERED);
-    assert_eq!(refused.current_state(), Some("deleting"));
-    assert_eq!(
-        refused.detail(),
-        "Fleet schedules still registered; repeat the delete"
-    );
-    assert_eq!(
-        f.counts().await,
-        (1, 1, 1),
-        "the fleet, thread and turn stay"
-    );
+    assert_eq!(f.counts().await, (0, 0, 0), "the fleet, thread and turn go");
+    let mut connection = f.connection().await;
+    let schedules_left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM fleet.schedules WHERE fleet_id = $1")
+            .bind(&fleet.id)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("count schedules");
+    let timers_left: i64 =
+        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE fleet_id = $1")
+            .bind(&fleet.id)
+            .fetch_one(&mut *connection)
+            .await
+            .expect("count timers");
+    assert_eq!(schedules_left, 0);
+    assert_eq!(timers_left, 0);
+    drop(connection);
     f.cleanup().await;
 }
 

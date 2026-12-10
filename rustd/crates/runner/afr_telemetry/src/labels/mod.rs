@@ -202,3 +202,43 @@ af_observability::closed_set! {
 
 /// The bounded origin of a run memory window.
 pub const LABEL_MEMORY_SOURCE: &str = "source";
+
+/// Label key indicating whether a background process was started with `daemon = true`.
+pub const LABEL_DAEMON: &str = "daemon";
+/// Label key classifying how a background process terminated.
+pub const LABEL_EXIT_KIND: &str = "exit_kind";
+
+af_observability::closed_set! {
+    /// How an auto-backgrounded command terminated.
+    BackgroundProcessExitKind {
+        /// Exited on its own (or timed out / OOM).
+        Exited => "exited",
+        /// Explicitly terminated via `manage_process(kill)` or run cancellation.
+        Killed => "killed",
+        /// Daemon stopped due to turn-end stop or host migration.
+        Migrated => "migrated",
+    }
+}
+
+/// Label key classifying checkpoint bundle tier.
+pub const LABEL_TIER: &str = "tier";
+
+af_observability::closed_set! {
+    /// Storage tier of a committed packed checkpoint bundle.
+    CheckpointBundleTier {
+        /// Required workspace source and tracked files.
+        Required => "required",
+        /// Best-effort untracked build-cache files.
+        BuildCache => "build_cache",
+    }
+}
+
+af_observability::closed_set! {
+    /// Bound that triggered deterministic build-cache trimming during capture.
+    CacheTrimReason {
+        /// Logical build-cache bytes exceeded `max_bytes`.
+        ByteCap => "byte_cap",
+        /// Build-cache file entry count exceeded `max_entries`.
+        EntryCap => "entry_cap",
+    }
+}

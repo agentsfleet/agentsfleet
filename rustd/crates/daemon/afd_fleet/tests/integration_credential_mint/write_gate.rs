@@ -47,7 +47,7 @@ async fn refusal_code(fixtures: &Fixtures, owner: &Bound) -> ErrorCode {
         .plane()
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_GITHUB),
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_GITHUB),
             fixtures.enrolled_at(),
         )
         .await

@@ -70,6 +70,8 @@ mod definition_responder;
 mod definition_run;
 #[path = "support/e2e.rs"]
 mod e2e;
+#[path = "support/e2e_cli.rs"]
+mod e2e_cli;
 #[path = "support/e2e_clock.rs"]
 mod e2e_clock;
 #[path = "support/e2e_db.rs"]
@@ -93,9 +95,15 @@ use af_egress::testing::upstream as https;
 use af_providers::testing::scripted as fake_model;
 #[path = "integration_cluster_outcomes.rs"]
 mod integration_cluster_outcomes;
+#[path = "integration_e2e_manage_process_subagents/mod.rs"]
+mod integration_e2e_manage_process_subagents;
+#[path = "integration_e2e_packed_cas/mod.rs"]
+mod integration_e2e_packed_cas;
 #[path = "integration_fleet_list_name.rs"]
 mod integration_fleet_list_name;
 mod integration_message_images;
+#[path = "integration_native_schedules_e2e.rs"]
+mod integration_native_schedules_e2e;
 #[cfg(target_os = "linux")]
 mod integration_recovery_process;
 #[path = "integration_runner_access.rs"]
@@ -172,6 +180,8 @@ mod integration_rust_runner_reviews;
 mod integration_rust_runner_telemetry;
 #[path = "integration_tenant_registry.rs"]
 mod integration_tenant_registry;
+#[path = "integration_timer_sleep.rs"]
+mod integration_timer_sleep;
 #[path = "integration_tool_call_details.rs"]
 mod integration_tool_call_details;
 #[path = "integration_tool_call_details_lifecycle.rs"]
@@ -180,6 +190,7 @@ mod integration_tool_call_details_lifecycle;
 mod integration_tool_call_refusals;
 #[path = "integration_tool_trace.rs"]
 mod integration_tool_trace;
+mod integration_unified_lanes_failover;
 #[path = "support/e2e_reads.rs"]
 mod reads;
 #[cfg(target_os = "linux")]

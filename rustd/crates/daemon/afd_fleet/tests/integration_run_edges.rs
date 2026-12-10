@@ -18,11 +18,8 @@ use std::borrow::Cow;
 use af_core::error_code;
 use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use af_wire::report::{Outcome, RenewRequest, ReportRequest};
-use afd_billing::Nanos;
+use af_wire::report::{Outcome, ReportRequest};
 use afd_db::test_util::mint_id;
-use afd_fleet::run::Renewed;
-use afd_fleet::run::sql::meter::Metering;
 
 use crate::integration_parked_sandbox::report::processed;
 use crate::report_seed::{Held, held};
@@ -33,13 +30,13 @@ const HOST_DEGRADED: &str = "cgroup controller missing";
 
 /// Moves the run's runtime cursor past the database clock, so the next
 /// window measures no run time at all.
-const CURSOR_AHEAD: &str = "UPDATE thread.runs \
+const CURSOR_AHEAD: &str = "UPDATE exec.attempts \
      SET last_metered_at = now() + interval '1 hour' WHERE id = $1";
 
 /// Ends the held event before its report lands, as a redelivery's first
 /// report would have.
-const FINISH_EVENT: &str = "UPDATE thread.turns SET status = $3 \
-     WHERE thread_id = $1 AND id = $2";
+const FINISH_EVENT: &str = "UPDATE exec.inbox SET status = $3 \
+     WHERE fleet_id = $1 AND id = $2";
 
 /// A finished event's status.
 const PROCESSED: &str = "processed";
@@ -49,7 +46,7 @@ const PROCESSED: &str = "processed";
 /// which reads charges and counts rows, is untouched. They are written a day
 /// apart: each line joins its daily usage row as it is written, and one row
 /// holding both would overflow this insert before the report ever reads them.
-const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_lines \
+const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_events \
        (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, \
         turn_id, provider, model, posture, requested_at, input_token_count, \
         cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \
@@ -58,7 +55,7 @@ const OVERFLOWING_LINES: &str = "INSERT INTO billing.usage_lines \
      SELECT s.id, l.id, s.seq, $6::text, l.tenant_id, l.workspace_id, l.fleet_id, f.name, $1, \
             l.provider, l.model, l.posture, now(), $2::bigint, 0, 0, 0, 0, 0, 0, 0, 0, \
             now() - s.seq * interval '1 day' \
-       FROM thread.runs l JOIN fleet.fleets f ON f.id = l.fleet_id \
+       FROM exec.attempts l JOIN fleet.fleets f ON f.id = l.fleet_id \
             CROSS JOIN (VALUES (0, $4), (1, $5)) AS s(seq, id) \
       WHERE l.id = $3";
 
@@ -96,29 +93,18 @@ async fn execute(held: &Held, statement: &'static str, binds: &[Bind<'_>]) {
 }
 
 /// A host the daemon no longer knows, and a host whose verdict went degraded,
-/// each lose the renewal; a run already reported is lost before either is
-/// asked.
+/// each lose mid-run usage reporting; a run already reported is lost too.
 #[tokio::test]
-async fn test_a_renewal_its_host_or_its_run_no_longer_allows_is_lost() {
+async fn test_a_usage_report_its_host_or_its_run_no_longer_allows_is_lost() {
     let held = held().await;
     let plane = held.fixtures.plane();
     let run_id = &held.issued.run_id;
+    let fence = held.fence.as_u64();
     let stranger = mint_id();
 
-    let unknown = held
-        .runs
-        .extend(
-            Metering {
-                run_id,
-                runner_id: &stranger,
-                requests: &[],
-            },
-            &held.run_key,
-            &held.pricing,
-            held.now,
-        )
-        .await
-        .expect("an unknown host is a verdict");
+    let unknown = plane
+        .record_usage_report(&stranger, run_id, fence, &[], held.now)
+        .await;
     execute(
         &held,
         DEGRADE_HOST,
@@ -126,7 +112,7 @@ async fn test_a_renewal_its_host_or_its_run_no_longer_allows_is_lost() {
     )
     .await;
     let degraded = plane
-        .renew(&held.runner, run_id, RenewRequest::default(), held.now)
+        .record_usage_report(&held.runner, run_id, fence, &[], held.now)
         .await;
     execute(
         &held,
@@ -145,10 +131,13 @@ async fn test_a_renewal_its_host_or_its_run_no_longer_allows_is_lost() {
         .await
         .expect("the healthy host reports");
     let reported = plane
-        .renew(&held.runner, run_id, RenewRequest::default(), held.now)
+        .record_usage_report(&held.runner, run_id, fence, &[], held.now)
         .await;
 
-    assert!(matches!(unknown, Renewed::Lost), "{unknown:?}");
+    assert_eq!(
+        unknown.err().map(|error| error.code()),
+        Some(error_code::RUN_NOT_FOUND)
+    );
     let lost = Some(error_code::RUN_LOST);
     assert_eq!(degraded.err().map(|error| error.code()), lost);
     assert_eq!(reported.err().map(|error| error.code()), lost);
@@ -156,23 +145,21 @@ async fn test_a_renewal_its_host_or_its_run_no_longer_allows_is_lost() {
     held.fixtures.cleanup().await;
 }
 
-/// A window that measured no run time and carried no request charges
-/// nothing, and the renewal still extends the run.
+/// An empty usage report records nothing and answers `None`.
 #[tokio::test]
-async fn test_a_renewal_that_measured_nothing_charges_nothing() {
+async fn test_an_empty_usage_report_records_nothing() {
     let held = held().await;
     let run_id = &held.issued.run_id;
     execute(&held, CURSOR_AHEAD, &[Bind::Id(run_id)]).await;
 
-    let (expires_at, charged) = held
+    let recorded = held
         .fixtures
         .plane()
-        .renew(&held.runner, run_id, RenewRequest::default(), held.now)
+        .record_usage_report(&held.runner, run_id, held.fence.as_u64(), &[], held.now)
         .await
-        .expect("an empty window still renews");
+        .expect("an empty report succeeds on a live run");
 
-    assert_eq!(charged, Nanos::ZERO);
-    assert!(expires_at > held.now, "the deadline moved forward");
+    assert_eq!(recorded, None);
     held.fixtures.cleanup().await;
 }
 

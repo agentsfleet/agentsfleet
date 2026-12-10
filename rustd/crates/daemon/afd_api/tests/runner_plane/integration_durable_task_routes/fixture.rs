@@ -43,7 +43,7 @@ const DECISION_PROVIDER_BAG: &str = "typesafe";
 /// Tasks and decisions owned by the case's tenant, then the tenant itself.
 const CLEANUP_TENANT: &str = "\
 WITH decisions AS (DELETE FROM runner.decision_calls WHERE tenant_id = $1), \
-charges AS (DELETE FROM billing.usage_lines WHERE tenant_id = $1) \
+charges AS (DELETE FROM billing.usage_events WHERE tenant_id = $1) \
 DELETE FROM identity.tenants WHERE id = $1";
 
 pub(super) struct Runner {
@@ -244,6 +244,7 @@ async fn admit(turns: &Turns, owner: &Owner) -> Uuid7 {
             event_type: TurnKind::Chat,
             request_json: &body,
             reply: Reply::None,
+            sender_id: None,
         })
         .await
         .expect("a person's message is admitted");

@@ -53,7 +53,7 @@ async fn a_report_resent_after_a_native_cut_is_charged_once() {
             "{transport:?}: the resent report answers with the saved result"
         );
         let lines: i64 = sqlx::query_scalar(
-            "SELECT count(*) FILTER(WHERE seq=1) FROM billing.usage_lines WHERE turn_id=$1",
+            "SELECT count(*) FILTER(WHERE seq=1) FROM billing.usage_events WHERE turn_id=$1",
         )
         .bind(&scene.turn_id)
         .fetch_one(
@@ -80,7 +80,7 @@ async fn wait_for_settlement(scene: &crate::e2e::Scenario, id: &str) {
     tokio::time::timeout(STREAM_ANSWER_TIMEOUT, async {
         loop {
             let committed: bool =
-                sqlx::query_scalar("SELECT status = 'reported' FROM thread.runs WHERE id=$1")
+                sqlx::query_scalar("SELECT status = 'reported' FROM exec.attempts WHERE id=$1")
                     .bind(af_core::id::Uuid7::parse(id).expect("issued run identity"))
                     .fetch_one(
                         &mut *scene

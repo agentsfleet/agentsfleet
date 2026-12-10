@@ -4,9 +4,9 @@
 use af_core::{error_code, etag::sha256_hex};
 use af_crypto::{checkpoint::CheckpointScope, checkpoint_digest, secret::SecretBytes};
 use af_wire::durable_task::{
-    CheckpointCommitInput, CheckpointEntry, CheckpointFile, CheckpointObject,
+    CheckpointCommitInput, CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
     CheckpointObjectStatus, CheckpointObjectsInput, CheckpointPlaintext, CheckpointPlan,
-    CheckpointUpload, CheckpointUploadsInput, DecisionDurableTaskVersion,
+    CheckpointTier, CheckpointUpload, CheckpointUploadsInput, DecisionDurableTaskVersion,
 };
 use afd_fleet::durable_task::storage::chunk_cipher;
 use afd_fleet::durable_task::{
@@ -54,7 +54,7 @@ async fn objects(case: &Case) {
     api_only(case, &task).await;
     let tasks = configured(&fixture, &server).await;
     let earlier = capture(&tasks, case, &task).await;
-    let reserved = register(&tasks, case, &task, &earlier, RESERVED).await;
+    let reserved = register(&tasks, case, &task, &earlier, RESERVED, "history").await;
     assert!(matches!(reserved.status, CheckpointObjectStatus::Missing));
     assert!(
         reserved.data_key.is_some(),
@@ -63,7 +63,7 @@ async fn objects(case: &Case) {
     lapse(case, &earlier).await;
 
     let owner = capture(&tasks, case, &task).await;
-    let busy = register(&tasks, case, &task, &owner, RESERVED).await;
+    let busy = register(&tasks, case, &task, &owner, RESERVED, "history").await;
     assert_eq!(busy.object_id, reserved.object_id, "one object per content");
     assert!(matches!(busy.status, CheckpointObjectStatus::Busy));
     assert_eq!(
@@ -79,7 +79,7 @@ async fn objects(case: &Case) {
     assert!(busy.transfer.is_none());
     assert_eq!(busy.plaintext.size, RESERVED.len() as u64);
 
-    let chunk = register(&tasks, case, &task, &owner, HISTORY).await;
+    let chunk = register(&tasks, case, &task, &owner, HISTORY, "history").await;
     assert!(matches!(chunk.status, CheckpointObjectStatus::Missing));
 
     let ciphertext = encrypt(case, &chunk, HISTORY);
@@ -109,6 +109,7 @@ async fn register(
     task: &DecisionDurableTaskVersion,
     plan: &CheckpointPlan,
     plaintext: &[u8],
+    kind: &str,
 ) -> CheckpointObject {
     tasks
         .register_checkpoint_objects(
@@ -121,7 +122,7 @@ async fn register(
                 objects: vec![CheckpointPlaintext {
                     sha256: sha256_hex(plaintext),
                     size: plaintext.len() as u64,
-                    kind: "history".into(),
+                    kind: kind.into(),
                 }],
             }),
         )
@@ -149,7 +150,7 @@ fn encrypt(case: &Case, object: &CheckpointObject, plaintext: &[u8]) -> Vec<u8> 
         workspace_id: &case.scope.workspace_id,
         repository: &object.repository,
         object_id: &id(&object.object_id),
-        format_version: 1,
+        format_version: af_wire::durable_task::CHECKPOINT_FORMAT,
         compression: "",
     };
     chunk_cipher(object.cipher)
@@ -320,7 +321,7 @@ async fn history(
 
 async fn unverified(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTaskVersion) {
     let history_plan = capture(tasks, case, task).await;
-    let chunk = register(tasks, case, task, &history_plan, UNSENT).await;
+    let chunk = register(tasks, case, task, &history_plan, UNSENT, "history").await;
     let written = write(
         tasks,
         case,
@@ -361,7 +362,15 @@ async fn unverified(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTas
     request.entry_count = 1;
     request.logical_bytes = FILE.len() as u64;
     let file_plan = planned(tasks, case, request).await;
-    let file = register(tasks, case, task, &file_plan, FILE).await;
+    let file = register(
+        tasks,
+        case,
+        task,
+        &file_plan,
+        FILE,
+        CheckpointTier::Required.object_kind(),
+    )
+    .await;
     let written = write(
         tasks,
         case,
@@ -373,7 +382,10 @@ async fn unverified(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTas
                 path: "notes.txt".into(),
                 executable: false,
                 size: FILE.len() as u64,
-                objects: vec![file.object_id.clone()],
+                content: CheckpointContent::Chunked {
+                    objects: vec![file.object_id.clone()],
+                },
+                tier: CheckpointTier::Required,
             })],
             vec![],
         ),
@@ -438,7 +450,7 @@ async fn moved(
 /// A stored nonce of the wrong width never reaches a signed upload.
 async fn narrowed(tasks: &DurableTasks, case: &Case, task: &DecisionDurableTaskVersion) {
     let plan = capture(tasks, case, task).await;
-    let object = register(tasks, case, task, &plan, DECLARED).await;
+    let object = register(tasks, case, task, &plan, DECLARED, "history").await;
     let ciphertext = encrypt(case, &object, DECLARED);
     let narrowed =
         sqlx::query("UPDATE runner.checkpoint_objects SET object_nonce = $2 WHERE id = $1")

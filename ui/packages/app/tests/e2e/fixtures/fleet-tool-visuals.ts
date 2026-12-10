@@ -2,7 +2,7 @@ import { expect, type Locator, type Page, type TestInfo } from "@playwright/test
 import { catalogToolCases, linkwardenToolCases } from "../../../../../../tests/fixtures/fleet-tool-cases";
 import { captureFleetReceipt } from "./fleet-receipt-screenshot";
 
-const screenshotTools = new Set(["request_access", "exec_command", "file_write", "http_request", "update_plan", "trigger_list", "wait_agent", "propose_change"]);
+const screenshotTools = new Set(["request_access", "run_command", "file_write", "http_request", "update_plan", "trigger_list", "wait_agent", "propose_change"]);
 const toolCases = {catalog: catalogToolCases, linkwarden: linkwardenToolCases};
 
 async function iconGeometry(icon: Locator) {
@@ -55,14 +55,14 @@ export async function verifyFleetToolVisuals(page: Page, chatProbe: string, info
     }
     await expect(control.locator("[data-tool-bullet]")).toBeVisible();
     if (scenario === "catalog") {
-      if (tool.name === "write_stdin") await expect(control).toContainText("session 67");
+      if (tool.name === "manage_process") await expect(control).toContainText("session 67");
       if (tool.name === "file_read" || tool.name === "file_write" || tool.name === "file_edit") await expect(control).toContainText("CAUSE.md");
       if (tool.name === "schedule" || tool.name === "cron_add") await expect(control).toContainText("Check Linkwarden pull request #11.");
       if (tool.name === "cron_remove") await expect(control).toContainText(String(tool.arguments.schedule_id));
     }
     await control.click();
     if (tool.name === "file_edit") await expect(cell.locator("[data-diff=added]")).toContainText("Title check");
-    if (tool.name === "write_stdin" && tool.exitCode === 0) await expect(cell.locator("[data-command-outcome]")).toHaveText("exit 0");
+    if (tool.name === "manage_process" && tool.exitCode === 0) await expect(cell.locator("[data-command-outcome]")).toHaveText("exit 0");
     const geometry = await cell.evaluate(node => {
       const column = node.closest('[role="log"]')!.getBoundingClientRect();
       const row = node.getBoundingClientRect();

@@ -197,6 +197,7 @@ async fn a_guests_agent_serves_with_the_parts_its_guest_hands_in() {
         cwd: None,
         env: Cow::Owned(BTreeMap::new()),
         pty: false,
+        daemon: false,
         timeout_ms: None,
     };
 

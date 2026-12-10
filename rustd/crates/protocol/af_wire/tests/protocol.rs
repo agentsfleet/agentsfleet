@@ -32,17 +32,31 @@ fn a_request_identifier_cannot_be_zero_or_negative() -> serde_json::Result<()> {
 }
 
 #[test]
-fn a_renew_batch_past_max_workers_is_refused() -> serde_json::Result<()> {
-    for (count, allowed) in [(RUNS_MAX, true), (RUNS_MAX + 1, false), (0, false)] {
-        let entry = json!({"run_id": RUN, "request": {"requests": []}});
-        let body = json!({"type": "renew_batch", "request_id": 1, "runs": vec![entry; count]});
+fn a_lease_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
+    let host_facts = json!({
+        "capability_report": null,
+        "selftest": null,
+        "parked": [],
+        "closing": false,
+        "host": { "cpu_count": null, "memory_bytes": null, "free_disk_bytes": null }
+    });
+    for (count, allowed) in [(0, true), (RUNS_MAX, true), (RUNS_MAX + 1, false)] {
+        let body = json!({
+            "type": "lease_heartbeat",
+            "request_id": 1,
+            "connection_id": RUN,
+            "host_facts": host_facts,
+            "active_attempts": vec![RUN; count],
+            "parked": [],
+            "closing": false
+        });
         let encoded = body.to_string();
         let decoded: Up<'_> = serde_json::from_str(&encoded)?;
         if allowed {
             decoded.validate().map_err(serde_json::Error::custom)?;
         } else {
             let report = required(decoded.validate().err())?;
-            assert!(report.to_string().contains("runs"));
+            assert!(report.to_string().contains("active_attempts"));
         }
     }
     Ok(())
@@ -77,36 +91,45 @@ fn hello_bounds_running_runs_and_credits() -> serde_json::Result<()> {
 }
 
 #[test]
-fn renewal_answers_preserve_each_usage_acknowledgement() -> serde_json::Result<()> {
-    let body = json!({
-        "type": "renewed", "request_id": 12,
-        "runs": [
-            {"run_id": RUN, "answer": {"status": "ok", "response": {
-                "run_expires_at": "2026-11-08T10:00:00.125Z", "recorded_through": 9
-            }}},
-            {"run_id": RUN, "answer": {
-                "status": "refused", "error_code": "UZ-RUN-022", "detail": "This run was cancelled.", "retryable": false
-            }}
-        ]
+fn usage_ack_preserves_recorded_through_and_refusals() -> serde_json::Result<()> {
+    let ok_body = json!({
+        "type": "usage_ack", "request_id": 12, "attempt_id": RUN,
+        "answer": {"status": "ok", "response": {"recorded_through": 9}}
     });
-    let encoded = body.to_string();
+    let encoded = ok_body.to_string();
     let decoded: Down<'_> = serde_json::from_str(&encoded)?;
-    let Down::Renewed { request_id, runs } = &decoded else {
-        return Err(serde_json::Error::custom("expected renewal answer"));
+    let Down::UsageAck {
+        request_id,
+        attempt_id,
+        answer: Answer::Ok { response },
+    } = &decoded
+    else {
+        return Err(serde_json::Error::custom("expected usage ack"));
     };
     assert_eq!(request_id.get(), 12);
-    let [first, second] = runs.as_slice() else {
-        return Err(serde_json::Error::custom("two run answers expected"));
-    };
-    let Answer::Ok { response } = &first.answer else {
-        return Err(serde_json::Error::custom("first run renews"));
-    };
+    assert_eq!(attempt_id.as_ref(), RUN);
     assert_eq!(response.recorded_through, Some(9));
-    let Answer::Refused { retryable, .. } = &second.answer else {
-        return Err(serde_json::Error::custom("second run is refused"));
+    assert_eq!(serde_json::to_value(&decoded)?, ok_body);
+
+    let refused_body = json!({
+        "type": "usage_ack", "request_id": 13, "attempt_id": RUN,
+        "answer": {
+            "status": "refused",
+            "error_code": "UZ-RUN-022",
+            "detail": "This run was cancelled.",
+            "retryable": false
+        }
+    });
+    let refused_encoded = refused_body.to_string();
+    let refused_decoded: Down<'_> = serde_json::from_str(&refused_encoded)?;
+    let Down::UsageAck {
+        answer: Answer::Refused { retryable, .. },
+        ..
+    } = &refused_decoded
+    else {
+        return Err(serde_json::Error::custom("expected usage refusal"));
     };
     assert!(!retryable);
-    assert_eq!(serde_json::to_value(&decoded)?, body);
     Ok(())
 }
 
@@ -124,6 +147,10 @@ fn message_kinds_select_their_stream_and_pending_answer() -> serde_json::Result<
     )?;
     assert_eq!(cancel.stream_kind(), StreamKind::Control);
     assert_eq!(cancel.request_id(), None);
+    let ready: Down<'_> = serde_json::from_str(r#"{"type":"base_ready"}"#)?;
+    assert_eq!(ready.stream_kind(), StreamKind::Control);
+    assert_eq!(ready.request_id(), None);
+    assert_eq!(serde_json::to_string(&ready)?, r#"{"type":"base_ready"}"#);
     Ok(())
 }
 
@@ -136,8 +163,8 @@ fn unknown_stream_kinds_are_never_substituted() {
 }
 
 #[test]
-fn the_runner_protocol_is_v10_alone() {
-    assert_eq!(af_wire::protocol::VERSION, "agentsfleet.runner.v10");
+fn the_runner_protocol_is_v11_alone() {
+    assert_eq!(af_wire::protocol::VERSION, "agentsfleet.runner.v11");
 }
 
 /// The tags serde lists when it refuses `refused`'s unknown frame: every tag
@@ -276,7 +303,7 @@ fn a_context_save_never_prints_its_checkpoint() {
 
 #[test]
 fn a_welcome_carries_the_daemons_frame_ceilings_or_implies_todays() -> serde_json::Result<()> {
-    let sized = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":10000,"max_message_bytes":1048576,"max_control_message_bytes":65536}"#;
+    let sized = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":15000,"lease_expires_at":"2026-11-08T10:00:45.000Z","max_message_bytes":1048576,"max_control_message_bytes":65536}"#;
     let Down::Welcome {
         max_message_bytes,
         max_control_message_bytes,
@@ -289,8 +316,7 @@ fn a_welcome_carries_the_daemons_frame_ceilings_or_implies_todays() -> serde_jso
         (max_message_bytes, max_control_message_bytes),
         (1_048_576, 65_536)
     );
-    let older =
-        r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":10000}"#;
+    let older = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":15000,"lease_expires_at":"2026-11-08T10:00:45.000Z"}"#;
     let Down::Welcome {
         max_message_bytes,
         max_control_message_bytes,

@@ -43,6 +43,7 @@ pub(super) async fn wake<D: IngressPlane>(
         repository_id,
         head,
         delivery: &event_id,
+        check: delivery.delivered_check(),
     };
     let woken = services
         .tasks()

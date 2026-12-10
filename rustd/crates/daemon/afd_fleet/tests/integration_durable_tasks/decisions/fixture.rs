@@ -56,7 +56,7 @@ impl<'a> Decisions<'a> {
             .acquire()
             .await
             .expect("frozen decision fixture");
-        sqlx::query("UPDATE thread.runs SET decision_snapshot=$2 WHERE id=$1")
+        sqlx::query("UPDATE exec.attempts SET decision_snapshot=$2 WHERE id=$1")
             .bind(&case.held.run_key)
             .bind(Json(&assignment))
             .execute(&mut *connection)
@@ -260,7 +260,7 @@ impl<'a> Decisions<'a> {
     }
 
     pub(super) async fn counts(&self) -> (i64, i64, i64) {
-        sqlx::query_as("SELECT (SELECT count(*) FROM runner.decision_calls WHERE original_run_id=$1), (SELECT count(*) FROM runner.decision_payloads p JOIN runner.decision_calls c ON c.id=p.decision_call_id WHERE c.original_run_id=$1), (SELECT count(*) FROM billing.usage_lines WHERE run_id=$1 AND kind = $2)")
+        sqlx::query_as("SELECT (SELECT count(*) FROM runner.decision_calls WHERE original_run_id=$1), (SELECT count(*) FROM runner.decision_payloads p JOIN runner.decision_calls c ON c.id=p.decision_call_id WHERE c.original_run_id=$1), (SELECT count(*) FROM billing.usage_events WHERE run_id=$1 AND kind = $2)")
             .bind(&self.case.held.run_key).bind(af_wire::usage::LineKind::Decision.as_str())
             .fetch_one(&mut *self.case.held.fixtures.database.acquire().await.expect("financial counts"))
             .await.expect("retained financial and private row counts")
@@ -291,7 +291,7 @@ pub(super) async fn lock_thread(connection: &mut sqlx::PgConnection, case: &Case
         .fetch_one(&mut *connection)
         .await
         .expect("owned blocker identity");
-    sqlx::query("SELECT fleet_id FROM thread.threads WHERE fleet_id=$1 FOR UPDATE")
+    sqlx::query("SELECT fleet_id FROM exec.lanes WHERE fleet_id=$1 FOR UPDATE")
         .bind(&case.held.fleet)
         .execute(connection)
         .await

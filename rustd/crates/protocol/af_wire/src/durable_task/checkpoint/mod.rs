@@ -1,10 +1,18 @@
 //! Supervisor-only checkpoint protocol; keys and signed URLs never enter chat.
 
+mod build_cache;
 mod manifest;
 mod objects;
 mod plan;
 
-pub use manifest::{CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput};
+pub use build_cache::{
+    BuildCacheCaps, BuildCacheSettings, DEFAULT_BUILD_CACHE_DIRECTORIES,
+    DEFAULT_BUILD_CACHE_MAX_BYTES, DEFAULT_BUILD_CACHE_MAX_ENTRIES,
+};
+pub use manifest::{
+    CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointPageInput,
+    CheckpointTier,
+};
 pub use objects::{
     CheckpointAuthorizationInput, CheckpointAuthorizations, CheckpointCipher,
     CheckpointKeyRotation, CheckpointObject, CheckpointObjectStatus, CheckpointObjectsInput,
@@ -13,12 +21,17 @@ pub use objects::{
 };
 pub use plan::{
     CheckpointCommitInput, CheckpointLink, CheckpointMode, CheckpointPin, CheckpointPinInput,
-    CheckpointPlan, CheckpointPlanInput, CheckpointReadQuery, CheckpointSandbox,
-    CheckpointTransferPurpose,
+    CheckpointPinReleaseQuery, CheckpointPlan, CheckpointPlanInput, CheckpointReadQuery,
+    CheckpointSandbox, CheckpointTransferPurpose,
 };
 
+/// Object kind for required workspace file chunks and bundles.
+pub const CHECKPOINT_FILE_KIND: &str = "file";
+/// Object kind for best-effort build-cache file chunks and bundles.
+pub const CHECKPOINT_BUILD_CACHE_KIND: &str = "build_cache";
+
 /// Current independently validated capture/restore format.
-pub const CHECKPOINT_FORMAT: u32 = 1;
+pub const CHECKPOINT_FORMAT: u32 = 2;
 /// Largest plaintext chunk retained in one authenticated buffer.
 pub const CHECKPOINT_OBJECT_BYTES: u64 = 8 * 1024 * 1024;
 /// The most one stored object takes.

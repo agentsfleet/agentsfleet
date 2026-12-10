@@ -165,7 +165,8 @@ fn supervise(args: RunArgs, settings: &config::Settings) -> Result<ExitCode, Exi
     let (config, home) = afr_supervisor::boot(&ProcessEnv).or_exit()?;
     let config = config
         .with_runtime(settings.supervisor)
-        .with_tuning(settings.tuning);
+        .with_tuning(settings.tuning)
+        .with_build_cache(settings.build_cache.clone());
     let host = args.engine.boot(&home, settings)?;
     serve_host(host, &config, home, settings)
 }

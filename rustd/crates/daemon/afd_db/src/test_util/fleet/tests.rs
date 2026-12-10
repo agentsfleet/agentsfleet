@@ -36,7 +36,8 @@ fn every_named_column_has_exactly_one_placeholder_in_order() {
     let columns = between(INSERT_FLEET, "fleet.fleets (", ')').map(|list| list.split(',').count());
     let values = INSERT_FLEET
         .split_once("VALUES (")
-        .map(|(_, rest)| placeholders(rest));
+        .and_then(|(_, rest)| rest.split_once("RETURNING"))
+        .map(|(inside, _)| placeholders(inside));
 
     assert!(columns.is_some_and(|count| count > 0), "{INSERT_FLEET}");
     assert_eq!(

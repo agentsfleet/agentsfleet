@@ -60,7 +60,7 @@ it("drops a pending full report when the turn changes and reads the new turn onl
     .mockResolvedValueOnce(Response.json({output: JSON.stringify({status: "done", answer: "Second turn."})}));
   vi.stubGlobal("fetch", read);
   const clipped = {...tool("wait_agent", CHILD, ""), result: {status: "succeeded", callId: "1:3", outputHead: '{"status":"done","answer":"Long', outputTail: 'ending"}'}};
-  const content = [START, tool("exec_command", {cmd: "echo ok"}, "ok"), clipped];
+  const content = [START, tool("run_command", {cmd: "echo ok"}, "ok"), clipped];
   const progress = (turnId: string) => <FleetScopeProvider workspaceId="workspace" fleetId="fleet">
     <FleetRunProgress turnId={turnId} running={false} progress={readRunProgress(content)} /></FleetScopeProvider>;
   const view = render(progress("first"));

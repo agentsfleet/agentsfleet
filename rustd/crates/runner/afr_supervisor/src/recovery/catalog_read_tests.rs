@@ -10,7 +10,7 @@
 
 use af_chunk_store::{Change, ChunkKey};
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use futures_util::StreamExt as _;
 use futures_util::stream::{self, BoxStream};
 use tokio_util::sync::CancellationToken;
@@ -56,7 +56,10 @@ impl ChangeSource for Quiesce {
                         path: (*path).to_owned(),
                         executable: false,
                         size: *size,
-                        objects: Vec::new(),
+                        content: CheckpointContent::Chunked {
+                            objects: Vec::new(),
+                        },
+                        tier: af_wire::durable_task::CheckpointTier::Required,
                     }))
                 }
                 Scripted::Chunk(path, index) => Change::Chunk {
@@ -82,6 +85,7 @@ async fn read(source: &Quiesce, stop: &CancellationToken) -> crate::Result<Catal
         Some(source),
         Zeroizing::new(Vec::new()),
         (Vec::new(), None),
+        None,
         af_wire::run::TURN_CHECKPOINT_PAGE_BYTES,
         stop,
     )
@@ -129,10 +133,20 @@ async fn a_quiesce_that_describes_one_file_whole_is_read() {
     let catalog = read(&source, &CancellationToken::new()).await.unwrap();
 
     assert_eq!(catalog.entries.len(), 1);
-    assert_eq!(catalog.chunks.len(), 1);
+    assert_eq!(catalog.chunks.len(), 1, "the small file's bundle");
+    let bundle = catalog.chunks.keys().next().unwrap().clone();
+    assert_eq!(
+        catalog.files.get("a"),
+        Some(&CheckpointContent::Packed {
+            bundle_object_id: bundle,
+            offset: 0,
+            length: 1,
+        })
+    );
     assert_eq!(
         catalog.file_chunk("a", 0),
-        catalog.chunks.keys().next().map(String::as_str)
+        None,
+        "a packed file has no chunk"
     );
 }
 

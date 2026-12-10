@@ -7,6 +7,7 @@ pub(crate) mod objects_register;
 pub(crate) mod page_read;
 pub(crate) mod page_write;
 pub(crate) mod pin;
+pub(crate) mod pin_release;
 pub(crate) mod plan;
 pub(crate) mod uploads;
 

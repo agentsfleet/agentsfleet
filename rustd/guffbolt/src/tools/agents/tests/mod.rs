@@ -48,7 +48,7 @@ fn said(text: &str) -> Message {
 fn answered(ending: &Ending<fixture::Exhausted>) -> Option<&str> {
     match ending {
         Ending::Answered(text) => Some(text),
-        Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) => None,
+        Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) | Ending::Sleeping(_) => None,
     }
 }
 

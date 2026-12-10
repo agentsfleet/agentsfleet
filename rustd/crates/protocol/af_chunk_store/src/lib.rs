@@ -9,6 +9,7 @@
 //! [`ChunkStore`] is where a save publishes its changes and a restore reads
 //! them back, and `test-util` holds one in memory.
 
+mod bundle;
 mod chain;
 mod change;
 mod error;
@@ -18,8 +19,9 @@ mod memory;
 mod sealed;
 mod store;
 
+pub use self::bundle::{BUNDLE_BYTES, Bundle, Member, PACKED_BELOW, Packer, packs};
 pub use self::chain::{MAX_ENTRIES, Resolved};
-pub use self::change::{Change, ChunkKey};
+pub use self::change::{Change, ChunkKey, listed};
 pub use self::error::{Error, Result, unavailable};
 #[cfg(any(test, feature = "test-util"))]
 pub use self::memory::MemoryStore;

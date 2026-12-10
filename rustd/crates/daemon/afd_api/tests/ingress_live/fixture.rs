@@ -197,8 +197,11 @@ impl Fixture {
     pub(super) async fn turn_actors(&self) -> Vec<String> {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT actor FROM thread.turns WHERE thread_id = $1 AND kind <> $2 \
-             ORDER BY created_at, id",
+            "SELECT actor FROM ( \
+                 SELECT actor, created_at, id FROM exec.inbox WHERE fleet_id = $1 AND kind <> $2 \
+                 UNION ALL \
+                 SELECT actor, created_at, id FROM exec.messages WHERE fleet_id = $1 AND kind <> $2 \
+             ) t ORDER BY created_at, id",
         )
         .bind(&self.fleet)
         .bind(afd_turns::view::activity::EVENT_TYPE_ACTIVITY)

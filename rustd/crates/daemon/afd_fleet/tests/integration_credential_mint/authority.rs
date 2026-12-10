@@ -12,7 +12,7 @@ async fn mint_static(
         .plane()
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_STATIC),
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_STATIC),
             fixtures.enrolled_at(),
         )
         .await
@@ -73,7 +73,7 @@ async fn cancellation_committed_before_a_new_mint_withholds_credentials() {
     mint_static(&fixtures, &owner)
         .await
         .expect("active control");
-    sqlx::query("UPDATE thread.runs SET cancel_requested_at=clock_timestamp() WHERE id=$1")
+    sqlx::query("UPDATE exec.attempts SET cancel_requested_at=clock_timestamp() WHERE id=$1")
         .bind(&owner.run)
         .execute(&mut *fixtures.database.acquire().await.expect("connection"))
         .await

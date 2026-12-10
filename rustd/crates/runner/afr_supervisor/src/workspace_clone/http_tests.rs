@@ -142,6 +142,7 @@ async fn check_out(mirrors: &Mirrors, workspace: &Path) -> crate::error::Result<
             base: Some(BASE),
         },
         token: TOKEN,
+        expected_head: None,
     };
     mirrors
         .check_out(request, workspace, &CancellationToken::new())
@@ -226,6 +227,65 @@ impl afr_guest_client::GuestAgent for Recorder {
         self.imported.lock().extend_from_slice(&stream);
         Ok(af_guest_wire::Imported::default())
     }
+
+    async fn import_stream_open(
+        &self,
+        _at: &str,
+        _clean_target: bool,
+    ) -> af_guest_wire::Result<u64> {
+        Ok(1)
+    }
+
+    async fn import_stream_entry(
+        &self,
+        _transfer_id: u64,
+        path: &str,
+        _mode: u32,
+        entry: af_guest_wire::protocol::ImportEntryKind<'_>,
+    ) -> af_guest_wire::Result<()> {
+        let mut guard = self.imported.lock();
+        guard.extend_from_slice(path.as_bytes());
+        guard.push(b'\n');
+        match entry {
+            af_guest_wire::protocol::ImportEntryKind::Symlink { target } => {
+                guard.extend_from_slice(target.as_bytes());
+            }
+            af_guest_wire::protocol::ImportEntryKind::Hardlink { source } => {
+                guard.extend_from_slice(source.as_bytes());
+            }
+            af_guest_wire::protocol::ImportEntryKind::Directory
+            | af_guest_wire::protocol::ImportEntryKind::File { .. } => {}
+        }
+        Ok(())
+    }
+
+    async fn import_stream_chunk(
+        &self,
+        _transfer_id: u64,
+        data: Bytes,
+    ) -> af_guest_wire::Result<()> {
+        self.imported.lock().extend_from_slice(&data);
+        Ok(())
+    }
+
+    async fn import_stream_hole(&self, _transfer_id: u64, bytes: u64) -> af_guest_wire::Result<()> {
+        let len = usize::try_from(bytes).unwrap_or(0);
+        let mut guard = self.imported.lock();
+        let next = guard.len() + len;
+        guard.resize(next, 0);
+        Ok(())
+    }
+
+    async fn import_stream_commit(
+        &self,
+        _transfer_id: u64,
+    ) -> af_guest_wire::Result<af_guest_wire::Imported> {
+        Ok(af_guest_wire::Imported::default())
+    }
+
+    async fn import_stream_abort(&self, _transfer_id: u64) -> af_guest_wire::Result<()> {
+        Ok(())
+    }
 }
 
 // Value: protects=the fetch token stays in the host mirror; fails_when=any
@@ -251,6 +311,7 @@ async fn test_the_checkout_stream_carries_no_fetch_token() {
             base: Some(BASE),
         },
         token: CANARY,
+        expected_head: None,
     };
 
     mirrors

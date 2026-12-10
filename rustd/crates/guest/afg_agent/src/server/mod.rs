@@ -36,7 +36,7 @@ use self::files::Workspace;
 #[cfg(any(test, feature = "test-util"))]
 use self::launch::Inherit;
 use self::launch::Placement;
-pub use self::launch::{Entry, InnerEnvironment, Tenant};
+pub use self::launch::{DirectRootOps, Entry, InnerEnvironment, RootOps, Tenant};
 use self::session::Session;
 use af_guest_wire::AgentStream;
 use af_guest_wire::Sizes;

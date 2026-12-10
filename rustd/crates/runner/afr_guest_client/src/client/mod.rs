@@ -20,35 +20,23 @@
 //! wedged, its sandbox frozen — fails the call and gives up the link with it,
 //! so the supervisor is never left waiting on a sandbox that will not speak.
 
-use std::borrow::Cow;
-use std::io;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
-use af_core::clock::saturating_millis;
-use bytes::Bytes;
 use serde::Serialize;
 use serde_json::value::RawValue;
-use tokio::io::{AsyncRead, AsyncWrite};
 use tokio::net::UnixStream;
 use tokio::sync::{Mutex, oneshot};
 
-use crate::api::{GuestAgent, Process, ProcessId, Spawn};
 use af_guest_wire::Sizes;
 use af_guest_wire::error::{self, Result};
-use af_guest_wire::protocol::{
-    CountParams, Counted, HostsParams, KillParams, Leaf, LeafParams, METHOD_COUNT,
-    METHOD_DELETE_FILE, METHOD_FREEZE, METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR,
-    METHOD_QUIESCE_RELEASE, METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH,
-    METHOD_SPAWN, METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE, PathParams, QuiesceReleaseParams,
-    QuiesceWalked, ReadParams, ReadResult, RecoveryParams, RecoveryProof, RenewParams,
-    RenewedWorkspace, SpawnParams, WriteFileParams, WriteParams, decoded, request,
-};
-use af_guest_wire::{FileContent, Found, Imported, Listing, Search};
+use af_guest_wire::protocol::{decoded, request};
 
 mod call;
 mod connect;
 mod flush;
+mod guest_agent;
 mod link;
 pub mod route;
 mod tree;
@@ -77,6 +65,9 @@ pub struct Client {
     /// What both ends of the link hold to: the guest agent was started with the
     /// same.
     sizes: Sizes,
+    /// True until this client has spawned tenant code, written/deleted a file,
+    /// imported a tree, or resumed a parked disk.
+    virgin: AtomicBool,
 }
 
 impl Client {
@@ -103,7 +94,20 @@ impl Client {
             ids,
             deadline,
             sizes,
+            virgin: AtomicBool::new(true),
         }
+    }
+
+    /// Whether no tenant process, file mutation, or import has used this client yet.
+    #[must_use]
+    pub fn is_virgin(&self) -> bool {
+        self.virgin.load(Ordering::Acquire)
+    }
+
+    /// Records that the guest environment or workspace has been used (for
+    /// example on resume of a parked disk or any tenant action).
+    pub fn mark_used(&self) {
+        self.virgin.store(false, Ordering::Release);
     }
 
     /// The link a call goes over: the current one, or, when it was found
@@ -175,166 +179,6 @@ impl Client {
     async fn order<P: Serialize + Sync>(&self, method: &'static str, params: &P) -> Result<()> {
         let asked = self.ask(self.deadline, method, params, Reply::Value);
         asked.await.map(drop)
-    }
-}
-
-#[async_trait::async_trait]
-impl GuestAgent for Client {
-    fn sizes(&self) -> Sizes {
-        self.sizes
-    }
-
-    async fn recovery_idle(&self) -> Result<bool> {
-        self.fetch(
-            METHOD_RECOVERY_IDLE,
-            &RecoveryParams {
-                proof: RecoveryProof::FileJobs,
-            },
-        )
-        .await
-    }
-
-    async fn calls_idle(&self) -> Result<bool> {
-        let params = RecoveryParams {
-            proof: RecoveryProof::Calls,
-        };
-        self.fetch(METHOD_RECOVERY_IDLE, &params).await
-    }
-
-    async fn freeze_tenant(&self) -> Result<()> {
-        self.order(METHOD_FREEZE, &LeafParams { leaf: Leaf::Tenant })
-            .await
-    }
-
-    async fn thaw_tenant(&self) -> Result<()> {
-        self.order(METHOD_THAW, &LeafParams { leaf: Leaf::Tenant })
-            .await
-    }
-
-    async fn pids_refused(&self) -> Result<u64> {
-        self.fetch(
-            METHOD_COUNT,
-            &CountParams {
-                count: Counted::PidsRefused,
-            },
-        )
-        .await
-    }
-
-    async fn spawn(&self, spawn: &Spawn) -> Result<Process> {
-        let params = SpawnParams {
-            argv: Cow::Borrowed(spawn.argv()),
-            cwd: spawn.working_directory().map(Cow::Borrowed),
-            env: Cow::Borrowed(spawn.environment()),
-            pty: spawn.on_terminal(),
-            timeout_ms: spawn.time_limit().map(saturating_millis),
-        };
-        self.ask(self.deadline, METHOD_SPAWN, &params, Reply::Process)
-            .await
-    }
-
-    async fn write(&self, process: ProcessId, data: Bytes) -> Result<()> {
-        let params = WriteParams {
-            process_id: process.get(),
-            data,
-        };
-        self.order(METHOD_WRITE, &params).await
-    }
-
-    async fn kill(&self, process: ProcessId) -> Result<()> {
-        let params = KillParams {
-            process_id: process.get(),
-        };
-        self.order(METHOD_KILL, &params).await
-    }
-
-    async fn hosts(&self, file: &str) -> Result<()> {
-        let params = HostsParams {
-            file: Cow::Borrowed(file),
-        };
-        self.order(METHOD_HOSTS, &params).await
-    }
-
-    async fn dial_port(&self, port: u32) -> io::Result<Box<dyn AgentStream>> {
-        let route = self.route.as_ref().ok_or(io::ErrorKind::Unsupported)?;
-        route.dial_port(port).await
-    }
-
-    async fn read_file(&self, path: &str, max_bytes: u64) -> Result<FileContent> {
-        let params = ReadParams {
-            path: Cow::Borrowed(path),
-            max_bytes,
-        };
-        let read: ReadResult = self.fetch(METHOD_READ_FILE, &params).await?;
-        Ok(FileContent {
-            data: read.content,
-            truncated: read.truncated,
-        })
-    }
-
-    async fn write_file(&self, path: &str, data: Bytes) -> Result<()> {
-        let params = WriteFileParams {
-            path: Cow::Borrowed(path),
-            content: data,
-        };
-        self.order(METHOD_WRITE_FILE, &params).await
-    }
-
-    async fn delete_file(&self, path: &str) -> Result<()> {
-        let params = PathParams {
-            path: Cow::Borrowed(path),
-        };
-        self.order(METHOD_DELETE_FILE, &params).await
-    }
-
-    async fn list_dir(&self, path: &str) -> Result<Listing> {
-        let params = PathParams {
-            path: Cow::Borrowed(path),
-        };
-        self.fetch(METHOD_LIST_DIR, &params).await
-    }
-
-    async fn search(&self, search: &Search) -> Result<Found> {
-        self.fetch(METHOD_SEARCH, search).await
-    }
-
-    async fn import(
-        &self,
-        at: &str,
-        tree: &mut (dyn AsyncRead + Send + Unpin),
-    ) -> Result<Imported> {
-        self.import_tree(at, tree).await
-    }
-
-    async fn export(
-        &self,
-        paths: &[&str],
-        into: &mut (dyn AsyncWrite + Send + Unpin),
-    ) -> Result<()> {
-        self.export_tree(paths, into).await
-    }
-
-    async fn quiesce_walk(
-        &self,
-        parent: Option<&str>,
-        into: &mut (dyn AsyncWrite + Send + Unpin),
-    ) -> Result<QuiesceWalked> {
-        self.walk_quiesce(parent, into).await
-    }
-
-    async fn quiesce_release(&self, quiesce: u64, generation: Option<&str>) -> Result<()> {
-        let params = QuiesceReleaseParams {
-            quiesce,
-            generation: generation.map(str::to_owned),
-        };
-        self.order(METHOD_QUIESCE_RELEASE, &params).await
-    }
-
-    async fn renew(&self) -> Result<()> {
-        let params = RenewParams {
-            workspace: RenewedWorkspace::Emptied,
-        };
-        self.order(METHOD_RENEW, &params).await
     }
 }
 

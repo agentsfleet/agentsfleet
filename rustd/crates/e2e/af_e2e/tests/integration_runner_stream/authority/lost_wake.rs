@@ -27,10 +27,7 @@ async fn a_lost_wake_leaves_the_turn_queued_until_the_next_event() -> TestResult
     let seeded = signals::assign(&mut native).await?;
     signals::report(&fixture.scene, &mut native, &seeded, false).await?;
 
-    let (dropping, dropped) = faults::dropping(
-        fixture.bus.clone(),
-        Subject::ThreadWake(fixture.scene.fleet.clone()),
-    );
+    let (dropping, dropped) = faults::dropping(fixture.bus.clone(), Subject::LaneReady);
     let lost = admit(&fixture, &dropping, "check the deploy").await?;
     assert_eq!(dropped.load(Ordering::SeqCst), 1, "the ring was lost");
     native.heartbeat().await;
@@ -65,6 +62,7 @@ async fn admit(fixture: &Fixture, bus: &Handle, message: &str) -> TestResult<Uui
             event_type: TurnKind::Chat,
             request_json: &request,
             reply: afd_turns::Reply::None,
+            sender_id: None,
         })
         .await?;
     Ok(admitted.stored.id)
@@ -72,7 +70,7 @@ async fn admit(fixture: &Fixture, bus: &Handle, message: &str) -> TestResult<Uui
 
 async fn runs_for(fixture: &Fixture, turn: &Uuid7) -> TestResult<i64> {
     Ok(
-        sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE turn_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
             .bind(turn)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?,

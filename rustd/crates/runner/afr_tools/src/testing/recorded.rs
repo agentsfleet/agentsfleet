@@ -131,26 +131,18 @@ impl From<FleetsCall<'_>> for OwnedFleetsCall {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) enum OwnedCall {
     Create {
-        cron: String,
+        prompt: String,
+        duration_seconds: Option<u64>,
+        timer_condition: Option<af_wire::schedule_verb::TimerCancelCondition>,
+        cancel_sender_id: Option<String>,
+        cron_expression: Option<String>,
         timezone: Option<String>,
-        message: String,
-        once: bool,
+        exact_timing: bool,
+        max_iterations: Option<u32>,
+        daemon: bool,
     },
     List,
-    Update {
-        schedule: String,
-        cron: Option<String>,
-        timezone: Option<String>,
-        message: Option<String>,
-        paused: Option<bool>,
-    },
-    Delete(String),
-    Run(String),
-    Runs {
-        schedule: String,
-        limit: Option<u32>,
-        starting_after: Option<String>,
-    },
+    Cancel(String),
 }
 
 impl From<ScheduleCall<'_>> for OwnedCall {
@@ -158,43 +150,29 @@ impl From<ScheduleCall<'_>> for OwnedCall {
         let owned = |text: Option<&str>| text.map(str::to_owned);
         match call {
             ScheduleCall::Create {
-                cron,
+                prompt,
+                duration_seconds,
+                timer_condition,
+                cancel_sender_id,
+                cron_expression,
                 timezone,
-                message,
-                once,
+                exact_timing,
+                max_iterations,
+                daemon,
                 ..
             } => Self::Create {
-                cron: cron.to_owned(),
+                prompt: prompt.to_owned(),
+                duration_seconds,
+                timer_condition,
+                cancel_sender_id: owned(cancel_sender_id),
+                cron_expression: owned(cron_expression),
                 timezone: owned(timezone),
-                message: message.to_owned(),
-                once,
+                exact_timing,
+                max_iterations,
+                daemon,
             },
             ScheduleCall::List => Self::List,
-            ScheduleCall::Update {
-                schedule,
-                cron,
-                timezone,
-                message,
-                paused,
-                ..
-            } => Self::Update {
-                schedule: schedule.as_str().to_owned(),
-                cron: owned(cron),
-                timezone: owned(timezone),
-                message: owned(message),
-                paused,
-            },
-            ScheduleCall::Delete { schedule } => Self::Delete(schedule.as_str().to_owned()),
-            ScheduleCall::Run { schedule, .. } => Self::Run(schedule.as_str().to_owned()),
-            ScheduleCall::Runs {
-                schedule,
-                limit,
-                starting_after,
-            } => Self::Runs {
-                schedule: schedule.as_str().to_owned(),
-                limit,
-                starting_after: owned(starting_after),
-            },
+            ScheduleCall::Cancel { timer_id } => Self::Cancel(timer_id.as_str().to_owned()),
         }
     }
 }

@@ -8,12 +8,12 @@ use std::error::Error as _;
 use std::io;
 
 use af_chunk_store::{Change, ChunkKey, ChunkSource as _, ChunkStore as _, MemoryStore, Resolved};
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
-use tar::EntryType;
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use zeroize::Zeroizing;
 
-use super::pack;
+use super::stream_into;
 use crate::engine::fresh_sandbox_id;
+use crate::file_snapshots::tests::guest::{Guest, Node};
 
 /// The tree a store saved for one executable file, `run`, with a
 /// directory, a link and a removal set beside it.
@@ -25,7 +25,10 @@ async fn saved(store: &MemoryStore) -> BTreeMap<String, CheckpointEntry> {
         path: "run".to_owned(),
         executable: true,
         size: u64::try_from(content.len()).unwrap(),
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     };
     publication
         .add(Change::Entry(CheckpointEntry::File(run)))
@@ -47,76 +50,63 @@ async fn saved(store: &MemoryStore) -> BTreeMap<String, CheckpointEntry> {
     entries
 }
 
-/// Each entry `packed` holds, by its path: its type and mode.
-fn landed(packed: &mut std::fs::File) -> BTreeMap<String, (EntryType, u32)> {
-    let mut archive = tar::Archive::new(packed);
-    archive
-        .entries()
-        .unwrap()
-        .map(|entry| {
-            let entry = entry.unwrap();
-            let header = entry.header();
-            let path = entry.path().unwrap().to_string_lossy().into_owned();
-            (path, (header.entry_type(), header.mode().unwrap()))
-        })
-        .collect()
-}
-
-/// A saved tree packs into the stream an import takes: each file's objects
-/// read in order, its executable bit kept, and a removal packing nothing; a
-/// file whose objects fall short of its size is refused.
+/// A saved tree streams directly into the guest agent via `fs/import_stream`:
+/// each file's objects read in order, its executable bit kept, and a removal
+/// streaming nothing; a file whose objects fall short of its size is refused
+/// and aborts the stream.
 #[tokio::test]
-async fn test_a_saved_tree_packs_into_an_import_stream() {
+async fn test_a_saved_tree_streams_directly_into_an_import_stream() {
     let store = MemoryStore::default();
     let mut entries = saved(&store).await;
-    let spools = tempfile::tempdir().unwrap();
+    let guest = Guest::default();
 
-    let mut packed = pack(
-        &Resolved::from(entries.clone()),
-        &store,
-        spools.path(),
-        u64::MAX,
-    )
-    .await
-    .unwrap();
+    stream_into(&Resolved::from(entries.clone()), &store, &guest, u64::MAX)
+        .await
+        .unwrap();
 
-    let landed = landed(&mut packed);
-    let kinds = ["run", "d", "l"].map(|path| landed.get(path).copied());
+    let nodes = guest.held().nodes.clone();
+    assert_eq!(nodes.len(), 3);
     assert_eq!(
-        kinds,
-        [
-            Some((EntryType::Regular, 0o755)),
-            Some((EntryType::Directory, 0o755)),
-            Some((EntryType::Symlink, 0o777)),
-        ]
+        nodes.get("run"),
+        Some(&Node::File {
+            bytes: b"#!/bin/sh\n".to_vec(),
+            executable: true,
+        })
     );
-    assert_eq!(landed.len(), 3);
+    assert_eq!(nodes.get("d"), Some(&Node::Directory));
+    assert_eq!(nodes.get("l"), Some(&Node::Symlink("run".to_owned())));
+
     let short = CheckpointFile {
         path: "short".to_owned(),
         executable: false,
         size: 9,
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     };
     entries.insert("short".to_owned(), CheckpointEntry::File(short));
-    pack(&Resolved::from(entries), &store, spools.path(), u64::MAX)
+    let failing = Guest::default();
+    stream_into(&Resolved::from(entries), &store, &failing, u64::MAX)
         .await
         .unwrap_err();
+    assert!(failing.held().nodes.is_empty());
 }
 
 /// A tree whose files claim one byte more than the room is refused before
-/// any object is read; at exactly the room it packs.
+/// any object is read; at exactly the room it streams cleanly.
 #[tokio::test]
 async fn a_tree_one_byte_past_the_room_is_refused_before_any_read() {
     let store = MemoryStore::default();
     let entries = Resolved::from(saved(&store).await);
-    let spools = tempfile::tempdir().unwrap();
+    let guest = Guest::default();
     let size = 10;
 
-    let refused = pack(&entries, &store, spools.path(), size - 1)
+    let refused = stream_into(&entries, &store, &guest, size - 1)
         .await
         .unwrap_err();
     let reads = store.reads();
-    let fits = pack(&entries, &store, spools.path(), size).await;
+    let fits = stream_into(&entries, &store, &guest, size).await;
 
     let cause = refused
         .source()
@@ -137,8 +127,10 @@ async fn claiming(store: &MemoryStore, size: u64, objects: usize, directories: u
     for entry in entries.values_mut() {
         if let CheckpointEntry::File(file) = entry {
             file.size = size;
-            let object = file.objects.first().cloned().unwrap();
-            file.objects = vec![object; objects];
+            let object = file.objects().first().cloned().unwrap();
+            file.content = CheckpointContent::Chunked {
+                objects: vec![object; objects],
+            };
         }
     }
     for number in 0..directories {
@@ -148,14 +140,11 @@ async fn claiming(store: &MemoryStore, size: u64, objects: usize, directories: u
     Resolved::from(entries)
 }
 
-/// A file whose objects hold more than the size it claims is refused, whether
-/// the first object overruns it or a later one comes after it is whole; the
-/// writer's refusal is the failure, and the sender stops once it is gone,
-/// with no failure of its own.
+/// A file whose objects hold more than the size it claims is refused and
+/// aborts the guest stream leaving zero partial entries.
 #[tokio::test]
-async fn a_file_whose_objects_overrun_its_size_is_refused_by_the_writer_alone() {
+async fn a_file_whose_objects_overrun_its_size_is_refused_and_aborts_stream() {
     let store = MemoryStore::default();
-    let spools = tempfile::tempdir().unwrap();
     let cases = [
         ("an object bigger than the size left", 4, 1, 0),
         ("an object with no size left for it", 0, 1, 4),
@@ -164,8 +153,9 @@ async fn a_file_whose_objects_overrun_its_size_is_refused_by_the_writer_alone() 
 
     for (case, size, objects, directories) in cases {
         let tree = claiming(&store, size, objects, directories).await;
+        let guest = Guest::default();
 
-        let refused = pack(&tree, &store, spools.path(), u64::MAX)
+        let refused = stream_into(&tree, &store, &guest, u64::MAX)
             .await
             .unwrap_err();
 
@@ -179,5 +169,110 @@ async fn a_file_whose_objects_overrun_its_size_is_refused_by_the_writer_alone() 
             "a file's bytes do not add up to its size",
             "{case}"
         );
+        assert!(guest.held().nodes.is_empty(), "{case}");
     }
+}
+
+/// `send_bytes` flushes pending data before holes, splits data across chunk
+/// limits when a non-zero block overflows the buffer, and emits trailing holes.
+#[tokio::test]
+async fn send_bytes_handles_mixed_chunks_and_holes() {
+    use afr_guest_client::GuestAgent as _;
+
+    // Block size is HOLE_SCAN_BYTES (64 KiB); chunk_limit = 100 KiB ensures:
+    // - 64 KiB 'A' buffered (< 100 KiB), then 64 KiB zero hole flushes pending_data before hole;
+    // - 64 KiB 'B' buffered, then 64 KiB 'C' overflows chunk_limit (64+64 > 100) and flushes first;
+    // - trailing 64 KiB zero hole flushes pending_data and emits the final hole.
+    let block = 64 * 1024;
+    let mut payload = vec![b'A'; block];
+    payload.extend_from_slice(&vec![0_u8; block]);
+    payload.extend_from_slice(&vec![b'B'; block]);
+    payload.extend_from_slice(&vec![b'C'; block]);
+    payload.extend_from_slice(&vec![0_u8; block]);
+
+    let guest = Guest::default();
+    let tid = guest.import_stream_open(".", true).await.unwrap();
+    guest
+        .import_stream_entry(
+            tid,
+            "mixed.bin",
+            0o644,
+            af_guest_wire::protocol::ImportEntryKind::File {
+                size: payload.len() as u64,
+            },
+        )
+        .await
+        .unwrap();
+    super::send_bytes(&payload, &guest, tid, 100 * 1024)
+        .await
+        .unwrap();
+    guest.import_stream_commit(tid).await.unwrap();
+    assert_eq!(
+        guest.held().nodes.get("mixed.bin"),
+        Some(&Node::File {
+            bytes: payload,
+            executable: false,
+        })
+    );
+
+    // Exact chunk_limit flush branch (pending_data.len() >= chunk_limit).
+    let exact = vec![b'Z'; 8192];
+    let guest2 = Guest::default();
+    let tid2 = guest2.import_stream_open(".", true).await.unwrap();
+    guest2
+        .import_stream_entry(
+            tid2,
+            "exact.bin",
+            0o644,
+            af_guest_wire::protocol::ImportEntryKind::File {
+                size: exact.len() as u64,
+            },
+        )
+        .await
+        .unwrap();
+    super::send_bytes(&exact, &guest2, tid2, 4096)
+        .await
+        .unwrap();
+    guest2.import_stream_commit(tid2).await.unwrap();
+    assert_eq!(
+        guest2.held().nodes.get("exact.bin"),
+        Some(&Node::File {
+            bytes: exact,
+            executable: false,
+        })
+    );
+}
+
+/// Packed entry whose slice length overruns the declared file size is refused.
+#[tokio::test]
+async fn packed_overrun_is_refused() {
+    let store = MemoryStore::default();
+    let base = saved(&store).await;
+    let object_id = base
+        .values()
+        .find_map(|entry| match entry {
+            CheckpointEntry::File(f) => f.objects().first().cloned(),
+            _ => None,
+        })
+        .unwrap();
+    let mut bad = BTreeMap::new();
+    bad.insert(
+        "packed.bin".to_owned(),
+        CheckpointEntry::File(CheckpointFile {
+            path: "packed.bin".to_owned(),
+            executable: false,
+            size: 2,
+            content: CheckpointContent::Packed {
+                bundle_object_id: object_id,
+                offset: 0,
+                length: 6,
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
+        }),
+    );
+    let failing = Guest::default();
+    stream_into(&Resolved::from(bad), &store, &failing, u64::MAX)
+        .await
+        .unwrap_err();
+    assert!(failing.held().nodes.is_empty());
 }

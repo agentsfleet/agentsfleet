@@ -1,6 +1,6 @@
 //! What a save reads out of a quiesced workspace.
 
-use af_wire::durable_task::CheckpointEntry;
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointTier};
 use zeroize::Zeroizing;
 
 /// One thing a quiesce saw change: an entry its manifest lists, or the bytes of
@@ -32,6 +32,22 @@ impl std::fmt::Debug for Change {
                 .field("size", &bytes.len())
                 .finish(),
         }
+    }
+}
+
+/// The entry a save lists for a file of `size` bytes before its chunks are
+/// registered: its objects are named once they are, and an empty file names
+/// none.
+#[must_use]
+pub const fn listed(path: String, executable: bool, size: u64) -> CheckpointFile {
+    CheckpointFile {
+        path,
+        executable,
+        size,
+        tier: CheckpointTier::Required,
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
     }
 }
 

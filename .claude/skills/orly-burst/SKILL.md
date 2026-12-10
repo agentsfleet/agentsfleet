@@ -25,9 +25,10 @@ https://github.com/agentsfleet/orly/blob/main/docs/BURST.md
 ## Steps
 
 1. **List the lanes.** Run `orly burst`; pick only lanes it lists.
-2. **Pick the provider.** Use `aws-spot` or `e2e` where outbound SSH on port
-   22 works and the caller stays on one network for the run. From an
-   HTTP-only session, start the repository's burst workflow instead.
+2. **Pick the provider.** `aws-spot` or `e2e`. The caller must be on a
+   tailnet (`tailscale status` online); a network change mid-run is
+   reconnected. Where Tailscale cannot run, start the repository's burst
+   workflow instead.
 3. **Warm once.** Capture `orly burst snapshot --provider <P>` after setup
    changes, and prove a new provider with one capture before any lane.
    `orly burst snapshot --prune --provider <P>` keeps the newest one.
@@ -50,9 +51,7 @@ print the result lines and what was deleted.
 
 - Never print a credential, pass one as a command-line argument, or write one
   to a file.
-- `burst.secrets` holds `op://` references, read on the caller. A value
-  reaches the machine only over the SSH session's standard input, and never
-  reaches a snapshot.
-- AWS credentials come from the caller's `aws` configuration or the job's
-  login step. E2E needs a TIR API token's `E2E_API_KEY`, `E2E_AUTH_TOKEN` and
-  `E2E_PROJECT_ID`; MyAccount keys do not work.
+- `burst.secrets` holds `op://` references read on the caller; values reach the
+  machine only over SSH standard input and never enter a snapshot.
+- Provider and Tailscale credential setup (AWS, E2E Networks TIR, and
+  `tag:orly-burst` OAuth) lives in `.orly/docs/BURST.md`.

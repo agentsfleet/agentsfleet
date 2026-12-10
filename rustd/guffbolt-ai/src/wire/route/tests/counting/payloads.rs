@@ -72,7 +72,7 @@ async fn native_payload_preserves_tools_results_inline_media_and_selected_replay
         let generated: Value = serde_json::from_slice(wire.body()).unwrap();
         let reply = json!({"input_tokens":123,"totalTokens":123}).to_string();
         let physical = physical(200, Some(&reply), false);
-        let mut count = route
+        let count = route
             .confirm_input(
                 "model-next",
                 "private-credential",
@@ -84,12 +84,8 @@ async fn native_payload_preserves_tools_results_inline_media_and_selected_replay
             .unwrap();
         assert_eq!(count.method(), "provider_count");
         assert_payload(api, &generated, &physical);
-        let mut changed = request;
-        changed.tools.clear();
-        let error = route
-            .bound_counted_output("model-next", changed, &mut count)
-            .unwrap_err();
-        assert!(matches!(error.kind(), ErrorKind::CountStale));
+        let bounded = route.bound_counted_output(request, &count).unwrap();
+        assert_eq!(bounded.max_tokens, Some(37));
         assert_eq!(physical.requests.lock().unwrap().len(), 1);
     }
 }
@@ -126,8 +122,8 @@ fn assert_payload(api: InferenceApi, generated: &Value, physical: &Physical) {
     }
 }
 
-#[test]
-fn changing_media_invalidates_a_previous_measurement() {
+#[tokio::test]
+async fn the_fast_estimate_includes_the_selected_wires_tool_and_media_bytes() {
     for api in [
         InferenceApi::Responses,
         InferenceApi::Messages,
@@ -136,20 +132,49 @@ fn changing_media_invalidates_a_previous_measurement() {
         let settings = native(api);
         let route = routed(&settings, LARGE_WINDOW).unwrap();
         let request = prepared();
-        let mut count = route.input_count("model-next", &request).unwrap();
-        let mut changed = request;
-        changed.chat_history.push(Arc::new(Message::User {
-            content: vec![UserContent::image_url(
-                "https://images.example/private.png",
-                Some(ImageMediaType::PNG),
-                None,
-            )],
-        }));
-        let error = route
-            .bound_counted_output("model-next", changed, &mut count)
-            .unwrap_err();
-        assert!(matches!(error.kind(), ErrorKind::CountStale));
+        let encoded = route.encode_stream("model-next", request.clone()).unwrap();
+        let bytes = json_request(encoded.request).unwrap().into_body();
+        let physical = physical(200, Some("{}"), false);
+        let transport = HttpTransport::new(Arc::<Physical>::clone(&physical));
+        let count = route
+            .confirm_input(
+                "model-next",
+                "private-credential",
+                &request,
+                &transport,
+                &TurnControl::default(),
+            )
+            .await
+            .unwrap();
+        assert_eq!(count.method(), "byte_estimate");
+        assert_eq!(count.tokens(), u64::try_from(bytes.len() / 2).unwrap());
+        assert!(physical.requests.lock().unwrap().is_empty());
     }
+}
+
+#[tokio::test]
+async fn a_chat_route_near_capacity_uses_its_local_tokenizer() {
+    let route = routed(&settings(InferenceApi::Chat), 512).unwrap();
+    let request = body();
+    let model = "gpt-4o";
+    let physical = physical(200, Some("{}"), false);
+    let transport = HttpTransport::new(Arc::<Physical>::clone(&physical));
+    let count = route
+        .confirm_input(
+            model,
+            "private-credential",
+            &request,
+            &transport,
+            &TurnControl::default(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(count.method(), "tokenizer_estimate");
+    assert_eq!(
+        count.tokens(),
+        route.measure_input(model, &request).unwrap()
+    );
+    assert!(physical.requests.lock().unwrap().is_empty());
 }
 
 #[test]
@@ -182,33 +207,4 @@ fn counted_stream_uses_the_requests_explicit_model_override() {
         drop(turn);
         assert!(physical.requests.lock().unwrap().is_empty());
     }
-}
-
-// Value: a count taken for one request never admits another; the stream
-// refuses it before anything is sent.
-#[test]
-fn a_counted_stream_refuses_a_count_taken_for_another_request() {
-    let settings = settings(InferenceApi::Chat);
-    let route = routed(&settings, LARGE_WINDOW).unwrap();
-    let count = route.input_count("model-next", &body()).unwrap();
-    let physical = physical(200, Some("{}"), false);
-    let model = route.model(
-        "model-next",
-        "private-credential",
-        HttpTransport::new(Arc::<Physical>::clone(&physical)),
-    );
-
-    let refused = crate::wire::stream::StreamTurn::open_counted(
-        &route,
-        &model,
-        body().max_tokens(36),
-        count,
-        TurnControl::default(),
-    )
-    .err()
-    .unwrap();
-
-    assert!(matches!(refused.kind(), ErrorKind::CountStale));
-    assert!(refused.is_invalid_request());
-    assert!(physical.requests.lock().unwrap().is_empty());
 }

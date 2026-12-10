@@ -14,8 +14,9 @@
 
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
-use afd_billing::biller::{Account, Ask, Funds, WorkKey};
-use afd_billing::rates::Estimate;
+use afd_billing::Nanos;
+use afd_billing::biller::{Account, Funds};
+use afd_billing::rates::{Estimate, Posture};
 
 use crate::error::{Result, renewal_no_credits};
 use crate::run::pull::RunService;
@@ -36,8 +37,12 @@ impl RunService {
         run: &Renewing,
         run_key: &Uuid7,
         run_id: &str,
+        spent: Nanos,
         estimate: core::result::Result<Estimate, std::sync::Arc<crate::Error>>,
     ) -> Result<()> {
+        if Posture::parse(&run.posture) == Some(Posture::SelfManaged) {
+            return Ok(());
+        }
         let estimate = match estimate {
             Ok(estimate) => estimate,
             Err(fault) => {
@@ -45,15 +50,14 @@ impl RunService {
                 return Ok(());
             }
         };
-        let ask = Ask {
-            work: WorkKey::FleetRun(run_key.clone()),
-            payer: Account {
-                tenant: run.tenant_id.clone(),
-                workspace: run.workspace_id.clone(),
-            },
-            next: estimate.floor(),
+        let payer = Account {
+            tenant: run.tenant_id.clone(),
+            workspace: run.workspace_id.clone(),
         };
-        let funds = self.biller.check(&ask).await;
+        let funds = self
+            .biller
+            .deduct(&payer, Some(run_key), spent, estimate.floor())
+            .await;
 
         match funds {
             Ok(Funds::Covered | Funds::Unconfirmed) => Ok(()),
@@ -125,6 +129,8 @@ mod tests {
                 .map_err(|_unencodable| "a fixed timestamp and entropy encode to a Uuid7")
         };
         Ok(Renewing {
+            lane_id: mint(2)?,
+            lane_type: af_core::lane::lane_type::CHAT.to_owned(),
             cancelled: false,
             tenant_id: mint(1)?,
             fleet_id: mint(2)?,
@@ -133,7 +139,12 @@ mod tests {
             provider: "anthropic".to_owned(),
             model: "claude-opus-5".to_owned(),
             status: "active".to_owned(),
+            run_fence: 1,
+            live_fence: 1,
+            live_attempt_id: None,
+            lease_live: true,
             is_durable_task: false,
+            host_connection_id: None,
             catalogue_version: None,
         })
     }
@@ -193,7 +204,13 @@ mod tests {
         let floor = afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1));
 
         let admitted = crate::run::test_dead::plane()
-            .funds_cover_at(&run, &run.fleet_id, "run-fixture", Ok(floor))
+            .funds_cover_at(
+                &run,
+                &run.fleet_id,
+                "run-fixture",
+                afd_billing::Nanos::ZERO,
+                Ok(floor),
+            )
             .await;
 
         assert!(admitted.is_ok(), "{:?}", admitted.err());

@@ -6,7 +6,7 @@ mod record;
 mod recover;
 mod row;
 
-use super::{DurableTaskRefusal, DurableTaskRun, DurableTasks};
+use super::{DurableTaskRefusal, DurableTaskRun, DurableTasks, github::Published};
 use crate::Result;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{
@@ -41,7 +41,7 @@ pub(super) async fn publish(
     match session.prepare_tree(effect.target()?, input).await {
         Ok(None) => {}
         Ok(Some(moved)) => {
-            record::refuse_moved(tasks, &effect, &moved).await?;
+            record::refuse_moved(tasks, &effect, &moved, "prepared").await?;
             return Err(DurableTaskRefusal::StaleState.into());
         }
         Err(error) => {
@@ -63,7 +63,13 @@ pub(super) async fn publish(
         .publish(permit)
         .await
     {
-        Ok(commit) => record::confirm(tasks, &effect, &commit).await?,
+        Ok(Published::Committed(commit)) => record::confirm(tasks, &effect, &commit).await?,
+        // GitHub refused the expected head, so nothing was written: the
+        // effect is refused, not unknown, and the next publication may run.
+        Ok(Published::Moved(moved)) => {
+            record::refuse_moved(tasks, &effect, &moved, "issued").await?;
+        }
+        Ok(Published::Stale) => record::refuse_issued(tasks, &effect).await?,
         Err(error) => {
             record::unknown(tasks, &effect).await?;
             let (effect_id, error_code) = (&effect.id, error.code());

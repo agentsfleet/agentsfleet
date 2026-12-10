@@ -47,6 +47,7 @@ async fn already_received_ciphertext_is_committed_without_a_second_physical_uplo
         stop: &CancellationToken::new(),
         lineage: None,
         slot: None,
+        build_cache: None,
     }
     .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
     .await?;
@@ -106,6 +107,7 @@ async fn a_chunk_the_bucket_accepts_is_reported_to_the_commit_as_uploaded()
         stop: &CancellationToken::new(),
         lineage: None,
         slot: None,
+        build_cache: None,
     }
     .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
     .await?;
@@ -151,6 +153,7 @@ async fn upload_response_cannot_replace_registered_ciphertext() -> crate::Result
             stop: &CancellationToken::new(),
             lineage: None,
             slot: None,
+            build_cache: None,
         }
         .run(None, Zeroizing::new(b"private history".to_vec()), vec![])
         .await

@@ -105,6 +105,8 @@ pub(crate) struct Runner {
     pub(crate) limits: Limits,
     /// How long a resumed parked sandbox's guest agent has to answer.
     pub(crate) park_resume_timeout: std::time::Duration,
+    /// Best-effort build-cache tier settings for durable-task captures.
+    pub(crate) build_cache: af_wire::durable_task::BuildCacheSettings,
     /// The wall clock run deadlines are read against.
     pub(crate) clock: Arc<dyn Clock>,
 }
@@ -165,7 +167,33 @@ pub async fn run_fetching_from(
     shutdown: CancellationToken,
 ) -> Result<()> {
     let runner = compose(config, home, engine, agent, probe)?;
-    Box::pin(serve_from(runner, origin, shutdown)).await
+    Box::pin(serve_from_with(runner, origin, None, shutdown)).await
+}
+
+/// [`run_fetching_from`], routing presigned checkpoint transfers through
+/// `transfers` (for end-to-end suites pinned to a local HTTPS object store).
+///
+/// # Errors
+/// As [`run`].
+#[cfg(feature = "test-util")]
+pub async fn run_fetching_with_transfers(
+    config: &Config,
+    home: StorageHome,
+    engine: Box<dyn Engine>,
+    agent: Box<dyn AgentEngine>,
+    probe: HostProbe,
+    boundary: (&str, reqwest::Client),
+    shutdown: CancellationToken,
+) -> Result<()> {
+    let (origin, transfers) = boundary;
+    let runner = compose(config, home, engine, agent, probe)?;
+    Box::pin(serve_from_with(
+        runner,
+        origin,
+        Some(recovery::Transfers::with_client(transfers)),
+        shutdown,
+    ))
+    .await
 }
 
 /// The runner a configuration, a storage home and the host's parts make.
@@ -189,17 +217,24 @@ fn compose(
         probe,
         limits: config.tuning().limits,
         park_resume_timeout: config.tuning().park_resume_timeout,
+        build_cache: config.build_cache().clone(),
         clock: Arc::new(SystemClock),
     })
 }
 
 /// Runs a composed supervisor until `shutdown`, or until the daemon says stop.
 pub(crate) async fn serve(runner: Runner, shutdown: CancellationToken) -> Result<()> {
-    Box::pin(serve_from(runner, GITHUB_ORIGIN, shutdown)).await
+    Box::pin(serve_from_with(runner, GITHUB_ORIGIN, None, shutdown)).await
 }
 
-/// [`serve`], with the bound repositories fetched from `origin`.
-async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -> Result<()> {
+/// [`serve`], with the bound repositories fetched from `origin` and optional
+/// custom presigned-transfer HTTP client.
+async fn serve_from_with(
+    runner: Runner,
+    origin: &str,
+    transfers: Option<recovery::Transfers>,
+    shutdown: CancellationToken,
+) -> Result<()> {
     let Runner {
         plane,
         downlink,
@@ -210,9 +245,18 @@ async fn serve_from(runner: Runner, origin: &str, shutdown: CancellationToken) -
         probe,
         limits,
         park_resume_timeout,
+        build_cache,
         clock,
     } = runner;
-    let recovery = recovery::RecoveryResources::configured(plane.runtime)?;
+    let recovery =
+        recovery::RecoveryResources::configured(plane.runtime)?.with_build_cache(build_cache);
+    #[cfg(feature = "test-util")]
+    let recovery = match transfers {
+        Some(client) => recovery.with_transfers(client),
+        None => recovery,
+    };
+    #[cfg(not(feature = "test-util"))]
+    let _unused = transfers;
     let sandboxes = home.sandboxes();
     let lessee = Arc::new(Lessee {
         plane,

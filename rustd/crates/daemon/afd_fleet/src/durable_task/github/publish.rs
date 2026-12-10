@@ -6,7 +6,21 @@ use af_wire::durable_task::DurableTaskEffectInput;
 use serde_json::{Value, json};
 
 const MUTATION: &str = "mutation($input:CreateCommitOnBranchInput!){createCommitOnBranch(input:$input){commit{oid tree{oid} parents(first:2){nodes{oid}}}}}";
+/// The start of GitHub's message when `expectedHeadOid` is not the branch's head.
+const EXPECTED_HEAD: &str = "Expected branch to point to";
 const HISTORY: &str = "query($owner:String!,$name:String!,$branch:String!){repository(owner:$owner,name:$name){databaseId ref(qualifiedName:$branch){target{...on Commit{history(first:50){nodes{oid message tree{oid} parents(first:2){nodes{oid}}}}}}}}}";
+
+/// What GitHub answered a publication's mutation.
+pub(in crate::durable_task) enum Published {
+    /// The commit landed on the expected head.
+    Committed(String),
+    /// GitHub wrote nothing because the branch no longer points at the
+    /// expected head; this is the head it points at now.
+    Moved(LiveHead),
+    /// GitHub wrote nothing for the same reason, and the live head could not
+    /// be read back.
+    Stale,
+}
 
 pub(in crate::durable_task) enum Reconciled {
     Confirmed(String),
@@ -40,7 +54,7 @@ impl Session<'_> {
     pub(in crate::durable_task) async fn publish(
         self,
         permit: crate::durable_task::effects::PublicationPermit<'_>,
-    ) -> Result<String> {
+    ) -> Result<Published> {
         let (effect, target, input) = permit.into_parts();
         if input.expected_head != target.head {
             return Err(DurableTaskRefusal::StaleState.into());
@@ -66,6 +80,12 @@ impl Session<'_> {
             "message":{"headline":"Continue the assigned repair","body":marker(&effect)},
             "fileChanges":{"additions":additions,"deletions":deletions}
         }}})).await?;
+        if head_moved(&response) {
+            return Ok(match target.live_head(&self).await {
+                Ok(Some(moved)) => Published::Moved(moved),
+                Ok(None) | Err(_) => Published::Stale,
+            });
+        }
         let commit = response
             .pointer("/data/createCommitOnBranch/commit")
             .ok_or(DurableTaskRefusal::EffectUncertain)?;
@@ -77,7 +97,7 @@ impl Session<'_> {
         commit
             .get("oid")
             .and_then(Value::as_str)
-            .map(str::to_owned)
+            .map(|oid| Published::Committed(oid.to_owned()))
             .ok_or_else(|| DurableTaskRefusal::EffectUncertain.into())
     }
 
@@ -170,3 +190,28 @@ fn matches(commit: &Value, parent: &str, tree: &str) -> bool {
                 matches!(parents.as_slice(), [only] if only.get("oid").and_then(Value::as_str) == Some(parent))
             })
 }
+
+/// Whether GitHub refused the mutation because the branch no longer points at
+/// `expectedHeadOid`. That answer is definite: no commit was written. Any
+/// other error, a timeout or a 5xx leaves the outcome unknown.
+fn head_moved(response: &Value) -> bool {
+    let committed = response
+        .pointer("/data/createCommitOnBranch")
+        .is_some_and(|mutation| !mutation.is_null());
+    let errors = response.get("errors").and_then(Value::as_array);
+    !committed
+        && errors.is_some_and(|errors| {
+            !errors.is_empty()
+                && errors.iter().all(|error| {
+                    error.get("path") == Some(&json!(["createCommitOnBranch"]))
+                        && error
+                            .get("message")
+                            .and_then(Value::as_str)
+                            .is_some_and(|message| message.starts_with(EXPECTED_HEAD))
+                })
+        })
+}
+
+#[cfg(test)]
+#[path = "publish_tests.rs"]
+mod tests;

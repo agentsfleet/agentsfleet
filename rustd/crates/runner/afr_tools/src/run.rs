@@ -157,6 +157,16 @@ impl<'run> Run<'run> {
         self
     }
 
+    /// Attaches an exit observer to the run's background process sessions.
+    #[must_use]
+    pub fn with_process_observer(
+        mut self,
+        observer: guffbolt::tools::process::ProcessExitObserver,
+    ) -> Self {
+        self.sessions = self.sessions.with_exit_observer(observer);
+        self
+    }
+
     /// The same run, whose guest agent holds to `sizes`: what the runner
     /// starts every sandbox's guest agent with.
     #[must_use]

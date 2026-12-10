@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-09
+product_version: 0.99.0
 executable: false
 ---
 
@@ -123,7 +123,7 @@ The answer settles the turn `processed`. A person reads it in the fleet's chat, 
 
 | Request | Outcome |
 |---|---|
-| `GET` or `HEAD` under `/repos/agentsfleet/linkwarden/` | Admitted; the runner asks the daemon to mint a token at the first call |
+| `GET` or `HEAD` under `/repos/agentsfleet/linkwarden/` | Admitted; the runner asks the daemon to mint a token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005` before any upstream provider call) |
 | Any path outside that repository | Refused before it leaves the runner |
 | `POST …/pulls/{n}/reviews`, an issue comment or a PR comment | Refused: `[request_policy_not_allowed]` returns to the model |
 | Any write | Refused: a read grant compiles no write rule |
@@ -136,7 +136,21 @@ A message that says "Post a review" makes the model try one, and the policy refu
 
 A write grant adds bounded write rules: Git objects, one repair-branch ref and one draft PR (`afd_gate`'s egress write rules). It still admits no review or comment ([network egress](runner_execution.md#network-egress)).
 
-### 5. The next push
+### 5. Zero-token sleep, reactive waits, and async subagents
+
+When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
+For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`, writing a `thread.timers` row and releasing the runner slot immediately at zero token cost.
+When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
+
+Inside a live run, `guffbolt::drive` batches contiguous read-only tool calls concurrently (up to 8, covering `file_read`, `find`, `ls`, `grep`, `web_search`, and `manage_process(list | status)`) while preserving call index order and serializing mutating calls.
+When the model finishes a step with active non-daemon background processes, `EventWait` parks the loop at zero tokens until `ProcessEvent::StillRunning`, `ProcessEvent::Exited`, `Down::InboxReady`, or `Down::Cancel` arrives.
+Durable tasks defer decision-model calls (`assess_durable_task`) to answer, yield, and slice boundaries while still reconciling new inputs after every step.
+
+When a parent calls `invoke_subagent`, the daemon opens an independent child row in `exec.lanes` and returns `conversation_id` immediately so the parent can end its turn and sleep at zero tokens.
+When the child settles, asks a question, or fails to boot, the daemon atomically inserts a `[Source: subagent]` `subagent_msg` into the parent's `exec.inbox` (carrying any `share` diff overlay) and cancels matching sleep timers.
+If parallel children exhaust the shared wallet, or the root task runs out of running time, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
+
+### 6. The next push
 
 A push to the PR sends a `synchronize` event. Its body differs, so its digest and turn key differ, and it writes a new turn.
 

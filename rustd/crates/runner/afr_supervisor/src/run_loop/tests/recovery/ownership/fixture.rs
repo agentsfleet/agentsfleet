@@ -95,6 +95,7 @@ impl Fixture {
             meter: Arc::new(Meter::new(Arc::clone(&self.rig.lessee.clock))),
             started: tokio::time::Instant::now(),
             timeline: Timeline::default(),
+            share_base_oid: parking_lot::Mutex::new(None),
         })
     }
 
@@ -116,6 +117,7 @@ pub(super) fn page() -> CheckpointPage {
         page_number: 0,
         entries: vec![],
         history_objects: vec![],
+        cache_trimmed: false,
     }
 }
 

@@ -156,3 +156,51 @@ fn an_unpositioned_refusal_renders_without_a_position() {
         "invalid type: string, expected struct Setup"
     );
 }
+
+#[test]
+fn an_unknown_field_with_no_expected_fields_never_leaks_a_smuggled_expected_clause() {
+    #[derive(Debug, Deserialize)]
+    struct Lenient {
+        #[serde(rename = "name")]
+        _name: String,
+    }
+    let key = format!("sk-live-secret, expected leaked-{}", "x".repeat(64));
+    let body = format!(r#"{{"name":"a","{key}":1}}"#);
+    let err = crate::json::strict_object_from_slice::<Lenient>(body.as_bytes())
+        .expect_err("strict reader refuses unknown field");
+    let refusal: Unreadable = err.into();
+    assert_private(&refusal);
+    assert!(!refusal.to_string().contains("leaked"), "{refusal}");
+    assert_eq!(refusal.to_string(), "unknown field");
+}
+
+#[test]
+fn a_custom_error_mimicking_missing_field_with_secret_tail_is_dropped() {
+    #[derive(Debug)]
+    struct Spoof;
+    impl<'de> Deserialize<'de> for Spoof {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let value = String::deserialize(deserializer)?;
+            Err(D::Error::custom(format!("missing field `x` {value}")))
+        }
+    }
+    let refusal = unreadable::<Spoof>(&serde_json::Value::from(SECRET).to_string());
+    assert_private(&refusal);
+    assert!(refusal.to_string().starts_with(super::UNRECOGNISED));
+}
+
+#[test]
+fn an_empty_enum_unknown_variant_never_leaks_a_smuggled_expected_clause() {
+    #[derive(Debug)]
+    struct NoVariants;
+    impl<'de> Deserialize<'de> for NoVariants {
+        fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+            let value = String::deserialize(deserializer)?;
+            Err(D::Error::unknown_variant(&value, &[]))
+        }
+    }
+    let refusal = unreadable::<NoVariants>(&serde_json::Value::from(SECRET).to_string());
+    assert_private(&refusal);
+    assert!(!refusal.to_string().contains("nothing"), "{refusal}");
+    assert!(refusal.to_string().starts_with("unknown variant"));
+}

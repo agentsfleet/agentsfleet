@@ -103,11 +103,21 @@ async fn settled(
         .expect("settled task");
     assert_eq!(snapshot.context.state, DurableTaskState::Blocked);
     let (answer, turns): (String, i64) = sqlx::query_as(
-        "SELECT e.answer_text, (SELECT count(*) FROM thread.turns t WHERE t.thread_id = e.thread_id) \
-         FROM thread.turns e WHERE e.id = $1",
+        "SELECT e.answer_text, \
+                ((SELECT count(*) FROM exec.inbox t WHERE t.fleet_id = e.fleet_id) \
+                 + (SELECT count(*) FROM exec.messages t WHERE t.fleet_id = e.fleet_id)) \
+         FROM exec.messages e WHERE e.id = $1",
     )
     .bind(&case.held.turn_id)
-    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("observer"))
+    .fetch_one(
+        &mut *case
+            .held
+            .fixtures
+            .database
+            .acquire()
+            .await
+            .expect("observer"),
+    )
     .await
     .expect("the turn reads");
     (reason, answer, turns)

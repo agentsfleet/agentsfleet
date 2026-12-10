@@ -205,4 +205,6 @@ mod tree;
 #[cfg(test)]
 mod delete_tests;
 #[cfg(test)]
+mod stream_import_tests;
+#[cfg(test)]
 mod tests;

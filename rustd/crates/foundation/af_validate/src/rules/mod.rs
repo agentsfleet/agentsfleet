@@ -22,6 +22,9 @@ pub const OUTSIDE_CHARSET: &str = "must use only the characters this field allow
 pub const RELATIVE_SEGMENT: &str = "must not be a relative path step";
 /// What [`exactly`] reports.
 pub const NOT_EXACTLY: &str = "must be the one value this field allows";
+/// What [`https_origin`] reports.
+pub const NOT_HTTPS_ORIGIN: &str =
+    "must be an https:// origin naming a host, with no credentials, path, query or fragment";
 
 /// The path step naming the directory itself.
 const CURRENT_STEP: &str = ".";
@@ -102,6 +105,42 @@ pub fn not_relative<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
         value != CURRENT_STEP && value != PARENT_STEP,
         RELATIVE_SEGMENT,
     )
+}
+
+/// Admits an `https://` origin whose host is a domain name: no user or
+/// password, no path past `/`, no query and no fragment. A port is allowed.
+///
+/// An endpoint is where a client sends signed requests, so anything beyond
+/// scheme, host and port is either a credential in the wrong place or a
+/// path the client would silently rewrite. An IP-literal host is refused: a
+/// TLS service is reached by name, and a literal is how a link-local or
+/// metadata address would arrive.
+///
+/// # Errors
+/// [`NOT_HTTPS_ORIGIN`] for anything else, including text that does not parse.
+pub fn https_origin<C: ?Sized>(value: &str, _context: &C) -> garde::Result {
+    let raw_ok = !value
+        .bytes()
+        .any(|byte| byte.is_ascii_control() || byte.is_ascii_whitespace())
+        && value.strip_prefix("https://").is_some_and(|rest| {
+            !rest.contains('@')
+                && !rest.contains('\\')
+                && rest
+                    .split_once('/')
+                    .is_none_or(|(_, suffix)| suffix.is_empty())
+        });
+    let origin = raw_ok
+        && url::Url::parse(value).is_ok_and(|url| {
+            url.scheme() == "https"
+                && matches!(url.host(), Some(url::Host::Domain(_)))
+                && url.port() != Some(0)
+                && url.username().is_empty()
+                && url.password().is_none()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none()
+        });
+    refuse_unless(origin, NOT_HTTPS_ORIGIN)
 }
 
 /// `Ok` when `holds`, otherwise a report carrying `message`.

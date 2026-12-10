@@ -16,8 +16,9 @@ async fn test_mint_scope_is_the_presenting_runners_run() {
     let stranger = bound(&fixtures).await;
     let runs = fixtures.runs();
 
+    let fence = u64::try_from(FIXTURE_FENCE).expect("positive fence");
     let scope = runs
-        .mint_scope(&owner.runner, &owner.run)
+        .mint_scope(&owner.runner, &owner.run, fence)
         .await
         .expect("the read must succeed")
         .expect("the owner's own run resolves");
@@ -27,7 +28,7 @@ async fn test_mint_scope_is_the_presenting_runners_run() {
 
     // The IDOR negative: a real, live run belonging to somebody else.
     assert!(
-        runs.mint_scope(&stranger.runner, &owner.run)
+        runs.mint_scope(&stranger.runner, &owner.run, fence)
             .await
             .expect("the read must succeed")
             .is_none(),
@@ -40,7 +41,7 @@ async fn test_mint_scope_is_the_presenting_runners_run() {
         .age(Row::Run(&owner.run), "run_expires_at", LAPSE)
         .await;
     assert!(
-        runs.mint_scope(&owner.runner, &owner.run)
+        runs.mint_scope(&owner.runner, &owner.run, fence)
             .await
             .expect("the read must succeed")
             .is_none(),
@@ -68,8 +69,9 @@ async fn test_mint_refuses_a_superseded_active_run() {
     .await;
     let runs = fixtures.runs();
     let now = fixtures.enrolled_at();
+    let fence = u64::try_from(FIXTURE_FENCE).expect("positive fence");
     assert!(
-        runs.mint_scope(&owner.runner, &owner.run)
+        runs.mint_scope(&owner.runner, &owner.run, fence)
             .await
             .expect("the read must succeed")
             .is_some(),
@@ -78,23 +80,21 @@ async fn test_mint_refuses_a_superseded_active_run() {
 
     supersede(&fixtures, &owner.fleet).await;
 
-    assert!(
-        runs.mint_scope(&owner.runner, &owner.run)
-            .await
-            .expect("the read must succeed")
-            .is_none(),
-        "a run the fleet moved past still resolved a mint scope"
-    );
+    let stale = runs
+        .mint_scope(&owner.runner, &owner.run, fence)
+        .await
+        .expect_err("a run the fleet moved past returns StaleFence");
+    assert_eq!(stale.code(), error_code::RUN_STALE_FENCING_TOKEN);
     let refused = fixtures
         .plane()
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_STATIC),
+            &requests::mint(owner.run.as_str(), fence, CONNECTOR_STATIC),
             now,
         )
         .await
         .expect_err("a superseded run mints nothing");
-    assert_eq!(refused.code(), error_code::RUN_NOT_FOUND);
+    assert_eq!(refused.code(), error_code::RUN_STALE_FENCING_TOKEN);
 
     fixtures.cleanup().await;
 }
@@ -120,7 +120,7 @@ async fn test_a_static_handle_mints_from_the_runs_own_workspace() {
         .plane()
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_STATIC),
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_STATIC),
             fixtures.enrolled_at(),
         )
         .await
@@ -157,7 +157,7 @@ async fn test_the_grant_gate_refuses_before_the_vault_is_opened() {
             .plane()
             .mint(
                 &owner.runner,
-                &requests::mint(owner.run.as_str(), CONNECTOR_GITHUB),
+                &requests::mint(owner.run.as_str(), 5, CONNECTOR_GITHUB),
                 fixtures.enrolled_at(),
             )
             .await
@@ -186,7 +186,7 @@ async fn test_an_unconnected_integration_is_not_a_grant_failure() {
         .plane()
         .mint(
             &owner.runner,
-            &requests::mint(owner.run.as_str(), CONNECTOR_GITHUB),
+            &requests::mint(owner.run.as_str(), 5, CONNECTOR_GITHUB),
             fixtures.enrolled_at(),
         )
         .await

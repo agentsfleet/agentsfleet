@@ -27,9 +27,11 @@ describe.skipIf(!CATALOGUE_DATABASE_URL)("real catalogue seeder", () => {
 
   test("the complete curated document seeds every proved context on an empty database", async () => {
     const catalogue = await readCatalogue(CATALOGUE_URL);
-    expect(catalogue.models).toHaveLength(21);
-    expect(catalogue.models.every((model) => model.context !== null)).toBe(true);
-    const wanted = catalogue.models.map((model) => `${model.provider}/${model.model_name}`).toSorted();
+    expect(catalogue.models).toHaveLength(24);
+    const proved = catalogue.models.filter((model) => model.context !== null);
+    expect(catalogue.models.filter((model) => model.context === null).map((model) => `${model.provider}/${model.model_name}`))
+      .toEqual([]);
+    const wanted = proved.map((model) => `${model.provider}/${model.model_name}`).toSorted();
     const initial = await snapshot(database);
     const diff = await seedCatalogue(database, catalogue);
     expect(diff).toMatchObject({ diff: { changed: [], deleted: [] }, applied: false });
@@ -38,7 +40,7 @@ describe.skipIf(!CATALOGUE_DATABASE_URL)("real catalogue seeder", () => {
     expect((await seedCatalogue(database, catalogue, true)).applied).toBe(true);
     const rows = await database`SELECT provider || '/' || model_name AS identity, inference FROM model.platform_models`;
     expect(rows.map((row: { identity: string }) => row.identity).toSorted()).toEqual(wanted);
-    for (const model of catalogue.models) expect(rows.find((row: {identity: string; inference: unknown}) => row.identity === `${model.provider}/${model.model_name}`)?.inference).toEqual(model.inference);
+    for (const model of proved) expect(rows.find((row: {identity: string; inference: unknown}) => row.identity === `${model.provider}/${model.model_name}`)?.inference).toEqual(model.inference);
     expect((await seedCatalogue(database, catalogue)).diff).toEqual({ added: [], changed: [], deleted: [] });
   });
 

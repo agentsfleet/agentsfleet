@@ -31,7 +31,7 @@ function schedule(value: unknown): string[] | undefined {
   const parsed = Schema.decodeUnknownOption(ScheduleSchema)(value);
   if (Option.isNone(parsed)) return undefined;
   const row = parsed.value;
-  return [scheduleSummary(row), row.message, row.schedule_id, ...(row.last_error ? [row.last_error] : [])];
+  return [scheduleSummary(row), row.message, row.schedule_id];
 }
 
 function trigger(value: unknown): string[] | undefined {

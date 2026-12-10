@@ -28,7 +28,7 @@ const CUT: Duration = HEARTBEAT.saturating_add(Duration::from_secs(1));
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_bounded_native_outage_renews_before_its_confirmed_deadline() {
     for carrier in [Transport::H2, Transport::H3] {
-        renewed_before_expiry(carrier).await;
+        Box::pin(renewed_before_expiry(carrier)).await;
     }
 }
 
@@ -40,6 +40,7 @@ async fn renewed_before_expiry(carrier: Transport) {
     let pid = worker.started().await;
     proxy.assert_initial_carrier(carrier);
     let before = reads::snapshot(&scene).await;
+    let before_connections = proxy.connections(carrier);
     let dropped = proxy.dropped_bytes();
     let interrupted = Instant::now();
     proxy.blackhole();
@@ -47,9 +48,15 @@ async fn renewed_before_expiry(carrier: Transport) {
     assert!(proxy.dropped_bytes() > dropped);
     proxy.restore_new_connections();
     let budget = STREAM_ANSWER_TIMEOUT + RECOVERY_SLACK + STREAM_RECOVERY_BUDGET;
-    let renewed = reads::wait_renewed_before(&scene, &before, budget).await;
+    let renewed =
+        reads::wait_renewed_before(&scene, &proxy, carrier, before_connections, &before, budget)
+            .await;
     assert!(interrupted.elapsed() < CUT + budget);
-    assert_ne!(renewed.owner, before.owner);
+    assert_eq!(
+        renewed.owner, before.owner,
+        "reconnecting before lease expiry reuses the host connection lease in place"
+    );
+    assert!(proxy.connections(carrier) > before_connections);
     assert_eq!(renewed.run, before.run);
     reads::process_survives_deadline(pid, before.expires_at).await;
     assert!(!reads::reported(&scene, &before.run).await);
@@ -66,7 +73,7 @@ async fn renewed_before_expiry(carrier: Transport) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_blackholed_native_runner_reconnects_and_settles_its_memory_report_once() {
     for carrier in [Transport::H2, Transport::H3] {
-        bounded(carrier).await;
+        Box::pin(bounded(carrier)).await;
     }
 }
 
@@ -78,6 +85,7 @@ async fn bounded(carrier: Transport) {
     worker.started().await;
     proxy.assert_initial_carrier(carrier);
     let before = reads::snapshot(&scene).await;
+    let before_connections = proxy.connections(carrier);
     let dropped = proxy.dropped_bytes();
     let interrupted = Instant::now();
     proxy.blackhole();
@@ -96,9 +104,13 @@ async fn bounded(carrier: Transport) {
     reads::wait_reported(&scene, &before.run, budget).await;
     assert!(interrupted.elapsed() < CUT + budget);
     let recovered = reads::snapshot(&scene).await;
-    assert_ne!(
+    assert!(
+        proxy.connections(carrier) > before_connections,
+        "the runner recovered over a new physical transport connection"
+    );
+    assert_eq!(
         recovered.owner, before.owner,
-        "the runner recovered a new authenticated session"
+        "reconnecting before lease expiry reuses the host connection lease in place"
     );
     assert_eq!(recovered.run, before.run);
     assert_eq!(worker.executions(), 1);
@@ -112,7 +124,7 @@ async fn bounded(carrier: Transport) {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn a_sustained_native_outage_never_extends_the_running_process_deadline() {
     for carrier in [Transport::H2, Transport::H3] {
-        sustained(carrier).await;
+        Box::pin(sustained(carrier)).await;
     }
 }
 

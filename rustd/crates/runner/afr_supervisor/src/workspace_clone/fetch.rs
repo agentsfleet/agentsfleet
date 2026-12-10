@@ -3,13 +3,14 @@
 //! holds.
 
 use std::fs;
-use std::path::Path;
-use std::sync::atomic::AtomicBool;
+use std::num::NonZeroU32;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use gix::protocol::handshake::Ref;
 use gix::refs::transaction::PreviousValue;
 use gix::remote::Direction;
-use gix::remote::fetch::Status;
+use gix::remote::fetch::{Shallow, Status, Tags};
 
 use crate::error::Result;
 
@@ -25,6 +26,8 @@ pub(super) const ORIGIN: &str = "origin";
 pub(super) const ORIGIN_REFSPEC: &str = "+refs/heads/*:refs/remotes/origin/*";
 /// The configuration key an extra request header is set under.
 const EXTRA_HEADER: &str = "http.extraHeader";
+/// File present in a bare mirror or git dir when cloned shallow.
+pub(super) const SHALLOW_FILE: &str = "shallow";
 
 /// What bringing a mirror up to date found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -50,38 +53,85 @@ impl Fetched {
 }
 
 /// Brings the bare mirror at `mirror` up to date with `url`, presenting
-/// `header` with every request. A mirror that will not open is replaced; one
-/// that opens but will not fetch is kept, so an outage does not cost the cache.
+/// `header` with every request. When `shallow_branch` is set, fetches only
+/// that branch at depth 1 (with full trees and blobs so offline guest `git`
+/// commands work cleanly). A mirror that will not open is replaced; one that
+/// opens but will not fetch is kept, so an outage does not cost the cache.
 pub(super) fn fetch(
     url: &str,
     mirror: &Path,
     header: &str,
+    shallow_branch: Option<&str>,
     stop: &AtomicBool,
 ) -> GitResult<Fetched> {
     let options = || isolated(header);
     if mirror.exists() {
-        match gix::open_opts(mirror, options()) {
-            Ok(repository) => return update(&repository, stop),
-            Err(_unreadable) => fs::remove_dir_all(mirror)?,
+        let is_shallow = mirror.join(SHALLOW_FILE).exists();
+        if is_shallow && shallow_branch.is_none() {
+            // A full multi-branch/tag checkout cannot rely on a single-branch
+            // shallow mirror; replace it cleanly with a full clone.
+            fs::remove_dir_all(mirror)?;
+        } else {
+            match gix::open_opts(mirror, options()) {
+                Ok(repository) => return update(&repository, shallow_branch, is_shallow, stop),
+                Err(_unreadable) => fs::remove_dir_all(mirror)?,
+            }
         }
     }
-    // Clone preparation reads configuration before initializing the repository.
+    // Clone into a sibling temp directory and swap atomically so an aborted
+    // initial fetch never leaves a half-populated bare mirror at `mirror`.
     mirror.parent().map(fs::create_dir_all).transpose()?;
-    let mut prepare = gix::clone::PrepareFetch::new(
-        url,
-        mirror,
-        gix::create::Kind::Bare,
-        gix::create::Options::default(),
-        options(),
-    )?
-    .configure_remote(|remote| {
-        Ok(remote
-            .with_refspecs([ORIGIN_REFSPEC], Direction::Fetch)?
-            .with_fetch_tags(gix::remote::fetch::Tags::All))
-    });
-    let (repository, outcome) = prepare.fetch_only(gix::progress::Discard, stop)?;
-    preserve_detached_head(&repository, &outcome)?;
+    let staging = staging_path(mirror);
+    let _cleanup = fs::remove_dir_all(&staging);
+    let result = (|| -> GitResult<()> {
+        let (spec, tags, shallow) = shallow_branch.map_or_else(
+            || (ORIGIN_REFSPEC.to_owned(), Tags::All, Shallow::NoChange),
+            |branch| {
+                (
+                    branch_refspec(branch),
+                    Tags::None,
+                    Shallow::DepthAtRemote(NonZeroU32::MIN),
+                )
+            },
+        );
+        let mut prepare = gix::clone::PrepareFetch::new(
+            url,
+            &staging,
+            gix::create::Kind::Bare,
+            gix::create::Options::default(),
+            options(),
+        )?
+        .configure_remote(move |remote| {
+            Ok(remote
+                .with_refspecs([spec.as_str()], Direction::Fetch)?
+                .with_fetch_tags(tags))
+        })
+        .with_shallow(shallow);
+        let (repository, outcome) = prepare.fetch_only(gix::progress::Discard, stop)?;
+        preserve_detached_head(&repository, &outcome)?;
+        drop(repository);
+        fs::rename(&staging, mirror)?;
+        Ok(())
+    })();
+    if let Err(error) = result {
+        let _removed = fs::remove_dir_all(&staging);
+        return Err(error);
+    }
     Ok(Fetched::Cloned)
+}
+
+fn staging_path(mirror: &Path) -> PathBuf {
+    static NEXT: AtomicU64 = AtomicU64::new(0);
+    let seq = NEXT.fetch_add(1, Ordering::Relaxed);
+    let name = mirror
+        .file_name()
+        .map_or_else(|| "mirror".to_owned(), |n| n.to_string_lossy().into_owned());
+    mirror.with_file_name(format!("{name}.tmp-{}-{seq}", std::process::id()))
+}
+
+/// Refspec mapping one remote branch into `refs/remotes/origin/<branch>`.
+fn branch_refspec(branch: &str) -> String {
+    format!("+refs/heads/{branch}:refs/remotes/origin/{branch}")
 }
 
 /// A detached advertised HEAD is not a declared default branch. Preserve that
@@ -117,14 +167,35 @@ fn preserve_detached_head(
 }
 
 /// Fetches what `repository`'s origin has that it lacks.
-fn update(repository: &gix::Repository, stop: &AtomicBool) -> GitResult<Fetched> {
-    let outcome = repository
-        .find_remote(ORIGIN)?
+fn update(
+    repository: &gix::Repository,
+    shallow_branch: Option<&str>,
+    is_shallow: bool,
+    stop: &AtomicBool,
+) -> GitResult<Fetched> {
+    let remote = repository.find_remote(ORIGIN)?;
+    let (remote, shallow) = match shallow_branch {
+        Some(branch) => {
+            let spec = branch_refspec(branch);
+            let remote = remote
+                .with_refspecs([spec.as_str()], Direction::Fetch)?
+                .with_fetch_tags(Tags::None);
+            let shallow = if is_shallow {
+                Shallow::DepthAtRemote(NonZeroU32::MIN)
+            } else {
+                Shallow::NoChange
+            };
+            (remote, shallow)
+        }
+        None => (remote, Shallow::NoChange),
+    };
+    let outcome = remote
         .connect(Direction::Fetch)?
         .prepare_fetch(
             gix::progress::Discard,
             gix::remote::ref_map::Options::default(),
         )?
+        .with_shallow(shallow)
         .receive(gix::progress::Discard, stop)?;
     Ok(match outcome.status {
         Status::NoPackReceived { .. } => Fetched::Unchanged,
@@ -134,7 +205,10 @@ fn update(repository: &gix::Repository, stop: &AtomicBool) -> GitResult<Fetched>
 
 /// Opening options that read no configuration from this host, so no system
 /// or user setting and no credential helper takes part, with `header` set in
-/// memory only.
+/// memory only and terminal credential prompts disabled.
 fn isolated(header: &str) -> gix::open::Options {
-    gix::open::Options::isolated().config_overrides([format!("{EXTRA_HEADER}={header}")])
+    gix::open::Options::isolated().config_overrides([
+        format!("{EXTRA_HEADER}={header}"),
+        "gitoxide.credentials.terminalPrompt=false".to_owned(),
+    ])
 }

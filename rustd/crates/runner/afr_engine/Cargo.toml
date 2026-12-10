@@ -23,8 +23,8 @@ af_crypto.workspace = true
 # The engine, isolation and KVM names the seam states and the heartbeat
 # carries: one type in both places.
 af_wire.workspace = true
-# The conformance suite's file writes carry bytes (`test-util`).
-bytes = { workspace = true, optional = true }
+# Streaming restores and conformance writes carry raw byte frames.
+bytes.workspace = true
 # The conformance suite's trials fail as the kernel lane's do (`test-util`).
 libtest-mimic = { workspace = true, optional = true }
 # A snapshot's quiesce is read, and its saved tree packed for an import, as the
@@ -55,12 +55,10 @@ tracing.workspace = true
 # M-TEST-UTIL. A fresh sandbox identifier, the build of unknown outcome a
 # test's engine answers, and the conformance suite every engine passes.
 # The conformance suite's snapshot trials run over the in-memory chunk store.
-test-util = ["dep:bytes", "dep:libtest-mimic", "af_chunk_store/test-util"]
+test-util = ["dep:libtest-mimic", "af_chunk_store/test-util"]
 
 [dev-dependencies]
 af_core = { workspace = true, features = ["test-util"] }
-# The warm-slot suite's fake guest agent takes the bytes a write carries.
-bytes.workspace = true
 # The conformance suite, which its own tests run over fakes.
 libtest-mimic.workspace = true
 af_chunk_store = { workspace = true, features = ["test-util"] }

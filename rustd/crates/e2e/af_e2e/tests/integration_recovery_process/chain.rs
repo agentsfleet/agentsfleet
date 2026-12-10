@@ -11,7 +11,7 @@ use super::{
 };
 use crate::e2e::Scenario;
 use af_core::id::Uuid7;
-use afr_tools::catalog::{FILE_READ, FILE_WRITE, SHELL};
+use afr_tools::catalog::{FILE_READ, FILE_WRITE, RUN_COMMAND};
 use agentsfleetd::supervisor::Supervisor;
 use serde_json::json;
 use std::time::Duration;
@@ -43,7 +43,7 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
         step,
         &mut first,
         &mut model,
-        (SHELL.name(), &json!({"command": seed_command()})),
+        (RUN_COMMAND.name(), &json!({"command_line": seed_command()})),
     )
     .await?;
     step = next;
@@ -91,7 +91,10 @@ async fn a_killed_runner_restores_a_delta_chain_on_another_host() -> Checked {
         resumed,
         &mut second,
         &mut model,
-        (SHELL.name(), &json!({"command": count_command()})),
+        (
+            RUN_COMMAND.name(),
+            &json!({"command_line": count_command()}),
+        ),
     )
     .await?;
     assert!(
@@ -157,12 +160,12 @@ fn seed_command() -> String {
 /// The turn's head generation, when it has one.
 pub(super) async fn head(scene: &Scenario) -> Checked<Option<Uuid7>> {
     let mut connection = scene.booted.database.acquire().await?;
-    Ok(
-        sqlx::query_scalar("SELECT head_checkpoint_id FROM thread.turns WHERE id=$1")
-            .bind(&scene.turn_id)
-            .fetch_one(&mut *connection)
-            .await?,
+    Ok(sqlx::query_scalar(
+        "SELECT (SELECT head_checkpoint_id FROM runner.checkpoint_heads WHERE turn_id=$1)",
     )
+    .bind(&scene.turn_id)
+    .fetch_one(&mut *connection)
+    .await?)
 }
 
 /// Waits for the head to move off `before`, as the round's publication
@@ -228,9 +231,9 @@ pub(super) async fn accepted(
 async fn covers(scene: &Scenario, fold: &Uuid7) -> Checked<bool> {
     let mut connection = scene.booted.database.acquire().await?;
     Ok(sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM thread.turns t
+        "SELECT EXISTS(SELECT 1 FROM runner.checkpoint_heads t
             JOIN runner.checkpoints c ON c.id=t.head_checkpoint_id
-            WHERE t.id=$1 AND $2=ANY(c.covered_fold_ids))",
+            WHERE t.turn_id=$1 AND $2=ANY(c.covered_fold_ids))",
     )
     .bind(&scene.turn_id)
     .bind(fold)
@@ -257,8 +260,8 @@ async fn deltas(scene: &Scenario) -> Checked<usize> {
     let mut connection = scene.booted.database.acquire().await?;
     let parents: Vec<Option<Uuid7>> = sqlx::query_scalar(
         "WITH RECURSIVE chain(id, parent) AS (
-            SELECT c.id, c.parent_checkpoint_id FROM thread.turns t
-            JOIN runner.checkpoints c ON c.id=t.head_checkpoint_id WHERE t.id=$1
+            SELECT c.id, c.parent_checkpoint_id FROM runner.checkpoint_heads t
+            JOIN runner.checkpoints c ON c.id=t.head_checkpoint_id WHERE t.turn_id=$1
             UNION ALL
             SELECT c.id, c.parent_checkpoint_id FROM runner.checkpoints c
             JOIN chain ON c.id=chain.parent)

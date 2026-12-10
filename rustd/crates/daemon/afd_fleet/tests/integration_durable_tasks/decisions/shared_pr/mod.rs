@@ -1,7 +1,10 @@
 //! Shared pull request moved-head recovery (`M265_001` §8 Dimensions 8.1 and 8.2).
 
+mod busy_objects;
 mod fixture;
+mod head_and_recheck_edges;
 mod head_edges;
+mod liveness_sweeps;
 mod report_edges;
 mod shared_base;
 
@@ -59,9 +62,18 @@ async fn second_task_publishes(case: &Case) {
 
     // Assign both tasks concurrently on initial head H0.
     script_head_check(&server, H0);
-    let run_a = assign_task(&plane, case).await.expect("task A assigned");
+    let first = assign_task(&plane, case)
+        .await
+        .expect("first task assigned");
     script_head_check(&server, H0);
-    let run_b = assign_task(&plane, case).await.expect("task B assigned");
+    let second = assign_task(&plane, case)
+        .await
+        .expect("second task assigned");
+    let (run_a, run_b) = if first.task.durable_task_id == task_a.as_str() {
+        (first, second)
+    } else {
+        (second, first)
+    };
     assert_eq!(run_a.task.durable_task_id, task_a.as_str());
     assert_eq!(run_b.task.durable_task_id, task_b.as_str());
 

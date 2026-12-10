@@ -10,7 +10,7 @@ use af_guest_wire::Ending;
 use serde_json::json;
 use tokio::sync::Notify;
 
-use crate::catalog::{GIT, SHELL};
+use crate::catalog::GIT;
 use crate::run::Run;
 use crate::runtime::ToolErrorCode;
 use crate::testing::{call_in, hosted, offered};
@@ -24,10 +24,7 @@ use socket::{PATIENCE, pair};
 // no_claim=the closed connection establishes remote process death.
 #[tokio::test]
 async fn silent_endings_interrupt_commands_and_fence_later_calls() {
-    for (entry, arguments) in [
-        (&SHELL, json!({"command":"sleep 60", "timeout_ms":100})),
-        (&GIT, json!({"args":["status"], "timeout_ms":100})),
-    ] {
+    for (entry, arguments) in [(&GIT, json!({"args":["status"], "timeout_ms":100}))] {
         let capture = Capture::install();
         let (witness, mut peer) = pair();
         let (catalog, _sent) = hosted();
@@ -97,7 +94,7 @@ async fn an_ending_during_cleanup_preserves_the_confirmed_timeout_without_a_seco
     let capture = Capture::install();
     let (witness, mut peer) = pair();
     let (catalog, _sent) = hosted();
-    let selection = catalog.select(&[SHELL.name()]).expect("offered shell");
+    let selection = catalog.select(&[GIT.name()]).expect("offered git");
     let run = Run::default();
     let drive = async {
         peer.spawn(&witness).await;
@@ -106,9 +103,9 @@ async fn an_ending_during_cleanup_preserves_the_confirmed_timeout_without_a_seco
         tokio::time::resume();
         peer.ended(Ending::TimedOut).await;
     };
-    let arguments = json!({"command":"sleep 60", "timeout_ms":100});
+    let arguments = json!({"args":["status"], "timeout_ms":100});
     let (output, ()) = tokio::join!(
-        call_in(offered(&selection, &SHELL), &witness, &run, arguments),
+        call_in(offered(&selection, &GIT), &witness, &run, arguments),
         drive
     );
     assert_eq!(output.text, "partial\nProcess timed out after 100 ms");
@@ -137,7 +134,7 @@ async fn caller_cancellation_keeps_native_cleanup_and_the_connection_usable() {
     let capture = Capture::install();
     let (witness, mut peer) = pair();
     let (catalog, _sent) = hosted();
-    let selection = catalog.select(&[SHELL.name()]).expect("offered shell");
+    let selection = catalog.select(&[GIT.name()]).expect("offered git");
     let run = Run::default();
     let cancel = Notify::new();
     let drive = async {
@@ -145,10 +142,10 @@ async fn caller_cancellation_keeps_native_cleanup_and_the_connection_usable() {
         cancel.notify_one();
         peer.killed().await;
     };
-    let arguments = json!({"command":"sleep 60", "timeout_ms":100});
+    let arguments = json!({"args":["status"], "timeout_ms":100});
     let call = async {
         tokio::select! {
-            output = call_in(offered(&selection, &SHELL), &witness, &run, arguments) => Some(output),
+            output = call_in(offered(&selection, &GIT), &witness, &run, arguments) => Some(output),
             () = cancel.notified() => None,
         }
     };

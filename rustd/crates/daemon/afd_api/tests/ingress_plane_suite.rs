@@ -28,20 +28,12 @@ mod integration_identity_signup_live;
 mod integration_identity_signup_names;
 #[path = "integration_ingress_live.rs"]
 mod integration_ingress_live;
-#[path = "integration_qstash_fire.rs"]
-mod integration_qstash_fire;
-#[path = "integration_qstash_fire_once.rs"]
-mod integration_qstash_fire_once;
 mod integration_slack_mention;
 #[path = "webhook_approval_wall.rs"]
 mod webhook_approval_wall;
 #[path = "webhook_declared_svix.rs"]
 mod webhook_declared_svix;
 mod webhook_fleet_route;
-#[path = "webhook_qstash_route.rs"]
-mod webhook_qstash_route;
-#[path = "webhook_qstash_scheduler.rs"]
-mod webhook_qstash_scheduler;
 #[path = "webhook_source_delivery.rs"]
 mod webhook_source_delivery;
 #[path = "webhook_source_route.rs"]

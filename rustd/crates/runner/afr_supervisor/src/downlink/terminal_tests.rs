@@ -235,6 +235,7 @@ async fn events_after(
     let stop = CancellationToken::new();
     let (queues, _receivers) = Queues::new();
     let sender = SessionSender {
+        connection_id: af_core::id::Uuid7::parse(crate::test_util::RUNNER_ID)?,
         requests: Arc::clone(&requests),
         queues,
         budget: Budget::default(),

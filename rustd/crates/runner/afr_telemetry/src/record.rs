@@ -26,8 +26,9 @@ use af_providers::observe::Observer;
 use af_providers::observe::labels::Provider;
 
 use crate::labels::{
-    FrameDrop, PushFailure, SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait,
-    Tool, ToolOutcome, TurnOutcome,
+    BackgroundProcessExitKind, CacheTrimReason, CheckpointBundleTier, FrameDrop, PushFailure,
+    SandboxBuild, SandboxPark, SandboxRelease, SandboxStart, SandboxWait, Tool, ToolOutcome,
+    TurnOutcome,
 };
 
 /// What every runner measurement is recorded through.
@@ -67,6 +68,12 @@ pub trait Recorder: Observer {
     /// The export lost `count` entries of `signal` before the collector took
     /// them.
     fn export_discarded(&self, signal: Signal, reason: DiscardReason, count: u64);
+    /// An auto-backgrounded process finished, was killed, or stopped on migration.
+    fn background_process(&self, daemon: bool, exit_kind: BackgroundProcessExitKind);
+    /// A packed checkpoint bundle committed with `files` small files in `tier`.
+    fn checkpoint_bundle(&self, tier: CheckpointBundleTier, files: u32);
+    /// Deterministic build-cache trimming dropped `entries` for `reason`.
+    fn checkpoint_cache_trimmed(&self, reason: CacheTrimReason, entries: u64);
 }
 
 /// The recorder `run` installed, once per process.
@@ -281,4 +288,19 @@ mod tests {
 /// Records the memory path once, before any fallback request can fail or cancel.
 pub fn memory_source(source: crate::labels::MemorySource) {
     with(|recorder| recorder.memory_source(source));
+}
+
+/// Records one auto-backgrounded process termination by `daemon` and closed `exit_kind`.
+pub fn background_process(daemon: bool, exit_kind: BackgroundProcessExitKind) {
+    with(|recorder| recorder.background_process(daemon, exit_kind));
+}
+
+/// Records one committed packed checkpoint bundle and its packed file count.
+pub fn checkpoint_bundle(tier: CheckpointBundleTier, files: u32) {
+    with(|recorder| recorder.checkpoint_bundle(tier, files));
+}
+
+/// Records build-cache entries trimmed deterministically to enforce a cap.
+pub fn checkpoint_cache_trimmed(reason: CacheTrimReason, entries: u64) {
+    with(|recorder| recorder.checkpoint_cache_trimmed(reason, entries));
 }

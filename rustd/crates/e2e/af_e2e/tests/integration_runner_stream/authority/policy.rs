@@ -86,7 +86,7 @@ async fn a_lost_revocation_push_is_fenced_at_issue_and_the_next_native_heartbeat
             assigned.is_err(),
             "revoked cached capacity assigned work: {assigned:?}"
         );
-        let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.runs WHERE turn_id=$1")
+        let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
             .bind(&fixture.scene.turn_id)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?;
@@ -126,11 +126,18 @@ async fn heartbeat_refused(native: &mut Native) -> TestResult {
     native
         .send(
             StreamKind::Control,
-            &json!({"type":"heartbeat","request_id":4,
-        "request":wire::capable_beat()}),
+            &json!({
+                "type":"lease_heartbeat",
+                "request_id":4,
+                "connection_id":native.owner,
+                "host_facts":wire::capable_beat(),
+                "active_attempts":[],
+                "parked":[],
+                "closing":false
+            }),
         )
         .await;
-    let refused = native.expect(StreamKind::Control, "heartbeat").await;
+    let refused = native.expect(StreamKind::Control, "lease_ack").await;
     assert_eq!(
         wire::pointer(&refused, "/answer/error_code"),
         RUN_ADMIN_STATE_BLOCKED.as_str()

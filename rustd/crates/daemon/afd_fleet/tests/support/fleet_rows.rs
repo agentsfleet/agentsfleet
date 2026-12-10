@@ -25,18 +25,17 @@ pub(crate) const LAPSE: std::time::Duration = afd_runner::timing::RUN_TTL.satura
 pub(crate) enum Row<'a> {
     /// A `runner.runners` row, by runner id.
     Runner(&'a Uuid7),
-    /// A `thread.runs` row, by run id.
+    /// A `exec.attempts` row, by run id.
     Run(&'a Uuid7),
-    /// A fleet's `thread.threads` row, by fleet id.
+    /// A fleet's `exec.lanes` row, by fleet id.
     Thread(&'a Uuid7),
+    /// A warm-parked sandbox row in `runner.parks`, by lane (fleet) id.
+    Park(&'a Uuid7),
     /// A `thread.turns` row, by its id, which is the logical event id.
     Turn(&'a Uuid7),
     /// A fleet's opened `thread.turns` row, its event, by fleet id and turn
     /// id. The answer column is `answer_text`.
     Event(&'a Uuid7, &'a Uuid7),
-    /// A `model` usage line, by event id and the runner's request number.
-    ModelLine(&'a Uuid7, &'a str),
-    /// A `decision` usage line, by event id and its call's number.
     /// The event's `runtime` usage line, for a run that billed one slice.
     RuntimeLine(&'a Uuid7),
 }
@@ -48,8 +47,6 @@ enum Second<'a> {
     Id(&'a Uuid7),
     /// A usage line's kind, bound as the text `LineKind` spells it.
     Kind(LineKind),
-    /// A usage line's kind, then its number.
-    KindSeq(LineKind, &'a str),
 }
 
 impl Second<'_> {
@@ -57,7 +54,6 @@ impl Second<'_> {
     const fn params(self) -> usize {
         match self {
             Self::Id(_) | Self::Kind(_) => 1,
-            Self::KindSeq(..) => 2,
         }
     }
 }
@@ -68,25 +64,20 @@ impl<'a> Row<'a> {
     const fn locate(self) -> (&'static str, &'static str, &'a Uuid7, Option<Second<'a>>) {
         match self {
             Self::Runner(id) => ("runner.runners", "id = $1", id, None),
-            Self::Run(id) => ("thread.runs", "id = $1", id, None),
-            Self::Thread(id) => ("thread.threads", "id = $1", id, None),
-            Self::Turn(id) => ("thread.turns", "id = $1", id, None),
+            Self::Run(id) => ("exec.attempts", "id = $1", id, None),
+            Self::Thread(id) => ("exec.lanes", "id = $1", id, None),
+            Self::Park(id) => ("runner.parks", "lane_id = $1", id, None),
+            Self::Turn(id) => ("exec.inbox", "id = $1", id, None),
             Self::Event(fleet, event) => (
-                "thread.turns",
-                "thread_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+                "exec.inbox",
+                "fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
                 fleet,
                 Some(Second::Id(event)),
             ),
             // The kind is bound from `LineKind`; a line number is unique only
             // within its kind.
-            Self::ModelLine(event, seq) => (
-                "billing.usage_lines",
-                "turn_id = $1 AND kind = $2 AND seq = $3::bigint",
-                event,
-                Some(Second::KindSeq(LineKind::Model, seq)),
-            ),
             Self::RuntimeLine(event) => (
-                "billing.usage_lines",
+                "billing.usage_events",
                 "turn_id = $1 AND kind = $2",
                 event,
                 Some(Second::Kind(LineKind::Runtime)),
@@ -124,14 +115,39 @@ impl Fixtures {
         T: for<'r> sqlx::Decode<'r, sqlx::Postgres> + sqlx::Type<sqlx::Postgres> + Send + Unpin,
     {
         let (table, predicate, first, second) = row.locate();
-        let statement = AssertSqlSafe(format!(
-            "SELECT {expression} FROM {table} WHERE {predicate}"
-        ));
+        let sql = if matches!(row, Row::Turn(_) | Row::Event(_, _)) {
+            let col = expression.strip_suffix("::text").unwrap_or(expression);
+            let msg_expr = if col == "updated_at" {
+                expression.replacen("updated_at", "settled_at", 1)
+            } else {
+                expression.to_owned()
+            };
+            if matches!(
+                col,
+                "answer_text"
+                    | "tool_calls"
+                    | "token_count"
+                    | "wall_ms"
+                    | "failure_reason"
+                    | "failure_detail"
+                    | "settled_at"
+            ) {
+                format!("SELECT {msg_expr} FROM exec.messages WHERE {predicate}")
+            } else {
+                format!(
+                    "SELECT {expression} FROM exec.inbox WHERE {predicate} \
+                     UNION ALL \
+                     SELECT {msg_expr} FROM exec.messages WHERE {predicate}"
+                )
+            }
+        } else {
+            format!("SELECT {expression} FROM {table} WHERE {predicate}")
+        };
+        let statement = AssertSqlSafe(sql);
         let query = sqlx::query_scalar::<_, Option<T>>(statement).bind(first);
         let query = match second {
             Some(Second::Id(id)) => query.bind(id),
             Some(Second::Kind(kind)) => query.bind(kind.as_str()),
-            Some(Second::KindSeq(kind, seq)) => query.bind(kind.as_str()).bind(seq),
             None => query,
         };
         let mut connection = self.database.acquire().await.expect("a pooled connection");
@@ -181,7 +197,6 @@ pub(crate) async fn age_on(
     let query = match second {
         Some(Second::Id(id)) => query.bind(id),
         Some(Second::Kind(kind)) => query.bind(kind.as_str()),
-        Some(Second::KindSeq(kind, seq)) => query.bind(kind.as_str()).bind(seq),
         None => query,
     };
     let aged = query

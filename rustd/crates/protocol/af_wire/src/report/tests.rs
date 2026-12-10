@@ -14,6 +14,7 @@ fn runner_outcomes_use_the_same_spelling_in_rows_and_json() {
         (Outcome::FleetError, "fleet_error"),
         (Outcome::Stopped, "stopped"),
         (Outcome::Waiting, "waiting"),
+        (Outcome::Sleeping, "sleeping"),
     ] {
         assert_eq!(outcome.as_str(), stored);
         let encoded = serde_json::to_value(outcome);
@@ -127,8 +128,4 @@ fn a_cumulative_report_body_is_refused() {
             .is_some_and(|reason| reason.contains("input_tokens")),
         "{refused:?}"
     );
-    let renew = serde_json::from_str::<super::RenewRequest>(
-        r#"{"input_tokens":1,"cached_input_tokens":0,"output_tokens":2}"#,
-    );
-    assert!(renew.is_err(), "a cumulative renewal is refused");
 }

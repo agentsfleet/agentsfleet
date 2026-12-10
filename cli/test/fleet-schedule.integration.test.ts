@@ -19,7 +19,6 @@ const row = {
   message: "summarize",
   source: "fleet",
   status: "active",
-  sync: "synced",
   etag: '"tag-7"',
   description: "At 9:00 AM (Asia/Kolkata)",
   run_state: "scheduled",
@@ -126,13 +125,11 @@ describe("schedule commands", () => {
     });
   });
 
-  test("`schedule show` and `schedule sync` read and reapply the item route", async () => {
+  test("`schedule show` reads the item route", async () => {
     await authedScope(async () => {
       const routes: MockRoutes = {
         [`GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules/${SCHEDULE_ID}`]:
           () => jsonResponse(200, row),
-        [`POST /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules/${SCHEDULE_ID}/sync`]:
-          () => jsonResponse(200, { ...row, generation: 2 }),
       };
       await withMockApi(routes, async (apiUrl, calls) => {
         const out = bufferStream();
@@ -143,14 +140,8 @@ describe("schedule commands", () => {
           { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
         );
         expect(statusCode).toBe(0);
-        const syncCode = await runCli(
-          ["fleet", "schedule", "sync", FLEET_ID, SCHEDULE_ID],
-          { stdout: out.stream, stderr: err.stream, env: cliEnv({ AGENTSFLEET_API_URL: apiUrl }) },
-        );
-        expect(syncCode).toBe(0);
         expect(calls.map((c) => `${c.method} ${c.path}`)).toEqual([
           `GET /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules/${SCHEDULE_ID}`,
-          `POST /v1/workspaces/${WS_ID}/fleets/${FLEET_ID}/schedules/${SCHEDULE_ID}/sync`,
         ]);
       });
     });

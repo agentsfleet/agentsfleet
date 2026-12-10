@@ -270,6 +270,7 @@ mod tests {
         request_json.clone_into(&mut acquired.request_json);
         acquired.opened.head = head;
         CheckedFleetWork {
+            attempt_id: test_dead::id(9),
             acquired,
             installed: installed::Installed {
                 workspace_id: test_dead::id(2),

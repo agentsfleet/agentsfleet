@@ -3,6 +3,40 @@
 use super::*;
 
 #[tokio::test]
+async fn apply_patch_preserves_the_final_newline_when_a_trailing_empty_context_line_is_omitted() {
+    let desk = Desk::new();
+    desk.put("keep.txt", "one\n");
+    let tools = desk.tools(false);
+    let patch = wrapped("*** Update File: keep.txt\n@@\n-one\n+two\n ");
+
+    let changed = call(&tools, "apply_patch", json!({"patch": patch})).await;
+
+    assert_eq!(changed.error_code, None, "{}", changed.text);
+    assert_eq!(desk.text("keep.txt").as_deref(), Some("two\n"));
+    assert_eq!(
+        changed.text,
+        "Success. Updated the following files:\nM keep.txt\nLines changed:\n\"keep.txt\" +1 -1"
+    );
+}
+
+#[tokio::test]
+async fn apply_patch_ignores_a_removed_eof_sentinel_that_is_absent_from_the_file() {
+    let desk = Desk::new();
+    desk.put("keep.txt", "one\n");
+    let tools = desk.tools(false);
+    let patch = wrapped("*** Update File: keep.txt\n@@\n-one\n-\n+two");
+
+    let changed = call(&tools, "apply_patch", json!({"patch": patch})).await;
+
+    assert_eq!(changed.error_code, None, "{}", changed.text);
+    assert_eq!(desk.text("keep.txt").as_deref(), Some("two\n"));
+    assert_eq!(
+        changed.text,
+        "Success. Updated the following files:\nM keep.txt\nLines changed:\n\"keep.txt\" +1 -1"
+    );
+}
+
+#[tokio::test]
 async fn apply_patch_adds_updates_moves_and_deletes_in_one_patch() {
     let desk = Desk::new();
     desk.put("keep.txt", "one\ntwo\nthree\n");

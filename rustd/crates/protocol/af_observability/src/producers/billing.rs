@@ -1,43 +1,69 @@
-//! What the billing lifecycle records: funds checks and unpriced tokens.
-//!
-//! The counters are recorded by the one biller wrapper every money path holds,
-//! so a check counts once whoever made it.
+//! What the billing lifecycle records: tranche replenishments, settler lag, and unpriced tokens.
+
+use std::time::Duration;
 
 use opentelemetry::KeyValue;
-use opentelemetry::metrics::Counter;
+use opentelemetry::metrics::{Counter, Histogram};
 
 use crate::error::Result;
 use crate::metrics::declared::billing as declared;
 use crate::metrics::instrument::Instruments;
-use crate::metrics::label::billing::{FundsOutcome, WorkType};
+use crate::metrics::label::billing::{SettlerBatchBucket, TrancheOutcome, TrancheTier};
 use crate::producers::installed;
 use crate::semconv;
 
-/// The billing counters, claimed once.
+/// The billing metric instruments, claimed once.
 #[derive(Debug)]
 pub struct Handles {
-    funds: Counter<u64>,
+    tranches: Counter<u64>,
+    settler_lag: Histogram<f64>,
     unpriced: Counter<u64>,
 }
 
 impl Handles {
     pub(super) fn claim(instruments: &Instruments) -> Result<Self> {
         Ok(Self {
-            funds: instruments.counter_u64(&declared::BILLING_FUNDS_CHECK_TOTAL)?,
+            tranches: instruments.counter_u64(&declared::BILLING_TRANCHE_REPLENISHMENTS_TOTAL)?,
+            settler_lag: instruments.histogram_f64(&declared::BILLING_SETTLER_LAG_SECONDS)?,
             unpriced: instruments.counter_u64(&declared::BILLING_UNPRICED_TOKENS_TOTAL)?,
         })
     }
 }
 
-/// One funds check's answer.
-pub fn funds_checked(work: WorkType, outcome: FundsOutcome) {
+/// Records one credit-tranche or hold lifecycle transition.
+pub fn tranche_replenishment(tier: TrancheTier, outcome: TrancheOutcome) {
+    tranche_replenishments(tier, outcome, 1);
+}
+
+/// Records `count` credit-tranche or hold lifecycle transitions (no-op when `count == 0`).
+pub fn tranche_replenishments(tier: TrancheTier, outcome: TrancheOutcome, count: u64) {
+    if count == 0 {
+        return;
+    }
     if let Some(producers) = installed() {
-        producers.billing.funds.add(
-            1,
+        producers.billing.tranches.add(
+            count,
             &[
-                KeyValue::new(semconv::LABEL_WORK_TYPE, work.as_str()),
+                KeyValue::new(semconv::LABEL_TIER, tier.as_str()),
                 KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str()),
             ],
+        );
+    }
+}
+
+/// Records the lag from oldest queued usage event to settlement commit.
+pub fn settler_lag(batch_size: u64, lag: Duration) {
+    if batch_size == 0 {
+        return;
+    }
+    if let Some(producers) = installed() {
+        let bucket = SettlerBatchBucket::of(batch_size);
+        producers.billing.settler_lag.record(
+            lag.as_secs_f64(),
+            &[KeyValue::new(
+                semconv::LABEL_BATCH_SIZE_BUCKET,
+                bucket.as_str(),
+            )],
         );
     }
 }

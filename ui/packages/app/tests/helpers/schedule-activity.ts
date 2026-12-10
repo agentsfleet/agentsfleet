@@ -2,7 +2,7 @@ import type { TurnDetail } from "@/lib/api/turns";
 import { SCHEDULE, WORKSPACE } from "./fleet-fixtures";
 
 export const SCHEDULE_SNAPSHOT = {schedule_id: SCHEDULE.schedule_id, description: SCHEDULE.description,
-  message: SCHEDULE.message, status: SCHEDULE.status, sync: SCHEDULE.sync};
+  message: SCHEDULE.message, status: SCHEDULE.status};
 
 export const SCHEDULE_TURN: TurnDetail = {workspace_id: WORKSPACE, fleet_id: SCHEDULE.fleet_id,
   turn_id: "0199a801-1000-7000-8000-000000000009", actor: `cron:${SCHEDULE.schedule_id}`, event_type: "cron",

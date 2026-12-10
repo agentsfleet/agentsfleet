@@ -123,6 +123,18 @@ impl DurableTaskLifecycle for DurableTasks {
             tracing::info_span!("renew_checkpoint_pin", run_id = run.run_id.as_str()),
         )
     }
+    fn release_checkpoint_pin<'a>(
+        &'a self,
+        run: DurableTaskRun<'a>,
+        checkpoint: &'a Uuid7,
+        pin: &'a Uuid7,
+    ) -> Reply<'a, ()> {
+        observe::trace(
+            DurableTaskOperation::CheckpointPin,
+            checkpoint::release(self, run, checkpoint, pin),
+            tracing::info_span!("release_checkpoint_pin", run_id = run.run_id.as_str()),
+        )
+    }
     fn commit_checkpoint<'a>(
         &'a self,
         run: DurableTaskRun<'a>,
@@ -229,13 +241,7 @@ impl DurableTaskLifecycle for DurableTasks {
         observe::traced(
             DurableTaskOperation::DecisionReserve,
             decision::reserve(self, run, input),
-            |result| {
-                if result.issued {
-                    DurableTaskOutcome::Accepted
-                } else {
-                    DurableTaskOutcome::Replayed
-                }
-            },
+            |result| observe::fresh(!result.issued),
             span,
         )
     }
@@ -254,13 +260,7 @@ impl DurableTaskLifecycle for DurableTasks {
         observe::traced(
             DurableTaskOperation::DecisionRecord,
             decision::record(self, run, call, input),
-            |result| {
-                if result.replayed {
-                    DurableTaskOutcome::Replayed
-                } else {
-                    DurableTaskOutcome::Accepted
-                }
-            },
+            |result| observe::fresh(result.replayed),
             span,
         )
     }

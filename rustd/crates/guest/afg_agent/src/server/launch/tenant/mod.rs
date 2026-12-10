@@ -103,6 +103,21 @@ pub(crate) trait Placement: Send + Sync + fmt::Debug {
     fn thaw(&self) -> Result<()> {
         Err(error::no_tenant_leaf())
     }
+
+    /// Prepares per-process cgroup placement before `fork` (allocating `proc-<id>`
+    /// when per-process sub-cgroups are enabled, or validating the flat leaf and
+    /// returning `None` to fall back to `self.enter()`).
+    ///
+    /// # Errors
+    /// Refuses when the leaf is held for freeze or sub-cgroup setup fails.
+    fn prepare_process(
+        &self,
+        _process_id: u64,
+        _daemon: bool,
+    ) -> Result<Option<Arc<dyn ProcessPlacement>>> {
+        self.check()?;
+        Ok(None)
+    }
 }
 
 /// Processes stay where the guest agent runs: a suite's agent, which has no
@@ -137,12 +152,13 @@ impl Placement for Inherit {
     }
 }
 
-/// The tenant leaf, reached through three descriptors the engine opened.
+/// The tenant leaf, reached through descriptors the engine opened.
 #[derive(Debug)]
 pub struct Tenant {
-    procs: File,
+    procs: Option<File>,
     events: File,
     pids_events: File,
+    subcgroups: Option<Arc<subcgroup::SubCgroupPool>>,
     /// The leaf's `oom_kill` count when last read; it only rises.
     seen: AtomicU64,
     /// The leaf's own cgroup freezer.
@@ -185,9 +201,10 @@ impl Tenant {
             .and_then(|_refused| count(&events, OOM_KILL))
             .map_err(error::tenant_unavailable)?;
         Ok(Self {
-            procs,
+            procs: Some(procs),
             events,
             pids_events,
+            subcgroups: None,
             seen: AtomicU64::new(seen),
             freezer,
             held: AtomicBool::new(false),
@@ -203,12 +220,18 @@ impl Placement for Tenant {
             let held = io::Error::from(io::ErrorKind::ResourceBusy);
             return Err(error::tenant_unfrozen(freezing::THAWED)(held));
         }
-        writable(&self.procs).map_err(error::tenant_unavailable)
+        if let Some(procs) = &self.procs {
+            writable(procs).map_err(error::tenant_unavailable)?;
+        }
+        Ok(())
     }
 
     fn enter(&self) -> io::Result<()> {
+        let Some(procs) = &self.procs else {
+            return Ok(());
+        };
         // One `write` system call: `File` buffers nothing.
-        (&self.procs).write(SELF).map(drop)
+        (&*procs).write(SELF).map(drop)
     }
 
     fn judge(&self, ending: Ending) -> Ending {
@@ -230,7 +253,13 @@ impl Placement for Tenant {
     }
 
     fn idle(&self) -> io::Result<bool> {
-        emptied(&self.procs)
+        if let Some(pool) = &self.subcgroups {
+            return pool.is_empty();
+        }
+        let Some(procs) = &self.procs else {
+            return Ok(true);
+        };
+        emptied(procs)
     }
 
     fn pids_refused(&self) -> io::Result<u64> {
@@ -252,6 +281,18 @@ impl Placement for Tenant {
     fn thaw(&self) -> Result<()> {
         self.thaw_leaf()
     }
+
+    fn prepare_process(
+        &self,
+        process_id: u64,
+        daemon: bool,
+    ) -> Result<Option<Arc<dyn ProcessPlacement>>> {
+        self.check()?;
+        if let Some(pool) = &self.subcgroups {
+            return pool.allocate(process_id, daemon).map(Some);
+        }
+        Ok(None)
+    }
 }
 
 /// Logs a `memory.events` read that failed: the kill it might have named
@@ -263,25 +304,8 @@ fn unread(failure: &io::Error) {
     tracing::warn!(error_code, reason, event);
 }
 
-/// Refuses when `placement` cannot place a process, then has every process
-/// `command` starts place itself before it execs. A move that fails fails the
-/// spawn, so nothing ever runs unplaced.
-pub(super) fn place(
-    command: &mut std::process::Command,
-    placement: &Arc<dyn Placement>,
-) -> Result<()> {
-    use std::os::unix::process::CommandExt as _;
-
-    placement.check()?;
-    let placed = Arc::clone(placement);
-    // SAFETY: the hook runs in the child between fork and exec, where only
-    // async-signal-safe calls are sound. `Placement::enter` makes one `write`
-    // on a descriptor opened before the fork, or none, and allocates nothing;
-    // the `Arc` is only dereferenced there, its count changing in the parent
-    // alone.
-    unsafe { command.pre_exec(move || placed.enter()) };
-    Ok(())
-}
+pub use self::subcgroup::{DirectRootOps, RootOps};
+pub(crate) use self::subcgroup::{ProcessPlacement, attach_pre_exec as place, prepare_process};
 
 /// Whether the leaf whose `cgroup.procs` is `procs` holds no process. The
 /// kernel lists a leaf's live processes from the start of the file, so one
@@ -306,6 +330,7 @@ fn count(events: &File, key: &str) -> io::Result<u64> {
 }
 
 mod freezing;
+mod subcgroup;
 
 #[cfg(test)]
 pub(super) mod freeze_tests;

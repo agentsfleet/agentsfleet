@@ -62,7 +62,7 @@ async fn assert_ordinary_run_writes(fixtures: &Fixtures, live: &Live) -> (Uuid7,
     );
     let (run2_id, fence2) = run_identity(&run2);
     assert_eq!(
-        mint_github_access(fixtures, &live.ready.runner, &run2_id).await,
+        mint_github_access(fixtures, &live.ready.runner, &run2_id, fence2).await,
         Access::Write,
         "ordinary run on a write grant mints a write token"
     );
@@ -84,9 +84,9 @@ async fn assert_task_run_reads(fixtures: &Fixtures, live: &Live) {
         !run3.to_string().contains(&task_branch),
         "durable task run must not carry draft-PR write rules ({task_branch})"
     );
-    let (run3_id, _fence3) = run_identity(&run3);
+    let (run3_id, fence3) = run_identity(&run3);
     assert_eq!(
-        mint_github_access(fixtures, &live.ready.runner, &run3_id).await,
+        mint_github_access(fixtures, &live.ready.runner, &run3_id, fence3).await,
         Access::Read,
         "durable task run on a write grant narrows runner mint to read-only"
     );
@@ -120,7 +120,12 @@ impl Exchanger for Record {
 
 /// Calls `RunService::mint` for `GITHUB` through a recording `Exchanger`,
 /// returning the `Access` level requested from GitHub.
-async fn mint_github_access(fixtures: &Fixtures, runner: &Uuid7, run_id: &Uuid7) -> Access {
+async fn mint_github_access(
+    fixtures: &Fixtures,
+    runner: &Uuid7,
+    run_id: &Uuid7,
+    fencing_token: u64,
+) -> Access {
     let recorder = Arc::new(Record::default());
     let plane = afd_fleet::run::RunService {
         durable_task_reports: None,
@@ -133,7 +138,7 @@ async fn mint_github_access(fixtures: &Fixtures, runner: &Uuid7, run_id: &Uuid7)
     plane
         .mint(
             runner,
-            &crate::requests::mint(run_id.as_str(), GITHUB),
+            &crate::requests::mint(run_id.as_str(), fencing_token, GITHUB),
             fixtures.enrolled_at(),
         )
         .await

@@ -4,8 +4,8 @@ WITH locked AS MATERIALIZED (
            l.durable_task_generation, l.durable_task_stop_generation,
            t.goal_digest, t.covered_input_sequence, t.input_sequence, t.effect_cursor, t.confirmed_effect_watermark,
            t.checkpoint_id, t.used_runs < t.max_runs AS can_resume, t.target,
-           t.expires_at, t.used_model_nanos, t.max_model_nanos, t.used_running_nanos, t.max_running_nanos
-    FROM thread.runs l
+           t.expires_at, t.used_running_nanos, t.max_running_nanos
+    FROM exec.attempts l
     JOIN fleet.durable_tasks t ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR UPDATE OF t
@@ -17,7 +17,7 @@ SELECT locked.durable_task_id, locked.fleet_id, locked.workspace_id, locked.titl
        locked.durable_task_generation, locked.durable_task_stop_generation,
        locked.goal_digest, locked.covered_input_sequence, locked.input_sequence, locked.effect_cursor, locked.confirmed_effect_watermark,
        locked.checkpoint_id, locked.can_resume,
-       locked.expires_at > now_ts.at AND locked.used_model_nanos < locked.max_model_nanos
+       locked.expires_at > now_ts.at
          AND locked.used_running_nanos < locked.max_running_nanos AS within_limits,
        NOT EXISTS (SELECT 1 FROM fleet.durable_task_effects e
            WHERE e.durable_task_id = locked.durable_task_id AND e.status NOT IN ($3, $4)) AS effects_resolved,

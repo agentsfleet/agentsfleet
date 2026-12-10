@@ -3,9 +3,11 @@ import { isRecord, isString } from "./guards.ts";
 
 const APIERROR = "ApiError" as const;
 
-// HTTP transport: fetch wrapper, JSON envelope unwrap, and a timeout only
-// where the caller names one. Every non-OK response surfaces as ApiError; the
-// caller never sees a raw Response. A request is sent once.
+// HTTP transport: fetch wrapper, JSON envelope unwrap, and a bounded request
+// timeout (default 30s, overridable per call or via AGENTSFLEET_HTTP_TIMEOUT_MS).
+// Every non-OK response surfaces as ApiError; the caller never sees a raw
+// Response. A request is sent once.
+export const DEFAULT_HTTP_TIMEOUT_MS = 30_000;
 
 export interface ApiErrorDetails {
   status?: number;
@@ -57,14 +59,14 @@ export interface ApiRequestOptions {
 
 export async function apiRequest(url: string, options: ApiRequestOptions = {}): Promise<unknown> {
   options.signal?.throwIfAborted();
-  const timeoutMs = options.timeoutMs;
+  const timeoutMs = options.timeoutMs ?? DEFAULT_HTTP_TIMEOUT_MS;
   const fetchImpl: FetchImpl | undefined = options.fetchImpl ?? (globalThis.fetch as FetchImpl | undefined);
   if (typeof fetchImpl !== "function") {
     throw new ApiError("fetch is unavailable", { code: "NO_FETCH" });
   }
 
   const ctrl = new AbortController();
-  const timer = timeoutMs === undefined ? undefined : setTimeout(() => ctrl.abort(), timeoutMs);
+  const timer = setTimeout(() => ctrl.abort(), timeoutMs);
 
   try {
     const init: RequestInit = {
@@ -102,7 +104,7 @@ export async function apiRequest(url: string, options: ApiRequestOptions = {}): 
     return json ?? {};
   } catch (err) {
     if (options.signal?.aborted) throw options.signal.reason;
-    if (timeoutMs !== undefined && isRecord(err) && (err as { name?: unknown }).name === "AbortError") {
+    if (isRecord(err) && (err as { name?: unknown }).name === "AbortError") {
       throw new ApiError(`request timed out after ${timeoutMs}ms`, {
         status: 408,
         code: "TIMEOUT",

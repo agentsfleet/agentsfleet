@@ -133,7 +133,7 @@ async fn mint(
     let answer = plane
         .mint(
             &who.runner,
-            &requests::mint(who.run.as_str(), integration),
+            &requests::mint(who.run.as_str(), 5, integration),
             fixtures.enrolled_at(),
         )
         .await

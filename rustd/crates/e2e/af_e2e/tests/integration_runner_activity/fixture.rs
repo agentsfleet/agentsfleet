@@ -25,6 +25,19 @@ impl Tailed {
     pub(crate) async fn open(supervisor: &mut Supervisor) -> Self {
         let mut scene = scenario(supervisor).await;
         let (run, fence) = run(&scene).await;
+        let prev_conn: af_core::id::Uuid7 =
+            sqlx::query_scalar("SELECT connection_id FROM runner.runners WHERE id = $1")
+                .bind(&scene.runner_id)
+                .fetch_one(
+                    &mut *scene
+                        .booted
+                        .database
+                        .acquire()
+                        .await
+                        .expect("read runner connection id"),
+                )
+                .await
+                .expect("active runner connection id");
         scene
             .native
             .get_mut()
@@ -32,7 +45,15 @@ impl Tailed {
             .close()
             .await
             .expect("the issuing session stops before reconnect");
-        let native = Native::connect(&scene, Transport::H2).await;
+        let run_uuid = af_core::id::Uuid7::parse(&run).expect("valid run id");
+        let native = Native::connect_resuming(
+            scene.booted.runner_stream_address,
+            &scene.token,
+            Transport::H2,
+            &[run_uuid],
+            prev_conn.as_str(),
+        )
+        .await;
         let bus = afd_bus::test_util::lane()
             .await
             .expect("the lane's NATS: scene through make test-integration-rustd");
@@ -87,8 +108,17 @@ impl Tailed {
             bus,
             tail,
         } = self;
+        let prev_conn = native.owner.clone();
         native.close().await;
-        let native = Native::connect(&scene, Transport::H2).await;
+        let run_uuid = af_core::id::Uuid7::parse(&run).expect("valid run id");
+        let native = Native::connect_resuming(
+            scene.booted.runner_stream_address,
+            &scene.token,
+            Transport::H2,
+            &[run_uuid],
+            &prev_conn,
+        )
+        .await;
         let mut fixture = Self {
             scene,
             run,
@@ -105,21 +135,20 @@ impl Tailed {
         self.native
             .send(
                 StreamKind::Control,
-                &json!({"type":"renew_batch", "request_id":4, "runs":[{
-                    "run_id":self.run, "request":{"requests":[]}
-                }]}),
+                &json!({
+                    "type":"usage_report",
+                    "request_id":4,
+                    "attempt_id":self.run,
+                    "fencing_token":self.fence,
+                    "seq":0,
+                    "lines":[]
+                }),
             )
             .await;
-        let response = self.native.expect(StreamKind::Control, "renewed").await;
+        let response = self.native.expect(StreamKind::Control, "usage_ack").await;
         assert_eq!((*crate::wire::pointer(&response, "/request_id")), 4);
-        assert_eq!(
-            (*crate::wire::pointer(&response, "/runs/0/run_id")),
-            self.run
-        );
-        assert_eq!(
-            (*crate::wire::pointer(&response, "/runs/0/answer/status")),
-            "ok"
-        );
+        assert_eq!((*crate::wire::pointer(&response, "/attempt_id")), self.run);
+        assert_eq!((*crate::wire::pointer(&response, "/answer/status")), "ok");
     }
 
     pub(crate) async fn next_frame(&mut self) -> Option<Value> {

@@ -4,22 +4,12 @@ use crate::model::{DesiredStatus, Source};
 use af_core::id::Uuid7;
 
 /// What a schedule is created from.
-///
-/// A struct rather than eight positional arguments because four of them are
-/// `&str` a call site could transpose without the compiler noticing.
 #[derive(Debug, Clone, Copy)]
 pub struct NewSchedule<'a> {
     /// The fleet the schedule wakes.
     pub fleet: &'a Uuid7,
     /// Who asked for it.
     pub source: Source,
-    /// The id the external scheduler will know it by, or `None` for the
-    /// schedule's own identifier.
-    ///
-    /// `None` is unique by construction, which a fleet needs: one run may
-    /// create two schedules in the same instant, and the id is unique per
-    /// fleet.
-    pub provider_schedule_id: Option<&'a str>,
     /// The expression, already through [`crate::validate::cron`].
     pub cron: &'a str,
     /// The zone, already through [`crate::validate::timezone`].
@@ -28,14 +18,15 @@ pub struct NewSchedule<'a> {
     pub message: &'a str,
     /// Whether it retires after its first fire.
     pub once: bool,
+    /// Opts out of Blake3 jitter when true.
+    pub exact_timing: bool,
+    /// Optional cap on total recurring fires before stopping automatically.
+    pub max_iterations: Option<i32>,
+    /// Whether this schedule outlives its owning durable task.
+    pub daemon: bool,
 }
 
 /// What an edit changes, field by field.
-///
-/// Every field is optional and an absent one is left alone — the `COALESCE`
-/// half of [`sql::CLAIM_MUTATION`]. A struct of `Option` rather than a full
-/// replacement value, because a partial edit expressed as a whole row would
-/// make every caller read before it writes and race its own read.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct Change<'a> {
     /// A new expression, or the one already stored.
@@ -46,12 +37,18 @@ pub struct Change<'a> {
     pub message: Option<&'a str>,
     /// A new intent, or the one already stored.
     pub desired_status: Option<DesiredStatus>,
+    /// A new exact-timing flag, or the one already stored.
+    pub exact_timing: Option<bool>,
+    /// A new max-iterations cap, or the one already stored.
+    pub max_iterations: Option<i32>,
+    /// A new daemon flag, or the one already stored.
+    pub daemon: Option<bool>,
 }
 
-/// Where a fire is going, once a signed callback resolved to it.
+/// Where a manual run-now fire is going.
 #[derive(Debug, Clone)]
 pub struct FireTarget {
-    /// Known instant of a one-shot; recurring callbacks carry no invented instant.
+    /// Known active fire instant from `thread.timers`, when armed.
     pub scheduled_at: Option<jiff::Timestamp>,
     /// The fleet to wake.
     pub fleet: Uuid7,

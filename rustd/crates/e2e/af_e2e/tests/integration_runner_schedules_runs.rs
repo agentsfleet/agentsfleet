@@ -1,8 +1,8 @@
 //! A schedule's runs: the ones that ran, and one created now, which
-//! fires only what the scheduler itself would fire.
+//! fires only what the native scheduler itself would fire.
 //!
-//! Booted as `integration_runner_schedules` is, against a fake scheduler that
-//! records what it is told.
+//! Booted as `integration_runner_schedules` is, against native PostgreSQL
+//! scheduling.
 //!
 //! Named `integration_*` like the rest of the live-service suite; run by
 //! `make test-integration`.
@@ -22,7 +22,6 @@ use sqlx::Row as _;
 
 use crate::e2e::Scenario;
 use crate::schedules::{Assigned, Seeded};
-use crate::verbs::FakeQStash;
 use crate::wire::wait_for_assignment;
 
 /// Running now admits one event under the schedule's actor, and
@@ -30,8 +29,7 @@ use crate::wire::wait_for_assignment;
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_schedule_run_now_admits_one_event() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = assigned.create(false).await;
     let schedule = created["schedule_id"].as_str().expect("an id").to_owned();
 
@@ -46,8 +44,11 @@ async fn test_schedule_run_now_admits_one_event() {
 
     let mut connection = assigned.connection().await;
     let row = sqlx::query(
-        "SELECT count(*), min(kind) FROM thread.turns \
-         WHERE thread_id = $1 AND actor = $2 AND producer IS NOT NULL",
+        "SELECT count(*), min(kind) FROM ( \
+           SELECT kind FROM exec.inbox WHERE fleet_id = $1 AND actor = $2 AND producer IS NOT NULL \
+           UNION ALL \
+           SELECT kind FROM exec.messages WHERE fleet_id = $1 AND actor = $2 AND producer IS NOT NULL \
+         ) t",
     )
     .bind(&assigned.scene.fleet)
     .bind(format!("{ACTOR_PREFIX}{schedule}"))
@@ -67,8 +68,7 @@ async fn test_schedule_run_now_admits_one_event() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_scheduled_run_is_assigned_with_its_message() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = assigned.create(false).await;
     let schedule = created["schedule_id"].as_str().expect("an id").to_owned();
     let (status, fired) = assigned.run_now(&schedule).await;
@@ -81,8 +81,11 @@ async fn test_scheduled_run_is_assigned_with_its_message() {
 
     let mut connection = assigned.connection().await;
     let message: String = sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM thread.turns \
-         WHERE thread_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+        "SELECT request_json->>'message' FROM exec.inbox \
+          WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
+         UNION ALL \
+         SELECT request_json->>'message' FROM exec.messages \
+          WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
     )
     .bind(&assigned.scene.fleet)
     .bind(&event)
@@ -98,9 +101,8 @@ async fn test_scheduled_run_is_assigned_with_its_message() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_run_now_of_a_person_s_active_schedule_runs() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    let schedule = assigned.seed(Source::Api, "person-active").await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
+    let schedule = assigned.seed(Source::Api).await;
 
     let (status, scene) = assigned.run_now(&schedule).await;
     assert_eq!(status, 201, "{scene}");
@@ -108,27 +110,27 @@ async fn test_run_now_of_a_person_s_active_schedule_runs() {
     assigned.finish(supervisor).await;
 }
 
-/// A run-now overrides neither a person's pause nor a retirement: each is a
-/// 409 naming the schedule's state, and nothing is admitted.
+/// A run-now never overrides a paused schedule (whether authored by a person
+/// or the fleet): each is a 409 naming the schedule's state, and nothing is
+/// admitted.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_run_now_refuses_a_schedule_that_would_not_fire() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    for (source, state) in [(Source::Api, "paused"), (Source::Fleet, "deleting")] {
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
+    for source in [Source::Api, Source::Fleet] {
         let row = Seeded {
-            desired_status: state,
-            ..Seeded::active(source, state)
+            desired_status: "paused",
+            ..Seeded::active(source)
         };
         let schedule = assigned.seed_row(&assigned.scene.fleet, row).await;
 
         let (status, refused) = assigned.run_now(&schedule).await;
         assert_eq!(
             (status, &refused["error_code"], &refused["current_state"]),
-            (409, &json!("UZ-SCHED-011"), &json!(state)),
+            (409, &json!("UZ-SCHED-011"), &json!("paused")),
             "{refused}"
         );
-        assert_eq!(assigned.admitted(&schedule).await, 0, "{state}");
+        assert_eq!(assigned.admitted(&schedule).await, 0, "{source:?}");
     }
     assigned.finish(supervisor).await;
 }
@@ -137,9 +139,8 @@ async fn test_run_now_refuses_a_schedule_that_would_not_fire() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_run_now_refuses_a_fleet_that_takes_no_work() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    let schedule = assigned.seed(Source::Fleet, "own-active").await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
+    let schedule = assigned.seed(Source::Fleet).await;
     assigned
         .on_fleet("UPDATE fleet.fleets SET status = 'archived' WHERE id = $1")
         .await;
@@ -159,9 +160,8 @@ async fn test_run_now_refuses_a_fleet_that_takes_no_work() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_run_now_from_a_scheduled_run_is_refused() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    let schedule = assigned.seed(Source::Fleet, "own-active").await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
+    let schedule = assigned.seed(Source::Fleet).await;
     assigned.run_woken_by_schedule().await;
 
     let (status, refused) = assigned.run_now(&schedule).await;
@@ -178,9 +178,8 @@ async fn test_run_now_from_a_scheduled_run_is_refused() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_schedule_runs_lists_events() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    let schedule = assigned.seed(Source::Fleet, "runs-fixture").await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
+    let schedule = assigned.seed(Source::Fleet).await;
     let actor = format!("{ACTOR_PREFIX}{schedule}");
     // Minted in ascending order, so an id breaks a same-millisecond tie the
     // same way the write order does.
@@ -219,20 +218,19 @@ async fn test_schedule_runs_lists_events() {
     assigned.finish(supervisor).await;
 }
 
-/// A `once` schedule run now retires: `QStash` removes it and the
-/// row goes, so a repeat finds nothing to run.
+/// A `once` schedule run now retires: the row and its native timer go, so a
+/// repeat finds nothing to run.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_once_schedule_retires_after_fire() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = assigned.create(true).await;
     assert_eq!(created["once"], true);
     let schedule = created["schedule_id"].as_str().expect("an id");
 
     let (status, scene) = assigned.run_now(schedule).await;
     assert_eq!(status, 201, "{scene}");
-    assert_eq!(qstash.deletes(), 1, "the once schedule left QStash");
+    assert_eq!(assigned.timers(schedule).await, 0, "the timer went");
     assert_eq!(assigned.held(None).await, 0, "and its row went");
     let (status, again) = assigned.run_now(schedule).await;
     assert_eq!(
@@ -263,8 +261,7 @@ async fn test_once_schedule_retires_after_fire() {
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_retried_run_now_of_a_once_schedule_answers_its_first_run() {
     let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
+    let assigned = Box::pin(Assigned::boot(&mut supervisor)).await;
     let (_status, created) = assigned.create(true).await;
     let schedule = created["schedule_id"].as_str().expect("an id");
     let runs = assigned.path(&format!("/{schedule}/runs"));
@@ -279,42 +276,6 @@ async fn test_a_retried_run_now_of_a_once_schedule_answers_its_first_run() {
         retried["turn_id"], first["turn_id"],
         "the retry answers the run its call created"
     );
-    assigned.finish(supervisor).await;
-}
-
-/// A `once` schedule fired while another syncer held its row: the fire is
-/// admitted, the call answers 409 so it is repeated, and the repeat replays
-/// the same event and finishes the retirement.
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn test_once_retirement_held_is_repeated_not_dropped() {
-    let mut supervisor = Supervisor::new();
-    let qstash = FakeQStash::start().await;
-    let assigned = Box::pin(Assigned::boot(&mut supervisor, &qstash)).await;
-    let row = Seeded {
-        once: true,
-        ..Seeded::active(Source::Fleet, "once-held")
-    };
-    let schedule = assigned.seed_row(&assigned.scene.fleet, row).await;
-    assigned.hold_sync(&schedule, true).await;
-
-    let (status, refused) = assigned.run_now(&schedule).await;
-    assert_eq!(
-        (status, &refused["error_code"]),
-        (409, &json!("UZ-SCHED-006")),
-        "{refused}"
-    );
-    assert_eq!(assigned.admitted(&schedule).await, 1, "the fire is durable");
-    assert_eq!(assigned.held(None).await, 1, "the row waits, still active");
-
-    assigned.hold_sync(&schedule, false).await;
-    let (status, scene) = assigned.run_now(&schedule).await;
-    assert_eq!(status, 201, "{scene}");
-    assert_eq!(
-        assigned.admitted(&schedule).await,
-        1,
-        "the repeat replayed it"
-    );
-    assert_eq!(assigned.held(None).await, 0, "and retired the row");
     assigned.finish(supervisor).await;
 }
 

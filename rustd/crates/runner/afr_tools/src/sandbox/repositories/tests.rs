@@ -9,7 +9,7 @@ use af_egress::fixture::{BASE, REPOSITORY, policy};
 use af_wire::policy::ExecutionPolicy;
 
 use super::{Checkout, checkouts};
-use crate::catalog::{HTTP_REQUEST, PUBLISHED, SHELL};
+use crate::catalog::{HTTP_REQUEST, PUBLISHED, RUN_COMMAND};
 use crate::runtime::Runtime;
 
 /// The fixture policy offering `tools`.
@@ -65,7 +65,7 @@ fn should_check_out_nothing_for_a_run_with_no_tool_in_the_sandbox() {
 
 #[test]
 fn should_check_out_nothing_for_a_run_with_no_binding() {
-    let mut policy = offering(&[SHELL.name()]);
+    let mut policy = offering(&[RUN_COMMAND.name()]);
     policy.repository_binding = None;
 
     let found = checkouts(&policy).unwrap();
@@ -85,7 +85,7 @@ fn should_refuse_a_bound_name_that_is_not_owner_and_name() {
         "acme/widgets/extra",
         "acme/wid\u{0435}gets",
     ] {
-        let mut policy = offering(&[SHELL.name()]);
+        let mut policy = offering(&[RUN_COMMAND.name()]);
         if let Some(binding) = policy.repository_binding.as_mut() {
             binding.repositories = vec![Cow::Borrowed(name)];
         }
@@ -104,7 +104,7 @@ fn should_refuse_a_bound_name_that_is_not_owner_and_name() {
 /// is refused naming both, rather than failing its checkout part way.
 #[test]
 fn should_refuse_two_bound_repositories_that_share_a_directory() {
-    let mut policy = offering(&[SHELL.name()]);
+    let mut policy = offering(&[RUN_COMMAND.name()]);
     if let Some(binding) = policy.repository_binding.as_mut() {
         binding.repositories = vec![
             Cow::Borrowed("acme/widgets"),

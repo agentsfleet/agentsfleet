@@ -1,6 +1,6 @@
 //! One connection's calls: decoded, routed, answered.
 
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex};
 
 use bytes::Bytes;
@@ -14,17 +14,18 @@ use tokio::io::AsyncRead;
 use tokio::sync::mpsc;
 use tokio::task::{JoinError, JoinSet};
 use tokio_util::codec::{AnyDelimiterCodec, AnyDelimiterCodecError, FramedRead};
-use tokio_util::sync::{CancellationToken, DropGuard};
 
 use super::files::Workspace;
 use super::launch::{InnerEnvironment, Placement};
+use af_guest_wire::Ending;
 use af_guest_wire::Sizes;
 use af_guest_wire::error::Result;
 use af_guest_wire::protocol::{
     CountParams, Counted, DELIMITER, KillParams, METHOD_COUNT, METHOD_DELETE_FILE, METHOD_FREEZE,
-    METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR, METHOD_READ_FILE, METHOD_RECOVERY_IDLE,
-    METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_SYNC, METHOD_THAW, METHOD_WRITE,
-    METHOD_WRITE_FILE, PathParams, ReadParams, WriteFileParams, WriteParams,
+    METHOD_HOSTS, METHOD_KILL, METHOD_LIST_DIR, METHOD_LIST_PROCESSES, METHOD_PROCESS_STATUS,
+    METHOD_READ_FILE, METHOD_RECOVERY_IDLE, METHOD_RENEW, METHOD_SEARCH, METHOD_SPAWN, METHOD_SYNC,
+    METHOD_THAW, METHOD_WRITE, METHOD_WRITE_FILE, PathParams, ProcessStatusParams, ReadParams,
+    WriteFileParams, WriteParams,
 };
 use af_guest_wire::tree::{Quiesces, Tracker};
 
@@ -36,25 +37,6 @@ const DETAIL_OVERSIZED: &str = "the message is longer than the guest agent reads
 const DETAIL_NO_METHOD: &str = "no such method";
 /// A process's input closed; later writes are refused.
 const EVENT_INPUT_CLOSED: &str = "agent_input_closed";
-
-/// The session's hold on one running process: where its input goes, and the
-/// token that stops it. Dropping the hold cancels the token, so a session that
-/// ends stops every process it started.
-struct Running {
-    input: mpsc::Sender<Bytes>,
-    stop: CancellationToken,
-    _stops_when_dropped: DropGuard,
-}
-
-impl Running {
-    fn new(input: mpsc::Sender<Bytes>, stop: CancellationToken) -> Self {
-        Self {
-            input,
-            _stops_when_dropped: stop.clone().drop_guard(),
-            stop,
-        }
-    }
-}
 
 /// What a call on the blocking pool ends with: its answer's line, and the
 /// transfer it finished, if any.
@@ -71,7 +53,8 @@ pub(super) struct Session {
     /// Where each process's output and exit go, bounded.
     output: mpsc::Sender<Bytes>,
     processes: HashMap<u64, Running>,
-    running: JoinSet<u64>,
+    finished: BTreeMap<u64, Finished>,
+    running: JoinSet<(u64, Ending)>,
     /// Calls on the blocking pool; each ends with its answer for the session
     /// to queue, and a transfer it finished for the session to forget.
     calls: JoinSet<Served>,
@@ -108,6 +91,7 @@ impl Session {
             outbound,
             output,
             processes: HashMap::new(),
+            finished: BTreeMap::new(),
             running: JoinSet::new(),
             calls: JoinSet::new(),
             next_process: 0,
@@ -134,6 +118,15 @@ impl Session {
         let mut lines = FramedRead::new(read, codec);
         loop {
             tokio::select! {
+                biased;
+                Some(ended) = self.running.join_next(), if !self.running.is_empty() => {
+                    if let Ok((process, ending)) = ended {
+                        self.record_finished(process, ending);
+                    }
+                }
+                Some(served) = self.calls.join_next(), if !self.calls.is_empty() => {
+                    self.reaped(served);
+                }
                 frame = lines.next() => match frame {
                     Some(Ok(frame)) => self.dispatch(&frame),
                     Some(Err(AnyDelimiterCodecError::MaxChunkLengthExceeded)) => {
@@ -141,14 +134,6 @@ impl Session {
                     }
                     Some(Err(AnyDelimiterCodecError::Io(_))) | None => break,
                 },
-                Some(ended) = self.running.join_next(), if !self.running.is_empty() => {
-                    if let Ok(process) = ended {
-                        self.processes.remove(&process);
-                    }
-                }
-                Some(served) = self.calls.join_next(), if !self.calls.is_empty() => {
-                    self.reaped(served);
-                }
             }
         }
         // A call on the blocking pool cannot be aborted, and the guest serves
@@ -199,6 +184,17 @@ impl Session {
                 let killed =
                     params::<KillParams>(request).and_then(|kill| self.kill(kill.process_id));
                 self.answer(id, killed);
+            }
+            METHOD_LIST_PROCESSES => {
+                self.reap_finished();
+                let listed = self.list_processes();
+                self.answer(id, Ok(listed));
+            }
+            METHOD_PROCESS_STATUS => {
+                self.reap_finished();
+                let status = params::<ProcessStatusParams>(request)
+                    .and_then(|query| self.process_status(query.process_id));
+                self.answer(id, status);
             }
             METHOD_READ_FILE => {
                 let most = self.sizes.max_read_bytes;
@@ -322,5 +318,6 @@ mod transfer;
 #[path = "session_wire.rs"]
 mod wire;
 
+use self::process::{Finished, Running};
 use self::transfer::Transfer;
 use self::wire::{EVENT_CALL_REFUSED, params, post, refusal, reply};

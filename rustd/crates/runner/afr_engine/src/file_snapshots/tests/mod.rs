@@ -18,7 +18,8 @@ use crate::error::SnapshotRefusal;
 use crate::network::Network;
 
 mod ahead;
-mod guest;
+pub(super) mod guest;
+mod packed;
 mod restore;
 mod volume;
 

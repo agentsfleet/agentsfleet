@@ -26,6 +26,7 @@
 // test build links dev-dependencies into this same target, where a
 // test-only crate legitimately goes unused by the library's own code — the
 // claim being made is about the SHIPPED library's dependency graph.
+#![forbid(unsafe_code)]
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
@@ -41,6 +42,7 @@ mod error_shell;
 pub mod etag;
 pub mod id;
 pub mod json;
+pub mod lane;
 pub mod limits;
 pub mod lower_hex;
 pub mod money;
@@ -50,6 +52,7 @@ pub mod problem;
 #[cfg(feature = "signal")]
 pub mod signal;
 pub mod spelling;
+pub mod timer;
 pub mod turn;
 // The `tracing` capture every crate's suites share. Behind `test-util` so a
 // production build links none of it.

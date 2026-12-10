@@ -25,7 +25,7 @@ const PAUSE_ASSIGNMENTS: &str = "CREATE FUNCTION fleet.pause_assignment() RETURN
       FROM pg_database WHERE datname = current_database();
       RETURN NEW;
     END $$;
-    CREATE TRIGGER pause_assignment BEFORE INSERT ON thread.threads
+    CREATE TRIGGER pause_assignment BEFORE UPDATE ON exec.lanes
     FOR EACH ROW EXECUTE FUNCTION fleet.pause_assignment()";
 const HOLD_ASSIGNMENTS: &str = "SELECT pg_backend_pid() FROM pg_database,
     LATERAL pg_advisory_xact_lock(oid::bigint) WHERE datname = current_database()";
@@ -159,7 +159,7 @@ async fn winners(tasks: Vec<Contender>) -> Vec<Acquired> {
 
 /// Every run on `fleet`'s thread: its id, turn and fence.
 async fn runs_at(fixtures: &Fixtures, fleet: &Uuid7) -> Vec<(Uuid7, Uuid7, i64)> {
-    sqlx::query_as("SELECT id, turn_id, fencing_token FROM thread.runs WHERE fleet_id = $1")
+    sqlx::query_as("SELECT id, turn_id, fencing_token FROM exec.attempts WHERE fleet_id = $1")
         .bind(fleet)
         .fetch_all(
             &mut *fixtures

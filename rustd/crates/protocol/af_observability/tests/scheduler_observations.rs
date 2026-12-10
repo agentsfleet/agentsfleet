@@ -1,5 +1,7 @@
 //! Callback attempts, durable fires, and missing snapshots remain distinct.
-use af_observability::metrics::label::scheduler::{FireOutcome, ScheduleState, SyncOutcome};
+use af_observability::metrics::label::scheduler::{
+    FireOutcome, ScheduleState, SyncOutcome, TimerOutcome, TimerType,
+};
 use af_observability::producers::{http, scheduler};
 use af_observability::test_util::Capture;
 use std::time::Duration;
@@ -50,6 +52,31 @@ fn should_export_schedule_decisions_and_matched_http_requests() {
     for outcome in SyncOutcome::ALL {
         scheduler::synced(*outcome);
     }
+    assert_timer_and_http_observations(&captured);
+}
+
+fn assert_timer_and_http_observations(captured: &Capture) {
+    for timer_type in TimerType::ALL {
+        for outcome in TimerOutcome::ALL {
+            scheduler::timer_fired(*timer_type, *outcome);
+        }
+        scheduler::timer_fire_lag(*timer_type, false, Duration::from_millis(120));
+        scheduler::timer_fire_lag(*timer_type, true, Duration::from_millis(20));
+    }
+    assert_eq!(
+        captured.sum(
+            "agentsfleet_timers_fired_total",
+            &[("timer_type", "one_shot"), ("outcome", "fired")]
+        ),
+        1
+    );
+    assert_eq!(
+        captured.histogram_count(
+            "agentsfleet_timers_fire_lag_seconds",
+            &[("timer_type", "one_shot"), ("exact_timing", "false")]
+        ),
+        1
+    );
     let at = jiff::Timestamp::constant(1_700_000_000, 0);
     scheduler::dispatched(None, at);
     scheduler::dispatched(Some(at), at);

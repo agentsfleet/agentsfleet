@@ -16,9 +16,23 @@ pub(super) fn answer(healthy: &Healthy, message: &Up<'_>) -> Option<Value> {
             request_id,
             connection_id,
         } => json!({"type":"welcome", "request_id":request_id,
-            "connection_id":connection_id, "heartbeat_interval_ms":healthy.interval_ms}),
-        Up::Heartbeat { request_id, .. } => json!({"type":"heartbeat", "request_id":request_id,
-            "answer":ok(healthy, Verb::Heartbeat)}),
+            "connection_id":connection_id, "heartbeat_interval_ms":healthy.interval_ms,
+            "lease_expires_at":healthy.granted_until.to_string()}),
+        Up::LeaseHeartbeat { request_id, .. } => {
+            json!({"type":"lease_ack", "request_id":request_id,
+            "answer":{"status":"ok", "response":{
+                "lease_expires_at":healthy.granted_until.to_string(),
+                "cancel_attempts":[],
+                "policy":healthy.to(Some(Verb::Heartbeat)),
+            }}})
+        }
+        Up::UsageReport {
+            request_id,
+            attempt_id,
+            seq,
+            ..
+        } => json!({"type":"usage_ack", "request_id":request_id, "attempt_id":attempt_id,
+            "answer":{"status":"ok", "response":{"recorded_through":seq}}}),
         Up::Ping { request_id } => json!({"type":"pong", "request_id":request_id}),
         Up::Report {
             request_id,
@@ -33,9 +47,6 @@ pub(super) fn answer(healthy: &Healthy, message: &Up<'_>) -> Option<Value> {
             request_id, run_id, ..
         } => json!({"type":"folded", "request_id":request_id,
             "run_id":run_id, "answer":ok(healthy, Verb::Folds)}),
-        Up::RenewBatch { request_id, runs } => json!({"type":"renewed", "request_id":request_id,
-            "runs":runs.iter().map(|run| json!({"run_id":run.run_id,
-                "answer":ok(healthy, Verb::Renew)})).collect::<Vec<_>>()}),
         Up::Ready { .. } | Up::Progress { .. } => return None,
         Up::TurnCheckpoint {
             request_id,

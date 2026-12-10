@@ -3,7 +3,7 @@
  * terminal.
  *
  * One hosted schedule on a live fleet, through every verb a person uses on it:
- * create, list, update, sync and delete, then the list again. The refusals
+ * create, list, update, show, and delete, then the list again. The refusals
  * ride along: an expression the daemon will not register leaves no row, an
  * update with nothing in it never leaves the machine, and a deleted schedule
  * answers as unknown.
@@ -14,15 +14,10 @@
  *
  * # Where the scheduler comes from
  *
- * The daemon owns no timer. It stores a schedule and registers it with an
- * external scheduler (`rustd/crates/daemon/afd_cron/src/lib.rs`), reading that
- * scheduler's credentials from the `qstash` bag in the platform workspace's
- * vault (`afd_cron/src/credentials/mod.rs`). The local stack runs the Upstash
- * QStash emulator as the compose `qstash` service, and
- * `deploy/local/bootstrap.ts` (`configureScheduler`) writes the bag from the
- * emulator's own signing keys; the development deployment's bag names Upstash.
- * Sync and delete therefore reach a real scheduler in either lane, and a red
- * `synced` or a row surviving its delete is a registration that failed.
+ * The daemon stores each schedule and its backing `thread.timers` row
+ * transactionally inside PostgreSQL (`rustd/crates/daemon/afd_cron/src/lib.rs`)
+ * and dispatches due timers via `TimerDispatcher` with zero external scheduler
+ * dependency.
  *
  * Live-only: registers real tests only when `AGENTSFLEET_ACCEPTANCE_TARGET` is
  * an https URL, matching every other live spec in this lane.
@@ -45,9 +40,6 @@ const fixture = primeFixture("morning-rooster");
 // This file's own workspace: other files create a morning-rooster too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-schedules";
-
-// A schedule the daemon registered with the external scheduler.
-const SCHEDULE_SYNCED = "synced" as const;
 
 const JSON_FLAG = "--json" as const;
 const SCHEDULE = ["fleet", "schedule"] as const;
@@ -74,7 +66,6 @@ const ViewSchema = Schema.Struct({
   timezone: Schema.String,
   message: Schema.String,
   status: Schema.String,
-  sync: Schema.String,
   run_state: Schema.String,
   next_run_at: Schema.NullOr(Schema.String),
 });
@@ -86,7 +77,7 @@ if (!isLive) {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("schedule-live — create, list, update, sync and delete a morning schedule", () => {
+  describe("schedule-live — create, list, update, show and delete a morning schedule", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     const run = session.run;
     let fleetId = "";
@@ -147,17 +138,9 @@ if (!isLive) {
       const shown = await view(["show", fleetId, scheduleId]);
       assert.equal(shown.cron, WEEKDAY_CRON);
       assert.equal(shown.message, WEEKDAY_MESSAGE);
-    });
-
-    it("`schedule sync` registers it with the scheduler, which names the next run", async () => {
-      assert.ok(scheduleId, "no schedule was created");
-      const synced = await view(["sync", fleetId, scheduleId]);
-      assert.equal(synced.sync, SCHEDULE_SYNCED,
-        `the scheduler did not take the registration: ${JSON.stringify(synced)}`);
-      assert.equal(synced.run_state, RUN_STATE_SCHEDULED);
-      assert.notEqual(instantMs(synced.next_run_at), null,
-        `a registered schedule must name its next run: ${JSON.stringify(synced)}`);
-      assert.equal(synced.cron, WEEKDAY_CRON, "sync must register the saved expression, not the first one");
+      assert.equal(shown.run_state, RUN_STATE_SCHEDULED);
+      assert.notEqual(instantMs(shown.next_run_at), null,
+        `a scheduled entry must name its next run: ${JSON.stringify(shown)}`);
     });
 
     it("an expression the daemon cannot read is refused and leaves no row", async () => {

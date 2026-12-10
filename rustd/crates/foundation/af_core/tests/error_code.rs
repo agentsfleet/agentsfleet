@@ -30,58 +30,45 @@ fn test_error_registry_unique() {
     assert_every_named_code_is_registered();
 }
 
-/// Every named constant is reachable from REGISTRY. A code added above the list
-/// but not into it is invisible to every check in this file.
+/// Every `ErrorCode::declare("UZ-...")` in `src/error_code/*.rs` is reachable
+/// from `REGISTRY`. Scanning the source directly guarantees no newly declared
+/// constant can be quietly omitted from `REGISTRY`.
 fn assert_every_named_code_is_registered() {
-    for named in [
-        error_code::UUIDV7_INVALID_ID_SHAPE,
-        error_code::INVALID_REQUEST,
-        error_code::PAYLOAD_TOO_LARGE,
-        error_code::VAULT_DATA_INVALID,
-        error_code::INTERNAL_OPERATION_FAILED,
-        error_code::INTERNAL_DB_UNAVAILABLE,
-        error_code::INTERNAL_DB_QUERY,
-        error_code::STARTUP_MIGRATION_CHECK,
-        error_code::STARTUP_BUS_CONNECT,
-        error_code::AUTH_INSUFFICIENT_SCOPE,
-        error_code::AUTH_UNAUTHORIZED,
-        error_code::AUTH_TOKEN_EXPIRED,
-        error_code::AUTH_UNAVAILABLE,
-        error_code::AUTH_CLI_CREDENTIAL_REVOKED,
-        error_code::APIKEY_REVOKED,
-        error_code::RUN_INVALID_RUNNER_TOKEN,
-        error_code::RUN_STALE_FENCING_TOKEN,
-        error_code::RUN_NOT_FOUND,
-        error_code::RUN_ADMIN_STATE_BLOCKED,
-        error_code::RUN_ADMIN_PAUSED,
-        error_code::RUN_LOST,
-        error_code::RUN_CHECKPOINT_INCOMPATIBLE,
-        error_code::RUN_CHECKPOINT_CONFLICT,
-        error_code::RUN_CHECKPOINT_UNAVAILABLE,
-        error_code::RUN_CHECKPOINT_LIMIT,
-        error_code::RUN_CHECKPOINT_UNCONFIGURED,
-        error_code::RUN_FRAME_TOO_LARGE,
-        error_code::RUNNER_HOST_REGISTERED,
-        error_code::INPUT_TOO_LONG,
-        error_code::RUN_RENEWAL_NO_CREDITS,
-        error_code::FLEET_ACCESS_NAME_NOT_FOUND,
-        error_code::FLEET_PROVIDER_NOT_CONNECTED,
-        error_code::FLEET_TRIGGER_EXISTS,
-        error_code::FLEET_TRIGGER_SECRET_NOT_FOUND,
-        // Was omitted when it was declared, which is the exact gap this list
-        // exists to close — a code reachable from no check is a code that can
-        // quietly lose its entry.
-        error_code::AGENTSFLEET_CREDENTIAL_MISSING,
-        error_code::API_BACKPRESSURE,
-        error_code::TOOL_CALL_NOT_FOUND,
-        error_code::SCHEDULE_STILL_REGISTERED,
-    ] {
+    let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("src/error_code");
+    let mut declared = BTreeSet::new();
+    for entry in std::fs::read_dir(&dir).unwrap() {
+        let path = entry.unwrap().path();
+        if path.extension().is_some_and(|ext| ext == "rs") {
+            let source = std::fs::read_to_string(&path).unwrap();
+            let mut rest = source.as_str();
+            while let Some((_, after)) = rest.split_once("ErrorCode::declare(\"") {
+                if let Some((code, tail)) = after.split_once('"') {
+                    declared.insert(code.to_owned());
+                    rest = tail;
+                } else {
+                    break;
+                }
+            }
+        }
+    }
+    assert!(
+        !declared.is_empty(),
+        "expected declared ErrorCode constants under {}",
+        dir.display()
+    );
+    for code in &declared {
         assert!(
-            REGISTRY.contains(&named),
-            "{} is declared but missing from REGISTRY",
-            named.as_str()
+            ErrorCode::lookup(code).is_some(),
+            "{code} is declared under src/error_code/ but missing from REGISTRY"
         );
     }
+    assert_eq!(
+        declared.len(),
+        REGISTRY.len(),
+        "declared count ({}) disagrees with REGISTRY length ({})",
+        declared.len(),
+        REGISTRY.len()
+    );
 }
 
 /// The property the grammar exists to guarantee, checked rather than restated:

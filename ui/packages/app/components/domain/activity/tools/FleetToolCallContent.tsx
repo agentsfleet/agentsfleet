@@ -25,7 +25,7 @@ const FULL_OUTPUT_LOADING = <Spinner className="gap-xs px-lg py-sm" label="Loadi
 
 /** The disclosure owns this subtree. Closed calls never prepare a diff or subscribe to the full-output scope. */
 export function ToolCallContent({kind, name, args, argsText, outcome, state, settled, turnId}: Props) {
-  const command = name === TOOL_NAME.EXEC_COMMAND || name === TOOL_NAME.SHELL;
+  const command = name === TOOL_NAME.RUN_COMMAND || name === TOOL_NAME.SHELL;
   const changes = outcome?.changes ?? NO_CHANGES;
   const card = useMemo(() => command ? null : toolCopy(name, args, changes), [command, name, args, changes]);
   const showEdits = name === TOOL_NAME.FILE_EDIT || (name === TOOL_NAME.APPLY_PATCH && changes.length === 0);
@@ -40,7 +40,7 @@ export function ToolCallContent({kind, name, args, argsText, outcome, state, set
     <FleetToolOutput scope={scope} turnId={turnId} callId={callId} name={name} outcome={outcome} embedded={command} />
   </Suspense> : null;
   if (card === null) {
-    const key = name === TOOL_NAME.EXEC_COMMAND ? "cmd" : "command";
+    const key = name === TOOL_NAME.RUN_COMMAND ? "cmd" : "command";
     const recorded = stringArg(args, key);
     const input = Object.entries(args ?? {}).filter(([field]) => field !== key || recorded === undefined);
     const extra = input.length ? JSON.stringify(Object.fromEntries(input), null, 2) : undefined;

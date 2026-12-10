@@ -108,11 +108,11 @@ async fn file_read_past_one_read_names_shell_for_the_rest() {
 
     assert_eq!(
         last.text,
-        "x\n... the file continues past 8388608 bytes; read the rest with shell"
+        "x\n... the file continues past 8388608 bytes; read the rest with run_command"
     );
     assert_eq!(
         past.text,
         "[invalid_arguments] offset 4194305 is past the 4194304 lines of the first 8388608 \
-         bytes of big.txt; read the rest with shell"
+         bytes of big.txt; read the rest with run_command"
     );
 }

@@ -41,7 +41,7 @@ class LiveTests(unittest.TestCase):
         self.run_make("up", 0)
         self.table = "worktree_probe_" + os.urandom(4).hex()
         original = self.services(0)
-        self.assertEqual(set(original), {"postgres", "mailpit", "qstash", "ant", "bee", "elk"})
+        self.assertEqual(set(original), {"postgres", "mailpit", "ant", "bee", "elk"})
         self.run_make("up", 1)
         a, b = self.context(0), self.context(1)
         self.assertEqual(a["project"], b["project"])
@@ -50,8 +50,6 @@ class LiveTests(unittest.TestCase):
         self.assertEqual(original, self.services(1))
         for index, context in enumerate([a, b]):
             self.ready(context)
-            command = 'source scripts/local-dev.sh; dev_compose exec -T qstash bun -e "fetch(process.argv[1]).then(r=>process.exit(r.status===200?0:1))" "$1/readyz"'
-            subprocess.run(["bash", "-c", command, "probe", context["origin"]], cwd=self.repos[index], env=self.env, check=True)
             self.addCleanup(self.sql, index, f"DROP TABLE IF EXISTS public.{self.table}")
             self.sql(index, f"CREATE TABLE public.{self.table} (value integer NOT NULL); INSERT INTO public.{self.table} VALUES ({index});")
         self.run_make("up", 0)

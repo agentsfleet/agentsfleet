@@ -12,15 +12,15 @@
 //!
 //! The list shows a person's schedules beside the fleet's, each naming its
 //! source, so the model plans around what exists. An edit or a delete of a
-//! schedule a person made answers `UZ-SCHED-010`. The store, the reconcile to
-//! `QStash` and every rendering are the tenant surface's own, so a schedule a
-//! fleet made behaves exactly as one a person made.
+//! schedule a person made answers `UZ-SCHED-010`. The native PostgreSQL store
+//! and every rendering are the tenant surface's own, so a schedule a fleet
+//! made behaves exactly as one a person made.
 //!
 //! # What a fleet writes is masked
 //!
-//! A schedule's message is the prompt a later run reads, and it is stored and
-//! handed to `QStash`. Every declared secret of the fleet is masked out of it
-//! before either, as a message to a thread is.
+//! A schedule's message is the prompt a later run reads, and it is stored in
+//! PostgreSQL. Every declared secret of the fleet is masked out of it before
+//! storage, as a message to a thread is.
 //!
 //! [`create`] and [`list`] are here, with the helpers the sibling verbs share;
 //! the edit and the delete are in `schedule_edit`, the runs in `schedule_run`.
@@ -33,7 +33,7 @@ use af_core::id::Uuid7;
 use af_wire::schedule_verb::{QUERY_FENCING_TOKEN, ScheduleCreateRequest};
 use afd_api_wire::schedule::Page;
 use afd_cron::model::DEFAULT_TIMEZONE;
-use afd_cron::{NewSchedule, Reconciled, Refused, Source, validate};
+use afd_cron::{NewSchedule, Refused, Source, validate};
 use afd_fleet::run::Standing;
 use afd_fleet::run::effect::{Effect, Landing};
 use afd_fleet::run::write_fence::WriteFence;
@@ -73,16 +73,16 @@ pub(super) const DETAIL_FENCE: &str = "fencing_token must be the run's fencing t
 
 /// The view a create and an edit answer with.
 #[cfg(feature = "openapi")]
-pub(super) const RECONCILED: &str = "The schedule as reconciled with the scheduler";
+pub(super) const SAVED: &str = "The saved schedule and its next scheduled run";
 
 /// What [`create`] documents on the `OpenAPI` surface.
 #[cfg(feature = "openapi")]
 const CREATE_DESCRIPTION: &str = const_format::concatcp!(
-    "Creates a schedule for the assigned fleet and registers it with QStash. Source ",
-    "is `fleet`; secret values are masked in its message. `once` retires the schedule ",
-    "after its first delivery. Registration failures still return 201 with `sync` ",
-    "state. Each call creates one schedule: a request repeating its `item_id` and ",
-    "`call_number` returns the first request's schedule and creates nothing.",
+    "Creates a schedule for the assigned fleet and arms its backing timer. ",
+    "Source is `fleet`; secret values are masked in its message. `once` retires the ",
+    "schedule after its first delivery. Each call creates one schedule: a request ",
+    "repeating its `item_id` and `call_number` returns the first request's schedule ",
+    "and creates nothing.",
 );
 
 /// Creates a schedule for the fleet the run runs.
@@ -96,7 +96,7 @@ const CREATE_DESCRIPTION: &str = const_format::concatcp!(
     request_body = ScheduleCreateRequest<'_>,
     params(afd_http::openapi::path::Run),
     responses(
-        (status = 201, description = RECONCILED, body = afd_api_wire::schedule::View<'_>),
+        (status = 201, description = SAVED, body = afd_api_wire::schedule::View<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
         (status = 404, description = afd_http::openapi::NOT_FOUND),
         (status = 409, description = afd_http::openapi::CONFLICT),
@@ -170,22 +170,22 @@ async fn create_once<D: RunnerPlane>(
             NewSchedule {
                 fleet: &run.fleet_id,
                 source: Source::Fleet,
-                provider_schedule_id: None,
                 cron: &request.cron,
                 timezone,
                 message,
                 once: request.once,
+                exact_timing: false,
+                max_iterations: None,
+                daemon: true,
             },
             now,
             guard,
         )
         .await
         .map_err(Refusal::at(EVENT_FAILED))?;
-    let reconciled = created.map_err(refused_for(run))?;
-    if let Reconciled::Synced(schedule) | Reconciled::Failed(schedule) = &reconciled {
-        log_written(run, &schedule.schedule_id, EVENT_CREATED);
-    }
-    rendered(reconciled, StatusCode::CREATED, now)
+    let schedule = created.map_err(refused_for(run))?;
+    log_written(run, &schedule.schedule_id, EVENT_CREATED);
+    Ok(rendered(&schedule, StatusCode::CREATED, now))
 }
 
 /// Lists every schedule of the fleet the run runs.

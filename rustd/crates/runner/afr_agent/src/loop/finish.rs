@@ -2,7 +2,6 @@
 //! carries, and what the run leaves behind.
 
 use crate::{Completed, ExecutionResult, Failure, ResultOutcome};
-use guffbolt::agents::Pause;
 
 use super::{Ending, Harness};
 use crate::engine::RunOutput;
@@ -65,7 +64,7 @@ impl Harness<'_, '_> {
     /// outcome, the answer and the tokens spent, with the calls and the memory
     /// the run leaves for the supervisor to post. The root's end; a child
     /// concludes instead.
-    pub(super) async fn finish(mut self, mut ending: Ending, pause: Option<&Pause>) -> RunOutput {
+    pub(super) async fn finish(mut self, mut ending: Ending) -> RunOutput {
         self.close_sessions().await;
         if matches!(ending, Ending::Answered(_))
             && let Err(failure) = self.finish_durable_task_replies().await
@@ -80,8 +79,8 @@ impl Harness<'_, '_> {
             ending = Ending::Answered(self.combined_durable_task_answer(text));
         }
         self.record_answer(&ending);
-        self.settle_saves(&mut ending, pause).await;
-        let recovery = self.final_recovery(&mut ending, pause).await;
+        self.settle_saves(&mut ending).await;
+        let recovery = self.final_recovery(&mut ending).await;
         let folded_through_sequence = self
             .folded_through()
             .filter(|_| matches!(ending, Ending::Answered(_)));
@@ -109,6 +108,7 @@ impl Harness<'_, '_> {
                 ResultOutcome::Waiting,
                 shared.scrub.text(&waiting.question).into_owned(),
             ),
+            Ending::Sleeping(_) => (ResultOutcome::Sleeping, String::new()),
         };
         let usage = shared.meter.read();
         let (trace, records) = shared.ledger.finish();
@@ -134,19 +134,15 @@ impl Harness<'_, '_> {
 
     /// Saves a waiting run's question, and settles only after the last save's
     /// commit, so nothing the run reports names a generation still publishing.
-    async fn settle_saves(&mut self, ending: &mut Ending, pause: Option<&Pause>) {
+    async fn settle_saves(&mut self, ending: &mut Ending) {
         self.settle_publication(ending).await;
         if matches!(ending, Ending::Waiting(_)) {
-            self.save_waiting(pause).await;
+            self.save_waiting().await;
             self.settle_publication(ending).await;
         }
     }
 
-    async fn final_recovery(
-        &mut self,
-        ending: &mut Ending,
-        pause: Option<&Pause>,
-    ) -> Option<crate::DurableTaskRecovery> {
+    async fn final_recovery(&mut self, ending: &mut Ending) -> Option<crate::DurableTaskRecovery> {
         if self.off_head {
             // The task's last checkpoint keeps the commit its files sit on,
             // so its next run sees the head moved and starts on a fresh
@@ -169,7 +165,7 @@ impl Harness<'_, '_> {
             .and_then(|task| task.inputs.current_durable_task.clone());
         match recovery_durable_task {
             None => None,
-            Some(task) => match self.capture_durable_task_root(task, pause).await {
+            Some(task) => match self.capture_durable_task_root(task).await {
                 Ok(recovery) => Some(recovery),
                 Err(failure) => {
                     tracing::warn!(event = "task_history_capture_failed", error_code = %failure.code());

@@ -1,7 +1,7 @@
-# agentsfleet datastores: Postgres, Mailpit, the QStash emulator and three NATS
-# nodes. One definition serves both users: the integration lane runs it from
-# this checkout (make/test-infra.mk), and `make up` copies it once into the
-# shared development stack (scripts/local-dev-state.sh), which keeps that copy.
+# agentsfleet datastores: Postgres, Mailpit, and three NATS nodes. One
+# definition serves both users: the integration lane runs it from this checkout
+# (make/test-infra.mk), and `make up` copies it once into the shared
+# development stack (scripts/local-dev-state.sh), which keeps that copy.
 #
 # The services carry NO `container_name`, so several git worktrees can run
 # `make test-integration` at once. Compose namespaces containers and volumes by
@@ -82,44 +82,6 @@ services:
       interval: 5s
       timeout: 5s
       retries: 20
-
-  qstash:
-    # Upstash's official QStash local dev server, run via Bun. Ships deterministic
-    # credentials (fixed token + signing keys), so integration tests point at it
-    # with a committed fixture token — no per-run secret. Used by the opt-in live
-    # QStash tests (AGENTSFLEET_QSTASH_LIVE_URL/TOKEN); self-skip when it is down.
-    # Debian (glibc), not Alpine: the CLI fetches a glibc-linked Go binary that
-    # cannot exec under musl.
-    image: mirror.gcr.io/oven/bun:1.4.5
-    command:
-      - sh
-      - -c
-      - |
-        cd /tmp
-        bun add @upstash/qstash-cli@2.44.2
-        # Bun blocks postinstall scripts, so the Go binary the CLI wraps is not
-        # fetched by `bun add` — run its installer explicitly before launching.
-        bun node_modules/@upstash/qstash-cli/install.js
-        exec node_modules/@upstash/qstash-cli/bin/qstash dev -port 8080
-    ports:
-      # Per-worktree but fixed -- see the postgres service above.
-      - "127.0.0.1:${AGENTSFLEET_QSTASH_HOST_PORT:-8080}:8080"
-    # The emulator delivers a fire to a listener on the host; Docker Desktop
-    # resolves this name itself and a Linux engine needs the mapping.
-    extra_hosts:
-      - "host.docker.internal:host-gateway"
-    healthcheck:
-      # Unauthenticated requests 401, which still proves the server is accepting
-      # connections; fetch resolves on any HTTP response and rejects only on a
-      # connection error, so a resolved fetch means healthy.
-      test: ["CMD", "bun", "-e", "fetch('http://localhost:8080/').then(()=>process.exit(0)).catch(()=>process.exit(1))"]
-      interval: 5s
-      timeout: 5s
-      # Generous: the container installs the CLI and downloads its Go binary on
-      # first boot, so a cold or slow network needs well past the usual budget —
-      # a premature unhealthy verdict fails the whole integration lane.
-      retries: 60
-      start_period: 30s
 
   # Three core NATS nodes routed as one cluster: no JetStream, no volume, so a
   # restarted node rejoins empty. `--no_advertise` keeps the nodes' bridge

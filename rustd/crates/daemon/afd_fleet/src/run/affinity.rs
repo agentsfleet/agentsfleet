@@ -196,6 +196,7 @@ impl Runs {
         let released = sqlx::query(sql::shared::RELEASE_RUNLESS_THREAD)
             .bind(fleet_id)
             .bind(fence.as_i64())
+            .bind(af_core::lane::status::IDLE)
             .execute(&mut *connection)
             .await
             .map_err(query(CONTEXT_RELEASE))?;
@@ -260,6 +261,7 @@ impl Runs {
             .bind(fence.as_i64())
             .bind(asked_park.map(jiff_sqlx::ToSqlx::to_sqlx))
             .bind(self.clock().sandbox_idle_park())
+            .bind(af_core::lane::status::IDLE)
             .execute(&mut *connection)
             .await
             .map_err(query(CONTEXT_RELEASE))?;

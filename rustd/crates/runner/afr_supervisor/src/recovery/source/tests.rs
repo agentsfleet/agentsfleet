@@ -6,7 +6,7 @@ use std::sync::{Mutex, PoisonError};
 
 use af_chunk_store::{ChunkSource as _, Resolved};
 use af_core::id::Uuid7;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use zeroize::Zeroizing;
 
 use super::{Custody, DETAIL_ABSENT, DETAIL_OTHER, DaemonSource, land};
@@ -71,7 +71,10 @@ fn named() -> Result<Resolved> {
         path: "notes".to_owned(),
         executable: false,
         size: 5,
-        objects: vec![OTHER.to_owned()],
+        content: CheckpointContent::Chunked {
+            objects: vec![OTHER.to_owned()],
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     }))?;
     Ok(tree)
 }

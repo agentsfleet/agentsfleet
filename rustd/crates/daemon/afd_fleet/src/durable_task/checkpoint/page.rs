@@ -167,7 +167,7 @@ pub(super) async fn validate(
         previous = Some(entry.path());
         match entry {
             CheckpointEntry::File(file) => {
-                for id in &file.objects {
+                for id in file.objects() {
                     ids.insert(object(id)?);
                 }
             }
@@ -182,21 +182,24 @@ pub(super) async fn validate(
     let ids: Vec<_> = ids.into_iter().collect();
     let objects = super::transfer::scoped(connection, plan, &ids).await?;
     super::objects::attach(connection, plan, &ids).await?;
-    let lengths: BTreeMap<_, _> = objects
+    let meta: BTreeMap<_, _> = objects
         .into_iter()
-        .map(|object| (String::from(object.id), object.plaintext_size))
+        .map(|object| {
+            (
+                String::from(object.id),
+                (object.plaintext_size, object.kind),
+            )
+        })
         .collect();
+    let size = |id: &str| u64::try_from(meta.get(id)?.0).ok();
     for entry in &page.entries {
         if let CheckpointEntry::File(file) = entry {
-            let bytes = file
-                .objects
+            let expected_kind = file.tier.object_kind();
+            let matching_kind = file
+                .objects()
                 .iter()
-                .try_fold(0_u64, |sum, id| {
-                    let size = lengths.get(id).and_then(|size| u64::try_from(*size).ok())?;
-                    sum.checked_add(size)
-                })
-                .ok_or(DurableTaskRefusal::CheckpointIncompatible)?;
-            if bytes != file.size {
+                .all(|id| meta.get(id).is_some_and(|(_, kind)| kind == expected_kind));
+            if !matching_kind || !file.fits(size) {
                 return Err(DurableTaskRefusal::CheckpointIncompatible.into());
             }
         }

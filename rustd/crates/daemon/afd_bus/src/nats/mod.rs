@@ -232,10 +232,12 @@ impl Reads {
 #[must_use]
 pub fn spelling(subject: &Subject) -> String {
     match subject {
+        Subject::LaneReady => "af.lane.ready".to_owned(),
         Subject::ThreadWake(thread) => format!("af.thread.{thread}.wake"),
         Subject::ThreadItems(thread) => format!("af.thread.{thread}.items"),
         Subject::RunnerCommand(runner) => format!("af.runner.{runner}.cmd"),
         Subject::DeliveryWake => "af.delivery.wake".to_owned(),
+        Subject::TimersWake => "af.timers.wake".to_owned(),
         Subject::Members(tenant) => format!("af.tenant.{tenant}.members"),
         Subject::Fleets(workspace) => format!("af.workspace.{workspace}.fleets"),
         Subject::Gap => "af.bus.gap".to_owned(),

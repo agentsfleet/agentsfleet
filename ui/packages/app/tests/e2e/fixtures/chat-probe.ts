@@ -74,17 +74,18 @@ export const test = base.extend<object, {chatProbe: string}>({
       } else if (request.url === "/probe.js") {
         response.writeHead(200, {"content-type": "text/javascript"}); response.end(built.stdout);
       } else if (request.url?.includes("/durable_tasks")) {
+        const isList = url.pathname.endsWith("/durable_tasks");
         if (source.searchParams.has("visual")) {
           const selected = source.searchParams.get("state");
           const scenario = selected === "activity" || selected === "wake-up" || selected === "empty" || selected === "completed" || selected === "error" ? selected : "running";
           const started = Date.now();
-          json(request.url.includes("?limit=") ? visualDurableTaskPage(scenario, started) : visualDurableTaskDetail(scenario, started));
+          json(isList ? visualDurableTaskPage(scenario, started) : visualDurableTaskDetail(scenario, started));
           return;
         }
         if (source.searchParams.has("newFleet") || source.searchParams.has("research")) {json({items: [], next_cursor: null}); return;}
         const task = {...summary(undefined, "running"), title: "Validate the Linkwarden repair"};
-        if (!url.searchParams.has("limit")) response.setHeader("etag", `"${"a".repeat(64)}"`);
-        json(request.url.includes("?limit=") ? {items: [task], next_cursor: null} : detail(task));
+        if (!isList) response.setHeader("etag", `"${"a".repeat(64)}"`);
+        json(isList ? {items: [task], next_cursor: null} : detail(task));
       } else if (request.url?.startsWith("/turn-details?")) {
         const query = url.searchParams;
         const owned = query.get("workspace") === SCHEDULE_TURN.workspace_id && query.get("fleet") === SCHEDULE_TURN.fleet_id;

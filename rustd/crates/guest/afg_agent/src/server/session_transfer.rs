@@ -1,10 +1,8 @@
-//! Trees crossing in chunks: each import spooled on the workspace disk under
-//! a number, each export packed as it is read, its chunks on the blocking
-//! pool. A save's quiesce walk is an export of what changed since the last
-//! committed quiesce.
+//! Trees crossing in frames: each streaming import unpacks straight into the
+//! workspace with zero intermediate archive file, and each export packs as it
+//! is read on the blocking pool. A save's quiesce walk is an export of what
+//! changed since the last committed quiesce.
 
-use std::fs::File;
-use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, sync_channel};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -12,16 +10,14 @@ use jsonrpsee_types::{Id, Request};
 
 use super::Session;
 use super::params;
-use crate::server::files::Workspace;
 use af_guest_wire::error::{self, Result};
 use af_guest_wire::protocol::{
-    ExportChunk, ExportOpenParams, ExportReadParams, ImportOpenParams, ImportWriteParams,
-    METHOD_EXPORT_OPEN, METHOD_EXPORT_READ, METHOD_IMPORT_COMMIT, METHOD_IMPORT_OPEN,
-    METHOD_IMPORT_WRITE, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK, METHOD_TRANSFER_DROP,
-    QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, TransferOpened, TransferParams,
-    transfer_chunk_bytes,
+    ExportChunk, ExportOpenParams, ExportReadParams, ImportStreamParams, METHOD_EXPORT_OPEN,
+    METHOD_EXPORT_READ, METHOD_IMPORT_STREAM, METHOD_QUIESCE_RELEASE, METHOD_QUIESCE_WALK,
+    METHOD_TRANSFER_DROP, QuiesceReleaseParams, QuiesceWalkParams, QuiesceWalked, TransferOpened,
+    TransferParams, transfer_chunk_bytes,
 };
-use af_guest_wire::tree::{QuiesceWalk, Whole};
+use af_guest_wire::tree::{QuiesceWalk, StreamUnpacker, Whole};
 
 /// A transfer the session does not hold: never opened, finished, or given up.
 const DETAIL_NO_TRANSFER: &str = "no transfer with that identifier";
@@ -35,8 +31,10 @@ const EVENT_QUIESCE_WALKED_WHOLE: &str = "agent_quiesce_walked_whole";
 /// One tree crossing, held until it is committed, read to its end or given
 /// up, or the connection closes.
 pub(super) enum Transfer {
-    /// A tar stream arriving, to unpack under `at`.
-    Import { spool: Arc<File>, at: PathBuf },
+    /// A direct streaming import unpacking straight into the workspace.
+    ImportStream {
+        stream: Arc<Mutex<Option<StreamUnpacker>>>,
+    },
     /// A tar stream being packed, read in order.
     Export { stream: Arc<Mutex<Exporting>> },
 }
@@ -52,25 +50,12 @@ impl Session {
     /// Runs the transfer call `request` names; `false` when it names none.
     pub(super) fn transfer(&mut self, id: Id<'static>, request: &Request<'_>) -> bool {
         match request.method.as_ref() {
-            METHOD_IMPORT_OPEN => {
-                let opened = params(request).and_then(|open| self.open_import(&open));
-                self.answer(id, opened);
-            }
-            METHOD_IMPORT_WRITE => self.write_import(id, params(request)),
-            METHOD_IMPORT_COMMIT => self.commit_import(id, params(request)),
+            METHOD_IMPORT_STREAM => self.import_stream(id, params(request)),
             METHOD_EXPORT_OPEN => self.open_export(id, params(request)),
             METHOD_EXPORT_READ => self.read_export(id, params(request)),
             METHOD_QUIESCE_WALK => self.quiesce_walk(id, params(request)),
             METHOD_QUIESCE_RELEASE => self.quiesce_release(id, params(request)),
-            METHOD_TRANSFER_DROP => {
-                let dropped = params(request).and_then(|forget: TransferParams| {
-                    self.transfers
-                        .remove(&forget.transfer_id)
-                        .map(drop)
-                        .ok_or_else(no_transfer)
-                });
-                self.answer(id, dropped);
-            }
+            METHOD_TRANSFER_DROP => self.drop_transfer(id, params(request)),
             _other => return false,
         }
         true
@@ -91,40 +76,124 @@ impl Session {
         transfer_id
     }
 
-    /// Opens a spool for an import under `open.at`, refused at once when the
-    /// path leaves the workspace.
-    fn open_import(&mut self, open: &ImportOpenParams<'static>) -> Result<TransferOpened> {
-        let at = self.workspace.import_root(&open.at)?;
-        let spool = Arc::new(self.workspace.spool()?);
-        let transfer_id = self.hold(Transfer::Import { spool, at });
-        Ok(TransferOpened { transfer_id })
-    }
-
-    /// Writes one chunk of an import into its spool.
-    fn write_import(&mut self, id: Id<'static>, params: Result<ImportWriteParams>) {
-        match params.and_then(|write| Ok((self.import_spool(write.transfer_id)?, write))) {
-            Ok((spool, write)) => self.blocking(id, move |_workspace| {
-                let written = Workspace::write_chunk(&spool, write.offset, &write.data);
-                (written, None)
+    /// Drops an active transfer, cleaning up partial writes on a streaming import.
+    fn drop_transfer(&mut self, id: Id<'static>, params: Result<TransferParams>) {
+        match params.and_then(|forget| {
+            self.transfers
+                .remove(&forget.transfer_id)
+                .ok_or_else(no_transfer)
+        }) {
+            Ok(Transfer::ImportStream { stream }) => self.blocking(id, move |_workspace| {
+                let unpacker = stream.lock().unwrap_or_else(PoisonError::into_inner).take();
+                if let Some(unpacker) = unpacker {
+                    unpacker.abort();
+                }
+                (Ok(()), None)
             }),
+            Ok(Transfer::Export { .. }) => self.answer(id, Ok(())),
             Err(failure) => self.answer::<()>(id, Err(failure)),
         }
     }
 
-    /// Checks and unpacks an import; it is forgotten whatever the outcome.
-    fn commit_import(&mut self, id: Id<'static>, params: Result<TransferParams>) {
-        let taken = params.and_then(|commit| match self.transfers.remove(&commit.transfer_id) {
-            Some(Transfer::Import { spool, at }) => Ok((spool, at)),
+    /// Routes one `fs/import_stream` frame on the blocking pool.
+    fn import_stream(&mut self, id: Id<'static>, frame: Result<ImportStreamParams<'static>>) {
+        let frame = match frame {
+            Ok(frame) => frame,
+            Err(failure) => return self.answer::<()>(id, Err(failure)),
+        };
+        match frame {
+            ImportStreamParams::Open { at, clean_target } => {
+                let at = match self.workspace.import_root(&at) {
+                    Ok(at) => at,
+                    Err(failure) => return self.answer::<TransferOpened>(id, Err(failure)),
+                };
+                let slot = Arc::new(Mutex::new(None));
+                let transfer_id = self.hold(Transfer::ImportStream {
+                    stream: Arc::clone(&slot),
+                });
+                self.blocking(id, move |workspace| {
+                    match workspace.open_import_stream(&at, clean_target) {
+                        Ok(unpacker) => {
+                            *slot.lock().unwrap_or_else(PoisonError::into_inner) = Some(unpacker);
+                            (Ok(TransferOpened { transfer_id }), None)
+                        }
+                        Err(failure) => (Err(failure), Some(transfer_id)),
+                    }
+                });
+            }
+            ImportStreamParams::Entry {
+                transfer_id,
+                path,
+                mode,
+                entry,
+            } => self.on_import_stream(id, transfer_id, move |unpacker| {
+                unpacker.entry(&path, mode, entry)
+            }),
+            ImportStreamParams::Chunk { transfer_id, data } => {
+                self.on_import_stream(id, transfer_id, move |unpacker| unpacker.chunk(&data));
+            }
+            ImportStreamParams::Hole { transfer_id, bytes } => {
+                self.on_import_stream(id, transfer_id, move |unpacker| unpacker.hole(bytes));
+            }
+            ImportStreamParams::Commit { transfer_id } => {
+                self.finish_import_stream(id, transfer_id, true);
+            }
+            ImportStreamParams::Abort { transfer_id } => {
+                self.finish_import_stream(id, transfer_id, false);
+            }
+        }
+    }
+
+    /// Applies one incremental step to an active streaming import; any error
+    /// cleans up and forgets the transfer immediately.
+    fn on_import_stream(
+        &mut self,
+        id: Id<'static>,
+        transfer_id: u64,
+        step: impl FnOnce(&mut StreamUnpacker) -> Result<()> + Send + 'static,
+    ) {
+        let stream = match self.import_stream_handle(transfer_id) {
+            Ok(stream) => stream,
+            Err(failure) => return self.answer::<()>(id, Err(failure)),
+        };
+        self.blocking(id, move |_workspace| {
+            let mut guard = stream.lock().unwrap_or_else(PoisonError::into_inner);
+            let outcome = guard.as_mut().map_or_else(|| Err(no_transfer()), step);
+            if outcome.is_err() {
+                drop(guard.take());
+                return (outcome, Some(transfer_id));
+            }
+            (Ok(()), None)
+        });
+    }
+
+    /// Commits or aborts an active streaming import, forgetting it either way.
+    fn finish_import_stream(&mut self, id: Id<'static>, transfer_id: u64, commit: bool) {
+        let taken = match self.transfers.remove(&transfer_id) {
+            Some(Transfer::ImportStream { stream }) => Ok(stream),
             Some(other) => {
-                self.transfers.insert(commit.transfer_id, other);
+                self.transfers.insert(transfer_id, other);
                 Err(no_transfer())
             }
             None => Err(no_transfer()),
-        });
+        };
         match taken {
-            Ok((spool, at)) => {
-                self.blocking(id, move |workspace| (workspace.import(&at, &spool), None));
-            }
+            Ok(stream) if commit => self.blocking(id, move |_workspace| {
+                let unpacker = stream.lock().unwrap_or_else(PoisonError::into_inner).take();
+                let outcome = unpacker.map_or_else(|| Err(no_transfer()), StreamUnpacker::commit);
+                (outcome, None)
+            }),
+            Ok(stream) => self.blocking(id, move |_workspace| {
+                let unpacker = stream.lock().unwrap_or_else(PoisonError::into_inner).take();
+                let outcome = unpacker.map_or_else(
+                    || Err(no_transfer()),
+                    |u| {
+                        u.abort();
+                        Ok(())
+                    },
+                );
+                (outcome, None)
+            }),
             Err(failure) => self.answer::<()>(id, Err(failure)),
         }
     }
@@ -148,7 +217,7 @@ impl Session {
     fn read_export(&mut self, id: Id<'static>, params: Result<ExportReadParams>) {
         let found = params.and_then(|read| match self.transfers.get(&read.transfer_id) {
             Some(Transfer::Export { stream }) => Ok((Arc::clone(stream), read)),
-            Some(Transfer::Import { .. }) | None => Err(no_transfer()),
+            Some(Transfer::ImportStream { .. }) | None => Err(no_transfer()),
         });
         match found {
             Ok((stream, read)) => self.blocking(id, move |_workspace| {
@@ -224,10 +293,10 @@ impl Session {
         );
     }
 
-    /// The spool of import `transfer_id`.
-    fn import_spool(&self, transfer_id: u64) -> Result<Arc<File>> {
+    /// The streaming unpacker of import `transfer_id`.
+    fn import_stream_handle(&self, transfer_id: u64) -> Result<Arc<Mutex<Option<StreamUnpacker>>>> {
         match self.transfers.get(&transfer_id) {
-            Some(Transfer::Import { spool, .. }) => Ok(Arc::clone(spool)),
+            Some(Transfer::ImportStream { stream }) => Ok(Arc::clone(stream)),
             Some(Transfer::Export { .. }) | None => Err(no_transfer()),
         }
     }

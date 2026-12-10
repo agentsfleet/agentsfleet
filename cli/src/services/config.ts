@@ -7,11 +7,12 @@
 // string is extracted only at the HTTP authorization-header site.
 
 import { Effect, Layer, Option, Redacted, Context } from "effect";
-import type { FetchImpl } from "../lib/http.ts";
+import { DEFAULT_HTTP_TIMEOUT_MS, type FetchImpl } from "../lib/http.ts";
 import {
   API_KEY_ENV,
   API_URL_ENV,
   DASHBOARD_URL_ENV,
+  HTTP_TIMEOUT_MS_ENV,
   TELEMETRY_POSTHOG_HOST_ENV,
   TELEMETRY_POSTHOG_KEY_ENV,
 } from "../constants/env.ts";
@@ -27,6 +28,9 @@ import {
 export const DEFAULT_POSTHOG_HOST = "https://us.i.posthog.com";
 export const DEFAULT_POSTHOG_KEY = "phc_XmuRIXBSTRfxka7IgfkU0VPMD3LDRR3IqILXNg3bXzv"; // gitleaks:allow — public phc_ key (write-only capture scope), see header comment
 
+// Node timers clamp signed 32-bit delays past 2^31 - 1 ms to 1 ms.
+const MAX_TIMEOUT_MS = 2_147_483_647;
+
 export interface CliConfigShape {
   readonly apiUrl: string;
   readonly dashboardUrl: string;
@@ -35,6 +39,7 @@ export interface CliConfigShape {
   readonly noOpen: boolean;
   readonly telemetryPosthogKey: string;
   readonly telemetryPosthogHost: string;
+  readonly httpTimeoutMs?: number;
   // Injectable fetch impl — integration tests pass a stubbed fetch via
   // runCli's RunCliIo, which threads here so HttpClient bypasses
   // globalThis.fetch. Defaults to undefined → globalThis.fetch.
@@ -60,12 +65,23 @@ const trimmed = (v: string | undefined): string | undefined => {
   return t.length > 0 ? t : undefined;
 };
 
+const positiveInt = (raw: string | undefined, fallback: number): number => {
+  if (raw === undefined || !/^\d+$/.test(raw)) return fallback;
+  const parsed = Number.parseInt(raw, 10);
+  return Number.isSafeInteger(parsed) && parsed > 0 && parsed <= MAX_TIMEOUT_MS
+    ? parsed
+    : fallback;
+};
+
 // Single source for the env-sourced service API key. Trimmed so a
 // whitespace-only export counts as unset (never reaches the wire as a blank
 // Bearer). Both cli.ts and resolveCliConfig resolve through here so the read
 // can't drift between the two paths. Only `AGENTSFLEET_API_KEY` is accepted.
 export const resolveApiKeyFromEnv = (env: NodeJS.ProcessEnv): string | null =>
   trimmed(env[API_KEY_ENV]) ?? null;
+
+export const resolveHttpTimeoutFromEnv = (env: NodeJS.ProcessEnv): number =>
+  positiveInt(trimmed(env[HTTP_TIMEOUT_MS_ENV]), DEFAULT_HTTP_TIMEOUT_MS);
 
 export const resolveCliConfig = (): CliConfigShape => {
   const apiUrl = normalizeApiUrl(
@@ -84,6 +100,7 @@ export const resolveCliConfig = (): CliConfigShape => {
     trimmed(readEnv(TELEMETRY_POSTHOG_KEY_ENV)) ?? DEFAULT_POSTHOG_KEY;
   const telemetryPosthogHost =
     trimmed(readEnv(TELEMETRY_POSTHOG_HOST_ENV)) ?? DEFAULT_POSTHOG_HOST;
+  const httpTimeoutMs = resolveHttpTimeoutFromEnv(processEnv());
   return {
     apiUrl,
     dashboardUrl,
@@ -95,6 +112,7 @@ export const resolveCliConfig = (): CliConfigShape => {
     noOpen: false,
     telemetryPosthogKey,
     telemetryPosthogHost,
+    httpTimeoutMs,
   };
 };
 

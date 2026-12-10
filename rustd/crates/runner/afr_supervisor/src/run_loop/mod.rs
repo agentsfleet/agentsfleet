@@ -54,6 +54,7 @@ mod refusal;
 mod release;
 mod segments;
 mod settle;
+mod subagent_workspace;
 mod turn_recovery;
 mod work;
 mod workspace;
@@ -107,6 +108,9 @@ pub(super) struct Run<'a> {
     started: Instant,
     /// Where the run's time went, for its last line.
     timeline: Timeline,
+    /// Starting commit OID captured before a `share` subagent runs, so committed
+    /// changes made during the child's run are included in its handback patch.
+    share_base_oid: parking_lot::Mutex<Option<String>>,
 }
 
 /// Which of a run's side tasks are still going.
@@ -158,6 +162,7 @@ impl Lessee {
             meter: Arc::new(Meter::new(Arc::clone(&self.clock))),
             started: Instant::now(),
             timeline: Timeline::default(),
+            share_base_oid: parking_lot::Mutex::new(None),
         };
         let _busy = self.parks.occupy(crate::parks::Occupant {
             run: run.ids.run.clone(),
@@ -179,6 +184,7 @@ impl Run<'_> {
         let renewal = Renewal::new(
             &lessee.plane,
             &self.ids.run,
+            self.payload.fencing_token,
             self.payload.run_expires_at,
             lessee.clock.as_ref(),
             &self.meter,
@@ -239,8 +245,11 @@ impl Run<'_> {
         let reporting = self.timeline.start(Segment::Report);
         let (fate, reported) = {
             let settle = async {
+                let share_overlay = self.capture_share_overlay(kept.as_ref(), &ending).await;
                 let fate = self.keep(kept, &mut ending).await;
-                let reported = self.settle(&mut ending, &fate, &reporting).await;
+                let reported = self
+                    .settle(&mut ending, &fate, &reporting, share_overlay)
+                    .await;
                 if reported.is_err() && fate.parked_until().is_some() {
                     self.lessee.parks.supersede(self.ids.run.clone());
                 }

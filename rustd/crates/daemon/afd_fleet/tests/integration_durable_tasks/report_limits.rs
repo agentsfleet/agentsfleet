@@ -45,22 +45,24 @@ async fn final_run_limit_refuses_continuation_before_missing_checkpoint_without_
 }
 
 #[tokio::test]
-async fn a_durable_task_over_its_model_budget_is_not_assigned() {
+async fn a_durable_task_out_of_running_time_is_not_assigned() {
     exercise(async |case| {
         let task = bind(case, DurableTaskLimits::default()).await;
-        sqlx::query("UPDATE fleet.durable_tasks SET used_model_nanos=max_model_nanos WHERE id=$1")
-            .bind(id(&task.durable_task_id))
-            .execute(
-                &mut *case
-                    .held
-                    .fixtures
-                    .database
-                    .acquire()
-                    .await
-                    .expect("usage connection"),
-            )
-            .await
-            .expect("model usage at the limit");
+        sqlx::query(
+            "UPDATE fleet.durable_tasks SET used_running_nanos=max_running_nanos WHERE id=$1",
+        )
+        .bind(id(&task.durable_task_id))
+        .execute(
+            &mut *case
+                .held
+                .fixtures
+                .database
+                .acquire()
+                .await
+                .expect("usage connection"),
+        )
+        .await
+        .expect("running time at the limit");
         let semantic = DurableTaskReport {
             durable_task: task.clone(),
             disposition: DurableTaskDisposition::Continue,
@@ -79,7 +81,7 @@ async fn a_durable_task_over_its_model_budget_is_not_assigned() {
             .expect("a refusal is not a fault");
         assert!(
             prepared.is_none(),
-            "a task at its model limit owns no further work"
+            "a task out of running time owns no further work"
         );
         let refused = capture.only("dt_report_evidence_refused");
         assert_eq!(
@@ -208,10 +210,10 @@ async fn evidence(case: &Case, task: &Uuid7) -> Value {
         .acquire()
         .await
         .expect("accounting observer");
-    let row: (bool, i64, bool) = sqlx::query_as("SELECT t.terminal_at IS NOT NULL,(SELECT count(*) FROM billing.usage_lines WHERE run_id=$2),(SELECT settled_at IS NOT NULL FROM thread.turns WHERE id=$3) FROM fleet.durable_tasks t WHERE t.id=$1")
+    let row: (bool, i64, bool) = sqlx::query_as("SELECT t.terminal_at IS NOT NULL,(SELECT count(*) FROM billing.usage_events WHERE run_id=$2),EXISTS (SELECT 1 FROM exec.messages WHERE id=$3) FROM fleet.durable_tasks t WHERE t.id=$1")
         .bind(task).bind(&case.held.run_key).bind(&case.held.turn_id).fetch_one(&mut *connection).await.expect("committed task and original accounting");
     assert_eq!(row, (true, 1, true));
-    sqlx::query_scalar("SELECT jsonb_build_object('event',(SELECT to_jsonb(e) FROM thread.turns e WHERE e.thread_id=$1 AND e.id=$2 AND e.opened_at IS NOT NULL),'charges',(SELECT jsonb_agg(to_jsonb(u) ORDER BY u.seq) FROM billing.usage_lines u WHERE u.run_id=$3),'run',(SELECT to_jsonb(l) FROM thread.runs l WHERE l.id=$3))")
+    sqlx::query_scalar("SELECT jsonb_build_object('event',(SELECT to_jsonb(e) FROM exec.messages e WHERE e.fleet_id=$1 AND e.id=$2 AND e.opened_at IS NOT NULL),'charges',(SELECT jsonb_agg(to_jsonb(u) ORDER BY u.seq) FROM billing.usage_events u WHERE u.run_id=$3),'run',(SELECT to_jsonb(l) FROM exec.attempts l WHERE l.id=$3))")
         .bind(&case.scope.fleet_id).bind(&case.held.turn_id).bind(&case.held.run_key)
         .fetch_one(&mut *connection).await.expect("original event charge and run snapshot")
 }
@@ -255,20 +257,19 @@ async fn report_after_preparation_deadline(
     // The report statement locks the fleet's thread before it measures the
     // slice; holding the thread holds the report there.
     let mut held = connection.begin().await.expect("thread barrier");
-    let pid: i32 = sqlx::query_scalar(
-        "SELECT pg_backend_pid() FROM thread.threads WHERE fleet_id=$1 FOR UPDATE",
-    )
-    .bind(&case.scope.fleet_id)
-    .fetch_one(&mut *held)
-    .await
-    .expect("hold the report's thread row");
+    let pid: i32 =
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM exec.lanes WHERE fleet_id=$1 FOR UPDATE")
+            .bind(&case.scope.fleet_id)
+            .fetch_one(&mut *held)
+            .await
+            .expect("hold the report's thread row");
     let mut untimed = af_observability::verb_span::VerbClock::untimed();
     let reporting = plane.report_with(&case.held.runner, report, now, None, &mut untimed);
     let release = async {
         observe_report_commit(case, pid).await;
         // Preparation has finished and commit owns the original report. Advance
         // to its actual database deadline, without inventing a runtime cursor.
-        sqlx::query("SELECT pg_sleep(GREATEST(0,EXTRACT(EPOCH FROM run_expires_at-clock_timestamp()))) FROM thread.runs WHERE id=$1")
+        sqlx::query("SELECT pg_sleep(GREATEST(0,EXTRACT(EPOCH FROM run_expires_at-clock_timestamp()))) FROM exec.attempts WHERE id=$1")
             .bind(&case.held.run_key).execute(&mut *held).await.expect("original task runtime reaches its native ceiling");
         held.commit()
             .await

@@ -131,6 +131,7 @@ describe("providerLabel", () => {
     expect(providerLabel("siliconflow")).toBe("SiliconFlow");
     expect(providerLabel("ovhcloud")).toBe("OVHcloud");
     expect(providerLabel("glm")).toBe("GLM");
+    expect(providerLabel("blazeinfer")).toBe("BlazeInfer");
     expect(providerLabel("together")).toBe("Together AI");
   });
 

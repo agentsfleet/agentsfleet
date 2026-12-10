@@ -21,8 +21,8 @@ UNION ALL
 -- Its call ID includes the fence of the very run that raised the card.
 SELECT t.id, r.fencing_token, $5, c.data->>'name', c.data->>'status',
        (c.data->'arguments')::text, COALESCE(c.data->>'output_head', '')
-  FROM thread.runs r
-  JOIN thread.turns t ON t.id = r.turn_id AND t.thread_id = r.fleet_id
+  FROM exec.attempts r
+  JOIN exec.messages t ON t.id = r.turn_id AND t.fleet_id = r.fleet_id
     AND t.workspace_id = r.workspace_id AND t.run_fence = r.fencing_token
  CROSS JOIN LATERAL jsonb_array_elements(t.tool_calls->'calls') c(data)
  WHERE NOT EXISTS (SELECT 1 FROM records)

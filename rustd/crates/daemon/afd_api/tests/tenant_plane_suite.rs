@@ -8,6 +8,8 @@ mod fleet_schedules_input;
 mod integration_fleet_schedules;
 #[path = "integration_fleet_schedules_ownership.rs"]
 mod integration_fleet_schedules_ownership;
+#[path = "integration_schedule_plane_edges.rs"]
+mod integration_schedule_plane_edges;
 
 #[path = "connector_callback_route.rs"]
 mod connector_callback_route;

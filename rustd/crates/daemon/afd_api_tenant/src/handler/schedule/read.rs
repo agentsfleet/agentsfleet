@@ -1,10 +1,6 @@
 //! The two verbs that answer from the store and change nothing.
 //!
-//! Neither reaches the external scheduler. A row this daemon holds is the whole
-//! answer, including its `sync` field — a caller asking what is registered
-//! reads what the last reconcile recorded, not a fresh call to `QStash`, because
-//! a read that could fail upstream is a read that fails when the scheduler is
-//! down and the schedule is fine.
+//! Reads the fleet's saved schedules directly from PostgreSQL.
 
 use std::sync::Arc;
 
@@ -92,7 +88,7 @@ pub(crate) async fn list<D: TenantPlane>(
     tag = afd_http::openapi::tag::SCHEDULES,
     operation_id = "get_fleet_schedule",
     summary = "Get a hosted schedule",
-    description = "Returns the saved schedule, including its registration status and any registration failure.",
+    description = "Returns the saved schedule and its next scheduled run time.",
     params(
         afd_http::openapi::path::Schedule,
     ),

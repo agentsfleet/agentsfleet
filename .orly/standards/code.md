@@ -257,7 +257,7 @@ The first cut moves inline tests and test fakes to a `_test` sibling.
 - **Good:** `// Retried because the proxy drops idle sockets.`, and a test named `rejects an empty project name`
 - **Why:** the code outlives the milestone, and references to its spec rot.
 
-Specs, Pull Request bodies, changelogs and other Markdown may carry them.
+Specs and Pull Request bodies may carry them; changelogs follow CL-NOREF and omit them.
 
 ## Git and scripted edits
 

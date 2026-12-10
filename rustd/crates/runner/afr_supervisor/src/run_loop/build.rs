@@ -145,7 +145,10 @@ impl Run<'_> {
         if build.stop.is_cancelled() {
             // Stopped before it took the fleet's park: only a fleet chat run owns
             // that park; a task run leaves the fleet's park untouched.
-            if self.payload.durable_task.is_none() && build.prepared_durable_task.is_none() {
+            if self.payload.durable_task.is_none()
+                && self.payload.subagent.is_none()
+                && build.prepared_durable_task.is_none()
+            {
                 self.lessee
                     .parks
                     .release(self.ids.fleet.clone(), Release::Superseded);
@@ -177,6 +180,9 @@ impl Run<'_> {
                 .map_err(|failure| Ended::Failed(Unavailable::Prepare, failure.logged())),
             Err(failure) => Err(failure),
         };
+        if landed.is_ok() && !build.stop.is_cancelled() {
+            self.prepare_subagent_workspace(sandbox.as_ref()).await;
+        }
         // A stop outranks what the last step answered: the turn already ended.
         let landed = if build.stop.is_cancelled() {
             Err(Ended::Stopped)
@@ -197,10 +203,12 @@ impl Run<'_> {
     /// watch records when it drops, so a refused build is timed too.
     async fn acquire(&self, build: &Build<'_>) -> Result<(Box<dyn Sandbox>, bool), Ended> {
         let _preparing = self.timeline.start(Segment::Prepare);
-        let parked = if self.payload.durable_task.is_some() || build.prepared_durable_task.is_some()
+        let parked = if self.payload.durable_task.is_some()
+            || self.payload.subagent.is_some()
+            || build.prepared_durable_task.is_some()
         {
-            // A task run keeps the fleet's parked sandbox untouched and always
-            // starts or restores its own workspace.
+            // A task or subagent run keeps the fleet's parked sandbox untouched
+            // and always starts or restores its own isolated workspace.
             None
         } else if self.payload.turn_resume.is_some() {
             // Durable state has one restore owner; an unrelated warm workspace

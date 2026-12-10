@@ -85,7 +85,11 @@ async fn image_turns(scene: &Scenario) -> Vec<String> {
         .acquire()
         .await
         .expect("ledger connection");
-    sqlx::query_scalar("SELECT request_json::text FROM thread.turns WHERE thread_id = $1 AND request_json ? 'images'")
+    sqlx::query_scalar(
+        "SELECT request_json::text FROM exec.inbox WHERE fleet_id = $1 AND request_json ? 'images' \
+         UNION ALL \
+         SELECT request_json::text FROM exec.messages WHERE fleet_id = $1 AND request_json ? 'images'",
+    )
         .bind(&scene.fleet).fetch_all(&mut *connection).await.expect("image turns")
 }
 

@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-08
+product_version: 0.99.0
 executable: false
 ---
 
@@ -18,7 +18,7 @@ Every input to a fleet becomes one row in `thread.turns`, the turns ledger.
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `thread.turns` row, written by one of eight producers |
+| Where does every input go? | One `thread.turns` row, written by one of nine producers |
 | How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
 | How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `thread.threads` row |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
@@ -59,9 +59,8 @@ Producer      agentsfleetd                 Postgres               Runner      Vi
    |            |-- delivery ping -> outbound worker -> Slack thread                |
 ```
 
-No timer re-reads the ledger.
-An assignment pass starts on a thread wake, a full recheck after a bus gap or reconnect, or a runner connection that gains free slots.
-A wake the bus drops waits for the next of those events ([when a signal is lost](datastore_scaling.md#when-a-signal-is-lost)).
+Turn assignment stays event-driven (woken by a thread wake, a bus gap or reconnect, or a runner gaining free slots).
+Scheduled crons, agent sleep timers, and liveness sweeps run through PostgreSQL `thread.timers` and `TimerDispatcher` (adaptive `MIN(fire_at)` sleep capped at 30 s plus `af.timers.wake` hints).
 
 ### Create and recovery
 
@@ -96,7 +95,7 @@ An archived fleet takes no new run, its pending cards are cancelled and its hist
 
 ### Intake
 
-Eight producers write turns. A producer that queues work commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
+Nine producers write turns. A producer that queues work commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
 
 | Producer | Route | Actor | Dedup key | Reply destination |
 |---|---|---|---|---|
@@ -104,7 +103,8 @@ Eight producers write turns. A producer that queues work commits its row, then a
 | `steer` (fleet) | `fleet_steer` run verb | `fleet:<sender_fleet_id>` | Target, sender turn and a digest of the text | Copied from the sender's turn |
 | `webhook` | `POST /v1/webhooks/{fleet_id}/{source}` | `webhook:<source>` | `{fleet}:{source}:{event_id}` | None |
 | `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | None |
-| `schedule_fire` | `POST /v1/ingress/qstash/schedules` | `cron:<schedule_id>` | `{fleet}:{schedule}:{message_id}`; a `once` schedule uses a fixed word in place of the message ID | None |
+| `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `cron:<schedule_id>` | `{fleet}:{schedule}:{fire_count}`; a `once` schedule uses a fixed word | None |
+| `timer_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `timer:<timer_id>` | `timer:{timer_id}:{fired_count}` | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
 | `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, `exhausted`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
@@ -128,25 +128,17 @@ The Clerk sign-up events that create tenants arrive at `POST /v1/auth/identity-e
 
 ### Schedules
 
-QStash, Upstash's hosted scheduler, owns the clock. The runner owns no timer.
-`agentsfleetd` stores each `fleet.schedules` row, pushes every change to QStash before it answers, and receives the fires.
+PostgreSQL (`thread.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with zero external scheduler dependency.
+`agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `thread.timers` row inside the same PostgreSQL transaction.
 
-- **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own with `cron_add` (`source` `fleet`).
-- **A fleet edits only its own.** A fleet holds at most 32 schedules, and at most 16 of its own making (`afd_cron`'s model).
-- **A fire.** The daemon checks the signature with the current or next key from the admin workspace's `qstash` bag, then writes one `schedule_fire` turn.
-- **Run now.** A person's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
-- **A `once` schedule.** It retires after its fire is admitted. A retirement whose claim is held answers `UZ-SCHED-006`, so QStash repeats the fire.
-- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge.
-  A concurrent change waits, and a stale tag is refused before any schedule is touched.
-  - It marks each schedule `deleting` and removes it from QStash within the scheduler's call budget (`afd_cron`'s `release_fleet_on`).
-    A schedule's row goes once QStash agrees, and the fleet row goes last.
-  - A schedule QStash keeps, another syncer holds or the budget cut off stays `deleting`.
-    The delete commits the removals that landed, keeps the fleet and answers `409` `UZ-SCHED-012` with `current_state` `deleting`; repeating it finishes the job.
-  - The purge refuses a fleet that still holds a schedule (`delete_locked`), so no registered schedule can cascade away.
+- **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own through the runner schedule verbs (`source` `fleet`).
+- **A fleet edits only its own.** Configurable `[schedules]` caps default to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet, bounded by 100.
+- **Deterministic jitter and downtime skip.** When `exact_timing = false`, each cron boundary adds deterministic Blake3 jitter (`0..min(interval/4, 60s)`). After downtime, `TimerDispatcher` advances straight to the next future boundary rather than catching up missed ticks.
+- **Run now.** A person's or fleet's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
+- **A `once` or bounded schedule.** Retires once `fired_count >= max_iterations` (or after its single fire for `once`) and stamps `fired_at` atomically. Non-daemon (`daemon = false`) timers cancel when their owning durable task terminates.
+- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge; deleting the fleet row cascades all `fleet.schedules` and `thread.timers` rows cleanly in PostgreSQL.
 
-The QStash signature covers the destination URL, the body and the message ID.
-It does not cover the `Upstash-Schedule-Id` header, so the daemon checks the named schedule and its fleet against the database.
-Every schedule write proves the run again, so a runner that lost its run writes nothing (`UZ-RUN-005`).
+Every runner schedule write proves the run again, so a runner that lost its run writes nothing (`UZ-RUN-005`).
 
 ### Assignment and the fence
 
@@ -194,7 +186,8 @@ The person's answer or the connection's Approve writes a `question_answer` turn 
 The waiting row is never reopened, and the continuation actor never nests.
 A resumed `question_answer` run may bind durable tasks (`task_start`) against the asking turn by walking `resumes_turn_id`.
 
-Nothing expires a card. One past its deadline reads `timed_out` and stays answerable ([access](user_flow.md#access)).
+Periodic `approval_sweep` timers in `thread.timers` transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
+Waiting durable-task pull request checks aggregate into `fleet.durable_tasks.wait_checks` JSONB (waking immediately on failure or once all checks settle) and carry a 30-second `wait_recheck` timer that commits its claim before calling GitHub outside any PostgreSQL transaction (`CNX`).
 
 A daemon gate that refuses a turn before it runs settles it `gate_blocked`, which is also never reopened.
 
@@ -247,12 +240,11 @@ Frames that arrive before the answer names the turn wait in a small buffer, then
 
 ## Limits
 
-- No timer re-reads Postgres, so work behind a lost wake waits for the next event that starts an assignment pass.
-- A fleet runs one turn at a time. A locked or long-running oldest turn holds every turn behind it.
-- A dead runner's turn waits until its run lease expires ([runner fleet](runner_fleet.md)).
+- Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` polls `thread.timers` at most every 30 s when idle to backstop lost `af.timers.wake` hints.
+- A fleet runs one chat turn at a time. A locked or long-running oldest turn holds chat turns behind it (durable tasks run on their own thread rows).
+- A dead runner's turn waits until its earliest run lease (`MIN(run_expires_at)`) expires, enforced by the `lease_reaper` timer across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
 - Deliveries are at least once, so a person can see an answer twice. An abandoned delivery is never retried.
 - The live view is best effort. Settled turn rows are the record, and token chunks are not saved.
-- A schedule fire's schedule header is not signed; the daemon trusts it only after the database check.
 
 ## Related pages
 

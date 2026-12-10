@@ -75,6 +75,8 @@ af_context.workspace = true
 guffbolt.workspace = true
 # A fleet's trigger rows, which its run adds, lists and removes.
 afd_ingress.workspace = true
+# Durable PostgreSQL timers cancelled on terminal task transitions and scheduled on retries.
+afd_cron.workspace = true
 # The thread a chat run reads its turns from is a trait object, so a read
 # that fails is tested with a failing implementation.
 async-trait.workspace = true
@@ -173,7 +175,7 @@ afd_fleet_lifecycle.workspace = true
 # Scripted HTTP vendors observe the committed reservation before replying.
 axum = { workspace = true, features = ["json"] }
 # Parse SDK batch-delete XML.
-quick-xml = { version = "=0.41.0", features = ["serialize"] }
+quick-xml = { workspace = true }
 # The App's RSA key the GitHub authority suites sign with, and the object-store
 # fixture's TLS listener over `test_util::tls`.
 rcgen.workspace = true

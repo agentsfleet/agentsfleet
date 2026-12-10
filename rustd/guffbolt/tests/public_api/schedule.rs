@@ -1,6 +1,7 @@
-//! `LocalScheduler` behind the schedule tools: a job a run adds through
-//! `cron_add` is kept in its directory, and a scheduler opened over that
-//! directory later hands it over once.
+//! `LocalScheduler` behind the unified `schedule` tool: a cron or one-shot
+//! timer armed through `schedule` is kept in its directory, one-shot timers
+//! settle the loop as `Ending::Sleeping`, and a reopened scheduler hands due
+//! items over once.
 
 use std::io;
 use std::time::{Duration, SystemTime};
@@ -8,7 +9,7 @@ use std::time::{Duration, SystemTime};
 use guffbolt::agents::{Agents, Caps};
 use guffbolt::tools::schedule::Due;
 use guffbolt::tools::{LocalScheduler, ToolsConfig};
-use guffbolt::{DriveState, Plain, Tools};
+use guffbolt::{DriveState, Ending, Plain, Tools};
 use serde_json::{Value, json};
 
 use crate::family::{Family, ROOT, answered, at, user};
@@ -24,11 +25,11 @@ pub(crate) const FAR: Duration = Duration::from_hours(1_139_568);
 const DAY: u64 = 86_400;
 const NINE: u64 = 9 * 3_600;
 
-/// Adds a daily job through a run over the scheduler opened at `directory`,
+/// Adds a daily cron through a run over the scheduler opened at `directory`,
 /// and answers what the run's tools read back.
 async fn add_through_a_run(directory: &std::path::Path) -> Vec<String> {
     let scheduler = LocalScheduler::open(directory).expect("an empty directory opens");
-    let config = ToolsConfig::new(["cron_*"]).expect("a pattern");
+    let config = ToolsConfig::new(["schedule"]).expect("a tool name");
     let tools = Tools::builder()
         .with_scheduler(&scheduler)
         .build(&config)
@@ -38,18 +39,24 @@ async fn add_through_a_run(directory: &std::path::Path) -> Vec<String> {
         ROOT,
         [
             call(
-                "cron_add",
-                json!({"cron": "0 9 * * *", "message": "daily check"}),
+                "schedule",
+                json!({"cron_expression": "0 9 * * *", "prompt": "daily check"}),
             ),
             Play::Call(vec![
-                ("cron_add", json!({"cron": "every day", "message": "x"})),
                 (
-                    "cron_add",
-                    json!({"cron": "0 9 * * *", "timezone": "Mars/Olympus", "message": "x"}),
+                    "schedule",
+                    json!({"cron_expression": "every day", "prompt": "x"}),
                 ),
-                ("cron_remove", json!({"schedule_id": "job-9"})),
+                (
+                    "schedule",
+                    json!({"cron_expression": "0 9 * * *", "timezone": "Mars/Olympus", "prompt": "x"}),
+                ),
+                (
+                    "schedule",
+                    json!({"action": "cancel", "timer_id": "timer-9"}),
+                ),
             ]),
-            call("cron_list", json!({})),
+            call("schedule", json!({"action": "list"})),
             Play::Say("scheduled"),
         ],
     );
@@ -88,10 +95,10 @@ async fn a_job_added_through_a_run_is_due_once_after_the_scheduler_reopens() {
     let third = LocalScheduler::open(directory.path()).expect("the kept file opens");
     let after_the_third = third.due(far).expect("written through");
 
-    let added = json(read.first().expect("cron_add answered"));
-    assert_eq!(at(&added, "/schedule_id"), "job-1");
+    let added = json(read.first().expect("schedule answered"));
+    assert_eq!(at(&added, "/timer_id"), "timer-1");
     assert_eq!(at(&added, "/timezone"), "UTC");
-    assert_eq!(at(&added, "/paused"), false);
+    assert_eq!(at(&added, "/timer_type"), "cron");
     assert!(
         read.get(1).is_some_and(|refusal| refusal.starts_with(
             "[invalid_arguments] cron must be five fields: minute, hour, day of month, month, day of week"
@@ -104,22 +111,22 @@ async fn a_job_added_through_a_run_is_due_once_after_the_scheduler_reopens() {
     );
     assert_eq!(
         read.get(3).map(String::as_str),
-        Some("[schedule_not_found] no schedule has the id job-9")
+        Some("[schedule_not_found] no timer has the id timer-9")
     );
-    let listed = json(read.get(4).expect("cron_list answered"));
+    let listed = json(read.get(4).expect("schedule list answered"));
     assert_eq!(
-        at(&listed, "/schedules").as_array().map(Vec::len),
+        at(&listed, "/timers").as_array().map(Vec::len),
         Some(1),
-        "only the valid job is kept"
+        "only the valid timer is kept"
     );
 
-    assert_eq!(due.len(), 1, "one job is due: {due:?}");
+    assert_eq!(due.len(), 1, "one timer is due: {due:?}");
     let Due {
         id,
         message,
         at: fired,
-    } = due.first().expect("one job");
-    assert_eq!((id.as_str(), message.as_str()), ("job-1", "daily check"));
+    } = due.first().expect("one timer");
+    assert_eq!((id.as_str(), message.as_str()), ("timer-1", "daily check"));
     let seconds = fired
         .duration_since(SystemTime::UNIX_EPOCH)
         .expect("after the epoch")
@@ -128,17 +135,63 @@ async fn a_job_added_through_a_run_is_due_once_after_the_scheduler_reopens() {
     assert_eq!(
         again,
         Vec::new(),
-        "a recurring job moved past `far`, so it fires once"
+        "a recurring timer moved past `far`, so it fires once"
     );
     assert_eq!(after_the_third, Vec::new(), "the move was written through");
+}
+
+#[tokio::test]
+async fn one_shot_schedule_yields_the_turn_as_sleeping() {
+    let directory = tempfile::tempdir().expect("a scratch directory");
+    let scheduler = LocalScheduler::open(directory.path()).expect("opens");
+    let tools = Tools::builder()
+        .with_scheduler(&scheduler)
+        .build(&ToolsConfig::new(["schedule"]).expect("name"))
+        .expect("built");
+    let (agents, requests) = Agents::new(CAPS);
+    let script = Script::default().plays(
+        ROOT,
+        [call(
+            "schedule",
+            json!({"duration_seconds": 30, "prompt": "check ci"}),
+        )],
+    );
+    let family = Family {
+        agents,
+        script,
+        tools: &tools,
+    };
+
+    let (ending, transcript) = family
+        .run(
+            requests,
+            vec![user("wait for ci")],
+            &mut Plain,
+            &mut DriveState::default(),
+        )
+        .await;
+
+    let sleeping = match ending {
+        Ending::Sleeping(sleeping) => Some(sleeping),
+        Ending::Answered(_) | Ending::Failed(_) | Ending::Stopped | Ending::Waiting(_) => None,
+    }
+    .expect("one-shot schedule settles the loop as Ending::Sleeping");
+    let body = json(&sleeping.summary);
+    assert_eq!(at(&body, "/timer_id"), "timer-1");
+    assert_eq!(at(&body, "/timer_type"), "one_shot");
+    assert_eq!(
+        results(&transcript).len(),
+        1,
+        "tool result is recorded in the transcript before sleeping"
+    );
 }
 
 #[test]
 fn a_scheduler_over_a_file_that_holds_no_jobs_refuses_to_open() {
     let directory = tempfile::tempdir().expect("a scratch directory");
-    std::fs::write(directory.path().join("schedules.json"), b"{\"jobs\": 3}").expect("written");
+    std::fs::write(directory.path().join("schedules.json"), b"{\"timers\": 3}").expect("written");
 
-    let refused = LocalScheduler::open(directory.path()).expect_err("not a job book");
+    let refused = LocalScheduler::open(directory.path()).expect_err("not a timer book");
 
     assert_eq!(refused.kind(), io::ErrorKind::Other);
     assert!(

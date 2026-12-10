@@ -40,6 +40,7 @@ pub mod supervisor;
 pub mod telemetry;
 #[cfg(feature = "test-util")]
 pub mod test_util;
+pub mod timers;
 pub mod tty;
 
 pub use self::cli::{Cli, Command};
@@ -47,8 +48,8 @@ pub use self::daemon::{Daemon, Outcome, StopCause};
 pub use self::error::{BootFailure, Fault, MigrateFailure, Refusal};
 pub use self::identity::{Capabilities, Sessions};
 pub use self::inventory::{
-    ANALYTICS_FLUSH, BACKGROUND_TASKS, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE, OTLP_EXPORT,
-    OUTBOUND_WORKER,
+    ANALYTICS_FLUSH, BACKGROUND_TASKS, BILLING_SETTLER, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE,
+    OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
 };
 pub use self::migrate::migrate;
 pub use self::plane::{Authenticator, ServingPlane, Shared};

@@ -117,6 +117,8 @@ impl<'a> ReportStatement<'a> {
                     .map(|_| afd_runner::capacity::renewable_states()),
             )
             .bind(af_core::turn::status::CANCELLED)
+            .bind(af_core::lane::status::IDLE)
+            .bind(af_core::lane::lane_type::CHAT)
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT))?;
@@ -172,6 +174,7 @@ struct AnswerRow {
     has_durable_task: Option<bool>,
     reply_provider: Option<String>,
     owed_id: Option<Uuid7>,
+    resolved_tool_calls: Option<String>,
     input_tokens: Option<i64>,
     cached_input_tokens: Option<i64>,
     cache_write_tokens: Option<i64>,
@@ -205,6 +208,7 @@ pub(crate) struct SettledReport {
     pub(crate) closed: Option<Closed>,
     pub(crate) owed: Option<Uuid7>,
     pub(crate) reply_provider: Option<String>,
+    pub(crate) resolved_tool_calls: Option<String>,
     pub(crate) tokens: RunTokens,
     pub(crate) charged: afd_billing::Nanos,
     pub(crate) model_nanos: afd_billing::Nanos,
@@ -236,6 +240,7 @@ impl ReportAnswer {
             closed,
             owed: answer.owed_id,
             reply_provider: answer.reply_provider,
+            resolved_tool_calls: answer.resolved_tool_calls,
             tokens,
             charged: afd_billing::Nanos::from_i64(answer.charged_nanos),
             model_nanos: afd_billing::Nanos::from_i64(answer.model_nanos),

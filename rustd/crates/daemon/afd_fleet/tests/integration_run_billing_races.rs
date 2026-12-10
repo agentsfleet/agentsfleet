@@ -14,8 +14,7 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_fleet::run::sql::meter::Metering;
-use afd_fleet::run::{Committed, Renewed};
+use afd_fleet::run::Committed;
 
 use crate::report_seed::held;
 
@@ -25,17 +24,19 @@ const ROUNDS: usize = 5;
 /// The usage lines `run` has logged, by line number.
 /// The run's lines as `(kind, seq)`, model lines first.
 async fn line_numbers(fixtures: &crate::support::Fixtures, run: &Uuid7) -> Vec<(String, i64)> {
-    sqlx::query_as("SELECT kind, seq FROM billing.usage_lines WHERE run_id = $1 ORDER BY kind, seq")
-        .bind(run)
-        .fetch_all(
-            &mut *fixtures
-                .database
-                .acquire()
-                .await
-                .expect("a pooled connection"),
-        )
-        .await
-        .expect("the lines read")
+    sqlx::query_as(
+        "SELECT kind, seq FROM billing.usage_events WHERE run_id = $1 ORDER BY kind, seq",
+    )
+    .bind(run)
+    .fetch_all(
+        &mut *fixtures
+            .database
+            .acquire()
+            .await
+            .expect("a pooled connection"),
+    )
+    .await
+    .expect("the lines read")
 }
 
 const MODEL: &str = af_wire::usage::LineKind::Model.as_str();
@@ -98,34 +99,23 @@ async fn two_reports_of_one_run_log_one_final_line() {
     }
 }
 
-/// A renewal and the report race on one run, both carrying the same request:
-/// the request is stored once, and each pass numbers its runtime line by the
-/// slice it bills, so the run never holds two lines under one number and
-/// never loses one to the `(work, kind, seq)` guard. The second pass
-/// may measure no runtime, and log no runtime line, when the two land within a
-/// millisecond.
+/// A mid-run usage report and the final report race on one run, both carrying
+/// the same model request: the request is stored once and the final report
+/// bills the single runtime line.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn a_renewal_racing_the_report_numbers_its_line_apart() {
+async fn a_usage_report_racing_the_report_records_each_line_once() {
     for _round in 0..ROUNDS {
         let held = held().await;
         held.run_a_slice().await;
         let run = &held.issued.run_id;
         let requests = [request(&held, 0)];
-        let renew = held.runs.extend(
-            Metering {
-                run_id: run,
-                runner_id: &held.runner,
-                requests: &requests,
-            },
-            &held.run_key,
-            &held.pricing,
-            held.now,
-        );
+        let plane = held.fixtures.plane();
+        let usage =
+            plane.record_usage_report(&held.runner, run, held.fence.as_u64(), &requests, held.now);
         let report = held
             .fixtures
             .commit_alone(&held.runs, run, &held.runner, &requests, held.now);
-        let (renewed, settled) = tokio::join!(renew, report);
-        let renewed = renewed.expect("the renewal is a verdict");
+        let (_usage_result, settled) = tokio::join!(usage, report);
 
         assert!(
             matches!(settled, Committed::Settled { .. }),
@@ -145,23 +135,13 @@ async fn a_renewal_racing_the_report_numbers_its_line_apart() {
             "the shared request is stored once: {lines:?}"
         );
         let runtime = seqs_of(RUNTIME);
-        assert!(
-            !runtime.is_empty() && runtime.windows(2).all(|pair| pair.first() < pair.last()),
-            "each slice is its own runtime line, by its start: {lines:?}, renewed {renewed:?}"
+        assert_eq!(
+            runtime.len(),
+            1,
+            "final settlement bills exactly one runtime slice: {lines:?}"
         );
-        if matches!(
-            renewed,
-            Renewed::Extended {
-                settlement: Some(_),
-                ..
-            }
-        ) {
-            assert!(
-                runtime.len() <= 2,
-                "a renewal and a report log at most one runtime line each: {lines:?}"
-            );
-        }
 
+        drop(plane);
         held.fixtures.cleanup().await;
     }
 }

@@ -135,6 +135,17 @@ const CHECKPOINT_KEY_ADDITIONS: usize = 1;
 /// Fenced searches and page extracts through platform web vendors.
 const RUN_WEB_ADDITIONS: usize = 2;
 
+/// Fenced runner PostgreSQL timers: list/create collection and cancel member.
+const RUN_TIMER_ADDITIONS: usize = 2;
+
+/// Cross-turn asynchronous subagent routes: runner role define, `invoke/list/kill_all`,
+/// single kill, cross-lane message, and tenant fleet subagent listing.
+const SUBAGENT_ADDITIONS: usize = 5;
+
+/// Native PostgreSQL scheduling retired the external scheduler callback ingress
+/// route and `POST .../schedules/{id}/sync`.
+const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -151,12 +162,15 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + FLEET_SELF_SERVICE_ADDITIONS
     + CHECKPOINT_KEY_ADDITIONS
     + RUN_WEB_ADDITIONS
+    + RUN_TIMER_ADDITIONS
+    + SUBAGENT_ADDITIONS
     - RETIRED_WEBHOOK_ROUTES
     - RETIRED_RUNNER_HTTP_ROUTES
     - RETIRED_CATALOGUE_ROUTES
     - RETIRED_PLUGIN_ROUTES
     - RETIRED_PREFERENCE_ROUTES
-    - RETIRED_SETUP_ROUTES;
+    - RETIRED_SETUP_ROUTES
+    - RETIRED_EXTERNAL_SCHEDULER_ROUTES;
 
 /// Every family's roster is reachable from `Route::all`, and nothing is
 /// counted twice.

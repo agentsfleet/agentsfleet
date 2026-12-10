@@ -297,3 +297,21 @@ async fn a_terminal_carries_what_is_written_to_it() {
         "the terminal echoes, then sh answers"
     );
 }
+
+#[tokio::test]
+async fn dangling_symlink_inside_root_is_refused_for_writes() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let outside = tempfile::tempdir().expect("outside tempdir");
+    let dangling = dir.path().join("escape_link");
+    std::os::unix::fs::symlink(outside.path().join("nonexistent"), &dangling)
+        .expect("create dangling symlink");
+    let local = LocalEnv::new(dir.path()).expect("local env");
+
+    let refused = local
+        .write_file("escape_link", Bytes::from_static(b"pwn"))
+        .await
+        .expect_err("dangling symlink outside root must be refused");
+
+    assert_eq!(refused.kind(), crate::tools::env::EnvErrorKind::PathRefused);
+    assert!(!outside.path().join("nonexistent").exists());
+}

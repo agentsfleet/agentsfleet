@@ -1,14 +1,9 @@
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointTier};
 
 use super::{MAX_ENTRIES, Resolved};
 
 fn file(path: &str, size: u64) -> CheckpointEntry {
-    CheckpointEntry::File(CheckpointFile {
-        path: path.to_owned(),
-        executable: false,
-        size,
-        objects: Vec::new(),
-    })
+    CheckpointEntry::File(crate::listed(path.to_owned(), false, size))
 }
 
 fn directory(path: &str) -> CheckpointEntry {
@@ -85,8 +80,18 @@ fn a_tree_one_entry_past_the_bound_is_refused_and_one_at_it_is_not()
     }
     assert_eq!(tree.entries().len(), MAX_ENTRIES);
 
-    // Replacing a path at the bound grows nothing.
+    // Replacing a path at the bound grows nothing, and build-cache entries are
+    // counted independently of the required entry bound.
     tree.apply(file("0", 1))?;
+    tree.apply(CheckpointEntry::File(CheckpointFile {
+        path: "target/cache.o".to_owned(),
+        executable: false,
+        size: 1,
+        tier: CheckpointTier::BuildCache,
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+    }))?;
     let failure = tree
         .apply(directory("past the bound"))
         .err()
@@ -102,5 +107,82 @@ fn a_tree_one_entry_past_the_bound_is_refused_and_one_at_it_is_not()
         failure.code(),
         af_core::error_code::RUN_CHECKPOINT_INCOMPATIBLE
     );
+    Ok(())
+}
+
+fn content(path: &str, size: u64, content: CheckpointContent) -> CheckpointEntry {
+    CheckpointEntry::File(CheckpointFile {
+        path: path.to_owned(),
+        executable: false,
+        size,
+        content,
+        tier: CheckpointTier::Required,
+    })
+}
+
+fn packed(path: &str, bundle: &str, offset: u32) -> CheckpointEntry {
+    let content_of = CheckpointContent::Packed {
+        bundle_object_id: bundle.to_owned(),
+        offset,
+        length: 4,
+    };
+    content(path, 4, content_of)
+}
+
+fn chunked(path: &str, objects: &[&str]) -> CheckpointEntry {
+    let objects = objects.iter().map(|&object| object.to_owned()).collect();
+    content(path, 8, CheckpointContent::Chunked { objects })
+}
+
+#[test]
+fn a_restore_reads_each_bundle_once_for_the_files_that_share_it() -> crate::Result<()> {
+    let mut tree = Resolved::default();
+    for entry in [
+        packed("a", "B1", 0),
+        packed("b", "B1", 4),
+        content(
+            "c",
+            0,
+            CheckpointContent::Chunked {
+                objects: Vec::new(),
+            },
+        ),
+        chunked("d", &["X", "X"]),
+        packed("e", "B1", 8),
+        packed("f", "B2", 0),
+        packed("g", "B1", 12),
+        directory("h"),
+    ] {
+        tree.apply(entry)?;
+    }
+
+    let order: Vec<&str> = tree.read_order().map(String::as_str).collect();
+
+    // B1 serves a, b and e: a chunked file between them takes its own
+    // objects and leaves the bundle held. A file's repeated chunk is read
+    // twice, and B1 is read again once B2 took its place.
+    assert_eq!(order, ["B1", "X", "X", "B2", "B1"]);
+    Ok(())
+}
+
+#[test]
+fn tier_downgrade_and_subtree_removal_update_required_entry_count() -> crate::Result<()> {
+    let mut tree = Resolved::default();
+    tree.apply(directory("dir"))?;
+    tree.apply(file("dir/req.txt", 4))?;
+    tree.apply(file("swap.txt", 4))?;
+    // Replacing a Required path with a BuildCache file decrements required count.
+    tree.apply(CheckpointEntry::File(CheckpointFile {
+        path: "swap.txt".to_owned(),
+        executable: false,
+        size: 4,
+        tier: CheckpointTier::BuildCache,
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+    }))?;
+    // Removing a directory subtree with required descendants decrements for each child.
+    tree.apply(remove("dir"))?;
+    assert_eq!(tree.entries().len(), 1);
     Ok(())
 }

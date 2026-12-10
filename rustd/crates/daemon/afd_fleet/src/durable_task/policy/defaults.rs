@@ -4,13 +4,10 @@ use af_wire::durable_task::DurableTaskLimits;
 use garde::Validate;
 use serde::Deserialize;
 
-/// Initial cumulative allowances, subject to the fleet's smaller available budget.
+/// Initial cumulative allowances, bounded by smaller run limits and the payer's balance.
 #[derive(Debug, Clone, Copy, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub struct DurableTaskDefaults {
-    /// Total paid model allowance in whole nanodollars.
-    #[garde(range(min = 1))]
-    pub model_budget_nanodollars: i64,
     /// Lifetime including paused work and time waiting for a person.
     #[garde(range(min = 1, max = 31_536_000))]
     pub wall_seconds: u32,
@@ -32,7 +29,6 @@ impl Default for DurableTaskDefaults {
     fn default() -> Self {
         let limits = DurableTaskLimits::default();
         Self {
-            model_budget_nanodollars: limits.model_nanos,
             wall_seconds: limits.wall_seconds,
             running_seconds: limits.running_seconds,
             max_runs: limits.runs,
@@ -45,7 +41,6 @@ impl Default for DurableTaskDefaults {
 impl DurableTaskDefaults {
     pub(super) const fn snapshot(self) -> DurableTaskLimits {
         DurableTaskLimits {
-            model_nanos: self.model_budget_nanodollars,
             wall_seconds: self.wall_seconds,
             running_seconds: self.running_seconds,
             runs: self.max_runs,

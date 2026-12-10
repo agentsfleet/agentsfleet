@@ -13,9 +13,11 @@ fn durable_tasks_values_reach_the_runtime() -> Checked {
         "[durable_tasks]\nslice_seconds=60\noperation_timeout_seconds=6\nterminal_retention_days=1\n\
          [durable_tasks.checkpoints]\nkeep_generations=2\nupload_link_ttl_minutes=3\n\
          download_link_ttl_minutes=4\ntransfer_window_minutes=8\nrestore_pin_minutes=5\n\
-         orphan_after_minutes=6\nobjects_per_delete_call=7",
+         orphan_after_minutes=6\nobjects_per_delete_call=7\n\
+         [durable_tasks.checkpoints.build_cache]\nenabled=true\nmax_bytes=1048576\nmax_entries=100\n\
+         directories=[\"target\", \"dist\"]",
     )?;
-    let tasks = tuning.tasks;
+    let tasks = &tuning.tasks;
     assert_eq!(
         (
             tasks.slice_seconds,
@@ -24,7 +26,13 @@ fn durable_tasks_values_reach_the_runtime() -> Checked {
         ),
         (60, 6, 1)
     );
-    let checkpoints = tasks.checkpoints;
+    let checkpoints = &tasks.checkpoints;
+    assert_eq!(checkpoints.build_cache.max_bytes, 1_048_576);
+    assert_eq!(checkpoints.build_cache.max_entries, 100);
+    assert_eq!(
+        checkpoints.build_cache.directories,
+        vec!["target".to_owned(), "dist".to_owned()]
+    );
     assert_eq!(
         (
             checkpoints.keep_generations,
@@ -145,27 +153,19 @@ fn credentials_and_connector_values_reach_the_runtime() -> Checked {
 }
 
 #[test]
-fn qstash_values_reach_the_scheduler_retry_policy() -> Checked {
-    let file = written(
-        "[connectors.qstash]\nattempt_timeout_ms=900\ncall_budget_seconds=5\n\
-         max_attempts=2\nmax_retry_delay_ms=300",
-    )?;
+fn schedule_caps_reach_the_runtime_operations() -> Checked {
+    let file = written("[schedules]\nmax_fleet_authored_per_fleet=8\nmax_total_per_fleet=32")?;
     let environment = MapEnv::default();
     let config = configured(&file, &environment)?;
     assert_eq!(
-        Some(config.runtime.operations.scheduler_retries),
-        afd_cron::qstash::RetryPolicy::new(
-            2,
-            Duration::from_millis(900),
-            Duration::from_millis(300),
-            Duration::from_secs(5),
-        )
+        Some(config.runtime.operations.schedule_caps),
+        afd_cron::ScheduleCaps::new(8, 32)
     );
     let empty = written("")?;
     let defaults = configured(&empty, &environment)?;
     assert_eq!(
-        defaults.runtime.operations.scheduler_retries,
-        afd_cron::qstash::RetryPolicy::DEFAULT
+        defaults.runtime.operations.schedule_caps,
+        afd_cron::ScheduleCaps::default()
     );
     Ok(())
 }

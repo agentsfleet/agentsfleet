@@ -7,17 +7,17 @@
 
 use afd_db::{Migrator, config::DbRole, test_util::TestDatabase};
 
-/// Type, nullability, default and timestamp precision of each added column.
+/// Type, nullability, default and timestamp precision of each queue column.
 const COLUMNS: &str = "SELECT column_name::text, data_type::text, is_nullable::text, \
     column_default::text, datetime_precision FROM information_schema.columns \
-    WHERE table_schema = 'thread' AND table_name = 'turns' \
+    WHERE table_schema = 'exec' AND table_name = 'inbox' \
       AND column_name = ANY($1) ORDER BY column_name";
 /// The actual index expression, including its column order and partial predicate.
 const INDEX: &str = "SELECT indexdef FROM pg_indexes \
-    WHERE schemaname = 'thread' AND indexname = 'idx_turns_thread_id_sequence_unsettled'";
-/// A zero-row update still checks privileges for both queue columns.
-const UPDATE: &str = "UPDATE thread.turns \
-    SET run_fence = 1, settled_at = now() WHERE false";
+    WHERE schemaname = 'exec' AND indexname = 'idx_lanes_ready_schedule'";
+/// A zero-row update still checks privileges on the hot inbox table.
+const UPDATE: &str = "UPDATE exec.inbox \
+    SET run_fence = 1, opened_at = now() WHERE false";
 
 #[derive(sqlx::FromRow)]
 struct SchemaField {
@@ -39,14 +39,14 @@ async fn test_turns_queue_migration_bootstraps() {
     let api = lane.open(DbRole::Api, &[]).await;
     let mut connection = api.acquire().await.expect("runtime connection");
     let columns: Vec<SchemaField> = sqlx::query_as(COLUMNS)
-        .bind(&["run_fence", "settled_at"][..])
+        .bind(&["opened_at", "run_fence"][..])
         .fetch_all(&mut *connection)
         .await
         .expect("runtime sees queue columns");
     // In `ORDER BY column_name` order.
     let expected = [
+        ("opened_at", "timestamp with time zone", Some(3)),
         ("run_fence", "bigint", None),
-        ("settled_at", "timestamp with time zone", Some(3)),
     ];
     assert_eq!(columns.len(), expected.len());
     for (found, (name, kind, precision)) in columns.iter().zip(expected) {
@@ -64,9 +64,9 @@ async fn test_turns_queue_migration_bootstraps() {
     let index: String = sqlx::query_scalar(INDEX)
         .fetch_one(&mut *connection)
         .await
-        .expect("partial queue index");
+        .expect("partial ready schedule index");
     assert!(
-        index.contains("(thread_id, sequence) WHERE (settled_at IS NULL)"),
+        index.contains("(ready_at, id) WHERE (ready_at IS NOT NULL)"),
         "{index}"
     );
     sqlx::query(UPDATE)

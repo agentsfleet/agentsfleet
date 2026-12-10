@@ -74,8 +74,9 @@ never invent demand. -->
 |------|--------|-----|
 | `{{fill:path}}` | {{fill:CREATE \| EDIT \| DELETE}} | {{fill:how this file's role changes}} |
 
-<!-- tpl: SPEC-FILES, SPEC-BLAST. Include this spec, its move to done/, the
-changelog entry and any architecture page. -->
+<!-- tpl: SPEC-FILES, SPEC-BLAST. Include this spec, its closure (move to
+done/ or removal into Notion under workflow.memory), the changelog entry and any
+architecture page. -->
 
 ## Applicable Rules
 

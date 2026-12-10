@@ -1,8 +1,4 @@
-//! The scoped writer turn is shared with creates; a row lock covers the tag.
+//! Statements for conditional (`If-Match`) schedule edits.
 
-/// Whether a live syncer holds the schedule, judged on `clock_timestamp()`
-/// after the lock wait rather than at the transaction's start.
-pub(super) const HELD: &str = include_str!("held.sql");
-
-/// Replaces the intent and takes the sync fence in one write.
+/// Replaces intent fields and bumps `resource_version` under the row lock.
 pub(super) const UPDATE: &str = include_str!("update.sql");

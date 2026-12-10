@@ -110,22 +110,6 @@ pub(crate) use self::stubs_tenant::{
     DEPLOYMENT, FOREIGN_WORKSPACE, OWNED_WORKSPACE, OneWorkspace, Ownership,
 };
 pub(crate) use self::team_faults::{Failpoint, HarnessTeam, TeamStep};
-/// Where this fixture deployment's schedule fires would arrive.
-///
-/// A real destination shape, because it is half of what a fire token's subject
-/// is checked against — a blank one would make every token fail the subject
-/// check for a reason no test was about.
-pub(crate) const SCHEDULE_DESTINATION: &str =
-    "https://api.fixture.test/v1/ingress/qstash/schedules";
-
-/// Which scheduler these fixtures talk to.
-///
-/// A `.test` host, deliberately: `.test` is reserved and resolves nowhere, so a
-/// harness suite that reaches the network by accident fails as a connection
-/// error naming this constant. The alternative — letting the client fall back to
-/// [`afd_cron::qstash::API_BASE`] — would point a test suite at the
-/// vendor's real US deployment.
-pub(crate) const SCHEDULE_API_BASE: &str = "https://qstash.fixture.test/v2";
 
 pub(crate) use self::support::{
     ERROR_CODE, assert_reached_the_verb, bus, code_of, concrete_path, detail_of, error_code,
@@ -237,6 +221,7 @@ pub(crate) struct Fleet {
     runner_commands: afd_bus::Handle,
     runs: NoWork,
     tasks: afd_fleet::durable_task::DurableTasks,
+    subagents: afd_fleet::subagent::SubagentReads,
     workspaces: Ownership,
     workspace_directory: Workspaces,
     api_keys: ApiKeys,
@@ -250,7 +235,6 @@ pub(crate) struct Fleet {
     signup_writeback: RecordingWriteback,
     schedules: SchedulePlane,
     connectors: afd_connector::Connectors,
-    scheduler: Arc<dyn afd_cron::Scheduler>,
     platform_admin: Option<Uuid7>,
     /// Opening a personal account, over whatever pool this fixture holds.
     signups: afd_tenant::signup::Signups,

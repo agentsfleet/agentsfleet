@@ -140,8 +140,8 @@ fn refused(lane: &Lane) -> Result<(), Failed> {
         !observed
             .received
             .iter()
-            .any(|request| request.path.ends_with("/runs")),
-        "invalid schedule id reaches no daemon route",
+            .any(|request| request.path.contains("/timers/")),
+        "invalid timer id reaches no daemon route",
     )
 }
 
@@ -159,7 +159,7 @@ fn failed_mutations(lane: &Lane) -> Result<(), Failed> {
     // 503 is retried through the runner's attempts, and every attempt names
     // the same item, so the daemon can never act on it twice.
     let budget = afr_supervisor::config::RuntimeSettings::default().daemon_max_attempts;
-    for (id, suffix) in [(SCHEDULE, "/schedules"), ("message", "/messages")] {
+    for (id, suffix) in [(SCHEDULE, "/timers"), ("message", "/messages")] {
         let items: Vec<_> = observed
             .received
             .iter()
@@ -190,8 +190,8 @@ fn failed_mutations(lane: &Lane) -> Result<(), Failed> {
 fn shutdown(lane: &Lane) -> Result<(), Failed> {
     let calls = vec![call(
         "running",
-        "shell",
-        json!({ "command": "echo running > running; sleep 300" }),
+        "run_command",
+        json!({ "command_line": "echo running > running; sleep 300" }),
     )];
     let observed = run(
         lane,

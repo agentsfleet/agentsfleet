@@ -1,7 +1,7 @@
 //! A full manifest lists each entry once, in path order across pages, under a
 //! directory it has already listed, and never as a removal.
 
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 
 use super::Contents;
 use crate::{Result, error::ErrorKind, run::turn_checkpoint::TurnCheckpointRefusal};
@@ -11,7 +11,10 @@ fn file(path: &str, size: u64) -> CheckpointEntry {
         path: path.to_owned(),
         executable: false,
         size,
-        objects: Vec::new(),
+        content: CheckpointContent::Chunked {
+            objects: Vec::new(),
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })
 }
 

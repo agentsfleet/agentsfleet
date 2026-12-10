@@ -12,7 +12,9 @@ use super::TestHttpsServer;
 use crate::test_support::{self, Behaviour, FLEET_ID, FakeAgent, FakeEngine, Parking, RUN_ID, Rig};
 use af_core::clock;
 use af_wire::{
-    durable_task::{CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointTransfer},
+    durable_task::{
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointPage, CheckpointTransfer,
+    },
     run::{CheckpointOperationId, TurnScope, TurnWorkspace},
 };
 use afr_tools::{Catalog, catalog::FILE_READ, stub::Stub};
@@ -174,10 +176,14 @@ async fn objects(
         history_objects: Vec::new(),
         entries: vec![CheckpointEntry::File(CheckpointFile {
             path: FILE.to_owned(),
-            objects: vec![object.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![object.object_id.clone()],
+            },
             size: crate::byte_count(fixture::CONTENT.len()),
             executable: false,
+            tier: af_wire::durable_task::CheckpointTier::Required,
         })],
+        cache_trimmed: false,
     };
     Ok((server, object, page))
 }

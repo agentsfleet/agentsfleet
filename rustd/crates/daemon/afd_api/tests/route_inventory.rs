@@ -85,6 +85,7 @@ const INVENTORY: &[&str] = &[
     // tool, and a person lists and removes them.
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/triggers/{trigger_id}",
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents",
     // Approvals.
     "/v1/workspaces/{workspace_id}/approvals",
     "/v1/workspaces/{workspace_id}/approvals/{gate_id}",
@@ -108,12 +109,6 @@ const SETUP_SEGMENTS: [&str; 3] = ["/drafts", "/revisions", "/setup-context"];
 const DEFERRED_TO_M180: &[&str] = &[
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules",
     "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules/{schedule_id}",
-    // `/sync` as its own segment rather than `{schedule_id}:sync`: the router
-    // cannot carry a literal after a parameter inside one segment, so the verb
-    // is a segment of its own — the same shape the approval decision takes,
-    // argued at `FleetRoute::ScheduleSync`. This roster is the gate that would
-    // catch the two spellings drifting apart.
-    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules/{schedule_id}/sync",
     "/v1/workspaces/{workspace_id}/connectors",
     "/v1/workspaces/{workspace_id}/connectors/{provider}",
     "/v1/workspaces/{workspace_id}/connectors/{provider}/connect",

@@ -195,7 +195,7 @@ describe("FleetThread — tool cells", () => {
   it("test_command_cell_renders_first_lines_and_exit_code", () => {
     const four = "echo one\necho two\necho three\necho four";
     renderCalls([
-      call({ name: TOOL_NAME.EXEC_COMMAND, args: { cmd: four }, status: FAILED, exitCode: 2, outputHead: "boom", outputLineCount: 1 }),
+      call({ name: TOOL_NAME.RUN_COMMAND, args: { cmd: four }, status: FAILED, exitCode: 2, outputHead: "boom", outputLineCount: 1 }),
       call({ name: TOOL_NAME.SHELL, args: { command: "ls" }, exitCode: 0, outputHead: "a.md", outputLineCount: 1 }),
     ]);
     const [ran, shell] = cells();

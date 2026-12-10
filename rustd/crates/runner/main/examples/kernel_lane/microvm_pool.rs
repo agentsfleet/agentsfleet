@@ -14,7 +14,7 @@ use afr_engine_firecracker::FirecrackerEngine;
 use bytes::Bytes;
 use libtest_mimic::Failed;
 
-use crate::firecracker::{BACKGROUND_ALIVE, START_BACKGROUND};
+use crate::firecracker::{BACKGROUND_ALIVE, start_background};
 use crate::lane::{Lane, id_of, isolated, plan};
 use crate::run::{expect, run, runtime, shell, within};
 use crate::trials::Body;
@@ -78,12 +78,12 @@ fn pool_serves_once(lane: &Lane) -> Result<(), Failed> {
             let said = within(first, async |first| {
                 // A process the first claimant leaves running, which the
                 // next must not see.
-                let script =
-                    format!("cat /workspace/planted; {START_BACKGROUND}; {BACKGROUND_ALIVE}");
                 first
                     .agent()
                     .write_file("planted", Bytes::from_static(b"the first run's\n"))
                     .await?;
+                let _background = start_background(first.agent()).await?;
+                let script = format!("cat /workspace/planted; {BACKGROUND_ALIVE}");
                 let said = run(first.agent(), shell(&script)).await?.output;
                 held("serving")?;
                 Ok(said)

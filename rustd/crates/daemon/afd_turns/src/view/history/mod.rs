@@ -203,6 +203,7 @@ impl History {
                 &[
                     crate::Producer::Steer.as_str(),
                     crate::Producer::ScheduleFire.as_str(),
+                    crate::Producer::TimerFire.as_str(),
                 ][..],
             )
             .fetch_all(&mut *connection)

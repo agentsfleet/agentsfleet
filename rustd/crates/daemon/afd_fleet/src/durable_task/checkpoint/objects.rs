@@ -1,13 +1,14 @@
 //! One workspace storage lock and bounded set operations arbitrate upload owners.
 
 use super::{
-    guard, lock_storage,
+    guard, lock_lane_storage,
     object_row::Object,
     row::{Pin, Plan},
+    tier_bytes::Budget,
 };
 use crate::durable_task::storage::registration::{self, NewObject, Registration};
 use crate::durable_task::storage::{R2CheckpointStore, WorkspaceKey, recorded};
-use crate::run::save_ceilings::{self, Oversize, Saver};
+use crate::run::save_ceilings::{Oversize, Saver};
 use crate::{
     Result,
     durable_task::{
@@ -47,14 +48,19 @@ pub(in crate::durable_task) async fn register(
     .await?;
     let items = match registered(tasks, storage, &mut tx, &plan, &pin, input).await? {
         Ok(items) => items,
-        Err(oversize) => {
-            let told = refused(&mut tx, &owned, &plan, oversize).await?;
+        Err(refusal) => {
+            let told = match refusal {
+                Some(oversize) => Some(refused(&mut tx, &owned, &plan, oversize).await?),
+                None => None,
+            };
             abandon(&mut tx, &plan, &pin).await?;
             tx.commit()
                 .await
                 .map_err(query("commit a save refused for its size"))?;
             transaction::recycle(connection);
-            told.announce_on(&tasks.runs.streams()).await;
+            if let Some(told) = told {
+                told.announce_on(&tasks.runs.streams()).await;
+            }
             return Err(DurableTaskRefusal::LimitExhausted.into());
         }
     };
@@ -75,10 +81,10 @@ async fn registered(
     plan: &Plan,
     pin: &Pin,
     input: &CheckpointObjectsInput,
-) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Oversize>> {
+) -> Result<std::result::Result<Vec<af_wire::durable_task::CheckpointObject>, Option<Oversize>>> {
     let (key, content, objects) = match allocate(tasks, storage, connection, plan, input).await? {
         Ok(allocated) => allocated,
-        Err(oversize) => return Ok(Err(oversize)),
+        Err(refusal) => return Ok(Err(refusal)),
     };
     let eligible: Vec<_> = objects
         .iter()
@@ -91,16 +97,39 @@ async fn registered(
         .into_iter()
         .map(|object| (object.content_identity.clone(), object))
         .collect();
-    content
+    input
+        .objects
         .iter()
-        .map(|content| {
-            by_content
-                .remove(content)
-                .ok_or(DurableTaskRefusal::CheckpointIncompatible)?
-                .wire(storage, plan, &key)
+        .zip(&content)
+        .map(|(descriptor, content)| {
+            by_content.remove(content).map_or_else(
+                || deferred_busy(plan, descriptor),
+                |object| object.wire(storage, plan, &key),
+            )
         })
         .collect::<Result<_>>()
         .map(Ok)
+}
+
+/// Placeholder for a brand-new descriptor skipped in a batch that already hit
+/// another live writer's busy object, preventing AB/BA deadlocks across
+/// concurrent saves.
+fn deferred_busy(
+    plan: &Plan,
+    descriptor: &CheckpointPlaintext,
+) -> Result<af_wire::durable_task::CheckpointObject> {
+    Ok(af_wire::durable_task::CheckpointObject {
+        object_id: plan.id.as_str().to_owned(),
+        repository: plan.namespace()?.into_owned(),
+        plaintext: descriptor.clone(),
+        status: af_wire::durable_task::CheckpointObjectStatus::Busy,
+        cipher: recorded(&plan.cipher)?,
+        nonce: None,
+        data_key: None,
+        ciphertext_sha256: None,
+        ciphertext_length: None,
+        transfer: None,
+    })
 }
 
 /// Records a save refused for its size on the caller's transaction.
@@ -154,8 +183,8 @@ async fn allocate(
     connection: &mut Transaction<'_, Postgres>,
     plan: &Plan,
     input: &CheckpointObjectsInput,
-) -> Result<std::result::Result<(WorkspaceKey, Vec<String>, Vec<Object>), Oversize>> {
-    lock_storage(connection, &plan.workspace_id).await?;
+) -> Result<std::result::Result<(WorkspaceKey, Vec<String>, Vec<Object>), Option<Oversize>>> {
+    lock_lane_storage(connection, &plan.workspace_id, &plan.lock_scope_key()).await?;
     let key = storage
         .keys()
         .for_save(connection, &plan.workspace_id)
@@ -177,12 +206,17 @@ async fn allocate(
     )
     .await?;
     let mut existing = matching(connection, plan, &content).await?;
-    let new = missing(tasks, storage, plan, (&input.objects, &content), &existing)?;
-    let inserted = match reserve(tasks, storage, connection, plan, &new).await? {
-        Ok(inserted) => inserted,
-        Err(oversize) => return Ok(Err(oversize)),
-    };
-    existing.extend(inserted);
+    let has_busy = existing
+        .iter()
+        .any(|object| !object.verified && !object.own(plan));
+    if !has_busy {
+        let new = missing(tasks, storage, plan, (&input.objects, &content), &existing)?;
+        let inserted = match reserve(tasks, storage, connection, plan, &new).await? {
+            Ok(inserted) => inserted,
+            Err(oversize) => return Ok(Err(oversize)),
+        };
+        existing.extend(inserted);
+    }
     Ok(Ok((key, content, existing)))
 }
 
@@ -241,17 +275,13 @@ async fn reserve(
     connection: &mut PgConnection,
     plan: &Plan,
     new: &[NewObject],
-) -> Result<std::result::Result<Vec<Object>, Oversize>> {
-    let ceiling = tasks.runs.limits().save_ceilings.of(scope(plan)?);
-    // Only the chunks the daemon must presign are charged; one the workspace
-    // already stores costs this save nothing, however large.
-    let new_bytes = new
-        .iter()
-        .try_fold(0_i64, |sum, object| sum.checked_add(object.accounted_bytes))
-        .unwrap_or(i64::MAX);
-    if let Some(oversize) = save_ceilings::past(plan.uploaded_bytes, new_bytes, ceiling) {
-        return Ok(Err(oversize));
-    }
+) -> Result<std::result::Result<Vec<Object>, Option<Oversize>>> {
+    let new_bytes =
+        match super::tier_bytes::check(tasks, connection, plan, scope(plan)?, new).await? {
+            Budget::Fits(bytes) => bytes,
+            Budget::RequiredOversize(oversize) => return Ok(Err(Some(oversize))),
+            Budget::CacheLimitExhausted => return Ok(Err(None)),
+        };
     if plan
         .uploaded_bytes
         .checked_add(new_bytes)

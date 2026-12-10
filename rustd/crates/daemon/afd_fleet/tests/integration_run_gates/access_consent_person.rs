@@ -162,7 +162,7 @@ async fn fleet_actor_turn_still_waits_on_a_person() {
 async fn fleet_started_turn(fixtures: &Fixtures) -> Live {
     let live = Live::issue(fixtures).await;
     fixtures.connect_github(&live.workspace).await;
-    sqlx::query("UPDATE thread.turns SET actor = $2 WHERE id = $1")
+    sqlx::query("UPDATE exec.inbox SET actor = $2 WHERE id = $1")
         .bind(&live.ready.turn_id)
         .bind(format!("fleet:{}", live.ready.fleet))
         .execute(&mut *fixtures.database.acquire().await.expect("a connection"))

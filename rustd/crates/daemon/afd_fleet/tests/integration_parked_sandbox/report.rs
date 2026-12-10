@@ -47,6 +47,7 @@ pub(crate) fn processed(held: &Held, parked_until: Option<Timestamp>) -> ReportR
         tool_calls: None,
         parked_until,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 

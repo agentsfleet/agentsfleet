@@ -66,6 +66,10 @@ pub struct Request<'a> {
     pub checkout: Checkout<'a>,
     /// The token the fetch presents; it stays on this host.
     pub token: &'a str,
+    /// When set, proves the checked-out `HEAD` commit matches this hex OID on
+    /// host before importing into the guest, and enables single-branch shallow
+    /// fetching.
+    pub expected_head: Option<&'a str>,
 }
 
 impl std::fmt::Debug for Request<'_> {
@@ -74,6 +78,7 @@ impl std::fmt::Debug for Request<'_> {
             .field("scope", &self.scope)
             .field("checkout", &self.checkout)
             .field("token", &REDACTED)
+            .field("expected_head", &self.expected_head)
             .finish()
     }
 }
@@ -124,6 +129,15 @@ impl Mirrors {
             name,
             base,
         } = request.checkout;
+        let expected_head = request
+            .expected_head
+            .map(|head| {
+                gix::hash::ObjectId::from_hex(head.as_bytes()).map_err(|source| {
+                    error::boundary("fresh task checkout expected head is invalid", source)
+                })
+            })
+            .transpose()?;
+        let shallow_branch = expected_head.and(base).map(str::to_owned);
         let mirror = self
             .root
             .join(request.scope)
@@ -144,7 +158,13 @@ impl Mirrors {
         let fetched = {
             let (url, mirror, stop_fetch) = (url.clone(), mirror.clone(), Arc::clone(&stop));
             blocking(interrupt, &stop, move || {
-                fetch::fetch(&url, &mirror, &header, &stop_fetch)
+                fetch::fetch(
+                    &url,
+                    &mirror,
+                    &header,
+                    shallow_branch.as_deref(),
+                    &stop_fetch,
+                )
             })
             .await
             .map_err(error::git(repository, STEP_FETCH))?
@@ -152,12 +172,24 @@ impl Mirrors {
         let destination = into.join(name);
         let base = base.map(str::to_owned);
         let stop_checkout = Arc::clone(&stop);
-        blocking(interrupt, &stop, move || {
-            checkout::check_out(&mirror, &destination, &url, base.as_deref(), &stop_checkout)
+        let outcome = blocking(interrupt, &stop, move || {
+            checkout::check_out(
+                &mirror,
+                &destination,
+                &url,
+                base.as_deref(),
+                expected_head,
+                &stop_checkout,
+            )
         })
         .await
         .map_err(error::git(repository, STEP_CHECKOUT))?;
-        Ok(fetched)
+        match outcome {
+            checkout::CheckedOut::Landed => Ok(fetched),
+            checkout::CheckedOut::Moved => {
+                Err(error::config("task branch moved before initial capture"))
+            }
+        }
     }
 
     /// The lock for `mirror`, made the first time anyone asks for it.
@@ -205,5 +237,7 @@ mod failure_tests;
 #[cfg(test)]
 mod http_tests;
 
+#[cfg(test)]
+mod checkout_edges_tests;
 #[cfg(test)]
 mod concurrency_tests;

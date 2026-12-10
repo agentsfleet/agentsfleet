@@ -35,6 +35,7 @@ pub(super) fn request(case: &Case, task: Option<DurableTaskReport>) -> ReportReq
         tool_calls: None,
         parked_until: None,
         memory: Vec::new(),
+        share_overlay: None,
     }
 }
 
@@ -167,7 +168,7 @@ async fn continuation_without_recovery_checkpoint_settles_but_never_wakes() {
 
 async fn assert_accounted(case: &Case, durable_task_id: &Uuid7) {
     let stored: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM billing.usage_lines WHERE run_id=$2) FROM fleet.durable_tasks t WHERE t.id=$1",
+        "SELECT (SELECT count(*) FROM billing.usage_events WHERE run_id=$2) FROM fleet.durable_tasks t WHERE t.id=$1",
     ).bind(durable_task_id).bind(&case.held.run_key)
         .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("financial observer"))
         .await.expect("task and measured charge committed together");

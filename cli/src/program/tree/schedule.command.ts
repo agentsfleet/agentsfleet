@@ -12,7 +12,6 @@ import {
   scheduleListEffectFromArgs,
   scheduleRmEffectFromArgs,
   scheduleStatusEffectFromArgs,
-  scheduleSyncEffectFromArgs,
   scheduleUpdateEffectFromArgs,
 } from "../../commands/schedule/schedule.ts";
 import { cronFlag, cronOptionalFlag, fleetIdArgument, messageFlag, messageOptionalFlag, opt, scheduleIdArgument, scheduleStatusFlag, timezoneDefaultFlag, timezoneFlag, VERB, workspaceFlag } from "./flags.ts";
@@ -121,23 +120,6 @@ const scheduleShowCommand = Command.make(VERB.show, {
   ),
 );
 
-const scheduleSyncCommand = Command.make(VERB.sync, {
-  fleetId: fleetIdArgument,
-  scheduleId: scheduleIdArgument,
-  workspace: workspaceFlag,
-}).pipe(
-  Command.withDescription("Send a schedule to the scheduler again"),
-  guardedHandler(({ fleetId, scheduleId, workspace }) =>
-    Effect.gen(function* () {
-      const isTty = yield* stdoutIsTty;
-      return yield* scheduleSyncEffectFromArgs(  fleetId, scheduleId, {
-        workspaceId: opt(workspace),
-        stdoutIsTty: isTty,
-      });
-    }),
-  ),
-);
-
 export const scheduleCommand = () => Command.make("schedule").pipe(
   Command.withDescription("Make a fleet run on a schedule"),
   Command.withSubcommands([
@@ -146,6 +128,5 @@ export const scheduleCommand = () => Command.make("schedule").pipe(
     scheduleUpdateCommand,
     scheduleDeleteCommand,
     scheduleShowCommand,
-    scheduleSyncCommand,
   ]),
 );

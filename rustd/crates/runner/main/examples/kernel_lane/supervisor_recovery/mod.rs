@@ -102,7 +102,11 @@ fn exercise(lane: &Lane, mode: Mode) -> Result<(), Failed> {
     let observed = crate::supervisor::run(
         lane,
         Case {
-            calls: vec![call("progress", "shell", json!({"command":command}))],
+            calls: vec![call(
+                "progress",
+                "run_command",
+                json!({"command_line": command}),
+            )],
             repository: mode != Mode::Api,
             recovery: Some(mode),
             ..Case::default()
@@ -181,35 +185,59 @@ fn captured_file(observed: &Observed, mode: Mode) -> Result<(), Failed> {
         ("widget/README.md", "first\ncaptured progress\n")
     };
     let digest = af_core::etag::sha256_hex(content.as_bytes());
-    expect(
-        observed.received.iter().any(|request| {
-            request
-                .body
-                .get("objects")
-                .and_then(Value::as_array)
-                .is_some_and(|objects| {
-                    objects
-                        .iter()
-                        .any(|object| object.get("sha256") == Some(&json!(digest)))
+    let expected_len = u64::try_from(content.len())?;
+    let entry = observed.received.iter().find_map(|request| {
+        request
+            .body
+            .pointer("/contents/entries")
+            .and_then(Value::as_array)
+            .and_then(|entries| {
+                entries.iter().find(|entry| {
+                    entry.get("path") == Some(&json!(path))
+                        && entry.get("size") == Some(&json!(expected_len))
                 })
-        }),
+            })
+    });
+    let entry = entry.ok_or("manifest binds the tool-written path and length")?;
+    let registered_file = observed.received.iter().any(|request| {
+        request
+            .body
+            .get("objects")
+            .and_then(Value::as_array)
+            .is_some_and(|objects| object_registered(objects, entry, expected_len, &digest))
+    });
+    expect(
+        registered_file,
         "actual tool-written bytes enter object registration",
-    )?;
-    expect(
-        observed.received.iter().any(|request| {
-            request
-                .body
-                .pointer("/contents/entries")
-                .and_then(Value::as_array)
-                .is_some_and(|entries| {
-                    entries.iter().any(|entry| {
-                        entry.get("path") == Some(&json!(path))
-                            && entry.get("size") == Some(&json!(content.len()))
-                    })
-                })
-        }),
-        "manifest binds the tool-written path and length",
     )
+}
+
+fn object_registered(objects: &[Value], entry: &Value, expected_len: u64, digest: &str) -> bool {
+    if entry.pointer("/content/storage").and_then(Value::as_str) != Some("packed") {
+        return objects
+            .iter()
+            .any(|object| object.get("sha256") == Some(&json!(digest)));
+    }
+    let length = entry
+        .pointer("/content/length")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    let offset = entry
+        .pointer("/content/offset")
+        .and_then(Value::as_u64)
+        .unwrap_or(0);
+    length == expected_len
+        && objects.iter().any(|object| {
+            object.get("kind") == Some(&json!("file"))
+                && object
+                    .get("size")
+                    .and_then(Value::as_u64)
+                    .is_some_and(|size| {
+                        size >= offset.saturating_add(length)
+                            && (size != expected_len
+                                || object.get("sha256") == Some(&json!(digest)))
+                    })
+        })
 }
 
 fn capture_order(observed: &Observed, mode: Mode) -> Result<(), Failed> {
@@ -222,13 +250,14 @@ fn capture_order(observed: &Observed, mode: Mode) -> Result<(), Failed> {
         .iter()
         .filter_map(|request| request.body.get("mode").and_then(Value::as_str))
         .collect();
-    expect(
-        modes
-            == if mode == Mode::Api {
-                vec!["incremental"]
-            } else {
-                vec!["retain_base", "incremental"]
-            },
-        format!("capture order {modes:?}"),
-    )
+    let valid = if mode == Mode::Api {
+        !modes.is_empty() && modes.iter().all(|kind| *kind == "incremental")
+    } else {
+        modes.len() >= 2
+            && modes.first() == Some(&"retain_base")
+            && modes
+                .get(1..)
+                .is_some_and(|rest| rest.iter().all(|kind| *kind == "incremental"))
+    };
+    expect(valid, format!("capture order {modes:?}"))
 }

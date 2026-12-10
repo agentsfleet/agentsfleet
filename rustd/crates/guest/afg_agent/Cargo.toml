@@ -29,9 +29,6 @@ af_core.workspace = true
 af_guest_wire.workspace = true
 bytes.workspace = true
 cap-std.workspace = true
-# The anonymous spool a tree crossing in chunks lands in before it is unpacked
-# or read back.
-cap-tempfile.workspace = true
 futures-util = { workspace = true, features = ["sink"] }
 # `fs/search` walks the sandbox's own disk once: ripgrep's walker, which
 # skips what `.gitignore` names, its glob matcher, and its line searcher over
@@ -51,11 +48,15 @@ tokio-util = { workspace = true, features = ["codec", "io", "rt"] }
 tracing.workspace = true
 
 [dev-dependencies]
+# Sealed checkpoint bundle tampering test alongside streaming unpack.
+af_chunk_store.workspace = true
 # The log capture a test reads a process's end back through.
 af_core = { workspace = true, features = ["test-util"] }
+af_wire.workspace = true
 base64.workspace = true
 tempfile.workspace = true
 tokio = { workspace = true, features = ["fs", "io-util", "net", "process", "rt", "rt-multi-thread", "sync", "time", "macros", "test-util"] }
+zeroize.workspace = true
 
 [target.'cfg(target_os = "linux")'.dev-dependencies]
 # The fork a test runs a process's session and terminal calls in, which end

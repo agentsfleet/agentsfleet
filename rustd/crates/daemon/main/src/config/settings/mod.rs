@@ -56,6 +56,8 @@ pub(super) struct ConfigToml {
     pub auth: super::tuning::AuthTuning,
     #[garde(dive)]
     pub credentials: super::tuning::CredentialsTuning,
+    #[garde(dive)]
+    pub schedules: super::tuning::SchedulesTuning,
 }
 
 #[derive(Default, Deserialize, Validate)]

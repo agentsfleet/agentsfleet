@@ -23,7 +23,6 @@ A tripped gate archives the fleet.
 - list_fleet_turns:    GET    /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns
 - stream_fleet_turns:  GET    /v1/workspaces/{workspace_id}/fleets/{fleet_id}/turns/stream
 - ingest_connector_webhook: POST /v1/ingress/{provider}
-- ingest_qstash_schedule: POST /v1/ingress/qstash/schedules
 - receive_source_webhook: POST /v1/webhooks/{fleet_id}/{source}   # the URL a webhook trigger lists
 - get_tenant_billing:         GET /v1/tenants/me/billing
 - get_tenant_billing_charges: GET /v1/tenants/me/billing/charges
@@ -39,7 +38,6 @@ A client that reads only the first page silently loses everything past it.
 ## Authentication
 Bearer token: Authorization: Bearer <api_key>
 The two runner web operations require the assigned runner's bearer token (RunnerBearerAuth). The platform supplies the web vendor credentials.
-The QStash schedule ingress uses QStash delivery signatures instead of a bearer token.
 
 ## Execution model
 A Fleet is a long-lived, event-driven autonomous worker scoped to a workspace.

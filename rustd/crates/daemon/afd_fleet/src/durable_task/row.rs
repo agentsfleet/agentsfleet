@@ -34,7 +34,6 @@ pub(super) struct DurableTaskRow {
     pub checkpoint_commit_oid: Option<String>,
     pub effect_cursor: i64,
     pub confirmed_effect_watermark: i64,
-    pub max_model_nanos: i64,
     pub used_model_nanos: i64,
     pub max_running_nanos: i64,
     pub used_running_nanos: i64,
@@ -105,7 +104,6 @@ impl DurableTaskRow {
                 checkpoint_commit_oid: self.checkpoint_commit_oid.map(Cow::Owned),
                 expires_at: self.expires_at,
                 limits: DurableTaskLimits {
-                    model_nanos: self.max_model_nanos,
                     wall_seconds: small_counter(self.wall_seconds, "wall_seconds")?,
                     running_seconds: small_counter(
                         self.max_running_nanos / 1_000_000_000,

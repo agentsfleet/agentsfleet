@@ -53,6 +53,9 @@ pub struct TurnSeed<'a> {
     workspace_id: &'a Uuid7,
     turn_id: &'a Uuid7,
     kind: TurnFacts<'a>,
+    request_json: &'a str,
+    answer_text: Option<&'a str>,
+    failure_reason: Option<&'a str>,
     created_at: Option<Timestamp>,
 }
 
@@ -69,6 +72,9 @@ impl<'a> TurnSeed<'a> {
             workspace_id,
             turn_id,
             kind,
+            request_json: EMPTY_REQUEST,
+            answer_text: None,
+            failure_reason: None,
             created_at: None,
         }
     }
@@ -76,6 +82,24 @@ impl<'a> TurnSeed<'a> {
     /// Stamps `created_at` and `updated_at` with `instant`.
     pub const fn at(mut self, instant: Timestamp) -> Self {
         self.created_at = Some(instant);
+        self
+    }
+
+    /// Sets `request_json` at insert time (append-only `exec.messages` refuses updates).
+    pub const fn request_json(mut self, request_json: &'a str) -> Self {
+        self.request_json = request_json;
+        self
+    }
+
+    /// Sets `answer_text` at insert time.
+    pub const fn answer_text(mut self, answer_text: &'a str) -> Self {
+        self.answer_text = Some(answer_text);
+        self
+    }
+
+    /// Sets `failure_reason` at insert time.
+    pub const fn failure_reason(mut self, failure_reason: &'a str) -> Self {
+        self.failure_reason = Some(failure_reason);
         self
     }
 
@@ -92,8 +116,10 @@ impl<'a> TurnSeed<'a> {
             .bind(self.kind.actor)
             .bind(self.kind.event_type)
             .bind(self.kind.status)
-            .bind(EMPTY_REQUEST)
+            .bind(self.request_json)
             .bind(self.created_at.map(Timestamp::to_sqlx))
+            .bind(self.answer_text)
+            .bind(self.failure_reason)
             .fetch_one(executor)
             .await
             .map_err(|source| error::query(CONTEXT, source))

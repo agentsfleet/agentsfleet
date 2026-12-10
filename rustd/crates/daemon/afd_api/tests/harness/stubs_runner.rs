@@ -24,9 +24,17 @@ pub(crate) struct NoWork {
     refusal: Option<fn() -> afd_fleet::Error>,
     minted: Option<(&'static str, Timestamp)>,
     web: Option<Arc<(SearchResponse, ExtractResponse)>>,
+    live: Option<Arc<afd_fleet::run::RunService>>,
 }
 
 impl NoWork {
+    /// A plane backed by a live `RunService` over test Postgres.
+    pub(crate) fn live(service: afd_fleet::run::RunService) -> Self {
+        Self {
+            live: Some(Arc::new(service)),
+            ..Self::default()
+        }
+    }
     /// A plane whose load, capture, recall and mint answer `refusal`.
     pub(crate) fn refusing(refusal: fn() -> afd_fleet::Error) -> Self {
         Self {
@@ -102,19 +110,27 @@ impl RunPlane for NoWork {
     /// handler and an unauthenticated one does not.
     fn mint(
         &self,
-        _runner_id: &Uuid7,
-        _request: &af_wire::credentials::MintCredentialRequest<'_>,
-        _now: Timestamp,
+        runner_id: &Uuid7,
+        request: &af_wire::credentials::MintCredentialRequest<'_>,
+        now: Timestamp,
     ) -> impl Future<Output = afd_fleet::Result<afd_credential::credential::Minted>> + Send {
-        if let Some((token, expires_at)) = self.minted {
-            return std::future::ready(Ok(afd_credential::credential::Minted {
-                token: token.to_owned().into(),
-                expires_at,
-                rotated_refresh_token: None,
-            }));
+        let live = self.live.clone();
+        let minted = self.minted;
+        let refusal = self.refusal;
+        async move {
+            if let Some(service) = live {
+                return service.mint(runner_id, request, now).await;
+            }
+            if let Some((token, expires_at)) = minted {
+                return Ok(afd_credential::credential::Minted {
+                    token: token.to_owned().into(),
+                    expires_at,
+                    rotated_refresh_token: None,
+                });
+            }
+            let refusal = refusal.unwrap_or(afd_fleet::Error::mint_unconfigured);
+            Err(refusal())
         }
-        let refusal = self.refusal.unwrap_or(afd_fleet::Error::mint_unconfigured);
-        std::future::ready(Err(refusal()))
     }
 
     /// Loads nothing, which is what a fleet that has never run remembers.
@@ -181,15 +197,20 @@ impl RunPlane for NoWork {
         }))
     }
 
-    /// Holds no run, so every run-addressed verb is refused as one this
-    /// runner does not hold — the answer a plane with no rows gives.
+    /// Holds no run unless backed by a live `RunService`.
     fn standing(
         &self,
-        _runner_id: &Uuid7,
-        _run_id: Uuid7,
-        _fencing_token: u64,
+        runner_id: &Uuid7,
+        run_id: Uuid7,
+        fencing_token: u64,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::Standing>> + Send {
-        std::future::ready(Err(afd_fleet::Error::run_not_found()))
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => service.standing(runner_id, run_id, fencing_token).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 
     /// Refused for the reason [`NoWork::standing`] is.
@@ -202,22 +223,34 @@ impl RunPlane for NoWork {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
     }
 
-    /// Refused for the reason [`NoWork::standing`] is.
+    /// Refused unless backed by a live `RunService`.
     fn claim_effect(
         &self,
-        _standing: &afd_fleet::run::Standing,
-        _effect: afd_fleet::run::effect::Effect<'_>,
+        standing: &afd_fleet::run::Standing,
+        effect: afd_fleet::run::effect::Effect<'_>,
     ) -> impl Future<Output = afd_fleet::Result<afd_fleet::run::effect::Claim>> + Send {
-        std::future::ready(Err(afd_fleet::Error::run_not_found()))
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => service.claim_effect(standing, effect).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 
-    /// Refused for the reason [`NoWork::standing`] is.
+    /// Refused unless backed by a live `RunService`.
     fn masked(
         &self,
-        _standing: &afd_fleet::run::Standing,
-        _text: &str,
+        standing: &afd_fleet::run::Standing,
+        text: &str,
     ) -> impl Future<Output = afd_fleet::Result<String>> + Send {
-        std::future::ready(Err(afd_fleet::Error::run_not_found()))
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => service.masked(standing, text).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 
     /// Refused for the reason [`NoWork::standing`] is.
@@ -267,6 +300,108 @@ impl RunPlane for NoWork {
         _guard: &afd_fleet::run::write_fence::WriteFence,
     ) -> impl Future<Output = afd_fleet::Result<bool>> + Send {
         std::future::ready(Err(afd_fleet::Error::run_not_found()))
+    }
+
+    fn define_subagent_role(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        role: afd_fleet::subagent::NewSubagentRole<'_>,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::DefinedRole>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    RunPlane::define_subagent_role(service.as_ref(), standing, role, guard, now)
+                        .await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn invoke_subagent(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        request: afd_fleet::subagent::InvokeSubagent<'_>,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::SpawnedSubagent>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    RunPlane::invoke_subagent(service.as_ref(), standing, request, guard, now).await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn send_subagent_message(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        request: afd_fleet::subagent::SendSubagentMessage<'_>,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+        now: Timestamp,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::DeliveredMessage>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    RunPlane::send_subagent_message(service.as_ref(), standing, request, guard, now)
+                        .await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn list_tree_subagents(
+        &self,
+        standing: &afd_fleet::run::Standing,
+    ) -> impl Future<Output = afd_fleet::Result<Vec<afd_fleet::subagent::SubagentRow>>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => RunPlane::list_tree_subagents(service.as_ref(), standing).await,
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn kill_subagents(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        target_ids: &[Uuid7],
+        guard: &afd_fleet::run::write_fence::WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::KillOutcome>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    RunPlane::kill_subagents(service.as_ref(), standing, target_ids, guard).await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
+    }
+
+    fn kill_all_subagents(
+        &self,
+        standing: &afd_fleet::run::Standing,
+        guard: &afd_fleet::run::write_fence::WriteFence,
+    ) -> impl Future<Output = afd_fleet::Result<afd_fleet::subagent::KillOutcome>> + Send {
+        let live = self.live.clone();
+        async move {
+            match live {
+                Some(service) => {
+                    RunPlane::kill_all_subagents(service.as_ref(), standing, guard).await
+                }
+                None => Err(afd_fleet::Error::run_not_found()),
+            }
+        }
     }
 }
 

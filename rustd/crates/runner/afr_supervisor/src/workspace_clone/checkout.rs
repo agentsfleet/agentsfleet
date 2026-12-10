@@ -11,7 +11,7 @@ use gix::bstr::ByteSlice as _;
 use gix::refs::transaction::{Change, LogChange, PreviousValue, RefEdit, RefLog};
 use gix::refs::{FullName, Target};
 
-use super::fetch::{GitResult, ORIGIN, ORIGIN_REFSPEC};
+use super::fetch::{GitResult, ORIGIN, ORIGIN_REFSPEC, SHALLOW_FILE};
 
 /// Where a repository keeps its objects, under its git directory.
 const OBJECTS: &str = "objects";
@@ -45,16 +45,33 @@ const CONFIG: &str = "config";
 const COMMITTER_NAME: &str = "committer.name";
 const COMMITTER_EMAIL: &str = "committer.email";
 
+/// Result of checking out a working copy from the bare mirror.
+pub(super) enum CheckedOut {
+    /// Working copy landed and matches any expected head OID.
+    Landed,
+    /// The target branch tip moved away from the expected head OID.
+    Moved,
+}
+
 /// Makes `destination` a working copy of `mirror` at `base`, whose origin is
 /// `url`. A read binding names no base, so a `None` base checks out the
-/// remote's default branch (`branch_of`).
+/// remote's default branch (`branch_of`). When `expected_head` is set, verifies
+/// the branch tip on host before copying objects or writing the worktree.
 pub(super) fn check_out(
     mirror: &Path,
     destination: &Path,
     url: &str,
     base: Option<&str>,
+    expected_head: Option<gix::ObjectId>,
     stop: &AtomicBool,
-) -> GitResult<()> {
+) -> GitResult<CheckedOut> {
+    let source = gix::open_opts(mirror, gix::open::Options::isolated())?;
+    let base = branch_of(&source, base)?;
+    if let Some(expected) = expected_head
+        && branch_tip(&source, &base)? != expected
+    {
+        return Ok(CheckedOut::Moved);
+    }
     fs::create_dir(destination)?;
     let repository = gix::ThreadSafeRepository::init_opts(
         destination,
@@ -67,11 +84,32 @@ pub(super) fn check_out(
     )?
     .to_thread_local();
     copy_tree(&mirror.join(OBJECTS), &repository.git_dir().join(OBJECTS))?;
-    let source = gix::open_opts(mirror, gix::open::Options::isolated())?;
-    let base = branch_of(&source, base)?;
+    let shallow = mirror.join(SHALLOW_FILE);
+    if shallow.exists() {
+        fs::copy(&shallow, repository.git_dir().join(SHALLOW_FILE))?;
+    }
     record_branches(&source, &repository, &base)?;
     configure_origin(&repository, url, &base)?;
-    write_worktree(&repository, &base, stop)
+    write_worktree(&repository, &base, stop)?;
+    if let Some(expected) = expected_head
+        && repository.head_id()?.detach() != expected
+    {
+        return Ok(CheckedOut::Moved);
+    }
+    Ok(CheckedOut::Landed)
+}
+
+/// Resolves the fetched `origin/<base>` tip in `source`.
+fn branch_tip(source: &gix::Repository, base: &str) -> GitResult<gix::ObjectId> {
+    let base_ref = format!("{ORIGIN_BRANCHES}{base}");
+    let reference = source
+        .try_find_reference(base_ref.as_str())?
+        .ok_or_else(|| format!("the repository has no branch {base}"))?;
+    reference
+        .target()
+        .try_id()
+        .map(ToOwned::to_owned)
+        .ok_or_else(|| format!("the repository has no branch {base}").into())
 }
 
 /// `base`, or for a binding that names none, the branch the mirror's `HEAD`

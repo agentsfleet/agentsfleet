@@ -1,1 +1,1 @@
-SELECT id AS turn_id FROM thread.turns WHERE id=$1 AND next_checkpoint_generation IS NOT NULL FOR NO KEY UPDATE NOWAIT
+SELECT turn_id FROM runner.checkpoint_heads WHERE turn_id = $1 FOR NO KEY UPDATE NOWAIT

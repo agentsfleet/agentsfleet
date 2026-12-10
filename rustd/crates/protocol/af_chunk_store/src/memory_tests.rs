@@ -5,7 +5,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use af_wire::durable_task::{CheckpointEntry, CheckpointFile};
+use af_wire::durable_task::{CheckpointContent, CheckpointEntry, CheckpointFile};
 use zeroize::Zeroizing;
 
 use super::MemoryStore;
@@ -21,7 +21,10 @@ fn file(path: &str, size: u64) -> Change {
         path: path.to_owned(),
         executable: false,
         size,
-        objects: vec!["left over from a walk".to_owned()],
+        content: CheckpointContent::Chunked {
+            objects: vec!["left over from a walk".to_owned()],
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     }))
 }
 
@@ -89,7 +92,7 @@ async fn a_delta_publishes_over_its_parent_and_reads_back_its_chunks() {
         unreachable!("src/a is a file")
     };
     let mut read = Vec::new();
-    for object in &saved.objects {
+    for object in saved.objects() {
         read.extend_from_slice(&store.read(object).await.unwrap());
     }
     assert_eq!(read, b"abcd");
@@ -132,9 +135,12 @@ async fn a_forgotten_tree_is_no_longer_named() {
     let Some(CheckpointEntry::File(saved)) = kept.tree.entries().get("a") else {
         unreachable!("a is a file")
     };
-    assert!(
-        saved.objects.is_empty(),
-        "a walk's objects are the store's to fill"
+    assert_eq!(
+        saved.content,
+        CheckpointContent::Chunked {
+            objects: Vec::new()
+        },
+        "a walk's objects are the store's to fill, and an empty file names none"
     );
 
     store.forget(&id).await.unwrap();

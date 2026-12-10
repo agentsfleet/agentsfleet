@@ -16,7 +16,8 @@ use crate::frame::{Frame, KIND_CATCHING_UP};
 const FLEET: &str = "0195b4ba-8d3a-7000-8abc-000000000001";
 const CHUNK: &str = r#"{"kind":"chunk","text":"hi"}"#;
 
-/// Frames past a reader's buffer, which is 256 deep: these many are lost.
+/// Frames past a reader's buffer, `afd_bus::nats::Tuning`'s `channel_capacity`
+/// deep: these many are lost.
 const OVERFLOW: u64 = 44;
 
 async fn next(stream: &mut (impl futures_util::Stream<Item = Frame> + Unpin)) -> Frame {
@@ -51,7 +52,8 @@ async fn a_lag_is_catching_up_with_the_count_it_lost() -> TestResult {
     let (bus, server) = test_util::detached()?;
     let subject = Subject::ThreadItems(Uuid7::parse(FLEET)?);
     let mut frames = Box::pin(tail(bus.subscribe(&subject).await?));
-    for _ in 0..(256 + OVERFLOW) {
+    let capacity = u64::try_from(afd_bus::nats::Tuning::default().channel_capacity)?;
+    for _ in 0..(capacity + OVERFLOW) {
         server.publish(&subject, CHUNK);
     }
     let lag = next(&mut frames).await;

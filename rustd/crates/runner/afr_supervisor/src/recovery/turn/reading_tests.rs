@@ -12,8 +12,9 @@ use crate::{
 use af_core::{clock, id::Uuid7};
 use af_wire::{
     durable_task::{
-        CheckpointEntry, CheckpointFile, CheckpointObject, CheckpointObjectStatus, CheckpointPage,
-        CheckpointPin, CheckpointPlaintext, CheckpointTransfer,
+        CheckpointContent, CheckpointEntry, CheckpointFile, CheckpointObject,
+        CheckpointObjectStatus, CheckpointPage, CheckpointPin, CheckpointPlaintext,
+        CheckpointTransfer,
     },
     run::{
         CheckpointOperationId, TurnCheckpointAction as Action, TurnCheckpointCommand,
@@ -71,13 +72,19 @@ async fn four_chunks_of_separate_files_are_fetched_together_and_land_in_manifest
             path: "dir/script".to_owned(),
             executable: true,
             size: 14,
-            objects: vec![fourth.object_id.clone(), second.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![fourth.object_id.clone(), second.object_id.clone()],
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::File(CheckpointFile {
             path: "dir/text".to_owned(),
             executable: false,
             size: 14,
-            objects: vec![third.object_id.clone(), first.object_id.clone()],
+            content: CheckpointContent::Chunked {
+                objects: vec![third.object_id.clone(), first.object_id.clone()],
+            },
+            tier: af_wire::durable_task::CheckpointTier::Required,
         }),
         CheckpointEntry::Symlink {
             path: "link".to_owned(),
@@ -119,7 +126,10 @@ async fn a_chunk_named_twice_in_a_window_is_fetched_once_and_lands_in_each_place
         path: "twice".to_owned(),
         executable: false,
         size: 21,
-        objects: vec![second.clone(), first.clone(), second.clone()],
+        content: CheckpointContent::Chunked {
+            objects: vec![second.clone(), first.clone(), second.clone()],
+        },
+        tier: af_wire::durable_task::CheckpointTier::Required,
     })]);
     let lander = Lander::on(&"a".repeat(64)).await;
 
@@ -173,6 +183,7 @@ fn page(entries: Vec<CheckpointEntry>) -> CheckpointPage {
         page_number: 0,
         entries,
         history_objects: Vec::new(),
+        cache_trimmed: false,
     }
 }
 
@@ -296,18 +307,39 @@ struct Encrypted {
 }
 
 fn encrypted() -> Result<Encrypted> {
-    let workspace = Uuid7::parse(ID)?;
-    let mut objects = Vec::new();
-    let mut payloads = BTreeMap::new();
+    let mut held = Encrypted {
+        objects: Vec::new(),
+        payloads: BTreeMap::new(),
+    };
     for index in 0..4 {
-        let plaintext = format!("part-{index}\n").into_bytes();
+        held.seal(index + 10, format!("part-{index}\n").into_bytes())?;
+    }
+    Ok(held)
+}
+
+/// The bundle a capture of `workspace()` packs the four parts in: its files
+/// are small, so a save uploads that one object.
+fn captured() -> Result<Encrypted> {
+    let mut held = Encrypted {
+        objects: Vec::new(),
+        payloads: BTreeMap::new(),
+    };
+    let bundle = (0..4).flat_map(|index| format!("part-{index}\n").into_bytes());
+    held.seal(14, bundle.collect())?;
+    Ok(held)
+}
+
+impl Encrypted {
+    /// Holds `plaintext` sealed as the object numbered `number`.
+    fn seal(&mut self, number: usize, plaintext: Vec<u8>) -> Result<()> {
+        let workspace = Uuid7::parse(ID)?;
         let mut object = CheckpointObject {
-            object_id: format!("019f0000-0000-7000-8000-{:012}", index + 10),
+            object_id: format!("019f0000-0000-7000-8000-{number:012}"),
             repository: format!("turn:{ID}"),
             status: CheckpointObjectStatus::Reused,
             plaintext: CheckpointPlaintext {
                 sha256: af_core::etag::sha256_hex(&plaintext),
-                size: 7,
+                size: crate::byte_count(plaintext.len()),
                 kind: "file".to_owned(),
             },
             cipher: af_wire::durable_task::CheckpointCipher::default(),
@@ -321,10 +353,11 @@ fn encrypted() -> Result<Encrypted> {
             af_chunk_store::seal(&workspace, &mut object.clone(), Zeroizing::new(plaintext))?;
         object.ciphertext_sha256 = Some(af_core::etag::sha256_hex(&bytes));
         object.ciphertext_length = Some(crate::byte_count(bytes.len()));
-        payloads.insert(format!("/{}", object.object_id), bytes);
-        objects.push(object);
+        self.payloads
+            .insert(format!("/{}", object.object_id), bytes);
+        self.objects.push(object);
+        Ok(())
     }
-    Ok(Encrypted { objects, payloads })
 }
 
 #[path = "upload_tests.rs"]

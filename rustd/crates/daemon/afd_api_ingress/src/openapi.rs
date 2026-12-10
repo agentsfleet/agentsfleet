@@ -30,7 +30,6 @@ afd_http::plane_collector! {
         crate::handler::webhook::approval_route::receive,
         crate::handler::webhook::github_route::receive,
         crate::handler::webhook::identity_route::receive,
-        crate::handler::webhook::qstash_route::receive,
         crate::handler::webhook::source_route::receive,
     )
 }

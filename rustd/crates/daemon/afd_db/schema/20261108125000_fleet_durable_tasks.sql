@@ -17,7 +17,6 @@ CREATE TABLE fleet.durable_tasks (
     covered_input_sequence  BIGINT NOT NULL CHECK (covered_input_sequence >= 0),
     effect_cursor           BIGINT NOT NULL CHECK (effect_cursor >= 0),
     confirmed_effect_watermark BIGINT NOT NULL CHECK (confirmed_effect_watermark >= 0),
-    max_model_nanos         BIGINT NOT NULL CHECK (max_model_nanos >= 0),
     used_model_nanos        BIGINT NOT NULL CHECK (used_model_nanos >= 0),
     max_running_nanos       BIGINT NOT NULL CHECK (max_running_nanos >= 0),
     used_running_nanos      BIGINT NOT NULL CHECK (used_running_nanos >= 0),
@@ -33,6 +32,8 @@ CREATE TABLE fleet.durable_tasks (
     terminal_at             TIMESTAMPTZ(3),
     created_at              TIMESTAMPTZ(3) NOT NULL,
     updated_at              TIMESTAMPTZ(3) NOT NULL,
+    CONSTRAINT fk_durable_tasks_lane FOREIGN KEY (id)
+        REFERENCES exec.lanes (id) ON DELETE CASCADE,
     CONSTRAINT fk_durable_tasks_fleet_scope FOREIGN KEY (fleet_id, workspace_id, tenant_id)
         REFERENCES fleet.fleets (id, workspace_id, tenant_id) ON DELETE CASCADE,
     CONSTRAINT fk_durable_tasks_item FOREIGN KEY (originating_durable_task_item_id, fleet_id, workspace_id)
@@ -59,7 +60,7 @@ CREATE TABLE fleet.durable_tasks (
     CONSTRAINT ck_durable_tasks_wait_all_or_none CHECK (num_nulls(wait_sequence,
         wait_expected_head, wait_checks, wait_updated_at) IN (0, 4)
         AND (wait_cancelled_at IS NULL OR wait_sequence IS NOT NULL))
-);
+) WITH (fillfactor = 70);
 
 -- A check result finds the tasks waiting on its head (`durable_task/waits/sql/waiting_on_head.sql`).
 CREATE INDEX idx_durable_tasks_live_wait_head ON fleet.durable_tasks (workspace_id, wait_expected_head)

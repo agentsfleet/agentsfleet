@@ -3302,137 +3302,6 @@
         "security": []
       }
     },
-    "/v1/ingress/qstash/schedules": {
-      "post": {
-        "tags": [
-          "Schedules"
-        ],
-        "summary": "Receive a scheduled fire",
-        "description": "Receives signed schedule deliveries from Upstash QStash and queues a fleet event. Duplicate, missing, inactive, or outdated schedules are acknowledged without starting a run.",
-        "operationId": "ingest_qstash_schedule",
-        "parameters": [
-          {
-            "name": "Upstash-Signature",
-            "in": "header",
-            "description": "QStash signature over the exact request body and destination URL.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Upstash-Schedule-Id",
-            "in": "header",
-            "description": "Schedule identifier returned by QStash: `fleet-schedule-{schedule_id}`.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Upstash-Message-Id",
-            "in": "header",
-            "description": "QStash delivery identifier used for replay suppression.",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "description": "The provider's original event body; requires a valid signature",
-          "content": {
-            "application/json": {
-              "schema": {}
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "The signed event was ignored; the response explains why",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Ignored"
-                }
-              }
-            }
-          },
-          "202": {
-            "description": "The schedule fired, or already had for this delivery",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/Fired"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
     "/v1/ingress/{provider}": {
       "post": {
         "tags": [
@@ -3784,7 +3653,7 @@
           "Runners"
         ],
         "summary": "Create a tool credential",
-        "description": "Creates a tool credential limited to the runner's current work assignment. The request cannot select another workspace. A removed or revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`; reconnect GitHub before retrying.",
+        "description": "Creates a tool credential limited to the runner's current work assignment and lease fence. A superseded fence returns 409 `UZ-RUN-005` with `superseded`. A removed or revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`.",
         "operationId": "runner_mint_credential",
         "requestBody": {
           "content": {
@@ -5300,6 +5169,144 @@
       }
     },
     "/v1/runners/me/runs/{run_id}/durable_tasks/checkpoints/{checkpoint_id}/pins/{pin_id}": {
+      "delete": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Release a restore's reader pin",
+        "description": "Requires the current live run and the fence that owns the pin. A pin already released answers the same 204, so a lost reply is safe to repeat. A pin another run or an older fence owns is a conflict.",
+        "operationId": "runner_checkpoint_pin_release",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Native run UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "checkpoint_id",
+            "in": "path",
+            "description": "Native checkpoint UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "pin_id",
+            "in": "path",
+            "description": "Native pin UUIDv7.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "path",
+            "description": "Current run fence.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "The pin is released"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      },
       "patch": {
         "tags": [
           "Runners"
@@ -8070,7 +8077,7 @@
           "Schedules"
         ],
         "summary": "Create a schedule for the running fleet",
-        "description": "Creates a schedule for the assigned fleet and registers it with QStash. Source is `fleet`; secret values are masked in its message. `once` retires the schedule after its first delivery. Registration failures still return 201 with `sync` state. Each call creates one schedule: a request repeating its `item_id` and `call_number` returns the first request's schedule and creates nothing.",
+        "description": "Creates a schedule for the assigned fleet and arms its backing timer. Source is `fleet`; secret values are masked in its message. `once` retires the schedule after its first delivery. Each call creates one schedule: a request repeating its `item_id` and `call_number` returns the first request's schedule and creates nothing.",
         "operationId": "runner_create_schedule",
         "parameters": [
           {
@@ -8095,7 +8102,7 @@
         },
         "responses": {
           "201": {
-            "description": "The schedule as reconciled with the scheduler",
+            "description": "The saved schedule and its next scheduled run",
             "content": {
               "application/json": {
                 "schema": {
@@ -8208,7 +8215,7 @@
           "Schedules"
         ],
         "summary": "Delete a schedule the fleet made",
-        "description": "Deletes a fleet-created schedule after the scheduler confirms removal. Returns 204 when complete, or 200 with the schedule while removal is pending. User-created schedules return `UZ-SCHED-010`.",
+        "description": "Deletes a fleet-created schedule and removes its backing timers in one transaction, returning 204. User-created schedules return `UZ-SCHED-010`.",
         "operationId": "runner_delete_schedule",
         "parameters": [
           {
@@ -8242,16 +8249,6 @@
           }
         ],
         "responses": {
-          "200": {
-            "description": "The schedule as reconciled with the scheduler",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/View"
-                }
-              }
-            }
-          },
           "204": {
             "description": "No content"
           },
@@ -8381,7 +8378,7 @@
         },
         "responses": {
           "200": {
-            "description": "The schedule as reconciled with the scheduler",
+            "description": "The saved schedule and its next scheduled run",
             "content": {
               "application/json": {
                 "schema": {
@@ -9075,6 +9072,1199 @@
         ]
       }
     },
+    "/v1/runners/me/runs/{run_id}/subagent_roles": {
+      "post": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Define a custom subagent role for the running conversation",
+        "operationId": "runner_define_subagent_role",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubagentDefineRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Registered subagent role",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentDefineResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/subagents": {
+      "get": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "List subagent lanes in the running conversation tree",
+        "operationId": "runner_list_subagents",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Attempt token returned with the run. Replaced assignments are refused.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Spawn an asynchronous subagent lane",
+        "operationId": "runner_invoke_subagent",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubagentInvokeRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Spawned subagent lane metadata",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentInvokeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Recursively cancel all descendant subagent lanes",
+        "operationId": "runner_kill_all_subagents",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Attempt token returned with the run. Replaced assignments are refused.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentKillResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/subagents/messages": {
+      "post": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Send a message to a parent, child, or peer subagent lane",
+        "operationId": "runner_send_subagent_message",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubagentMessageRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "description": "Message queued and recipient woken if idle",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentMessageResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/subagents/{child_id}": {
+      "delete": {
+        "tags": [
+          "Runners"
+        ],
+        "summary": "Recursively cancel a subagent lane and its descendants",
+        "operationId": "runner_kill_subagent",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "child_id",
+            "in": "path",
+            "description": "Subagent lane identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Attempt token returned with the run. Replaced assignments are refused.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubagentKillResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/timers": {
+      "get": {
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "List active timers for the running fleet",
+        "operationId": "runner_list_timers",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Attempt token returned with the run. Replaced assignments are refused.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimerListResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Arm a timer or recurring cron for the running fleet",
+        "operationId": "runner_create_timer",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TimerCreateRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Armed timer identifier and first fire instant",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TimerCreated"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/runners/me/runs/{run_id}/timers/{timer_id}": {
+      "delete": {
+        "tags": [
+          "Schedules"
+        ],
+        "summary": "Cancel an armed timer for the running fleet",
+        "operationId": "runner_cancel_timer",
+        "parameters": [
+          {
+            "name": "run_id",
+            "in": "path",
+            "description": "Run identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "timer_id",
+            "in": "path",
+            "description": "Timer identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "fencing_token",
+            "in": "query",
+            "description": "Attempt token returned with the run. Replaced assignments are refused.",
+            "required": true,
+            "schema": {
+              "type": "integer",
+              "format": "int64",
+              "minimum": 0
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "Timer cancelled"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "The request conflicts with the resource's current state",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "RunnerBearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/runners/me/runs/{run_id}/triggers": {
       "get": {
         "tags": [
@@ -9488,7 +10678,7 @@
             "schema": {
               "type": "string"
             },
-            "example": "agentsfleet.runner.v10"
+            "example": "agentsfleet.runner.v11"
           },
           {
             "name": "agentsfleet-runner-kind",
@@ -9629,26 +10819,6 @@
         "summary": "Read account balance",
         "description": "Returns your account's balance, shared across its workspaces, and whether the balance is empty.",
         "operationId": "get_tenant_billing",
-        "parameters": [
-          {
-            "name": "cursor",
-            "in": "query",
-            "description": "Token from `next_cursor` in the previous response. Omit it for the first page.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "in": "query",
-            "description": "Number of records to return. The default is 50. Valid values are 1 through 200.",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
         "responses": {
           "200": {
             "description": "OK",
@@ -14082,7 +15252,7 @@
           "Fleets"
         ],
         "summary": "Permanently delete a fleet",
-        "description": "Permanently deletes the fleet, events, runs, approvals, grants, keys, and memory, in any status. A running fleet's live work ends first, and its schedules are removed from Upstash QStash before the fleet goes. This cannot be undone. Archive is a separate operation: set the status to `archived` to keep the history instead. ",
+        "description": "Permanently deletes the fleet, events, runs, schedules, timers, approvals, grants, keys, and memory, in any status. A running fleet's live work ends first. This cannot be undone. Archive is a separate operation: set the status to `archived` to keep the history instead.",
         "operationId": "delete_fleet",
         "parameters": [
           {
@@ -14149,16 +15319,6 @@
           },
           "404": {
             "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "A schedule is still registered with the scheduler; repeat the delete",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -15923,7 +17083,7 @@
           "Schedules"
         ],
         "summary": "Create a hosted schedule",
-        "description": "Saves a schedule and attempts registration with Upstash QStash. A 201 response can still contain a registration failure. Check `sync`, `last_error`, and `run_state`; use this schedule's `/sync` endpoint to retry registration.",
+        "description": "Saves a schedule and arms its backing timer in one transaction.",
         "operationId": "create_fleet_schedule",
         "parameters": [
           {
@@ -15957,7 +17117,7 @@
         },
         "responses": {
           "201": {
-            "description": "Saved schedule with its registration status",
+            "description": "Saved schedule and its next scheduled run",
             "content": {
               "application/json": {
                 "schema": {
@@ -16080,7 +17240,7 @@
           "Schedules"
         ],
         "summary": "Get a hosted schedule",
-        "description": "Returns the saved schedule, including its registration status and any registration failure.",
+        "description": "Returns the saved schedule and its next scheduled run time.",
         "operationId": "get_fleet_schedule",
         "parameters": [
           {
@@ -16204,7 +17364,7 @@
           "Schedules"
         ],
         "summary": "Delete a hosted schedule",
-        "description": "Removes the schedule from Upstash QStash before deleting its saved record.",
+        "description": "Deletes the schedule and removes its backing timers in one transaction.",
         "operationId": "delete_fleet_schedule",
         "parameters": [
           {
@@ -16331,7 +17491,7 @@
           "Schedules"
         ],
         "summary": "Update a hosted schedule",
-        "description": "Saves schedule changes and attempts to update the Upstash QStash registration. A 200 response can still contain a registration failure. Check `sync`, `last_error`, and `run_state`; use this schedule's `/sync` endpoint to retry registration.",
+        "description": "Updates schedule intent and refreshes its backing timer in one transaction.",
         "operationId": "update_fleet_schedule",
         "parameters": [
           {
@@ -16374,7 +17534,7 @@
         },
         "responses": {
           "200": {
-            "description": "Saved schedule with its registration status",
+            "description": "Saved schedule and its next scheduled run",
             "content": {
               "application/json": {
                 "schema": {
@@ -16501,14 +17661,14 @@
         ]
       }
     },
-    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/schedules/{schedule_id}/sync": {
-      "post": {
+    "/v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents": {
+      "get": {
         "tags": [
-          "Schedules"
+          "Fleets"
         ],
-        "summary": "Sync a hosted schedule",
-        "description": "Replaces the Upstash QStash registration with the latest saved schedule. Repeating this request is safe.",
-        "operationId": "sync_fleet_schedule",
+        "summary": "List asynchronous subagent lanes for a fleet",
+        "description": "Returns cross-turn asynchronous subagent lanes belonging to the fleet, newest first.",
+        "operationId": "list_fleet_subagents",
         "parameters": [
           {
             "name": "workspace_id",
@@ -16527,24 +17687,15 @@
             "schema": {
               "type": "string"
             }
-          },
-          {
-            "name": "schedule_id",
-            "in": "path",
-            "description": "Schedule identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
           }
         ],
         "responses": {
           "200": {
-            "description": "The schedule as re-reconciled with the scheduler",
+            "description": "OK",
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/View"
+                  "$ref": "#/components/schemas/SubagentListResponse"
                 }
               }
             }
@@ -16581,16 +17732,6 @@
           },
           "404": {
             "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -17022,7 +18163,7 @@
           "Fleets"
         ],
         "summary": "Stream live fleet activity",
-        "description": "Streams fleet activity using Server-Sent Events (SSE). Each message has `id`, `event`, and JSON `data`; `event` matches `data.kind`.\n\nThe first message is `hello`, with `fleet_ids` containing this fleet and empty `counters`. It confirms subscription readiness. No `hello` means the live subscription is unavailable.\n\nActivity includes:\n- `durable_task_changed`: committed `durable_task_id` and `resource_version`. Read the task collection or detail for confirmed progress; also reconcile tasks on `hello` and gap recovery.\n- `turn_admitted`: accepted chat message, with `turn_id`, `actor`, `event_type`, `message`, and `created_at`.\n- `turn_received`: run started, with the same fields; `message` appears for user messages.\n- `run_restarted`: a replacement attempt committed, with `turn_id`, decimal-string `fencing_token`, and `restarted_at`. It is best-effort and may be lost.\n- `turn_complete`: the saved turn without fleet or workspace identifiers, plus `fleet_status` and `pending_approvals`. `final_reply` appears up to 64 KiB; otherwise fetch turn details.\n- `gate_opened` and `gate_resolved`: `gate_id`, `turn_id`, and `pending_approvals`. Requests outside a run use null `turn_id`. Resolutions add `status` and `resolved_by`.\n- `chunk`, `tool_call_started`, `tool_call_progress`, `tool_call_completed`, and `context_progress`: live reply and tool activity. Every attempt output includes a decimal-string `fencing_token`; discard lower attempts and reset provisional output once on a greater attempt. Tool messages include `turn_id` and `name`. Newer runners add a unique `call_id` per call, shared across its messages.\n- `durable_task_decision_started`, `durable_task_decision_completed`, and `durable_task_transfer_progress`: `turn_id` and a `progress` object with operation identity, phase, selected model and bounded object counts. Turn details keep the latest step of each activity, operation and phase in `durable_task_activity`. These observations never establish task completion or expose private recovery contents.\n- Completed tools from newer runners add `status` (`succeeded`, `failed`, or `interrupted`), the first and last five output lines, and `output_line_count`. These lines are `output_head` and `output_tail`; process calls also include `exit_code`.\n\n`catching_up` reports missed messages through `dropped`; zero means the count is unknown. Reload saved turns after this signal. Identifiers restart at zero per connection; `Last-Event-ID` is ignored. `hello` and `catching_up` use zero without advancing activity identifiers. Heartbeats arrive after 15 idle seconds, with `kind: heartbeat` and no identifier.\n\nAccess is checked again when the account's members change. `access_revoked` sends `data: {\"kind\":\"access_revoked\",\"error_code\":\"UZ-AUTH-001\"}` and closes; do not reconnect. An access check that cannot be answered closes the stream with no frame; recover as after a disconnect. At capacity, 503 `UZ-API-002` includes `Retry-After`. Fetch missed turns before reconnecting.",
+        "description": "Streams fleet activity using Server-Sent Events (SSE). Each message has `id`, `event`, and JSON `data`; `event` matches `data.kind`.\n\nThe first message is `hello`, with `fleet_ids` containing this fleet and empty `counters`. It confirms subscription readiness. No `hello` means the live subscription is unavailable.\n\nActivity includes:\n- `durable_task_changed`: committed `durable_task_id` and `resource_version`. Read the task collection or detail for confirmed progress; also reconcile tasks on `hello` and gap recovery.\n- `turn_admitted`: accepted chat message, with `turn_id`, `actor`, `event_type`, `message`, and `created_at`.\n- `turn_received`: run started, with the same fields; `message` appears for user messages.\n- `run_restarted`: a replacement attempt committed, with `turn_id`, decimal-string `fencing_token`, and `restarted_at`. It is best-effort and may be lost.\n- `turn_complete`: the saved turn without fleet or workspace identifiers, plus `fleet_status` and `pending_approvals`. `final_reply` appears up to 64 KiB; otherwise fetch turn details.\n- `gate_opened` and `gate_resolved`: `gate_id`, `turn_id`, and `pending_approvals`. Requests outside a run use null `turn_id`. Resolutions add `status` and `resolved_by`.\n- `chunk`, `tool_call_started`, `tool_call_progress`, `tool_call_completed`, and `context_progress`: live reply and tool activity. Every attempt output includes a decimal-string `fencing_token`; discard lower attempts and reset provisional output once on a greater attempt. Tool messages include `turn_id` and `name`. Newer runners add a unique `call_id` per call, shared across its messages.\n- `durable_task_decision_started`, `durable_task_decision_completed`, and `durable_task_transfer_progress`: `turn_id` and a `progress` object with operation identity, phase, selected model and bounded object counts. Turn details keep the latest step of each activity, operation and phase in `durable_task_activity`. These observations never establish task completion or expose private recovery contents.\n- `subagent_spawned`, `subagent_messaged`, and `subagent_settled`: cross-turn asynchronous subagent lifecycle events carrying `turn_id`, `parent_lane_id`, `child_lane_id`, `role`, `workspace_mode`, and `status`.\n- `process_started` and `process_exited`: background guest process lifecycle events carrying `turn_id`, `parent_lane_id`, `process_id`, `role`, `workspace_mode`, and `status`.\n- Completed tools from newer runners add `status` (`succeeded`, `failed`, or `interrupted`), the first and last five output lines, and `output_line_count`. These lines are `output_head` and `output_tail`; process calls also include `exit_code`.\n\n`catching_up` reports missed messages through `dropped`; zero means the count is unknown. Reload saved turns after this signal. Identifiers restart at zero per connection; `Last-Event-ID` is ignored. `hello` and `catching_up` use zero without advancing activity identifiers. Heartbeats arrive after 15 idle seconds, with `kind: heartbeat` and no identifier.\n\nAccess is checked again when the account's members change. `access_revoked` sends `data: {\"kind\":\"access_revoked\",\"error_code\":\"UZ-AUTH-001\"}` and closes; do not reconnect. An access check that cannot be answered closes the stream with no frame; recover as after a disconnect. At capacity, 503 `UZ-API-002` includes `Retry-After`. Fetch missed turns before reconnecting.",
         "operationId": "stream_fleet_turns",
         "parameters": [
           {
@@ -20176,6 +21317,68 @@
         },
         "additionalProperties": false
       },
+      "CheckpointContent": {
+        "oneOf": [
+          {
+            "type": "object",
+            "description": "The file's own chunk objects, in byte order; none for an empty file.",
+            "required": [
+              "objects",
+              "storage"
+            ],
+            "properties": {
+              "objects": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                },
+                "description": "Native chunk identities, in byte order."
+              },
+              "storage": {
+                "type": "string",
+                "enum": [
+                  "chunked"
+                ]
+              }
+            }
+          },
+          {
+            "type": "object",
+            "description": "The file's bytes at `offset` in one bundle object, `length` long.",
+            "required": [
+              "bundle_object_id",
+              "offset",
+              "length",
+              "storage"
+            ],
+            "properties": {
+              "bundle_object_id": {
+                "type": "string",
+                "description": "The bundle object holding the file among others."
+              },
+              "length": {
+                "type": "integer",
+                "format": "int32",
+                "description": "How many plaintext bytes the file takes; its size.",
+                "minimum": 0
+              },
+              "offset": {
+                "type": "integer",
+                "format": "int32",
+                "description": "Where the file starts in the bundle's plaintext.",
+                "minimum": 0
+              },
+              "storage": {
+                "type": "string",
+                "enum": [
+                  "packed"
+                ]
+              }
+            }
+          }
+        ],
+        "description": "Where one file's bytes are stored. A small file is packed: a slice of one\nbundle that many small files share. A larger file is chunked into objects\nof its own."
+      },
       "CheckpointEntry": {
         "oneOf": [
           {
@@ -20479,6 +21682,10 @@
           "history_objects"
         ],
         "properties": {
+          "cache_trimmed": {
+            "type": "boolean",
+            "description": "True when optional build-cache entries were trimmed during capture so\nrestores log a warning and proceed cleanly."
+          },
           "entries": {
             "type": "array",
             "items": {
@@ -20822,7 +22029,7 @@
           "format_version": {
             "type": "integer",
             "format": "int32",
-            "description": "Restore format, independently checked by the daemon: version 1 is the\nonly one.",
+            "description": "Restore format, independently checked by the daemon: only the format\nthis build writes is read.",
             "minimum": 0
           },
           "logical_bytes": {
@@ -20896,6 +22103,14 @@
           }
         },
         "additionalProperties": false
+      },
+      "CheckpointTier": {
+        "type": "string",
+        "description": "Whether a checkpoint file belongs to required workspace state or the\nbest-effort build-cache tier.",
+        "enum": [
+          "required",
+          "build_cache"
+        ]
       },
       "CheckpointTransfer": {
         "type": "object",
@@ -23757,7 +24972,6 @@
         "type": "object",
         "description": "Approved initial limits; a smaller existing fleet or credit limit wins.",
         "required": [
-          "model_nanos",
           "wall_seconds",
           "running_seconds",
           "runs",
@@ -23770,10 +24984,6 @@
             "format": "int32",
             "description": "Maximum physical decision calls, including retries.",
             "minimum": 0
-          },
-          "model_nanos": {
-            "$ref": "#/components/schemas/Nanos",
-            "description": "Total paid-model allowance, in whole nanodollars."
           },
           "publications": {
             "type": "integer",
@@ -24465,24 +25675,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "Fired": {
-        "type": "object",
-        "description": "What an accepted schedule fire is answered with.",
-        "required": [
-          "turn_id",
-          "replayed"
-        ],
-        "properties": {
-          "replayed": {
-            "type": "boolean",
-            "description": "Whether an earlier attempt already produced it."
-          },
-          "turn_id": {
-            "type": "string",
-            "description": "The turn the fleet will run, or already ran."
-          }
-        }
       },
       "FirstTurn": {
         "type": "object",
@@ -25871,9 +27063,16 @@
         "description": "Requests a tool credential for the current work assignment. `run_id` determines\nworkspace access; the body cannot select another workspace and contains no token.",
         "required": [
           "run_id",
+          "fencing_token",
           "integration"
         ],
         "properties": {
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Current lease fence proving the run still owns its fleet thread.",
+            "minimum": 0
+          },
           "integration": {
             "type": "string",
             "description": "Connected integration that needs a credential."
@@ -27579,6 +28778,24 @@
             "type": "string",
             "description": "Identifier for this run."
           },
+          "share_overlays": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ShareOverlay"
+            },
+            "description": "Settled `share`-mode child diff overlays queued for runner-mediated merge\nonto this parent's workspace before the turn begins."
+          },
+          "subagent": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/SubagentContext",
+                "description": "Subagent lane metadata when this run serves an async subagent lane."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "task_source": {
             "oneOf": [
               {
@@ -27612,11 +28829,10 @@
       },
       "RunState": {
         "type": "string",
-        "description": "Whether a schedule will run, so a client never computes a run time for one\nthat is paused, unregistered or unreadable.",
+        "description": "Whether a schedule will run, so a client never computes a run time for one\nthat is paused or unreadable.",
         "enum": [
           "scheduled",
           "paused",
-          "activation_pending",
           "next_run_unavailable"
         ]
       },
@@ -28310,6 +29526,28 @@
             ],
             "description": "Replacement five-field expression."
           },
+          "daemon": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Replacement task-survival flag."
+          },
+          "exact_timing": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Replacement exact-timing opt-out of jitter."
+          },
+          "max_iterations": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Replacement max-iterations cap."
+          },
           "message": {
             "type": [
               "string",
@@ -28447,6 +29685,22 @@
           "cron": {
             "type": "string",
             "description": "The expression it fires on."
+          },
+          "daemon": {
+            "type": "boolean",
+            "description": "When `true` (default), survives durable-task completion."
+          },
+          "exact_timing": {
+            "type": "boolean",
+            "description": "When `true`, fires at the exact cron boundary without jitter. Default `false`."
+          },
+          "max_iterations": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional positive cap on fires before the schedule exhausts."
           },
           "message": {
             "type": "string",
@@ -28748,6 +30002,44 @@
         },
         "additionalProperties": false
       },
+      "ShareOverlay": {
+        "type": "object",
+        "description": "Diff overlay produced by a settled `share`-mode subagent for runner-mediated\nmerge onto the parent's workspace on wakeup.",
+        "required": [
+          "child_lane_id",
+          "role",
+          "branch"
+        ],
+        "properties": {
+          "branch": {
+            "type": "string",
+            "description": "Branch name (`agentsfleet/subagent/<child_id>`) where the child committed work."
+          },
+          "checkpoint_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional committed checkpoint identifier holding the child's tree snapshot."
+          },
+          "child_lane_id": {
+            "type": "string",
+            "description": "Settled child lane identifier."
+          },
+          "diff_patch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional unified diff patch relative to the parent's base commit for fast\ncross-host runner-mediated merge."
+          },
+          "role": {
+            "type": "string",
+            "description": "Per-invocation role label of the child that produced this overlay."
+          }
+        },
+        "additionalProperties": false
+      },
       "SharedMemory": {
         "type": "object",
         "description": "An entry another fleet in the workspace published, and who wrote it.",
@@ -28947,17 +30239,410 @@
           }
         }
       },
+      "SubagentContext": {
+        "type": "object",
+        "description": "Subagent lane metadata attached to a child lane's run payload.",
+        "required": [
+          "lane_id",
+          "parent_lane_id",
+          "role",
+          "type_name",
+          "workspace_mode",
+          "system_prompt"
+        ],
+        "properties": {
+          "lane_id": {
+            "type": "string",
+            "description": "This subagent's own lane (`conversation_id`)."
+          },
+          "parent_checkpoint_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional parent checkpoint identifier captured at spawn time (`inherit`/`share`)."
+          },
+          "parent_lane_id": {
+            "type": "string",
+            "description": "Direct parent lane identifier that spawned this subagent."
+          },
+          "role": {
+            "type": "string",
+            "description": "Per-invocation role label."
+          },
+          "share_branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Dedicated branch name when `workspace_mode` is `share`."
+          },
+          "system_prompt": {
+            "type": "string",
+            "description": "System prompt instructions bound to this subagent role."
+          },
+          "type_name": {
+            "type": "string",
+            "description": "Resolved built-in (`research`, `coder`, `verifier`) or custom role type name."
+          },
+          "workspace_mode": {
+            "$ref": "#/components/schemas/WorkspaceMode",
+            "description": "Workspace isolation mode for this subagent."
+          }
+        }
+      },
+      "SubagentDefineRequest": {
+        "type": "object",
+        "description": "`POST /v1/runners/me/runs/{run_id}/subagent_roles` request.",
+        "required": [
+          "fencing_token",
+          "operation_id",
+          "call_number",
+          "name",
+          "description",
+          "system_prompt"
+        ],
+        "properties": {
+          "call_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tool call number within the fenced run.",
+            "minimum": 0
+          },
+          "description": {
+            "type": "string",
+            "description": "Brief description of what this role does."
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic run fencing token.",
+            "minimum": 0
+          },
+          "mcp_tools": {
+            "type": "boolean",
+            "description": "Request MCP tool access (strictly intersected with parent policy)."
+          },
+          "name": {
+            "type": "string",
+            "description": "Unique role name within the root conversation."
+          },
+          "operation_id": {
+            "type": "string",
+            "description": "Caller-supplied `UUIDv7` operation identifier for idempotent retries."
+          },
+          "subagent_tools": {
+            "type": "boolean",
+            "description": "Request nested subagent tools (strictly intersected with parent policy)."
+          },
+          "system_prompt": {
+            "type": "string",
+            "description": "System prompt bound to invocations of this role."
+          },
+          "write_tools": {
+            "type": "boolean",
+            "description": "Request write tools (strictly intersected with parent policy)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubagentDefineResponse": {
+        "type": "object",
+        "description": "`201 Created` response from `POST /v1/runners/me/runs/{run_id}/subagent_roles`.",
+        "required": [
+          "role_id",
+          "name",
+          "write_tools",
+          "mcp_tools",
+          "subagent_tools"
+        ],
+        "properties": {
+          "mcp_tools": {
+            "type": "boolean",
+            "description": "Effective MCP capability flag."
+          },
+          "name": {
+            "type": "string",
+            "description": "Registered role name."
+          },
+          "role_id": {
+            "type": "string",
+            "description": "Stored role definition `UUIDv7`."
+          },
+          "subagent_tools": {
+            "type": "boolean",
+            "description": "Effective nested subagent capability flag."
+          },
+          "write_tools": {
+            "type": "boolean",
+            "description": "Effective write capability flag."
+          }
+        }
+      },
+      "SubagentInvokeRequest": {
+        "type": "object",
+        "description": "`POST /v1/runners/me/runs/{run_id}/subagents` request.",
+        "required": [
+          "fencing_token",
+          "operation_id",
+          "call_number",
+          "type_name",
+          "role",
+          "prompt"
+        ],
+        "properties": {
+          "call_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tool call number within the fenced run.",
+            "minimum": 0
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic run fencing token.",
+            "minimum": 0
+          },
+          "model": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional model override (must be allowed by the parent's policy)."
+          },
+          "operation_id": {
+            "type": "string",
+            "description": "Caller-supplied `UUIDv7` operation identifier for idempotent retries."
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Initial task prompt queued into the child lane's inbox."
+          },
+          "role": {
+            "type": "string",
+            "description": "Distinct short per-invocation worker label."
+          },
+          "type_name": {
+            "type": "string",
+            "description": "Built-in (`research`, `coder`, `verifier`) or defined custom role name."
+          },
+          "workspace": {
+            "$ref": "#/components/schemas/WorkspaceMode",
+            "description": "Workspace isolation mode (`inherit`, `share`, or `branch`)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubagentInvokeResponse": {
+        "type": "object",
+        "description": "`201 Created` response from `POST /v1/runners/me/runs/{run_id}/subagents`.",
+        "required": [
+          "conversation_id",
+          "role",
+          "type_name",
+          "workspace_mode",
+          "status"
+        ],
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Minted child lane identifier (`conversation_id`)."
+          },
+          "role": {
+            "type": "string",
+            "description": "Per-invocation role label."
+          },
+          "status": {
+            "type": "string",
+            "description": "Initial lifecycle state of the child lane."
+          },
+          "type_name": {
+            "type": "string",
+            "description": "Resolved built-in or custom role name."
+          },
+          "workspace_mode": {
+            "$ref": "#/components/schemas/WorkspaceMode",
+            "description": "Applied workspace isolation mode."
+          }
+        }
+      },
+      "SubagentKillResponse": {
+        "type": "object",
+        "description": "Response from `DELETE /v1/runners/me/runs/{run_id}/subagents/{child_id}` and\n`DELETE /v1/runners/me/runs/{run_id}/subagents`.",
+        "required": [
+          "cancelled_count",
+          "cancelled_ids"
+        ],
+        "properties": {
+          "cancelled_count": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Total number of subagent lanes cancelled (including recursive descendants).",
+            "minimum": 0
+          },
+          "cancelled_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Identifiers of all subagent lanes cancelled by this operation."
+          }
+        }
+      },
+      "SubagentListResponse": {
+        "type": "object",
+        "description": "Response from `GET /v1/runners/me/runs/{run_id}/subagents` and\n`GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/subagents`.",
+        "required": [
+          "subagents"
+        ],
+        "properties": {
+          "subagents": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SubagentSummary"
+            },
+            "description": "Subagent lanes in creation order."
+          }
+        }
+      },
+      "SubagentMessageRequest": {
+        "type": "object",
+        "description": "`POST /v1/runners/me/runs/{run_id}/subagents/messages` request.",
+        "required": [
+          "fencing_token",
+          "operation_id",
+          "call_number",
+          "recipient_lane_id",
+          "message"
+        ],
+        "properties": {
+          "call_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Tool call number within the fenced run.",
+            "minimum": 0
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "Monotonic run fencing token.",
+            "minimum": 0
+          },
+          "message": {
+            "type": "string",
+            "description": "Message text delivered to the target lane's inbox."
+          },
+          "operation_id": {
+            "type": "string",
+            "description": "Caller-supplied `UUIDv7` operation identifier for idempotent retries."
+          },
+          "recipient_lane_id": {
+            "type": "string",
+            "description": "Target lane identifier (parent, child, or peer in the same conversation tree)."
+          }
+        },
+        "additionalProperties": false
+      },
+      "SubagentMessageResponse": {
+        "type": "object",
+        "description": "`202 Accepted` response from `POST /v1/runners/me/runs/{run_id}/subagents/messages`.",
+        "required": [
+          "message_id",
+          "recipient_lane_id",
+          "direction",
+          "woke"
+        ],
+        "properties": {
+          "direction": {
+            "type": "string",
+            "description": "Routing direction (`parent_to_child`, `child_to_parent`, or `peer`)."
+          },
+          "message_id": {
+            "type": "string",
+            "description": "Minted inbox message identifier."
+          },
+          "recipient_lane_id": {
+            "type": "string",
+            "description": "Target lane that received the message."
+          },
+          "woke": {
+            "type": "boolean",
+            "description": "Whether an idle recipient lane was immediately marked ready to wake."
+          }
+        }
+      },
+      "SubagentSummary": {
+        "type": "object",
+        "description": "One subagent lane summary returned by runner and tenant list endpoints.",
+        "required": [
+          "conversation_id",
+          "parent_lane_id",
+          "role",
+          "type_name",
+          "workspace_mode",
+          "status",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "conversation_id": {
+            "type": "string",
+            "description": "Subagent lane identifier (`conversation_id`)."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation instant."
+          },
+          "model_override": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional model override."
+          },
+          "parent_lane_id": {
+            "type": "string",
+            "description": "Direct parent lane identifier."
+          },
+          "role": {
+            "type": "string",
+            "description": "Per-invocation role label."
+          },
+          "status": {
+            "type": "string",
+            "description": "Current lifecycle state (`idle`, `running`, `completed`, `failed`, `cancelled`)."
+          },
+          "type_name": {
+            "type": "string",
+            "description": "Built-in or custom role definition name."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last update instant."
+          },
+          "workspace_mode": {
+            "$ref": "#/components/schemas/WorkspaceMode",
+            "description": "Workspace isolation mode."
+          }
+        }
+      },
       "TaggedCheckpointFile": {
         "type": "object",
-        "description": "One bounded file represented by immutable encrypted chunks in order.",
+        "description": "One bounded file and where its bytes sit among immutable encrypted objects.",
         "required": [
           "path",
           "executable",
           "size",
-          "objects",
+          "content",
           "kind"
         ],
         "properties": {
+          "content": {
+            "$ref": "#/components/schemas/CheckpointContent",
+            "description": "Where the file's bytes are stored."
+          },
           "executable": {
             "type": "boolean",
             "description": "Ordinary file executable bit."
@@ -28968,13 +30653,6 @@
               "file"
             ]
           },
-          "objects": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Native chunk identities, in byte order."
-          },
           "path": {
             "type": "string",
             "description": "Declared workspace-relative path; never followed during restoration."
@@ -28982,8 +30660,12 @@
           "size": {
             "type": "integer",
             "format": "int64",
-            "description": "Logical length; empty files require no objects.",
+            "description": "Logical length; an empty file names no object.",
             "minimum": 0
+          },
+          "tier": {
+            "$ref": "#/components/schemas/CheckpointTier",
+            "description": "Required workspace state or best-effort build cache; defaults to `required`."
           }
         },
         "additionalProperties": false
@@ -29143,6 +30825,228 @@
           }
         },
         "additionalProperties": false
+      },
+      "TimerCancelCondition": {
+        "type": "string",
+        "description": "Early-cancel condition for one-shot timers.",
+        "enum": [
+          "never",
+          "any",
+          "sender"
+        ]
+      },
+      "TimerCreateRequest": {
+        "type": "object",
+        "description": "`POST /v1/runners/me/runs/{run_id}/timers` request.",
+        "required": [
+          "fencing_token",
+          "item_id",
+          "call_number",
+          "prompt"
+        ],
+        "properties": {
+          "call_number": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The call's number within its run, from 1.",
+            "minimum": 0
+          },
+          "cancel_sender_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required `UUIDv7` sender id when `timer_condition` is `sender`."
+          },
+          "cron_expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Five-field cron expression (mutually exclusive with `duration_seconds`)."
+          },
+          "daemon": {
+            "type": "boolean",
+            "description": "Keep the recurring timer alive after its owning task completes."
+          },
+          "duration_seconds": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int64",
+            "description": "One-shot timer delay in seconds (mutually exclusive with `cron_expression`).",
+            "minimum": 0
+          },
+          "exact_timing": {
+            "type": "boolean",
+            "description": "Disable deterministic Blake3 jitter for recurring crons."
+          },
+          "fencing_token": {
+            "type": "integer",
+            "format": "int64",
+            "description": "The run's fencing token; a holder the fleet has superseded is refused.",
+            "minimum": 0
+          },
+          "item_id": {
+            "type": "string",
+            "description": "The item this call is: a `UUIDv7` the runner mints once per call."
+          },
+          "max_iterations": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Optional maximum recurring fire count before the cron retires.",
+            "minimum": 0
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Prompt delivered to the fleet when the timer fires."
+          },
+          "timer_condition": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/TimerCancelCondition",
+                "description": "Early-cancel condition for one-shot timers (`never`, `any`, or `sender`)."
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA timezone for `cron_expression`; defaults to `UTC`."
+          }
+        },
+        "additionalProperties": false
+      },
+      "TimerCreated": {
+        "type": "object",
+        "description": "`201 Created` body answered by `POST /v1/runners/me/runs/{run_id}/timers`.",
+        "required": [
+          "timer_id",
+          "fire_at"
+        ],
+        "properties": {
+          "fire_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "First scheduled fire instant."
+          },
+          "timer_id": {
+            "type": "string",
+            "description": "Identifier of the created timer (`UUIDv7`)."
+          }
+        }
+      },
+      "TimerListResponse": {
+        "type": "object",
+        "description": "`200 OK` body answered by `GET /v1/runners/me/runs/{run_id}/timers`.",
+        "required": [
+          "timers"
+        ],
+        "properties": {
+          "timers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TimerSummary"
+            },
+            "description": "Active user-visible timers for the fleet, ordered earliest fire first."
+          }
+        }
+      },
+      "TimerSummary": {
+        "type": "object",
+        "description": "One active timer row returned by `GET /v1/runners/me/runs/{run_id}/timers`.",
+        "required": [
+          "timer_id",
+          "timer_type",
+          "prompt",
+          "fire_at",
+          "cancel_condition",
+          "exact_timing",
+          "fired_count",
+          "daemon",
+          "created_at"
+        ],
+        "properties": {
+          "cancel_condition": {
+            "$ref": "#/components/schemas/TimerCancelCondition",
+            "description": "Early-cancel condition (`never`, `any`, or `sender`)."
+          },
+          "cancel_sender_id": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Matched sender identifier when `cancel_condition` is `sender`."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation instant."
+          },
+          "cron_expression": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Cron expression for recurring timers."
+          },
+          "daemon": {
+            "type": "boolean",
+            "description": "Whether the timer stays active after the owning task ends."
+          },
+          "exact_timing": {
+            "type": "boolean",
+            "description": "Whether deterministic jitter is disabled."
+          },
+          "fire_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Next scheduled fire instant."
+          },
+          "fired_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Completed fire count.",
+            "minimum": 0
+          },
+          "max_iterations": {
+            "type": [
+              "integer",
+              "null"
+            ],
+            "format": "int32",
+            "description": "Maximum recurring fires before retirement.",
+            "minimum": 0
+          },
+          "prompt": {
+            "type": "string",
+            "description": "Prompt delivered when the timer fires."
+          },
+          "timer_id": {
+            "type": "string",
+            "description": "Timer identifier (`UUIDv7`)."
+          },
+          "timer_type": {
+            "type": "string",
+            "description": "Timer kind (`one_shot` or `cron`)."
+          },
+          "timezone": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "IANA timezone for recurring timers."
+          }
+        }
       },
       "ToolCallDetail": {
         "type": "object",
@@ -29920,7 +31824,8 @@
           "chat",
           "webhook",
           "cron",
-          "continuation"
+          "continuation",
+          "subagent_msg"
         ]
       },
       "TurnPatch": {
@@ -30260,8 +32165,9 @@
           "message",
           "source",
           "once",
+          "exact_timing",
+          "daemon",
           "status",
-          "sync",
           "etag",
           "description",
           "run_state",
@@ -30278,6 +32184,10 @@
             "type": "string",
             "description": "The expression it fires on."
           },
+          "daemon": {
+            "type": "boolean",
+            "description": "Whether this schedule outlives its owning durable task."
+          },
           "description": {
             "type": "string",
             "description": "The expression in words, with the zone it is read in, for example\n`At 9:00 AM (Asia/Kolkata)`."
@@ -30286,16 +32196,21 @@
             "type": "string",
             "description": "The schedule's current `ETag`; send it in `If-Match` to change it."
           },
+          "exact_timing": {
+            "type": "boolean",
+            "description": "When true, fires on the exact cron boundary without jitter."
+          },
           "fleet_id": {
             "type": "string",
             "description": "The fleet it wakes."
           },
-          "last_error": {
+          "max_iterations": {
             "type": [
-              "string",
+              "integer",
               "null"
             ],
-            "description": "Why the last push failed, when one did."
+            "format": "int32",
+            "description": "Optional cap on total recurring fires before stopping automatically."
           },
           "message": {
             "type": "string",
@@ -30324,16 +32239,12 @@
           },
           "source": {
             "type": "string",
-            "description": "Who made it: `api` for a person, `trigger` for the fleet's own\ndocument, `fleet` for the fleet while it ran. Only a `fleet` schedule\ncan be changed by the fleet. Beta: this field may change shape before it is stable.",
+            "description": "Who made it: `api` for a person, `fleet` for the fleet while it ran.\nOnly a `fleet` schedule can be changed by the fleet. Beta: this field may change shape before it is stable.",
             "x-stability": "beta"
           },
           "status": {
             "type": "string",
             "description": "What the operator wants it to be doing."
-          },
-          "sync": {
-            "type": "string",
-            "description": "How far agentsfleet has brought the external scheduler in line.\n\nA schedule can save without registering. This field shows you that\nstate."
           },
           "timezone": {
             "type": "string",
@@ -30446,6 +32357,15 @@
             "description": "The member's user identifier."
           }
         }
+      },
+      "WorkspaceMode": {
+        "type": "string",
+        "description": "Workspace isolation mode chosen for a cross-turn async subagent.",
+        "enum": [
+          "inherit",
+          "share",
+          "branch"
+        ]
       },
       "WorkspaceModel": {
         "type": "object",

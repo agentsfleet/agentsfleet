@@ -5,7 +5,7 @@ use super::Verb;
 impl Verb {
     /// Every verb, so a suite walks the whole vocabulary rather than a
     /// hand-kept list that a new verb can miss.
-    pub(crate) const ALL: [Self; 48] = [
+    pub(crate) const ALL: [Self; 52] = [
         Self::Open,
         Self::Heartbeat,
         Self::Renew,
@@ -17,12 +17,9 @@ impl Verb {
         Self::Mint,
         Self::Items,
         Self::Me,
-        Self::ScheduleCreate,
-        Self::ScheduleList,
-        Self::ScheduleUpdate,
-        Self::ScheduleDelete,
-        Self::ScheduleRun,
-        Self::ScheduleRuns,
+        Self::TimerCreate,
+        Self::TimerList,
+        Self::TimerCancel,
         Self::Message,
         Self::FleetList,
         Self::FleetTurns,
@@ -54,5 +51,12 @@ impl Verb {
         Self::DurableTaskCheckpointUploads,
         Self::DurableTaskCheckpointAuthorizations,
         Self::DurableTaskCheckpointPin,
+        Self::DurableTaskCheckpointPinRelease,
+        Self::SubagentDefine,
+        Self::SubagentInvoke,
+        Self::SubagentMessage,
+        Self::SubagentList,
+        Self::SubagentKill,
+        Self::SubagentKillAll,
     ];
 }

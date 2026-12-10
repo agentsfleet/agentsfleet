@@ -2,9 +2,15 @@
 //! its observer as each one happens.
 
 mod call;
+mod event_wait;
 mod mark;
+mod parallel;
 mod state;
+pub use event_wait::{EventWaitSource, RuntimeEvent};
+#[cfg(feature = "tools")]
+pub use event_wait::{SessionsEventSource, format_process_event};
 pub use mark::{Input, Mark};
+pub use parallel::{MAX_PARALLEL_READ_CALLS, is_read_only_parallel};
 pub use state::DriveState;
 
 use std::time::Instant;
@@ -15,11 +21,12 @@ use crate::agents::Me;
 use crate::conversation::Conversation;
 use crate::extension::{Answer, Budget, Extension};
 use crate::observe::{Observe as _, StepEnd, StepOutcome};
-use crate::step::{Ending, Step, Waiting};
+use crate::step::{Ending, Step};
 use crate::window::{Fitted, Window};
 use guffbolt_ai::Model as _;
 use guffbolt_ai::{Message, Request};
 
+use self::event_wait::Next;
 use self::mark::{take_final_input, take_input};
 
 /// What joins two answering steps' text in one [`Ending::Answered`].
@@ -176,7 +183,11 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
             mark: mark.as_ref(),
             me,
         };
-        let (results, asked) = call::run_calls(conversation, &step, at).await;
+        let call::CallsOutcome {
+            results,
+            asked,
+            sleeping,
+        } = call::run_calls(conversation, &step, at).await;
         remember(conversation, step, results);
         state.completed();
         if conversation.stop().is_cancelled() {
@@ -184,22 +195,15 @@ async fn steps<C: Conversation + ?Sized, E: Extension<C>>(
         }
         if let Some(waiting) = asked {
             state.waiting = Some(waiting.clone());
-            break quieted(conversation, waiting, me).await;
+            break quieted(conversation, Ending::Waiting(waiting), me).await;
+        }
+        if let Some(sleeping) = sleeping {
+            break quieted(conversation, Ending::Sleeping(sleeping), me).await;
         }
         if let Some(ending) = extension.after_group(conversation).await {
             break ending;
         }
     }
-}
-
-/// What the loop does once a step without calls is dealt with.
-enum Next<F> {
-    /// The loop ends with this.
-    End(Ending<F>),
-    /// Another step runs.
-    Again,
-    /// The loop ends answered, with every answer in `answers`.
-    Done,
 }
 
 /// Makes model call `number`: the embedder's request, sending `window` and
@@ -241,25 +245,28 @@ async fn sample<C: Conversation + ?Sized>(
     read
 }
 
-/// Ends loop `me` waiting on `waiting` once the run's children are quiet
+/// Ends loop `me` with `ending` once the run's children are quiet
 /// ([`crate::agents::quiet`]), so no child's turn is dropped while the run
-/// waits; stopped when the stop comes first. The question stays in the state
-/// either way, so the answer still belongs to its call.
+/// waits or sleeps; stopped when the stop comes first.
 async fn quieted<C: Conversation + ?Sized>(
     conversation: &C,
-    waiting: Waiting,
+    ending: Ending<C::Failure>,
     me: Me,
 ) -> Ending<C::Failure> {
     tokio::select! {
         biased;
         () = conversation.stop().cancelled() => Ending::Stopped,
-        () = crate::agents::quiet(me) => Ending::Waiting(waiting),
+        () = crate::agents::quiet(me) => ending,
     }
 }
 
 /// Keeps what the model said and called, scrubbed by the embedder, then the
-/// results of its calls.
-fn remember<C: Conversation + ?Sized>(conversation: &mut C, step: Step, results: Vec<Message>) {
+/// results of its calls; returns the scrubbed answer text.
+fn remember<C: Conversation + ?Sized>(
+    conversation: &mut C,
+    step: Step,
+    results: Vec<Message>,
+) -> String {
     let Step {
         mut text,
         mut calls,
@@ -267,6 +274,7 @@ fn remember<C: Conversation + ?Sized>(conversation: &mut C, step: Step, results:
         ..
     } = step;
     conversation.scrub(&mut text, &mut calls);
+    let saved = text.clone();
     let transcript = conversation.transcript();
     transcript.push(Message::Assistant {
         text,
@@ -274,6 +282,7 @@ fn remember<C: Conversation + ?Sized>(conversation: &mut C, step: Step, results:
         replay,
     });
     transcript.extend(results);
+    saved
 }
 
 /// Deals with step `number`, which asked for no call: an answer, unless it is
@@ -293,24 +302,35 @@ where
     if number == 1 && step.text.trim().is_empty() {
         return Next::End(Ending::Failed(conversation.silent(step.cut)));
     }
-    match extension.on_answer(conversation, &step.text).await {
+    let (said, pending_step) = if conversation.has_active_background_work() {
+        let said = remember(conversation, step, Vec::new());
+        state.completed();
+        match event_wait::wait_for_event(conversation, state, number).await {
+            Next::Done => (said, None),
+            other => return other,
+        }
+    } else {
+        (step.text.clone(), Some(step))
+    };
+    match extension.on_answer(conversation, &said).await {
         Answer::Accept => {}
         Answer::End(ending) => return Next::End(ending),
         Answer::Continue(why) => {
-            remember(conversation, step, Vec::new());
-            state.completed();
+            if let Some(step) = pending_step {
+                remember(conversation, step, Vec::new());
+                state.completed();
+            }
             conversation
                 .transcript()
                 .push(Message::User(harness_text(&why)));
             return Next::Again;
         }
     }
-    // The answer is remembered before input is taken, so input that arrived
-    // while it was written lands after it: the next call reads the answer, then
-    // the correction, and no message already sent is edited.
-    let said = step.text.clone();
-    remember(conversation, step, Vec::new());
-    state.completed();
+    let said = pending_step.map_or(said, |step| {
+        let said = remember(conversation, step, Vec::new());
+        state.completed();
+        said
+    });
     if !said.trim().is_empty() {
         state.answers.push(said);
     }

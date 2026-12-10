@@ -37,7 +37,7 @@ if [ -n "${INVALID_URL_REF:-}" ] && [ "$ref" = "$INVALID_URL_REF" ]; then
   exit 0
 fi
 case "$ref" in
-  */issuer|*/grafana-url|*/qstash/url)
+  */issuer|*/grafana-url)
     printf 'https://provider.example.test\n'
     ;;
   */discord-*-webhook/credential)
@@ -173,7 +173,6 @@ test_deployment_checks_complete_infrastructure_inputs() {
     fi
   done
   if [[ "$output" == *"github-app/"* ]] ||
-     [[ "$output" == *"qstash/token"* ]] ||
      [[ "$output" == *"agentsfleet-admin/api-key"* ]] ||
      [[ "$output" == *"agentsfleet-fleets-investigation-service-token/"* ]]; then
     bad "$name" "post-deploy operations input blocked initial deployment"

@@ -12,7 +12,7 @@ use super::{Fallible, lane::Lane, ledger::steer, queue::over_lane};
 
 /// How many admitted turns the lane's fleet holds.
 const TURN_ROWS: &str =
-    "SELECT count(*) FROM thread.turns WHERE producer IS NOT NULL AND thread_id = $1";
+    "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1";
 
 /// A guard that answers its verdict every time it is asked.
 struct Verdict(bool);
@@ -61,7 +61,7 @@ async fn guarded_turn_writes_nothing_when_the_guard_fails() -> Fallible {
         "the refused attempt left no row to replay"
     );
     assert_eq!(rows(&lane).await?, before + 1);
-    let stored: String = sqlx::query_scalar("SELECT producer FROM thread.turns WHERE id = $1")
+    let stored: String = sqlx::query_scalar("SELECT producer FROM exec.inbox WHERE id = $1")
         .bind(&admitted.stored.id)
         .fetch_one(&mut *lane.database.acquire().await?)
         .await?;

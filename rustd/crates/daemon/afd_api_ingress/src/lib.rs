@@ -42,7 +42,6 @@ pub fn webhook_handler_for<D: IngressPlane>(verb: WebhookRoute) -> MethodRouter<
         WebhookRoute::Approval => post(handler::webhook::approval_route::receive::<D>),
         WebhookRoute::GitHub => post(handler::webhook::github_route::receive::<D>),
         WebhookRoute::AppIngress => post(handler::webhook::app_route::receive::<D>),
-        WebhookRoute::QstashSchedules => post(handler::webhook::qstash_route::receive::<D>),
     }
 }
 
