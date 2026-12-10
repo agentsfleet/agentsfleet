@@ -5,7 +5,7 @@ import type { FleetGrant, FleetTrigger, NativeFleetDetail } from "@/lib/api/flee
 import type { PinnedMemory } from "@/lib/api/fleet-client";
 import type { Schedule } from "@/lib/api/schedule-types";
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
-import { forgetPinnedMemory, readGrants, readPinnedMemory, readSchedules, readTriggers, removeTrigger, revokeGrant } from "@/lib/api/fleet-client";
+import { forgetPinnedMemory, readFleetDetail, readGrants, readPinnedMemory, readSchedules, readTriggers, removeTrigger, revokeGrant } from "@/lib/api/fleet-client";
 import { requestErrorMessage } from "@/lib/api/live-request";
 import { deleteSchedule } from "@/lib/api/schedule-controls";
 
@@ -49,6 +49,7 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
   const [triggers, loadTriggers, setTriggers] = useFleetList(initial?.triggers);
   const [grants, loadGrants, setGrants] = useFleetList(initial?.grants);
   const [pinned, loadPinned, setPinned] = useFleetList<PinnedMemory>();
+  const [refreshed, setRefreshed] = useState<FleetListSeed>();
   const [revision, setRevision] = useState(0);
   const readScheduleList = revision > 0 || initial?.schedules === undefined;
   const readTriggerList = revision > 0 || initial?.triggers === undefined;
@@ -62,6 +63,10 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
   useEffect(() => {
     const controller = new AbortController();
     const {signal} = controller;
+    if (revision > 0) void readFleetDetail(workspace, fleet, signal).then(detail => {
+      signal.throwIfAborted();
+      setRefreshed(detail);
+    }).catch(() => undefined);
     if (readScheduleList) void loadSchedules(readSchedules(workspace, fleet, signal), signal);
     if (readTriggerList) void loadTriggers(readTriggers(workspace, fleet, signal), signal);
     if (readGrantList) void loadGrants(readGrants(workspace, fleet, signal), signal);
@@ -80,9 +85,10 @@ export function FleetListsProvider({workspace, fleet, initial, children}: {works
       return requestErrorMessage(cause);
     }
   }, [workspace, fleet, setSchedules, setTriggers, setGrants, setPinned]);
-  const outputProvider = initial?.output_provider;
-  const outputAddress = initial?.output_address;
-  const outputMode = initial?.output_mode;
+  const destination = refreshed ?? initial;
+  const outputProvider = destination?.output_provider;
+  const outputAddress = destination?.output_address;
+  const outputMode = destination?.output_mode;
   const output = useMemo<FleetOutput | null>(() => {
     if (!outputProvider || !outputAddress) return null;
     return {
