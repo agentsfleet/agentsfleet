@@ -44,8 +44,8 @@ def run_github_env(
             f"unknown workflow {workflow!r} in manifest (supported: {supported})",
             exit_code=2,
         )
-    wf_cfg = workflows[workflow]
-    env_name = env_override or str(wf_cfg.get("env", ""))
+    secret_specs: dict[str, str] = workflows[workflow]
+    env_name = env_override or "dev"
     env_cfg = environment_block(manifest, env_name)
     vault = vault_override or env_cfg["vault"]
     vault_prod = vault_prod_override or manifest["environments"]["prod"]["vault"]
@@ -59,7 +59,6 @@ def run_github_env(
     client = op or OpClient()
     out = stdout if stdout is not None else sys.stdout
     loaded: list[str] = []
-    secret_specs: dict[str, str] = wf_cfg.get("secrets", {})
 
     with target_path.open("a", encoding="utf-8") as env_handle:
         for key in sorted(secret_specs):

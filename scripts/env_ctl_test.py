@@ -43,83 +43,27 @@ class FakeOpClient(OpClient):
 
 def _write_fixture_manifest(tmp: pathlib.Path, *, include_all_17: bool = True) -> pathlib.Path:
     bags_block = """
-[vault_bags.github-app.fields]
-app_id = "op://{vault}/github-app/app_id"
-app_slug = "op://{vault}/github-app/app_slug"
-client_id = "op://{vault}/github-app/client_id"
-client_secret = "op://{vault}/github-app/client_secret"
-private_key_pem = "op://{vault}/github-app/private_key_pem"
-webhook_secret = "op://{vault}/github-app/webhook_secret"
-
-[vault_bags.slack-app.fields]
-client_id = "op://{vault}/slack-app/client_id"
-client_secret = "op://{vault}/slack-app/client_secret"
-signing_secret = "op://{vault}/slack-app/signing_secret"
-
-[vault_bags.linear-app.fields]
-client_id = "op://{vault}/linear-app/client_id"
-client_secret = "op://{vault}/linear-app/client_secret"
-signing_secret = "op://{vault}/linear-app/signing_secret"
-
-[vault_bags.jira-app.fields]
-client_id = "op://{vault}/jira-app/client_id"
-client_secret = "op://{vault}/jira-app/client_secret"
-
-[vault_bags.zoho-app.fields]
-client_id = "op://{vault}/zoho-app/client_id"
-client_secret = "op://{vault}/zoho-app/client_secret"
-
-[vault_bags.notion-mcp-app.fields]
-client_id = "op://{vault}/notion-mcp-app/client_id"
-client_secret = "op://{vault}/notion-mcp-app/client_secret"
-
-[vault_bags.sentry-mcp-app.fields]
-client_id = "op://{vault}/sentry-mcp-app/client_id"
-client_secret = "op://{vault}/sentry-mcp-app/client_secret"
-
-[vault_bags.smtp-relay.fields]
-host = "op://{vault}/smtp-relay/host"
-port = "op://{vault}/smtp-relay/port"
-username = "op://{vault}/smtp-relay/username"
-password = "op://{vault}/smtp-relay/password"
-from_address = "op://{vault}/smtp-relay/from_address"
-
-[vault_bags.memory-openai.fields]
-api_key = "op://{vault}/mem0/openai-api-key"
-
-[vault_bags.posthog-analytics.fields]
-api_key = "op://{vault}/posthog-{env}/credential"
-
-[vault_bags.approval-signing.fields]
-webhook_secret = "op://{vault}/approval-signing-secret/credential"
-
-[vault_bags.typesafe.fields]
-api_key = "op://{vault}/typesafe/credential"
-
-[vault_bags.cloudflare-r2.fields]
-access_key_id = "op://{vault}/cloudflare-r2/access-key-id"
-secret_access_key = "op://{vault}/cloudflare-r2/secret-access-key"
-
-[vault_bags.parallel.fields]
-api_key = "op://{vault}/parallel/credential"
-
-[vault_bags.exa.fields]
-api_key = "op://{vault}/exa/credential"
-
-[vault_bags.blazeinfer.fields]
-api_key = "op://{vault}/blazeinfer/credential"
-
-[vault_bags.blazeinfer.literals]
-provider = "blazeinfer"
-
-[vault_bags.openrouter.fields]
-api_key = "op://{vault}/openrouter-api-token/credential"
-
-[vault_bags.openrouter.literals]
-provider = "openrouter"
+[vault_bags]
+github-app = { app_id = "op://{vault}/github-app/app_id", app_slug = "op://{vault}/github-app/app_slug", client_id = "op://{vault}/github-app/client_id", client_secret = "op://{vault}/github-app/client_secret", private_key_pem = "op://{vault}/github-app/private_key_pem", webhook_secret = "op://{vault}/github-app/webhook_secret" }
+slack-app = { client_id = "op://{vault}/slack-app/client_id", client_secret = "op://{vault}/slack-app/client_secret", signing_secret = "op://{vault}/slack-app/signing_secret" }
+linear-app = { client_id = "op://{vault}/linear-app/client_id", client_secret = "op://{vault}/linear-app/client_secret", signing_secret = "op://{vault}/linear-app/signing_secret" }
+jira-app = { client_id = "op://{vault}/jira-app/client_id", client_secret = "op://{vault}/jira-app/client_secret" }
+zoho-app = { client_id = "op://{vault}/zoho-app/client_id", client_secret = "op://{vault}/zoho-app/client_secret" }
+notion-mcp-app = { client_id = "op://{vault}/notion-mcp-app/client_id", client_secret = "op://{vault}/notion-mcp-app/client_secret" }
+sentry-mcp-app = { client_id = "op://{vault}/sentry-mcp-app/client_id", client_secret = "op://{vault}/sentry-mcp-app/client_secret" }
+smtp-relay = { host = "op://{vault}/smtp-relay/host", port = "op://{vault}/smtp-relay/port", username = "op://{vault}/smtp-relay/username", password = "op://{vault}/smtp-relay/password", from_address = "op://{vault}/smtp-relay/from_address" }
+memory-openai = { api_key = "op://{vault}/mem0/openai-api-key" }
+posthog-analytics = { api_key = "op://{vault}/posthog-{env}/credential" }
+approval-signing = { webhook_secret = "op://{vault}/approval-signing-secret/credential" }
+typesafe = { api_key = "op://{vault}/typesafe/credential" }
+cloudflare-r2 = { access_key_id = "op://{vault}/cloudflare-r2/access-key-id", secret_access_key = "op://{vault}/cloudflare-r2/secret-access-key" }
+parallel = { api_key = "op://{vault}/parallel/credential" }
+exa = { api_key = "op://{vault}/exa/credential" }
+blazeinfer = { provider = "blazeinfer", api_key = "op://{vault}/blazeinfer/credential" }
+openrouter = { provider = "openrouter", api_key = "op://{vault}/openrouter-api-token/credential" }
 """ if include_all_17 else """
-[vault_bags.posthog-analytics.fields]
-api_key = "op://{vault}/posthog-{env}/credential"
+[vault_bags]
+posthog-analytics = { api_key = "op://{vault}/posthog-{env}/credential" }
 """
 
     content = textwrap.dedent(
@@ -130,12 +74,7 @@ api_key = "op://{vault}/posthog-{env}/credential"
         [environments.dev]
         vault = "ZMB_CD_DEV"
         fly_app = "agentsfleetd-dev"
-        fly_org = "agentsfleet-dev"
-        fly_config = "deploy/fly/agentsfleetd-dev/fly.toml"
         daemon_toml = "agentsfleetd-dev.toml"
-        runner_ready_var = "DEV_RUNNER_READY"
-
-        [environments.dev.runtime]
         api_url = "https://api-dev.agentsfleet.net"
         app_url = "https://app-dev.agentsfleet.net"
         oidc_issuer = "https://winning-wombat-65.clerk.accounts.dev"
@@ -147,28 +86,10 @@ api_key = "op://{vault}/posthog-{env}/credential"
         r2_bucket = "checkpoints-dev"
         r2_credential_name = "cloudflare-r2"
 
-        [environments.dev.postgres_ports]
-        api = 6432
-        migrator = 5432
-        api_ref = "op://{{vault}}/planetscale-dev/api-connection-string"
-        migrator_ref = "op://{{vault}}/planetscale-dev/migrator-connection-string"
-
-        [environments.dev.admin]
-        api_key_ref = "op://{{vault}}/agentsfleet-admin/api-key"
-        workspace_id_ref = "op://{{vault}}/agentsfleet-admin/platform_admin_workspace_id"
-
-        [environments.dev.fly_secrets]
-        DATABASE_URL_API = {{ ref = "op://{{vault}}/planetscale-dev/api-connection-string" }}
-        DATABASE_URL_MIGRATOR = {{ ref = "op://{{vault}}/planetscale-dev/migrator-connection-string" }}
-        RUNNER_STREAM_TLS_CERT_BASE64 = {{ ref = "op://{{vault}}/agentsfleet-runner-stream/certificate-chain", transform = "base64" }}
-        OTEL_EXPORTER_OTLP_HEADERS = {{ transform = "basic_auth_header", user_ref = "op://{{vault}}/grafana-dev/instance-id", password_ref = "op://{{vault}}/grafana-dev/api-key" }}
-
         [environments.prod]
         vault = "ZMB_CD_PROD"
         fly_app = "agentsfleetd-prod"
         daemon_toml = ""
-
-        [environments.prod.runtime]
         api_url = "https://api.agentsfleet.net"
         app_url = "https://app.agentsfleet.net"
         oidc_issuer = "https://clerk.agentsfleet.net"
@@ -180,24 +101,23 @@ api_key = "op://{vault}/posthog-{env}/credential"
         r2_bucket = "checkpoints-prod"
         r2_credential_name = "cloudflare-r2"
 
-        [environments.prod.postgres_ports]
-        api = 6432
-        migrator = 5432
-        api_ref = ""
-        migrator_ref = ""
+        [hosted]
+        postgres_api_port = 6432
+        postgres_migrator_port = 5432
+        postgres_api_ref = "op://{{vault}}/planetscale-{{env}}/api-connection-string"
+        postgres_migrator_ref = "op://{{vault}}/planetscale-{{env}}/migrator-connection-string"
+        admin_api_key_ref = "op://{{vault}}/agentsfleet-admin/api-key"
+        admin_workspace_id_ref = "op://{{vault}}/agentsfleet-admin/platform_admin_workspace_id"
 
-        [environments.prod.admin]
-        api_key_ref = ""
-        workspace_id_ref = ""
-
-        [environments.prod.fly_secrets]
+        [fly_secrets]
+        DATABASE_URL_API = "op://{{vault}}/planetscale-{{env}}/api-connection-string"
+        DATABASE_URL_MIGRATOR = "op://{{vault}}/planetscale-{{env}}/migrator-connection-string"
+        RUNNER_STREAM_TLS_CERT_BASE64 = {{ ref = "op://{{vault}}/agentsfleet-runner-stream/certificate-chain", transform = "base64" }}
+        OTEL_EXPORTER_OTLP_HEADERS = {{ transform = "basic_auth_header", user_ref = "op://{{vault}}/grafana-{{env}}/instance-id", password_ref = "op://{{vault}}/grafana-{{env}}/api-key" }}
         {bags_block}
 
-        [workflows.deploy-dev-fly]
-        env = "dev"
-        [workflows.deploy-dev-fly.secrets]
-        CLERK_SECRET_KEY = "op://{{vault}}/clerk-dev/secret-key"
-        RUNNER_STREAM_PRIVATE_KEY = "op://{{vault}}/agentsfleet-runner-stream/private-key"
+        [workflows]
+        deploy-fly = {{ CLERK_SECRET_KEY = "op://{{vault}}/clerk-{{env}}/secret-key", RUNNER_STREAM_PRIVATE_KEY = "op://{{vault}}/agentsfleet-runner-stream/private-key" }}
         """
     )
     manifest_path = tmp / "manifest.toml"
@@ -389,9 +309,10 @@ class EnvCtlTests(unittest.TestCase):
                 "op://ZMB_CD_DEV/agentsfleet-admin/platform_admin_workspace_id": "0190f5a2-4b2d-7c11-8d5e-2a5f31d98210",
             }
             for bag in manifest["vault_bags"].values():
-                for tpl in bag.get("fields", {}).values():
-                    ref = tpl.format(vault="ZMB_CD_DEV", env="dev")
-                    op_values[ref] = "secret-val"
+                for val in bag.values():
+                    if isinstance(val, str) and val.startswith("op://"):
+                        ref = val.format(vault="ZMB_CD_DEV", env="dev")
+                        op_values[ref] = "secret-val"
 
             outcomes = run_sync_vault(
                 manifest,
@@ -437,7 +358,8 @@ class EnvCtlTests(unittest.TestCase):
             )
             loaded = run_github_env(
                 manifest,
-                workflow="deploy-dev-fly",
+                workflow="deploy-fly",
+                env_override="dev",
                 github_env_path=gh_env,
                 stdout=stdout,
                 op=op,

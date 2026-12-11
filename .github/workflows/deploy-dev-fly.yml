@@ -45,7 +45,7 @@ jobs:
       - name: Load secrets from deploy/manifest.toml
         uses: ./.github/actions/load-env-manifest
         with:
-          workflow: deploy-dev-fly
+          workflow: deploy-fly
           env: dev
           vault: ${{ vars.VAULT_DEV }}
           op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

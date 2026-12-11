@@ -28,7 +28,7 @@ jobs:
       - name: Load tunnel and Fly credentials from deploy/manifest.toml
         uses: ./.github/actions/load-env-manifest
         with:
-          workflow: deploy-dev-verify
+          workflow: deploy-verify
           env: dev
           vault: ${{ vars.VAULT_DEV }}
           op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

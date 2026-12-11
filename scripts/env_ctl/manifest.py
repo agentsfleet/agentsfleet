@@ -50,7 +50,7 @@ def load_manifest(path: pathlib.Path) -> dict[str, Any]:
         data = tomllib.load(handle)
     if data.get("schema_version") != 1:
         raise EnvCtlError("unsupported manifest schema_version (expected 1)")
-    for required in ("environments", "vault_bags", "workflows"):
+    for required in ("environments", "hosted", "fly_secrets", "vault_bags", "workflows"):
         if not isinstance(data.get(required), dict):
             raise EnvCtlError(f"manifest missing [{required}] table")
     return data
@@ -123,14 +123,17 @@ class OpClient:
 
 
 def resolve_fly_secret_value(
-    spec: dict[str, Any],
+    spec: str | dict[str, Any],
     *,
     op: OpClient,
     env_name: str,
     vault: str,
     vault_prod: str,
 ) -> str:
-    """Resolve one `[environments.<env>.fly_secrets]` entry into its Fly secret value."""
+    """Resolve one `[fly_secrets]` entry (raw `op://` string or transform table)."""
+    if isinstance(spec, str):
+        ref = expand_ref(spec, env_name=env_name, vault=vault, vault_prod=vault_prod)
+        return op.read(ref)
     transform = spec.get("transform", "raw")
     if transform == "raw":
         ref = expand_ref(spec["ref"], env_name=env_name, vault=vault, vault_prod=vault_prod)

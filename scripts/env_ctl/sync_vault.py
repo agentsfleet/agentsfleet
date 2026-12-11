@@ -41,11 +41,12 @@ def _build_bag_data(
     vault_prod: str,
 ) -> dict[str, str]:
     data: dict[str, str] = {}
-    for json_key, template in bag_spec.get("fields", {}).items():
-        ref = expand_ref(template, env_name=env_name, vault=vault, vault_prod=vault_prod)
-        data[json_key] = op.read(ref)
-    for json_key, literal in bag_spec.get("literals", {}).items():
-        data[json_key] = str(literal)
+    for json_key, raw in bag_spec.items():
+        if isinstance(raw, str) and raw.startswith("op://"):
+            ref = expand_ref(raw, env_name=env_name, vault=vault, vault_prod=vault_prod)
+            data[json_key] = op.read(ref)
+        else:
+            data[json_key] = str(raw)
     return data
 
 
@@ -158,14 +159,14 @@ def run_sync_vault(
 
     vault = vault_override or env_cfg["vault"]
     vault_prod = manifest["environments"]["prod"]["vault"]
-    api_base = str(env_cfg["runtime"]["api_url"]).rstrip("/")
+    api_base = str(env_cfg["api_url"]).rstrip("/")
 
     client = op or OpClient()
     client.require_auth()
 
-    admin_cfg = env_cfg["admin"]
-    api_key_ref = expand_ref(admin_cfg["api_key_ref"], env_name=env_name, vault=vault, vault_prod=vault_prod)
-    ws_id_ref = expand_ref(admin_cfg["workspace_id_ref"], env_name=env_name, vault=vault, vault_prod=vault_prod)
+    hosted = manifest["hosted"]
+    api_key_ref = expand_ref(hosted["admin_api_key_ref"], env_name=env_name, vault=vault, vault_prod=vault_prod)
+    ws_id_ref = expand_ref(hosted["admin_workspace_id_ref"], env_name=env_name, vault=vault, vault_prod=vault_prod)
     api_key = client.read(api_key_ref)
     workspace_id = client.read(ws_id_ref)
 

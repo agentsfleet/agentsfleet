@@ -46,7 +46,7 @@ jobs:
       - name: Load Tailscale and runner stream credentials from deploy/manifest.toml
         uses: ./.github/actions/load-env-manifest
         with:
-          workflow: deploy-dev-metal
+          workflow: deploy-metal
           env: dev
           vault: ${{ vars.VAULT_DEV }}
           vault-prod: ${{ vars.VAULT_PROD }}

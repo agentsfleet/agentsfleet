@@ -25,7 +25,7 @@ jobs:
       - name: Load Vercel deployment credential from deploy/manifest.toml
         uses: ./.github/actions/load-env-manifest
         with:
-          workflow: deploy-dev-dashboard
+          workflow: deploy-dashboard
           env: dev
           vault-prod: ${{ vars.VAULT_PROD }}
           op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}

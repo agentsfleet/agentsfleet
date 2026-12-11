@@ -32,21 +32,20 @@ def _check_toml_parity(
     with toml_path.open("rb") as handle:
         daemon = tomllib.load(handle)
 
-    rt = env_cfg.get("runtime", {})
     checks = [
-        ("server.api_url", daemon.get("server", {}).get("api_url"), rt.get("api_url")),
-        ("server.app_url", daemon.get("server", {}).get("app_url"), rt.get("app_url")),
-        ("identity.issuer", daemon.get("identity", {}).get("issuer"), rt.get("oidc_issuer")),
-        ("identity.audience", daemon.get("identity", {}).get("audience"), rt.get("oidc_audience")),
-        ("identity.client_id", daemon.get("identity", {}).get("client_id"), rt.get("oidc_client_id")),
-        ("identity.api", daemon.get("identity", {}).get("api"), rt.get("identity_api")),
-        ("telemetry.otlp_endpoint", daemon.get("telemetry", {}).get("otlp_endpoint"), rt.get("otlp_endpoint")),
-        ("checkpoint.storage.endpoint", daemon.get("checkpoint", {}).get("storage", {}).get("endpoint"), rt.get("r2_endpoint")),
-        ("checkpoint.storage.bucket", daemon.get("checkpoint", {}).get("storage", {}).get("bucket"), rt.get("r2_bucket")),
+        ("server.api_url", daemon.get("server", {}).get("api_url"), env_cfg.get("api_url")),
+        ("server.app_url", daemon.get("server", {}).get("app_url"), env_cfg.get("app_url")),
+        ("identity.issuer", daemon.get("identity", {}).get("issuer"), env_cfg.get("oidc_issuer")),
+        ("identity.audience", daemon.get("identity", {}).get("audience"), env_cfg.get("oidc_audience")),
+        ("identity.client_id", daemon.get("identity", {}).get("client_id"), env_cfg.get("oidc_client_id")),
+        ("identity.api", daemon.get("identity", {}).get("api"), env_cfg.get("identity_api")),
+        ("telemetry.otlp_endpoint", daemon.get("telemetry", {}).get("otlp_endpoint"), env_cfg.get("otlp_endpoint")),
+        ("checkpoint.storage.endpoint", daemon.get("checkpoint", {}).get("storage", {}).get("endpoint"), env_cfg.get("r2_endpoint")),
+        ("checkpoint.storage.bucket", daemon.get("checkpoint", {}).get("storage", {}).get("bucket"), env_cfg.get("r2_bucket")),
         (
             "checkpoint.storage.credential_name",
             daemon.get("checkpoint", {}).get("storage", {}).get("credential_name"),
-            rt.get("r2_credential_name"),
+            env_cfg.get("r2_credential_name"),
         ),
     ]
     for label, actual, expected in checks:
@@ -54,8 +53,8 @@ def _check_toml_parity(
             errors.append(f"{toml_rel} {label} drift: toml={actual!r} != manifest={expected!r}")
 
 
-def _check_fly_secrets_policy(env_cfg: dict[str, Any], errors: list[str]) -> None:
-    fly_secrets = env_cfg.get("fly_secrets", {})
+def _check_fly_secrets_policy(manifest: dict[str, Any], errors: list[str]) -> None:
+    fly_secrets = manifest.get("fly_secrets", {})
     for secret_name in sorted(fly_secrets):
         if secret_name in RETIRED_FLY_SECRETS:
             errors.append(f"retired boot secret declared in fly_secrets: {secret_name}")
@@ -79,20 +78,24 @@ def _collect_op_refs(
     vault: str,
     vault_prod: str,
 ) -> list[str]:
-    env_cfg = environment_block(manifest, env_name)
     refs: list[str] = []
-    for spec in env_cfg.get("fly_secrets", {}).values():
-        for key in ("ref", "user_ref", "password_ref"):
-            if key in spec:
-                refs.append(expand_ref(spec[key], env_name=env_name, vault=vault, vault_prod=vault_prod))
+    if env_name in ("dev", "prod"):
+        for spec in manifest.get("fly_secrets", {}).values():
+            if isinstance(spec, str):
+                refs.append(expand_ref(spec, env_name=env_name, vault=vault, vault_prod=vault_prod))
+            else:
+                for key in ("ref", "user_ref", "password_ref"):
+                    if key in spec:
+                        refs.append(expand_ref(spec[key], env_name=env_name, vault=vault, vault_prod=vault_prod))
     for bag in manifest.get("vault_bags", {}).values():
-        for template in bag.get("fields", {}).values():
-            refs.append(expand_ref(template, env_name=env_name, vault=vault, vault_prod=vault_prod))
+        for value in bag.values():
+            if isinstance(value, str) and value.startswith("op://"):
+                refs.append(expand_ref(value, env_name=env_name, vault=vault, vault_prod=vault_prod))
     return sorted(set(refs))
 
 
 def _check_postgres_ports(
-    env_cfg: dict[str, Any],
+    manifest: dict[str, Any],
     *,
     op: OpClient,
     env_name: str,
@@ -100,9 +103,11 @@ def _check_postgres_ports(
     vault_prod: str,
     errors: list[str],
 ) -> None:
-    ports = env_cfg.get("postgres_ports", {})
-    api_ref_tpl = ports.get("api_ref", "")
-    mig_ref_tpl = ports.get("migrator_ref", "")
+    if env_name not in ("dev", "prod"):
+        return
+    hosted = manifest.get("hosted", {})
+    api_ref_tpl = hosted.get("postgres_api_ref", "")
+    mig_ref_tpl = hosted.get("postgres_migrator_ref", "")
     if not api_ref_tpl or not mig_ref_tpl:
         return
     api_ref = expand_ref(api_ref_tpl, env_name=env_name, vault=vault, vault_prod=vault_prod)
@@ -115,8 +120,8 @@ def _check_postgres_ports(
         return
     if api_url == mig_url:
         errors.append("postgres api and migrator connection strings must differ")
-    expected_api = int(ports["api"])
-    expected_mig = int(ports["migrator"])
+    expected_api = int(hosted["postgres_api_port"])
+    expected_mig = int(hosted["postgres_migrator_port"])
     api_port = parse_postgres_port(api_url)
     mig_port = parse_postgres_port(mig_url)
     if api_port != expected_api:
@@ -141,14 +146,14 @@ def run_check(
     errors: list[str] = []
 
     _check_toml_parity(env_cfg, root, errors)
-    _check_fly_secrets_policy(env_cfg, errors)
+    _check_fly_secrets_policy(manifest, errors)
     _check_orly_burst_secrets(root, errors)
 
     if not skip_op:
         client = op or OpClient()
         client.require_auth()
         _check_postgres_ports(
-            env_cfg,
+            manifest,
             op=client,
             env_name=env_name,
             vault=vault,

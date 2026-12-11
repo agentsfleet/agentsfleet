@@ -68,7 +68,7 @@ def run_sync_fly(
     if not app:
         raise EnvCtlError(f"environment {env_name} defines no fly_app")
 
-    specs = env_cfg.get("fly_secrets", {})
+    specs = manifest.get("fly_secrets", {})
     for name in sorted(specs):
         if name in RETIRED_FLY_SECRETS:
             raise EnvCtlError(f"refusing to sync retired Fly secret: {name}")

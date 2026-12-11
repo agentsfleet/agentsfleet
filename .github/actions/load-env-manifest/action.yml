@@ -6,7 +6,7 @@ description: >-
 
 inputs:
   workflow:
-    description: Workflow key under [workflows.<name>] in deploy/manifest.toml.
+    description: Workflow key under [workflows] in deploy/manifest.toml.
     required: true
   env:
     description: Optional environment override (dev | prod | local).

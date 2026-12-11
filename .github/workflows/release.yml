@@ -312,7 +312,7 @@ jobs:
       - name: Load PROD deploy secrets from deploy/manifest.toml
         uses: ./.github/actions/load-env-manifest
         with:
-          workflow: release-fly-prod
+          workflow: deploy-fly
           env: prod
           vault: ${{ vars.VAULT_PROD }}
           op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
