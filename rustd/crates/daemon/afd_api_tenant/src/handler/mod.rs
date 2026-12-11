@@ -6,6 +6,7 @@ pub(crate) mod connector;
 pub mod fleet;
 pub(crate) mod grant;
 pub(crate) mod input;
+pub(crate) mod mcp;
 pub(crate) mod models;
 pub(crate) mod onboarding;
 pub(crate) mod paging;

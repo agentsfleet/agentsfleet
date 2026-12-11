@@ -21,6 +21,7 @@ async fn git_runs_in_the_repository_the_supervisor_checked_out() {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Read,
         bases: std::collections::BTreeMap::from([(REPOSITORY.into(), "main".into())]),
+        repair_branch: None,
     });
     let script = Script::new([
         vec![call("c1", GIT.name(), json!({"args": ["status"]}))],

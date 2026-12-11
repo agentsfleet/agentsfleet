@@ -62,22 +62,6 @@ pub(crate) fn credential_host_not_allowed(name: &str, host: &str) -> Error {
     })
 }
 
-/// No rule at `host` admits `method` `path` with this body; `why` is what a
-/// closed rule there refused, when one did (`crate::origin::closed_refusal`).
-pub(crate) fn request_policy_not_allowed(
-    host: &str,
-    method: &str,
-    path: &str,
-    why: Option<String>,
-) -> Error {
-    Error::from(ErrorKind::RequestPolicyNotAllowed {
-        host: host.to_owned(),
-        method: method.to_owned(),
-        path: path.to_owned(),
-        why,
-    })
-}
-
 /// A minted token the masker would not take, for `source`.
 pub(crate) fn unmaskable(source: af_secrets::Error) -> Error {
     Error::from(ErrorKind::Unmaskable { source })
@@ -130,10 +114,6 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         (
             "secret field not found",
             Error::secret_field_not_found("n", "f", &["token"]),
-        ),
-        (
-            "request policy not allowed",
-            request_policy_not_allowed("h.example", "POST", "/", None),
         ),
         (
             "mint refused",

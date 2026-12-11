@@ -31,7 +31,7 @@ const SERVER_ONLY_MODULE_MARKERS = [
   { name: "effect", marker: "effect/Effect/Yield", source: "node_modules/effect/dist/internal/core.js" },
 ];
 const BUDGETS = {
-  auth: "225 KiB",
+  auth: "217 KiB",
   cliAuth: "240 KiB",
   // Raised from 250 KiB when the tooltip provider moved into
   // `(dashboard)/layout.tsx`. That hoist puts the Radix tooltip runtime
@@ -44,7 +44,7 @@ const BUDGETS = {
   // margin the 250 KiB budget carried; treat a further rise as a real decision,
   // not a formality.
   // Indy approved 288 KiB on Nov 13, 2026 after the refresh measured
-  // 292.30 kB gzip. Route budgets stay unchanged; keep reducing eager imports.
+  // 292.30 kB gzip. Route-owned increments are measured separately below.
   dashboardShared: "288 KiB",
   routeIncremental: "100 KiB",
 };
@@ -54,8 +54,20 @@ const ROUTE_CLASS = {
   dashboard: "dashboard",
   dashboardEntry: "dashboard_entry",
 };
+// Production gzip increments, with a small allowance for chunk emission changes.
+// The 100 KiB dashboard ceiling still guards newly introduced routes.
 const DASHBOARD_ROUTE_LIMITS = new Map([
-  ["/w/[workspaceId]/fleets/new", "75 KiB"],
+  ["/", "25 KiB"],
+  ["/settings/billing", "36 KiB"],
+  ["/settings/members", "23 KiB"],
+  ["/settings/security", "42 KiB"],
+  ["/w/[workspaceId]/fleets", "6.5 KiB"],
+  ["/w/[workspaceId]/fleets/[id]", "98 KiB"],
+  ["/w/[workspaceId]/fleets/new", "1 KiB"],
+  ["/w/[workspaceId]/integrations", "12.5 KiB"],
+  ["/w/[workspaceId]/secrets", "66 KiB"],
+  ["/w/[workspaceId]/settings/models", "77 KiB"],
+  ["/w/[workspaceId]/turns", "74 KiB"],
 ]);
 
 function fail(message) {

@@ -17,6 +17,7 @@
 
 use std::sync::Arc;
 
+use af_core::id::Uuid7;
 use af_crypto::secret::SecretBytes;
 use af_webhook::Scheme;
 use af_webhook::{Refusal as WallRefusal, Verdict};
@@ -27,7 +28,7 @@ use http::HeaderMap;
 use super::text;
 use super::verify::{ProvenApp, wall};
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookIngress as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
 
 /// The scoped event a failed platform-secret read is logged under.
 const EVENT_PLATFORM: &str = "webhook_platform_secret_failed";
@@ -179,6 +180,74 @@ pub(crate) async fn verified_connector_events<D: IngressPlane>(
     )
 }
 
+/// Verified bytes and the workspace whose secret authorized them. A deployment
+/// signing key can authorize any mapped installation of its provider.
+pub(crate) struct ProvenEvent {
+    pub(crate) body: Bytes,
+    signing_workspace: Option<Uuid7>,
+}
+
+impl ProvenEvent {
+    pub(crate) fn authorize(&self, mapped: Option<Uuid7>) -> Result<Option<Uuid7>, Refusal> {
+        if self.signing_workspace.is_some() && self.signing_workspace != mapped {
+            return Err(wall(WallRefusal::Signature));
+        }
+        Ok(mapped)
+    }
+}
+
+/// Proves an `EventProducer::AppEvent` delivery (`Linear`, `Jira`, `Zoho`).
+///
+/// For platform-wide apps (`Linear`), verifies against the admin workspace's
+/// `<provider>-app` signing secret. For tenant-registered webhooks (`Jira`,
+/// `Zoho`), resolves the workspace's vaulted webhook secret via `account_hint`
+/// first, falling back to the platform `<provider>-app` signing secret if set.
+/// Verification always happens over untouched raw bytes before routing.
+///
+/// # Errors
+/// `UZ-WH-020` when no signing secret is configured, `UZ-WH-010` on mismatch.
+pub(crate) async fn verified_app_event_delivery<D: IngressPlane>(
+    services: &Arc<D>,
+    provider: Provider,
+    scheme: Scheme,
+    account_hint: Option<&str>,
+    headers: &HeaderMap,
+    body: Bytes,
+) -> Result<ProvenEvent, Refusal> {
+    if let Some(account_id) = account_hint
+        && let Some(workspace) = services
+            .ingress()
+            .installation_workspace(provider.id(), account_id)
+            .await
+            .map_err(Refusal::at(EVENT_PLATFORM))?
+        && let Some(secret) = services
+            .connectors()
+            .workspace_webhook_secret(&workspace, provider)
+            .await
+            .map_err(Refusal::at(EVENT_PLATFORM))?
+    {
+        let proof = checked(
+            services,
+            scheme,
+            &secret,
+            scheme.signature_header(),
+            scheme.timestamp_header(),
+            headers,
+            body,
+        )?;
+        return Ok(ProvenEvent {
+            body: proof.body,
+            signing_workspace: Some(workspace),
+        });
+    }
+
+    let proof = verified_connector_events(services, provider, scheme, headers, body).await?;
+    Ok(ProvenEvent {
+        body: proof.body,
+        signing_workspace: None,
+    })
+}
+
 /// Proves an App delivery under `scheme` against the deployment's own App
 /// secret.
 ///
@@ -232,4 +301,32 @@ pub(crate) async fn verified_approval<D: IngressPlane>(
         body,
     )
     .await
+}
+
+#[cfg(test)]
+mod scope_tests {
+    use super::{Bytes, ProvenEvent};
+    use af_core::id::{ENTROPY_LEN, Uuid7};
+
+    #[test]
+    fn workspace_signatures_authorize_only_their_mapped_workspace()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let first = Uuid7::encode(jiff::Timestamp::UNIX_EPOCH, [1; ENTROPY_LEN])?;
+        let other = Uuid7::encode(jiff::Timestamp::UNIX_EPOCH, [2; ENTROPY_LEN])?;
+        let proof = ProvenEvent {
+            body: Bytes::new(),
+            signing_workspace: Some(first.clone()),
+        };
+        assert_eq!(
+            proof.authorize(Some(first.clone())).ok().flatten(),
+            Some(first)
+        );
+        for route in [Some(other), None] {
+            assert_eq!(
+                proof.authorize(route).err().map(|refusal| refusal.status()),
+                Some(http::StatusCode::UNAUTHORIZED)
+            );
+        }
+        Ok(())
+    }
 }

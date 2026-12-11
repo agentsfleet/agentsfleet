@@ -16,18 +16,10 @@ import { awaitFirstTurnSettled, createFixtureFleet } from "./fleet-create";
 const FIXTURE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../../../../../../../tests/fixtures/fleets");
 
 export const PRIME_FLEET = {
-  morningRooster: "morning-rooster",
-  carefulSquirrel: "careful-squirrel",
-  curiousOtter: "curious-otter",
-  keenHawk: "keen-hawk",
-  linkwardenRestore: "linkwarden-restore",
-  nosyMagpie: "nosy-magpie",
-  nightOwl: "night-owl",
-  queenBee: "queen-bee",
-  busyBee: "busy-bee",
-  stubbornMule: "stubborn-mule",
-  watchDog: "watch-dog",
-  chattyParrot: "chatty-parrot",
+  researchChat: "research-chat",
+  vaultSandbox: "vault-sandbox",
+  autonomyTasks: "autonomy-tasks",
+  liveConnectors: "live-connectors",
 } as const;
 export type PrimeFleetName = (typeof PRIME_FLEET)[keyof typeof PRIME_FLEET];
 

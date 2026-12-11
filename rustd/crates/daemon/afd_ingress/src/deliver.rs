@@ -101,9 +101,30 @@ impl Ingress {
         binding: &Binding,
         delivery: &Delivery<'_>,
     ) -> Result<Admitted> {
+        self.deliver_with_reply(surface, binding, delivery, None)
+            .await
+    }
+
+    /// Admits one verified delivery with an optional outbound reply target
+    /// (`reply_provider`, `reply_address`) so settled answers post back to the
+    /// originating thread, PR, issue, or ticket (`M269_002` §1).
+    ///
+    /// # Errors
+    /// Reports a database that would not record the acceptance.
+    pub async fn deliver_with_reply(
+        &self,
+        surface: Surface,
+        binding: &Binding,
+        delivery: &Delivery<'_>,
+        reply: Option<(&'static str, &str)>,
+    ) -> Result<Admitted> {
         let fleet = binding.fleet();
         let workspace = binding.workspace();
         let key = format!("{fleet}:{}:{}", binding.source(), delivery.event_id);
+        let reply = match reply {
+            Some((connector, address)) => Reply::To { connector, address },
+            None => Reply::None,
+        };
         let admitted = self
             .turns
             .admit(IncomingTurn {
@@ -114,8 +135,7 @@ impl Ingress {
                 actor: delivery.actor,
                 event_type: TurnKind::Webhook,
                 request_json: delivery.request_json,
-                // A delivery's sender owns no reply surface this ledger can post to.
-                reply: Reply::None,
+                reply,
                 sender_id: None,
             })
             .await?;

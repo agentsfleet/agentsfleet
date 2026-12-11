@@ -33,9 +33,7 @@ async fn a_holder_whose_row_was_retaken_before_its_cycle_posts_nothing() -> Resu
     let poster = Recorder::default();
     let token = CancellationToken::new();
     let lanes = Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         ledger.database.clone(),
         token.clone(),
     );

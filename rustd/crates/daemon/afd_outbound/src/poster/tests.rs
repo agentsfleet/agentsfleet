@@ -33,9 +33,7 @@ fn job(provider: &str) -> Outgoing {
 
 #[tokio::test]
 async fn test_a_slack_job_reaches_the_slack_poster() {
-    let posters = Posters {
-        slack: Counting::default(),
-    };
+    let posters: Posters<Counting> = Posters::default();
 
     let verdict = dispatch(&posters, &job(Provider::Slack.id()), Attempt::First).await;
 
@@ -47,9 +45,7 @@ async fn test_a_slack_job_reaches_the_slack_poster() {
 /// must not be redelivered — the two halves of dropping it safely.
 #[tokio::test]
 async fn test_an_unknown_provider_is_permanent_and_reaches_no_poster() {
-    let posters = Posters {
-        slack: Counting::default(),
-    };
+    let posters: Posters<Counting> = Posters::default();
 
     let verdict = dispatch(&posters, &job("pagerduty"), Attempt::First).await;
 
@@ -61,30 +57,25 @@ async fn test_an_unknown_provider_is_permanent_and_reaches_no_poster() {
     assert_eq!(posters.slack.calls.load(Ordering::Relaxed), 0);
 }
 
-/// A provider this build CONNECTS but cannot answer through is the same
-/// verdict for a different reason, and the reason is what the log carries.
+/// Every conversational provider dispatches to its own typed poster, and
+/// hosted MCP providers without reply surfaces answer `Permanent` (`M269_002` §2).
 #[tokio::test]
-async fn test_a_connectable_provider_with_no_poster_is_permanent() {
-    let posters = Posters {
-        slack: Counting::default(),
-    };
+async fn test_every_shipped_provider_reaches_its_own_poster() {
+    let posters: Posters<Counting> = Posters::default();
 
-    for provider in [
-        Provider::GitHub,
-        Provider::Zoho,
-        Provider::Jira,
-        Provider::Linear,
-    ] {
-        let verdict = dispatch(&posters, &job(provider.id()), Attempt::Repeat).await;
-
-        assert_eq!(
-            verdict,
-            Verdict::Permanent,
-            "{} connects but has no answer surface yet",
-            provider.id()
-        );
+    for provider in Provider::ALL {
+        let verdict = dispatch(&posters, &job(provider.id()), Attempt::First).await;
+        if provider.mcp_resource().is_some() {
+            assert_eq!(verdict, Verdict::Permanent, "{}", provider.id());
+        } else {
+            assert_eq!(verdict, Verdict::Delivered, "{}", provider.id());
+        }
     }
-    assert_eq!(posters.slack.calls.load(Ordering::Relaxed), 0);
+    assert_eq!(posters.slack.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(posters.github.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(posters.linear.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(posters.jira.calls.load(Ordering::Relaxed), 1);
+    assert_eq!(posters.zoho.calls.load(Ordering::Relaxed), 1);
 }
 
 /// A poster that fails its first attempt as retryable, lands its second, and
@@ -140,9 +131,7 @@ fn only_a_first_cycle_opens_as_a_first_attempt() {
 /// may have landed, so the poster is asked to look before posting again.
 #[tokio::test(start_paused = true)]
 async fn a_retry_after_a_first_attempt_is_a_repeat() {
-    let posters = Posters {
-        slack: Recording::default(),
-    };
+    let posters: Posters<Recording> = Posters::default();
     let token = CancellationToken::new();
 
     let verdict =
@@ -155,9 +144,7 @@ async fn a_retry_after_a_first_attempt_is_a_repeat() {
 /// A cycle that is not the answer's first never opens with a plain post.
 #[tokio::test(start_paused = true)]
 async fn a_later_cycle_repeats_from_its_first_attempt() {
-    let posters = Posters {
-        slack: Recording::default(),
-    };
+    let posters: Posters<Recording> = Posters::default();
     let token = CancellationToken::new();
 
     let verdict = deliver_with_retry(
@@ -176,9 +163,7 @@ async fn a_later_cycle_repeats_from_its_first_attempt() {
 /// a repeat is another delivery.
 #[tokio::test]
 async fn a_repeat_to_a_poster_that_cannot_look_delivers_again() {
-    let posters = Posters {
-        slack: Counting::default(),
-    };
+    let posters: Posters<Counting> = Posters::default();
 
     let verdict = dispatch(&posters, &job(Provider::Slack.id()), Attempt::Repeat).await;
 

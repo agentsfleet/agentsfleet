@@ -11,7 +11,14 @@ use super::{
 use crate::delivery::{self, AbandonReason, CLAIM_TTL, Claimed};
 use crate::poster::Deliver;
 
-impl<S: Deliver + 'static> Inner<S> {
+impl<S, G, L, J, Z> Inner<S, G, L, J, Z>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     /// Renews `job`'s claim until it is lost, and answers how: `renew` when
     /// another holder took the row, `renew_unanswered` when no renewal has
     /// landed for so long that the claim may lapse before the next one.

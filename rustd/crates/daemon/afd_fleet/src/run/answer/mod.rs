@@ -56,6 +56,8 @@ pub(super) struct Context<'a> {
     pub(super) subagent: Option<af_wire::subagent_verb::SubagentContext<'static>>,
     /// Optional settled `share` child overlays queued for runner-mediated merge.
     pub(super) share_overlays: Vec<af_wire::subagent_verb::ShareOverlay<'static>>,
+    /// Public names of workspace integrations, MCP servers, and vault secrets.
+    pub(super) workspace_capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
 }
 
 /// Assemble the issued payload while its policy still borrows the admitted work.
@@ -99,6 +101,7 @@ pub(super) fn payload<'a>(
         },
         subagent: context.subagent,
         share_overlays: context.share_overlays,
+        workspace_capabilities: context.workspace_capabilities,
     }
 }
 

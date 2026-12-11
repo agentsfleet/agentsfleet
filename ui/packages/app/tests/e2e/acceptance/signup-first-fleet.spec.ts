@@ -25,7 +25,7 @@ import { workspaceHref } from "./fixtures/nav";
 const PASSWORD = "SignupFixture!2026-stable";
 // Sign-up, then the prime fleet's first turn settling on a runner.
 const FLOW_TIMEOUT_MS = 300_000;
-const fixture = primeFleet(PRIME_FLEET.morningRooster);
+const fixture = primeFleet(PRIME_FLEET.researchChat);
 
 function uniqueEmail(): string {
   const tag = crypto.randomBytes(4).toString("hex");

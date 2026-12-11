@@ -50,7 +50,7 @@
 
 use crate::delivery::Outgoing;
 use af_crypto::secret::SecretString;
-use afd_connector::slack::{AnswerMarker, Part, Stamp, Thread};
+use afd_connector::slack::{AnswerMarker, Destination, Part, Stamp};
 use afd_connector::{Grants, Provider};
 use serde::{Deserialize, Serialize};
 
@@ -128,7 +128,8 @@ struct Accepted {
 #[derive(Debug, Serialize)]
 struct Message<'a> {
     channel: &'a str,
-    thread_ts: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    thread_ts: Option<&'a str>,
     text: &'a str,
     /// Which answer this is, so a repeat can find it in the thread.
     metadata: Stamp<'a>,
@@ -223,12 +224,13 @@ impl SlackPoster {
         // body on that unreachable arm is refused by Slack, never a delivery.
         let body = serde_json::to_vec(&Message {
             channel: &inputs.destination.channel_id,
-            thread_ts: &inputs.destination.thread_ts,
+            thread_ts: inputs.destination.thread_ts.as_deref(),
             text: &text,
             metadata: inputs.marker.metadata(),
         })
         .unwrap_or_default();
 
+        let started = std::time::Instant::now();
         let response = self
             .http
             .post(format!("{}{METHOD_POST_MESSAGE}", self.api_base))
@@ -246,7 +248,17 @@ impl SlackPoster {
         };
         let status = response.status().as_u16();
         let payload = response.text().await.unwrap_or_default();
-        classify(status, &payload).unwrap_or_else(|reason| failed(job, reason, verdict_of(status)))
+        let verdict = classify(status, &payload)
+            .unwrap_or_else(|reason| failed(job, reason, verdict_of(status)));
+        if verdict == Verdict::Delivered {
+            crate::marker::log_delivered(
+                "slack",
+                &job.workspace_id,
+                "post",
+                crate::marker::elapsed_ms(started),
+            );
+        }
+        verdict
     }
 }
 
@@ -272,7 +284,7 @@ impl SlackPoster {
                     client: &self.http,
                     api_base: &self.api_base,
                     token: &inputs.token,
-                    thread: &inputs.destination,
+                    destination: &inputs.destination,
                 },
                 &inputs.marker,
                 author,
@@ -319,7 +331,7 @@ impl Deliver for SlackPoster {
 /// Everything one post needs, gathered before any vendor call begins.
 #[derive(Debug)]
 struct Inputs {
-    destination: Thread,
+    destination: Destination,
     /// Still wrapped, so it zeroes on drop — see `Grants::bot_identity`.
     token: SecretString,
     /// The bot user the grant recorded: a marker counts only from it.

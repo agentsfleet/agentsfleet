@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
@@ -58,7 +58,7 @@ fleet.fleets.model_ref
 ```
 
 `Providers::resolve_reference` in `afd_credential` loads the exact registration or platform default, its catalogue row and its vault key.
-`afd_gate` carries the result into `ExecutionPolicy`; an absent or invalid configuration refuses the run.
+`afd_fleet::policy` carries the result into `ExecutionPolicy`; an absent or invalid configuration refuses the run.
 The model and posture are fixed when the run is assigned, so a later change never reprices a running run.
 
 The catalogue row's context window bounds each request; [context lifecycle](./context_lifecycle.md) owns compaction.
@@ -127,7 +127,7 @@ A row with no settings stays visible to administrators and cannot run a fleet.
 Provider and model names identify rows; neither chooses a URL or wire format.
 
 `af_providers::settings::Configured` validates the settings and builds a `guffbolt_ai::wire::Route`.
-The route picks one of five codecs from `rig-core` 0.47.0: Chat Completions, Responses, Messages, Gemini `GenerateContent` or Ollama chat.
+The route picks one of five codecs from `rig-core` 0.47.2: Chat Completions, Responses, Messages, Gemini `GenerateContent` or Ollama chat.
 The supervisor sends through a transport that follows no redirects and keeps the outbound address guards.
 
 A key that carries a `base_url` authorizes only that endpoint.

@@ -153,7 +153,7 @@ async fn a_task_continuation_runs_with_tools() {
             .iter()
             .filter_map(Value::as_str)
             .collect();
-        let catalog = afd_gate::policy::catalog::offered(false);
+        let catalog = afd_fleet::policy::catalog::offered(false);
         assert!(
             catalog.iter().all(|tool| tools.contains(&tool.as_ref())),
             "the task's run is offered the published catalog: {tools:?}"

@@ -33,14 +33,14 @@ fn the_error_surface_holds() {
     let samples = one_of_each_kind();
     assert_eq!(
         samples.len(),
-        14,
+        21,
         "a kind was added or dropped without its sample"
     );
     grade(
         &samples,
         Expect {
             with_source: 8,
-            distinct_codes: 8,
+            distinct_codes: 15,
         },
     );
 }
@@ -56,6 +56,13 @@ fn every_sentence_is_one_of_the_declared_details() {
         detail::INSTALLATION_OWNERSHIP,
         detail::INSTALLATION_LISTING_FAILED,
         detail::GRANT_STILL_REFERENCED,
+        detail::MCP_SERVER_NOT_FOUND,
+        detail::MCP_SLUG_TAKEN,
+        detail::MCP_URL_INVALID,
+        detail::MCP_VAULT_ENTRY_NOT_FOUND,
+        detail::MCP_PROBE_FAILED,
+        detail::MCP_VERSION_CONFLICT,
+        detail::MCP_INVALID_INPUT,
     ];
     for (label, error) in one_of_each_kind() {
         assert!(

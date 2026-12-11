@@ -2,6 +2,7 @@
 
 mod checkpoint;
 mod database;
+pub(crate) mod memory;
 mod runner;
 mod server;
 mod services;
@@ -12,6 +13,7 @@ use serde::Deserialize;
 
 pub(super) use checkpoint::Checkpoint;
 pub(super) use database::Database;
+pub(crate) use memory::{HybridMemorySettings, Memory};
 pub(super) use runner::{Listener, Runner};
 pub(super) use server::Server;
 pub(super) use services::{Connectors, Identity, Nats};
@@ -58,6 +60,8 @@ pub(super) struct ConfigToml {
     pub credentials: super::tuning::CredentialsTuning,
     #[garde(dive)]
     pub schedules: super::tuning::SchedulesTuning,
+    #[garde(dive)]
+    pub memory: Memory,
 }
 
 #[derive(Default, Deserialize, Validate)]

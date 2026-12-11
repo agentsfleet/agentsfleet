@@ -1,29 +1,29 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-09
-product_version: 0.99.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
 # Run flow: one pull request, end to end
 
 Read this when you want one real fleet's whole path, from its first message to its answer about a pull request (PR).
-The example is the [`watch-dog` fixture](../../tests/fixtures/fleets/watch-dog.json).
+The example is the [`live-connectors` fixture](../../tests/fixtures/fleets/live-connectors.json).
 Each step links to the page that owns its mechanism: [fleets](user_flow.md), [data flow](data_flow.md), [connectors](connectors.md) and [the runner](runner_execution.md).
 
 ## What it is
 
-`watch-dog` watches one GitHub repository, `agentsfleet/linkwarden`.
+`live-connectors` watches one GitHub repository, `agentsfleet/linkwarden`.
 It asks for read access to that repository, subscribes to its pull request events, and says the PR's number when one opens.
 
 | Part | Value in the fixture |
 |---|---|
-| First message | "You watch one GitHub repository. Ask for read access … then add a GitHub trigger for its pull request events. When a pull request wakes you, say its number." |
-| Access it asks for | `github`, scope `agentsfleet/linkwarden`, read |
-| Trigger it adds | Kind `app_event`, source `github`, events `pull_request` |
+| First message | "You watch one GitHub repository. Use the workspace's connected GitHub integration, add a GitHub trigger for pull_request and issue_comment events on the repository named in this message, and reply with the PR number when woken." |
+| Access | Connected workspace `github` integration auto-approved via connection consent when the fleet requests its repository scope |
+| Trigger it adds | Kind `app_event`, source `github`, events `pull_request` and `issue_comment` |
 | What it pins | "Say the pull request's number when one wakes you." |
-| What a run proves | One card the workspace's connection approves, one wake per opened PR, and a reply naming the PR's number |
+| What a run proves | Connected workspace GitHub access works without human approval ceremony, one wake per opened PR, and a reply naming the PR's number posted back onto the pull request |
 
 The workspace has already connected GitHub, and the platform's GitHub App is installed on the repository ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
 
@@ -69,10 +69,10 @@ A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed eve
 1. The daemon checks the body against `github-app.webhook_secret` before reading any field.
 2. It maps `installation.id` to the workspace through `connector.installs`.
 3. It reads the body into a 12-field `PullRequestDigest`: action, repo, number, title, url, state, draft, author, head_ref, base_ref, head_sha and received_at.
-4. It finds the active fleets whose `app_event` row names the repository and admits the event. `watch-dog` matches.
+4. It finds the active fleets whose `app_event` row names the repository and admits the event. `live-connectors` matches.
 5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
 
-The turn has actor `github-app` and no reply destination.
+The turn has actor `github-app` and stamps `reply_provider = "github"` with `reply_address = {"repository", "number", "installation_id"}` on `pull_request` and `issue_comment` turns so settled answers post back as PR/issue comments via `GitHubPoster` with hidden turn markers (and echoed bot comments are dropped with `connector_self_loop_dropped`).
 Every `pull_request` action wakes the fleet, except one on a fleet's own repair branch.
 
 ### 3. One run, end to end
@@ -80,7 +80,7 @@ Every `pull_request` action wakes the fleet, except one on a fleet's own repair 
 ```text
 GitHub                  agentsfleetd                          agentsfleet-runner
   | PR opened              |                                       |
-  |-- signed POST -------->| check signature, route to watch-dog   |
+  |-- signed POST -------->| check signature, route to live-connectors |
   |<-- 202 ----------------| queued turn + wake                    |
   |                        | assign: fence + 1, turn received,     |
   |                        | balance, grants -> policy:            |
@@ -102,7 +102,7 @@ GitHub                  agentsfleetd                          agentsfleet-runner
 ```
 
 The assignment reads the fleet row and its approved grant, then builds the run's policy ([assignment](data_flow.md#assignment-and-the-fence)).
-The approved read scope becomes a repository binding. The egress rules admit `GET` and `HEAD` under `/repos/agentsfleet/linkwarden/` and nothing else on `api.github.com`.
+The approved read scope becomes a repository binding (`RepositoryBinding`) carried on `ExecutionPolicy`. Network egress stays strictly governed by the fleet's 3-posture toggle (`Allow all`, `Packages`, or `Restrict`, with `network_policy.allow` empty).
 
 The runner clones the bound repository into the run's workspace from outside the sandbox, so the token never enters it.
 
@@ -117,24 +117,18 @@ The daemon keeps the sender and event type with history so a later model request
 A person's ordinary chat text opens as written.
 
 The digest already holds `number`, so the model can answer without calling GitHub.
-The answer settles the turn `processed`. A person reads it in the fleet's chat, and the live view shows `turn_complete`.
+The answer settles the turn `processed` and posts back onto the originating pull request via `GitHubPoster` when `reply_provider = "github"` is stamped on the turn. A person also reads it in the fleet's chat, and the live view shows `turn_complete`.
 
 ### 4. What the run may do
 
 | Request | Outcome |
 |---|---|
-| `GET` or `HEAD` under `/repos/agentsfleet/linkwarden/` | Admitted; the runner asks the daemon to mint a token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005` before any upstream provider call) |
-| Any path outside that repository | Refused before it leaves the runner |
-| `POST …/pulls/{n}/reviews`, an issue comment or a PR comment | Refused: `[request_policy_not_allowed]` returns to the model |
-| Any write | Refused: a read grant compiles no write rule |
+| HTTPS request to `api.github.com` (including `GET`, `HEAD`, `POST …/pulls/{n}/reviews`, issue/PR comments) | Admitted by `Allow all` or `Packages` (`api.github.com` is in `PACKAGE_MANAGER_DOMAINS`); the runner mints an installation token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005`) |
+| Request to an unlisted host when `http_egress = restricted` | Refused with `[host_not_allowed]` before it leaves the runner |
+| Plain `http://` or private/loopback IP | Refused with `[https_required]` or `[blocked_address]` before transport |
 
-The minted token carries the read permissions [connectors](connectors.md#github-app-from-install-to-a-routed-event) lists.
-It carries no `pull_requests` permission, because a read binding asks for none.
-
-Pinned memory and messages are prose.
-A message that says "Post a review" makes the model try one, and the policy refuses it.
-
-A write grant adds bounded write rules: Git objects, one repair-branch ref and one draft PR (`afd_gate`'s egress write rules). It still admits no review or comment ([network egress](runner_execution.md#network-egress)).
+The minted token's GitHub App permissions determine what GitHub itself permits for a read vs write binding ([connectors](connectors.md#github-app-from-install-to-a-routed-event)).
+A write binding also carries `RepositoryBinding.repair_branch` so the runner's prompt renders `## Trusted repair context` ([network egress](runner_execution.md#network-egress)).
 
 ### 5. Zero-token sleep, reactive waits, and async subagents
 

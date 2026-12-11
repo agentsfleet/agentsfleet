@@ -26,6 +26,8 @@
 //! the spend is the last thing before the vendor call. The header of
 //! `crate::state` states the same ordering rule from the state's side.
 
+use std::sync::Arc;
+
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretBytes;
@@ -36,6 +38,7 @@ use crate::app::PlatformApp;
 use crate::error::Result;
 use crate::exchange::Exchange;
 use crate::grant::Grants;
+use crate::mcp::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, McpServers};
 use crate::oauth;
 use crate::provider::Provider;
 use crate::registry::Archetype;
@@ -84,6 +87,7 @@ pub struct Starting<'s> {
 #[derive(Clone)]
 pub struct Spent {
     pub(crate) authenticated_subject: String,
+    pub(crate) nonce: String,
     /// The workspace this connect lands in.
     workspace: Uuid7,
 }
@@ -110,6 +114,8 @@ impl Spent {
 /// a shared client.
 #[derive(Debug, Clone)]
 pub struct Connectors {
+    platform_admin: Option<Uuid7>,
+    mcp_probe: Arc<dyn McpProbe>,
     /// This deployment's own app credentials, and Slack's signing secret.
     pub(crate) app: PlatformApp,
     /// Where a completed connect lands.
@@ -152,6 +158,31 @@ impl Default for Timing {
 }
 
 impl Connectors {
+    /// Workspace remote HTTPS MCP server store backed by this connector plane's
+    /// database pool, vault, entropy source, and HTTP client.
+    #[must_use]
+    pub fn mcp(&self) -> McpServers {
+        McpServers::with_probe(
+            self.database.clone(),
+            self.grants.vault().clone(),
+            self.entropy.clone(),
+            Arc::clone(&self.mcp_probe),
+        )
+        .with_hosted_oauth(
+            self.platform_admin.clone(),
+            self.client.clone(),
+            self.exchange.pinned_endpoint(),
+        )
+    }
+
+    /// Substitutes the remote probe for integration tests while retaining the workspace stores.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn with_mcp_probe(mut self, probe: Arc<dyn McpProbe>) -> Self {
+        self.mcp_probe = probe;
+        self
+    }
+
     /// Pins every vendor call to a lane's existing exchange boundary.
     #[cfg(feature = "test-util")]
     #[must_use]
@@ -171,14 +202,23 @@ impl Connectors {
         entropy: Entropy,
     ) -> Self {
         Self {
+            mcp_probe: Arc::new(HttpMcpProbe::new(client.clone(), DEFAULT_PROBE_TIMEOUT)),
             app,
             grants,
             exchange,
             client,
             database,
             entropy,
+            platform_admin: None,
             timing: Timing::default(),
         }
+    }
+
+    /// Bind hosted token refresh to this deployment's platform app credentials.
+    #[must_use]
+    pub fn with_platform_admin(mut self, admin: Option<Uuid7>) -> Self {
+        self.platform_admin = admin;
+        self
     }
 
     /// This flow under a deployment's own state lifetime and read bound.
@@ -246,16 +286,17 @@ impl Connectors {
         // Hoisted: the `log` bridge duplicates field expressions and llvm-cov
         // scores the dead copy.
         let workspace_id = workspace.as_str();
-        let provider = provider.id();
+        let provider_id = provider.id();
         {
             let event = &"connector_connect_initiated";
-            tracing::debug!(workspace_id, provider, event);
+            tracing::debug!(workspace_id, provider = provider_id, event);
         };
         // Every shipped endpoint parses — `crate::registry`'s suite pins each
         // one — so only a registry edit that broke one reaches the refusal,
         // and refusing the connect beats sending a person to nowhere.
         Ok(
             oauth::authorize_url(flow, &credentials.client_id, redirect_uri, &state)
+                .and_then(|url| crate::mcp::hosted::authorize(provider, url, &credentials, &nonce))
                 .map_or(Started::NotConfigured, Started::Consent),
         )
     }
@@ -307,6 +348,7 @@ impl Connectors {
             .then_some(Spent {
                 workspace,
                 authenticated_subject: subject.clone(),
+                nonce: verified.nonce().to_owned(),
             }))
     }
 }
@@ -329,6 +371,7 @@ mod tests {
         let workspace = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f")
             .expect("a fixture identifier is a canonical UUIDv7");
         let spent = Spent {
+            nonce: String::new(),
             authenticated_subject: "user_who_finished_it".to_owned(),
             workspace,
         };

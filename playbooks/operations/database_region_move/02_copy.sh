@@ -23,7 +23,6 @@ playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool docker
 
-readonly POSTGRES_IMAGE="postgres:19-alpine"
 readonly LEDGER_TABLES=("audit._sqlx_migrations")
 
 echo ""
@@ -55,7 +54,7 @@ trap 'rm -rf -- "$work_dir"' EXIT
 # URL travels by environment name and never through argv.
 ledger_version() {
   local url="$1"
-  DATABASE_URL="$url" docker run --rm -e DATABASE_URL "$POSTGRES_IMAGE" \
+  DATABASE_URL="$url" playbooks_postgres_docker_run -e DATABASE_URL -- \
     sh -c 'psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -c "SELECT coalesce(max(version), 0) FROM audit._sqlx_migrations WHERE success"'
 }
 
@@ -133,11 +132,10 @@ SQL
 # `session_replication_role` is a session setting and pg_restore offers no hook
 # to set it. `--single-transaction` is what makes the whole load atomic.
 echo "Copying..."
-SOURCE_URL="$source_url" TARGET_URL="$target_url" docker run --rm \
+SOURCE_URL="$source_url" TARGET_URL="$target_url" playbooks_postgres_docker_run \
   -e SOURCE_URL -e TARGET_URL \
   -v "$work_dir:/work" \
-  "$POSTGRES_IMAGE" \
-  sh -c 'set -e
+  -- sh -c 'set -e
          pg_dump --data-only --format=plain --no-owner --no-privileges "$@" \
            --file=/work/data.sql "$SOURCE_URL"
          cat /work/data.sql >>/work/load.sql

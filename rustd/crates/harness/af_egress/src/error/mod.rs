@@ -128,27 +128,6 @@ pub(crate) enum ErrorKind {
         fields: String,
     },
 
-    /// The host's origin rules admit no request of this shape. The sentence
-    /// says the rules are fixed for the run, because a model that reads only
-    /// "not admitted" tries other paths, other APIs and other credentials, one
-    /// turn each, and every one is refused the same way.
-    #[error(
-        "no request rule at {host} admits {method} {path} with this body{}; this run's rules for \
-         {host} are fixed before it starts, so do not retry this request at another path, \
-         through another API, or with another credential",
-        .why.as_deref().map_or_default(|why| format!(": {why}"))
-    )]
-    RequestPolicyNotAllowed {
-        /// The URL's host.
-        host: String,
-        /// The method.
-        method: String,
-        /// The URL's path.
-        path: String,
-        /// What a closed rule at this method and path refused, when one did.
-        why: Option<String>,
-    },
-
     /// The daemon would not mint the credential.
     #[error("the credential could not be minted: {detail}")]
     CredentialMintRefused {
@@ -236,7 +215,6 @@ impl Error {
             ErrorKind::SecretNotFound { .. } | ErrorKind::SecretFieldNotFound { .. } => {
                 Refusal::SecretNotFound
             }
-            ErrorKind::RequestPolicyNotAllowed { .. } => Refusal::RequestPolicyNotAllowed,
             ErrorKind::CredentialMintRefused { .. } | ErrorKind::Unmaskable { .. } => {
                 Refusal::CredentialMintRefused
             }
@@ -256,8 +234,7 @@ impl Error {
             | ErrorKind::HostNotAllowed { .. }
             | ErrorKind::EgressDenied { .. }
             | ErrorKind::PlacementNotAllowed { .. }
-            | ErrorKind::CredentialHostNotAllowed { .. }
-            | ErrorKind::RequestPolicyNotAllowed { .. } => error_code::INVALID_REQUEST,
+            | ErrorKind::CredentialHostNotAllowed { .. } => error_code::INVALID_REQUEST,
             ErrorKind::SecretNotFound { .. } | ErrorKind::SecretFieldNotFound { .. } => {
                 error_code::SECRET_NOT_FOUND
             }

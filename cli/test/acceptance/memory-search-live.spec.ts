@@ -13,8 +13,8 @@
  * asks. So the seed is one real run: a message asks the fleet to remember a
  * fact, and the search asks for it after.
  *
- * The fleet is a night-owl, and the fact is what its fixture says it is told
- * to pin (`remembers` in `tests/fixtures/fleets/night-owl.json`), with a word
+ * The fleet is research-chat, and the fact is what its fixture says it is told
+ * to pin (`remembers` in `tests/fixtures/fleets/research-chat.json`), with a word
  * of this run's after it.
  *
  * Live-only: registers real tests only when `AGENTSFLEET_ACCEPTANCE_TARGET` is
@@ -34,9 +34,9 @@ import { trailingJson } from "./fixtures/steer-envelope.ts";
 import { randomUuidv7 } from "./helpers-lifecycle-with-token.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 
-const fixture = primeFixture("night-owl");
+const fixture = primeFixture("research-chat");
 const guidance = entry(fixture.remembers, 0, "standing guidance");
-// This file's own workspace: the wake-ups journey creates a night-owl too, and
+// This file's own workspace: other files create a research-chat too, and
 // a workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-memory";
 

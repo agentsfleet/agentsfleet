@@ -1,0 +1,16 @@
+//! Statements for `memory.ingest_jobs`.
+
+/// `$1` id, `$2` `fleet_id`, `$3` `workspace_id`, `$4` `turn_id`, `$5` `payload_json`, `$6` now.
+pub(crate) const ENQUEUE: &str = include_str!("enqueue.sql");
+
+/// `$1` now, `$2` `stale_claim_cutoff`, `$3` limit.
+pub(crate) const CLAIM: &str = include_str!("claim.sql");
+
+/// `$1` id, `$2` now.
+pub(crate) const COMPLETE: &str = include_str!("complete.sql");
+
+/// `$1` id, `$2` now, `$3` `last_error`, `$4` `next_attempt_at`.
+pub(crate) const RETRY: &str = include_str!("retry.sql");
+
+/// `$1` id, `$2` now, `$3` `last_error`.
+pub(crate) const ABANDON: &str = include_str!("abandon.sql");

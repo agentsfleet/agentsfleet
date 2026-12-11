@@ -1,11 +1,7 @@
 use std::borrow::Cow;
 use std::collections::BTreeMap;
 
-use af_wire::policy::repository::{self, FIELD_REF, REFS_HEADS, REFS_PATH};
-use af_wire::policy::{
-    HttpEgress, HttpJsonFieldRule, HttpMethod, HttpOriginPolicy, HttpPathMatch, HttpRequestRule,
-    RepositoryAccess, RepositoryBinding,
-};
+use af_wire::policy::{HttpEgress, RepositoryAccess, RepositoryBinding};
 use af_wire::run::RunPayload;
 
 use afr_memory::Seed;
@@ -42,35 +38,16 @@ const BASE: &str = "dev";
 /// The heading a write-bound run's system prompt carries.
 const REPAIR_HEADING: &str = "## Trusted repair context";
 
-/// A run bound to [`REPOSITORY`] with `access`, carrying `rules`.
-fn bound(access: RepositoryAccess, rules: Vec<HttpRequestRule<'static>>) -> RunPayload<'static> {
+/// A run bound to [`REPOSITORY`] with `access` and optional `repair_branch`.
+fn bound(access: RepositoryAccess, repair_branch: Option<&'static str>) -> RunPayload<'static> {
     let mut run = payload(&[], unbounded());
     run.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into()],
         access,
         bases: BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+        repair_branch: repair_branch.map(Cow::Borrowed),
     });
-    run.policy.http_origin_policies = vec![HttpOriginPolicy {
-        host: "api.github.com".into(),
-        credential_names: vec!["github".into()],
-        requests: rules,
-    }];
     run
-}
-
-/// The locked rule the daemon compiles for a write binding's one ref.
-fn locked_ref(repository_name: &str) -> HttpRequestRule<'static> {
-    HttpRequestRule {
-        method: HttpMethod::Post,
-        path: repository::path(repository_name, REFS_PATH).into(),
-        path_match: HttpPathMatch::Exact,
-        json_fields: vec![HttpJsonFieldRule {
-            name: FIELD_REF.into(),
-            string_value: Some(format!("{REFS_HEADS}{BRANCH}").into()),
-            boolean_value: None,
-        }],
-        permitted_fields: None,
-    }
 }
 
 /// The prompt for `run`, whose memory load carried nothing.
@@ -89,6 +66,48 @@ fn should_ask_the_events_message_under_the_fixed_text() {
 
     assert_eq!(prompt.message, "triage the failed run");
     assert!(prompt.instructions.starts_with(&prompt.fixed));
+}
+
+#[test]
+fn should_include_workspace_names_and_never_values_in_prompt() {
+    use af_wire::run::{McpCapability, WorkspaceCapabilities};
+
+    let mut run = payload(&[], unbounded());
+    run.workspace_capabilities = Some(WorkspaceCapabilities {
+        connected_integrations: vec![Cow::Borrowed("github"), Cow::Borrowed("slack")],
+        mcp_servers: vec![McpCapability {
+            slug: Cow::Borrowed("linear"),
+            display_name: Cow::Borrowed("Linear MCP"),
+        }],
+        secret_names: vec![Cow::Borrowed("grafana"), Cow::Borrowed("squirrel-stash")],
+    });
+
+    let rendered = prompt(&run);
+
+    assert!(rendered.instructions.contains("## Workspace integrations"));
+    assert!(
+        rendered
+            .instructions
+            .contains("Connected apps: github, slack")
+    );
+    assert!(
+        rendered
+            .instructions
+            .contains("MCP servers: Linear MCP (linear)")
+    );
+    assert!(
+        rendered
+            .instructions
+            .contains("Vault secrets: grafana, squirrel-stash")
+    );
+    assert!(
+        !rendered.instructions.contains(crate::fixture::GITHUB_TOKEN),
+        "secret token values must never appear in prompt"
+    );
+    assert!(
+        !rendered.instructions.contains(crate::fixture::API_KEY),
+        "provider api key must never appear in prompt"
+    );
 }
 
 #[test]
@@ -158,56 +177,46 @@ fn should_ask_the_whole_request_when_it_carries_no_message_string() {
 }
 
 #[test]
-fn test_prompt_carries_trusted_repair_context() {
-    let written = prompt(&bound(
-        RepositoryAccess::Write,
-        vec![locked_ref(REPOSITORY)],
-    ));
+fn should_render_repair_context_from_repository_binding() {
+    let written = prompt(&bound(RepositoryAccess::Write, Some(BRANCH)));
     assert!(written.instructions.contains(
         "## Trusted repair context\n\
          repository: agentsfleet/linkwarden\nrepair branch: agentsfleet-repair/run-41\n\
          trusted base: dev"
     ));
 
-    let read = prompt(&bound(RepositoryAccess::Read, vec![locked_ref(REPOSITORY)]));
+    let read = prompt(&bound(RepositoryAccess::Read, Some(BRANCH)));
     assert!(!read.instructions.contains(REPAIR_HEADING));
 }
 
 #[test]
-fn should_render_no_repair_context_without_a_ref_rule_for_the_bound_repository() {
-    let mut unpinned = locked_ref(REPOSITORY);
-    for field in &mut unpinned.json_fields {
-        field.string_value = None;
-    }
-    for rules in [Vec::new(), vec![locked_ref(ELSEWHERE)], vec![unpinned]] {
-        let prompt = prompt(&bound(RepositoryAccess::Write, rules));
-
+fn should_render_no_repair_context_without_a_repair_branch() {
+    for branch in [None, Some("")] {
+        let prompt = prompt(&bound(RepositoryAccess::Write, branch));
         assert!(!prompt.instructions.contains(REPAIR_HEADING));
     }
 }
 
 /// Multi-repository write bindings render trusted repair context for every
-/// bound repository whose ref rule is locked, with each repository's own base
-/// (or its default branch when none is pinned); an empty repository list
-/// renders none.
+/// bound repository with each repository's own base (or its default branch
+/// when none is pinned); an empty repository list renders none.
 #[test]
 fn should_render_repair_context_across_multiple_repositories_and_default_bases() {
-    let mut empty = bound(RepositoryAccess::Write, vec![locked_ref(REPOSITORY)]);
+    let mut empty = bound(RepositoryAccess::Write, Some(BRANCH));
     empty.policy.repository_binding = Some(RepositoryBinding {
         repositories: Vec::new(),
         access: RepositoryAccess::Write,
         bases: BTreeMap::new(),
+        repair_branch: Some(BRANCH.into()),
     });
     assert!(!prompt(&empty).instructions.contains(REPAIR_HEADING));
 
-    let mut multi = bound(
-        RepositoryAccess::Write,
-        vec![locked_ref(REPOSITORY), locked_ref(ELSEWHERE)],
-    );
+    let mut multi = bound(RepositoryAccess::Write, Some(BRANCH));
     multi.policy.repository_binding = Some(RepositoryBinding {
         repositories: vec![REPOSITORY.into(), ELSEWHERE.into()],
         access: RepositoryAccess::Write,
         bases: BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+        repair_branch: Some(BRANCH.into()),
     });
     let rendered = prompt(&multi);
     assert!(
@@ -225,7 +234,7 @@ fn should_render_repair_context_across_multiple_repositories_and_default_bases()
 
 /// A run offering `tool`, bound to [`REPOSITORY`] for reading.
 fn offering(tool: &str) -> RunPayload<'static> {
-    let mut run = bound(RepositoryAccess::Read, Vec::new());
+    let mut run = bound(RepositoryAccess::Read, None);
     run.policy.tools = vec![tool.to_owned().into()];
     run
 }
@@ -254,6 +263,7 @@ fn should_name_the_default_branch_for_a_binding_with_no_base() {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Read,
         bases: BTreeMap::new(),
+        repair_branch: None,
     });
 
     let prompt = prompt(&run);
@@ -286,7 +296,42 @@ fn should_name_no_checkout_for_a_binding_that_does_not_parse() {
         repositories: vec!["../escape".into()],
         access: RepositoryAccess::Read,
         bases: BTreeMap::from([("../escape".into(), BASE.into())]),
+        repair_branch: None,
     });
 
     assert!(!prompt(&run).instructions.contains("## Workspace"));
+}
+
+#[test]
+fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
+    use af_wire::policy::McpServerPolicy;
+    use af_wire::run::{McpCapability, WorkspaceCapabilities};
+
+    let mut run = payload(&[], unbounded());
+    run.policy.tools = vec![Cow::Borrowed("tool_search"), Cow::Borrowed("memory_recall")];
+    run.policy.network_policy.package_manager_domains = true;
+    run.policy.mcp_servers = vec![McpServerPolicy {
+        slug: Cow::Borrowed("linear"),
+        endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
+    }];
+    run.workspace_capabilities = Some(WorkspaceCapabilities {
+        connected_integrations: Vec::new(),
+        mcp_servers: vec![McpCapability {
+            slug: Cow::Borrowed("linear"),
+            display_name: Cow::Borrowed("Linear MCP"),
+        }],
+        secret_names: Vec::new(),
+    });
+
+    let rendered = prompt(&run).instructions;
+    assert!(rendered.contains("## Tool guidance"));
+    assert!(rendered.contains("`tool_search`"));
+    assert!(rendered.contains("`memory_recall`"));
+    assert!(!rendered.contains("Prefer dedicated file, git, and search tools"));
+    assert!(rendered.contains("Packages preset only"));
+    assert_eq!(rendered.matches("MCP servers:").count(), 1);
+    assert!(!rendered.contains("Connected MCP servers"));
 }

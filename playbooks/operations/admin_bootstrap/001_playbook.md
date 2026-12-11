@@ -75,7 +75,9 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `smtp-relay` | `smtp-relay`: `host`, `port`, `username`, `password`, `from_address` | Per send |
 | `github-app` | `github-app`: `app_id`, `app_slug`, `client_id`, `client_secret`, `private_key_pem`, `webhook_secret` | At startup |
 | `slack-app` | `slack-app`: `client_id`, `client_secret`, `signing_secret` | Per request |
-| `linear-app`, `jira-app`, `zoho-app` | Same-named item: `client_id`, `client_secret` | At startup |
+| `linear-app` | `linear-app`: `client_id`, `client_secret`, `signing_secret` | At startup / per webhook |
+| `jira-app`, `zoho-app`, `notion-mcp-app`, `sentry-mcp-app` | Same-named item: `client_id`, `client_secret` | At startup |
+| `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` | Per semantic recall / async ingest |
 | `typesafe` | `typesafe`: `credential`, stored as `api_key` | Per decision call |
 | `parallel`, `exa` | Same-named item: `credential`, stored as `api_key` | Per web search |
 | `blazeinfer`, `openrouter` | `blazeinfer` and `openrouter-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |

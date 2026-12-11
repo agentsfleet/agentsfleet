@@ -24,6 +24,7 @@
 //! a concurrent Disconnect (`Grants::forget`): on a first connect the two can
 //! interleave and leave a grant nothing routes to (accepted, PR #778).
 
+pub mod handle;
 pub mod holding;
 pub mod parse;
 
@@ -35,11 +36,13 @@ use af_crypto::entropy::Entropy;
 use afd_db::Db;
 use afd_vault::{SecretBody, SecretName, Vault};
 use jiff::Timestamp;
+use jiff_sqlx::ToSqlx as _;
 
 use crate::error::{Result, query};
 use crate::provider::Provider;
 use crate::sql;
 
+pub use self::handle::ConnectorHandle;
 pub use self::holding::{BotIdentity, Connection, Forgotten};
 pub use self::parse::{Grant, Install, InstallClaim};
 
@@ -113,6 +116,10 @@ pub struct Grants {
 }
 
 impl Grants {
+    /// Exposes the underlying vault to sibling connector modules (such as MCP).
+    pub(crate) const fn vault(&self) -> &Vault {
+        &self.vault
+    }
     /// Binds the store to an opened vault, pool and entropy source.
     #[must_use]
     pub const fn new(vault: Vault, database: Db, entropy: Entropy) -> Self {
@@ -185,6 +192,23 @@ impl Grants {
         let fleets = self
             .seal(&mut transaction, workspace, &name, &body, now)
             .await?;
+
+        if let Some(resource) = provider.mcp_resource() {
+            let id = self.entropy.uuid7(now)?;
+            let inserted = sqlx::query(include_str!("../mcp/sql/connect_hosted.sql"))
+                .bind(&id)
+                .bind(workspace)
+                .bind(provider.id())
+                .bind(provider.display_name())
+                .bind(resource)
+                .bind(now.to_sqlx())
+                .execute(&mut *transaction)
+                .await
+                .map_err(query("bind hosted MCP grant"))?;
+            if inserted.rows_affected() == 0 {
+                return Err(crate::error::raise::mcp_slug_taken());
+            }
+        }
 
         if let Some(install) = grant.install.as_ref() {
             Self::route_in(

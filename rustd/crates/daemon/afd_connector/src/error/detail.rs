@@ -54,3 +54,25 @@ pub const INSTALLATION_LISTING_FAILED: &str =
 /// was: the entry goes first, then the Disconnect.
 pub const GRANT_STILL_REFERENCED: &str =
     "A model entry still names this connection's credential; remove that entry, then disconnect";
+
+/// What a caller is told when an MCP server id does not exist in this workspace.
+pub const MCP_SERVER_NOT_FOUND: &str = "MCP server not found in this workspace";
+
+/// What a caller is told when an MCP server slug already exists in this workspace.
+pub const MCP_SLUG_TAKEN: &str = "An MCP server with that slug already exists in this workspace";
+
+/// What a caller is told when an MCP endpoint URL fails HTTPS or public-host checks.
+pub const MCP_URL_INVALID: &str = "MCP server endpoint URL must be a public https:// URL";
+
+/// What a caller is told when a referenced workspace vault entry does not exist.
+pub const MCP_VAULT_ENTRY_NOT_FOUND: &str = "Referenced workspace vault entry was not found";
+
+/// What a caller is told when probing a remote MCP server fails.
+pub const MCP_PROBE_FAILED: &str = "Remote MCP server did not answer initialize and tools/list";
+
+/// What a caller is told when `If-Match` does not match the current MCP server version.
+pub const MCP_VERSION_CONFLICT: &str =
+    "MCP server was modified concurrently; refresh and retry with the latest ETag";
+
+/// What a caller is told when an MCP server field fails input validation.
+pub const MCP_INVALID_INPUT: &str = "Invalid MCP server configuration";

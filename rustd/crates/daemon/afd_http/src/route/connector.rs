@@ -28,6 +28,12 @@ pub enum ConnectorRoute {
     /// [`afd_connector::Provider::event_ingress`]'s to say; Slack is the only
     /// one today.
     Events,
+    /// Workspace remote HTTP MCP server collection (`GET`, `POST`).
+    McpServers,
+    /// One workspace remote HTTP MCP server (`GET`, `PATCH`, `DELETE`).
+    McpServer,
+    /// Live handshake and tool-discovery probe for one MCP server (`POST`).
+    McpServerProbe,
 }
 
 impl ConnectorRoute {
@@ -38,6 +44,9 @@ impl ConnectorRoute {
         Self::Complete,
         Self::Catalog,
         Self::Events,
+        Self::McpServers,
+        Self::McpServer,
+        Self::McpServerProbe,
     ];
 
     /// The verbs this route identity serves.
@@ -47,9 +56,11 @@ impl ConnectorRoute {
     #[must_use]
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
-            Self::Connect | Self::Complete | Self::Events => &[Verb::Post],
+            Self::Connect | Self::Complete | Self::Events | Self::McpServerProbe => &[Verb::Post],
             Self::Status => &[Verb::Get, Verb::Delete],
             Self::Catalog => &[Verb::Get],
+            Self::McpServers => &[Verb::Get, Verb::Post],
+            Self::McpServer => &[Verb::Get, Verb::Patch, Verb::Delete],
         }
     }
 
@@ -88,6 +99,21 @@ impl ConnectorRoute {
                 Guard::WebhookSignature,
                 "/v1/connectors/{provider}/events",
                 Scopes::Always(NONE),
+            ),
+            Self::McpServers => (
+                Guard::Bearer,
+                workspace_path!("/mcp-servers"),
+                Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
+            ),
+            Self::McpServer => (
+                Guard::Bearer,
+                workspace_path!("/mcp-servers/{server_id}"),
+                Scopes::rw(CONNECTOR_READ, CONNECTOR_WRITE),
+            ),
+            Self::McpServerProbe => (
+                Guard::Bearer,
+                workspace_path!("/mcp-servers/{server_id}/probe"),
+                Scopes::Always(CONNECTOR_WRITE),
             ),
         };
         RouteMeta::new(guard, RouteClass::Api, template, scopes)

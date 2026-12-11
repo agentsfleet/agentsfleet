@@ -1,0 +1,141 @@
+//! Opened grant handle wrapper and per-workspace webhook secret reader (`M269_002`).
+
+use std::fmt;
+
+use af_core::id::Uuid7;
+use af_core::json::non_empty_str;
+use af_crypto::secret::{SecretBytes, SecretString};
+use afd_vault::SecretName;
+use serde_json::Value;
+
+use super::Grants;
+use super::parse::HANDLE_BOT_TOKEN;
+use crate::error::Result;
+use crate::provider::Provider;
+use crate::webhook_reg;
+
+/// Opened connector handle with redacted `Debug` so refresh/access tokens
+/// cannot leak through debug formatting.
+pub struct ConnectorHandle {
+    raw: Value,
+}
+
+impl fmt::Debug for ConnectorHandle {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str("ConnectorHandle(<redacted>)")
+    }
+}
+
+impl ConnectorHandle {
+    /// Wraps a verified landed grant JSON document.
+    #[must_use]
+    pub const fn new(raw: Value) -> Self {
+        Self { raw }
+    }
+
+    /// Underlying JSON value for credential broker minting.
+    #[must_use]
+    pub const fn raw(&self) -> &Value {
+        &self.raw
+    }
+
+    /// Reads a non-empty string metadata field from the handle.
+    #[must_use]
+    pub fn field(&self, key: &str) -> Option<&str> {
+        non_empty_str(&self.raw, key)
+    }
+
+    /// Reads a direct bearer/bot token when the handle carries one (`bot_token`
+    /// or `access_token`).
+    #[must_use]
+    pub fn direct_token(&self) -> Option<SecretString> {
+        non_empty_str(&self.raw, HANDLE_BOT_TOKEN)
+            .or_else(|| non_empty_str(&self.raw, "access_token"))
+            .map(|token| SecretString::new(token.to_owned()))
+    }
+}
+
+impl Grants {
+    /// Opens a workspace's landed handle for `provider` for outbound posting or
+    /// broker token minting.
+    ///
+    /// # Errors
+    /// Reports a datastore failure or envelope decryption error.
+    pub async fn grant_handle(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<ConnectorHandle>> {
+        Ok(self
+            .landed_handle(workspace, provider)
+            .await?
+            .map(ConnectorHandle::new))
+    }
+
+    /// Reads a per-workspace webhook signing secret for `provider`, checking
+    /// the landed grant handle first (`webhook_signing_secret`) and then the
+    /// optional `<provider>-webhook-secret` workspace vault entry.
+    ///
+    /// # Errors
+    /// Reports a datastore failure or envelope decryption error.
+    pub async fn workspace_webhook_secret(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> Result<Option<SecretBytes>> {
+        if let Some(handle) = self.landed_handle(workspace, provider).await?
+            && let Some(secret) = non_empty_str(&handle, webhook_reg::HANDLE_WEBHOOK_SECRET)
+        {
+            return Ok(Some(SecretBytes::new(secret.as_bytes().to_vec())));
+        }
+        let Some(key) = webhook_reg::webhook_secret_key(provider) else {
+            return Ok(None);
+        };
+        let name = SecretName::parse(key)?;
+        let Some(stored) = self.vault.load(workspace, &name).await? else {
+            return Ok(None);
+        };
+        Ok(parse_secret_bytes(stored.expose()))
+    }
+}
+
+fn parse_secret_bytes(raw: &[u8]) -> Option<SecretBytes> {
+    if let Ok(value) = serde_json::from_slice::<Value>(raw) {
+        let field = non_empty_str(&value, "signing_secret")
+            .or_else(|| non_empty_str(&value, "webhook_secret"))
+            .or_else(|| non_empty_str(&value, "secret"));
+        if let Some(secret) = field {
+            return Some(SecretBytes::new(secret.as_bytes().to_vec()));
+        }
+        return None;
+    }
+    let trimmed = std::str::from_utf8(raw).ok()?.trim();
+    (!trimmed.is_empty()).then(|| SecretBytes::new(trimmed.as_bytes().to_vec()))
+}
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{ConnectorHandle, parse_secret_bytes};
+
+    #[test]
+    fn handle_debug_is_redacted_and_secret_bytes_parse_json_or_plain() {
+        let handle = ConnectorHandle::new(json!({"access_token": "tok-secret"}));
+        assert_eq!(format!("{handle:?}"), "ConnectorHandle(<redacted>)");
+        assert_eq!(
+            parse_secret_bytes(br#"{"secret":"abc"}"#)
+                .as_ref()
+                .map(af_crypto::secret::SecretBytes::expose),
+            Some(&b"abc"[..])
+        );
+        assert!(parse_secret_bytes(br#"{"other":"abc"}"#).is_none());
+        assert_eq!(
+            parse_secret_bytes(b"  raw-secret \n")
+                .as_ref()
+                .map(af_crypto::secret::SecretBytes::expose),
+            Some(&b"raw-secret"[..])
+        );
+        assert!(parse_secret_bytes(b"   ").is_none());
+    }
+}

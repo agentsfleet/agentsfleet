@@ -311,7 +311,7 @@ async fn verify_early_reap(
     .expect("expire early run");
     let runs_store = Runs::new(database.clone(), bus.clone(), Entropy::new());
     let reaped = runs_store
-        .reap_expired_runs(clock::now())
+        .reap_expired_runs()
         .await
         .expect("reap expired runs");
     assert_eq!(reaped, vec![fleet_early.clone()]);

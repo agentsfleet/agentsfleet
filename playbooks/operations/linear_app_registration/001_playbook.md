@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-10
 product_version: 0.75.0
 executable: false
 ---
@@ -27,8 +27,8 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 
 1. Indy opens Linear **Settings → API → OAuth applications** and creates an application with the table's callback URL.
 2. Indy keeps client-credentials access off; tenants use the authorization-code flow.
-3. Indy leaves the webhook unset; `agentsfleet` has no Linear webhook receiver.
-4. Indy stores the `linear-app` fields: `client_id`, `client_secret`.
+3. Indy configures the Linear application webhook URL to `<API_BASE>/v1/connectors/linear/events` subscribed to **Issues** and **Comments**, and records the signing secret.
+4. Indy stores the `linear-app` fields: `client_id`, `client_secret`, `signing_secret`.
 5. The agent syncs `linear-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 

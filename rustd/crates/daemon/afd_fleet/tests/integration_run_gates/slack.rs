@@ -7,8 +7,8 @@
 //! admits them, rather than straight onto the stream: the ledger's key is what
 //! makes a redelivery the same event, and so the same branch.
 
+use af_core::repair;
 use af_wire::turn::TurnKind;
-use afd_gate::policy::repair;
 use afd_turns::{Admitted, IncomingTurn, Key, Producer, Turns};
 
 use super::seed::seed_provider_resolution;

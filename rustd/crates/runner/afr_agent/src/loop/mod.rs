@@ -7,10 +7,12 @@
 //! the transcript; cross-turn async subagent calls go through fenced daemon verbs.
 //! `docs/architecture/runner_execution.md` §"Tool catalog" is the design.
 
+use std::sync::Arc;
+
 use af_providers::Connect;
 use af_secrets::Scrub;
 use af_wire::policy::ExecutionPolicy;
-use afr_tools::{Backends, Catalog, Selection};
+use afr_tools::{Backends, Catalog, HttpMcpConnector, McpConnector, Selection};
 use guffbolt::Transcript;
 use tokio_util::sync::CancellationToken;
 use tracing::Instrument as _;
@@ -41,6 +43,7 @@ pub struct Loop {
     catalog: Catalog,
     connect: Box<dyn Connect>,
     limits: RunLimits,
+    mcp_connector: Arc<dyn McpConnector>,
 }
 
 impl Loop {
@@ -52,6 +55,7 @@ impl Loop {
             catalog,
             connect: Box::new(connect),
             limits: RunLimits::default(),
+            mcp_connector: Arc::new(HttpMcpConnector),
         }
     }
 
@@ -59,6 +63,13 @@ impl Loop {
     #[must_use]
     pub const fn with_limits(mut self, limits: RunLimits) -> Self {
         self.limits = limits;
+        self
+    }
+
+    /// The same loop, connecting workspace MCP servers through `mcp_connector`.
+    #[must_use]
+    pub fn with_mcp_connector(mut self, mcp_connector: Arc<dyn McpConnector>) -> Self {
+        self.mcp_connector = mcp_connector;
         self
     }
 }
@@ -126,7 +137,13 @@ impl AgentEngine for Loop {
         // memory, verbs, guard, sandbox and children borrow it, and every loop
         // borrows them. A recovered root brings its children back from its
         // saved state.
-        let mut tools_run = shared::run_state(&run, memory, provider.as_ref(), self.limits);
+        let mut tools_run = shared::run_state(
+            &run,
+            memory,
+            provider.as_ref(),
+            self.limits,
+            self.mcp_connector.as_ref(),
+        );
         *tools_run.task_source.get_mut() = match state.as_ref() {
             Some(saved) if saved.task_source.is_some() || !saved.folds.is_empty() => {
                 saved.task_source.clone()
@@ -134,7 +151,7 @@ impl AgentEngine for Loop {
             _ => task_source::initial_task_source(run.run),
         };
         let backends = Backends::new(&tools_run, run.agent, self.catalog.transport());
-        let backed = backends.tools(&names)?;
+        let backed = backends.tools_with_mcp(&names).await?;
         let shared = Shared::new(
             &run,
             (&selection, backed),
@@ -319,3 +336,6 @@ mod finished_tests;
 
 #[cfg(test)]
 mod answer_tests;
+
+#[cfg(test)]
+mod mcp_tests;

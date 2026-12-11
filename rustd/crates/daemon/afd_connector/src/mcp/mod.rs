@@ -1,0 +1,18 @@
+//! Workspace-scoped remote HTTPS Model Context Protocol (MCP) servers.
+
+pub mod hosted;
+pub mod model;
+pub mod probe;
+pub mod record;
+mod refresh;
+mod row;
+pub mod store;
+
+pub use self::model::{
+    AuthKind, EnabledMcpServer, MAX_AUTH_HEADER_LEN, MAX_DISPLAY_NAME_LEN, MAX_ENDPOINT_URL_LEN,
+    MAX_SLUG_LEN, McpEndpointUrl, McpServerPatch, McpServerRecord, McpSlug, NewMcpServer,
+    ProbeOutcome, ProbedTool, extract_secret_token, validate_auth_header, validate_auth_parts,
+    validate_display_name,
+};
+pub use self::probe::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
+pub use self::store::McpServers;

@@ -13,6 +13,7 @@ fn bound(fixture: &mut Fixture) {
             ("acme/widget".into(), "main".into()),
             ("acme/gadget".into(), "main".into()),
         ]),
+        repair_branch: None,
     });
 }
 

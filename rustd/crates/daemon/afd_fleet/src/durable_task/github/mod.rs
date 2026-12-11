@@ -34,7 +34,7 @@ impl Github {
         scope: &super::DurableTaskScope,
         installation: u64,
     ) -> Result<()> {
-        if !afd_gate::policy::approved::hold_approved_on(
+        if !crate::policy::approved::hold_approved_on(
             connection,
             &scope.fleet_id,
             "github",
@@ -79,7 +79,7 @@ impl Github {
     pub(super) async fn read_session_for_scope(
         &self,
         scope: &super::DurableTaskScope,
-        approved: &afd_gate::policy::approved::Approved,
+        approved: &crate::policy::approved::Approved,
         repository: &str,
     ) -> Result<http::Session<'_>> {
         let credential = self

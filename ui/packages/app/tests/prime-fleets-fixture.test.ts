@@ -12,12 +12,11 @@ import { entry, PRIME_FLEET, primeFleet, proofs, wake } from "./e2e/acceptance/f
 
 const FIXTURE_DIR = path.resolve(process.cwd(), "../../../tests/fixtures/fleets");
 const ACCEPTANCE_DIR = path.resolve(process.cwd(), "tests/e2e/acceptance");
-// busy-bee is steered inside queen-bee's journey; every other fleet has a journey file of its own.
-const WITHOUT_OWN_JOURNEY: readonly string[] = [PRIME_FLEET.busyBee];
 
 describe("the prime set", () => {
-  it("loads every fleet file on disk, each under its own name", () => {
+  it("loads all four composite fleet files on disk, each under its own name", () => {
     const onDisk = readdirSync(FIXTURE_DIR).filter((file) => file.endsWith(".json")).map((file) => file.slice(0, -".json".length)).toSorted();
+    expect(onDisk).toHaveLength(4);
     expect(Object.values(PRIME_FLEET).toSorted()).toEqual(onDisk);
     for (const name of Object.values(PRIME_FLEET)) {
       const fixture = primeFleet(name);
@@ -27,46 +26,50 @@ describe("the prime set", () => {
     }
   });
 
-  it("keeps task setup outside the memory objective the task's verifier reads", () => {
-    const mule = primeFleet(PRIME_FLEET.stubbornMule);
-    const request = entry(mule, mule.follow_ups, 0, "follow-up");
-    const paragraphs = request.split("\n\n");
-    expect(paragraphs).toHaveLength(2);
-    const handoff = entry(mule, paragraphs, 0, "task handoff");
-    const objective = entry(mule, paragraphs, 1, "task objective");
-    expect(handoff).toContain("task_start");
-    expect(handoff).toContain("api_only");
-    expect(handoff).toContain(`source_start ${Buffer.byteLength(`${handoff}\n\n`)}.`);
-    expect(handoff).toContain("one completion check");
-    expect(objective).toMatch(/memory_store .*count-to-three.* After it succeeds, call memory_recall .*verify/iu);
-    expect(objective).not.toMatch(/task_start|api_only|completion (check|statement)|start a task/iu);
+  it("keeps task setup outside the objectives the task's verifier reads", () => {
+    const autonomy = primeFleet(PRIME_FLEET.autonomyTasks);
+    for (const [index, expectedObjective] of [
+      [3, /memory_store .*count-to-three.* After it succeeds, call memory_recall .*verify/iu],
+      [4, /agentsfleet\/linkwarden.*Slack channel/iu],
+    ] as const) {
+      const request = entry(autonomy, autonomy.follow_ups, index, "task follow-up");
+      const paragraphs = request.split("\n\n");
+      expect(paragraphs).toHaveLength(2);
+      const handoff = entry(autonomy, paragraphs, 0, "task handoff");
+      const objective = entry(autonomy, paragraphs, 1, "task objective");
+      expect(handoff).toContain("task_start");
+      expect(handoff).toContain("api_only");
+      expect(handoff).toContain(`source_start ${Buffer.byteLength(`${handoff}\n\n`)}.`);
+      expect(objective).toMatch(expectedObjective);
+      expect(objective).not.toMatch(/task_start|api_only|completion (check|statement)|start a task/iu);
+    }
   });
 
   it("has one journey spec per fleet, named for it", () => {
     const specs = readdirSync(ACCEPTANCE_DIR).filter((file) => file.startsWith("prime-")).toSorted();
-    const expected = Object.values(PRIME_FLEET).filter((name) => !WITHOUT_OWN_JOURNEY.includes(name))
-      .map((name) => `prime-${name}.spec.ts`).toSorted();
+    const expected = Object.values(PRIME_FLEET).map((name) => `prime-${name}.spec.ts`).toSorted();
     expect(specs).toEqual(expected);
   });
 
   it("reads the words a journey sends from the file", () => {
-    const rooster = primeFleet(PRIME_FLEET.morningRooster);
-    expect(entry(rooster, rooster.follow_ups, 0, "follow-up")).toBe("Say hello to the team.");
-    const owl = primeFleet(PRIME_FLEET.nightOwl);
-    expect(wake(owl, "schedule")).toEqual({kind: "schedule", cron: "* * * * *"});
-    expect(wake(owl, "webhook")).toEqual({kind: "webhook", source: "owl-post", secret_name: "owl-post-key"});
+    const research = primeFleet(PRIME_FLEET.researchChat);
+    expect(entry(research, research.follow_ups, 0, "follow-up")).toBe("Say hello to the team.");
+    const autonomy = primeFleet(PRIME_FLEET.autonomyTasks);
+    expect(wake(autonomy, "schedule")).toEqual({kind: "schedule", cron: "* * * * *"});
+    expect(wake(autonomy, "webhook")).toEqual({kind: "webhook", source: "owl-post", secret_name: "owl-post-key"});
+    expect(autonomy.asks_for.map((row) => row.name)).toEqual(["github", "slack"]);
   });
 
   it("refuses a journey that asserts a different number of lines than the file proves", () => {
-    const rooster = primeFleet(PRIME_FLEET.morningRooster);
-    expect(proofs(rooster, 4)(0)).toBe("One message creates an active fleet and its first turn.");
-    expect(() => proofs(rooster, 3)).toThrow("morning-rooster proves 4 lines and its journey asserts 3");
+    const research = primeFleet(PRIME_FLEET.researchChat);
+    expect(proofs(research, 7)(0)).toBe("One message creates an active fleet and its first turn.");
+    expect(() => proofs(research, 3)).toThrow("research-chat proves 7 lines and its journey asserts 3");
   });
 
   it("names the list and the place a journey asked for and the file lacks", () => {
-    const rooster = primeFleet(PRIME_FLEET.morningRooster);
-    expect(() => entry(rooster, rooster.follow_ups, 1, "follow-up")).toThrow("morning-rooster has no follow-up at 1");
-    expect(() => proofs(rooster, 4)(4)).toThrow("morning-rooster has no proof at 4");
-    expect(() => wake(rooster, "webhook")).toThrow("morning-rooster wakes on no webhook");
+    const research = primeFleet(PRIME_FLEET.researchChat);
+    expect(() => entry(research, research.follow_ups, 99, "follow-up")).toThrow("research-chat has no follow-up at 99");
+    expect(() => proofs(research, 7)(7)).toThrow("research-chat has no proof at 7");
+    expect(() => wake(research, "webhook")).toThrow("research-chat wakes on no webhook");
   });
 });

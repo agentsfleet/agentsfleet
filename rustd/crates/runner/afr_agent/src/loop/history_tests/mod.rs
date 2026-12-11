@@ -173,11 +173,7 @@ async fn a_delivered_turn_is_told_its_source() {
 /// and out of every message, earlier turns included.
 #[tokio::test]
 async fn test_history_leaves_the_repair_context_in_the_system_prompt() {
-    use af_wire::policy::repository::{self, FIELD_REF, REFS_HEADS, REFS_PATH};
-    use af_wire::policy::{
-        HttpJsonFieldRule, HttpMethod, HttpOriginPolicy, HttpPathMatch, HttpRequestRule,
-        RepositoryAccess, RepositoryBinding,
-    };
+    use af_wire::policy::{RepositoryAccess, RepositoryBinding};
 
     const REPOSITORY: &str = "agentsfleet/linkwarden";
     const HEADING: &str = "## Trusted repair context";
@@ -186,22 +182,8 @@ async fn test_history_leaves_the_repair_context_in_the_system_prompt() {
         repositories: vec![REPOSITORY.into()],
         access: RepositoryAccess::Write,
         bases: std::collections::BTreeMap::from([(REPOSITORY.into(), "dev".into())]),
+        repair_branch: Some("agentsfleet-repair/run-41".into()),
     });
-    run.policy.http_origin_policies = vec![HttpOriginPolicy {
-        host: "api.github.com".into(),
-        credential_names: vec!["github".into()],
-        requests: vec![HttpRequestRule {
-            method: HttpMethod::Post,
-            path: repository::path(REPOSITORY, REFS_PATH).into(),
-            path_match: HttpPathMatch::Exact,
-            json_fields: vec![HttpJsonFieldRule {
-                name: FIELD_REF.into(),
-                string_value: Some(format!("{REFS_HEADS}agentsfleet-repair/run-41").into()),
-                boolean_value: None,
-            }],
-            permitted_fields: None,
-        }],
-    }];
 
     let sent = first_request(&run).await;
 

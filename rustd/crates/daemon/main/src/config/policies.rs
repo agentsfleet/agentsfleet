@@ -27,6 +27,7 @@ pub(super) fn read(
                     .to_owned(),
             )
         })?,
+        hybrid_memory: settings.memory.hybrid.clone(),
     })
 }
 

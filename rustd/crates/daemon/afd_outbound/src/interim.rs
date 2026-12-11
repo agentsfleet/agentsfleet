@@ -120,6 +120,10 @@ impl Interjector {
                     line: part,
                 },
             },
+            github: NoInterim,
+            linear: NoInterim,
+            jira: NoInterim,
+            zoho: NoInterim,
         };
         // Never `Attempt::First`: the call may be a retry whose first post
         // landed, and only the thread knows.
@@ -135,6 +139,15 @@ impl Interjector {
             tracing::info!(fleet_id, agentsfleet_turn_id, part, delivered, bytes, event);
         };
         delivered
+    }
+}
+
+/// Non-Slack connectors do not post interim lines.
+struct NoInterim;
+
+impl Deliver for NoInterim {
+    fn deliver(&self, _job: &Outgoing) -> impl Future<Output = Verdict> + Send {
+        std::future::ready(Verdict::Permanent)
     }
 }
 

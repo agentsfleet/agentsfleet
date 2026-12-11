@@ -67,12 +67,12 @@ async fn check(fake: &FakeSlack) -> Result<bool, Unavailable> {
     let token = SecretString::new(TOKEN.to_owned());
     let client = reqwest::Client::new();
     let api_base = fake.api_base();
-    let thread = thread();
+    let destination = thread().into();
     let check = slack::Check {
         client: &client,
         api_base: &api_base,
         token: &token,
-        thread: &thread,
+        destination: &destination,
     };
     slack::holds_answer(check, &marker(), BOT_USER, CHECK_DEADLINE).await
 }

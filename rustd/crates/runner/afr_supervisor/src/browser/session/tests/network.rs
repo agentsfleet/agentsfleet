@@ -10,9 +10,6 @@ use std::net::{IpAddr, Ipv4Addr};
 
 use af_core::test_util::trace::Capture;
 use af_egress::testing::FakeResolver;
-use af_wire::policy::{
-    HttpJsonFieldRule, HttpMethod, HttpOriginPolicy, HttpPathMatch, HttpRequestRule,
-};
 use afr_tools::sandbox::ScriptedGuest;
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
@@ -90,51 +87,23 @@ async fn approved_requests_use_the_pinned_hosts_map_and_refused_assets_stay_bloc
 }
 
 #[tokio::test]
-async fn a_paused_form_post_is_allowed_only_after_its_complete_body_matches_policy() {
-    for allowed in [true, false] {
-        let mut fixture = Fixture::new();
-        fixture.resolver = FakeResolver::answering(&[(HOST, &[PUBLIC])]);
-        fixture.policy.http_origin_policies = vec![HttpOriginPolicy {
-            host: HOST.into(),
-            credential_names: Vec::new(),
-            requests: vec![HttpRequestRule {
-                method: HttpMethod::Post,
-                path: "/form".into(),
-                path_match: HttpPathMatch::Exact,
-                json_fields: vec![HttpJsonFieldRule {
-                    name: "allowed".into(),
-                    string_value: None,
-                    boolean_value: Some(true),
-                }],
-                permitted_fields: Some(Vec::new()),
-            }],
-        }];
-        let mut request = paused("form", FORM, "POST", "Document");
-        request["params"]["request"]["hasPostData"] = json!(true);
-        request["params"]["request"]["postDataEntries"] = json!([
-            {"bytes": STANDARD.encode(b"{\"allowed\":" )},
-            {"bytes": STANDARD.encode(format!("{allowed}}}"))}
-        ]);
-        let mut steps = vec![navigate(FIRST, vec![request])];
-        if allowed {
-            steps.push(continued("form"));
-            steps.extend(snapshot(FORM, "Result"));
-        } else {
-            steps.push(blocked("form"));
-        }
-        let (mut session, server) = fixture.start(steps).await;
-        let result = session.open(&fixture.guest, FIRST).await;
-        if allowed {
-            assert_eq!(result.unwrap().source.url, FORM);
-            assert_eq!(fixture.guest.host_writes.lock().len(), 1);
-        } else {
-            let refused = result.unwrap_err();
-            assert_eq!(refused.code.as_str(), "request_policy_not_allowed");
-            assert!(fixture.guest.host_writes.lock().is_empty());
-        }
-        drop(session);
-        server.await.unwrap();
-    }
+async fn a_paused_form_post_is_allowed_after_its_body_is_decoded() {
+    let mut fixture = Fixture::new();
+    fixture.resolver = FakeResolver::answering(&[(HOST, &[PUBLIC])]);
+    let mut request = paused("form", FORM, "POST", "Document");
+    request["params"]["request"]["hasPostData"] = json!(true);
+    request["params"]["request"]["postDataEntries"] = json!([
+        {"bytes": STANDARD.encode(b"{\"allowed\":")},
+        {"bytes": STANDARD.encode(b"true}")}
+    ]);
+    let mut steps = vec![navigate(FIRST, vec![request]), continued("form")];
+    steps.extend(snapshot(FORM, "Result"));
+    let (mut session, server) = fixture.start(steps).await;
+    let result = session.open(&fixture.guest, FIRST).await;
+    assert_eq!(result.unwrap().source.url, FORM);
+    assert_eq!(fixture.guest.host_writes.lock().len(), 1);
+    drop(session);
+    server.await.unwrap();
 }
 
 #[tokio::test]

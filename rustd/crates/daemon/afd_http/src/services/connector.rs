@@ -26,6 +26,7 @@
 use af_core::id::Uuid7;
 use af_crypto::secret::{SecretBytes, SecretString};
 use afd_connector::grant::BotIdentity;
+use afd_connector::mcp::McpServers;
 use afd_connector::slack::{Replies, Thread, Unavailable};
 use afd_connector::{
     Catalogued, Connection, Connectors, Finishing, Forgotten, Landed, Provider, Rejected,
@@ -107,6 +108,16 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         provider: Provider,
     ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
 
+    /// Reads a per-workspace webhook signing secret (`Jira`, `Zoho`).
+    ///
+    /// # Errors
+    /// Reports a datastore or vault error.
+    fn workspace_webhook_secret(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send;
+
     /// This workspace's connection to `provider`, or nothing.
     ///
     /// # Errors
@@ -167,6 +178,18 @@ pub trait WorkspaceConnectors: Send + Sync + std::fmt::Debug + 'static {
         token: &SecretString,
         thread: &Thread,
     ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send;
+
+    /// Sends a best-effort Slack ephemeral hint to `user` in `channel`.
+    fn post_slack_ephemeral(
+        &self,
+        token: &SecretString,
+        channel: &str,
+        user: &str,
+        text: &str,
+    ) -> impl Future<Output = ()> + Send;
+
+    /// Returns the workspace remote HTTP MCP server store and live prober.
+    fn mcp(&self) -> McpServers;
 }
 
 /// The production flow answers every one directly.
@@ -214,6 +237,14 @@ impl WorkspaceConnectors for Connectors {
         Self::signing_secret(self, admin, provider)
     }
 
+    fn workspace_webhook_secret(
+        &self,
+        workspace: &Uuid7,
+        provider: Provider,
+    ) -> impl Future<Output = ConnectorResult<Option<SecretBytes>>> + Send {
+        Self::workspace_webhook_secret(self, workspace, provider)
+    }
+
     fn connection(
         &self,
         workspace: &Uuid7,
@@ -252,5 +283,19 @@ impl WorkspaceConnectors for Connectors {
         thread: &Thread,
     ) -> impl Future<Output = ConnectorResult<Replies, Unavailable>> + Send {
         Self::thread(self, token, thread)
+    }
+
+    fn post_slack_ephemeral(
+        &self,
+        token: &SecretString,
+        channel: &str,
+        user: &str,
+        text: &str,
+    ) -> impl Future<Output = ()> + Send {
+        Self::post_slack_ephemeral(self, token, channel, user, text)
+    }
+
+    fn mcp(&self) -> McpServers {
+        Self::mcp(self)
     }
 }

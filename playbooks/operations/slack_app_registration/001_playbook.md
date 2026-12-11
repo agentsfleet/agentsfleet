@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-10
 product_version: 0.75.0
 executable: false
 ---
@@ -44,16 +44,20 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
          - app_mentions:read
          - chat:write
          - channels:history
+         - groups:history
+         - im:history
+         - im:read
    settings:
      event_subscriptions:
        request_url: <API_BASE>/v1/connectors/slack/events
        bot_events:
          - app_mention
+         - message.im
      org_deploy_enabled: false
      socket_mode_enabled: false
    ```
 
-   Keep exactly those three bot scopes; `agentsfleetd` requests no others.
+   Keep exactly those six bot scopes; `agentsfleetd` requests no others (`channels:history`, `groups:history`, `im:history`, and `im:read` enable public/private thread context and direct messages).
 3. Indy waits until **Event Subscriptions** shows **Verified**; Slack checks the URL against the live handler.
 4. For production only, Indy completes [Slack app distribution](https://docs.slack.dev/app-management/distribution/).
 5. Indy stores the `slack-app` fields: `client_id`, `client_secret`, `signing_secret`.

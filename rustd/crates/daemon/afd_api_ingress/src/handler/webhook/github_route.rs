@@ -28,7 +28,7 @@ use axum::{Json, body::Bytes};
 use http::{HeaderMap, StatusCode};
 
 use crate::handler::{Refusal, webhook};
-use crate::services::{IngressPlane, WebhookIngress as _};
+use crate::services::{IngressPlane, WebhookDelivery as _};
 use afd_http::handler::{FleetPath, parse_fleet_id};
 use webhook::{DETAIL_EVENT_HEADER, HEADER_EVENT, text};
 

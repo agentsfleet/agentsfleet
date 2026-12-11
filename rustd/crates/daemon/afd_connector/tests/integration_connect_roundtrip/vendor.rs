@@ -11,6 +11,7 @@
 //! a handoff that type-checks whether or not it is right.
 
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -43,6 +44,7 @@ pub(crate) struct FakeAtlassian {
     base: String,
     /// The `code` form field the token POST carried, once one arrives.
     redeemed: Arc<Mutex<Option<String>>>,
+    refreshes: Arc<AtomicUsize>,
     /// The accept loop, aborted on drop.
     serving: tokio::task::JoinHandle<()>,
 }
@@ -54,12 +56,22 @@ impl FakeAtlassian {
     }
 
     pub(crate) async fn serving_with_token(access_token: String) -> Self {
+        Self::with_refresh_replies(access_token, &[]).await
+    }
+
+    /// Scripts successive refresh responses while the initial consent exchange succeeds.
+    pub(crate) async fn with_refresh_replies(
+        access_token: String,
+        replies: &'static [(&'static str, &'static str)],
+    ) -> Self {
         let listener = TcpListener::bind("127.0.0.1:0")
             .await
             .expect("a loopback port is available");
         let port = listener.local_addr().expect("the listener is bound").port();
         let redeemed = Arc::new(Mutex::new(None));
         let recorder = Arc::clone(&redeemed);
+        let refreshes = Arc::new(AtomicUsize::new(0));
+        let count = Arc::clone(&refreshes);
 
         let serving = tokio::spawn(async move {
             while let Ok((mut socket, _peer)) = listener.accept().await {
@@ -68,16 +80,22 @@ impl FakeAtlassian {
                 let received =
                     String::from_utf8_lossy(buffer.get(..read).unwrap_or_default()).into_owned();
 
-                let body = if received.contains(SITES_PATH) {
-                    sites()
+                let (status, body) = if received.contains(SITES_PATH) {
+                    ("200 OK", sites())
+                } else if form_field(&received, "grant_type").as_deref() == Some("refresh_token") {
+                    let index = count.fetch_add(1, Ordering::Relaxed);
+                    replies.get(index).map_or_else(
+                        || ("200 OK", token(&access_token)),
+                        |(status, body)| (*status, (*body).to_owned()),
+                    )
                 } else {
                     if let Some(code) = form_field(&received, "code") {
                         *recorder.lock().await = Some(code);
                     }
-                    token(&access_token)
+                    ("200 OK", token(&access_token))
                 };
                 let response = format!(
-                    "HTTP/1.1 200 OK\r\ncontent-type: application/json\r\n\
+                    "HTTP/1.1 {status}\r\ncontent-type: application/json\r\n\
                      content-length: {}\r\nconnection: close\r\n\r\n{body}",
                     body.len()
                 );
@@ -89,8 +107,13 @@ impl FakeAtlassian {
         Self {
             base: format!("http://127.0.0.1:{port}"),
             redeemed,
+            refreshes,
             serving,
         }
+    }
+
+    pub(crate) fn refreshes(&self) -> usize {
+        self.refreshes.load(Ordering::Relaxed)
     }
 
     /// The origin every pinned call lands on.

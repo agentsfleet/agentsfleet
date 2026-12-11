@@ -48,12 +48,12 @@ fn policy() -> ExecutionPolicy<'static> {
         tools: Vec::new(),
         secrets_map: None,
         mintable: Vec::new(),
+        mcp_servers: Vec::new(),
         provider: Cow::Borrowed("anthropic"),
         api_key: Cow::Borrowed("fixture-key"),
         inference_host: Cow::Borrowed("api.example"),
         base_url: None,
         repository_binding: None,
-        http_origin_policies: Vec::new(),
         context: ContextBudget {
             tool_window: 20,
             memory_checkpoint_every: 5,
@@ -100,6 +100,7 @@ fn rendered_with(resume_park: bool, resume_from_checkpoint: bool) -> Value {
             resume_from_checkpoint,
             subagent: None,
             share_overlays: Vec::new(),
+            workspace_capabilities: None,
         },
     );
     serde_json::to_value(af_wire::protocol::Down::Run {

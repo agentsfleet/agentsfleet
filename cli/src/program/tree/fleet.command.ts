@@ -169,7 +169,7 @@ const networkCommand = () => Command.make("network").pipe(
     Command.make(USE, {
       fleetId: fleetIdOrNameArgument,
       mode: Argument.Literals("mode", NETWORK_MODES).pipe(
-        Argument.withDescription("allow-all reaches any public site. private reaches approved sites.")),
+        Argument.withDescription("allow-all reaches any public site. private blocks public internet (add --packages for package registries).")),
       packages: Flag.Boolean("packages").pipe(
         Flag.withDescription("In private mode, use --packages or --no-packages to allow or block package downloads."), Flag.optional),
     }).pipe(

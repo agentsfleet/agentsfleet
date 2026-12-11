@@ -53,5 +53,5 @@ pub mod verdict;
 
 pub use self::family::{Family, Proof};
 pub use self::freshness::MAX_DRIFT_SECONDS;
-pub use self::scheme::Scheme;
+pub use self::scheme::{Scheme, WebhookSpec};
 pub use self::verdict::{Refusal, Verdict};

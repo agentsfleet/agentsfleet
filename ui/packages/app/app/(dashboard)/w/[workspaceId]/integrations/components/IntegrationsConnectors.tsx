@@ -38,7 +38,8 @@ export default function IntegrationsConnectors({
   const router = useRouter();
 
   return (
-    <Section data-testid="integrations-connectors">
+    <Section aria-label="App connections" data-testid="integrations-connectors">
+      <h2 className="text-body font-semibold">App connections</h2>
       {catalog.length === 0 ? (
         // The catalog is registry-driven (Slack/GitHub/Zoho/Jira/Linear/…),
         // never legitimately empty — an empty list here always means the

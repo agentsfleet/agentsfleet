@@ -7,6 +7,9 @@
 //! is a tool error the model reads, never a failed run, so the next turn
 //! still runs (`docs/architecture/runner_execution.md` §"Tool catalog").
 
+use std::sync::Arc;
+
+use guffbolt::tools::search::Deferred;
 use guffbolt::{CallRef, Describe, Tool, ToolFuture, ToolOutput, ToolSpec, Tools};
 use tokio::time::Instant;
 
@@ -33,12 +36,23 @@ pub(crate) type LoopTool<'s, 'run> = dyn for<'call> Tool<Lent<'call, 's, 'run>> 
 /// Routes one loop's tool calls.
 pub(crate) struct Router<'s, 'run> {
     tools: Tools<LoopTool<'s, 'run>>,
+    deferred: Option<Arc<Deferred>>,
 }
 
 impl<'s, 'run> Router<'s, 'run> {
     /// A router over this loop’s tools.
     pub(crate) const fn new(tools: Tools<LoopTool<'s, 'run>>) -> Self {
-        Self { tools }
+        Self {
+            tools,
+            deferred: None,
+        }
+    }
+
+    /// Attaches the run's deferred-tool registry so tools loaded by `tool_search`
+    /// are offered on subsequent model steps.
+    pub(crate) fn with_deferred(mut self, deferred: Option<Arc<Deferred>>) -> Self {
+        self.deferred = deferred;
+        self
     }
 
     /// Offers `tool` after the loop's others.
@@ -56,9 +70,18 @@ impl<'s, 'run> Router<'s, 'run> {
         self.tools.guidance_for(name)
     }
 
-    /// The functions the model is offered, in order.
+    /// The functions the model is offered, in order, followed by any deferred
+    /// tools loaded through `tool_search`.
     pub(crate) fn specs(&self) -> Vec<ToolSpec<'_>> {
-        self.tools.specs().collect()
+        let mut specs: Vec<ToolSpec<'_>> = self.tools.specs().collect();
+        if let Some(deferred) = &self.deferred {
+            specs.extend(
+                self.tools
+                    .held_specs()
+                    .filter(|spec| deferred.is_loaded(spec.name)),
+            );
+        }
+        specs
     }
 
     /// Runs one call to `name` with `arguments`, lending it `lent`.

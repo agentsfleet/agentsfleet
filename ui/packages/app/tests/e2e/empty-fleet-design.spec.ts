@@ -34,15 +34,17 @@ test("empty fleet has the reference reading scale, editable Chief of Staff examp
   await input.focus();
   if (isMobile) {
     for (const [surface, sendName] of [[form, "Send"], [design.locator(".composer"), "Send message"]] as const) {
-      const send = await geometry(surface.getByRole("button", {name: sendName, exact: true}));
-      for (const control of [
-        surface.getByRole("button", {name: "Attach an image", exact: true}),
-        surface.getByRole("button", {name: "Mention a fleet"}),
-        surface.getByRole("combobox", {name: "Fleet model"}),
-      ]) {
-        const box = await geometry(control);
-        expect(Math.abs(box.top + box.height / 2 - send.top - send.height / 2)).toBeLessThanOrEqual(1);
-      }
+      const controls = surface.getByRole("button", {name: sendName, exact: true})
+        .or(surface.getByRole("button", {name: "Attach an image", exact: true}))
+        .or(surface.getByRole("button", {name: "Mention a fleet"}))
+        .or(surface.getByRole("combobox", {name: "Fleet model"}));
+      await expect(controls).toHaveCount(4);
+      // Read all centers in one frame while focusing the input scrolls it into view.
+      const centers = await controls.evaluateAll(nodes => nodes.map(node => {
+        const rect = node.getBoundingClientRect();
+        return rect.top + rect.height / 2;
+      }));
+      expect(Math.max(...centers) - Math.min(...centers)).toBeLessThanOrEqual(1);
     }
   }
   await expect(page.getByRole("button", {name:"Create a plugin"})).toHaveCount(0);
@@ -128,7 +130,7 @@ test("the pull request starter remains editable and readable before any fleet ex
   await expect(input).toHaveValue("");
   await expect(page.getByRole("region", {name: "Unfinished setups", exact: true})).toHaveCount(0);
   await suggestion.focus(); await page.keyboard.press("Enter");
-  await expect(input).toHaveValue(/^Review GitHub pull requests for me\./);
+  await expect(input).toHaveValue(starters.find(example => example.title === "Watch a pull request")!.prompt);
   await expect(input).toHaveValue(/Comment only\. Do not push code, approve, merge, close, or deploy\.$/);
   await expect(input).not.toHaveValue(/completion questions|save the fleet/);
   const edited = `${await input.inputValue()}\n\nOnly review the API changes; preserve session expiry.`;

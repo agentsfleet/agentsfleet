@@ -1,5 +1,5 @@
 // The journeys that need an app the fixture person connected: GitHub for
-// watch-dog, Slack for chatty-parrot.
+// live-connectors (GitHub and Slack) and autonomy-tasks (connected durable tasks).
 //
 // A connection is one workspace's: a provider account routes to the workspace
 // that connected it, and no fixture can make that connection, because it ends

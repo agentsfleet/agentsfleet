@@ -130,6 +130,46 @@ impl Ingress {
 
         Ok(fanout(matched))
     }
+
+    /// Active fleets in `workspace` subscribed to `provider` (`linear`, `jira`,
+    /// `zoho`) events without requiring a GitHub-style `repositories` filter
+    /// (`M269_002` §1).
+    ///
+    /// # Errors
+    /// Reports a datastore failure or unreadable stored trigger row.
+    pub async fn provider_subscribers(
+        &self,
+        workspace: &Uuid7,
+        provider: &str,
+        event: &str,
+    ) -> Result<Fanout> {
+        let trigger_types = [
+            TriggerKind::AppEvent.as_str(),
+            TriggerKind::Webhook.as_str(),
+        ];
+        let mut connection = self.database.acquire().await?;
+        let rows: Vec<SubscriberRow> = sqlx::query_as(sql::SELECT_PROVIDER_SUBSCRIBERS)
+            .bind(workspace)
+            .bind(FleetStatus::Active.as_str())
+            .bind(&trigger_types[..])
+            .bind(provider)
+            .fetch_all(connection.as_mut())
+            .await
+            .map_err(error::query(CONTEXT_SUBSCRIBERS))?;
+
+        let mut matched = Vec::new();
+        for row in &rows {
+            let subscribed = Binding::read(
+                row.fleet_id.clone(),
+                row.workspace_id.clone(),
+                &row.status,
+                &row.trigger,
+            )?
+            .filter(|binding| binding.admits(event));
+            matched.extend(subscribed);
+        }
+        Ok(fanout(matched))
+    }
 }
 
 /// What identifies a repeat of this delivery.

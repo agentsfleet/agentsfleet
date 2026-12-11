@@ -16,7 +16,7 @@ fn first_db_error() -> Result<afd_db::Error, &'static str> {
 }
 
 /// The datastore and store-backed crates' failures, lifted.
-fn lifted_stores() -> Result<[Error; 6], &'static str> {
+fn lifted_stores() -> Result<[Error; 5], &'static str> {
     let database = afd_db::error::one_of_each_kind()
         .into_iter()
         .find(|(kind, _error)| *kind == "datastore unavailable")
@@ -24,7 +24,6 @@ fn lifted_stores() -> Result<[Error; 6], &'static str> {
         .ok_or("database test utility has no outage kind")?;
     Ok([
         Error::from(database),
-        Error::from(afd_gate::Error::from(first_db_error()?)),
         Error::from(afd_credential::Error::from(first_db_error()?)),
         Error::from(afd_billing::Error::from(first_db_error()?)),
         Error::from(afd_turns::view::Error::from(first_db_error()?)),

@@ -7,7 +7,14 @@ use super::{Destination, Job, Lanes};
 use crate::Result;
 use crate::poster::Deliver;
 
-impl<S: Deliver + 'static> Lanes<S> {
+impl<S, G, L, J, Z> Lanes<S, G, L, J, Z>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     /// Queues `job` on its destination's lane, spawning the lane if needed.
     ///
     /// Returns once the lane has taken the job. A lane holding [`super::LANE_DEPTH`]

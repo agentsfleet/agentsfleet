@@ -46,9 +46,7 @@ async fn a_clone_names_the_same_lanes() {
     let token = CancellationToken::new();
     let poster = Gated::default();
     let lanes = Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         no_ledger::no_ledger(),
         token.clone(),
     );
@@ -97,9 +95,7 @@ async fn a_delivery_survives_a_stamp_that_cannot_be_recorded() {
     let token = CancellationToken::new();
     let poster = Gated::default();
     let lanes = Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         no_ledger::no_ledger(),
         token.clone(),
     );

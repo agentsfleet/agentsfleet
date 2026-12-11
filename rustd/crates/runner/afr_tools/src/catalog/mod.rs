@@ -54,7 +54,7 @@ impl Entry {
     }
 }
 
-/// An HTTPS request under the network policy and the origin rules.
+/// An HTTPS request under the network policy.
 pub const HTTP_REQUEST: Entry = Entry::new("http_request", Runtime::Supervisor);
 /// A credential-free `GET` of a page's text.
 pub const WEB_FETCH: Entry = Entry::new("web_fetch", Runtime::Supervisor);
@@ -121,6 +121,11 @@ pub const BROWSER: Entry = Entry::new("browser", Runtime::Sandbox);
 pub const BROWSER_OPEN: Entry = Entry::new("browser_open", Runtime::Sandbox);
 /// A screenshot of Chromium's page.
 pub const SCREENSHOT: Entry = Entry::new("screenshot", Runtime::Sandbox);
+
+/// Name of `guffbolt`'s deferred-tool search built-in, offered dynamically when
+/// workspace MCP servers are configured so `PUBLISHED` (and `offered_tools.json`)
+/// stay unchanged for runs without MCP servers.
+pub const TOOL_SEARCH: &str = "tool_search";
 
 /// Whether a tool uses the run's browser.
 #[must_use]
@@ -290,6 +295,10 @@ impl Catalog {
                 continue;
             }
             let Some(entry) = published(name) else {
+                if name == TOOL_SEARCH {
+                    selection.tools.push(Offered::Built(TOOL_SEARCH));
+                    continue;
+                }
                 let built = children_tool(name).ok_or_else(|| error::unhosted(name))?;
                 selection.tools.push(Offered::Built(built));
                 continue;

@@ -1,15 +1,15 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
 # Slack mentions
 
 Read this when you need to know which fleet a Slack mention reaches, what it is told and how its answer gets back.
-The [`chatty-parrot` fixture](../../tests/fixtures/fleets/chatty-parrot.json) is the worked example.
+The [`live-connectors` fixture](../../tests/fixtures/fleets/live-connectors.json) is the worked example. User-facing Slack setup lives at [docs.agentsfleet.net/workspaces/integrations](https://docs.agentsfleet.net/workspaces/integrations).
 
 ## What it is
 
@@ -19,9 +19,11 @@ A person mentions the bot in a Slack channel. The daemon hands the mention to on
 |---|---|
 | How does a fleet subscribe? | It adds a `mention` trigger row for one channel with `trigger_add`, when a person asks ([triggers](user_flow.md#wakes-on)) |
 | Which fleet gets a mention? | The fleet whose name leads the message, or the channel's only eligible subscriber |
-| What if no fleet subscribes? | The route answers `channel_not_configured`; no fleet is created and no model runs |
+| What if no fleet subscribes? | The route sends a best-effort Slack ephemeral hint naming active workspace fleets and answers `channel_not_configured`; no fleet is created and no model runs |
+| What about private channels and direct messages? | Private channels (`G...`) re-read thread history via `groups:history`; direct messages (`message.im` on `D...`) route across active workspace fleets |
 | Who posts the answer? | The daemon, with the workspace's bot token; no fleet holds a Slack credential |
-| What scopes does the app ask for? | `app_mentions:read`, `chat:write` and `channels:history` |
+| What scopes does the app ask for? | `app_mentions:read`, `chat:write`, `channels:history`, `groups:history`, `im:history`, and `im:read` |
+| How are Slack approval button clicks authorized? | Interactive callbacks carrying Slack user identity must match a current workspace member in `connector.person_links` before resolving the gate |
 | How is a retry kept from running twice? | The turn is keyed `<team_id>:<event_id>`, which Slack signs and repeats |
 
 ## Why it exists
@@ -122,7 +124,7 @@ It skips the post only on its own bot's marker for that answer, and posts anyway
 ## Limits
 
 - One Slack event writes at most one turn or one notice, across Slack's retries. A post is at least once: a lost reply from Slack can still show the same answer twice when the thread cannot be read.
-- A private channel needs `groups:history`, which the app does not ask for. A thread re-read there fails, and the fleet gets the mention alone.
+- Private channels (`G...`) require the bot to be invited to the channel so `groups:history` can re-read the thread; if the re-read fails, the fleet receives the mention alone.
 - A connected Slack card proves a saved credential. It does not prove a live token, an event subscription or a channel binding.
 - A destination that refuses a delivery for good, or one out of delivery cycles, is abandoned and never offered again.
 - No count or length cap applies to interim lines. Slack refuses what it cannot take, and the run reads that line as undelivered.
@@ -130,7 +132,7 @@ It skips the post only on its own bot's marker for that answer, and posts anyway
 - Any app in the channel can wake a fleet by mentioning it. Our own replies stay dropped, and a grant with no bot user id drops every mention.
 - Alert text carries outside content that reaches the model. Approved grants, the repair-branch write rule and egress policy still bound what the run can do.
 - A noisy or looping bot starts a paid run on each mention, bounded by the workspace wallet.
-- Anyone who can click in a channel can approve an access card from Slack, and that grants the credential. Keep a fleet that asks for write access in a channel of trusted members.
+- Interactive Slack approval clicks verify that the clicking Slack user maps to a current workspace member in `connector.person_links` before resolving the gate.
 
 ## Related pages
 

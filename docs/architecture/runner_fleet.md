@@ -33,7 +33,7 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
    Postgres . NATS . vault  (never reachable from a host)
 ```
 
-A fleet is an agent with its own thread, memory and access, such as `morning-rooster` in [the fixture fleets](../../tests/fixtures/fleets/README.md). One live run per fleet holds its thread at a time.
+A fleet is an agent with its own thread, memory and access, such as `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md). One live run per fleet holds its thread at a time.
 
 ## Why it exists
 
@@ -237,7 +237,7 @@ recovery wake -> scheduler/recovery/drain.rs
 
 ### Fleet configuration freshness
 
-A fleet's configuration is its `fleet.fleets` row and its approved grants. The policy build reads both for every run ([policy build](../../rustd/crates/daemon/afd_gate/src/policy/build/mod.rs)).
+A fleet's configuration is its `fleet.fleets` row and its approved grants. The policy build reads both for every run ([policy build](../../rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs)).
 
 An edit therefore reaches the next run on every daemon replica, with no reload signal. A run already going keeps the policy it was issued.
 

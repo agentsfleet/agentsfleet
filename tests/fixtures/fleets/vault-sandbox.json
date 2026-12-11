@@ -1,0 +1,28 @@
+{
+  "name": "vault-sandbox",
+  "journey": "vault-sandbox",
+  "about": "Verifies workspace vault secret consent and revocation, remote HTTPS MCP discovery via tool_search, and disposable sandbox tool receipts.",
+  "first_message": "Acknowledge this instruction in one short line. When asked to use a stored workspace secret, request it with request_access and never print its value. When asked to verify a disposable sandbox receipt, run the file and shell tools explicitly. When asked to use a remote workspace MCP tool, discover it with tool_search before invoking it.",
+  "follow_ups": [
+    "Use the secret named in this message and tell me whether you could read it.",
+    "Run a restore receipt check inside this fleet's disposable workspace. Call file_write with path CAUSE.md and content \"Linkwarden restore acceptance receipt\\n\". Call file_read on CAUSE.md and verify the recorded line. Call shell with command \"cat CAUSE.md\" to independently verify that it exited successfully. Use those three tools explicitly before replying. Leave the result in this workspace. Do not open any URLs, connect to any app, access any repository, or publish anything.",
+    "Use tool_search to find the ticket-listing tool on the workspace MCP server, call it once, and summarize the open tickets it returns."
+  ],
+  "remembers": [
+    "Never print secret values and always discover remote MCP tools with tool_search before invoking them."
+  ],
+  "asks_for": [
+    {
+      "kind": "secret",
+      "name": "sandbox-secret"
+    }
+  ],
+  "wakes_on": [],
+  "steers": [],
+  "proves": [
+    "Workspace secret access auto-approves by connection consent on first use without blocking on a pending card.",
+    "Revoking the secret grant removes access so a later request waits on human consent, and Deny resumes without it.",
+    "A live disposable sandbox probe records its command and changed file inline.",
+    "The complete tool catalog replays against the production Fleet chat renderer."
+  ]
+}

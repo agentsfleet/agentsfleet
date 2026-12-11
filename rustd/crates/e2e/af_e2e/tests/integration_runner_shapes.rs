@@ -97,6 +97,7 @@ const MEMORY_SHAPE: &[&str] = &[
     "workspace_visible",
     "created_at",
     "updated_at",
+    "tsv",
 ];
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

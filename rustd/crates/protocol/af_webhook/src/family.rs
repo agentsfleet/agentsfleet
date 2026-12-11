@@ -1,5 +1,6 @@
 //! Declarable signing recipes. Configuration chooses a recipe, never signed bytes.
 
+use af_crypto::constant_time;
 use af_crypto::mac::HmacSha256Tag;
 use af_crypto::secret::SecretBytes;
 use base64::Engine as _;
@@ -18,6 +19,8 @@ pub const BODY_BASE64_SHA256_TOKEN: &str = "body-base64-sha256";
 pub const SLACK_V0_TOKEN: &str = "slack-v0";
 /// Svix identifier and timestamp recipe.
 pub const SVIX_V1_TOKEN: &str = "svix-v1";
+/// Constant-time shared header token recipe (e.g. Google Workspace `X-Goog-Channel-Token`, GitLab).
+pub const SHARED_TOKEN_TOKEN: &str = "shared-token";
 
 /// One complete verification recipe, including its encoding and signed fields.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -32,6 +35,8 @@ pub enum Family {
     SlackV0,
     /// Svix's identifier and timestamp bound to the body.
     SvixV1,
+    /// Constant-time match of a shared header token against the signing secret.
+    SharedToken,
 }
 
 impl Family {
@@ -42,6 +47,7 @@ impl Family {
         Self::BodyBase64Sha256,
         Self::SlackV0,
         Self::SvixV1,
+        Self::SharedToken,
     ];
 
     /// The stable token used by configuration, prompts and documentation.
@@ -53,17 +59,14 @@ impl Family {
             Self::BodyBase64Sha256 => BODY_BASE64_SHA256_TOKEN,
             Self::SlackV0 => SLACK_V0_TOKEN,
             Self::SvixV1 => SVIX_V1_TOKEN,
+            Self::SharedToken => SHARED_TOKEN_TOKEN,
         }
     }
 
     /// A registry source's implied recipe. Custom sources declare one instead.
     #[must_use]
     pub fn for_source(source: &str) -> Option<Self> {
-        Scheme::for_source(source).map(|scheme| match scheme {
-            Scheme::BodyHex => Self::BodyHexSha256,
-            Scheme::BodyHexBare => Self::BodyHex,
-            Scheme::SlackV0 => Self::SlackV0,
-        })
+        Scheme::for_source(source).map(Scheme::family)
     }
 
     /// Checks raw bytes under this recipe. Headers cannot select the recipe.
@@ -74,6 +77,7 @@ impl Family {
             Self::SlackV0 => proof.verify(Scheme::SlackV0, secret, now),
             Self::BodyBase64Sha256 => verify_base64(secret, proof),
             Self::SvixV1 => verify_svix(secret, proof, now),
+            Self::SharedToken => verify_shared_token(secret, proof),
         }
     }
 }
@@ -94,6 +98,20 @@ pub struct Proof<'a> {
 impl Proof<'_> {
     fn verify(self, scheme: Scheme, secret: &SecretBytes, now: i64) -> Verdict {
         scheme.verify_at(secret, self.signature, self.timestamp, self.body, now)
+    }
+}
+
+fn verify_shared_token(secret: &SecretBytes, proof: Proof<'_>) -> Verdict {
+    if secret.is_empty() {
+        return Verdict::Refused(Refusal::Unconfigured);
+    }
+    let Some(presented) = proof.signature else {
+        return Verdict::Refused(Refusal::Signature);
+    };
+    if constant_time::eq(secret.expose(), presented.as_bytes()) {
+        Verdict::Verified
+    } else {
+        Verdict::Refused(Refusal::Signature)
     }
 }
 
@@ -119,14 +137,10 @@ fn verify_svix(secret: &SecretBytes, proof: Proof<'_>, now: i64) -> Verdict {
     else {
         return Verdict::Refused(Refusal::Unconfigured);
     };
-    svix::verify_at(
-        &secret,
-        SvixHeaders {
-            id: proof.id.unwrap_or_default(),
-            timestamp: proof.timestamp.unwrap_or_default(),
-            signature: proof.signature.unwrap_or_default(),
-        },
-        proof.body,
-        now,
-    )
+    let headers = SvixHeaders {
+        id: proof.id.unwrap_or_default(),
+        timestamp: proof.timestamp.unwrap_or_default(),
+        signature: proof.signature.unwrap_or_default(),
+    };
+    svix::verify_at(&secret, headers, proof.body, now)
 }

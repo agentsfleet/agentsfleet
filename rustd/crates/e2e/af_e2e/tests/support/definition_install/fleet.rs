@@ -82,7 +82,7 @@ const HOLDINGS: [Holding; 8] = [
         "write",
         Some("main"),
         &[],
-        false,
+        true,
     ),
     held(
         "incident-repairer",

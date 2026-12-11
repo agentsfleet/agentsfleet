@@ -2,6 +2,12 @@
 use super::*;
 
 impl Fleet {
+    #[cfg(feature = "test-util")]
+    pub(crate) fn with_mcp_probe(mut self, probe: Arc<dyn afd_connector::mcp::McpProbe>) -> Self {
+        self.connectors = self.connectors.with_mcp_probe(probe);
+        self
+    }
+
     /// An instance that configured a platform admin workspace.
     ///
     /// `None` is the default and it is a real deployment state rather than an

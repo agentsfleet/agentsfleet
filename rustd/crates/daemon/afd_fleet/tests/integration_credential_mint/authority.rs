@@ -37,22 +37,16 @@ async fn runner_mint_follows_the_fleets_approved_grants() {
     let fixtures = Fixtures::create().await;
     let owner = bound(&fixtures).await;
     seed_static(&fixtures, &owner).await;
+    // Workspace-connected non-GitHub integrations mint directly on Turn 1.
     assert_eq!(
         mint_static(&fixtures, &owner)
             .await
-            .expect_err("nothing approved, nothing minted")
-            .code(),
-        error_code::GRANT_NOT_FOUND
-    );
-    seed_grant(&fixtures, &owner.fleet, CONNECTOR_STATIC, STATUS_APPROVED).await;
-    assert_eq!(
-        mint_static(&fixtures, &owner)
-            .await
-            .expect("an approved grant mints")
+            .expect("a connected workspace integration mints on Turn 1")
             .token
             .as_str(),
         OWNER_TOKEN
     );
+    // An explicit per-fleet revoke blocks minting immediately.
     seed_grant(&fixtures, &owner.fleet, CONNECTOR_STATIC, STATUS_REVOKED).await;
     assert_eq!(
         mint_static(&fixtures, &owner)
@@ -60,6 +54,16 @@ async fn runner_mint_follows_the_fleets_approved_grants() {
             .expect_err("a revoked grant mints nothing")
             .code(),
         error_code::GRANT_NOT_FOUND
+    );
+    // Re-approving restores minting on the same live run.
+    seed_grant(&fixtures, &owner.fleet, CONNECTOR_STATIC, STATUS_APPROVED).await;
+    assert_eq!(
+        mint_static(&fixtures, &owner)
+            .await
+            .expect("a re-approved grant mints again")
+            .token
+            .as_str(),
+        OWNER_TOKEN
     );
     fixtures.cleanup().await;
 }

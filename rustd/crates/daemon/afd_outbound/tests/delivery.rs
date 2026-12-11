@@ -105,11 +105,19 @@ fn job() -> Outgoing {
 /// The assertion that matters is the count. A worker that retried a delivered
 /// job would post the same answer into the same thread twice, and a person
 /// reading it would see the fleet stutter.
+fn slack_posters(slack: Scripted) -> Posters<Scripted> {
+    Posters {
+        slack,
+        github: Scripted::new(&[]),
+        linear: Scripted::new(&[]),
+        jira: Scripted::new(&[]),
+        zoho: Scripted::new(&[]),
+    }
+}
+
 #[tokio::test]
 async fn test_a_delivered_answer_is_offered_exactly_once() {
-    let posters = Posters {
-        slack: Scripted::new(&[Verdict::Delivered]),
-    };
+    let posters = slack_posters(Scripted::new(&[Verdict::Delivered]));
 
     let verdict = dispatch(&posters, &job(), Attempt::First).await;
 
@@ -128,9 +136,7 @@ async fn test_a_delivered_answer_is_offered_exactly_once() {
 /// so every answer behind it would wait on one dead destination.
 #[tokio::test]
 async fn test_a_retryable_destination_is_offered_the_budget_and_no_more() {
-    let posters = Posters {
-        slack: Scripted::new(&[Verdict::Retryable]),
-    };
+    let posters = slack_posters(Scripted::new(&[Verdict::Retryable]));
 
     let verdict =
         afd_outbound::deliver_with_retry(&posters, &job(), &never_cancelled(), Attempt::First)
@@ -157,9 +163,7 @@ async fn configured_inline_attempt_count_controls_physical_deliveries() {
     })
     .validate()
     .expect("one total send is valid");
-    let posters = Posters {
-        slack: Scripted::new(&[Verdict::Retryable]),
-    };
+    let posters = slack_posters(Scripted::new(&[Verdict::Retryable]));
     let verdict = afd_outbound::poster::deliver_with_policy(
         &posters,
         &job(),
@@ -176,9 +180,7 @@ async fn configured_inline_attempt_count_controls_physical_deliveries() {
 /// attempts are not spent.
 #[tokio::test]
 async fn test_a_destination_that_recovers_is_not_offered_again() {
-    let posters = Posters {
-        slack: Scripted::new(&[Verdict::Retryable, Verdict::Delivered]),
-    };
+    let posters = slack_posters(Scripted::new(&[Verdict::Retryable, Verdict::Delivered]));
 
     let verdict =
         afd_outbound::deliver_with_retry(&posters, &job(), &never_cancelled(), Attempt::First)
@@ -199,9 +201,7 @@ async fn test_a_destination_that_recovers_is_not_offered_again() {
 /// requests and the operator three log lines to reach the same place.
 #[tokio::test]
 async fn test_a_permanent_refusal_is_offered_once() {
-    let posters = Posters {
-        slack: Scripted::new(&[Verdict::Permanent]),
-    };
+    let posters = slack_posters(Scripted::new(&[Verdict::Permanent]));
 
     let verdict =
         afd_outbound::deliver_with_retry(&posters, &job(), &never_cancelled(), Attempt::First)
@@ -226,11 +226,13 @@ async fn test_a_permanent_refusal_is_offered_once() {
 #[tokio::test]
 async fn test_a_shutdown_stops_the_retry_without_abandoning_the_attempt() {
     let token = tokio_util::sync::CancellationToken::new();
-    let posters = Posters {
-        // Answers retryable forever, so the ONLY thing that can stop the loop
-        // before the budget is the cancellation.
-        slack: Scripted::cancelling(&[Verdict::Retryable], 0, token.clone()),
-    };
+    // Answers retryable forever, so the ONLY thing that can stop the loop
+    // before the budget is the cancellation.
+    let posters = slack_posters(Scripted::cancelling(
+        &[Verdict::Retryable],
+        0,
+        token.clone(),
+    ));
 
     let verdict = afd_outbound::deliver_with_retry(&posters, &job(), &token, Attempt::First).await;
 
@@ -256,9 +258,11 @@ async fn test_a_shutdown_stops_the_retry_without_abandoning_the_attempt() {
 #[tokio::test]
 async fn test_a_shutdown_during_a_successful_delivery_still_reports_it() {
     let token = tokio_util::sync::CancellationToken::new();
-    let posters = Posters {
-        slack: Scripted::cancelling(&[Verdict::Delivered], 0, token.clone()),
-    };
+    let posters = slack_posters(Scripted::cancelling(
+        &[Verdict::Delivered],
+        0,
+        token.clone(),
+    ));
 
     let verdict = afd_outbound::deliver_with_retry(&posters, &job(), &token, Attempt::First).await;
 

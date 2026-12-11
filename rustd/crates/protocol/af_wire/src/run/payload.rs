@@ -83,6 +83,46 @@ pub struct EarlierCall<'a> {
     pub status: ItemStatus,
 }
 
+/// One enabled workspace MCP server summarized for prompt context (public names only).
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct McpCapability<'a> {
+    /// Workspace-unique lowercase slug (`mcp__<slug>__*`).
+    #[serde(borrow)]
+    pub slug: Cow<'a, str>,
+    /// Human-readable server display name.
+    #[serde(borrow)]
+    pub display_name: Cow<'a, str>,
+}
+
+/// Public, non-secret inventory of what a fleet's workspace already has connected.
+///
+/// Carries provider ids, MCP slugs/names, and vault secret key names ONLY —
+/// never secret bytes, tokens, or URLs.
+#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub struct WorkspaceCapabilities<'a> {
+    /// Connected OAuth/App integration ids (e.g. `github`, `slack`, `linear`).
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub connected_integrations: Vec<Cow<'a, str>>,
+    /// Enabled remote HTTPS MCP servers in this workspace.
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub mcp_servers: Vec<McpCapability<'a>>,
+    /// Available custom workspace vault secret key names (never values).
+    #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
+    pub secret_names: Vec<Cow<'a, str>>,
+}
+
+impl WorkspaceCapabilities<'_> {
+    /// Whether the workspace has zero connected integrations, MCP servers, or secrets.
+    #[must_use]
+    pub const fn is_empty(&self) -> bool {
+        self.connected_integrations.is_empty()
+            && self.mcp_servers.is_empty()
+            && self.secret_names.is_empty()
+    }
+}
+
 /// Work assigned to a runner. Return its `fencing_token` with updates; the server rejects
 /// older tokens after reassignment.
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
@@ -166,4 +206,8 @@ pub struct RunPayload<'a> {
     /// onto this parent's workspace before the turn begins.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub share_overlays: Vec<crate::subagent_verb::ShareOverlay<'a>>,
+    /// Public names of integrations, MCP servers, and vault secrets already
+    /// available in this fleet's workspace (never secret values).
+    #[serde(borrow, default, skip_serializing_if = "Option::is_none")]
+    pub workspace_capabilities: Option<WorkspaceCapabilities<'a>>,
 }

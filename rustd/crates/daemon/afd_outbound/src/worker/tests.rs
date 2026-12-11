@@ -35,7 +35,13 @@ impl Deliver for Unreached {
 }
 
 const fn posters() -> Posters<Unreached> {
-    Posters { slack: Unreached }
+    Posters {
+        slack: Unreached,
+        github: Unreached,
+        linear: Unreached,
+        jira: Unreached,
+        zoho: Unreached,
+    }
 }
 
 /// The one warning a lost wake leaves under `event`: the bus failure's own

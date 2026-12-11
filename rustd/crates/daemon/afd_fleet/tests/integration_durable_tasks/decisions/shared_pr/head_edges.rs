@@ -5,7 +5,7 @@ use std::time::Duration;
 use af_core::id::Uuid7;
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTaskReportOwner as _, HeadRefresh};
-use afd_gate::policy::approved::Approved;
+use afd_fleet::policy::approved::Approved;
 use sqlx::Connection as _;
 
 use super::{

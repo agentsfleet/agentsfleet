@@ -6,7 +6,7 @@
 
 use af_wire::run::RunPayload;
 use afr_tools::catalog::{IMAGE, SCREENSHOT, is_browser_tool, is_task_tool};
-use afr_tools::{Offered, RunTools, Selection};
+use afr_tools::{Offered, RunTools, Runtime, Selection};
 use guffbolt::Tools;
 
 use crate::router::{LoopTool, Routed};
@@ -34,7 +34,7 @@ pub(crate) fn tools<'s, 'run>(
     selection: &'s Selection<'run>,
     backed: &'s RunTools<'run>,
 ) -> Tools<LoopTool<'s, 'run>> {
-    Tools::new(
+    let mut offered = Tools::new(
         selection
             .offered()
             .filter_map(|offered| -> Option<Box<LoopTool<'s, 'run>>> {
@@ -47,7 +47,11 @@ pub(crate) fn tools<'s, 'run>(
                 })
             })
             .collect(),
-    )
+    );
+    for held in backed.held() {
+        offered.hold(Box::new(Routed::new(held.as_ref(), Runtime::Supervisor)));
+    }
+    offered
 }
 
 #[cfg(test)]

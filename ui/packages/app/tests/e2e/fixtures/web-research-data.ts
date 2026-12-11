@@ -1,13 +1,13 @@
-import curiousOtter from "../../../../../../tests/fixtures/fleets/curious-otter.json";
+import researchChat from "../../../../../../tests/fixtures/fleets/research-chat.json";
 import type {TurnDetail} from "@/lib/api/turns";
 import {FLEET_ID, WORKSPACE} from "@/tests/helpers/fleet-fixtures";
 
-const [question] = curiousOtter.follow_ups;
-if (!question) throw new Error("curious-otter has no research question");
+const question = researchChat.follow_ups[1];
+if (!question) throw new Error("research-chat has no research question");
 
 /** The saved turn the customer can reopen in the chat. Only its API data is simulated. */
 export const RESEARCH = {
-  name: curiousOtter.name, question,
+  name: researchChat.name, question,
   query: "IANA example domains documentation",
   sources: [
     {title: "Example Domains", url: "https://www.iana.org/help/example-domains"},

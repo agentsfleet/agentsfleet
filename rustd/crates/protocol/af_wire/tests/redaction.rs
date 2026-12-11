@@ -33,12 +33,12 @@ fn policy() -> ExecutionPolicy<'static> {
         tools: vec![],
         secrets_map: Some(serde_json::json!({ "github": { "token": SECRET } })),
         mintable: vec![],
+        mcp_servers: vec![],
         provider: Cow::Borrowed("anthropic"),
         api_key: Cow::Borrowed(SECRET),
         inference_host: Cow::Borrowed("api.example"),
         base_url: None,
         repository_binding: None,
-        http_origin_policies: vec![],
         context: ContextBudget {
             tool_window: 20,
             memory_checkpoint_every: 5,

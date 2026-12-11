@@ -128,6 +128,8 @@ describe("--help bodies use angle-bracket metavar convention", () => {
     ["agentsfleet login --help",                ["login", "--help"],                ["--token-name <label>"]],
     ["agentsfleet usage show --help",         ["usage", "show", "--help"],      ["--limit <n>", "--cursor <token>"]],
     ["agentsfleet models use --help",  ["models", "use", "--help"], ["--secret <name>", "--model <name>"]],
+    ["agentsfleet mcp add --help",     ["mcp", "add", "--help"],    ["--url <url>", "--name <label>", "--auth-kind <name>", "--secret <name>", "--header <name>", "--workspace <id>"]],
+    ["agentsfleet fleet network use --help", ["fleet", "network", "use", "--help"], ["--packages"]],
   ];
 
   for (const [name, argv, metavars] of cases) {
@@ -175,6 +177,23 @@ describe("option values flow end-to-end into the wire request", () => {
     [`GET ${TENANT_BILLING_PATH}`]: {
       balance_nanos: "0", is_exhausted: false,
       updated_at: "2026-10-19T00:00:00Z", exhausted_at: null,
+    },
+    [`GET /v1/workspaces/${FIXTURE_UUIDV7}/fleets/${FIXTURE_UUIDV7}`]: {
+      id: FIXTURE_UUIDV7, name: "research-chat", status: "active",
+      model_ref: "anthropic/claude-sonnet-4-6", http_egress: "restricted",
+      package_domains: false, etag: "\"etag-1\"",
+    },
+    [`PATCH /v1/workspaces/${FIXTURE_UUIDV7}/fleets/${FIXTURE_UUIDV7}`]: {
+      id: FIXTURE_UUIDV7, name: "research-chat", status: "active",
+      model_ref: "anthropic/claude-sonnet-4-6", http_egress: "restricted",
+      package_domains: true, etag: "\"etag-2\"",
+    },
+    [`POST /v1/workspaces/${FIXTURE_UUIDV7}/mcp-servers`]: {
+      id: FIXTURE_UUIDV7, slug: "linear-docs", display_name: "Linear Docs",
+      endpoint_url: "https://mcp.linear.app/mcp", auth_kind: "bearer_secret",
+      secret_name: "linear-token", auth_header: null, enabled: true,
+      cached_tool_count: 0, last_probed_at: null, last_probe_error: null,
+      etag: "\"etag-mcp-1\"", created_at: "2026-10-19T00:00:00Z", updated_at: "2026-10-19T00:00:00Z",
     },
   }); });
   afterAll(async () => { if (stub) await stub.close(); });
@@ -249,5 +268,37 @@ describe("option values flow end-to-end into the wire request", () => {
     const body = JSON.parse(put.body) as { secret_ref?: string; model?: string };
     assert.equal(body.secret_ref, "keyname", `expected secret_ref=keyname in body; body=${put.body}`);
     assert.equal(body.model, "gpt-x", `expected model=gpt-x in body; body=${put.body}`);
+  });
+
+  it("mcp add linear-docs --url ... --secret linear-token → POST .../mcp-servers carries slug, url, auth_kind, secret_name", async () => {
+    clear();
+    const result = await runFleetctl(
+      ["mcp", "add", "linear-docs", "--url", "https://mcp.linear.app/mcp", "--name", "Linear Docs", "--secret", "linear-token", "--json"],
+      { env: apiEnv() },
+    );
+    assert.equal(result.code, 0, `stderr=${result.stderr}`);
+    const post = requireStub().captured.find((c) => c.method === "POST" && c.url.includes("/mcp-servers"));
+    assert.ok(post, `no mcp-servers POST captured: ${JSON.stringify(requireStub().captured)}`);
+    const body = JSON.parse(post.body) as Record<string, unknown>;
+    assert.equal(body.slug, "linear-docs");
+    assert.equal(body.display_name, "Linear Docs");
+    assert.equal(body.endpoint_url, "https://mcp.linear.app/mcp");
+    assert.equal(body.auth_kind, "bearer_secret");
+    assert.equal(body.secret_name, "linear-token");
+    assert.equal(body.enabled, true);
+  });
+
+  it("fleet network use <id> private --packages → PATCH .../fleets/<id> carries restricted + package_domains=true", async () => {
+    clear();
+    const result = await runFleetctl(
+      ["fleet", "network", "use", FIXTURE_UUIDV7, "private", "--packages", "--json"],
+      { env: apiEnv() },
+    );
+    assert.equal(result.code, 0, `stderr=${result.stderr}`);
+    const patch = requireStub().captured.find((c) => c.method === "PATCH" && c.url.includes(`/fleets/${FIXTURE_UUIDV7}`));
+    assert.ok(patch, `no fleet PATCH captured: ${JSON.stringify(requireStub().captured)}`);
+    const body = JSON.parse(patch.body) as Record<string, unknown>;
+    assert.equal(body.http_egress, "restricted");
+    assert.equal(body.package_domains, true);
   });
 });

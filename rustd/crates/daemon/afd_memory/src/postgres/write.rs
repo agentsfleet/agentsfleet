@@ -13,11 +13,9 @@ use crate::error::Result;
 use crate::error::detail::FORGET_FAILED;
 use crate::record::{Housekept, Owner};
 use crate::sql;
-use crate::window::{DAILY_CATEGORY, DAILY_RETENTION};
 
 /// Statement names, for the context a query failure carries.
 const CONTEXT_UPSERT: &str = "memory upsert";
-const CONTEXT_SWEEP: &str = "memory daily sweep";
 
 impl PgStore {
     /// Writes each entry under `owner.fleet` at `now`, replacing what its key
@@ -93,22 +91,13 @@ impl PgStore {
                 .await
                 .map_err(|source| Failure::Runner(CONTEXT_UPSERT).raise(source))?;
         }
-        let swept = sqlx::query(sql::DELETE_AGED_IN_CATEGORY)
-            .bind(owner.fleet)
-            .bind(DAILY_CATEGORY)
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(af_core::clock::before(
-                now,
-                DAILY_RETENTION,
-            )))
-            .execute(&mut *connection)
-            .await
-            .map_err(|source| Failure::Runner(CONTEXT_SWEEP).raise(source))?
-            .rows_affected();
+        // `M269_001`: 72-hour daily expiry is removed; entries stay durable until
+        // updated, superseded, or explicitly forgotten.
         sqlx::query(include_str!("../sql/restore_api_role.sql"))
             .execute(connection)
             .await
             .map_err(|source| Failure::Runner(CONTEXT_UPSERT).role(source))?;
-        Ok(Housekept { swept })
+        Ok(Housekept { swept: 0 })
     }
 
     /// Removes the fleet's own entry under `key`; whether there was one.

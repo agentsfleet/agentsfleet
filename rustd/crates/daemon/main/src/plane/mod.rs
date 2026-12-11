@@ -191,10 +191,12 @@ impl ServingPlane {
         );
         let activity = stores::activity(&database, &kek, &common.turns);
         let durable_task_turns = common.turns.clone();
+        let memory_client = parts.vendor_client.clone();
         let outbound = surfaces::outbound(
             &database,
             &kek,
             surfaces::OutboundParts {
+                platform_admin: parts.platform_admin_workspace.clone(),
                 bus: parts.bus.clone(),
                 schedule_caps,
                 turns: common.turns,
@@ -204,6 +206,7 @@ impl ServingPlane {
             },
         );
         let native = construction::NativeInputs {
+            mcp: outbound.connectors.mcp(),
             runtime: parts.runtime,
             database: &database,
             kek,
@@ -216,6 +219,7 @@ impl ServingPlane {
             admin_workspace: parts.platform_admin_workspace.clone(),
             storage_config: parts.checkpoint_storage,
             client: common.github_client,
+            memory_client,
             stream_limit: parts.live.stream_limit().clone(),
             frame_memory: parts.frame_memory,
             analytics: parts.analytics.clone(),
@@ -256,6 +260,7 @@ fn authenticator(
 
 mod config;
 mod construction;
+mod memory_key;
 mod platform;
 mod services;
 mod stores;

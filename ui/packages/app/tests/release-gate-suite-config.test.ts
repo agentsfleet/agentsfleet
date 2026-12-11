@@ -12,7 +12,7 @@ const PREFLIGHT_PROJECT = "preflight";
 const JOURNEYS_PROJECT = "journeys";
 const SCOPE_KNOB = "AGENTSFLEET_ACCEPTANCE_SCOPE";
 const PRIME_SPECS = "**/prime-*.spec.ts";
-const DEPLOYED_ONLY_SPECS = ["**/prime-watch-dog.spec.ts", "**/prime-chatty-parrot.spec.ts"];
+const DEPLOYED_ONLY_SPECS = ["**/prime-live-connectors.spec.ts"];
 
 interface ProjectShape {
   name?: string;
@@ -68,13 +68,13 @@ describe("acceptance scopes", () => {
     vi.resetModules();
   });
 
-  it("should run only the prime journeys in the post-deploy scope, the two a deployed stack alone can wake included", async () => {
+  it("should run only the prime journeys in the post-deploy scope, the deployed connectors journey included", async () => {
     const journeys = await journeysUnder("post-deploy");
     expect(journeys.testMatch).toBe(PRIME_SPECS);
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).not.toContain(spec);
   });
 
-  it("should run every journey in the full scope except the two a local stack cannot wake", async () => {
+  it("should run every journey in the full scope except the deployed connectors journey a local stack cannot wake", async () => {
     const journeys = await journeysUnder("full");
     expect(journeys.testMatch).toBeUndefined();
     for (const spec of DEPLOYED_ONLY_SPECS) expect(journeys.testIgnore).toContain(spec);

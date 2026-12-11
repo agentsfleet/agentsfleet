@@ -348,21 +348,15 @@ At boot the runner builds one table and tears it down. A host where that fails i
 
 The runner then takes the host's egress lock, so a second runner is refused before it removes anything ([lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs)). It also sweeps the tables a crashed runner left.
 
-A fleet's two network toggles decide what its HTTP tools reach under that ceiling. `http_egress` is `restricted` or `public`, and `package_domains` adds the package registries; both start off.
+A fleet's two network toggles decide what its HTTP tools reach under that ceiling. `http_egress` is `restricted` or `public` (**Allow all**), and `package_domains` (**Packages**) adds the package registries; both start off.
 
-Restricted mode admits approved web hosts, approved secrets' hosts, configured package registries and GitHub under an approved GitHub grant. A fleet can ask for a new web host with `request_access {host}`. Approval adds that host to future policies. Credentials require a separate grant. Restricted fleets cannot search or use vendor extraction.
+Restricted mode admits hosts in `network_policy.allow` uniformly: approved web hosts, static secrets' `host` fields, connected provider API hosts, and (when enabled) workspace MCP server hosts, plus package registries when **Packages** is on. A fleet can ask for a new web host with `request_access {host}`. Restricted fleets cannot search or use vendor extraction.
 
-Public mode reaches public HTTPS hosts. Both modes refuse private and reserved addresses on local reads and repeat admission at every redirect. A restricted fleet that encounters a redirect to an unapproved host can request that hostname and retry the page after approval. Search and extraction credentials belong to the daemon and are read from `PLATFORM_ADMIN_WORKSPACE_ID`.
+Public mode (**Allow all**) reaches any public HTTPS host. Both modes refuse plain HTTP, private/loopback/link-local addresses on local reads, and repeat admission at every redirect. Static secrets still travel only to their own `host` field. Search and extraction credentials belong to the daemon and are read from `PLATFORM_ADMIN_WORKSPACE_ID`.
 
 The toggles never widen the runner's policy. Only a signed-in person changes them; an API key gets `403`.
 
-At `api.github.com`, the run's rules admit only requests that name their method, path and, where it matters, field values ([GitHub rules](../../rustd/crates/daemon/afd_gate/src/policy/egress/mod.rs)). A read grant admits `GET` and `HEAD` under `/repos/<owner>/<repo>/`. The trailing slash keeps a neighbour such as `<repo>-private` out.
-
-A write grant that publishes an event draft binds one repository and one branch, `agentsfleet-repair/<base64 of the turn ID>`. It adds rules for the Git blob, tree and commit calls, and a commit carries no author or committer. It also adds a ref create and a fast-forward-only ref update, both locked to that branch.
-
-A pull request is locked to that branch, the grant's base and `draft: true`.
-
-A locked rule admits no other key and no query string. A write grant with no branch or several repositories refuses the run.
+A write-bound GitHub run carries its event-derived repair branch (`agentsfleet-repair/<base64 of the turn ID>`) directly on `RepositoryBinding.repair_branch` so the prompt renders `## Trusted repair context` without Layer-7 HTTP origin rules. GitHub API requests are admitted uniformly by `http_egress`, `package_domains`, and `network_policy.allow`.
 
 `http_request` follows up to 20 redirects by default, and only for a bodyless GET ([redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs)). Each hop repeats the egress check, and a change of origin drops every credential header.
 

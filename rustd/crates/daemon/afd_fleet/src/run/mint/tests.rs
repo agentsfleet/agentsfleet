@@ -178,6 +178,7 @@ async fn an_unrotated_refresh_token_reason_carries_no_code_prefix() {
         tasked: false,
         binding: None,
         integrations: Vec::new(),
+        revoked: std::collections::BTreeSet::new(),
     };
     let handle = serde_json::Value::Object(serde_json::Map::from_iter([(
         af_core::credential::FIELD_REFRESH_TOKEN.to_owned(),

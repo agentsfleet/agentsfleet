@@ -107,7 +107,7 @@ async fn default_report_owner_refresh_head_proceeds() {
         workspace_id: id.clone(),
         fleet_id: id.clone(),
     };
-    let approved = afd_gate::policy::approved::Approved::none();
+    let approved = crate::policy::approved::Approved::none();
     let result = DefaultRefreshOwner.refresh_head(scope, id, &approved).await;
     assert!(matches!(
         result,

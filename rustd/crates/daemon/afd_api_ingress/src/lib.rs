@@ -81,7 +81,10 @@ pub fn connector_handler_for<D: IngressPlane>(
         ConnectorRoute::Connect
         | ConnectorRoute::Status
         | ConnectorRoute::Complete
-        | ConnectorRoute::Catalog => None,
+        | ConnectorRoute::Catalog
+        | ConnectorRoute::McpServers
+        | ConnectorRoute::McpServer
+        | ConnectorRoute::McpServerProbe => None,
     }
 }
 

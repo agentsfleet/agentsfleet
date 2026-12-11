@@ -15,11 +15,9 @@
 //! spend it — see [`crate::jira`]. The call happens BEFORE the vault write, so
 //! a site listing that fails leaves nothing half-connected.
 
-use af_core::credential::FIELD_ACCOUNTS_BASE;
 use af_core::id::Uuid7;
-use af_core::json::non_empty_str;
 use jiff::Timestamp;
-use serde_json::{Map, Value};
+use serde_json::Value;
 
 use crate::connect::{Connectors, Spent};
 use crate::error::{self, Result};
@@ -28,15 +26,7 @@ use crate::github::{self, Found};
 use crate::grant::{Grant, parse};
 use crate::provider::Provider;
 use crate::registry::Archetype;
-use crate::{jira, zoho};
-
-/// The exchange field naming the API host a Zoho grant reaches.
-///
-/// Kept as an operator-facing LABEL only. The accounts server a refresh is
-/// minted at comes from the callback's own `location` — the same signal the
-/// exchange itself was routed by — and never from this, which names a related
-/// but different host.
-const WIRE_API_DOMAIN: &str = "api_domain";
+use crate::zoho;
 
 /// What one connect is being finished with.
 ///
@@ -102,11 +92,25 @@ impl Connectors {
         let endpoint = token_endpoint(provider, location);
         let exchanged = self
             .exchange
-            .redeem(provider, &endpoint, &credentials, code, redirect_uri)
+            .redeem(
+                provider,
+                &endpoint,
+                &credentials,
+                code,
+                redirect_uri,
+                &spent.nonce,
+            )
             .await?;
 
         let grant = self
-            .read(provider, &exchanged, location, installation_id, now)
+            .read(
+                provider,
+                &exchanged,
+                location,
+                installation_id,
+                redirect_uri,
+                now,
+            )
             .await?;
         self.grants
             .land_for(
@@ -127,6 +131,7 @@ impl Connectors {
         exchanged: &Exchanged,
         location: Option<&str>,
         installation_id: Option<&str>,
+        redirect_uri: &str,
         now: Timestamp,
     ) -> Result<Grant> {
         let body: Value = serde_json::from_str(exchanged.body())
@@ -138,20 +143,15 @@ impl Connectors {
         let grant = match provider {
             Provider::Slack => parse::slack(&body),
             Provider::Zoho => {
-                let base = zoho::accounts_base(location);
-                let mut extras = Map::new();
-                extras.insert(FIELD_ACCOUNTS_BASE.into(), base.into());
-                let label = non_empty_str(&body, WIRE_API_DOMAIN).unwrap_or(base);
-                parse::refresh_triple(provider, &body, label, connected_at, extras)
+                return self
+                    .read_zoho(&body, location, redirect_uri, connected_at)
+                    .await;
             }
-            Provider::Jira => return self.read_jira(&body, connected_at).await,
-            Provider::Linear => parse::refresh_triple(
-                provider,
-                &body,
-                provider.display_name(),
-                connected_at,
-                Map::new(),
-            ),
+            Provider::Jira => return self.read_jira(&body, redirect_uri, connected_at).await,
+            Provider::Linear => return self.read_linear(&body, connected_at).await,
+            Provider::NotionMcp | Provider::SentryMcp => {
+                crate::mcp::hosted::grant(provider, &body, connected_at)
+            }
             // A GitHub App's user-authorization answer is a bearer for the
             // PERSON, with no installation behind it. The installation is the
             // second round trip — see [`crate::github`] — and it is the one
@@ -200,21 +200,6 @@ impl Connectors {
                 Err(error::installation_unresolved(reason))
             }
         }
-    }
-
-    /// Jira's grant, with the site it is scoped to resolved first.
-    async fn read_jira(&self, body: &Value, connected_at: Timestamp) -> Result<Grant> {
-        let access_token =
-            non_empty_str(body, "access_token").ok_or_else(error::exchange_unreadable)?;
-        let site =
-            jira::resolve(&self.client, self.exchange.pinned_endpoint(), access_token).await?;
-
-        let mut extras = Map::new();
-        extras.insert(jira::HANDLE_CLOUD_ID.into(), site.cloud_id.into());
-        extras.insert(jira::HANDLE_SITE_URL.into(), site.url.into());
-
-        parse::refresh_triple(Provider::Jira, body, &site.name, connected_at, extras)
-            .ok_or_else(error::exchange_unreadable)
     }
 }
 

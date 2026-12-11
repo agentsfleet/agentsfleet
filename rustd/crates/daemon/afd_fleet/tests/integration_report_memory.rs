@@ -278,3 +278,66 @@ async fn test_a_repeated_report_skips_its_memory_capture() {
     );
     held.fixtures.cleanup().await;
 }
+
+#[tokio::test]
+async fn integration_checkpoint_key_preserves_masked_turn_ingest() {
+    use afd_memory::{PgStore, backend::pg_text::PgTextBackend};
+    use std::{sync::Arc, time::Duration};
+
+    let held = held().await;
+    let workspace = &held.acquired.workspace_id;
+    let token = "fixture-secret-for-memory-masking";
+    for (name, body) in [
+        (
+            afd_vault::CHECKPOINT_KEY_NAME,
+            serde_json::json!({"key": "fixture-checkpoint"}),
+        ),
+        ("incident", serde_json::json!({"token": token})),
+    ] {
+        held.fixtures.store_secret(workspace, name, &body).await;
+    }
+    let mut plane = held.fixtures.plane();
+    let postgres = PgStore::new(held.fixtures.database.clone(), Entropy::new());
+    plane.memories = plane.memories.with_backend(
+        Arc::new(PgTextBackend::new(postgres)),
+        Duration::from_secs(1),
+    );
+    let mut request = report(&held, held.fence.as_u64(), Vec::new());
+    request.response_text = format!("Incident resolved with {token}").into();
+    plane
+        .report_with(
+            &held.runner,
+            &request,
+            held.now,
+            None,
+            &mut af_observability::verb_span::VerbClock::untimed(),
+        )
+        .await
+        .expect("the report settles");
+    let mut connection = held
+        .fixtures
+        .database
+        .acquire()
+        .await
+        .expect("queue connection");
+    let mut tx = sqlx::Connection::begin(&mut *connection)
+        .await
+        .expect("queue read transaction");
+    sqlx::query("SET LOCAL ROLE memory_runtime")
+        .execute(&mut *tx)
+        .await
+        .expect("memory role");
+    let payload: String = sqlx::query_scalar(
+        "SELECT payload_json FROM memory.ingest_jobs WHERE fleet_id = $1 AND turn_id = $2",
+    )
+    .bind(&held.fleet)
+    .bind(&held.turn_id)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("the checkpoint key does not suppress ingestion");
+    tx.commit().await.expect("finish queue read");
+    drop(connection);
+    assert!(payload.contains("Incident resolved with"));
+    assert!(!payload.contains(token));
+    held.fixtures.cleanup().await;
+}

@@ -171,12 +171,19 @@ impl Exchange {
         credentials: &AppCredentials,
         code: &str,
         redirect_uri: &str,
+        nonce: &str,
     ) -> Result<Exchanged> {
         let secret = SecretString::new(
             String::from_utf8_lossy(credentials.client_secret.expose()).into_owned(),
         );
-        let form =
-            oauth::exchange_form(&credentials.client_id, secret.expose(), code, redirect_uri);
+        let mut form =
+            oauth::exchange_form(&credentials.client_id, secret.expose(), code, redirect_uri)
+                .to_vec();
+        let verifier;
+        if let Some(resource) = provider.mcp_resource() {
+            verifier = crate::mcp::hosted::verifier(credentials, nonce);
+            form.extend([("code_verifier", verifier.expose()), ("resource", resource)]);
+        }
         let endpoint = self.endpoint_override.as_deref().unwrap_or(endpoint);
 
         let answer = self

@@ -33,7 +33,7 @@ pub trait DurableTaskReportOwner: std::fmt::Debug + Send + Sync {
         &'a self,
         scope: DurableTaskScope,
         durable_task_id: Uuid7,
-        approved: &'a afd_gate::policy::approved::Approved,
+        approved: &'a crate::policy::approved::Approved,
     ) -> DurableTaskFuture<'a, HeadRefresh> {
         let _ = (scope, durable_task_id, approved);
         Box::pin(async { Ok(HeadRefresh::Proceed) })
@@ -102,7 +102,7 @@ impl DurableTaskReportOwner for DurableTasks {
         &'a self,
         scope: DurableTaskScope,
         durable_task_id: Uuid7,
-        approved: &'a afd_gate::policy::approved::Approved,
+        approved: &'a crate::policy::approved::Approved,
     ) -> DurableTaskFuture<'a, HeadRefresh> {
         Box::pin(
             async move { super::head::refresh(self, &scope, &durable_task_id, approved).await },

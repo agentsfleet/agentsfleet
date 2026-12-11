@@ -106,6 +106,13 @@ fn arity_and_required_trigger_fields_fail_closed() {
         parse_set(vec![webhook("stripe", Some(raw::Verifier::BodyHex { header: None }))]),
         Err(ref refusal) if matches!(refusal.kind(), ErrorKind::InvalidSignatureConfig { .. })
     ));
+    assert_eq!(
+        super::ChannelId::parse_direct_message("C01234567").ok(),
+        None
+    );
+    assert!(
+        super::ChannelId::parse_direct_message("D01234567").is_ok_and(|id| id.is_direct_message())
+    );
 }
 
 fn cron(message: &str) -> raw::Trigger {

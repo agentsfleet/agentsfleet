@@ -97,9 +97,7 @@ fn job(w: usize, n: u32) -> Box<Claimed> {
 fn lanes_against(token: &CancellationToken) -> (Lanes<Gated>, Gated) {
     let poster = Gated::default();
     let lanes = Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         no_ledger::no_ledger(),
         token.clone(),
     );

@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-10
+product_version: 0.99.0
 executable: false
 ---
 
@@ -23,7 +23,7 @@ An integration is what a fleet does with that credential, such as reading a repo
 | How does a workspace connect one? | A workspace administrator selects **Connect** once; the callback saves a handle in the workspace vault |
 | Where do the platform's app secrets live? | In the `agentsfleet-admin` workspace vault, one `<provider>-app` bag per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
-| Which URL receives Slack events? | `POST /v1/connectors/slack/events` ([Slack mentions](slack_mentions.md)) |
+| Which URL receives connector events? | `POST /v1/connectors/{slack|linear|jira|zoho}/events` ([Slack mentions](slack_mentions.md)); GitHub uses `POST /v1/ingress/github` |
 | What does a fleet need to call a provider? | An approved grant ([access](user_flow.md#access)); receiving an event needs none |
 
 "Slack connector is broken" and "Slack integration is broken" name different layers.
@@ -39,6 +39,17 @@ A static vendor key, such as a Grafana or Fly token, is not a connector.
 It is a workspace secret created with `agentsfleet secrets create` and used as `${secrets.<name>.<field>}`.
 It has no browser round trip and no platform app secret to protect.
 
+### Remote HTTPS MCP servers
+
+A workspace can also register remote Streamable HTTP Model Context Protocol (`MCP`) servers under `connector.mcp_servers` via `/v1/workspaces/{workspace_id}/mcp-servers*` or `agentsfleet mcp add`.
+Each server carries a workspace-unique lowercase slug, a validated public `https://` endpoint URL, an `enabled` toggle, and an authentication mode (`none`, `bearer_secret`, or `header_secret` referencing a workspace vault secret by name — never storing plaintext tokens).
+When a workspace has one or more enabled `MCP` servers:
+
+- `afd_fleet::policy` includes each enabled server in `ExecutionPolicy.mcp_servers` and adds `tool_search` to the offered tool list — no per-fleet approval card is raised. Remote `MCP` hosts obey the fleet's strict 3-posture firewall and require **Allow all** (no silent `network_policy.allow` bypass).
+- At run startup, `afr_tools` connects each server on the supervisor through `guffbolt::tools::mcp::Server::http` over `Egressed::connect`, resolving `token` / `access_token` vault fields into the configured bearer or custom header.
+- Discovered tools (`mcp__<slug>__<tool>`) are held unoffered in `guffbolt::Tools::hold` behind `tool_search` so large external tool catalogs never bloat initial prompt context. Calling `tool_search` activates matching schemas on the next model step.
+- Unreachable servers degrade gracefully (`mcp_server_connect_failed` warning) without failing the run, and every `MCP` tool output is scrubbed against declared static secrets and minted run tokens before returning to the model. Unprivileged subagents (`mcp_tools: false`) strip `mcp_servers`, `tool_search`, and `mcp__*`.
+
 ## How it behaves
 
 ### The registry
@@ -46,10 +57,12 @@ It has no browser round trip and no platform app secret to protect.
 `afd_connector`'s `catalogue!` macro declares the `Provider` enum and `Provider::ALL`.
 Each variant carries its id and display name. The id is the route segment, the registry id and the vault-key stem.
 
-| Archetype | Flow | Providers | Inbound events |
-|---|---|---|---|
-| `Oauth2` | Consent, then a code exchanged for a token | `slack`, `zoho`, `jira`, `linear` | Slack mentions only; the others have none |
-| `AppInstall` | A user authorization that proves an App installation | `github` | App deliveries at `/v1/ingress/github` |
+| Archetype | Flow | Providers | Inbound events | Outbound replies |
+|---|---|---|---|---|
+| `Oauth2` | Consent, then a code exchanged for a token | `slack`, `zoho`, `jira`, `linear` | `/v1/connectors/{provider}/events` (`Mention` for Slack; `AppEvent` for Linear, Jira, Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
+| `AppInstall` | A user authorization that proves an App installation | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` (PR/issue comments with turn-marker deduplication) |
+
+Every outbound comment carries `<!-- agentsfleet:turn:<turn_id> -->` so retries deduplicate before reposting and inbound webhooks drop self-authored echoes (`connector_self_loop_dropped`). Jira and Zoho auto-register per-workspace webhooks on Connect with signing secrets sealed in the workspace vault and cleaned up on Disconnect.
 
 `Provider::parse(segment)` reads the route segment. An unknown id answers 404 `UZ-CONN-004`.
 A known id whose `<provider>-app` bag is missing answers 503 `UZ-CONN-001`.
@@ -220,3 +233,15 @@ No route, OpenAPI or scope edit is needed, because the `{provider}` routes alrea
 - [Data flow](data_flow.md): what happens to the turn an event writes.
 - [`../AUTH.md`](../AUTH.md): connector refusal codes and the sign-in surface.
 - [Runner runtime](runner_execution.md): how a minted token is used and masked in a run.
+
+### Workspace MCP credentials
+
+Creating or editing an authenticated binding and testing it require both `connector:write` and `secret:write`. Unauthenticated servers use `connector:write`. A custom server can reference a workspace custom secret. Platform keys, model credentials and other connector grants are ineligible. Hosted OAuth grants are bound to their provider’s registered HTTPS resource.
+
+### Hosted MCP sign-in
+
+The workspace connects hosted Notion and Sentry under **Connected apps → MCP servers**. Their provider IDs are `notion-mcp` and `sentry-mcp`. Register each deployment’s OAuth client with its provider, with the callback URI `https://<dashboard-host>/api/connectors/<provider-id>/callback`, authorization-code and refresh-token grants, S256 PKCE, and the provider’s supported client-secret POST authentication. Store its `client_id` and `client_secret` in the existing admin workspace vault under `<provider-id>-app`. The catalog reports **Requires platform setup** until that bag is available.
+
+Sign-in uses the connector callback’s workspace authorization, subject binding and single-use state. The daemon exchanges the code for the canonical MCP resource. One database transaction seals the grant in the workspace vault and registers the MCP server. A member enables the connection for fleets. The MCP row references the vault entry by name. Each replica locks that vault row before renewing an expired grant, rechecks the expiry under the lock, and seals the replacement access token and rotated refresh token. Disconnect removes the local grant and hosted MCP binding together.
+
+A further hosted provider can use the same lifecycle by declaring its trusted authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry. The dashboard groups registered provider IDs ending in `-mcp` with the workspace MCP connections.

@@ -10,7 +10,7 @@ x-nats-auth: &nats-auth
 
 services:
   postgres:
-    image: docker.io/library/postgres:19-alpine
+    image: pgvector/pgvector:1.0.0-pg19
     restart: unless-stopped
     environment:
       POSTGRES_USER: agentsfleet_owner

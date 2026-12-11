@@ -39,7 +39,10 @@ pub(super) async fn commit(
             queued: Vec::new(),
         });
     }
-    source::check(&source)?;
+    source::check(
+        &source,
+        plan.items.iter().map(super::super::PreparedItem::action),
+    )?;
     if !source.interpreted {
         sqlx::query(include_str!("sql/mark_interpreted.sql"))
             .bind(&plan.source_turn_id)

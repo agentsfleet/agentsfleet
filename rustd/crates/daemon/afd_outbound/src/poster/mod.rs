@@ -97,36 +97,67 @@ pub trait Deliver: Send + Sync {
 /// A struct with a field per provider rather than a map: the set is closed, the
 /// lookup is a field access, and a provider whose poster was forgotten is a
 /// missing field rather than a `None` at runtime.
-#[derive(Debug)]
-pub struct Posters<S> {
+#[derive(Debug, Default)]
+pub struct Posters<S, G = S, L = S, J = S, Z = S> {
     /// Where a Slack answer goes.
     pub slack: S,
+    /// Where a GitHub PR/issue comment answer goes.
+    pub github: G,
+    /// Where a Linear issue comment answer goes.
+    pub linear: L,
+    /// Where a Jira Cloud issue comment answer goes.
+    pub jira: J,
+    /// Where a Zoho Desk ticket comment answer goes.
+    pub zoho: Z,
+}
+
+impl<P: Clone> Posters<P, P, P, P, P> {
+    /// Uses one poster for all five providers (convenient for lane/worker tests).
+    #[must_use]
+    pub fn uniform(poster: P) -> Self {
+        Self {
+            slack: poster.clone(),
+            github: poster.clone(),
+            linear: poster.clone(),
+            jira: poster.clone(),
+            zoho: poster,
+        }
+    }
 }
 
 /// Routes one job to the poster for its provider.
 ///
-/// Returns [`Verdict::Permanent`] for a provider string this build ships no
-/// connector for, and for one it ships no poster for yet. Both are the same
-/// answer for the same reason: the job cannot be delivered by any retry, so
-/// the lane abandons it, where releasing it would claim and fail it forever.
-pub async fn dispatch<S: Deliver>(
-    posters: &Posters<S>,
+/// Exhaustive over [`Provider`] so every shipped connector has a typed poster
+/// with zero placeholder arms (`M269_002` §2). Returns [`Verdict::Permanent`]
+/// only when `job.provider` names no shipped connector.
+pub async fn dispatch<S, G, L, J, Z>(
+    posters: &Posters<S, G, L, J, Z>,
     job: &Outgoing,
     attempt: Attempt,
-) -> Verdict {
+) -> Verdict
+where
+    S: Deliver,
+    G: Deliver,
+    L: Deliver,
+    J: Deliver,
+    Z: Deliver,
+{
     let Some(provider) = Provider::parse(&job.provider) else {
         return unroutable(job, "unknown_provider");
     };
     match (provider, attempt) {
         (Provider::Slack, Attempt::First) => posters.slack.deliver(job).await,
         (Provider::Slack, Attempt::Repeat) => posters.slack.redeliver(job).await,
-        // Tabled, not yet posted. These four connect and hold a grant, as
-        // Slack does — `afd_connector`'s OAuth and grant catalogue serve all
-        // five providers — but none has an answer surface yet: there is no
-        // Jira comment to reply on until the ingress that reads one lands. A
-        // job naming one is therefore this daemon's own bug rather than a
-        // vendor problem, and it is dropped rather than redelivered.
-        (Provider::GitHub | Provider::Zoho | Provider::Jira | Provider::Linear, _attempt) => {
+        (Provider::GitHub, Attempt::First) => posters.github.deliver(job).await,
+        (Provider::GitHub, Attempt::Repeat) => posters.github.redeliver(job).await,
+        (Provider::Linear, Attempt::First) => posters.linear.deliver(job).await,
+        (Provider::Linear, Attempt::Repeat) => posters.linear.redeliver(job).await,
+        (Provider::Jira, Attempt::First) => posters.jira.deliver(job).await,
+        (Provider::Jira, Attempt::Repeat) => posters.jira.redeliver(job).await,
+        (Provider::Zoho, Attempt::First) => posters.zoho.deliver(job).await,
+        (Provider::Zoho, Attempt::Repeat) => posters.zoho.redeliver(job).await,
+        // Hosted MCP servers are tool-only connectors with no outbound reply thread.
+        (Provider::NotionMcp | Provider::SentryMcp, _attempt) => {
             unroutable(job, "no_poster_for_provider")
         }
     }
@@ -148,12 +179,19 @@ pub async fn dispatch<S: Deliver>(
 ///
 /// `opening` is the cycle's first attempt; every retry after it is an
 /// [`Attempt::Repeat`], because the attempt it follows may have landed.
-pub async fn deliver_with_retry<S: Deliver>(
-    posters: &Posters<S>,
+pub async fn deliver_with_retry<S, G, L, J, Z>(
+    posters: &Posters<S, G, L, J, Z>,
     job: &Outgoing,
     token: &CancellationToken,
     opening: Attempt,
-) -> Verdict {
+) -> Verdict
+where
+    S: Deliver,
+    G: Deliver,
+    L: Deliver,
+    J: Deliver,
+    Z: Deliver,
+{
     deliver_with_policy(
         posters,
         job,
@@ -165,13 +203,20 @@ pub async fn deliver_with_retry<S: Deliver>(
 }
 
 /// Delivers with the deployment's checked inline retry budget.
-pub async fn deliver_with_policy<S: Deliver>(
-    posters: &Posters<S>,
+pub async fn deliver_with_policy<S, G, L, J, Z>(
+    posters: &Posters<S, G, L, J, Z>,
     job: &Outgoing,
     token: &CancellationToken,
     opening: Attempt,
     policy: crate::retry::RetryPolicy,
-) -> Verdict {
+) -> Verdict
+where
+    S: Deliver,
+    G: Deliver,
+    L: Deliver,
+    J: Deliver,
+    Z: Deliver,
+{
     let tried = AtomicBool::new(false);
     let attempt = async || {
         let this = if tried.swap(true, Ordering::Relaxed) {

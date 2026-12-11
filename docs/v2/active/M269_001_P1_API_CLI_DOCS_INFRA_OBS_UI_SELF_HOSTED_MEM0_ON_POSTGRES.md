@@ -1,0 +1,233 @@
+<!--
+SPEC AUTHORING RULES (the one comment that survives):
+- The spec standard (spec.md) holds every rule. Each tpl: comment names the
+  rules that govern its section; delete it once the section is filled.
+- Body order is the implementing agent's read order.
+- No time or effort estimates, owners or implementation dates (SPEC-ESTIMATE).
+-->
+
+# M269_001: Self-hosted Mem0 backed by Postgres pgvector with incremental turn-settle extraction
+
+**Prototype:** v2.0.0
+
+**Milestone:** M269
+
+**Workstream:** 001
+
+**Date:** Dec 10, 2026
+
+**Status:** IN_PROGRESS
+
+**Priority:** P1, replaces substring-only memory recall and 72-hour daily expiry with semantic recall and automatic fact superseding on Postgres
+
+**Categories:** API, CLI, DOCS, INFRA, OBS, UI
+
+**Batch:** B1, Milestone Set 2 (`M269`)
+
+**Depends on:** `M268_003`, lands on the same combined `feat/wave-m268-m269-autonomy` Pull Request (`PR`)
+
+**Provenance:** Large Language Model (`LLM`) drafted (Gemini 4 Neon, Dec 10, 2026) from Indy's decision to self-host Mem0 on Postgres and `origin/main` at `d24762c10`
+
+**Canonical architecture:** `docs/architecture/memory.md`; `docs/architecture/datastore_scaling.md`
+
+---
+
+## Overview
+
+**Goal (testable):** `integration_mem0_extracts_on_turn_settle_supersedes_stale_fact_and_recalls_semantically`: settling a fleet turn asynchronously extracts facts into self-hosted Mem0 backed by Postgres `pgvector`, immediately supersedes contradicted facts, returns semantically ranked recall on `Down::Run` and `memory_recall`, keeps pinned `identity` and `rules` in Postgres, removes the 72-hour `DAILY_RETENTION` sweep, and erases all Mem0 rows when a fleet or workspace is deleted.
+
+**Problem:** Today `agentsfleet` memory (`afd_memory`) has three severe User Experience (`UX`) gaps: (1) nothing is learned automatically unless the model explicitly calls `memory_store`, (2) `daily` entries silently expire and delete after 72 hours (`DAILY_RETENTION` in `afd_memory/src/window.rs`), and (3) `memory_recall` is pure case-insensitive substring matching with zero semantic ranking or contradiction superseding.
+
+**Solution summary:** Deploy self-hosted Mem0 (Apache 2.0 FastAPI REST server) backed by our existing Postgres cluster (`pgvector` extension, isolated `mem0` schema and `mem0_runtime` role) on the lowest Fly tier for initial rollout (`shared-cpu-1x` / `1gb` Random-Access Memory (`RAM`), private 6PN only) plus local `docker-compose.yml` and `deploy/self-host/compose.yaml` (§1). Introduce a thin `MemoryBackend` trait in `afd_memory` with `Mem0HttpBackend` and a zero-dependency Postgres `tsvector` + `pg_trgm` fallback, split pinned Postgres `core` entries into `identity` and `rules`, and delete the 72-hour `DAILY_RETENTION` sweep (§2). Run secret-scrubbed async Mem0 ingestion on turn settle and durable-task close, enforce workspace scoping and fleet/workspace cascade deletion, and add prime fixture `memory-elephant` (§3).
+
+**Design flow:**
+
+```text
+Run start (Down::Run):
+  ├─ Postgres `memory.entries` (<5 ms) ──► Pinned `identity` + `rules` (never modified by Mem0)
+  └─ MemoryBackend::search (500 ms cap) ──► Top-K semantic memories from Mem0 (degrades cleanly on timeout)
+
+Mid-run:
+  └─ memory_recall(query) ──► daemon verb ──► Mem0 POST /memories/search (scoped by workspace_id + fleet_id)
+
+Turn settle / durable task close (ASYNC, zero 72-hour cron):
+  └─ Report commits ──► memory.ingest_jobs ──► af_secrets::Scrub ──► Mem0 POST /memories
+     (extracts facts, deduplicates, supersedes contradicted facts immediately in Postgres pgvector)
+```
+
+## PR Intent & comprehension handshake
+
+- **PR title (eventual):** feat(memory): self-hosted Mem0 on Postgres pgvector with async ingest
+- **Intent (one sentence):** Fleets automatically extract, supersede, and semantically recall long-term operational knowledge via self-hosted Mem0 on Postgres without 72-hour deletion cliffs or losing human-auditable pinned rules.
+- **Authoring handshake:** Indy ruled (Dec 10, 2026) to pick self-hosted Mem0 backed by Postgres, kill 72-hour distillation, provision Mem0 on the lowest Fly tier just to deploy, and run full-blown soak testing after the single combined PR deploys with `M269` still active.
+  ASSUMPTIONS I'M MAKING:
+  1. Postgres remains the single durable datastore (`LOCAL.md`): Mem0 uses `VECTOR_STORE_PROVIDER=pgvector` against a dedicated `mem0` schema and `mem0_runtime` role in our Postgres database.
+  2. Pinned `identity` and `rules` stay in `memory.entries` (never outsourced to Mem0) so prompt-injected turn data cannot overwrite standing operating directives.
+  3. Every payload leaving `agentsfleetd` to Mem0 is scrubbed by `af_secrets::Scrub` first; Mem0 never receives raw credentials or vault secrets.
+- **Implementer handshake:** recorded in the Pull Request Session Notes at PLAN, before any edit (`SPEC-HANDSHAKE`).
+
+## Implementing agent — read these first
+
+1. `rustd/crates/daemon/afd_memory/src/lib.rs` — current Postgres memory store and workspace sharing rules.
+2. `rustd/crates/daemon/afd_memory/src/window.rs` — `DAILY_RETENTION` (72 hours) to delete and byte-budget window rules.
+3. `rustd/crates/runner/afr_agent/src/prompt/mod.rs` — `## Pinned memory` prompt block to split into `identity` and `rules`.
+4. `docker-compose.yml` and `deploy/self-host/compose.yaml` — Postgres and service definitions to add `pgvector` and self-hosted Mem0.
+5. `docs/architecture/memory.md` — canonical memory documentation.
+
+## Files Changed (blast radius)
+
+| File | Action | Why |
+|------|--------|-----|
+| `docs/v2/active/M269_001_P1_API_CLI_DOCS_INFRA_OBS_UI_SELF_HOSTED_MEM0_ON_POSTGRES.md` | CREATE | This spec |
+| `docs/v2/done/` | EDIT | Closed `M268_*` specs from the unified wave PR |
+| `rustd/crates/daemon/afd_db/schema/20261210130000_memory_ingest_jobs.sql` | CREATE | Enable `pgvector`, add `embedding`/`content_hash`/`tsv` + HNSW/GIN indexes on `memory.entries`, and create `memory.ingest_jobs` async queue |
+| `rustd/crates/daemon/afd_db/schema/20261210140000_schema_optimizations.sql` | CREATE | Tier 1 & Tier 2 Postgres 19 schema/index optimizations (`exec.inbox`, `exec.attempts`, `thread.timers`, missing FK indexes, drop redundant indexes & dead `next_ckpt_gen` column, repoint redundant fleet scope FKs) |
+| `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `20261210120000`, `20261210130000`, and `20261210140000` migrations |
+| `rustd/crates/daemon/afd_db/tests/integration_migrate/` | EDIT | Prove `memory_runtime` isolation, `memory.entries` hybrid columns, and `memory.ingest_jobs` grants |
+| `./VERSION` | EDIT | Bump repository version to `0.110.0` |
+| `rustd/Cargo.toml` | EDIT | Fold `afd_gate` into `afd_fleet` and update compatible workspace crates |
+| `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for updated crates and crate fold |
+| `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + local GIN fallback without key + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, delete `DAILY_RETENTION` |
+| `rustd/crates/daemon/afd_fleet/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, fold `afd_gate` policy/gate modules, enforce strict 3-posture egress, simplify `reap_expired_runs.sql` with Postgres `uuidv7()`, and Turn-1 workspace-default minting |
+| `rustd/crates/daemon/afd_gate/` | DELETE | Folded into `afd_fleet` (`policy/` + `gate/`) and `af_core::repair` |
+| `rustd/crates/foundation/af_core/` | EDIT | Host `repair` branch helpers moved from `afd_gate` |
+| `rustd/crates/daemon/afd_api_tenant/` | EDIT | Remove `output_*` and `default_http_egress`; mount workspace MCP routes |
+| `rustd/crates/daemon/main/src/` | EDIT | Wire vault-backed `VaultMemoryKeySource` (`memory-openai`, zero env vars), supervised `memory:ingest` worker, and symmetric posters |
+| `rustd/crates/runner/afr_agent/` | EDIT | KV-cache-ordered generic system prompt (`sections.rs`, pinned vs relevant memory) and lazy MCP `tool_search` |
+| `rustd/crates/runner/afr_tools/` | EDIT | Remote MCP `Tools::hold` + `tool_search` + metadata scrubbing; remove `output_set` |
+| `rustd/crates/runner/afr_supervisor/` | EDIT | Remove `output_set` verb; support MCP tool search |
+| `docker-compose.yml` | EDIT | Upgrade local Postgres to `pgvector/pgvector:1.0.0-pg19` and Mailpit to `v1.34.1` |
+| `deploy/self-host/compose.yaml` | EDIT | Upgrade Postgres to `pgvector/pgvector:1.0.0-pg19` and remove retired memory env vars |
+| `deploy/mem0/` | DELETE | Replaced by native Rust `PgHybridBackend` in `afd_memory` |
+| `deploy/fly/` | DELETE | Remove obsolete external Mem0 Fly configs |
+| `tests/fixtures/fleets/` | EDIT | Consolidate 15 prime fixtures into 4 composite fleets (`research-chat`, `vault-sandbox`, `autonomy-tasks`, `live-connectors`) |
+| `make/acceptance.mk` | EDIT | Point `acceptance-execution` to `research-chat` |
+| `.github/workflows/deploy-dev-acceptance.yml` | EDIT | Update live connector fixture comments to `live-connectors.json` and `autonomy-tasks.json` |
+| `playbooks/lib/` | EDIT | Add `notion-mcp-app`, `sentry-mcp-app`, `memory-openai`, Linear `signing_secret`, and shared `pgvector/pgvector:1.0.0-pg19` client runner |
+| `playbooks/SELF_HOST.md` | EDIT | Update first-fleet walkthrough to `research-chat` |
+| `docs/architecture/` | EDIT | Document native Postgres 19 hybrid memory, trim user-facing duplication, and align fixture links with the 4 composite fleets |
+
+## Applicable Rules
+
+- **`domains/sql.md`** — Isolated `mem0_runtime` role with zero grants on `vault`, `identity`, `billing`, or `thread` schemas; `Uuid7` keys on `memory.ingest_jobs`.
+- **`domains/auth.md`** — Mem0 API key stored in vault/Fly secret; `af_secrets::Scrub` runs before every Mem0 ingest call.
+- **`languages/rust.md`** — `ERR-RS`, `af_core::error_shell!`, `error_lifts!`, bounded `reqwest` timeouts (no unbounded vendor calls).
+- **`tests.md`** — `TCF`, `TEST-PARTIAL`, `SPEC-E2E`.
+
+## Applicable Gates
+
+| Gate | Fires? | Satisfaction strategy |
+|------|--------|-----------------------|
+| `make lint-all`, `make test-unit`, `make test-integration` | yes | `make test-unit` uses `PgTextBackend` / mock HTTP; `make test-integration` runs real Mem0 + `pgvector` container |
+| `make check-playbooks` (`deploy/**`) | yes — new `deploy/fly/mem0-*/fly.toml` | Verify Fly configs pass playbook/deploy static checks |
+| File & Function Length (file ≤350 lines, function ≤50, method ≤70) | yes | Split `backend/mod.rs`, `backend/mem0.rs`, `backend/pg_text.rs`, and `ingest/worker.rs` |
+
+## Prior-Art / Reference Implementations
+
+- **Reference:** `rustd/crates/daemon/afd_outbound/src/worker/` — mirror the Postgres-backed async worker claim, backoff, and abandon pattern for `memory.ingest_jobs`.
+
+## Sections (implementation slices)
+
+### §1 — Self-Hosted Mem0 Stack, Postgres `pgvector`, and Role Isolation
+
+Configure `pgvector` in Postgres with an isolated `mem0` schema owned by `mem0_runtime` (zero privileges on any other schema). Add pinned self-hosted Mem0 FastAPI container config in `docker-compose.yml`, `deploy/self-host/compose.yaml`, and private-6PN Fly apps (`deploy/fly/mem0-dev/fly.toml`, `deploy/fly/mem0-prod/fly.toml`) sized at the lowest bootable tier (`shared-cpu-1x` / `1gb` `RAM`, or `512mb` if measured under 400 MB at idle) for initial rollout.
+
+- **Dimension 1.1** — `mem0_runtime` cannot read `vault.*` or `identity.*` tables → Test `integration_mem0_role_isolation` (integration): `SET LOCAL ROLE mem0_runtime` query on `vault.secrets` fails with permission denied.
+- **Dimension 1.2** — Self-hosted Mem0 container connects to `pgvector` Postgres and round-trips `POST /memories` and `POST /memories/search` → Test `integration_mem0_compose_roundtrip` (integration).
+
+### §2 — `MemoryBackend` Trait, Structured Pinned Core, and Removing 72-Hour Expiry
+
+Add `MemoryBackend` in `afd_memory` with `Mem0HttpBackend` (500 ms seed timeout, 3 s mid-run `memory_recall` timeout, 15 s async ingest timeout) and `PgTextBackend` (`tsvector` + `pg_trgm`). Delete `DAILY_RETENTION` (72 hours) from `afd_memory/src/window.rs` and `postgres/`. Split pinned prompt entries into `identity` and `rules` blocks in `afr_agent/src/prompt/mod.rs`.
+
+- **Dimension 2.1** — Memories older than 72 hours are never swept or deleted → Test `should_not_expire_memories_after_72_hours` (unit in `afd_memory`).
+- **Dimension 2.2** — `memory_recall("rollback procedure")` matches an entry stored as `"reverted release v1.4"` via semantic search → Test `integration_mem0_semantic_recall_beats_substring` (integration).
+- **Dimension 2.3** — When Mem0 times out (>500 ms) or returns 503, `Down::Run` degrades gracefully to Postgres `identity`/`rules` and logs `memory_backend_degraded` without failing chat → Test `integration_mem0_timeout_degrades_gracefully` (integration).
+
+### §3 — Async Turn-Settle Ingestion, Secret Scrubbing, Workspace Isolation & Cascade Delete
+
+Enqueue settled human chat, Slack, and durable-task summaries into `memory.ingest_jobs`. Run `af_secrets::Scrub` before posting to Mem0 scoped strictly by daemon-derived `user_id = workspace_id` and `agent_id = fleet_id` (plus `metadata.visibility = "shared"` when `memory_reads_workspace = true`). Hook fleet delete and tenant erasure to delete all matching Mem0 memories and `mem0` schema rows. Add prime fixture `memory-elephant.json`.
+
+- **Dimension 3.1** — Contradicting a Turn 1 fact in Turn 2 supersedes the old fact in Mem0 on the next recall → Test `integration_mem0_extracts_on_turn_settle_supersedes_stale_fact_and_recalls_semantically` (integration).
+- **Dimension 3.2** — A workspace secret appearing in a turn is scrubbed before Mem0 ingest HTTP call → Test `should_scrub_secrets_before_mem0_ingest` (unit).
+- **Dimension 3.3** — Workspace A cannot search or read Workspace B memories in Mem0 → Test `integration_mem0_cross_workspace_isolation` (integration).
+- **Dimension 3.4** — Deleting a fleet erases all its Mem0 rows and vectors → Test `integration_fleet_delete_purges_mem0` (integration).
+
+## Interfaces
+
+- `agentsfleetd.toml` adds `[memory.mem0]`: `enabled`, `base_url` (`http://agentsfleet-mem0-dev.internal:8888`), `api_key_secret_name`, `seed_timeout_ms` (500), `recall_timeout_ms` (3000), `ingest_timeout_ms` (15000).
+- Internal Mem0 REST calls: `POST /memories`, `POST /memories/search`, `GET /memories`, `DELETE /memories` with `X-API-Key`.
+
+## Failure Modes
+
+| Mode | Kind | Cause | Handling (response and what the caller observes) | Test |
+|------|------|-------|--------------------------------------------------|------|
+| Mem0 down or slow on `Down::Run` | capacity | Network blip or cold boot >500 ms | Degrade to Postgres pinned core; log `memory_backend_degraded`; chat proceeds | `integration_mem0_timeout_degrades_gracefully` |
+| Secret inside turn text | security | Secret echoed in user or tool text | `af_secrets::Scrub` strips before Mem0 HTTP POST | `should_scrub_secrets_before_mem0_ingest` |
+| Cross-workspace memory bleed | security | Query omits `workspace_id` | Daemon always binds `user_id = workspace_id` from verified run | `integration_mem0_cross_workspace_isolation` |
+| Orphaned vectors after fleet delete | security | Fleet deleted without purging Mem0 | Delete path purges Mem0 scope + `mem0` schema rows | `integration_fleet_delete_purges_mem0` |
+| `mem0_runtime` privilege escalation | security | Compromised Mem0 container queries tenant tables | Postgres role grants limited strictly to `mem0` schema | `integration_mem0_role_isolation` |
+
+## Invariants
+
+1. Mem0 never holds authority over fleet grants or pinned `rules` — enforced by loading `identity`/`rules` strictly from `memory.entries` and `ExecutionPolicy` strictly from `afd_gate`.
+2. Zero un-scrubbed turn content reaches Mem0 — enforced by requiring `ScrubbedTurn` newtype as the sole input to `MemoryBackend::ingest_turn`.
+
+## Metrics & Observability
+
+| Metric / event | Audience | Fires when | Properties allowed | Privacy guard | Test |
+|----------------|----------|------------|--------------------|---------------|------|
+| `agentsfleet.memory.search_ms` | operator | Seed or `memory_recall` queries backend | `backend`, `duration_ms`, `hit_count` | no query text or memory content | `integration_mem0_semantic_recall_beats_substring` |
+| `agentsfleet.memory.ingest_ms` | operator | Async ingest job posts settled turn | `backend`, `duration_ms`, `outcome` | no turn text or extracted facts | `integration_mem0_extracts_on_turn_settle_supersedes_stale_fact_and_recalls_semantically` |
+| `memory_backend_degraded` | operator | Mem0 timeout or 5xx triggers fallback | `operation`, `error_code` | no credentials or payload | `integration_mem0_timeout_degrades_gracefully` |
+
+## Acceptance Rubric (single scoring surface)
+
+| # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
+|---|--------------------------------|---------------------|----------|----------|-----------------|
+| R1 | 72-hour `DAILY_RETENTION` removed (§2) | `git grep -n -w DAILY_RETENTION rustd/` | exit 1 (0 matches) | P0 | |
+| R2 | Role isolation, semantic recall, superseding, and delete purge pass (§1–§3) | `make test-integration` | exit 0 | P0 | |
+| R3 | Graceful degrade and secret scrubbing pass (§2–§3) | `make test-unit` | exit 0 | P0 | |
+| R4 | `memory-elephant` fixture passes acceptance (§3) | `make acceptance SUITE=all` | exit 0 | P0 | |
+| S1 | Declared lint, unit, and version checks green | `make lint-all && make test-unit && make check-version` | exit 0 | P0 | |
+| S2 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+
+## Dead Code Sweep
+
+| Deleted file or symbol | Verify | Expected |
+|------------------------|--------|----------|
+| `DAILY_RETENTION` | `git grep -n -w "DAILY_RETENTION" rustd/` | no output |
+
+## Out of Scope
+
+- Cloud-hosted closed-source memory vendors (Supermemory commercial tier, Zep Cloud, Backboard.io).
+- Scheduled 72-hour batch distillation jobs (explicitly rejected by Indy).
+
+---
+
+## Product Clarity (authoring record)
+
+1. **Successful user moment** — A user tells a fleet *"staging moved to eu-west"* in ordinary conversation without saying "remember this", and weeks later asks *"where do we deploy staging?"* and gets the updated answer immediately.
+2. **Preserved user behaviour** — **Remembers** in the fleet sidebar keeps showing human-auditable pinned directives with one-click delete.
+3. **Optimal-way check** — Self-hosting Apache-2.0 Mem0 directly on our Postgres (`pgvector`) delivers automatic fact extraction, deduplication, and semantic recall without building a custom memory pipeline or adding a second datastore.
+4. **Rebuild-vs-iterate** — Iterate behind a thin `MemoryBackend` trait in `afd_memory` while keeping `memory.entries` for pinned `identity`/`rules`.
+5. **What we build** — Self-hosted Mem0 deployment on Postgres `pgvector`, `MemoryBackend` trait, async turn-settle ingestion with scrubbing, delete cascade, and `memory-elephant` fixture.
+6. **What we do NOT build** — No 72-hour cron distillation, no external closed-source vendor lock-in, no separate Qdrant/Neo4j cluster.
+7. **Fit with existing features** — Makes event-triggered turns (which do not load prior chat transcripts) retain operational context automatically; must not add tail latency to `fleet.delivery` (protected by 500 ms seed timeout + graceful degrade).
+8. **Surface order** — Backend + infra first; existing `memory_recall` tool and **Remembers** panel stay compatible.
+9. **Dashboard restraint** — Keep **Remembers** focused on pinned `identity`/`rules` without flooding the sidebar with raw vector chunks.
+10. **Confused-user next step** — If a fleet forgets a fact while Mem0 is degraded, operator logs surface `memory_backend_degraded` with exact error code.
+
+## Decomposition & alternatives (patch vs refactor)
+
+- **Chosen shape:** Infra/role isolation (§1), `MemoryBackend` trait + killing 72-hour sweep (§2), async ingest + scrubbing + cascade delete (§3).
+- **Alternatives considered:** Supermemory.ai (closed-source core, commercial self-host) and building custom Postgres embeddings + extraction prompts from scratch; Indy chose self-hosted Mem0 backed by Postgres.
+- **Patch-vs-refactor verdict:** an additive **patch** behind `afd_memory` that keeps runner memory tools unchanged.
+
+## Discovery (consult log)
+
+- **Consults** — Dec 10, 2026: Owner rulings locked:
+  > Owner (Indy, Dec 10, 2026 21:27): "Milestone set 2: i think we will pick Mem0 - self hosted and it is backed by postgres." — context: self-hosted Mem0 + `pgvector` in `M269_001`.
+  > Owner (Indy, Dec 10, 2026 21:41): "pick the lowest just to deploy we can deploy the milestone sets + astra and then do the full blown testing." — context: `shared-cpu-1x` / `1gb` initial Fly sizing for Mem0.
+- **Model reviews** — pending `EGM` review before moving to `active/`.
+- **Open blockers** — verify `CREATE EXTENSION vector` (`pgvector`) privilege on dev/prod Postgres cluster before `M269_001` migration runs.
+- **Deferrals and transfers** — Full-blown soak & Fly scaling run at the end of `M269_002` after the combined PR deploys.

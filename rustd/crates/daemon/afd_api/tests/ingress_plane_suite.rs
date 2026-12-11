@@ -29,6 +29,8 @@ mod integration_identity_signup_names;
 #[path = "integration_ingress_live.rs"]
 mod integration_ingress_live;
 mod integration_slack_mention;
+#[path = "integration_symmetric_connectors.rs"]
+mod integration_symmetric_connectors;
 #[path = "webhook_approval_wall.rs"]
 mod webhook_approval_wall;
 #[path = "webhook_declared_svix.rs"]

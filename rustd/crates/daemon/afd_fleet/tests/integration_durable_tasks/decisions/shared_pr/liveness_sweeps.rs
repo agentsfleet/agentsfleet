@@ -21,8 +21,8 @@ use afd_fleet::durable_task::{
     DurableTaskControl, DurableTaskLifecycle as _, DurableTaskReportOwner as _,
     HEAD_REFRESH_MAX_RETRIES, HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
 };
+use afd_fleet::policy::approved::Approved;
 use afd_fleet::test_util::github::Server;
-use afd_gate::policy::approved::Approved;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::json;
 
@@ -198,7 +198,7 @@ async fn verify_lapsed_run_billing_and_runner_delete(case: &Case) {
     let reaped_fleets = case
         .held
         .runs
-        .reap_expired_runs(clock::now())
+        .reap_expired_runs()
         .await
         .expect("reap expired runs");
     assert!(reaped_fleets.contains(&case.scope.fleet_id));

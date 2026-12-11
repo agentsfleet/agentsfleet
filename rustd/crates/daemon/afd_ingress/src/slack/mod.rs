@@ -97,6 +97,73 @@ impl Ingress {
             })
             .collect()
     }
+
+    /// Active fleets in `workspace`, ordered by id, used for Slack direct
+    /// messages and unconfigured-channel hints (`M269_002` §3).
+    ///
+    /// # Errors
+    /// Reports a datastore failure or unreadable stored status/scope.
+    pub async fn workspace_active_fleets(&self, workspace: &Uuid7) -> Result<Vec<Subscriber>> {
+        let mut connection = self.database.acquire().await?;
+        let rows: Vec<CandidateRow> = sqlx::query_as(sql::SELECT_WORKSPACE_ACTIVE_FLEETS)
+            .bind(workspace)
+            .bind(FleetStatus::Active.as_str())
+            .bind(SERVICE_GITHUB)
+            .bind(status::APPROVED)
+            .bind(afd_api_wire::grant::grant_type::INTEGRATION)
+            .fetch_all(connection.as_mut())
+            .await
+            .map_err(error::query("resolve active workspace fleets"))?;
+        drop(connection);
+
+        rows.iter()
+            .map(|row| {
+                subscribed(
+                    row.fleet_id.clone(),
+                    &row.name,
+                    &row.status,
+                    row.github_scope.as_deref(),
+                )
+            })
+            .collect()
+    }
+
+    /// Resolves the owning workspace of `fleet`, or `None` if absent.
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn fleet_workspace(&self, fleet: &Uuid7) -> Result<Option<Uuid7>> {
+        let mut connection = self.database.acquire().await?;
+        sqlx::query_scalar(sql::SELECT_FLEET_WORKSPACE)
+            .bind(fleet)
+            .fetch_optional(connection.as_mut())
+            .await
+            .map_err(error::query("resolve fleet workspace"))
+    }
+
+    /// Checks whether Slack user `(team_id, user_id)` is linked to a current
+    /// member of `workspace` in `connector.person_links` (`M269_002` §3).
+    ///
+    /// # Errors
+    /// Reports a datastore failure.
+    pub async fn slack_person_allowed(
+        &self,
+        workspace: &Uuid7,
+        team_id: &str,
+        user_id: &str,
+    ) -> Result<bool> {
+        let actor = format!("slack:{team_id}:{user_id}");
+        let mut connection = self.database.acquire().await?;
+        sqlx::query_scalar(sql::SELECT_SLACK_PERSON_ALLOWED)
+            .bind(workspace)
+            .bind(&actor)
+            .bind("slack")
+            .bind(afd_connector::slack::PERSON_ACTOR_PATTERN)
+            .bind(afd_connector::slack::PERSON_ACTOR_SEPARATOR)
+            .fetch_one(connection.as_mut())
+            .await
+            .map_err(error::query("check slack person link"))
+    }
 }
 
 /// [`sql::SELECT_MENTION_CANDIDATES`]'s row: one fleet subscribed to the channel.

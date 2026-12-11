@@ -1,7 +1,7 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
+verified: 2026-12-10
 product_version: 0.75.0
 executable: false
 ---
@@ -31,7 +31,7 @@ The environment's [admin bootstrap](../admin_bootstrap/001_playbook.md) is compl
 3. The agent syncs `zoho-app` with the [shared bag procedure](../admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag), then the control plane restarts.
    Token refresh uses the credentials `agentsfleetd` loaded at startup.
 
-The connect request asks for exactly `Desk.organization.READ,Desk.basic.READ`; the client registration stores no scopes.
+The connect request asks for `Desk.organization.READ,Desk.basic.READ,Desk.tickets.READ,Desk.tickets.WRITE,Desk.settings.WRITE`; the client registration stores no scopes. On Connect, the callback discovers the organization ID, records `connector.installs`, and automatically registers the tenant webhook targeting `<API_BASE>/v1/connectors/zoho/events` with a per-workspace signing secret sealed in the workspace vault.
 See [Zoho web server applications](https://www.zoho.com/developer/oauth/web-server-apps/overview.html) and the [Zoho Desk API](https://desk.zoho.com/DeskAPIDocument).
 
 ## Verify it works

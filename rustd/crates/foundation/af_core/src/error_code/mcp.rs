@@ -1,0 +1,18 @@
+//! Workspace remote Model Context Protocol (MCP) server registry codes.
+
+use super::ErrorCode;
+
+/// No workspace MCP server matches the requested identifier.
+pub const MCP_SERVER_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-MCP-001");
+
+/// Another MCP server in this workspace already uses that slug.
+pub const MCP_SLUG_TAKEN: ErrorCode = ErrorCode::declare("UZ-MCP-002");
+
+/// The MCP server endpoint URL is not a valid public HTTPS origin.
+pub const MCP_URL_INVALID: ErrorCode = ErrorCode::declare("UZ-MCP-003");
+
+/// The referenced vault secret does not exist in this workspace.
+pub const MCP_SECRET_NOT_FOUND: ErrorCode = ErrorCode::declare("UZ-MCP-004");
+
+/// The remote MCP server did not complete `initialize` and `tools/list`.
+pub const MCP_PROBE_FAILED: ErrorCode = ErrorCode::declare("UZ-MCP-005");

@@ -102,13 +102,6 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
     assert!(
         message.contains(HOST) && message.contains("web_fetch") && message.contains("approved")
     );
-    fixtures
-        .store_secret(
-            &live.workspace,
-            HOST,
-            &json!({"token":"fixture","host":"credentials.example"}),
-        )
-        .await;
     let receipts: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND request_json->>'service' = $2) \
               + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND request_json->>'service' = $2)",
@@ -151,7 +144,7 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
     );
     assert_eq!(
         resumed.pointer("/policy/network_policy/allow"),
-        Some(&json!([HOST]))
+        Some(&json!([]))
     );
     assert!(
         resumed

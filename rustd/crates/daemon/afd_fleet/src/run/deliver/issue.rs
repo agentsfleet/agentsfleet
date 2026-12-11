@@ -25,12 +25,18 @@ use crate::{
 /// The default task source could not be read; the run issues without one.
 const EVENT_TASK_SOURCE_UNREAD: &str = "run_task_source_read_failed";
 
+/// Policy and non-secret workspace capability metadata ready to hand to `issue_ready`.
+pub(super) struct PreparedPolicy<'a> {
+    pub(super) policy: ExecutionPolicy<'a>,
+    pub(super) capabilities: Option<af_wire::run::WorkspaceCapabilities<'static>>,
+}
+
 impl RunService {
     pub(super) async fn issue_ready<T, F>(
         &self,
         runner: &Uuid7,
         checked: &CheckedFleetWork,
-        policy: ExecutionPolicy<'_>,
+        prepared: PreparedPolicy<'_>,
         now: Timestamp,
         began: Instant,
         emit: &mut F,
@@ -70,14 +76,14 @@ impl RunService {
             &checked.acquired,
             super::queue_wait::issued_at(now, began),
         );
-        Box::pin(self.render_assignment(runner, checked, policy, issued, emit)).await
+        Box::pin(self.render_assignment(runner, checked, prepared, issued, emit)).await
     }
 
     async fn render_assignment<T, F>(
         &self,
         runner: &Uuid7,
         checked: &CheckedFleetWork,
-        mut policy: ExecutionPolicy<'_>,
+        prepared: PreparedPolicy<'_>,
         issued: Issued,
         emit: &mut F,
     ) -> Result<Step<Assigned<T>>>
@@ -85,6 +91,10 @@ impl RunService {
         T: Send,
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
+        let PreparedPolicy {
+            mut policy,
+            capabilities: workspace_capabilities,
+        } = prepared;
         withhold_task_tools(&mut policy.tools, issued.decision.is_some());
         let unfinished_tasks = self.unfinished_tasks(checked, &issued).await?;
         let turn_resume = if issued.task.is_none()
@@ -151,6 +161,7 @@ impl RunService {
                 resume_from_checkpoint: self.runs.checkpoint_resume_enabled(),
                 subagent,
                 share_overlays,
+                workspace_capabilities,
             },
         ));
         Ok(Step::Go(Assigned(emit(body, metadata))))
@@ -312,13 +323,13 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
 /// the issue — is offered none.
 fn withhold_task_tools(tools: &mut Vec<std::borrow::Cow<'_, str>>, judged: bool) {
     if !judged {
-        tools.retain(|tool| !afd_gate::policy::catalog::TASK_TOOLS.contains(&tool.as_ref()));
+        tools.retain(|tool| !crate::policy::catalog::TASK_TOOLS.contains(&tool.as_ref()));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use afd_gate::policy::catalog::{TASK_TOOLS, offered};
+    use crate::policy::catalog::{TASK_TOOLS, offered};
 
     use super::withhold_task_tools;
 

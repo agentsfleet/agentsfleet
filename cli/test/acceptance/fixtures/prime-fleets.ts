@@ -42,6 +42,8 @@ const PrimeFleetSchema = Schema.Struct({
   proves: texts,
   // The GitHub repository a fleet works in, as `owner/name`, when it has one.
   repository: Schema.optionalKey(text),
+  // Base64-encoded PNG picture for image-message acceptance, when a fleet carries one.
+  image_png: Schema.optionalKey(text),
 });
 
 export type PrimeFleet = typeof PrimeFleetSchema.Type;

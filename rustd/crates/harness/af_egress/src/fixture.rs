@@ -1,22 +1,16 @@
 //! The policy every egress suite checks requests under, this crate's and the tools'.
 //!
-//! Shaped like the `ci-repairer` bundle's run: GitHub minted and bound by
-//! origin rules that lock the repair branch and the draft, Grafana and Elastic
-//! static with their own hosts, and the Pushover credential its handler reads
-//! for itself. Built from the wire's
-//! own types, so a renamed field fails to compile rather than to parse.
+//! Shaped like the `ci-repairer` bundle's run: GitHub minted, Grafana and
+//! Elastic static with their own hosts, and the Pushover credential its handler
+//! reads for itself. Built from the wire's own types, so a renamed field fails
+//! to compile rather than to parse.
 
 use std::borrow::Cow;
 use std::time::Duration;
 
 use af_secrets::{FIELD_HOST, FIELD_TOKEN};
-use af_wire::policy::repository::{
-    self, FIELD_BASE, FIELD_BODY, FIELD_DRAFT, FIELD_HEAD, FIELD_MAINTAINER_CAN_MODIFY, FIELD_REF,
-    FIELD_SHA, FIELD_TITLE, PULLS_PATH, REFS_HEADS, REFS_PATH,
-};
 use af_wire::policy::{
-    ContextBudget, ExecutionPolicy, HttpJsonFieldRule, HttpMethod, HttpOriginPolicy, HttpPathMatch,
-    HttpRequestRule, Mintable, NetworkPolicy, RepositoryAccess, RepositoryBinding,
+    ContextBudget, ExecutionPolicy, Mintable, NetworkPolicy, RepositoryAccess, RepositoryBinding,
 };
 use jiff::Timestamp;
 use serde_json::{Map, Value};
@@ -74,6 +68,7 @@ pub fn policy() -> ExecutionPolicy<'static> {
             name: GITHUB_CREDENTIAL.into(),
             integration: GITHUB_CREDENTIAL.into(),
         }],
+        mcp_servers: Vec::new(),
         provider: "anthropic".into(),
         api_key: "sk-test".into(),
         inference_host: "api.anthropic.com".into(),
@@ -82,12 +77,8 @@ pub fn policy() -> ExecutionPolicy<'static> {
             repositories: vec![REPOSITORY.into()],
             access: RepositoryAccess::Write,
             bases: std::collections::BTreeMap::from([(REPOSITORY.into(), BASE.into())]),
+            repair_branch: Some(BRANCH.into()),
         }),
-        http_origin_policies: vec![HttpOriginPolicy {
-            host: GITHUB.into(),
-            credential_names: vec![GITHUB_CREDENTIAL.into()],
-            requests: github_rules(),
-        }],
         context: ContextBudget {
             tool_window: 8,
             memory_checkpoint_every: 0,
@@ -95,72 +86,6 @@ pub fn policy() -> ExecutionPolicy<'static> {
             model: "m".into(),
             context_cap_tokens: 0,
         },
-    }
-}
-
-/// The rules the daemon compiles for a write binding: read the repository,
-/// create the one named ref, open one draft against the base.
-fn github_rules() -> Vec<HttpRequestRule<'static>> {
-    vec![
-        rule(
-            HttpMethod::Get,
-            "/",
-            HttpPathMatch::Prefix,
-            Vec::new(),
-            None,
-        ),
-        rule(
-            HttpMethod::Post,
-            REFS_PATH,
-            HttpPathMatch::Exact,
-            vec![locked(
-                FIELD_REF,
-                Some(format!("{REFS_HEADS}{BRANCH}")),
-                None,
-            )],
-            Some(&[FIELD_SHA]),
-        ),
-        rule(
-            HttpMethod::Post,
-            PULLS_PATH,
-            HttpPathMatch::Exact,
-            vec![
-                locked(FIELD_HEAD, Some(BRANCH.to_owned()), None),
-                locked(FIELD_BASE, Some(BASE.to_owned()), None),
-                locked(FIELD_DRAFT, None, Some(true)),
-            ],
-            Some(&[FIELD_TITLE, FIELD_BODY, FIELD_MAINTAINER_CAN_MODIFY]),
-        ),
-    ]
-}
-
-/// One rule; `permitted` present closes it to those keys beside its locked
-/// ones, as the daemon writes every rule that locks a field.
-fn rule(
-    method: HttpMethod,
-    suffix: &str,
-    path_match: HttpPathMatch,
-    json_fields: Vec<HttpJsonFieldRule<'static>>,
-    permitted: Option<&[&'static str]>,
-) -> HttpRequestRule<'static> {
-    HttpRequestRule {
-        method,
-        path: repository::path(REPOSITORY, suffix).into(),
-        path_match,
-        json_fields,
-        permitted_fields: permitted.map(|names| names.iter().map(|&name| name.into()).collect()),
-    }
-}
-
-fn locked(
-    name: &'static str,
-    text: Option<String>,
-    flag: Option<bool>,
-) -> HttpJsonFieldRule<'static> {
-    HttpJsonFieldRule {
-        name: name.into(),
-        string_value: text.map(Cow::Owned),
-        boolean_value: flag,
     }
 }
 

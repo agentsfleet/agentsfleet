@@ -129,6 +129,16 @@ export const wsConnectorsPath = (wsId: string): string =>
 export const wsConnectorPath = (wsId: string, provider: string): string =>
   `${WORKSPACES_PATH}${enc(wsId)}/connectors/${enc(provider)}`;
 
+// Workspace-scoped remote HTTP MCP servers (M268_002).
+export const wsMcpServersPath = (wsId: string): string =>
+  `${WORKSPACES_PATH}${enc(wsId)}/mcp-servers`;
+
+export const wsMcpServerPath = (wsId: string, serverId: string): string =>
+  `${wsMcpServersPath(wsId)}/${enc(serverId)}`;
+
+export const wsMcpServerProbePath = (wsId: string, serverId: string): string =>
+  `${wsMcpServerPath(wsId, serverId)}/probe`;
+
 // Workspace-scoped approval gates. The decision rides its own path segment
 // rather than a colon suffix on the identifier: the daemon's router binds one
 // parameter per segment, and reading a gate and deciding one carry different

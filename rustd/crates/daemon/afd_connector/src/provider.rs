@@ -85,6 +85,10 @@ catalogue! {
     Zoho => id: "zoho", display: "Zoho Desk";
     /// Jira Cloud, over Atlassian's three-legged OAuth.
     Jira => id: "jira", display: "Jira";
+    /// Hosted Notion MCP.
+    NotionMcp => id: "notion-mcp", display: "Notion";
+    /// Hosted Sentry MCP.
+    SentryMcp => id: "sentry-mcp", display: "Sentry";
     /// Linear.
     Linear => id: "linear", display: "Linear";
 }
@@ -107,6 +111,12 @@ impl Provider {
             .iter()
             .copied()
             .find(|provider| provider.id() == segment)
+    }
+
+    /// Resolve a platform app credential name without opening its vault entry.
+    #[must_use]
+    pub fn from_app_key(name: &str) -> Option<Self> {
+        name.strip_suffix(APP_KEY_SUFFIX).and_then(Self::parse)
     }
 
     /// The admin-workspace vault key holding this provider's platform app.

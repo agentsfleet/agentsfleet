@@ -206,7 +206,7 @@ describe("IntegrationsConnectors (test_ui_connectors_cards_from_catalog)", () =>
     renderConnectors([{ ...SLACK, connected: true, label: "Acme Corp" }]);
     const row = within(screen.getByTestId("integration-slack"));
     expect(row.getByText("Connected · Acme Corp")).toBeTruthy();
-    expect(row.getByText("Invite the app to the Slack channels your fleets use.")).toBeTruthy();
+    expect(row.getByText("Two-way sync active: mention the app in public or private channels, or send it a direct message.")).toBeTruthy();
   });
 
   it("redirects once and lets a restored page start a fresh connection", async () => {

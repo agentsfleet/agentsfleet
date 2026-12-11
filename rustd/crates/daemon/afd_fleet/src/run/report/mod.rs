@@ -193,6 +193,7 @@ impl RunService {
     }
 }
 
+mod ingest;
 mod memory;
 mod steps;
 mod timing;

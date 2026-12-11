@@ -17,7 +17,7 @@ use afd_ingress::{Binding, Delivery, Ingress, StoredTrigger, Surface};
 use afd_vault::Vault;
 use jiff::Timestamp;
 
-use super::WebhookIngress;
+use super::{MentionIngress, WebhookDelivery};
 
 /// A Postgres nobody is listening on. Port 1 is reserved and unbound, so an
 /// acquire fails on connection REFUSAL rather than waiting out a timeout.
@@ -108,22 +108,22 @@ async fn every_reader_on_the_seam_reaches_a_store() {
     let held = binding();
 
     assert!(refused(
-        &WebhookIngress::binding(&ingress, &fleet, SOURCE).await
+        &WebhookDelivery::binding(&ingress, &fleet, SOURCE).await
     ));
     assert!(refused(
-        &WebhookIngress::signing_secret(&ingress, &held).await
+        &WebhookDelivery::signing_secret(&ingress, &held).await
     ));
     assert!(refused(
-        &WebhookIngress::platform_secret(&ingress, &fleet, "github-app").await
+        &WebhookDelivery::platform_secret(&ingress, &fleet, "github-app").await
     ));
     assert!(refused(
-        &WebhookIngress::installation_workspace(&ingress, "github", "1").await
+        &WebhookDelivery::installation_workspace(&ingress, "github", "1").await
     ));
     assert!(refused(
-        &WebhookIngress::subscribers(&ingress, &fleet, "github", "o/r", "push").await
+        &WebhookDelivery::subscribers(&ingress, &fleet, "github", "o/r", "push").await
     ));
     assert!(refused(
-        &WebhookIngress::deliver(
+        &WebhookDelivery::deliver(
             &ingress,
             Surface::Fleet,
             &held,
@@ -175,21 +175,21 @@ async fn every_mention_reader_on_the_seam_reaches_a_store() {
     let now = Timestamp::UNIX_EPOCH;
 
     assert!(refused(
-        &WebhookIngress::mention_subscribers(&ingress, &workspace, "slack", &channel).await
+        &MentionIngress::mention_subscribers(&ingress, &workspace, "slack", &channel).await
     ));
     assert!(refused(
-        &WebhookIngress::admit_mention(&ingress, mention(&fleet, &workspace)).await
+        &MentionIngress::admit_mention(&ingress, mention(&fleet, &workspace)).await
     ));
     assert!(refused(
-        &WebhookIngress::notice_owner(&ingress, &workspace, "slack", "TSEAM", &channel).await
+        &MentionIngress::notice_owner(&ingress, &workspace, "slack", "TSEAM", &channel).await
     ));
     assert!(refused(
-        &WebhookIngress::bind_notice_owner(
+        &MentionIngress::bind_notice_owner(
             &ingress, &workspace, "slack", "TSEAM", &channel, &fleet, now
         )
         .await
     ));
     assert!(refused(
-        &WebhookIngress::owe_notice(&ingress, notice(&fleet, &workspace), now).await
+        &MentionIngress::owe_notice(&ingress, notice(&fleet, &workspace), now).await
     ));
 }

@@ -169,7 +169,7 @@ fn test_only_the_connectors_that_deliver_declare_an_ingress() {
 
     assert_eq!(
         delivering,
-        vec!["slack"],
+        vec!["slack", "zoho", "jira", "linear"],
         "a connector that started delivering needs an `event_ingress` arm \
          and an `af_webhook::Scheme` entry; one that stopped needs the \
          arm removed"

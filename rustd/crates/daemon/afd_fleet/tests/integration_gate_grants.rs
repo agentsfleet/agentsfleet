@@ -20,7 +20,7 @@ use crate::support;
 use af_core::id::Uuid7;
 use afd_api_wire::grant::{grant_type, status};
 use afd_db::test_util::GrantSeed;
-use afd_gate::policy::approved::Approved;
+use afd_fleet::policy::approved::Approved;
 
 use self::seed::{Seeded, seeded};
 use self::support::Fixtures;

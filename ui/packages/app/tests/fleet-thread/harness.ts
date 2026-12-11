@@ -1,6 +1,6 @@
 import React from "react";
 import { afterEach, beforeEach, vi } from "vitest";
-import { cleanup, render } from "@testing-library/react";
+import { act, cleanup, render } from "@testing-library/react";
 
 import type { AppendMessage } from "@assistant-ui/react";
 import { GUIDANCE, OUTCOME, outcomeFor } from "@/lib/turns/turn-summary";
@@ -232,6 +232,10 @@ beforeEach(() => {
   signedIn.userId = TEST_SUBJECT;
 });
 
-afterEach(() => cleanup());
+// The assistant runtime may schedule React work while a thread unmounts.
+// Finish that work before Vitest disposes this file's DOM.
+afterEach(async () => {
+  await act(async () => cleanup());
+});
 
 export { routerRefreshMock, postSteerMock, useFleetTurnStreamMock, capturedOnNew, capturedRun, signedIn };

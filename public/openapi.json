@@ -18669,6 +18669,757 @@
         ]
       }
     },
+    "/v1/workspaces/{workspace_id}/mcp-servers": {
+      "get": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "List workspace remote MCP servers",
+        "description": "Lists every remote HTTPS MCP server configured in this workspace. Requires the `connector:read` scope. Never returns vault secret bytes.",
+        "operationId": "list_workspace_mcp_servers",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServersResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Register a workspace remote MCP server",
+        "description": "Registers a remote HTTPS MCP server for every fleet in this workspace. Requires `connector:write` and, for a vault credential, `secret:write`. Supply vault references only; authenticated servers reference an existing workspace vault secret.",
+        "operationId": "create_workspace_mcp_server",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMcpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "201": {
+            "description": "Created workspace MCP server",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid slug, endpoint URL (`UZ-MCP-003`), or missing vault secret (`UZ-MCP-004`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "Slug already exists in this workspace (`UZ-MCP-002`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}": {
+      "get": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Read one workspace remote MCP server",
+        "description": "Returns one configured remote HTTPS MCP server with its current strong `ETag`. Requires the `connector:read` scope.",
+        "operationId": "get_workspace_mcp_server",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "description": "MCP server identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "OK",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "The resource was not found or is not accessible to you",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "delete": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Delete a workspace remote MCP server",
+        "description": "Removes a remote HTTPS MCP server from this workspace. Repeating the delete returns 204. Requires the `connector:write` scope.",
+        "operationId": "delete_workspace_mcp_server",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "description": "MCP server identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "204": {
+            "description": "No content"
+          },
+          "400": {
+            "description": "The request is invalid",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      },
+      "patch": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Update a workspace remote MCP server",
+        "description": "Updates display name, endpoint URL, authentication config, or enabled state. Requires `connector:write`, the current `ETag` in `If-Match`, and `secret:write` for credential-backed settings.",
+        "operationId": "update_workspace_mcp_server",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "description": "MCP server identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "Required current strong resource tag.",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PatchMcpServerRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "description": "Updated workspace MCP server",
+            "headers": {
+              "ETag": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpServerView"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid field, endpoint URL (`UZ-MCP-003`), or missing vault secret (`UZ-MCP-004`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP server not found (`UZ-MCP-001`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "Stale `If-Match` resource tag",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "413": {
+            "description": "The request body exceeds this endpoint's size limit",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "428": {
+            "description": "Missing `If-Match` resource tag",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
+    "/v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe": {
+      "post": {
+        "tags": [
+          "Connectors"
+        ],
+        "summary": "Test connection and list tools on a workspace MCP server",
+        "description": "Connects to the configured remote HTTPS MCP server, runs `initialize` and `tools/list`, caches the discovered tool count, and returns the advertised tools. Requires `connector:write` and, for a vault credential, `secret:write`.",
+        "operationId": "probe_workspace_mcp_server",
+        "parameters": [
+          {
+            "name": "workspace_id",
+            "in": "path",
+            "description": "Workspace identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "server_id",
+            "in": "path",
+            "description": "MCP server identifier (version 7 universally unique identifier, or UUID).",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "Live probe succeeded",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/McpProbeResponse"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "Invalid identifier or missing vault secret (`UZ-MCP-004`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "401": {
+            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "You do not have permission for this action",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "MCP server not found (`UZ-MCP-001`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "502": {
+            "description": "Upstream MCP server failed or timed out (`UZ-MCP-005`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "BearerAuth": []
+          }
+        ]
+      }
+    },
     "/v1/workspaces/{workspace_id}/members": {
       "get": {
         "tags": [
@@ -22405,6 +23156,52 @@
         },
         "additionalProperties": false
       },
+      "CreateMcpServerRequest": {
+        "type": "object",
+        "description": "Request body for `POST /v1/workspaces/{workspace_id}/mcp-servers`.",
+        "required": [
+          "slug",
+          "display_name",
+          "endpoint_url"
+        ],
+        "properties": {
+          "auth_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom HTTP header name (required only for `header_secret`)."
+          },
+          "auth_kind": {
+            "type": "string",
+            "description": "Authentication mode (`none`, `bearer_secret`, or `header_secret`)."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable server display name (1–128 chars)."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this server starts enabled (defaults to `true`)."
+          },
+          "endpoint_url": {
+            "type": "string",
+            "description": "Remote public `https://` endpoint URL."
+          },
+          "secret_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Existing workspace vault secret name (required for `bearer_secret` / `header_secret`)."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Workspace-unique lowercase slug (`[a-z0-9-]`, 1–32 chars)."
+          }
+        },
+        "additionalProperties": false
+      },
       "CreateModelEntryRequest": {
         "type": "object",
         "description": "Registers a model against a stored credential.\n\nUnknown request fields are refused.",
@@ -25419,7 +26216,6 @@
           "provider",
           "api_key",
           "inference_host",
-          "http_origin_policies",
           "context"
         ],
         "properties": {
@@ -25438,13 +26234,6 @@
             "$ref": "#/components/schemas/ContextBudget",
             "description": "Context-budget knobs for the run."
           },
-          "http_origin_policies": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HttpOriginPolicy"
-            },
-            "description": "Per-host request boundaries."
-          },
           "inference": {
             "oneOf": [
               {
@@ -25459,6 +26248,13 @@
           "inference_host": {
             "type": "string",
             "description": "Inference host to dial."
+          },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpServerPolicy"
+            },
+            "description": "Enabled remote HTTPS MCP servers offered lazily via `Tools::hold` and `tool_search`."
           },
           "mintable": {
             "type": "array",
@@ -26321,121 +27117,6 @@
           "public"
         ]
       },
-      "HttpJsonFieldRule": {
-        "type": "object",
-        "description": "One required top-level JSON field, with exactly one expected value set.",
-        "required": [
-          "name"
-        ],
-        "properties": {
-          "boolean_value": {
-            "type": [
-              "boolean",
-              "null"
-            ],
-            "description": "Expected boolean value, when the rule locks a boolean."
-          },
-          "name": {
-            "type": "string",
-            "description": "The field name the rule locks."
-          },
-          "string_value": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Expected string value, when the rule locks a string."
-          }
-        }
-      },
-      "HttpMethod": {
-        "type": "string",
-        "description": "HTTP methods allowed by a server-defined request rule.",
-        "enum": [
-          "get",
-          "head",
-          "post",
-          "patch"
-        ]
-      },
-      "HttpOriginPolicy": {
-        "type": "object",
-        "description": "The provider-neutral request boundary for one exact host.",
-        "required": [
-          "host",
-          "credential_names",
-          "requests"
-        ],
-        "properties": {
-          "credential_names": {
-            "type": "array",
-            "items": {
-              "type": "string"
-            },
-            "description": "Credentials admitted at this host."
-          },
-          "host": {
-            "type": "string",
-            "description": "The host this boundary governs."
-          },
-          "requests": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HttpRequestRule"
-            },
-            "description": "Requests admitted at this host."
-          }
-        }
-      },
-      "HttpPathMatch": {
-        "type": "string",
-        "description": "Whether a request path must equal the authored bytes or begin with them.",
-        "enum": [
-          "exact",
-          "prefix"
-        ]
-      },
-      "HttpRequestRule": {
-        "type": "object",
-        "description": "An allowed HTTP method and path.\n\nLocked fields must match. When `permitted_fields` is present, only locked and listed\nfields are allowed; query strings are refused. When absent, other fields and query strings\nare allowed.",
-        "required": [
-          "method",
-          "path",
-          "path_match",
-          "json_fields"
-        ],
-        "properties": {
-          "json_fields": {
-            "type": "array",
-            "items": {
-              "$ref": "#/components/schemas/HttpJsonFieldRule"
-            },
-            "description": "Fields whose values the rule locks."
-          },
-          "method": {
-            "$ref": "#/components/schemas/HttpMethod",
-            "description": "The method this rule admits."
-          },
-          "path": {
-            "type": "string",
-            "description": "The path this rule admits."
-          },
-          "path_match": {
-            "$ref": "#/components/schemas/HttpPathMatch",
-            "description": "Whether `path` is matched exactly or as a prefix."
-          },
-          "permitted_fields": {
-            "type": [
-              "array",
-              "null"
-            ],
-            "items": {
-              "type": "string"
-            },
-            "description": "Additional allowed field names. An empty list permits only locked fields. When\nomitted, other fields and query strings are allowed."
-          }
-        }
-      },
       "IdentityAnswer": {
         "oneOf": [
           {
@@ -26603,6 +27284,226 @@
           "version": {
             "type": "string",
             "description": "The version this binary was cut from."
+          }
+        }
+      },
+      "McpCapability": {
+        "type": "object",
+        "description": "One enabled workspace MCP server summarized for prompt context (public names only).",
+        "required": [
+          "slug",
+          "display_name"
+        ],
+        "properties": {
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable server display name."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Workspace-unique lowercase slug (`mcp__<slug>__*`)."
+          }
+        }
+      },
+      "McpProbeResponse": {
+        "type": "object",
+        "description": "Response body for `POST /v1/workspaces/{workspace_id}/mcp-servers/{server_id}/probe`.",
+        "required": [
+          "ok",
+          "tool_count",
+          "tools",
+          "latency_ms"
+        ],
+        "properties": {
+          "error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Error summary when unsuccessful, or `null` on success."
+          },
+          "latency_ms": {
+            "type": "integer",
+            "format": "int64",
+            "description": "End-to-end probe duration in milliseconds.",
+            "minimum": 0
+          },
+          "ok": {
+            "type": "boolean",
+            "description": "Whether the probe handshake and `tools/list` call succeeded."
+          },
+          "tool_count": {
+            "type": "integer",
+            "description": "Number of tools advertised by the remote server.",
+            "minimum": 0
+          },
+          "tools": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpProbeToolView"
+            },
+            "description": "Tools advertised by the remote server."
+          }
+        }
+      },
+      "McpProbeToolView": {
+        "type": "object",
+        "description": "One tool discovered by `POST .../mcp-servers/{server_id}/probe`.",
+        "required": [
+          "name",
+          "description"
+        ],
+        "properties": {
+          "description": {
+            "type": "string",
+            "description": "Advertised tool description."
+          },
+          "name": {
+            "type": "string",
+            "description": "Advertised tool identifier."
+          }
+        }
+      },
+      "McpServerPolicy": {
+        "type": "object",
+        "description": "An enabled remote HTTPS MCP server offered to this run.\n\nCarries configuration metadata only — never plaintext credentials. When\n`auth_kind` is `bearer_secret` or `header_secret`, `secret_name` names the\nentry in `ExecutionPolicy.secrets_map` that `Egressed::connect` resolves.",
+        "required": [
+          "slug",
+          "endpoint_url",
+          "auth_kind"
+        ],
+        "properties": {
+          "auth_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom HTTP header name when `auth_kind` is `header_secret`."
+          },
+          "auth_kind": {
+            "type": "string",
+            "description": "Authentication mode (`none`, `bearer_secret`, or `header_secret`)."
+          },
+          "endpoint_url": {
+            "type": "string",
+            "description": "Public `https://` Streamable HTTP MCP endpoint URL."
+          },
+          "secret_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Vault secret key name in `secrets_map`, when authenticated."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Workspace-unique lowercase slug (`[a-z0-9-]`), used to namespace `mcp__<slug>__*`."
+          }
+        }
+      },
+      "McpServerView": {
+        "type": "object",
+        "description": "One workspace remote HTTP MCP server as returned by read and write endpoints.",
+        "required": [
+          "id",
+          "slug",
+          "display_name",
+          "endpoint_url",
+          "auth_kind",
+          "enabled",
+          "cached_tool_count",
+          "etag",
+          "created_at",
+          "updated_at"
+        ],
+        "properties": {
+          "auth_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Custom HTTP auth header name, or `null` unless `auth_kind` is `header_secret`."
+          },
+          "auth_kind": {
+            "type": "string",
+            "description": "Authentication mode: `none`, `bearer_secret`, or `header_secret`."
+          },
+          "cached_tool_count": {
+            "type": "integer",
+            "format": "int32",
+            "description": "Tool count cached from the most recent successful probe."
+          },
+          "created_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Creation timestamp."
+          },
+          "display_name": {
+            "type": "string",
+            "description": "Human-readable server display label."
+          },
+          "enabled": {
+            "type": "boolean",
+            "description": "Whether this server is offered to workspace fleets."
+          },
+          "endpoint_url": {
+            "type": "string",
+            "description": "Remote public `https://` endpoint URL."
+          },
+          "etag": {
+            "type": "string",
+            "description": "Strong resource tag; send it in `If-Match` when updating this server."
+          },
+          "id": {
+            "type": "string",
+            "description": "Server identifier (`UUIDv7`)."
+          },
+          "last_probe_error": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Sanitized error detail from the most recent failed probe, or `null`."
+          },
+          "last_probed_at": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "format": "date-time",
+            "description": "Timestamp of the latest probe attempt, or `null` if never probed."
+          },
+          "secret_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Referenced workspace vault secret name, or `null` when unauthenticated."
+          },
+          "slug": {
+            "type": "string",
+            "description": "Workspace-unique lowercase slug (`[a-z0-9-]`)."
+          },
+          "updated_at": {
+            "type": "string",
+            "format": "date-time",
+            "description": "Last update timestamp."
+          }
+        }
+      },
+      "McpServersResponse": {
+        "type": "object",
+        "description": "Response body for `GET /v1/workspaces/{workspace_id}/mcp-servers`.",
+        "required": [
+          "items"
+        ],
+        "properties": {
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpServerView"
+            },
+            "description": "Configured remote HTTP MCP servers in this workspace."
           }
         }
       },
@@ -27913,6 +28814,55 @@
         },
         "additionalProperties": false
       },
+      "PatchMcpServerRequest": {
+        "type": "object",
+        "description": "Request body for `PATCH /v1/workspaces/{workspace_id}/mcp-servers/{server_id}`.",
+        "properties": {
+          "auth_header": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement custom HTTP auth header name, or explicit `null` to clear."
+          },
+          "auth_kind": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement authentication mode (`none`, `bearer_secret`, `header_secret`)."
+          },
+          "display_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement display name."
+          },
+          "enabled": {
+            "type": [
+              "boolean",
+              "null"
+            ],
+            "description": "Toggle whether workspace fleets receive this server."
+          },
+          "endpoint_url": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement public `https://` endpoint URL."
+          },
+          "secret_name": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Replacement vault secret name, or explicit `null` to clear."
+          }
+        },
+        "additionalProperties": false
+      },
       "PatchStatus": {
         "type": "string",
         "description": "The lifecycle target a person may request.",
@@ -28429,6 +29379,13 @@
               "type": "string"
             }
           },
+          "repair_branch": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Optional daemon-authored repair branch for write-bound runs."
+          },
           "repositories": {
             "type": "array",
             "items": {
@@ -28760,6 +29717,17 @@
               "$ref": "#/components/schemas/DurableTaskInputCandidate"
             },
             "description": "The fleet's unfinished tasks, newest first, so the run's model can name\nthe one a person's message steers. Empty on a task-bound run, and on a\nrun that is offered no task tools."
+          },
+          "workspace_capabilities": {
+            "oneOf": [
+              {
+                "$ref": "#/components/schemas/WorkspaceCapabilities",
+                "description": "Public names of integrations, MCP servers, and vault secrets already\navailable in this fleet's workspace (never secret values)."
+              },
+              {
+                "type": "null"
+              }
+            ]
           }
         }
       },
@@ -32261,6 +33229,33 @@
           "tenant_id": {
             "type": "string",
             "description": "The account's tenant."
+          }
+        }
+      },
+      "WorkspaceCapabilities": {
+        "type": "object",
+        "description": "Public, non-secret inventory of what a fleet's workspace already has connected.\n\nCarries provider ids, MCP slugs/names, and vault secret key names ONLY —\nnever secret bytes, tokens, or URLs.",
+        "properties": {
+          "connected_integrations": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Connected OAuth/App integration ids (e.g. `github`, `slack`, `linear`)."
+          },
+          "mcp_servers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/McpCapability"
+            },
+            "description": "Enabled remote HTTPS MCP servers in this workspace."
+          },
+          "secret_names": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Available custom workspace vault secret key names (never values)."
           }
         }
       },

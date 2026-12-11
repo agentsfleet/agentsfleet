@@ -1,6 +1,6 @@
 /**
  * logs-turns-live — live `fleet logs` + `fleet turns` read paths against a
- * morning-rooster, the prime set's plainest fleet (seeded-credentials session,
+ * research-chat, the prime set's core chat fleet (seeded-credentials session,
  * mirrors lifecycle-with-token.spec.ts).
  *
  * Scenario:
@@ -60,8 +60,8 @@ import {
 import type { TurnItem, TurnsEnvelope } from "./fixtures/logs-turns-ops.ts";
 import { isInstant } from "../../src/lib/instant.ts";
 
-const fixture = primeFixture("morning-rooster");
-// This file's own workspace: other files create a morning-rooster too, and a
+const fixture = primeFixture("research-chat");
+// This file's own workspace: other files create a research-chat too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-logs-turns";
 // The create and its first turn's run.

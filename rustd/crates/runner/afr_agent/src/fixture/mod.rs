@@ -52,7 +52,7 @@ pub(crate) fn payload(tools: &[&str], budget: serde_json::Value) -> RunPayload<'
             "secrets_map": {"github": {"token": GITHUB_TOKEN, "host": "api.github.com"}},
             "mintable": [], "provider": "anthropic", "api_key": API_KEY,
             "inference_host": "h", "base_url": null, "repository_binding": null,
-            "http_origin_policies": [], "context": null},
+            "context": null},
         "name": FLEET_NAME, "history": [], "resume_park": false, "resume_from_checkpoint": true, "inputs_waiting": true,
         "owner": {"kind": "fleet", "fleet_id": "fleet-1"}
     });

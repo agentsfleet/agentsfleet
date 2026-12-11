@@ -22,6 +22,7 @@ categories.workspace = true
 test-util = ["af_core/test-util", "afd_db/test-util", "afd_vault/test-util", "dep:axum"]
 
 [dependencies]
+afd_identity.workspace = true
 # Identifiers, the instant a row is stamped with, and the registry codes.
 af_core = { workspace = true, features = ["sqlx"] }
 # The Postgres pool the install rows are written on.
@@ -54,6 +55,9 @@ af_validate.workspace = true
 # Instants: a connect's stamps and a state's window are `jiff::Timestamp`,
 # written as epoch milliseconds only where a stored shape spells them so.
 jiff.workspace = true
+# Named inside `#[sqlx(try_from = "jiff_sqlx::Timestamp")]` and `.to_sqlx()`
+# bindings for `connector.mcp_servers`.
+jiff-sqlx.workspace = true
 # One deadline across every page of a Slack thread read, rather than one per
 # request that a many-page thread could multiply.
 tokio.workspace = true
@@ -71,6 +75,8 @@ axum = { workspace = true, features = ["form"], optional = true }
 hex.workspace = true
 
 [dev-dependencies]
+# Decode the requests received by the loopback webhook vendor.
+axum = { workspace = true, features = ["json"] }
 # The caller-driven entropy a nonce's rendering is pinned against.
 af_crypto = { workspace = true, features = ["test-util"] }
 

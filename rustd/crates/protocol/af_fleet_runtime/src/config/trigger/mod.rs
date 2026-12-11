@@ -39,6 +39,10 @@ pub const WEBHOOK_SOURCE_GITHUB: &str = Scheme::BodyHex.source();
 pub const WEBHOOK_SOURCE_LINEAR: &str = Scheme::BodyHexBare.source();
 /// The webhook source Slack's signature scheme is named by.
 pub const WEBHOOK_SOURCE_SLACK: &str = Scheme::SlackV0.source();
+/// The webhook source Jira's signature scheme is named by.
+const WEBHOOK_SOURCE_JIRA: &str = Scheme::JiraHub.source();
+/// The webhook source Zoho Desk's signature scheme is named by.
+const WEBHOOK_SOURCE_ZOHO: &str = Scheme::ZohoDesk.source();
 /// Every webhook source whose signature scheme this daemon ships.
 ///
 /// In `Scheme::ALL`'s order, and sized by it, so a new scheme does not compile
@@ -47,6 +51,8 @@ pub const VERIFIED_WEBHOOK_SOURCES: [&str; Scheme::ALL.len()] = [
     WEBHOOK_SOURCE_GITHUB,
     WEBHOOK_SOURCE_LINEAR,
     WEBHOOK_SOURCE_SLACK,
+    WEBHOOK_SOURCE_JIRA,
+    WEBHOOK_SOURCE_ZOHO,
 ];
 /// The source no webhook trigger may take: its URL segment is the
 /// approval-decision route's.
@@ -66,9 +72,10 @@ const REASON_NOT_CHANNEL_ID: &str = "a mention trigger's `channels` entry is not
 
 /// The first byte a public channel's identifier carries.
 const CHANNEL_PUBLIC: u8 = b'C';
-/// The first byte a private channel's identifier carries. A direct message's
-/// starts with `D` and is refused: a fleet answers a channel, never one person.
+/// The first byte a private channel's identifier carries.
 const CHANNEL_PRIVATE: u8 = b'G';
+/// The first byte a direct message conversation's identifier carries (`M269_002`).
+const CHANNEL_DIRECT_MESSAGE: u8 = b'D';
 /// The fewest characters after the leading kind byte.
 const CHANNEL_MIN_BODY: usize = 8;
 /// The fewest characters a channel identifier carries: its kind byte and body.
@@ -128,6 +135,34 @@ impl ChannelId {
     #[must_use]
     pub fn as_str(&self) -> &str {
         &self.0
+    }
+
+    /// Whether this conversation identifier addresses a Slack direct message (`D...`).
+    #[must_use]
+    pub fn is_direct_message(&self) -> bool {
+        self.0.as_bytes().first() == Some(&CHANNEL_DIRECT_MESSAGE)
+    }
+
+    /// Parses a Slack direct message conversation identifier (`D...`).
+    ///
+    /// Trigger declarations still use [`FromStr`] (public `C` or private `G`
+    /// channels only); inbound `message.im` events use this constructor so
+    /// direct-message replies share the same strongly typed conversation ID.
+    ///
+    /// # Errors
+    /// [`ErrorKind::InvalidTriggerSet`] if `candidate` is not a valid `D...` identifier.
+    pub fn parse_direct_message(candidate: &str) -> Result<Self> {
+        Unvalidated::new(Candidate { id: candidate })
+            .validate()
+            .ok()
+            .filter(|proved| proved.id.as_bytes().first() == Some(&CHANNEL_DIRECT_MESSAGE))
+            .map(|proved| Self(proved.id.into()))
+            .ok_or_else(|| {
+                ErrorKind::InvalidTriggerSet {
+                    reason: REASON_NOT_CHANNEL_ID,
+                }
+                .into()
+            })
     }
 }
 

@@ -6,10 +6,10 @@
 //! `wait_recheck` timers recover dropped webhooks by reading GitHub strictly outside
 //! any PostgreSQL transaction (`CNX`).
 
+use crate::policy::approved::Approved;
 use af_core::id::Uuid7;
 use af_wire::durable_task::{DurableTaskCheck as StoredCheck, DurableTaskState};
 use afd_cron::{ClaimedTimer, TimerOutcome, TimerStore, TimerType};
-use afd_gate::policy::approved::Approved;
 use sqlx::{PgConnection, types::Json};
 
 use super::super::{

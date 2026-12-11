@@ -30,7 +30,7 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
 use super::replies::{METHOD_CONVERSATIONS_REPLIES, Posted, walk};
-use super::{Thread, Unavailable};
+use super::{Destination, Unavailable};
 
 /// The metadata event type every answer this daemon posts carries.
 pub const ANSWER_EVENT_TYPE: &str = "agentsfleet_answer";
@@ -155,8 +155,8 @@ pub struct Check<'a> {
     pub api_base: &'a str,
     /// The bot's token.
     pub token: &'a SecretString,
-    /// The thread read.
-    pub thread: &'a Thread,
+    /// The channel or thread to inspect for the marker.
+    pub destination: &'a Destination,
 }
 
 /// Whether `thread` already holds the answer `marker` names.
@@ -180,16 +180,21 @@ pub async fn holds_answer(
         client,
         api_base,
         token,
-        thread,
+        destination,
     } = check;
-    let endpoint = format!("{api_base}{METHOD_CONVERSATIONS_REPLIES}");
+    let method = if destination.thread_ts.is_some() {
+        METHOD_CONVERSATIONS_REPLIES
+    } else {
+        "/conversations.history"
+    };
+    let endpoint = format!("{api_base}{method}");
     let oldest = since(&marker.turn_id);
     let mut found = false;
     let read = walk(
         client,
         &endpoint,
         token.expose(),
-        thread,
+        destination,
         oldest.as_deref(),
         |posted| {
             if posted.carries(marker, author) {

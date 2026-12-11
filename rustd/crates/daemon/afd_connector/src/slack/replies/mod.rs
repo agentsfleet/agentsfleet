@@ -35,7 +35,7 @@ use serde_json::Value;
 
 use self::shown::flatten;
 use super::answered::MessageMetadata;
-use super::{SLACK_API_BASE, Thread};
+use super::{Destination, SLACK_API_BASE, Thread};
 use crate::connect::Connectors;
 use crate::endpoint;
 use crate::error::Result;
@@ -204,10 +204,17 @@ async fn pages(
     thread: &Thread,
 ) -> Result<Replies, Unavailable> {
     let mut messages = Vec::new();
-    walk(client, endpoint, token, thread, None, |posted| {
-        messages.push(flatten(posted));
-        ControlFlow::Continue(())
-    })
+    walk(
+        client,
+        endpoint,
+        token,
+        &thread.clone().into(),
+        None,
+        |posted| {
+            messages.push(flatten(posted));
+            ControlFlow::Continue(())
+        },
+    )
     .await?;
     Ok(Replies { messages })
 }
@@ -224,7 +231,7 @@ pub(super) async fn walk(
     client: &reqwest::Client,
     endpoint: &str,
     token: &str,
-    thread: &Thread,
+    thread: &Destination,
     oldest: Option<&str>,
     mut visit: impl FnMut(Posted) -> ControlFlow<()>,
 ) -> Result<(), Unavailable> {
@@ -252,16 +259,18 @@ async fn page(
     client: &reqwest::Client,
     endpoint: &str,
     token: &str,
-    thread: &Thread,
+    thread: &Destination,
     oldest: Option<&str>,
     cursor: &str,
 ) -> Result<Page, Unavailable> {
     let mut form = vec![
         (FIELD_CHANNEL, thread.channel_id.as_str()),
-        (FIELD_TS, thread.thread_ts.as_str()),
         (FIELD_LIMIT, PAGE_LIMIT),
         (FIELD_INCLUDE_METADATA, FORM_TRUE),
     ];
+    if let Some(ts) = thread.thread_ts.as_deref() {
+        form.push((FIELD_TS, ts));
+    }
     if let Some(oldest) = oldest {
         form.push((FIELD_OLDEST, oldest));
     }

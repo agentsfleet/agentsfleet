@@ -14,7 +14,14 @@ use super::{Destination, Inner, Job};
 use crate::delivery::Claimed;
 use crate::poster::Deliver;
 
-impl<S: Deliver + 'static> Inner<S> {
+impl<S, G, L, J, Z> Inner<S, G, L, J, Z>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     /// One lane: deliver what is queued for `destination`, in order, then
     /// retire.
     pub(super) async fn run_lane(
@@ -113,9 +120,7 @@ mod tests {
     /// job for one Slack thread.
     fn lanes_and_destination() -> (Lanes<UnusedPoster>, Destination) {
         let lanes = Lanes::new(
-            Posters {
-                slack: UnusedPoster,
-            },
+            Posters::uniform(UnusedPoster),
             afd_db::test_util::unreachable_db(),
             CancellationToken::new(),
         );
@@ -178,9 +183,7 @@ mod tests {
     #[tokio::test]
     async fn a_job_published_during_retirement_is_taken_not_lost() {
         let lanes = Lanes::new(
-            Posters {
-                slack: UnusedPoster,
-            },
+            Posters::uniform(UnusedPoster),
             afd_db::test_util::unreachable_db(),
             CancellationToken::new(),
         );

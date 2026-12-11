@@ -64,7 +64,7 @@ impl DaemonTimerHandler {
                 );
             }
         }
-        match self.runs.reap_expired_runs(clock::now()).await {
+        match self.runs.reap_expired_runs().await {
             Ok(fleets) => {
                 for fleet_id in fleets {
                     afd_bus::wake::publish(&self.bus, fleet_id).await;

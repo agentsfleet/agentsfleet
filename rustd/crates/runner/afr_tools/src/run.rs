@@ -14,6 +14,7 @@ use dashmap::DashMap;
 use af_egress::Egress;
 use af_guest_wire::Sizes;
 use af_wire::access_verb::{Hostname, RedirectEvidence, RefusedTool};
+use af_wire::policy::McpServerPolicy;
 use af_wire::run::TaskSource;
 use afr_memory::Loaded;
 use tokio::sync::Mutex;
@@ -21,6 +22,7 @@ use tokio::sync::Mutex;
 use guffbolt::tools::browser::Browser;
 use guffbolt::tools::{Limits, Sessions};
 
+use crate::backed::{HTTP_MCP_CONNECTOR, McpConnector};
 use crate::generic::RunMemory;
 use crate::sandbox::Checkout;
 use crate::verbs::RunVerbs;
@@ -60,6 +62,10 @@ pub struct Run<'run> {
     pub calls: CallNumbers,
     /// The most recent human input the run received, before secret masking.
     pub task_source: Mutex<Option<TaskSource>>,
+    /// Enabled remote HTTPS MCP servers offered lazily through `tool_search`.
+    pub mcp_servers: &'run [McpServerPolicy<'run>],
+    /// Connector used to initialize remote HTTPS MCP servers for this run.
+    pub mcp_connector: &'run dyn McpConnector,
 }
 
 /// Each open call's number in its run, by the provider's id for the call.
@@ -112,6 +118,8 @@ impl<'run> Run<'run> {
             verbs,
             calls: CallNumbers::default(),
             task_source: Mutex::new(None),
+            mcp_servers: &[],
+            mcp_connector: &HTTP_MCP_CONNECTOR,
         }
     }
 
@@ -187,6 +195,20 @@ impl<'run> Run<'run> {
     #[must_use]
     pub const fn with_browser(mut self, browser: Option<&'run dyn Browser>) -> Self {
         self.browser = browser;
+        self
+    }
+
+    /// The same run, with workspace MCP servers connected lazily at startup.
+    #[must_use]
+    pub const fn with_mcp_servers(mut self, mcp_servers: &'run [McpServerPolicy<'run>]) -> Self {
+        self.mcp_servers = mcp_servers;
+        self
+    }
+
+    /// The same run, connecting MCP servers through `mcp_connector`.
+    #[must_use]
+    pub const fn with_mcp_connector(mut self, mcp_connector: &'run dyn McpConnector) -> Self {
+        self.mcp_connector = mcp_connector;
         self
     }
 }

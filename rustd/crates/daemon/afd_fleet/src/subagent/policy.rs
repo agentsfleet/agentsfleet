@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
+use crate::policy::catalog;
 use af_core::id::Uuid7;
 use af_wire::policy::ExecutionPolicy;
 use af_wire::subagent_verb::WorkspaceMode;
-use afd_gate::policy::catalog;
 
 use crate::error::{Result, query};
 
@@ -171,6 +171,7 @@ pub fn intersect_tools(
             catalog::PUBLISHED
                 .iter()
                 .chain(&catalog::SUB_AGENTS)
+                .chain(profile.mcp_tools.then_some(&catalog::TOOL_SEARCH))
                 .map(|&name| name.to_owned())
                 .collect()
         },
@@ -208,7 +209,10 @@ pub fn narrow_policy(policy: &mut ExecutionPolicy<'_>, spec: &SubagentSpec) {
             .any(|allowed| allowed.as_str() == tool.as_ref())
     });
     if !spec.mcp_tools {
-        policy.tools.retain(|tool| !tool.starts_with("mcp__"));
+        policy
+            .tools
+            .retain(|tool| !tool.starts_with("mcp__") && tool.as_ref() != catalog::TOOL_SEARCH);
+        policy.mcp_servers.clear();
     }
     if !spec.write_tools
         && let Some(binding) = &mut policy.repository_binding

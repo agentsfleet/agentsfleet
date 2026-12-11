@@ -27,7 +27,7 @@ use http::HeaderMap;
 
 use super::text;
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookIngress as _};
+use crate::services::{IngressPlane, WebhookDelivery as _};
 
 /// The scoped event a failed resolution is logged under.
 pub(super) const EVENT_BINDING: &str = "webhook_binding_failed";
@@ -120,7 +120,10 @@ fn proof_for<'a>(
     body: &'a [u8],
 ) -> Proof<'a> {
     let (signature, timestamp, id) = match family {
-        Family::BodyHexSha256 | Family::BodyHex | Family::BodyBase64Sha256 => (
+        Family::BodyHexSha256
+        | Family::BodyHex
+        | Family::BodyBase64Sha256
+        | Family::SharedToken => (
             binding
                 .signature_header()
                 .and_then(|name| text(headers, name)),

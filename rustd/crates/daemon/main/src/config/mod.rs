@@ -2,7 +2,7 @@
 
 mod origins;
 mod policies;
-mod settings;
+pub(crate) mod settings;
 mod timing;
 pub(crate) mod tuning;
 mod urls;

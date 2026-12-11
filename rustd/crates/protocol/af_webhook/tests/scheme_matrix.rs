@@ -30,7 +30,13 @@ const NOW: i64 = 1_700_000_000;
 
 /// Every scheme this crate verifies. A new arm added without a row here leaves
 /// the matrix visibly short.
-const SCHEMES: &[Scheme] = &[Scheme::BodyHex, Scheme::BodyHexBare, Scheme::SlackV0];
+const SCHEMES: &[Scheme] = &[
+    Scheme::BodyHex,
+    Scheme::BodyHexBare,
+    Scheme::SlackV0,
+    Scheme::JiraHub,
+    Scheme::ZohoDesk,
+];
 
 fn secret(raw: &str) -> SecretBytes {
     SecretBytes::new(raw.as_bytes().to_vec())
@@ -45,7 +51,9 @@ fn timestamp_for(scheme: Scheme, at: i64) -> Option<String> {
 fn sign(scheme: Scheme, key: &str, timestamp: Option<&str>, body: &[u8]) -> String {
     let secret = secret(key);
     let tag = match scheme {
-        Scheme::BodyHex | Scheme::BodyHexBare => HmacSha256Tag::compute_peppered(&secret, &[body]),
+        Scheme::BodyHex | Scheme::BodyHexBare | Scheme::JiraHub | Scheme::ZohoDesk => {
+            HmacSha256Tag::compute_peppered(&secret, &[body])
+        }
         Scheme::SlackV0 => {
             let signed_at = timestamp.expect("a timestamped scheme is signed with one");
             HmacSha256Tag::compute_peppered(
@@ -78,6 +86,33 @@ fn a_correctly_signed_delivery_verifies_on_every_scheme() {
             "{scheme:?} must accept its own signature"
         );
     }
+}
+
+#[test]
+fn shared_token_family_verifies_exact_token_and_refuses_others() {
+    use af_webhook::{Family, Proof};
+    let proof = |sig| Proof {
+        signature: sig,
+        timestamp: None,
+        id: None,
+        body: BODY,
+    };
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(SECRET), proof(Some(SECRET)), NOW),
+        Verdict::Verified
+    );
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(SECRET), proof(Some(OTHER_SECRET)), NOW),
+        Verdict::Refused(Refusal::Signature)
+    );
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(SECRET), proof(None), NOW),
+        Verdict::Refused(Refusal::Signature)
+    );
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(""), proof(Some(SECRET)), NOW),
+        Verdict::Refused(Refusal::Unconfigured)
+    );
 }
 
 #[test]
@@ -292,18 +327,28 @@ fn a_verdict_reports_its_refusal_and_nothing_else() {
 /// whose trigger nothing can complete.
 fn is_listed(scheme: Scheme) -> bool {
     match scheme {
-        Scheme::BodyHex | Scheme::BodyHexBare | Scheme::SlackV0 => Scheme::ALL.contains(&scheme),
+        Scheme::BodyHex
+        | Scheme::BodyHexBare
+        | Scheme::SlackV0
+        | Scheme::JiraHub
+        | Scheme::ZohoDesk => Scheme::ALL.contains(&scheme),
     }
 }
 
 #[test]
 fn the_declared_list_is_total_over_the_enum() {
-    for scheme in [Scheme::BodyHex, Scheme::BodyHexBare, Scheme::SlackV0] {
+    for scheme in [
+        Scheme::BodyHex,
+        Scheme::BodyHexBare,
+        Scheme::SlackV0,
+        Scheme::JiraHub,
+        Scheme::ZohoDesk,
+    ] {
         assert!(is_listed(scheme), "{scheme:?} is not in Scheme::ALL");
     }
     assert_eq!(
         Scheme::ALL.len(),
-        3,
+        5,
         "a variant was added to ALL without a row in this suite"
     );
 }
@@ -336,7 +381,7 @@ fn every_source_is_declared_once() {
 fn an_undeclared_source_resolves_to_nothing() {
     // A provider the daemon does not ship must not silently borrow another's
     // scheme — that would verify a delivery against the wrong basestring.
-    assert_eq!(Scheme::for_source("jira"), None);
+    assert_eq!(Scheme::for_source("zendesk"), None);
     assert_eq!(Scheme::for_source(""), None);
     assert_eq!(
         Scheme::for_source("GitHub"),

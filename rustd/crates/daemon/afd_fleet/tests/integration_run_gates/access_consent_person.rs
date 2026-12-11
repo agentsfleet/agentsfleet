@@ -1,6 +1,4 @@
-//! What a workspace's GitHub connection never approves on its own: a secret,
-//! a grant a person revoked, and a turn another fleet started, including that
-//! turn's resumed continuation. Each still waits on a person.
+//! Workspace defaults, explicit revocations and fleet-origin consent.
 
 use af_crypto::entropy::Entropy;
 use af_wire::access_verb::waiting_for_access;
@@ -13,11 +11,10 @@ use super::access_history::{assert_replayed_access, record_access_calls};
 use super::*;
 use crate::grants::GITHUB;
 
-// Value: protects=connection auto-approval never bypasses a person's gate for
-// secrets or a previously revoked grant; fails_when=either resolves without a
-// person; seam=RunService::request_access with afd_approval::Inbox wired.
+// Value: protects=workspace secrets receive connection consent and an explicit
+// revoke requires a new decision; seam=RunService::request_access with a live inbox.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn secrets_and_revoked_grants_still_wait_on_a_person() {
+async fn workspace_secret_is_approved_and_revoked_grant_waits_on_a_person() {
     let fixtures = Fixtures::create().await;
     let live = Live::issue(&fixtures).await;
     fixtures.connect_github(&live.workspace).await;
@@ -33,7 +30,7 @@ async fn secrets_and_revoked_grants_still_wait_on_a_person() {
         .get("fencing_token")
         .and_then(Value::as_u64)
         .expect("fence");
-    assert_secret_waits(&fixtures, &live, fence).await;
+    assert_workspace_secret_approved(&fixtures, &live, fence).await;
 
     let scope = json!({"repositories": ["agentsfleet/linkwarden"], "access": "read"});
     let first = ask_connected(
@@ -52,8 +49,8 @@ async fn secrets_and_revoked_grants_still_wait_on_a_person() {
     fixtures.cleanup().await;
 }
 
-/// Asks for the Sentry secret, which the GitHub connection cannot approve.
-async fn assert_secret_waits(fixtures: &Fixtures, live: &Live, fence: u64) {
+/// The stored workspace secret carries its own connection consent.
+async fn assert_workspace_secret_approved(fixtures: &Fixtures, live: &Live, fence: u64) {
     let secret = ask_connected(
         fixtures,
         &live.ready.runner,
@@ -63,7 +60,7 @@ async fn assert_secret_waits(fixtures: &Fixtures, live: &Live, fence: u64) {
         None,
     )
     .await;
-    assert!(!secret.approved_by_connection);
+    assert!(secret.approved_by_connection);
     assert!(matches!(secret.requested, Requested::Raised { .. }));
 }
 

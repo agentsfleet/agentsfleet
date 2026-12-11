@@ -73,3 +73,15 @@ pub const SELECT_NOTICE_OWNER: &str = include_str!("select_notice_owner.sql");
 ///
 /// `$1` id, `$2` provider, `$3` team, `$4` channel, `$5` fleet, `$6` workspace.
 pub const INSERT_NOTICE_OWNER: &str = include_str!("insert_notice_owner.sql");
+
+/// Active fleets in a workspace subscribed to a provider's application or webhook events.
+pub const SELECT_PROVIDER_SUBSCRIBERS: &str = include_str!("select_provider_subscribers.sql");
+
+/// Active fleets in a workspace, for direct-message routing and unconfigured-channel hints.
+pub const SELECT_WORKSPACE_ACTIVE_FLEETS: &str = include_str!("select_workspace_active_fleets.sql");
+
+/// Owning workspace of a fleet.
+pub const SELECT_FLEET_WORKSPACE: &str = include_str!("select_fleet_workspace.sql");
+
+/// Verifies a Slack person is linked to a current workspace member.
+pub const SELECT_SLACK_PERSON_ALLOWED: &str = include_str!("select_slack_person_allowed.sql");

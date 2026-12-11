@@ -2,7 +2,12 @@ import React from "react";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import { renderToStaticMarkup } from "react-dom/server";
 
-const { auth, getCatalog } = vi.hoisted(() => ({ auth: vi.fn(), getCatalog: vi.fn() }));
+const { auth, getCatalog, listMcpServers, listSecrets } = vi.hoisted(() => ({auth: vi.fn(), getCatalog: vi.fn(), listMcpServers: vi.fn(), listSecrets: vi.fn()}));
+vi.mock("@/lib/api/mcp-servers", () => ({listMcpServers}));
+vi.mock("@/lib/api/secrets", () => ({listSecrets}));
+vi.mock("@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection", () => ({
+  McpServersSection: (props: unknown) => React.createElement("output", null, JSON.stringify(props)),
+}));
 vi.mock("@clerk/nextjs/server", () => ({ auth }));
 vi.mock("next/navigation", () => ({ redirect: (path: string) => { throw new Error(`redirect:${path}`); } }));
 vi.mock("@/lib/api/connectors", () => ({ getConnectorCatalog: getCatalog }));
@@ -49,11 +54,24 @@ describe("workspace connector loading", () => {
     expect(getCatalog).not.toHaveBeenCalled();
   });
 
-  it("returns the page shell without waiting for connector data", async () => {
-    getCatalog.mockReturnValue(new Promise(() => {}));
+  it.each([true, false])("composes the registry's hosted entries with independent MCP list and secret reads (available=%s)", async available => {
+    const hosted = {id: "notion-mcp", connected: false, label: null};
+    getCatalog.mockResolvedValue([...CATALOG, hosted]);
+    if (available) {
+      listMcpServers.mockResolvedValue({items: [{slug: "support"}]});
+      listSecrets.mockResolvedValue({secrets: [{name: "ELIGIBLE", kind: "custom_secret"}, {name: "EXCLUDED", kind: "provider_key"}]});
+    } else {
+      listMcpServers.mockRejectedValue(new Error("list unavailable"));
+      listSecrets.mockRejectedValue(new Error("vault unavailable"));
+    }
     const { default: Page } = await import("../app/(dashboard)/w/[workspaceId]/integrations/page");
-    const page = await Page({ params: Promise.resolve({ workspaceId: WORKSPACE }) });
-    expect(React.isValidElement(page)).toBe(true);
+    const shell = await Page({params: Promise.resolve({workspaceId: WORKSPACE})});
     expect(getCatalog).not.toHaveBeenCalled();
+    const markup = renderToStaticMarkup(await ConnectorStatus(shell.props.children.props));
+    const wrapper = document.createElement("div");
+    wrapper.innerHTML = markup;
+    expect(JSON.parse(wrapper.querySelector("output")!.textContent!)).toEqual({workspace: WORKSPACE, hosted: [hosted],
+      servers: available ? [{slug: "support"}] : null, secrets: available ? ["ELIGIBLE"] : null});
+    expect(wrapper.querySelector("[data-catalog]")?.getAttribute("data-catalog")).toBe(JSON.stringify(CATALOG));
   });
 });

@@ -15,9 +15,7 @@ async fn a_job_waiting_for_a_permit_at_shutdown_gives_its_claim_back_unstarted()
     let token = CancellationToken::new();
     let poster = Gated::default();
     let lanes = Lanes::new(
-        Posters {
-            slack: poster.clone(),
-        },
+        Posters::uniform(poster.clone()),
         afd_db::test_util::unreachable_db(),
         token.clone(),
     );

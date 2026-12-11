@@ -30,7 +30,7 @@ use http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 
 use crate::handler::{Refusal, webhook};
-use crate::services::{IngressPlane, WorkspaceApprovals as _};
+use crate::services::{IngressPlane, MentionIngress as _, WorkspaceApprovals as _};
 use afd_http::handler::{FleetPath, parse_fleet_id};
 
 use super::verify_platform::verified_approval;
@@ -70,18 +70,50 @@ const DETAIL_FLEET_ARCHIVED: &str = "The fleet is archived, so its approvals tak
 /// The refusal a payload naming no gate of this fleet's earns.
 const DETAIL_NOT_FOUND: &str = "No pending approval matches this action for this fleet.";
 
-/// The payload Slack posts, reduced to the two fields this route reads.
+/// The refusal an unlinked Slack user clicking Approve earns (`M269_002` §3).
+const DETAIL_UNLINKED_APPROVER: &str =
+    "Slack user is not linked to a workspace member authorized to resolve approvals.";
+
+#[derive(Debug, Deserialize)]
+struct SlackEntityRef {
+    id: String,
+}
+
+/// The payload Slack posts, reduced to the fields this route reads.
 ///
-/// Unknown fields are ignored rather than refused, which is a rule and not
-/// laxity: Slack adds fields to interactive payloads without notice, and a
-/// daemon that refused an unrecognised one would go down on a vendor's release
-/// note.
+/// Unknown fields are ignored rather than refused. When Slack user/team
+/// identity fields are present, the approver must match `connector.person_links`
+/// before the gate is resolved (`M269_002` §3).
 #[derive(Debug, Deserialize)]
 struct Answer {
     /// The gate this answers.
     action_id: String,
     /// `approve` or `deny`, and nothing else.
     decision: String,
+    #[serde(default)]
+    team_id: Option<String>,
+    #[serde(default)]
+    user_id: Option<String>,
+    #[serde(default)]
+    team: Option<SlackEntityRef>,
+    #[serde(default)]
+    user: Option<SlackEntityRef>,
+}
+
+impl Answer {
+    fn slack_identity(&self) -> Option<(Option<&str>, Option<&str>)> {
+        let team = self
+            .team_id
+            .as_deref()
+            .or_else(|| self.team.as_ref().map(|t| t.id.as_str()))
+            .filter(|s| !s.is_empty());
+        let user = self
+            .user_id
+            .as_deref()
+            .or_else(|| self.user.as_ref().map(|u| u.id.as_str()))
+            .filter(|s| !s.is_empty());
+        (team.is_some() || user.is_some()).then_some((team, user))
+    }
 }
 
 /// `POST /v1/webhooks/{fleet_id}/approval`.
@@ -148,6 +180,37 @@ pub(crate) async fn receive<D: IngressPlane>(
             ));
         }
     };
+
+    if let Some((team, user)) = answer.slack_identity() {
+        let (Some(team_id), Some(user_id)) = (team, user) else {
+            return Err(Refusal::coded(
+                error_code::AUTH_FORBIDDEN,
+                DETAIL_UNLINKED_APPROVER,
+            ));
+        };
+        let Some(workspace) = services
+            .ingress()
+            .fleet_workspace(&fleet)
+            .await
+            .map_err(Refusal::at(EVENT_RESOLVE))?
+        else {
+            return Err(Refusal::coded(
+                error_code::APPROVAL_NOT_FOUND,
+                DETAIL_NOT_FOUND,
+            ));
+        };
+        let allowed = services
+            .ingress()
+            .slack_person_allowed(&workspace, team_id, user_id)
+            .await
+            .map_err(Refusal::at(EVENT_RESOLVE))?;
+        if !allowed {
+            return Err(Refusal::coded(
+                error_code::AUTH_FORBIDDEN,
+                DETAIL_UNLINKED_APPROVER,
+            ));
+        }
+    }
 
     let resolution = services
         .approvals()

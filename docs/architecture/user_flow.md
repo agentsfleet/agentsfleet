@@ -1,15 +1,15 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
 # User flow: what a fleet is and how it starts
 
-Read this when you need to know what a fleet is made of, how it starts, how it gets access and what wakes it.
-This is the person's view. [Data flow](data_flow.md) owns the mechanism behind each step, and [run flow](run_flow.md) walks one example end to end.
+Read this for the contributor view of fleet lifecycle, grants, triggers, and fleet-to-fleet steering.
+User-facing guides live at [docs.agentsfleet.net/fleets](https://docs.agentsfleet.net/fleets) and [docs.agentsfleet.net/cli/install](https://docs.agentsfleet.net/cli/install). [Data flow](data_flow.md) owns the store mechanics, and [run flow](run_flow.md) walks one example end to end.
 
 The [fixture fleets](../../tests/fixtures/fleets/README.md) are the examples.
 
@@ -21,7 +21,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
 | What does it hold at birth? | A name, a model, a thread and nothing else: no credential, no trigger, no schedule |
-| How does it get access? | It asks with `request_access`; the workspace's connection approves a connected integration, and a signed-in person approves the rest once |
+| How does it get access? | Connected workspace integrations and custom static vault secrets are granted automatically at run issue unless explicitly revoked on that fleet |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
 | Who can see it? | Every member of its workspace, from the moment it exists |
 | What bounds its spending? | The payer's balance ([billing](billing.md)) |
@@ -34,43 +34,28 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Model | `fleet.fleets.model_ref` | The create body, else the workspace's selected model; a person changes it ([models](models.md)) |
 | Thread | `thread.threads`, whose ID is the fleet's | Written with the fleet; every message, delivery and schedule fire is a turn on it ([thread model](thread_model.md)) |
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
-| Grants | `connector.integration_grants` | The fleet asks; a person approves (see [Access](#access)) |
+| Grants | `connector.integration_grants` | Auto-approved on first request for connected workspace integrations and stored secrets; explicit per-fleet revoke requires human re-approval ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
 | Schedules | `fleet.schedules` | The fleet, with `cron_add`, or a person ([schedules](data_flow.md#schedules)) |
-| Network | `fleet.fleets.http_egress` and `package_domains` | Off at birth; only a signed-in person turns on "Allow all" or "Packages" ([network egress](runner_execution.md#network-egress)) |
+| Network | `fleet.fleets.http_egress` and `package_domains` | Strict 3-posture firewall (**Restrict**, **Packages**, or **Allow all**); defaults to `restricted` at birth, and only a signed-in person flips **Allow all** or **Packages** ([network egress](runner_execution.md#network-egress)) |
 
 ## Why it exists
 
-Nothing about a fleet's job is written down before it works.
-The fleet learns what it needs while it works, and asks for each credential at that moment.
-A person decides each request once, on a card that names the credential and its scope.
-
-Messages and pinned memory are prose, and they grant nothing.
-A run holds only the published tool catalog, the credentials a person approved for its fleet, and the network its toggles allow ([capabilities](capabilities.md)).
+A fleet has no static manifest before it starts. Messages and pinned memory are prose and grant nothing; each run holds only the published tool catalog, workspace-consented credentials (minus per-fleet revokes), and its network posture ([capabilities](capabilities.md)).
 
 ## How it behaves
 
 ### Starting a fleet
 
-In the terminal, install the command-line interface (CLI) and sign in, as the [install guide](https://docs.agentsfleet.net/cli/install) shows.
-Then `agentsfleet fleet create "<MESSAGE>" --name <NAME>` sends the first message.
-
-`<MESSAGE>` is the fleet's first job, and `<NAME>` is optional. With `--json`, the create prints `{fleet_id, turn_id}`.
-
-`agentsfleet fleet steer @<NAME>` with no message opens an interactive chat, one turn per line.
-`agentsfleet doctor --json` checks that the server is reachable and a workspace is selected; it checks no model or balance.
-
-In the browser, the person types the same message on **New fleet** and selects Send ([web app](web_app.md#new-fleet)).
-The workspace default model handles the first message unless the person chooses another in the picker.
-
-Both paths call `POST /v1/workspaces/{workspace_id}/fleets`, and [create and recovery](data_flow.md#create-and-recovery) owns the transaction, its retry key and its refusals.
-The first turn runs like any other, with no credential yet.
-The fleet shapes itself with tool calls, each only when the person's newest message asks, and later messages land on the same thread.
+Both the dashboard (**New fleet**, [web app](web_app.md#new-fleet)) and `agentsfleet fleet create` call `POST /v1/workspaces/{workspace_id}/fleets`; [create and recovery](data_flow.md#create-and-recovery) owns the transaction, retry key, and refusals. User-facing CLI flags and interactive steering walkthroughs live at [docs.agentsfleet.net/cli](https://docs.agentsfleet.net/cli).
 
 ### Access
 
-A fleet asks for a credential when it needs one, with `request_access {name, scope?}`.
-A workspace secret, GitHub and every other connected provider go through the same card.
+Connecting an integration (`github`, `slack`, `linear`, `jira`, `zoho`) or storing a custom static vault secret in a workspace grants it automatically to every active fleet in that workspace unless an explicit `revoked` row exists for `(fleet_id, service)`.
+Runs also receive read-only workspace capability names (`connected_integrations`, `mcp_servers`, `secret_names` — never secret values) in `## Workspace integrations` so a fleet sees what its workspace already has on Turn 1.
+Only `ask_user` pauses for human input; revoking a grant on one fleet blocks that fleet without affecting siblings.
+
+A fleet may still call `request_access {name, scope?}` when requesting a scoped GitHub repository binding, a bare DNS hostname for web access, or reopening a revoked grant:
 
 ```text
 Run                     agentsfleetd                         Person
@@ -79,10 +64,10 @@ Run                     agentsfleetd                         Person
  |                         | connected provider?                |
  |<-- [kind] sentence -----| refused: no row, no card           |
  |<-- covered -------------| already covered: no card           |
- |<-- approved ------------| connected integration (not revoked,|
- |   run ends waiting      | not fleet-started): connection     |
- |                         | resolves card, writes answer turn  |
- |                         | else (secret/host/revoked/fleet):  |
+ |<-- approved ------------| connected integration or stored    |
+ |   run ends waiting      | secret (not revoked, not fleet):   |
+ |                         | connection resolves card & resumes |
+ |                         | else (revoked/fleet-origin):       |
  |                         | grant pending + one card --------->|
  |   run ends waiting      |<------------- Approve or Deny -----|
  |                         | grant approved or revoked,         |
@@ -99,10 +84,10 @@ The daemon checks a request before it writes anything:
 A refused request returns `[kind] sentence`, and the run continues with no row and no card.
 A second request while one is pending raises no second card.
 
-For a connected integration on a non-fleet turn, the workspace connection resolves the card as `Approved` when no person revoked the grant.
+For connected workspace integrations and stored workspace secrets on a non-fleet turn, workspace connection consent resolves the card as `Approved` automatically when no person revoked the grant.
 A wider GitHub request merges with the held grant, uniting repositories while preserving write access and each repository's pinned base.
 
-For secrets, web hosts, a revoked grant or a fleet-started turn, the grant goes `pending`. The conversation links to one approval card in the Summary.
+For a previously revoked grant or a fleet-started turn, the grant goes `pending` and raises one approval card in the Summary.
 An open card keeps its controls in place while the fleet refreshes its approvals.
 
 The asked-for scope stays in `requested_scope`.
@@ -133,7 +118,7 @@ A trigger is a `fleet.triggers` row the fleet adds with `trigger_add` when a per
 | `mention` | `slack` | `channel`, a Slack channel ID | One | Actor `slack:<team_id>:<user>` ([Slack mentions](slack_mentions.md)) |
 
 A webhook row's signature follows one of the [signing recipes](connectors.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
-The [`night-owl` fixture](../../tests/fixtures/fleets/night-owl.json) wakes on a schedule and a signed webhook.
+The [`autonomy-tasks` fixture](../../tests/fixtures/fleets/autonomy-tasks.json) wakes on a schedule and a signed webhook.
 
 A run adds, lists and removes rows with `trigger_add`, `trigger_list` and `trigger_remove`.
 Each posts a fenced run verb on `/v1/runners/me/runs/{run_id}/triggers`, so a runner that lost its run writes nothing.
@@ -168,18 +153,18 @@ A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard loo
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).
 
 A fleet hands work to another fleet in its workspace with `fleet_steer`, and hears back the same way.
-The [`queen-bee` and `busy-bee`](../../tests/fixtures/fleets/README.md) fixtures are the pair for this path.
+The [`autonomy-tasks` and `research-chat`](../../tests/fixtures/fleets/README.md) fixtures are the pair for this path.
 
 ```text
-person, in queen-bee's chat: "Ask busy-bee for today's word and tell me what it said."
+person, in autonomy-tasks's chat: "Ask research-chat for today's word and tell me what it said."
 
-queen-bee   fleet_activity()                          finds busy-bee's ID
-            fleet_steer(<busy-bee ID>, "what is today's word?")
-            answers at once: "asked busy-bee"         it does not wait
-busy-bee    runs under its own grants; its message begins
-            [from fleet queen-bee, fleet_id <ID>; ...]
-            fleet_steer(<queen-bee ID>, "today's word is ...")
-queen-bee   wakes for a second run: "busy-bee said ..."
+autonomy-tasks  fleet_activity()                              finds research-chat's ID
+                fleet_steer(<research-chat ID>, "what is today's word?")
+                answers at once: "asked research-chat"        it does not wait
+research-chat   runs under its own grants; its message begins
+                [from fleet autonomy-tasks, fleet_id <ID>; ...]
+                fleet_steer(<autonomy-tasks ID>, "today's word is ...")
+autonomy-tasks  wakes for a second run: "research-chat said ..."
 ```
 
 A fleet's steer lands as actor `fleet:<fleet_id>` and never folds into a live run.
@@ -198,7 +183,7 @@ A fleet's steer lands as actor `fleet:<fleet_id>` and never folds into a live ru
 ## Related pages
 
 - [Data flow](data_flow.md): what each message, delivery and fire does inside the daemon.
-- [Run flow](run_flow.md): the `watch-dog` fixture, from first message to a pull request's answer.
+- [Run flow](run_flow.md): the `live-connectors` fixture, from first message to a pull request's answer.
 - [Connectors](connectors.md): how a workspace connects GitHub and Slack.
 - [Capabilities](capabilities.md): what a run is told and what it holds.
 - [Durable tasks](durable_tasks.md): work that continues across runs until it is done.

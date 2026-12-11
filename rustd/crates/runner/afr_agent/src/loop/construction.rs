@@ -51,7 +51,8 @@ impl<'s, 'run> Harness<'s, 'run> {
             depth: 0,
             stop: shared.stop.clone(),
             selection,
-            router: Router::new(offer::tools(selection, &shared.backed)),
+            router: Router::new(offer::tools(selection, &shared.backed))
+                .with_deferred(shared.backed.deferred()),
 
             live: Live::new(shared.events, shared.scrub, shared.started),
             checkpoints: Checkpoints::new(shared.context),

@@ -48,7 +48,7 @@ pub use self::approval::WorkspaceApprovals;
 pub use self::catalogue::{metadata_store, metadata_wire, price_store, price_wire};
 pub use self::connector::WorkspaceConnectors;
 pub use self::fleets::WorkspaceFleets;
-pub use self::ingress::{APPROVAL_IDENTITY, WebhookIngress};
+pub use self::ingress::{APPROVAL_IDENTITY, MentionIngress, WebhookDelivery, WebhookIngress};
 pub use self::ownership::WorkspaceOwnership;
 pub use self::runner_stream::RunnerStreams;
 pub use self::schedule::{FleetSchedules, SchedulePlane};

@@ -169,7 +169,7 @@ pub(crate) struct ContextTuning {
 
 impl Default for ContextTuning {
     fn default() -> Self {
-        let windows = afd_gate::policy::context::ToolWindows::default();
+        let windows = afd_fleet::policy::context::ToolWindows::default();
         Self {
             small_model_max_tokens: windows.small_model_max_tokens,
             large_model_min_tokens: windows.large_model_min_tokens,

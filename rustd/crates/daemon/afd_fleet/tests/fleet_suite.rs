@@ -45,6 +45,8 @@ mod view_heartbeat;
 
 #[path = "integration_activity_publish.rs"]
 mod integration_activity_publish;
+#[path = "integration_approved_grants.rs"]
+mod integration_approved_grants;
 #[path = "integration_assignment_delivery.rs"]
 mod integration_assignment_delivery;
 mod integration_credential_mint;

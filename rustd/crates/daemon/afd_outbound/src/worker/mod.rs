@@ -71,23 +71,30 @@ pub(crate) enum Via {
 
 /// The outbound worker: claims owed answers and hands them to the lanes.
 #[derive(Debug)]
-pub struct Worker<S> {
+pub struct Worker<S, G = S, L = S, J = S, Z = S> {
     database: Db,
     wake: Subscription,
-    posters: Posters<S>,
+    posters: Posters<S, G, L, J, Z>,
     entropy: Entropy,
     renew: Duration,
     retries: crate::retry::RetryPolicy,
 }
 
-impl<S: Deliver + 'static> Worker<S> {
+impl<S, G, L, J, Z> Worker<S, G, L, J, Z>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     /// A worker claiming from `database`, pinged on `wake`: the subscription to
     /// [`afd_bus::Subject::DeliveryWake`] its daemon opened at boot.
     #[must_use]
     pub const fn new(
         database: Db,
         wake: Subscription,
-        posters: Posters<S>,
+        posters: Posters<S, G, L, J, Z>,
         entropy: Entropy,
     ) -> Self {
         Self {
@@ -168,13 +175,20 @@ impl<S: Deliver + 'static> Worker<S> {
 /// # Errors
 /// The claim token could not be drawn, or the ledger would not answer or
 /// refused the claim; nothing was taken either way.
-async fn claim_once<S: Deliver + 'static>(
+async fn claim_once<S, G, L, J, Z>(
     database: &Db,
     entropy: &Entropy,
-    lanes: &Lanes<S>,
+    lanes: &Lanes<S, G, L, J, Z>,
     via: Via,
     room: usize,
-) -> crate::Result<usize> {
+) -> crate::Result<usize>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     let via_label = via.label().as_str();
     tracing::debug!(via = via_label, event = EVENT_CLAIM_STARTED);
     let token = entropy.uuid7(af_core::clock::now())?;
@@ -226,11 +240,18 @@ async fn pinged(wake: &mut Option<Subscription>) {
 ///
 /// # Errors
 /// The ledger would not answer.
-async fn next_lapse<S: Deliver + 'static>(
+async fn next_lapse<S, G, L, J, Z>(
     database: &Db,
-    lanes: &Lanes<S>,
+    lanes: &Lanes<S, G, L, J, Z>,
     since: Duration,
-) -> crate::Result<Option<tokio::time::Instant>> {
+) -> crate::Result<Option<tokio::time::Instant>>
+where
+    S: Deliver + 'static,
+    G: Deliver + 'static,
+    L: Deliver + 'static,
+    J: Deliver + 'static,
+    Z: Deliver + 'static,
+{
     let left = delivery::next_lapse(database, &lanes.held(), since).await?;
     Ok(left.map(|left| tokio::time::Instant::now() + left))
 }

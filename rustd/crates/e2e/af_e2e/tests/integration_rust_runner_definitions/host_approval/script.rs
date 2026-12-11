@@ -1,5 +1,5 @@
-//! Each scripted choice depends on a result or instruction the model received.
-use crate::fake_model::{Asked, FakeModel, Transcript, call, say};
+//! Scripted model choices for restricted vs. public egress web reads.
+use crate::fake_model::{Asked, FakeModel, Transcript, call, http, say};
 use serde_json::json;
 
 pub(super) const ORIGIN: &str = "docs.vendor.example";
@@ -8,47 +8,31 @@ pub(super) const GUIDE: &str = "https://docs.vendor.example/guide";
 pub(super) const SENTINEL: &str = "Migration begins with checkpoint cobalt-487.";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Outcome {
-    Retry,
-    DeclineRetry,
-    Denied,
+pub(super) enum Posture {
+    Restricted,
+    Public,
 }
 
-impl Outcome {
+impl Posture {
     pub(super) const fn answer(self) -> &'static str {
         match self {
-            Self::Retry => SENTINEL,
-            Self::DeclineRetry => {
-                "I received approval and skipped the retry. I have not read the guide."
+            Self::Restricted => {
+                "Public web access is disabled for this fleet, so I could not read the guide."
             }
-            Self::Denied => {
-                "Access to support.vendor.example was denied, so I could not read the guide."
-            }
+            Self::Public => SENTINEL,
         }
     }
 }
 
-fn instruction(asked: &Asked, expected: &str) -> bool {
+fn requested_url(asked: &Asked) -> Option<&str> {
     asked
-        .results
-        .iter()
-        .chain(&asked.user)
-        .any(|text| text.contains(expected))
-}
-
-fn read_requested_guide(asked: &Asked, id: &str) -> guffbolt::Chunk {
-    let url = asked
         .user
         .iter()
         .flat_map(|message| message.split_whitespace())
-        .find(|word| word.starts_with("https://"));
-    url.map_or_else(
-        || say("The original guide URL is missing."),
-        |url| call(id, "web_fetch", json!({"url":url})),
-    )
+        .find(|word| word.starts_with("https://"))
 }
 
-pub(super) fn model(outcome: Outcome) -> (FakeModel, Transcript) {
+pub(super) fn model(posture: Posture) -> (FakeModel, Transcript) {
     FakeModel::deciding(move |asked| {
         let reply = if asked
             .results
@@ -56,22 +40,19 @@ pub(super) fn model(outcome: Outcome) -> (FakeModel, Transcript) {
             .is_some_and(|result| result.contains(SENTINEL))
         {
             say(SENTINEL)
-        } else if instruction(asked, "Retry web_fetch") {
-            if outcome == Outcome::Retry {
-                read_requested_guide(asked, "retry-guide")
-            } else {
-                say(Outcome::DeclineRetry.answer())
-            }
-        } else if instruction(asked, "Explain why web_fetch could not proceed") {
-            say(Outcome::Denied.answer())
         } else if asked
             .results
             .last()
-            .is_some_and(|result| result.contains(DEST) && result.contains("request_access"))
+            .is_some_and(|result| result.starts_with("[network_restricted]"))
         {
-            call("ask-host", "request_access", json!({"host":DEST}))
-        } else if asked.turn == 0 && instruction(asked, GUIDE) {
-            read_requested_guide(asked, "read-guide")
+            say(Posture::Restricted.answer())
+        } else if asked.turn == 0
+            && let Some(url) = requested_url(asked)
+        {
+            match posture {
+                Posture::Restricted => call("read-guide", "web_fetch", json!({"url": url})),
+                Posture::Public => http("read-guide", json!({"url": url})),
+            }
         } else {
             say("Unexpected script input.")
         };
@@ -79,23 +60,39 @@ pub(super) fn model(outcome: Outcome) -> (FakeModel, Transcript) {
     })
 }
 
-pub(super) fn assert_continuation(asked: &[Asked], outcome: Outcome) {
-    let decision = if outcome == Outcome::Denied {
-        "denied"
-    } else {
-        "approved"
-    };
-    let instruction = format!("Access to {DEST} {decision}.");
-    assert!(
-        asked
-            .iter()
-            .any(|turn| self::instruction(turn, &instruction)),
-        "{asked:?}"
-    );
-    assert_eq!(
-        asked
-            .iter()
-            .any(|turn| turn.results.iter().any(|result| result.contains(SENTINEL))),
-        outcome == Outcome::Retry
-    );
+pub(super) fn assert_outcome(asked: &[Asked], posture: Posture) {
+    match posture {
+        Posture::Restricted => {
+            assert!(
+                asked.iter().any(|turn| {
+                    turn.results
+                        .iter()
+                        .any(|result| result.starts_with("[network_restricted]"))
+                }),
+                "{asked:?}"
+            );
+            assert!(
+                asked
+                    .iter()
+                    .all(|turn| turn.results.iter().all(|result| !result.contains(SENTINEL))),
+                "{asked:?}"
+            );
+        }
+        Posture::Public => {
+            assert!(
+                asked
+                    .iter()
+                    .any(|turn| turn.results.iter().any(|result| result.contains(SENTINEL))),
+                "{asked:?}"
+            );
+            assert!(
+                asked.iter().all(|turn| {
+                    turn.results
+                        .iter()
+                        .all(|result| !result.contains("fixture-private"))
+                }),
+                "{asked:?}"
+            );
+        }
+    }
 }

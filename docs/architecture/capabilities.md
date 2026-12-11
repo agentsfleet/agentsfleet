@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
@@ -51,7 +51,7 @@ A fleet has no written job description beyond this text and its conversation.
 
 ### The run's policy
 
-`afd_gate` builds each run's `ExecutionPolicy` from the fleet row and its approved grants.
+`afd_fleet::policy` builds each run's `ExecutionPolicy` from the fleet row and its approved grants.
 It travels in the run payload, and the runner's supervisor refuses any tool call outside it.
 The fleet's two network toggles set its policy inside the runner's posture: `allow_all`, `deny_all_egress` or `allow_list_egress`.
 
@@ -84,8 +84,8 @@ A person's answer to a question or an access card writes a `continuation` turn, 
 
 The daemon and the runner's supervisor enforce these outside the model:
 
-- A run holds only approved grants for its fleet: workspace connections for integrations, and person approvals for secrets and hosts. A stored secret goes only to its own `host` ([access](user_flow.md#access)).
-- A private fleet's HTTP tools reach only its approved secrets' hosts and, once approved, GitHub. No fleet's network exceeds the runner's assigned posture ([network egress](runner_execution.md#network-egress)).
+- A run holds workspace-consented credentials for connected integrations and stored secrets (minus explicit per-fleet revokes). A stored secret goes only to its own `host` ([access](user_flow.md#access)).
+- Network egress uses a strict 3-posture firewall: **Restrict** (no public internet), **Packages** (public package/source/container registries only), or **Allow all** (public internet + enabled remote HTTPS MCP servers). Remote MCP endpoints require **Allow all** and never auto-widen a restricted fleet. No fleet's network exceeds the runner's assigned posture ([network egress](runner_execution.md#network-egress)).
 - Vault rows are encrypted per row, and a mintable integration stores a handle, never a token ([connectors](connectors.md#connecting-a-provider)).
 - The platform never logs raw secret bytes, echoes a secret into the fleet's context or saves one in `thread.turns`.
 - The GitHub App private key never leaves the daemon; the run envelope, the `secrets_map` and the runner never carry it ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).

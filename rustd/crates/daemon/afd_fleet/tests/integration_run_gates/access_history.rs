@@ -101,6 +101,17 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
             &json!({"host": "sentry.io", "token": "fixture"}),
         )
         .await;
+    // Revocation makes this a fresh human decision even with workspace defaults.
+    afd_db::test_util::GrantSeed::new(
+        &live.ready.fleet,
+        SENTRY,
+        afd_api_wire::grant::grant_type::SECRET,
+        afd_api_wire::grant::status::REVOKED,
+    )
+    .revoked(fixtures.enrolled_at())
+    .insert(&mut *fixtures.database.acquire().await.expect("grant connection"))
+    .await
+    .expect("revoked secret grant");
     let (run, fence) = run_identity(&live.payload);
     let folded = fold_access_follow_up(&fixtures, &live, &run, fence).await;
     let asked = ask_numbered_access(&fixtures, &live, 2, SENTRY, None).await;
@@ -117,7 +128,7 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
     .await;
     answer(&fixtures, &live.ready.fleet, &gate, decision).await;
     let resumed = Box::pin(resume_after_folded_reply(&fixtures, &live, &folded)).await;
-    assert_eq!(holds_sentry(&resumed), (approved, approved));
+    assert_eq!(holds_sentry(&resumed), (approved, false));
     assert_eq!(
         resumed
             .pointer("/history/0/message")

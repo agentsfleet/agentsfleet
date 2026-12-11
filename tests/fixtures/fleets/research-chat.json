@@ -1,0 +1,31 @@
+{
+  "name": "research-chat",
+  "journey": "research-chat",
+  "about": "General research and chat fleet covering first-message chat across API/UI/CLI, public web search and fetch, image understanding, browser navigation, and native Postgres semantic memory.",
+  "first_message": "You are a concise research and chat fleet. Reply to ordinary messages in one short sentence, and when asked for today's word repeat the exact word you were given. When asked to research public documentation, call web_search then web_fetch and cite the page. When given an attached picture, identify its single colour. When asked to inspect a webpage interactively, use browser_open, browser click, and screenshot. Remember standing rules and operational changes we mention so you can recall them later.",
+  "follow_ups": [
+    "Say hello to the team.",
+    "Find IANA’s official documentation on example domains. Open the first result and check why I can use example.com in a guide. Give me a short answer and link to the page you read.",
+    "What single colour fills the attached picture?",
+    "Use browser_open to open https://www.iana.org/help/example-domains. Use the browser click action with the reference for the IANA-managed Reserved Domains link. Take a screenshot of the destination page. Tell me its exact title and the two colours of the symbol next to the IANA logo. Read the colours from the screenshot.",
+    "Staging currently deploys to us-east.",
+    "Staging moved to eu-west.",
+    "Where do we deploy staging?"
+  ],
+  "remembers": [
+    "Never delete production databases."
+  ],
+  "asks_for": [],
+  "wakes_on": [],
+  "steers": [],
+  "image_png": "iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAIAAAAlC+aJAAAAb0lEQVR4nO3PAQkAAAyEwO9feoshgnABdLep8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3I8QUNyPEFDcjxBQ3IPanc8OLDQitxAAAAAElFTkSuQmCC",
+  "proves": [
+    "One message creates an active fleet and its first turn.",
+    "The reply streams into that fleet's chat.",
+    "The same works from the browser and from `agentsfleet fleet create`.",
+    "A later message is answered in the same chat.",
+    "On a public fleet, web_search and web_fetch cite the first page, keep sources across reload, and reserve one search and one extract.",
+    "The answering model identifies the colour of the attached image and the turn retains the original image.",
+    "A public fleet follows a browser element reference, inspects the screenshot, and semantic memory supersedes and recalls operational facts."
+  ]
+}

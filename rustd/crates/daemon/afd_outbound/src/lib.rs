@@ -41,13 +41,17 @@
 #![deny(clippy::self_named_module_files)]
 
 mod abandon;
+pub mod comment;
 pub mod delivery;
 pub mod error;
 pub mod interim;
 pub mod lanes;
+pub mod marker;
 pub mod poster;
+pub mod protocols;
 pub mod retry;
 pub mod slack;
+pub mod token;
 pub mod worker;
 
 pub use self::error::{Error, Result};
@@ -60,9 +64,15 @@ pub mod test_util {
     /// The lane-head claim, for its query-plan test.
     pub const CLAIM_HEADS: &str = crate::delivery::sql::CLAIM_HEADS;
 }
+pub use self::comment::{CommentPoster, CommentProtocol};
 pub use self::delivery::{Claimed, Outgoing};
 pub use self::interim::{Interim, Interjector};
 pub use self::lanes::{Destination, IN_FLIGHT_DELIVERIES, LANE_DEPTH, Lanes};
 pub use self::poster::{Attempt, Deliver, Posters, Verdict, deliver_with_retry, dispatch};
+pub use self::protocols::{
+    GITHUB_API_BASE, GitHubPoster, JIRA_API_BASE, JiraPoster, LINEAR_API_BASE, LinearPoster,
+    ZOHO_API_BASE, ZohoPoster,
+};
 pub use self::slack::{Deadlines as SlackDeadlines, POST_DEADLINE, SlackPoster};
+pub use self::token::{OutboundAuth, TokenLookup, TokenSource};
 pub use self::worker::Worker;

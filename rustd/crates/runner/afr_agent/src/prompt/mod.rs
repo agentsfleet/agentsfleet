@@ -1,49 +1,30 @@
-//! The prompt: the fixed text naming the fleet, opened on a task's run by the
-//! task it is, then its pinned memory under one heading, the trusted repair context on a write-bound run, where the
-//! workspace's repositories are checked out, and, when the run is offered the
-//! task tools, the message they name and the fleet's unfinished tasks. The
-//! event's message is the latest user turn; the fleet's earlier turns open the
-//! conversation ahead of it (`crate::harness::construction`).
-//!
-//! Pinned memory is every `core` entry of the fleet's own that the run's
-//! memory load carried. Other categories and other fleets' shared entries stay
-//! recall-only. The load's own byte budget bounds the block.
-//!
-//! The message is `af_wire::turn::message_of`'s reading of the request, the
-//! same reading the daemon gave each earlier turn's message. An earlier turn a
-//! task ran opens with that task's title and id, so the chat reads its answer
-//! as the task's.
+//! Structured system and user prompt builder ordered for prompt-prefix cache
+//! reuse: immutable fleet identity, role, offered-tool guidance, and pinned
+//! standing memory come first; per-run environment, workspace integrations,
+//! checkouts, repair context, recalled semantic memory, and date come last.
 
+mod memory;
+mod sections;
 mod tasks;
 
 use std::fmt;
 
-use af_wire::memory::{LOAD_WINDOW_BYTES, MemoryDelta, PINNED_CATEGORY};
-use af_wire::policy::repository::{self, FIELD_REF, REFS_HEADS, REFS_PATH};
-use af_wire::policy::{ExecutionPolicy, HttpEgress, HttpMethod, RepositoryAccess};
+use af_wire::policy::{ExecutionPolicy, RepositoryAccess};
 use af_wire::run::{RunPayload, Turn};
 use af_wire::turn::{TurnKind, message_of};
 use afr_memory::Seed;
 use afr_tools::sandbox::{Checkout, checkouts};
 use jiff::tz::TimeZone;
 
+use memory::MemoryBlocks;
+use sections::{ENVIRONMENT, environment, integrations_block, tool_guidance};
 use tasks::Tasks;
 
-/// The heading the fleet's pinned memory renders under.
-const PINNED_MEMORY: &str = "## Pinned memory";
-/// The heading the trusted repair context renders under.
 const TRUSTED_REPAIR_CONTEXT: &str = "## Trusted repair context";
-/// The heading the workspace's checkouts render under.
 const WORKSPACE: &str = "## Workspace";
-/// The branch a checkout is on when its binding names no base: a read
-/// binding's, which the supervisor checks out at the remote's default.
 const DEFAULT_BRANCH: &str = "its default branch";
-/// What separates two blocks of the system prompt.
 const BLOCK_BREAK: &str = "\n\n";
-const ENVIRONMENT: &str = "## Environment";
 
-/// The text every run's system prompt opens with, the fleet's name filled in;
-/// a task's run opens with the task it is, so it never answers the chat.
 fn fixed(run: &RunPayload<'_>) -> String {
     let base = af_wire::context::fixed_chat_prompt(&run.name);
     match run.durable_task.as_ref() {
@@ -61,8 +42,6 @@ fn turn_message(message: &str, kind: Option<TurnKind>, actor: &str) -> String {
         Some(TurnKind::Webhook) => "[Source: webhook]",
         Some(TurnKind::Cron) => "[Source: schedule]",
         Some(TurnKind::SubagentMsg) => "[Source: subagent]",
-        // The harness's own instruction to continue a task: no outside body
-        // to hold at arm's length, so it reads as an instruction.
         Some(TurnKind::Continuation) if actor.starts_with("durable_task:") => {
             return format!("{} {message}", guffbolt::HARNESS_TAG);
         }
@@ -88,7 +67,7 @@ pub(crate) struct Prompt {
     /// The fixed text naming the fleet: all a saved compaction's digest
     /// covers, so a change to pinned memory or access keeps the summary.
     pub(crate) fixed: String,
-    /// The system prompt.
+    /// The structured system prompt, ordered stable-prefix-first.
     pub(crate) instructions: String,
     /// The unfinished tasks, shown to loops holding a task tool.
     pub(crate) task_context: Option<String>,
@@ -97,8 +76,7 @@ pub(crate) struct Prompt {
 }
 
 impl Prompt {
-    /// The prompt for `run`, whose memory load is `memory`: its window, the
-    /// fleet's own entries newest first, is where the pinned ones are read.
+    /// Builds the structured prompt for `run` and `memory`.
     pub(crate) fn new(
         run: &RunPayload<'_>,
         memory: &Seed<'_>,
@@ -108,25 +86,28 @@ impl Prompt {
         let raw_message = message_of(&run.event.request_json);
         let message = turn_message(&raw_message, Some(run.event.event_type), &run.event.actor);
         let fixed = fixed(run);
-        let pinned = Pinned::of(memory.window).map(|pinned| pinned.to_string());
-        let repair = RepairContext::of(&run.policy).map(|context| context.to_string());
-        let workspace = Workspace::of(&run.policy).map(|workspace| workspace.to_string());
-        let subagent = run.subagent.as_ref().map(subagent_block);
-        let overlays = overlays_block(&run.share_overlays);
+        let memory_blocks = MemoryBlocks::of(memory.window);
         let task_context = Tasks::of(run).map(|tasks| tasks.to_string());
         let date = run.event.created_at.to_zoned_datetime(TimeZone::UTC);
+
+        // Band 1: Stable prefix (immutable identity, role, offered-tool rules, standing memory).
+        // Band 2: Dynamic per-run/per-turn tail (environment, integrations, checkouts,
+        //         repair branch, overlays, semantic recall hits, current date).
         let instructions = [
             Some(fixed.clone()),
-            subagent,
+            run.subagent.as_ref().map(subagent_block),
+            tool_guidance(&run.policy.tools),
+            memory_blocks.render_pinned(),
             Some(environment(
-                run.policy.network_policy.http_egress,
+                &run.policy.network_policy,
                 sandbox,
                 image_input,
             )),
-            repair,
-            workspace,
-            overlays,
-            pinned,
+            integrations_block(run.workspace_capabilities.as_ref(), &run.policy.mcp_servers),
+            Workspace::of(&run.policy).map(|workspace| workspace.to_string()),
+            RepairContext::of(&run.policy).map(|context| context.to_string()),
+            overlays_block(&run.share_overlays),
+            memory_blocks.render_relevant(),
             Some(format!(
                 "Today is {} (UTC).",
                 date.strftime("%A, %B %-d, %Y")
@@ -136,6 +117,7 @@ impl Prompt {
         .flatten()
         .collect::<Vec<_>>()
         .join(BLOCK_BREAK);
+
         Self {
             fixed,
             instructions,
@@ -157,99 +139,31 @@ pub(crate) fn with_browser_line(instructions: &str, available: bool) -> String {
     )
 }
 
-fn environment(egress: HttpEgress, sandbox: bool, image_input: bool) -> String {
-    let network = match egress {
-        HttpEgress::Public => "Network policy allows public web search.",
-        HttpEgress::Restricted => {
-            "Web search is off. A person can enable it with Allow all in Network."
-        }
-    };
-    let mut block = format!("{ENVIRONMENT}\n{network}");
-    if sandbox {
-        block.push_str("\nThe working directory is ");
-        block.push_str(af_guest_wire::WORKSPACE_ROOT);
-        block.push_str(". Shell commands run through sh -c.");
-    }
-    if !image_input {
-        block.push_str("\nThis model cannot read images.");
-    }
-    block
-}
-
-/// The fleet's pinned memory: its own `core` entries, as many as the load's
-/// byte budget holds, newest first.
-struct Pinned<'w>(Vec<&'w MemoryDelta<'w>>);
-
-impl<'w> Pinned<'w> {
-    /// The pinned entries of `window`; `None` when it holds none, so the
-    /// prompt carries no empty heading.
-    fn of(window: &'w [MemoryDelta<'w>]) -> Option<Self> {
-        let mut spent = 0_usize;
-        let pinned: Vec<&MemoryDelta<'_>> = window
-            .iter()
-            .filter(|entry| entry.category == PINNED_CATEGORY)
-            .take_while(|entry| {
-                spent = spent.saturating_add(entry.bytes());
-                spent <= LOAD_WINDOW_BYTES
-            })
-            .collect();
-        (!pinned.is_empty()).then_some(Self(pinned))
-    }
-}
-
-impl fmt::Display for Pinned<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(f, "{PINNED_MEMORY}")?;
-        self.0
-            .iter()
-            .try_for_each(|entry| write!(f, "\n- {}: {}", entry.key, entry.content))
-    }
-}
-
-/// One repository a write-bound run may publish to.
 struct RepairEntry<'p> {
-    /// The repository the binding names.
     repository: &'p str,
-    /// The branch the locked `git/refs` rule admits.
     branch: &'p str,
-    /// The branch a Pull Request opens into, when the binding pinned one.
     base: Option<&'p str>,
 }
 
-/// What a write-bound run may publish.
-///
-/// Read from the daemon's binding and the ref rules it locked, never from the
-/// event: the branch is the one value the model must not choose.
 struct RepairContext<'p>(Vec<RepairEntry<'p>>);
 
 impl<'p> RepairContext<'p> {
-    /// The context `policy` authorises; `None` for a read-bound or unbound
-    /// run, and for a write binding the daemon compiled no ref rules for.
     fn of(policy: &'p ExecutionPolicy<'_>) -> Option<Self> {
         let binding = policy
             .repository_binding
             .as_ref()
             .filter(|binding| binding.access == RepositoryAccess::Write)?;
+        let branch = binding
+            .repair_branch
+            .as_deref()
+            .filter(|branch| !branch.is_empty())?;
         let entries: Vec<RepairEntry<'p>> = binding
             .repositories
             .iter()
-            .filter_map(|repository| {
-                let refs = repository::path(repository, REFS_PATH);
-                let branch = policy
-                    .http_origin_policies
-                    .iter()
-                    .flat_map(|origin| &origin.requests)
-                    .filter(|rule| rule.method == HttpMethod::Post && rule.path == refs)
-                    .flat_map(|rule| &rule.json_fields)
-                    .find(|field| field.name == FIELD_REF)?
-                    .string_value
-                    .as_deref()?
-                    .strip_prefix(REFS_HEADS)?;
-                Some(RepairEntry {
-                    repository: repository.as_ref(),
-                    branch,
-                    base: binding.base_for(repository),
-                })
+            .map(|repository| RepairEntry {
+                repository: repository.as_ref(),
+                branch,
+                base: binding.base_for(repository),
             })
             .collect();
         (!entries.is_empty()).then_some(Self(entries))
@@ -270,14 +184,9 @@ impl fmt::Display for RepairContext<'_> {
     }
 }
 
-/// Where the supervisor checked the run's repositories out, so the model
-/// starts in them instead of looking for them.
 struct Workspace<'p>(Vec<Checkout<'p>>);
 
 impl<'p> Workspace<'p> {
-    /// The checkouts `policy` gets; `None` when it gets none, and for a
-    /// binding that does not parse, which the supervisor refused before the
-    /// turn began.
     fn of(policy: &'p ExecutionPolicy<'_>) -> Option<Self> {
         checkouts(policy)
             .ok()

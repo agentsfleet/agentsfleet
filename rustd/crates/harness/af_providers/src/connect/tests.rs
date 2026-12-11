@@ -22,7 +22,7 @@ fn payload(provider: &str) -> RunPayload<'static> {
         "policy": {"model_context_tokens": 200_000,"network_policy": {"allow": []},
             "tools": [], "secrets_map": null, "mintable": [], "provider": provider,
             "api_key": KEY, "inference_host": "", "base_url": null, "repository_binding": null,
-            "http_origin_policies": [], "context": {"tool_window": 0, "memory_checkpoint_every": 0,
+            "context": {"tool_window": 0, "memory_checkpoint_every": 0,
                 "stage_chunk_threshold": 0.75, "model": "m", "context_cap_tokens": 200_000}},
         "name": "fleet", "history": [], "resume_park": false, "resume_from_checkpoint": false, "inputs_waiting": true,
         "owner": {"kind": "fleet", "fleet_id": "f"}

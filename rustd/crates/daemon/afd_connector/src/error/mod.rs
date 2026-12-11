@@ -33,7 +33,7 @@
 use af_core::error_code::{self, ErrorCode};
 
 pub mod detail;
-mod raise;
+pub(crate) mod raise;
 
 #[cfg(feature = "test-util")]
 pub use self::raise::one_of_each_kind;
@@ -151,6 +151,20 @@ pub(crate) enum ErrorKind {
     InstallationUnresolved { reason: &'static str },
     #[error("the App installation is already routed to another workspace")]
     InstallationHeldElsewhere,
+    #[error("workspace MCP server was not found")]
+    McpServerNotFound,
+    #[error("workspace MCP server slug is already taken")]
+    McpSlugTaken,
+    #[error("workspace MCP server endpoint URL is invalid or targets a private address")]
+    McpUrlInvalid,
+    #[error("workspace vault entry referenced by MCP server was not found")]
+    McpSecretNotFound,
+    #[error("remote MCP server probe failed: {reason}")]
+    McpProbeFailed { reason: &'static str },
+    #[error("workspace MCP server version precondition failed")]
+    McpVersionConflict,
+    #[error("workspace MCP server configuration rejected: {reason}")]
+    McpInvalidInput { reason: &'static str },
 }
 
 impl Error {
@@ -185,7 +199,14 @@ impl Error {
             | ErrorKind::InstallationListingRefused { .. }
             | ErrorKind::GrantUnreadable
             | ErrorKind::InstallationUnresolved { .. }
-            | ErrorKind::InstallationHeldElsewhere => false,
+            | ErrorKind::InstallationHeldElsewhere
+            | ErrorKind::McpServerNotFound
+            | ErrorKind::McpSlugTaken
+            | ErrorKind::McpUrlInvalid
+            | ErrorKind::McpSecretNotFound
+            | ErrorKind::McpProbeFailed { .. }
+            | ErrorKind::McpVersionConflict
+            | ErrorKind::McpInvalidInput { .. } => false,
         }
     }
 
@@ -227,6 +248,25 @@ impl Error {
                 error_code::INTERNAL_OPERATION_FAILED,
                 detail::OPERATION_FAILED,
             ),
+            ErrorKind::McpServerNotFound => (
+                error_code::MCP_SERVER_NOT_FOUND,
+                detail::MCP_SERVER_NOT_FOUND,
+            ),
+            ErrorKind::McpSlugTaken => (error_code::MCP_SLUG_TAKEN, detail::MCP_SLUG_TAKEN),
+            ErrorKind::McpUrlInvalid => (error_code::MCP_URL_INVALID, detail::MCP_URL_INVALID),
+            ErrorKind::McpSecretNotFound => (
+                error_code::MCP_SECRET_NOT_FOUND,
+                detail::MCP_VAULT_ENTRY_NOT_FOUND,
+            ),
+            ErrorKind::McpProbeFailed { .. } => {
+                (error_code::MCP_PROBE_FAILED, detail::MCP_PROBE_FAILED)
+            }
+            ErrorKind::McpVersionConflict => {
+                (error_code::FLEET_STALE, detail::MCP_VERSION_CONFLICT)
+            }
+            ErrorKind::McpInvalidInput { .. } => {
+                (error_code::INVALID_REQUEST, detail::MCP_INVALID_INPUT)
+            }
         }
     }
 

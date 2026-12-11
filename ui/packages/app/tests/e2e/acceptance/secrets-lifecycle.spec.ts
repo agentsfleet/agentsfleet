@@ -5,7 +5,7 @@
  * Drives the Secrets page the way an operator does: add a secret through the
  * dialog, see that no fleet holds it, replace the value and delete the secret.
  * A fleet asking for a secret, and the page naming that fleet once a person
- * approves, is the careful-squirrel prime journey's. Cleanup runs against the
+ * consents, is the vault-sandbox prime journey's. Cleanup runs against the
  * API whatever step fails.
  */
 import * as crypto from "node:crypto";

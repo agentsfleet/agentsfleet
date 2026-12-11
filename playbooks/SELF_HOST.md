@@ -144,14 +144,14 @@ Place the matching CLI release on the operator's PATH or run `bun cli/dist/bin/a
 
 ## 5. Prove the first fleet
 
-The first fleet is `morning-rooster`, one of the [fixture fleets](../tests/fixtures/fleets/README.md).
-Its [fixture file](../tests/fixtures/fleets/morning-rooster.json) holds the two messages you send and what they prove.
-The acceptance suites run the full prime set; this step runs `morning-rooster` only.
+The first fleet is `research-chat`, one of the [fixture fleets](../tests/fixtures/fleets/README.md).
+Its [fixture file](../tests/fixtures/fleets/research-chat.json) holds the messages you send and what they prove.
+The acceptance suites run the full prime set; this step runs `research-chat` only.
 
 1. As the primed operator, open **New fleet** in the dashboard. Type the fixture's `first_message` and select **Send**.
 
    ```text
-   You are a greeter. Reply to every message with one short, friendly sentence.
+   You are a concise research and chat fleet. Reply to ordinary messages in one short sentence, and when asked for today's word repeat the exact word given.
    ```
 
    The browser opens the new fleet's chat at `/w/<WORKSPACE_ID>/fleets/<DASHBOARD_FLEET_ID>`. Wait for a complete streamed reply.

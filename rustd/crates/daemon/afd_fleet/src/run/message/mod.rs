@@ -143,8 +143,7 @@ impl RunService {
     async fn mask_with(&self, standing: &Standing, text: &str) -> Result<String> {
         let approved = {
             let mut connection = self.runs.pool().acquire().await?;
-            afd_gate::policy::approved::Approved::read_on(&mut connection, &standing.fleet_id)
-                .await?
+            crate::policy::approved::Approved::read_on(&mut connection, &standing.fleet_id).await?
         };
         let names = approved.names();
         if names.is_empty() {

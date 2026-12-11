@@ -81,12 +81,11 @@ teardown_database() {
 	# container reads it from the environment.
 	echo "Connecting to database..."
 
-	if DATABASE_URL="$url" docker run --rm \
+	if DATABASE_URL="$url" playbooks_postgres_docker_run \
 		-e DATABASE_URL \
 		-e PGSSLROOTCERT=system \
 		-v "$tmp_sql:/teardown.sql:ro" \
-		postgres:19-alpine \
-		sh -c 'psql "$DATABASE_URL" -f /teardown.sql -v ON_ERROR_STOP=1' 2>&1; then
+		-- sh -c 'psql "$DATABASE_URL" -f /teardown.sql -v ON_ERROR_STOP=1' 2>&1; then
 
 		echo ""
 		echo "✅ $env_label teardown completed successfully"
