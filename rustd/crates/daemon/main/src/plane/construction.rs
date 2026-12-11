@@ -109,7 +109,6 @@ impl NativeInputs<'_> {
         );
         if let Some(hybrid_cfg) = self.hybrid_memory {
             let hybrid_cfg = *hybrid_cfg;
-            let seed_timeout = hybrid_cfg.seed_timeout;
             let recall_timeout = hybrid_cfg.recall_timeout;
             let backend = Arc::new(afd_memory::backend::hybrid::PgHybridBackend::new(
                 self.database.clone(),
@@ -117,9 +116,7 @@ impl NativeInputs<'_> {
                 self.memory_client,
                 hybrid_cfg,
             ));
-            runs.memories = runs
-                .memories
-                .with_backend(backend, seed_timeout, recall_timeout);
+            runs.memories = runs.memories.with_backend(backend, recall_timeout);
         }
         runs.runs = runs
             .runs

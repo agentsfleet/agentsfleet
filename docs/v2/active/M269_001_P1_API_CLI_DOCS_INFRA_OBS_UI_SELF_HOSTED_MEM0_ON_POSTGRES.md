@@ -83,6 +83,7 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 | `rustd/crates/daemon/afd_db/schema/20261210130000_memory_ingest_jobs.sql` | CREATE | Enable `pgvector`, add `embedding`/`content_hash`/`tsv` + HNSW/GIN indexes on `memory.entries`, and create `memory.ingest_jobs` async queue |
 | `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `20261210130000_memory_ingest_jobs.sql` and `20261210120000_connector_mcp_servers.sql` |
 | `rustd/crates/daemon/afd_db/tests/integration_migrate/` | EDIT | Prove `memory_runtime` isolation, `memory.entries` hybrid columns, and `memory.ingest_jobs` grants |
+| `./VERSION` | EDIT | Bump repository version to `0.110.0` |
 | `rustd/Cargo.toml` | EDIT | Fold `afd_gate` into `afd_fleet` and update compatible workspace crates |
 | `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for updated crates and crate fold |
 | `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, delete `DAILY_RETENTION` |

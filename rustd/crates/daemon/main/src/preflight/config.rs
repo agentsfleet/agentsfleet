@@ -143,7 +143,6 @@ impl BootConfig {
             openai_api_key: af_crypto::secret::SecretString::new(env.api_key.expose().to_owned()),
             llm_model: pick(env.llm_model.as_deref(), &settings.llm_model),
             embed_model: pick(env.embed_model.as_deref(), &settings.embed_model),
-            seed_timeout: settings.seed_timeout(),
             recall_timeout: settings.recall_timeout(),
             ingest_timeout: settings.ingest_timeout(),
         }))

@@ -23,7 +23,6 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | What does it hold at birth? | A name, a model, a thread and nothing else: no credential, no trigger, no schedule |
 | How does it get access? | Connected workspace integrations and custom static vault secrets are granted automatically at run issue unless explicitly revoked on that fleet |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
-| Where do proactive runs report? | To its configured output destination (`output_provider`, `output_address`, `output_mode`), or in chat only when unset |
 | Who can see it? | Every member of its workspace, from the moment it exists |
 | What bounds its spending? | The payer's balance ([billing](billing.md)) |
 
@@ -37,9 +36,8 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
 | Grants | `connector.integration_grants` | The fleet asks; a person approves (see [Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
-| Output route | `fleet.fleets.output_provider`, `output_address`, `output_mode` | The fleet, with `output_set`, or a person (`PATCH` / `agentsfleet fleet output set\|clear`); shown under **Reports to** |
 | Schedules | `fleet.schedules` | The fleet, with `cron_add`, or a person ([schedules](data_flow.md#schedules)) |
-| Network | `fleet.fleets.http_egress` and `package_domains` | Inherited from workspace `default_http_egress` (default `restricted`) at birth; only a signed-in person flips "Allow all" or "Packages" ([network egress](runner_execution.md#network-egress)) |
+| Network | `fleet.fleets.http_egress` and `package_domains` | Strict 3-posture firewall (**Restrict**, **Packages**, or **Allow all**); defaults to `restricted` at birth, and only a signed-in person flips **Allow all** or **Packages** ([network egress](runner_execution.md#network-egress)) |
 
 ## Why it exists
 

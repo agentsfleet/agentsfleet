@@ -26,9 +26,9 @@ pub const EVENT_BACKEND_DEGRADED: &str = "memory_backend_degraded";
 /// callers never supply raw scope strings to the backend.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct MemoryScope {
-    /// Workspace identifier (`user_id` in Mem0).
+    /// Workspace identifier enforcing strict tenant isolation.
     pub workspace_id: Uuid7,
-    /// Fleet identifier (`agent_id` in Mem0).
+    /// Fleet identifier scoping fleet-private facts.
     pub fleet_id: Uuid7,
     /// Whether workspace-shared memories from sibling fleets are included.
     pub include_shared: bool,
@@ -236,7 +236,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn should_scrub_secrets_before_mem0_ingest() {
+    fn should_scrub_secrets_before_backend_ingest() {
         let secret_val = "live-secret-token-xyz-987654";
         let scrub = Scrub::of([("stripe_key".to_owned(), secret_val)]).expect("scrub builds");
         let turn_id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");

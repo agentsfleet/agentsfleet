@@ -12,16 +12,10 @@ use crate::error::Result;
 use crate::memories::Memories;
 
 impl Memories {
-    /// Attaches a semantic [`MemoryBackend`] (e.g. self-hosted Mem0) with explicit
-    /// per-operation deadlines.
+    /// Attaches a semantic [`MemoryBackend`] with an explicit recall deadline.
     #[must_use]
-    pub fn with_backend(
-        self,
-        backend: Arc<dyn MemoryBackend>,
-        seed_timeout: Duration,
-        recall_timeout: Duration,
-    ) -> Self {
-        self.replace_backend(backend, seed_timeout, recall_timeout)
+    pub fn with_backend(self, backend: Arc<dyn MemoryBackend>, recall_timeout: Duration) -> Self {
+        self.replace_backend(backend, recall_timeout)
     }
 
     /// Notification channel pulsed whenever a new settled turn is enqueued for

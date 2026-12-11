@@ -43,6 +43,7 @@ static INGEST_QUEUE_LOCK: Mutex<()> = Mutex::const_new(());
 struct StubState {
     seen_chat_prompts: Arc<Mutex<Vec<String>>>,
     fail_embeddings: Arc<std::sync::atomic::AtomicBool>,
+    embed_calls: Arc<std::sync::atomic::AtomicUsize>,
 }
 
 /// Deterministic 1536-dim embedding mapping synonymous engineering concepts to shared axes.
@@ -90,6 +91,9 @@ async fn handle_embeddings(
     State(state): State<StubState>,
     axum::Json(body): axum::Json<Value>,
 ) -> (StatusCode, axum::Json<Value>) {
+    state
+        .embed_calls
+        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
     if state
         .fail_embeddings
         .load(std::sync::atomic::Ordering::Relaxed)
@@ -126,18 +130,23 @@ async fn handle_chat(
         .unwrap_or_default()
         .to_owned();
     state.seen_chat_prompts.lock().await.push(prompt.clone());
-    let content = if prompt.contains("staging moved to us-east") && prompt.contains("0: Staging") {
+    let (existing, new_turn) = prompt
+        .split_once("\nNew turn:\n")
+        .unwrap_or(("", prompt.as_str()));
+    let content = if new_turn.contains("staging moved to us-east")
+        && existing.contains("0: Staging")
+    {
         json!({ "actions": [{ "op": "UPDATE", "id": 0, "text": "Staging runs in us-east." }] })
-    } else if prompt.contains("decommissioned staging") && prompt.contains("0: Staging") {
+    } else if new_turn.contains("decommissioned staging") && existing.contains("0: Staging") {
         json!({ "actions": [{ "op": "DELETE", "id": 0 }] })
-    } else if prompt.contains("reverted release v1.4") {
+    } else if new_turn.contains("reverted release v1.4") {
         json!({ "actions": [{ "op": "ADD", "text": "Last Friday we reverted release v1.4 after elevated checkout errors." }] })
-    } else if prompt.contains("UZ-MCP-004") {
+    } else if new_turn.contains("UZ-MCP-004") {
         json!({ "actions": [{ "op": "ADD", "text": "Ticket OPS-99 tracks error code UZ-MCP-004 on staging." }] })
-    } else if prompt.contains("Staging runs in eu-west") {
+    } else if new_turn.contains("Staging runs in eu-west") {
         json!({ "actions": [{ "op": "ADD", "text": "Staging runs in eu-west." }] })
-    } else if prompt.contains("Rotated") {
-        let line = prompt
+    } else if new_turn.contains("Rotated") {
+        let line = new_turn
             .lines()
             .find(|l| l.starts_with("Assistant: "))
             .unwrap_or("Assistant: Rotated credential.")
@@ -171,7 +180,6 @@ fn hybrid_backend(workspace: &Workspace, base_url: String) -> Arc<PgHybridBacken
         openai_api_key: SecretString::new("test-key".to_owned()),
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
         embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-        seed_timeout: Duration::from_secs(2),
         recall_timeout: Duration::from_secs(2),
         ingest_timeout: Duration::from_secs(5),
     };
@@ -192,7 +200,6 @@ async fn integration_hybrid_rrf_semantic_and_exact_gin_recall() {
     let backend = hybrid_backend(&ws, base_url);
     let memories = Memories::new(ws.database.clone(), Entropy::new()).with_backend(
         Arc::clone(&backend) as Arc<dyn MemoryBackend>,
-        Duration::from_secs(2),
         Duration::from_secs(2),
     );
     let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
@@ -227,11 +234,32 @@ async fn integration_hybrid_rrf_semantic_and_exact_gin_recall() {
     );
     assert!(worker.process_once(START_AT).await.expect("drain") >= 2);
 
-    // Semantic query with zero keyword overlap recalls the reverted release fact via pgvector.
+    // Run-start `load()` reads directly from Postgres `memory.entries` with ZERO OpenAI calls.
+    let embeds_before_load = state.embed_calls.load(std::sync::atomic::Ordering::Relaxed);
+    let loaded = memories.load(&fleet).await.expect("run-start load");
+    assert_eq!(
+        state.embed_calls.load(std::sync::atomic::Ordering::Relaxed),
+        embeds_before_load,
+        "run-start load() must not call external /embeddings"
+    );
+    assert!(
+        loaded
+            .memory
+            .iter()
+            .any(|m| m.content.contains("reverted release v1.4")),
+        "compounded semantic facts load natively from Postgres memory.entries"
+    );
+
+    // Semantic query with zero keyword overlap invokes PgHybridBackend::search() via MemoryBackend.
     let semantic = memories
         .recall(&fleet, "rollback procedure", 5)
         .await
         .expect("semantic recall");
+    assert_eq!(
+        state.embed_calls.load(std::sync::atomic::Ordering::Relaxed),
+        embeds_before_load + 1,
+        "memory_recall must invoke PgHybridBackend::search() once for the query embedding"
+    );
     assert!(
         semantic
             .memory
@@ -394,11 +422,9 @@ async fn integration_hybrid_enforces_tenant_isolation_and_pinned_priority() {
     let memories_a = Memories::new(ws_a.database.clone(), Entropy::new()).with_backend(
         Arc::clone(&backend) as Arc<dyn MemoryBackend>,
         Duration::from_secs(2),
-        Duration::from_secs(2),
     );
     let memories_b = Memories::new(ws_b.database.clone(), Entropy::new()).with_backend(
         Arc::clone(&backend) as Arc<dyn MemoryBackend>,
-        Duration::from_secs(2),
         Duration::from_secs(2),
     );
 

@@ -17,7 +17,7 @@ Each file says what its fleet is and what running it proves.
 | `watch-dog` | GitHub | Uses the workspace GitHub integration directly, wakes on pull requests and comments, and posts replies back on the pull request without self-loops. |
 | `chatty-parrot` | Slack | Answers mentions in public and private channels (with thread history) and direct messages, replying in the same conversation. |
 | `mcp-scout` | MCP | Discovers and invokes tools from an enabled workspace remote HTTPS MCP server via `tool_search`. |
-| `memory-elephant` | semantic memory | Extracts, supersedes, and semantically recalls facts across settled turns via self-hosted Mem0 on Postgres `pgvector`. |
+| `memory-elephant` | semantic memory | Extracts, supersedes, and semantically recalls facts across settled turns via native Rust `PgHybridBackend` on Postgres 19 `pgvector` + `GIN`. |
 | `ticket-hound` | symmetric connectors | Wakes on signed Linear, Jira, and Zoho Desk events and posts triage replies back onto the originating issue or ticket. |
 
 ## Fields

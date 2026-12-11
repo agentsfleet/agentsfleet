@@ -120,7 +120,7 @@ members = [
 exclude = ["patches/datagram-socket"]
 
 [workspace.package]
-version = "0.99.0"
+version = "0.110.0"
 edition = "2024"
 # Equal to the pinned toolchain rather than trailing it (M-MSRV allows a lag for
 # published libraries; these crates have no external consumers and are built
@@ -1079,7 +1079,7 @@ quick-xml = { version = "=0.41.0", features = ["serialize"] }
 # those types alone.
 [workspace.dependencies.guffbolt-ai]
 path = "guffbolt-ai"
-version = "0.99.0"
+version = "0.110.0"
 default-features = false
 
 [workspace.lints.rust]

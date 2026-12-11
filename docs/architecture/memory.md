@@ -23,9 +23,9 @@ Each entry is a key, its content and a category, stored as one row in `memory.en
 | Database role | `memory_runtime`, with no grant outside the `memory` schema | `20261108120100_roles_and_privileges.sql` |
 | Load window | 256 KiB of the fleet's own entries (`LOAD_WINDOW_BYTES`) | `af_wire::memory` |
 | Shared window | A quarter of that, 64 KiB, of other fleets' shared entries (`LOAD_SHARED_BYTES`) | `af_wire::memory` |
-| Capture cadence | Every five completed tool calls, plus the final deltas in the run's report | `afd_gate` context policy |
+| Capture cadence | Every five completed tool calls, plus the final deltas in the run's report | `afd_fleet::policy::context` |
 | `daily` retention | Durable (no 72-hour expiry; superseded or forgotten explicitly) | `afd_memory::window` |
-| Semantic recall & extraction | Optional self-hosted Mem0 on Postgres `pgvector` (`mem0` schema, `mem0_runtime` role) | `afd_memory::backend`, `afd_memory::ingest` |
+| Semantic recall & extraction | Native Rust `PgHybridBackend` on Postgres 19 `memory.entries` (`pgvector` HNSW + `GIN` `tsvector` RRF) | `afd_memory::backend::hybrid`, `afd_memory::ingest` |
 | Entry count cap | None | `afd_memory::window` |
 
 ## Why it exists
@@ -67,7 +67,7 @@ Postgres checks that cascade with the table owner's authority, which grants `mem
 | `core` | First, newest first, and pinned under `## Pinned memory` | Never; a person removes it |
 | `note` | The default when a call names no category; windowed by recency | Never; replaced by a store under its key |
 | `daily` | Windowed by recency | Never (72-hour expiry removed in `M269_001`) |
-| `semantic` | Seeded from self-hosted Mem0 within a 500 ms deadline (`## Relevant memory`) | Superseded automatically when contradicted or erased on fleet delete |
+| `semantic` | Seeded from Postgres 19 `memory.entries` via `PgHybridBackend` (`## Relevant memory`) | Superseded automatically when contradicted or cascaded on fleet delete |
 | `conversation` and any custom name | Windowed by recency | Never |
 
 Loading is a pure function of the rows and the byte budget.
@@ -136,14 +136,14 @@ The command line reads memory with `agentsfleet fleet memory list` and `search`;
 Memory belongs to a fleet, never to a Slack thread.
 A mention runs with its fleet's memory like any other turn, and [Slack mentions](./slack_mentions.md#how-a-mention-is-routed) owns the routing, including the channel with no subscriber.
 
-### Self-hosted Mem0 on Postgres `pgvector`
+### Native Postgres 19 `pgvector` + `GIN` hybrid memory
 
-When `[memory.mem0]` (or `MEM0_BASE_URL`) is configured, `afd_memory` pairs Postgres pinned core entries with a self-hosted Mem0 HTTP service backed by the isolated `mem0` schema and `mem0_runtime` role (`pgvector` cosine similarity):
+When `MEMORY_OPENAI_API_KEY` (with optional `[memory.hybrid]` settings in `agentsfleetd.toml`) is configured, `afd_memory`'s native Rust `PgHybridBackend` pairs pinned core entries with semantic + full-text compounding directly on `memory.entries` under `memory_runtime` (zero external memory service or second database):
 
-- **Run start (`Down::Run`):** Postgres `identity`, `rules`, and `core` load first; `MemoryBackend::search` merges top-K semantic hits within a 500 ms deadline and degrades cleanly to Postgres on timeout or 5xx (`memory_backend_degraded`).
-- **Mid-run (`memory_recall`):** Queries `MemoryBackend::search` scoped strictly by daemon-derived `workspace_id` and `fleet_id`, merging Postgres matches behind semantic hits.
-- **Turn settle (async):** Completed turns pass through `af_secrets::Scrub` into `ScrubbedTurn`, enqueue idempotently into `memory.ingest_jobs`, and drain asynchronously via `IngestWorker` so contradicted facts supersede immediately with zero 72-hour cron.
-- **Cascade deletion:** Deleting a fleet purges both its Postgres rows (`ON DELETE CASCADE`) and its scoped Mem0 rows.
+- **Run start (`Down::Run`):** One local Postgres query reads `memory.entries` (pinned `identity`, `rules`, and `core` first, followed by recent `semantic`/`note`/`daily` entries within `LOAD_WINDOW_BYTES`) with **zero** external HTTP or embedding calls.
+- **Mid-run (`memory_recall`):** Invokes `PgHybridBackend::search` via `Arc<dyn MemoryBackend>`, computing one query embedding and running Postgres 19 Reciprocal Rank Fusion (`pgvector` HNSW cosine + `GIN` `tsvector`) scoped strictly by daemon-derived `workspace_id` and `fleet_id`, degrading cleanly to Postgres `GIN` full-text search on timeout or upstream error (`memory_backend_degraded`).
+- **Turn settle (async):** Completed turns pass through `af_secrets::Scrub` into `ScrubbedTurn`, enqueue idempotently into `memory.ingest_jobs`, and drain asynchronously via `IngestWorker` (per-job claim fenced on `claimed_at`), calling `/chat/completions` (`gpt-4.1-nano`) once to reconcile `ADD`/`UPDATE`/`DELETE` mutations and `/embeddings` (`text-embedding-3-small`) for updated facts with zero user-facing latency.
+- **Cascade deletion:** Deleting a fleet or workspace removes all rows atomically via `ON DELETE CASCADE` on `memory.entries` and `memory.ingest_jobs`, and concurrent in-flight inserts drop cleanly on foreign-key violation (`23503`).
 
 ### Limits
 

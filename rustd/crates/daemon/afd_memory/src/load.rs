@@ -23,10 +23,6 @@ use crate::window::{self, SEMANTIC_CATEGORY, Window};
 
 /// A run was seeded with a memory window.
 const EVENT_LOADED: &str = "memory_loaded";
-/// Seed query sent to the semantic backend on `Down::Run`.
-const SEED_QUERY: &str = "standing operational context facts deployments preferences";
-/// Maximum semantic hits merged into `Down::Run` seed payload.
-const SEED_HIT_LIMIT: usize = 8;
 
 impl Memories {
     /// The window that seeds one run of `fleet`.
@@ -76,12 +72,10 @@ impl Memories {
             }
         }
         let held = own.len();
-        let Window { mut kept, dropped } = window::select(
+        let Window { kept, dropped } = window::select(
             own.into_iter().map(Record::into_delta).collect(),
             LOAD_WINDOW_BYTES,
         );
-        self.merge_semantic_seed(&workspace, fleet, grants.read, &mut kept)
-            .await;
         shared.truncate(window::prefix_within(
             shared.iter().map(SharedMemory::bytes),
             LOAD_SHARED_BYTES,
@@ -224,50 +218,6 @@ impl Memories {
             } else if memory.len() < limit {
                 memory.push(hit_to_delta(hit));
             }
-        }
-    }
-
-    async fn merge_semantic_seed(
-        &self,
-        workspace: &Uuid7,
-        fleet: &Uuid7,
-        include_shared: bool,
-        kept: &mut Vec<MemoryDelta<'static>>,
-    ) {
-        let Some(backend) = self.backend() else {
-            return;
-        };
-        let scope = MemoryScope {
-            workspace_id: workspace.clone(),
-            fleet_id: fleet.clone(),
-            include_shared,
-        };
-        let hits = match backend
-            .search(&scope, SEED_QUERY, SEED_HIT_LIMIT, self.seed_timeout())
-            .await
-        {
-            Ok(hits) => hits,
-            Err(err) => {
-                log_degraded("seed", &err);
-                return;
-            }
-        };
-        let mut used = window::total_bytes(kept);
-        let mut existing: HashSet<String> = kept
-            .iter()
-            .map(|entry| entry.content.as_ref().to_owned())
-            .collect();
-        for hit in hits {
-            if !existing.insert(hit.content.clone()) {
-                continue;
-            }
-            let delta = hit_to_delta(hit);
-            let next = used.saturating_add(delta.bytes());
-            if next > LOAD_WINDOW_BYTES {
-                break;
-            }
-            used = next;
-            kept.push(delta);
         }
     }
 

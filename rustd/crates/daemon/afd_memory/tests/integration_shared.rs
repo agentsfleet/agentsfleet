@@ -265,11 +265,8 @@ async fn pg_text_recall_deduplicates_durable_entries_and_names_shared_writers() 
     let backend = PgTextBackend::new(PgStore::new(space.database.clone(), Entropy::new()));
     assert_eq!(backend.name(), "pg_text");
     let timeout = Duration::from_secs(3);
-    let memories = Memories::new(space.database.clone(), Entropy::new()).with_backend(
-        Arc::new(backend),
-        timeout,
-        timeout,
-    );
+    let memories = Memories::new(space.database.clone(), Entropy::new())
+        .with_backend(Arc::new(backend), timeout);
     let recall = memories
         .recall(&reader, SEARCHED, LIMIT)
         .await

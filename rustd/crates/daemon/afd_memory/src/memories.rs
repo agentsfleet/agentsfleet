@@ -28,7 +28,6 @@ use crate::page::{After, View};
 use crate::postgres::PgStore;
 use crate::record::{Owner, Record};
 
-const DEFAULT_SEED_TIMEOUT: Duration = Duration::from_millis(500);
 const DEFAULT_RECALL_TIMEOUT: Duration = Duration::from_secs(3);
 
 /// An admin changed a fleet's shared-memory grants.
@@ -50,7 +49,6 @@ struct Inner {
     store: PgStore,
     entropy: Entropy,
     backend: Option<Arc<dyn MemoryBackend>>,
-    seed_timeout: Duration,
     recall_timeout: Duration,
     ingest_wake: Arc<Notify>,
 }
@@ -88,7 +86,6 @@ impl Memories {
                 directory: Directory::new(database),
                 entropy,
                 backend: None,
-                seed_timeout: DEFAULT_SEED_TIMEOUT,
                 recall_timeout: DEFAULT_RECALL_TIMEOUT,
                 ingest_wake: Arc::new(Notify::new()),
             }),
@@ -98,7 +95,6 @@ impl Memories {
     pub(crate) fn replace_backend(
         self,
         backend: Arc<dyn MemoryBackend>,
-        seed_timeout: Duration,
         recall_timeout: Duration,
     ) -> Self {
         let prev = &self.inner;
@@ -109,7 +105,6 @@ impl Memories {
                 store: prev.store.clone(),
                 entropy: prev.entropy.clone(),
                 backend: Some(backend),
-                seed_timeout,
                 recall_timeout,
                 ingest_wake: Arc::clone(&prev.ingest_wake),
             }),
@@ -126,10 +121,6 @@ impl Memories {
 
     pub(crate) fn entropy(&self) -> &Entropy {
         &self.inner.entropy
-    }
-
-    pub(crate) fn seed_timeout(&self) -> Duration {
-        self.inner.seed_timeout
     }
 
     pub(crate) fn recall_timeout(&self) -> Duration {

@@ -51,7 +51,7 @@ A fleet has no written job description beyond this text and its conversation.
 
 ### The run's policy
 
-`afd_gate` builds each run's `ExecutionPolicy` from the fleet row and its approved grants.
+`afd_fleet::policy` builds each run's `ExecutionPolicy` from the fleet row and its approved grants.
 It travels in the run payload, and the runner's supervisor refuses any tool call outside it.
 The fleet's two network toggles set its policy inside the runner's posture: `allow_all`, `deny_all_egress` or `allow_list_egress`.
 

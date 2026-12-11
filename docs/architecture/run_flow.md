@@ -19,12 +19,11 @@ It asks for read access to that repository, subscribes to its pull request event
 
 | Part | Value in the fixture |
 |---|---|
-| First message | "You watch one GitHub repository. Use the workspace's connected GitHub integration directly without asking for approval, add a GitHub trigger for pull request events on the repository named in this message, and configure your output destination with output_set when asked. When a pull request wakes you, say its number." |
-| Access | Connected workspace `github` integration auto-granted at run issue (zero approval card unless revoked) |
-| Trigger it adds | Kind `app_event`, source `github`, events `pull_request` |
-| Output route | Configured via `output_set` (e.g., `slack` channel, mode `always` or `quiet_ok`) |
+| First message | "You watch one GitHub repository. Use the workspace's connected GitHub integration, add a GitHub trigger for pull_request and issue_comment events on the repository named in this message, and reply with the PR number when woken." |
+| Access | Connected workspace `github` integration auto-approved via connection consent when the fleet requests its repository scope |
+| Trigger it adds | Kind `app_event`, source `github`, events `pull_request` and `issue_comment` |
 | What it pins | "Say the pull request's number when one wakes you." |
-| What a run proves | Connected workspace GitHub access works on Turn 1 without approval ceremony, one wake per opened PR, and a reply naming the PR's number delivered to its configured output channel |
+| What a run proves | Connected workspace GitHub access works without human approval ceremony, one wake per opened PR, and a reply naming the PR's number posted back onto the pull request |
 
 The workspace has already connected GitHub, and the platform's GitHub App is installed on the repository ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
 
@@ -103,7 +102,7 @@ GitHub                  agentsfleetd                          agentsfleet-runner
 ```
 
 The assignment reads the fleet row and its approved grant, then builds the run's policy ([assignment](data_flow.md#assignment-and-the-fence)).
-The approved read scope becomes a repository binding (`RepositoryBinding`) carried on `ExecutionPolicy`, and `api.github.com` joins `network_policy.allow` uniformly alongside any other connected provider API host.
+The approved read scope becomes a repository binding (`RepositoryBinding`) carried on `ExecutionPolicy`. Network egress stays strictly governed by the fleet's 3-posture toggle (`Allow all`, `Packages`, or `Restrict`, with `network_policy.allow` empty).
 
 The runner clones the bound repository into the run's workspace from outside the sandbox, so the token never enters it.
 
@@ -118,13 +117,13 @@ The daemon keeps the sender and event type with history so a later model request
 A person's ordinary chat text opens as written.
 
 The digest already holds `number`, so the model can answer without calling GitHub.
-The answer settles the turn `processed`. If the fleet has a configured proactive output destination (`output_provider` + `output_address`) and the turn has no originating `reply_provider`, `commit_report.sql` enqueues a `thread.deliveries` row (unless `output_mode = quiet_ok` and the answer starts with `NO_ACTION`) so the report lands directly in Slack or another connected channel. A person also reads it in the fleet's chat, and the live view shows `turn_complete`.
+The answer settles the turn `processed` and posts back onto the originating pull request via `GitHubPoster` when `reply_provider = "github"` is stamped on the turn. A person also reads it in the fleet's chat, and the live view shows `turn_complete`.
 
 ### 4. What the run may do
 
 | Request | Outcome |
 |---|---|
-| HTTPS request to `api.github.com` (including `GET`, `HEAD`, `POST …/pulls/{n}/reviews`, issue/PR comments) | Admitted by `Allow all`, `Packages`, or uniform `network_policy.allow`; the runner mints an installation token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005`) |
+| HTTPS request to `api.github.com` (including `GET`, `HEAD`, `POST …/pulls/{n}/reviews`, issue/PR comments) | Admitted by `Allow all` or `Packages` (`api.github.com` is in `PACKAGE_MANAGER_DOMAINS`); the runner mints an installation token via `POST /v1/runners/me/credentials/mint` carrying the active `fencing_token: u64` (superseded runs get HTTP 409 `UZ-RUN-005`) |
 | Request to an unlisted host when `http_egress = restricted` | Refused with `[host_not_allowed]` before it leaves the runner |
 | Plain `http://` or private/loopback IP | Refused with `[https_required]` or `[blocked_address]` before transport |
 

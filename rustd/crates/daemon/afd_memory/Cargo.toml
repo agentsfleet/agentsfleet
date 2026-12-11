@@ -29,9 +29,9 @@ af_observability.workspace = true
 # The entry shape, its bounds and every budget, declared once for daemon and runner.
 afd_api_wire.workspace = true
 af_wire.workspace = true
-# Every turn payload leaving Postgres for Mem0 passes through the workspace scrubber.
+# Every turn payload leaving Postgres for extraction passes through the workspace scrubber.
 af_secrets.workspace = true
-# Trait-object async memory backend (`Mem0HttpBackend` / `PgTextBackend`).
+# Trait-object async memory backend (`PgHybridBackend` / `PgTextBackend`).
 async-trait.workspace = true
 # A pushed entry is checked against the bounds `af_wire` declares on it.
 garde.workspace = true

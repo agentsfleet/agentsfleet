@@ -301,7 +301,6 @@ async fn integration_checkpoint_key_preserves_masked_turn_ingest() {
     plane.memories = plane.memories.with_backend(
         Arc::new(PgTextBackend::new(postgres)),
         Duration::from_secs(1),
-        Duration::from_secs(1),
     );
     let mut request = report(&held, held.fence.as_u64(), Vec::new());
     request.response_text = format!("Incident resolved with {token}").into();

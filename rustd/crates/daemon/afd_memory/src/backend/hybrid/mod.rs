@@ -39,8 +39,6 @@ pub struct HybridConfig {
     pub llm_model: String,
     /// Embedding model producing 1536-dimensional vectors.
     pub embed_model: String,
-    /// Deadline for run-start semantic seeding (`Down::Run`).
-    pub seed_timeout: Duration,
     /// Deadline for mid-run `memory_recall` queries.
     pub recall_timeout: Duration,
     /// Deadline for async turn-settle extraction and embedding calls.
@@ -54,7 +52,6 @@ impl fmt::Debug for HybridConfig {
             .field("openai_api_key", &"[REDACTED]")
             .field("llm_model", &self.llm_model)
             .field("embed_model", &self.embed_model)
-            .field("seed_timeout", &self.seed_timeout)
             .field("recall_timeout", &self.recall_timeout)
             .field("ingest_timeout", &self.ingest_timeout)
             .finish()

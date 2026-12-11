@@ -237,7 +237,7 @@ recovery wake -> scheduler/recovery/drain.rs
 
 ### Fleet configuration freshness
 
-A fleet's configuration is its `fleet.fleets` row and its approved grants. The policy build reads both for every run ([policy build](../../rustd/crates/daemon/afd_gate/src/policy/build/mod.rs)).
+A fleet's configuration is its `fleet.fleets` row and its approved grants. The policy build reads both for every run ([policy build](../../rustd/crates/daemon/afd_fleet/src/policy/build/mod.rs)).
 
 An edit therefore reaches the next run on every daemon replica, with no reload signal. A run already going keeps the policy it was issued.
 

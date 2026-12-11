@@ -58,7 +58,7 @@ fleet.fleets.model_ref
 ```
 
 `Providers::resolve_reference` in `afd_credential` loads the exact registration or platform default, its catalogue row and its vault key.
-`afd_gate` carries the result into `ExecutionPolicy`; an absent or invalid configuration refuses the run.
+`afd_fleet::policy` carries the result into `ExecutionPolicy`; an absent or invalid configuration refuses the run.
 The model and posture are fixed when the run is assigned, so a later change never reprices a running run.
 
 The catalogue row's context window bounds each request; [context lifecycle](./context_lifecycle.md) owns compaction.

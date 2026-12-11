@@ -93,7 +93,6 @@ async fn embed_batch_short_circuits_empty_input() {
         openai_api_key: SecretString::new("unused".to_owned()),
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
         embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-        seed_timeout: Duration::from_secs(1),
         recall_timeout: Duration::from_secs(1),
         ingest_timeout: Duration::from_secs(1),
     };

@@ -28,8 +28,6 @@ pub(crate) struct HybridMemorySettings {
     pub llm_model: String,
     #[garde(length(max = 128))]
     pub embed_model: String,
-    #[garde(range(min = 50, max = 30_000))]
-    pub seed_timeout_ms: u64,
     #[garde(range(min = 100, max = 60_000))]
     pub recall_timeout_ms: u64,
     #[garde(range(min = 500, max = 120_000))]
@@ -42,7 +40,6 @@ impl Default for HybridMemorySettings {
             openai_base_url: DEFAULT_OPENAI_BASE_URL.to_owned(),
             llm_model: DEFAULT_LLM_MODEL.to_owned(),
             embed_model: DEFAULT_EMBED_MODEL.to_owned(),
-            seed_timeout_ms: 500,
             recall_timeout_ms: 3_000,
             ingest_timeout_ms: 15_000,
         }
@@ -50,12 +47,6 @@ impl Default for HybridMemorySettings {
 }
 
 impl HybridMemorySettings {
-    /// Deadline for run-start semantic seeding (`Down::Run`).
-    #[must_use]
-    pub(crate) const fn seed_timeout(&self) -> Duration {
-        Duration::from_millis(self.seed_timeout_ms)
-    }
-
     /// Deadline for mid-run `memory_recall` queries.
     #[must_use]
     pub(crate) const fn recall_timeout(&self) -> Duration {

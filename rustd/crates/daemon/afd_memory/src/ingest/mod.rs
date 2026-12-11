@@ -1,4 +1,4 @@
-//! Async queue for secret-scrubbed settled turns awaiting Mem0 extraction (`M269_001` §3).
+//! Async queue for secret-scrubbed settled turns awaiting semantic fact extraction (`M269_001` §3).
 
 pub mod sql;
 pub mod worker;
