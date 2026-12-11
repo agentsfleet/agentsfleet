@@ -9,27 +9,20 @@ use afd_vault::{SecretBody, SecretName};
 use std::pin::Pin;
 
 #[derive(Debug)]
-struct Rotating;
+struct ExchangeAnswer(Outcome);
 
-impl Exchanger for Rotating {
+impl Exchanger for ExchangeAnswer {
     fn exchange<'a>(
         &'a self,
         _connector: &'a dyn Connector,
         _ask: Ask<'a>,
     ) -> Pin<Box<dyn Future<Output = Outcome> + Send + 'a>> {
-        Box::pin(async {
-            Outcome::Ok(Minted {
-                token: String::from("fixture-access").into(),
-                expires_at: NEVER_EXPIRES,
-                rotated_refresh_token: Some(String::from("replacement").into()),
-            })
-        })
+        Box::pin(async { self.0.clone() })
     }
 }
 
-#[tokio::test]
-async fn outbound_reply_persists_replacement_before_returning()
--> Result<(), Box<dyn std::error::Error>> {
+async fn workspace_source() -> Result<(Uuid7, BrokerTokens, OwnedRows), Box<dyn std::error::Error>>
+{
     let lane = TestDatabase::shared();
     let database = lane.open(DbRole::Api, &[]).await;
     let (tenant, workspace) = (mint_id(), mint_id());
@@ -47,25 +40,51 @@ async fn outbound_reply_persists_replacement_before_returning()
         Arc::new(af_crypto::secret::Kek::from_bytes([7; 32])),
         Entropy::new(),
     );
-    let body = serde_json::value::RawValue::from_string(
-        r#"{"integration":"jira","refresh_token":"posted","cloud_id":"tenant-cloud","connected_at_ms":1}"#.to_owned()
-    )?;
-    vault
+    let source = BrokerTokens {
+        grants: Grants::new(vault.clone(), database, Entropy::new()),
+        vault,
+        broker: None,
+    };
+    Ok((workspace, source, cleanup))
+}
+
+fn broker(answer: Outcome) -> Arc<Broker> {
+    Arc::new(Broker::new(
+        Arc::new(Registry::default()),
+        Arc::new(ExchangeAnswer(answer)),
+    ))
+}
+
+async fn grant(
+    source: &BrokerTokens,
+    workspace: &Uuid7,
+    provider: Provider,
+    raw: &str,
+) -> Result<(), Box<dyn std::error::Error>> {
+    let body = serde_json::value::RawValue::from_string(raw.to_owned())?;
+    source
+        .vault
         .create(
-            &workspace,
-            &SecretName::parse(Provider::Jira.grant_key())?,
+            workspace,
+            &SecretName::parse(provider.grant_key())?,
             &SecretBody::parse(&body)?,
             af_core::clock::now(),
         )
         .await?;
-    let source = BrokerTokens {
-        grants: Grants::new(vault.clone(), database, Entropy::new()),
-        vault,
-        broker: Some(Arc::new(Broker::new(
-            Arc::new(Registry::default()),
-            Arc::new(Rotating),
-        ))),
-    };
+    Ok(())
+}
+
+#[tokio::test]
+async fn outbound_reply_persists_replacement_before_returning()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (workspace, mut source, mut cleanup) = workspace_source().await?;
+    grant(&source, &workspace, Provider::Jira,
+        r#"{"integration":"jira","refresh_token":"posted","cloud_id":"tenant-cloud","connected_at_ms":1}"#).await?;
+    source.broker = Some(broker(Outcome::Ok(Minted {
+        token: String::from("fixture-access").into(),
+        expires_at: NEVER_EXPIRES,
+        rotated_refresh_token: Some(String::from("replacement").into()),
+    })));
     assert!(matches!(
         source.resolve(&workspace, Provider::Jira, None).await,
         TokenLookup::Ready(_)
@@ -77,6 +96,58 @@ async fn outbound_reply_persists_replacement_before_returning()
         .ok_or("missing stored grant")?;
     assert_eq!(saved.field("refresh_token"), Some("replacement"));
     assert_eq!(saved.field("cloud_id"), Some("tenant-cloud"));
+    cleanup.finish().await?;
+    Ok(())
+}
+
+#[tokio::test]
+async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_exchanges()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (workspace, mut source, mut cleanup) = workspace_source().await?;
+    assert!(matches!(
+        source.resolve(&workspace, Provider::Linear, None).await,
+        TokenLookup::Permanent("connector_grant_missing")
+    ));
+    grant(
+        &source,
+        &workspace,
+        Provider::Linear,
+        r#"{"integration":"linear","refresh_token":"posted"}"#,
+    )
+    .await?;
+    assert!(matches!(
+        source.resolve(&workspace, Provider::Linear, None).await,
+        TokenLookup::Permanent("connector_broker_unavailable")
+    ));
+    for (outcome, reason) in [
+        (
+            Outcome::MintFailed(Retry::Permanent),
+            "connector_mint_permanent",
+        ),
+        (Outcome::ReconnectRequired, "connector_reconnect_required"),
+        (Outcome::Unconfigured, "connector_unconfigured"),
+        (Outcome::UnknownIntegration, "connector_unknown_integration"),
+    ] {
+        source.broker = Some(broker(outcome));
+        let reply = source.resolve(&workspace, Provider::Linear, None).await;
+        assert!(
+            matches!(reply, TokenLookup::Permanent(actual) if actual == reason),
+            "{reply:?}"
+        );
+    }
+    source.broker = Some(broker(Outcome::MintFailed(Retry::Transient)));
+    assert!(matches!(
+        source.resolve(&workspace, Provider::Linear, None).await,
+        TokenLookup::Retryable("connector_mint_retry")
+    ));
+    grant(&source, &workspace, Provider::Zoho,
+        r#"{"integration":"zoho","access_token":"direct","org_id":"my-org","api_domain":"https://desk.zoho.eu"}"#).await?;
+    let TokenLookup::Ready(auth) = source.resolve(&workspace, Provider::Zoho, None).await else {
+        return Err("a direct regional grant requires no exchange".into());
+    };
+    assert_eq!(auth.token.expose(), "direct");
+    assert_eq!(auth.org_id.as_deref(), Some("my-org"));
+    assert_eq!(auth.api_base.as_deref(), Some("https://desk.zoho.eu"));
     cleanup.finish().await?;
     Ok(())
 }

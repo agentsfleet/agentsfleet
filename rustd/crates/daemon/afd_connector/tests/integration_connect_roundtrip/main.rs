@@ -36,6 +36,7 @@
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
+mod accounts;
 mod cases;
 mod disconnect;
 mod handle_shapes;
@@ -105,7 +106,7 @@ pub(crate) struct Round {
 impl Round {
     /// Seeds both workspaces and binds the connectors to `vendor`.
     pub(crate) async fn create(vendor: &FakeAtlassian) -> Self {
-        Self::over(TestDatabase::shared(), vendor).await
+        Self::over(TestDatabase::shared(), vendor.base()).await
     }
 
     /// [`Round::create`] over a migrated database of its own, beside the
@@ -119,7 +120,7 @@ impl Round {
             .run(&migrator)
             .await
             .expect("the private database must migrate");
-        (Self::over(lane, vendor).await, migrator)
+        (Self::over(lane, vendor.base()).await, migrator)
     }
 
     /// Seeds both workspaces in `lane` and binds the connectors to `vendor`.
@@ -127,7 +128,7 @@ impl Round {
         clippy::disallowed_methods,
         reason = "the fake vendor listens on loopback; a test client needs neither a deadline nor a proxy rule"
     )]
-    async fn over(lane: TestDatabase, vendor: &FakeAtlassian) -> Self {
+    async fn over(lane: TestDatabase, origin: &str) -> Self {
         af_core::test_util::trace::install_subscriber();
         let database = lane.open(DbRole::Api, &[]).await;
         let tenant = mint_id();
@@ -140,7 +141,7 @@ impl Round {
         let connectors = Connectors::new(
             PlatformApp::new(vault.clone()),
             Grants::new(vault.clone(), database.clone(), Entropy::new()),
-            Exchange::new(reqwest::Client::new()).pointed_at(vendor.base().to_owned()),
+            Exchange::new(reqwest::Client::new()).pointed_at(origin.to_owned()),
             reqwest::Client::new(),
             database.clone(),
             Entropy::new(),

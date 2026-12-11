@@ -281,6 +281,23 @@ async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
 }
 
 async fn connect_hosted(round: &Round, provider: Provider) {
+    let url = connect_provider(round, provider, None).await;
+    assert!(
+        url.query_pairs()
+            .any(|(key, value)| key == "code_challenge_method" && value == "S256")
+    );
+    assert!(
+        url.query_pairs().any(
+            |(key, value)| key == "resource" && Some(value.as_ref()) == provider.mcp_resource()
+        )
+    );
+}
+
+pub(super) async fn connect_provider(
+    round: &Round,
+    provider: Provider,
+    location: Option<&str>,
+) -> url::Url {
     round
         .seal_into(&round.admin, &provider.app_key(), JIRA_APP_BAG.as_bytes())
         .await;
@@ -302,16 +319,6 @@ async fn connect_hosted(round: &Round, provider: Provider) {
             .await
             .expect("start"),
     );
-    let url = url::Url::parse(&consent).expect("consent URL");
-    assert!(
-        url.query_pairs()
-            .any(|(key, value)| key == "code_challenge_method" && value == "S256")
-    );
-    assert!(
-        url.query_pairs().any(
-            |(key, value)| key == "resource" && Some(value.as_ref()) == provider.mcp_resource()
-        )
-    );
     let verified = round
         .connectors
         .verify(provider, &secret, &state_of(&consent), SUBJECT, NOW)
@@ -330,7 +337,7 @@ async fn connect_hosted(round: &Round, provider: Provider) {
                 provider,
                 spent: &spent,
                 code: CODE,
-                location: None,
+                location,
                 installation_id: None,
                 redirect_uri: REDIRECT_URI,
             },
@@ -338,6 +345,7 @@ async fn connect_hosted(round: &Round, provider: Provider) {
         )
         .await
         .expect("land");
+    url::Url::parse(&consent).expect("consent URL")
 }
 
 #[tokio::test]
