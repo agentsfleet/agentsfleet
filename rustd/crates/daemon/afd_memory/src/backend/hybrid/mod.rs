@@ -19,7 +19,7 @@ use af_crypto::secret::SecretString;
 use afd_db::Db;
 use async_trait::async_trait;
 
-pub use self::keys::{HybridKeySource, StaticKeySource};
+pub use self::keys::{HybridKeySource, KeyLookup, StaticKeySource};
 
 use self::openai::{ExistingFact, ReconcileAction};
 use self::store::PreparedMutation;
@@ -138,7 +138,10 @@ impl MemoryBackend for PgHybridBackend {
     }
 
     async fn can_ingest(&self) -> bool {
-        self.key_source.api_key().await.is_some()
+        matches!(
+            self.key_source.api_key().await,
+            KeyLookup::Configured(_) | KeyLookup::Failed(_)
+        )
     }
 
     async fn search(
@@ -152,8 +155,15 @@ impl MemoryBackend for PgHybridBackend {
         if trimmed.is_empty() || limit == 0 {
             return Ok(Vec::new());
         }
-        let Some(api_key) = self.key_source.api_key().await else {
-            return store::search_fts(&self.database, scope, trimmed, limit).await;
+        let api_key = match self.key_source.api_key().await {
+            KeyLookup::Configured(key) => key,
+            KeyLookup::Unconfigured => {
+                return store::search_fts(&self.database, scope, trimmed, limit).await;
+            }
+            KeyLookup::Failed(reason) => {
+                log_degraded("key_lookup", &BackendError::Unavailable(reason));
+                return store::search_fts(&self.database, scope, trimmed, limit).await;
+            }
         };
         match openai::embed_one(&self.client, &self.config, &api_key, trimmed, timeout).await {
             Ok(embedding) => {
@@ -172,8 +182,18 @@ impl MemoryBackend for PgHybridBackend {
         turn: &ScrubbedTurn,
         timeout: Duration,
     ) -> Result<(), BackendError> {
-        let Some(api_key) = self.key_source.api_key().await else {
-            return Ok(());
+        let api_key = match self.key_source.api_key().await {
+            KeyLookup::Configured(key) => key,
+            KeyLookup::Unconfigured => {
+                return Err(BackendError::Unavailable(
+                    "memory-openai secret bag is absent; retrying queued ingest".to_owned(),
+                ));
+            }
+            KeyLookup::Failed(reason) => {
+                return Err(BackendError::Unavailable(format!(
+                    "memory-openai key lookup failed: {reason}"
+                )));
+            }
         };
         // Release DB connection BEFORE calling external model endpoints.
         let existing = self

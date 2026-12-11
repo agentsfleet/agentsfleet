@@ -18,7 +18,8 @@ use af_secrets::Scrub;
 use af_wire::memory::Visibility;
 use afd_db::test_util::mint_id;
 use afd_memory::backend::hybrid::{
-    DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, HybridConfig, PgHybridBackend, StaticKeySource,
+    DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, HybridConfig, HybridKeySource, KeyLookup,
+    PgHybridBackend, StaticKeySource,
 };
 use afd_memory::backend::{MemoryBackend, MemoryScope, ScrubbedTurn};
 use afd_memory::window::{IDENTITY_CATEGORY, RULES_CATEGORY};
@@ -614,4 +615,137 @@ async fn integration_hybrid_supports_zero_key_local_fts() {
         local_fts.memory
     );
     ws.cleanup().await;
+}
+
+#[derive(Debug)]
+struct SwitchableKeySource {
+    state: Mutex<Option<Result<String, String>>>,
+}
+
+#[async_trait::async_trait]
+impl HybridKeySource for SwitchableKeySource {
+    async fn api_key(&self) -> KeyLookup {
+        match self.state.lock().await.as_ref() {
+            Some(Ok(key)) => KeyLookup::Configured(SecretString::new(key.clone())),
+            Some(Err(reason)) => KeyLookup::Failed(reason.clone()),
+            None => KeyLookup::Unconfigured,
+        }
+    }
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_hybrid_retries_queued_job_after_key_failure_and_restores_facts() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
+    let (base_url, _state, _handle) = start_stub().await;
+    let ws = Workspace::create().await;
+    let fleet = ws.fleet("hybrid-key-retry", Grants::default()).await;
+    let key_source = Arc::new(SwitchableKeySource {
+        state: Mutex::new(Some(Err("temporary vault outage".to_owned()))),
+    });
+    let backend = Arc::new(PgHybridBackend::new(
+        ws.database.clone(),
+        Entropy::new(),
+        reqwest::Client::new(),
+        HybridConfig {
+            openai_base_url: base_url,
+            llm_model: DEFAULT_LLM_MODEL.to_owned(),
+            embed_model: DEFAULT_EMBED_MODEL.to_owned(),
+            recall_timeout: Duration::from_secs(2),
+            ingest_timeout: Duration::from_secs(5),
+        },
+        Arc::clone(&key_source) as Arc<dyn HybridKeySource>,
+    ));
+    let scope = MemoryScope {
+        workspace_id: ws.id.clone(),
+        fleet_id: fleet.clone(),
+        include_shared: false,
+    };
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let turn = ScrubbedTurn::scrub(
+        mint_id(),
+        &scrub,
+        "Staging runs in eu-west.".into(),
+        "Noted.".into(),
+        false,
+    );
+
+    assert!(
+        backend
+            .ingest_turn(&scope, &turn, Duration::from_secs(5))
+            .await
+            .expect_err("transient vault failure must fail retryably")
+            .is_retryable()
+    );
+    assert!(backend.can_ingest().await);
+
+    *key_source.state.lock().await = None;
+    assert!(
+        backend
+            .ingest_turn(&scope, &turn, Duration::from_secs(5))
+            .await
+            .expect_err("absent key on already-queued job must retry")
+            .is_retryable()
+    );
+    assert!(!backend.can_ingest().await);
+
+    let memories = Memories::new(ws.database.clone(), Entropy::new()).with_backend(
+        Arc::clone(&backend) as Arc<dyn MemoryBackend>,
+        Duration::from_secs(2),
+    );
+    *key_source.state.lock().await = Some(Err("vault pool busy".to_owned()));
+    memories
+        .enqueue_turn(&ws.id, &fleet, &turn, START_AT)
+        .await
+        .expect("enqueue job");
+    let worker = IngestWorker::new(
+        ws.database.clone(),
+        Arc::clone(&backend) as Arc<dyn MemoryBackend>,
+        memories.ingest_wake(),
+    );
+    assert!(worker.process_once(START_AT).await.expect("first drain") >= 1);
+
+    let (completed_after_fail, abandoned_after_fail, attempts) =
+        read_ingest_job_state(&ws, &fleet, turn.turn_id()).await;
+    assert!(completed_after_fail.is_none());
+    assert!(abandoned_after_fail.is_none());
+    assert_eq!(attempts, 1);
+
+    let retry_at = af_core::clock::after(START_AT, Duration::from_secs(300));
+    *key_source.state.lock().await = Some(Ok("test-openai-key".to_owned()));
+    assert!(worker.process_once(retry_at).await.expect("second drain") >= 1);
+    let (completed_after_ok, _, _) = read_ingest_job_state(&ws, &fleet, turn.turn_id()).await;
+    assert!(completed_after_ok.is_some());
+    let hits = backend
+        .search(&scope, "staging region", 5, Duration::from_secs(2))
+        .await
+        .expect("search recovered fact");
+    assert!(hits.iter().any(|h| h.content == "Staging runs in eu-west."));
+    ws.cleanup().await;
+}
+
+async fn read_ingest_job_state(
+    ws: &Workspace,
+    fleet: &af_core::id::Uuid7,
+    turn_id: &af_core::id::Uuid7,
+) -> (
+    Option<jiff_sqlx::Timestamp>,
+    Option<jiff_sqlx::Timestamp>,
+    i32,
+) {
+    let mut conn = ws.database.acquire().await.expect("db conn");
+    let mut tx = sqlx::Connection::begin(&mut *conn).await.expect("begin tx");
+    sqlx::query("SET LOCAL ROLE memory_runtime")
+        .execute(&mut *tx)
+        .await
+        .expect("memory role");
+    let row = sqlx::query_as(
+        "SELECT completed_at, abandoned_at, attempt_count FROM memory.ingest_jobs WHERE fleet_id = $1 AND turn_id = $2",
+    )
+    .bind(fleet)
+    .bind(turn_id)
+    .fetch_one(&mut *tx)
+    .await
+    .expect("read job");
+    tx.commit().await.expect("commit");
+    row
 }

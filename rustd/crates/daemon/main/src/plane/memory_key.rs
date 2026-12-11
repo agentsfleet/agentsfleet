@@ -3,7 +3,7 @@
 
 use af_core::id::Uuid7;
 use af_crypto::secret::SecretString;
-use afd_memory::backend::hybrid::{HybridKeySource, VAULT_BAG_NAME};
+use afd_memory::backend::hybrid::{HybridKeySource, KeyLookup, VAULT_BAG_NAME};
 use afd_vault::Vault;
 use afd_vault::bag::{self, Bag, BagFault};
 use async_trait::async_trait;
@@ -21,7 +21,11 @@ impl Bag for MemoryOpenAiKey {
     type Stored = Stored;
 
     fn from_stored(stored: Stored) -> Result<Self, BagFault> {
-        bag::secret(stored.api_key, "api_key").map(Self)
+        let key = bag::secret(stored.api_key, "api_key")?;
+        if key.expose().trim().is_empty() {
+            return Err(BagFault::Missing("api_key"));
+        }
+        Ok(Self(key))
     }
 }
 
@@ -45,19 +49,22 @@ impl VaultMemoryKeySource {
 
 #[async_trait]
 impl HybridKeySource for VaultMemoryKeySource {
-    async fn api_key(&self) -> Option<SecretString> {
+    async fn api_key(&self) -> KeyLookup {
         match self
             .vault
             .bag::<MemoryOpenAiKey>(self.admin_workspace.as_ref(), VAULT_BAG_NAME)
             .await
         {
-            Ok(read) => bag::usable(
-                read,
-                VAULT_BAG_NAME,
-                EVENT_KEY_UNUSABLE,
-                af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
-            )
-            .map(|key| key.0),
+            Ok(Ok(key)) => KeyLookup::Configured(key.0),
+            Ok(Err(BagFault::Absent)) => KeyLookup::Unconfigured,
+            Ok(Err(fault)) => {
+                fault.warn(
+                    EVENT_KEY_UNUSABLE,
+                    VAULT_BAG_NAME,
+                    af_core::error_code::INTERNAL_OPERATION_FAILED.as_str(),
+                );
+                KeyLookup::Failed(format!("invalid {VAULT_BAG_NAME} bag: {fault}"))
+            }
             Err(err) => {
                 let reason = err.to_string();
                 tracing::warn!(
@@ -65,8 +72,29 @@ impl HybridKeySource for VaultMemoryKeySource {
                     event = EVENT_KEY_UNUSABLE,
                     "failed to read memory-openai secret bag from admin workspace vault"
                 );
-                None
+                KeyLookup::Failed(reason)
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bag_schema_accepts_non_empty_api_key_and_rejects_missing_or_blank() {
+        let ok = MemoryOpenAiKey::from_stored(Stored {
+            api_key: Some(SecretString::new("sk-live-123".to_owned())),
+        });
+        assert!(ok.is_ok_and(|key| key.0.expose() == "sk-live-123"));
+
+        let missing = MemoryOpenAiKey::from_stored(Stored { api_key: None });
+        assert!(matches!(missing, Err(BagFault::Missing("api_key"))));
+
+        let blank = MemoryOpenAiKey::from_stored(Stored {
+            api_key: Some(SecretString::new("   ".to_owned())),
+        });
+        assert!(matches!(blank, Err(BagFault::Missing("api_key"))));
     }
 }
