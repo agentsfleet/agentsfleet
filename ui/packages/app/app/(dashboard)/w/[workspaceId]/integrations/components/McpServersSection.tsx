@@ -23,6 +23,15 @@ export function McpServersSection({workspace, servers, secrets, hosted = []}: Pr
   const [editor, setEditor] = useState<McpServer | "new" | null>(null);
   const update = (server: McpServer) => setRows(current => current && (
     current.some(row => row.id === server.id) ? current.map(row => row.id === server.id ? server : row) : [...current, server]));
+  function row(server: McpServer, provider?: string) {
+    const actionId = prefix + server.id;
+    return <McpServerRow key={server.id} actionId={actionId} server={server} workspace={workspace} provider={provider}
+      edit={() => {editorReturnFocus.current = actionId + "-edit"; setEditor(server);}}
+      remove={() => {
+        setRows(current => current && current.filter(item => item.id !== server.id));
+        requestAnimationFrame(() => add.current?.focus());
+      }} />;
+  }
   return <Section aria-label="MCP servers">
     <div className="flex flex-wrap items-center justify-between gap-lg">
       <div className="min-w-0 basis-72 grow">
@@ -35,15 +44,13 @@ export function McpServersSection({workspace, servers, secrets, hosted = []}: Pr
       : <DashboardPanel padding="none" className="bg-transparent">
         {rows.length === 0 && hosted.length === 0 ? <div className="p-xl"><strong className="text-label">No MCP servers yet.</strong>
           <p className="mt-xs text-label text-muted-foreground">Add a remote HTTPS server to make its tools available to your fleets.</p></div>
-          : <ul className="divide-y divide-border">{hosted.map(entry => <HostedMcpConnection key={entry.id} workspace={workspace} entry={entry} server={rows.find(row => row.slug === entry.id && row.secret_name === entry.id)} />)}
-          {rows.filter(row => !hosted.some(entry => row.slug === entry.id && row.secret_name === entry.id)).map(server =>
-            <McpServerRow key={server.id} actionId={prefix + server.id} server={server} workspace={workspace} edit={() => {editorReturnFocus.current = prefix + server.id + "-edit"; setEditor(server);}} update={update}
-              remove={() => {
-                setRows(current => current && current.filter(row => row.id !== server.id));
-                requestAnimationFrame(() => add.current?.focus());
-              }} />)}</ul>}
+          : <ul className="divide-y divide-border">{hosted.map(entry => {
+            const server = rows.find(item => item.slug === entry.id && item.secret_name === entry.id);
+            return entry.connected && server ? row(server, entry.id) : <HostedMcpConnection key={entry.id} workspace={workspace} entry={entry} />;
+          })}
+          {rows.filter(item => !hosted.some(entry => item.slug === entry.id && item.secret_name === entry.id)).map(server => row(server))}</ul>}
       </DashboardPanel>}
-    {editor && <Suspense fallback={<output>Opening server settings…</output>}><ServerEditor server={editor === "new" ? null : editor} servers={rows ?? []} secrets={secrets} workspace={workspace}
+    {editor && <Suspense fallback={<output>Opening server settings…</output>}><ServerEditor managed={editor !== "new" && hosted.some(entry => entry.id === editor.slug && entry.id === editor.secret_name)} server={editor === "new" ? null : editor} servers={rows ?? []} secrets={secrets} workspace={workspace}
       close={() => setEditor(null)} restoreFocus={event => {
         const target = editorReturnFocus.current && document.getElementById(editorReturnFocus.current);
         if (target) {

@@ -97,13 +97,11 @@ test("the MCP prototype adds, tests, edits, toggles and deletes a workspace serv
   await page.keyboard.press("Escape");
   await expect(edit).toBeFocused();
   await edit.click();
+  await editing.getByLabel("Enable for all fleets").uncheck();
   await editing.getByLabel("Display name").fill("Renamed tools");
   await editing.getByRole("button", { name: "Save changes" }).click();
   const renamed = page.getByRole("listitem", { name: "Renamed tools", exact: true });
-  const toggle = renamed.getByRole("switch", { name: "Enable Renamed tools" });
-  await toggle.press("Space");
-  await expect(toggle).not.toBeChecked();
-  await expect(toggle).toBeEnabled();
+  await expect(renamed.getByRole("button")).toHaveCount(3);
   const remove = renamed.getByRole("button", { name: "Delete Renamed tools" });
   await remove.click();
   const confirmation = page.getByRole("dialog", { name: "Delete MCP server?" });
@@ -122,7 +120,7 @@ test("testing a disabled server reports only its connection status", async ({ pa
   await row.getByRole("button", { name: "Test connection" }).click();
   await expect(row.getByRole("button", { name: "Test connection" })).toBeEnabled();
   await expect(row.getByText("Connected", { exact: true })).toBeVisible();
-  await expect(row.getByRole("switch")).not.toBeChecked();
+  await expect(row.getByRole("switch")).toHaveCount(0);
   await expect(row).not.toContainText(/\d+ (tools|ms)|last tested/i);
   await expect(row.getByRole("list")).toHaveCount(0);
 });
@@ -163,10 +161,11 @@ test("browser sign-in works for the Notion example and a newly added MCP server"
   await expect(notionSignIn).toContainText("agentsfleet receives a bearer token for this workspace connection");
   await notionSignIn.getByRole("button", { name: "Preview connected state" }).click();
   await expect(notion.getByText("Connected")).toBeVisible();
-  const enableNotion = notion.getByRole("switch", { name: "Enable Notion" });
-  await expect(enableNotion).not.toBeChecked();
-  await enableNotion.click();
-  await expect(enableNotion).toBeChecked();
+  await notion.getByRole("button", {name:"Edit Notion"}).click();
+  const settings = page.getByRole("dialog", {name:"Edit MCP server"});
+  await expect(settings.getByLabel("Enable for all fleets")).not.toBeChecked();
+  await settings.getByLabel("Enable for all fleets").check();
+  await settings.getByRole("button", {name:"Save changes"}).click();
 
   await page.getByRole("button", { name: "Add MCP server", exact: true }).click();
   const add = page.getByRole("dialog", { name: "Add MCP server" });
@@ -221,21 +220,23 @@ test("the MCP prototype keeps form values and offers a Secrets link on refusal",
   }
 });
 
-test("the MCP prototype retries a failed probe and rolls back a stale switch", async ({ page }) => {
+test("the MCP prototype retries a failed probe and preserves a stale settings draft", async ({ page }) => {
   await page.goto(review("connections", "probe-failure"));
   const linear = page.getByRole("listitem", { name: "Linear", exact: true });
   await linear.getByRole("button", { name: "Test connection" }).click();
   await expect(linear.getByRole("alert")).toContainText("UZ-MCP-005");
-  await linear.getByRole("button", { name: "Retry", exact: true }).click();
+  await linear.getByRole("button", { name: "Test connection", exact: true }).click();
   await expect(linear.getByRole("alert")).toHaveCount(0);
   await expect(linear.getByText("Connected")).toBeVisible();
 
   await page.goto(review("connections", "conflict"));
-  const toggle = linear.getByRole("switch", { name: "Enable Linear" });
-  await toggle.press("Space");
-  await expect(linear.getByRole("alert")).toContainText("412");
-  await expect(toggle).toBeChecked();
-  await expect(toggle).toBeFocused();
+  await linear.getByRole("button", {name:"Edit Linear"}).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByLabel("Enable for all fleets").uncheck();
+  await dialog.getByRole("button", {name:"Save changes"}).click();
+  await expect(dialog.getByRole("alert")).toContainText("412");
+  await dialog.getByRole("button", {name:"Load current settings"}).click();
+  await expect(dialog.getByLabel("Enable for all fleets")).toBeChecked();
 });
 
 test("the MCP prototype explains workspace access and shows recorded tools in chat", async ({ page }) => {

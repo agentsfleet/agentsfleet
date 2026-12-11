@@ -64,20 +64,23 @@ it("serializes pending mutations and surfaces only safe retry, refusal and trans
   await click(button("Test connection"));
   expect(screen.getByRole("alert").textContent).toMatch(/UZ-MCP-005/);
   view.rerender(renderSection([{...server, last_probe_error: "private"}]));
-  await click(button("Retry"));
+  expect(screen.queryByRole("button", {name: "Retry"})).toBeNull();
+  await click(button("Test connection"));
   view.rerender(renderSection([{...server, last_probed_at: "2026-01-01T12:00:00Z"}]));
   expect(screen.getByText("Connected")).toBeTruthy();
-  actions.edit.mockResolvedValueOnce({ok: false, status: 412});
-  await click(screen.getByRole("switch"));
-  expect(screen.getByRole("alert").textContent).toMatch(/changed elsewhere/);
-  await click(screen.getByRole("switch"));
-  expect(screen.getByRole("switch").getAttribute("aria-checked")).toBe("true");
+  expect(screen.queryByRole("switch")).toBeNull();
 });
 
 it("keeps other rows on an edit and preserves an unavailable list while a draft finishes saving", async () => {
   const secondary = {...server, id: "second", slug: "archive", display_name: "Support archive"};
   const view = render(renderSection([server, secondary]));
-  await click(screen.getByRole("switch", {name: "Enable Support tools"}));
+  expect(screen.getByRole("listitem", {name: server.display_name})).toBeTruthy();
+  expect(screen.getByRole("listitem", {name: secondary.display_name})).toBeTruthy();
+  await click(button("Edit Support tools"));
+  await screen.findByRole("dialog");
+  await click(screen.getByRole("checkbox", {name:"Enable for all fleets"}));
+  await click(button("Save changes"));
+  await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
   expect(screen.getByRole("listitem", {name: secondary.display_name})).toBeTruthy();
   await click(button("Edit Support tools"));
   await screen.findByRole("dialog");

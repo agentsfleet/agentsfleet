@@ -18,7 +18,7 @@ const credentialsMatch = (value: z.infer<typeof fields>) =>
   (value.auth_kind === "header_secret") === (value.auth_header !== null);
 
 export const createMcpSchema = fields.extend({slug: z.string().regex(/^[a-z0-9-]{1,32}$/)}).strict().refine(credentialsMatch);
-export const patchMcpSchema = z.union([fields.strict().refine(credentialsMatch), fields.pick({enabled: true}).strict()]);
+export const patchMcpSchema = z.union([fields.strict().refine(credentialsMatch), fields.pick({enabled: true}).extend({display_name: fields.shape.display_name.optional()}).strict()]);
 export type McpSettings = z.infer<typeof fields>;
 export type McpCreate = z.infer<typeof createMcpSchema>;
 export type McpPatch = z.infer<typeof patchMcpSchema>;

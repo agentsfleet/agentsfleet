@@ -17,6 +17,5 @@ export async function ConnectorStatus({ workspaceId, mcp }: { workspaceId: strin
       : { code: "UZ-UNKNOWN", status: null };
   }
   const hosted = catalog.filter(entry => entry.id.endsWith("-mcp"));
-  return <><IntegrationsConnectors workspaceId={workspaceId} catalog={catalog.filter(entry => !entry.id.endsWith("-mcp"))} catalogError={catalogError} />
-    {mcp?.(hosted)}</>;
+  return <>{mcp?.(hosted)}<IntegrationsConnectors workspaceId={workspaceId} catalog={catalog.filter(entry => !entry.id.endsWith("-mcp"))} catalogError={catalogError} /></>;
 }

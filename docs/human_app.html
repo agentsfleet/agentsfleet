@@ -1027,14 +1027,8 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
 .mcp-server .resource-icon i { width: 16px; height: 16px; }
 .mcp-server .resource-copy { min-width: min(100%, 13rem); overflow-wrap: anywhere; }
 .mcp-server .resource-copy strong { font-weight: 650; }
-.mcp-actions, .mcp-switch { display: flex; align-items: center; gap: var(--s2); min-height: 36px; }
-.mcp-switch { padding-inline: var(--s1); min-inline-size: 5.75rem; }
-.mcp-switch[aria-checked='true'] { color: var(--success); }
+.mcp-actions { display: flex; align-items: center; gap: var(--s2); min-height: 36px; }
 .mcp-actions .secondary { min-height: 36px; min-inline-size: 8.25rem; white-space: nowrap; }
-.mcp-switch-track { flex: none; width: 26px; height: 16px; display: grid; align-items: center; border: 1px solid var(--strong-line); border-radius: 999px; padding-inline: 2px; }
-.mcp-switch-track::before { content: ''; width: 10px; height: 10px; border-radius: 50%; background: currentColor; }
-.mcp-switch[aria-checked='true'] .mcp-switch-track { background: var(--selected-tint); border-color: currentColor; }
-.mcp-switch[aria-checked='true'] .mcp-switch-track::before { justify-self: end; }
 .mcp-empty, .mcp-server-notice { padding: var(--s3) var(--s5); }
 .mcp-empty { color: var(--secondary); }
 .mcp-empty strong { color: var(--text); }
@@ -1087,8 +1081,8 @@ details[open] > .chat-disclosure > i:last-child { transform: rotate(180deg); }
   .mcp-servers .section-title { flex-wrap: wrap; }
   .mcp-server .resource-copy { min-width: 0; }
   .mcp-actions { display: grid; grid-template-columns: minmax(0, 1fr) 44px; width: 100%; }
-  .mcp-actions:has(> [data-mcp-action='sign-in']) { grid-template-columns: 44px minmax(0, 1fr) 44px; }
-  .mcp-actions > :is(.mcp-switch, .secondary) { justify-self: start; }
+  .mcp-server .mcp-actions { grid-template-columns: 44px minmax(0, 1fr) 44px; }
+  .mcp-actions > .secondary { justify-self: start; }
   .mcp-actions > .secondary { min-inline-size: 0; max-inline-size: 100%; white-space: normal; overflow-wrap: anywhere; }
   .mcp-auth-fields { grid-template-columns: 1fr; gap: var(--s3); }
   .tool-example-row .mcp-chat-badge { margin-inline-start: 0; }
@@ -3192,9 +3186,9 @@ const mcpAuthHints = {
   oauth: 'Sign in on the provider’s website to give this workspace access.',
 };
 const mcpServers = mcpScenario === 'empty' ? [] : [
-  {id:'notion', name:'Notion', slug:'notion', endpoint:'https://mcp.notion.com/mcp', auth:'oauth',
+  {id:'notion', hosted:true, name:'Notion', slug:'notion', endpoint:'https://mcp.notion.com/mcp', auth:'oauth',
     enabled:false, needsSignIn:true, enableAfterSignIn:false},
-  {id:'sentry', name:'Sentry', slug:'sentry', endpoint:'https://mcp.sentry.dev/mcp', auth:'oauth',
+  {id:'sentry', hosted:true, name:'Sentry', slug:'sentry', endpoint:'https://mcp.sentry.dev/mcp', auth:'oauth',
     enabled:false, needsSignIn:true, enableAfterSignIn:false},
   {id:'linear', name:'Linear', slug:'linear', endpoint:'https://mcp.linear.app/mcp', auth:'bearer_secret', secret:'SUPPORT_API_KEY',
     enabled:true, connected:true},
@@ -3214,7 +3208,7 @@ function mcpAccessSection() {
   return summarySection('Can access', mcpFleetAccess() || '<p class="summary-empty">No enabled MCP servers</p>');
 }
 function mcpFleetAccess() {
-  const enabled = mcpServers.filter(server => server.pending === 'toggle' ? !server.enabled : server.enabled);
+  const enabled = mcpServers.filter(server => server.enabled);
   if (!enabled.length) return '';
   return `<div class="mcp-access">${enabled.map(server => `<div class="summary-row">
     ${icon('plugs-connected')}${overflowLabel(server.name)}<small class="mcp-chip">MCP</small>
@@ -3249,7 +3243,11 @@ function mcpNotice(message, code, id = '') {
     <span>${esc(message)}${code ? ` <code>${esc(code)}</code>` : ''}</span></div>` : '';
 }
 function mcpRow(server) {
-  const {id, name, needsSignIn, enabled, connected, pending, probeError, changeError} = server;
+  const {id, name, needsSignIn, connected, pending, probeError, changeError} = server;
+  if (server.hosted && needsSignIn) return `<div class="resource-row">
+    <span class="resource-icon" aria-hidden="true">${icon('plugs-connected')}</span>
+    <div class="resource-copy"><strong>${esc(name)}</strong><p>Sign-in required</p></div>
+    <button class="secondary" type="button" data-mcp-action="sign-in" data-server="${id}">Sign in to ${esc(name)}</button></div>`;
   const busy = pending ? ' aria-disabled="true"' : '';
   return `<div class="resource-row">
     <span class="resource-icon" aria-hidden="true">${icon('plugs-connected')}</span>
@@ -3258,12 +3256,9 @@ function mcpRow(server) {
       <p>${needsSignIn ? 'Sign-in required' : probeError ? 'Connection failed' : connected ? 'Connected' : 'Not connected'}</p>
     </div>
     <div class="mcp-actions">
-      ${needsSignIn ? '' : `<button class="mcp-switch" type="button" role="switch" aria-checked="${enabled}" aria-label="Enable ${esc(name)}" data-mcp-action="toggle" data-server="${id}"${busy}>
-        <span class="mcp-switch-track" aria-hidden="true"></span>${enabled ? 'Enabled' : 'Disabled'}
-      </button>`}
       <button class="icon-button" type="button" data-mcp-action="edit" data-server="${id}" aria-label="Edit ${esc(name)}" title="Edit ${esc(name)}"${busy}>${icon('pencil-simple')}</button>
       <button class="secondary" type="button" data-mcp-action="${needsSignIn ? 'sign-in' : 'probe'}" data-server="${id}"${busy}>
-        ${needsSignIn ? `Sign in to ${esc(name)}` : pending === 'probe' ? 'Testing…' : probeError ? 'Retry' : 'Test connection'}
+        ${needsSignIn ? `Sign in to ${esc(name)}` : pending === 'probe' ? 'Testing…' : 'Test connection'}
       </button>
       <button class="icon-button" type="button" data-mcp-action="delete" data-server="${id}" aria-label="Delete ${esc(name)}" title="Delete ${esc(name)}"${busy}>${icon('trash')}</button>
     </div>
@@ -3303,9 +3298,9 @@ function mcpDialogForm(server) {
   const secrets = mcpVaultNames();
   return `<form class="mcp-form" id="mcp-server-form" data-server="${server?.id || ''}" novalidate>
     <label class="field">Display name<input name="name" value="${esc(server?.name || '')}" required autofocus></label>
-    <label class="field">Endpoint URL<input type="url" class="mono" name="endpoint" value="${esc(server?.endpoint || '')}" placeholder="https://server.example.com/mcp" autocomplete="off" spellcheck="false" required></label>
+    <label class="field">Endpoint URL<input type="url" class="mono" name="endpoint" ${server?.hosted ? 'readonly' : ''} value="${esc(server?.endpoint || '')}" placeholder="https://server.example.com/mcp" autocomplete="off" spellcheck="false" required></label>
     <div class="field"><label for="mcp-auth">Authentication</label>
-      <select id="mcp-auth" name="auth" aria-describedby="mcp-auth-hint">${Object.entries(mcpAuthKinds).map(([kind, label]) =>
+      <select id="mcp-auth" name="auth" ${server?.hosted ? 'disabled' : ''} aria-describedby="mcp-auth-hint">${Object.entries(mcpAuthKinds).map(([kind, label]) =>
         `<option value="${kind}"${auth === kind ? ' selected' : ''}>${label}</option>`).join('')}</select>
       <small id="mcp-auth-hint">${mcpAuthHints[auth]}</small>
       <details class="mcp-auth-help">
@@ -3332,7 +3327,7 @@ function mcpDialogForm(server) {
       </div>
       ${secrets.length ? '' : '<p class="subtle">Add a secret in <a href="#secrets">Secrets</a>, then return to connect your server.</p>'}
     </div>
-    ${server ? '' : `<label class="field mcp-enabled-field"><input type="checkbox" name="enabled" checked><span id="mcp-enable-label">${mcpEnableLabel(auth)}</span></label>`}
+    <label class="field mcp-enabled-field"><input type="checkbox" name="enabled" ${(!server || (server.needsSignIn ? server.enableAfterSignIn : server.enabled)) ? 'checked' : ''}><span id="mcp-enable-label">${server && !server.needsSignIn ? 'Enable for all fleets' : mcpEnableLabel(auth)}</span></label>
     <details class="mcp-advanced" id="mcp-advanced">
       <summary class="chat-disclosure"><span>Advanced</span>${icon('caret-down')}</summary>
       <div class="field"><label for="mcp-slug">Slug</label>
@@ -3380,6 +3375,7 @@ function saveMcpForm(form) {
   const server = mcpServers.find(item => item.id === form.dataset.server);
   const data = new FormData(form);
   const values = Object.fromEntries(['name', 'slug', 'endpoint', 'auth', 'secret', 'header'].map(key => [key, String(data.get(key) || '').trim()]));
+  if (server?.hosted) values.auth = server.auth;
   const {name, slug, endpoint, auth, secret, header} = values;
   const url = URL.canParse(endpoint) ? new URL(endpoint) : null;
   if (!name) return failMcpForm(form, 'name', 'Enter a display name.', '');
@@ -3406,15 +3402,13 @@ function saveMcpForm(form) {
   const saved = {name, slug, endpoint, auth, secret:mcpUsesVaultSecret(auth) ? secret : '', header:auth === 'header_secret' ? header : ''};
   const needsSignIn = auth === 'oauth';
   const id = server?.id || `sample-${++mcpNewId}`;
+  const enableAfterSignIn = data.has('enabled');
   if (server) {
-    if (['endpoint', 'auth', 'secret', 'header'].some(key => server[key] !== saved[key])) {
-      const enableAfterSignIn = server.needsSignIn ? server.enableAfterSignIn : server.enabled;
-      Object.assign(server, {connected:false, probeError:null,
-        needsSignIn, enableAfterSignIn, enabled:!needsSignIn && enableAfterSignIn});
+    if (['endpoint', 'auth', 'secret', 'header'].some(key => (server[key] ?? '') !== saved[key])) {
+      Object.assign(server, {connected:false, probeError:null, needsSignIn});
     }
-    Object.assign(server, saved, {changeError:''});
+    Object.assign(server, saved, {changeError:'', enableAfterSignIn, enabled:!server.needsSignIn && enableAfterSignIn});
   } else {
-    const enableAfterSignIn = data.has('enabled');
     mcpServers.unshift({...saved, id, needsSignIn, enableAfterSignIn, enabled:!needsSignIn && enableAfterSignIn});
   }
   if (server) refreshMcpRow(server);
@@ -3442,30 +3436,6 @@ function runMcpProbe(server) {
     $('#action-announcement').textContent = server.probeError ? server.probeError : `${server.name} connected.`;
   }, 320);
 }
-function switchMcpServer(server) {
-  const previous = server.enabled;
-  server.enabled = !previous;
-  server.pending = 'toggle';
-  server.changeError = '';
-  refreshMcpRow(server, 'toggle');
-  setTimeout(() => {
-    if (mcpStaleUpdate) {
-      mcpStaleUpdate = false;
-      server.enabled = previous;
-      server.changeError = 'This server changed elsewhere. Current settings are shown. Review them and try again.';
-    }
-    server.pending = '';
-    refreshMcpRow(server, 'toggle');
-    if (appState.view === 'mcp-scout') {
-      const section = $('.summary-section[aria-label="Can access"]');
-      if (section) {
-        section.outerHTML = mcpAccessSection();
-        icons($('.summary-section[aria-label="Can access"]'));
-      }
-    }
-    if (!server.changeError) $('#action-announcement').textContent = `${server.name} ${server.enabled ? 'enabled' : 'disabled'} for the workspace.`;
-  }, 320);
-}
 document.addEventListener('click', event => {
   const control = event.target.closest('[data-mcp-action]');
   if (!control || control.getAttribute('aria-disabled') === 'true') return;
@@ -3475,7 +3445,6 @@ document.addEventListener('click', event => {
   switch (control.dataset.mcpAction) {
     case 'edit': openMcpForm(server); break;
     case 'probe': runMcpProbe(server); break;
-    case 'toggle': switchMcpServer(server); break;
     case 'sign-in':
       dialog(`Connect ${server.name}`, `<p>In a live connection, agentsfleet opens the provider’s sign-in page. After you approve access, agentsfleet receives a bearer token for this workspace connection.</p>
         ${previewNote('The connected state is sample data.')}
@@ -3495,7 +3464,9 @@ document.addEventListener('click', event => {
       $('#modal [data-action="close"]').focus();
       break;
     case 'confirm-delete':
-      mcpServers.splice(mcpServers.indexOf(server), 1);
+      if (server.hosted) {
+        Object.assign(server, {needsSignIn:true, connected:false, enabled:false, probeError:'', changeError:'', enableAfterSignIn:false});
+      } else mcpServers.splice(mcpServers.indexOf(server), 1);
       refreshMcpList();
       finishMcpDialog($('[data-mcp-action="add"]'));
       $('#action-announcement').textContent = `${server.name} deleted from the workspace.`;

@@ -79,10 +79,10 @@ function ConnectedAppsFixture() {
     }
   };
   return <ConnectedAppsLayout><div className="grid gap-xl">
-    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} />
     <AppRouterContext value={{...router, refresh}}>
       <McpServersSection workspace={WORKSPACE} servers={servers} secrets={secrets} hosted={hosted} />
     </AppRouterContext>
+    <IntegrationsConnectors workspaceId={WORKSPACE} catalog={CONNECTORS} />
   </div></ConnectedAppsLayout>;
 }
 

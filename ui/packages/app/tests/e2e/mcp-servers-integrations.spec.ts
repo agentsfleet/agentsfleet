@@ -38,14 +38,14 @@ for (const theme of ["dark", "light"] as const) {
     for (const provider of ["Notion", "Sentry"]) {
       await expect(section.getByRole("listitem", {name: provider}).getByRole("button", {name: `Sign in to ${provider}`})).toBeEnabled();
     }
-    await expect(row.getByRole("switch")).not.toBeChecked();
+    await expect(row.getByRole("switch")).toHaveCount(0);
     await expect(row.getByRole("button", {name: "Test connection"})).toBeEnabled();
     await fits(main);
     await fits(row);
     if (info.project.name === "mobile-chromium") {
       const edit = await row.getByRole("button", {name: "Edit Support tools"}).boundingBox();
       const remove = await row.getByRole("button", {name: "Delete Support tools"}).boundingBox();
-      expect(edit?.x).toBe(remove?.x);
+      expect(edit?.y).toBe(remove?.y);
       expect(edit?.height).toBeGreaterThanOrEqual(44);
     }
     await section.scrollIntoViewIfNeeded();
@@ -104,13 +104,13 @@ test("a workspace member can add, test, edit, toggle and delete an MCP server", 
   await expect(probe).toBeFocused();
   expect(writes[0]?.body).toEqual({display_name: "Support tools", slug: "support-tools", endpoint_url: "https://mcp.example.test/support",
     auth_kind: "header_secret", auth_header: "X-API-Key", secret_name: "SUPPORT_API_KEY", enabled: true});
-  const toggle = row.getByRole("switch");
-  await toggle.press("Space");
-  await expect(toggle).not.toBeChecked();
+  await row.getByRole("button", {name:"Edit Support tools"}).click();
+  const settings = page.getByRole("dialog", {name:"Edit MCP server"});
+  await settings.getByLabel("Enable for all fleets").uncheck();
+  await settings.getByRole("button", {name:"Save changes"}).click();
   await probe.click();
   await expect(row.getByText("Connected", {exact: true})).toBeVisible();
   await expect(row).not.toContainText(/tools discovered|latency|last tested/i);
-  await expect(toggle).not.toBeChecked();
   await row.getByRole("button", {name: "Edit Support tools"}).click();
   dialog = page.getByRole("dialog", {name: "Edit MCP server"});
   await dialog.getByLabel("Display name").fill("Support archive");
@@ -131,7 +131,7 @@ test("a workspace member can add, test, edit, toggle and delete an MCP server", 
   expect(writes.filter(write => write.method === "PATCH").map(write => write.tag)).toEqual(['"1"', '"2"']);
 });
 
-test("a stale toggle rolls back and an explicit retry uses the refreshed version", async ({page, chatProbe}) => {
+test("fleet access changes require the current version after a conflicting edit", async ({page, chatProbe}) => {
   let server = sampleMcpServer;
   let releaseFirst!: () => void;
   const firstWrite = new Promise<void>(resolve => {releaseFirst = resolve;});
@@ -150,23 +150,24 @@ test("a stale toggle rolls back and an explicit retry uses the refreshed version
   });
   await page.goto(chatProbe + path + "&mcpTransport");
   const row = page.getByRole("region", {name: "MCP servers"}).getByRole("listitem");
-  const toggle = row.getByRole("switch");
-  await toggle.press("Space");
-  await expect(toggle).toBeChecked();
-  await expect(toggle).toBeDisabled();
+  await row.getByRole("button", {name:"Edit Support tools"}).click();
+  const dialog = page.getByRole("dialog", {name:"Edit MCP server"});
+  const enable = dialog.getByRole("checkbox", {name:"Enable for all fleets"});
+  const save = dialog.getByRole("button", {name:"Save changes"});
+  await enable.check();
+  await save.click();
+  await expect(save).toBeDisabled();
   releaseFirst();
-  await expect(row).toHaveAccessibleName("Support archive");
-  await expect(toggle).not.toBeChecked();
-  await expect(toggle).toBeFocused();
-  await expect(row.getByRole("alert")).toContainText(/changed/);
-  expect(tags).toEqual(['"3"']);
-  await toggle.press("Space");
-  await expect(toggle).toBeEnabled();
-  await expect(toggle).toBeChecked();
+  await expect(dialog.getByRole("alert")).toContainText(/changed/);
+  await dialog.getByRole("button", {name:"Load current settings"}).click();
+  await expect(enable).not.toBeChecked();
+  await enable.check();
+  await save.click();
+  await expect(dialog).toBeHidden();
   expect(tags).toEqual(['"3"', '"4"']);
 });
 
-test("a failed probe can be retried while the disabled server stays disabled", async ({page, chatProbe}) => {
+test("a failed probe can be retried while the disabled server stays disabled", async ({page, chatProbe}, info) => {
   let server = sampleMcpServer;
   let probes = 0;
   await page.route("**" + fixture + "**", async route => {
@@ -182,10 +183,12 @@ test("a failed probe can be retried while the disabled server stays disabled", a
   await row.getByRole("button", {name: "Test connection"}).click();
   await expect(row.getByRole("alert")).toContainText("UZ-MCP-005");
   await expect(row).not.toContainText("private fixture detail");
-  await row.getByRole("button", {name: "Retry", exact: true}).click();
+  await expect(row.getByRole("button")).toHaveCount(3);
+  await shot(page, info, "mcp-connection-error");
+  await row.getByRole("button", {name: "Test connection", exact: true}).click();
   await expect(row.getByText("Connected", {exact: true})).toBeVisible();
   await expect(row.getByRole("alert")).toHaveCount(0);
-  await expect(row.getByRole("switch")).not.toBeChecked();
+  await expect(row.getByRole("switch")).toHaveCount(0);
   expect(probes).toBe(2);
 });
 
@@ -287,7 +290,7 @@ for (const [label, provider] of [["Notion", "notion-mcp"], ["Sentry", "sentry-mc
   });
 }
 
-test("a canonical hosted server appears once and requires an explicit fleet enable", async ({page, chatProbe}) => {
+test("a canonical hosted server appears once and requires an explicit fleet enable", async ({page, chatProbe}, info) => {
   let server: McpServer = {...sampleMcpServer, id: "0199a801-1000-7000-8000-000000000016",
     slug: "notion-mcp", display_name: "Notion", auth_kind: "bearer_secret", secret_name: "notion-mcp"};
   let patch: unknown;
@@ -308,18 +311,21 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
   const row = page.getByRole("listitem", {name: "Notion", exact: true});
   await expect(row).toHaveCount(1);
   await expect(row.getByText("Connected", {exact: true})).toBeVisible();
-  const toggle = row.getByRole("switch", {name: "Enable Notion"});
-  await expect(toggle).not.toBeChecked();
-  await row.getByRole("button", {name: "Test connection"}).click();
-  await expect(row.getByText("Connection failed", {exact: true})).toBeVisible();
-  await expect(row.getByRole("button", {name: "Sign in again"})).toBeVisible();
-  await row.getByRole("button", {name: "Retry"}).click();
-  await expect(row.getByText("Connected", {exact: true})).toBeVisible();
-  await expect(row.getByRole("button", {name: "Sign in again"})).toHaveCount(0);
-  await expect(toggle).not.toBeChecked();
+  await row.getByRole("button", {name:"Test connection"}).click();
+  await expect(row.getByText("Connection failed", {exact:true})).toBeVisible();
+  await expect(row.getByRole("button")).toHaveCount(3);
+  await row.getByRole("button", {name:"Test connection"}).click();
+  await expect(row.getByText("Connected", {exact:true})).toBeVisible();
   expect(probes).toBe(2);
-  await toggle.press("Space");
-  await expect(toggle).toBeChecked();
-  expect(patch).toEqual({enabled: true});
+  await row.getByRole("button", {name:"Edit Notion"}).click();
+  const dialog = page.getByRole("dialog");
+  const enable = dialog.getByRole("checkbox", {name:"Enable for all fleets"});
+  await expect(enable).toBeVisible();
+  await shot(page, info, "edit-hosted-mcp");
+  await expect(enable).not.toBeChecked();
+  await enable.check();
+  await dialog.getByRole("button", {name:"Save changes"}).click();
+  await expect(dialog).toBeHidden();
+  expect(patch).toEqual({display_name:"Notion", enabled:true});
   await expect(page.getByRole("listitem", {name: "Sentry"}).getByRole("switch")).toHaveCount(0);
 });

@@ -7,7 +7,7 @@ import type { McpServer, McpSettings } from "@/lib/api/mcp-servers";
 import { addMcpServer, editMcpServer } from "../mcp-actions";
 import { failure } from "./mcp-errors";
 
-type Props = {workspace: string; secrets: string[] | null; servers: McpServer[]; server: McpServer | null;
+type Props = {managed?: boolean; workspace: string; secrets: string[] | null; servers: McpServer[]; server: McpServer | null;
   saved: (server: McpServer) => void; close: () => void; restoreFocus: (event: Event) => void};
 const selectStyle = "min-h-11 w-full rounded-control border border-border bg-background px-lg py-sm text-label text-foreground max-summary:text-base focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring";
 
@@ -27,7 +27,7 @@ function settings(server: McpServer | null): McpSettings {
     secret_name: server?.secret_name ?? null, auth_header: server?.auth_header ?? null, enabled: server?.enabled ?? true};
 }
 
-export function McpServerEditor({workspace, secrets, servers, server, saved, close, restoreFocus}: Props) {
+export function McpServerEditor({workspace, secrets, servers, server, saved, close, restoreFocus, managed = false}: Props) {
   const router = useRouter();
   const id = useId();
   const advanced = useRef<HTMLDetailsElement>(null);
@@ -71,7 +71,7 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
     setError("");
     start(async () => {
       try {
-        const result = base ? await editMcpServer(workspace, base.id, base.etag, data) : await addMcpServer(workspace, {...data, slug: value});
+        const result = base ? await editMcpServer(workspace, base.id, base.etag, managed ? {display_name: data.display_name, enabled: data.enabled} : data) : await addMcpServer(workspace, {...data, slug: value});
         if (result.ok) {saved(result.data); return;}
         if (result.status === 412 || result.status === 428) {
           setStale(true); setError("This server changed while you were editing. Load the current settings before saving."); router.refresh();
@@ -90,9 +90,9 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
         <div className="grid gap-sm"><Label htmlFor={id + "name"}>Display name</Label>
           <Input id={id + "name"} required maxLength={128} value={draft.display_name} onChange={e => setDraft({...draft, display_name: e.target.value})} /></div>
         <div className="grid gap-sm"><Label htmlFor={id + "url"}>Endpoint URL</Label>
-          <Input id={id + "url"} type="url" required maxLength={2048} className="font-mono" placeholder="https://"
+          <Input id={id + "url"} type="url" readOnly={managed} required maxLength={2048} className="font-mono" placeholder="https://"
             value={draft.endpoint_url} onChange={e => setDraft({...draft, endpoint_url: e.target.value})} /></div>
-        <div className="grid gap-sm"><Label htmlFor={id + "auth"}>Authentication</Label>
+        {managed ? <p className="text-label text-muted-foreground">Authentication · Browser sign-in</p> : <><div className="grid gap-sm"><Label htmlFor={id + "auth"}>Authentication</Label>
           <select aria-describedby={id + "auth-hint"} className={selectStyle} id={id + "auth"} value={draft.auth_kind}
             onChange={e => setDraft({...draft, auth_kind: e.target.value as McpSettings["auth_kind"]})}>
             <option value="none">No authentication</option><option value="bearer_secret">Bearer token</option><option value="header_secret">Custom header</option>
@@ -108,20 +108,20 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
             onChange={e => setDraft({...draft, secret_name: e.target.value})}>
             <option value="">Choose a secret</option>{secrets?.map(secret => <option key={secret}>{secret}</option>)}</select>
           {!secrets?.length && <a className="inline-flex min-h-11 items-center text-label text-primary underline" href={`/w/${workspace}/secrets`}>
-            {secrets ? "Add a workspace secret" : "Check workspace secrets"}</a>}</div>}
+            {secrets ? "Add a workspace secret" : "Check workspace secrets"}</a>}</div>}</>}
         <details ref={advanced} className="border-y border-border-subtle">
           <summary className="cursor-pointer py-md text-label font-medium leading-6 pointer-coarse:min-h-11">Advanced</summary>
           <div className="grid gap-sm pb-lg"><Label htmlFor={id + "slug"}>Slug</Label>
             <Input id={id + "slug"} className="font-mono" required pattern="[a-z0-9\-]{1,32}" maxLength={32}
               readOnly={!!base} value={value} onChange={e => setSlug(e.target.value)} /></div></details>
-        {!base && <Label htmlFor={id + "enabled"} className="flex min-h-11 cursor-pointer items-center gap-md">
-          <Checkbox id={id + "enabled"} checked={draft.enabled} onCheckedChange={checked => setDraft({...draft, enabled: checked === true})} />
-          Enable for all fleets</Label>}
+        <Label htmlFor={id + "enabled"} className="flex min-h-11 cursor-pointer items-center gap-md">
+          <Checkbox id={id + "enabled"} className="data-[state=unchecked]:border-muted-foreground" checked={draft.enabled} onCheckedChange={checked => setDraft({...draft, enabled: checked === true})} />
+          Enable for all fleets</Label>
         {error && <Alert variant="warning" className="block text-label">{error}
           {stale && <Button type="button" variant="outline" className="mt-md block" onClick={loadCurrent}>
             {current && current.etag !== base?.etag ? "Load current settings" : "Refresh current settings"}</Button>}</Alert>}
         <DialogFooter><Button type="button" variant="ghost" disabled={pending} onClick={close}>Cancel</Button>
-          <Button type="submit" disabled={pending || stale || (usesSecret && (!draft.secret_name || !secrets?.includes(draft.secret_name)))}>
+          <Button type="submit" disabled={pending || stale || (!managed && usesSecret && (!draft.secret_name || !secrets?.includes(draft.secret_name)))}>
             {base ? "Save changes" : "Add server"}</Button></DialogFooter>
       </form>
     </DialogContent>

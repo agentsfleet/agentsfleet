@@ -1,6 +1,7 @@
-import { act, render, screen } from "@testing-library/react";
+import { act, render, screen, within } from "@testing-library/react";
 import { expect, it, vi } from "vitest";
 import { actions, button, click, notion, server, workspace } from "./helpers/mcp-management";
+import { McpServersSection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/McpServersSection";
 import { HostedMcpConnection } from "@/app/(dashboard)/w/[workspaceId]/integrations/components/HostedMcpConnection";
 
 it("requires configuration and redirects only after a successful provider start", async () => {
@@ -22,7 +23,9 @@ it("requires configuration and redirects only after a successful provider start"
 
 it("keeps provider failures recoverable and keeps fleet access independent of testing", async () => {
   const entry = {...notion, connected: true};
-  const view = render(<HostedMcpConnection entry={entry} workspace={workspace} server={server} />);
+  const managed = {...server, display_name: "Notion", slug: notion.id, secret_name: notion.id};
+  render(<McpServersSection hosted={[entry]} workspace={workspace} servers={[managed]} secrets={[]} />);
+  const row = within(screen.getByRole("listitem", {name: "Notion"}));
   const pending = Promise.withResolvers<unknown>();
   actions.probe.mockReturnValueOnce(pending.promise);
   await click(button("Test connection"));
@@ -30,23 +33,33 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   expect(actions.probe).toHaveBeenCalledOnce();
   await act(async () => {pending.resolve({ok: false, errorCode: "UZ-MCP-005"});});
   expect(screen.getByRole("alert").textContent).toMatch(/UZ-MCP-005/);
-  expect(button("Sign in again")).toBeTruthy();
-  actions.probe.mockRejectedValueOnce(new Error("interrupted"));
-  await click(button("Retry"));
-  expect(screen.getByRole("alert").textContent).toMatch(/interrupted/);
-  await click(button("Retry"));
-  expect(screen.getByText("Connected")).toBeTruthy();
-  actions.edit.mockResolvedValueOnce({ok: false, errorCode: "unrecognized"});
-  await click(screen.getByRole("switch"));
-  expect(screen.getByRole("alert").textContent).toMatch(/Couldn’t complete/);
-  await click(screen.getByRole("switch"));
-  expect(actions.edit).toHaveBeenLastCalledWith(workspace, server.id, server.etag, {enabled: true});
-  view.rerender(<HostedMcpConnection entry={entry} workspace={workspace} server={{...server, enabled: true}} />);
-  expect(button("Disconnect")).toBeTruthy();
-  actions.disconnect.mockResolvedValueOnce({ok: false, status: 428});
-  await click(button("Disconnect"));
+  expect(row.getAllByRole("button")).toHaveLength(3);
+  await click(button("Test connection"));
+  expect(row.getByText("Connected")).toBeTruthy();
+  await click(button("Edit Notion"));
+  await screen.findByRole("dialog");
+  expect(screen.getByLabelText("Endpoint URL").hasAttribute("readonly")).toBe(true);
+  await click(screen.getByRole("checkbox", {name:"Enable for all fleets"}));
+  actions.edit.mockResolvedValueOnce({ok: true, data:{...managed, enabled:true}});
+  await click(button("Save changes"));
+  expect(actions.edit).toHaveBeenCalledWith(workspace, managed.id, managed.etag, {display_name:"Notion", enabled:true});
+  await click(button("Delete Notion"));
+  await click(button("Cancel"));
+  expect(actions.disconnect).not.toHaveBeenCalled();
+  await click(button("Delete Notion"));
+  actions.disconnect.mockResolvedValueOnce({ok:false, status:428});
+  await click(button("Delete server"));
   expect(screen.getByRole("alert").textContent).toMatch(/changed elsewhere/);
-  actions.disconnect.mockResolvedValueOnce({ok: true});
-  await click(button("Disconnect"));
+  actions.disconnect.mockResolvedValueOnce({ok:true});
+  await click(button("Delete server"));
   expect(actions.disconnect).toHaveBeenLastCalledWith(notion.id, workspace);
+  expect(actions.remove).not.toHaveBeenCalled();
+});
+
+it("refreshes a connected provider whose MCP settings have not loaded", async () => {
+  render(<HostedMcpConnection entry={{...notion, connected: true}} workspace={workspace} />);
+  expect(screen.getByText("Connection settings unavailable")).toBeTruthy();
+  await click(button("Refresh settings"));
+  expect(actions.refresh).toHaveBeenCalledOnce();
+  expect(actions.connect).not.toHaveBeenCalled();
 });

@@ -66,9 +66,9 @@ export function OAuthConnectorRow({entry, workspaceId, onRequest}: ConnectorRowP
     : isConnected ? DISCONNECT_LABEL : CONNECT_LABEL;
   return <div data-testid={`integration-${entry.id}`} className="p-xl sm:p-5">
     <div className="flex min-w-0 flex-wrap items-center gap-xl">
-      <span className="hidden size-10 shrink-0 items-center justify-center rounded-control border border-border sm:flex" aria-hidden="true"><Icon size={16} /></span>
+      <span className="hidden size-10 shrink-0 items-center justify-center text-muted-foreground sm:flex" aria-hidden="true"><Icon size={16} /></span>
       <div className="min-w-0 basis-full sm:flex-1 sm:basis-auto">
-        <h2 className="text-label font-medium">{entry.display_name}</h2>
+        <h3 className="text-label font-medium">{entry.display_name}</h3>
         <p className="mt-sm text-label text-muted-foreground" aria-live="polite">{isConnected ? `${CONNECTED_LABEL}${identity ? ` · ${identity}` : ""}` : entry.configured ? NOT_CONNECTED_LABEL : "Requires platform setup"}</p>
         {isConnected && Object.hasOwn(CONNECTION_HINTS, entry.id) ? (
           <p className="mt-sm text-conversation leading-conversation text-muted-foreground">{CONNECTION_HINTS[entry.id]}</p>
