@@ -112,9 +112,8 @@ jobs:
             .cargo-cache/registry
             .cargo-cache/git
             rustd/target
-          key: cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}-${{ github.sha }}
+          key: cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
           restore-keys: |
-            cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}-
             cargo-dist-guest-amd64-
 
       - name: Compile the static guest agent the guest boots

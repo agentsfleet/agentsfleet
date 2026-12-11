@@ -158,6 +158,7 @@ Declarative deploy (§5):
 | `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Remove `auth-session-code-pepper` requirement (§4) |
 | `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag, Clerk OAuth paths, and `scripts/env-ctl` (§6) |
 | `make/quality.mk` | EDIT | Run `python3 scripts/env_ctl_test.py` inside `check-playbooks` (§5) |
+| `make/test-integration.mk` | EDIT | Pass `--all-features` to `_migrate-test-db` so `kernel-kvm` does not compile `agentsfleetd` twice under `llvm-cov` (§5) |
 | `docs/` | EDIT | Update `AUTH.md`, `AUTH_DEVICE_LOGIN.md`, `development.md`, and `docs/architecture/{billing,concurrency,config_reference,data_flow,datastore_scaling,observability,postgres_schemas,scaling}.md` (§6) |
 
 ## Applicable Rules

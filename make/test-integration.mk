@@ -20,7 +20,7 @@ endef
 _migrate-test-db: $(TEST_STATE_DEP)
 	@echo "→ [infra] Applying migrations once, for the whole lane..."; \
 	cd $(RUSTD_DIR) && DATABASE_URL_MIGRATOR="$(TEST_DATABASE_URL)" \
-	  cargo run --locked --quiet --bin agentsfleetd -- migrate \
+	  cargo run --locked --all-features --quiet --bin agentsfleetd -- migrate \
 	  || { echo "✗ [infra] migrate failed"; exit 1; }
 	@echo "✓ [infra] Schema applied"
 	@$(_api_login)
