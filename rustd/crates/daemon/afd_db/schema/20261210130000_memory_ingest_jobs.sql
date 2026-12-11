@@ -1,7 +1,9 @@
 -- Hybrid semantic + full-text memory columns on `memory.entries`, plus the
 -- async turn-ingest queue `memory.ingest_jobs`.
 -- Reachable only through `memory_runtime` (assumed by `api_runtime` via SET LOCAL ROLE).
-CREATE EXTENSION IF NOT EXISTS vector;
+-- `public`, named: a bare CREATE EXTENSION lands in the first schema of the
+-- migrator's search_path, and `memory_runtime` resolves `<=>` only through `memory, public`.
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
 
 GRANT USAGE ON SCHEMA public TO memory_runtime;
 
