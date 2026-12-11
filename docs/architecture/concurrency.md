@@ -47,7 +47,7 @@ The runner adds a `watch` channel for the heartbeat's assignment and a `JoinSet`
 
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
-The daemon runs no turn-polling loop; long-lived workers wait on a socket, a bus signal, a runner connection, adaptive timer wakeups (`cron:timers`), bounded settlement intervals (`billing_settler`), maintenance intervals (`checkpoint_maintenance`), or cancellation.
+The daemon runs no idle polling loops; long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection, or cancellation.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
@@ -55,12 +55,11 @@ The daemon runs no turn-polling loop; long-lived workers wait on a socket, a bus
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
 | `connector:outbound` | `outbound::spawn` | Lane heads of `thread.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
-| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `thread.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; executes one-shot wakes, crons, and host-connection lease reaps | `select!` on the token, next `MIN(fire_at)` sleep (max 30 s), and wake hints, then joined |
-| `billing_settler` | `billing::spawn`, after `cron:timers` | `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds`, and local replica tranche cache | `select!` on the token and `settler_interval_ms` (default 2 s); on cancel, releases unused replica tranches and drains pending rows before exit |
+| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `thread.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; executes one-shot wakes, crons, on-demand lease reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
-| `checkpoint_maintenance` | `serve::start_workers`, after `billing_settler` | One bounded maintenance pass at a time, every five minutes and back to back while a pass collects; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
-| `memory:ingest` | `serve::start_workers`, after `checkpoint_maintenance` | Claims queued settled turns from `memory.ingest_jobs` (`FOR UPDATE SKIP LOCKED`) and extracts facts into `memory.entries` using Postgres hybrid search (`pgvector` + full-text) | `select!` on the token and `ingest_wake` notify; stops between jobs and joins |
+| `checkpoint_maintenance` | `serve::start_workers`, after `cron:timers` | Wakes on `af.checkpoint.maintenance.wake` or exact next-due deadline (indefinite when empty); acquires `storage.session()` lazily only after claiming non-empty purges; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
+| `memory:ingest` | `serve::start_workers`, after `checkpoint_maintenance` | Claims queued settled turns from `memory.ingest_jobs` (`FOR UPDATE SKIP LOCKED`) on `af.memory.ingest.wake` + local `Notify` + exact `MIN(next_due)` (indefinite when empty), extracting facts into `memory.entries` using Postgres hybrid search (`pgvector` + full-text) | `select!` on the token, NATS wake/gap, local notify, and exact next-due deadline; stops between jobs and joins |
 | `bus_shutdown` | The supervisor | The NATS adapter | Calls `Bus::shutdown` on cancellation |
 | Runner wake listener | `Wake::listen`, from the gateway scheduler | Broadcast `Subject::LaneReady` (`af.lane.ready`) subscription and bounded wake queue (`default_wake_queue_size`, 1,024) | The stop token, or a closed subscription, after which the scheduler resubscribes |
 | `runner_stream_scheduler` | `serve::runner_stream::spawn` | The connection registry; Postgres through the API pool | A child token, then joined |
@@ -159,7 +158,7 @@ Lane operations lock `exec.lanes` → `exec.inbox` → `exec.attempts` (never lo
 | Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_fleet_lifecycle`'s `creation/sql/lock.sql` |
 | Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `exec.lanes` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
 | Report & task continuation | `exec.lanes` → `exec.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `exec.attempts` → append `exec.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
-| Async billing settle | `billing.usage_settlement_queue` (`SKIP LOCKED`), `billing.usage_daily`, `billing.credit_tranches` (`SKIP LOCKED`), `billing.credit_holds` (`SKIP LOCKED`), `billing.wallets` (`FOR NO KEY UPDATE` in `tenant_id` order), `fleet.activity_counters` | `billing.settle_usage_events()` |
+| Direct billing settle | `billing.usage_daily`, `UPDATE`-first `fleet.activity_counters` (zero `fleet.fleets` lock), leaf `billing.wallets` (`ORDER BY tenant_id`) | `billing.usage_events_settle()` trigger |
 | Checkpoint commit (normal) | Advisory `identity.lock_lane_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Decision reservation | Workspace, fleet `KEY SHARE`, then `exec.lanes`, `exec.attempts`, `fleet.durable_tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |

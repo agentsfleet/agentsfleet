@@ -59,7 +59,7 @@ Linked worktrees share that directory; Git metadata supplies the clone identity,
 The saved Compose snapshot and port settings remain available after a checkout disappears.
 
 Load the trusted machine environment using the existing `AGENTSFLEET_RUSTD_ENV_FILE` setting.
-It must supply `AUTH_SESSION_CODE_PEPPER` and `ENCRYPTION_MASTER_KEY`.
+It must supply `ENCRYPTION_MASTER_KEY` and `CLERK_SECRET_KEY`.
 Docker, Cargo, Python 3, `lsof` and the native C compiler must be available.
 Linux also requires `ip` from iproute2.
 

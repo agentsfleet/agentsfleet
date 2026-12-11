@@ -179,7 +179,7 @@ Each key overrides `[database]` and the environment for that role only.
 | `turns_per_assignment_pass` | 64 | Ready lanes wait while runners sit idle, or each pass claims slowly |
 | `max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
 
-Retired keys refused at boot: `[runners] fallback_renewals_in_flight` (replaced by single-write host-connection leases) and per-run renewal `FUNDS_CHECK_TICKS` (replaced by credit tranches).
+Retired keys refused at boot: `[runners] fallback_renewals_in_flight` (replaced by single-write host-connection leases) and per-run renewal `FUNDS_CHECK_TICKS` (replaced by direct `Up::UsageReport` settlement).
 
 The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
 
@@ -219,13 +219,6 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | Key | Default | Change it when… |
 |---|---|---|
 | `price_book_cache_count` | 1,024 | You meter more models than the cache holds |
-| `tranche_high_threshold_nanodollars` | 100,000,000,000 ($100) | Accounts should switch into high-tier tranches at a higher or lower available balance |
-| `tranche_high_size_nanodollars` | 5,000,000,000 ($5) | High-balance replicas should lease larger (fewer wallet locks) or smaller (tighter worst-case unsettled bound) tranches |
-| `tranche_mid_threshold_nanodollars` | 10,000,000,000 ($10) | Accounts should switch from per-attempt holds into mid-tier tranches at a different balance |
-| `tranche_mid_size_nanodollars` | 1,000,000,000 ($1) | Mid-balance replicas should lease larger or smaller tranches |
-| `credit_hold_size_nanodollars` | 250,000,000 ($0.25) | Low-balance (< $10) accounts should reserve more or less per active attempt |
-| `tranche_ttl_seconds` | 30 | A crashed replica's unused tranche reserve should expire faster or slower |
-| `settler_interval_ms` | 2,000 | Asynchronous settlement of `billing.usage_settlement_queue` into `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets` should run more or less often (minimum 50 ms) |
 
 #### `[durable_tasks]` and `[durable_tasks.checkpoints]`
 

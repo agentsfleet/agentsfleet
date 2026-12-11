@@ -67,8 +67,7 @@ The `/live` handlers carry a fleet's messages, turns, turn streams, uploads and 
 They authenticate each upstream request with the session's token, bound request bodies, and check the origin on writes.
 They are separate from the `/backend` rewrite, which cannot bypass their checks.
 
-`app/cli-auth/[session_id]/page.tsx` is the one other browser transport: the command-line sign-in handoff.
-It derives an Elliptic-Curve Diffie-Hellman key in the browser, so the call cannot move to the server ([`../AUTH.md`](../AUTH.md)).
+`app/oauth/consent/page.tsx` and `app/oauth/device/page.tsx` render Clerk's OAuth 2.0 consent and RFC 8628 device verification flows inside the `agentsfleet` facade using `@clerk/nextjs`'s `useOAuthConsent` and `useOAuthDeviceVerification` hooks — zero client-side bearer tokens or custom cryptography ([`../AUTH.md`](../AUTH.md)).
 
 Models and billing resolve from the workspace owner's account; members get the owner-facing actions they are authorized for.
 [API resources](./api_resources.md) owns each route's scope.

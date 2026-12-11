@@ -17,7 +17,7 @@ The parts are `agentsfleetd` API replicas, Postgres, the NATS bus, and runner ho
 | Fact | Value | Source |
 |---|---|---|
 | Bus connections | One NATS connection per replica, bound by the machine's file descriptors | `afd_bus::nats::connect` |
-| Idle scheduler statements | None for turn polling; `TimerDispatcher` reads `MIN(fire_at)` from `thread.timers` at most once per 30 s when idle | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
+| Idle scheduler statements | None: every background task (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`) sleeps on NATS wake + exact next-due deadline (0 idle SQL queries/min) | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
 | Per-replica ceilings | Server-Sent Events (SSE) streams and API requests in flight; each refuses past its ceiling | [Tuning for performance](./config_reference.md#tuning-for-performance) |
 | Workers per runner host | 1 by default, at most 64 | `worker_count`; `MAX_WORKERS` in `af_core/src/limits.rs` |
 | What binds first | API replicas and Postgres writes on the run and report path | [What binds first](#what-binds-first) |
@@ -33,7 +33,7 @@ This page names the unit for each part.
 ### What binds first
 
 The run and report path does the durable writes.
-Steady-state active runs issue zero mid-run updates to `exec.attempts`, `exec.lanes`, or `billing.wallets`: one host `Up::LeaseHeartbeat` every 15 s updates a single `runner.connections` row, mid-run `Up::UsageReport` frames append to `billing.usage_events`, and the 2-second `billing_settler` drains `billing.usage_settlement_queue` in batches.
+Steady-state active runs issue zero mid-run updates to `exec.attempts` or `exec.lanes`: one host `Up::LeaseHeartbeat` every 15 s updates a single `runner.connections` row, and mid-run `Up::UsageReport` frames append to `billing.usage_events` and debit `billing.wallets` atomically via `billing.usage_events_settle()`.
 Settlement prunes the finished row from `exec.inbox`, appends it to `exec.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
 Both `agentsfleetd` replicas and Postgres scale out, and the hot path is shardable per fleet.
@@ -74,7 +74,7 @@ A shed request gets 429 `UZ-API-001` with `Retry-After: 1`; probe and stream rou
 ### Hot-table storage and lock isolation
 
 Hot mutable tables (`exec.lanes`, `exec.inbox`, `runner.parks`, `fleet.durable_tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, and `fleet.activity_counters`) run with `fillfactor = 70`, and `runner.connections` runs with `fillfactor = 50` so 15-second host-lease heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn or page splits under 5,000+ concurrent runs.
-Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so host updates never contend with lease heartbeats, and `billing.wallets` locks only on tranche replenishment or 2-second asynchronous settlement rather than on every model call.
+Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so host updates never contend with lease heartbeats, and `billing.wallets` is updated strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
 Normal per-lane checkpoint commits take a shared workspace advisory lock plus an exclusive per-lane (or per-repository) advisory lock (`identity.lock_lane_storage`), allowing parallel fleets in one workspace to checkpoint concurrently while workspace key rotation and orphan Garbage Collection (GC) serialize strictly via `identity.lock_workspace_storage`.
 `RunCache` partitions misses per run so durable tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries, and `[nats] default_wake_queue_size` defaults to `1,024` (NATS broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts without evictions.
 

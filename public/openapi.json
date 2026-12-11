@@ -2221,6 +2221,59 @@
         ]
       }
     },
+    "/v1/auth/cli-config": {
+      "get": {
+        "tags": [
+          "Authentication"
+        ],
+        "summary": "Get public CLI OAuth configuration",
+        "description": "Returns the public OpenID Connect issuer, OAuth 2.0 client identifier, and web application origin for `agentsfleet login`. Contains no secrets and reads no database tables.",
+        "operationId": "get_cli_auth_config",
+        "responses": {
+          "200": {
+            "description": "OK",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CliConfigResponse"
+                }
+              }
+            }
+          },
+          "429": {
+            "description": "A request or capacity limit has been reached",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "500": {
+            "description": "An internal server error occurred",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          },
+          "503": {
+            "description": "A required service is unavailable",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemBody"
+                }
+              }
+            }
+          }
+        },
+        "security": []
+      }
+    },
     "/v1/auth/identity-events/clerk": {
       "post": {
         "tags": [
@@ -2290,490 +2343,6 @@
           },
           "401": {
             "description": "The signature does not verify, the timestamp is stale, or no signing secret is configured",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
-    "/v1/auth/sessions": {
-      "post": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Start a command-line login session",
-        "description": "Starts a command-line sign-in session that lasts 5 minutes. The response includes a URL for approval in a browser. No access token is required. Rate limits may return 429. ",
-        "operationId": "create_auth_session",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/OpenSessionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/OpenSessionResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      },
-      "delete": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Cancel your unfinished sign-in sessions",
-        "description": "Cancels your approved, unfinished sign-in sessions. Accepts a browser session or your `afc_` credential; account API keys are refused. Unapproved sessions expire after five minutes. Existing credentials remain valid; revoke them through `/v1/cli-credentials/{id}`.",
-        "operationId": "delete_all_auth_sessions",
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/DeleteAllSessionsResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/auth/sessions/{session_id}": {
-      "get": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Read a sign-in session",
-        "description": "Returns the current sign-in status. No access token is required. An expired session returns 401 with a stable error code; a used or cancelled one returns 410. ",
-        "operationId": "poll_auth_session",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "description": "Login session identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PollSessionResponse"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The session has expired; start a new one",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "The resource is gone and will not return",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": []
-      }
-    },
-    "/v1/auth/sessions/{session_id}/approve": {
-      "patch": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Approve a sign-in session",
-        "description": "Approves a pending command-line sign-in session. The dashboard sends encrypted sign-in data and a six-digit verification code. A second approval for the same session returns 409 `UZ-AUTH-015`. ",
-        "operationId": "approve_auth_session",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "description": "Login session identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ApproveSessionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApproveSessionResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "409": {
-            "description": "The request conflicts with the resource's current state",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "The resource is gone and will not return",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/auth/sessions/{session_id}/verify": {
-      "post": {
-        "tags": [
-          "Authentication"
-        ],
-        "summary": "Verify a sign-in session",
-        "description": "Verifies a six-digit code and returns encrypted sign-in data. The fifth incorrect attempt ends the session. After success, the same client can retry for one minute; later retries return 410 `UZ-AUTH-012`. Errors identify an incorrect code (`UZ-AUTH-011`), invalid format (`UZ-AUTH-018`), ended session (`UZ-AUTH-013`), pending approval (`UZ-AUTH-014`), or five-minute expiry (`UZ-AUTH-006`).",
-        "operationId": "verify_auth_session",
-        "parameters": [
-          {
-            "name": "session_id",
-            "in": "path",
-            "description": "Login session identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VerifySessionRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "200": {
-            "description": "OK",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/VerifySessionResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "The session has expired; start a new one",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "410": {
-            "description": "The resource is gone and will not return",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -21147,48 +20716,6 @@
           }
         }
       },
-      "ApproveSessionRequest": {
-        "type": "object",
-        "description": "`PATCH /v1/auth/sessions/{session_id}/approve` — a person clicked Approve.",
-        "required": [
-          "dashboard_public_key",
-          "ciphertext",
-          "nonce",
-          "verification_code"
-        ],
-        "properties": {
-          "ciphertext": {
-            "type": "string",
-            "description": "Encrypted credential, forwarded without being decrypted by the server."
-          },
-          "dashboard_public_key": {
-            "type": "string",
-            "description": "The dashboard's public key, for the client's key agreement."
-          },
-          "nonce": {
-            "type": "string",
-            "description": "The nonce used to encrypt this credential."
-          },
-          "verification_code": {
-            "type": "string",
-            "description": "The six digits shown to the person, whose digest is what gets stored."
-          }
-        },
-        "additionalProperties": false
-      },
-      "ApproveSessionResponse": {
-        "type": "object",
-        "description": "What approving answers with.",
-        "required": [
-          "request_id"
-        ],
-        "properties": {
-          "request_id": {
-            "type": "string",
-            "description": "The request that recorded the approval."
-          }
-        }
-      },
       "AssignedPolicy": {
         "type": "object",
         "description": "Sandbox isolation, outgoing network access, and concurrency settings assigned to this\nrunner.",
@@ -22980,6 +22507,29 @@
         },
         "additionalProperties": false
       },
+      "CliConfigResponse": {
+        "type": "object",
+        "description": "`GET /v1/auth/cli-config` — public OAuth 2.0 parameters for `agentsfleet login`.\n\nServes only non-secret public identifiers (`issuer`, `client_id`, `app_url`)\nread from `agentsfleetd.toml` (`[identity]` and `[server]`). Zero database\nqueries and zero credentials.",
+        "required": [
+          "issuer",
+          "client_id",
+          "app_url"
+        ],
+        "properties": {
+          "app_url": {
+            "type": "string",
+            "description": "Public `agentsfleet` web application origin (e.g. `https://app.agentsfleet.net`)."
+          },
+          "client_id": {
+            "type": "string",
+            "description": "Public OAuth 2.0 client identifier for the `agentsfleet` CLI."
+          },
+          "issuer": {
+            "type": "string",
+            "description": "`OpenID` Connect issuer base URL (e.g. `https://clerk.agentsfleet.net`)."
+          }
+        }
+      },
       "Connected": {
         "type": "object",
         "description": "The provider connected successfully, but no dashboard redirect was available. The\nconnection is active; do not repeat Connect.",
@@ -24552,20 +24102,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "DeleteAllSessionsResponse": {
-        "type": "object",
-        "description": "What aborting every in-flight login answers with.",
-        "required": [
-          "aborted_count"
-        ],
-        "properties": {
-          "aborted_count": {
-            "type": "integer",
-            "description": "How many were aborted by this call.",
-            "minimum": 0
-          }
-        }
       },
       "DurableTaskAcceptedInput": {
         "type": "object",
@@ -28347,48 +27883,6 @@
           }
         }
       },
-      "OpenSessionRequest": {
-        "type": "object",
-        "description": "`POST /v1/auth/sessions` — the command line opens a login.",
-        "required": [
-          "public_key",
-          "token_name"
-        ],
-        "properties": {
-          "public_key": {
-            "type": "string",
-            "description": "Client public key, forwarded unchanged by the server."
-          },
-          "token_name": {
-            "type": "string",
-            "description": "What the credential this login mints will be called."
-          }
-        },
-        "additionalProperties": false
-      },
-      "OpenSessionResponse": {
-        "type": "object",
-        "description": "What opening a login answers with.",
-        "required": [
-          "session_id",
-          "login_url",
-          "request_id"
-        ],
-        "properties": {
-          "login_url": {
-            "type": "string",
-            "description": "The page a person approves the login on."
-          },
-          "request_id": {
-            "type": "string",
-            "description": "The request that opened it, for an operator correlating a failed login."
-          },
-          "session_id": {
-            "type": "string",
-            "description": "The identifier the command line polls on."
-          }
-        }
-      },
       "Page": {
         "type": "object",
         "description": "A page of schedules.",
@@ -29082,35 +28576,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "PollSessionResponse": {
-        "type": "object",
-        "description": "`GET /v1/auth/sessions/{session_id}` — where a login has got to.",
-        "required": [
-          "status",
-          "cli_public_key",
-          "token_name",
-          "expires_at"
-        ],
-        "properties": {
-          "cli_public_key": {
-            "type": "string",
-            "description": "The public key the command line presented, echoed back."
-          },
-          "expires_at": {
-            "type": "string",
-            "format": "date-time",
-            "description": "When the window closes."
-          },
-          "status": {
-            "type": "string",
-            "description": "`pending` or `verification_pending`."
-          },
-          "token_name": {
-            "type": "string",
-            "description": "What the credential will be called."
-          }
-        }
       },
       "Pong": {
         "type": "object",
@@ -33020,43 +32485,6 @@
           }
         },
         "additionalProperties": false
-      },
-      "VerifySessionRequest": {
-        "type": "object",
-        "description": "`POST /v1/auth/sessions/{session_id}/verify` — the code is presented.",
-        "required": [
-          "verification_code"
-        ],
-        "properties": {
-          "verification_code": {
-            "type": "string",
-            "description": "The six digits a person read out of the browser."
-          }
-        },
-        "additionalProperties": false
-      },
-      "VerifySessionResponse": {
-        "type": "object",
-        "description": "What a redeemed login hands back.",
-        "required": [
-          "dashboard_public_key",
-          "ciphertext",
-          "nonce"
-        ],
-        "properties": {
-          "ciphertext": {
-            "type": "string",
-            "description": "The sealed credential."
-          },
-          "dashboard_public_key": {
-            "type": "string",
-            "description": "The dashboard's public key."
-          },
-          "nonce": {
-            "type": "string",
-            "description": "The nonce used to encrypt this credential."
-          }
-        }
       },
       "View": {
         "type": "object",

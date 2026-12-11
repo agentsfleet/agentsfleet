@@ -21,9 +21,9 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 | A message folded into a live run | `exec.inbox.input_run_id`, `input_fence` | None |
 | A host-connection lease deadline | `runner.connections.lease_expires_at` | None |
 | Scheduled crons, agent sleep timers, and liveness sweeps | `thread.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
-| Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds`, `billing.wallets` | Settled asynchronously every 2 s by `billing.settle_usage_events` |
+| Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
 | An outbound reply owed | `thread.deliveries` | None; a NATS ping only wakes a worker |
-| A device login, an OAuth nonce | `identity.device_sessions`, `connector.oauth_nonces` | None |
+| An OAuth connector nonce | `connector.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approval_gates` | None |
 | Live tail, wake-ups, runner commands | Core NATS subjects | Lossy; [When a signal is lost](#when-a-signal-is-lost) names each cost |
 
@@ -82,12 +82,10 @@ Replicas can overshoot it between samples.
 `thread.timers` stores one-shot agent timers, native recurring crons and system sweeps inside Postgres, with no external scheduler service.
 The system sweeps are `wait_recheck`, `lease_reaper`, `approval_sweep` and `head_refresh_retry`.
 
-`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows.
-It sleeps until the earliest due instant, for at most 30 seconds.
+`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows and sleeps until the exact earliest due instant — or indefinitely when no timer is active (0 idle SQL queries).
 
-A writer that inserts or reschedules a timer publishes a best-effort `af.timers.wake` hint on NATS, debounced at 100 ms per replica.
-Sub-second timers then wake promptly without polling.
-If NATS drops the hint, the 30-second read still claims the row with `FOR UPDATE SKIP LOCKED`.
+Every writer that inserts or reschedules a timer publishes a best-effort `af.timers.wake` hint on NATS, debounced at 100 ms per replica.
+Sub-second timers wake promptly without polling, and NATS reconnect delivers `Received::Gap` so a dropped wake still drains immediately.
 
 ### Outbound replies
 
@@ -98,13 +96,11 @@ A claim lasts 30 s, and the holder renews it every 10 s (`afd_outbound/src/deliv
 A worker claims at start, on a ping, when a lane finishes, and once when another holder's earliest claim lapses.
 Up to eight deliveries run at once, and each lane holds at most 32 jobs (`afd_outbound/src/lanes/mod.rs`).
 
-### Sessions and nonces
+### OAuth connector nonces
 
-A device login is an `identity.device_sessions` row.
-By default it lives 300 s, replays for 60 s and survives five wrong codes (`afd_tenant/src/session/store.rs`).
-
-An OAuth nonce is a `connector.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
+An OAuth connector nonce is a `connector.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
 Nothing sweeps expired rows; every read refuses them by `expires_at`.
+CLI logins use standard Clerk OAuth 2.0 (`PKCE` / `RFC 8628`) with zero Postgres session rows.
 
 ### When a signal is lost
 
@@ -117,7 +113,9 @@ Each subject has a Postgres backstop, or none is needed.
 | `af.lane.ready` (`Subject::LaneReady`) | Work waits for the next wake, a credit increase or a reconnect | The lane stays marked with `exec.lanes.ready_at IS NOT NULL` and its turn stays in `exec.inbox` |
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `thread.deliveries` |
-| `af.timers.wake` | A newly inserted timer waits up to the 30 s `MIN(fire_at)` sleep cap | The row stays in `thread.timers` and claims on the next adaptive read |
+| `af.timers.wake` | A newly inserted timer waits until the next wake, gap, or earlier timer deadline | Every writer publishes `af.timers.wake`; NATS reconnect delivers `Received::Gap` |
+| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s leases wake at exact `MIN(next_due)` |
+| `af.checkpoint.maintenance.wake` | An orphan checkpoint purge waits until the next wake, gap, or due deadline | Row stays in `runner.checkpoint_purges`; wakes at exact `MIN(next_due)` |
 | `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | An open stream keeps a stale viewer or fleet set | A gap makes every stream re-read; each booting daemon publishes one |
 
 The bus adapter turns every loss it can see into a `Gap` for the subscriber, which then reads Postgres.

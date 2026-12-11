@@ -95,7 +95,6 @@ A domain store takes the caller's connection or transaction; there is no generic
 | `invites` | An emailed offer to join a tenant | `resolved_at` is NULL while pending |
 | `api_keys` | Tenant automation tokens: a digest and a display suffix | Outlive the admin who made them |
 | `cli_credentials` | One live command-line login per machine, hash only | |
-| `device_sessions` | One command-line device login in flight | No foreign key: a session exists before any user does |
 
 ### fleet
 
@@ -112,7 +111,7 @@ A domain store takes the caller's connection or transaction; there is no generic
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, synced to the external scheduler | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
 | `approval_gates` | A card waiting for a person: a run's question or a fleet's access request | No `DELETE` grant; goes only with its fleet |
-| `activity_counters` | Dashboard totals for event counts and budget spend | `exec.inbox` triggers count opened turns; `billing.settle_usage_events` batches `budget_used_nanos` and uncounted `attempt_opened` events asynchronously |
+| `activity_counters` | Dashboard totals for event counts and budget spend | `exec.inbox` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` and `attempt_opened` counts synchronously |
 | `durable_tasks` | One durable objective, its limits, lifecycle and one exact-head wait | Attached 1:1 to an `exec.lanes` row (`id = lane_id`, `fk_durable_tasks_lane`, `lane_type = 'task'`); `checkpoint_id` points at its recovery generation |
 | `durable_task_items` | Immutable interpretation receipts, each with one reply receipt | Survive turn cleanup |
 | `durable_task_inputs` | Accepted task input and its consumption order, with one apply receipt | Immutable; unique per task and item, and per task and sequence |
@@ -195,16 +194,13 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `wallets` | The tenant's balance and reserved headroom (`balance_nanos`, `reserved_nanos`) | `balance_nanos` goes negative while the tenant owes; available balance is `balance_nanos - reserved_nanos` |
+| `wallets` | The tenant's balance (`balance_nanos`, `exhausted_at`) | `balance_nanos` goes negative while the tenant owes; leaf lock in `tenant_id` order |
 | `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (work_type, work_id, kind, seq)`; carries `attempt_opened` |
-| `usage_settlement_queue` | Unsettled event pointers (`event_id` FK to `usage_events`) | Claimed with `FOR UPDATE SKIP LOCKED` and deleted by `billing.settle_usage_events` |
-| `credit_tranches` | Per-replica leased spending tranches (30 s TTL) | Reserved against `wallets.reserved_nanos`; reclaimed on expiry or depletion |
-| `credit_holds` | Per-attempt low-balance holds (< $10 accounts) | Reserved against `wallets.reserved_nanos`; released after attempt events settle |
-| `usage_daily` | Usage and run counts per tenant, day, fleet and model | Upserted in batches by `billing.settle_usage_events`; rebuildable from `usage_events` |
+| `usage_daily` | Usage and run counts per tenant, day, fleet and model | Upserted synchronously by `billing.usage_events_settle()`; rebuildable from `usage_events` |
 
 Money outlives every deletion.
-These tables hold tenant, workspace, fleet and attempt ids with no foreign key (except `usage_settlement_queue.event_id`).
-[Billing](billing.md) owns the tranche, hold, and asynchronous settlement write path.
+These tables hold tenant, workspace, fleet and attempt ids with no foreign key.
+[Billing](billing.md) owns the direct atomic settlement write path.
 
 ### vault and memory
 
@@ -221,10 +217,10 @@ These tables hold tenant, workspace, fleet and attempt ids with no foreign key (
   Unreferenced objects enter storage collection; remote purges stay tracked.
 - **Workspace.** Goes: its fleets as above, installs, secrets, private bases, pages and checkpoint objects.
   Stays: usage events, task and effect receipts, retry receipts, checkpoint purges.
-- **Tenant (account erasure).** Goes: workspaces as above, users, wallet, credit tranches, credit holds, tenant models, invites, API keys, and runners with their connections and history.
+- **Tenant (account erasure).** Goes: workspaces as above, users, wallet, tenant models, invites, API keys, and runners with their connections and history.
   Stays: usage events and daily rows; attempts, naming no runner.
 - **Runner retired after revoke.** Goes: its connections, parks and history. Stays: usage events and settled attempts, with `runner_id` set NULL.
-- **Device session or OAuth nonce.** An expired session stays and every read refuses it; a nonce is deleted when spent.
+- **OAuth nonce.** Deleted when spent; expired nonces are refused on read.
 
 ## Limits
 

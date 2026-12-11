@@ -59,6 +59,10 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 ## Sync a provider secret bag
 
 ```bash
+ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 python3 scripts/env-ctl sync-vault --env "$ENV" --bag <BAG>
+# or sync all 17 bags at once:
+ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 python3 scripts/env-ctl sync-vault --env "$ENV"
+# existing wrapper also delegates to env-ctl:
 ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
 ```
 
@@ -78,6 +82,7 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `linear-app` | `linear-app`: `client_id`, `client_secret`, `signing_secret` | At startup / per webhook |
 | `jira-app`, `zoho-app`, `notion-mcp-app`, `sentry-mcp-app` | Same-named item: `client_id`, `client_secret` | At startup |
 | `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` | Per semantic recall / async ingest |
+| `posthog-analytics` | `posthog-{env}`: `credential`, stored as `api_key` | Once post-database at boot (degrades silently when absent) |
 | `typesafe` | `typesafe`: `credential`, stored as `api_key` | Per decision call |
 | `parallel`, `exa` | Same-named item: `credential`, stored as `api_key` | Per web search |
 | `blazeinfer`, `openrouter` | `blazeinfer` and `openrouter-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |

@@ -108,7 +108,7 @@ The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_he
 
 Every path ends in one `Principal` (`rustd/crates/daemon/afd_auth/src/principal.rs`): a `Person` for the three human credentials, a `Runner` for `agt_r`. Most handlers take a `PersonIdentity` and never learn which credential class was used.
 
-The few that must narrow by class take `DashboardIdentity`, `FreshSession` or `HumanIdentity` instead (`rustd/crates/daemon/afd_http/src/auth/person.rs`). Minting a CLI credential, for one, takes `FreshSession`, a browser session alone.
+The few that must narrow by class take `FreshSession` or `HumanIdentity` instead (`rustd/crates/daemon/afd_http/src/auth/person.rs`). Minting a CLI credential (`POST /v1/cli-credentials`) accepts either a dashboard session JWT (`aud == audience`) or a Clerk OAuth 2.0 `id_token` (`aud == client_id`).
 
 ---
 
@@ -118,7 +118,7 @@ Five principal surfaces, one wire shape (`Authorization: Bearer …`), and a pre
 
 | Principal | Credential | Issuer | Validation | Route guard → path |
 |---|---|---|---|---|
-| Human at a terminal (CLI) | `afc_<hex>` CLI credential | backend (`POST /v1/cli-credentials`, paid for with a Clerk api-template JWT) | SHA-256 hash lookup + revocation check; scopes resolved live from Clerk on `oidc_subject` | `Guard::Bearer` → stored credential |
+| Human at a terminal (CLI) | `afc_<hex>` CLI credential | backend (`POST /v1/cli-credentials`, exchanged from a Clerk OAuth 2.0 `id_token` with `aud == client_id`) | SHA-256 hash lookup + revocation check; scopes resolved live from Clerk on `oidc_subject` | `Guard::Bearer` → stored credential |
 | Human in a browser (dashboard) | Clerk session token | Clerk | JWKS verify + `aud` | `Guard::Bearer` → session token |
 | Service / automation | `agt_t<hex>` tenant api key | backend | SHA-256 hash lookup; scopes resolved live from Clerk for the key's creator (`created_by`) | `Guard::Bearer` → stored credential |
 | Host runner (machine) | `agt_r<hex>` runner token | backend (`POST /v1/admin/runners`, or `POST /v1/tenants/me/runners` for a tenant's own host) | SHA-256 hash lookup in `runner.runners` | `Guard::RunnerBearer` on `/v1/runners/me/*` |
@@ -1202,7 +1202,7 @@ Three paths mint a token `agentsfleetd` accepts, with different authorization su
 
 | Mint path | Caller | Authorization | Used by |
 |---|---|---|---|
-| Browser Frontend API (FAPI) | React in `app.agentsfleet.net` | the signed-in person's `__session` cookie | the command-line approval page, which mints its own session token (`getToken()`, for the `/backend/` approve call) and the api-template token it encrypts for the terminal (`getToken({ template: "api" })`), in `ui/packages/app/app/cli-auth/[session_id]/page.tsx` |
+| Clerk OAuth 2.0 public client (`PKCE` / `RFC 8628`) | `agentsfleet` CLI + `/oauth/{consent,device}` facade | User consent in Clerk + PKCE verifier or device code | Standard OAuth 2.0 `id_token` (`aud == [identity] client_id`), accepted ONLY on `POST /v1/cli-credentials` to mint durable `afc_` |
 | Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: every dashboard read, write and stream |
 | Backend admin API | Trusted servers / Continuous Integration (CI) | `CLERK_SECRET_KEY` only | e2e fixture mint, admin tooling |
 
@@ -1261,12 +1261,10 @@ Every named credential / token / identifier in the auth surface, with sensitivit
 | Item | Class | Lifetime | Acceptable surfaces | Forbidden surfaces |
 |---|---|---|---|---|
 | `__session` cookie (Token A) | secret | session-bound (Clerk-managed) | dashboard origin (`app.agentsfleet.net`) only | any other origin · server logs · client logs · URLs |
-| Clerk-signed JWT (Token B, `api` template) | secret | ~60s (current template setting) | `Authorization: Bearer …` header on `/v1/*` calls; the CLI's single mint call | logs · query strings · client-side storage beyond the React closure that minted it · **disk — no exception since M160_002, which spends this token on a mint instead of persisting it** |
+| Clerk OAuth 2.0 `id_token` (Flow 1) | secret | short-lived OAuth token | `Authorization: Bearer …` header on `POST /v1/cli-credentials` ONLY (never accepted on other routes, never written to disk) | logs · query strings · disk · client-side storage |
 | `afc_*` CLI credential (Flow 1) | secret | until revoked — no expiry | `Authorization: Bearer …` header on `/v1/*` calls; the CLI's `credentials.json` (mode 0o600) | logs · query strings · process lists · shell history · client-side storage · screenshots · any disk location other than that file |
 | `agt_t*` tenant API key | secret | until explicitly revoked | `Authorization: Bearer …` header on `/v1/*` calls; vault items; operator's password manager | logs · process lists · shell history · client-side storage · disk except a secrets manager · screenshots |
 | `CLERK_SECRET_KEY` | secret (catastrophic) | until rotated | Vercel runtime env · Fly runtime env · `~/Projects/agentsfleet/.env` (gitignored, operator laptop only) · CI runners (loaded from 1Password per job) · 1Password vaults | client bundle (a rename to `NEXT_PUBLIC_*` would be a P0 incident) · logs · error bodies |
-| `session_id` and `verification_code` (device flow, M74_002) | secret ephemeral capabilities | 5 min (or terminal state) | see [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Log and audit redaction — `session_id` is sensitive" | see [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Log and audit redaction — `session_id` is sensitive" |
-| `AUTH_SESSION_CODE_PEPPER` | secret (catastrophic if disclosed) | until rotated | 1Password (item path in [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Deployment requirements") · agentsfleetd process memory after Vault load · `~/.config/agentsfleet/agentsfleetd.env.local` (mode 0600, operator laptop only — see the note below) | disk anywhere but that one file, and in particular any path inside a repository checkout · logs · metrics · client bundles · environment-variable dumps · `op://` URI logged in any audit trail |
 | Fleet-trigger webhook secrets (per-provider HMAC keys) | secret | until rotated | vault items (`<source>` in workspace vault, field `webhook_secret`) · the signature check in `agentsfleetd` (`afd_api_ingress`) | logs · error bodies · diagnostic bundles · operator screenshots |
 | Connector per-install handle (`<provider>` in the **workspace** vault, M106/M108) — Slack: `{integration, bot_token (xoxb-…), …}`; GitHub: `{integration, installation_id}`; refresh connectors (Zoho/Jira/Linear): `{integration, refresh_token, connected_at_ms, label, …}`. (Datadog/Grafana/Fly are not connectors and write no per-install handle — their vendor keys are plain workspace secrets instead, governed by the standard workspace-vault write/read boundary above, not this connector-specific row.) | secret | until reconnected / revoked | workspace vault · agentsfleetd process memory (`afd_connector`'s `bot_token` for the outbound poster, `afd_vault`'s `Vault::load` for every handle read, the installation-token + oauth2-refresh broker mints) · outbound HTTPS `Authorization: Bearer` to the provider | logs · error bodies · client bundles · telemetry · the connector status + catalog reads (return only `{status}` or `{configured, connected, label}`, with an optional public label and no key material) |
 | Platform connector-app secret bag (admin-workspace `<provider>-app`, e.g. `slack-app` → `{client_id, client_secret, signing_secret}` and `github-app` → `{app_id, app_slug, private_key_pem, webhook_secret, client_id, client_secret}`) | secret except public identifiers (`app_id`, `app_slug`, `client_id`); catastrophic secrets are shared across every tenant | until rotated | admin-workspace vault (the workspace `PLATFORM_ADMIN_WORKSPACE_ID` names) · agentsfleetd process memory (connector exchange, token mint, inbound App-signature verify) | logs · error bodies · client bundles · any per-tenant surface · metrics labels |
@@ -1274,23 +1272,17 @@ Every named credential / token / identifier in the auth surface, with sensitivit
 | Language Model (LLM) provider `api_key` (platform OR self-managed, M80_009) | secret | per-run ephemeral (resolved at run, held as `SecretString` and wiped on drop) | vault items (`model.platform_defaults` pointer / tenant `secret_ref`) · `agentsfleetd` process memory (`Providers::resolve_reference`) · inline on the run `ExecutionPolicy.api_key` over TLS to a *placed* trusted-fleet runner · the runner supervisor's in-process provider client (`rustd/crates/harness/af_providers/src/connect/mod.rs`, driven by the agent loop in `rustd/crates/runner/afr_agent`) + outbound HTTPS to the provider in its authorization header | logs · activity/progress frames · the `thread.runs` row · `secrets_map` · telemetry · error bodies · `doctor --json` · any user-facing surface |
 | `clerk-{dev,prod}` publishable key (`pk_test_…`/`pk_live_…`) | non-credential identifier | until Clerk instance is rotated | client bundle (intentionally shipped via `NEXT_PUBLIC_…`) | (none — this is the "non-secret" one) |
 
-### The one place a pepper touches disk, and why
-
-In production `AUTH_SESSION_CODE_PEPPER` is loaded from Vault into `agentsfleetd`
-process memory and never written anywhere. That is unchanged.
+### Local machine secret file
 
 For local development, `make up` starts a native `agentsfleetd` process.
 The launcher loads the machine-owned file named by `AGENTSFLEET_RUSTD_ENV_FILE`
-before starting the daemon. The single permitted secret file is
-`~/.config/agentsfleet/agentsfleetd.env.local` at mode 0600; every worktree reads
-that same file, without a worktree symlink. With `AGENTSFLEET_RUSTD_ENV_FILE`
+before starting the daemon (`~/.config/agentsfleet/agentsfleetd.env.local` at mode 0600; every worktree reads
+that same file without a worktree symlink). With `AGENTSFLEET_RUSTD_ENV_FILE`
 unset, the launcher falls back to `.env.agentsfleetd.local` at the checkout root
 (`scripts/local-dev.sh`), so keep the variable set.
 
 A **real secret file** inside a checkout multiplies credential copies and
-violates this rule. The `.env.*` ignore pattern is only a backstop: the secret
-stays under `~/.config/agentsfleet/` and enters the native daemon's environment
-through the launcher. Restart each daemon after rotating the shared file.
+violates this rule. Restart each daemon after rotating the shared file.
 
 ---
 
@@ -1322,22 +1314,7 @@ match the environment's `OIDC_AUDIENCE` value.
 The backend's `require_scope` checks each `agentsfleet platform` request against the scopes declared in `afd_http`'s route table.
 CLI credentials resolve the operator's current scopes from Clerk, as described above; signing in grants no additional permissions.
 
-**One api-template mint survives**, at
-`ui/packages/app/app/cli-auth/[session_id]/page.tsx`. The customized session
-token cannot replace it:
-
-| Why the session token cannot serve the command-line flow |
-|---|
-| The command-line interface has no `__session` cookie and no Clerk refresh path. It needs a token the dashboard can mint server-side at the moment the human approves. |
-| Session tokens are refresh-coupled to the browser session. The handoff completes in a separate process that the browser knows nothing about. |
-| The api template was built for this: a configurable lifetime, no session-introspection coupling, and a stable shape across sign-outs. |
-
-Since M160_002 the command-line interface spends that JWT on one call, which
-exchanges it for an `afc_` credential the backend can revoke
-([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Sequence — one-time login").
-
-The browser authorizes the approval request through `/backend/` with its
-customized session token. The API-template token appears only inside the
+**Zero browser-minted API-template tokens survive.** Command-line login uses Clerk's standard public OAuth 2.0 Application (`PKCE` `S256` loopback or `RFC 8628` Device Authorization Grant) rendered inside `app.agentsfleet.net/oauth/{consent,device}`. The CLI exchanges Clerk's OAuth 2.0 `id_token` (`aud == [identity] client_id`) once at `POST /v1/cli-credentials` for a durable `afc_` credential ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md)). No custom browser cryptography or `getToken({ template: "api" })` exists anywhere in `ui/packages/app`.
 encrypted handoff payload: it lacks the session ID required by Clerk middleware.
 A redirected approval response never counts as confirmed approval.
 
