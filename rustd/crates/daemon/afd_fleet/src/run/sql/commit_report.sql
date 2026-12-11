@@ -20,6 +20,28 @@ WITH scope AS MATERIALIZED (
     AND r.degraded_reason IS NULL AND r.status = ANY($48::text[])
     AND ($46::text IS NULL OR (r.token_hash = $46 AND r.connection_id IS NOT DISTINCT FROM $47::uuid))
   FOR SHARE OF r
+), target_lanes AS MATERIALIZED (
+  -- Lock child and parent rows in canonical `id` order before inserting
+  -- `billing.usage_events` (whose trigger locks `billing.usage_daily`,
+  -- `fleet.activity_counters`, and `billing.wallets`), so concurrent parent
+  -- and subagent reports never AB-BA deadlock during subagent rollup.
+  SELECT l.lane_id AS id
+  FROM exec.attempts l
+  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
+  UNION
+  SELECT s.parent_lane_id AS id
+  FROM exec.attempts l
+  JOIN exec.lanes s ON s.id = l.lane_id
+  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
+    AND s.parent_lane_id IS NOT NULL
+), locked_lanes AS MATERIALIZED (
+  SELECT s.id, s.fleet_id, s.lane_type, s.fencing_token, s.active_attempt_id,
+         s.active_conn_id, s.run_expires_at
+  FROM exec.lanes s
+  JOIN scope sc ON sc.id = s.fleet_id
+  JOIN target_lanes tl ON tl.id = s.id
+  ORDER BY s.id
+  FOR NO KEY UPDATE OF s
 ), locked_lane AS MATERIALIZED (
   SELECT s.id, s.fleet_id, s.lane_type, s.fencing_token, s.active_attempt_id,
          CASE
@@ -28,13 +50,11 @@ WITH scope AS MATERIALIZED (
            ELSE LEAST(c.closed_at, c.lease_expires_at)
          END AS thread_expires_at,
          h.id IS NOT NULL AS park_authorized
-  FROM exec.lanes s
-  JOIN scope sc ON sc.id = s.fleet_id
+  FROM locked_lanes s
   JOIN exec.attempts l ON s.id = l.lane_id
   LEFT JOIN runner.connections c ON c.id = s.active_conn_id
   LEFT JOIN park_host h ON h.id = l.runner_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
-  FOR NO KEY UPDATE OF s
 ), probe AS MATERIALIZED (
   SELECT l.id, l.lane_id, l.fleet_id, l.workspace_id, l.tenant_id, l.turn_id, l.fencing_token,
          l.created_at,

@@ -157,7 +157,7 @@ Lane operations lock `exec.lanes` → `exec.inbox` → `exec.attempts` (never lo
 | Gate answer | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`, gate, `exec.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
 | Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_fleet_lifecycle`'s `creation/sql/lock.sql` |
 | Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `exec.lanes` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
-| Report & task continuation | `exec.lanes` → `exec.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `exec.attempts` → append `exec.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
+| Report & task continuation | `exec.lanes` (self + parent in `ORDER BY id`) → `exec.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `exec.attempts` → append `exec.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
 | Direct billing settle | `billing.usage_daily`, `UPDATE`-first `fleet.activity_counters` (zero `fleet.fleets` lock), leaf `billing.wallets` (`ORDER BY tenant_id`) | `billing.usage_events_settle()` trigger |
 | Checkpoint commit (normal) | Advisory `identity.lock_lane_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
