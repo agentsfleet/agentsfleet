@@ -22,6 +22,7 @@
 
 mod checkpoint;
 mod config;
+mod identity;
 #[cfg(test)]
 mod identity_proxy_tests;
 #[cfg(test)]

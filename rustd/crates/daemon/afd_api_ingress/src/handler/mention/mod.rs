@@ -130,11 +130,19 @@ pub(super) async fn admit<D: IngressPlane>(
 }
 
 /// Formats the ephemeral hint for an unconfigured channel, degrading to `None`
-/// on database errors or when the workspace has no active fleets.
-fn format_unconfigured_hint<E>(
+/// on database errors (logged once) or when the workspace has no active fleets.
+fn format_unconfigured_hint<E: af_core::error_code::Coded>(
     active: Result<Vec<afd_ingress::slack::Subscriber>, E>,
 ) -> Option<String> {
-    let active = active.ok()?;
+    let active = match active {
+        Ok(active) => active,
+        Err(error) => {
+            let af_core::error_code::Logged { error_code, reason } = error.logged();
+            let event = "slack_unconfigured_hint_lookup_failed";
+            tracing::warn!(event, error_code, reason);
+            return None;
+        }
+    };
     if active.is_empty() {
         return None;
     }

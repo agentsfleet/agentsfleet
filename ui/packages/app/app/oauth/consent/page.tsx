@@ -94,7 +94,7 @@ function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget
           </CardHeader>
           <CardContent className="space-y-md">
             <OAuthScopeList scopes={scopes} />
-            <p className="text-caption text-muted-foreground">
+            <p className="text-body-sm text-muted-foreground">
               Authorizing redirects back to <span className="font-mono text-foreground">{redirectTarget}</span>.
             </p>
           </CardContent>
@@ -108,6 +108,18 @@ function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget
   );
 }
 
+function buildForwardedParams(searchParams: URLSearchParams): [string, string][] {
+  const seen = new Set<string>();
+  const pairs: [string, string][] = [];
+  for (const [key, value] of searchParams.entries()) {
+    if (ALLOWED_FORWARDED_PARAMS.has(key) && !seen.has(key)) {
+      seen.add(key);
+      pairs.push([key, value]);
+    }
+  }
+  return pairs;
+}
+
 function OAuthConsentContent() {
   const searchParams = useSearchParams();
   const { isLoaded, isSignedIn } = useAuth();
@@ -116,17 +128,7 @@ function OAuthConsentContent() {
   const clientId = searchParams.get("client_id") ?? "";
   const requestedScope = searchParams.get("scope") ?? undefined;
   const redirectUri = searchParams.get("redirect_uri") ?? "";
-  const forwardedParams = useMemo(() => {
-    const seen = new Set<string>();
-    const pairs: [string, string][] = [];
-    for (const [key, value] of searchParams.entries()) {
-      if (ALLOWED_FORWARDED_PARAMS.has(key) && !seen.has(key)) {
-        seen.add(key);
-        pairs.push([key, value]);
-      }
-    }
-    return pairs;
-  }, [searchParams]);
+  const forwardedParams = useMemo(() => buildForwardedParams(searchParams), [searchParams]);
   const { data, isLoading, error } = useOAuthConsent({
     oauthClientId: clientId,
     scope: requestedScope,

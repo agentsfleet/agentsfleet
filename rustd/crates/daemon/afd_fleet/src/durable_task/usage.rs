@@ -12,20 +12,11 @@ const NANOS_PER_SECOND: i64 = 1_000_000_000;
 /// transaction that writes `billing.usage_events` (whose trigger locks
 /// `billing.wallets` as a leaf) acquires `fleet.durable_tasks` first.
 pub(crate) async fn lock_for_run(connection: &mut PgConnection, run: &Uuid7) -> Result<()> {
-    sqlx::query_scalar::<_, Uuid7>(
-        "SELECT t.id
-           FROM exec.attempts l
-           JOIN fleet.durable_tasks t
-             ON t.id = l.durable_task_id
-            AND t.fleet_id = l.fleet_id
-            AND t.workspace_id = l.workspace_id
-          WHERE l.id = $1 AND l.durable_task_id IS NOT NULL
-          FOR UPDATE OF t",
-    )
-    .bind(run)
-    .fetch_optional(connection)
-    .await
-    .map_err(query("lock durable task before billing usage write"))?;
+    sqlx::query_scalar::<_, Uuid7>(include_str!("sql/usage_lock_for_run.sql"))
+        .bind(run)
+        .fetch_optional(connection)
+        .await
+        .map_err(query("lock durable task before billing usage write"))?;
     Ok(())
 }
 

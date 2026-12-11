@@ -7,13 +7,15 @@ import { loginEffect } from "../src/commands/auth/login.ts";
 import { LoginCallback, CALLBACK_STATUS } from "../src/commands/auth/login-callback.ts";
 import {
   buildAuthorizeUrl,
-  deviceVerificationUrl,
   exchangeAuthCode,
   generatePkcePair,
   pkceChallenge,
-  pollDeviceToken,
   type CliOAuthConfig,
 } from "../src/commands/auth/login-oauth.ts";
+import {
+  deviceVerificationUrl,
+  pollDeviceToken,
+} from "../src/commands/auth/login-oauth-device.ts";
 import { AUTH_CLI_CONFIG_PATH, CLI_CREDENTIALS_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
 import { AuthError, SessionAbortedError, type CliError } from "../src/errors/index.ts";
 import { Browser } from "../src/services/browser.service.ts";

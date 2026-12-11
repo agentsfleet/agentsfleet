@@ -256,13 +256,11 @@ impl Runs {
             .map_err(query(CONTEXT_ROLLUP))?
             .and_then(|lineage| lineage.root_durable_task_id());
         if let Some(ref task_id) = task_id {
-            sqlx::query_scalar::<_, Uuid7>(
-                "SELECT id FROM fleet.durable_tasks WHERE id = $1::uuid FOR UPDATE",
-            )
-            .bind(task_id)
-            .fetch_optional(&mut *connection)
-            .await
-            .map_err(query(CONTEXT_ROLLUP))?;
+            sqlx::query_scalar::<_, Uuid7>(sql::LOCK_DURABLE_TASK)
+                .bind(task_id)
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(query(CONTEXT_ROLLUP))?;
         }
         Ok(task_id)
     }

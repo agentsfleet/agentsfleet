@@ -243,9 +243,37 @@ fn an_unserialisable_body_is_this_daemons_own_500() {
 
 #[test]
 fn should_drop_cleanly_when_active_fleets_query_fails() {
-    assert_eq!(format_unconfigured_hint(Err("db unavailable")), None);
-    assert_eq!(format_unconfigured_hint::<&str>(Ok(Vec::new())), None);
-    let hint = format_unconfigured_hint::<&str>(Ok(vec![afd_ingress::slack::Subscriber {
+    #[derive(Debug)]
+    struct StubErr;
+
+    impl std::fmt::Display for StubErr {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("db unavailable")
+        }
+    }
+
+    impl std::error::Error for StubErr {}
+
+    impl af_core::error_code::Coded for StubErr {
+        fn code(&self) -> af_core::error_code::ErrorCode {
+            af_core::error_code::INTERNAL_DB_UNAVAILABLE
+        }
+
+        fn told(&self) -> String {
+            self.to_string()
+        }
+    }
+
+    let capture = af_core::test_util::trace::Capture::install();
+    assert_eq!(format_unconfigured_hint(Err(StubErr)), None);
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|event| event.field("event") == Some("slack_unconfigured_hint_lookup_failed"))
+    );
+    assert_eq!(format_unconfigured_hint::<StubErr>(Ok(Vec::new())), None);
+    let hint = format_unconfigured_hint::<StubErr>(Ok(vec![afd_ingress::slack::Subscriber {
         fleet: workspace(),
         name: "ops-helper".to_owned(),
         runnable: true,

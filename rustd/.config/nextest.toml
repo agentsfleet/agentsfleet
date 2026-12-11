@@ -71,6 +71,7 @@ filter = '''
 | binary_id(afd_credential::integration_rotation)
 | binary_id(afd_cron::integration_timers)
 | binary_id(afd_cron::integration_timer_edges)
+| binary_id(afd_cron::integration_timer_wake)
 | binary_id(afd_gateway::integration_skip_locked_lanes)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)

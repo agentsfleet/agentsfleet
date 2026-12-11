@@ -267,17 +267,32 @@ async fn finalize_kill(
             .map_err(query(CONTEXT_KILL))?;
     }
     tx.commit().await.map_err(query(CONTEXT_KILL))?;
-    if !orphaned_checkpoints.is_empty() {
-        crate::durable_task::checkpoint::wake_maintenance(&runs.streams()).await;
-    }
-    publish_cancels(runs, &cancel_targets).await;
-    for tail in &settled_tails {
-        super::tail::publish_settled(runs, tail).await;
-    }
+    notify_after_kill(
+        runs,
+        !orphaned_checkpoints.is_empty(),
+        &cancel_targets,
+        &settled_tails,
+    )
+    .await;
     Ok(KillOutcome {
         cancelled_ids: lane_set.into_iter().collect(),
         cancel_targets,
     })
+}
+
+async fn notify_after_kill(
+    runs: &Runs,
+    wake_checkpoints: bool,
+    cancel_targets: &[CancelTarget],
+    settled_tails: &[super::SettleTail],
+) {
+    if wake_checkpoints {
+        crate::durable_task::checkpoint::wake_maintenance(&runs.streams()).await;
+    }
+    publish_cancels(runs, cancel_targets).await;
+    for tail in settled_tails {
+        super::tail::publish_settled(runs, tail).await;
+    }
 }
 
 /// Best-effort post-commit `Down::Cancel` publication to every affected runner host.

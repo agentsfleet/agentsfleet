@@ -157,12 +157,9 @@ impl Runs {
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
         if task.is_some() || self.active_connection().is_none() {
-            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::LeaseReaper, expires_at)
-                .await;
+            self.arm_lease_reaper(expires_at).await;
         }
         runner_runs::acquired(runner_id);
-
         record_issued(&run_id, runner_id, acquired, decision.as_deref());
         Ok(Ok(Issued {
             run_id,
@@ -171,6 +168,12 @@ impl Runs {
             task,
             expires_at,
         }))
+    }
+
+    async fn arm_lease_reaper(&self, expires_at: Timestamp) {
+        afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
+            .arm_system_timer(afd_cron::TimerType::LeaseReaper, expires_at)
+            .await;
     }
 
     /// Whether the locked host may take this run before the insert counts

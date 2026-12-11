@@ -2,6 +2,7 @@
 //! and multi-replica [`TimerDispatcher`].
 
 pub mod claim;
+mod claim_completion;
 pub mod dispatcher;
 pub mod handler;
 pub mod jitter;

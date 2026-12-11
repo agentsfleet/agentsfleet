@@ -25,10 +25,11 @@ pub(super) async fn retain(
     let cutoff = if let Some(existing) = cursor.cutoff {
         existing
     } else {
-        let db_now: jiff_sqlx::Timestamp = sqlx::query_scalar("SELECT statement_timestamp()")
-            .fetch_one(&mut **connection)
-            .await
-            .map_err(query("read database clock for checkpoint retention"))?;
+        let db_now: jiff_sqlx::Timestamp =
+            sqlx::query_scalar(include_str!("../sql/statement_clock.sql"))
+                .fetch_one(&mut **connection)
+                .await
+                .map_err(query("read database clock for checkpoint retention"))?;
         let ts = db_now.to_jiff();
         cursor.cutoff = Some(ts);
         ts

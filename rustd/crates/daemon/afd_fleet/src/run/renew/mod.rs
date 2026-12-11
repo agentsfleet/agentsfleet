@@ -185,7 +185,7 @@ impl RunService {
         let (cached, pricing) = self.load_usage_pricing(&run, posture, attempt_id).await;
         let subagent_lane_id =
             (run.lane_type == af_core::lane::lane_type::SUBAGENT).then_some(&run.lane_id);
-        let (recorded_through, task_allowed, spent_nanos) = self
+        let (recorded_through, task_allowed, _spent_nanos) = self
             .runs
             .record_usage_lines(
                 runner_id,
@@ -216,7 +216,7 @@ impl RunService {
             Err(fault) => Err(std::sync::Arc::clone(fault)),
         };
         if let Err(err) = self
-            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
+            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), estimate)
             .await
         {
             self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;

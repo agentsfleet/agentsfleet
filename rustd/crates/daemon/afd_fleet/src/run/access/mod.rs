@@ -131,14 +131,7 @@ impl RunService {
             false
         };
         if !approved_by_connection && matches!(requested, Requested::Raised { .. }) {
-            let fire_at = af_core::clock::after(now, afd_approval::GRANT_DECISION_WINDOW);
-            afd_cron::TimerStore::new(
-                self.runs.pool().clone(),
-                self.runs.streams(),
-                self.runs.entropy().clone(),
-            )
-            .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
-            .await;
+            self.arm_approval_sweep(now).await;
         }
         Ok(AccessAsked {
             fleet: standing.fleet_id,
@@ -146,6 +139,17 @@ impl RunService {
             kind: asked.kind,
             approved_by_connection,
         })
+    }
+
+    async fn arm_approval_sweep(&self, now: Timestamp) {
+        let fire_at = af_core::clock::after(now, afd_approval::GRANT_DECISION_WINDOW);
+        afd_cron::TimerStore::new(
+            self.runs.pool().clone(),
+            self.runs.streams(),
+            self.runs.entropy().clone(),
+        )
+        .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
+        .await;
     }
 
     /// Resolves `is_fleet_origin` only when connection consent is wired, so

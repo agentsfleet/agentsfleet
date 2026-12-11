@@ -22,12 +22,14 @@ import {
 } from "../../errors/index.ts";
 import { idempotencyCheck } from "./login-idempotency.ts";
 import {
-  deviceVerificationUrl,
   fetchCliOAuthConfig,
-  pollDeviceToken,
-  startDeviceAuthorization,
   type CliOAuthConfig,
 } from "./login-oauth.ts";
+import {
+  deviceVerificationUrl,
+  pollDeviceToken,
+  startDeviceAuthorization,
+} from "./login-oauth-device.ts";
 import {
   captureLoginCompleted,
   hydrateWorkspacesAfterLogin,

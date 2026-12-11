@@ -1,151 +1,97 @@
--- The fleet's terminal report: settles the attempt, writes usage events, archives plain
--- chat turns from `exec.inbox` into append-only `exec.messages`, releases the lane,
--- updates warm parks, and owes outbound delivery in one statement.
--- Durable-task turns (`m.durable_task_id IS NOT NULL`) remain locked in `exec.inbox` inside
--- the report's explicit transaction until `apply_report_notice.sql` archives them with the
--- final task notice/answer right before commit.
---
--- $1..$49 as documented in `report_statement.rs`, `$50` lane status `'idle'`, `$51` lane type `'chat'`.
+-- Terminal report: settles attempt, writes usage events, archives plain chat turns from
+-- `exec.inbox` into `exec.messages`, releases lane, updates warm parks, and owes outbound delivery.
+-- Durable-task turns stay locked in `exec.inbox` until `apply_report_notice.sql` commits.
+-- $1..$49 as documented in `report_statement.rs`, `$50` `'idle'`, `$51` `'chat'`.
 WITH scope AS MATERIALIZED (
-  SELECT f.id
-  FROM fleet.fleets f
+  SELECT f.id FROM fleet.fleets f
   JOIN identity.lock_workspace($41) w ON w.id = f.workspace_id
-  WHERE f.id = $40
-  FOR KEY SHARE OF f
+  WHERE f.id = $40 FOR KEY SHARE OF f
 ), park_host AS MATERIALIZED (
-  SELECT r.id
-  FROM scope
-  JOIN runner.runners r ON r.id = $2
-  WHERE $35::timestamptz IS NOT NULL
-    AND r.degraded_reason IS NULL AND r.status = ANY($48::text[])
+  SELECT r.id FROM scope JOIN runner.runners r ON r.id = $2
+  WHERE $35::timestamptz IS NOT NULL AND r.degraded_reason IS NULL AND r.status = ANY($48::text[])
     AND ($46::text IS NULL OR (r.token_hash = $46 AND r.connection_id IS NOT DISTINCT FROM $47::uuid))
   FOR SHARE OF r
 ), target_lanes AS MATERIALIZED (
-  -- Lock child and parent rows in canonical `id` order before inserting
-  -- `billing.usage_events` (whose trigger locks `billing.usage_daily`,
-  -- `fleet.activity_counters`, and `billing.wallets`), so concurrent parent
-  -- and subagent reports never AB-BA deadlock during subagent rollup.
-  SELECT l.lane_id AS id
-  FROM exec.attempts l
+  -- Lock child and parent lanes in canonical `id` order before billing usage writes.
+  SELECT l.lane_id AS id FROM exec.attempts l
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   UNION
-  SELECT s.parent_lane_id AS id
-  FROM exec.attempts l
+  SELECT s.parent_lane_id AS id FROM exec.attempts l
   JOIN exec.lanes s ON s.id = l.lane_id
-  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
-    AND s.parent_lane_id IS NOT NULL
+  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4 AND s.parent_lane_id IS NOT NULL
 ), locked_lanes AS MATERIALIZED (
   SELECT s.id, s.fleet_id, s.lane_type, s.fencing_token, s.active_attempt_id,
          s.active_conn_id, s.run_expires_at
-  FROM exec.lanes s
-  JOIN scope sc ON sc.id = s.fleet_id
-  JOIN target_lanes tl ON tl.id = s.id
-  ORDER BY s.id
-  FOR NO KEY UPDATE OF s
+  FROM exec.lanes s JOIN scope sc ON sc.id = s.fleet_id JOIN target_lanes tl ON tl.id = s.id
+  ORDER BY s.id FOR NO KEY UPDATE OF s
 ), locked_lane AS MATERIALIZED (
   SELECT s.id, s.fleet_id, s.lane_type, s.fencing_token, s.active_attempt_id,
-         CASE
-           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
-           WHEN c.closed_at IS NULL THEN c.lease_expires_at
-           ELSE LEAST(c.closed_at, c.lease_expires_at)
-         END AS thread_expires_at,
+         CASE WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+              WHEN c.closed_at IS NULL THEN c.lease_expires_at
+              ELSE LEAST(c.closed_at, c.lease_expires_at) END AS thread_expires_at,
          h.id IS NOT NULL AS park_authorized
-  FROM locked_lanes s
-  JOIN exec.attempts l ON s.id = l.lane_id
+  FROM locked_lanes s JOIN exec.attempts l ON s.id = l.lane_id
   LEFT JOIN runner.connections c ON c.id = s.active_conn_id
   LEFT JOIN park_host h ON h.id = l.runner_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
 ), probe AS MATERIALIZED (
   SELECT l.id, l.lane_id, l.fleet_id, l.workspace_id, l.tenant_id, l.turn_id, l.fencing_token,
          l.created_at,
-         CASE
-           WHEN l.active_conn_id IS NULL THEN l.run_expires_at
-           WHEN c.closed_at IS NULL THEN LEAST(
-               c.lease_expires_at,
-               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
-           )
-           ELSE LEAST(
-               c.closed_at,
-               c.lease_expires_at,
-               COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
-           )
-         END AS run_expires_at,
-         l.last_metered_at,
-         l.posture, l.provider, l.model, l.durable_task_id, a.lane_type, a.fencing_token AS live_fence,
-         a.active_attempt_id AS live_attempt_id,
+         CASE WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+              WHEN c.closed_at IS NULL THEN LEAST(c.lease_expires_at, COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at))
+              ELSE LEAST(c.closed_at, c.lease_expires_at, COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)) END AS run_expires_at,
+         l.last_metered_at, l.posture, l.provider, l.model, l.durable_task_id, a.lane_type,
+         a.fencing_token AS live_fence, a.active_attempt_id AS live_attempt_id,
          a.thread_expires_at, a.park_authorized
-  FROM exec.attempts l
-  JOIN locked_lane a ON a.id = l.lane_id
+  FROM exec.attempts l JOIN locked_lane a ON a.id = l.lane_id
   LEFT JOIN runner.connections c ON c.id = l.active_conn_id
-  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
-  FOR NO KEY UPDATE OF l
+  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4 FOR NO KEY UPDATE OF l
 ), locked_inbox AS MATERIALIZED (
-  -- Lock the active inbox turn BEFORE `fleet.durable_tasks` and `billing.usage_events`
-  -- so callers locking `exec.inbox` → `fleet.durable_tasks` share one strict lock order.
-  SELECT a.id
-  FROM probe p
-  JOIN exec.inbox a
+  -- Lock active inbox turn BEFORE `fleet.durable_tasks` and `billing.usage_events`.
+  SELECT a.id FROM probe p JOIN exec.inbox a
     ON a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token
   FOR UPDATE OF a
 ), subagent_root_task AS MATERIALIZED (
-  SELECT COALESCE(
-           NULLIF(s.subagent_spec ->> 'root_durable_task_id', '')::uuid,
-           CASE WHEN parent.lane_type = 'task' THEN parent.id END
-         ) AS task_id
-  FROM probe p
-  JOIN exec.lanes s ON s.id = p.lane_id
+  SELECT COALESCE(NULLIF(s.subagent_spec ->> 'root_durable_task_id', '')::uuid,
+                  CASE WHEN parent.lane_type = 'task' THEN parent.id END) AS task_id
+  FROM probe p JOIN exec.lanes s ON s.id = p.lane_id
   LEFT JOIN exec.lanes parent ON parent.id = s.parent_lane_id
   WHERE s.parent_lane_id IS NOT NULL
 ), locked_durable_tasks AS MATERIALIZED (
-  -- Lock any owning durable task AFTER `exec.inbox` and BEFORE `billing.usage_events`
-  -- so `billing.wallets` remains a strict DAG leaf lock.
-  SELECT t.id
-  FROM fleet.durable_tasks t
+  -- Lock owning durable tasks AFTER `exec.inbox` and BEFORE `billing.usage_events`.
+  SELECT t.id FROM fleet.durable_tasks t
   WHERE (SELECT count(*) FROM locked_inbox) >= 0
     AND t.id IN (
       SELECT p.durable_task_id FROM probe p WHERE p.durable_task_id IS NOT NULL
-      UNION
-      SELECT r.task_id FROM subagent_root_task r WHERE r.task_id IS NOT NULL
+      UNION SELECT r.task_id FROM subagent_root_task r WHERE r.task_id IS NOT NULL
     )
-  ORDER BY t.id
-  FOR UPDATE OF t
+  ORDER BY t.id FOR UPDATE OF t
 ), instant AS MATERIALIZED (
-  SELECT clock_timestamp() AS checked_at
-  FROM (SELECT count(*) FROM probe) locked
+  SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM probe) locked
   WHERE (SELECT count(*) FROM locked_durable_tasks) >= 0
 ), catalogue AS MATERIALIZED (
   SELECT c.number FROM model.revision c WHERE c.id = 1
 ), guard AS MATERIALIZED (
   SELECT p.*, GREATEST(p.last_metered_at, LEAST(i.checked_at, p.run_expires_at)) AS metered_until
-  FROM probe p
-  CROSS JOIN instant i
+  FROM probe p CROSS JOIN instant i
   WHERE p.fencing_token >= p.live_fence
     AND (p.live_attempt_id IS NULL OR p.live_attempt_id = p.id)
     AND p.posture = $9 AND p.provider = $10 AND p.model = $11
     AND ($12::bigint IS NULL OR (SELECT number FROM catalogue) = $12::bigint)
-    AND (
-      EXISTS (
-        SELECT 1 FROM exec.inbox a
-        WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token
-      )
-      OR EXISTS (
-        SELECT 1 FROM exec.messages a
-        WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id
-          AND a.run_fence = p.fencing_token AND a.status = $49
-      )
-    )
+    AND (EXISTS (SELECT 1 FROM exec.inbox a
+                 WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token)
+      OR EXISTS (SELECT 1 FROM exec.messages a
+                 WHERE a.id = p.turn_id AND a.fleet_id = p.fleet_id
+                   AND a.run_fence = p.fencing_token AND a.status = $49))
 ), measured AS MATERIALIZED (
-  SELECT g.*,
-         LEAST((EXTRACT(EPOCH FROM g.metered_until - g.last_metered_at) * $3::bigint)::bigint,
-               $42::bigint) AS d_ms
+  SELECT g.*, LEAST((EXTRACT(EPOCH FROM g.metered_until - g.last_metered_at) * $3::bigint)::bigint,
+                    $42::bigint) AS d_ms
   FROM guard g
 ), runtime AS MATERIALIZED (
   SELECT (EXTRACT(EPOCH FROM m.last_metered_at - m.created_at) * $3::bigint)::bigint AS seq,
-         m.metered_until AS requested_at,
-         m.d_ms AS runtime_ms,
+         m.metered_until AS requested_at, m.d_ms AS runtime_ms,
          (m.d_ms * $7::bigint + $3::bigint - 1) / $3::bigint AS charged
-  FROM measured m
-  WHERE m.d_ms > 0
+  FROM measured m WHERE m.d_ms > 0
 ), lines AS (
   INSERT INTO billing.usage_events
       (id, run_id, kind, seq, tenant_id, workspace_id, fleet_id, fleet_name, turn_id,

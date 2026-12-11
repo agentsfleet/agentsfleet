@@ -6,10 +6,12 @@ import {
   decodeCliOAuthConfig,
   exchangeAuthCode,
   fetchCliOAuthConfig,
-  pollDeviceToken,
-  startDeviceAuthorization,
   type CliOAuthConfig,
 } from "../src/commands/auth/login-oauth.ts";
+import {
+  pollDeviceToken,
+  startDeviceAuthorization,
+} from "../src/commands/auth/login-oauth-device.ts";
 import { AuthError, InterruptedError, type CliError } from "../src/errors/index.ts";
 import { HttpClient } from "../src/services/http-client.ts";
 import type { FetchImpl } from "../src/lib/http.ts";

@@ -111,7 +111,6 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/daemon/afd_billing/tests/integration_credit_tranches.rs` | DELETE | Delete tranche integration test entrypoint (§2) |
 | `rustd/crates/daemon/afd_billing/` | EDIT | Simplify `Biller`, `Wallet`, `select_wallet.sql`, add 50-concurrent Postgres 19 direct-billing test (§2) |
 | `rustd/crates/protocol/af_observability/` | EDIT | Remove 2 retired billing metrics (§2) and 5 database-polled model/schedule gauges (`models` snapshot + `scheduler::COUNTS`) (§3) |
-| `rustd/crates/protocol/af_wire/src/` | EDIT | Remove device-session wire types, add `CliOAuthConfig` response wire type (§4) |
 | `rustd/crates/daemon/afd_bus/src/` | EDIT | Add `Subject::MemoryIngestWake` and `Subject::CheckpointMaintenanceWake` (§3) |
 | `rustd/crates/daemon/afd_memory/` | EDIT | Replace 2s poll with `MemoryIngestWake` + `Notify` + `next_due.sql` + `sleep_until_some` (§3) |
 | `rustd/crates/daemon/afd_cron/` | EDIT | Remove 30s cap, make `LeaseReaper`/`ApprovalSweep` on-demand, emit tracing spans on schedule mutations, remove unused `health.sql` (§3) |
@@ -121,7 +120,6 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/daemon/afd_gateway/src/` | EDIT | Arm `LeaseReaper` on connection open (§3) |
 | `rustd/crates/daemon/afd_fleet/` | EDIT | Remove `credit_holds`/`reserved_nanos` SQL + `Biller` calls (§2); extract `report/ingest.rs` tests (§1); fix `waits::arm` wake, arm `ApprovalSweep`, wake `checkpoint_maintenance`, lazy vault open in `purge::run` (§3) |
 | `rustd/crates/daemon/afd_fleet_lifecycle/src/` | EDIT | Publish `CheckpointMaintenanceWake` post-commit on fleet delete (§3) |
-| `rustd/crates/daemon/afd_api_operator/src/handler/admin/checkpoint_key.rs` | EDIT | Publish `CheckpointMaintenanceWake` after key rotation (§3) |
 | `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, and `tests/integration_device_flow*.rs` (§4) |
 | `rustd/crates/daemon/afd_identity/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`) and resolve live user scopes on `oidc_subject` for `POST /v1/cli-credentials` (§4) |
 | `rustd/crates/daemon/afd_auth/` | EDIT | Support `verify_cli_id_token` on `POST /v1/cli-credentials` enforcing user's exact live Clerk scopes (§4) |
@@ -158,10 +156,8 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `playbooks/operations/observability/assets/` | EDIT | Remove the 5 database-polled panels from `dashboard-models.json` and `dashboard-scheduler.json` (§3) |
 | `playbooks/founding/01_bootstrap/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` setup instructions (§4) |
 | `playbooks/founding/02_preflight/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` preflight docs (§4) |
-| `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Remove `auth-session-code-pepper` requirement (§4) |
 | `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag and Clerk OAuth paths (§6) |
 | `playbooks/operations/database_region_move/001_playbook.md` | EDIT | Steps 4–5: PlanetScale refuses custom `--inherited-roles`, so the migrator grants `api_runtime` and the API login sets its own bounds (§6) |
-| `make/quality.mk` | EDIT | Run `python3 scripts/env_ctl_test.py` inside `check-playbooks` (§5) |
 | `make/test-integration.mk` | EDIT | Pass `--all-features` to `_migrate-test-db` so `kernel-kvm` does not compile `agentsfleetd` twice under `llvm-cov` (§5) |
 | `docs/` | EDIT | Update `AUTH.md`, `AUTH_DEVICE_LOGIN.md`, `development.md`, and `docs/architecture/{billing,concurrency,config_reference,data_flow,datastore_scaling,observability,postgres_schemas,scaling}.md` (§6) |
 
@@ -171,27 +167,25 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 - **`domains/sql.md`** — one-file-per-table in-place schema edits pre-launch, `Uuid7` identifiers, deterministic lock order (`ORDER BY`).
 - **`domains/auth.md`** — never log/print/argv raw credentials; `op read` at runtime only; admin vault bags via `afd_vault::bag::Bag`; user only receives live Clerk scopes.
 - **`domains/http.md` & `domains/http-surface.md`** — update `route_inventory.rs`, `route_meta_total.rs`, regenerate `public/openapi.json`.
-- **`languages/python.md`** — `PY-PARSE` (stdlib `tomllib`, zero third-party deps), `PY-WITH`, `PY-BOUNDARY`, `PY-EXCEPT`.
 - **`languages/typescript.md` & `languages/shell.md`** — strict types/lint in `cli/` and `ui/packages/app/`; Bash 3.2 (`SH-COMPAT`) in `platform_secret_sync.sh`.
-- **`tests.md`** — `TCF`, `TEST-PARTIAL`, `tests-python-repo-read.yml`.
+- **`tests.md`** — `TCF`, `TEST-PARTIAL`.
 - **`spec.md`** — `SPEC-BLAST`, `SPEC-INVARIANT`, `SPEC-DIM`, `SPEC-FAIL`, `SPEC-DECIDE`.
 
 ## Applicable Gates
 
 | Gate | Fires? | Satisfaction strategy |
 |------|--------|-----------------------|
-| `make lint-all` (`clippy`, `ast-grep`, `oxlint`, `actionlint`, `shellcheck`, `check-playbooks`) | yes — Rust, TypeScript, SQL, workflows, Python, shell | Update workflow `ast-grep` rules in lockstep; pin action Secure Hash Algorithm (`SHA`) commits; run `env_ctl_test.py` under `check-playbooks` |
-| `make test-unit` and `make test-integration` | yes — Rust + CLI + App unit/integration suites | Update route/auth/billing/telemetry suites; add Postgres 19 concurrency, idle-daemon, OAuth `PKCE`/device, and `env-ctl` proofs |
+| `make lint-all` (`clippy`, `ast-grep`, `oxlint`, `actionlint`, `shellcheck`, `check-playbooks`) | yes — Rust, TypeScript, SQL, workflows, shell | Update workflow `ast-grep` rules in lockstep; pin action Secure Hash Algorithm (`SHA`) commits; keep `platform_secret_sync_test.sh` green under `check-playbooks` |
+| `make test-unit` and `make test-integration` | yes — Rust + CLI + App unit/integration suites | Update route/auth/billing/telemetry suites; add Postgres 19 concurrency, idle-daemon, and OAuth `PKCE`/device proofs |
 | Rust patch coverage >= 98.00% (`scripts/rustd_coverage.py`) | yes — Rust diffs across daemon and runner | Put new tests in `*tests.rs` / `tests/` so stub code never counts as production lines |
-| File & Function Length (file <= 350 lines, function <= 50, method <= 70) | yes — `scripts/env_ctl/`, `cli/`, `ui/`, Rust workers | Split modules cleanly by subcommand and concern |
-| `gitleaks detect --redact --no-banner` | yes — `deploy/manifest.toml` and tests | Store only `op://` references and non-secret public `client_id` / `issuer` values |
+| File & Function Length (file <= 350 lines, function <= 50, method <= 70) | yes — `cli/`, `ui/`, Rust workers | Split modules cleanly by subcommand and concern |
+| `gitleaks detect --redact --no-banner` | yes — `agentsfleetd.toml`, workflows, and tests | Store only `op://` references and non-secret public `client_id` / `issuer` values |
 
 ## Prior-Art / Reference Implementations
 
 - **Reference:** `rustd/crates/daemon/afd_outbound/src/worker/mod.rs` — zero-idle-poll worker pattern mirrored in §3.
 - **Reference:** `/Users/kishore/Projects/oss/rs/codex/codex-rs/login/src/{server.rs,device_code_auth.rs}` — standard OAuth 2.0 `PKCE` loopback + `RFC 8628` Device Grant pattern mirrored in §4.
 - **Reference:** `rustd/crates/daemon/main/src/plane/memory_key.rs` — `afd_vault::bag::Bag` admin workspace vault reader mirrored for `posthog-analytics` in §4.
-- **Reference:** `scripts/deploy_fly.py` and `scripts/rustd_coverage.py` — stdlib Python 3 CLI scripts with sibling `*_test.py` suites mirrored in §5.
 
 ## Sections (implementation slices)
 
@@ -223,7 +217,7 @@ Mirror `afd_outbound/src/worker/mod.rs` across `memory:ingest` (`Subject::Memory
 - **Dimension 3.2 (DONE)** — `memory:ingest` wakes cross-replica via NATS in < 200 ms, fires backoff retry at `next_attempt_at` without a 2s poll, and reclaims a crashed replica's 60s lease once → Test `integration_memory_ingest_nats_wake_backoff_and_lease_reclaim` (integration): proves < 200 ms pickup, exact backoff, and single lease reclaim.
 - **Dimension 3.3 (DONE)** — `memory:ingest` recovers from a dropped NATS wake via `Received::Gap` → Test `integration_memory_ingest_recovers_on_nats_gap` (integration): direct row insert + `Subject::Gap` drains without polling.
 - **Dimension 3.4 (DONE)** — Every `thread.timers` writer (including `WaitRecheck`, `LeaseReaper` on runner connect, and `ApprovalSweep` on gate ask/question) wakes a sleeping `cron:timers` dispatcher immediately without a 30s cap → Test `integration_cron_timers_every_writer_wakes_immediately` (integration): every writer triggers < 200 ms pickup then returns to 0 queries.
-- **Dimension 3.5 (DONE)** — `checkpoint_maintenance` runs 0 vault reads when idle and wakes on delete/abandon/rotate; `otlp_export` compiles with zero `&Db` and model/schedule mutations emit tracing spans → Test `integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle` + `should_emit_tracing_spans_on_model_and_schedule_mutations` (integration/unit): 0 idle queries/vault reads; spans captured in-process without DB polling.
+- **Dimension 3.5 (DONE)** — `checkpoint_maintenance` runs 0 vault reads when idle and wakes on delete/abandon/rotate; `otlp_export` compiles with zero `&Db` and model/schedule mutations emit tracing spans → Test `integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle` + `catalogue_list_preserves_order_and_mutations_emit_tracing_events` + `integration_schedule_mutations_emit_tracing_events` (integration/unit): 0 idle queries/vault reads; spans captured in-process without DB polling.
 
 ### §4 — Standard Clerk OAuth 2.0 CLI login (agentsfleet facade) and daemon config cleanup
 
@@ -255,7 +249,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 ## Interfaces
 
 - **`afd_billing::biller::Biller`**: `check(&self, ask: &Ask) -> Result<Funds>` and `balance(&self, payer: &Account) -> Result<Balance>` only.
-- **HTTP routes**: delete `/v1/auth/sessions`, `/v1/auth/sessions/{id}`, `/v1/auth/sessions/{id}/approve`, `/v1/auth/sessions/{id}/verify`; add `GET /v1/auth/cli-config` (`Guard::None`) returning `{ "issuer": "...", "client_id": "...", "app_url": "..." }`; `POST /v1/cli-credentials` accepts Clerk dashboard session JWT (`aud == audience`) OR Clerk OAuth `id_token` (`aud == client_id`).
+- **HTTP routes**: delete `/v1/auth/sessions`, `/v1/auth/sessions/{id}`, `/v1/auth/sessions/{id}/approve`, `/v1/auth/sessions/{id}/verify`; add `GET /v1/auth/cli-config` (`Guard::Open`) returning `{ "issuer": "...", "client_id": "...", "app_url": "..." }`; `POST /v1/cli-credentials` accepts Clerk dashboard session JWT (`aud == audience`) OR Clerk OAuth `id_token` (`aud == client_id`).
 - **`agentsfleetd.toml` `[identity]`**: adds `issuer = "..."` and `client_id = "..."`.
 - **UI routes**: `/oauth/consent` and `/oauth/device` under `ui/packages/app/app/` (replaces `/cli-auth`).
 - **NATS subjects**: adds `MemoryIngestWake` (`af.memory.ingest.wake`) and `CheckpointMaintenanceWake` (`af.checkpoint.maintenance.wake`); **zero** NATS subjects in observability.
@@ -290,25 +284,25 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 |----------------|----------|------------|--------------------|---------------|------|
 | `agentsfleet_billing_tranche_replenishments_total`, `agentsfleet_billing_settler_lag_seconds` | operator | **DELETED** (§2) | none | N/A | `dead_code_sweep` |
 | `agentsfleet_model_limit_tokens`, `agentsfleet_model_route_capability`, `agentsfleet_model_catalog_snapshot_age_seconds`, `agentsfleet_model_catalog_clipped`, `agentsfleet_schedules` | operator | **DELETED** (§3 — zero database/NATS in OTLP) | none | N/A | `dead_code_sweep` |
-| `model_catalogue_mutated`, `schedule_mutated` (in-process `tracing` spans/events) | operator | Platform model or schedule created/updated/deleted | `action`, `provider`, `model` / `schedule_state` | Never logs secrets or raw prompts | `should_emit_tracing_spans_on_model_and_schedule_mutations` |
+| `model_catalogue_mutated`, `schedule_mutated` (in-process `tracing` spans/events) | operator | Platform model or schedule created/updated/deleted | `action`, `provider`, `model` / `schedule_state` | Never logs secrets or raw prompts | `catalogue_list_preserves_order_and_mutations_emit_tracing_events`, `integration_schedule_mutations_emit_tracing_events` |
 | `posthog_analytics_bag_unusable` (warn log) | operator | `posthog-analytics` vault bag malformed/unreadable at boot | `bag_name`, `error_code`, `reason` | Never logs raw `api_key` | `integration_posthog_analytics_loads_from_admin_vault` |
 
 ## Acceptance Rubric (single scoring surface)
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | `PR` #908 coverage gaps closed and Rust patch >= 98.00% (§1) | `make test-integration RUSTD_COVERAGE=1` | patch >= 98.00% | P0 | PASS (`cbf9d0e6a` local 8-shard: `98.34%` global, `99.97%` `guffbolt`, `100.00%` `guffbolt-ai`, `98.18%` true `HEAD` patch `1023/1042`; CI confirms unified revision) |
-| R2 | 50 concurrent direct wallet deductions conserve sum, 0 deadlocks, 0 double-charges, latency reported (§2) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p afd_billing integration_direct_billing` | exit 0 | P0 | PASS (`4 passed; 0 failed` in 0.60s; `p50=52.71ms, p95=141.45ms, p99=146.30ms`; `0` deadlocks) |
-| R3 | Idle daemon executes 0 background Postgres queries over 10s (with OTLP enabled, `billing_settler` gone) (§2, §3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p agentsfleetd integration_idle_daemon` | exit 0 | P0 | PASS (0 background queries over 10s; `billing_settler` absent from `BACKGROUND_TASKS`) |
-| R4 | `memory:ingest`, `cron:timers`, and `checkpoint_maintenance` wake without idle polling (§3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features integration_memory_ingest_nats_wake integration_cron_timers_every_writer integration_checkpoint_maintenance_wakes` | exit 0 | P0 | PASS (all wake, backoff, gap recovery, and lazy-vault assertions green in `daemon` and `daemon-fleet` shards) |
-| R5 | Standard Clerk OAuth 2.0 CLI login (`PKCE` + Device Grant on `app.agentsfleet.net` facade), `OIDC_ISSUER` TOML, `posthog-analytics` vault bag (§4) | `make test-unit` | exit 0 | P0 | PASS (`app` 100%, `cli` 2284 pass 100.00%, `daemon` integration `integration_cli_oauth_and_vault` green) |
-| R6 | Playbooks (`platform_secret_sync.sh` + `posthog-analytics` bag) and GitHub Actions (`actionlint` + retired-secret rules) pass (§5; `env-ctl`/`manifest.toml` removed per Indy's Dec 12 ruling) | `make check-playbooks && make check-gh-actions-valid` | exit 0 | P0 | PASS (`playbooks` 28 pass; `gh-actions` actionlint + `ast-grep` 57/57 green) |
-| R7 | Zero deleted billing, OTLP-DB-gauge, `device_sessions`, or `AUTH_SESSION_CODE_PEPPER` symbols remain (§6) | `git grep -n -w -E 'credit_tranches\|credit_holds\|usage_settlement_queue\|billing_settler\|TrancheBiller\|device_sessions\|AUTH_SESSION_CODE_PEPPER\|agentsfleet_schedules' -- ':!docs/v2/**' ':!docs/reviews/**' ':!.ast-grep/**'` | exit 1 (0 matches) | P0 | PASS (`ZERO_UNEXPECTED_HITS`) |
-| S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | PASS (`✓ All lint checks passed`) |
-| S2 | Declared unit test gate green | `make test-unit` | exit 0 | P0 | PASS (`6,624` Rust unit tests + all 4 TS 100% coverage suites green) |
-| S3 | Declared integration test gate green | `make test-integration` | exit 0 | P0 | PASS (all 8 Rust integration coverage shards green; `orly gate pr` verifies plain nextest) |
-| S4 | Version consistency green | `make check-version` | exit 0 | P0 | PASS (`✓ all versions match 0.110.0`) |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | PASS (`9033 commits scanned, no leaks found`) |
+| R1 | `PR` #908 coverage gaps closed and Rust patch >= 98.00% (§1) | `make test-integration RUSTD_COVERAGE=1` | patch >= 98.00% | P0 | ✅ `cbf9d0e6a` local 8-shard: `98.34%` global, `99.97%` `guffbolt`, `100.00%` `guffbolt-ai`, `98.18%` true `HEAD` patch `1023/1042` |
+| R2 | 50 concurrent direct wallet deductions conserve sum, 0 deadlocks, 0 double-charges, latency reported (§2) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p afd_billing integration_direct_billing` | exit 0 | P0 | ✅ `4 passed; 0 failed` in 0.60s; `p50=52.71ms, p95=141.45ms, p99=146.30ms`; `0` deadlocks |
+| R3 | Idle daemon executes 0 background Postgres queries over 10s (with OTLP enabled, `billing_settler` gone) (§2, §3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p agentsfleetd integration_idle_daemon` | exit 0 | P0 | ✅ 0 background queries over 10s; `billing_settler` absent from `BACKGROUND_TASKS` |
+| R4 | `memory:ingest`, `cron:timers`, and `checkpoint_maintenance` wake without idle polling (§3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features integration_memory_ingest_nats_wake integration_cron_timers_every_writer integration_checkpoint_maintenance_wakes` | exit 0 | P0 | ✅ all wake, backoff, gap recovery, and lazy-vault assertions green in `daemon` and `daemon-fleet` shards |
+| R5 | Standard Clerk OAuth 2.0 CLI login (`PKCE` + Device Grant on `app.agentsfleet.net` facade), `OIDC_ISSUER` TOML, `posthog-analytics` vault bag (§4) | `make test-unit` | exit 0 | P0 | ✅ `app` 100%, `cli` 2284 pass 100.00%, `daemon` integration `integration_cli_oauth_and_vault` green |
+| R6 | Playbooks (`platform_secret_sync.sh` + `posthog-analytics` bag) and GitHub Actions (`actionlint` + retired-secret rules) pass (§5; `env-ctl`/`manifest.toml` removed per Indy's Dec 12 ruling) | `make check-playbooks && make check-gh-actions-valid` | exit 0 | P0 | ✅ `playbooks` 28 pass; `gh-actions` actionlint + `ast-grep` 57/57 green |
+| R7 | Zero deleted billing, OTLP-DB-gauge, `device_sessions`, or `AUTH_SESSION_CODE_PEPPER` symbols remain (§6) | `git grep -n -w -E 'credit_tranches\|credit_holds\|usage_settlement_queue\|billing_settler\|TrancheBiller\|device_sessions\|AUTH_SESSION_CODE_PEPPER\|agentsfleet_schedules' -- ':!docs/v2/**' ':!docs/reviews/**' ':!.ast-grep/**'` | exit 1 (0 matches) | P0 | ✅ `ZERO_UNEXPECTED_HITS` |
+| S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | ✅ `✓ All lint checks passed` |
+| S2 | Declared unit test gate green | `make test-unit` | exit 0 | P0 | ✅ `6,624` Rust unit tests + all 4 TS 100% coverage suites green |
+| S3 | Declared integration test gate green | `make test-integration` | exit 0 | P0 | ✅ all 8 Rust integration coverage shards green; `orly gate pr` verifies plain nextest |
+| S4 | Version consistency green | `make check-version` | exit 0 | P0 | ✅ `✓ all versions match 0.110.0` |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | ✅ `9033 commits scanned, no leaks found` |
 
 ## Dead Code Sweep
 

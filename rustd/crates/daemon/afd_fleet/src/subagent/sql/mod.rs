@@ -4,6 +4,7 @@ pub(super) const LOAD_LANE_LINEAGE: &str = include_str!("load_lane_lineage.sql")
 pub(super) const INSERT_ROLE: &str = include_str!("insert_role.sql");
 pub(super) const FIND_ROLE: &str = include_str!("find_role.sql");
 pub(super) const LOCK_LANES: &str = include_str!("lock_lanes.sql");
+pub(super) const LOCK_DURABLE_TASK: &str = include_str!("lock_durable_task.sql");
 pub(super) const LOCK_ROOT_LANE: &str = include_str!("lock_root_lane.sql");
 pub(super) const MARK_LANE_FAILED: &str = include_str!("mark_lane_failed.sql");
 pub(super) const COUNT_OPEN_SUBAGENTS: &str = include_str!("count_open_subagents.sql");

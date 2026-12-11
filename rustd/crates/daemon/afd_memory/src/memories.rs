@@ -342,7 +342,7 @@ impl Memories {
         let MemoryAccess { read, publish } = access;
         let event = EVENT_ACCESS_CHANGED;
         let message = "a fleet's shared-memory grants changed";
-        tracing::info!(message, workspace_id, fleet_id, read, publish, event);
+        tracing::debug!(message, workspace_id, fleet_id, read, publish, event);
         Ok(access)
     }
 }

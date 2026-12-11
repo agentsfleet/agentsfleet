@@ -42,12 +42,12 @@ Stop and confirm with the owner before:
      agentsfleet login --force
      ```
 2. Verify `agentsfleet whoami` lists the platform scopes and resolve the admin workspace UUIDv7 via `agentsfleet workspace list --json` (`agentsfleet workspace use "$WS_ID"`).
-3. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin` via `op item get agentsfleet-admin --vault "$VAULT" --format json` → `0600` temp file → `op item edit --template <file>` → delete temp file.
+3. Save `platform_admin_workspace_id` into `op://$VAULT/agentsfleet-admin`: export `op item get agentsfleet-admin --vault "$VAULT" --format json` to a `0600` temp file `<TEMPLATE_FILE>`, update the field, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
 4. Set `PLATFORM_ADMIN_WORKSPACE_ID` on Fly via stdin pipe (never argv) and wait for `/readyz` HTTP 200:
    ```bash
    printf 'PLATFORM_ADMIN_WORKSPACE_ID=%s\n' "$WS_ID" | flyctl secrets import --app "$FLY_APP"
    ```
-5. Mint a fresh priming key with `agentsfleet api-keys create --name platform-priming --json`, store the `agt_t...` value in `agentsfleet-admin/api-key` via `op item edit --template <file>`, and delete the temp file.
+5. Mint a fresh priming key with `agentsfleet api-keys create --name platform-priming --json`, write the updated `agentsfleet-admin` JSON (`api-key` field) to a `0600` temp file `<TEMPLATE_FILE>`, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
 
 ### 4. Seed model catalogue, sync all 17 vault bags, select default model
 1. Apply the curated model catalogue:
