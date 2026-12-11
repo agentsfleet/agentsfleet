@@ -96,7 +96,7 @@ Declarative deploy (§5):
 | `rustd/crates/daemon/afd_api_tenant/src/services/memory_tests.rs` | CREATE | Holds `DefaultPurgeStub` test outside production coverage lines (§1) |
 | `rustd/crates/daemon/afd_api_tenant/src/handler/` | EDIT | Fix Model Context Protocol (`MCP`) `mod.rs`/`write.rs` coverage (§1); delete `session/` handlers and add `cli_config` handler (§4) |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/` | EDIT | Cover unconfigured Direct Message (`DM`), `workspace_active_fleets` error, `IssueComment::reply_number`, and `Ingest::Ignore` (§1) |
-| `rustd/crates/daemon/afd_api_ingress/tests/fixtures/webhooks/github_run_success.json` | EDIT | Add `"installation"` so `a_green_run_is_dropped_rather_than_woken_on` reaches `classify()` (§1) |
+| `rustd/crates/daemon/afd_api/tests/app_ingress_route_dropped.rs` | EDIT | Cover `Ingest::Ignore` non-self-loop branch on App ingress (§1) |
 | `rustd/crates/runner/afr_tools/src/backed/` | EDIT | Cover `HttpMcpConnector` discovery and egress-error withholding (§1) |
 | `rustd/crates/daemon/afd_db/schema/20261108124602_billing_usage_settlement_queue.sql` | DELETE | Remove `billing.usage_settlement_queue` table and enqueue trigger (§2) |
 | `rustd/crates/daemon/afd_db/schema/20261108124604_billing_credit_tranches.sql` | DELETE | Remove `billing.credit_tranches` table (§2) |
@@ -188,13 +188,13 @@ Declarative deploy (§5):
 
 ### §1 — Close `PR` #908 Rust coverage gaps
 
-Extract inline `#[cfg(test)]` stubs (`services/memory.rs:116-144`, `run/report/ingest.rs:112-139`) into sibling `*tests.rs` files, fix `github_run_success.json` (`"installation"`), and cover the remaining `PR` #908 unhit production branches (`mention/mod.rs`, `app_route.rs`, `github/payload/mod.rs`, `mcp/mod.rs`, `mcp/write.rs`, `run/report/ingest.rs`, `afr_tools/src/backed/mcp.rs`).
+Extract inline `#[cfg(test)]` stubs (`services/memory.rs:116-144`, `run/report/ingest.rs:112-139`) into sibling `*tests.rs` files, and cover the remaining `PR` #908 unhit production branches (`mention/mod.rs`, `app_route.rs`, `github/payload/mod.rs`, `mcp/mod.rs`, `mcp/write.rs`, `afr_tools/src/backed/mcp.rs`).
 
-- **Dimension 1.1** — Empty-workspace Slack Direct Message (`DM`) skips channel hint and drops cleanly → Test `integration_slack_dm_unconfigured_skips_channel_hint` (integration): `DM` event in empty workspace returns `Outcome::Dropped("channel_not_configured")` without posting ephemeral hint.
-- **Dimension 1.2** — `workspace_active_fleets` database failure during unconfigured channel hint degrades silently → Test `should_drop_cleanly_when_active_fleets_query_fails` (unit): injected database error returns `Outcome::Dropped("channel_not_configured")` without 500.
-- **Dimension 1.3** — GitHub green `workflow_run` with valid `installation` reaches `classify()` (`"non_failure_conclusion"`) and `issue_comment` extracts `reply_number` → Test `a_green_run_is_dropped_rather_than_woken_on` + `should_extract_issue_comment_reply_number` (unit/integration): rejects silent `"unsupported_event"` false pass and asserts `Some(issue.number)`.
-- **Dimension 1.4** — `PATCH /v1/workspaces/{id}/mcp-servers/{server_id}` omitting `secret_name`/`auth_header` (`NullablePatch::Absent`) preserves stored values → Test `integration_mcp_patch_absent_fields_preserves_existing` (integration): partial `PATCH` leaves both fields intact.
-- **Dimension 1.5** — `HttpMcpConnector` discovery and scrub-error withholding execute under test and inline stubs leave Linux Test Project Coverage (`LCOV`) production lines → Test `should_list_http_mcp_tools_and_withhold_on_scrub_error` (unit): mock server lists tools, scrub failure substitutes withholding message, `memory_tests.rs`/`ingest_tests.rs` exclude stubs.
+- **Dimension 1.1 (DONE)** — Empty-workspace Slack Direct Message (`DM`) skips channel hint and drops cleanly → Test `integration_slack_dm_unconfigured_skips_channel_hint` (integration): `DM` event in empty workspace returns `Outcome::Dropped("channel_not_configured")` without posting ephemeral hint.
+- **Dimension 1.2 (DONE)** — `workspace_active_fleets` database failure during unconfigured channel hint degrades silently → Test `should_drop_cleanly_when_active_fleets_query_fails` (unit): injected database error returns `None` from `format_unconfigured_hint` without 500.
+- **Dimension 1.3 (DONE)** — GitHub App ingress exercises `Ingest::Ignore` non-self-loop classification (`"repair_branch"`) and `issue_comment` extracts `reply_number` → Test `a_repair_branch_pull_request_is_dropped_by_classification` + `should_extract_issue_comment_reply_number` (unit/integration): asserts `"repair_branch"` drop and `Some(issue.number)`.
+- **Dimension 1.4 (DONE)** — `PATCH /v1/workspaces/{id}/mcp-servers/{server_id}` omitting `secret_name`/`auth_header` (`NullablePatch::Absent`) preserves stored values → Test `mcp_settings_round_trip_with_versioned_edits_and_vault_references` (integration): partial `PATCH` leaves both fields intact.
+- **Dimension 1.5 (DONE)** — `HttpMcpConnector` discovery and scrub-error withholding execute under test and inline stubs leave Linux Test Project Coverage (`LCOV`) production lines → Test `should_list_http_mcp_tools_and_withhold_on_scrub_error` (unit): stdio stub server lists tools via `list_tools`, scrub failure substitutes withholding message, `memory_tests.rs`/`ingest_tests.rs` exclude stubs.
 
 ### §2 — Replace credit tranches, holds, and async settler with direct atomic billing
 

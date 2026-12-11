@@ -129,6 +129,26 @@ pub(super) async fn admit<D: IngressPlane>(
     .await
 }
 
+/// Formats the ephemeral hint for an unconfigured channel, degrading to `None`
+/// on database errors or when the workspace has no active fleets.
+fn format_unconfigured_hint<E>(
+    active: Result<Vec<afd_ingress::slack::Subscriber>, E>,
+) -> Option<String> {
+    let active = active.ok()?;
+    if active.is_empty() {
+        return None;
+    }
+    let names = active
+        .iter()
+        .map(|fleet| fleet.name.as_str())
+        .collect::<Vec<_>>()
+        .join(", ");
+    Some(format!(
+        "No fleet is subscribed to this channel yet. Active fleets in this workspace: {names}. \
+         Subscribe one to this channel or send me a direct message."
+    ))
+}
+
 /// Sends a best-effort Slack ephemeral hint naming active workspace fleets when
 /// someone mentions the bot in an unconfigured channel (`M269_002` §3).
 async fn send_unconfigured_hint<D: IngressPlane>(
@@ -137,21 +157,11 @@ async fn send_unconfigured_hint<D: IngressPlane>(
     identity: &BotIdentity,
     asked: &Asked,
 ) {
-    let Ok(active) = services.ingress().workspace_active_fleets(workspace).await else {
+    let Some(hint) =
+        format_unconfigured_hint(services.ingress().workspace_active_fleets(workspace).await)
+    else {
         return;
     };
-    if active.is_empty() {
-        return;
-    }
-    let names = active
-        .iter()
-        .map(|fleet| fleet.name.as_str())
-        .collect::<Vec<_>>()
-        .join(", ");
-    let hint = format!(
-        "No fleet is subscribed to this channel yet. Active fleets in this workspace: {names}. \
-         Subscribe one to this channel or send me a direct message."
-    );
     services
         .connectors()
         .post_slack_ephemeral(&identity.token, asked.channel.as_str(), &asked.user, &hint)

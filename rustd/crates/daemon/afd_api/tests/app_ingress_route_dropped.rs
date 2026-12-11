@@ -131,6 +131,27 @@ async fn a_green_run_is_dropped_rather_than_woken_on() {
     );
 }
 
+#[tokio::test]
+async fn a_repair_branch_pull_request_is_dropped_by_classification() {
+    let ingress = deployment(vec![subscriber(signed::FLEET)]);
+    let mut body: Value = serde_json::from_str(&app_pull_request()).unwrap_or(Value::Null);
+    if let Some(reference) = body.pointer_mut("/pull_request/head/ref") {
+        *reference = serde_json::json!(format!("{}fix-1", af_core::repair::PREFIX));
+    }
+    let answered = deliver(
+        &ingress,
+        SHIPPED,
+        EVENT_PULL_REQUEST,
+        APP_SECRET,
+        &body.to_string(),
+    )
+    .await;
+
+    let reason = dropped_for(answered).await;
+    assert_eq!(reason, "repair_branch");
+    assert_eq!(ingress.deliveries(), Vec::new());
+}
+
 /// A `deployment_status` delivery is acknowledged and dropped, recording nothing.
 ///
 /// No writer records a deployment, so the delivery falls through classification

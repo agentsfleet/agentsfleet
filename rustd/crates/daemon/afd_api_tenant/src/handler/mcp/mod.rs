@@ -109,8 +109,10 @@ mod tests {
                 subject.clone(),
                 parse_claim(claim),
             ));
-            super::authorize_credential(&person, AuthKind::None)
-                .map_err(|_refusal| "unauthenticated MCP servers require no vault scope")?;
+            assert!(
+                super::authorize_credential(&person, AuthKind::None).is_ok(),
+                "unauthenticated MCP servers require no vault scope"
+            );
             for kind in [AuthKind::BearerSecret, AuthKind::HeaderSecret] {
                 assert_eq!(
                     super::authorize_credential(&person, kind).is_ok(),

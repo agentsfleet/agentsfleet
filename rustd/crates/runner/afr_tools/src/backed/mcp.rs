@@ -61,16 +61,7 @@ impl HttpMcpConnector {
                 Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound)
                     .await
                     .map_err(|err| err.to_string())?;
-            let listed = Arc::new(connected)
-                .tools()
-                .await
-                .map_err(|err| err.to_string())?;
-            Ok::<Vec<Box<ContextTool<'static>>>, String>(
-                listed
-                    .into_iter()
-                    .map(|tool| Box::new(tool) as Box<ContextTool<'static>>)
-                    .collect(),
-            )
+            Self::list_tools(Arc::new(connected)).await
         };
         tokio::time::timeout(timeout, fut)
             .await
@@ -80,6 +71,14 @@ impl HttpMcpConnector {
                     server.slug
                 ))
             })
+    }
+
+    async fn list_tools(server: Arc<Server>) -> Result<Vec<Box<ContextTool<'static>>>, String> {
+        let listed = server.tools().await.map_err(|err| err.to_string())?;
+        Ok(listed
+            .into_iter()
+            .map(|tool| Box::new(tool) as Box<ContextTool<'static>>)
+            .collect())
     }
 }
 
@@ -205,12 +204,17 @@ impl<'call, 'run> Tool<ToolContext<'call, 'run>> for ScrubbedMcpTool<'_, '_> {
 
 async fn scrub_output(run: &Run<'_>, output: &mut ToolOutput) {
     let mut egress = run.egress.lock().await;
-    match egress.web_text(&output.text) {
-        Ok(Cow::Owned(cleaned)) => output.text = cleaned,
-        Ok(Cow::Borrowed(_)) => {}
+    if let Some(replacement) = scrubbed_replacement(egress.web_text(&output.text)) {
+        output.text = replacement;
+    }
+}
+
+fn scrubbed_replacement<E>(result: Result<Cow<'_, str>, E>) -> Option<String> {
+    match result {
+        Ok(Cow::Owned(cleaned)) => Some(cleaned),
+        Ok(Cow::Borrowed(_)) => None,
         Err(_err) => {
-            "MCP output withheld because credential filtering was unavailable."
-                .clone_into(&mut output.text);
+            Some("MCP output withheld because credential filtering was unavailable.".to_owned())
         }
     }
 }

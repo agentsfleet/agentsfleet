@@ -80,13 +80,14 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
         .get("etag")
         .and_then(Value::as_str)
         .expect("updated tag");
+    let tag = assert_partial_patch_preserves_secret_and_header(&router, &path, token, tag).await;
     let cleared = send_with_headers(
         &router,
         Method::PATCH,
         &path,
         token,
         r#"{"auth_kind":"none","auth_header":null,"secret_name":null}"#,
-        &[(header::IF_MATCH, tag)],
+        &[(header::IF_MATCH, tag.as_str())],
     )
     .await;
     assert_eq!(cleared.status(), StatusCode::OK);
@@ -96,6 +97,36 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
     let cleared_tag = cleared.get("etag").and_then(Value::as_str).expect("tag");
     assert_invalid_patch_and_delete(&router, &list, &path, token, cleared_tag).await;
     fixture.cleanup().await;
+}
+
+async fn assert_partial_patch_preserves_secret_and_header(
+    router: &axum::Router,
+    path: &str,
+    token: Option<&str>,
+    tag: &str,
+) -> String {
+    let renamed = send_with_headers(
+        router,
+        Method::PATCH,
+        path,
+        token,
+        r#"{"display_name":"Private docs renamed"}"#,
+        &[(header::IF_MATCH, tag)],
+    )
+    .await;
+    assert_eq!(renamed.status(), StatusCode::OK);
+    let renamed = json_body(renamed).await;
+    assert_eq!(
+        renamed.get("display_name"),
+        Some(&json!("Private docs renamed"))
+    );
+    assert_eq!(renamed.get("auth_header"), Some(&json!("X-Docs-Key")));
+    assert_eq!(renamed.get("secret_name"), Some(&json!("docs-key")));
+    renamed
+        .get("etag")
+        .and_then(Value::as_str)
+        .expect("renamed tag")
+        .to_owned()
 }
 
 async fn assert_invalid_patch_and_delete(

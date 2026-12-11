@@ -333,3 +333,38 @@ async fn http_mcp_connector_reports_connect_timeout() {
         "{err}"
     );
 }
+
+#[tokio::test]
+async fn should_list_http_mcp_tools_and_withhold_on_scrub_error() {
+    let script = concat!(
+        "import json, sys\n",
+        "for raw in sys.stdin:\n",
+        "    msg = json.loads(raw)\n",
+        "    method = msg.get('method')\n",
+        "    if method == 'initialize':\n",
+        "        res = {'protocolVersion': msg['params']['protocolVersion'], ",
+        "'capabilities': {'tools': {}}, 'serverInfo': {'name': 'stub', 'version': '1'}}\n",
+        "    elif method == 'tools/list':\n",
+        "        res = {'tools': [{'name': 'ping', 'description': 'Ping', ",
+        "'inputSchema': {'type': 'object'}}]}\n",
+        "    else:\n",
+        "        continue\n",
+        "    sys.stdout.write(json.dumps({'jsonrpc': '2.0', 'id': msg['id'], 'result': res}) + '\\n')\n",
+        "    sys.stdout.flush()\n",
+    );
+    let env = Arc::new(guffbolt::tools::LocalEnv::new(std::env::temp_dir()).unwrap());
+    let spawn = guffbolt::tools::env::Spawn::program("python3").args(["-u", "-c", script]);
+    let server = guffbolt::tools::mcp::Server::stdio("docs", env, &spawn)
+        .await
+        .unwrap();
+    let listed = super::HttpMcpConnector::list_tools(Arc::new(server))
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.first().unwrap().name(), "mcp__docs__ping");
+
+    assert_eq!(
+        super::scrubbed_replacement(Err("matcher failed")).as_deref(),
+        Some("MCP output withheld because credential filtering was unavailable.")
+    );
+}
