@@ -133,6 +133,17 @@ fn warn_timer_err(event: &'static str, error: &impl af_core::error_code::Coded) 
     tracing::warn!(event, error_code, reason);
 }
 
+fn min_optional_timestamp(
+    a: Option<jiff::Timestamp>,
+    b: Option<jiff::Timestamp>,
+) -> Option<jiff::Timestamp> {
+    match (a, b) {
+        (Some(x), Some(y)) => Some(x.min(y)),
+        (Some(x), None) | (None, Some(x)) => Some(x),
+        (None, None) => None,
+    }
+}
+
 async fn earliest_lease_expiry(
     runners: &Runners,
     runs: &Runs,
@@ -145,11 +156,7 @@ async fn earliest_lease_expiry(
         .next_reap_expiry()
         .await
         .map_err(|error| warn_timer_err("timer_run_next_expiry_failed", &error))?;
-    Ok(match (conn, run) {
-        (Some(a), Some(b)) => Some(a.min(b)),
-        (Some(a), None) | (None, Some(a)) => Some(a),
-        (None, None) => None,
-    })
+    Ok(min_optional_timestamp(conn, run))
 }
 
 #[async_trait]

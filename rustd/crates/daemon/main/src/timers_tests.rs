@@ -157,3 +157,17 @@ fn next_system_outcome_honors_error_backoff_and_rearm_floor() {
     );
     assert_eq!(next_system_outcome(now, None, false), TimerOutcome::Fired);
 }
+
+#[test]
+fn min_optional_timestamp_picks_earliest_present_instant() {
+    use std::time::Duration;
+
+    use super::min_optional_timestamp;
+
+    let early = clock::now();
+    let late = clock::after(early, Duration::from_secs(60));
+    assert_eq!(min_optional_timestamp(Some(early), Some(late)), Some(early));
+    assert_eq!(min_optional_timestamp(Some(late), None), Some(late));
+    assert_eq!(min_optional_timestamp(None, Some(early)), Some(early));
+    assert_eq!(min_optional_timestamp(None, None), None);
+}

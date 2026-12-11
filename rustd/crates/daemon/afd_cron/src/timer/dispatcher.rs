@@ -94,15 +94,9 @@ impl TimerDispatcher {
                         };
                         tokio::time::Instant::now() + bounded
                     }),
-                    Err(failure) => {
-                        log_error(EVENT_NEXT_DUE_FAILED, &failure);
-                        Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
-                    }
+                    Err(failure) => Some(retry_on_error(EVENT_NEXT_DUE_FAILED, &failure)),
                 },
-                Err(failure) => {
-                    log_error(EVENT_CLAIM_FAILED, &failure);
-                    Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
-                }
+                Err(failure) => Some(retry_on_error(EVENT_CLAIM_FAILED, &failure)),
             };
             tokio::select! {
                 biased;
@@ -212,6 +206,11 @@ async fn pinged(wake: &mut Option<Subscription>) {
         tracing::warn!(error_code, reason, event);
         *wake = None;
     }
+}
+
+fn retry_on_error(event: &'static str, failure: &crate::Error) -> tokio::time::Instant {
+    log_error(event, failure);
+    tokio::time::Instant::now() + DB_ERROR_RETRY
 }
 
 fn log_error(event: &'static str, failure: &crate::Error) {

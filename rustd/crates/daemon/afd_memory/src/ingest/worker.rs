@@ -320,7 +320,12 @@ async fn pinged(wake: &mut Option<Subscription>) {
     if let Err(failure) = subscription.recv().await {
         let error_code = failure.code().as_str();
         let reason = failure.reason();
-        tracing::warn!(error_code, reason, event = "memory_ingest_wake_closed");
+        let event = "memory_ingest_wake_closed";
+        tracing::warn!(error_code, reason, event);
         *wake = None;
     }
 }
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

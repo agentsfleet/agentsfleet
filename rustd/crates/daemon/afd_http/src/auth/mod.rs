@@ -215,6 +215,10 @@ mod tests {
     #[tokio::test]
     async fn default_and_absent_cli_oauth_return_tenant_refusal() {
         assert_eq!(
+            BareAuth.authenticate(Plane::Tenant, None).await,
+            Err(Plane::Tenant.refusal())
+        );
+        assert_eq!(
             BareAuth.verify_cli_oauth(Some("Bearer a.b.c")).await,
             Err(Plane::Tenant.refusal())
         );

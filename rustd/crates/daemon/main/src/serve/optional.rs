@@ -86,15 +86,11 @@ pub async fn open_analytics(
             Analytics::silent()
         }
         Err(err) => {
+            let bag_name = POSTHOG_VAULT_BAG_NAME;
             let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
             let reason = err.to_string();
-            tracing::warn!(
-                bag_name = POSTHOG_VAULT_BAG_NAME,
-                error_code,
-                reason,
-                event = EVENT_POSTHOG_BAG_UNUSABLE,
-                "failed to read posthog-analytics bag from admin workspace vault; degrading silently"
-            );
+            let event = EVENT_POSTHOG_BAG_UNUSABLE;
+            tracing::warn!(bag_name, error_code, reason, event);
             Analytics::silent()
         }
     }

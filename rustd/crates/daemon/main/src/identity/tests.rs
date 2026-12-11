@@ -196,3 +196,14 @@ fn an_issuer_that_derives_no_key_set_url_leaves_only_the_session_seam_unconfigur
     assert!(matches!(capabilities, Capabilities::Provider(_)));
     assert!(matches!(writeback, SignupWriteback::Provider(_)));
 }
+
+#[tokio::test]
+async fn unconfigured_sessions_refuse_cli_oauth_id_token() {
+    let jwt = Presented::from_authorization("Bearer a.b.c").expect("valid jwt header");
+    assert_eq!(
+        Sessions::Unconfigured(NoVerifier)
+            .verify_cli_id_token(&jwt)
+            .await,
+        Err(VerifyError::NotConfigured)
+    );
+}
