@@ -117,3 +117,60 @@ async fn integration_workspace_default_egress_inherited_on_create() {
     assert_eq!(created.http_egress, HttpEgress::Public);
     f.cleanup().await;
 }
+
+#[tokio::test]
+async fn invalid_output_patches_preserve_the_route_and_its_etag() {
+    use serde_json::json;
+
+    let f = Fixture::create().await;
+    let fleet = f
+        .creations
+        .create(f.access(), &valid(f.request(&mint())), now())
+        .await
+        .expect("fleet created")
+        .fleet;
+    for (fields, detail) in [
+        (
+            json!({"output_provider":"mail", "output_address":"updates"}),
+            "output_provider must",
+        ),
+        (
+            json!({"output_provider":"slack", "output_address":"  "}),
+            "output_address must",
+        ),
+        (
+            json!({"output_provider":"slack", "output_address":"general"}),
+            "channel ID",
+        ),
+        (
+            json!({"output_provider":"slack"}),
+            "set or cleared together",
+        ),
+        (json!({"output_mode":"sometimes"}), "output_mode must"),
+        (json!({"output_mode":"quiet_ok"}), "cannot be set"),
+    ] {
+        let changes: PatchFleetRequest = serde_json::from_value(fields).expect("patch");
+        let rejected = f
+            .creations
+            .patch(f.access(), &fleet.id, Some(&fleet.etag), &valid(changes))
+            .await
+            .expect_err("invalid route");
+        assert_eq!(rejected.code(), error_code::INVALID_REQUEST);
+        assert!(rejected.detail().contains(detail), "{}", rejected.detail());
+    }
+    let stored = f
+        .creations
+        .read(f.access(), &fleet.id)
+        .await
+        .expect("stored fleet");
+    assert_eq!(stored.etag, fleet.etag);
+    assert_eq!(
+        (
+            stored.output_provider,
+            stored.output_address,
+            stored.output_mode
+        ),
+        (None, None, None)
+    );
+    f.cleanup().await;
+}

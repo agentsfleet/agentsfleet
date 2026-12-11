@@ -386,3 +386,54 @@ async fn integration_jira_and_zoho_inbound_events() {
 
     fixture.cleanup().await;
 }
+
+#[tokio::test]
+async fn signed_linear_events_without_a_matching_subscription_open_no_turns() {
+    let fixture = SymmetricFixture::create().await;
+    fixture.seed().await;
+    let secret = "linear-drop-fixture";
+    fixture
+        .seal(
+            &fixture.admin,
+            &Provider::Linear.app_key(),
+            &json!({"client_id":"cid","client_secret":"fixture","signing_secret":secret})
+                .to_string(),
+        )
+        .await;
+    let organization = mint_id();
+    fixture
+        .seed_install_and_trigger(Provider::Linear, organization.as_str(), &["Comment"])
+        .await;
+    let router = fixture.router();
+    let issue = |org: &str| {
+        json!({
+        "organizationId":org, "type":"Issue","action":"create","data":{"id":"issue-44","title":"checkout"}
+    }).to_string()
+    };
+    let cases = [
+        ("{".to_owned(), "unreadable_body"),
+        (json!({"organizationId":organization.as_str(),"type":"Cycle","action":"create","data":{}}).to_string(), "unsupported_event"),
+        (issue(mint_id().as_str()), "account_not_mapped"),
+        (issue(organization.as_str()), af_core::error_code::WEBHOOK_SUBSCRIPTION_NOT_FOUND.as_str()),
+    ];
+    for (body, reason) in cases {
+        let response = post_signed(
+            &router,
+            Provider::Linear,
+            Scheme::BodyHexBare,
+            secret.as_bytes(),
+            &body,
+        )
+        .await;
+        assert_eq!(response.status(), StatusCode::OK);
+        assert_eq!(
+            json_body(response)
+                .await
+                .get("ignored")
+                .and_then(Value::as_str),
+            Some(reason)
+        );
+    }
+    assert!(fixture.turns_reply_rows().await.is_empty());
+    fixture.cleanup().await;
+}

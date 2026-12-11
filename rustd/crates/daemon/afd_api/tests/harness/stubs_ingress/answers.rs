@@ -20,7 +20,9 @@ use super::{HarnessIngress, Recorded, Scripted};
 impl WebhookIngress for HarnessIngress {
     async fn binding(&self, fleet: &Uuid7, source: &str) -> IngressResult<Option<Binding>> {
         match self {
-            Self::Unreachable(ingress) => ingress.binding(fleet, source).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::binding(ingress.as_ref(), fleet, source).await
+            }
             Self::Scripted(scripted) => {
                 scripted
                     .asked
@@ -34,7 +36,9 @@ impl WebhookIngress for HarnessIngress {
 
     async fn signing_secret(&self, binding: &Binding) -> IngressResult<Option<SecretBytes>> {
         match self {
-            Self::Unreachable(ingress) => ingress.signing_secret(binding).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::signing_secret(ingress.as_ref(), binding).await
+            }
             Self::Scripted(scripted) => Ok(scripted.secret.clone()),
         }
     }
@@ -45,7 +49,9 @@ impl WebhookIngress for HarnessIngress {
         key: &str,
     ) -> IngressResult<Option<SecretBytes>> {
         match self {
-            Self::Unreachable(ingress) => ingress.platform_secret(admin_workspace, key).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::platform_secret(ingress.as_ref(), admin_workspace, key).await
+            }
             Self::Scripted(scripted) => Ok(scripted.platform_secret.clone()),
         }
     }
@@ -57,7 +63,8 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Option<Uuid7>> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress.installation_workspace(provider, installation).await
+                WebhookIngress::installation_workspace(ingress.as_ref(), provider, installation)
+                    .await
             }
             Self::Scripted(scripted) => Ok(scripted.installation.clone()),
         }
@@ -72,9 +79,14 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Fanout> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .subscribers(workspace, provider, repository, event)
-                    .await
+                WebhookIngress::subscribers(
+                    ingress.as_ref(),
+                    workspace,
+                    provider,
+                    repository,
+                    event,
+                )
+                .await
             }
             Self::Scripted(scripted) => Ok(scripted.fanout()),
         }
@@ -87,7 +99,9 @@ impl WebhookIngress for HarnessIngress {
         delivery: &Delivery<'_>,
     ) -> IngressResult<Admitted> {
         match self {
-            Self::Unreachable(ingress) => ingress.deliver(surface, binding, delivery).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::deliver(ingress.as_ref(), surface, binding, delivery).await
+            }
             Self::Scripted(scripted) => Ok(scripted.append(surface, binding, delivery)),
         }
     }
@@ -100,8 +114,7 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Vec<Subscriber>> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .mention_subscribers(workspace, provider, channel)
+                WebhookIngress::mention_subscribers(ingress.as_ref(), workspace, provider, channel)
                     .await
             }
             // A script arranges no chat channel: every mention it sees is one
@@ -112,7 +125,9 @@ impl WebhookIngress for HarnessIngress {
 
     async fn admit_mention(&self, mention: MentionTurn<'_>) -> IngressResult<Admitted> {
         match self {
-            Self::Unreachable(ingress) => ingress.admit_mention(mention).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::admit_mention(ingress.as_ref(), mention).await
+            }
             Self::Scripted(scripted) => {
                 let key = format!("{}:{}", mention.team_id, mention.event_id);
                 Ok(scripted.claim(&key, mention.fleet))
@@ -130,8 +145,7 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Option<NoticeOwner>> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .notice_owner(workspace, provider, team, channel)
+                WebhookIngress::notice_owner(ingress.as_ref(), workspace, provider, team, channel)
                     .await
             }
             Self::Scripted(_) => Ok(None),
@@ -149,9 +163,16 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Uuid7> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .bind_notice_owner(workspace, provider, team, channel, fleet, now)
-                    .await
+                WebhookIngress::bind_notice_owner(
+                    ingress.as_ref(),
+                    workspace,
+                    provider,
+                    team,
+                    channel,
+                    fleet,
+                    now,
+                )
+                .await
             }
             Self::Scripted(_) => Ok(fleet.clone()),
         }
@@ -165,8 +186,7 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Fanout> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .provider_subscribers(workspace, provider, event)
+                WebhookIngress::provider_subscribers(ingress.as_ref(), workspace, provider, event)
                     .await
             }
             Self::Scripted(scripted) => Ok(scripted.fanout()),
@@ -182,9 +202,14 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<Admitted> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .deliver_with_reply(surface, binding, delivery, reply)
-                    .await
+                WebhookIngress::deliver_with_reply(
+                    ingress.as_ref(),
+                    surface,
+                    binding,
+                    delivery,
+                    reply,
+                )
+                .await
             }
             Self::Scripted(scripted) => Ok(scripted.append(surface, binding, delivery)),
         }
@@ -192,14 +217,18 @@ impl WebhookIngress for HarnessIngress {
 
     async fn workspace_active_fleets(&self, workspace: &Uuid7) -> IngressResult<Vec<Subscriber>> {
         match self {
-            Self::Unreachable(ingress) => ingress.workspace_active_fleets(workspace).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::workspace_active_fleets(ingress.as_ref(), workspace).await
+            }
             Self::Scripted(_) => Ok(Vec::new()),
         }
     }
 
     async fn fleet_workspace(&self, fleet: &Uuid7) -> IngressResult<Option<Uuid7>> {
         match self {
-            Self::Unreachable(ingress) => ingress.fleet_workspace(fleet).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::fleet_workspace(ingress.as_ref(), fleet).await
+            }
             Self::Scripted(_) => Ok(None),
         }
     }
@@ -212,8 +241,7 @@ impl WebhookIngress for HarnessIngress {
     ) -> IngressResult<bool> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .slack_person_allowed(workspace, team_id, user_id)
+                WebhookIngress::slack_person_allowed(ingress.as_ref(), workspace, team_id, user_id)
                     .await
             }
             Self::Scripted(_) => Ok(true),
@@ -222,7 +250,9 @@ impl WebhookIngress for HarnessIngress {
 
     async fn owe_notice(&self, owed: NoticeOwed<'_>, now: Timestamp) -> IngressResult<Uuid7> {
         match self {
-            Self::Unreachable(ingress) => ingress.owe_notice(owed, now).await,
+            Self::Unreachable(ingress) => {
+                WebhookIngress::owe_notice(ingress.as_ref(), owed, now).await
+            }
             Self::Scripted(_) => Ok(owed.owner.clone()),
         }
     }
