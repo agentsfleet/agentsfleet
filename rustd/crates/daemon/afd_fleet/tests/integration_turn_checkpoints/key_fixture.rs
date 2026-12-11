@@ -318,7 +318,8 @@ pub(super) fn keys_under(
             crate::report_seed::FIXTURE_KEK_HEX,
         )?),
         cipher,
-    ))
+    )
+    .with_bus(fixtures.bus().clone()))
 }
 
 /// A turn checkpoint store with no file backend, sealing with the default cipher.

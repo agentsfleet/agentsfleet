@@ -44,11 +44,7 @@ pub(crate) async fn cli_config<D: TenantPlane>(
     let Some(config) = services.cli_oauth_config() else {
         let error_code = error_code::AUTH_UNAVAILABLE.as_str();
         let event = "cli_oauth_config_unconfigured";
-        tracing::warn!(
-            event,
-            error_code,
-            "CLI OAuth discovery requested without [identity] client_id configured"
-        );
+        tracing::warn!(event, error_code);
         return Err(Refusal::coded_sentence(
             error_code::AUTH_UNAVAILABLE,
             DETAIL_CLI_OAUTH_UNCONFIGURED.to_owned(),

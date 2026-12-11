@@ -95,3 +95,56 @@ fn test_a_refusal_is_an_error() {
         assert_eq!(as_error(err).to_string(), err.detail());
     }
 }
+
+#[derive(Debug)]
+struct BareVerifier;
+
+impl afd_auth::verifier::TokenVerifier for BareVerifier {
+    fn verify(
+        &self,
+        _presented: &afd_auth::credential::Presented,
+    ) -> impl Future<
+        Output = Result<afd_auth::verifier::VerifiedClaims, afd_auth::verifier::VerifyError>,
+    > + Send {
+        std::future::ready(Err(afd_auth::verifier::VerifyError::NotConfigured))
+    }
+}
+
+#[tokio::test]
+#[expect(
+    clippy::expect_used,
+    reason = "test fixture: static valid bearer header and subject"
+)]
+async fn test_cli_oauth_verifier_defaults_mock_and_non_jwt_refusal() {
+    use afd_auth::authenticate::Registry;
+    use afd_auth::capability::NoCapabilitySource;
+    use afd_auth::credential::Presented;
+    use afd_auth::mock::{MockDirectory, MockVerifier};
+    use afd_auth::plane::Plane;
+    use afd_auth::principal::Subject;
+    use afd_auth::verifier::{TokenVerifier as _, VerifyError};
+
+    let jwt = Presented::from_authorization("Bearer a.b.c").expect("jwt header");
+    assert_eq!(
+        BareVerifier.verify_cli_id_token(&jwt).await,
+        Err(VerifyError::NotConfigured)
+    );
+
+    let subject = Subject::new("user_mock_cli").expect("subject");
+    let verifier =
+        MockVerifier::refusing(VerifyError::Malformed).with_cli_oauth(Ok(subject.clone()));
+    assert_eq!(verifier.verify_cli_id_token(&jwt).await, Ok(subject));
+
+    let registry = Registry::new(
+        Plane::Tenant,
+        MockDirectory::default(),
+        NoCapabilitySource,
+        verifier,
+    );
+    assert_eq!(
+        registry
+            .verify_cli_oauth_header("Bearer afc_not_a_jwt")
+            .await,
+        Err(Error::InvalidOrMissingToken)
+    );
+}

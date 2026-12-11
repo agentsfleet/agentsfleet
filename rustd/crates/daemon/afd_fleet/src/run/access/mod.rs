@@ -11,7 +11,6 @@
 //! connected integration on a turn no fleet started; a person answers any
 //! other.
 
-use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_wire::access_verb::AccessRequest;
 use afd_approval::{GrantKind, Requested, Wanted};
@@ -133,19 +132,13 @@ impl RunService {
         };
         if !approved_by_connection && matches!(requested, Requested::Raised { .. }) {
             let fire_at = af_core::clock::after(now, afd_approval::GRANT_DECISION_WINDOW);
-            let timer_store = afd_cron::TimerStore::new(
+            afd_cron::TimerStore::new(
                 self.runs.pool().clone(),
                 self.runs.streams(),
                 self.runs.entropy().clone(),
-            );
-            if let Err(error) = timer_store
-                .ensure_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
-                .await
-            {
-                let Logged { error_code, reason } = error.logged();
-                let event = "approval_sweep_arm_failed";
-                tracing::warn!(event, error_code, reason);
-            }
+            )
+            .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
+            .await;
         }
         Ok(AccessAsked {
             fleet: standing.fleet_id,

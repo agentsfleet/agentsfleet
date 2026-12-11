@@ -101,12 +101,7 @@ impl DaemonTimerHandler {
         match self.approvals.next_expiring_gate().await {
             Ok(next_expiry) => next_system_outcome(now, next_expiry, had_error),
             Err(error) => {
-                let Logged { error_code, reason } = error.logged();
-                tracing::warn!(
-                    event = "timer_approval_next_expiry_failed",
-                    error_code,
-                    reason
-                );
+                warn_timer_err("timer_approval_next_expiry_failed", &error);
                 TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
             }
         }
@@ -133,30 +128,23 @@ fn next_system_outcome(
     }
 }
 
+fn warn_timer_err(event: &'static str, error: &impl af_core::error_code::Coded) {
+    let Logged { error_code, reason } = error.logged();
+    tracing::warn!(event, error_code, reason);
+}
+
 async fn earliest_lease_expiry(
     runners: &Runners,
     runs: &Runs,
 ) -> Result<Option<jiff::Timestamp>, ()> {
-    let conn = match runners.next_connection_expiry().await {
-        Ok(expiry) => expiry,
-        Err(error) => {
-            let Logged { error_code, reason } = error.logged();
-            tracing::warn!(
-                event = "timer_connection_next_expiry_failed",
-                error_code,
-                reason
-            );
-            return Err(());
-        }
-    };
-    let run = match runs.next_reap_expiry().await {
-        Ok(expiry) => expiry,
-        Err(error) => {
-            let Logged { error_code, reason } = error.logged();
-            tracing::warn!(event = "timer_run_next_expiry_failed", error_code, reason);
-            return Err(());
-        }
-    };
+    let conn = runners
+        .next_connection_expiry()
+        .await
+        .map_err(|error| warn_timer_err("timer_connection_next_expiry_failed", &error))?;
+    let run = runs
+        .next_reap_expiry()
+        .await
+        .map_err(|error| warn_timer_err("timer_run_next_expiry_failed", &error))?;
     Ok(match (conn, run) {
         (Some(a), Some(b)) => Some(a.min(b)),
         (Some(a), None) | (None, Some(a)) => Some(a),
@@ -220,19 +208,18 @@ pub(crate) async fn spawn(
     let store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());
     if let Ok(Some(next_expiry)) = earliest_lease_expiry(plane.runners(), &plane.runs().runs).await
     {
-        arm_on_boot(&store, TimerType::LeaseReaper, next_expiry).await;
+        store
+            .arm_system_timer(TimerType::LeaseReaper, next_expiry)
+            .await;
     }
     match plane.approvals().next_expiring_gate().await {
-        Ok(Some(next_expiry)) => arm_on_boot(&store, TimerType::ApprovalSweep, next_expiry).await,
-        Ok(None) => {}
-        Err(error) => {
-            let Logged { error_code, reason } = error.logged();
-            tracing::warn!(
-                event = "timer_approval_next_expiry_failed",
-                error_code,
-                reason
-            );
+        Ok(Some(next_expiry)) => {
+            store
+                .arm_system_timer(TimerType::ApprovalSweep, next_expiry)
+                .await;
         }
+        Ok(None) => {}
+        Err(error) => warn_timer_err("timer_approval_next_expiry_failed", &error),
     }
     let turns = Turns::new(database.clone(), bus.clone(), Entropy::new());
     let handler = Arc::new(DaemonTimerHandler {
@@ -249,19 +236,6 @@ pub(crate) async fn spawn(
         dispatcher.run(Some(wake), token)
     });
     Ok(())
-}
-
-async fn arm_on_boot(store: &TimerStore, kind: TimerType, fire_at: jiff::Timestamp) {
-    if let Err(error) = store.ensure_system_timer(kind, fire_at).await {
-        let Logged { error_code, reason } = error.logged();
-        let timer_type = kind.as_str();
-        tracing::warn!(
-            event = "timer_system_seed_failed",
-            timer_type,
-            error_code,
-            reason
-        );
-    }
 }
 
 #[cfg(test)]

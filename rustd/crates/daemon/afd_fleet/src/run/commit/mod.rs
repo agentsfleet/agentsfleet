@@ -3,7 +3,6 @@
 //! Plain chat reports settle in one statement; durable tasks, subagents,
 //! questions, and settled folds run inside an explicit transaction.
 
-use af_core::error_code::Coded as _;
 use af_core::id::Uuid7;
 use afd_billing::Nanos;
 use afd_billing::biller::Settlement;
@@ -300,19 +299,9 @@ impl Runs {
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
         if question_raised {
             let fire_at = af_core::clock::after(report.now, question::QUESTION_DEADLINE);
-            let timer_store = afd_cron::TimerStore::new(
-                self.pool().clone(),
-                self.streams(),
-                self.entropy().clone(),
-            );
-            if let Err(error) = timer_store
-                .ensure_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
-                .await
-            {
-                let af_core::error_code::Logged { error_code, reason } = error.logged();
-                let event = "approval_sweep_arm_failed";
-                tracing::warn!(event, error_code, reason);
-            }
+            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
+                .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
+                .await;
         }
         if let Some(rollup) = subagent_rollup.as_ref() {
             self.publish_rollup_outcome(rollup).await;

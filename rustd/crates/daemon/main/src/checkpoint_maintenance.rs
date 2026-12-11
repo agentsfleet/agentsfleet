@@ -73,35 +73,55 @@ async fn run(tasks: &DurableTasks, mut wake: Option<Subscription>, token: &Cance
                     break;
                 }
                 Err(failure) => {
-                    let error_code = failure.code();
-                    tracing::warn!(event = "checkpoint_maintenance_failed", %error_code);
+                    warn_db_error("checkpoint_maintenance_failed", &failure);
                     errored = true;
                     break;
                 }
             }
         }
-        let next_due = if errored {
-            Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
-        } else if deferred_any {
-            Some(tokio::time::Instant::now() + CONTENDED_RETRY)
-        } else {
-            match tasks.next_checkpoint_maintenance_delay().await {
-                Ok(delay) => {
-                    delay.map(|d| tokio::time::Instant::now() + d.max(ZERO_PROGRESS_FLOOR))
+        let next_due = next_sleep_deadline(
+            errored,
+            deferred_any,
+            if errored || deferred_any {
+                None
+            } else {
+                match tasks.next_checkpoint_maintenance_delay().await {
+                    Ok(delay) => delay,
+                    Err(failure) => {
+                        warn_db_error("checkpoint_maintenance_next_due_failed", &failure);
+                        Some(DB_ERROR_RETRY)
+                    }
                 }
-                Err(failure) => {
-                    let error_code = failure.code();
-                    tracing::warn!(event = "checkpoint_maintenance_next_due_failed", %error_code);
-                    Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
-                }
-            }
-        };
+            },
+        );
         tokio::select! {
             biased;
             () = token.cancelled() => return,
             () = pinged(&mut wake) => {}
             () = afd_bus::sleep_until_some(next_due) => {}
         }
+    }
+}
+
+/// Logs a datastore error during checkpoint maintenance without panicking.
+fn warn_db_error(event: &'static str, failure: &afd_fleet::Error) {
+    let error_code = failure.code().as_str();
+    tracing::warn!(event, error_code);
+}
+
+/// Computes the next wake deadline from pass error/deferral flags and Postgres delay.
+fn next_sleep_deadline(
+    errored: bool,
+    deferred_any: bool,
+    delay: Option<Duration>,
+) -> Option<tokio::time::Instant> {
+    let now = tokio::time::Instant::now();
+    if errored {
+        Some(now + DB_ERROR_RETRY)
+    } else if deferred_any {
+        Some(now + CONTENDED_RETRY)
+    } else {
+        delay.map(|d| now + d.max(ZERO_PROGRESS_FLOOR))
     }
 }
 
@@ -227,6 +247,90 @@ mod tests {
                     Some("7")
                 ],
             ]
+        );
+    }
+
+    #[test]
+    #[expect(
+        clippy::expect_used,
+        reason = "test assertion: non-idle sleep deadlines must return Some"
+    )]
+    fn next_sleep_deadline_selects_backoff_or_exact_delay() {
+        use std::time::Duration;
+
+        use super::{CONTENDED_RETRY, DB_ERROR_RETRY, ZERO_PROGRESS_FLOOR, next_sleep_deadline};
+
+        let err_at = next_sleep_deadline(true, false, None).expect("error schedules retry");
+        assert!(err_at > tokio::time::Instant::now() + DB_ERROR_RETRY - Duration::from_secs(1));
+
+        let def_at = next_sleep_deadline(false, true, None).expect("deferral backs off");
+        assert!(
+            def_at > tokio::time::Instant::now() + CONTENDED_RETRY - Duration::from_millis(200)
+        );
+
+        let floor_at =
+            next_sleep_deadline(false, false, Some(Duration::ZERO)).expect("zero delay gets floor");
+        assert!(
+            floor_at
+                > tokio::time::Instant::now() + ZERO_PROGRESS_FLOOR - Duration::from_millis(50)
+        );
+        assert!(next_sleep_deadline(false, false, None).is_none());
+    }
+
+    #[tokio::test]
+    async fn run_logs_and_backs_off_when_database_is_unreachable() {
+        use std::sync::Arc;
+        use std::time::Duration;
+
+        use af_crypto::{entropy::Entropy, secret::Kek};
+        use afd_fleet::durable_task::{DurableTaskDependencies, DurableTasks};
+        use afd_fleet::run::Runs;
+        use afd_turns::Turns;
+
+        let capture = Capture::install();
+        let db = afd_db::test_util::unreachable_db();
+        let bus = afd_bus::test_util::unreachable();
+        let runs = Runs::new(db.clone(), bus.clone(), Entropy::new());
+        let turns = Turns::new(db.clone(), bus, Entropy::new());
+        let tasks = DurableTasks::new(
+            runs,
+            turns,
+            DurableTaskDependencies {
+                policy: afd_fleet::durable_task::policy::DurableTaskPolicy::default(),
+                admin_workspace: None,
+                biller: Arc::new(afd_billing::ledger::LedgerBiller::new(db.clone())),
+                providers: afd_credential::provider::Providers::new(
+                    db,
+                    Arc::new(Kek::from_bytes([0x22; 32])),
+                    Entropy::new(),
+                ),
+                github: None,
+                storage: None,
+            },
+        );
+        let token = tokio_util::sync::CancellationToken::new();
+        let cancel = token.clone();
+        let watcher = async {
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+            while tokio::time::Instant::now() < deadline {
+                if capture
+                    .events()
+                    .iter()
+                    .any(|event| event.field("event") == Some("checkpoint_maintenance_failed"))
+                {
+                    break;
+                }
+                tokio::time::sleep(Duration::from_millis(20)).await;
+            }
+            cancel.cancel();
+        };
+        tokio::join!(super::run(&tasks, None, &token), watcher);
+        assert!(
+            capture
+                .events()
+                .iter()
+                .any(|event| event.field("event") == Some("checkpoint_maintenance_failed")),
+            "database failure must log checkpoint_maintenance_failed"
         );
     }
 }

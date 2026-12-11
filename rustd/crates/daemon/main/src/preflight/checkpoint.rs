@@ -26,12 +26,9 @@ pub(super) fn read<E: EnvSource + ?Sized>(
         return None;
     }
     if admin.is_none() {
-        tracing::warn!(
-            event = "checkpoint_storage_degraded_without_admin_workspace",
-            knob = PLATFORM_ADMIN_WORKSPACE_KNOB,
-            "checkpoint storage is configured without PLATFORM_ADMIN_WORKSPACE_ID; \
-             degrading cleanly until platform admin workspace is primed"
-        );
+        let event = "checkpoint_storage_degraded_without_admin_workspace";
+        let knob = PLATFORM_ADMIN_WORKSPACE_KNOB;
+        tracing::warn!(event, knob);
         return None;
     }
     parsed

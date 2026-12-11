@@ -32,6 +32,7 @@ pub(crate) struct CronLane {
 
 impl CronLane {
     pub(crate) async fn open() -> Self {
+        af_core::test_util::trace::install_subscriber();
         let lane = TestDatabase::shared();
         let database = lane.open(DbRole::Api, &[]).await;
         let bus = afd_bus::test_util::lane()

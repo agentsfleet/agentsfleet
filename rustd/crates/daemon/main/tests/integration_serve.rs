@@ -246,3 +246,20 @@ async fn boot_names_nats_url_when_the_bus_is_unreachable() {
         "the refusal names NATS_URL: {chain}"
     );
 }
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_serve_reports_startup_failure_when_port_is_occupied() {
+    install_subscriber();
+    let occupied = tokio::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0))
+        .await
+        .expect("occupy dual-stack port");
+    let port = occupied.local_addr().expect("local addr").port();
+    let env = lane_environment();
+    let mut supervisor = Supervisor::new();
+    let Err(failure) = boot(&env, port, &mut supervisor).await else {
+        panic!("booting onto an already-bound port must fail");
+    };
+    assert_eq!(failure.phase(), "listen");
+    assert!(supervisor.shutdown().await.is_clean());
+    drop(occupied);
+}

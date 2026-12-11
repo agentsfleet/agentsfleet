@@ -138,11 +138,24 @@ mod tests {
 
     #[tokio::test]
     async fn analytics_without_admin_workspace_degrades_silently() {
+        let capture = af_core::test_util::trace::Capture::install();
         let vault = afd_vault::Vault::new(
             afd_db::test_util::unreachable_db(),
             Arc::new(Kek::from_bytes([0x11; 32])),
             Entropy::new(),
         );
         assert!(!open_analytics(&vault, None, None).await.is_reporting());
+        let admin = afd_db::test_util::mint_id();
+        assert!(
+            !open_analytics(&vault, Some(&admin), None)
+                .await
+                .is_reporting()
+        );
+        assert!(
+            capture
+                .events()
+                .iter()
+                .any(|event| event.field("event") == Some("posthog_analytics_bag_unusable"))
+        );
     }
 }

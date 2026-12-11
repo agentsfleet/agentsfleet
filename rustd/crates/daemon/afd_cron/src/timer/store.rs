@@ -21,6 +21,7 @@ const CONTEXT_CANCEL_SCHEDULE: &str = "cancel schedule timers";
 const CONTEXT_CANCEL_TASK: &str = "cancel task-scoped timers";
 const CONTEXT_ENSURE_SYSTEM: &str = "ensure cluster system timer";
 const EVENT_WAKE_FAILED: &str = "timer_wake_publish_failed";
+const EVENT_SYSTEM_ARM_FAILED: &str = "timer_system_arm_failed";
 
 /// Store for creating, listing, and cancelling PostgreSQL timers.
 #[derive(Debug, Clone)]
@@ -267,6 +268,18 @@ impl TimerStore {
         drop(conn);
         self.notify_wake().await;
         Ok(())
+    }
+
+    /// Best-effort wrapper around [`Self::ensure_system_timer`] that logs datastore
+    /// failures without failing the caller's already-committed write.
+    pub async fn arm_system_timer(&self, timer_type: TimerType, fire_at: Timestamp) {
+        if let Err(error) = self.ensure_system_timer(timer_type, fire_at).await {
+            let af_core::error_code::Logged { error_code, reason } =
+                af_core::error_code::Coded::logged(&error);
+            let timer_type = timer_type.as_str();
+            let event = EVENT_SYSTEM_ARM_FAILED;
+            tracing::warn!(event, timer_type, error_code, reason);
+        }
     }
 
     /// Emits a best-effort `af.timers.wake` hint; failures are logged and never fail the write.

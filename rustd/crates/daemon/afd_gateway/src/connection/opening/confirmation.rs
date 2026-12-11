@@ -7,7 +7,6 @@ use crate::{
     binding::Binding,
     error::{ErrorKind, within},
 };
-use af_core::error_code::{Coded as _, Logged};
 use af_wire::protocol::{StreamKind, Up};
 use garde::Validate as _;
 use tokio::sync::mpsc;
@@ -70,7 +69,7 @@ impl ConnectionOpening {
         }
         let authority = confirmed.authority;
         let lease_expires_at = confirmed.lease_expires_at;
-        arm_lease_reaper(&self.gateway, self.runner.id(), lease_expires_at).await;
+        arm_lease_reaper(&self.gateway, lease_expires_at).await;
         let cache = within(
             &self.context.native.stop,
             self.deadline,
@@ -159,23 +158,12 @@ impl ConnectionOpening {
 }
 
 /// Arms the on-demand cluster `lease_reaper` timer at this connection's exact expiry.
-async fn arm_lease_reaper(
-    gateway: &crate::Gateway,
-    runner_id: &af_core::id::Uuid7,
-    lease_expires_at: jiff::Timestamp,
-) {
-    let timer_store = afd_cron::TimerStore::new(
+async fn arm_lease_reaper(gateway: &crate::Gateway, lease_expires_at: jiff::Timestamp) {
+    afd_cron::TimerStore::new(
         gateway.inner.dependencies.database.clone(),
         gateway.inner.dependencies.bus.clone(),
         af_crypto::entropy::Entropy::new(),
-    );
-    if let Err(error) = timer_store
-        .ensure_system_timer(afd_cron::TimerType::LeaseReaper, lease_expires_at)
-        .await
-    {
-        let Logged { error_code, reason } = error.logged();
-        let runner_id_str = runner_id.as_str();
-        let event = "connection_lease_reaper_arm_failed";
-        tracing::warn!(event, runner_id = runner_id_str, error_code, reason);
-    }
+    )
+    .arm_system_timer(afd_cron::TimerType::LeaseReaper, lease_expires_at)
+    .await;
 }

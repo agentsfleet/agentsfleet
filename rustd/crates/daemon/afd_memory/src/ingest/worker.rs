@@ -89,21 +89,9 @@ impl IngestWorker {
                     Ok(delay) => {
                         delay.map(|d| tokio::time::Instant::now() + d.max(CONTENDED_RETRY_FLOOR))
                     }
-                    Err(err) => {
-                        let error_code = err.code().as_str();
-                        let reason = err.to_string();
-                        let event = "memory_ingest_next_due_failed";
-                        tracing::warn!(error_code, reason, event);
-                        Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
-                    }
+                    Err(err) => Some(retry_after_db_error("memory_ingest_next_due_failed", &err)),
                 },
-                Err(err) => {
-                    let error_code = err.code().as_str();
-                    let reason = err.to_string();
-                    let event = "memory_ingest_worker_failed";
-                    tracing::warn!(error_code, reason, event);
-                    Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
-                }
+                Err(err) => Some(retry_after_db_error("memory_ingest_worker_failed", &err)),
             };
             tokio::select! {
                 biased;
@@ -314,6 +302,14 @@ impl IngestWorker {
             .map_err(error::query("update memory ingest job"))?;
         Ok(())
     }
+}
+
+/// Logs a datastore failure and returns the fixed retry deadline.
+fn retry_after_db_error(event: &'static str, err: &crate::Error) -> tokio::time::Instant {
+    let error_code = err.code().as_str();
+    let reason = err.to_string();
+    tracing::warn!(error_code, reason, event);
+    tokio::time::Instant::now() + DB_ERROR_RETRY
 }
 
 /// Returns on the next bus wake or gap, or stays pending once the subscription closes.

@@ -14,7 +14,6 @@
 //! over-charges the first renewal. A reassigned run is a new row with its own
 //! cursor, so it bills only the time its own holder ran.
 
-use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_observability::metrics::label::fleet::DeliveryStage;
 use af_observability::producers;
@@ -158,20 +157,9 @@ impl Runs {
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
         if task.is_some() || self.active_connection().is_none() {
-            let timer_store = afd_cron::TimerStore::new(
-                self.pool().clone(),
-                self.streams(),
-                self.entropy().clone(),
-            );
-            if let Err(error) = timer_store
-                .ensure_system_timer(afd_cron::TimerType::LeaseReaper, expires_at)
-                .await
-            {
-                let Logged { error_code, reason } = error.logged();
-                let run_id_str = run_id.as_str();
-                let event = "run_lease_reaper_arm_failed";
-                tracing::warn!(event, run_id = run_id_str, error_code, reason);
-            }
+            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
+                .arm_system_timer(afd_cron::TimerType::LeaseReaper, expires_at)
+                .await;
         }
         runner_runs::acquired(runner_id);
 

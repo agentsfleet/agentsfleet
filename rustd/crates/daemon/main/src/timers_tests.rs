@@ -136,3 +136,24 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
         assert_eq!(outcome, TimerOutcome::Fired);
     }
 }
+
+#[test]
+fn next_system_outcome_honors_error_backoff_and_rearm_floor() {
+    use std::time::Duration;
+
+    use super::{SYSTEM_RETRY_BACKOFF, next_system_outcome};
+
+    let now = clock::now();
+    let far = clock::after(now, Duration::from_secs(300));
+    let retry_at = clock::after(now, SYSTEM_RETRY_BACKOFF);
+
+    assert_eq!(
+        next_system_outcome(now, Some(far), true),
+        TimerOutcome::RescheduleAt(retry_at)
+    );
+    assert_eq!(
+        next_system_outcome(now, None, true),
+        TimerOutcome::RescheduleAt(retry_at)
+    );
+    assert_eq!(next_system_outcome(now, None, false), TimerOutcome::Fired);
+}

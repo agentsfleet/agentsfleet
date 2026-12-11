@@ -49,12 +49,10 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        let event = "schedule_mutated";
+        let action = "updated";
         let schedule_state = edited.desired_status.as_str();
-        tracing::info!(
-            event = "schedule_mutated",
-            action = "updated",
-            schedule_state,
-        );
+        tracing::info!(event, action, schedule_state);
         Ok(edited)
     }
 }

@@ -285,6 +285,7 @@ const VALID: &str = r#"{"endpoint":"https://0123456789abcdef0123456789abcdef.r2.
 
 #[test]
 fn should_degrade_checkpoint_storage_when_admin_workspace_unset() {
+    let capture = af_core::test_util::trace::Capture::install();
     let config = preflight(&with_optional([
         (STORAGE, VALID),
         (PLATFORM_ADMIN_WORKSPACE_KNOB, PLATFORM_WORKSPACE),
@@ -305,6 +306,9 @@ fn should_degrade_checkpoint_storage_when_admin_workspace_unset() {
         degraded.checkpoint_storage().is_none(),
         "checkpoint storage must degrade to None when PLATFORM_ADMIN_WORKSPACE_ID is unset"
     );
+    assert!(capture.events().iter().any(|event| {
+        event.field("event") == Some("checkpoint_storage_degraded_without_admin_workspace")
+    }));
 }
 
 #[test]

@@ -36,6 +36,7 @@ pub(crate) const AUDIENCE: &str = "https://api.oauth-fixture.test";
 pub(crate) const CLIENT_ID: &str = "pub_cli_client_fixture";
 const LIVE_SUBJECT: &str = "user_live_oauth_scopes";
 const DELETED_SUBJECT: &str = "user_deleted_in_clerk";
+const UNPROVISIONED_SUBJECT: &str = "user_not_in_agentsfleet_db";
 
 /// Throwaway 2048-bit RSA key as PKCS#1 DER (never used outside unit/integration tests).
 const TEST_KEY_PKCS1_B64: &str = "MIIEowIBAAKCAQEAxBs4iJWrDhpuy4GQyfrQhtnrXhzEM86cswmwrs9ouW5S4cCi+yzb+xsMZrK2n1AkVkep6c56My6P/13awSMYdtejrSs/b71W+iE83XSWPJJI4sjzUJ0UEU/AQMiMW6LVmWU55n25NyhVOrLxqO3DI5Kb6qlCxDL1yXgyKEmls1e0qXQD2kigsJp6QhcxXgPhAX6wUL0nhSUACPFG468iRU3DLR66dAsTcy7FjNWxh8ljC8ScM9Rm6yNo9i9CGTQQIRwAolMpIMcSxpBKEIhZpwkiEgtwkSvI1s+u5GxSZ6IyBM9tooyb1TlRsWhYm9pkrroGeG0Y3YSdZawXOWrEUwIDAQABAoIBAFC5J8dJXJU8mjjZB6GsxeOMlo8x5i2xMd2c8oayx9f0qtdUtYIREChIFQ29KOFhWuPNMgsVPEYPN6UVnDN+X9ajozNoJv+2/7OMtQIvuJwMV0ZLE6UuU5Fgs7G3G9eoqqYu/et7+x7SUmsMN9+ip33gHqA0tlAO7g/Vk0f0MOomSYGg85ClU9tUVqWS9WOZk7dDcF0zmXDG2aoZEE0oSV62ysQqtkX6ClC2XX4ZtiaBrPGEMB5yxNr6uPiHj7p0IAJtpxRa7jJ5ylWMYqqYGVsGBRkxYsFIDfXs79oxrs9Jf93wZ7A/yyhgWgU9B05LiO8jZ29VlMyu2BqgvP6ITzECgYEA+0UWu8O9vKEMOq2w8AZh9rDQL/L/mJNVFwKok6j6uBQgdvgN5M/ga8tfXj+PR8slFBhydDj80lESxNWwgTzcn7bNglSxdV4A+gCa01o5W6XE0mSe/hug+7pIR2wO9UYNT0gh10Av0xyUn62dLq2qBT60D0HzX57x5Axv6+Ua3TkCgYEAx8xKLWD18oavkQKucVXR/vTb8OWX6qrKG6IFEtzxOAyaRXN7y/cB7rJdl91ytTvZ4djc3lz+Zj9n3DU3HTtj85MktyomawKNpSif4BMx1MzS7cMX24y8ixBzHhroCObu4h200AIWEs3/4HhafTBVLj8tY65WiPfvqrYQPuKAOesCgYEAh3K2zoC1xvkJnpgCyWCnblPh5fcX0Seatsy4EuEERjaTSY5t7uogD/uRbTzV/92CH1MOX5hYsQcDFxgaDZDBXVctcRQ2lQ4XeKzayRPZ142Ei+Wxz0kVfpzsWZPmfFFG23YGyAHRxfuiInF0SbVT8X/bkF38047a1hPeQUs/MAECgYBQLQebPCyWHTw4ycWsz06MrD/SZJ/Y2J5wBk1Y63aVEmGZ+ySzjbSlz8fFGGVemtztR3Qie1jPOSR5dpVeUqXiaaqzIeP2zzh+DVZSugEmLud55+8b+Fb0yy4W558za1BzRo53Zk7rTuUec82ELTARdeLF/IDXR/9SFutgAM6J7wKBgF/WfKsWeV++aRYXS7vsJqq9xM+P1y9JNcIUtItVA7eYe9vbm8/mQ5e1Qln45k1EgzzkcYBBVbuTF5d92xMAHLfdZUjRCDMc752b9B6i1pgPUnd8w1YDoYK7V/wVavOhXuNPc+btdItLFps0+eOa2NCmJ7G4ekqIAvrTRwmwKlJa";
@@ -82,9 +83,9 @@ async fn mock_identity_provider() -> (String, tokio::task::JoinHandle<()>) {
         .route(
             "/v1/users/{sub}",
             get(async |Path(sub): Path<String>| match sub.as_str() {
-                LIVE_SUBJECT => (
+                LIVE_SUBJECT | UNPROVISIONED_SUBJECT => (
                     StatusCode::OK,
-                    Json(json!({ "id": LIVE_SUBJECT, "public_metadata": { "scopes": "apikey:read" } })),
+                    Json(json!({ "id": sub, "public_metadata": { "scopes": "apikey:read" } })),
                 )
                     .into_response(),
                 _ => StatusCode::NOT_FOUND.into_response(),
@@ -144,6 +145,9 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
     let deleted_oauth = sign_jwt(&json!({
         "iss": provider_base, "aud": CLIENT_ID, "sub": DELETED_SUBJECT, "exp": future_exp,
     }));
+    let unprovisioned_oauth = sign_jwt(&json!({
+        "iss": provider_base, "aud": CLIENT_ID, "sub": UNPROVISIONED_SUBJECT, "exp": future_exp,
+    }));
 
     let other = client
         .get(format!("{base}/v1/users/me"))
@@ -171,6 +175,12 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
     );
     assert_eq!(
         post_cli_credential(client, base, &deleted_oauth)
+            .await
+            .status(),
+        StatusCode::FORBIDDEN
+    );
+    assert_eq!(
+        post_cli_credential(client, base, &unprovisioned_oauth)
             .await
             .status(),
         StatusCode::FORBIDDEN

@@ -67,3 +67,23 @@ fn an_unencodable_fire_body_answers_as_a_database_error() {
     assert_eq!(json.code(), af_core::error_code::INTERNAL_DB_QUERY);
     assert_eq!(json.detail(), af_core::error::DETAIL_DATABASE_ERROR);
 }
+
+#[tokio::test]
+async fn arm_system_timer_logs_and_survives_unreachable_database() {
+    let capture = af_core::test_util::trace::Capture::install();
+    let store = afd_cron::TimerStore::new(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+        af_crypto::entropy::Entropy::new(),
+    );
+    store
+        .arm_system_timer(afd_cron::TimerType::LeaseReaper, af_core::clock::now())
+        .await;
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|event| event.field("event") == Some("timer_system_arm_failed")),
+        "arm_system_timer must log timer_system_arm_failed on datastore failure"
+    );
+}

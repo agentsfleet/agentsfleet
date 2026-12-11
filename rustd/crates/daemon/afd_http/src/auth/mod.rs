@@ -187,3 +187,41 @@ pub const fn plane_of(guard: Guard) -> Option<Plane> {
         Guard::Open | Guard::WebhookHmac | Guard::WebhookSignature | Guard::PayloadSigned => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use afd_auth::capability::NoCapabilitySource;
+    use afd_auth::error::Error;
+    use afd_auth::mock::MockDirectory;
+    use afd_auth::plane::Plane;
+    use afd_auth::principal::Principal;
+    use afd_auth::verifier::NoVerifier;
+
+    use super::{Authenticator, Planes};
+
+    #[derive(Debug)]
+    struct BareAuth;
+
+    impl Authenticator for BareAuth {
+        fn authenticate(
+            &self,
+            plane: Plane,
+            _header: Option<&str>,
+        ) -> impl Future<Output = Result<Principal, Error>> + Send {
+            std::future::ready(Err(plane.refusal()))
+        }
+    }
+
+    #[tokio::test]
+    async fn default_and_absent_cli_oauth_return_tenant_refusal() {
+        assert_eq!(
+            BareAuth.verify_cli_oauth(Some("Bearer a.b.c")).await,
+            Err(Plane::Tenant.refusal())
+        );
+        let planes = Planes::new(MockDirectory::default(), NoCapabilitySource, NoVerifier);
+        assert_eq!(
+            planes.verify_cli_oauth(None).await,
+            Err(Plane::Tenant.refusal())
+        );
+    }
+}

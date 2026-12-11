@@ -82,12 +82,10 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        let event = "schedule_mutated";
+        let action = "created";
         let schedule_state = created.desired_status.as_str();
-        tracing::info!(
-            event = "schedule_mutated",
-            action = "created",
-            schedule_state,
-        );
+        tracing::info!(event, action, schedule_state);
         Ok(Ok(created))
     }
 }
