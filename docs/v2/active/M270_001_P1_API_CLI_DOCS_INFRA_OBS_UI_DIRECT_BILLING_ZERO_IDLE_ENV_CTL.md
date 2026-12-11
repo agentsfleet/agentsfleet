@@ -157,6 +157,7 @@ Declarative deploy (§5):
 | `playbooks/operations/observability/assets/` | EDIT | Remove the 5 database-polled panels from `dashboard-models.json` and `dashboard-scheduler.json` (§3) |
 | `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Remove `auth-session-code-pepper` requirement (§4) |
 | `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag, Clerk OAuth paths, and `scripts/env-ctl` (§6) |
+| `playbooks/operations/database_region_move/001_playbook.md` | EDIT | Steps 4–5: PlanetScale refuses custom `--inherited-roles`, so the migrator grants `api_runtime` and the API login sets its own bounds (§6) |
 | `make/quality.mk` | EDIT | Run `python3 scripts/env_ctl_test.py` inside `check-playbooks` (§5) |
 | `make/test-integration.mk` | EDIT | Pass `--all-features` to `_migrate-test-db` so `kernel-kvm` does not compile `agentsfleetd` twice under `llvm-cov` (§5) |
 | `docs/` | EDIT | Update `AUTH.md`, `AUTH_DEVICE_LOGIN.md`, `development.md`, and `docs/architecture/{billing,concurrency,config_reference,data_flow,datastore_scaling,observability,postgres_schemas,scaling}.md` (§6) |

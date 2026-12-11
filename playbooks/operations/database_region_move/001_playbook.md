@@ -1,8 +1,8 @@
 ---
 type: how-to
 audience: operator
-verified: 2026-11-08
-product_version: 0.75.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
@@ -23,17 +23,29 @@ Writes stay stopped from step 3 to step 8.
 2. **Clusters → Parameters**: read `max_connections` (25 today; 3 reserved, 3 held by PlanetScale admin and exporter roles).
 3. **PgBouncers →** local bouncer: set `default_pool_size` so the pool, those 6 and the release migrator fit.
    16 fits 25; raise the cluster size if the pool must stay at 20.
-4. Create the API login as a member of `api_runtime` only; the migrator login needs the live migrator's privileges.
+4. Create both logins with `pscale role create`; `--inherited-roles` accepts only PlanetScale's built-in roles.
+   The migrator inherits `postgres`, as the live migrator does. The API login inherits nothing.
 
    ```bash
-   pscale role create <DB> <BRANCH> <LOGIN> --inherited-roles api_runtime
+   pscale role create <DB> <BRANCH> migrator --inherited-roles postgres
+   pscale role create <DB> <BRANCH> api
    ```
 
-5. On port `5432`, set the bounds `afd_db::login` declares on the API login itself, not on `api_runtime`.
+   As the migrator on port `5432`, create `api_runtime` with the roles migration's own statement, then grant it.
+   `<API_LOGIN>` is the username `pscale role create` printed, without its `.<branch>` suffix.
 
    ```sql
-   ALTER ROLE <LOGIN> SET lock_timeout = '2000ms';
-   ALTER ROLE <LOGIN> SET statement_timeout = '5000ms';
+   DO $$ BEGIN CREATE ROLE api_runtime NOLOGIN;
+   EXCEPTION WHEN duplicate_object OR unique_violation THEN NULL; END $$;
+   GRANT api_runtime TO <API_LOGIN>;
+   ```
+
+5. Connect as the API login on port `5432` and set the bounds `afd_db::login` declares on the login itself.
+   The migrator holds no `ADMIN` option on a login PlanetScale creates, so only that login can set them.
+
+   ```sql
+   ALTER ROLE CURRENT_USER SET lock_timeout = '2000ms';
+   ALTER ROLE CURRENT_USER SET statement_timeout = '5000ms';
    ```
 
 6. Check memberships against `rustd/crates/daemon/afd_db/schema/20261108120100_roles_and_privileges.sql`.
