@@ -24,6 +24,16 @@ struct Destination {
     org_id: Option<String>,
 }
 
+#[derive(Deserialize)]
+struct Comments {
+    data: Vec<Comment>,
+}
+
+#[derive(Deserialize)]
+struct Comment {
+    content: String,
+}
+
 /// Posts settled fleet answers as Zoho Desk ticket comments.
 #[derive(Debug, Clone)]
 pub struct ZohoPoster<T = Grants> {
@@ -101,7 +111,7 @@ impl<T: TokenSource> ZohoPoster<T> {
         org_id: Option<&str>,
         auth: &OutboundAuth,
         job: &Outgoing,
-    ) -> bool {
+    ) -> Result<bool, Verdict> {
         let url = format!("{}?limit=25", self.comments_url(auth, ticket_id));
         let mut req = self
             .http
@@ -115,16 +125,13 @@ impl<T: TokenSource> ZohoPoster<T> {
         if let Some(org) = org_id {
             req = req.header("orgId", org);
         }
-        let Ok(response) = req.send().await else {
-            return false;
-        };
-        if !response.status().is_success() {
-            return false;
-        }
-        response
-            .text()
-            .await
-            .is_ok_and(|text| contains_turn_marker(&text, &job.turn_id))
+        let page: Option<Comments> =
+            crate::marker::optional_comment_page(req, Instant::now() + self.check_deadline).await?;
+        Ok(page.is_some_and(|page| {
+            page.data
+                .iter()
+                .any(|comment| contains_turn_marker(&comment.content, &job.turn_id))
+        }))
     }
 
     async fn post_comment(
@@ -199,10 +206,14 @@ impl<T: TokenSource> Deliver for ZohoPoster<T> {
         };
         let org_id = dest.org_id.as_deref().or(auth.org_id.as_deref());
         let started = Instant::now();
-        if self
+        let seen = match self
             .already_posted(&dest.ticket_id, org_id, &auth, job)
             .await
         {
+            Ok(seen) => seen,
+            Err(verdict) => return log_failed("zoho", job, "zoho_comment_check_failed", verdict),
+        };
+        if seen {
             log_delivered(
                 "zoho",
                 &job.workspace_id,

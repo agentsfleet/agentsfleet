@@ -27,6 +27,7 @@ struct MockState {
     requests: Vec<RecordedRequest>,
     comments: Vec<String>,
     post_status: u16,
+    read_error: Option<(u16, String)>,
 }
 
 struct MockVendor {
@@ -45,6 +46,7 @@ impl MockVendor {
             requests: Vec::new(),
             comments: Vec::new(),
             post_status: 201,
+            read_error: None,
         }));
         let shared = Arc::clone(&state);
         let handle = tokio::spawn(async move {
@@ -75,7 +77,9 @@ impl MockVendor {
                             body: body.clone(),
                         });
                         if method == "GET" || is_graphql_read {
-                            (200, comments_response(&path, &guard.comments).to_string())
+                            guard.read_error.clone().unwrap_or_else(|| {
+                                (200, comments_response(&path, &guard.comments).to_string())
+                            })
                         } else {
                             let code = guard.post_status;
                             if (200..=299).contains(&code) {
@@ -149,7 +153,11 @@ fn comments_response(path: &str, comments: &[String]) -> serde_json::Value {
         .take(size)
         .map(|body| serde_json::json!({ "body": body }))
         .collect();
-    if jira {
+    if path.starts_with("/graphql") {
+        serde_json::json!({"data":{"issue":{"comments":{"nodes":items}}}})
+    } else if path.starts_with("/api/v1/tickets/") {
+        serde_json::json!({"data": comments.iter().map(|content| serde_json::json!({"content":content})).collect::<Vec<_>>()})
+    } else if jira {
         serde_json::json!({ "comments": items, "total": comments.len(), "startAt": start })
     } else {
         serde_json::json!(items)
@@ -419,6 +427,57 @@ async fn invalid_destinations_and_disconnected_accounts_do_not_send_or_repeat_re
             .expect("vendor requests")
             .requests
             .is_empty()
+    );
+    fixture.cleanup().await;
+}
+
+#[tokio::test]
+async fn repeat_waits_for_a_verified_comment_history_before_posting() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+    seed_symmetric_grants(&fixture).await;
+    let linear_vendor = MockVendor::start().await;
+    let zoho_vendor = MockVendor::start().await;
+    let linear = LinearPoster::new(fixture.grants(), http_client(), &linear_vendor.base_url);
+    let zoho = ZohoPoster::new(
+        fixture.grants(),
+        http_client(),
+        Some(zoho_vendor.base_url.clone()),
+    );
+    let issue = outgoing_job(
+        &fixture,
+        Provider::Linear,
+        r#"{"issue_id":"L-42"}"#,
+        "Done.",
+    );
+    let ticket = outgoing_job(&fixture, Provider::Zoho, r#"{"ticket_id":"42"}"#, "Done.");
+    for (status, body, expected) in [
+        (503, "unavailable", Verdict::Retryable),
+        (403, "permission denied", Verdict::Permanent),
+        (200, "not JSON", Verdict::Retryable),
+        (
+            200,
+            r#"{"errors":[{"message":"unavailable"}]}"#,
+            Verdict::Retryable,
+        ),
+    ] {
+        for vendor in [&linear_vendor, &zoho_vendor] {
+            vendor.state.lock().expect("state").read_error = Some((status, body.to_owned()));
+        }
+        assert_eq!(linear.redeliver(&issue).await, expected);
+        assert_eq!(zoho.redeliver(&ticket).await, expected);
+    }
+    assert_eq!(
+        (linear_vendor.post_count(), zoho_vendor.post_count()),
+        (0, 0)
+    );
+    linear_vendor.state.lock().expect("state").read_error = None;
+    zoho_vendor.state.lock().expect("state").read_error = Some((204, String::new()));
+    assert_eq!(linear.redeliver(&issue).await, Verdict::Delivered);
+    assert_eq!(zoho.redeliver(&ticket).await, Verdict::Delivered);
+    assert_eq!(
+        (linear_vendor.post_count(), zoho_vendor.post_count()),
+        (1, 1)
     );
     fixture.cleanup().await;
 }

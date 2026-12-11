@@ -101,31 +101,37 @@ impl<T: TokenSource> LinearPoster<T> {
         dest: &Destination,
         token: &af_crypto::secret::SecretString,
         job: &Outgoing,
-    ) -> bool {
-        let payload = serde_json::to_vec(&json!({
-            "query": QUERY_ISSUE_COMMENTS,
-            "variables": { "issueId": dest.issue_id },
-        }))
-        .unwrap_or_default();
-        let Ok(response) = self
+    ) -> Result<bool, Verdict> {
+        let request = self
             .http
             .post(self.graphql_url())
             .bearer_auth(token.expose())
-            .header(http::header::CONTENT_TYPE, "application/json")
-            .timeout(self.check_deadline)
-            .body(payload)
-            .send()
-            .await
-        else {
-            return false;
-        };
-        if !response.status().is_success() {
-            return false;
+            .json(&json!({
+                "query": QUERY_ISSUE_COMMENTS, "variables": { "issueId": dest.issue_id },
+            }));
+        let page: Value =
+            crate::marker::comment_page(request, Instant::now() + self.check_deadline).await?;
+        if page
+            .get("errors")
+            .and_then(Value::as_array)
+            .is_some_and(|errors| !errors.is_empty())
+        {
+            return Err(Verdict::Retryable);
         }
-        response
-            .text()
-            .await
-            .is_ok_and(|text| contains_turn_marker(&text, &job.turn_id))
+        let nodes = page
+            .pointer("/data/issue/comments/nodes")
+            .and_then(Value::as_array)
+            .ok_or(Verdict::Retryable)?;
+        for node in nodes {
+            let body = node
+                .get("body")
+                .and_then(Value::as_str)
+                .ok_or(Verdict::Retryable)?;
+            if contains_turn_marker(body, &job.turn_id) {
+                return Ok(true);
+            }
+        }
+        Ok(false)
     }
 
     async fn post_comment(
@@ -201,7 +207,13 @@ impl<T: TokenSource> Deliver for LinearPoster<T> {
             Err(verdict) => return verdict,
         };
         let started = Instant::now();
-        if self.already_posted(&dest, &token, job).await {
+        let seen = match self.already_posted(&dest, &token, job).await {
+            Ok(seen) => seen,
+            Err(verdict) => {
+                return log_failed("linear", job, "linear_comment_check_failed", verdict);
+            }
+        };
+        if seen {
             log_delivered(
                 "linear",
                 &job.workspace_id,

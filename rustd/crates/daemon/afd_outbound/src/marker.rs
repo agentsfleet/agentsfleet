@@ -54,6 +54,16 @@ pub(crate) async fn comment_page<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,
     deadline: std::time::Instant,
 ) -> Result<T, Verdict> {
+    optional_comment_page(request, deadline)
+        .await?
+        .ok_or(Verdict::Retryable)
+}
+
+/// Some list endpoints acknowledge an empty collection with HTTP 204.
+pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
+    request: reqwest::RequestBuilder,
+    deadline: std::time::Instant,
+) -> Result<Option<T>, Verdict> {
     let remaining = deadline
         .checked_duration_since(std::time::Instant::now())
         .ok_or(Verdict::Retryable)?;
@@ -66,8 +76,13 @@ pub(crate) async fn comment_page<T: serde::de::DeserializeOwned>(
     if verdict != Verdict::Delivered {
         return Err(verdict);
     }
+    if response.status() == http::StatusCode::NO_CONTENT {
+        return Ok(None);
+    }
     let body = response.bytes().await.map_err(|_body| Verdict::Retryable)?;
-    serde_json::from_slice(&body).map_err(|_shape| Verdict::Retryable)
+    serde_json::from_slice(&body)
+        .map(Some)
+        .map_err(|_shape| Verdict::Retryable)
 }
 
 /// Emits the shared `connector_outbound_delivered` log line with zero body or
