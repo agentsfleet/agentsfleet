@@ -246,3 +246,66 @@ fn custom_header_secrets_stay_sensitive_and_no_auth_leaves_requests_anonymous()
     assert!(!anonymous.headers().contains_key("x-docs-key"));
     Ok(())
 }
+
+#[tokio::test]
+async fn an_incomplete_session_never_returns_a_partial_catalog()
+-> Result<(), Box<dyn std::error::Error>> {
+    use super::{AuthKind, DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, ProbeTarget};
+    use axum::{Json, Router, routing::post};
+    use serde_json::{Value, json};
+
+    let app = Router::new()
+        .route(
+            "/refused",
+            post(async || {
+                Json(json!({
+                    "jsonrpc":"2.0","id":1,"error":{"code":-32601,"message":"Method unavailable"}
+                }))
+            }),
+        )
+        .route(
+            "/no-version",
+            post(async || {
+                Json(json!({
+                    "jsonrpc":"2.0","id":1,"result":{}
+                }))
+            }),
+        )
+        .route(
+            "/pages",
+            post(async |Json(call): Json<Value>| {
+                let result = match call["method"].as_str() {
+                    Some("initialize") => json!({"protocolVersion":"2025-03-26"}),
+                    Some("tools/list") if call["id"] == 4 => json!({"tools":[]}),
+                    Some("tools/list") => json!({"tools":[{"name":"search"}],"nextCursor":"more"}),
+                    _ => Value::Null,
+                };
+                Json(json!({"jsonrpc":"2.0","id":call["id"],"result":result}))
+            }),
+        );
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+    let addr = listener.local_addr()?;
+    let server = tokio::spawn(axum::serve(listener, app).into_future());
+    let probe = HttpMcpProbe::for_loopback_test(
+        afd_identity::direct(DEFAULT_PROBE_TIMEOUT).build()?,
+        DEFAULT_PROBE_TIMEOUT,
+    );
+    for (path, reason) in [
+        ("refused", "unsuccessful RPC response"),
+        ("no-version", "protocol negotiation failed"),
+        ("pages", "tool pagination exceeded its limit"),
+    ] {
+        let url = format!("http://{addr}/{path}");
+        let target = ProbeTarget {
+            endpoint_url: &url,
+            auth_kind: AuthKind::None,
+            auth_header: None,
+            secret_token: None,
+        };
+        let error = probe.probe(&target).await.expect_err(reason);
+        assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
+        assert!(error.to_string().contains(reason), "{error}");
+    }
+    server.abort();
+    Ok(())
+}
