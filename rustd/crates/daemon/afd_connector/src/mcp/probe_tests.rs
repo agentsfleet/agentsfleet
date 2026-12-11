@@ -274,13 +274,14 @@ async fn an_incomplete_session_never_returns_a_partial_catalog()
         .route(
             "/pages",
             post(async |Json(call): Json<Value>| {
-                let result = match call["method"].as_str() {
+                let id = call.get("id").and_then(Value::as_u64);
+                let result = match call.get("method").and_then(Value::as_str) {
                     Some("initialize") => json!({"protocolVersion":"2025-03-26"}),
-                    Some("tools/list") if call["id"] == 4 => json!({"tools":[]}),
+                    Some("tools/list") if id == Some(4) => json!({"tools":[]}),
                     Some("tools/list") => json!({"tools":[{"name":"search"}],"nextCursor":"more"}),
                     _ => Value::Null,
                 };
-                Json(json!({"jsonrpc":"2.0","id":call["id"],"result":result}))
+                Json(json!({"jsonrpc":"2.0","id":id,"result":result}))
             }),
         );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
@@ -302,7 +303,7 @@ async fn an_incomplete_session_never_returns_a_partial_catalog()
             auth_header: None,
             secret_token: None,
         };
-        let error = probe.probe(&target).await.expect_err(reason);
+        let error = probe.probe(&target).await.err().ok_or(reason)?;
         assert_eq!(error.code(), af_core::error_code::MCP_PROBE_FAILED);
         assert!(error.to_string().contains(reason), "{error}");
     }
