@@ -9,7 +9,7 @@ pub mod model;
 mod sql;
 pub mod store;
 
-pub use self::dispatcher::{DEFAULT_MAX_POLL, DEFAULT_WAKE_DEBOUNCE, TimerDispatcher};
+pub use self::dispatcher::{DEFAULT_WAKE_DEBOUNCE, TimerDispatcher};
 pub use self::handler::{TimerHandler, TimerOutcome, TurnTimerHandler};
 pub use self::jitter::{MAX_JITTER, jitter_offset, next_cron_fire};
 pub use self::model::{CancelCondition, ClaimedTimer, NewTimer, Timer, TimerType};

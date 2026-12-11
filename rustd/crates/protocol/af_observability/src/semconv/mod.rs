@@ -241,8 +241,6 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     ATTR_HTTP_REQUEST_METHOD,
     LABEL_ROLE,
     LABEL_STATE,
-    LABEL_LIMIT,
-    LABEL_CAPABILITY,
     LABEL_STATUS_CLASS,
     ATTR_REQUEST_MODEL,
     LABEL_REASON,
@@ -276,10 +274,6 @@ pub const LABEL_ROLE: &str = "role";
 pub const LABEL_KEY_EXCHANGE: &str = "key_exchange";
 /// A closed inventory or connection state.
 pub const LABEL_STATE: &str = "state";
-/// A model's configured limit kind.
-pub const LABEL_LIMIT: &str = "limit";
-/// A configured model-route capability.
-pub const LABEL_CAPABILITY: &str = "capability";
 /// Bounded response class, including cancelled requests.
 pub const LABEL_STATUS_CLASS: &str = "status_class";
 /// Which kind of PostgreSQL timer the dispatcher resolved.

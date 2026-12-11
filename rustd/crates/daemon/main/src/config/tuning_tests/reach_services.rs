@@ -172,8 +172,7 @@ fn schedule_caps_reach_the_runtime_operations() -> Checked {
 
 #[test]
 fn telemetry_values_reach_the_runtime() -> Checked {
-    let metrics = tuned("[telemetry]\nmax_metric_series=10\nmetric_max_age_seconds=30")?.metrics;
+    let metrics = tuned("[telemetry]\nmax_metric_series=10")?.metrics;
     assert_eq!(metrics.max_metric_series, 10);
-    assert_eq!(metrics.metric_max_age, Duration::from_secs(30));
     Ok(())
 }

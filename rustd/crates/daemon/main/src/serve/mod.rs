@@ -26,7 +26,6 @@ pub mod drain;
 mod exporting;
 mod guarded;
 mod listen;
-mod observations;
 mod optional;
 mod process;
 pub use process::run;
@@ -197,7 +196,7 @@ async fn open(
         }
     };
     let sources = gauge_sources(&runtime.live, &runtime.database);
-    open_telemetry(prepared, supervisor, &sources, &runtime.database)?;
+    open_telemetry(prepared, supervisor, &sources)?;
     serve_plane(runtime, &config, analytics, port, supervisor).await
 }
 
@@ -299,8 +298,17 @@ async fn start_workers(
         &runtime.plane,
     )
     .await?;
-    crate::checkpoint_maintenance::spawn(supervisor, runtime.plane.durable_tasks().clone());
+    crate::checkpoint_maintenance::spawn(
+        supervisor,
+        &runtime.bus,
+        runtime.plane.durable_tasks().clone(),
+    )
+    .await?;
     if let Some(backend) = runtime.plane.runs().memories.backend() {
+        let memory_wake = runtime
+            .bus
+            .subscribe(&afd_bus::Subject::MemoryIngestWake)
+            .await?;
         let worker = afd_memory::IngestWorker::new(
             runtime.database.clone(),
             backend,
@@ -308,7 +316,7 @@ async fn start_workers(
         )
         .with_timeout(config.runtime.operations.hybrid_memory.ingest_timeout());
         supervisor.spawn(crate::inventory::MEMORY_INGEST, move |token| {
-            worker.run(token)
+            worker.run_with_wake(Some(memory_wake), token)
         });
     }
     report_workers(supervisor, analytics);

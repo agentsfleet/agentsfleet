@@ -295,6 +295,24 @@ impl Runs {
             None => None,
         };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
+        if question_raised {
+            let fire_at = af_core::clock::after(report.now, question::QUESTION_DEADLINE);
+            let timer_store = afd_cron::TimerStore::new(
+                self.pool().clone(),
+                self.streams(),
+                self.entropy().clone(),
+            );
+            if let Err(error) = timer_store
+                .ensure_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
+                .await
+            {
+                tracing::warn!(
+                    event = "approval_sweep_arm_failed",
+                    fleet_id = report.run.fleet_id.as_str(),
+                    error = %error,
+                );
+            }
+        }
         if let Some(rollup) = subagent_rollup.as_ref() {
             self.publish_rollup_outcome(rollup).await;
         }

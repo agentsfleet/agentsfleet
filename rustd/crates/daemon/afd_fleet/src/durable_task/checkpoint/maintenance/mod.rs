@@ -12,12 +12,40 @@ use af_core::id::Uuid7;
 use sqlx::PgConnection;
 use std::{collections::BTreeMap, time::Duration};
 
-/// How long a daemon waits between maintenance walks.
-///
-/// It is also how long a claimed purge stays claimed (`purge_claim.sql`): a
-/// remote delete whose reply was lost is due again one period later, so the
-/// next walk retries it and no other daemon's walk races it before then.
+/// How long a claimed purge stays claimed (`purge_claim.sql`): a remote delete
+/// whose reply was lost is due again after this window so a wake or deadline
+/// pass retries it without racing an in-flight delete.
 pub const CHECKPOINT_MAINTENANCE_PERIOD: Duration = Duration::from_mins(5);
+
+/// Reads the exact duration until the earliest checkpoint retention, orphan, or
+/// purge deadline, or `None` when no checkpoint maintenance work is scheduled.
+pub(in crate::durable_task) async fn next_due_delay(
+    tasks: &DurableTasks,
+) -> Result<Option<Duration>> {
+    let mut connection = transaction::acquire(tasks.runs.pool()).await?;
+    let delay_secs: Option<f64> = sqlx::query_scalar(include_str!("../sql/next_due.sql"))
+        .bind(tasks.dependencies.storage.is_some())
+        .bind(tasks.runs.limits().turn_checkpoints.retention_seconds())
+        .bind(tasks.times().orphan_seconds())
+        .fetch_one(&mut **connection)
+        .await
+        .map_err(query("read next due checkpoint maintenance deadline"))?;
+    transaction::recycle(connection);
+    let Some(secs) = delay_secs else {
+        return Ok(None);
+    };
+    if secs <= 0.0 || !secs.is_finite() {
+        return Ok(Some(Duration::ZERO));
+    }
+    Ok(Some(Duration::from_secs_f64(secs)))
+}
+
+/// Emits a best-effort post-commit `af.checkpoint.maintenance.wake` hint.
+pub(crate) async fn wake_maintenance(bus: &afd_bus::Handle) {
+    let subject = afd_bus::Subject::CheckpointMaintenanceWake;
+    let outcome = bus.publish(&subject, "").await;
+    afd_bus::observe_notification(&subject, outcome);
+}
 
 /// One bounded pass; the daemon supervises cancellation of the owning future.
 pub(in crate::durable_task) async fn maintain(

@@ -35,25 +35,6 @@ closed_set! {
     }
 }
 closed_set! {
-    /// Seven independently counted schedule states.
-    ScheduleState {
-        /// Active intent.
-        Active => "active",
-        /// Paused intent.
-        Paused => "paused",
-        /// Pending removal.
-        Deleting => "deleting",
-        /// Upstream agrees.
-        Synced => "synced",
-        /// Reconciliation holds a live or expired fence.
-        Syncing => "syncing",
-        /// Last upstream update failed.
-        Failed => "failed",
-        /// An active one-shot is overdue.
-        OverdueOnce => "overdue_once"
-    }
-}
-closed_set! {
     /// Bounded `thread.timers.timer_type` label spellings.
     TimerType {
         /// Agent or user one-shot sleep timer.

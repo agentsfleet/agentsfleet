@@ -287,8 +287,8 @@ async fn integration_cron_store_accessors_handler_edges_and_dispatcher_errors() 
         .expect("insert exhausted cron");
 
     let dispatcher = TimerDispatcher::new(database.clone(), Arc::new(FailingHandler))
-        .with_wake_debounce(Duration::ZERO)
-        .with_max_poll(Duration::from_millis(50));
+        .with_bus(bus.clone())
+        .with_wake_debounce(Duration::ZERO);
     assert!(
         dispatcher
             .claim_and_dispatch_once()
@@ -324,8 +324,7 @@ async fn verify_dead_db_dispatcher() {
         afd_db::test_util::unreachable_db(),
         Arc::new(FailingHandler),
     )
-    .with_wake_debounce(Duration::ZERO)
-    .with_max_poll(Duration::from_millis(25));
+    .with_wake_debounce(Duration::ZERO);
     let db_err = dead_dispatcher
         .claim_and_dispatch_once()
         .await

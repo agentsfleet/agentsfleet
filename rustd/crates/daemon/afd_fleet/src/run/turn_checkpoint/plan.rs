@@ -62,6 +62,7 @@ impl Runs {
         };
         owner.commit().await?;
         transaction::recycle(connection);
+        crate::durable_task::checkpoint::wake_maintenance(&self.streams()).await;
         Ok(response)
     }
 }

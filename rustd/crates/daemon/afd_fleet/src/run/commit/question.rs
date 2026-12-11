@@ -29,7 +29,7 @@ const NO_BLAST_RADIUS: &str = "";
 /// The deadline a question's card shows: `fleet.approval_gates.expires_at`
 /// is `NOT NULL`, and nothing enforces it, so the gate stays answerable until
 /// it is answered. The hour the gate policy defaulted to before it was removed.
-const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
+pub(super) const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
 
 /// Whether a turn already holds a grant card, answered or not: its run asked
 /// for access, so the turn needs no question card beside it.

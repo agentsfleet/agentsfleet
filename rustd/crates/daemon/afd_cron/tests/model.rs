@@ -123,5 +123,11 @@ fn timer_types_and_cancel_conditions_cover_all_variants_and_unknowns() {
     );
     assert_eq!(TimerType::OneShot.system_lease_interval(), None);
     assert_eq!(TimerType::Cron.system_lease_interval(), None);
+    assert_eq!(TimerType::LeaseReaper.system_lease_interval(), None);
+    assert_eq!(TimerType::ApprovalSweep.system_lease_interval(), None);
     assert_eq!(TimerType::HeadRefreshRetry.system_lease_interval(), None);
+    assert_eq!(
+        TimerType::WaitRecheck.system_lease_interval(),
+        Some(std::time::Duration::from_secs(30))
+    );
 }

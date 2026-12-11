@@ -18,7 +18,6 @@ mod create;
 mod decode;
 mod edit;
 mod guarded;
-mod health;
 pub(crate) mod history;
 mod input;
 mod read;

@@ -49,6 +49,11 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        tracing::info!(
+            event = "schedule_mutated",
+            action = "updated",
+            schedule_state = edited.desired_status.as_str(),
+        );
         Ok(edited)
     }
 }

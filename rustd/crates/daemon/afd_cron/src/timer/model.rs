@@ -67,13 +67,16 @@ impl TimerType {
         }
     }
 
-    /// Periodic lease interval for recurring cluster system timers; `None` for non-periodic types.
+    /// Periodic lease interval for recurring task timers; `None` for one-shot and on-demand types.
     #[must_use]
     pub const fn system_lease_interval(self) -> Option<Duration> {
         match self {
-            Self::LeaseReaper => Some(Duration::from_secs(5)),
-            Self::WaitRecheck | Self::ApprovalSweep => Some(Duration::from_secs(30)),
-            Self::OneShot | Self::Cron | Self::HeadRefreshRetry => None,
+            Self::WaitRecheck => Some(Duration::from_secs(30)),
+            Self::OneShot
+            | Self::Cron
+            | Self::LeaseReaper
+            | Self::ApprovalSweep
+            | Self::HeadRefreshRetry => None,
         }
     }
 

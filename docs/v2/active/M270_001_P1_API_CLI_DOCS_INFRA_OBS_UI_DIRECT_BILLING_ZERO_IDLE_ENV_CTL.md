@@ -115,18 +115,24 @@ Declarative deploy (§5):
 | `rustd/crates/daemon/afd_bus/src/` | EDIT | Add `Subject::MemoryIngestWake` and `Subject::CheckpointMaintenanceWake` (§3) |
 | `rustd/crates/daemon/afd_memory/` | EDIT | Replace 2s poll with `MemoryIngestWake` + `Notify` + `next_due.sql` + `sleep_until_some` (§3) |
 | `rustd/crates/daemon/afd_cron/` | EDIT | Remove 30s cap, make `LeaseReaper`/`ApprovalSweep` on-demand, emit tracing spans on schedule mutations, remove unused `health.sql` (§3) |
-| `rustd/crates/daemon/afd_admin/src/` | EDIT | Emit in-process tracing spans on model catalogue mutations (§3) |
-| `rustd/crates/daemon/afd_approval/src/request/ask.rs` | EDIT | Arm `ApprovalSweep` timer post-commit on gate creation (§3) |
+| `rustd/crates/daemon/afd_admin/` | EDIT | Add `tracing` dep, delete unused `Models::bounded`, emit in-process tracing spans on model catalogue mutations + test (§3) |
+| `rustd/crates/daemon/afd_approval/` | EDIT | Export `GRANT_DECISION_WINDOW` and add `Inbox::next_expiring_gate` + SQL for on-demand `ApprovalSweep` (§3) |
 | `rustd/crates/daemon/afd_runner/src/connections/` | EDIT | Remove `credit_holds` updates from reap SQL (§2); support next-expiry query (§3) |
 | `rustd/crates/daemon/afd_gateway/src/` | EDIT | Arm `LeaseReaper` on connection open (§3) |
 | `rustd/crates/daemon/afd_fleet/` | EDIT | Remove `credit_holds`/`reserved_nanos` SQL + `Biller` calls (§2); extract `report/ingest.rs` tests (§1); fix `waits::arm` wake, arm `ApprovalSweep`, wake `checkpoint_maintenance`, lazy vault open in `purge::run` (§3) |
 | `rustd/crates/daemon/afd_fleet_lifecycle/src/` | EDIT | Publish `CheckpointMaintenanceWake` post-commit on fleet delete (§3) |
 | `rustd/crates/daemon/afd_api_operator/src/handler/admin/checkpoint_key.rs` | EDIT | Publish `CheckpointMaintenanceWake` after key rotation (§3) |
 | `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, and `tests/integration_device_flow*.rs` (§4) |
-| `rustd/crates/daemon/afd_identity/src/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`) and resolve live user scopes on `oidc_subject` for `POST /v1/cli-credentials` (§4) |
-| `rustd/crates/daemon/afd_auth/src/` | EDIT | Support `FreshOAuthIdToken` / `FreshSession` on `POST /v1/cli-credentials` enforcing user's exact Clerk scopes (§4) |
-| `rustd/crates/daemon/afd_http/src/` | EDIT | Remove 5 `/v1/auth/sessions*` routes, register `GET /v1/auth/cli-config`, update `route_inventory.rs` and `route_meta_total.rs` (§4) |
-| `rustd/crates/daemon/afd_api/` | EDIT | Update route/OpenAPI/billing tests, add `PR` #908 coverage + `cli-config` / OAuth `id_token` mint tests (§1, §2, §4) |
+| `rustd/crates/daemon/afd_identity/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`) and resolve live user scopes on `oidc_subject` for `POST /v1/cli-credentials` (§4) |
+| `rustd/crates/daemon/afd_auth/` | EDIT | Support `verify_cli_id_token` on `POST /v1/cli-credentials` enforcing user's exact live Clerk scopes (§4) |
+| `rustd/crates/daemon/afd_http/` | EDIT | Remove 5 `/v1/auth/sessions*` routes and `DashboardClass`, register `GET /v1/auth/cli-config`, update `route_inventory.rs` and `route_meta_total.rs` (§4) |
+| `rustd/crates/daemon/afd_api_wire/` | EDIT | Remove device-session wire types, add `CliConfigResponse` wire type (§4) |
+| `rustd/crates/daemon/afd_api_tenant/` | EDIT | Remove `/v1/auth/sessions*` handlers + `DeviceFlow` trait, add `GET /v1/auth/cli-config`, support Clerk OAuth `id_token` on `POST /v1/cli-credentials` (§4) |
+| `rustd/crates/daemon/afd_api_ingress/` | EDIT | Update `AuthRoute` match after removing session routes and adding `CliConfig` (§4) |
+| `rustd/crates/daemon/afd_api/` | EDIT | Update route/OpenAPI/billing/auth tests, add `PR` #908 coverage + `cli-config` / OAuth `id_token` mint tests (§1, §2, §4) |
+| `rustd/Cargo.lock` | EDIT | Workspace dependency lockfile update (`afd_admin` tracing, `afd_memory` `afd_bus`) (§3, §4) |
+| `public/openapi.json` | EDIT | Regenerate OpenAPI specification removing `/v1/auth/sessions*` and adding `GET /v1/auth/cli-config` (§6) |
+| `CHANGELOG.md` | EDIT | Record `M270_001` changes (§6) |
 | `rustd/crates/daemon/main/src/serve/observations.rs` | DELETE | Remove database polling from `otlp_export` (§3) |
 | `rustd/crates/daemon/main/src/` | EDIT | Remove `BILLING_SETTLER` (§2); wire zero-idle workers and drop `&Db` from `open_telemetry` (§3); delete `AUTH_SESSION_CODE_PEPPER` and `POSTHOG_API_KEY` env knobs, add `[identity] client_id`, load `posthog-analytics` vault bag post-database, degrade `[checkpoint.storage]` when `PLATFORM_ADMIN_WORKSPACE_ID` unset (§4) |
 | `rustd/crates/daemon/main/tests/` | EDIT | Update task inventory, telemetry boot, and preflight tests; add idle-daemon 10-second zero-query proof (§2, §3, §4) |
@@ -210,11 +216,11 @@ Delete `billing.credit_tranches`, `billing.credit_holds`, `billing.usage_settlem
 
 Mirror `afd_outbound/src/worker/mod.rs` across `memory:ingest` (`Subject::MemoryIngestWake` + `Notify` + `next_due.sql` + `sleep_until_some`), `cron:timers` (remove 30s `DEFAULT_MAX_POLL`, convert `LeaseReaper` and `ApprovalSweep` to on-demand exact-deadline timers, fix `waits::arm` wake gap, publish wake on `release_failed_claim`), and `checkpoint_maintenance` (`Subject::CheckpointMaintenanceWake` + lazy `storage.session()` only after claiming non-empty purges + `MIN(next_due)` + `sleep_until_some`). Delete `main/src/serve/observations.rs`, remove `&Db` from `open_telemetry`/`sample_until_stopped`, delete the 5 database-polled gauges and 5 Grafana panels (`dashboard-models.json`, `dashboard-scheduler.json`) so `otlp_export` has zero database and zero NATS dependency, and emit normal in-process `tracing` spans on model catalogue and schedule mutations.
 
-- **Dimension 3.1** — Idle daemon runs 0 background SQL queries over 10 seconds across EVERY task in `BACKGROUND_TASKS` (even with OTLP enabled) → Test `integration_idle_daemon_zero_background_queries` (integration): boot `agentsfleetd` against Compose Postgres with empty queues, wait 10s, assert 0 SQL executions from `memory:ingest`, `cron:timers`, `checkpoint_maintenance`, and `otlp_export`.
-- **Dimension 3.2** — `memory:ingest` wakes cross-replica via NATS in < 200 ms, fires backoff retry at `next_attempt_at` without a 2s poll, and reclaims a crashed replica's 60s lease once → Test `integration_memory_ingest_nats_wake_backoff_and_lease_reclaim` (integration): proves < 200 ms pickup, exact backoff, and single lease reclaim.
-- **Dimension 3.3** — `memory:ingest` recovers from a dropped NATS wake via `Received::Gap` → Test `integration_memory_ingest_recovers_on_nats_gap` (integration): direct row insert + `Subject::Gap` drains without polling.
-- **Dimension 3.4** — Every `thread.timers` writer (including `WaitRecheck`, `LeaseReaper` on runner connect, and `ApprovalSweep` on gate ask/question) wakes a sleeping `cron:timers` dispatcher immediately without a 30s cap → Test `integration_cron_timers_every_writer_wakes_immediately` (integration): every writer triggers < 200 ms pickup then returns to 0 queries.
-- **Dimension 3.5** — `checkpoint_maintenance` runs 0 vault reads when idle and wakes on delete/abandon/rotate; `otlp_export` compiles with zero `&Db` and model/schedule mutations emit tracing spans → Test `integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle` + `should_emit_tracing_spans_on_model_and_schedule_mutations` (integration/unit): 0 idle queries/vault reads; spans captured in-process without DB polling.
+- **Dimension 3.1 (DONE)** — Idle daemon runs 0 background SQL queries over 10 seconds across EVERY task in `BACKGROUND_TASKS` (even with OTLP enabled) → Test `integration_idle_daemon_zero_background_queries` (integration): boot `agentsfleetd` against Compose Postgres with empty queues, wait 10s, assert 0 SQL executions from `memory:ingest`, `cron:timers`, `checkpoint_maintenance`, and `otlp_export`.
+- **Dimension 3.2 (DONE)** — `memory:ingest` wakes cross-replica via NATS in < 200 ms, fires backoff retry at `next_attempt_at` without a 2s poll, and reclaims a crashed replica's 60s lease once → Test `integration_memory_ingest_nats_wake_backoff_and_lease_reclaim` (integration): proves < 200 ms pickup, exact backoff, and single lease reclaim.
+- **Dimension 3.3 (DONE)** — `memory:ingest` recovers from a dropped NATS wake via `Received::Gap` → Test `integration_memory_ingest_recovers_on_nats_gap` (integration): direct row insert + `Subject::Gap` drains without polling.
+- **Dimension 3.4 (DONE)** — Every `thread.timers` writer (including `WaitRecheck`, `LeaseReaper` on runner connect, and `ApprovalSweep` on gate ask/question) wakes a sleeping `cron:timers` dispatcher immediately without a 30s cap → Test `integration_cron_timers_every_writer_wakes_immediately` (integration): every writer triggers < 200 ms pickup then returns to 0 queries.
+- **Dimension 3.5 (DONE)** — `checkpoint_maintenance` runs 0 vault reads when idle and wakes on delete/abandon/rotate; `otlp_export` compiles with zero `&Db` and model/schedule mutations emit tracing spans → Test `integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle` + `should_emit_tracing_spans_on_model_and_schedule_mutations` (integration/unit): 0 idle queries/vault reads; spans captured in-process without DB polling.
 
 ### §4 — Standard Clerk OAuth 2.0 CLI login (agentsfleet facade) and daemon config cleanup
 

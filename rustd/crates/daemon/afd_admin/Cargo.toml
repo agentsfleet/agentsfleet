@@ -29,6 +29,7 @@ jiff-sqlx.workspace = true
 # `derive`: rows decode into named `FromRow` types; `json`: the inference settings column.
 sqlx = { workspace = true, features = ["derive", "json"] }
 thiserror.workspace = true
+tracing.workspace = true
 
 [dev-dependencies]
 futures-util.workspace = true

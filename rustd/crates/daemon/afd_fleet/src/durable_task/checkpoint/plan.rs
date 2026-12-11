@@ -123,6 +123,7 @@ pub(in crate::durable_task) async fn create(
         .await
         .map_err(query("commit checkpoint plan and writer pin"))?;
     transaction::recycle(connection);
+    super::wake_maintenance(&tasks.runs.streams()).await;
     Ok(response)
 }
 

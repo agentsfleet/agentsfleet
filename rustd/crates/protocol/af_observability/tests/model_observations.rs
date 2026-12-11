@@ -1,21 +1,11 @@
-//! Per-call measurements and catalogue replacement on a real SDK reader.
+//! Per-call latency and token counters on a real SDK reader.
 use af_observability::metrics::label::models::CallOutcome;
-use af_observability::producers::models::{self, ModelInfo};
+use af_observability::producers::models;
 use af_observability::test_util::Capture;
 use std::time::Duration;
 
-fn model(name: &str) -> ModelInfo {
-    ModelInfo {
-        model: name.into(),
-        provider: "openai".into(),
-        context_tokens: 128_000,
-        output_tokens: Some(4096),
-        tools: Some(false),
-        image_transport: Some(true),
-    }
-}
 #[test]
-fn should_export_calls_and_explicit_catalogue_values_without_stale_models() {
+fn should_export_calls_and_observed_tokens_without_db_catalogue_gauges() {
     models::call(
         "gpt-fixture",
         "openai",
@@ -23,17 +13,17 @@ fn should_export_calls_and_explicit_catalogue_values_without_stale_models() {
         Duration::ZERO,
         None,
     );
-    models::catalogue(None);
     let captured = Capture::install();
-    assert_eq!(
-        captured.gauge("agentsfleet_model_catalog_snapshot_age_seconds", &[]),
-        None
-    );
     assert_call_outcomes(&captured);
     assert_token_observations(&captured);
     assert_hosted_provider(&captured);
-    assert_catalogue_replacement(&captured);
-    assert_catalogue_withdrawal(&captured);
+    models::call(
+        "fixture",
+        "private-unregistered-provider",
+        CallOutcome::Provider,
+        Duration::ZERO,
+        None,
+    );
 }
 
 fn assert_call_outcomes(captured: &Capture) {
@@ -85,61 +75,6 @@ fn assert_hosted_provider(captured: &Capture) {
             &served_labels
         ),
         1
-    );
-}
-
-fn assert_catalogue_replacement(captured: &Capture) {
-    let labels = [
-        ("gen_ai.request.model", "gpt-fixture"),
-        ("gen_ai.provider.name", "openai"),
-        ("capability", "tools"),
-    ];
-    models::catalogue(Some((vec![model("gpt-fixture")], false)));
-    assert_eq!(
-        captured.gauge("agentsfleet_model_route_capability", &labels),
-        Some(0)
-    );
-    assert_eq!(
-        captured.gauge(
-            "agentsfleet_model_limit_tokens",
-            &[
-                ("gen_ai.request.model", "gpt-fixture"),
-                ("gen_ai.provider.name", "openai"),
-                ("limit", "context")
-            ]
-        ),
-        Some(128_000)
-    );
-    let mut next = model("replacement");
-    next.tools = None;
-    next.output_tokens = None;
-    models::catalogue(Some((vec![next], false)));
-    assert_eq!(
-        captured.gauge("agentsfleet_model_route_capability", &labels),
-        None
-    );
-}
-
-fn assert_catalogue_withdrawal(captured: &Capture) {
-    let many = (0..=models::MAX_MODELS)
-        .map(|n| model(&format!("model-{n}")))
-        .collect();
-    models::catalogue(Some((many, false)));
-    assert_eq!(
-        captured.gauge("agentsfleet_model_catalog_clipped", &[]),
-        Some(1)
-    );
-    models::call(
-        "fixture",
-        "private-unregistered-provider",
-        CallOutcome::Provider,
-        Duration::ZERO,
-        None,
-    );
-    models::catalogue(None);
-    assert_eq!(
-        captured.gauge("agentsfleet_model_catalog_snapshot_age_seconds", &[]),
-        None
     );
 }
 

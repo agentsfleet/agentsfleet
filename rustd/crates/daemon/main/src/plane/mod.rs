@@ -289,16 +289,19 @@ fn run_plane(
         database.clone(),
         vault.clone(),
         cipher,
-    );
+    )
+    .with_bus(bus.clone());
     RunService {
         durable_task_reports: None,
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(keys),
-        runs: Runs::new(database.clone(), bus, Entropy::new()),
+        runs: Runs::new(database.clone(), bus.clone(), Entropy::new()),
         // The same surface the activity group's `grants` holds, over the same table.
         grants: IntegrationGrants::new(database.clone(), Entropy::new()),
         accounts: Accounts::new(database.clone()),
         biller,
-        memories: Memories::new(database.clone(), Entropy::new()).with_activity_notices(notices),
+        memories: Memories::new(database.clone(), Entropy::new())
+            .with_activity_notices(notices)
+            .with_bus(bus),
         providers,
         thread: Arc::new(Conversations::new(database)),
         vault,

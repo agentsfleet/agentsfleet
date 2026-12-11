@@ -20,8 +20,14 @@ pub enum Subject {
     /// at its next pass. Lossy: a missed ping costs one pass.
     DeliveryWake,
     /// A PostgreSQL timer row was inserted or moved earlier; `TimerDispatcher`
-    /// should check due timers instead of waiting for its bounded poll cap.
+    /// should check due timers instead of waiting for its next deadline.
     TimersWake,
+    /// A settled turn was enqueued in `memory.ingest_jobs`; `memory:ingest`
+    /// workers should claim now instead of sleeping until a backoff/lease deadline.
+    MemoryIngestWake,
+    /// Checkpoint state changed (delete, abandon, retire, key rotation, fleet purge);
+    /// `checkpoint_maintenance` should run a pass instead of sleeping.
+    CheckpointMaintenanceWake,
     /// An account's members changed; every open stream in the account re-reads
     /// whether its viewer may still watch. Payload-free.
     Members(Uuid7),
@@ -43,6 +49,8 @@ impl Subject {
             Self::RunnerCommand(_) => "runner_command",
             Self::DeliveryWake => "delivery_wake",
             Self::TimersWake => "timers_wake",
+            Self::MemoryIngestWake => "memory_ingest_wake",
+            Self::CheckpointMaintenanceWake => "checkpoint_maintenance_wake",
             Self::Members(_) => "members",
             Self::Fleets(_) => "fleets",
             Self::Gap => "gap",

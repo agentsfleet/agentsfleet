@@ -97,6 +97,11 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        tracing::info!(
+            event = "schedule_mutated",
+            action = "updated",
+            schedule_state = updated.desired_status.as_str(),
+        );
         Ok(Ok(Some(updated)))
     }
 
@@ -140,6 +145,11 @@ impl Schedules {
         .record_on(&mut tx, &owner_workspace)
         .await?;
         self.commit_activity(tx, announcement).await?;
+        tracing::info!(
+            event = "schedule_mutated",
+            action = "deleted",
+            schedule_state = deleted.desired_status.as_str(),
+        );
         Ok(Ok(true))
     }
 }

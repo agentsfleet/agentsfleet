@@ -133,3 +133,6 @@ pub(crate) const SELECT_GATE_BY_ACTION: &str = include_str!("select_gate_by_acti
 
 /// Expires a bounded batch of overdue unanswered gates (`M266_001` §4).
 pub(crate) const SWEEP_EXPIRED_GATES: &str = include_str!("sweep_expired_gates.sql");
+
+/// Earliest `expires_at` among unanswered approval gates (`None` when none pending).
+pub(crate) const NEXT_EXPIRING_GATE: &str = include_str!("next_expiring_gate.sql");

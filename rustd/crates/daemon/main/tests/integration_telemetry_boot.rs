@@ -124,13 +124,21 @@ async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
         // resident reading by design (`the_resident_reading_is_a_measurement_or_nothing`),
         // so the wait asks for one only where one can exist.
         let mut resident = !cfg!(target_os = "linux");
-        let mut catalogue = false;
-        let mut schedules = false;
-        while !(resident && catalogue && schedules) {
+        let mut pools = false;
+        while !(resident && pools) {
             let (signal, body) = received.recv().await.expect("collector remains live");
             if signal == "metrics" {
                 for metric in metrics(&body) {
-                    if metric["name"] == "agentsfleet_process_resident_memory_bytes" {
+                    let name = metric["name"].as_str().unwrap_or_default();
+                    assert!(
+                        name != "agentsfleet_model_catalog_snapshot_age_seconds"
+                            && name != "agentsfleet_model_limit_tokens"
+                            && name != "agentsfleet_model_route_capability"
+                            && name != "agentsfleet_model_catalog_clipped"
+                            && name != "agentsfleet_schedules",
+                        "retired DB-polled metric must not be exported: {name}"
+                    );
+                    if name == "agentsfleet_process_resident_memory_bytes" {
                         resident |= metric
                             .pointer("/gauge/dataPoints")
                             .and_then(Value::as_array)
@@ -143,14 +151,13 @@ async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
                                     .is_some_and(|value| value > 0)
                             });
                     }
-                    catalogue |= metric["name"] == "agentsfleet_model_catalog_snapshot_age_seconds";
-                    schedules |= metric["name"] == "agentsfleet_schedules";
+                    pools |= name == "agentsfleet_db_pool_connections";
                 }
             }
         }
     })
     .await
-    .expect("sampler publishes real memory, catalogue and schedule readings");
+    .expect("sampler publishes in-process memory and pool readings without DB polling");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

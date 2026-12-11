@@ -122,10 +122,6 @@ fn pool_schedule_products() -> Vec<(&'static str, usize)> {
             scheduler_labels::SyncOutcome::ALL.len(),
         ),
         (
-            scheduler::SCHEDULES.wire_name(),
-            scheduler_labels::ScheduleState::ALL.len(),
-        ),
-        (
             scheduler::TIMERS_FIRED.wire_name(),
             scheduler_labels::TimerType::ALL.len() * scheduler_labels::TimerOutcome::ALL.len(),
         ),

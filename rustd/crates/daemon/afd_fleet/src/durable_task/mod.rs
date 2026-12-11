@@ -166,6 +166,15 @@ impl DurableTasks {
     ) -> Result<afd_cron::TimerOutcome> {
         head::handle_retry_timer(self, timer).await
     }
+
+    /// Reads the exact duration until the earliest checkpoint maintenance deadline, or
+    /// `None` when no checkpoint maintenance work exists so the worker sleeps indefinitely.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn next_checkpoint_maintenance_delay(&self) -> Result<Option<std::time::Duration>> {
+        checkpoint::next_due_delay(self).await
+    }
 }
 
 /// Actual parent-lock statement for API-role migration and contention proofs.

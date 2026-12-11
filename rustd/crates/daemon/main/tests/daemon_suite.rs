@@ -17,6 +17,8 @@ mod cli;
 mod daemon;
 #[path = "integration_cli/mod.rs"]
 mod integration_cli;
+#[path = "integration_idle_daemon.rs"]
+mod integration_idle_daemon;
 #[path = "integration_readyz.rs"]
 mod integration_readyz;
 #[path = "integration_serve.rs"]

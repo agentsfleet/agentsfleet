@@ -267,6 +267,9 @@ async fn finalize_kill(
             .map_err(query(CONTEXT_KILL))?;
     }
     tx.commit().await.map_err(query(CONTEXT_KILL))?;
+    if !orphaned_checkpoints.is_empty() {
+        crate::durable_task::checkpoint::wake_maintenance(&runs.streams()).await;
+    }
     publish_cancels(runs, &cancel_targets).await;
     for tail in &settled_tails {
         super::tail::publish_settled(runs, tail).await;

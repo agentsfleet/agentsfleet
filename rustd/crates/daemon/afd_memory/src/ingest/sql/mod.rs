@@ -14,3 +14,6 @@ pub(crate) const RETRY: &str = include_str!("retry.sql");
 
 /// `$1` id, `$2` now, `$3` `last_error`.
 pub(crate) const ABANDON: &str = include_str!("abandon.sql");
+
+/// `$1` claim lease seconds; returns seconds until earliest due job or `NULL` when idle.
+pub(crate) const NEXT_DUE: &str = include_str!("next_due.sql");

@@ -176,7 +176,7 @@ async fn lease_or_advance(
             let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
             Ok((false, ClaimCompletion::StampFired { leased_fire_at }))
         }
-        TimerType::HeadRefreshRetry => {
+        TimerType::HeadRefreshRetry | TimerType::LeaseReaper | TimerType::ApprovalSweep => {
             stamp_fired(tx, row, next_count_i32).await?;
             Ok((false, ClaimCompletion::AlreadyFinalized))
         }
@@ -192,8 +192,8 @@ async fn lease_or_advance(
                 });
             Ok((exhausted, completion))
         }
-        periodic => {
-            let interval = periodic
+        TimerType::WaitRecheck => {
+            let interval = TimerType::WaitRecheck
                 .system_lease_interval()
                 .unwrap_or(Duration::from_secs(30));
             let signed =
@@ -259,18 +259,20 @@ pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Res
 }
 
 /// Releases a leased claim on handler error only while `(leased_fire_at, prior_count)` matches.
-pub(super) async fn release_failed_claim(database: &Db, pending: &PendingClaim) -> Result<()> {
+/// Returns `true` if a leased row was actually released back to pending state.
+pub(super) async fn release_failed_claim(database: &Db, pending: &PendingClaim) -> Result<bool> {
     if let Some(leased_fire_at) = pending.completion.leased_fire_at() {
         let mut conn = database.acquire().await?;
-        sqlx::query(queries::RELEASE_CLAIMED)
+        let updated = sqlx::query(queries::RELEASE_CLAIMED)
             .bind(&pending.timer.id)
             .bind(leased_fire_at.to_sqlx())
             .bind(pending.prior_count)
             .execute(&mut *conn)
             .await
             .map_err(query(CONTEXT_RELEASE))?;
+        return Ok(updated.rows_affected() > 0);
     }
-    Ok(())
+    Ok(false)
 }
 
 async fn stamp_fired(
@@ -321,21 +323,22 @@ pub async fn mark_cancelled_race(database: &Db, timer_id: &Uuid7) -> Result<()> 
     Ok(())
 }
 
-/// Reads `MIN(fire_at) - statement_timestamp()` clamped to `[0, max_poll]`.
+/// Reads exact `MIN(fire_at) - statement_timestamp()`, returning `None` when no active
+/// timer exists so the dispatcher sleeps indefinitely with zero idle SQL polling.
 ///
 /// # Errors
 /// Propagates datastore failures.
-pub async fn next_due_delay(database: &Db, max_poll: Duration) -> Result<Duration> {
+pub async fn next_due_delay(database: &Db) -> Result<Option<Duration>> {
     let mut conn = database.acquire().await?;
     let delay_secs: Option<f64> = sqlx::query_scalar(queries::NEXT_DUE_DELAY)
         .fetch_one(&mut *conn)
         .await
         .map_err(query(CONTEXT_NEXT_DUE))?;
     let Some(secs) = delay_secs else {
-        return Ok(max_poll);
+        return Ok(None);
     };
     if secs <= 0.0 || !secs.is_finite() {
-        return Ok(Duration::ZERO);
+        return Ok(Some(Duration::ZERO));
     }
-    Ok(Duration::from_secs_f64(secs).min(max_poll))
+    Ok(Some(Duration::from_secs_f64(secs)))
 }

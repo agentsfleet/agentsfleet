@@ -158,6 +158,7 @@ impl PreparedReport {
             self.tasks
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
+            super::checkpoint::wake_maintenance(&self.tasks.runs.streams()).await;
             // A WAIT, and a stop that read its published head, armed a wait.
             let armed = snapshot.dependency.as_ref().is_some_and(|wait| wait.active)
                 && matches!(

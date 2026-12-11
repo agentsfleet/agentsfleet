@@ -238,10 +238,6 @@ const REFUSED: &[(&str, &str)] = &[
         "max_fleet_authored_per_fleet",
     ),
     ("[telemetry]\nmax_metric_series=0", "max_metric_series"),
-    (
-        "[telemetry]\nmetric_max_age_seconds=0",
-        "metric_max_age_seconds",
-    ),
 ];
 
 #[test]

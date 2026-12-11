@@ -84,7 +84,11 @@ impl Creations {
         let cancelled = super::cancel_runs(&mut transaction, &fleet).await?;
         crate::delete_locked(&mut transaction, &workspace, &fleet).await?;
         transaction.commit().await.map_err(query(CONTEXT))?;
-        activity::fleets_changed(&self.turns.streams(), &workspace).await;
+        let streams = self.turns.streams();
+        activity::fleets_changed(&streams, &workspace).await;
+        let subject = afd_bus::Subject::CheckpointMaintenanceWake;
+        let outcome = streams.publish(&subject, "").await;
+        afd_bus::observe_notification(&subject, outcome);
         self.announce_cancellations(cancelled).await;
         Ok(())
     }

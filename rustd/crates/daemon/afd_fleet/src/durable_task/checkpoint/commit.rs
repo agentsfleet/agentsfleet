@@ -74,6 +74,7 @@ pub(in crate::durable_task) async fn publish(
         .map_err(query("commit saved generation and durable references"))?;
     transaction::recycle(connection);
     told.announce_on(&tasks.runs.streams()).await;
+    super::wake_maintenance(&tasks.runs.streams()).await;
     wake(tasks, waiting).await;
     if plan.mode()? == CheckpointMode::Incremental {
         let version = owned.snapshot.resource_version.saturating_add(1);

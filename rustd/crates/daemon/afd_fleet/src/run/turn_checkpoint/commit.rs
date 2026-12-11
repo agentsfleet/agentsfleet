@@ -57,6 +57,7 @@ pub(super) async fn publish(
     owner.commit().await?;
     transaction::recycle(connection);
     told.announce_on(&runs.streams()).await;
+    checkpoint::wake_maintenance(&runs.streams()).await;
     Ok(response)
 }
 

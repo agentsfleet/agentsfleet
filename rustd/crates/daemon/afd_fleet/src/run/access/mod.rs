@@ -130,6 +130,24 @@ impl RunService {
         } else {
             false
         };
+        if !approved_by_connection && matches!(requested, Requested::Raised { .. }) {
+            let fire_at = af_core::clock::after(now, afd_approval::GRANT_DECISION_WINDOW);
+            let timer_store = afd_cron::TimerStore::new(
+                self.runs.pool().clone(),
+                self.runs.streams(),
+                self.runs.entropy().clone(),
+            );
+            if let Err(error) = timer_store
+                .ensure_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
+                .await
+            {
+                tracing::warn!(
+                    event = "approval_sweep_arm_failed",
+                    fleet_id = standing.fleet_id.as_str(),
+                    error = %error,
+                );
+            }
+        }
         Ok(AccessAsked {
             fleet: standing.fleet_id,
             requested,

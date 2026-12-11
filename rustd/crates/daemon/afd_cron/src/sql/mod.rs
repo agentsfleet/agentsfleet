@@ -30,8 +30,5 @@ pub const DELETE_ONE: &str = include_str!("delete_one.sql");
 /// Resolves a schedule and its fleet status for manual run-now execution.
 pub const FIRE_TARGET: &str = include_str!("fire_target.sql");
 
-/// Counts stored schedule states and overdue one-shot timers for metrics export.
-pub const HEALTH: &str = include_str!("health.sql");
-
 #[cfg(test)]
 mod tests;

@@ -97,7 +97,6 @@ impl From<&super::settings::Server> for ServerTimes {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MetricTuning {
     pub max_metric_series: usize,
-    pub metric_max_age: Duration,
 }
 
 impl Default for MetricTuning {
@@ -110,7 +109,6 @@ impl From<&super::settings::Telemetry> for MetricTuning {
     fn from(telemetry: &super::settings::Telemetry) -> Self {
         Self {
             max_metric_series: telemetry.max_metric_series,
-            metric_max_age: super::settings::secs(telemetry.metric_max_age_seconds),
         }
     }
 }
@@ -202,11 +200,10 @@ impl Tuning {
 }
 
 impl Tuning {
-    /// The per-runner metric table's size and the catalogue snapshot's age.
+    /// The per-runner metric table's size.
     pub(crate) const fn metric_limits(&self) -> af_observability::producers::Limits {
         af_observability::producers::Limits {
             max_runner_series: self.metrics.max_metric_series,
-            model_snapshot_max_age: self.metrics.metric_max_age,
         }
     }
 }

@@ -3,8 +3,6 @@
 use garde::Validate;
 use serde::Deserialize;
 
-use super::seconds;
-
 #[derive(Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Telemetry {
@@ -21,9 +19,6 @@ pub(in crate::config) struct Telemetry {
     /// Distinct metric series kept; past this new ones are dropped.
     #[garde(range(min = 1))]
     pub max_metric_series: usize,
-    /// A metric not updated within this is dropped.
-    #[garde(range(min = 1))]
-    pub metric_max_age_seconds: u32,
 }
 
 impl Default for Telemetry {
@@ -36,7 +31,6 @@ impl Default for Telemetry {
             otlp_endpoint: None,
             otlp_protocol: None,
             max_metric_series: metrics.max_runner_series,
-            metric_max_age_seconds: seconds(metrics.model_snapshot_max_age),
         }
     }
 }

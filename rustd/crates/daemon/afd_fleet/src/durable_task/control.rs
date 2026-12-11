@@ -189,6 +189,7 @@ async fn commit(
         report.confirm(&tasks.turns, stop_inserted).await;
     }
     if changed {
+        super::checkpoint::wake_maintenance(&tasks.runs.streams()).await;
         publish(
             tasks,
             &scope,

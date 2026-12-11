@@ -1,18 +1,15 @@
-//! Verified callbacks are counted once per answer; inventory arrives from a bounded sampler.
+//! Verified callbacks and PostgreSQL timer resolutions; zero database polling.
 use crate::error::Result;
 use crate::metrics::declared::scheduler as declared;
-use crate::metrics::instrument::{Instruments, Reading};
+use crate::metrics::instrument::Instruments;
 use crate::metrics::label::scheduler::{
-    FireOutcome, ScheduleState, SyncOutcome, TimerExactTiming, TimerOutcome, TimerType,
+    FireOutcome, SyncOutcome, TimerExactTiming, TimerOutcome, TimerType,
 };
-use crate::metrics::observed::Observed;
 use crate::producers::installed;
 use crate::semconv;
 use opentelemetry::KeyValue;
 use opentelemetry::metrics::{Counter, Histogram};
 use std::time::{Duration, Instant};
-
-static COUNTS: [Observed; 7] = [const { Observed::new() }; 7];
 
 /// The scheduler's instruments.
 #[derive(Debug)]
@@ -27,18 +24,6 @@ pub struct Handles {
 }
 impl Handles {
     pub(super) fn claim(instruments: &Instruments) -> Result<Self> {
-        instruments.gauge_u64(&declared::SCHEDULES, || {
-            ScheduleState::ALL
-                .iter()
-                .zip(&COUNTS)
-                .filter_map(|(state, count)| {
-                    count.load().map(|value| Reading {
-                        attributes: vec![KeyValue::new(semconv::LABEL_STATE, state.as_str())],
-                        value,
-                    })
-                })
-                .collect()
-        })?;
         Ok(Self {
             fires: instruments.counter_u64(&declared::FIRES)?,
             callbacks: instruments.counter_u64(&declared::CALLBACKS)?,
@@ -106,21 +91,6 @@ pub fn synced(outcome: SyncOutcome) {
             1,
             &[KeyValue::new(semconv::LABEL_OUTCOME, outcome.as_str())],
         );
-    }
-}
-/// Publishes a real database snapshot, or withdraws every count on read failure.
-pub fn counts(values: Option<[u64; 7]>) {
-    match values {
-        Some(values) => {
-            for (cell, value) in COUNTS.iter().zip(values) {
-                cell.publish(value);
-            }
-        }
-        None => {
-            for cell in &COUNTS {
-                cell.withdraw();
-            }
-        }
     }
 }
 

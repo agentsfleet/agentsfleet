@@ -462,6 +462,7 @@ dependencies = [
  "sqlx",
  "thiserror 2.0.21",
  "tokio",
+ "tracing",
 ]
 
 [[package]]
@@ -1144,6 +1145,7 @@ dependencies = [
  "af_secrets",
  "af_wire",
  "afd_api_wire",
+ "afd_bus",
  "afd_db",
  "afd_turns",
  "async-trait",
