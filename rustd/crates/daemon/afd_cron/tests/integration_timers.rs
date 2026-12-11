@@ -734,6 +734,16 @@ async fn integration_one_shot_timer_retries_after_transient_handler_error() {
     assert_eq!(count_after_err, 0, "failed delivery leaves fired_count 0");
     assert_eq!(fixture.turn_count().await, 0);
 
+    // Retry backoff prevents immediate 0ms spin-loops; after 1s the retry succeeds.
+    assert_eq!(
+        dispatcher
+            .claim_and_dispatch_once()
+            .await
+            .expect("backoff holds"),
+        0
+    );
+    tokio::time::sleep(Duration::from_millis(1_100)).await;
+
     // Second dispatch succeeds: turn admitted once and fired_at stamped.
     assert_eq!(
         dispatcher
