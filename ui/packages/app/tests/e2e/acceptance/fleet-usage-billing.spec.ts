@@ -24,7 +24,7 @@ import { getDefaultWorkspaceId, readFleetCounters } from "./fixtures/seed";
 import { purgeFixtureFleet } from "./fixtures/teardown";
 import { catalogueLabels, fleetUsage, type FleetUsage } from "./fixtures/usage";
 
-const fixture = primeFleet(PRIME_FLEET.morningRooster);
+const fixture = primeFleet(PRIME_FLEET.researchChat);
 const USAGE_FLEET_NAME = "usage-billing";
 // A settled charge can be a fraction of a cent ("$0.0001"), so only an exact zero counts as none.
 const ZERO_CHARGE = /\$0\.00(?!\d)/;

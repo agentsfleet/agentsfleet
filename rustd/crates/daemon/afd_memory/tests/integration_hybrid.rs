@@ -18,7 +18,7 @@ use af_secrets::Scrub;
 use af_wire::memory::Visibility;
 use afd_db::test_util::mint_id;
 use afd_memory::backend::hybrid::{
-    DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, HybridConfig, PgHybridBackend,
+    DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, HybridConfig, PgHybridBackend, StaticKeySource,
 };
 use afd_memory::backend::{MemoryBackend, MemoryScope, ScrubbedTurn};
 use afd_memory::window::{IDENTITY_CATEGORY, RULES_CATEGORY};
@@ -177,7 +177,6 @@ async fn start_stub() -> (String, StubState, tokio::task::JoinHandle<()>) {
 fn hybrid_backend(workspace: &Workspace, base_url: String) -> Arc<PgHybridBackend> {
     let cfg = HybridConfig {
         openai_base_url: base_url,
-        openai_api_key: SecretString::new("test-key".to_owned()),
         llm_model: DEFAULT_LLM_MODEL.to_owned(),
         embed_model: DEFAULT_EMBED_MODEL.to_owned(),
         recall_timeout: Duration::from_secs(2),
@@ -188,6 +187,9 @@ fn hybrid_backend(workspace: &Workspace, base_url: String) -> Arc<PgHybridBacken
         Entropy::new(),
         reqwest::Client::new(),
         cfg,
+        Arc::new(StaticKeySource::some(SecretString::new(
+            "test-key".to_owned(),
+        ))),
     ))
 }
 
@@ -473,4 +475,143 @@ async fn integration_hybrid_enforces_tenant_isolation_and_pinned_priority() {
     assert!(loaded.memory.iter().any(|m| m.category == RULES_CATEGORY));
     ws_a.cleanup().await;
     ws_b.cleanup().await;
+}
+
+async fn seed_unrelated_fillers(ws: &Workspace, fleet: &af_core::id::Uuid7, count: u32) {
+    let filler_vec = format!(
+        "[{}]",
+        concept_embedding("unrelated filler note")
+            .iter()
+            .map(ToString::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    );
+    let mut conn = ws.database.acquire().await.expect("db conn");
+    let mut tx = sqlx::Connection::begin(&mut *conn).await.expect("begin tx");
+    sqlx::query("SET LOCAL ROLE memory_runtime")
+        .execute(&mut *tx)
+        .await
+        .expect("memory role");
+    for idx in 0..count {
+        let content = format!("Unrelated operational filler fact #{idx} about printers.");
+        let later = jiff_sqlx::ToSqlx::to_sqlx(af_core::clock::after(
+            af_core::clock::now(),
+            Duration::from_secs(u64::from(idx) + 10),
+        ));
+        sqlx::query(
+            "INSERT INTO memory.entries (id, fleet_id, workspace_id, key, content, category, workspace_visible, embedding, content_hash, tsv, created_at, updated_at) \
+             VALUES ($1, $2, $3, $4, $5, 'semantic', false, $6::text::public.vector, $7, to_tsvector('simple', $5), $8, $8)",
+        )
+        .bind(mint_id())
+        .bind(fleet)
+        .bind(&ws.id)
+        .bind(format!("fact:filler-{idx}"))
+        .bind(&content)
+        .bind(&filler_vec)
+        .bind(format!("hash-{idx}"))
+        .bind(later)
+        .execute(&mut *tx)
+        .await
+        .expect("insert filler");
+    }
+    tx.commit().await.expect("commit fillers");
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_hybrid_reconciles_old_fact_past_newest_thirty() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
+    let (base_url, _state, _handle) = start_stub().await;
+    let ws = Workspace::create().await;
+    let fleet = ws.fleet("hybrid-old-fact", Grants::default()).await;
+    let backend = hybrid_backend(&ws, base_url);
+    let scope = MemoryScope {
+        workspace_id: ws.id.clone(),
+        fleet_id: fleet.clone(),
+        include_shared: false,
+    };
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+
+    let old_turn = ScrubbedTurn::scrub(
+        mint_id(),
+        &scrub,
+        "Staging runs in eu-west.".into(),
+        "Noted.".into(),
+        false,
+    );
+    backend
+        .ingest_turn(&scope, &old_turn, Duration::from_secs(5))
+        .await
+        .expect("ingest old staging fact");
+    seed_unrelated_fillers(&ws, &fleet, 35).await;
+
+    let correction = ScrubbedTurn::scrub(
+        mint_id(),
+        &scrub,
+        "staging moved to us-east".into(),
+        "Updated staging.".into(),
+        false,
+    );
+    backend
+        .ingest_turn(&scope, &correction, Duration::from_secs(5))
+        .await
+        .expect("update old fact");
+    let hits = backend
+        .search(&scope, "staging region", 10, Duration::from_secs(2))
+        .await
+        .expect("search updated");
+    assert!(hits.iter().any(|h| h.content == "Staging runs in us-east."));
+    assert!(!hits.iter().any(|h| h.content == "Staging runs in eu-west."));
+    ws.cleanup().await;
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_hybrid_supports_zero_key_local_fts() {
+    let _guard = INGEST_QUEUE_LOCK.lock().await;
+    let (base_url, _state, _handle) = start_stub().await;
+    let ws = Workspace::create().await;
+    let fleet = ws.fleet("hybrid-zero-key-fts", Grants::default()).await;
+    let zero_key_backend = Arc::new(PgHybridBackend::new(
+        ws.database.clone(),
+        Entropy::new(),
+        reqwest::Client::new(),
+        HybridConfig {
+            openai_base_url: base_url,
+            llm_model: DEFAULT_LLM_MODEL.to_owned(),
+            embed_model: DEFAULT_EMBED_MODEL.to_owned(),
+            recall_timeout: Duration::from_secs(2),
+            ingest_timeout: Duration::from_secs(5),
+        },
+        Arc::new(StaticKeySource::none()),
+    ));
+    assert!(!zero_key_backend.can_ingest().await);
+    let memories_zero = Memories::new(ws.database.clone(), Entropy::new()).with_backend(
+        Arc::clone(&zero_key_backend) as Arc<dyn MemoryBackend>,
+        Duration::from_secs(2),
+    );
+    memories_zero
+        .capture(
+            &fleet,
+            &[af_wire::memory::MemoryDelta {
+                key: "deploy-note".into(),
+                content: "Staging runs in the eu-west region for smoke checks.".into(),
+                category: "note".into(),
+                visibility: Visibility::Fleet,
+            }],
+            START_AT,
+        )
+        .await
+        .expect("capture note");
+    let local_fts = memories_zero
+        .recall(&fleet, "staging region", 5)
+        .await
+        .expect("zero-key local GIN recall");
+    assert!(
+        local_fts
+            .memory
+            .iter()
+            .any(|m| m.content.contains("eu-west region")),
+        "expected zero-key GIN FTS hit for non-contiguous words, got: {:?}",
+        local_fts.memory
+    );
+    ws.cleanup().await;
 }

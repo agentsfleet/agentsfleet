@@ -1,20 +1,20 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-10
-product_version: 0.99.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
 # Run flow: one pull request, end to end
 
 Read this when you want one real fleet's whole path, from its first message to its answer about a pull request (PR).
-The example is the [`watch-dog` fixture](../../tests/fixtures/fleets/watch-dog.json).
+The example is the [`live-connectors` fixture](../../tests/fixtures/fleets/live-connectors.json).
 Each step links to the page that owns its mechanism: [fleets](user_flow.md), [data flow](data_flow.md), [connectors](connectors.md) and [the runner](runner_execution.md).
 
 ## What it is
 
-`watch-dog` watches one GitHub repository, `agentsfleet/linkwarden`.
+`live-connectors` watches one GitHub repository, `agentsfleet/linkwarden`.
 It asks for read access to that repository, subscribes to its pull request events, and says the PR's number when one opens.
 
 | Part | Value in the fixture |
@@ -69,7 +69,7 @@ A person opens a PR on `agentsfleet/linkwarden`, and GitHub posts the signed eve
 1. The daemon checks the body against `github-app.webhook_secret` before reading any field.
 2. It maps `installation.id` to the workspace through `connector.installs`.
 3. It reads the body into a 12-field `PullRequestDigest`: action, repo, number, title, url, state, draft, author, head_ref, base_ref, head_sha and received_at.
-4. It finds the active fleets whose `app_event` row names the repository and admits the event. `watch-dog` matches.
+4. It finds the active fleets whose `app_event` row names the repository and admits the event. `live-connectors` matches.
 5. It writes one queued turn per matching fleet, keyed `{fleet}:github:{event_id}`, then answers 202 `{matched, enqueued}`.
 
 The turn has actor `github-app` and stamps `reply_provider = "github"` with `reply_address = {"repository", "number", "installation_id"}` on `pull_request` and `issue_comment` turns so settled answers post back as PR/issue comments via `GitHubPoster` with hidden turn markers (and echoed bot comments are dropped with `connector_self_loop_dropped`).
@@ -80,7 +80,7 @@ Every `pull_request` action wakes the fleet, except one on a fleet's own repair 
 ```text
 GitHub                  agentsfleetd                          agentsfleet-runner
   | PR opened              |                                       |
-  |-- signed POST -------->| check signature, route to watch-dog   |
+  |-- signed POST -------->| check signature, route to live-connectors |
   |<-- 202 ----------------| queued turn + wake                    |
   |                        | assign: fence + 1, turn received,     |
   |                        | balance, grants -> policy:            |

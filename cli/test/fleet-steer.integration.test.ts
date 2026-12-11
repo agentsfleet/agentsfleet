@@ -11,7 +11,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Effect, Exit } from "effect";
 import { runCli } from "../src/cli.ts";
-import keenHawk from "../../tests/fixtures/fleets/keen-hawk.json" with { type: "json" };
+import researchChat from "../../tests/fixtures/fleets/research-chat.json" with { type: "json" };
 import { steerEffectFromArgs } from "../src/commands/fleet/steer.ts";
 import { fleetCreateEffect } from "../src/commands/fleet/create.ts";
 import { messageImage } from "../src/commands/fleet/message-image.ts";
@@ -61,7 +61,7 @@ describe("steer — empty message validation via CLI (lines 340-345)", () => {
 });
 
 test("fleet steer --image sends the file and a missing file exits 4", async () => {
-  const directory = await mkdtemp(join(tmpdir(), "agentsfleet-keen-hawk-"));
+  const directory = await mkdtemp(join(tmpdir(), "agentsfleet-research-chat-"));
   const path = join(directory, "picture.png");
   try {
     await authedScope(async () => {
@@ -73,14 +73,14 @@ test("fleet steer --image sends the file and a missing file exits 4", async () =
         expect(calls).toHaveLength(0);
       });
     });
-    await Bun.write(path, Buffer.from(keenHawk.image_png, "base64"));
+    await Bun.write(path, Buffer.from(researchChat.image_png, "base64"));
     const rec = makeRecorder();
     const events = [{id: null, type: KIND_TURN_COMPLETE, data: {turn_id: TURN_ID, status: TURN_STATUS.PROCESSED}}];
     await Effect.runPromise(steerEffectFromArgs(FLEET_ID, "What colour?", {image: path}, {
       stdin: streamFrom([], false), stdout: nullOutput(), streamGet: eventStream(events),
     }).pipe(Effect.provide(makeLayer(rec))));
     expect(rec.requests.find(request => request.method === POST)?.body).toEqual({
-      message: "What colour?", images: [{media_type: "image/png", data: keenHawk.image_png}],
+      message: "What colour?", images: [{media_type: "image/png", data: researchChat.image_png}],
     });
   } finally {
     await unlink(path).catch(() => undefined);
@@ -92,13 +92,13 @@ test("fleet create sends the image alongside the first message", async () => {
   const directory = await mkdtemp(join(tmpdir(), "agentsfleet-first-image-"));
   const path = join(directory, "picture.png");
   try {
-    await Bun.write(path, Buffer.from(keenHawk.image_png, "base64"));
+    await Bun.write(path, Buffer.from(researchChat.image_png, "base64"));
     const rec = makeRecorder();
-    const created = {fleet: {id: FLEET_ID, name: "keen-hawk"}, accepted: {turn_id: TURN_ID, disposition: "queued"}};
+    const created = {fleet: {id: FLEET_ID, name: "research-chat"}, accepted: {turn_id: TURN_ID, disposition: "queued"}};
     await Effect.runPromise(fleetCreateEffect("What colour?", {image: path})
       .pipe(Effect.provide(makeLayer(rec, <T>() => created as T))));
     expect(rec.requests[0]?.body).toMatchObject({
-      message: "What colour?", images: [{media_type: "image/png", data: keenHawk.image_png}],
+      message: "What colour?", images: [{media_type: "image/png", data: researchChat.image_png}],
     });
   } finally {
     await unlink(path);
@@ -121,7 +121,7 @@ test("image input accepts the supported file signatures and bounds the read", as
     }
     await Bun.write(path, "RIFF\0\0\0\0WAVE");
     expect(Exit.isFailure(await Effect.runPromiseExit(messageImage(path)))).toBe(true);
-    await Bun.write(path, Buffer.concat([Buffer.from(keenHawk.image_png, "base64"), Buffer.alloc(5 * 1024 * 1024)]));
+    await Bun.write(path, Buffer.concat([Buffer.from(researchChat.image_png, "base64"), Buffer.alloc(5 * 1024 * 1024)]));
     expect(Exit.isFailure(await Effect.runPromiseExit(messageImage(path)))).toBe(true);
   } finally {
     await unlink(path);

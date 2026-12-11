@@ -220,7 +220,6 @@ impl ServingPlane {
             storage_config: parts.checkpoint_storage,
             client: common.github_client,
             memory_client,
-            hybrid_memory: parts.hybrid_memory,
             stream_limit: parts.live.stream_limit().clone(),
             frame_memory: parts.frame_memory,
             analytics: parts.analytics.clone(),
@@ -261,6 +260,7 @@ fn authenticator(
 
 mod config;
 mod construction;
+mod memory_key;
 mod platform;
 mod services;
 mod stores;

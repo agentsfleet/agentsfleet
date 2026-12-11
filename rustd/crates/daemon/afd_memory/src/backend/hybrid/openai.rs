@@ -4,6 +4,7 @@
 use std::fmt::Write as _;
 use std::time::Duration;
 
+use af_crypto::secret::SecretString;
 use http::StatusCode;
 use serde::{Deserialize, Serialize};
 
@@ -111,6 +112,7 @@ struct RawAction {
 pub(super) async fn embed_batch(
     client: &reqwest::Client,
     config: &HybridConfig,
+    api_key: &SecretString,
     inputs: &[String],
     timeout: Duration,
 ) -> Result<Vec<String>, BackendError> {
@@ -122,7 +124,7 @@ pub(super) async fn embed_batch(
         model: &config.embed_model,
         input: inputs,
     };
-    let parsed: EmbedResponse = post_json(client, config, &url, &body, timeout).await?;
+    let parsed: EmbedResponse = post_json(client, api_key, &url, &body, timeout).await?;
     let mut ordered = vec![None; inputs.len()];
     for item in parsed.data {
         if let Some(slot) = ordered.get_mut(item.index) {
@@ -139,11 +141,12 @@ pub(super) async fn embed_batch(
 pub(super) async fn embed_one(
     client: &reqwest::Client,
     config: &HybridConfig,
+    api_key: &SecretString,
     text: &str,
     timeout: Duration,
 ) -> Result<String, BackendError> {
     let inputs = [text.to_owned()];
-    let mut batch = embed_batch(client, config, &inputs, timeout).await?;
+    let mut batch = embed_batch(client, config, api_key, &inputs, timeout).await?;
     batch
         .pop()
         .ok_or_else(|| BackendError::BadResponse("empty embeddings response".into()))
@@ -153,6 +156,7 @@ pub(super) async fn embed_one(
 pub(super) async fn reconcile_facts(
     client: &reqwest::Client,
     config: &HybridConfig,
+    api_key: &SecretString,
     existing: &[ExistingFact],
     turn: &ScrubbedTurn,
     timeout: Duration,
@@ -176,7 +180,7 @@ pub(super) async fn reconcile_facts(
             },
         ],
     };
-    let parsed: ChatResponse = post_json(client, config, &url, &body, timeout).await?;
+    let parsed: ChatResponse = post_json(client, api_key, &url, &body, timeout).await?;
     let raw_content = parsed
         .choices
         .into_iter()
@@ -272,7 +276,7 @@ fn endpoint(base_url: &str, path: &str) -> String {
 
 async fn post_json<Req, Resp>(
     client: &reqwest::Client,
-    config: &HybridConfig,
+    api_key: &SecretString,
     url: &str,
     body: &Req,
     timeout: Duration,
@@ -283,7 +287,7 @@ where
 {
     let request = client
         .post(url)
-        .bearer_auth(config.openai_api_key.expose())
+        .bearer_auth(api_key.expose())
         .json(body)
         .send();
     let response = tokio::time::timeout(timeout, request)

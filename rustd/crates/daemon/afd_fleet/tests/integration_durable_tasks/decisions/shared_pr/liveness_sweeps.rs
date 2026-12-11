@@ -198,7 +198,7 @@ async fn verify_lapsed_run_billing_and_runner_delete(case: &Case) {
     let reaped_fleets = case
         .held
         .runs
-        .reap_expired_runs(clock::now())
+        .reap_expired_runs()
         .await
         .expect("reap expired runs");
     assert!(reaped_fleets.contains(&case.scope.fleet_id));

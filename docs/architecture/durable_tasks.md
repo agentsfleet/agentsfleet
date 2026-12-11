@@ -25,7 +25,7 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `thread.threads` row | [`data_flow.md`](./data_flow.md) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
-| Example fleet | [`stubborn-mule`](../../tests/fixtures/fleets/stubborn-mule.json) | prime fixture set |
+| Example fleet | [`autonomy-tasks`](../../tests/fixtures/fleets/autonomy-tasks.json) | prime fixture set |
 
 ```text
 Fleet: Linkwarden repair

@@ -82,8 +82,6 @@ services:
       AUTH_SESSION_CODE_PEPPER: "${AUTH_SESSION_CODE_PEPPER:?set the device-code pepper}"
       ENCRYPTION_MASTER_KEY: "${ENCRYPTION_MASTER_KEY:?set the data encryption key}"
       PLATFORM_ADMIN_WORKSPACE_ID: "${PLATFORM_ADMIN_WORKSPACE_ID:-}"
-      MEMORY_OPENAI_API_KEY: "${MEMORY_OPENAI_API_KEY:-}"
-      MEMORY_OPENAI_BASE_URL: "${MEMORY_OPENAI_BASE_URL:-https://api.openai.com/v1}"
       AGENTSFLEET_RUNNER_STREAM_LISTEN_ADDR: "0.0.0.0:4443"
       AGENTSFLEET_RUNNER_STREAM_TLS_CERT_FILE: /run/agentsfleet/runner-tls/cert.pem
       AGENTSFLEET_RUNNER_STREAM_TLS_KEY_FILE: /run/agentsfleet/runner-tls/key.pem

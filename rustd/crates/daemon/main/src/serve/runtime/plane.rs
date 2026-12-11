@@ -57,7 +57,6 @@ pub(super) fn build(inputs: Inputs<'_>) -> ServingPlane {
         analytics: analytics.clone(),
         slack_api_base: config.slack_api_base().to_owned(),
         vendor_client,
-        hybrid_memory: config.hybrid_memory_config(),
         login: login_config(config),
     })
 }

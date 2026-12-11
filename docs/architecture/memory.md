@@ -138,7 +138,7 @@ A mention runs with its fleet's memory like any other turn, and [Slack mentions]
 
 ### Native Postgres 19 `pgvector` + `GIN` hybrid memory
 
-When `MEMORY_OPENAI_API_KEY` (with optional `[memory.hybrid]` settings in `agentsfleetd.toml`) is configured, `afd_memory`'s native Rust `PgHybridBackend` pairs pinned core entries with semantic + full-text compounding directly on `memory.entries` under `memory_runtime` (zero external memory service or second database):
+`afd_memory`'s native Rust `PgHybridBackend` is always active over Postgres 19 `memory.entries` (`memory_runtime`, zero external memory service or second database). It resolves its OpenAI-compatible API key dynamically from the platform administrator workspace vault secret bag `memory-openai` (`api_key`, synced by `playbooks/lib/platform_secret_sync.sh memory-openai`, with optional `[memory.hybrid]` settings in `agentsfleetd.toml` — no environment variables or daemon restarts required). When `memory-openai` is absent, `memory_recall` still runs local Postgres `GIN` `tsvector` multi-word full-text search:
 
 - **Run start (`Down::Run`):** One local Postgres query reads `memory.entries` (pinned `identity`, `rules`, and `core` first, followed by recent `semantic`/`note`/`daily` entries within `LOAD_WINDOW_BYTES`) with **zero** external HTTP or embedding calls.
 - **Mid-run (`memory_recall`):** Invokes `PgHybridBackend::search` via `Arc<dyn MemoryBackend>`, computing one query embedding and running Postgres 19 Reciprocal Rank Fusion (`pgvector` HNSW cosine + `GIN` `tsvector`) scoped strictly by daemon-derived `workspace_id` and `fleet_id`, degrading cleanly to Postgres `GIN` full-text search on timeout or upstream error (`memory_backend_degraded`).

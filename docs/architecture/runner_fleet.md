@@ -33,7 +33,7 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
    Postgres . NATS . vault  (never reachable from a host)
 ```
 
-A fleet is an agent with its own thread, memory and access, such as `morning-rooster` in [the fixture fleets](../../tests/fixtures/fleets/README.md). One live run per fleet holds its thread at a time.
+A fleet is an agent with its own thread, memory and access, such as `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md). One live run per fleet holds its thread at a time.
 
 ## Why it exists
 

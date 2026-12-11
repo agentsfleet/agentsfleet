@@ -191,6 +191,11 @@ pub trait MemoryBackend: Send + Sync + fmt::Debug {
     /// Short backend name emitted in operator logs (`"pg_hybrid"`, `"pg_text"`).
     fn name(&self) -> &'static str;
 
+    /// Whether this backend is currently configured to extract settled turns.
+    async fn can_ingest(&self) -> bool {
+        true
+    }
+
     /// Semantic search strictly scoped to `scope`.
     async fn search(
         &self,

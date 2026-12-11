@@ -18,7 +18,10 @@ impl RunService {
     /// Enqueues a settled turn into `memory.ingest_jobs` when an external
     /// semantic memory backend is attached. Never fails the report.
     pub(super) async fn enqueue_memory_ingest(&self, run: &Reported, answer: &str, now: Timestamp) {
-        if self.memories.backend().is_none() || answer.trim().is_empty() {
+        let Some(backend) = self.memories.backend() else {
+            return;
+        };
+        if answer.trim().is_empty() || !backend.can_ingest().await {
             return;
         }
         let user_message = self.load_turn_prompt(&run.turn_id).await;

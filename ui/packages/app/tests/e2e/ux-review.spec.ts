@@ -1,5 +1,5 @@
 import {expect, test} from "@playwright/test";
-import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
+import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
 import { catalogToolCases } from "../../../../../tests/fixtures/fleet-tool-cases";
 
 const review = (view: string) => new URL(`../../../../../docs/human_app.html#${view}`, import.meta.url).href;
@@ -526,7 +526,7 @@ test("the reference keeps an attached image beside the first message", async ({p
     page.waitForEvent("filechooser"),
     page.getByRole("button", {name: "Attach an image", exact: true}).click(),
   ]);
-  await chooser.setFiles({name: filename, mimeType: "image/png", buffer: Buffer.from(keenHawk.image_png, "base64")});
+  await chooser.setFiles({name: filename, mimeType: "image/png", buffer: Buffer.from(researchChat.image_png, "base64")});
   const draftLabel = page.locator(".attached-files .overflow-label");
   await expect(draftLabel).toHaveText(filename);
   await expect(draftLabel).toHaveCSS("overflow-x", "auto");

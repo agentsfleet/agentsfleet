@@ -26,7 +26,4 @@ CREATE INDEX idx_mcp_servers_workspace_enabled
     INCLUDE (endpoint_url, auth_kind, secret_name, auth_header)
     WHERE enabled = TRUE;
 
-CREATE INDEX idx_mcp_servers_workspace_created
-    ON connector.mcp_servers (workspace_id, created_at ASC, id ASC);
-
 GRANT SELECT, INSERT, UPDATE, DELETE ON connector.mcp_servers TO api_runtime;

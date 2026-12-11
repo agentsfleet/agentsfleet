@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
-import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
+import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
 
 test("keeps a large tool group collapsed and previews the changed-file list before opening it", async ({page, chatProbe}, info) => {
   await page.emulateMedia({reducedMotion: "reduce"});
@@ -172,17 +172,17 @@ test("the fleet composer sends a picture with its message and rejects an oversiz
   await expect(form.getByRole("alert")).toContainText("5 MiB");
   expect(sent).toHaveLength(0);
 
-  await attach("picture.png", Buffer.from(keenHawk.image_png, "base64"));
-  await form.getByRole("textbox").fill(keenHawk.follow_ups[0]!);
+  await attach("picture.png", Buffer.from(researchChat.image_png, "base64"));
+  await form.getByRole("textbox").fill(researchChat.follow_ups[2]!);
   await form.getByRole("button", {name: "Send", exact: true}).click();
   await expect(form.getByText("Model Text-only cannot receive images")).toBeVisible();
   await expect(form.getByRole("textbox")).toHaveValue("");
   await form.getByRole("button", {name: "Try again", exact: true}).click();
   await expect.poll(() => sent).toHaveLength(2);
   expect(sent[0]).toEqual({
-    message: keenHawk.follow_ups[0],
+    message: researchChat.follow_ups[2],
     operation_id: expect.any(String),
-    images: [{media_type: "image/png", data: keenHawk.image_png}],
+    images: [{media_type: "image/png", data: researchChat.image_png}],
   });
   expect(sent[1]).toEqual(sent[0]);
 });

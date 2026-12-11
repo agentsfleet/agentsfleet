@@ -16,6 +16,8 @@ use crate::window::SEMANTIC_CATEGORY;
 
 const SEARCH_HYBRID: &str = include_str!("sql/search_hybrid.sql");
 const SEARCH_FTS: &str = include_str!("sql/search_fts.sql");
+const SEARCH_RELATED_FACTS: &str = include_str!("sql/search_related_facts.sql");
+const SEARCH_RELATED_FACTS_FTS: &str = include_str!("sql/search_related_facts_fts.sql");
 const LIST_FACTS: &str = include_str!("sql/list_facts.sql");
 const INSERT_FACT: &str = include_str!("sql/insert_fact.sql");
 const UPDATE_FACT: &str = include_str!("sql/update_fact.sql");
@@ -104,7 +106,7 @@ pub(super) async fn search_fts(
     Ok(rows.into_iter().map(row_to_hit).collect())
 }
 
-/// Loads up to `limit` existing semantic facts owned by `scope.fleet_id`.
+/// Loads up to `limit` existing semantic facts owned by `scope.fleet_id`, newest first.
 pub(super) async fn list_facts(
     database: &Db,
     scope: &MemoryScope,
@@ -122,13 +124,66 @@ pub(super) async fn list_facts(
         .await
         .map_err(db_err)?;
     tx.commit().await.map_err(db_err)?;
-    Ok(rows
-        .into_iter()
+    Ok(fact_rows_to_existing(rows))
+}
+
+/// Loads up to `limit` semantic facts most related to `query` via hybrid vector + `GIN` RRF.
+pub(super) async fn search_related_facts(
+    database: &Db,
+    scope: &MemoryScope,
+    query: &str,
+    embedding_literal: &str,
+    limit: usize,
+) -> Result<Vec<ExistingFact>, BackendError> {
+    let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(15);
+    let candidate_limit = (limit_i64.saturating_mul(4)).clamp(20, 100);
+    let mut connection = acquire(database).await?;
+    let mut tx = begin_memory_tx(&mut connection).await?;
+    let rows = sqlx::query_as::<_, FactRow>(SEARCH_RELATED_FACTS)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .bind(SEMANTIC_CATEGORY)
+        .bind(embedding_literal)
+        .bind(query)
+        .bind(candidate_limit)
+        .bind(limit_i64)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(fact_rows_to_existing(rows))
+}
+
+/// Loads up to `limit` semantic facts matching `query` via Postgres `GIN` full-text search.
+pub(super) async fn search_related_facts_fts(
+    database: &Db,
+    scope: &MemoryScope,
+    query: &str,
+    limit: usize,
+) -> Result<Vec<ExistingFact>, BackendError> {
+    let limit_i64 = i64::try_from(limit.max(1)).unwrap_or(15);
+    let mut connection = acquire(database).await?;
+    let mut tx = begin_memory_tx(&mut connection).await?;
+    let rows = sqlx::query_as::<_, FactRow>(SEARCH_RELATED_FACTS_FTS)
+        .bind(&scope.fleet_id)
+        .bind(&scope.workspace_id)
+        .bind(SEMANTIC_CATEGORY)
+        .bind(query)
+        .bind(limit_i64)
+        .fetch_all(&mut *tx)
+        .await
+        .map_err(db_err)?;
+    tx.commit().await.map_err(db_err)?;
+    Ok(fact_rows_to_existing(rows))
+}
+
+fn fact_rows_to_existing(rows: Vec<FactRow>) -> Vec<ExistingFact> {
+    rows.into_iter()
         .map(|row| ExistingFact {
             id: row.id,
             content: row.content,
         })
-        .collect())
+        .collect()
 }
 
 /// Commits all reconciled `ADD`/`UPDATE`/`DELETE` mutations in one transaction.

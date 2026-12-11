@@ -13,7 +13,7 @@
  *      fell back to a full page load.
  *
  * Seeds a fleet via API for speed (typing a first message on New fleet is
- * prime-morning-rooster.spec.ts's); the signal here is the navigation
+ * prime-research-chat.spec.ts's); the signal here is the navigation
  * mechanics, not how the fleet was made.
  */
 import { expect, test } from "@playwright/test";

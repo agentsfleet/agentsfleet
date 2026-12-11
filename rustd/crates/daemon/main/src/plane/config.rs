@@ -94,8 +94,6 @@ pub struct PlaneParts {
     /// Built by boot rather than here, so a client that will not build
     /// refuses boot before this constructor runs — see `crate::credentials`.
     pub vendor_client: reqwest::Client,
-    /// Optional native Postgres hybrid semantic memory configuration (`M269_001`).
-    pub hybrid_memory: Option<Box<afd_memory::backend::hybrid::HybridConfig>>,
 }
 
 /// What the device-flow login surface needs from configuration.

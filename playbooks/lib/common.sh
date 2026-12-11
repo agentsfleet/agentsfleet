@@ -108,3 +108,34 @@ playbooks_ssh_run() {
   fi
   return 0
 }
+
+# Shared Postgres client image matching docker-compose.yml and deploy/self-host/compose.yaml
+# so operators reuse the local pgvector image instead of pulling a second postgres image.
+PLAYBOOKS_POSTGRES_IMAGE="pgvector/pgvector:1.0.0-pg19"
+
+# Run a command inside PLAYBOOKS_POSTGRES_IMAGE with the host CA bundle mounted at
+# /etc/ssl/certs/ca-certificates.crt so libpq `sslrootcert=system` / `PGSSLROOTCERT=system`
+# verifies managed Postgres TLS certificates without installing ca-certificates.
+# Usage: playbooks_postgres_docker_run [docker-run-flags...] -- <cmd...>
+playbooks_postgres_docker_run() {
+  local docker_args=(--rm)
+  local ca_bundle=""
+  local candidate
+  for candidate in /etc/ssl/cert.pem /etc/ssl/certs/ca-certificates.crt /etc/pki/tls/certs/ca-bundle.crt; do
+    if [ -r "$candidate" ]; then
+      ca_bundle="$candidate"
+      break
+    fi
+  done
+  if [ -n "$ca_bundle" ]; then
+    docker_args+=(-v "${ca_bundle}:/etc/ssl/certs/ca-certificates.crt:ro")
+  fi
+  while [ "$#" -gt 0 ] && [ "$1" != "--" ]; do
+    docker_args+=("$1")
+    shift
+  done
+  if [ "${1:-}" = "--" ]; then
+    shift
+  fi
+  docker run "${docker_args[@]}" "$PLAYBOOKS_POSTGRES_IMAGE" "$@"
+}

@@ -16,7 +16,7 @@ import { fleetNavigation, gotoWorkspace, workspaceHref } from "./fixtures/nav";
 const SWITCH_TIMEOUT_MS = 10_000;
 // The fleet's first turn settles before the walk starts: one run on a runner, behind the queue.
 const FLOW_TIMEOUT_MS = 300_000;
-const fixture = primeFleet(PRIME_FLEET.morningRooster);
+const fixture = primeFleet(PRIME_FLEET.researchChat);
 
 test.describe("a fleet is archived or permanently deleted", () => {
   test.setTimeout(FLOW_TIMEOUT_MS);

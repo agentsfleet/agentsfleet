@@ -1,15 +1,15 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-12-10
-product_version: 0.99.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
 # Slack mentions
 
 Read this when you need to know which fleet a Slack mention reaches, what it is told and how its answer gets back.
-The [`chatty-parrot` fixture](../../tests/fixtures/fleets/chatty-parrot.json) is the worked example.
+The [`live-connectors` fixture](../../tests/fixtures/fleets/live-connectors.json) is the worked example. User-facing Slack setup lives at [docs.agentsfleet.net/workspaces/integrations](https://docs.agentsfleet.net/workspaces/integrations).
 
 ## What it is
 
@@ -124,7 +124,7 @@ It skips the post only on its own bot's marker for that answer, and posts anyway
 ## Limits
 
 - One Slack event writes at most one turn or one notice, across Slack's retries. A post is at least once: a lost reply from Slack can still show the same answer twice when the thread cannot be read.
-- A private channel needs `groups:history`, which the app does not ask for. A thread re-read there fails, and the fleet gets the mention alone.
+- Private channels (`G...`) require the bot to be invited to the channel so `groups:history` can re-read the thread; if the re-read fails, the fleet receives the mention alone.
 - A connected Slack card proves a saved credential. It does not prove a live token, an event subscription or a channel binding.
 - A destination that refuses a delivery for good, or one out of delivery cycles, is abandoned and never offered again.
 - No count or length cap applies to interim lines. Slack refuses what it cannot take, and the run reads that line as undelivered.
@@ -132,7 +132,7 @@ It skips the post only on its own bot's marker for that answer, and posts anyway
 - Any app in the channel can wake a fleet by mentioning it. Our own replies stay dropped, and a grant with no bot user id drops every mention.
 - Alert text carries outside content that reaches the model. Approved grants, the repair-branch write rule and egress policy still bound what the run can do.
 - A noisy or looping bot starts a paid run on each mention, bounded by the workspace wallet.
-- Anyone who can click in a channel can approve an access card from Slack, and that grants the credential. Keep a fleet that asks for write access in a channel of trusted members.
+- Interactive Slack approval clicks verify that the clicking Slack user maps to a current workspace member in `connector.person_links` before resolving the gate.
 
 ## Related pages
 

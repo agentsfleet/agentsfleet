@@ -8,9 +8,9 @@
  * update with nothing in it never leaves the machine, and a deleted schedule
  * answers as unknown.
  *
- * The fleet is a morning-rooster, the prime set's plainest fleet: it adds no
+ * The fleet is research-chat: it adds no
  * schedule of its own, so every row here is one this file wrote. A schedule a
- * fleet adds for itself is prime-night-owl-live.spec.ts's to prove.
+ * fleet adds for itself is prime-autonomy-tasks-live.spec.ts's to prove.
  *
  * # Where the scheduler comes from
  *
@@ -36,8 +36,8 @@ import { REJECTION_CODE } from "../../src/constants/rejection.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 import { instantMs } from "../../src/lib/instant.ts";
 
-const fixture = primeFixture("morning-rooster");
-// This file's own workspace: other files create a morning-rooster too, and a
+const fixture = primeFixture("research-chat");
+// This file's own workspace: other files create a research-chat too, and a
 // workspace holds one fleet of a name.
 const WORKSPACE = "fixture-cli-schedules";
 

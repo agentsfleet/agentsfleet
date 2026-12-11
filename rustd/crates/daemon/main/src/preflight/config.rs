@@ -48,7 +48,6 @@ pub struct BootConfig {
     pub(super) checkpoint_storage:
         Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
     pub(super) slack_api_url: Option<Box<str>>,
-    pub(super) hybrid_memory: Option<Box<HybridMemoryEnv>>,
     pub(super) identity_webhook_secret: Option<af_crypto::secret::SecretString>,
     pub(super) sse_max_streams: usize,
     pub(super) runner_wake: afd_bus::wake::Wake,
@@ -69,15 +68,6 @@ pub struct BootConfig {
     /// local GitHub stand-in; never an environment option.
     #[cfg(feature = "test-util")]
     pub(crate) github_client: Option<reqwest::Client>,
-}
-
-/// Environment overrides for native Postgres hybrid memory (`MEMORY_OPENAI_API_KEY`, etc.).
-#[derive(Debug)]
-pub(super) struct HybridMemoryEnv {
-    pub(super) api_key: af_crypto::secret::SecretString,
-    pub(super) base_url: Option<Box<str>>,
-    pub(super) llm_model: Option<Box<str>>,
-    pub(super) embed_model: Option<Box<str>>,
 }
 
 /// Where product events go, when this deployment sends any.
@@ -124,28 +114,6 @@ impl BootConfig {
     #[must_use]
     pub const fn api_pool(&self) -> &PoolConfig {
         &self.api_pool
-    }
-
-    /// Optional native Postgres hybrid semantic memory configuration (`M269_001`).
-    #[must_use]
-    pub fn hybrid_memory_config(&self) -> Option<Box<afd_memory::backend::hybrid::HybridConfig>> {
-        let env = self.hybrid_memory.as_deref()?;
-        let settings = &self.runtime.operations.hybrid_memory;
-        let pick = |override_val: Option<&str>, fallback: &str| {
-            override_val
-                .map(str::trim)
-                .filter(|v| !v.is_empty())
-                .unwrap_or(fallback)
-                .to_owned()
-        };
-        Some(Box::new(afd_memory::backend::hybrid::HybridConfig {
-            openai_base_url: pick(env.base_url.as_deref(), &settings.openai_base_url),
-            openai_api_key: af_crypto::secret::SecretString::new(env.api_key.expose().to_owned()),
-            llm_model: pick(env.llm_model.as_deref(), &settings.llm_model),
-            embed_model: pick(env.embed_model.as_deref(), &settings.embed_model),
-            recall_timeout: settings.recall_timeout(),
-            ingest_timeout: settings.ingest_timeout(),
-        }))
     }
 
     /// Settings for the event bus: the NATS seeds and this deployment's namespace.

@@ -1,5 +1,7 @@
 //! Assign a thread and its exact oldest unsettled turn in one transaction.
 
+use std::collections::HashSet;
+
 use af_core::id::Uuid7;
 
 use af_observability::producers;
@@ -151,14 +153,10 @@ impl Runs {
     /// runners delete cleanly. Returns the unique fleets that had attempts reaped.
     ///
     /// # Errors
-    /// Propagates entropy or datastore failures.
-    pub async fn reap_expired_runs(&self, now: Timestamp) -> Result<Vec<Uuid7>> {
-        const REAP_BATCH_LIMIT: usize = 64;
+    /// Propagates datastore failures.
+    pub async fn reap_expired_runs(&self) -> Result<Vec<Uuid7>> {
+        const REAP_BATCH_LIMIT: i64 = 64;
         const CONTEXT_REAP: &str = "reap expired runs";
-        let mut line_ids = Vec::with_capacity(REAP_BATCH_LIMIT);
-        for _ in 0..REAP_BATCH_LIMIT {
-            line_ids.push(self.entropy().uuid7(now)?);
-        }
         let mut connection = self.pool().acquire().await?;
         let rows: Vec<(Uuid7, Option<Uuid7>)> = sqlx::query_as(queue::REAP_EXPIRED_RUNS)
             .bind(sql::RUN_STATUS_ACTIVE)
@@ -167,18 +165,19 @@ impl Runs {
             .bind(afd_billing::RUN_NANOS_PER_SEC)
             .bind(af_wire::usage::LineKind::Runtime.as_str())
             .bind(i64::from(u32::MAX))
-            .bind(&line_ids)
+            .bind(REAP_BATCH_LIMIT)
             .bind(af_core::lane::status::IDLE)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_REAP))?;
         drop(connection);
-        let mut fleets = Vec::new();
+        let mut seen = HashSet::with_capacity(rows.len());
+        let mut fleets = Vec::with_capacity(rows.len());
         for (fleet_id, runner_id) in rows {
             if let Some(runner_id) = runner_id {
                 runner_runs::expired(&runner_id);
             }
-            if !fleets.contains(&fleet_id) {
+            if seen.insert(fleet_id.clone()) {
                 fleets.push(fleet_id);
             }
         }

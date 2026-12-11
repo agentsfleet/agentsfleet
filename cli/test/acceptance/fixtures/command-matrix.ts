@@ -54,6 +54,7 @@ export const READ_ONLY_COMMANDS: ReadonlyArray<ReadOnlyCommandRow> = [
   { args: ["api-keys", "list", "--json"], isList: true, itemsKey: "items" },
   { args: ["members", "list", "--json"], isList: true, itemsKey: "items" },
   { args: ["connections", "list", "--json"], label: "connections list" },
+  { args: ["mcp", "list", "--json"], isList: true, itemsKey: "items", label: "mcp list" },
   // Workspace-scoped, unlike `grant list`: the inbox is every fleet's cards,
   // so it needs no fixture fleet threaded into its argv and belongs here
   // rather than in the per-fleet table below.
@@ -265,11 +266,15 @@ export const MISSING_OPTION_VALUE: ReadonlyArray<ReadonlyArray<string>> = [
   ["fleet", "memory", "list", "--fleet"],
   ["fleet", "grants", "list", "--fleet"],
   ["connections", "list", "--workspace"],
+  ["mcp", "list", "--workspace"],
+  ["mcp", "add", "docs", "--url"],
+  ["mcp", "add", "docs", "--auth-kind"],
 ];
 
 // A required option omitted entirely.
 export const MISSING_REQUIRED_OPTION: ReadonlyArray<ReadonlyArray<string>> = [
   ["fleet", "schedule", "create", EXAMPLE_FLEET_ID],
+  ["mcp", "add", "docs"],
 ];
 
 // Commands whose required input is a FLAG the handler validates, not a
@@ -305,6 +310,7 @@ export const AUTH_REQUIRED_REPRESENTATIVE: ReadonlyArray<ReadonlyArray<string>> 
   ["api-keys", "list"],
   ["members", "list"],
   ["connections", "list"],
+  ["mcp", "list"],
   ["usage", "show"],
   ["fleet", "list"],
   // The catalogue is bearer-authed

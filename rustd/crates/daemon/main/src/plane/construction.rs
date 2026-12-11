@@ -80,7 +80,6 @@ pub(super) struct NativeInputs<'a> {
     pub(super) storage_config: StorageConfig,
     pub(super) client: reqwest::Client,
     pub(super) memory_client: reqwest::Client,
-    pub(super) hybrid_memory: Option<Box<afd_memory::backend::hybrid::HybridConfig>>,
     pub(super) stream_limit: afd_sse::StreamLimit,
     pub(super) frame_memory: af_stream::MemoryLimits,
     pub(super) analytics: Analytics,
@@ -107,17 +106,27 @@ impl NativeInputs<'_> {
             self.biller,
             self.turns.notices(),
         );
-        if let Some(hybrid_cfg) = self.hybrid_memory {
-            let hybrid_cfg = *hybrid_cfg;
-            let recall_timeout = hybrid_cfg.recall_timeout;
-            let backend = Arc::new(afd_memory::backend::hybrid::PgHybridBackend::new(
-                self.database.clone(),
-                Entropy::new(),
-                self.memory_client,
-                hybrid_cfg,
-            ));
-            runs.memories = runs.memories.with_backend(backend, recall_timeout);
-        }
+        let mem_settings = &self.runtime.operations.hybrid_memory;
+        let recall_timeout = mem_settings.recall_timeout();
+        let hybrid_cfg = afd_memory::backend::hybrid::HybridConfig {
+            openai_base_url: mem_settings.openai_base_url.clone(),
+            llm_model: mem_settings.llm_model.clone(),
+            embed_model: mem_settings.embed_model.clone(),
+            recall_timeout,
+            ingest_timeout: mem_settings.ingest_timeout(),
+        };
+        let key_source = Arc::new(super::memory_key::VaultMemoryKeySource::new(
+            runs.vault.clone(),
+            self.admin_workspace.clone(),
+        ));
+        let backend = Arc::new(afd_memory::backend::hybrid::PgHybridBackend::new(
+            self.database.clone(),
+            Entropy::new(),
+            self.memory_client,
+            hybrid_cfg,
+            key_source,
+        ));
+        runs.memories = runs.memories.with_backend(backend, recall_timeout);
         runs.runs = runs
             .runs
             .with_workspace_mcp(self.mcp)

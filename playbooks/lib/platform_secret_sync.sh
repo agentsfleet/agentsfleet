@@ -75,10 +75,24 @@ case "$secret_name" in
       "from_address|smtp-relay/from_address"
     )
     ;;
-  zoho-app|jira-app|linear-app)
+  zoho-app | jira-app | notion-mcp-app | sentry-mcp-app)
     field_refs=(
       "client_id|$secret_name/client_id"
       "client_secret|$secret_name/client_secret"
+    )
+    ;;
+  linear-app)
+    field_refs=(
+      "client_id|linear-app/client_id"
+      "client_secret|linear-app/client_secret"
+      "signing_secret|linear-app/signing_secret"
+    )
+    ;;
+  memory-openai)
+    # Semantic memory embeddings and single-call fact reconciliation key.
+    # Read from the admin workspace vault at runtime; no daemon env var needed.
+    field_refs=(
+      "api_key|mem0/openai-api-key"
     )
     ;;
   approval-signing)

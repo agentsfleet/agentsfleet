@@ -1,8 +1,8 @@
 ---
 type: explanation
 audience: contributor
-verified: 2026-11-25
-product_version: 0.90.0
+verified: 2026-12-11
+product_version: 0.110.0
 executable: false
 ---
 
@@ -27,7 +27,7 @@ The browser app and the `agentsfleet` command line talk only to `agentsfleetd`.
 | What carries live signals? | Core NATS, a cluster in one region, storing nothing ([deployment](datastore_scaling.md#deployment)) |
 | What wakes a fleet? | A person's message, a schedule, a signed webhook, or a connected app event (GitHub, Slack, Linear, Jira, Zoho Desk) |
 | How many runs can a fleet have at once? | One |
-| What can a fleet touch? | The published tools, plus access a person approved |
+| What can a fleet touch? | The published tools, connected workspace integrations, custom static secrets, enabled remote HTTPS MCP servers (when `allow_all` is on), and its configured network posture |
 
 ## Why it exists
 
@@ -69,9 +69,9 @@ Runners never reach either store; each runner host holds one stream to a replica
 - **Every wake takes one path.** Each wake becomes a turn in `thread.turns`, stamped with its actor, such as `steer:<user>`, `cron:<schedule>` or `github-app`.
 - **One run per fleet.** Assignment hands out a fleet's thread to one runner at a time, guarded by a fencing token.
 - **Behaviour comes from words.** The prompt is fixed text, the conversation and the fleet's pinned memory.
-- **Capability comes from grants.** `agentsfleetd` builds each run's policy from the fleet row and its approved grants.
+- **Capability comes from grants and posture.** `agentsfleetd` builds each run's policy from the fleet row, connected workspace integrations/secrets (minus explicit per-fleet revokes), and its 3-posture egress setting (**Restrict**, **Packages**, **Allow all**).
 - **Secrets stay outside the model.** The runner swaps `${secrets.NAME.FIELD}` for the value at send time, outside the sandbox.
-- **Approvals are rows.** A question or an access request raises a card; the turn waits, and an answer resumes it.
+- **Human pauses are explicit.** `ask_user`, revoked-grant re-requests, and fleet-originated access requests raise a card in Postgres; the turn waits, and an answer resumes it.
 - **Context fits the model.** Near the model's window, compaction summarizes older history and keeps the prompt, pinned memory and tools.
 
 ## Limits

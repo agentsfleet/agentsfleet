@@ -81,27 +81,31 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 | `docs/v2/active/M269_001_P1_API_CLI_DOCS_INFRA_OBS_UI_SELF_HOSTED_MEM0_ON_POSTGRES.md` | CREATE | This spec |
 | `docs/v2/done/` | EDIT | Closed `M268_*` specs from the unified wave PR |
 | `rustd/crates/daemon/afd_db/schema/20261210130000_memory_ingest_jobs.sql` | CREATE | Enable `pgvector`, add `embedding`/`content_hash`/`tsv` + HNSW/GIN indexes on `memory.entries`, and create `memory.ingest_jobs` async queue |
-| `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `20261210130000_memory_ingest_jobs.sql` and `20261210120000_connector_mcp_servers.sql` |
+| `rustd/crates/daemon/afd_db/schema/20261210140000_schema_optimizations.sql` | CREATE | Tier 1 & Tier 2 Postgres 19 schema/index optimizations (`exec.inbox`, `exec.attempts`, `thread.timers`, missing FK indexes, drop redundant indexes & dead `next_ckpt_gen` column, repoint redundant fleet scope FKs) |
+| `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `20261210120000`, `20261210130000`, and `20261210140000` migrations |
 | `rustd/crates/daemon/afd_db/tests/integration_migrate/` | EDIT | Prove `memory_runtime` isolation, `memory.entries` hybrid columns, and `memory.ingest_jobs` grants |
 | `./VERSION` | EDIT | Bump repository version to `0.110.0` |
 | `rustd/Cargo.toml` | EDIT | Fold `afd_gate` into `afd_fleet` and update compatible workspace crates |
 | `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for updated crates and crate fold |
-| `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, delete `DAILY_RETENTION` |
-| `rustd/crates/daemon/afd_fleet/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, fold `afd_gate` policy/gate modules, enforce strict 3-posture egress, and Turn-1 workspace-default minting |
+| `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + local GIN fallback without key + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, delete `DAILY_RETENTION` |
+| `rustd/crates/daemon/afd_fleet/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, fold `afd_gate` policy/gate modules, enforce strict 3-posture egress, simplify `reap_expired_runs.sql` with Postgres `uuidv7()`, and Turn-1 workspace-default minting |
 | `rustd/crates/daemon/afd_gate/` | DELETE | Folded into `afd_fleet` (`policy/` + `gate/`) and `af_core::repair` |
 | `rustd/crates/foundation/af_core/` | EDIT | Host `repair` branch helpers moved from `afd_gate` |
 | `rustd/crates/daemon/afd_api_tenant/` | EDIT | Remove `output_*` and `default_http_egress`; mount workspace MCP routes |
-| `rustd/crates/daemon/main/src/` | EDIT | Wire `HybridConfig` (`MEMORY_OPENAI_*`), supervised `memory:ingest` worker, and symmetric posters |
+| `rustd/crates/daemon/main/src/` | EDIT | Wire vault-backed `VaultMemoryKeySource` (`memory-openai`, zero env vars), supervised `memory:ingest` worker, and symmetric posters |
 | `rustd/crates/runner/afr_agent/` | EDIT | KV-cache-ordered generic system prompt (`sections.rs`, pinned vs relevant memory) and lazy MCP `tool_search` |
 | `rustd/crates/runner/afr_tools/` | EDIT | Remote MCP `Tools::hold` + `tool_search` + metadata scrubbing; remove `output_set` |
 | `rustd/crates/runner/afr_supervisor/` | EDIT | Remove `output_set` verb; support MCP tool search |
 | `docker-compose.yml` | EDIT | Upgrade local Postgres to `pgvector/pgvector:1.0.0-pg19` and Mailpit to `v1.34.1` |
-| `deploy/self-host/compose.yaml` | EDIT | Upgrade Postgres to `pgvector/pgvector:1.0.0-pg19` |
+| `deploy/self-host/compose.yaml` | EDIT | Upgrade Postgres to `pgvector/pgvector:1.0.0-pg19` and remove retired memory env vars |
 | `deploy/mem0/` | DELETE | Replaced by native Rust `PgHybridBackend` in `afd_memory` |
 | `deploy/fly/` | DELETE | Remove obsolete external Mem0 Fly configs |
-| `tests/fixtures/fleets/memory-elephant.json` | CREATE | Prime fixture proving semantic recall and fact superseding |
-| `tests/fixtures/fleets/README.md` | EDIT | Register `memory-elephant` fixture |
-| `docs/architecture/memory.md` | EDIT | Document native Postgres 19 `pgvector` + `GIN` hybrid memory architecture |
+| `tests/fixtures/fleets/` | EDIT | Consolidate 15 prime fixtures into 4 composite fleets (`research-chat`, `vault-sandbox`, `autonomy-tasks`, `live-connectors`) |
+| `make/acceptance.mk` | EDIT | Point `acceptance-execution` to `research-chat` |
+| `.github/workflows/deploy-dev-acceptance.yml` | EDIT | Update live connector fixture comments to `live-connectors.json` and `autonomy-tasks.json` |
+| `playbooks/lib/` | EDIT | Add `notion-mcp-app`, `sentry-mcp-app`, `memory-openai`, Linear `signing_secret`, and shared `pgvector/pgvector:1.0.0-pg19` client runner |
+| `playbooks/SELF_HOST.md` | EDIT | Update first-fleet walkthrough to `research-chat` |
+| `docs/architecture/` | EDIT | Document native Postgres 19 hybrid memory, trim user-facing duplication, and align fixture links with the 4 composite fleets |
 
 ## Applicable Rules
 

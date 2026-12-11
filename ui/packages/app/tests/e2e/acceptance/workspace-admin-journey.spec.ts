@@ -28,7 +28,7 @@ const ACTION_TIMEOUT_MS = 60_000;
 const MENU_CLICK_TIMEOUT_MS = 5_000;
 const MENU_CLICK_ATTEMPTS = 3;
 const TEMP_DIR_PREFIX = "agentsfleet-workspace-admin-";
-const fixture = primeFleet(PRIME_FLEET.morningRooster);
+const fixture = primeFleet(PRIME_FLEET.researchChat);
 
 interface CliFleetListResponse {
   items?: Array<{ id?: string; name?: string; status?: string }>;

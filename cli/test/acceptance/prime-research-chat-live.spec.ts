@@ -1,10 +1,6 @@
-// The first-message journey, from a terminal: one message creates
-// morning-rooster, its first turn is answered, and a later message is answered
-// in the same chat.
-//
-// The fleet's name, its first message and what a person types next are
-// `tests/fixtures/fleets/morning-rooster.json`. Each message carries a word
-// this run made up, so a reply holding it answers this run's message.
+// The core research-chat journey, from a terminal: one message creates
+// research-chat, its first turn is answered, and follow-up messages answer in
+// the same chat. Reads `tests/fixtures/fleets/research-chat.json`.
 
 import { describe, it } from "bun:test";
 import assert from "node:assert/strict";
@@ -19,20 +15,14 @@ import { awaitTurn, processed, runWord, steer, steerForReply, turnsOf } from "./
 import { REJECTION_CODE } from "../../src/constants/rejection.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 
-const fixture = primeFixture("morning-rooster");
+const fixture = primeFixture("research-chat");
 const followUp = entry(fixture.follow_ups, 0, "follow-up");
 const WORKSPACE = `fixture-cli-${fixture.journey}`;
-
-// The fleet list, the first turn's run and two answered messages.
 const JOURNEY_TIMEOUT_MS = 300_000;
-// A model reference no workspace can use: the create is refused and writes nothing.
 const NONEXISTENT_MODEL = "accounts/fireworks/models/kimi-k2.6";
-// af_core/src/error_code: the workspace holds no model a fleet could run on.
 const CODE_NO_USABLE_MODEL = "UZ-FLEET-005";
 const WHITESPACE_MESSAGE = "   ";
-// `afd_turns::view::steer::ACTOR_PREFIX`: a person's message, as a turn records its sender.
 const PERSON_ACTOR_PREFIX = "steer:";
-// `af_wire::turn::TurnKind::Chat`: a message, as a turn records how it arrived.
 const TURN_KIND_CHAT = "chat";
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/u;
 
@@ -40,15 +30,14 @@ const FleetListSchema = Schema.Struct({
   items: Schema.Array(Schema.Struct({ id: Schema.String, name: Schema.String, status: Schema.String })),
 });
 
-/** The follow-up, asking for this run's word at the end of the reply. */
 const askFor = (word: string): string => said(followUp, `End your reply with the word ${word}.`);
 
 if (!isLive) {
-  describe("prime-morning-rooster-live.spec.ts", () => {
+  describe("prime-research-chat-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("morning-rooster: one message creates a fleet that answers in its own chat", () => {
+  describe("research-chat: one message creates a fleet that answers in its own chat", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     let fleetId = "";
 
@@ -87,7 +76,7 @@ if (!isLive) {
 
     it("fleet steer --json waits out the answer to a later message, in the same chat", async () => {
       assert.ok(fleetId, "the fleet was not created");
-      const turnId = await steer(session, fleetId, askFor(runWord("rooster")));
+      const turnId = await steer(session, fleetId, askFor(runWord("research")));
       const turns = await turnsOf(session, fleetId);
       const steered = turns.find((turn) => turn.turn_id === turnId);
       assert.ok(steered, `the fleet's chat does not hold the steered turn ${turnId}: ${JSON.stringify(turns)}`);
@@ -98,7 +87,7 @@ if (!isLive) {
 
     it("fleet steer @name shows a person the fleet's reply to their message", async () => {
       assert.ok(fleetId, "the fleet was not created");
-      const word = runWord("rooster");
+      const word = runWord("research");
       const reply = await steerForReply(session, `@${fixture.name}`, askFor(word));
       assert.ok(reply.includes(word), `the reply does not answer this run's message (${word}): ${reply}`);
     }, JOURNEY_TIMEOUT_MS);

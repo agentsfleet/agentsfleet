@@ -248,7 +248,6 @@ impl Readings {
                 platform_admin_workspace,
                 checkpoint_storage,
                 slack_api_url,
-                hybrid_memory: optional_hybrid_memory(env),
                 identity_webhook_secret: optional_secret(env, IDENTITY_WEBHOOK_SECRET_KNOB),
                 sse_max_streams,
                 runner_wake,
@@ -271,22 +270,6 @@ impl Readings {
             _refused => Err(Refusal::new(faults)),
         }
     }
-}
-
-/// Optional hybrid semantic memory environment overrides, heap-boxed to keep `BootConfig` compact.
-fn optional_hybrid_memory<E: EnvSource + ?Sized>(
-    source: &E,
-) -> Option<Box<config::HybridMemoryEnv>> {
-    let api_key = optional_secret(source, "MEMORY_OPENAI_API_KEY")?;
-    let base_url = optional(source, "MEMORY_OPENAI_BASE_URL");
-    let llm_model = optional(source, "MEMORY_LLM_MODEL");
-    let embed_model = optional(source, "MEMORY_EMBED_MODEL");
-    Some(Box::new(config::HybridMemoryEnv {
-        api_key,
-        base_url,
-        llm_model,
-        embed_model,
-    }))
 }
 
 /// Keep optional secret configuration guarded even on a later validation failure.

@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 import { test } from "./fixtures/chat-probe";
-import keenHawk from "../../../../../tests/fixtures/fleets/keen-hawk.json";
+import researchChat from "../../../../../tests/fixtures/fleets/research-chat.json";
 import { NEW_FLEET } from "./fixtures/new-fleet-data";
 import { FLEET_DETAIL, FLEET_ID, MODEL, WORKSPACE } from "@/tests/helpers/fleet-fixtures";
 
@@ -98,7 +98,7 @@ test("the new fleet model picker reads its choices on first open", async ({page,
 });
 
 test("a picture can accompany the first message of a new fleet", async ({page, chatProbe}) => {
-  const bytes = Buffer.from(keenHawk.image_png, "base64");
+  const bytes = Buffer.from(researchChat.image_png, "base64");
   await page.goto(`${chatProbe}?newFleet=1`);
   const form = page.getByRole("form", {name: "New fleet composer"});
   const chooser = page.waitForEvent("filechooser");

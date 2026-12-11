@@ -36,7 +36,7 @@ One chat lane per fleet is written when the fleet is created (`20261108123200_ex
 Each durable task attaches 1:1 onto its own lane (`id = task_id`, `lane_type = 'task'`, `fk_durable_tasks_lane`).
 Deleting the fleet cascades to every lane through `fleet_id`.
 
-Each lane carries `status`, `fencing_token`, `active_attempt_id`, `active_conn_id`, `head_checkpoint_id`, `next_ckpt_gen`, `ready_at`, `parent_lane_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
+Each lane carries `status`, `fencing_token`, `active_attempt_id`, `active_conn_id`, `head_checkpoint_id`, `ready_at`, `parent_lane_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
 `required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
 
 `fencing_token` rises once per assignment, and every mutation from a run (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_attempt_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).

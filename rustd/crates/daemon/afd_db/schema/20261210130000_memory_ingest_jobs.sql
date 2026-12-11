@@ -20,7 +20,7 @@ CREATE INDEX idx_entries_tsv
 
 -- Async queue for secret-scrubbed settled turns awaiting semantic fact compounding.
 -- Composite FK proves `workspace_id` matches the fleet and cascades fleet/workspace
--- deletes through `idx_ingest_jobs_fleet_id_created_at`.
+-- deletes through the `fleet_id` prefix of `uq_ingest_jobs_fleet_id_turn_id`.
 CREATE TABLE memory.ingest_jobs (
     id              UUID PRIMARY KEY,
     fleet_id        UUID           NOT NULL,
@@ -44,8 +44,5 @@ CREATE TABLE memory.ingest_jobs (
 CREATE INDEX idx_ingest_jobs_pending
     ON memory.ingest_jobs (next_attempt_at, id)
     WHERE completed_at IS NULL AND abandoned_at IS NULL;
-
-CREATE INDEX idx_ingest_jobs_fleet_id_created_at
-    ON memory.ingest_jobs (fleet_id, created_at DESC, id DESC);
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON memory.ingest_jobs TO memory_runtime;

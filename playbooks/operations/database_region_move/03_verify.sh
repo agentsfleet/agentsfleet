@@ -17,8 +17,6 @@ playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool docker
 
-readonly POSTGRES_IMAGE="postgres:19-alpine"
-
 echo ""
 echo "== database-region-move Section 3: verification =="
 echo ""
@@ -55,10 +53,9 @@ SQL
 
 census() {
   local url="$1" out="$2"
-  DATABASE_URL="$url" docker run --rm -e DATABASE_URL \
+  DATABASE_URL="$url" playbooks_postgres_docker_run -e DATABASE_URL \
     -v "$work_dir/census.sql:/census.sql:ro" \
-    "$POSTGRES_IMAGE" \
-    sh -c 'psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -f /census.sql' |
+    -- sh -c 'psql "$DATABASE_URL" -At -v ON_ERROR_STOP=1 -f /census.sql' |
     sort >"$out"
 }
 

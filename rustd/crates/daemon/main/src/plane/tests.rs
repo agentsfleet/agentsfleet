@@ -78,7 +78,6 @@ fn plane_storing(
         analytics: Analytics::silent(),
         slack_api_base: String::new(),
         vendor_client: reqwest::Client::new(),
-        hybrid_memory: None,
         login: LoginConfig {
             code_pepper: SecretBytes::new(b"plane-test-pepper".to_vec()),
             app_url: afd_connector::Dashboard::parse(DASHBOARD)
