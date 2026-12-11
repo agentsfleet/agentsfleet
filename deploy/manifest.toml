@@ -1,0 +1,301 @@
+# Declarative environment, secret, vault-bag, and workflow manifest.
+#
+# Single source of truth for `dev`, `prod`, and `local`:
+#   - Non-secret runtime values checked against `deploy/fly/agentsfleetd-<env>/agentsfleetd.toml`.
+#   - Minimal boot-only Fly secrets (never OIDC_ISSUER, POSTHOG_API_KEY, AUTH_SESSION_CODE_PEPPER,
+#     or PLATFORM_ADMIN_WORKSPACE_ID).
+#   - All 17 admin workspace vault bags (synced via `scripts/env-ctl sync-vault`).
+#   - Per-workflow GitHub Actions secrets loaded via `.github/actions/load-env-manifest`.
+#
+# Adding a new connector, admin vault bag, or workflow secret edits THIS file only.
+
+schema_version = 1
+pg_image = "pgvector/pgvector:1.0.0-pg19"
+
+[environments.dev]
+vault = "ZMB_CD_DEV"
+fly_app = "agentsfleetd-dev"
+fly_org = "agentsfleet-dev"
+fly_config = "deploy/fly/agentsfleetd-dev/fly.toml"
+daemon_toml = "deploy/fly/agentsfleetd-dev/agentsfleetd.toml"
+runner_ready_var = "DEV_RUNNER_READY"
+runner_workflow = "deploy-dev.yml"
+
+[environments.dev.runtime]
+api_url = "https://api-dev.agentsfleet.net"
+app_url = "https://app-dev.agentsfleet.net"
+oidc_issuer = "https://winning-wombat-65.clerk.accounts.dev"
+oidc_audience = "https://api-dev.agentsfleet.net"
+oidc_client_id = "Ky3rjdwV1MnwI7wU"
+clerk_api_base = "https://api.clerk.com/v1"
+otlp_endpoint = "http://otelcol-dev.internal:4318"
+r2_endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
+r2_bucket = "agentsfleet-checkpoints-dev"
+r2_credential_name = "cloudflare-r2"
+
+[environments.dev.postgres_ports]
+api = 6432
+migrator = 5432
+api_ref = "op://{vault}/planetscale-dev/api-connection-string"
+migrator_ref = "op://{vault}/planetscale-dev/migrator-connection-string"
+
+[environments.dev.admin]
+api_key_ref = "op://{vault}/agentsfleet-admin/api-key"
+workspace_id_ref = "op://{vault}/agentsfleet-admin/platform_admin_workspace_id"
+username_ref = "op://{vault}/agentsfleet-admin/username"
+fly_token_ref = "op://{vault}/fly-api-token/credential"
+clerk_secret_ref = "op://{vault}/clerk-dev/secret-key"
+
+[environments.dev.fly_secrets]
+DATABASE_URL_API = { ref = "op://{vault}/planetscale-dev/api-connection-string" }
+DATABASE_URL_MIGRATOR = { ref = "op://{vault}/planetscale-dev/migrator-connection-string" }
+NATS_URL = { ref = "op://{vault}/nats-dev/api-url" }
+ENCRYPTION_MASTER_KEY = { ref = "op://{vault}/encryption-master-key/credential" }
+RUNNER_STREAM_TLS_CERT_BASE64 = { ref = "op://{vault}/agentsfleet-runner-stream/certificate-chain", transform = "base64" }
+RUNNER_STREAM_TLS_KEY_BASE64 = { ref = "op://{vault}/agentsfleet-runner-stream/private-key", transform = "base64" }
+CLERK_SECRET_KEY = { ref = "op://{vault}/clerk-dev/secret-key" }
+CLERK_WEBHOOK_SECRET = { ref = "op://{vault}/clerk-dev/webhook-secret" }
+OTEL_EXPORTER_OTLP_HEADERS = { transform = "basic_auth_header", user_ref = "op://{vault}/grafana-dev/instance-id", password_ref = "op://{vault}/grafana-dev/api-key" }
+
+[environments.prod]
+vault = "ZMB_CD_PROD"
+fly_app = "agentsfleetd-prod"
+fly_org = "agentsfleet-prod"
+fly_config = "deploy/fly/agentsfleetd-prod/fly.toml"
+daemon_toml = "deploy/fly/agentsfleetd-prod/agentsfleetd.toml"
+runner_ready_var = ""
+runner_workflow = "release.yml"
+
+[environments.prod.runtime]
+api_url = "https://api.agentsfleet.net"
+app_url = "https://app.agentsfleet.net"
+oidc_issuer = "https://clerk.agentsfleet.net"
+oidc_audience = "https://api.agentsfleet.net"
+oidc_client_id = "Kj9XtVqWFE7AqIU4"
+clerk_api_base = "https://api.clerk.com/v1"
+otlp_endpoint = "http://otelcol-prod.internal:4318"
+r2_endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
+r2_bucket = "agentsfleet-checkpoints-prod"
+r2_credential_name = "cloudflare-r2"
+
+[environments.prod.postgres_ports]
+api = 6432
+migrator = 5432
+api_ref = "op://{vault}/planetscale-prod/api-connection-string"
+migrator_ref = "op://{vault}/planetscale-prod/migrator-connection-string"
+
+[environments.prod.admin]
+api_key_ref = "op://{vault}/agentsfleet-admin/api-key"
+workspace_id_ref = "op://{vault}/agentsfleet-admin/platform_admin_workspace_id"
+username_ref = "op://{vault}/agentsfleet-admin/username"
+fly_token_ref = "op://{vault}/fly-api-token/credential"
+clerk_secret_ref = "op://{vault}/clerk-prod/secret-key"
+
+[environments.prod.fly_secrets]
+DATABASE_URL_API = { ref = "op://{vault}/planetscale-prod/api-connection-string" }
+DATABASE_URL_MIGRATOR = { ref = "op://{vault}/planetscale-prod/migrator-connection-string" }
+NATS_URL = { ref = "op://{vault}/nats-prod/api-url" }
+ENCRYPTION_MASTER_KEY = { ref = "op://{vault}/encryption-master-key/credential" }
+RUNNER_STREAM_TLS_CERT_BASE64 = { ref = "op://{vault}/agentsfleet-runner-stream/certificate-chain", transform = "base64" }
+RUNNER_STREAM_TLS_KEY_BASE64 = { ref = "op://{vault}/agentsfleet-runner-stream/private-key", transform = "base64" }
+CLERK_SECRET_KEY = { ref = "op://{vault}/clerk-prod/secret-key" }
+CLERK_WEBHOOK_SECRET = { ref = "op://{vault}/clerk-prod/webhook-secret" }
+OTEL_EXPORTER_OTLP_HEADERS = { transform = "basic_auth_header", user_ref = "op://{vault}/grafana-prod/instance-id", password_ref = "op://{vault}/grafana-prod/api-key" }
+
+[environments.local]
+vault = "ZMB_CD_DEV"
+fly_app = ""
+fly_org = ""
+fly_config = ""
+daemon_toml = ""
+runner_ready_var = ""
+runner_workflow = ""
+
+[environments.local.runtime]
+api_url = "http://127.0.0.1:3000"
+app_url = "http://127.0.0.1:3001"
+oidc_issuer = "https://winning-wombat-65.clerk.accounts.dev"
+oidc_audience = "https://api-dev.agentsfleet.net"
+oidc_client_id = "Ky3rjdwV1MnwI7wU"
+clerk_api_base = "https://api.clerk.com/v1"
+otlp_endpoint = ""
+r2_endpoint = ""
+r2_bucket = ""
+r2_credential_name = "cloudflare-r2"
+
+[environments.local.postgres_ports]
+api = 5432
+migrator = 5432
+api_ref = ""
+migrator_ref = ""
+
+[environments.local.admin]
+api_key_ref = ""
+workspace_id_ref = ""
+username_ref = ""
+fly_token_ref = ""
+clerk_secret_ref = "op://{vault}/clerk-dev/secret-key"
+
+[environments.local.fly_secrets]
+
+# ── Admin workspace vault bags (17 total) ─────────────────────────────────────
+
+[vault_bags.github-app.fields]
+app_id = "op://{vault}/github-app/app_id"
+app_slug = "op://{vault}/github-app/app_slug"
+client_id = "op://{vault}/github-app/client_id"
+client_secret = "op://{vault}/github-app/client_secret"
+private_key_pem = "op://{vault}/github-app/private_key_pem"
+webhook_secret = "op://{vault}/github-app/webhook_secret"
+
+[vault_bags.slack-app.fields]
+client_id = "op://{vault}/slack-app/client_id"
+client_secret = "op://{vault}/slack-app/client_secret"
+signing_secret = "op://{vault}/slack-app/signing_secret"
+
+[vault_bags.linear-app.fields]
+client_id = "op://{vault}/linear-app/client_id"
+client_secret = "op://{vault}/linear-app/client_secret"
+signing_secret = "op://{vault}/linear-app/signing_secret"
+
+[vault_bags.jira-app.fields]
+client_id = "op://{vault}/jira-app/client_id"
+client_secret = "op://{vault}/jira-app/client_secret"
+
+[vault_bags.zoho-app.fields]
+client_id = "op://{vault}/zoho-app/client_id"
+client_secret = "op://{vault}/zoho-app/client_secret"
+
+[vault_bags.notion-mcp-app.fields]
+client_id = "op://{vault}/notion-mcp-app/client_id"
+client_secret = "op://{vault}/notion-mcp-app/client_secret"
+
+[vault_bags.sentry-mcp-app.fields]
+client_id = "op://{vault}/sentry-mcp-app/client_id"
+client_secret = "op://{vault}/sentry-mcp-app/client_secret"
+
+[vault_bags.smtp-relay.fields]
+host = "op://{vault}/smtp-relay/host"
+port = "op://{vault}/smtp-relay/port"
+username = "op://{vault}/smtp-relay/username"
+password = "op://{vault}/smtp-relay/password"
+from_address = "op://{vault}/smtp-relay/from_address"
+
+[vault_bags.memory-openai.fields]
+api_key = "op://{vault}/mem0/openai-api-key"
+
+[vault_bags.posthog-analytics.fields]
+api_key = "op://{vault}/posthog-{env}/credential"
+
+[vault_bags.approval-signing.fields]
+webhook_secret = "op://{vault}/approval-signing-secret/credential"
+
+[vault_bags.typesafe.fields]
+api_key = "op://{vault}/typesafe/credential"
+
+[vault_bags.cloudflare-r2.fields]
+access_key_id = "op://{vault}/cloudflare-r2/access-key-id"
+secret_access_key = "op://{vault}/cloudflare-r2/secret-access-key"
+
+[vault_bags.parallel.fields]
+api_key = "op://{vault}/parallel/credential"
+
+[vault_bags.exa.fields]
+api_key = "op://{vault}/exa/credential"
+
+[vault_bags.blazeinfer.fields]
+api_key = "op://{vault}/blazeinfer/credential"
+
+[vault_bags.blazeinfer.literals]
+provider = "blazeinfer"
+
+[vault_bags.openrouter.fields]
+api_key = "op://{vault}/openrouter-api-token/credential"
+
+[vault_bags.openrouter.literals]
+provider = "openrouter"
+
+# ── GitHub Actions workflow secret sets ───────────────────────────────────────
+
+[workflows.deploy-dev-fly]
+env = "dev"
+required_vars = ["VAULT_DEV", "VAULT_PROD", "FLY_APP_DEV"]
+required_secrets = ["OP_SERVICE_ACCOUNT_TOKEN"]
+
+[workflows.deploy-dev-fly.secrets]
+FLY_API_TOKEN = "op://{vault}/fly-api-token/credential"
+DATABASE_URL_API = "op://{vault}/planetscale-dev/api-connection-string"
+DATABASE_URL_MIGRATOR = "op://{vault}/planetscale-dev/migrator-connection-string"
+NATS_URL = "op://{vault}/nats-dev/api-url"
+ENCRYPTION_MASTER_KEY = "op://{vault}/encryption-master-key/credential"
+RUNNER_STREAM_CERTIFICATE_CHAIN = "op://{vault}/agentsfleet-runner-stream/certificate-chain"
+RUNNER_STREAM_PRIVATE_KEY = "op://{vault}/agentsfleet-runner-stream/private-key"
+CLERK_SECRET_KEY = "op://{vault}/clerk-dev/secret-key"
+CLERK_WEBHOOK_SECRET = "op://{vault}/clerk-dev/webhook-secret"
+GRAFANA_OTLP_ENDPOINT = "op://{vault}/grafana-dev/otlp-endpoint"
+GRAFANA_OTLP_INSTANCE_ID = "op://{vault}/grafana-dev/instance-id"
+GRAFANA_OTLP_API_KEY = "op://{vault}/grafana-dev/api-key"
+
+[workflows.release-fly-prod]
+env = "prod"
+required_vars = ["VAULT_PROD", "FLY_APP_PROD"]
+required_secrets = ["OP_SERVICE_ACCOUNT_TOKEN"]
+
+[workflows.release-fly-prod.secrets]
+FLY_API_TOKEN = "op://{vault}/fly-api-token/credential"
+TUNNEL_TOKEN = "op://{vault}/cloudflare-tunnel-prod/credential"
+DATABASE_URL_API = "op://{vault}/planetscale-prod/api-connection-string"
+DATABASE_URL_MIGRATOR = "op://{vault}/planetscale-prod/migrator-connection-string"
+NATS_URL = "op://{vault}/nats-prod/api-url"
+ENCRYPTION_MASTER_KEY = "op://{vault}/encryption-master-key/credential"
+RUNNER_STREAM_CERTIFICATE_CHAIN = "op://{vault}/agentsfleet-runner-stream/certificate-chain"
+RUNNER_STREAM_PRIVATE_KEY = "op://{vault}/agentsfleet-runner-stream/private-key"
+CLERK_SECRET_KEY = "op://{vault}/clerk-prod/secret-key"
+CLERK_WEBHOOK_SECRET = "op://{vault}/clerk-prod/webhook-secret"
+GRAFANA_OTLP_ENDPOINT = "op://{vault}/grafana-prod/otlp-endpoint"
+GRAFANA_OTLP_INSTANCE_ID = "op://{vault}/grafana-prod/instance-id"
+GRAFANA_OTLP_API_KEY = "op://{vault}/grafana-prod/api-key"
+
+[workflows.deploy-dev-metal]
+env = "dev"
+required_vars = ["VAULT_DEV", "VAULT_PROD", "DEV_RUNNER_READY"]
+required_secrets = ["OP_SERVICE_ACCOUNT_TOKEN"]
+
+[workflows.deploy-dev-metal.secrets]
+TS_OAUTH_CLIENT_ID = "op://{vault_prod}/tailscale/oauth-client-id"
+TS_OAUTH_SECRET = "op://{vault_prod}/tailscale/oauth-secret"
+RUNNER_STREAM_CA_CERTIFICATE = "op://{vault}/agentsfleet-runner-stream/ca-certificate"
+RUNNER_STREAM_SERVER_NAME = "op://{vault}/agentsfleet-runner-stream/server-name"
+RUNNER_STREAM_WIREGUARD_CONFIG = "op://{vault}/agentsfleet-runner-stream/wireguard-config"
+
+[workflows.deploy-dev-verify]
+env = "dev"
+required_vars = ["VAULT_DEV", "FLY_APP_DEV"]
+required_secrets = ["OP_SERVICE_ACCOUNT_TOKEN"]
+
+[workflows.deploy-dev-verify.secrets]
+FLY_API_TOKEN = "op://{vault}/fly-api-token/credential"
+TUNNEL_TOKEN = "op://{vault}/cloudflare-tunnel-dev/credential"
+
+[workflows.deploy-dev-dashboard]
+env = "dev"
+required_vars = ["VAULT_PROD"]
+required_secrets = ["OP_SERVICE_ACCOUNT_TOKEN"]
+
+[workflows.deploy-dev-dashboard.secrets]
+VERCEL_TOKEN = "op://{vault_prod}/vercel-api-token/credential"
+
+[workflows.acceptance-on-demand]
+env = "dev"
+required_vars = ["VAULT_DEV"]
+required_secrets = ["OP_SERVICE_ACCOUNT_TOKEN"]
+
+[workflows.acceptance-on-demand.secrets]
+CLERK_SECRET_KEY = "op://{vault}/clerk-dev/secret-key"
+CLERK_PUBLISHABLE_KEY = "op://{vault}/clerk-dev/publishable-key"
+CLERK_WEBHOOK_SECRET = "op://{vault}/clerk-dev/webhook-secret"
+ANTHROPIC_API_KEY = "op://{vault}/agentsfleet-anthropic-api-token/credential"
+TYPESAFE_API_KEY = "op://{vault}/typesafe/credential"
+LOCAL_SLACK_CLIENT_ID = "op://{vault}/slack-app/client_id"
+LOCAL_SLACK_CLIENT_SECRET = "op://{vault}/slack-app/client_secret"
+LOCAL_SLACK_SIGNING_SECRET = "op://{vault}/slack-app/signing_secret"

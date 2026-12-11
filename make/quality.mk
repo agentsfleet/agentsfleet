@@ -107,6 +107,11 @@ check-playbooks: check-playbooks-refs check-vault-gate-parity  ## Validate playb
 	@echo "→ [playbooks] shellcheck on playbooks/**/*.sh..."
 	@$(call _need,$(SHELLCHECK),mise install shellcheck)
 	@find playbooks -name '*.sh' -print0 | xargs -0 $(SHELLCHECK) --severity=error -x
+	@echo "→ [playbooks] env-ctl manifest unit tests and TOML parity checks..."
+	@python3 scripts/env_ctl_test.py
+	@python3 scripts/env-ctl check --env dev --skip-op
+	@python3 scripts/env-ctl check --env prod --skip-op
+	@python3 scripts/env-ctl check --env local --skip-op
 	@echo "→ [playbooks] focused shell regression tests (bounded parallel)..."
 	@PLAYBOOK_TEST_SCRUB="$(PLAYBOOK_TEST_SCRUB)" bash scripts/run-playbook-tests.sh
 

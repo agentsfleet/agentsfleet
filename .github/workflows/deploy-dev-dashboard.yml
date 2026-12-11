@@ -22,13 +22,13 @@ jobs:
             (cd "$package" && bun install --frozen-lockfile)
           done
 
-      - name: Load Vercel deployment credential
-        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
+      - name: Load Vercel deployment credential from deploy/manifest.toml
+        uses: ./.github/actions/load-env-manifest
         with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          VERCEL_TOKEN: op://${{ vars.VAULT_PROD }}/vercel-api-token/credential
+          workflow: deploy-dev-dashboard
+          env: dev
+          vault-prod: ${{ vars.VAULT_PROD }}
+          op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
 
       - name: Prepare the existing development dashboard project
         run: |

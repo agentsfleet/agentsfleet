@@ -1,0 +1,52 @@
+name: Load workflow secrets from deploy/manifest.toml
+description: >-
+  Installs the 1Password CLI and resolves the declared secrets for one workflow
+  from deploy/manifest.toml, masking every line (including multiline PEM keys)
+  and exporting them to GITHUB_ENV via heredocs.
+
+inputs:
+  workflow:
+    description: Workflow key under [workflows.<name>] in deploy/manifest.toml.
+    required: true
+  env:
+    description: Optional environment override (dev | prod | local).
+    required: false
+    default: ""
+  vault:
+    description: Optional 1Password target vault override.
+    required: false
+    default: ""
+  vault-prod:
+    description: Optional 1Password prod vault override.
+    required: false
+    default: ""
+  op-token:
+    description: 1Password service account token.
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
+
+    - name: Resolve manifest secrets into GITHUB_ENV
+      shell: bash
+      env:
+        OP_SERVICE_ACCOUNT_TOKEN: ${{ inputs.op-token }}
+        MANIFEST_WORKFLOW: ${{ inputs.workflow }}
+        MANIFEST_ENV: ${{ inputs.env }}
+        MANIFEST_VAULT: ${{ inputs.vault }}
+        MANIFEST_VAULT_PROD: ${{ inputs.vault-prod }}
+      run: |
+        set -euo pipefail
+        args=(github-env --workflow "$MANIFEST_WORKFLOW")
+        if [ -n "$MANIFEST_ENV" ]; then
+          args+=(--env "$MANIFEST_ENV")
+        fi
+        if [ -n "$MANIFEST_VAULT" ]; then
+          args+=(--vault "$MANIFEST_VAULT")
+        fi
+        if [ -n "$MANIFEST_VAULT_PROD" ]; then
+          args+=(--vault-prod "$MANIFEST_VAULT_PROD")
+        fi
+        python3 scripts/env-ctl "${args[@]}"

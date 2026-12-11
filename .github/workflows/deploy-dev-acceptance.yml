@@ -147,7 +147,7 @@ jobs:
   # deployed api-dev. Same posture: Clerk DEV credentials load AFTER
   # `bun install` (WS-E #C2 — postinstall sees no Clerk admin key). The
   # lifecycle-after-login spec uses Playwright Chromium to drive the
-  # dashboard's /cli-auth/{session_id} handoff page.
+  # dashboard's /oauth/consent and /oauth/device facade routes.
   acceptance-cli:
     runs-on: ubuntu-latest
     timeout-minutes: 20
@@ -195,7 +195,7 @@ jobs:
           AGENTSFLEET_ACCEPTANCE_TARGET: https://api-dev.agentsfleet.net
           AGENTSFLEET_ACCEPTANCE_BINARY: worktree
           AGENTSFLEET_ACCEPTANCE_LOGIN_HANDSHAKE: "1"
-          # Dev dashboard that serves /cli-auth/{session_id} and is built with
+          # Dev dashboard that serves /oauth/consent and /oauth/device and is built with
           # the dev Clerk instance matching api-dev (Vercel dev environment).
           AGENTSFLEET_ACCEPTANCE_DASHBOARD_URL: https://app-dev.agentsfleet.net
           CLERK_SECRET_KEY: ${{ env.CLERK_SECRET_KEY }}

@@ -21,21 +21,19 @@ jobs:
   verify:
     runs-on: ubuntu-latest
     steps:
-      - uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
-        with:
-          export-env: true
-        env:
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
-          FLY_API_TOKEN: op://${{ vars.VAULT_DEV }}/fly-api-token/credential
-          TUNNEL_TOKEN: op://${{ vars.VAULT_DEV }}/cloudflare-tunnel-dev/credential
-
-      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master, 2026-04-08
-
-      # deploy/fly/cloudflared-dev is the tunnel app's build context, so the
-      # from-scratch deploy branch needs the repo checked out.
+      # deploy/fly/cloudflared-dev is the tunnel app's build context, so checkout
+      # runs first and also provides scripts/env-ctl + deploy/manifest.toml.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
+      - name: Load tunnel and Fly credentials from deploy/manifest.toml
+        uses: ./.github/actions/load-env-manifest
+        with:
+          workflow: deploy-dev-verify
+          env: dev
+          vault: ${{ vars.VAULT_DEV }}
+          op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+
+      - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master, 2026-04-08
 
       - name: Ensure cloudflared-dev tunnel is running
         # cloudflared-dev is a separate Fly app that bridges Cloudflare Edge to
