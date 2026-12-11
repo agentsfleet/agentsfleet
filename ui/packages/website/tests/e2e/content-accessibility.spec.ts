@@ -49,7 +49,7 @@ test("the guide header, text and code fit with doubled text at 320px", async ({ 
 test("phone navigation and footer controls retain full touch targets", async ({ page }) => {
   await page.setViewportSize({ width: 320, height: 800 });
   await page.goto("/");
-  const targets = page.locator(".masthead a, .site-footer a:visible, .site-footer summary");
+  const targets = page.locator(".masthead a:visible, .site-footer a:visible, .site-footer summary");
   for (const target of await targets.all()) {
     const bounds = await target.boundingBox();
     expect(bounds).toBeTruthy();
