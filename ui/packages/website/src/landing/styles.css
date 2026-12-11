@@ -704,6 +704,8 @@ h3 { font-size: 1.08rem; letter-spacing: -.023em; font-weight: 770; }
   .job-panel { padding: .72rem; } .job-core { padding: 1rem; }
 }
 @media print {
+  .more-examples::details-content { display: block; content-visibility: visible; }
+  .more-examples > summary { display: none; }
   .job-gallery .job-scenes .job-panel { display: grid; break-inside: avoid; }
   .job-choices, .screen-bar, .expand-icon, .full-screen { display: none; }
 }

@@ -150,6 +150,9 @@ test.describe("Product screenshots and use cases without JavaScript", () => {
       await expect(choices.getByRole("radio", { name: jobs[0][0] })).toBeChecked();
       await choices.locator("label").last().click();
       await expect(choices.getByRole("radio", { name: "Answer in Slack" })).toBeChecked();
+      const examples = page.getByText("More examples and screenshots", { exact: true });
+      await examples.click();
+      await expect(board).toBeHidden();
       await page.emulateMedia({ media: "print" });
       await expect(board.getByRole("article")).toHaveCount(jobs.length);
     });
