@@ -47,7 +47,7 @@ pub const BILLING_SETTLER: &str = crate::billing::BILLING_SETTLER;
 /// and deletes them from the bucket; see [`crate::checkpoint_maintenance`].
 pub const CHECKPOINT_MAINTENANCE: &str = crate::checkpoint_maintenance::CHECKPOINT_MAINTENANCE;
 
-/// Optional task draining settled turns from `memory.ingest_jobs` into self-hosted Mem0 (`M269_001`).
+/// Optional task draining settled turns from `memory.ingest_jobs` into Postgres hybrid memory (`M269_001`).
 pub const MEMORY_INGEST: &str = "memory:ingest";
 
 /// Every long-lived task a fully booted daemon supervises, in spawn order.

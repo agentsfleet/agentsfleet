@@ -40,7 +40,6 @@ pub mod memory;
 pub mod message;
 pub mod mint;
 mod origin;
-pub mod output;
 mod placement;
 pub mod pull;
 pub mod refusal;

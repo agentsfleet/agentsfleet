@@ -107,7 +107,7 @@ impl RunService {
     pub(crate) async fn mint_durable_task_reader_for_scope(
         &self,
         scope: &crate::durable_task::DurableTaskScope,
-        approved: &afd_gate::policy::approved::Approved,
+        approved: &crate::policy::approved::Approved,
         repository: &str,
         now: Timestamp,
     ) -> Result<Minted> {
@@ -130,6 +130,7 @@ impl RunService {
             tasked: true,
             binding: Some(binding),
             integrations,
+            revoked: std::collections::BTreeSet::new(),
         };
         self.mint_scoped(&mint_scope, "github", now).await
     }
@@ -151,16 +152,29 @@ impl RunService {
             )
             .await?
             .ok_or_else(run_not_found)?;
-        // A run mints only what a person approved for its fleet. Refused
-        // before the vault is opened, and as the missing grant it is, so a
-        // runner tells "nobody approved it" from "nobody connected it".
+        // A run mints explicit fleet grants AND non-revoked workspace-connected
+        // non-GitHub integrations (GitHub always requires a repository binding).
         if purpose == Purpose::Runner
             && !scope
                 .integrations
                 .iter()
                 .any(|name| name.as_str() == request.integration)
         {
-            return Err(crate::error::grant_required());
+            let workspace_default = request.integration
+                != crate::policy::approved::CREDENTIAL_GITHUB
+                && !scope.revoked.contains(request.integration.as_ref())
+                && self
+                    .broker
+                    .connectors()
+                    .resolve(&request.integration)
+                    .is_some();
+            if workspace_default {
+                scope
+                    .integrations
+                    .push(request.integration.as_ref().to_owned());
+            } else {
+                return Err(crate::error::grant_required());
+            }
         }
         if purpose == Purpose::DurableTaskPublish
             && !scope

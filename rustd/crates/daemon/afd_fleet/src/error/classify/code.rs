@@ -69,7 +69,6 @@ impl Error {
             | ErrorKind::DurableTaskControlTurn { ref source, .. } => source.code(),
             ErrorKind::Context { ref source } => source.code(),
             ErrorKind::Credential { ref source } => source.code(),
-            ErrorKind::Gate { ref source } => source.code(),
             ErrorKind::Approval { ref source } => source.code(),
             ErrorKind::Events { ref source } => source.code(),
             ErrorKind::Outbound { ref source } => source.code(),

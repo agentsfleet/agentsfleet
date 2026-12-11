@@ -8,9 +8,8 @@ WITH fleet AS (
         (id, workspace_id, tenant_id, name, status, tenant_model_id, http_egress, package_domains,
          required_tags, memory_reads_workspace, memory_publishes_workspace, resource_version,
          created_at, updated_at)
-    VALUES ($1, $2, $3, $4, $5, $6,
-            COALESCE((SELECT w.default_http_egress FROM identity.workspaces w WHERE w.id = $2), $7),
-            $8, ARRAY[]::text[], false, false, $9, now(), now())
+    VALUES ($1, $2, $3, $4, $5, $6, $7, $8,
+            ARRAY[]::text[], false, false, $9, now(), now())
     ON CONFLICT (workspace_id, name) DO NOTHING
     RETURNING id, workspace_id, tenant_id, created_at
 ), lane AS (

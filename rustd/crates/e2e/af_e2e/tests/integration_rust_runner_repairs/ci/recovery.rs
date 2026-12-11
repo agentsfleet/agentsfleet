@@ -7,7 +7,7 @@ use crate::https::Upstream;
 use crate::integration_rust_runner_repairs::LINKWARDEN;
 use crate::repair_remote::{Acknowledgement, Readback, Remote};
 use crate::repair_walk::{self, BLOCKED};
-use afd_gate::policy::repair::branch_for;
+use af_core::repair::branch_for;
 use agentsfleetd::supervisor::Supervisor;
 use hyper::Method;
 

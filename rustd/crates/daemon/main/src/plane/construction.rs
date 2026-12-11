@@ -79,8 +79,8 @@ pub(super) struct NativeInputs<'a> {
     pub(super) admin_workspace: Option<Uuid7>,
     pub(super) storage_config: StorageConfig,
     pub(super) client: reqwest::Client,
-    pub(super) mem0_client: reqwest::Client,
-    pub(super) mem0: Option<Box<afd_memory::backend::mem0::Mem0Config>>,
+    pub(super) memory_client: reqwest::Client,
+    pub(super) hybrid_memory: Option<Box<afd_memory::backend::hybrid::HybridConfig>>,
     pub(super) stream_limit: afd_sse::StreamLimit,
     pub(super) frame_memory: af_stream::MemoryLimits,
     pub(super) analytics: Analytics,
@@ -107,13 +107,15 @@ impl NativeInputs<'_> {
             self.biller,
             self.turns.notices(),
         );
-        if let Some(mem0_cfg) = self.mem0 {
-            let mem0_cfg = *mem0_cfg;
-            let seed_timeout = mem0_cfg.seed_timeout;
-            let recall_timeout = mem0_cfg.recall_timeout;
-            let backend = Arc::new(afd_memory::backend::mem0::Mem0HttpBackend::new(
-                self.mem0_client,
-                mem0_cfg,
+        if let Some(hybrid_cfg) = self.hybrid_memory {
+            let hybrid_cfg = *hybrid_cfg;
+            let seed_timeout = hybrid_cfg.seed_timeout;
+            let recall_timeout = hybrid_cfg.recall_timeout;
+            let backend = Arc::new(afd_memory::backend::hybrid::PgHybridBackend::new(
+                self.database.clone(),
+                Entropy::new(),
+                self.memory_client,
+                hybrid_cfg,
             ));
             runs.memories = runs
                 .memories
@@ -234,8 +236,8 @@ fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimi
 /// The context tiers from the deployment file's `[context]`.
 const fn tool_windows(
     context: &crate::config::tuning::ContextTuning,
-) -> afd_gate::policy::context::ToolWindows {
-    afd_gate::policy::context::ToolWindows {
+) -> afd_fleet::policy::context::ToolWindows {
+    afd_fleet::policy::context::ToolWindows {
         small_model_max_tokens: context.small_model_max_tokens,
         large_model_min_tokens: context.large_model_min_tokens,
         small: context.small_tool_window_count,

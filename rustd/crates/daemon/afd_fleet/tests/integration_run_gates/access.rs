@@ -225,8 +225,8 @@ async fn grant(fixtures: &Fixtures, fleet: &Uuid7, name: &str) -> (String, Strin
         .expect("the fleet's grant")
 }
 
-/// Whether a delivered policy holds `name` in its secrets and its host in
-/// its allow list.
+/// Whether a delivered policy holds `name` in its secrets, and whether its
+/// host bypassed `network_policy.allow` (must always be `false` under 3-posture egress).
 pub(super) fn holds_sentry(payload: &Value) -> (bool, bool) {
     let secrets = payload.pointer("/policy/secrets_map");
     let held = secrets.and_then(|map| map.get(SENTRY)).is_some();
@@ -368,7 +368,7 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
     );
     assert_eq!(answers, 1, "one answer turn resumes the fleet");
     assert_credential_continuation(&live, &resumed, "approved");
-    assert_eq!(holds_sentry(&resumed), (true, true));
+    assert_eq!(holds_sentry(&resumed), (true, false));
     let declared = resumed
         .pointer("/policy/secrets_map")
         .and_then(Value::as_object)

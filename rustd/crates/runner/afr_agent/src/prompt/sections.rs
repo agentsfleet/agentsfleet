@@ -1,0 +1,111 @@
+//! Structured prompt section assembly ordered from most-stable prefix
+//! (fleet identity, role, offered-tool guidance, pinned standing memory) to
+//! most-volatile per-turn tail (environment, integrations, workspace checkouts,
+//! repair branch, relevant recalled memory, current date).
+
+use std::borrow::Cow;
+use std::fmt::Write as _;
+
+use af_wire::policy::{HttpEgress, McpServerPolicy, NetworkPolicy};
+use af_wire::run::WorkspaceCapabilities;
+
+pub(super) const ENVIRONMENT: &str = "## Environment";
+const TOOL_GUIDANCE: &str = "## Tool guidance";
+const WORKSPACE_INTEGRATIONS: &str = "## Workspace integrations";
+
+/// Emits concise, generic guidance strictly for tools actually offered to this run.
+pub(super) fn tool_guidance(tools: &[Cow<'_, str>]) -> Option<String> {
+    let has = |name: &str| tools.iter().any(|tool| tool.as_ref() == name);
+    let mut lines = Vec::new();
+    if has("run_command") {
+        lines.push(
+            "- Prefer dedicated file, git, and search tools over shell commands when one covers the task.",
+        );
+    }
+    if has("tool_search") {
+        lines.push(
+            "- Discover connected remote MCP tools on demand with `tool_search` before assuming an integration lacks a tool.",
+        );
+    }
+    if has("memory_recall") {
+        lines.push(
+            "- Use `memory_recall` to look up prior facts, decisions, or shared team notes not already in context.",
+        );
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let mut block = String::from(TOOL_GUIDANCE);
+    for line in lines {
+        block.push('\n');
+        block.push_str(line);
+    }
+    Some(block)
+}
+
+/// Renders the per-run runtime environment without duplicating MCP server listings.
+pub(super) fn environment(network: &NetworkPolicy<'_>, sandbox: bool, image_input: bool) -> String {
+    let network_line = match (network.http_egress, network.package_manager_domains) {
+        (HttpEgress::Public, _) => "Network policy allows public web search.",
+        (HttpEgress::Restricted, true) => {
+            "Web search is off (Packages preset only). A person can enable public access with Allow all in Network."
+        }
+        (HttpEgress::Restricted, false) => {
+            "Web search is off. A person can enable it with Allow all in Network."
+        }
+    };
+    let mut block = format!("{ENVIRONMENT}\n{network_line}");
+    if sandbox {
+        block.push_str("\nThe working directory is ");
+        block.push_str(af_guest_wire::WORKSPACE_ROOT);
+        block.push_str(". Shell commands run through sh -c.");
+    }
+    if !image_input {
+        block.push_str("\nThis model cannot read images.");
+    }
+    block
+}
+
+/// Renders connected apps, deduplicated MCP servers, and vault secret names (never values).
+pub(super) fn integrations_block(
+    capabilities: Option<&WorkspaceCapabilities<'_>>,
+    mcp_servers: &[McpServerPolicy<'_>],
+) -> Option<String> {
+    let mut lines = Vec::new();
+    if let Some(caps) = capabilities {
+        if !caps.connected_integrations.is_empty() {
+            let names: Vec<&str> = caps
+                .connected_integrations
+                .iter()
+                .map(AsRef::as_ref)
+                .collect();
+            lines.push(format!("Connected apps: {}", names.join(", ")));
+        }
+        if !caps.mcp_servers.is_empty() {
+            let servers: Vec<String> = caps
+                .mcp_servers
+                .iter()
+                .map(|s| format!("{} ({})", s.display_name, s.slug))
+                .collect();
+            lines.push(format!("MCP servers: {}", servers.join(", ")));
+        }
+        if !caps.secret_names.is_empty() {
+            let names: Vec<&str> = caps.secret_names.iter().map(AsRef::as_ref).collect();
+            lines.push(format!("Vault secrets: {}", names.join(", ")));
+        }
+    }
+    if lines.iter().all(|l| !l.starts_with("MCP servers:")) && !mcp_servers.is_empty() {
+        let slugs: Vec<&str> = mcp_servers.iter().map(|s| s.slug.as_ref()).collect();
+        lines.push(format!("MCP servers: {}", slugs.join(", ")));
+    }
+    if lines.is_empty() {
+        return None;
+    }
+    let mut out = String::from(WORKSPACE_INTEGRATIONS);
+    for line in lines {
+        if write!(out, "\n{line}").is_err() {
+            break;
+        }
+    }
+    Some(out)
+}

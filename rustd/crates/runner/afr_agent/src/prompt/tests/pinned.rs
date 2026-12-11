@@ -54,9 +54,9 @@ fn a_runs_prompt_carries_the_fleets_name_and_pinned_memory() {
     assert_eq!(
         prompt.instructions,
         format!(
-            "{FIXED}\n\n## Environment\nWeb search is off. A person can enable it with Allow all in Network.\n\n\
-             ## Pinned memory\n- evidence: Always link the evidence.\n\
+            "{FIXED}\n\n## Pinned memory\n- evidence: Always link the evidence.\n\
              - grafana: You only read; query Grafana at grafana.example.\n\n\
+             ## Environment\nWeb search is off. A person can enable it with Allow all in Network.\n\n\
              Today is Thursday, January 1, 1970 (UTC)."
         )
     );
@@ -119,7 +119,7 @@ fn identity_rules_and_semantic_memory_render_under_separate_headings() {
     let window = [
         own("persona", "Calm release operator.", "identity"),
         own("guardrail", "Never drop production tables.", "rules"),
-        own("mem0:1", "Staging moved to eu-west.", "semantic"),
+        own("fact:1", "Staging moved to eu-west.", "semantic"),
     ];
 
     let prompt = prompted(&window, &[]);
@@ -145,5 +145,10 @@ fn identity_rules_and_semantic_memory_render_under_separate_headings() {
         "{}",
         prompt.instructions
     );
+    // Stable standing directives sit ahead of dynamic Environment and Relevant memory.
+    let idx_rules = prompt.instructions.find("## Standing rules");
+    let idx_env = prompt.instructions.find("## Environment");
+    let idx_relevant = prompt.instructions.find("## Relevant memory");
+    assert!(idx_rules < idx_env && idx_env < idx_relevant);
     assert!(!prompt.instructions.contains("## Pinned memory"));
 }

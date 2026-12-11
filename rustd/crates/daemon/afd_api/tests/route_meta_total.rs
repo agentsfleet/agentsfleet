@@ -149,9 +149,6 @@ const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
 /// Workspace remote HTTP MCP servers: collection, item, and live probe (`M268_002`).
 const MCP_SERVER_ADDITIONS: usize = 3;
 
-/// Fenced fleet proactive output destination route (`M268_003`).
-const FLEET_OUTPUT_ADDITIONS: usize = 1;
-
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -171,7 +168,6 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + RUN_TIMER_ADDITIONS
     + SUBAGENT_ADDITIONS
     + MCP_SERVER_ADDITIONS
-    + FLEET_OUTPUT_ADDITIONS
     - RETIRED_WEBHOOK_ROUTES
     - RETIRED_RUNNER_HTTP_ROUTES
     - RETIRED_CATALOGUE_ROUTES

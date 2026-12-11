@@ -122,7 +122,6 @@ afd_state.workspace = true
 afd_fleet.workspace = true
 # Fleet memory, held once and shared by the run plane and both route families.
 afd_memory.workspace = true
-afd_gate.workspace = true
 # The signed-ingress plane the webhook and App ingress routes resolve through.
 afd_ingress.workspace = true
 # The connect flow the connector routes act through, assembled here because its

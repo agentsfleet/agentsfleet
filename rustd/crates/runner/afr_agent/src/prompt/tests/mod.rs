@@ -301,3 +301,37 @@ fn should_name_no_checkout_for_a_binding_that_does_not_parse() {
 
     assert!(!prompt(&run).instructions.contains("## Workspace"));
 }
+
+#[test]
+fn tool_guidance_is_conditional_and_mcp_servers_are_never_duplicated() {
+    use af_wire::policy::McpServerPolicy;
+    use af_wire::run::{McpCapability, WorkspaceCapabilities};
+
+    let mut run = payload(&[], unbounded());
+    run.policy.tools = vec![Cow::Borrowed("tool_search"), Cow::Borrowed("memory_recall")];
+    run.policy.network_policy.package_manager_domains = true;
+    run.policy.mcp_servers = vec![McpServerPolicy {
+        slug: Cow::Borrowed("linear"),
+        endpoint_url: Cow::Borrowed("https://mcp.linear.app/mcp"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
+    }];
+    run.workspace_capabilities = Some(WorkspaceCapabilities {
+        connected_integrations: Vec::new(),
+        mcp_servers: vec![McpCapability {
+            slug: Cow::Borrowed("linear"),
+            display_name: Cow::Borrowed("Linear MCP"),
+        }],
+        secret_names: Vec::new(),
+    });
+
+    let rendered = prompt(&run).instructions;
+    assert!(rendered.contains("## Tool guidance"));
+    assert!(rendered.contains("`tool_search`"));
+    assert!(rendered.contains("`memory_recall`"));
+    assert!(!rendered.contains("Prefer dedicated file, git, and search tools"));
+    assert!(rendered.contains("Packages preset only"));
+    assert_eq!(rendered.matches("MCP servers:").count(), 1);
+    assert!(!rendered.contains("Connected MCP servers"));
+}

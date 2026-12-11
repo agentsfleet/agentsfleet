@@ -16,11 +16,11 @@
 //! read withholds the binding, and a repository-scoped mint refuses on `None`
 //! rather than minting the installation's full scope.
 
+use crate::policy::approved::Approved;
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_fleet_runtime::config::RepositoryBinding;
 use afd_api_wire::grant::grant_type;
-use afd_gate::policy::approved::Approved;
 
 use crate::error::{Result, query};
 use crate::run::sql;
@@ -50,6 +50,8 @@ pub struct MintScope {
     pub binding: Option<RepositoryBinding>,
     /// The integrations a person approved for the fleet, by name.
     pub(crate) integrations: Vec<String>,
+    /// Integration names explicitly revoked on this fleet.
+    pub(crate) revoked: std::collections::BTreeSet<String>,
 }
 
 /// Row returned by `select_run_scope_for_mint.sql`.
@@ -107,6 +109,7 @@ impl Runs {
         let (workspace_id, fleet_id, turn_id, tasked) =
             (row.workspace_id, row.fleet_id, row.turn_id, row.tasked);
         let approved = Approved::read_on(&mut connection, &fleet_id).await?;
+        let revoked = Approved::read_revoked_on(&mut connection, &fleet_id).await?;
         let integrations = approved
             .names()
             .into_iter()
@@ -120,6 +123,7 @@ impl Runs {
             turn_id: turn_id.into(),
             tasked,
             integrations,
+            revoked,
         }))
     }
 
@@ -134,9 +138,9 @@ impl Runs {
         connection: &mut sqlx::PgConnection,
         fleet: &Uuid7,
     ) -> Result<Option<RepositoryBinding>> {
-        Ok(Approved::read_on(connection, fleet)
+        Approved::read_on(connection, fleet)
             .await?
-            .repository_binding()?)
+            .repository_binding()
     }
 
     /// Whether `workspace` connected `provider`'s external account `account`.
@@ -216,7 +220,7 @@ fn binding_of(approved: &Approved) -> Option<RepositoryBinding> {
 #[cfg(test)]
 mod tests {
     use super::{EVENT_SCOPE_UNPARSED, binding_of};
-    use afd_gate::policy::approved::{Approved, ApprovedGrant};
+    use crate::policy::approved::{Approved, ApprovedGrant};
 
     #[test]
     fn an_unreadable_approved_scope_withholds_the_binding_and_says_so() {

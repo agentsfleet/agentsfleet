@@ -248,7 +248,7 @@ impl Readings {
                 platform_admin_workspace,
                 checkpoint_storage,
                 slack_api_url,
-                mem0: optional_mem0(env),
+                hybrid_memory: optional_hybrid_memory(env),
                 identity_webhook_secret: optional_secret(env, IDENTITY_WEBHOOK_SECRET_KNOB),
                 sse_max_streams,
                 runner_wake,
@@ -273,12 +273,20 @@ impl Readings {
     }
 }
 
-/// Optional Mem0 environment overrides, heap-boxed to keep `BootConfig` compact.
-fn optional_mem0<E: EnvSource + ?Sized>(source: &E) -> Option<Box<config::Mem0Env>> {
-    let base_url = optional(source, "MEM0_BASE_URL");
-    let api_key = optional_secret(source, "MEM0_API_KEY");
-    (base_url.is_some() || api_key.is_some())
-        .then(|| Box::new(config::Mem0Env { base_url, api_key }))
+/// Optional hybrid semantic memory environment overrides, heap-boxed to keep `BootConfig` compact.
+fn optional_hybrid_memory<E: EnvSource + ?Sized>(
+    source: &E,
+) -> Option<Box<config::HybridMemoryEnv>> {
+    let api_key = optional_secret(source, "MEMORY_OPENAI_API_KEY")?;
+    let base_url = optional(source, "MEMORY_OPENAI_BASE_URL");
+    let llm_model = optional(source, "MEMORY_LLM_MODEL");
+    let embed_model = optional(source, "MEMORY_EMBED_MODEL");
+    Some(Box::new(config::HybridMemoryEnv {
+        api_key,
+        base_url,
+        llm_model,
+        embed_model,
+    }))
 }
 
 /// Keep optional secret configuration guarded even on a later validation failure.

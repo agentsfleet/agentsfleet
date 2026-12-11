@@ -92,9 +92,6 @@ const fn unchanged() -> PatchFleetRequest {
         model_ref: None,
         http_egress: None,
         package_domains: None,
-        output_provider: afd_api_wire::mcp::NullablePatch::Absent,
-        output_address: afd_api_wire::mcp::NullablePatch::Absent,
-        output_mode: afd_api_wire::mcp::NullablePatch::Absent,
     }
 }
 

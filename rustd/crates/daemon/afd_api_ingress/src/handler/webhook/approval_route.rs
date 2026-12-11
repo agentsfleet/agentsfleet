@@ -30,7 +30,7 @@ use http::{HeaderMap, StatusCode};
 use serde::Deserialize;
 
 use crate::handler::{Refusal, webhook};
-use crate::services::{IngressPlane, WebhookIngress as _, WorkspaceApprovals as _};
+use crate::services::{IngressPlane, MentionIngress as _, WorkspaceApprovals as _};
 use afd_http::handler::{FleetPath, parse_fleet_id};
 
 use super::verify_platform::verified_approval;

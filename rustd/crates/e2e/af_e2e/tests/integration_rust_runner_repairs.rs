@@ -13,8 +13,8 @@
               indexes the JSON it just read"
 )]
 
+use af_core::repair::branch_for;
 use af_wire::turn::TurnKind;
-use afd_gate::policy::repair::branch_for;
 use afr_tools::ToolErrorCode;
 use agentsfleetd::supervisor::Supervisor;
 use hyper::Method;

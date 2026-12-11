@@ -204,8 +204,6 @@ export const REQUIRES_POSITIONAL_ARG: ReadonlyArray<RequiresPositionalArgRow> = 
   { args: ["fleet", "steer"], missingArgName: "fleet_id" },
   { args: ["fleet", "triggers", "list"], missingArgName: "fleet_id" },
   { args: ["fleet", "triggers", "delete"], missingArgName: "fleet_id" },
-  { args: ["fleet", "output", "set"], missingArgName: "fleet_id" },
-  { args: ["fleet", "output", "clear"], missingArgName: "fleet_id" },
   { args: ["fleet", "model", "use"], missingArgName: "fleet_id" },
   { args: ["fleet", "network", "use"], missingArgName: "fleet_id" },
   { args: ["fleet", "memory", "search"], missingArgName: "query" },
@@ -249,7 +247,6 @@ export const GROUP_NODES: ReadonlyArray<ReadonlyArray<string>> = [
   ["fleet", "schedule"],
   ["fleet", "memory"],
   ["fleet", "triggers"],
-  ["fleet", "output"],
   ["fleet", "model"],
   ["fleet", "network"],
 ];

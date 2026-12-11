@@ -150,7 +150,6 @@ impl Healthy {
                 | Verb::TriggerList
                 | Verb::TriggerRemove
                 | Verb::Access
-                | Verb::OutputSet
                 | Verb::SubagentDefine
                 | Verb::SubagentInvoke
                 | Verb::SubagentMessage

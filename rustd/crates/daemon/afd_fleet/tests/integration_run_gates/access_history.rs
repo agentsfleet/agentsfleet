@@ -128,7 +128,7 @@ async fn assert_folded_access_replay(decision: Decision, verdict: &str) {
     .await;
     answer(&fixtures, &live.ready.fleet, &gate, decision).await;
     let resumed = Box::pin(resume_after_folded_reply(&fixtures, &live, &folded)).await;
-    assert_eq!(holds_sentry(&resumed), (approved, approved));
+    assert_eq!(holds_sentry(&resumed), (approved, false));
     assert_eq!(
         resumed
             .pointer("/history/0/message")

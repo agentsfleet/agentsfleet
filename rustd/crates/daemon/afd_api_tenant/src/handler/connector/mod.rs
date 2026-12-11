@@ -37,7 +37,7 @@ use af_crypto::secret::SecretBytes;
 
 use super::Refusal;
 pub(crate) use super::provider_of;
-use crate::services::{APPROVAL_IDENTITY, TenantPlane, WebhookIngress as _};
+use crate::services::{APPROVAL_IDENTITY, TenantPlane, WebhookDelivery as _};
 
 /// The scoped event a failed connector read is logged under.
 pub(crate) const EVENT_READ: &str = "connector_read_failed";

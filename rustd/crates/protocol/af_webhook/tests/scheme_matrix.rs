@@ -89,6 +89,33 @@ fn a_correctly_signed_delivery_verifies_on_every_scheme() {
 }
 
 #[test]
+fn shared_token_family_verifies_exact_token_and_refuses_others() {
+    use af_webhook::{Family, Proof};
+    let proof = |sig| Proof {
+        signature: sig,
+        timestamp: None,
+        id: None,
+        body: BODY,
+    };
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(SECRET), proof(Some(SECRET)), NOW),
+        Verdict::Verified
+    );
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(SECRET), proof(Some(OTHER_SECRET)), NOW),
+        Verdict::Refused(Refusal::Signature)
+    );
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(SECRET), proof(None), NOW),
+        Verdict::Refused(Refusal::Signature)
+    );
+    assert_eq!(
+        Family::SharedToken.verify_at(&secret(""), proof(Some(SECRET)), NOW),
+        Verdict::Refused(Refusal::Unconfigured)
+    );
+}
+
+#[test]
 fn a_signature_under_the_wrong_key_is_refused_on_every_scheme() {
     for &scheme in SCHEMES {
         let ts = timestamp_for(scheme, NOW);

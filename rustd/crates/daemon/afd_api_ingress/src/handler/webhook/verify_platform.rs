@@ -28,7 +28,7 @@ use http::HeaderMap;
 use super::text;
 use super::verify::{ProvenApp, wall};
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookIngress as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, WebhookDelivery as _, WorkspaceConnectors as _};
 
 /// The scoped event a failed platform-secret read is logged under.
 const EVENT_PLATFORM: &str = "webhook_platform_secret_failed";

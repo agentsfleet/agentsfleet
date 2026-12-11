@@ -19,7 +19,7 @@ pub struct RunLimits {
     /// Durable tasks' slices, operations and checkpoints.
     pub tasks: crate::durable_task::policy::DurableTaskTimes,
     /// The tool-window tiers a run's context resolves against.
-    pub tool_windows: afd_gate::policy::context::ToolWindows,
+    pub tool_windows: crate::policy::context::ToolWindows,
     /// The most new content one save uploads, by kind of save.
     pub save_ceilings: super::save_ceilings::SaveCeilings,
 }
@@ -32,7 +32,7 @@ impl Default for RunLimits {
             price_book_cache_count: super::cache::PRICE_BOOK_CAPACITY,
             turn_checkpoints: TurnCheckpointLimits::default(),
             tasks: crate::durable_task::policy::DurableTaskTimes::default(),
-            tool_windows: afd_gate::policy::context::ToolWindows::default(),
+            tool_windows: crate::policy::context::ToolWindows::default(),
             save_ceilings: super::save_ceilings::SaveCeilings::default(),
         }
     }

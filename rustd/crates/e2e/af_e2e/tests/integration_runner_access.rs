@@ -256,6 +256,3 @@ async fn a_host_request_for_an_address_is_refused() {
     assert_eq!(rows(&held).await, (0, 0));
     held.finish(supervisor).await;
 }
-
-#[path = "integration_runner_access/output.rs"]
-mod output;

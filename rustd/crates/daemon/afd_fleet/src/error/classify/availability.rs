@@ -49,7 +49,6 @@ impl Error {
             | ErrorKind::TurnCheckpointRefused { .. }
             | ErrorKind::TurnCheckpointFailure { .. }
             | ErrorKind::Context { .. }
-            | ErrorKind::Gate { .. }
             | ErrorKind::Credential { .. }
             | ErrorKind::Billing { .. }
             | ErrorKind::Query { .. }
@@ -116,7 +115,6 @@ impl Error {
             | ErrorKind::Cron { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
-            | ErrorKind::Gate { .. }
             | ErrorKind::Approval { .. }
             | ErrorKind::Credential { .. }
             | ErrorKind::Billing { .. }
@@ -182,7 +180,6 @@ impl Error {
             | ErrorKind::Cron { .. }
             | ErrorKind::Datastore { .. }
             | ErrorKind::Runner { .. }
-            | ErrorKind::Gate { .. }
             | ErrorKind::Approval { .. }
             | ErrorKind::Credential { .. }
             | ErrorKind::Billing { .. }

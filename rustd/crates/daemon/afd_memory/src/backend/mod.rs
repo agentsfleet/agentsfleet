@@ -1,12 +1,12 @@
 //! Pluggable semantic memory backend abstraction (`M269_001` §2–§3).
 //!
-//! Pinned `identity` and `rules` entries always stay in Postgres (`memory.entries`).
-//! Automatic turn-settle extraction, contradiction superseding, and semantic recall
-//! run behind [`MemoryBackend`] — implemented by [`mem0::Mem0HttpBackend`] against
-//! self-hosted Mem0 on Postgres `pgvector` and [`pg_text::PgTextBackend`] as a
-//! zero-dependency fallback.
+//! Pinned `identity` and `rules` entries and compounded semantic facts all live
+//! in Postgres `memory.entries`. Automatic turn-settle extraction, contradiction
+//! superseding, and hybrid semantic + full-text recall run behind [`MemoryBackend`]
+//! — implemented by [`hybrid::PgHybridBackend`] directly over Postgres `pgvector`
+//! + `GIN` and [`pg_text::PgTextBackend`] as a zero-dependency fallback.
 
-pub mod mem0;
+pub mod hybrid;
 pub mod pg_text;
 
 use std::fmt;
@@ -188,7 +188,7 @@ impl std::error::Error for BackendError {}
 /// Pluggable semantic memory backend behind [`crate::Memories`].
 #[async_trait]
 pub trait MemoryBackend: Send + Sync + fmt::Debug {
-    /// Short backend name emitted in operator logs (`"mem0"`, `"pg_text"`).
+    /// Short backend name emitted in operator logs (`"pg_hybrid"`, `"pg_text"`).
     fn name(&self) -> &'static str;
 
     /// Semantic search strictly scoped to `scope`.

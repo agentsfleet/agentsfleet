@@ -49,6 +49,7 @@ pub mod money;
 pub mod net;
 pub mod paging;
 pub mod problem;
+pub mod repair;
 #[cfg(feature = "signal")]
 pub mod signal;
 pub mod spelling;

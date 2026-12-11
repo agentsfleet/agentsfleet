@@ -12,12 +12,6 @@ export const decimal = Schema.String.check(Schema.isPattern(DECIMAL));
 
 /** `http_egress` on the fleet row: private by default, and a person may open it. */
 export const HTTP_EGRESS = {restricted: "restricted", public: "public"} as const;
-/** `output_mode` on the fleet row: deliver every proactive turn or stay quiet on `NO_ACTION`. */
-export const OUTPUT_MODES = ["always", "quiet_ok"] as const;
-export type OutputMode = (typeof OUTPUT_MODES)[number];
-/** Connected providers supported as a fleet's proactive output destination. */
-export const OUTPUT_PROVIDERS = ["slack", "github", "linear", "jira", "zoho"] as const;
-export type OutputProvider = (typeof OUTPUT_PROVIDERS)[number];
 
 // FleetSummary in rustd/crates/daemon/afd_api_wire/src/fleet/collection.rs.
 const FleetSummarySchema = Schema.Struct({
@@ -36,9 +30,6 @@ const FleetPageSchema = Schema.Struct({
 const FleetSchema = Schema.Struct({
   id: Schema.String, name: Schema.String, status: Schema.String, etag: Schema.String,
   model_ref: Schema.String, http_egress: Schema.Literals(Object.values(HTTP_EGRESS)), package_domains: Schema.Boolean,
-  output_provider: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  output_address: Schema.optionalKey(Schema.NullOr(Schema.String)),
-  output_mode: Schema.optionalKey(Schema.NullOr(Schema.Literals(OUTPUT_MODES))),
 });
 export type Fleet = typeof FleetSchema.Type;
 

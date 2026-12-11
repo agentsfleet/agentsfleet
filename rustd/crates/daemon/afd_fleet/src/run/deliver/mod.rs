@@ -14,14 +14,15 @@ use af_fleet_runtime::config::{Access, RepositoryBinding};
 use jiff::Timestamp;
 
 use crate::error::Result;
+use crate::policy::approved::Approved;
+use crate::policy::{Network, build};
 use crate::run::AssignedRun;
 use crate::run::answer::EVENT_ASSIGNED;
 use crate::run::envelope::Acquired;
 use crate::run::pull::{Assigned, CheckedFleetWork, RunService, Step};
+use af_core::repair;
 use af_core::turn::label;
 use af_wire::run::RunPayload;
-use afd_gate::policy::approved::Approved;
-use afd_gate::policy::{Network, build, repair};
 
 impl RunService {
     /// Assemble the policy and write the row that makes this runner the holder.

@@ -13,7 +13,7 @@ use serde::Deserialize;
 
 pub(super) use checkpoint::Checkpoint;
 pub(super) use database::Database;
-pub(crate) use memory::{Mem0Settings, Memory};
+pub(crate) use memory::{HybridMemorySettings, Memory};
 pub(super) use runner::{Listener, Runner};
 pub(super) use server::Server;
 pub(super) use services::{Connectors, Identity, Nats};

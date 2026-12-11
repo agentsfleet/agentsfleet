@@ -323,13 +323,13 @@ fn metadata(issued: &Issued, checked: &CheckedFleetWork) -> AssignedRun {
 /// the issue — is offered none.
 fn withhold_task_tools(tools: &mut Vec<std::borrow::Cow<'_, str>>, judged: bool) {
     if !judged {
-        tools.retain(|tool| !afd_gate::policy::catalog::TASK_TOOLS.contains(&tool.as_ref()));
+        tools.retain(|tool| !crate::policy::catalog::TASK_TOOLS.contains(&tool.as_ref()));
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use afd_gate::policy::catalog::{TASK_TOOLS, offered};
+    use crate::policy::catalog::{TASK_TOOLS, offered};
 
     use super::withhold_task_tools;
 

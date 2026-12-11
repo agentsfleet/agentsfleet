@@ -24,7 +24,7 @@ async fn a_new_fleets_run_holds_the_catalog_and_no_secret() {
         .iter()
         .filter_map(Value::as_str)
         .collect();
-    let catalog = afd_gate::policy::catalog::offered(false);
+    let catalog = afd_fleet::policy::catalog::offered(false);
     assert!(
         catalog.iter().all(|tool| tools.contains(&tool.as_ref())),
         "every published tool is offered: {tools:?}"

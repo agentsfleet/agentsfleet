@@ -55,7 +55,7 @@ async fn assert_ordinary_run_writes(fixtures: &Fixtures, live: &Live) -> (Uuid7,
         "ordinary Run 2 delivered",
     )
     .await;
-    let ordinary_branch = afd_gate::policy::repair::branch_for(ordinary_turn.as_str());
+    let ordinary_branch = af_core::repair::branch_for(ordinary_turn.as_str());
     assert!(
         run2.to_string().contains(&ordinary_branch),
         "ordinary write-bound run must carry its draft-PR write rules ({ordinary_branch})"
@@ -79,7 +79,7 @@ async fn assert_task_run_reads(fixtures: &Fixtures, live: &Live) {
         "durable task Run 3 delivered",
     )
     .await;
-    let task_branch = afd_gate::policy::repair::branch_for(task_turn.as_str());
+    let task_branch = af_core::repair::branch_for(task_turn.as_str());
     assert!(
         !run3.to_string().contains(&task_branch),
         "durable task run must not carry draft-PR write rules ({task_branch})"

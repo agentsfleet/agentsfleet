@@ -26,7 +26,6 @@ fn test_route_templates_compose_from_their_segments() {
         ("triggers", paths::RUN_TRIGGERS),
         ("trigger", paths::RUN_TRIGGER),
         ("access", paths::RUN_ACCESS),
-        ("output", paths::RUN_OUTPUT),
         ("searches", paths::RUN_SEARCHES),
         ("extracts", paths::RUN_EXTRACTS),
         ("messages", paths::RUN_MESSAGES),
@@ -55,7 +54,6 @@ fn test_route_templates_compose_from_their_segments() {
     triggers               /v1/runners/me/runs/{run_id}/triggers
     trigger                /v1/runners/me/runs/{run_id}/triggers/{trigger_id}
     access                 /v1/runners/me/runs/{run_id}/access
-    output                 /v1/runners/me/runs/{run_id}/output
     searches               /v1/runners/me/runs/{run_id}/searches
     extracts               /v1/runners/me/runs/{run_id}/extracts
     messages               /v1/runners/me/runs/{run_id}/messages

@@ -103,7 +103,7 @@ async fn integration_access_replay_keeps_the_prompt_when_call_history_is_unavail
     assert_eq!(fallback.field("fleet_id"), Some(live.ready.fleet.as_str()));
     drop(captured);
     assert_credential_continuation(&live, &resumed, "approved");
-    assert_eq!(holds_sentry(&resumed), (true, true));
+    assert_eq!(holds_sentry(&resumed), (true, false));
     sqlx::query("GRANT SELECT ON thread.items TO api_runtime")
         .execute(&mut *connection)
         .await

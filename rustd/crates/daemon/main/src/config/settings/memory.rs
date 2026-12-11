@@ -1,7 +1,11 @@
-//! `[memory.mem0]` — optional self-hosted Mem0 semantic memory backend (`M269_001`).
+//! `[memory.hybrid]` — optional native Postgres `pgvector` + `GIN` semantic
+//! memory settings (`M269_001`).
 
 use std::time::Duration;
 
+use afd_memory::backend::hybrid::{
+    DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, DEFAULT_OPENAI_BASE_URL,
+};
 use garde::Validate;
 use serde::Deserialize;
 
@@ -9,21 +13,21 @@ use serde::Deserialize;
 #[derive(Debug, Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(crate) struct Memory {
-    /// `[memory.mem0]` self-hosted Mem0 HTTP client settings.
+    /// `[memory.hybrid]` native Postgres `pgvector` + `GIN` semantic memory settings.
     #[garde(dive)]
-    pub mem0: Mem0Settings,
+    pub hybrid: HybridMemorySettings,
 }
 
-/// `[memory.mem0]` settings in `agentsfleetd.toml`.
+/// `[memory.hybrid]` settings in `agentsfleetd.toml`.
 #[derive(Debug, Clone, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
-pub(crate) struct Mem0Settings {
-    #[garde(skip)]
-    pub enabled: bool,
+pub(crate) struct HybridMemorySettings {
     #[garde(length(max = 512))]
-    pub base_url: String,
+    pub openai_base_url: String,
     #[garde(length(max = 128))]
-    pub api_key_secret_name: String,
+    pub llm_model: String,
+    #[garde(length(max = 128))]
+    pub embed_model: String,
     #[garde(range(min = 50, max = 30_000))]
     pub seed_timeout_ms: u64,
     #[garde(range(min = 100, max = 60_000))]
@@ -32,12 +36,12 @@ pub(crate) struct Mem0Settings {
     pub ingest_timeout_ms: u64,
 }
 
-impl Default for Mem0Settings {
+impl Default for HybridMemorySettings {
     fn default() -> Self {
         Self {
-            enabled: false,
-            base_url: String::new(),
-            api_key_secret_name: "mem0".to_owned(),
+            openai_base_url: DEFAULT_OPENAI_BASE_URL.to_owned(),
+            llm_model: DEFAULT_LLM_MODEL.to_owned(),
+            embed_model: DEFAULT_EMBED_MODEL.to_owned(),
             seed_timeout_ms: 500,
             recall_timeout_ms: 3_000,
             ingest_timeout_ms: 15_000,
@@ -45,7 +49,7 @@ impl Default for Mem0Settings {
     }
 }
 
-impl Mem0Settings {
+impl HybridMemorySettings {
     /// Deadline for run-start semantic seeding (`Down::Run`).
     #[must_use]
     pub(crate) const fn seed_timeout(&self) -> Duration {

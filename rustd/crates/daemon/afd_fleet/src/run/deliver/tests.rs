@@ -6,8 +6,8 @@
 )]
 
 use super::RunService;
+use af_core::repair;
 use af_fleet_runtime::config::RepositoryBinding;
-use afd_gate::policy::repair;
 use serde_json::json;
 
 /// An approved GitHub scope over one repository at `access`.
@@ -139,7 +139,7 @@ fn disabled_hosted_connections_and_provider_app_credentials_stay_in_the_vault() 
         "manual-token",
     ]
     .map(str::to_owned);
-    let approved = afd_gate::policy::approved::Approved::none();
+    let approved = crate::policy::approved::Approved::none();
     let revoked = std::collections::BTreeSet::new();
     assert_eq!(
         super::collect_credential_names(&approved, &revoked, &[], &available),

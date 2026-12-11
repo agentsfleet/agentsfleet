@@ -76,7 +76,6 @@ afd_db = { workspace = true, features = ["test-util"] }
 # `test-util`: the scripted GitHub a booted daemon publishes a task's change to.
 afd_fleet = { workspace = true, features = ["test-util"] }
 afd_fleet_lifecycle.workspace = true
-afd_gate.workspace = true
 afd_identity.workspace = true
 afd_runner.workspace = true
 # The trigger rows a fixture fleet is installed with.

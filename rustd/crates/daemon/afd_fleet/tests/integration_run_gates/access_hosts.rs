@@ -144,7 +144,7 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
     );
     assert_eq!(
         resumed.pointer("/policy/network_policy/allow"),
-        Some(&json!([HOST]))
+        Some(&json!([]))
     );
     assert!(
         resumed

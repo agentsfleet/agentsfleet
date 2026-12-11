@@ -110,9 +110,8 @@ async fn integration_mcp_server_tools_discovered_via_tool_search_and_executed() 
         step1.tools
     );
     assert!(
-        step1
-            .instructions
-            .contains("Connected MCP servers (discover their tools with tool_search): acme"),
+        step1.instructions.contains("MCP servers: acme")
+            && step1.instructions.contains("tool_search"),
         "prompt should name connected MCP server slugs"
     );
     assert!(

@@ -8,7 +8,6 @@ mod create;
 mod delete;
 mod model;
 mod models;
-mod output;
 mod patch;
 mod read;
 mod sql;

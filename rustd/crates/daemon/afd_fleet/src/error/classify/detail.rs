@@ -68,7 +68,6 @@ impl Error {
             | ErrorKind::PostureCorrupt => DETAIL_DATABASE_ERROR,
             ErrorKind::Billing { ref source } => source.detail(),
             ErrorKind::Credential { ref source } => source.detail(),
-            ErrorKind::Gate { ref source } => source.detail(),
             ErrorKind::Approval { ref source } => source.detail(),
             ErrorKind::Mint { .. } | ErrorKind::Entropy { .. } => DETAIL_REGISTRATION_FAILED,
             ErrorKind::Scrub { .. } => af_core::error::DETAIL_OPERATION_FAILED,

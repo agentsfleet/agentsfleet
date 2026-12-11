@@ -2447,9 +2447,6 @@ function finishForgetMemory(confirmation) {
     target.focus({preventScroll:true});
   }
 }
-function reportsToSection() {
-  return summarySection('Reports to', '<p class="summary-empty">In chat only</p>');
-}
 function fleetLists(view) {
   const schedule = scheduleFor(view);
   const hidden = appState.removed[view] || new Set();
@@ -2459,7 +2456,6 @@ function fleetLists(view) {
   if (release && !hidden.has('webhook')) wake.push(['webhook','plugs-connected','Webhook for runner alerts','https://example.test/webhooks/runner-alerts','Delete trigger: Webhook for runner alerts','trash']);
   const access = release && appState.approved && !hidden.has('github') ? [['github','key','GitHub','agentsfleet/platform-images · Read and write','Revoke access: GitHub','lock-key']] : [];
   return fleetList('Wakes on',wake,'Messages only')
-    + reportsToSection()
     + fleetList('Can access',access,'No approved access')
     + pinnedMemories(view)
     + networkSummary(view);
@@ -2477,7 +2473,7 @@ function networkSummary(view) {
 }
 function summary(view) {
   if (view === 'mcp-scout') return `<aside class="summary" aria-label="Fleet summary">
-    ${reportsToSection()}${mcpAccessSection()}
+    ${mcpAccessSection()}
     ${networkSummary(view)}
   </aside>`;
   if(view==='linkwarden-restore') return linkwardenSummary(view);
@@ -3073,7 +3069,7 @@ function linkwardenSummary(view) {
   const sources = summarySection('Sources', `<ul class="web-sources">${webSourceRows(exampleDomainPages.slice(0,1))}</ul>`);
   return `<aside class="summary compact-summary" aria-label="Fleet summary">
     ${task}${summarySection('Changes', inlineChangedFiles(view, 'summary'))}
-    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${reportsToSection()}${access}${output}${sources}
+    ${summarySection('Pull requests', `<a class="summary-row" href="${restorePull}">${icon('git-pull-request')}${overflowLabel('Linkwarden PR #11')}${icon('arrow-up-right')}</a>`)}${work}${wake}${access}${output}${sources}
   </aside>`;
 }
 function linkwardenLiveAccess() {

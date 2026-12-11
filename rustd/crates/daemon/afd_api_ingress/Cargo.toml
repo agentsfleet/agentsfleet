@@ -24,7 +24,6 @@ openapi = ["dep:utoipa", "afd_http/openapi", "afd_api_wire/openapi"]
 # Whether a fleet takes work, asked of its stored status.
 afd_state.workspace = true
 jiff.workspace = true
-afd_gate.workspace = true
 # The durable-task owner a finished check on a waited head wakes.
 afd_fleet.workspace = true
 afd_approval.workspace = true

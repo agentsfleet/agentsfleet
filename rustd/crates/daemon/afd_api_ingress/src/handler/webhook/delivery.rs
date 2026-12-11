@@ -1,7 +1,7 @@
 //! Dispatch already verified deliveries; each route supplies its authenticated replay identity.
 use super::{DETAIL_EVENT_HEADER, actor, verify::Verified};
 use crate::handler::{Refusal, webhook};
-use crate::services::{IngressPlane, WebhookIngress as _};
+use crate::services::{IngressPlane, WebhookDelivery as _};
 use af_core::error_code;
 use afd_ingress::{Delivery, Surface};
 use axum::Json;

@@ -34,6 +34,6 @@ pub use self::tenant::{TenantKeys, TenantWorkspaces, TerminalCredentials};
 pub use self::vault::WorkspaceSecrets;
 
 pub(crate) use afd_http::services::{
-    APPROVAL_IDENTITY, FleetSchedules, FleetSteering, WebhookIngress, WorkspaceApprovals,
+    APPROVAL_IDENTITY, FleetSchedules, FleetSteering, WebhookDelivery, WorkspaceApprovals,
     WorkspaceConnectors, WorkspaceFleets, WorkspaceOwnership, WorkspaceTurns,
 };

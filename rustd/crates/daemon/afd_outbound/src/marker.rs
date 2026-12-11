@@ -49,16 +49,6 @@ pub const fn classify_http_status(status: u16) -> Verdict {
     }
 }
 
-/// Reads one page inside the deadline shared by the whole duplicate check.
-pub(crate) async fn comment_page<T: serde::de::DeserializeOwned>(
-    request: reqwest::RequestBuilder,
-    deadline: std::time::Instant,
-) -> Result<T, Verdict> {
-    optional_comment_page(request, deadline)
-        .await?
-        .ok_or(Verdict::Retryable)
-}
-
 /// Some list endpoints acknowledge an empty collection with HTTP 204.
 pub(crate) async fn optional_comment_page<T: serde::de::DeserializeOwned>(
     request: reqwest::RequestBuilder,

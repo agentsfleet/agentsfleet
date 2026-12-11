@@ -119,12 +119,6 @@ impl<'a> ReportStatement<'a> {
             .bind(af_core::turn::status::CANCELLED)
             .bind(af_core::lane::status::IDLE)
             .bind(af_core::lane::lane_type::CHAT)
-            .bind(af_wire::output_verb::OutputMode::QuietOk.as_str())
-            .bind(
-                self.unanswered_notice.is_none()
-                    && crate::run::output::is_quiet_no_action(self.response_text),
-            )
-            .bind(afd_turns::Producer::PROACTIVE_OUTPUT.as_slice())
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT))?;

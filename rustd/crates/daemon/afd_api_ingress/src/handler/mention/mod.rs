@@ -16,7 +16,9 @@ use afd_ingress::slack::{Route, route};
 
 use super::events::REASON_UNREADABLE;
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookIngress as _, WorkspaceConnectors as _};
+use crate::services::{
+    IngressPlane, MentionIngress as _, WebhookDelivery as _, WorkspaceConnectors as _,
+};
 
 mod admit;
 mod notice;

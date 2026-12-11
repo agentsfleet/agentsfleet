@@ -71,10 +71,9 @@ use super::provider_of;
 /// The two documents a 200 carries. Public wire.
 use afd_api_wire::ingress::{EchoAnswer, EventsAnswer};
 
-mod app_event;
-mod app_event_parse;
+mod inbound;
 
-pub(crate) use self::app_event::{REASON_SELF_LOOP, contains_self_marker, log_self_loop};
+pub(crate) use self::inbound::{REASON_SELF_LOOP, contains_self_marker, log_self_loop};
 
 /// The scoped event a dropped delivery is logged under.
 const EVENT_DROPPED: &str = "connector_events_dropped";
@@ -210,7 +209,7 @@ pub(crate) async fn receive<D: IngressPlane>(
             mentioned(&*services, provider, &ingress, &proven.body).await
         }
         EventProducer::AppEvent => {
-            app_event::receive(&services, provider, scheme, &headers, body).await
+            inbound::receive(&services, provider, scheme, &headers, body).await
         }
     }
 }

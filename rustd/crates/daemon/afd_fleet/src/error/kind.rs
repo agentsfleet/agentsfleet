@@ -147,12 +147,6 @@ pub(crate) enum ErrorKind {
         source: afd_runner::Error,
     },
 
-    #[error("the gate plane could not answer for the runner plane")]
-    Gate {
-        #[source]
-        source: afd_gate::Error,
-    },
-
     #[error("the grant store could not answer for the runner plane")]
     Approval {
         #[source]

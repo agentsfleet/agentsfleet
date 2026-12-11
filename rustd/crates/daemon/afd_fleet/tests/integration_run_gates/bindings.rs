@@ -30,10 +30,10 @@
 use super::seed::seed_provider_resolution;
 use super::*;
 
+use af_core::repair;
 use af_core::turn::label;
 use af_observability::verb_span::{AssignStage, VerbClock};
 use afd_fleet::run::AssignRequest;
-use afd_gate::policy::repair;
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_a_write_binding_over_several_repositories_is_delivered() {

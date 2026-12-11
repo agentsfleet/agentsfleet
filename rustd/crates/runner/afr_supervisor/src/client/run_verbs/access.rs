@@ -7,7 +7,6 @@ use std::borrow::Cow;
 
 use af_core::id::Uuid7;
 use af_wire::access_verb::AccessRequest;
-use af_wire::output_verb::SetOutputRequest;
 use af_wire::paths;
 use af_wire::trigger_verb::TriggerAddRequest;
 use afr_tools::verbs::TriggerCall;
@@ -81,25 +80,6 @@ impl ControlPlane {
         };
         let path = run_path(run_id, paths::RUN_ACCESS_SUFFIX);
         self.send_json(Verb::Access, path, &body).await
-    }
-
-    /// Sets or clears the held fleet's proactive output destination under
-    /// `fencing_token`.
-    ///
-    /// # Errors
-    /// A refusal or transport failure.
-    pub(crate) async fn set_output(
-        &self,
-        run_id: &Uuid7,
-        fencing_token: u64,
-        request: SetOutputRequest<'_>,
-    ) -> Result<Body> {
-        let body = SetOutputRequest {
-            fencing_token,
-            ..request
-        };
-        let path = run_path(run_id, paths::RUN_OUTPUT_SUFFIX);
-        self.send_json(Verb::OutputSet, path, &body).await
     }
 }
 

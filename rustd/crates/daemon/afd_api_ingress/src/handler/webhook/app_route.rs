@@ -36,7 +36,7 @@ use axum::{Json, body::Bytes};
 use http::{HeaderMap, StatusCode};
 
 use crate::handler::{Refusal, webhook};
-use crate::services::{IngressPlane, WebhookIngress as _};
+use crate::services::{IngressPlane, WebhookDelivery as _};
 use webhook::{DETAIL_EVENT_HEADER, HEADER_EVENT, text};
 
 use super::github::{self, Ingest, Policy};

@@ -15,6 +15,7 @@ fn every_family_is_declarable_and_listed() {
         Family::BodyBase64Sha256,
         Family::SlackV0,
         Family::SvixV1,
+        Family::SharedToken,
     ];
     assert_eq!(Family::ALL, expected);
     let tokens: std::collections::BTreeSet<_> = Family::ALL.iter().map(|f| f.token()).collect();
@@ -116,6 +117,7 @@ fn a_family_never_borrows_another_familys_proof() {
         Family::BodyBase64Sha256,
         Family::SlackV0,
         Family::SvixV1,
+        Family::SharedToken,
     ] {
         assert_ne!(family.verify_at(&secret, proof, NOW), Verdict::Verified);
     }

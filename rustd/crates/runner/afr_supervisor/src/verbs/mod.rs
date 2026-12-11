@@ -161,25 +161,6 @@ impl afr_tools::RunVerbs for FencedVerbs<'_> {
         access_answer(body.created(), &requested)
     }
 
-    async fn set_output(
-        &self,
-        request: af_wire::output_verb::SetOutputRequest<'_>,
-    ) -> Result<af_wire::output_verb::SetOutputResponse<'static>, Unanswered> {
-        let body = self
-            .plane
-            .set_output(self.run_id, self.fencing_token, request)
-            .await
-            .map_err(|failure| unanswered(&failure))?;
-        let saved = body
-            .decode::<af_wire::output_verb::SetOutputResponse<'_>>()
-            .map_err(|failure| unanswered(&failure))?;
-        Ok(af_wire::output_verb::SetOutputResponse {
-            output_provider: saved.output_provider.map(|v| Cow::Owned(v.into_owned())),
-            output_address: saved.output_address.map(|v| Cow::Owned(v.into_owned())),
-            output_mode: saved.output_mode,
-        })
-    }
-
     async fn message(&self, call_number: u64, text: &str) -> Result<bool, Unanswered> {
         let body = self
             .plane

@@ -10,7 +10,7 @@ use crate::repair_remote::{
     VALIDATION_JOB, VALIDATION_RUN, draft_url,
 };
 use crate::repair_walk::BLOCKED;
-use afd_gate::policy::repair::branch_for;
+use af_core::repair::branch_for;
 use agentsfleetd::supervisor::Supervisor;
 use hyper::Method;
 use serde_json::{Value, json};

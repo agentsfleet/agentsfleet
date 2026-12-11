@@ -87,9 +87,6 @@ pub(super) async fn apply_notice(
         .bind(resolved_tool_calls.or(outcome.tool_calls))
         .bind(af_core::turn::status::RECEIVED)
         .bind(notice.is_some())
-        .bind(af_wire::output_verb::OutputMode::QuietOk.as_str())
-        .bind(notice.is_none() && crate::run::output::is_quiet_no_action(final_answer))
-        .bind(afd_turns::Producer::PROACTIVE_OUTPUT.as_slice())
         .fetch_one(connection)
         .await
         .map_err(query(CONTEXT_COMMIT))?;

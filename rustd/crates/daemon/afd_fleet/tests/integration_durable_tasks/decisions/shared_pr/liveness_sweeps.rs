@@ -21,8 +21,8 @@ use afd_fleet::durable_task::{
     DurableTaskControl, DurableTaskLifecycle as _, DurableTaskReportOwner as _,
     HEAD_REFRESH_MAX_RETRIES, HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
 };
+use afd_fleet::policy::approved::Approved;
 use afd_fleet::test_util::github::Server;
-use afd_gate::policy::approved::Approved;
 use jiff_sqlx::ToSqlx as _;
 use serde_json::json;
 

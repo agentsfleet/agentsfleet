@@ -95,14 +95,12 @@ describe("the lists' owner", () => {
     serve("GET", `${BASE}/schedules`, () => response({schedules: [SCHEDULE]}));
     serve("GET", `${BASE}/triggers`, () => response({items: [WEBHOOK]}));
     serve("GET", `${BASE}/integration-grants`, () => response({items: [SENTRY]}));
-    serve("GET", BASE, () => response({...detail, output_provider: "slack", output_address: "C123", output_mode: "always"}));
     view.rerender(tree(3));
     expect(await screen.findByText(SCHEDULE.description)).toBeTruthy();
     expect(await screen.findByText("Webhook · sentry")).toBeTruthy();
     expect(await screen.findByRole("button", {name: "Revoke access: sentry"})).toBeTruthy();
     render(<Turns settled={1} />).rerender(<Turns settled={5} />);
-    expect(await within(section("Reports to")).findByText("Slack · C123")).toBeTruthy();
-    expect(calls).toHaveLength(6);
+    expect(calls).toHaveLength(5);
   });
 
   it("discards the previous viewer's fleet detail and late reads on an identity change", async () => {
@@ -150,7 +148,7 @@ describe("the lists' owner", () => {
     expect(calls.map(call => call.path).sort()).toEqual([`${BASE}/integration-grants`, `${BASE}/memories?limit=100`, `${BASE}/schedules`]);
     fireEvent.click(within(section("Can access")).getByText("Access list unavailable").closest("summary")!);
     fireEvent.click(within(section("Can access")).getByRole("button", {name: "Try again"}));
-    await waitFor(() => expect(calls).toHaveLength(8));
+    await waitFor(() => expect(calls).toHaveLength(7));
     expect(within(section("Can access")).getByText(/doesn’t have access here/)).toBeTruthy();
     expect(screen.queryByRole("button", {name: "Revoke access: github"})).toBeNull();
   });

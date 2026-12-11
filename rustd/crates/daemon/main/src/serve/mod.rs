@@ -318,7 +318,7 @@ async fn start_workers(
             backend,
             runtime.plane.runs().memories.ingest_wake(),
         )
-        .with_timeout(config.runtime.operations.mem0.ingest_timeout());
+        .with_timeout(config.runtime.operations.hybrid_memory.ingest_timeout());
         supervisor.spawn(crate::inventory::MEMORY_INGEST, move |token| {
             worker.run(token)
         });

@@ -7,7 +7,6 @@ use af_wire::memory::{
     MemoryLoadResponse, MemoryPushRequest, MemoryRecallRequest, MemoryRecallResponse,
 };
 use af_wire::message_verb::MessageRequest;
-use af_wire::output_verb::SetOutputRequest;
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_credential::credential::Minted;
@@ -15,7 +14,6 @@ use afd_fleet::run::Standing;
 use afd_fleet::run::access::AccessAsked;
 use afd_fleet::run::effect::{Claim, Effect};
 use afd_fleet::run::message::SteerSender;
-use afd_fleet::run::output::FleetOutput;
 use afd_fleet::run::write_fence::WriteFence;
 use afd_fleet::subagent::{
     DefinedRole, DeliveredMessage, InvokeSubagent, KillOutcome, NewSubagentRole,
@@ -235,17 +233,6 @@ pub trait RunPlane: Send + Sync + std::fmt::Debug + 'static {
         trigger: &Uuid7,
         guard: &WriteFence,
     ) -> impl Future<Output = afd_fleet::Result<bool>> + Send;
-
-    /// Sets or clears the run's fleet's proactive output destination.
-    ///
-    /// # Errors
-    /// Refuses an unpaired or unconnected provider, stale fence, or datastore failure.
-    fn set_output(
-        &self,
-        standing: &Standing,
-        request: &SetOutputRequest<'_>,
-        guard: &WriteFence,
-    ) -> impl Future<Output = afd_fleet::Result<FleetOutput>> + Send;
 
     /// Persists a custom subagent role scoped to the caller's root conversation.
     ///

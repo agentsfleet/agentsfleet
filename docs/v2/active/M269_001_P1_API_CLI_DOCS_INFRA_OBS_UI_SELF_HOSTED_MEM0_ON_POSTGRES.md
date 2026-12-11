@@ -79,25 +79,28 @@ Turn settle / durable task close (ASYNC, zero 72-hour cron):
 | File | Action | Why |
 |------|--------|-----|
 | `docs/v2/active/M269_001_P1_API_CLI_DOCS_INFRA_OBS_UI_SELF_HOSTED_MEM0_ON_POSTGRES.md` | CREATE | This spec |
-| `rustd/crates/daemon/afd_db/schema/20261210130000_memory_pgvector_and_ingest.sql` | CREATE | Enable `pgvector`, `mem0` schema + `mem0_runtime` role, and `memory.ingest_jobs` async queue |
-| `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `pgvector` and `memory.ingest_jobs` schema file |
-| `rustd/crates/daemon/afd_db/tests/integration_migrate/` | EDIT | Prove `mem0_runtime` role isolation, `memory.ingest_jobs` grants, and `mem0` schema registration |
-| `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for `afd_memory` dependencies |
-| `rustd/crates/daemon/afd_memory/Cargo.toml` | EDIT | Add `af_secrets`, `async-trait`, `reqwest`, `serde`, `serde_json`, `tokio`, `tokio-util`, `http` |
-| `rustd/crates/daemon/afd_memory/src/` | EDIT | `MemoryBackend` trait, `Mem0HttpBackend`, `PgTextBackend`, `IngestWorker`, delete `DAILY_RETENTION`, merge semantic seed/recall |
-| `rustd/crates/daemon/afd_memory/tests/` | EDIT | Live Mem0 + `pgvector` integration proofs and 72-hour non-expiry tests |
-| `rustd/crates/daemon/afd_fleet/src/run/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs` |
-| `rustd/crates/daemon/afd_api_tenant/src/` | EDIT | Purge Mem0 fleet rows on fleet deletion |
-| `rustd/crates/daemon/main/src/` | EDIT | Add `[memory.mem0]` settings, `MEM0_BASE_URL`/`MEM0_API_KEY` preflight, backend wiring, and supervised `memory:ingest` worker |
-| `rustd/crates/runner/afr_agent/src/prompt/` | EDIT | Render `## Identity`, `## Standing rules`, `## Pinned memory`, and `## Relevant memory` cleanly |
-| `deploy/mem0/` | CREATE | Self-hosted Mem0 FastAPI service on Postgres `pgvector` and zero-download local OpenAI stub |
-| `docker-compose.yml` | EDIT | Switch local Postgres image to `pgvector/pgvector:0.8.2-pg18` and add optional `mem0` profile services |
-| `deploy/self-host/compose.yaml` | EDIT | Switch Postgres to `pgvector/pgvector:0.8.2-pg18` and add self-hosted Mem0 service |
-| `deploy/fly/mem0-dev/fly.toml` | CREATE | Lowest-tier private Fly app (`shared-cpu-1x` / `1gb`) for dev Mem0 |
-| `deploy/fly/mem0-prod/fly.toml` | CREATE | Lowest-tier initial private Fly app (`shared-cpu-1x` / `1gb`) for prod Mem0 |
+| `docs/v2/done/` | EDIT | Closed `M268_*` specs from the unified wave PR |
+| `rustd/crates/daemon/afd_db/schema/20261210130000_memory_ingest_jobs.sql` | CREATE | Enable `pgvector`, add `embedding`/`content_hash`/`tsv` + HNSW/GIN indexes on `memory.entries`, and create `memory.ingest_jobs` async queue |
+| `rustd/crates/daemon/afd_db/src/migration.rs` | EDIT | Register `20261210130000_memory_ingest_jobs.sql` and `20261210120000_connector_mcp_servers.sql` |
+| `rustd/crates/daemon/afd_db/tests/integration_migrate/` | EDIT | Prove `memory_runtime` isolation, `memory.entries` hybrid columns, and `memory.ingest_jobs` grants |
+| `rustd/Cargo.toml` | EDIT | Fold `afd_gate` into `afd_fleet` and update compatible workspace crates |
+| `rustd/Cargo.lock` | EDIT | Refresh workspace lockfile for updated crates and crate fold |
+| `rustd/crates/daemon/afd_memory/` | EDIT | Native Rust `PgHybridBackend` (HNSW + GIN RRF + single-call reconciliation + FK purge fencing), `PgTextBackend`, lease-fenced `IngestWorker`, delete `DAILY_RETENTION` |
+| `rustd/crates/daemon/afd_fleet/` | EDIT | Enqueue secret-scrubbed settled turns into `memory.ingest_jobs`, fold `afd_gate` policy/gate modules, enforce strict 3-posture egress, and Turn-1 workspace-default minting |
+| `rustd/crates/daemon/afd_gate/` | DELETE | Folded into `afd_fleet` (`policy/` + `gate/`) and `af_core::repair` |
+| `rustd/crates/foundation/af_core/` | EDIT | Host `repair` branch helpers moved from `afd_gate` |
+| `rustd/crates/daemon/afd_api_tenant/` | EDIT | Remove `output_*` and `default_http_egress`; mount workspace MCP routes |
+| `rustd/crates/daemon/main/src/` | EDIT | Wire `HybridConfig` (`MEMORY_OPENAI_*`), supervised `memory:ingest` worker, and symmetric posters |
+| `rustd/crates/runner/afr_agent/` | EDIT | KV-cache-ordered generic system prompt (`sections.rs`, pinned vs relevant memory) and lazy MCP `tool_search` |
+| `rustd/crates/runner/afr_tools/` | EDIT | Remote MCP `Tools::hold` + `tool_search` + metadata scrubbing; remove `output_set` |
+| `rustd/crates/runner/afr_supervisor/` | EDIT | Remove `output_set` verb; support MCP tool search |
+| `docker-compose.yml` | EDIT | Upgrade local Postgres to `pgvector/pgvector:1.0.0-pg19` and Mailpit to `v1.34.1` |
+| `deploy/self-host/compose.yaml` | EDIT | Upgrade Postgres to `pgvector/pgvector:1.0.0-pg19` |
+| `deploy/mem0/` | DELETE | Replaced by native Rust `PgHybridBackend` in `afd_memory` |
+| `deploy/fly/` | DELETE | Remove obsolete external Mem0 Fly configs |
 | `tests/fixtures/fleets/memory-elephant.json` | CREATE | Prime fixture proving semantic recall and fact superseding |
 | `tests/fixtures/fleets/README.md` | EDIT | Register `memory-elephant` fixture |
-| `docs/architecture/memory.md` | EDIT | Document two-layer Postgres + self-hosted Mem0 architecture |
+| `docs/architecture/memory.md` | EDIT | Document native Postgres 19 `pgvector` + `GIN` hybrid memory architecture |
 
 ## Applicable Rules
 

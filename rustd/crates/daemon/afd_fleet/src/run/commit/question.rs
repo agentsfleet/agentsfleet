@@ -59,7 +59,7 @@ impl Runs {
         }
         let gate_id: Uuid7 = self.entropy().uuid7(now)?;
         let action_id: Uuid7 = self.entropy().uuid7(now)?;
-        sqlx::query_scalar::<_, i64>(afd_gate::gate::sql::INSERT_GATE)
+        sqlx::query_scalar::<_, i64>(crate::gate::sql::INSERT_GATE)
             .bind(&gate_id)
             .bind(&run.fleet_id)
             .bind(&run.workspace_id)

@@ -44,17 +44,6 @@ pub enum Producer {
 }
 
 impl Producer {
-    /// Proactive producers whose turns carry no originating chat thread and
-    /// therefore fall back to a fleet's configured output destination when
-    /// `reply_provider` is `NULL`.
-    pub const PROACTIVE_OUTPUT: [&str; 5] = [
-        Self::ScheduleFire.as_str(),
-        Self::TimerFire.as_str(),
-        Self::Webhook.as_str(),
-        Self::WebhookApp.as_str(),
-        Self::DurableTaskReport.as_str(),
-    ];
-
     /// The stored spelling.
     #[must_use]
     pub const fn as_str(self) -> &'static str {

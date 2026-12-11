@@ -2,10 +2,10 @@
 
 use std::borrow::Cow;
 
+use crate::policy::catalog;
 use af_core::id::Uuid7;
 use af_wire::policy::ExecutionPolicy;
 use af_wire::subagent_verb::WorkspaceMode;
-use afd_gate::policy::catalog;
 
 use crate::error::{Result, query};
 

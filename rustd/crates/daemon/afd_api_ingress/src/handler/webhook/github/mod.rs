@@ -258,7 +258,7 @@ fn issue_comment(
 /// repair sets it investigating what it just wrote, one approval card per
 /// cycle.
 fn is_repair_branch(reference: &str) -> bool {
-    reference.starts_with(afd_gate::policy::repair::PREFIX)
+    reference.starts_with(af_core::repair::PREFIX)
 }
 
 /// The digest, encoded, or the ignore a body that will not encode earns.

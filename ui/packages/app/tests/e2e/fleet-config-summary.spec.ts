@@ -71,10 +71,10 @@ test("configuration starts with the first visible heading after work finishes lo
   for (const state of ["settled", "reopened"]) {
     if (state === "reopened") await page.reload();
     await expect(work).toBeEmpty();
-    await expect(rail.getByRole("heading")).toHaveText(["Wakes on", "Reports to", "Can access", "Remembers", "Network"]);
+    await expect(rail.getByRole("heading")).toHaveText(["Wakes on", "Can access", "Remembers", "Network"]);
     await expect(wakes).toHaveCSS("border-top-width", "0px");
     await expect(wakes).toHaveCSS("padding-top", "0px");
-    for (const name of ["Reports to", "Can access", "Remembers", "Network"]) {
+    for (const name of ["Can access", "Remembers", "Network"]) {
       await expect(rail.getByRole("region", {name, exact: true})).toHaveCSS("border-top-width", "1px");
     }
     const scroller = isMobile ? page.locator(".fleet-thread-viewport") : rail;

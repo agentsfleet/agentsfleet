@@ -14,4 +14,4 @@ UPDATE memory.ingest_jobs j
        updated_at = $1
   FROM due
  WHERE j.id = due.id
-RETURNING j.id, j.fleet_id, j.workspace_id, j.payload_json, j.attempt_count
+RETURNING j.id, j.fleet_id, j.workspace_id, j.payload_json, j.attempt_count, j.claimed_at

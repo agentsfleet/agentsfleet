@@ -15,8 +15,8 @@ use crate::definition_responder::{
 use crate::definition_run::{assert_token_stayed_on_the_wire, posts, run_event};
 use crate::fake_model::FakeModel;
 use crate::https::{Seen, Upstream};
+use af_core::repair::branch_for;
 use af_wire::turn::TurnKind;
-use afd_gate::policy::repair::branch_for;
 
 #[path = "continuation.rs"]
 mod continuation;

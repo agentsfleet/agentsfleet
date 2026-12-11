@@ -39,7 +39,6 @@ af_core::error_lifts!(Error, ErrorKind:
     af_context::Error => Context,
     afd_db::Error => Datastore,
     afd_runner::Error => Runner,
-    afd_gate::Error => Gate,
     afd_approval::Error => Approval,
     afd_credential::Error => Credential,
     afd_billing::Error => Billing,

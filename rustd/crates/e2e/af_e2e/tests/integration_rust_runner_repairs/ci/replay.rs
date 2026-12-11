@@ -8,7 +8,7 @@ use crate::integration_rust_runner_repairs::LINKWARDEN;
 use crate::repair_remote::{Acknowledgement, Readback, Remote};
 use crate::repair_walk;
 use af_core::id::Uuid7;
-use afd_gate::policy::repair::branch_for;
+use af_core::repair::branch_for;
 use agentsfleetd::supervisor::Supervisor;
 use std::sync::atomic::{AtomicUsize, Ordering};
 

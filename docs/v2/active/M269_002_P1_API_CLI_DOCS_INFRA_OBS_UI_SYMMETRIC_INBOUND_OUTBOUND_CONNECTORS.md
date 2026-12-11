@@ -80,21 +80,43 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `rustd/crates/protocol/af_webhook/` | EDIT | Add Jira (`JiraHub`) and Zoho (`ZohoDesk`) webhook signature verification arms |
 | `rustd/crates/protocol/af_fleet_runtime/src/config/trigger/mod.rs` | EDIT | Add Jira/Zoho verified webhook sources and `ChannelId::parse_direct_message` |
 | `rustd/crates/daemon/afd_ingress/` | EDIT | Add `deliver_with_reply`, `provider_subscribers`, `workspace_active_fleets`, `fleet_workspace`, and `slack_person_allowed` |
-| `rustd/crates/daemon/afd_http/src/services/` | EDIT | Expose symmetric ingress, workspace webhook secret, and Slack ephemeral methods on service traits |
+| `rustd/crates/daemon/afd_http/` | EDIT | Split `WebhookDelivery` + `MentionIngress` traits, workspace MCP routes, and OpenAPI paths |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/events/` | EDIT | Route `EventProducer::AppEvent` deliveries for Linear, Jira, Zoho with anti-loop check and `reply_provider`/`reply_address` |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/webhook/` | EDIT | Stamp `reply_provider = "github"` + `reply_address` on GitHub `pull_request` / `issue_comment` deliveries + self-bot anti-loop + `connector.person_links` approval guard |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/mention/` | EDIT | Support Slack `message.im` (`DM`), private channel `groups:history`, and unconfigured-channel ephemeral hints |
 | `rustd/crates/daemon/afd_outbound/` | EDIT | Dispatch `GitHub`, `Linear`, `Jira`, `Zoho` to concrete posters (`GitHubPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster`) with turn-marker deduplication and `TokenSource` |
 | `rustd/crates/daemon/afd_credential/src/credential/mod.rs` | EDIT | Re-export `RepositoryBinding` for GitHub outbound installation token resolution |
-| `rustd/crates/daemon/main/src/` | EDIT | Wire all 5 concrete posters with `BrokerTokens` in `outbound.rs` |
+| `rustd/crates/daemon/main/` | EDIT | Wire all 5 concrete posters with `BrokerTokens`, `HybridConfig`, and remove `afd_gate` dep |
 | `rustd/crates/daemon/afd_api/tests/` | EDIT | Add integration tests for Linear/Jira/Zoho inbound, Slack private channels/DMs, and `connector.person_links` approvals |
 | `ui/packages/app/app/(dashboard)/w/[workspaceId]/integrations/components/connector-rows.tsx` | EDIT | Update stale `CONNECTION_HINTS` copy to reflect automatic two-way sync |
 | `tests/fixtures/fleets/watch-dog.json` | EDIT | Assert real `PR` comment posted back via `GitHubPoster` without self-loop |
 | `tests/fixtures/fleets/chatty-parrot.json` | EDIT | Add private channel (`groups:history`) and `DM` (`message.im`) steps |
 | `tests/fixtures/fleets/ticket-hound.json` | CREATE | Prime fixture proving Linear/Jira/Zoho inbound ticket -> fleet turn -> outbound comment |
 | `tests/fixtures/fleets/README.md` | EDIT | Register `ticket-hound` fixture |
-| `playbooks/operations/{slack,jira,linear,zoho}_app_registration/001_playbook.md` | EDIT | Update scopes and Linear/Jira/Zoho webhook endpoint instructions |
-| `docs/architecture/{connectors.md,slack_mentions.md,run_flow.md}` | EDIT | Document symmetric inbound/outbound behavior |
+| `playbooks/operations/` | EDIT | Update Slack, Jira, Linear, and Zoho registration scopes and webhook endpoints |
+| `docs/architecture/` | EDIT | Document symmetric connectors, capabilities, user flow, durable tasks, and runner execution |
+| `docs/v2/active/` | EDIT | Move completed `M268_*` specs to `docs/v2/done/` |
+| `docs/human_app.html` | EDIT | Align prototype with simplified MCP connections and wave fleet summary |
+| `public/openapi.json` | EDIT | Regenerated OpenAPI schema covering workspace MCP routes and wave cleanups |
+| `cli/` | EDIT | Workspace MCP commands and removal of `output_*` flags |
+| `ui/` | EDIT | Simplified MCP connection management, fleet `Can access`, transcript tool rows, and removal of `Reports to` |
+| `rustd/crates/daemon/afd_api/` | EDIT | Router assembly, MCP/ingress tests, and OpenAPI verification |
+| `rustd/crates/daemon/afd_api_ingress/` | EDIT | Unified `events/inbound/` with verified workspace authorization |
+| `rustd/crates/daemon/afd_api_runner/` | EDIT | Remove `output_set` route and wire runner verbs |
+| `rustd/crates/daemon/afd_api_wire/` | EDIT | Workspace MCP wire types; remove `output_*` and `default_http_egress` |
+| `rustd/crates/daemon/afd_db/` | EDIT | `connector.mcp_servers` migration and schema tests |
+| `rustd/crates/daemon/afd_fleet_lifecycle/` | EDIT | Remove `output_*` creation helpers |
+| `rustd/crates/daemon/afd_gateway/` | EDIT | Update unframed transport tests for simplified egress |
+| `rustd/crates/daemon/afd_tenant/` | EDIT | Revert `default_http_egress` workspace column |
+| `rustd/crates/daemon/afd_turns/` | EDIT | Symmetric reply target columns and incoming turn parsing |
+| `rustd/crates/e2e/af_e2e/` | EDIT | Update `af_core::repair`, `MEMORY_SHAPE`, and access/MCP E2E suites |
+| `rustd/crates/harness/af_egress/` | EDIT | Simplified egress without GitHub origin special-casing |
+| `rustd/crates/harness/af_providers/` | EDIT | Update provider connection tests for simplified egress |
+| `rustd/crates/harness/af_secrets/` | EDIT | Update scrub tests for wave credential fixtures |
+| `rustd/crates/protocol/af_wire/` | EDIT | Expanded 51-host `PACKAGE_MANAGER_DOMAINS`, MCP policy wire types, remove `output_verb` |
+| `rustd/crates/runner/main/` | EDIT | Update kernel lane supervisor plane example |
+| `rustd/crates/daemon/afd_credential/` | EDIT | `Declared::keep_access_token` vault confinement and `RepositoryBinding` re-export |
+| `tests/fixtures/fleets/` | EDIT | Wave fixtures (`mcp-scout`, `watch-dog`, `chatty-parrot`, `night-owl`, `ticket-hound`) |
 
 ## Applicable Rules
 

@@ -6,12 +6,10 @@ use super::{
     SteerSender, Timestamp, ToolCallRecordsRequest, ToolCallRecordsStored, Uuid7,
 };
 use af_wire::access_verb::AccessRequest;
-use af_wire::output_verb::SetOutputRequest;
 use af_wire::trigger_verb::TriggerAddRequest;
 use afd_fleet::run::RunService;
 use afd_fleet::run::access::AccessAsked;
 use afd_fleet::run::effect::{Claim, Effect};
-use afd_fleet::run::output::FleetOutput;
 use afd_fleet::run::write_fence::WriteFence;
 use afd_fleet::subagent::{
     DefinedRole, DeliveredMessage, InvokeSubagent, KillOutcome, NewSubagentRole,
@@ -167,15 +165,6 @@ impl RunPlane for RunService {
         guard: &WriteFence,
     ) -> impl Future<Output = afd_fleet::Result<bool>> + Send {
         Self::remove_trigger(self, standing, trigger, guard)
-    }
-
-    fn set_output(
-        &self,
-        standing: &Standing,
-        request: &SetOutputRequest<'_>,
-        guard: &WriteFence,
-    ) -> impl Future<Output = afd_fleet::Result<FleetOutput>> + Send {
-        Self::set_output(self, standing, request, guard)
     }
 
     fn define_subagent_role(

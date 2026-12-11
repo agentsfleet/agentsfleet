@@ -136,10 +136,9 @@ const GRANTS: [(&str, &str, &[Verb]); 63] = [
 
 /// Every runtime role. Each table is reached by exactly the one role its row
 /// names; every other role is refused every verb.
-const RUNTIME_ROLES: [&str; 5] = [
+const RUNTIME_ROLES: [&str; 4] = [
     "api_runtime",
     "memory_runtime",
-    "mem0_runtime",
     "ops_readonly_human",
     "ops_readonly_fleet",
 ];
@@ -187,29 +186,28 @@ async fn test_every_table_grants_exactly_its_role() {
     database.cleanup().await;
 }
 
-/// `M269_001` Dimension 1.1: `mem0_runtime` has full access inside the isolated
-/// `mem0` schema (with `pgvector` available) and zero access on `vault.secrets`
-/// or `identity.workspaces`.
+/// `M269_001` Dimension 1.1: `memory_runtime` can evaluate `pgvector` operators
+/// on `memory.entries` while keeping zero access on `vault.secrets` or `identity.workspaces`.
 #[tokio::test(flavor = "multi_thread")]
-async fn integration_mem0_role_isolation() {
+async fn integration_memory_pgvector_role_isolation() {
     let (database, db) = migrated().await;
     let mut connection = db.acquire().await.unwrap();
 
-    for forbidden in ["vault.secrets", "identity.workspaces", "memory.entries"] {
+    for forbidden in ["vault.secrets", "identity.workspaces"] {
         assert!(
-            !probe(&mut connection, "mem0_runtime", forbidden, Verb::Select).await,
-            "mem0_runtime must be refused SELECT on {forbidden}"
+            !probe(&mut connection, "memory_runtime", forbidden, Verb::Select).await,
+            "memory_runtime must be refused SELECT on {forbidden}"
         );
     }
 
     execute(&mut connection, "BEGIN".to_owned()).await;
-    execute(&mut connection, "SET LOCAL ROLE mem0_runtime".to_owned()).await;
-    sqlx::query(
-        "CREATE TABLE mem0._role_probe (id UUID PRIMARY KEY, embedding public.vector(3) NOT NULL)",
-    )
-    .execute(&mut *connection)
-    .await
-    .expect("mem0_runtime can manage pgvector tables inside the mem0 schema");
+    execute(&mut connection, "SET LOCAL ROLE memory_runtime".to_owned()).await;
+    let distance: f64 =
+        sqlx::query_scalar("SELECT '[1,0,0]'::public.vector(3) <=> '[0,1,0]'::public.vector(3)")
+            .fetch_one(&mut *connection)
+            .await
+            .expect("memory_runtime can evaluate pgvector cosine operators");
+    assert!((distance - 1.0).abs() < 1e-6);
     execute(&mut connection, "ROLLBACK".to_owned()).await;
 
     drop(connection);

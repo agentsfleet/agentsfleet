@@ -678,54 +678,6 @@
     }
   },
   {
-    "name": "output_set",
-    "description": "Set or clear this fleet's proactive output destination. Proactive turns (schedules, timers, webhooks, durable task reports) deliver their answers here when they have no originating reply thread. Set mode to `quiet_ok` to skip delivery when a run emits `NO_ACTION`. Pass neither provider nor address to clear.",
-    "parameters": {
-      "type": "object",
-      "additionalProperties": false,
-      "properties": {
-        "provider": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Connected provider slug (`slack`, `github`, `linear`, `jira`, `zoho`),\nor `null` / omitted together with `address` to clear the destination."
-        },
-        "address": {
-          "type": [
-            "string",
-            "null"
-          ],
-          "description": "Provider-specific destination address (e.g. Slack channel ID `C01234567`),\nor `null` / omitted together with `provider` to clear."
-        },
-        "mode": {
-          "anyOf": [
-            {
-              "oneOf": [
-                {
-                  "type": "string",
-                  "const": "always",
-                  "description": "Deliver every proactive turn to the configured destination."
-                },
-                {
-                  "type": "string",
-                  "const": "quiet_ok",
-                  "description": "Skip delivery when a proactive turn opens with `NO_ACTION`."
-                }
-              ],
-              "description": "Delivery cadence accepted by the `output_set` tool schema."
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "Delivery cadence: `always` (default) delivers every proactive turn;\n`quiet_ok` skips delivery when the turn opens with `NO_ACTION`."
-        }
-      },
-      "description": "`output_set`'s arguments."
-    }
-  },
-  {
     "name": "request_access",
     "description": "Call this tool only when the person's newest message asks for work that needs access to a secret, integration or web host you do not hold. Do not call it for a question, a greeting or an approval; answer those in plain text. Ask for one name in the workspace, such as a vault secret or `github` with its scope, or one bare DNS hostname as `host`. Connected integrations approve automatically and resume this run with access; secrets and web hosts pause for a person to approve once on a card.",
     "parameters": {

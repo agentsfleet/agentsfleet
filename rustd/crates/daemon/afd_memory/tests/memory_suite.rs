@@ -5,7 +5,6 @@
 //! against the real schema. A test needing no datastore sits outside those
 //! modules and runs in the unit lane.
 
-mod mem0_responses;
 #[path = "support/workspace.rs"]
 mod workspace;
 
@@ -20,5 +19,5 @@ mod integration_store;
 
 #[path = "integration_capture_concurrency.rs"]
 mod integration_capture_concurrency;
-#[path = "integration_mem0.rs"]
-mod integration_mem0;
+#[path = "integration_hybrid.rs"]
+mod integration_hybrid;

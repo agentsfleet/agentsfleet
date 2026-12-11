@@ -13,7 +13,7 @@ import { HEADER_IF_MATCH, wsFleetPath } from "../../lib/api-paths.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { Output } from "../../services/output.ts";
 import { requireWorkspaceId, resolveAuthToken } from "../workspace/guards.ts";
-import { decodeFleet, HTTP_EGRESS, OUTPUT_MODES, OUTPUT_PROVIDERS, writesJson, type Fleet, type OutputMode, type OutputProvider } from "./read.ts";
+import { decodeFleet, HTTP_EGRESS, writesJson, type Fleet } from "./read.ts";
 import { resolveSteerTarget } from "./steer-target.ts";
 
 /** The mode word `fleet network use` takes, and the `http_egress` each one sends. */
@@ -51,39 +51,6 @@ export const fleetNetworkUseEffect = (
   }, (fleet) => fleet.http_egress === HTTP_EGRESS.public
     ? `Fleet ${fleet.name} can reach any public site, including package registries.`
     : `Fleet ${fleet.name} uses private access. Package downloads are ${fleet.package_domains ? "allowed" : "blocked"}.`);
-
-export { OUTPUT_MODES, OUTPUT_PROVIDERS };
-
-export interface OutputChoice {
-  readonly provider: OutputProvider;
-  readonly address: string;
-  readonly mode: OutputMode | undefined;
-}
-
-const OUTPUT_USAGE = "usage: agentsfleet fleet output set <fleet_id|@name> <provider> <address> [--mode always|quiet_ok]" as const;
-
-export const fleetOutputSetEffect = (
-  fleetArgument: string,
-  choice: OutputChoice,
-): Effect.Effect<void, CliError, FleetServices> => {
-  const address = choice.address.trim();
-  return address.length === 0
-    ? Effect.fail(new ValidationError({ detail: "an output address is required", suggestion: OUTPUT_USAGE }))
-    : patchFleet(fleetArgument, {
-      output_provider: choice.provider,
-      output_address: address,
-      ...(choice.mode === undefined ? {} : { output_mode: choice.mode }),
-    }, (fleet) => `Fleet ${fleet.name} now reports proactive turns to ${choice.provider}:${address} (${fleet.output_mode ?? "always"}).`);
-};
-
-export const fleetOutputClearEffect = (
-  fleetArgument: string,
-): Effect.Effect<void, CliError, FleetServices> =>
-  patchFleet(fleetArgument, {
-    output_provider: null,
-    output_address: null,
-    output_mode: null,
-  }, (fleet) => `Fleet ${fleet.name} now reports proactive turns in chat only.`);
 
 const patchFleet = (
   fleetArgument: string,

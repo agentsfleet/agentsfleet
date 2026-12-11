@@ -1,9 +1,9 @@
-//! Renders pinned Postgres memory (`identity`, `rules`, `core`) and seeded
-//! semantic recall entries (`semantic`) into clearly separated prompt blocks
-//! (`M269_001` §2).
+//! Renders pinned standing memory (`identity`, `rules`, `core`) separately
+//! from per-turn recalled semantic memory (`semantic`).
 //!
-//! Pinned `identity` and `rules` always stay distinct from Mem0 semantic recall
-//! so extracted turn memories never acquire authority over standing directives.
+//! Splitting standing directives from recalled facts keeps the stable prompt
+//! prefix cacheable across turns and prevents extracted facts from acquiring
+//! authority over standing directives.
 
 use std::fmt;
 
@@ -28,8 +28,8 @@ pub(super) struct MemoryBlocks<'w> {
 
 impl<'w> MemoryBlocks<'w> {
     /// Collects pinned (`identity`, `rules`, `core`) and seeded semantic entries
-    /// within [`LOAD_WINDOW_BYTES`]; `None` when none exist.
-    pub(super) fn of(window: &'w [MemoryDelta<'w>]) -> Option<Self> {
+    /// within [`LOAD_WINDOW_BYTES`].
+    pub(super) fn of(window: &'w [MemoryDelta<'w>]) -> Self {
         let mut spent = 0_usize;
         let mut identity = Vec::new();
         let mut rules = Vec::new();
@@ -51,45 +51,52 @@ impl<'w> MemoryBlocks<'w> {
             bucket.push(entry);
         }
 
-        if identity.is_empty() && rules.is_empty() && core.is_empty() && semantic.is_empty() {
-            None
-        } else {
-            Some(Self {
-                identity,
-                rules,
-                core,
-                semantic,
-            })
+        Self {
+            identity,
+            rules,
+            core,
+            semantic,
         }
     }
-}
 
-impl fmt::Display for MemoryBlocks<'_> {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let sections = [
+    /// Renders stable standing directives (`identity`, `rules`, `core`) for the cached prefix.
+    pub(super) fn render_pinned(&self) -> Option<String> {
+        render_groups(&[
             (IDENTITY_HEADING, &self.identity, true),
             (RULES_HEADING, &self.rules, true),
             (PINNED_MEMORY, &self.core, true),
-            (SEMANTIC_MEMORY, &self.semantic, false),
-        ];
-        let mut first = true;
-        for (heading, entries, show_key) in sections {
-            if entries.is_empty() {
-                continue;
-            }
-            if !first {
-                f.write_str("\n\n")?;
-            }
-            first = false;
-            f.write_str(heading)?;
-            for entry in entries {
-                if show_key {
-                    write!(f, "\n- {}: {}", entry.key, entry.content)?;
-                } else {
-                    write!(f, "\n- {}", entry.content)?;
-                }
+        ])
+    }
+
+    /// Renders per-turn semantic recall hits for the volatile tail.
+    pub(super) fn render_relevant(&self) -> Option<String> {
+        render_groups(&[(SEMANTIC_MEMORY, &self.semantic, false)])
+    }
+}
+
+fn render_groups(groups: &[(&str, &[&MemoryDelta<'_>], bool)]) -> Option<String> {
+    let mut out = String::new();
+    for (heading, entries, show_key) in groups {
+        if entries.is_empty() {
+            continue;
+        }
+        if !out.is_empty() {
+            out.push_str("\n\n");
+        }
+        out.push_str(heading);
+        for entry in *entries {
+            let written = if *show_key {
+                fmt::Write::write_fmt(
+                    &mut out,
+                    format_args!("\n- {}: {}", entry.key, entry.content),
+                )
+            } else {
+                fmt::Write::write_fmt(&mut out, format_args!("\n- {}", entry.content))
+            };
+            if written.is_err() {
+                break;
             }
         }
-        Ok(())
     }
+    (!out.is_empty()).then_some(out)
 }

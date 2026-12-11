@@ -191,7 +191,7 @@ impl ServingPlane {
         );
         let activity = stores::activity(&database, &kek, &common.turns);
         let durable_task_turns = common.turns.clone();
-        let mem0_client = parts.vendor_client.clone();
+        let memory_client = parts.vendor_client.clone();
         let outbound = surfaces::outbound(
             &database,
             &kek,
@@ -219,8 +219,8 @@ impl ServingPlane {
             admin_workspace: parts.platform_admin_workspace.clone(),
             storage_config: parts.checkpoint_storage,
             client: common.github_client,
-            mem0_client,
-            mem0: parts.mem0,
+            memory_client,
+            hybrid_memory: parts.hybrid_memory,
             stream_limit: parts.live.stream_limit().clone(),
             frame_memory: parts.frame_memory,
             analytics: parts.analytics.clone(),

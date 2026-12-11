@@ -27,7 +27,7 @@ use std::borrow::Cow;
 
 use super::{Asked, EVENT_MENTION, EVENT_ROUTED, Outcome, address, unserialisable};
 use crate::handler::Refusal;
-use crate::services::{IngressPlane, WebhookIngress as _, WorkspaceConnectors as _};
+use crate::services::{IngressPlane, MentionIngress as _, WorkspaceConnectors as _};
 
 /// A mention routing gave one fleet, with what admitting it reads.
 pub(super) struct Routed<'a> {

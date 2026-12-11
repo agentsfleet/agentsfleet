@@ -1,12 +1,12 @@
 //! What one access request asks for, checked before anything is written, so
 //! a refused name or scope leaves no grant and raises no card.
 
+use crate::policy::approved::Approved;
 use af_core::id::Uuid7;
 use af_fleet_runtime::config::RepositoryBinding;
 use afd_api_wire::grant::grant_type;
 use afd_approval::GrantKind;
 use afd_credential::secrets::connector;
-use afd_gate::policy::approved::Approved;
 use serde_json::Value;
 use sqlx::PgConnection;
 

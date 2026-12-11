@@ -216,7 +216,7 @@ impl Memories {
                         writer_fleet_name: Cow::Owned(writer_name),
                         writer_fleet_id: Cow::Owned(writer_id),
                         updated_at: af_core::clock::now(),
-                        key: Cow::Owned(format!("mem0:{}", hit.id)),
+                        key: Cow::Owned(hit.id),
                         content: Cow::Owned(hit.content),
                         category: Cow::Borrowed(SEMANTIC_CATEGORY),
                     });
@@ -306,7 +306,7 @@ fn is_other_fleet(hit: &MemoryHit, fleet: &Uuid7) -> bool {
 
 fn hit_to_delta(hit: MemoryHit) -> MemoryDelta<'static> {
     MemoryDelta {
-        key: Cow::Owned(format!("mem0:{}", hit.id)),
+        key: Cow::Owned(hit.id),
         content: Cow::Owned(hit.content),
         category: Cow::Borrowed(SEMANTIC_CATEGORY),
         visibility: if hit.shared {

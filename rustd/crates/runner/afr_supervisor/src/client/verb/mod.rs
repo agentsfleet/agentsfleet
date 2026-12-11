@@ -87,8 +87,6 @@ pub(crate) enum Verb {
     TriggerRemove,
     /// A secret or integration the held fleet asks a person to approve.
     Access,
-    /// Set or clear the held fleet's proactive output destination.
-    OutputSet,
     /// Search through platform web vendors.
     WebSearch,
     /// Extract one public page.
@@ -166,7 +164,7 @@ impl Verb {
             | Self::DurableTaskEffect
             | Self::DurableTaskCheckpointPage
             | Self::SubagentList => Method::Get,
-            Self::DurableTaskCheckpointPageWrite | Self::OutputSet => Method::Put,
+            Self::DurableTaskCheckpointPageWrite => Method::Put,
             Self::DurableTaskDecisionRecord
             | Self::DurableTaskCheckpointCommit
             | Self::DurableTaskCheckpointPin => Method::Patch,
@@ -235,7 +233,6 @@ impl Verb {
             Self::TriggerList => "trigger_list",
             Self::TriggerRemove => "trigger_remove",
             Self::Access => "access",
-            Self::OutputSet => "output_set",
             Self::WebSearch => "web_search",
             Self::WebExtract => "web_extract",
             Self::Folds => "folds",
@@ -294,7 +291,6 @@ impl Verb {
             | Self::TriggerList
             | Self::TriggerRemove
             | Self::Access
-            | Self::OutputSet
             | Self::WebSearch
             | Self::WebExtract
             | Self::Folds
