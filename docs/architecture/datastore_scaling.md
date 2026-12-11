@@ -71,7 +71,7 @@ Every replica with matching idle runner capacity wakes on broadcast `Subject::La
 No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
 
 No per-fleet cap exists.
-A deployment ceiling, `[turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
+A deployment ceiling, `[fleet.turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
 
 The estimate refreshes every 1,000 turns or five seconds, and every 500 ms while it refuses (`afd_turns/src/budget/ceiling/mod.rs`).
 Replicas can overshoot it between samples.

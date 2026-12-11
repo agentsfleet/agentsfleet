@@ -104,7 +104,7 @@ fn malformed_unknown_and_unsafe_settings_refuse_without_echoing_values() -> Test
         "[server]\nunknown = 'private-invalid-value'",
         "[runner.run]\nttl_seconds = 28",
         "[runner.scheduling]\nmax_concurrent_recovery_assignments = 0",
-        "[runners]\nturns_per_assignment_pass = 0",
+        "[runner.scheduling]\nturns_per_assignment_pass = 0",
         "[runner.stream.data]\nmax_buffered_bytes = 1",
         "[runner.stream.data]\nmax_buffered_bytes = 67_108_863",
         "[runner.listener]\nmax_udp_payload_bytes = 1199",
@@ -231,7 +231,6 @@ resume_from_checkpoint = false
 
 [runner.scheduling]
 max_concurrent_recovery_assignments = 4
-[runners]
 turns_per_assignment_pass = 32
 [nats]
 dev_namespace = "dev-fixture"
@@ -240,7 +239,7 @@ wake_queue_capacity_fleets = 128
 issuer = "https://identity.example.com"
 audience = "https://api.example.com"
 jwks_url = "https://identity.example.com/keys"
-clerk_api_base = "https://api.clerk.com/v1"
+api = "https://api.clerk.com/v1"
 platform_admin_workspace_id = "01890a5d-ac96-774b-bcce-b302099a8062"
 [connectors]
 slack_api_url = "https://slack.com/api"
@@ -249,7 +248,6 @@ log_level = "debug"
 posthog_host = "https://events.example.com"
 otlp_endpoint = "http://collector.example.com:4318"
 otlp_protocol = "http/protobuf"
-[telemetry.otlp]
 export_timeout_seconds = 3
 [checkpoint]
 cipher = "plain"

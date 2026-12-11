@@ -7,7 +7,6 @@ import pathlib
 import sys
 from typing import Sequence
 
-from .bootstrap import describe_plan, run_bootstrap_clean
 from .check import run_check
 from .github_env import run_github_env
 from .manifest import EnvCtlError, default_manifest_path, load_manifest, repo_root
@@ -44,13 +43,6 @@ def _build_parser() -> argparse.ArgumentParser:
     p_vault.add_argument("--env", required=True, choices=("dev", "prod"))
     p_vault.add_argument("--bag", action="append", default=None, help="Sync specific bag(s); omit for all")
     p_vault.add_argument("--vault", default=None, help="Override 1Password vault name")
-
-    p_boot = sub.add_parser("bootstrap-clean", help="Resumable clean-wipe bootstrap flow")
-    p_boot.add_argument("--env", required=True, choices=("dev", "prod"))
-    p_boot.add_argument("--confirm", default=None, help="Typed confirmation: WIPE <ENV> DATABASE")
-    p_boot.add_argument("--resume", action="store_true", help="Resume from saved non-secret checkpoint")
-    p_boot.add_argument("--plan", action="store_true", help="Print bootstrap steps without executing")
-    p_boot.add_argument("--state-file", type=pathlib.Path, default=None, help="Checkpoint state file path")
 
     p_gh = sub.add_parser("github-env", help="Load workflow secrets from manifest into $GITHUB_ENV")
     p_gh.add_argument("--workflow", required=True, help="Workflow key under [workflows.*]")
@@ -109,21 +101,6 @@ def _dispatch(args: argparse.Namespace) -> int:
         )
         for bag_name, outcome in outcomes:
             print(f"✓ {bag_name} {outcome} in {args.env} admin workspace")
-        return 0
-
-    if args.command == "bootstrap-clean":
-        if args.plan:
-            for line in describe_plan(manifest, args.env):
-                print(line)
-            return 0
-        summary = run_bootstrap_clean(
-            manifest,
-            env_name=args.env,
-            confirmation=args.confirm,
-            state_path=args.state_file,
-            resume=args.resume,
-        )
-        print(f"✓ bootstrap-clean completed {len(summary['completed_steps'])} steps ({summary['state_file']})")
         return 0
 
     if args.command == "github-env":

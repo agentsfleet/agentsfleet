@@ -52,7 +52,7 @@ openapi = ["afd_api/openapi"]
 af_fleet_runtime.workspace = true
 af_config.workspace = true
 async-trait.workspace = true
-# The runner link's frame ceilings bound `[runners]`' message sizes.
+# The runner link's frame ceilings bound `[runner.stream]`'s message sizes.
 af_wire.workspace = true
 toml.workspace = true
 serde.workspace = true
@@ -85,7 +85,7 @@ afd_api_operator.workspace = true
 afd_api_runner.workspace = true
 afd_api_tenant.workspace = true
 afd_http.workspace = true
-# The `[api]` page sizes, as the `?limit` ceiling every list route reads.
+# The `[server]` page sizes, as the `?limit` ceiling every list route reads.
 af_validate.workspace = true
 afd_billing.workspace = true
 afd_credential.workspace = true

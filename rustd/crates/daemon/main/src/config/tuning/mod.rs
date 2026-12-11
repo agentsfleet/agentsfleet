@@ -15,7 +15,10 @@ pub(crate) use auth::AuthTuning;
 pub(crate) use connectors::{
     CredentialsTuning, GithubTuning, MailTuning, SchedulesTuning, SlackTuning,
 };
-pub(crate) use runtime::{ApiTuning, BillingTuning, ContextTuning, RunnersTuning, TurnsTuning};
+pub(crate) use runtime::{
+    ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, ContextTuning, MESSAGE_MIB_MAX,
+    RunnersTuning, TurnsTuning,
+};
 pub(crate) use tasks::{DurableTasksTuning, FleetCreateTuning};
 
 const MILLISECOND: Duration = Duration::from_millis(1);
@@ -117,9 +120,9 @@ impl From<&super::settings::ConfigToml> for Tuning {
     fn from(settings: &super::settings::ConfigToml) -> Self {
         Self {
             server: ServerTimes::from(&settings.server),
-            api: settings.api,
-            runners: settings.runners,
-            turns: settings.turns,
+            api: ApiTuning::from(&settings.server),
+            runners: RunnersTuning::from(&settings.runner),
+            turns: settings.fleet.turns,
             context: settings.context,
             billing: settings.billing,
             tasks: settings.durable_tasks.clone(),

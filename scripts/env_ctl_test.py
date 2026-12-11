@@ -16,7 +16,6 @@ import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 
-from env_ctl.bootstrap import BOOTSTRAP_STEPS, expected_confirmation, run_bootstrap_clean
 from env_ctl.check import run_check
 from env_ctl.github_env import run_github_env
 from env_ctl.manifest import EnvCtlError, OpClient, load_manifest
@@ -142,7 +141,7 @@ api_key = "op://{vault}/posthog-{env}/credential"
         oidc_issuer = "https://winning-wombat-65.clerk.accounts.dev"
         oidc_audience = "https://api-dev.agentsfleet.net"
         oidc_client_id = "Ky3rjdwV1MnwI7wU"
-        clerk_api_base = "https://api.clerk.com/v1"
+        identity_api = "https://api.clerk.com/v1"
         otlp_endpoint = "http://otelcol-dev.internal:4318"
         r2_endpoint = "https://r2.example.test"
         r2_bucket = "checkpoints-dev"
@@ -175,7 +174,7 @@ api_key = "op://{vault}/posthog-{env}/credential"
         oidc_issuer = "https://clerk.agentsfleet.net"
         oidc_audience = "https://api.agentsfleet.net"
         oidc_client_id = "Kj9XtVqWFE7AqIU4"
-        clerk_api_base = "https://api.clerk.com/v1"
+        identity_api = "https://api.clerk.com/v1"
         otlp_endpoint = "http://otelcol-prod.internal:4318"
         r2_endpoint = "https://r2.example.test"
         r2_bucket = "checkpoints-prod"
@@ -218,7 +217,7 @@ def _write_matching_daemon_toml(tmp: pathlib.Path, *, client_id: str = "Ky3rjdwV
             issuer = "https://winning-wombat-65.clerk.accounts.dev"
             audience = "https://api-dev.agentsfleet.net"
             client_id = "{client_id}"
-            clerk_api_base = "https://api.clerk.com/v1"
+            api = "https://api.clerk.com/v1"
 
             [telemetry]
             otlp_endpoint = "http://otelcol-dev.internal:4318"
@@ -288,7 +287,7 @@ class EnvCtlTests(unittest.TestCase):
                     import pathlib, sys
                     pathlib.Path({str(argv_log)!r}).open("a").write(" ".join(sys.argv[1:]) + "\\n")
                     if sys.argv[1:3] == ["secrets", "list"]:
-                        print('[{{"Name":"DATABASE_URL_API"}},{{"Name":"AUTH_SESSION_CODE_PEPPER"}}]')
+                        print('[{{"Name":"DATABASE_URL_API"}},{{"Name":"PLATFORM_ADMIN_WORKSPACE_ID"}},{{"Name":"AUTH_SESSION_CODE_PEPPER"}}]')
                         raise SystemExit(0)
                     if sys.argv[1:3] == ["secrets", "import"]:
                         pathlib.Path({str(stdin_log)!r}).write_text(sys.stdin.read())
@@ -420,61 +419,6 @@ class EnvCtlTests(unittest.TestCase):
                 records["github-app"]["keys"],
                 ["app_id", "app_slug", "client_id", "client_secret", "private_key_pem", "webhook_secret"],
             )
-
-    def test_bootstrap_clean_resume_points_and_typed_confirm(self) -> None:
-        with tempfile.TemporaryDirectory() as raw_tmp:
-            tmp = pathlib.Path(raw_tmp)
-            manifest = load_manifest(_write_fixture_manifest(tmp, include_all_17=False))
-            state_file = tmp / "bootstrap-dev.json"
-
-            # Wrong confirmation refused before running any step.
-            with self.assertRaises(EnvCtlError) as ctx:
-                run_bootstrap_clean(
-                    manifest,
-                    env_name="dev",
-                    confirmation="YES",
-                    state_path=state_file,
-                    step_runner=lambda *_: None,
-                )
-            self.assertEqual(ctx.exception.exit_code, 2)
-            self.assertFalse(state_file.exists())
-
-            # First run fails on step 5 (`mint_platform_priming_key`).
-            first_seen: list[str] = []
-
-            def fail_midway(step: str, _m: dict, _e: dict) -> None:
-                first_seen.append(step)
-                if step == "mint_platform_priming_key":
-                    raise EnvCtlError("simulated network outage")
-
-            with self.assertRaises(EnvCtlError):
-                run_bootstrap_clean(
-                    manifest,
-                    env_name="dev",
-                    confirmation=expected_confirmation("dev"),
-                    state_path=state_file,
-                    step_runner=fail_midway,
-                )
-            self.assertEqual(first_seen, list(BOOTSTRAP_STEPS[:5]))
-
-            # Checkpoint file contains zero secrets and records steps 1..4 only.
-            saved_text = state_file.read_text(encoding="utf-8")
-            saved = json.loads(saved_text)
-            self.assertEqual(saved["completed_steps"], list(BOOTSTRAP_STEPS[:4]))
-            self.assertNotIn("agt_t", saved_text)
-
-            # Resume executes ONLY steps 5..9 without re-wiping database or re-asking wipe confirm.
-            resumed_seen: list[str] = []
-            summary = run_bootstrap_clean(
-                manifest,
-                env_name="dev",
-                confirmation=None,
-                state_path=state_file,
-                resume=True,
-                step_runner=lambda step, _m, _e: resumed_seen.append(step),
-            )
-            self.assertEqual(resumed_seen, list(BOOTSTRAP_STEPS[4:]))
-            self.assertEqual(summary["completed_steps"], list(BOOTSTRAP_STEPS))
 
     def test_github_env_masks_multiline_secrets(self) -> None:
         with tempfile.TemporaryDirectory() as raw_tmp:

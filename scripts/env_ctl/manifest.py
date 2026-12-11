@@ -14,7 +14,6 @@ RETIRED_FLY_SECRETS = frozenset(
         "AUTH_SESSION_CODE_PEPPER",
         "OIDC_ISSUER",
         "POSTHOG_API_KEY",
-        "PLATFORM_ADMIN_WORKSPACE_ID",
     }
 )
 

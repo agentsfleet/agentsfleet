@@ -66,28 +66,30 @@ Setup is complete when step 09 and its operational gates pass.
 
 ## Prime a clean database
 
-Run these in order after migrations finish, with `ENV`, `VAULT` and `AGENTSFLEET_API_URL` set for the environment.
-Every value comes from 1Password at runtime; nothing is pasted.
+Use the `setup-environment` skill (`.agents/skills/setup-environment/SKILL.md`) or run these steps in order after migrations finish, with `ENV`, `VAULT` and `AGENTSFLEET_API_URL` set for the environment.
+Every value comes from 1Password at runtime through `scripts/env-ctl` and `deploy/manifest.toml`; nothing is pasted.
 
-1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled.
+1. Validate 1Password items, Postgres ports (`6432` vs `5432`), and `agentsfleetd.toml` parity: `python3 scripts/env-ctl check --env "$ENV"`.
+2. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled (`DEV_RUNNER_READY=false`).
    Proof: `/readyz` succeeds.
-2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): account, platform scopes, `agentsfleet login`, workspace pointer, API key.
+3. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): account (or resend `user.created`), platform scopes, `agentsfleet login --force`, store `platform_admin_workspace_id` in 1Password and Fly, mint `platform-priming` key into `agentsfleet-admin/api-key`.
    Proof: `agentsfleet whoami` lists the platform scopes.
-3. Sync every bag in the [bag table](../operations/admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag).
-   Proof: each sync prints `✓ <bag> created`.
 4. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
-5. Store the provider secret and [select the default](../operations/model_catalogue/001_playbook.md#activate-a-primed-model).
+5. Sync all 17 admin workspace vault bags in one command:
+   `ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 python3 scripts/env-ctl sync-vault --env "$ENV"`.
+   Proof: all 17 bags print `✓ <bag> created` (or `replaced`).
+6. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$AF_ADMIN_WORKSPACE_ID"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
-6. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).
+7. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).
    Proof: `agentsfleet platform models list` shows `typesafe`.
-7. [Enroll the runner](../operations/runner_onboarding/001_playbook.md) with the decision model.
-8. Redeploy; the restart also loads the startup-read bags.
+8. [Enroll the runner](../operations/runner_onboarding/001_playbook.md) with the decision model and sync boot secrets (`python3 scripts/env-ctl sync-fly --env "$ENV"`).
+9. Flip `DEV_RUNNER_READY=true` (for dev) and redeploy; the restart also loads the startup-read bags (`github-app`, `posthog-analytics`, etc.).
    Proof: `agentsfleet platform runners list` shows the runner online.
-9. Connect Slack and GitHub for the fixture person, once per wipe: the [fixture connections](#restore-the-fixture-connections) below.
-   Proof: the dashboard's **Connected apps** page reads **Connected** for both, and the acceptance lanes rerun green.
-10. [Configure observability](../operations/observability/001_playbook.md).
+10. Connect Slack and GitHub for the fixture person, once per wipe: the [fixture connections](#restore-the-fixture-connections) below.
+    Proof: the dashboard's **Connected apps** page reads **Connected** for both, and the acceptance lanes rerun green.
+11. [Configure observability](../operations/observability/001_playbook.md).
     Proof: runtime series arrive.
-11. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
+12. Run [development](../founding/06_verify_dev/001_playbook.md) or [production](../founding/09_verify_prod/001_playbook.md) acceptance.
     Proof: the named lanes pass.
 
 The founding route splits this list.

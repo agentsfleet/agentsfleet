@@ -57,15 +57,15 @@ Each row reads as: what you see, the key, which way to move it, and what the mov
 | Callers get `429` with `UZ-API-001` and `Retry-After: 1`, while CPU and the pool have room | `[server] max_in_flight_requests` (256) | Raise | More requests compete for CPU and database connections at once |
 | Requests get slower as load rises, but few are refused | `[server] max_in_flight_requests` | Lower | More callers get `429` and retry |
 | Dashboards get `503` with `UZ-API-002` when opening live streams | `[server] max_sse_streams` (256) | Raise | Each open stream holds memory for minutes |
-| Requests wait for a database connection; Postgres has free slots | `[database] max_connections` (20; prod `[database.api]` sets 100), or `[database.api] max_connections` | Raise | Uses Postgres slots; keep the sum across replicas under Postgres `max_connections` |
+| Requests wait for a database connection; Postgres has free slots | `[database] max_connections` (20; dev and prod `[database.api]` set 128), or `[database.api] max_connections` | Raise | Uses Postgres slots; keep the sum across replicas under Postgres `max_connections` |
 | The first requests after a quiet spell are slow | `[database] min_connections` (unset: a quarter of the pool, 5 of 20) | Raise | Idle connections sit open on Postgres |
 | Short load spikes fail with `UZ-INTERNAL-001` | `[database] acquire_timeout_seconds` (5) | Raise | Callers wait longer before they see a failure |
-| Turns wait while runners sit idle | `[runners] turns_per_assignment_pass` (64) | Raise | Each assignment pass reads more rows |
+| Turns wait while runners sit idle | `[runner.scheduling] turns_per_assignment_pass` (64) | Raise | Each assignment pass reads more rows |
 | After a NATS wake link restart or a garbled wake-up, waiting work reaches runners slowly | `[runner.scheduling] max_concurrent_recovery_assignments` (8) | Raise | That catch-up puts more load on the database at once |
-| `agentsfleet_fleet_ready_wake_queue_events_total` shows `evicted` wake-ups | `[nats] wake_queue_capacity_fleets` (unset: `default_wake_queue_size`, 1,024) | Raise | More memory per daemon; evicted work is not lost, it stays in Postgres |
-| New messages are refused during a burst that runners can absorb | `[turns] max_queued_turns` (100,000) | Raise | A larger backlog waits longer for a runner |
-| Clients page through long lists one small page at a time | `[api] default_page_size` (50) | Raise | Each list read returns more rows |
-| One large list read slows the API or the database | `[api] max_page_size` (100) | Lower | Clients need more requests for a full list |
+| `agentsfleet_fleet_ready_wake_queue_events_total` shows `evicted` wake-ups | `[nats] wake_queue_capacity_fleets` (unset: `default_wake_queue_size`, 1,024; dev sets 128) | Raise | More memory per daemon; evicted work is not lost, it stays in Postgres |
+| New messages are refused during a burst that runners can absorb | `[fleet.turns] max_queued_turns` (100,000) | Raise | A larger backlog waits longer for a runner |
+| Clients page through long lists one small page at a time | `[server] default_page_size` (50) | Raise | Each list read returns more rows |
+| One large list read slows the API or the database | `[server] max_page_size` (100) | Lower | Clients need more requests for a full list |
 | Runner metrics show the runner label `_other` | `[telemetry] max_metric_series` (4,096) | Raise | The metrics backend stores more series |
 | Runs die out of memory | Runner `[sandbox] memory_mib` (2,048) | Raise | Fewer runs fit on one host |
 | Runs fail with a full disk | Runner `[sandbox] disk_mib` (4,096) | Raise | Fewer runs fit on the host's disk |
@@ -93,11 +93,6 @@ Sizes use mebibytes (MiB) and kibibytes (KiB). A count, size or timeout refuses 
 | `max_live_activity_notices` | 16 | Live activity on dashboards lags behind runs |
 | `max_request_body_mib` | 1 | Senders get `413` for bodies they need to send, such as webhook deliveries, or large bodies use too much memory (lower it); a route that carries chat text or a runner frame reads the larger size it needs |
 | `read_timeout_seconds` | 300 | Clients on slow links are dropped while still sending a request, or stalled connections hold sockets too long (lower it); it bounds a request's headers and then its body, never a response, and an idle HTTP/1 keep-alive connection closes after the same time |
-
-#### `[api]`
-
-| Key | Default | Change it when… |
-|---|---|---|
 | `default_page_size` | 50 | Clients that name no size need more or fewer rows |
 | `max_page_size` | 100 | Large list reads slow the database, or clients need bigger pages |
 | `default_thread_page_size` | 25 | The chat view loads too few or too many messages at first |
@@ -116,26 +111,21 @@ These are defaults for both roles. The environment and the role sections can win
 | `idle_timeout_minutes` | 10 | Idle connections crowd Postgres, or reconnects are frequent |
 | `max_connection_lifetime_minutes` | 30 | A Postgres failover takes too long to be picked up |
 
-#### `[database.api]` and `[database.migrator]`
+#### `[database.api]` and `[database.migration]`
 
-Each key overrides `[database]` and the environment for that role only.
+Each pool key overrides `[database]` and the environment for that role only. `[database.migration]` also holds migration lock retry bounds.
 
 | Key | Default | Change it when… |
 |---|---|---|
 | `max_connections` | from `[database]` | One role needs its own pool size |
-| `min_connections` | from `[database]` | One role needs its own warm floor; the migrator ships with 0 |
+| `min_connections` | from `[database]` | One role needs its own warm floor; migration ships with 0 |
 | `acquire_timeout_ms` | from `[database]` | One role should wait longer or shorter for a connection |
 | `connect_timeout_ms` | from `[database]` | One role reaches Postgres over a slower path |
 | `idle_timeout_seconds` | from `[database]` | One role holds idle connections too long |
 | `max_lifetime_seconds` | from `[database]` | One role should pick up a failover sooner |
 | `ping_after_idle_ms` | 1,000 | Connections that sat idle fail on first use |
-
-#### `[database.migration]`
-
-| Key | Default | Change it when… |
-|---|---|---|
-| `lock_max_attempts` | 30 | Deploys fail because another replica holds the migration lock |
-| `lock_retry_interval_ms` | 1,000 | You want lock polls closer together or further apart |
+| `lock_max_attempts` (`[database.migration]` only) | 30 | Deploys fail because another replica holds the migration lock |
+| `lock_retry_interval_ms` (`[database.migration]` only) | 1,000 | You want lock polls closer together or further apart |
 
 #### `[runner.listener]`
 
@@ -146,12 +136,16 @@ Each key overrides `[database]` and the environment for that role only.
 | `tls_key_file` | required | The private key moves |
 | `max_udp_payload_bytes` | 1,232 | The network path carries larger packets than a 1,280-byte IPv6 path |
 
-#### `[runner.stream.control]` and `[runner.stream.data]`
+#### `[runner.stream]`, `[runner.stream.control]`, and `[runner.stream.data]`
 
 | Key | Default | Change it when… |
 |---|---|---|
+| `max_message_mib` | 32 | You want runners to frame smaller messages; it cannot go above 32 |
+| `max_control_message_mib` | 2 | You want runners to frame smaller control messages; it cannot go above 2 |
 | `control.max_buffered_bytes` | 16 MiB | Heartbeats and renewals queue behind each other under many runners |
 | `data.max_buffered_bytes` | 64 MiB | Work offers and reports queue under many busy runners |
+
+The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
 
 #### `[runner.run]`, `[runner.health]`, `[runner.sandboxes]`
 
@@ -169,19 +163,10 @@ Each key overrides `[database]` and the environment for that role only.
 |---|---|---|
 | `recovery.resume_from_checkpoint` | `false` | You want a lost run to resume from its checkpoint |
 | `scheduling.max_concurrent_recovery_assignments` | 8 | Catch-up after a wake link restart is slow, or loads the database |
+| `scheduling.turns_per_assignment_pass` | 64 | Ready lanes wait while runners sit idle, or each pass claims slowly |
+| `scheduling.max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
 
-#### `[runners]`
-
-| Key | Default | Change it when… |
-|---|---|---|
-| `max_message_mib` | 32 | You want runners to frame smaller messages; it cannot go above 32 |
-| `max_control_message_mib` | 2 | You want runners to frame smaller control messages; it cannot go above 2 |
-| `turns_per_assignment_pass` | 64 | Ready lanes wait while runners sit idle, or each pass claims slowly |
-| `max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
-
-Retired keys refused at boot: `[runners] fallback_renewals_in_flight` (replaced by single-write host-connection leases) and per-run renewal `FUNDS_CHECK_TICKS` (replaced by direct `Up::UsageReport` settlement).
-
-The daemon sends `max_message_mib` and `max_control_message_mib` to each runner when it connects.
+Retired keys refused at boot: `[runners]` (folded into `[runner.stream]` and `[runner.scheduling]`), `fallback_renewals_in_flight` (replaced by single-write host-connection leases), and per-run renewal `FUNDS_CHECK_TICKS` (replaced by direct `Up::UsageReport` settlement).
 
 #### `[nats]`
 
@@ -192,7 +177,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `default_wake_queue_size` | 1,024 | You want another queue size when neither of the above names one |
 | `max_wake_queue_size` | 65,536 | You need a wake queue larger than 65,536 |
 
-#### `[turns]` and `[turns.checkpoints]`
+#### `[fleet.turns]` and `[fleet.turns.checkpoints]`
 
 | Key | Default | Change it when… |
 |---|---|---|
@@ -267,9 +252,6 @@ Within the window, a create that repeats its `operation_id` answers the first fl
 
 | Key | Default | Change it when… |
 |---|---|---|
-| `cli_login_ttl_seconds` | 300 | People need more time to approve a CLI login |
-| `cli_login_code_replay_seconds` | 60 | A login code should be refused for reuse for longer |
-| `max_cli_login_code_attempts` | 5 | People mistype codes often; it cannot go above 10 |
 | `oauth_state_ttl_minutes` | 10 | Connector sign-in links expire before people finish |
 | `identity_timeout_seconds` | 5 | Calls to the identity provider time out |
 | `jwks_fetch_timeout_seconds` | 5 | Fetching signing keys times out |
@@ -298,7 +280,7 @@ Within the window, a create that repeats its `operation_id` answers the first fl
 
 #### `[schedules]`
 
-PostgreSQL (`thread.timers`) and `TimerDispatcher` run all scheduled wakes with compiled bounds (`30 s` max poll sleep, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
+PostgreSQL (`thread.timers`) and `TimerDispatcher` run all scheduled wakes without idle polling (`MIN(fire_at)` sleep, indefinite when empty, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
 
 | Key | Default | Change it when… |
 |---|---|---|
@@ -319,11 +301,12 @@ PostgreSQL (`thread.timers`) and `TimerDispatcher` run all scheduled wakes with 
 |---|---|---|
 | `issuer` | `OIDC_ISSUER` | The identity provider changes |
 | `audience` | `OIDC_AUDIENCE` | The API's public address changes |
+| `client_id` | `OIDC_CLIENT_ID` | The public CLI OAuth 2.0 application changes |
 | `jwks_url` | `OIDC_JWKS_URL` | Signing keys move |
-| `clerk_api_base` | `CLERK_API_BASE` | The Clerk API address changes |
+| `api` | `CLERK_API_BASE` | The identity provider management API address changes |
 | `platform_admin_workspace_id` | `PLATFORM_ADMIN_WORKSPACE_ID` | The platform admin workspace changes |
 
-#### `[telemetry]` and `[telemetry.otlp]`
+#### `[telemetry]`
 
 OpenTelemetry Protocol (OTLP) is the export format for traces, logs and metrics.
 
@@ -334,15 +317,14 @@ OpenTelemetry Protocol (OTLP) is the export format for traces, logs and metrics.
 | `otlp_endpoint` | `OTEL_EXPORTER_OTLP_ENDPOINT` | The collector moves |
 | `otlp_protocol` | `OTEL_EXPORTER_OTLP_PROTOCOL` | The collector speaks another protocol |
 | `max_metric_series` | 4,096 | Runner metrics show runner `_other` |
-| `metric_max_age_seconds` | 120 | Model catalogue metrics drop out because their snapshot is older than this |
-| `otlp.metrics_export_interval_seconds` | 60 | Dashboards need fresher metrics, or export costs too much |
-| `otlp.trace_export_interval_seconds` | 5 | Traces arrive late |
-| `otlp.log_export_interval_seconds` | 1 | Logs arrive late, or export too often |
-| `otlp.export_timeout_seconds` | SDK default | Exports to a slow collector time out |
-| `otlp.trace_queue_capacity` | 2,048 | Spans are dropped under load |
-| `otlp.trace_batch_size` | 512 | The collector refuses large batches |
-| `otlp.log_queue_capacity` | 2,048 | Log records are dropped under load |
-| `otlp.log_batch_size` | 512 | The collector refuses large batches |
+| `metrics_export_interval_seconds` | 60 | Dashboards need fresher metrics, or export costs too much |
+| `trace_export_interval_seconds` | 5 | Traces arrive late |
+| `log_export_interval_seconds` | 1 | Logs arrive late, or export too often |
+| `export_timeout_seconds` | SDK default | Exports to a slow collector time out |
+| `trace_queue_capacity` | 2,048 | Spans are dropped under load |
+| `trace_batch_size` | 512 | The collector refuses large batches |
+| `log_queue_capacity` | 2,048 | Log records are dropped under load |
+| `log_batch_size` | 512 | The collector refuses large batches |
 
 #### `[checkpoint]` and `[checkpoint.storage]`
 
@@ -510,7 +492,7 @@ For those, the file wins, then the variable, then the constant (`config/values.r
 
 | Order | Source |
 |---|---|
-| 1 | `[database.api]` or `[database.migrator]` |
+| 1 | `[database.api]` or `[database.migration]` |
 | 2 | `DATABASE_POOL_SIZE`, `DATABASE_MIN_POOL_SIZE` and `DATABASE_ACQUIRE_TIMEOUT_MS`, in their `_API` or `_MIGRATOR` form |
 | 3 | the same variables without a role suffix |
 | 4 | `[database]` |

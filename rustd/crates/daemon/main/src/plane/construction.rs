@@ -201,8 +201,8 @@ const fn mib_bytes(mib: u32) -> u32 {
     mib.saturating_mul(1024 * 1024)
 }
 
-/// The run plane's settings from the deployment file's `[runners]`,
-/// `[turns]`, `[billing]` and `[durable_tasks]` sections.
+/// The run plane's settings from the deployment file's `[runner.*]`,
+/// `[fleet.turns]`, `[billing]` and `[durable_tasks]` sections.
 fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimits {
     let minutes = |value: u32| std::time::Duration::from_secs(u64::from(value) * 60);
     let days = |value: u32| af_core::timing::DAY.saturating_mul(value);
@@ -251,7 +251,7 @@ const fn tool_windows(
     }
 }
 
-/// The page sizes from the deployment file's `[api]`.
+/// The page sizes from the deployment file's `[server]`.
 pub(super) const fn pages(api: &crate::config::tuning::ApiTuning) -> afd_http::paging::Pages {
     afd_http::paging::Pages {
         list: af_validate::Ceiling::new(api.max_page_size, api.default_page_size),

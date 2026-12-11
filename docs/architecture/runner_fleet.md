@@ -205,7 +205,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 | Failure | Recovery | Guard |
 |---|---|---|
 | Runner dies mid-run | A later assignment takes the unsettled turn after the 38-second lease expires | The turn's fence rises; the old runner cannot write |
-| A turn's runs keep lapsing | After `[turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
+| A turn's runs keep lapsing | After `[fleet.turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
 | Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
 | The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
 | Report fails before commit | The runner retries the report | No charge or settlement without the report transaction |

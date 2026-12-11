@@ -6,25 +6,20 @@ use serde::Deserialize;
 
 use super::{DAY, MINUTE, SECOND, count, whole};
 
-/// List reads.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
+/// List reads (`[server]`).
+#[derive(Debug, Clone, Copy)]
 #[expect(
     clippy::struct_field_names,
     reason = "the fields are the approved file's key names"
 )]
 pub(crate) struct ApiTuning {
     /// Rows a list returns when the caller names no size.
-    #[garde(range(min = 1, max = self.max_page_size))]
     pub default_page_size: u32,
     /// Most rows any list returns at once.
-    #[garde(range(min = 1))]
     pub max_page_size: u32,
     /// Messages a fleet's chat returns when the caller names no size.
-    #[garde(range(min = 1, max = self.max_thread_page_size))]
     pub default_thread_page_size: u32,
     /// Most messages a fleet's chat returns at once.
-    #[garde(range(min = 1))]
     pub max_thread_page_size: u32,
 }
 
@@ -40,21 +35,16 @@ impl Default for ApiTuning {
     }
 }
 
-/// The link between the daemon and runners.
-#[derive(Debug, Clone, Copy, Deserialize, Validate)]
-#[serde(default, deny_unknown_fields)]
+/// The link and scheduling limits between the daemon and runners (`[runner.stream]` / `[runner.scheduling]`).
+#[derive(Debug, Clone, Copy)]
 pub(crate) struct RunnersTuning {
     /// Largest message on the runner link; sent to runners when they connect.
-    #[garde(range(min = 1, max = MESSAGE_MIB_MAX))]
     pub max_message_mib: u32,
     /// Largest control message on the runner link; sent to runners when they connect.
-    #[garde(range(min = 1, max = CONTROL_MESSAGE_MIB_MAX))]
     pub max_control_message_mib: u32,
     /// Waiting turns considered per assignment pass.
-    #[garde(range(min = 1))]
     pub turns_per_assignment_pass: usize,
     /// Longest wait between two repairs of the daemon's bus subscriptions.
-    #[garde(range(min = 1))]
     pub max_subscription_repair_backoff_seconds: u32,
 }
 
@@ -63,14 +53,15 @@ pub(crate) struct RunnersTuning {
     clippy::cast_possible_truncation,
     reason = "a frame ceiling in MiB is far below u32::MAX"
 )]
-const MESSAGE_MIB_MAX: u32 = (af_wire::protocol::MESSAGE_BYTES_MAX / afd_http::body::MIB) as u32;
+pub(crate) const MESSAGE_MIB_MAX: u32 =
+    (af_wire::protocol::MESSAGE_BYTES_MAX / afd_http::body::MIB) as u32;
 
 /// The control stream's memory pool holds no larger message than this.
 #[expect(
     clippy::cast_possible_truncation,
     reason = "a frame ceiling in MiB is far below u32::MAX"
 )]
-const CONTROL_MESSAGE_MIB_MAX: u32 =
+pub(crate) const CONTROL_MESSAGE_MIB_MAX: u32 =
     (af_wire::protocol::CONTROL_MESSAGE_BYTES_MAX / afd_http::body::MIB) as u32;
 
 impl Default for RunnersTuning {

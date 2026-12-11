@@ -197,7 +197,7 @@ Check the replacement before it takes work. The `agentsfleet-runner probe` check
 | Database or NATS | Update the issuing service and its consumers together during maintenance. Check migration and API connectivity, then a real turn. |
 | Workspace checkpoint key | Run `agentsfleet platform checkpoint-key rotate <WORKSPACE_ID>`, which needs `platform-key:admin`. It deletes that workspace's saved checkpoints, which cannot be restored, and an interrupted run restarts from its message. |
 | Runner TLS | Install the new trust chain before changing the leaf. Reconnect and verify runner heartbeats over the private endpoint. |
-| Encryption key or device-code pepper | Retain the original encryption key for any archive that depends on it. Use a tested data migration for an encryption-key change. Changing the device-code pepper invalidates outstanding device-code attempts. |
+| Encryption key | Retain the original encryption key for any archive that depends on it. Use a tested data migration for an encryption-key change. |
 
 ## Identity recovery
 

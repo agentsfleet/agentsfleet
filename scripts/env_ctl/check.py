@@ -39,7 +39,7 @@ def _check_toml_parity(
         ("identity.issuer", daemon.get("identity", {}).get("issuer"), rt.get("oidc_issuer")),
         ("identity.audience", daemon.get("identity", {}).get("audience"), rt.get("oidc_audience")),
         ("identity.client_id", daemon.get("identity", {}).get("client_id"), rt.get("oidc_client_id")),
-        ("identity.clerk_api_base", daemon.get("identity", {}).get("clerk_api_base"), rt.get("clerk_api_base")),
+        ("identity.api", daemon.get("identity", {}).get("api"), rt.get("identity_api")),
         ("telemetry.otlp_endpoint", daemon.get("telemetry", {}).get("otlp_endpoint"), rt.get("otlp_endpoint")),
         ("checkpoint.storage.endpoint", daemon.get("checkpoint", {}).get("storage", {}).get("endpoint"), rt.get("r2_endpoint")),
         ("checkpoint.storage.bucket", daemon.get("checkpoint", {}).get("storage", {}).get("bucket"), rt.get("r2_bucket")),

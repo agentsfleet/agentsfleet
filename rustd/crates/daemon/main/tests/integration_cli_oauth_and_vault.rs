@@ -144,7 +144,7 @@ app_url = "https://app.toml-fixture.test"
 issuer = "https://clerk.toml-fixture.test"
 audience = "{AUDIENCE}"
 client_id = "{CLIENT_ID}"
-clerk_api_base = "https://api.clerk.toml-fixture.test/v1"
+api = "https://api.clerk.toml-fixture.test/v1"
 "#
         ),
     )
@@ -191,7 +191,7 @@ clerk_api_base = "https://api.clerk.toml-fixture.test/v1"
     std::fs::write(
         &no_client_toml,
         format!(
-            "[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\nclerk_api_base = \"https://api.clerk.toml-fixture.test/v1\"\n"
+            "[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\napi = \"https://api.clerk.toml-fixture.test/v1\"\n"
         ),
     )
     .expect("write no-client toml");

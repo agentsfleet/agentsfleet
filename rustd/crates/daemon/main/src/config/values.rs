@@ -116,7 +116,7 @@ fn identity(values: &mut Values, settings: &ConfigToml) {
     insert(values, "OIDC_AUDIENCE", identity.audience.as_ref());
     insert(values, "OIDC_CLIENT_ID", identity.client_id.as_ref());
     insert(values, "OIDC_JWKS_URL", identity.jwks_url.as_ref());
-    insert(values, "CLERK_API_BASE", identity.clerk_api_base.as_ref());
+    insert(values, "CLERK_API_BASE", identity.api.as_ref());
     insert(
         values,
         "PLATFORM_ADMIN_WORKSPACE_ID",

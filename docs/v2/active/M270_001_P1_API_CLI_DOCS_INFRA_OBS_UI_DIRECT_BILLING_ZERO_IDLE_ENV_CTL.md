@@ -62,8 +62,9 @@ Standard Clerk OAuth 2.0 CLI login on agentsfleet facade (§4):
       ──► POST /v1/cli-credentials (JWKS verify + live Clerk scopes on oidc_subject) ──► durable revocable `afc_`
 
 Declarative deploy (§5):
-  deploy/manifest.toml ──► scripts/env-ctl (check | sync-fly | sync-vault | bootstrap-clean | github-env)
+  deploy/manifest.toml ──► scripts/env-ctl (check | sync-fly | sync-vault | github-env)
                        ──► .github/actions/load-env-manifest ──► .github/workflows/*.yml
+                       ──► .agents/skills/setup-environment/SKILL.md (agent-runnable priming)
 ```
 
 ## PR Intent & comprehension handshake
@@ -131,7 +132,8 @@ Declarative deploy (§5):
 | `rustd/crates/daemon/afd_api/` | EDIT | Update route/OpenAPI/billing/auth tests, add `PR` #908 coverage + `cli-config` / OAuth `id_token` mint tests (§1, §2, §4) |
 | `rustd/Cargo.lock` | EDIT | Workspace dependency lockfile update (`afd_admin` tracing, `afd_memory` `afd_bus`, `afd_tenant` shear) (§3, §4) |
 | `rustd/crates/daemon/main/src/serve/observations.rs` | DELETE | Remove database polling from `otlp_export` (§3) |
-| `rustd/crates/daemon/main/src/` | EDIT | Remove `BILLING_SETTLER` (§2); wire zero-idle workers and drop `&Db` from `open_telemetry` (§3); delete `AUTH_SESSION_CODE_PEPPER` and `POSTHOG_API_KEY` env knobs, add `[identity] client_id`, load `posthog-analytics` vault bag post-database, degrade `[checkpoint.storage]` when `PLATFORM_ADMIN_WORKSPACE_ID` unset (§4) |
+| `rustd/crates/daemon/main/Cargo.toml` | EDIT | Update `agentsfleetd` crate dependencies for config/telemetry cleanup (§3, §4) |
+| `rustd/crates/daemon/main/src/` | EDIT | Remove `BILLING_SETTLER` (§2); wire zero-idle workers and drop `&Db` from `open_telemetry` (§3); delete `AUTH_SESSION_CODE_PEPPER` and `POSTHOG_API_KEY` env knobs, consolidate `agentsfleetd.toml` schema (`[server]`, `[identity] api`/`client_id`, `[database.migration]`, `[fleet.turns]`, `[runner.stream]`/`[runner.scheduling]`, `[telemetry]`), load `posthog-analytics` vault bag post-database, degrade `[checkpoint.storage]` when `PLATFORM_ADMIN_WORKSPACE_ID` unset (§4) |
 | `rustd/crates/daemon/main/tests/` | EDIT | Update task inventory, telemetry boot, and preflight tests; add idle-daemon 10-second zero-query proof (§2, §3, §4) |
 | `rustd/crates/e2e/af_e2e/tests/` | EDIT | Remove `usage_settlement_queue` waits and `TrancheConfig` references (§2) |
 | `rustd/.config/nextest.toml` | EDIT | Remove `integration_credit_tranches` and register new exclusive concurrency/idle tests (§2, §3) |
@@ -142,9 +144,10 @@ Declarative deploy (§5):
 | `deploy/local/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from `machine-env.sh` and local bootstrap (§4) |
 | `deploy/self-host/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` and add `OIDC_CLIENT_ID` in `compose.yaml` and `deployment.env.example` (§4) |
 | `deploy/manifest.toml` | CREATE | Declarative single source of truth for dev/prod/local config, boot-only Fly secrets, 17 admin vault bags, and per-workflow GitHub Actions refs (§5) |
-| `scripts/env-ctl` | CREATE | Thin Python 3 executable entrypoint for `check`, `sync-fly`, `sync-vault`, `bootstrap-clean`, and `github-env` (§5) |
-| `scripts/env_ctl/` | CREATE | Modular Python 3 stdlib implementation (manifest, `check`, `sync_fly`, `sync_vault`, `bootstrap`, `github_env`) (§5) |
-| `scripts/env_ctl_test.py` | CREATE | Unit tests covering all `env-ctl` subcommands, resume points, and zero secret leakage (§5) |
+| `scripts/env-ctl` | CREATE | Thin Python 3 executable entrypoint for `check`, `sync-fly`, `sync-vault`, and `github-env` (§5) |
+| `scripts/env_ctl/` | CREATE | Modular Python 3 stdlib implementation (manifest, `check`, `sync_fly`, `sync_vault`, `github_env`) (§5) |
+| `scripts/env_ctl_test.py` | CREATE | Unit tests covering all `env-ctl` subcommands and zero secret leakage (§5) |
+| `.agents/skills/setup-environment/SKILL.md` | CREATE | Concise user-facing environment setup skill replacing stateful `bootstrap.py` per Indy's simplification ruling (§5) |
 | `scripts/local-dev.sh` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from local dev env setup (§4) |
 | `scripts/local-dev-test.sh` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` test assertions (§4) |
 | `.github/actions/load-env-manifest/action.yml` | CREATE | Composite action loading masked workflow secrets/vars from `deploy/manifest.toml` via `scripts/env-ctl` (§5) |
@@ -152,6 +155,9 @@ Declarative deploy (§5):
 | `.ast-grep/` | EDIT | Add `POSTHOG_API_KEY`, `OIDC_ISSUER`, `AUTH_SESSION_CODE_PEPPER` to `wf-retired-app-secrets.yml` (+ test); tighten `app-api-template`/`app-client-credential` rules (§4, §5) |
 | `.orly/orly.json` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` and `OIDC_ISSUER` from `burst.secrets` (§4) |
 | `playbooks/PRIME.md` | EDIT | Document `scripts/env-ctl` and `posthog-analytics` bag in bootstrap/verify notes (§6) |
+| `playbooks/SELF_HOST.md` | EDIT | Remove retired device-code pepper reference (§4, §6) |
+| `playbooks/hosted/README.md` | EDIT | Point `Prime a clean database` at `setup-environment` skill and `scripts/env-ctl` (§5, §6) |
+| `playbooks/operations/recovery/README.md` | EDIT | Remove retired device-code pepper reference (§4, §6) |
 | `playbooks/lib/platform_secret_sync.sh` | EDIT | Delegate bag sync to `scripts/env-ctl sync-vault` preserving approval gates (§5) |
 | `playbooks/lib/platform_secret_sync_test.sh` | EDIT | Cover `posthog-analytics` bag and delegation to `env-ctl` (§5) |
 | `playbooks/operations/observability/assets/` | EDIT | Remove the 5 database-polled panels from `dashboard-models.json` and `dashboard-scheduler.json` (§3) |
@@ -234,12 +240,12 @@ Move `OIDC_ISSUER` into `agentsfleetd.toml` (`[identity] issuer`) and add `[iden
 
 ### §5 — Declarative `deploy/manifest.toml`, `scripts/env-ctl`, and `.github/actions/load-env-manifest`
 
-Create `deploy/manifest.toml` declaring for `dev`, `prod`, and `local`: non-secret runtime values validated against `agentsfleetd.toml` (including `oidc_issuer` and `oidc_client_id`), minimal boot-only Fly secrets mapped to `op://` refs (with `AUTH_SESSION_CODE_PEPPER`, `OIDC_ISSUER`, `POSTHOG_API_KEY` removed), all 17 admin vault bags (including `posthog-analytics` → `posthog-{env}/credential`), and per-workflow GitHub Actions secret/var lists. Build modular Python 3 stdlib `scripts/env-ctl` (`scripts/env_ctl/`) supporting `check`, `sync-fly` (atomic `flyctl secrets import` stdin pipe), `sync-vault` (replaces hardcoded bag arrays in `playbooks/lib/platform_secret_sync.sh`), `bootstrap-clean` (resumable 14-step clean-wipe flow with non-secret checkpoint `~/.local/state/agentsfleet/bootstrap-<env>.json`, Docker `pgvector/pgvector:1.0.0-pg19` typed confirmation teardown, Clerk signup/promote pause, API key mint, catalogue seed, `sync-vault`, `sync-fly`, runner enroll, and `DEV_RUNNER_READY` flip), and `github-env` (used by `.github/actions/load-env-manifest/action.yml`). Refactor `.github/workflows/*.yml` and `.ast-grep/rules/workflows/`.
+Create `deploy/manifest.toml` declaring for `dev`, `prod`, and `local`: non-secret runtime values validated against `agentsfleetd.toml` (including `oidc_issuer` and `oidc_client_id`), minimal boot-only Fly secrets mapped to `op://` refs (with `AUTH_SESSION_CODE_PEPPER`, `OIDC_ISSUER`, `POSTHOG_API_KEY` removed), all 17 admin vault bags (including `posthog-analytics` → `posthog-{env}/credential`), and per-workflow GitHub Actions secret/var lists. Build modular Python 3 stdlib `scripts/env-ctl` (`scripts/env_ctl/`) supporting `check`, `sync-fly` (atomic `flyctl secrets import` stdin pipe), `sync-vault` (replaces hardcoded bag arrays in `playbooks/lib/platform_secret_sync.sh`), and `github-env` (used by `.github/actions/load-env-manifest/action.yml`), paired with a concise `.agents/skills/setup-environment/SKILL.md` runbook (avoiding a stateful Python bootstrapper per Indy's ruling). Refactor `.github/workflows/*.yml` and `.ast-grep/rules/workflows/`.
 
 - **Dimension 5.1 (DONE)** — `env-ctl check` catches manifest/TOML drift, wrong Postgres ports (`6432` vs `5432`), and missing 1Password items → Test `test_check_detects_port_drift_and_missing_items` (unit, `scripts/env_ctl_test.py`): mismatched port/TOML exits non-zero; clean manifest exits 0.
-- **Dimension 5.2 (DONE)** — `env-ctl sync-fly` pipes boot-only secrets via `flyctl secrets import` stdin with zero secrets in stdout, stderr, or argv → Test `test_sync_fly_pipes_stdin_and_leaks_zero_secrets` (unit, `scripts/env_ctl_test.py`): asserts sentinel secret appears only in stdin pipe.
+- **Dimension 5.2 (DONE)** — `env-ctl sync-fly` pipes boot-only secrets via `flyctl secrets import` stdin with zero secrets in stdout, stderr, or argv → Test `test_sync_fly_pipes_stdin_and_leaks_zero_secrets` (unit, `scripts/env_ctl_test.py`): asserts sentinel secret appears only in stdin pipe and `PLATFORM_ADMIN_WORKSPACE_ID` is not flagged retired.
 - **Dimension 5.3 (DONE)** — `env-ctl sync-vault` syncs all 17 admin bags idempotently and refuses missing approval env → Test `test_sync_vault_all_17_bags_and_approval_gate` (unit, `scripts/env_ctl_test.py` + `platform_secret_sync_test.sh`): verifies every bag's exact JSON keys and approval gate.
-- **Dimension 5.4 (DONE)** — `env-ctl bootstrap-clean` enforces typed confirmation, resumes after mid-flow failure, and writes zero secrets to state file → Test `test_bootstrap_clean_resume_points_and_typed_confirm` (unit, `scripts/env_ctl_test.py`): wrong confirmation refused; rerun resumes at failing step without re-wiping.
+- **Dimension 5.4 (DONE)** — `setup-environment` skill replaces stateful `bootstrap.py` with a concise end-to-end priming workflow over `scripts/env-ctl` → Verified by `.agents/skills/setup-environment/SKILL.md` and `orly doctor`.
 - **Dimension 5.5 (DONE)** — `.github/actions/load-env-manifest` masks multiline Privacy-Enhanced Mail (`PEM`) keys and passes `actionlint` + `ast-grep` → Test `test_github_env_masks_multiline_secrets` + `make check-gh-actions-valid` (unit): per-line `::add-mask::`, heredoc `$GITHUB_ENV`, exit 0.
 
 ### §6 — Architecture docs, OpenAPI, dead-code sweep, and full verification gates
@@ -257,7 +263,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 - **UI routes**: `/oauth/consent` and `/oauth/device` under `ui/packages/app/app/` (replaces `/cli-auth`).
 - **NATS subjects**: adds `MemoryIngestWake` (`af.memory.ingest.wake`) and `CheckpointMaintenanceWake` (`af.checkpoint.maintenance.wake`); **zero** NATS subjects in observability.
 - **Admin vault bag `posthog-analytics`**: `{"api_key": "..."}`.
-- **Operator CLI `scripts/env-ctl`**: `check`, `sync-fly`, `sync-vault`, `bootstrap-clean`, `github-env`.
+- **Operator CLI `scripts/env-ctl`**: `check`, `sync-fly`, `sync-vault`, `github-env`; end-to-end setup lives in `.agents/skills/setup-environment/SKILL.md`.
 
 ## Failure Modes
 
@@ -272,7 +278,6 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 | OAuth `state` mismatch or user denial | security | CSRF callback or user clicks Deny on `/oauth/consent` | CLI aborts login without saving credentials; UI shows denied state | `cli_oauth_pkce_and_device_login_unit` |
 | Clean-wipe boot without admin workspace | failure | `PLATFORM_ADMIN_WORKSPACE_ID` unset before first signup | `[checkpoint.storage]` and `posthog-analytics` degrade cleanly; `/readyz` 200 | `should_degrade_checkpoint_storage_when_admin_workspace_unset` |
 | Wrong Postgres port or TOML drift | failure | `6432`/`5432` swapped or `manifest.toml` disagrees with `agentsfleetd.toml` | `env-ctl check` exits non-zero naming the mismatch | `test_check_detects_port_drift_and_missing_items` |
-| Unapproved or interrupted `bootstrap-clean` | security | Missing approval / wrong typed confirmation / mid-run error | Refuses wipe on mismatch; resumes at failed step with 0 secrets in state | `test_bootstrap_clean_resume_points_and_typed_confirm` |
 
 ## Invariants
 
@@ -280,7 +285,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 2. Replayed usage events never double-debit — enforced by `UNIQUE (run_id, kind, seq)` + `NEW TABLE AS inserted`, proven by `integration_replayed_usage_events_never_double_deduct`.
 3. Zero idle background SQL polling across EVERY task in `BACKGROUND_TASKS`, and `otlp_export` compiles with zero `&Db` and zero NATS — enforced by Rust types (`open_telemetry` takes no `&Db` or `&Bus`) and `afd_bus::sleep_until_some`, proven by `integration_idle_daemon_zero_background_queries`.
 4. CLI login never widens user scopes — `id_token` proves identity only, and every `afc_` request resolves live Clerk `public_metadata.scopes` on `oidc_subject`, proven by `integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scopes`.
-5. Zero raw secrets in `scripts/env-ctl` stdout, stderr, argv, or state file — proven by `test_sync_fly_pipes_stdin_and_leaks_zero_secrets` and `test_bootstrap_clean_resume_points_and_typed_confirm`.
+5. Zero raw secrets in `scripts/env-ctl` stdout, stderr, or argv — proven by `test_sync_fly_pipes_stdin_and_leaks_zero_secrets` and `test_github_env_masks_multiline_secrets`.
 
 ## Metrics & Observability
 
@@ -325,7 +330,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 
 ## Product Clarity (authoring record)
 
-1. **Successful user moment** — A developer runs `agentsfleet login`, approves cleanly on `https://app.agentsfleet.net/oauth/consent` (or `/oauth/device` over Secure Shell (`SSH`)), and gets a scoped `afc_` credential; an operator runs `scripts/env-ctl bootstrap-clean --env dev` and sees 0 idle Postgres queries/min at rest with instant atomic billing.
+1. **Successful user moment** — A developer runs `agentsfleet login`, approves cleanly on `https://app.agentsfleet.net/oauth/consent` (or `/oauth/device` over Secure Shell (`SSH`)), and gets a scoped `afc_` credential; an operator runs the `setup-environment` skill over `scripts/env-ctl` and sees 0 idle Postgres queries/min at rest with instant atomic billing.
 2. **Preserved user behaviour** — `BillingResponse` HTTP shape, negative debt rendering, mid-run balance cancellation, `afc_` durable credentials with live Clerk scope resolution, scheduled fleet runs, memory ingest, and checkpoint garbage collection keep working unchanged.
 3. **Optimal-way check** — Deleting custom reservation tables, DB-polled OTLP gauges, and custom ECDH device sessions in favor of `LedgerBiller`, `afd_bus::sleep_until_some`, standard Clerk OAuth 2.0, and stdlib Python `tomllib` removes complexity rather than adding layers.
 4. **Rebuild-vs-iterate** — Net-negative teardown + surgical standard replacement.
@@ -356,3 +361,4 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 - > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "I want to go with this approach option 2. name this client_id B. Authorized. The user must only get access to the scope access they have." [trigger: rustd/crates/daemon/afd_auth/] — context: Delete identity.device_sessions and AUTH_SESSION_CODE_PEPPER; replace custom ECDH with standard Clerk OAuth 2.0 PKCE and RFC 8628 on app.agentsfleet.net facade
 - > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "3. Signed off approved. 4. Signed off approved. 2, Yes fold go ahead for all." [trigger: .github/workflows/] — context: Degrade checkpoint.storage when admin workspace unset, OIDC_ISSUER in TOML, create scripts/env-ctl, deploy/manifest.toml, .github/actions/load-env-manifest, edit workflows and ast-grep
 - > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "OTLP Option A go ahead. Ensure observability has no relevance to the database or NAT (zero nada) crap" [trigger: playbooks/operations/observability/] — context: Delete observations.rs and 5 DB-polled OTLP gauges/panels; zero DB and zero NATS in observability; emit tracing spans on mutations
+- > Owner (Indy, Dec 11, 2026: 11:25 PM IST (05:55 PM UTC)): "even a md file will do as a skill. whydo you have bootstrap.py and so on? it keep it simple" [trigger: scripts/env_ctl/] — context: Delete bootstrap.py state machine; keep scripts/env-ctl to check/sync-fly/sync-vault/github-env and ship concise .agents/skills/setup-environment/SKILL.md

@@ -71,7 +71,7 @@ pub struct ServingPlane {
     platform_admin_workspace: Option<Uuid7>,
     live: Live,
     analytics: Analytics,
-    /// The page sizes every list route is bounded by (`[api]`).
+    /// The page sizes every list route is bounded by (`[server]`).
     pages: afd_http::paging::Pages,
 }
 

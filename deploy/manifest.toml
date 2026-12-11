@@ -2,8 +2,8 @@
 #
 # Single source of truth for `dev`, `prod`, and `local`:
 #   - Non-secret runtime values checked against `deploy/fly/agentsfleetd-<env>/agentsfleetd.toml`.
-#   - Minimal boot-only Fly secrets (never OIDC_ISSUER, POSTHOG_API_KEY, AUTH_SESSION_CODE_PEPPER,
-#     or PLATFORM_ADMIN_WORKSPACE_ID).
+#   - Minimal boot-only Fly secrets (never OIDC_ISSUER, POSTHOG_API_KEY, or
+#     AUTH_SESSION_CODE_PEPPER).
 #   - All 17 admin workspace vault bags (synced via `scripts/env-ctl sync-vault`).
 #   - Per-workflow GitHub Actions secrets loaded via `.github/actions/load-env-manifest`.
 #
@@ -27,7 +27,7 @@ app_url = "https://app-dev.agentsfleet.net"
 oidc_issuer = "https://winning-wombat-65.clerk.accounts.dev"
 oidc_audience = "https://api-dev.agentsfleet.net"
 oidc_client_id = "Ky3rjdwV1MnwI7wU"
-clerk_api_base = "https://api.clerk.com/v1"
+identity_api = "https://api.clerk.com/v1"
 otlp_endpoint = "http://otelcol-dev.internal:4318"
 r2_endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
 r2_bucket = "agentsfleet-checkpoints-dev"
@@ -72,7 +72,7 @@ app_url = "https://app.agentsfleet.net"
 oidc_issuer = "https://clerk.agentsfleet.net"
 oidc_audience = "https://api.agentsfleet.net"
 oidc_client_id = "Kj9XtVqWFE7AqIU4"
-clerk_api_base = "https://api.clerk.com/v1"
+identity_api = "https://api.clerk.com/v1"
 otlp_endpoint = "http://otelcol-prod.internal:4318"
 r2_endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
 r2_bucket = "agentsfleet-checkpoints-prod"
@@ -117,7 +117,7 @@ app_url = "http://127.0.0.1:3001"
 oidc_issuer = "https://winning-wombat-65.clerk.accounts.dev"
 oidc_audience = "https://api-dev.agentsfleet.net"
 oidc_client_id = "Ky3rjdwV1MnwI7wU"
-clerk_api_base = "https://api.clerk.com/v1"
+identity_api = "https://api.clerk.com/v1"
 otlp_endpoint = ""
 r2_endpoint = ""
 r2_bucket = ""
