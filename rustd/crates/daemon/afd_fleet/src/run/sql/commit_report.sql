@@ -79,6 +79,14 @@ WITH scope AS MATERIALIZED (
   LEFT JOIN runner.connections c ON c.id = l.active_conn_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   FOR NO KEY UPDATE OF l
+), locked_inbox AS MATERIALIZED (
+  -- Lock the active inbox turn BEFORE `fleet.durable_tasks` and `billing.usage_events`
+  -- so callers locking `exec.inbox` → `fleet.durable_tasks` share one strict lock order.
+  SELECT a.id
+  FROM probe p
+  JOIN exec.inbox a
+    ON a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token
+  FOR UPDATE OF a
 ), subagent_root_task AS MATERIALIZED (
   SELECT COALESCE(
            NULLIF(s.subagent_spec ->> 'root_durable_task_id', '')::uuid,
@@ -89,15 +97,16 @@ WITH scope AS MATERIALIZED (
   LEFT JOIN exec.lanes parent ON parent.id = s.parent_lane_id
   WHERE s.parent_lane_id IS NOT NULL
 ), locked_durable_tasks AS MATERIALIZED (
-  -- Lock any owning durable task BEFORE inserting `billing.usage_events`
+  -- Lock any owning durable task AFTER `exec.inbox` and BEFORE `billing.usage_events`
   -- so `billing.wallets` remains a strict DAG leaf lock.
   SELECT t.id
   FROM fleet.durable_tasks t
-  WHERE t.id IN (
-    SELECT p.durable_task_id FROM probe p WHERE p.durable_task_id IS NOT NULL
-    UNION
-    SELECT r.task_id FROM subagent_root_task r WHERE r.task_id IS NOT NULL
-  )
+  WHERE (SELECT count(*) FROM locked_inbox) >= 0
+    AND t.id IN (
+      SELECT p.durable_task_id FROM probe p WHERE p.durable_task_id IS NOT NULL
+      UNION
+      SELECT r.task_id FROM subagent_root_task r WHERE r.task_id IS NOT NULL
+    )
   ORDER BY t.id
   FOR UPDATE OF t
 ), instant AS MATERIALIZED (
