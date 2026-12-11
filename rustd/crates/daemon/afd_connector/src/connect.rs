@@ -360,8 +360,6 @@ mod tests {
         reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
     )]
 
-    use std::sync::Arc;
-
     use af_core::id::Uuid7;
 
     use super::Spent;
