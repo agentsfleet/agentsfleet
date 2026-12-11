@@ -93,3 +93,16 @@ it("keeps other rows on an edit and preserves an unavailable list while a draft 
   expect(screen.getByRole("alert").textContent).toContain("unavailable");
   expect(screen.queryByRole("listitem")).toBeNull();
 });
+
+it("adopts another client's probe result even when the settings version stays the same", async () => {
+  const view = render(renderSection([server]));
+  await click(button("Test connection"));
+  expect(screen.getByText("Connected")).toBeTruthy();
+  const failed = {...server, last_probed_at: "2026-12-11T01:00:00Z", last_probe_error: "private vendor detail"};
+  view.rerender(renderSection([failed]));
+  expect(screen.getByText("Connection failed")).toBeTruthy();
+  expect(screen.getByRole("alert").textContent).not.toContain("private vendor detail");
+  view.rerender(renderSection([{...failed, last_probed_at: "2026-12-11T01:01:00Z", last_probe_error: null}]));
+  expect(screen.getByText("Connected")).toBeTruthy();
+  expect(screen.queryByRole("alert")).toBeNull();
+});

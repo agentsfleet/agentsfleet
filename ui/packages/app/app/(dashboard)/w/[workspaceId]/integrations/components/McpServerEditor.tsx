@@ -5,6 +5,7 @@ import { useRouter } from "next/navigation";
 import { useId, useRef, useState, useTransition, type FormEvent } from "react";
 import type { McpServer, McpSettings } from "@/lib/api/mcp-servers";
 import { addMcpServer, editMcpServer } from "../mcp-actions";
+import { HostedSignIn } from "./HostedMcpConnection";
 import { failure } from "./mcp-errors";
 
 type Props = {managed?: boolean; workspace: string; secrets: string[] | null; servers: McpServer[]; server: McpServer | null;
@@ -92,7 +93,10 @@ export function McpServerEditor({workspace, secrets, servers, server, saved, clo
         <div className="grid gap-sm"><Label htmlFor={id + "url"}>Endpoint URL</Label>
           <Input id={id + "url"} type="url" readOnly={managed} required maxLength={2048} className="font-mono" placeholder="https://"
             value={draft.endpoint_url} onChange={e => setDraft({...draft, endpoint_url: e.target.value})} /></div>
-        {managed ? <p className="text-label text-muted-foreground">Authentication · Browser sign-in</p> : <><div className="grid gap-sm"><Label htmlFor={id + "auth"}>Authentication</Label>
+        {managed && base ? <div className="flex flex-wrap items-center justify-between gap-md">
+          <span className="text-label text-muted-foreground">Authentication · Browser sign-in</span>
+          <HostedSignIn workspace={workspace} provider={base.slug} label="Sign in again" />
+        </div> : <><div className="grid gap-sm"><Label htmlFor={id + "auth"}>Authentication</Label>
           <select aria-describedby={id + "auth-hint"} className={selectStyle} id={id + "auth"} value={draft.auth_kind}
             onChange={e => setDraft({...draft, auth_kind: e.target.value as McpSettings["auth_kind"]})}>
             <option value="none">No authentication</option><option value="bearer_secret">Bearer token</option><option value="header_secret">Custom header</option>

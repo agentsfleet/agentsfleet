@@ -3303,6 +3303,7 @@ function mcpDialogForm(server) {
       <select id="mcp-auth" name="auth" ${server?.hosted ? 'disabled' : ''} aria-describedby="mcp-auth-hint">${Object.entries(mcpAuthKinds).map(([kind, label]) =>
         `<option value="${kind}"${auth === kind ? ' selected' : ''}>${label}</option>`).join('')}</select>
       <small id="mcp-auth-hint">${mcpAuthHints[auth]}</small>
+      ${server?.hosted && !server.needsSignIn ? `<button type="button" class="secondary" data-mcp-action="sign-in" data-server="${server.id}">Sign in again</button>` : ''}
       <details class="mcp-auth-help">
         <summary class="chat-disclosure"><span>Authentication examples</span>${icon('caret-down')}</summary>
         <ul>
@@ -3454,6 +3455,7 @@ document.addEventListener('click', event => {
       server.needsSignIn = false;
       server.connected = true;
       server.enabled = server.enableAfterSignIn;
+      server.probeError = '';
       refreshMcpRow(server);
       finishMcpDialog($(`#mcp-server-${server.id} [data-mcp-action="probe"]`));
       $('#action-announcement').textContent = `${server.name} connected in the preview.`;

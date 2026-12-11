@@ -320,6 +320,7 @@ test("a canonical hosted server appears once and requires an explicit fleet enab
   await row.getByRole("button", {name:"Edit Notion"}).click();
   const dialog = page.getByRole("dialog");
   const enable = dialog.getByRole("checkbox", {name:"Enable for all fleets"});
+  await expect(dialog.getByRole("button", {name: "Sign in again"})).toBeVisible();
   await expect(enable).toBeVisible();
   await shot(page, info, "edit-hosted-mcp");
   await expect(enable).not.toBeChecked();

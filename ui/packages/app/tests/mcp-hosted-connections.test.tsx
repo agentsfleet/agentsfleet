@@ -34,6 +34,17 @@ it("keeps provider failures recoverable and keeps fleet access independent of te
   await act(async () => {pending.resolve({ok: false, errorCode: "UZ-MCP-005"});});
   expect(screen.getByRole("alert").textContent).toMatch(/UZ-MCP-005/);
   expect(row.getAllByRole("button")).toHaveLength(3);
+  await click(button("Edit Notion"));
+  await screen.findByRole("dialog");
+  actions.connect.mockResolvedValueOnce({ok:true, data:{install_url:"/reauthorize"}});
+  const assign = vi.spyOn(window.location, "assign").mockImplementation(() => {});
+  await click(button("Sign in again"));
+  expect(actions.connect).toHaveBeenCalledWith(notion.id, workspace);
+  expect(assign).toHaveBeenCalledWith("/reauthorize");
+  assign.mockRestore();
+  expect(actions.remove).not.toHaveBeenCalled();
+  expect(actions.disconnect).not.toHaveBeenCalled();
+  await click(button("Cancel"));
   await click(button("Test connection"));
   expect(row.getByText("Connected")).toBeTruthy();
   await click(button("Edit Notion"));

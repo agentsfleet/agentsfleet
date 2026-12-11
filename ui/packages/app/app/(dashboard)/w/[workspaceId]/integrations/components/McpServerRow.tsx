@@ -13,25 +13,24 @@ export function McpServerRow({server, workspace, edit, provider, remove, actionI
   provider?: string; remove: () => void}) {
   const router = useRouter();
   const [pending, start] = useTransition();
-  const [tested, setTested] = useState<{etag: string; connected: boolean} | null>(null);
-  const [error, setError] = useState("");
+  const [tested, setTested] = useState<{revision: string; error: string} | null>(null);
+  const [deleteError, setDeleteError] = useState("");
   const [deleting, setDeleting] = useState(false);
-  const localResult = tested?.etag === server.etag ? tested.connected : undefined;
-  const failed = localResult === undefined ? Boolean(server.last_probe_error) : !localResult;
-  const connected = localResult ?? (Boolean(provider) || Boolean(server.last_probed_at));
-  const status = failed ? "Connection failed" : connected ? "Connected" : "Not connected";
+  // A probe updates its timestamp and error without bumping the settings ETag.
+  const revision = JSON.stringify([server.etag, server.last_probed_at, server.last_probe_error]);
+  const current = tested?.revision === revision ? tested : null;
+  const probeError = current ? current.error : server.last_probe_error
+    ? failure({ok: false, error: "", errorCode: "UZ-MCP-005"}) : "";
+  const status = probeError ? "Connection failed" : current || provider || server.last_probed_at ? "Connected" : "Not connected";
   function probe() {
     if (pending) return;
-    setError("");
     start(async () => {
       try {
         const result = await testMcpServer(workspace, server.id);
-        setTested({etag: server.etag, connected: result.ok && result.data.connected});
-        if (!result.ok) setError(failure(result));
-        else if (!result.data.connected) setError("Connection failed.");
+        const error = result.ok ? result.data.connected ? "" : "Connection failed." : failure(result);
+        setTested({revision, error});
       } catch {
-        setTested({etag: server.etag, connected: false});
-        setError("Request interrupted. Check the server and retry.");
+        setTested({revision, error: "Request interrupted. Check the server and retry."});
       }
       router.refresh();
     });
@@ -49,13 +48,13 @@ export function McpServerRow({server, workspace, edit, provider, remove, actionI
         <Button id={actionId} variant="outline" aria-disabled={pending} onClick={probe}>
           {pending ? "Testing…" : "Test connection"}</Button>
         <Button variant="ghost" size="icon" aria-label={`Delete ${server.display_name}`} title={`Delete ${server.display_name}`}
-          disabled={pending} onClick={() => {setError(""); setDeleting(true);}}><TrashIcon aria-hidden="true" /></Button>
+          disabled={pending} onClick={() => {setDeleteError(""); setDeleting(true);}}><TrashIcon aria-hidden="true" /></Button>
       </div>
     </div>
-    {error && !deleting && <p role="alert" className="mt-md text-label text-destructive">{error}</p>}
+    {probeError && !deleting && <p role="alert" className="mt-md text-label text-destructive">{probeError}</p>}
     <ConfirmDialog open={deleting} onOpenChange={setDeleting} title="Delete MCP server?" description={`Remove ${server.display_name} from this workspace?`}
-      intent="destructive" confirmLabel="Delete server" errorMessage={error} onError={() => setError("Couldn’t delete the server.")}
+      intent="destructive" confirmLabel="Delete server" errorMessage={deleteError} onError={() => setDeleteError("Couldn’t delete the server.")}
       onConfirm={async () => {const result = provider ? await disconnectConnectorAction(provider, workspace) : await removeMcpServer(workspace, server.id);
-        if (!result.ok) {setError(failure(result)); return;} remove(); router.refresh();}} />
+        if (!result.ok) {setDeleteError(failure(result)); return;} remove(); router.refresh();}} />
   </li>;
 }
