@@ -434,6 +434,6 @@ async fn signed_linear_events_without_a_matching_subscription_open_no_turns() {
             Some(reason)
         );
     }
-    assert!(fixture.turns_reply_rows().await.is_empty());
+    assert_eq!(fixture.turns_reply_rows().await.len(), 0);
     fixture.cleanup().await;
 }
