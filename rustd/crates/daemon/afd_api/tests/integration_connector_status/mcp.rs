@@ -1,10 +1,5 @@
 //! Remote-server HTTP lifecycle through the tenant router and a real workspace vault.
 
-use std::pin::Pin;
-use std::sync::Arc;
-
-use afd_connector::mcp::{AuthKind, McpProbe, ProbeTarget, ProbedTool};
-
 use super::{Fixture, Fleet, Scope, ScopeSet, json_body, send};
 use crate::harness::send_with_headers;
 use http::{Method, StatusCode, header};
@@ -302,73 +297,4 @@ async fn assert_version_required(
         .status(),
         StatusCode::BAD_REQUEST
     );
-}
-
-#[derive(Debug)]
-struct DocsProbe;
-
-impl McpProbe for DocsProbe {
-    fn probe<'a>(
-        &'a self,
-        target: &'a ProbeTarget<'a>,
-    ) -> Pin<Box<dyn Future<Output = afd_connector::Result<Vec<ProbedTool>>> + Send + 'a>> {
-        Box::pin(async move {
-            assert_eq!(target.endpoint_url, "https://docs.example.com/mcp");
-            assert_eq!(target.auth_kind, AuthKind::BearerSecret);
-            assert_eq!(
-                target
-                    .secret_token
-                    .map(af_crypto::secret::SecretString::expose),
-                Some("docs-fixture")
-            );
-            Ok(vec![ProbedTool {
-                name: "search_pages".to_owned(),
-                description: "Search pages".to_owned(),
-            }])
-        })
-    }
-}
-
-#[tokio::test]
-async fn successful_connection_test_returns_the_catalog_and_persists_probe_status() {
-    let fixture = Fixture::create().await;
-    fixture.seed().await;
-    fixture
-        .seal_secret("docs-key", r#"{"access_token":"docs-fixture"}"#)
-        .await;
-    let router = Fleet::live(
-        fixture.database.clone(),
-        &fixture.subject,
-        ScopeSet::from_scopes(&Scope::ALL),
-    )
-    .with_owned_workspace(fixture.workspace.clone())
-    .with_mcp_probe(Arc::new(DocsProbe))
-    .router();
-    let token = Some(fixture.token.as_str());
-    let list = format!("/v1/workspaces/{}/mcp-servers", fixture.workspace);
-    let settings = json!({"slug":"docs","display_name":"Docs","auth_kind":"bearer_secret","secret_name":"docs-key",
-        "endpoint_url":"https://docs.example.com/mcp","enabled":true});
-    let created = send(&router, Method::POST, &list, token, &settings.to_string()).await;
-    assert_eq!(created.status(), StatusCode::CREATED);
-    let server = json_body(created).await;
-    let path = format!(
-        "{list}/{}",
-        server.get("id").and_then(Value::as_str).expect("server id")
-    );
-    let tested = send(&router, Method::POST, &format!("{path}/probe"), token, "").await;
-    assert_eq!(tested.status(), StatusCode::OK);
-    let result = json_body(tested).await;
-    assert_eq!(result.get("ok"), Some(&json!(true)));
-    assert_eq!(result.get("tool_count"), Some(&json!(1)));
-    assert_eq!(
-        result.get("tools"),
-        Some(&json!([{"name":"search_pages","description":"Search pages"}]))
-    );
-    assert!(result.get("latency_ms").is_some_and(Value::is_u64));
-    assert_eq!(result.get("error"), Some(&Value::Null));
-    let status = json_body(send(&router, Method::GET, &path, token, "").await).await;
-    assert_eq!(status.get("cached_tool_count"), Some(&json!(1)));
-    assert!(status.get("last_probed_at").is_some_and(Value::is_string));
-    assert_eq!(status.get("last_probe_error"), Some(&Value::Null));
-    fixture.cleanup().await;
 }

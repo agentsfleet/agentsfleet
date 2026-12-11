@@ -180,6 +180,9 @@ impl<S: KeySetSource> JwksVerifier<S> {
             .as_deref()
             .ok_or(VerifyError::NotConfigured)?;
         let claims = self.verify_signed_claims(token).await?;
+        if claims.has_multiple_audiences() && claims.azp.as_deref() != Some(client_id) {
+            return Err(VerifyError::AudienceMismatch);
+        }
         self.verify_standard_claims(&claims, client_id)
     }
 

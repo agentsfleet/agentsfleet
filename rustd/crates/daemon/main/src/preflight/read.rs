@@ -85,10 +85,19 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
     else {
         return None;
     };
+    let client_id = optional(env, OIDC_CLIENT_ID_KNOB);
+    if client_id.as_deref() == Some(audience.as_str()) {
+        faults.push(Fault::Invalid {
+            knob: OIDC_CLIENT_ID_KNOB,
+            why: "must differ from OIDC_AUDIENCE so CLI OAuth tokens stay isolated from API tokens"
+                .to_owned(),
+        });
+        return None;
+    }
     Some(IdentityConfig {
         issuer: issuer.into(),
         audience: audience.into(),
-        client_id: optional(env, OIDC_CLIENT_ID_KNOB),
+        client_id,
         // Optional by design: the key-set endpoint is DERIVED from the issuer
         // unless an operator has a reason, which is what keeps the two from
         // ever naming different providers.

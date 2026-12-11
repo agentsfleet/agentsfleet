@@ -17,6 +17,8 @@ use crate::error::Result;
 
 /// Retry delay used ONLY when Postgres returns an error; never used while idle.
 const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
+/// Floor delay when a pass claims zero rows while a due row is locked by a peer replica.
+const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
 
 /// Coalescing window applied to bursty `af.timers.wake` hints.
 pub const DEFAULT_WAKE_DEBOUNCE: Duration = Duration::from_millis(100);
@@ -83,8 +85,15 @@ impl TimerDispatcher {
         while !token.is_cancelled() {
             let next_due = match self.claim_and_dispatch_once().await {
                 Ok(claimed) if claimed >= full_batch => continue,
-                Ok(_) => match claim::next_due_delay(&self.database).await {
-                    Ok(delay) => delay.map(|d| tokio::time::Instant::now() + d),
+                Ok(claimed) => match claim::next_due_delay(&self.database).await {
+                    Ok(delay) => delay.map(|d| {
+                        let bounded = if claimed == 0 {
+                            d.max(CONTENDED_RETRY_FLOOR)
+                        } else {
+                            d
+                        };
+                        tokio::time::Instant::now() + bounded
+                    }),
                     Err(failure) => {
                         log_error(EVENT_NEXT_DUE_FAILED, &failure);
                         Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
@@ -122,6 +131,12 @@ impl TimerDispatcher {
                 if outcome == TimerOutcome::CancelledRace {
                     if let Err(failure) =
                         claim::mark_cancelled_race(&self.database, &timer.id).await
+                    {
+                        log_error(EVENT_DISPATCH_FAILED, &failure);
+                    }
+                } else if let TimerOutcome::RescheduleAt(next_at) = outcome {
+                    if let Err(failure) =
+                        claim::reschedule_system_claim(&self.database, pending, next_at).await
                     {
                         log_error(EVENT_DISPATCH_FAILED, &failure);
                     }

@@ -997,9 +997,9 @@ async fn integration_schedule_mutations_emit_tracing_events() {
     fixture.cleanup().await;
 }
 
-/// Dimension 3.4 & 3.5 (`M270_001`): every timer writer (`OneShot`, on-demand `LeaseReaper`,
-/// on-demand `ApprovalSweep`, `Schedules::create` with `schedule_mutated` tracing event)
-/// wakes the zero-idle-poll dispatcher in < 200ms without a 30s cap and returns to idle (`None`).
+/// Every timer writer (`OneShot`, on-demand `LeaseReaper`, on-demand `ApprovalSweep`,
+/// `Schedules::create` with `schedule_mutated` tracing event) wakes the zero-idle-poll
+/// dispatcher in < 200ms without a 30s cap and returns to idle (`None`).
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_cron_timers_every_writer_wakes_immediately() {
     let _serial = DISPATCHER_SERIAL.lock().await;

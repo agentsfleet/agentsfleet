@@ -1,34 +1,12 @@
 //! One procedure, three credential classes, and a table for the differences.
 //!
-//! The tenant api-key, the command-line credential and the runner token are
-//! one procedure — hash, look up, check liveness, resolve capability, build a
-//! principal. Everything that differs between them is a CONSTANT. Written as
-//! three bodies, every constant is buried where nothing can see that its
-//! neighbour disagrees, and one class can grow a shape check the other two
-//! lack with no comment anywhere saying why.
+//! The tenant api-key, command-line credential, and runner token share one
+//! procedure — hash, look up, check liveness, resolve capability, build a
+//! principal — parameterized by [`HashedClass`] constants and [`Registry::authenticate`].
 //!
-//! Here the differences are [`HashedClass`] constants and the procedure is
-//! [`Registry::authenticate`]. A class cannot acquire a shape check its
-//! neighbours lack, because there is nowhere to write one.
-//!
-//! # What the registry is, and why it is not a `Vec<Box<dyn _>>`
-//!
-//! `~/Projects/oss/core_api-develop`'s `lib-auth` supplies the vocabulary this
-//! module uses — its `FlowDelegate { opens_door, subject_is_present }` is this
-//! crate's `kind`/`authenticate`, and its `lib-auth`/`api-auth` split is why
-//! this crate cannot name `sqlx`. Both are adopted.
-//!
-//! Its `FlowBuilder` is not. That registry is a `Vec<Box<dyn FlowDelegate>>`
-//! scanned by equality (`flow.rs:58-64`), so a door nobody registered resolves
-//! to `None` and becomes a 401 at run time. Add a credential class, miss one
-//! `raw_backend(…)` line at boot, and every request of that class reports
-//! "invalid token" — a wiring bug wearing an authentication error's clothes,
-//! findable only in production.
-//!
-//! Dispatch here is an exhaustive `match` on [`CredentialKind`]. A new class
-//! fails the BUILD until it is wired, which is the guarantee
-//! [`crate::scope::Scope`] already gets from `wire()`/`bit()`, and the reason
-//! the escape hatch is the only place dynamism is allowed to enter.
+//! Dispatch is an exhaustive `match` on [`CredentialKind`] rather than a runtime
+//! `Vec<Box<dyn _>>` registry: adding a credential class fails the build until it
+//! is wired everywhere, preventing silent 401 wiring bugs in production.
 
 use af_core::lower_hex;
 

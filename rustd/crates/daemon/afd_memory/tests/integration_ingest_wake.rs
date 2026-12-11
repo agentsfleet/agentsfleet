@@ -1,5 +1,5 @@
-//! Dimensions 3.2 & 3.3 (`M270_001`): zero-idle-poll `memory:ingest` cross-replica
-//! NATS wake (< 200ms), exact backoff retry, 60s lease expiry reclaim, and `Received::Gap` recovery.
+//! Zero-idle-poll `memory:ingest` cross-replica NATS wake (< 200ms), exact
+//! backoff retry, 60s lease expiry reclaim, and `Received::Gap` recovery.
 #![expect(
     clippy::expect_used,
     reason = "integration suite fails loudly on unmet preconditions"

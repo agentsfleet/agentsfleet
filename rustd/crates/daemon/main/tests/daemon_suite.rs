@@ -17,7 +17,7 @@ mod cli;
 mod daemon;
 #[path = "integration_cli/mod.rs"]
 mod integration_cli;
-#[path = "integration_cli_oauth_and_vault.rs"]
+#[path = "integration_cli_oauth_and_vault/mod.rs"]
 mod integration_cli_oauth_and_vault;
 #[path = "integration_idle_daemon.rs"]
 mod integration_idle_daemon;

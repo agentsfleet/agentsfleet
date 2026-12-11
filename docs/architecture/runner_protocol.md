@@ -117,7 +117,7 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to each
 [The run clock](../../rustd/crates/daemon/afd_runner/src/timing/mod.rs) and [the shared spans](../../rustd/crates/foundation/af_core/src/timing/mod.rs) assert these relationships at compile time.
 
 Per-run renewals, `FUNDS_CHECK_TICKS`, and `[runners] fallback_renewals_in_flight` are retired.
-Credit enforcement runs through pre-authorized `reserved_nanos` credit tranches and per-attempt holds ([billing](./billing.md)); mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
+Credit enforcement runs through fail-closed `LedgerBiller` balance checks (`balance_nanos > 0`) at start and synchronous `billing.usage_events_settle()` debiting ([billing](./billing.md)); mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
 
 A durable task's run is never permitted past its task deadline; `Down::LeaseAck.cancel_attempts` cancels expired tasks promptly.
 

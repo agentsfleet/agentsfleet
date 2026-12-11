@@ -23,6 +23,7 @@ import type { FetchImpl } from "../../lib/http.ts";
 
 export const OAUTH_SCOPE = "openid profile email" as const;
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
 const SLOW_DOWN_INCREMENT_SECONDS = 5;
@@ -70,10 +71,15 @@ export const generatePkcePair = (): PkcePair => {
 
 const trimSlash = (url: string): string => url.replace(/\/+$/, "");
 
-const isHttpUrl = (raw: string): boolean => {
+const isLoopbackHost = (hostname: string): boolean =>
+  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+
+const isSafeEndpointUrl = (raw: string): boolean => {
   try {
     const parsed = new URL(raw);
-    return parsed.protocol === "https:" || parsed.protocol === "http:";
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+    if (parsed.protocol === "https:") return true;
+    return parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
   } catch {
     return false;
   }
@@ -88,7 +94,7 @@ export const decodeCliOAuthConfig = (raw: unknown): CliOAuthConfig | null => {
   const issuer = trimSlash(obj["issuer"].trim());
   const clientId = obj["client_id"].trim();
   const appUrl = trimSlash(obj["app_url"].trim());
-  if (!clientId || !isHttpUrl(issuer) || !isHttpUrl(appUrl)) return null;
+  if (!clientId || !isSafeEndpointUrl(issuer) || !isSafeEndpointUrl(appUrl)) return null;
   return { issuer, client_id: clientId, app_url: appUrl };
 };
 
@@ -143,6 +149,8 @@ const postForm = async (
   params: Record<string, string>,
   signal?: AbortSignal,
 ): Promise<{ readonly status: number; readonly body: Record<string, unknown> }> => {
+  const timeout = AbortSignal.timeout(OAUTH_REQUEST_TIMEOUT_MS);
+  const requestSignal = signal ? AbortSignal.any([signal, timeout]) : timeout;
   const response = await fetchFn(url, {
     method: HTTP_METHOD.post,
     headers: {
@@ -150,7 +158,7 @@ const postForm = async (
       Accept: "application/json",
     },
     body: new URLSearchParams(params).toString(),
-    ...(signal ? { signal } : {}),
+    signal: requestSignal,
   });
   const text = await response.text();
   try {

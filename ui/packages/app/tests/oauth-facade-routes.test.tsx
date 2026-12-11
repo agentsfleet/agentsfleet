@@ -88,15 +88,17 @@ afterEach(() => {
 
 describe("oauth_facade_routes_render_and_handle_denial", () => {
   it("renders /oauth/consent on the agentsfleet facade with forwarded PKCE params and Allow/Deny buttons", () => {
-    mocks.searchParams = new URLSearchParams({
-      client_id: "Ky3rjdwV1MnwI7wU",
-      redirect_uri: "http://127.0.0.1:43210/callback",
-      response_type: "code",
-      scope: "openid profile email",
-      state: "csrf-state-123",
-      code_challenge: "pkce-challenge",
-      code_challenge_method: "S256",
-    });
+    mocks.searchParams = new URLSearchParams([
+      ["client_id", "Ky3rjdwV1MnwI7wU"],
+      ["client_id", "duplicate-ignored"],
+      ["redirect_uri", "http://127.0.0.1:43210/callback"],
+      ["response_type", "code"],
+      ["scope", "openid profile email"],
+      ["state", "csrf-state-123"],
+      ["code_challenge", "pkce-challenge"],
+      ["code_challenge_method", "S256"],
+      ["evil_param", "injected"],
+    ]);
     mocks.consent.data = {
       oauthApplicationName: "agentsfleet CLI",
       redirectDomain: null,
@@ -131,6 +133,7 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
       code_challenge_method: "S256",
       scope: "openid email",
     });
+    expect(hidden["evil_param"]).toBeUndefined();
 
     const allow = screen.getByRole("button", { name: "Allow" });
     const deny = screen.getByRole("button", { name: "Deny" });
@@ -205,6 +208,16 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
     };
     rerender(<OAuthConsentPage />);
     expect(screen.getByText("offline_access")).toBeTruthy();
+
+    mocks.clerk.oauthApplication.buildConsentActionUrl.mockReturnValueOnce("http://127.0.0.1:4000/consent");
+    rerender(<OAuthConsentPage />);
+    expect(container.querySelector("form")?.getAttribute("action")).toBe("http://127.0.0.1:4000/consent");
+    mocks.clerk.oauthApplication.buildConsentActionUrl.mockReturnValueOnce("javascript:alert(1)");
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Invalid authorization consent target URL.")).toBeTruthy();
+    mocks.clerk.oauthApplication.buildConsentActionUrl.mockReturnValueOnce("not a url");
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Invalid authorization consent target URL.")).toBeTruthy();
   });
 
   it("handles /oauth/device loading, signed-out, empty submit, lookup errors, and consumed reset", async () => {
@@ -307,36 +320,26 @@ describe("oauth_facade_routes_render_and_handle_denial", () => {
 
     mocks.device.approve.mockResolvedValueOnce({ object: "oauth_device_verification", status: "approved" });
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
-    await waitFor(() => {
-      expect(mocks.device.approve).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
-    });
+    await waitFor(() => expect(mocks.device.approve).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" }));
 
     mocks.device.deny.mockResolvedValueOnce({ object: "oauth_device_verification", status: "denied" });
     fireEvent.click(screen.getByRole("button", { name: "Deny" }));
-    await waitFor(() => {
-      expect(mocks.device.deny).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
-    });
+    await waitFor(() => expect(mocks.device.deny).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" }));
 
     mocks.device.isSubmitting = true;
     rerender(<OAuthDevicePage />);
     expect(screen.getByText("Authorizing…")).toBeTruthy();
-
     mocks.device.isSubmitting = false;
     mocks.device.result = { object: "oauth_device_verification", status: "denied" };
     rerender(<OAuthDevicePage />);
     expect(screen.getByText("Authorization denied")).toBeTruthy();
-
     mocks.device.result = { object: "oauth_device_verification", status: "approved" };
     rerender(<OAuthDevicePage />);
     expect(screen.getByText("Authorization granted")).toBeTruthy();
   });
 
   it("ignores approval clicks when /oauth/device code is empty", () => {
-    mocks.device.data = {
-      oauthApplicationName: "agentsfleet CLI",
-      status: "pending",
-      scopes: [],
-    };
+    mocks.device.data = { oauthApplicationName: "agentsfleet CLI", status: "pending", scopes: [] };
     render(<OAuthDevicePage />);
     fireEvent.click(screen.getByRole("button", { name: "Allow" }));
     expect(mocks.device.approve).not.toHaveBeenCalled();

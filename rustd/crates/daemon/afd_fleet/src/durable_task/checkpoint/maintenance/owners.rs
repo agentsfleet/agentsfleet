@@ -21,8 +21,18 @@ pub(super) async fn retain(
     tasks: &DurableTasks,
     cursor: &mut crate::durable_task::CheckpointMaintenanceCursor,
 ) -> Result<(u64, u64)> {
-    let cutoff = *cursor.cutoff.get_or_insert_with(af_core::clock::now);
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
+    let cutoff = if let Some(existing) = cursor.cutoff {
+        existing
+    } else {
+        let db_now: jiff_sqlx::Timestamp = sqlx::query_scalar("SELECT statement_timestamp()")
+            .fetch_one(&mut **connection)
+            .await
+            .map_err(query("read database clock for checkpoint retention"))?;
+        let ts = db_now.to_jiff();
+        cursor.cutoff = Some(ts);
+        ts
+    };
     let rows: Vec<DurableTask> = sqlx::query_as(include_str!("../sql/retention_durable_tasks.sql"))
         .bind(cutoff.to_sqlx())
         .bind(cursor.after.as_ref().map(|(at, _id)| at.to_sqlx()))

@@ -1,6 +1,6 @@
-//! Dimension 3.1 (`M270_001`): an idle `agentsfleetd` replica executes 0 background
-//! Postgres queries over 10 seconds across EVERY task in `BACKGROUND_TASKS` (even with
-//! OTLP export active) and carries no async billing settler task.
+//! An idle `agentsfleetd` replica executes 0 background Postgres queries over
+//! 10 seconds across EVERY task in `BACKGROUND_TASKS` (even with OTLP export
+//! active) and carries no async billing settler task.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,

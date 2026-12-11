@@ -112,6 +112,8 @@ const deviceGrantLogin = Effect.fnUntraced(function* (oauthConfig: CliOAuthConfi
           user_code: auth.user_code,
         });
         yield* output.info("Open the link above in any browser and approve the code.");
+      } else {
+        yield* output.warn(`Open ${verifyUrl} and approve code ${auth.user_code}`);
       }
       const idToken = yield* pollDeviceToken(fetchFn, oauthConfig, auth, signal);
       return yield* completeLogin(idToken);

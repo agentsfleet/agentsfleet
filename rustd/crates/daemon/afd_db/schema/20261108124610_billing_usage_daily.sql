@@ -96,6 +96,8 @@ BEGIN
      ORDER BY w.tenant_id
      FOR NO KEY UPDATE OF w;
 
+    v_now := clock_timestamp();
+
     UPDATE billing.wallets w
        SET balance_nanos = w.balance_nanos - spent.nanos,
            exhausted_at = CASE

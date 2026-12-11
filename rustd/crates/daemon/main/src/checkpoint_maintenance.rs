@@ -27,6 +27,10 @@ pub const CHECKPOINT_MAINTENANCE: &str = "checkpoint_maintenance";
 
 /// Retry delay used ONLY after a Postgres error, never when idle.
 const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
+/// Backoff when a maintenance pass defers work due to row-lock contention.
+const CONTENDED_RETRY: Duration = Duration::from_secs(1);
+/// Minimum sleep floor when a zero-progress pass still sees a due deadline.
+const ZERO_PROGRESS_FLOOR: Duration = Duration::from_millis(250);
 
 /// Starts the zero-idle-poll checkpoint maintenance worker under `supervisor`,
 /// subscribed to [`afd_bus::Subject::CheckpointMaintenanceWake`].
@@ -51,6 +55,7 @@ async fn run(tasks: &DurableTasks, mut wake: Option<Subscription>, token: &Cance
     let mut cursor = CheckpointMaintenanceCursor::default();
     while !token.is_cancelled() {
         let mut errored = false;
+        let mut deferred_any = false;
         loop {
             let pass = tokio::select! {
                 biased;
@@ -58,8 +63,12 @@ async fn run(tasks: &DurableTasks, mut wake: Option<Subscription>, token: &Cance
                 pass = tasks.maintain_checkpoints(&mut cursor) => pass,
             };
             match pass {
-                Ok(pass) if collected(&pass) || cursor.walking() => logged(&pass),
+                Ok(pass) if collected(&pass) || cursor.walking() => {
+                    deferred_any |= pass.deferred > 0;
+                    logged(&pass);
+                }
                 Ok(pass) => {
+                    deferred_any |= pass.deferred > 0;
                     logged(&pass);
                     break;
                 }
@@ -73,9 +82,13 @@ async fn run(tasks: &DurableTasks, mut wake: Option<Subscription>, token: &Cance
         }
         let next_due = if errored {
             Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
+        } else if deferred_any {
+            Some(tokio::time::Instant::now() + CONTENDED_RETRY)
         } else {
             match tasks.next_checkpoint_maintenance_delay().await {
-                Ok(delay) => delay.map(|d| tokio::time::Instant::now() + d),
+                Ok(delay) => {
+                    delay.map(|d| tokio::time::Instant::now() + d.max(ZERO_PROGRESS_FLOOR))
+                }
                 Err(failure) => {
                     let error_code = failure.code();
                     tracing::warn!(event = "checkpoint_maintenance_next_due_failed", %error_code);

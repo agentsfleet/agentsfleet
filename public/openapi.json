@@ -22518,15 +22518,18 @@
         "properties": {
           "app_url": {
             "type": "string",
-            "description": "Public `agentsfleet` web application origin (e.g. `https://app.agentsfleet.net`)."
+            "description": "Public `agentsfleet` web application origin (e.g. `https://app.agentsfleet.net`).",
+            "x-stability": "stable"
           },
           "client_id": {
             "type": "string",
-            "description": "Public OAuth 2.0 client identifier for the `agentsfleet` CLI."
+            "description": "Public OAuth 2.0 client identifier for the `agentsfleet` CLI.",
+            "x-stability": "stable"
           },
           "issuer": {
             "type": "string",
-            "description": "`OpenID` Connect issuer base URL (e.g. `https://clerk.agentsfleet.net`)."
+            "description": "`OpenID` Connect issuer base URL (e.g. `https://clerk.agentsfleet.net`).",
+            "x-stability": "stable"
           }
         }
       },

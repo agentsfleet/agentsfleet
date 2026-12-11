@@ -499,9 +499,8 @@ things only:
 
 | Policy | Guards | Session | CLI credential | API key | Why |
 |---|---|---|---|---|---|
-| `AnyClass` | every person route the four below do not guard | yes | yes | yes | the rule itself |
+| `AnyClass` | every person route the three below do not guard | yes | yes | yes | the rule itself |
 | `FreshSessionClass` | mint a CLI credential | yes | no | no | a credential that mints another renews itself forever; a browser sign-in is the step a stolen credential cannot replay |
-| `DashboardClass` | approve a device login | yes | no | no | a stolen key must not approve its own logins |
 | `HumanClass` | revoke a CLI credential | yes | yes | no | a terminal ends its own access without a browser; a script's key must not manage a person's terminal access |
 | `SignedInClass` | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
 

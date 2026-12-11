@@ -5,7 +5,7 @@
 # Usage: machine-env.sh <directory>
 set -euo pipefail
 
-# Public dev Clerk identity settings (deploy/manifest.toml, deploy/fly/agentsfleetd-dev/agentsfleetd.toml).
+# Public dev Clerk identity settings (mirrors deploy/fly/agentsfleetd-dev/agentsfleetd.toml).
 readonly OIDC_ISSUER_DEV="https://winning-wombat-65.clerk.accounts.dev"
 readonly OIDC_AUDIENCE_DEV="https://api-dev.agentsfleet.net"
 readonly OIDC_CLIENT_ID_DEV="Ky3rjdwV1MnwI7wU"

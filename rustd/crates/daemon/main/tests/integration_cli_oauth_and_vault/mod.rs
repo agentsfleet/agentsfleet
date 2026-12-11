@@ -1,29 +1,23 @@
-//! Dimensions 4.1, 4.2, and 4.5 (`M270_001`):
+//! CLI OAuth 2.0 discovery, RS256 `id_token` credential minting, and admin vault analytics:
 //! - `GET /v1/auth/cli-config` serves `{ issuer, client_id, app_url }` from `agentsfleetd.toml`
 //!   with zero DB queries and zero `OIDC_ISSUER` env var (failing closed with 503 if unconfigured).
-//! - `POST /v1/cli-credentials` verifies a real RS256 Clerk OAuth 2.0 `id_token` (`aud == client_id`),
-//!   refuses wrong audience / expired / deleted Clerk users, never widens other routes, and mints an
-//!   `afc_` credential enforcing the user's live Clerk scopes.
-//! - `posthog-analytics` admin vault bag loads once post-database and degrades silently on absent or
-//!   malformed bags without leaking secrets.
+//! - `POST /v1/cli-credentials` verifies a real RS256 OAuth 2.0 `id_token` (`aud == client_id`),
+//!   refuses wrong audience / multi-`aud` without `azp` / expired / deleted users, never widens
+//!   other routes, and mints an `afc_` credential enforcing the user's live provider scopes.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
     reason = "integration proofs fail loudly on unmet preconditions"
 )]
 
-use std::sync::Arc;
+mod config;
+mod vault;
 
 use af_core::env::MapEnv;
-use af_core::test_util::trace::Capture;
-use af_crypto::entropy::Entropy;
-use af_crypto::secret::Kek;
 use af_crypto::signature::testing::Rs256Signer;
 use afd_db::config::DbRole;
-use afd_db::test_util::statements::{Window, counted_database};
-use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
-use afd_vault::{SecretBody, SecretName, Vault};
-use agentsfleetd::serve::{POSTHOG_VAULT_BAG_NAME, boot, open_analytics};
+use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, mint_id};
+use agentsfleetd::serve::boot;
 use agentsfleetd::supervisor::Supervisor;
 use agentsfleetd::test_util::install_subscriber;
 use axum::extract::Path;
@@ -35,10 +29,11 @@ use base64::Engine as _;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE_NO_PAD};
 use serde_json::{Value, json};
 
-const GOOD_KEK: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+pub(crate) const GOOD_KEK: &str =
+    "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const KID: &str = "cli-oauth-fixture-key";
-const AUDIENCE: &str = "https://api.oauth-fixture.test";
-const CLIENT_ID: &str = "pub_cli_client_fixture";
+pub(crate) const AUDIENCE: &str = "https://api.oauth-fixture.test";
+pub(crate) const CLIENT_ID: &str = "pub_cli_client_fixture";
 const LIVE_SUBJECT: &str = "user_live_oauth_scopes";
 const DELETED_SUBJECT: &str = "user_deleted_in_clerk";
 
@@ -56,10 +51,7 @@ fn jwks_json() -> Value {
     let (modulus, exponent) = signer().public_components();
     json!({
         "keys": [{
-            "kty": "RSA",
-            "kid": KID,
-            "use": "sig",
-            "alg": "RS256",
+            "kty": "RSA", "kid": KID, "use": "sig", "alg": "RS256",
             "n": URL_SAFE_NO_PAD.encode(&modulus),
             "e": URL_SAFE_NO_PAD.encode(&exponent),
         }]
@@ -74,7 +66,7 @@ fn sign_jwt(claims: &Value) -> String {
     format!("{input}.{}", URL_SAFE_NO_PAD.encode(&sig))
 }
 
-fn direct_client() -> reqwest::Client {
+pub(crate) fn direct_client() -> reqwest::Client {
     afd_identity::direct(std::time::Duration::from_secs(10))
         .build()
         .expect("http client")
@@ -92,12 +84,7 @@ async fn mock_identity_provider() -> (String, tokio::task::JoinHandle<()>) {
             get(async |Path(sub): Path<String>| match sub.as_str() {
                 LIVE_SUBJECT => (
                     StatusCode::OK,
-                    Json(json!({
-                        "id": LIVE_SUBJECT,
-                        "public_metadata": {
-                            "scopes": "apikey:read"
-                        }
-                    })),
+                    Json(json!({ "id": LIVE_SUBJECT, "public_metadata": { "scopes": "apikey:read" } })),
                 )
                     .into_response(),
                 _ => StatusCode::NOT_FOUND.into_response(),
@@ -111,7 +98,7 @@ async fn mock_identity_provider() -> (String, tokio::task::JoinHandle<()>) {
     (base, handle)
 }
 
-fn toml_env<'a>(toml_path: &'a str, api_url: &'a str, nats: &'a str) -> MapEnv {
+pub(crate) fn toml_env<'a>(toml_path: &'a str, api_url: &'a str, nats: &'a str) -> MapEnv {
     let pairs: Vec<_> = [
         ("AGENTSFLEET_CONFIG_FILE", toml_path),
         ("DATABASE_URL_API", api_url),
@@ -123,98 +110,6 @@ fn toml_env<'a>(toml_path: &'a str, api_url: &'a str, nats: &'a str) -> MapEnv {
     .chain(agentsfleetd::test_util::runner_stream::environment())
     .collect();
     MapEnv::from_pairs(pairs)
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn integration_cli_config_serves_toml_identity_without_env() {
-    install_subscriber();
-    let (database, owner) = counted_database().await;
-    let nats = afd_bus::test_util::lane_url().expect("lane NATS URL");
-    let api_url = database.api_url();
-    let dir = tempfile::tempdir().expect("tempdir");
-    let toml_path = dir.path().join("agentsfleetd.toml");
-    std::fs::write(
-        &toml_path,
-        format!(
-            r#"
-[server]
-app_url = "https://app.toml-fixture.test"
-
-[identity]
-issuer = "https://clerk.toml-fixture.test"
-audience = "{AUDIENCE}"
-client_id = "{CLIENT_ID}"
-api = "https://api.clerk.toml-fixture.test/v1"
-"#
-        ),
-    )
-    .expect("write toml");
-    let toml_str = toml_path.to_string_lossy().into_owned();
-
-    // Notice: NO `OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID`, or `CLERK_API_BASE` in env!
-    let mut supervisor = Supervisor::new();
-    let booted = boot(&toml_env(&toml_str, &api_url, &nats), 0, &mut supervisor)
-        .await
-        .expect("daemon boots with [identity] read purely from agentsfleetd.toml");
-    tokio::time::sleep(std::time::Duration::from_millis(250)).await;
-
-    let client = direct_client();
-    let window = Window::open(&owner).await;
-    let resp = client
-        .get(format!("http://{}/v1/auth/cli-config", booted.address))
-        .send()
-        .await
-        .expect("GET /v1/auth/cli-config");
-    let ran = window.close().await;
-
-    assert_eq!(resp.status(), StatusCode::OK);
-    let body: Value = resp.json().await.expect("json body");
-    assert_eq!(
-        body,
-        json!({
-            "issuer": "https://clerk.toml-fixture.test",
-            "client_id": CLIENT_ID,
-            "app_url": "https://app.toml-fixture.test"
-        })
-    );
-    assert_eq!(
-        ran.total(),
-        0,
-        "GET /v1/auth/cli-config must execute 0 DB statements, ran: {:?}",
-        ran.statements()
-    );
-    assert!(supervisor.shutdown().await.is_clean());
-    drop(booted);
-
-    // Fail closed (503) when `[identity] client_id` is omitted.
-    let no_client_toml = dir.path().join("no-client.toml");
-    std::fs::write(
-        &no_client_toml,
-        format!(
-            "[identity]\nissuer = \"https://clerk.toml-fixture.test\"\naudience = \"{AUDIENCE}\"\napi = \"https://api.clerk.toml-fixture.test/v1\"\n"
-        ),
-    )
-    .expect("write no-client toml");
-    let no_client_str = no_client_toml.to_string_lossy().into_owned();
-    let mut supervisor2 = Supervisor::new();
-    let booted2 = boot(
-        &toml_env(&no_client_str, &api_url, &nats),
-        0,
-        &mut supervisor2,
-    )
-    .await
-    .expect("daemon boots without client_id");
-    let resp2 = client
-        .get(format!("http://{}/v1/auth/cli-config", booted2.address))
-        .send()
-        .await
-        .expect("GET /v1/auth/cli-config unconfigured");
-    assert_eq!(resp2.status(), StatusCode::SERVICE_UNAVAILABLE);
-
-    assert!(supervisor2.shutdown().await.is_clean());
-    drop(booted2);
-    owner.close().await;
-    database.cleanup().await;
 }
 
 async fn post_cli_credential(
@@ -240,6 +135,9 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
     let wrong_aud = sign_jwt(&json!({
         "iss": provider_base, "aud": "wrong_client_id", "sub": LIVE_SUBJECT, "exp": future_exp,
     }));
+    let multi_aud_no_azp = sign_jwt(&json!({
+        "iss": provider_base, "aud": [CLIENT_ID, "other_aud"], "sub": LIVE_SUBJECT, "exp": future_exp,
+    }));
     let expired_oauth = sign_jwt(&json!({
         "iss": provider_base, "aud": CLIENT_ID, "sub": LIVE_SUBJECT, "exp": past_exp,
     }));
@@ -247,7 +145,6 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
         "iss": provider_base, "aud": CLIENT_ID, "sub": DELETED_SUBJECT, "exp": future_exp,
     }));
 
-    // 1. OAuth id_token MUST NOT work on any other route.
     let other = client
         .get(format!("{base}/v1/users/me"))
         .bearer_auth(&valid_oauth)
@@ -255,14 +152,16 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
         .await
         .expect("GET /v1/users/me");
     assert_eq!(other.status(), StatusCode::UNAUTHORIZED);
-
-    // 2. Wrong audience refused with 401.
     assert_eq!(
         post_cli_credential(client, base, &wrong_aud).await.status(),
         StatusCode::UNAUTHORIZED
     );
-
-    // 3. Expired OAuth id_token refused with 401 (`UZ-AUTH-003`).
+    assert_eq!(
+        post_cli_credential(client, base, &multi_aud_no_azp)
+            .await
+            .status(),
+        StatusCode::UNAUTHORIZED
+    );
     let expired_resp = post_cli_credential(client, base, &expired_oauth).await;
     assert_eq!(expired_resp.status(), StatusCode::UNAUTHORIZED);
     let expired_body: Value = expired_resp.json().await.expect("expired json");
@@ -270,8 +169,6 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
         expired_body.get("error_code").and_then(Value::as_str),
         Some("UZ-AUTH-003")
     );
-
-    // 4. Deleted user in Clerk (404 scopes) refused with 403.
     assert_eq!(
         post_cli_credential(client, base, &deleted_oauth)
             .await
@@ -297,11 +194,11 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
     TenantSeed::new(&tenant_id)
         .insert(&mut *conn)
         .await
-        .expect("seed tenant");
+        .expect("tenant");
     TenantSeed::new(&deleted_tenant_id)
         .insert(&mut *conn)
         .await
-        .expect("seed deleted tenant");
+        .expect("deleted tenant");
     UserSeed::new(&live_user_id, &tenant_id, LIVE_SUBJECT, "live@example.test")
         .insert(&mut *conn)
         .await
@@ -342,7 +239,6 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
     let base = format!("http://{}", booted.address);
     assert_oauth_rejections(&client, &base, &provider_base).await;
 
-    // 5. Valid OAuth id_token mints a durable `afc_` credential.
     let valid_oauth = sign_jwt(&json!({
         "iss": provider_base,
         "aud": CLIENT_ID,
@@ -358,7 +254,6 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
         .expect("credential string");
     assert!(afc.starts_with("afc_"), "expected afc_ token, got {afc}");
 
-    // 6. Minted `afc_` enforces ONLY the user's live Clerk scopes (`apikey:read` only).
     let allowed = client
         .get(format!("{base}/v1/api-keys"))
         .bearer_auth(afc)
@@ -366,7 +261,6 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
         .await
         .expect("allowed apikey:read");
     assert_eq!(allowed.status(), StatusCode::OK);
-
     let forbidden = client
         .post(format!("{base}/v1/workspaces"))
         .bearer_auth(afc)
@@ -375,8 +269,6 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
         .await
         .expect("forbidden workspace:admin");
     assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
-
-    // 7. Existing `afc_` CANNOT self-mint another `afc_` (still refused with 403).
     assert_eq!(
         post_cli_credential(&client, &base, afc).await.status(),
         StatusCode::FORBIDDEN
@@ -385,74 +277,6 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
     assert!(supervisor.shutdown().await.is_clean());
     provider_task.abort();
     drop(booted);
-    owner.close().await;
-    lane.cleanup().await;
-}
-
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn integration_posthog_analytics_loads_from_admin_vault() {
-    install_subscriber();
-    let lane = TestDatabase::create().await;
-    let owner = lane.open(DbRole::Migrator, &[]).await;
-    afd_db::migrate::Migrator::new()
-        .run(&owner)
-        .await
-        .expect("migrate isolated db");
-    let (tenant_id, admin_ws) = (mint_id(), mint_id());
-    let mut conn = owner.acquire().await.expect("owner conn");
-    TenantSeed::new(&tenant_id)
-        .insert(&mut *conn)
-        .await
-        .expect("seed tenant");
-    WorkspaceSeed::new(&admin_ws, &tenant_id)
-        .insert(&mut *conn)
-        .await
-        .expect("seed admin workspace");
-    drop(conn);
-
-    let db = lane.open(DbRole::Api, &[]).await;
-    let kek = Arc::new(Kek::from_hex(GOOD_KEK).expect("good kek"));
-    let vault = Vault::new(db.clone(), kek, Entropy::new());
-    let bag_name = SecretName::parse(POSTHOG_VAULT_BAG_NAME).expect("valid bag name");
-
-    // 1. Absent bag degrades silently.
-    let absent = open_analytics(&vault, Some(&admin_ws), None).await;
-    assert!(!absent.is_reporting());
-
-    // 2. Malformed bag degrades silently and emits `posthog_analytics_bag_unusable` without secret value.
-    let bad_raw = serde_json::value::RawValue::from_string(
-        r#"{"wrong_key":"super-secret-do-not-log"}"#.to_owned(),
-    )
-    .expect("raw json");
-    let bad_body = SecretBody::parse(&bad_raw).expect("body");
-    vault
-        .create(&admin_ws, &bag_name, &bad_body, af_core::clock::now())
-        .await
-        .expect("store malformed bag");
-    let capture = Capture::install();
-    let malformed = open_analytics(&vault, Some(&admin_ws), None).await;
-    assert!(!malformed.is_reporting());
-    let warn = capture.only("posthog_analytics_bag_unusable");
-    assert!(
-        !format!("{warn:?}").contains("super-secret-do-not-log"),
-        "warn log must never leak bag contents"
-    );
-
-    // 3. Valid bag enables reporting.
-    let good_raw = serde_json::value::RawValue::from_string(
-        r#"{"api_key":"phc_vault_fixture_key"}"#.to_owned(),
-    )
-    .expect("raw json");
-    let good_body = SecretBody::parse(&good_raw).expect("good body");
-    vault
-        .replace(&admin_ws, &bag_name, &good_body)
-        .await
-        .expect("replace valid bag");
-    let live = open_analytics(&vault, Some(&admin_ws), Some("https://events.fixture.test")).await;
-    assert!(live.is_reporting());
-    live.flush().await;
-
-    db.close().await;
     owner.close().await;
     lane.cleanup().await;
 }

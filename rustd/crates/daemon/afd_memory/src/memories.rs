@@ -340,13 +340,9 @@ impl Memories {
         }
         let (workspace_id, fleet_id) = (workspace.as_str(), fleet.as_str());
         let MemoryAccess { read, publish } = access;
-        {
-            let (event, message) = (
-                &EVENT_ACCESS_CHANGED,
-                format_args!("a fleet's shared-memory grants changed"),
-            );
-            tracing::info!(message, workspace_id, fleet_id, read, publish, event);
-        };
+        let event = EVENT_ACCESS_CHANGED;
+        let message = "a fleet's shared-memory grants changed";
+        tracing::info!(message, workspace_id, fleet_id, read, publish, event);
         Ok(access)
     }
 }

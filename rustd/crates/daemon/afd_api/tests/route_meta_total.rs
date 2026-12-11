@@ -149,7 +149,7 @@ const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
 /// Workspace remote HTTP MCP servers: collection, item, and live probe (`M268_002`).
 const MCP_SERVER_ADDITIONS: usize = 3;
 
-/// Retired 5 custom `/v1/auth/sessions*` routes and added 1 `/v1/auth/cli-config` (`M270_001`).
+/// Retired 5 custom `/v1/auth/sessions*` routes and added 1 `/v1/auth/cli-config`.
 const RETIRED_AUTH_SESSION_ROUTES: usize = 4;
 
 /// What this daemon's union must carry.

@@ -10,13 +10,13 @@
 //! `docs/AUTH.md` keeps the classes distinct after authentication for a reason
 //! a capability check cannot express: an `agt_t` tenant api-key resolves to the
 //! same person with the same scopes as their browser session. It is exactly as
-//! capable and must still not approve a device login, because the whole point
-//! of that flow is that a human looked at a screen. No required scope can say
-//! that; only the class can.
+//! capable and must still not mint a long-lived CLI credential, because only a
+//! fresh interactive sign-in may do that. No required scope can say that; only
+//! the class can.
 //!
 //! A boolean parameter would put the rule in every handler body, where the
 //! fourth handler forgets it. A TYPE puts it in the signature: a handler taking
-//! [`Dashboard`] cannot run for an api-key, and there is no arm where it might.
+//! [`FreshSession`] cannot run for an api-key, and there is no arm where it might.
 //!
 //! # Why one generic and not four types
 //!

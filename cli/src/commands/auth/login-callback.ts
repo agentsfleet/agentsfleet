@@ -1,6 +1,6 @@
 // Standard RFC 8252 loopback OAuth 2.0 callback listener (`http://127.0.0.1:<port>/callback`).
 
-import { timingSafeEqual } from "node:crypto";
+import { createHash, timingSafeEqual } from "node:crypto";
 import { callbackPage, PAGE_STATUS } from "./login-callback-page.ts";
 import { HTTP_METHOD } from "../../constants/http-method.ts";
 
@@ -23,9 +23,9 @@ const REFUSAL = "This terminal cannot accept that authorization. Start a new sig
 
 function stateMatches(expected: string, actual: string | null): boolean {
   if (actual === null) return false;
-  const a = Buffer.from(expected, "utf8");
-  const b = Buffer.from(actual, "utf8");
-  return a.length === b.length && timingSafeEqual(a, b);
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(actual, "utf8").digest();
+  return timingSafeEqual(a, b);
 }
 
 export class LoginCallback {

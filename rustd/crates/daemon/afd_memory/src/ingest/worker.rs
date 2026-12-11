@@ -24,6 +24,8 @@ const DEFAULT_MAX_ATTEMPTS: i32 = 5;
 const DEFAULT_INGEST_TIMEOUT: Duration = Duration::from_secs(15);
 /// Retry delay used ONLY after a Postgres read/write error, never when idle.
 const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
+/// Minimum sleep floor when a zero-progress pass still sees a locked due row.
+const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
 const CLAIM_LEASE: Duration = Duration::from_secs(60);
 const BASE_BACKOFF_SECS: u64 = 2;
 
@@ -80,19 +82,26 @@ impl IngestWorker {
     /// [`afd_bus::Subject::MemoryIngestWake`] subscription until `token` is cancelled.
     pub async fn run_with_wake(self, mut wake_bus: Option<Subscription>, token: CancellationToken) {
         while !token.is_cancelled() {
-            let next_due = match self.process_once(af_core::clock::now()).await {
+            let now = af_core::clock::now();
+            let next_due = match self.process_once(now).await {
                 Ok(processed) if processed > 0 => continue,
-                Ok(_) => match self.next_due_delay().await {
-                    Ok(delay) => delay.map(|d| tokio::time::Instant::now() + d),
+                Ok(_) => match self.next_due_delay(af_core::clock::now()).await {
+                    Ok(delay) => {
+                        delay.map(|d| tokio::time::Instant::now() + d.max(CONTENDED_RETRY_FLOOR))
+                    }
                     Err(err) => {
-                        let (reason, event) = (err.to_string(), "memory_ingest_next_due_failed");
-                        tracing::warn!(reason, event);
+                        let error_code = err.code().as_str();
+                        let reason = err.to_string();
+                        let event = "memory_ingest_next_due_failed";
+                        tracing::warn!(error_code, reason, event);
                         Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
                     }
                 },
                 Err(err) => {
-                    let (reason, event) = (err.to_string(), "memory_ingest_worker_failed");
-                    tracing::warn!(reason, event);
+                    let error_code = err.code().as_str();
+                    let reason = err.to_string();
+                    let event = "memory_ingest_worker_failed";
+                    tracing::warn!(error_code, reason, event);
                     Some(tokio::time::Instant::now() + DB_ERROR_RETRY)
                 }
             };
@@ -108,7 +117,7 @@ impl IngestWorker {
 
     /// Reads the exact duration until the earliest pending backoff or lease-expiry deadline,
     /// or `None` when no unfinished jobs exist.
-    async fn next_due_delay(&self) -> Result<Option<Duration>> {
+    async fn next_due_delay(&self, now: Timestamp) -> Result<Option<Duration>> {
         let mut connection = self.database.acquire().await?;
         let mut tx = connection
             .begin()
@@ -120,6 +129,7 @@ impl IngestWorker {
             .map_err(error::query("read next due memory ingest job"))?;
         let delay_secs: Option<f64> = sqlx::query_scalar(sql::NEXT_DUE)
             .bind(CLAIM_LEASE.as_secs_f64())
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
             .fetch_one(&mut *tx)
             .await
             .map_err(error::query("read next due memory ingest job"))?;

@@ -1,4 +1,4 @@
-// Dimension 4.3 (`M270_001`): standard OAuth 2.0 PKCE (`S256`) loopback +
+// Standard OAuth 2.0 PKCE (`S256`) loopback + RFC 8628 Device Grant login tests.
 // RFC 8628 Device Authorization Grant pointing at `<app_url>/oauth/device`.
 
 import { describe, expect, test } from "bun:test";
@@ -19,6 +19,8 @@ import { AuthError, SessionAbortedError, type CliError } from "../src/errors/ind
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
 import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
+import { OUTPUT_FORMAT, Output } from "../src/services/output.ts";
+import { outputDouble } from "./helpers-output-double.ts";
 import type { FetchImpl } from "../src/lib/http.ts";
 import {
   analyticsLayer,
@@ -225,5 +227,75 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     expect(Exit.isFailure(expiredExit) && Option.getOrNull(Cause.findErrorOption(expiredExit.cause))).toBeInstanceOf(
       AuthError,
     );
+  });
+
+  test("device grant --no-open --json prints verification URL to stderr while stdout stays valid JSON", async () => {
+    const rec = makeRec();
+    const saved = { token: "" };
+    const fetchImpl: FetchImpl = (async (input) => {
+      const url = String(input);
+      if (url.endsWith("/oauth/device_authorization")) {
+        return new Response(
+          JSON.stringify({
+            device_code: "dev_json",
+            user_code: "JSON-9999",
+            verification_uri: `${CFG.app_url}/oauth/device`,
+            expires_in: 60,
+            interval: 0.001,
+          }),
+          { status: 200 },
+        );
+      }
+      return new Response(JSON.stringify({ id_token: TEST_JWT }), { status: 200 });
+    }) as FetchImpl;
+    const http = Layer.succeed(HttpClient, {
+      request: <T>(req: HttpRequestInput) => {
+        if (req.path === AUTH_CLI_CONFIG_PATH) return Effect.succeed(CFG as T);
+        if (req.path === CLI_CREDENTIALS_PATH) {
+          return Effect.succeed({ id: MINTED_CREDENTIAL_ID, credential: MINTED_CREDENTIAL, machine_name: "test-host" } as T);
+        }
+        if (req.path === USERS_ME_PATH) return Effect.succeed(IDENTITY as T);
+        return Effect.succeed({ items: [], tenant_id: "t", total: null, next_cursor: null } as T);
+      },
+    });
+    const creds = Layer.succeed(Credentials, {
+      getAccessToken: Effect.succeed(Option.none()),
+      snapshot: Effect.succeed({
+        accessToken: Option.none(),
+        savedAt: null,
+        sessionId: null,
+        apiUrl: null,
+        credentialId: null,
+      }),
+      saveAccessToken: (p) =>
+        Effect.sync(() => {
+          saved.token = Redacted.value(p.token);
+        }),
+      clearAccessToken: Effect.void,
+    });
+    const jsonOut = Layer.succeed(Output, {
+      ...outputDouble(),
+      format: OUTPUT_FORMAT.json,
+      warn: (msg) => Effect.sync(() => rec.stderr.push(msg)),
+      success: (_msg, data) => Effect.sync(() => rec.stdout.push(JSON.stringify(data))),
+    });
+    const exit = await Effect.runPromiseExit(
+      loginEffect({ noOpen: true, noInput: false, force: true, tokenName: undefined }).pipe(
+        Effect.provide(jsonOut),
+        Effect.provide(http),
+        Effect.provide(creds),
+        Effect.provide(workspacesLayer),
+        Effect.provide(inputAlwaysEmpty),
+        Effect.provide(Layer.succeed(Browser, { open: () => Effect.succeed(false) })),
+        Effect.provide(analyticsLayer),
+        Effect.provide(makeConfig({ noOpen: true, jsonMode: true, fetchImpl })),
+        Effect.provide(telemetryLayer),
+        Effect.provide(stdinTty),
+      ) as Effect.Effect<void, CliError, never>,
+    );
+    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
+    expect(rec.stderr.some((l) => l.includes("JSON-9999"))).toBe(true);
+    expect(() => JSON.parse(rec.stdout.join(""))).not.toThrow();
+    expect(saved.token).toBe(MINTED_CREDENTIAL);
   });
 });

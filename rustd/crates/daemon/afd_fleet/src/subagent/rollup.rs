@@ -238,28 +238,32 @@ impl Runs {
         }
     }
 
-    /// Rolls mid-run subagent `model_nanos` into the owning durable task's usage (if any)
-    /// inside the caller's open usage-recording transaction so usage lines and task rollup
-    /// commit atomically.
+    /// Resolves and pre-locks a child subagent's owning root durable task
+    /// (`FOR UPDATE`) before `billing.usage_events` writes fire `billing.wallets`,
+    /// preserving strict global DAG lock ordering.
     ///
     /// # Errors
     /// Reports datastore failures.
-    pub(crate) async fn rollup_subagent_midrun_usage_on(
+    pub(crate) async fn lock_subagent_root_durable_task(
         &self,
         connection: &mut PgConnection,
         child_lane_id: &Uuid7,
-        model_nanos: Nanos,
-    ) -> Result<()> {
+    ) -> Result<Option<Uuid7>> {
         let task_id = sqlx::query_as::<_, LaneLineage>(sql::LOAD_LANE_LINEAGE)
             .bind(child_lane_id)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_ROLLUP))?
             .and_then(|lineage| lineage.root_durable_task_id());
-        if let Some(task_id) = task_id {
-            self.rollup_durable_task_nanos(connection, &task_id, model_nanos)
-                .await?;
+        if let Some(ref task_id) = task_id {
+            sqlx::query_scalar::<_, Uuid7>(
+                "SELECT id FROM fleet.durable_tasks WHERE id = $1::uuid FOR UPDATE",
+            )
+            .bind(task_id)
+            .fetch_optional(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_ROLLUP))?;
         }
-        Ok(())
+        Ok(task_id)
     }
 }

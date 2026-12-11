@@ -20,6 +20,8 @@ use crate::error::Result;
 pub enum TimerOutcome {
     /// Timer work dispatched normally.
     Fired,
+    /// System timer completed and must remain armed at or before the returned instant.
+    RescheduleAt(jiff::Timestamp),
     /// Owning fleet or task was no longer runnable when the timer fired.
     CancelledRace,
     /// Bounded recurring cron exhausted its `max_iterations` cap.
@@ -31,7 +33,7 @@ impl TimerOutcome {
     #[must_use]
     pub const fn metric_label(self) -> MetricTimerOutcome {
         match self {
-            Self::Fired => MetricTimerOutcome::Fired,
+            Self::Fired | Self::RescheduleAt(_) => MetricTimerOutcome::Fired,
             Self::CancelledRace => MetricTimerOutcome::CancelledRace,
             Self::Exhausted => MetricTimerOutcome::Exhausted,
         }

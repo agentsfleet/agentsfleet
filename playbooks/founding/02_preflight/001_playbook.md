@@ -37,7 +37,7 @@ Development vault `ZMB_CD_DEV`:
 | `clerk-dev` | `publishable-key`, `secret-key`, `webhook-secret`, `issuer` |
 | `e2e-fixtures-email` | `regular`, `admin` |
 | `agentsfleet-admin` | `username`, `credential` |
-| `encryption-master-key`, `auth-session-code-pepper` | `credential` |
+| `encryption-master-key` | `credential` |
 
 Development also reads `ZMB_CD_PROD/discord-ci-webhook/credential`; both environments post to one channel.
 
@@ -51,7 +51,7 @@ Production vault `ZMB_CD_PROD`:
 | `clerk-prod` | `publishable-key`, `secret-key`, `webhook-secret`, `issuer` |
 | `e2e-fixtures-email` | `regular`, `admin` |
 | `agentsfleet-admin` | `username`, `credential` |
-| `encryption-master-key`, `auth-session-code-pepper` | `credential` |
+| `encryption-master-key` | `credential` |
 | `tailscale` | `oauth-client-id`, `oauth-secret` |
 
 ## Deployment inputs

@@ -1,18 +1,14 @@
 #!/usr/bin/env bash
-# Delegates admin workspace vault bag sync to `scripts/env-ctl sync-vault`
-# driven by `deploy/manifest.toml`. Kept as a thin wrapper so existing
-# operator commands and playbooks continue working unchanged.
 set -euo pipefail
 
 script_dir="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-repo_root="$(cd "$script_dir/../.." && pwd)"
 # shellcheck source=playbooks/lib/common.sh
 source "$script_dir/common.sh"
 
 playbooks_require_vault_read_approval
 playbooks_require_op_auth
 playbooks_require_tool curl
-playbooks_require_tool python3
+playbooks_require_tool jq
 
 if [ "${ALLOW_PLATFORM_SECRET_WRITES:-0}" != "1" ]; then
   echo "ERROR: platform-secret write approval required." >&2
@@ -23,22 +19,235 @@ fi
 env_name="${ENV:-}"
 secret_name="${1:-}"
 
+if [ "$secret_name" = "all" ]; then
+  for bag in \
+    github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app \
+    smtp-relay memory-openai posthog-analytics approval-signing typesafe \
+    cloudflare-r2 parallel exa blazeinfer openrouter; do
+    bash "$0" "$bag"
+  done
+  exit 0
+fi
+
 case "$env_name" in
-  dev|prod) ;;
+  dev)
+    vault="${VAULT:-ZMB_CD_DEV}"
+    api_base="https://api-dev.agentsfleet.net"
+    ;;
+  prod)
+    vault="${VAULT:-ZMB_CD_PROD}"
+    api_base="https://api.agentsfleet.net"
+    ;;
   *)
     echo "ERROR: ENV must be dev or prod" >&2
     exit 2
     ;;
 esac
 
-if [ -z "$secret_name" ]; then
-  echo "ERROR: unsupported platform secret: <empty>" >&2
-  exit 2
+# The 1Password item holding a model provider's key.
+provider_item() {
+  case "$1" in
+    openrouter) echo "openrouter-api-token" ;;
+    *) echo "$1" ;;
+  esac
+}
+
+declare -a field_refs
+# Fields whose value is fixed by the bag, not read from 1Password.
+declare -a field_literals=()
+case "$secret_name" in
+  github-app)
+    field_refs=(
+      "app_id|github-app/app_id"
+      "app_slug|github-app/app_slug"
+      "client_id|github-app/client_id"
+      "client_secret|github-app/client_secret"
+      "private_key_pem|github-app/private_key_pem"
+      "webhook_secret|github-app/webhook_secret"
+    )
+    ;;
+  slack-app)
+    field_refs=(
+      "client_id|slack-app/client_id"
+      "client_secret|slack-app/client_secret"
+      "signing_secret|slack-app/signing_secret"
+    )
+    ;;
+  smtp-relay)
+    # The invite email's relay. Five fields, no test field: the integration
+    # lane seals its own bag pointing at a loopback relay instead
+    # (rustd/crates/daemon/afd_api/tests/integration_invite_email.rs).
+    field_refs=(
+      "host|smtp-relay/host"
+      "port|smtp-relay/port"
+      "username|smtp-relay/username"
+      "password|smtp-relay/password"
+      "from_address|smtp-relay/from_address"
+    )
+    ;;
+  zoho-app | jira-app | notion-mcp-app | sentry-mcp-app)
+    field_refs=(
+      "client_id|$secret_name/client_id"
+      "client_secret|$secret_name/client_secret"
+    )
+    ;;
+  linear-app)
+    field_refs=(
+      "client_id|linear-app/client_id"
+      "client_secret|linear-app/client_secret"
+      "signing_secret|linear-app/signing_secret"
+    )
+    ;;
+  memory-openai)
+    # Semantic memory embeddings and single-call fact reconciliation key.
+    # Read from the admin workspace vault at runtime; no daemon env var needed.
+    field_refs=(
+      "api_key|mem0/openai-api-key"
+    )
+    ;;
+  posthog-analytics)
+    # Product analytics project key; read from the admin workspace vault at startup.
+    field_refs=(
+      "api_key|posthog-${env_name}/credential"
+    )
+    ;;
+  approval-signing)
+    # The deployment-level HMAC key. The daemon reads it as a vault row, never
+    # from the environment, so this sync is what puts it in reach. The row
+    # name and the 1Password item name differ on purpose: the daemon's key is
+    # `approval-signing` (APPROVAL_IDENTITY) while the item has always been
+    # `approval-signing-secret`, and renaming either would rotate a live key.
+    # `webhook_secret` is the field name the reader projects — see
+    # `afd_ingress::secret::webhook_secret_field`.
+    field_refs=(
+      "webhook_secret|approval-signing-secret/credential"
+    )
+    ;;
+  typesafe)
+    # The decision model's key: a durable task's goal check calls TypeSafe
+    # with it. The daemon reads it only from this admin-workspace row, named
+    # after the decision API (`afd_credential::provider::decision`).
+    field_refs=(
+      "api_key|typesafe/credential"
+    )
+    ;;
+  cloudflare-r2)
+    # The task checkpoint bucket's scoped keys. `[checkpoint.storage]` names
+    # this row as its `credential_name`; the reader takes exactly these two
+    # fields (`afd_fleet::durable_task::storage::backend`).
+    field_refs=(
+      "access_key_id|cloudflare-r2/access-key-id"
+      "secret_access_key|cloudflare-r2/secret-access-key"
+    )
+    ;;
+  parallel | exa)
+    # The web search vendors' keys. The daemon reads each from the admin
+    # workspace row named after its vendor, field `api_key`
+    # (`afd_fleet::run::web::credential`); without them web search has no key.
+    field_refs=(
+      "api_key|$secret_name/credential"
+    )
+    ;;
+  blazeinfer | openrouter)
+    # A platform model provider's key. The daemon resolves the platform
+    # default's key from the admin workspace row named after the provider,
+    # which must name that provider (`afd_credential::provider::managed`).
+    field_refs=(
+      "api_key|$(provider_item "$secret_name")/credential"
+    )
+    field_literals=(
+      "provider|$secret_name"
+    )
+    ;;
+  *)
+    echo "ERROR: unsupported platform secret: ${secret_name:-<empty>}" >&2
+    exit 2
+    ;;
+esac
+
+api_key="$(op read "op://$vault/agentsfleet-admin/api-key")"
+workspace_id="$(op read "op://$vault/agentsfleet-admin/platform_admin_workspace_id")"
+
+if ! [[ "$api_key" =~ ^agt_t[0-9a-f]{64}$ ]]; then
+  echo "ERROR: agentsfleet-admin/api-key is missing or malformed" >&2
+  exit 1
+fi
+uuidv7_pattern='^[0-9a-f]{8}-[0-9a-f]{4}-7[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$'
+if ! [[ "$workspace_id" =~ $uuidv7_pattern ]]; then
+  echo "ERROR: agentsfleet-admin/platform_admin_workspace_id is not UUIDv7" >&2
+  exit 1
 fi
 
-args=(sync-vault --env "$env_name" --bag "$secret_name")
-if [ -n "${VAULT:-}" ]; then
-  args+=(--vault "$VAULT")
+umask 077
+work_dir="$(mktemp -d)"
+pairs_file="$work_dir/pairs"
+data_file="$work_dir/data.json"
+payload_file="$work_dir/payload.json"
+curl_config="$work_dir/curl.conf"
+list_file="$work_dir/list.json"
+response_file="$work_dir/response.json"
+
+cleanup() {
+  unset api_key workspace_id
+  rm -rf -- "$work_dir"
+}
+trap cleanup EXIT
+
+printf 'fail\nsilent\nshow-error\n' >"$curl_config"
+printf 'header = "Authorization: Bearer %s"\n' "$api_key" >>"$curl_config"
+printf 'header = "Content-Type: application/json"\n' >>"$curl_config"
+unset api_key
+
+: >"$pairs_file"
+for entry in "${field_refs[@]}"; do
+  json_key="${entry%%|*}"
+  item_field="${entry#*|}"
+  value="$(op read "op://$vault/$item_field")"
+  if [ -z "$value" ]; then
+    echo "ERROR: empty 1Password field: $item_field" >&2
+    exit 1
+  fi
+  printf '%s\0%s\0' "$json_key" "$value" >>"$pairs_file"
+  unset value
+done
+for entry in ${field_literals[@]+"${field_literals[@]}"}; do
+  printf '%s\0%s\0' "${entry%%|*}" "${entry#*|}" >>"$pairs_file"
+done
+
+jq -Rs '
+  split("\u0000")
+  | if .[-1] == "" then .[:-1] else . end
+  | . as $parts
+  | reduce range(0; ($parts | length); 2) as $index
+      ({}; . + {($parts[$index]): $parts[$index + 1]})
+' "$pairs_file" >"$data_file"
+
+secrets_url="$api_base/v1/workspaces/$workspace_id/secrets"
+curl --config "$curl_config" \
+  --output "$list_file" \
+  "$secrets_url"
+
+if jq -e --arg name "$secret_name" \
+  '(.secrets // []) | any(.name == $name)' "$list_file" >/dev/null; then
+  method=PUT
+  endpoint="$secrets_url/$secret_name"
+  jq -n --slurpfile data "$data_file" \
+    '{data: $data[0]}' >"$payload_file"
+  outcome=replaced
+else
+  method=POST
+  endpoint="$secrets_url"
+  jq -n --arg name "$secret_name" --slurpfile data "$data_file" \
+    '{name: $name, data: $data[0]}' >"$payload_file"
+  outcome=created
 fi
 
-exec python3 "$repo_root/scripts/env-ctl" "${args[@]}"
+curl --config "$curl_config" \
+  --request "$method" \
+  --data-binary "@$payload_file" \
+  --output "$response_file" \
+  "$endpoint"
+
+jq -e --arg name "$secret_name" '.name == $name' \
+  "$response_file" >/dev/null
+echo "✓ $secret_name $outcome in $env_name admin workspace"

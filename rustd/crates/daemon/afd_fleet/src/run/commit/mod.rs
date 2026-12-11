@@ -3,6 +3,7 @@
 //! Plain chat reports settle in one statement; durable tasks, subagents,
 //! questions, and settled folds run inside an explicit transaction.
 
+use af_core::error_code::Coded as _;
 use af_core::id::Uuid7;
 use afd_billing::Nanos;
 use afd_billing::biller::Settlement;
@@ -83,6 +84,8 @@ pub enum Committed {
         notice: Option<&'static str>,
         /// The folds this answer settled.
         folds: Folds,
+        /// Whether this turn owns a row in `runner.checkpoint_heads`.
+        has_checkpoint_head: bool,
     },
     /// This runner settled the run before; nothing was written.
     AlreadySettled,
@@ -306,11 +309,9 @@ impl Runs {
                 .ensure_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
                 .await
             {
-                tracing::warn!(
-                    event = "approval_sweep_arm_failed",
-                    fleet_id = report.run.fleet_id.as_str(),
-                    error = %error,
-                );
+                let af_core::error_code::Logged { error_code, reason } = error.logged();
+                let event = "approval_sweep_arm_failed";
+                tracing::warn!(event, error_code, reason);
             }
         }
         if let Some(rollup) = subagent_rollup.as_ref() {
@@ -331,6 +332,7 @@ impl Runs {
             owed: settled.owed.map(|delivery| Owing { delivery }),
             notice,
             folds,
+            has_checkpoint_head: settled.has_checkpoint_head,
         })
     }
 }

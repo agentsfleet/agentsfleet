@@ -172,11 +172,11 @@ async fn lease_or_advance(
         .unwrap_or(claimed_at);
 
     match timer_type {
-        TimerType::OneShot => {
+        TimerType::OneShot | TimerType::LeaseReaper | TimerType::ApprovalSweep => {
             let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
             Ok((false, ClaimCompletion::StampFired { leased_fire_at }))
         }
-        TimerType::HeadRefreshRetry | TimerType::LeaseReaper | TimerType::ApprovalSweep => {
+        TimerType::HeadRefreshRetry => {
             stamp_fired(tx, row, next_count_i32).await?;
             Ok((false, ClaimCompletion::AlreadyFinalized))
         }
@@ -256,6 +256,30 @@ pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Res
             Ok(())
         }
     }
+}
+
+/// Re-arms a leased system timer at `next_at` (preserving any earlier concurrent
+/// wake written during handler execution) so it stays live with `fired_at IS NULL`.
+pub(super) async fn reschedule_system_claim(
+    database: &Db,
+    pending: &PendingClaim,
+    next_at: jiff::Timestamp,
+) -> Result<()> {
+    let Some(leased_fire_at) = pending.completion.leased_fire_at() else {
+        return Ok(());
+    };
+    let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
+    let mut conn = database.acquire().await?;
+    sqlx::query(queries::RESCHEDULE_SYSTEM_CLAIM)
+        .bind(&pending.timer.id)
+        .bind(next_at.to_sqlx())
+        .bind(next_count)
+        .bind(leased_fire_at.to_sqlx())
+        .bind(pending.prior_count)
+        .execute(&mut *conn)
+        .await
+        .map_err(query(CONTEXT_COMPLETE))?;
+    Ok(())
 }
 
 /// Releases a leased claim on handler error only while `(leased_fire_at, prior_count)` matches.

@@ -59,11 +59,9 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
 ## Sync a provider secret bag
 
 ```bash
-ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 python3 scripts/env-ctl sync-vault --env "$ENV" --bag <BAG>
+ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
 # or sync all 17 bags at once:
-ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 python3 scripts/env-ctl sync-vault --env "$ENV"
-# existing wrapper also delegates to env-ctl:
-ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
+ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all
 ```
 
 ```text

@@ -1,6 +1,6 @@
-//! Dimension 3.5 (`M270_001`): `checkpoint_maintenance` opens zero vault sessions when
-//! idle, reports `next_checkpoint_maintenance_delay() == None` on empty tables, and
-//! wakes immediately on checkpoint mutations / orphan purge rows.
+//! `checkpoint_maintenance` opens zero vault sessions when idle, reports
+//! `next_checkpoint_maintenance_delay() == None` on empty tables, and wakes
+//! immediately on checkpoint mutations or orphan purge rows.
 #![expect(
     clippy::expect_used,
     reason = "integration suite fails loudly on unmet preconditions"

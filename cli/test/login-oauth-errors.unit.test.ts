@@ -1,0 +1,168 @@
+// Validation, transport-security, and error branches for OAuth 2.0 CLI helpers.
+
+import { describe, expect, test } from "bun:test";
+import { Cause, Effect, Exit, Layer, Option } from "effect";
+import {
+  decodeCliOAuthConfig,
+  exchangeAuthCode,
+  fetchCliOAuthConfig,
+  pollDeviceToken,
+  startDeviceAuthorization,
+  type CliOAuthConfig,
+} from "../src/commands/auth/login-oauth.ts";
+import { AuthError, InterruptedError, type CliError } from "../src/errors/index.ts";
+import { HttpClient } from "../src/services/http-client.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+
+const CFG: CliOAuthConfig = {
+  issuer: "https://clerk.branches.test",
+  client_id: "client_branches",
+  app_url: "https://app.branches.test",
+};
+
+const errOf = <A>(exit: Exit.Exit<A, CliError>): CliError | null =>
+  Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
+
+describe("login-oauth validation and error branches", () => {
+  test("decodeCliOAuthConfig rejects malformed or unsafe URLs and fetchCliOAuthConfig fails with AuthError", async () => {
+    expect(decodeCliOAuthConfig(null)).toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: "not-a-url", client_id: "c", app_url: "https://a.test" })).toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: "ftp://bad", client_id: "c", app_url: "https://a.test" })).toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: "http://remote.example", client_id: "c", app_url: "https://a.test" })).toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: "https://user:pw@clerk.test", client_id: "c", app_url: "https://a.test" })).toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: "https://clerk.test?x=1", client_id: "c", app_url: "https://a.test" })).toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: "http://127.0.0.1:4000", client_id: "c", app_url: "http://localhost:3001" })).not.toBeNull();
+    expect(decodeCliOAuthConfig({ issuer: 123 })).toBeNull();
+
+    const badHttp = Layer.succeed(HttpClient, {
+      request: <T>() => Effect.succeed({ issuer: "bad" } as T),
+    });
+    const exit = await Effect.runPromiseExit(
+      fetchCliOAuthConfig().pipe(Effect.provide(badHttp)),
+    );
+    expect(errOf(exit)).toBeInstanceOf(AuthError);
+  });
+
+  test("handles non-JSON errors, network throws, expired_token, abort, and defaultSleep", async () => {
+    const networkThrow: FetchImpl = (async () => {
+      throw new Error("ECONNRESET");
+    }) as FetchImpl;
+    const nonJson500: FetchImpl = (async () => new Response("gateway error", { status: 502 })) as FetchImpl;
+    const errorDesc: FetchImpl = (async () =>
+      new Response(JSON.stringify({ error: "bad", error_description: "detailed failure" }), {
+        status: 400,
+      })) as FetchImpl;
+
+    const ac = new AbortController();
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          exchangeAuthCode(networkThrow, CFG, { code: "c", verifier: "v", redirectUri: "http://127.0.0.1/cb" }),
+        ),
+      ),
+    ).toBeInstanceOf(AuthError);
+
+    const descErr = errOf(
+      await Effect.runPromiseExit(
+        exchangeAuthCode(errorDesc, CFG, { code: "c", verifier: "v", redirectUri: "http://127.0.0.1/cb" }),
+      ),
+    );
+    expect(descErr?.detail).toBe("detailed failure");
+
+    expect(
+      errOf(await Effect.runPromiseExit(startDeviceAuthorization(networkThrow, CFG, ac.signal))),
+    ).toBeInstanceOf(AuthError);
+    expect(
+      errOf(await Effect.runPromiseExit(startDeviceAuthorization(nonJson500, CFG))),
+    ).toBeInstanceOf(AuthError);
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          startDeviceAuthorization(
+            (async () => new Response(JSON.stringify({ device_code: "" }), { status: 200 })) as FetchImpl,
+            CFG,
+          ),
+        ),
+      ),
+    ).toBeInstanceOf(AuthError);
+    const completeStart = await Effect.runPromise(
+      startDeviceAuthorization(
+        (async () =>
+          new Response(
+            JSON.stringify({
+              device_code: "d1",
+              user_code: "U1",
+              verification_uri_complete: "https://app.test/oauth/device?user_code=U1",
+            }),
+            { status: 200 },
+          )) as FetchImpl,
+        CFG,
+      ),
+    );
+    expect(completeStart.verification_uri_complete).toContain("user_code=U1");
+
+    const baseAuth = {
+      device_code: "d",
+      user_code: "u",
+      verification_uri: `${CFG.app_url}/oauth/device`,
+      expires_in: 60,
+      interval: 1,
+    };
+
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          pollDeviceToken(
+            (async () => new Response(JSON.stringify({ error: "expired_token" }), { status: 400 })) as FetchImpl,
+            CFG,
+            baseAuth,
+            undefined,
+            async () => {},
+          ),
+        ),
+      ),
+    ).toBeInstanceOf(AuthError);
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          pollDeviceToken(nonJson500, CFG, baseAuth, undefined, async () => {}),
+        ),
+      ),
+    ).toBeInstanceOf(AuthError);
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          pollDeviceToken(networkThrow, CFG, baseAuth, undefined, async () => {}),
+        ),
+      ),
+    ).toBeInstanceOf(AuthError);
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          pollDeviceToken(nonJson500, CFG, { ...baseAuth, expires_in: 0 }, undefined, async () => {}),
+        ),
+      ),
+    ).toBeInstanceOf(AuthError);
+
+    const preAborted = new AbortController();
+    preAborted.abort();
+    expect(
+      errOf(await Effect.runPromiseExit(pollDeviceToken(nonJson500, CFG, baseAuth, preAborted.signal))),
+    ).toBeInstanceOf(InterruptedError);
+
+    const midSleep = new AbortController();
+    setTimeout(() => midSleep.abort(), 10);
+    expect(
+      errOf(await Effect.runPromiseExit(pollDeviceToken(nonJson500, CFG, baseAuth, midSleep.signal))),
+    ).toBeInstanceOf(InterruptedError);
+
+    const quick = await Effect.runPromise(
+      pollDeviceToken(
+        (async () => new Response(JSON.stringify({ id_token: "tok" }), { status: 200 })) as FetchImpl,
+        CFG,
+        { ...baseAuth, interval: 0.001 },
+      ),
+    );
+    expect(quick).toBe("tok");
+  });
+});

@@ -7,6 +7,7 @@ use crate::{
     binding::Binding,
     error::{ErrorKind, within},
 };
+use af_core::error_code::{Coded as _, Logged};
 use af_wire::protocol::{StreamKind, Up};
 use garde::Validate as _;
 use tokio::sync::mpsc;
@@ -172,10 +173,9 @@ async fn arm_lease_reaper(
         .ensure_system_timer(afd_cron::TimerType::LeaseReaper, lease_expires_at)
         .await
     {
-        tracing::warn!(
-            event = "connection_lease_reaper_arm_failed",
-            runner_id = %runner_id,
-            error = %error,
-        );
+        let Logged { error_code, reason } = error.logged();
+        let runner_id_str = runner_id.as_str();
+        let event = "connection_lease_reaper_arm_failed";
+        tracing::warn!(event, runner_id = runner_id_str, error_code, reason);
     }
 }

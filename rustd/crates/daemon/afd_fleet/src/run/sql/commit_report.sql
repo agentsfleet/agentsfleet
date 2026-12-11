@@ -79,8 +79,31 @@ WITH scope AS MATERIALIZED (
   LEFT JOIN runner.connections c ON c.id = l.active_conn_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   FOR NO KEY UPDATE OF l
+), subagent_root_task AS MATERIALIZED (
+  SELECT COALESCE(
+           NULLIF(s.subagent_spec ->> 'root_durable_task_id', '')::uuid,
+           CASE WHEN parent.lane_type = 'task' THEN parent.id END
+         ) AS task_id
+  FROM probe p
+  JOIN exec.lanes s ON s.id = p.lane_id
+  LEFT JOIN exec.lanes parent ON parent.id = s.parent_lane_id
+  WHERE s.parent_lane_id IS NOT NULL
+), locked_durable_tasks AS MATERIALIZED (
+  -- Lock any owning durable task BEFORE inserting `billing.usage_events`
+  -- so `billing.wallets` remains a strict DAG leaf lock.
+  SELECT t.id
+  FROM fleet.durable_tasks t
+  WHERE t.id IN (
+    SELECT p.durable_task_id FROM probe p WHERE p.durable_task_id IS NOT NULL
+    UNION
+    SELECT r.task_id FROM subagent_root_task r WHERE r.task_id IS NOT NULL
+  )
+  ORDER BY t.id
+  FOR UPDATE OF t
 ), instant AS MATERIALIZED (
-  SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM probe) locked
+  SELECT clock_timestamp() AS checked_at
+  FROM (SELECT count(*) FROM probe) locked
+  WHERE (SELECT count(*) FROM locked_durable_tasks) >= 0
 ), catalogue AS MATERIALIZED (
   SELECT c.number FROM model.revision c WHERE c.id = 1
 ), guard AS MATERIALIZED (
@@ -293,6 +316,9 @@ SELECT
     (p.fencing_token >= p.live_fence
      AND (p.live_attempt_id IS NULL OR p.live_attempt_id = p.id)) AS fence_holds,
     p.durable_task_id IS NOT NULL AS has_durable_task,
+    EXISTS (
+      SELECT 1 FROM runner.checkpoint_heads h WHERE h.turn_id = p.turn_id
+    ) AS has_checkpoint_head,
     (SELECT reply_provider FROM settled) AS reply_provider,
     (SELECT id FROM owed) AS owed_id,
     (SELECT tool_calls::text FROM saved_trace) AS resolved_tool_calls,

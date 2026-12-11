@@ -43,14 +43,17 @@ jobs:
           name: runner-toolbox
           path: dist/toolbox
 
-      - name: Load Tailscale and runner stream credentials from deploy/manifest.toml
-        uses: ./.github/actions/load-env-manifest
+      - name: Load Tailscale credentials from 1Password
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
         with:
-          workflow: deploy-metal
-          env: dev
-          vault: ${{ vars.VAULT_DEV }}
-          vault-prod: ${{ vars.VAULT_PROD }}
-          op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          TS_OAUTH_CLIENT_ID: op://${{ vars.VAULT_PROD }}/tailscale/oauth-client-id
+          TS_OAUTH_SECRET: op://${{ vars.VAULT_PROD }}/tailscale/oauth-secret
+          RUNNER_STREAM_CA_CERTIFICATE: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/ca-certificate
+          RUNNER_STREAM_SERVER_NAME: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/server-name
+          RUNNER_STREAM_WIREGUARD_CONFIG: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/wireguard-config
 
       - name: Join Tailscale network
         uses: tailscale/github-action@064b10558093f38325e838ddea35486bdc6b1d5c # v4.4.0

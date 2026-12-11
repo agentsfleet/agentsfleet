@@ -141,6 +141,7 @@ pub(super) fn finish_plain(
         owed: settled.owed.map(|delivery| super::Owing { delivery }),
         notice: None,
         folds: super::Folds::default(),
+        has_checkpoint_head: settled.has_checkpoint_head,
     }
 }
 
@@ -225,6 +226,7 @@ mod tests {
         ReportAnswer::Settled(Box::new(SettledReport {
             accepted_park: None,
             has_durable_task: false,
+            has_checkpoint_head: false,
             closed: None,
             owed: None,
             reply_provider: None,

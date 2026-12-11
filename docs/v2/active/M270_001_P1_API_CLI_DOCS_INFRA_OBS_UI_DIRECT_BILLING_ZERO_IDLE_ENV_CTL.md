@@ -158,9 +158,11 @@ Declarative deploy (§5):
 | `playbooks/SELF_HOST.md` | EDIT | Remove retired device-code pepper reference (§4, §6) |
 | `playbooks/hosted/README.md` | EDIT | Point `Prime a clean database` at `setup-environment` skill and `scripts/env-ctl` (§5, §6) |
 | `playbooks/operations/recovery/README.md` | EDIT | Remove retired device-code pepper reference (§4, §6) |
-| `playbooks/lib/platform_secret_sync.sh` | EDIT | Delegate bag sync to `scripts/env-ctl sync-vault` preserving approval gates (§5) |
-| `playbooks/lib/platform_secret_sync_test.sh` | EDIT | Cover `posthog-analytics` bag and delegation to `env-ctl` (§5) |
+| `playbooks/lib/platform_secret_sync.sh` | EDIT | Add `posthog-analytics` bag and `all` target preserving approval gates (§5; owner dropped `env-ctl` / `manifest.toml` indirection) |
+| `playbooks/lib/platform_secret_sync_test.sh` | EDIT | Cover `posthog-analytics` bag in regression suite (§5) |
 | `playbooks/operations/observability/assets/` | EDIT | Remove the 5 database-polled panels from `dashboard-models.json` and `dashboard-scheduler.json` (§3) |
+| `playbooks/founding/01_bootstrap/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` setup instructions (§4) |
+| `playbooks/founding/02_preflight/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` preflight docs (§4) |
 | `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Remove `auth-session-code-pepper` requirement (§4) |
 | `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag, Clerk OAuth paths, and `scripts/env-ctl` (§6) |
 | `playbooks/operations/database_region_move/001_playbook.md` | EDIT | Steps 4–5: PlanetScale refuses custom `--inherited-roles`, so the migrator grants `api_runtime` and the API login sets its own bounds (§6) |

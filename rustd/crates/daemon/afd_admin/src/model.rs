@@ -166,11 +166,13 @@ impl Models {
         )
         .await?;
         transaction.commit().await.map_err(query(CONTEXT_CREATE))?;
+        let provider = input.provider.as_str();
+        let model = input.model_name.as_str();
         tracing::info!(
             event = "model_catalogue_mutated",
             action = "created",
-            provider = input.provider.as_str(),
-            model = input.model_name.as_str(),
+            provider,
+            model,
         );
         Ok(CreateModel::Created(Box::new(Model {
             id,
@@ -227,10 +229,11 @@ impl Models {
         )
         .await?;
         transaction.commit().await.map_err(query(CONTEXT_UPDATE))?;
+        let model_id = id.as_str();
         tracing::info!(
             event = "model_catalogue_mutated",
             action = "updated",
-            model_id = id.as_str(),
+            model_id,
         );
         Ok(true)
     }
@@ -258,10 +261,11 @@ impl Models {
             return Ok(DeleteModel::NotFound);
         }
         transaction.commit().await.map_err(query(CONTEXT_DELETE))?;
+        let model_id = id.as_str();
         tracing::info!(
             event = "model_catalogue_mutated",
             action = "deleted",
-            model_id = id.as_str(),
+            model_id,
         );
         Ok(DeleteModel::Deleted)
     }

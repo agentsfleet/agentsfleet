@@ -75,7 +75,7 @@ max_backoff_ms = 800
 
 # Workspace and durable-task checkpoints live in the prod R2 bucket. The
 # credential is the platform admin workspace's `cloudflare-r2` bag
-# (playbooks/lib/platform_secret_sync.sh cloudflare-r2).
+# (`playbooks/lib/platform_secret_sync.sh cloudflare-r2`).
 [checkpoint.storage]
 endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
 bucket = "agentsfleet-checkpoints-prod"

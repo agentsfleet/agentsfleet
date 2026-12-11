@@ -1,4 +1,4 @@
-// D20 — abort if an existing credential is present and the operator has not
+// Abort if an existing credential is present and the operator has not
 // passed --force. --no-input + no --force aborts loudly so scripts never
 // silently overwrite a credential. Interactive mode prompts Y/n.
 

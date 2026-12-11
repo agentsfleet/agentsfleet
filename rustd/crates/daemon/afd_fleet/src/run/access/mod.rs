@@ -11,6 +11,7 @@
 //! connected integration on a turn no fleet started; a person answers any
 //! other.
 
+use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use af_wire::access_verb::AccessRequest;
 use afd_approval::{GrantKind, Requested, Wanted};
@@ -141,11 +142,9 @@ impl RunService {
                 .ensure_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
                 .await
             {
-                tracing::warn!(
-                    event = "approval_sweep_arm_failed",
-                    fleet_id = standing.fleet_id.as_str(),
-                    error = %error,
-                );
+                let Logged { error_code, reason } = error.logged();
+                let event = "approval_sweep_arm_failed";
+                tracing::warn!(event, error_code, reason);
             }
         }
         Ok(AccessAsked {

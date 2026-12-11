@@ -11,9 +11,7 @@ use af_crypto::{entropy::Entropy, secret::Kek};
 use afd_approval::Inbox;
 use afd_bus::wake::Wake;
 use afd_credential::credential::{Broker, Vendors, platform::Platform};
-use afd_cron::{
-    ClaimedTimer, TimerHandler as _, TimerOutcome, TimerStore, TimerType, TurnTimerHandler,
-};
+use afd_cron::{ClaimedTimer, TimerHandler as _, TimerOutcome, TimerType, TurnTimerHandler};
 use afd_db::test_util::mint_id;
 use afd_fleet::durable_task::{DurableTaskDependencies, DurableTasks};
 use afd_fleet::run::{RunService, Runs};
@@ -84,9 +82,8 @@ fn offline_handler() -> DaemonTimerHandler {
         runners,
         runs,
         durable_tasks,
-        approvals: Inbox::new(database.clone(), bus.clone(), turns),
+        approvals: Inbox::new(database, bus.clone(), turns),
         gateway,
-        timer_store: TimerStore::new(database, bus.clone(), Entropy::new()),
         bus,
     }
 }
@@ -116,9 +113,17 @@ fn system_timer(timer_type: TimerType) -> ClaimedTimer {
 async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_timers() {
     let _capture = Capture::install();
     let handler = offline_handler();
+    for kind in [TimerType::LeaseReaper, TimerType::ApprovalSweep] {
+        let outcome = handler
+            .handle_system(&system_timer(kind))
+            .await
+            .expect("system handler logs and reschedules on unreachable db");
+        assert!(
+            matches!(outcome, TimerOutcome::RescheduleAt(_)),
+            "expected RescheduleAt for {kind:?}, got {outcome:?}"
+        );
+    }
     for kind in [
-        TimerType::LeaseReaper,
-        TimerType::ApprovalSweep,
         TimerType::WaitRecheck,
         TimerType::HeadRefreshRetry,
         TimerType::OneShot,

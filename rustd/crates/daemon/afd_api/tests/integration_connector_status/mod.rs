@@ -277,3 +277,4 @@ mod checks;
 
 use checks::*;
 mod mcp;
+mod mcp_probe;

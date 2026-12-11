@@ -50,7 +50,7 @@ Reusable custom subagent roles live in `exec.subagent_roles` (`20261207140000_ex
 
 - **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
 - **Workspace isolation.** `inherit` opens a read-only clone; `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the waking parent via runner-mediated patch merge; `branch` keeps an independent branch and checkpoint lineage.
-- **Transactional wakeup and recursive termination.** Child settlement, child `Ending::Waiting`, or child boot failure atomically inserts a fenced `subagent_msg` into the parent's `exec.inbox` while cancelling matching `thread.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` roll up into the shared `TenantTranche` and owning durable task's `used_model_nanos`.
+- **Transactional wakeup and recursive termination.** Child settlement, child `Ending::Waiting`, or child boot failure atomically inserts a fenced `subagent_msg` into the parent's `exec.inbox` while cancelling matching `thread.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` debit the tenant's `billing.wallets` row directly via `billing.usage_events_settle()` and roll up into the owning durable task's `used_model_nanos`.
 
 ### exec.inbox and exec.messages
 
@@ -77,7 +77,7 @@ Foreign keys on `exec.inbox` and `exec.messages` reference `exec.lanes` and `ide
 `head_checkpoint_id` references `runner.checkpoints` via `lane_id`.
 Durable-task continuations insert into `exec.inbox` inside the same flat settlement transaction (`exec.lanes` → `exec.inbox` → `exec.attempts`) with no `SAVEPOINT` subtransaction and without locking `fleet.fleets`.
 
-`exec.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens, and the 2-second billing settler (`billing.settle_usage_events`) updates `budget_used_nanos` and any uncounted `attempt_opened` events asynchronously.
+`exec.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens, and the synchronous `billing.usage_events_settle()` statement trigger updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in the same transaction.
 
 The stored statuses are named in `af_core::turn::status`:
 

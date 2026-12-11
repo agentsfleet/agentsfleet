@@ -13,12 +13,15 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct CliConfigResponse<'a> {
     /// `OpenID` Connect issuer base URL (e.g. `https://clerk.agentsfleet.net`).
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
     #[serde(borrow)]
     pub issuer: Cow<'a, str>,
     /// Public OAuth 2.0 client identifier for the `agentsfleet` CLI.
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
     #[serde(borrow)]
     pub client_id: Cow<'a, str>,
     /// Public `agentsfleet` web application origin (e.g. `https://app.agentsfleet.net`).
+    #[cfg_attr(feature = "openapi", schema(extensions(("x-stability" = json!("stable")))))]
     #[serde(borrow)]
     pub app_url: Cow<'a, str>,
 }

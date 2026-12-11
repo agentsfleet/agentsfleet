@@ -309,13 +309,26 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - name: Load PROD deploy secrets from deploy/manifest.toml
-        uses: ./.github/actions/load-env-manifest
+      - name: Load PROD deploy secrets from 1Password
+        uses: 1password/load-secrets-action@70062d7a876d3eb6334754fa26efd2fbd90c32f2 # v5.0.1
         with:
-          workflow: deploy-fly
-          env: prod
-          vault: ${{ vars.VAULT_PROD }}
-          op-token: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          export-env: true
+        env:
+          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
+          FLY_API_TOKEN: op://${{ vars.VAULT_PROD }}/fly-api-token/credential
+          TUNNEL_TOKEN: op://${{ vars.VAULT_PROD }}/cloudflare-tunnel-prod/credential
+          DATABASE_URL_API: op://${{ vars.VAULT_PROD }}/planetscale-prod/api-connection-string
+          DATABASE_URL_MIGRATOR: op://${{ vars.VAULT_PROD }}/planetscale-prod/migrator-connection-string
+          NATS_URL: op://${{ vars.VAULT_PROD }}/nats-prod/api-url
+          ENCRYPTION_MASTER_KEY: op://${{ vars.VAULT_PROD }}/encryption-master-key/credential
+          RUNNER_STREAM_CERTIFICATE_CHAIN: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/certificate-chain
+          RUNNER_STREAM_PRIVATE_KEY: op://${{ vars.VAULT_PROD }}/agentsfleet-runner-stream/private-key
+          CLERK_SECRET_KEY: op://${{ vars.VAULT_PROD }}/clerk-prod/secret-key
+          CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_PROD }}/clerk-prod/webhook-secret
+          GRAFANA_OTLP_ENDPOINT: op://${{ vars.VAULT_PROD }}/grafana-prod/otlp-endpoint
+          GRAFANA_OTLP_INSTANCE_ID: op://${{ vars.VAULT_PROD }}/grafana-prod/instance-id
+          GRAFANA_OTLP_API_KEY: op://${{ vars.VAULT_PROD }}/grafana-prod/api-key
+      - uses: 1password/install-cli-action@1a3160d5e9de1ae0803eaa08a88746f5ae3daa50 # v4.1.0
 
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master, 2026-04-08
       - name: Ensure the OTLP collector is running
@@ -361,17 +374,32 @@ jobs:
           FLY_API_TOKEN: ${{ env.FLY_API_TOKEN }}
           FLY_ORG: agentsfleet-prod
 
-      - name: Stage boot-only Fly secrets from deploy/manifest.toml
+      - name: Stage Fly secrets from vault (applied on next deploy)
         run: |
-          python3 scripts/env-ctl sync-fly \
-            --env prod \
+          # The collector's ingest credential, as the standard header the daemon
+          # reads. Masked before use: GitHub masks the vault pair, not this
+          # encoding of it.
+          otlp_ingest="$(printf '%s:%s' "$GRAFANA_OTLP_INSTANCE_ID" "$GRAFANA_OTLP_API_KEY" | base64 | tr -d '\n')"
+          echo "::add-mask::$otlp_ingest"
+          stream_chain="$(printf '%s' "$RUNNER_STREAM_CERTIFICATE_CHAIN" | base64 | tr -d '\n')"
+          stream_key="$(printf '%s' "$RUNNER_STREAM_PRIVATE_KEY" | base64 | tr -d '\n')"
+          echo "::add-mask::$stream_chain"
+          echo "::add-mask::$stream_key"
+          flyctl secrets set \
+            DATABASE_URL_API="$DATABASE_URL_API" \
+            DATABASE_URL_MIGRATOR="$DATABASE_URL_MIGRATOR" \
+            NATS_URL="$NATS_URL" \
+            ENCRYPTION_MASTER_KEY="$ENCRYPTION_MASTER_KEY" \
+            RUNNER_STREAM_TLS_CERT_BASE64="$stream_chain" \
+            RUNNER_STREAM_TLS_KEY_BASE64="$stream_key" \
+            CLERK_SECRET_KEY="$CLERK_SECRET_KEY" \
+            CLERK_WEBHOOK_SECRET="$CLERK_WEBHOOK_SECRET" \
+            OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic $otlp_ingest" \
             --stage \
-            --app "$FLY_APP_PROD" \
-            --vault "${{ vars.VAULT_PROD }}"
+            --app "$FLY_APP_PROD"
         env:
           FLY_API_TOKEN: ${{ env.FLY_API_TOKEN }}
           FLY_APP_PROD: ${{ vars.FLY_APP_PROD }}
-          OP_SERVICE_ACCOUNT_TOKEN: ${{ secrets.OP_SERVICE_ACCOUNT_TOKEN }}
 
       - name: Deploy PROD API to Fly.io
         run: |

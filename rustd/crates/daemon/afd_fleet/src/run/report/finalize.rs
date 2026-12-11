@@ -46,9 +46,12 @@ impl RunService {
                 owed,
                 notice,
                 folds,
+                has_checkpoint_head,
             } => {
                 if let Some(plan) = durable_task_plan {
                     plan.announce().await;
+                } else if has_checkpoint_head {
+                    crate::durable_task::checkpoint::wake_maintenance(&self.runs.streams()).await;
                 }
                 let answer = notice.unwrap_or_else(|| request.response_text.as_ref());
                 let completed_at = self

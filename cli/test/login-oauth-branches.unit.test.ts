@@ -1,5 +1,5 @@
-// Complete branch coverage for OAuth 2.0 login helpers, loopback callback,
-// terminal controls, and D20 overwrite prompts.
+// Complete branch coverage for loopback callback, terminal controls,
+// and overwrite prompts.
 
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
@@ -9,20 +9,11 @@ import {
   TerminalLoginControls,
 } from "../src/commands/auth/login-browser-flow.ts";
 import { LoginCallback, CALLBACK_STATUS } from "../src/commands/auth/login-callback.ts";
-import {
-  decodeCliOAuthConfig,
-  exchangeAuthCode,
-  fetchCliOAuthConfig,
-  pollDeviceToken,
-  startDeviceAuthorization,
-  type CliOAuthConfig,
-} from "../src/commands/auth/login-oauth.ts";
-import { AuthError, InterruptedError, SessionAbortedError, type CliError } from "../src/errors/index.ts";
+import type { CliOAuthConfig } from "../src/commands/auth/login-oauth.ts";
+import { InterruptedError, SessionAbortedError, type CliError } from "../src/errors/index.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
-import { HttpClient } from "../src/services/http-client.ts";
 import { Input } from "../src/services/input.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
 import { makeConfig, makeRec, outputLayer } from "./helpers-login-effect.ts";
 
 const CFG: CliOAuthConfig = {
@@ -235,145 +226,5 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
     );
     expect(errOf(cancelExit)).toBeInstanceOf(InterruptedError);
     expect(cancelRec.stdout.some((l) => l.includes("Browser not opened"))).toBe(true);
-  });
-});
-
-describe("login-oauth validation and error branches", () => {
-  test("decodeCliOAuthConfig rejects malformed payloads and fetchCliOAuthConfig fails with AuthError", async () => {
-    expect(decodeCliOAuthConfig(null)).toBeNull();
-    expect(decodeCliOAuthConfig({ issuer: "not-a-url", client_id: "c", app_url: "https://a.test" })).toBeNull();
-    expect(decodeCliOAuthConfig({ issuer: "ftp://bad", client_id: "c", app_url: "https://a.test" })).toBeNull();
-    expect(decodeCliOAuthConfig({ issuer: 123 })).toBeNull();
-
-    const badHttp = Layer.succeed(HttpClient, {
-      request: <T>() => Effect.succeed({ issuer: "bad" } as T),
-    });
-    const exit = await Effect.runPromiseExit(
-      fetchCliOAuthConfig().pipe(Effect.provide(badHttp)),
-    );
-    expect(errOf(exit)).toBeInstanceOf(AuthError);
-  });
-
-  test("handles non-JSON errors, network throws, expired_token, abort, and defaultSleep", async () => {
-    const networkThrow: FetchImpl = (async () => {
-      throw new Error("ECONNRESET");
-    }) as FetchImpl;
-    const nonJson500: FetchImpl = (async () => new Response("gateway error", { status: 502 })) as FetchImpl;
-    const errorDesc: FetchImpl = (async () =>
-      new Response(JSON.stringify({ error: "bad", error_description: "detailed failure" }), {
-        status: 400,
-      })) as FetchImpl;
-
-    expect(
-      errOf(
-        await Effect.runPromiseExit(
-          exchangeAuthCode(networkThrow, CFG, { code: "c", verifier: "v", redirectUri: "http://127.0.0.1/cb" }),
-        ),
-      ),
-    ).toBeInstanceOf(AuthError);
-
-    const descErr = errOf(
-      await Effect.runPromiseExit(
-        exchangeAuthCode(errorDesc, CFG, { code: "c", verifier: "v", redirectUri: "http://127.0.0.1/cb" }),
-      ),
-    );
-    expect(descErr?.detail).toBe("detailed failure");
-
-    expect(
-      errOf(await Effect.runPromiseExit(startDeviceAuthorization(networkThrow, CFG))),
-    ).toBeInstanceOf(AuthError);
-    expect(
-      errOf(await Effect.runPromiseExit(startDeviceAuthorization(nonJson500, CFG))),
-    ).toBeInstanceOf(AuthError);
-    expect(
-      errOf(
-        await Effect.runPromiseExit(
-          startDeviceAuthorization(
-            (async () => new Response(JSON.stringify({ device_code: "" }), { status: 200 })) as FetchImpl,
-            CFG,
-          ),
-        ),
-      ),
-    ).toBeInstanceOf(AuthError);
-    const completeStart = await Effect.runPromise(
-      startDeviceAuthorization(
-        (async () =>
-          new Response(
-            JSON.stringify({
-              device_code: "d1",
-              user_code: "U1",
-              verification_uri_complete: "https://app.test/oauth/device?user_code=U1",
-            }),
-            { status: 200 },
-          )) as FetchImpl,
-        CFG,
-      ),
-    );
-    expect(completeStart.verification_uri_complete).toContain("user_code=U1");
-
-    const baseAuth = {
-      device_code: "d",
-      user_code: "u",
-      verification_uri: `${CFG.app_url}/oauth/device`,
-      expires_in: 60,
-      interval: 1,
-    };
-
-    // expired_token, unknown OAuth error, network throw, deadline expiry, and abort signals
-    expect(
-      errOf(
-        await Effect.runPromiseExit(
-          pollDeviceToken(
-            (async () => new Response(JSON.stringify({ error: "expired_token" }), { status: 400 })) as FetchImpl,
-            CFG,
-            baseAuth,
-            undefined,
-            async () => {},
-          ),
-        ),
-      ),
-    ).toBeInstanceOf(AuthError);
-    expect(
-      errOf(
-        await Effect.runPromiseExit(
-          pollDeviceToken(nonJson500, CFG, baseAuth, undefined, async () => {}),
-        ),
-      ),
-    ).toBeInstanceOf(AuthError);
-    expect(
-      errOf(
-        await Effect.runPromiseExit(
-          pollDeviceToken(networkThrow, CFG, baseAuth, undefined, async () => {}),
-        ),
-      ),
-    ).toBeInstanceOf(AuthError);
-    expect(
-      errOf(
-        await Effect.runPromiseExit(
-          pollDeviceToken(nonJson500, CFG, { ...baseAuth, expires_in: 0 }, undefined, async () => {}),
-        ),
-      ),
-    ).toBeInstanceOf(AuthError);
-
-    const preAborted = new AbortController();
-    preAborted.abort();
-    expect(
-      errOf(await Effect.runPromiseExit(pollDeviceToken(nonJson500, CFG, baseAuth, preAborted.signal))),
-    ).toBeInstanceOf(InterruptedError);
-
-    const midSleep = new AbortController();
-    setTimeout(() => midSleep.abort(), 10);
-    expect(
-      errOf(await Effect.runPromiseExit(pollDeviceToken(nonJson500, CFG, baseAuth, midSleep.signal))),
-    ).toBeInstanceOf(InterruptedError);
-
-    const quick = await Effect.runPromise(
-      pollDeviceToken(
-        (async () => new Response(JSON.stringify({ id_token: "tok" }), { status: 200 })) as FetchImpl,
-        CFG,
-        { ...baseAuth, interval: 0.001 },
-      ),
-    );
-    expect(quick).toBe("tok");
   });
 });

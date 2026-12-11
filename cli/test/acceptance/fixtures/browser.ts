@@ -15,9 +15,9 @@
  * env (resolved by global-setup); `setupClerkTestingToken` bypasses the dev
  * bot-protection on the sign-in form.
  *
- * Selector: authorize button by accessible role (`button` named /Authorize/i).
- * Automatic approval waits for the callback's terminal-authorized page.
- * Manual approval reads the six-digit verification code for terminal entry.
+ * Selector: authorize button by accessible role (`button` named /Allow/i).
+ * Both PKCE loopback (`/oauth/consent`) and RFC 8628 device verification
+ * (`/oauth/device?user_code=...`) conclude on `"Authorization granted"`.
  */
 
 import {
@@ -31,17 +31,16 @@ import { acceptanceProxy } from "./proxy.ts";
 import { dirname } from "node:path";
 import type { BrowserContext, Page, Video } from "playwright";
 
-const APPROVE_BUTTON_NAME = /Authorize/i;
-const VERIFICATION_CODE_LABEL = "Verification code";
-const VERIFICATION_CODE_RE = /^\d{6}$/;
+const APPROVE_BUTTON_NAME = /Allow/i;
 const SIGN_IN_PATH = "/sign-in";
 const DEFAULT_TIMEOUT_MS = 30_000;
 
 export interface CliAuthHandoffOptions {
   readonly loginUrl: string;
+  readonly dashboardOrigin?: string;
   readonly clerkUserId: string;
   readonly timeoutMs?: number;
-  readonly comparisonCode?: string;
+  readonly userCode?: string;
   readonly videoPath?: string;
 }
 
@@ -102,23 +101,16 @@ async function approveLogin(page: Page, opts: CliAuthHandoffOptions, sessionId: 
   await page.goto(opts.loginUrl, { waitUntil: "load", timeout: timeoutMs });
   const approve = page.getByRole("button", { name: APPROVE_BUTTON_NAME });
   await approve.waitFor({ state: "visible", timeout: timeoutMs });
-  if (opts.comparisonCode !== undefined) {
-    const comparison = page.getByLabel(VERIFICATION_CODE_LABEL);
-    await comparison.waitFor({ state: "visible", timeout: timeoutMs });
-    if (((await comparison.textContent()) ?? "").trim() !== opts.comparisonCode) {
-      throw new Error("The browser comparison code does not match the initiating terminal");
+  if (opts.userCode !== undefined) {
+    const bodyText = (await page.locator("body").textContent()) ?? "";
+    if (!bodyText.includes(opts.userCode)) {
+      throw new Error("The browser device verification page does not display the terminal user_code");
     }
   }
   await approve.click();
-  const completed = page.getByRole("heading", {name: "Authorization granted", exact: true});
-  const codeOutput = page.getByLabel(VERIFICATION_CODE_LABEL).filter({hasText: VERIFICATION_CODE_RE});
-  await completed.or(codeOutput).first().waitFor({ state: "visible", timeout: timeoutMs });
-  if (await completed.isVisible()) return null;
-  const code = ((await codeOutput.textContent()) ?? "").trim();
-  if (!VERIFICATION_CODE_RE.test(code)) {
-    throw new Error("completeCliAuthHandoff: expected a 6-digit verification code");
-  }
-  return code;
+  const completed = page.getByRole("heading", { name: /Authorization granted|Signed in/i });
+  await completed.first().waitFor({ state: "visible", timeout: timeoutMs });
+  return null;
 }
 
 export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promise<string | null> {
@@ -129,7 +121,7 @@ export async function completeCliAuthHandoff(opts: CliAuthHandoffOptions): Promi
   const { chromium } = await import("playwright");
   const { clerkSetup } = await import("@clerk/testing/playwright");
   await clerkSetup();
-  const origin = new URL(opts.loginUrl).origin;
+  const origin = opts.dashboardOrigin ? new URL(opts.dashboardOrigin).origin : new URL(opts.loginUrl).origin;
   const storageState = await vercelBypassState(origin, process.env.VERCEL_BYPASS_SECRET);
   const proxy = acceptanceProxy();
   const browser = await chromium.launch({ headless: true, ...(proxy === undefined ? {} : {proxy}) });

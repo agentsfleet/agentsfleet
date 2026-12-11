@@ -58,23 +58,24 @@ impl HttpMcpConnector {
     ) -> Result<Vec<Box<ContextTool<'static>>>, String> {
         let fut = async {
             let connected =
-                Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound)
-                    .await
-                    .map_err(|err| err.to_string())?;
+                Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound).await?;
             Self::list_tools(Arc::new(connected)).await
         };
-        tokio::time::timeout(timeout, fut)
-            .await
-            .unwrap_or_else(|_elapsed| {
+        tokio::time::timeout(timeout, fut).await.map_or_else(
+            |_elapsed| {
                 Err(format!(
                     "timed out connecting to MCP server `{}` after {timeout:?}",
                     server.slug
                 ))
-            })
+            },
+            |res| res.map_err(|err| err.to_string()),
+        )
     }
 
-    async fn list_tools(server: Arc<Server>) -> Result<Vec<Box<ContextTool<'static>>>, String> {
-        let listed = server.tools().await.map_err(|err| err.to_string())?;
+    async fn list_tools(
+        server: Arc<Server>,
+    ) -> guffbolt::tools::mcp::Result<Vec<Box<ContextTool<'static>>>> {
+        let listed = server.tools().await?;
         Ok(listed
             .into_iter()
             .map(|tool| Box::new(tool) as Box<ContextTool<'static>>)

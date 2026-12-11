@@ -23,18 +23,31 @@ import {
   OAuthShell,
 } from "../oauth-shell";
 
-const EXCLUDED_FORWARDED_PARAMS = new Set(["scope", "organization_id", "consented"]);
+const ALLOWED_FORWARDED_PARAMS = new Set([
+  "client_id",
+  "redirect_uri",
+  "response_type",
+  "state",
+  "nonce",
+  "code_challenge",
+  "code_challenge_method",
+  "prompt",
+  "login_hint",
+  "resource",
+]);
 const DEFAULT_SCOPE = "openid";
+const LOOPBACK_HOSTS = new Set(["localhost", "127.0.0.1", "[::1]"]);
 
-function ConsentFormView({
-  actionUrl,
-  applicationName,
-  userEmail,
-  redirectTarget,
-  scopes,
-  grantedScope,
-  forwardedParams,
-}: {
+function isSafeActionUrl(raw: string): boolean {
+  try {
+    const parsed = new URL(raw);
+    return parsed.protocol === "https:" || (parsed.protocol === "http:" && LOOPBACK_HOSTS.has(parsed.hostname));
+  } catch {
+    return false;
+  }
+}
+
+interface ConsentFormProps {
   readonly actionUrl: string;
   readonly applicationName: string;
   readonly userEmail: string | undefined;
@@ -42,7 +55,28 @@ function ConsentFormView({
   readonly scopes: readonly { readonly scope: string; readonly description: string | null }[];
   readonly grantedScope: string;
   readonly forwardedParams: readonly (readonly [string, string])[];
-}) {
+}
+
+function ConsentErrorView({ message }: { readonly message: string }) {
+  return (
+    <OAuthShell>
+      <Card>
+        <CardHeader className="gap-md">
+          <OAuthBrandHeader />
+          <PageTitle>Could not load authorization</PageTitle>
+        </CardHeader>
+        <CardContent>
+          <Alert variant="destructive">
+            <AlertTitle>Authorization unavailable</AlertTitle>
+            <AlertDescription>{message}</AlertDescription>
+          </Alert>
+        </CardContent>
+      </Card>
+    </OAuthShell>
+  );
+}
+
+function ConsentFormView({ actionUrl, applicationName, userEmail, redirectTarget, scopes, grantedScope, forwardedParams }: ConsentFormProps) {
   return (
     <OAuthShell>
       <form method="POST" action={actionUrl}>
@@ -55,25 +89,18 @@ function ConsentFormView({
             <OAuthBrandHeader />
             <PageTitle>Authorize {applicationName}</PageTitle>
             <CardDescription>
-              {userEmail
-                ? `Signed in as ${userEmail}. Continue only if you started this sign-in.`
-                : "Continue only if you started this sign-in."}
+              {userEmail ? `Signed in as ${userEmail}. Continue only if you started this sign-in.` : "Continue only if you started this sign-in."}
             </CardDescription>
           </CardHeader>
           <CardContent className="space-y-md">
             <OAuthScopeList scopes={scopes} />
             <p className="text-caption text-muted-foreground">
-              Authorizing redirects back to{" "}
-              <span className="font-mono text-foreground">{redirectTarget}</span>.
+              Authorizing redirects back to <span className="font-mono text-foreground">{redirectTarget}</span>.
             </p>
           </CardContent>
           <CardFooter className="grid grid-cols-2 gap-sm">
-            <Button type="submit" name="consented" value="false" variant="outline">
-              Deny
-            </Button>
-            <Button type="submit" name="consented" value="true">
-              Allow
-            </Button>
+            <Button type="submit" name="consented" value="false" variant="outline">Deny</Button>
+            <Button type="submit" name="consented" value="true">Allow</Button>
           </CardFooter>
         </Card>
       </form>
@@ -86,79 +113,48 @@ function OAuthConsentContent() {
   const { isLoaded, isSignedIn } = useAuth();
   const { user } = useUser();
   const clerk = useClerk();
-
   const clientId = searchParams.get("client_id") ?? "";
   const requestedScope = searchParams.get("scope") ?? undefined;
   const redirectUri = searchParams.get("redirect_uri") ?? "";
-  const forwardedParams = useMemo(
-    () =>
-      Array.from(searchParams.entries()).filter(
-        ([key]) => !EXCLUDED_FORWARDED_PARAMS.has(key),
-      ),
-    [searchParams],
-  );
-
-  const canQuery = Boolean(isLoaded && isSignedIn && clientId && redirectUri);
+  const forwardedParams = useMemo(() => {
+    const seen = new Set<string>();
+    const pairs: [string, string][] = [];
+    for (const [key, value] of searchParams.entries()) {
+      if (ALLOWED_FORWARDED_PARAMS.has(key) && !seen.has(key)) {
+        seen.add(key);
+        pairs.push([key, value]);
+      }
+    }
+    return pairs;
+  }, [searchParams]);
   const { data, isLoading, error } = useOAuthConsent({
     oauthClientId: clientId,
     scope: requestedScope,
     redirectUri: redirectUri || undefined,
-    enabled: canQuery,
+    enabled: Boolean(isLoaded && isSignedIn && clientId && redirectUri),
   });
 
   if (!isLoaded) return <RouteLoading fullScreen />;
   if (!isSignedIn) {
-    return (
-      <OAuthNotice
-        title="Sign in to continue"
-        message="You need to be signed in to authorize this application."
-      />
-    );
+    return <OAuthNotice title="Sign in to continue" message="You need to be signed in to authorize this application." />;
   }
   if (!clientId || !redirectUri) {
-    return (
-      <OAuthNotice
-        title="Authorization request incomplete"
-        message="Missing OAuth client or redirect details — start over from your terminal."
-      />
-    );
+    return <OAuthNotice title="Authorization request incomplete" message="Missing OAuth client or redirect details — start over from your terminal." />;
   }
-  if (error) {
-    return (
-      <OAuthShell>
-        <Card>
-          <CardHeader className="gap-md">
-            <OAuthBrandHeader />
-            <PageTitle>Could not load authorization</PageTitle>
-          </CardHeader>
-          <CardContent>
-            <Alert variant="destructive">
-              <AlertTitle>Authorization unavailable</AlertTitle>
-              <AlertDescription>
-                {error.message || "Failed to load OAuth consent details."}
-              </AlertDescription>
-            </Alert>
-          </CardContent>
-        </Card>
-      </OAuthShell>
-    );
-  }
+  if (error) return <ConsentErrorView message={error.message || "Failed to load OAuth consent details."} />;
   if (isLoading || !data || !clerk.loaded) return <RouteLoading fullScreen />;
 
   const actionUrl = clerk.oauthApplication.buildConsentActionUrl({ clientId });
-  const grantedScope =
-    data.scopes.map((item) => item.scope).join(" ") ||
-    requestedScope ||
-    DEFAULT_SCOPE;
-  const userEmail = user?.primaryEmailAddress?.emailAddress;
-  const redirectTarget = data.redirectDomain ?? redirectUri;
-
+  if (!isSafeActionUrl(actionUrl)) {
+    return <ConsentErrorView message="Invalid authorization consent target URL." />;
+  }
+  const grantedScope = data.scopes.map((item) => item.scope).join(" ") || requestedScope || DEFAULT_SCOPE;
   return (
     <ConsentFormView
       actionUrl={actionUrl}
       applicationName={data.oauthApplicationName || "agentsfleet CLI"}
-      userEmail={userEmail}
-      redirectTarget={redirectTarget}
+      userEmail={user?.primaryEmailAddress?.emailAddress}
+      redirectTarget={data.redirectDomain ?? redirectUri}
       scopes={data.scopes}
       grantedScope={grantedScope}
       forwardedParams={forwardedParams}
