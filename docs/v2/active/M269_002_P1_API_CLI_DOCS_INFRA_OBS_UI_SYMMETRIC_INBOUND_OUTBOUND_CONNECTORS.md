@@ -78,7 +78,7 @@ GitHub / Slack / Linear / Jira / Zoho signed inbound event
 | `docs/v2/active/M269_002_P1_API_CLI_DOCS_INFRA_OBS_UI_SYMMETRIC_INBOUND_OUTBOUND_CONNECTORS.md` | CREATE | This spec |
 | `rustd/crates/daemon/afd_connector/` | EDIT | Add `EventProducer::AppEvent`; enable `event_ingress` for `Linear`, `Jira`, `Zoho`; widen Slack/Zoho scopes; auto-register Jira/Zoho webhooks; expose `ConnectorHandle` and Slack ephemeral hints |
 | `rustd/crates/protocol/af_webhook/` | EDIT | Add Jira (`JiraHub`) and Zoho (`ZohoDesk`) webhook signature verification arms |
-| `rustd/crates/protocol/af_fleet_runtime/src/config/trigger/mod.rs` | EDIT | Add Jira/Zoho verified webhook sources and `ChannelId::parse_direct_message` |
+| `rustd/crates/protocol/af_fleet_runtime/src/config/trigger/{mod,tests}.rs` | EDIT | Add Jira/Zoho verified webhook sources and `ChannelId::parse_direct_message` |
 | `rustd/crates/daemon/afd_ingress/` | EDIT | Add `deliver_with_reply`, `provider_subscribers`, `workspace_active_fleets`, `fleet_workspace`, and `slack_person_allowed` |
 | `rustd/crates/daemon/afd_http/` | EDIT | Split `WebhookDelivery` + `MentionIngress` traits, workspace MCP routes, and OpenAPI paths |
 | `rustd/crates/daemon/afd_api_ingress/src/handler/events/` | EDIT | Route `EventProducer::AppEvent` deliveries for Linear, Jira, Zoho with anti-loop check and `reply_provider`/`reply_address` |

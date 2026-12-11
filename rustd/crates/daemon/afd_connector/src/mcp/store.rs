@@ -428,10 +428,8 @@ impl McpServers {
                 if let Err(record_err) =
                     self.persist_probe(&record, None, now, Some(&summary)).await
                 {
-                    tracing::warn!(
-                        error_code = %record_err.code(),
-                        "failed to record MCP probe failure timestamp"
-                    );
+                    let error_code = record_err.code().as_str();
+                    tracing::warn!(error_code, "failed to record MCP probe failure timestamp");
                 }
                 Err(err)
             }

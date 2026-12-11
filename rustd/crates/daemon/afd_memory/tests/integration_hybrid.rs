@@ -38,7 +38,7 @@ const START_AT: jiff::Timestamp = jiff::Timestamp::constant(1_760_100_000, 0);
 const DIM: usize = 1536;
 
 /// Serializes tests draining the shared `memory.ingest_jobs` table.
-static INGEST_QUEUE_LOCK: Mutex<()> = Mutex::const_new(());
+pub(crate) static INGEST_QUEUE_LOCK: Mutex<()> = Mutex::const_new(());
 
 #[derive(Clone, Default)]
 struct StubState {

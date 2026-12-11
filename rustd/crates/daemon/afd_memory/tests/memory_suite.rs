@@ -21,3 +21,5 @@ mod integration_store;
 mod integration_capture_concurrency;
 #[path = "integration_hybrid.rs"]
 mod integration_hybrid;
+#[path = "integration_hybrid_edges.rs"]
+mod integration_hybrid_edges;

@@ -146,3 +146,49 @@ fn disabled_hosted_connections_and_provider_app_credentials_stay_in_the_vault() 
         ["manual-token"]
     );
 }
+
+#[test]
+fn enabled_mcp_servers_populate_policies_credentials_and_capabilities() {
+    let enabled = [
+        afd_connector::mcp::EnabledMcpServer {
+            slug: "docs".to_owned(),
+            display_name: "Docs MCP".to_owned(),
+            endpoint_url: "https://docs.example/mcp".to_owned(),
+            auth_kind: afd_connector::mcp::AuthKind::HeaderSecret,
+            secret_name: Some("docs_token".to_owned()),
+            auth_header: Some("x-docs-key".to_owned()),
+        },
+        afd_connector::mcp::EnabledMcpServer {
+            slug: "shared-key".to_owned(),
+            display_name: "Shared Key MCP".to_owned(),
+            endpoint_url: "https://shared.example/mcp".to_owned(),
+            auth_kind: afd_connector::mcp::AuthKind::BearerSecret,
+            secret_name: Some("api_key".to_owned()),
+            auth_header: None,
+        },
+    ];
+    let policies = super::build_mcp_policies(&enabled);
+    assert_eq!(policies.len(), 2);
+    let first_policy = policies.first().expect("first MCP policy");
+    assert_eq!(first_policy.slug, "docs");
+    assert_eq!(first_policy.auth_kind, "header_secret");
+    assert_eq!(first_policy.secret_name.as_deref(), Some("docs_token"));
+    assert_eq!(first_policy.auth_header.as_deref(), Some("x-docs-key"));
+
+    let approved = crate::policy::approved::Approved::none();
+    let revoked = std::collections::BTreeSet::from(["revoked-secret".to_owned()]);
+    let available = ["revoked-secret".to_owned(), "api_key".to_owned()];
+    assert_eq!(
+        super::collect_credential_names(&approved, &revoked, &enabled, &available),
+        ["api_key", "docs_token"]
+    );
+
+    let declared = afd_credential::secrets::Declared::default();
+    let caps = super::build_workspace_capabilities(&declared, &enabled)
+        .expect("enabled MCP server produces workspace capabilities");
+    assert_eq!(caps.mcp_servers.len(), 2);
+    let first_cap = caps.mcp_servers.first().expect("first MCP cap");
+    assert_eq!(first_cap.slug, "docs");
+    assert_eq!(first_cap.display_name, "Docs MCP");
+    assert!(super::build_workspace_capabilities(&declared, &[]).is_none());
+}

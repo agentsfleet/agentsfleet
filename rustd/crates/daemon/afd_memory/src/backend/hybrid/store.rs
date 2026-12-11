@@ -1,8 +1,6 @@
 //! Postgres `memory.entries` operations for hybrid semantic + full-text recall
 //! and transactional fact reconciliation under `memory_runtime`.
 
-use std::fmt::Write as _;
-
 use af_core::id::Uuid7;
 use af_crypto::digest::sha256;
 use af_crypto::entropy::Entropy;
@@ -272,11 +270,18 @@ fn content_hash(content: &str) -> String {
     let digest = sha256(content.trim().as_bytes());
     let mut hex = String::with_capacity(digest.len() * 2);
     for byte in digest {
-        if write!(hex, "{byte:02x}").is_err() {
-            break;
-        }
+        hex.push(hex_nibble(byte >> 4));
+        hex.push(hex_nibble(byte & 0x0f));
     }
     hex
+}
+
+fn hex_nibble(n: u8) -> char {
+    char::from(if n < 10 {
+        b'0'.saturating_add(n)
+    } else {
+        b'a'.saturating_add(n.saturating_sub(10))
+    })
 }
 
 fn row_to_hit(row: SearchRow) -> MemoryHit {
@@ -319,6 +324,6 @@ fn is_foreign_key_violation(err: &sqlx::Error) -> bool {
     clippy::needless_pass_by_value,
     reason = "used directly as a `Result::map_err` adapter across every sqlx call"
 )]
-fn db_err(err: sqlx::Error) -> BackendError {
+pub(super) fn db_err(err: sqlx::Error) -> BackendError {
     BackendError::Unavailable(err.to_string())
 }

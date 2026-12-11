@@ -298,3 +298,7 @@ fn append_pg_shared(
         }
     }
 }
+
+#[cfg(test)]
+#[path = "load_tests.rs"]
+mod tests;

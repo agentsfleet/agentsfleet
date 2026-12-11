@@ -340,3 +340,6 @@ fn prepare_mutations(
     }
     out
 }
+
+#[cfg(test)]
+mod tests;

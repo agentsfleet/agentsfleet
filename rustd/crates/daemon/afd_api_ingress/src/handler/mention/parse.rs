@@ -182,3 +182,40 @@ pub(crate) fn without_bot_mention(text: &str) -> &str {
         .and_then(|rest| rest.split_once(MENTION_CLOSE))
         .map_or(text, |(_bot, asked)| asked.trim_start())
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::*;
+
+    #[test]
+    fn parse_handles_dm_and_invalid_mention_and_direct_message_fields() {
+        let dm_mention = json!({"type":"event_callback","team_id":"T1","event_id":"E1","event":{"type":"app_mention","user":"U1","text":"hi","ts":"1.0","channel":"D12345678"}});
+        assert!(matches!(parse(dm_mention), Parsed::Asked(_)));
+
+        let bad_chan = json!({"type":"event_callback","team_id":"T1","event_id":"E1","event":{"type":"app_mention","user":"U1","text":"hi","ts":"1.0","channel":"X12345678"}});
+        assert!(matches!(
+            parse(bad_chan),
+            Parsed::Dropped(REASON_UNSUPPORTED_EVENT)
+        ));
+
+        let no_user_dm = json!({"type":"event_callback","team_id":"T1","event_id":"E1","event":{"type":"message","channel_type":"im","text":"hi","ts":"1.0","channel":"D12345678"}});
+        assert!(matches!(
+            parse(no_user_dm),
+            Parsed::Dropped(REASON_UNREADABLE)
+        ));
+
+        let no_team_dm = json!({"type":"event_callback","team_id":"","event_id":"E1","event":{"type":"message","channel_type":"im","user":"U1","text":"hi","ts":"1.0","channel":"D12345678"}});
+        assert!(matches!(
+            parse(no_team_dm),
+            Parsed::Dropped(REASON_UNREADABLE)
+        ));
+
+        let bad_dm_chan = json!({"type":"event_callback","team_id":"T1","event_id":"E1","event":{"type":"message","channel_type":"im","user":"U1","text":"hi","ts":"1.0","channel":"C12345678"}});
+        assert!(matches!(
+            parse(bad_dm_chan),
+            Parsed::Dropped(REASON_UNSUPPORTED_EVENT)
+        ));
+    }
+}

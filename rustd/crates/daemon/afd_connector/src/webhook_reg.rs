@@ -114,12 +114,12 @@ pub async fn register_jira(
         .await
         .ok()?;
     if !response.status().is_success() {
-        let status = response.status().as_u16();
-        tracing::debug!(
-            provider = "jira",
-            status,
-            event = "connector_webhook_registration_skipped"
+        let (provider, status, event) = (
+            "jira",
+            response.status().as_u16(),
+            "connector_webhook_registration_skipped",
         );
+        tracing::debug!(provider, status, event);
         return None;
     }
     let text = response.text().await.ok()?;
@@ -229,12 +229,12 @@ pub async fn register_zoho(
         .await
         .ok()?;
     if !response.status().is_success() {
-        let status = response.status().as_u16();
-        tracing::debug!(
-            provider = "zoho",
-            status,
-            event = "connector_webhook_registration_skipped"
+        let (provider, status, event) = (
+            "zoho",
+            response.status().as_u16(),
+            "connector_webhook_registration_skipped",
         );
+        tracing::debug!(provider, status, event);
         return None;
     }
     let text = response.text().await.ok()?;

@@ -58,7 +58,90 @@ async fn registrations_use_vendor_specific_accounts_and_acknowledged_ids()
             .await
             .is_none()
     );
+    assert_eq!(
+        register_jira(&client, pinned, "direct", "token", CALLBACK, &signing)
+            .await
+            .as_deref(),
+        Some("direct-id")
+    );
+    assert_eq!(
+        register_jira(&client, pinned, "str-id", "token", CALLBACK, &signing)
+            .await
+            .as_deref(),
+        Some("str-hook")
+    );
+    unregister_jira(&client, Some("http://[::1"), "cloud", "token", "17").await;
+    assert!(
+        resolve_zoho_org_id(&client, pinned, "https://fail.zoho.example", "bad-token")
+            .await
+            .is_none()
+    );
+    assert!(
+        register_zoho(
+            &client,
+            pinned,
+            "https://fail.zoho.example",
+            "99",
+            "token",
+            CALLBACK,
+            &signing
+        )
+        .await
+        .is_none()
+    );
+    assert!(
+        resolve_linear_org_id(&client, Some("http://127.0.0.1:1"), "token")
+            .await
+            .is_none()
+    );
     vendor.abort();
+    Ok(())
+}
+
+#[tokio::test]
+async fn registrations_return_none_when_vendor_is_unreachable()
+-> Result<(), Box<dyn std::error::Error>> {
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "fixture requests go only to an unbound loopback port"
+    )]
+    let client = reqwest::Client::builder().no_proxy().build()?;
+    let signing = SecretString::new("signing".to_owned());
+    let api = "https://desk.zoho.example";
+    assert!(
+        register_jira(
+            &client,
+            Some("http://127.0.0.1:1"),
+            "cloud",
+            "token",
+            CALLBACK,
+            &signing
+        )
+        .await
+        .is_none()
+    );
+    assert!(
+        resolve_zoho_org_id(&client, Some("http://127.0.0.1:1"), api, "token")
+            .await
+            .is_none()
+    );
+    assert!(
+        register_zoho(
+            &client,
+            Some("http://127.0.0.1:1"),
+            api,
+            "42",
+            "token",
+            CALLBACK,
+            &signing
+        )
+        .await
+        .is_none()
+    );
+    assert_eq!(
+        afd_connector::webhook_reg::webhook_secret_key(afd_connector::Provider::Zoho),
+        Some("zoho-webhook-secret")
+    );
     Ok(())
 }
 
@@ -86,12 +169,34 @@ fn vendor_routes(receipt: Arc<AtomicBool>) -> Router {
     Router::new()
         .route("/ex/jira/cloud/rest/api/3/webhook", jira)
         .route(
+            "/ex/jira/direct/rest/api/3/webhook",
+            post(async || Json(json!({"id":"direct-id"}))),
+        )
+        .route(
+            "/ex/jira/str-id/rest/api/3/webhook",
+            post(async || {
+                Json(json!({"webhookRegistrationResult":[{"createdWebhookId":"str-hook"}]}))
+            }),
+        )
+        .route(
             "/api/v1/organizations",
-            get(async || Json(json!({"data":[{"id":42}]}))),
+            get(async |headers: HeaderMap| {
+                if headers.get("authorization").and_then(|h| h.to_str().ok())
+                    == Some("Zoho-oauthtoken token")
+                    && headers.get("host").and_then(|h| h.to_str().ok()).is_some()
+                {
+                    (StatusCode::OK, Json(json!({"data":[{"id":42}]})))
+                } else {
+                    (StatusCode::BAD_GATEWAY, Json(json!({})))
+                }
+            }),
         )
         .route(
             "/api/v1/webhooks",
             post(async |headers: HeaderMap, Json(body): Json<Value>| {
+                if headers.get("orgId").and_then(|h| h.to_str().ok()) == Some("99") {
+                    return (StatusCode::BAD_GATEWAY, Json(json!({})));
+                }
                 assert_eq!(
                     headers.get("orgId").and_then(|h| h.to_str().ok()),
                     Some("42")
@@ -102,7 +207,7 @@ fn vendor_routes(receipt: Arc<AtomicBool>) -> Router {
                 );
                 assert_eq!(body.get("url"), Some(&json!(CALLBACK)));
                 assert_eq!(body.get("secret"), Some(&json!("signing")));
-                Json(json!({"id":"zoho-hook"}))
+                (StatusCode::OK, Json(json!({"id":"zoho-hook"})))
             }),
         )
         .route(

@@ -51,18 +51,22 @@ impl Pages {
         Upstream::observed_network(&[&self.origin, &self.destination])
     }
 
-    pub(super) fn assert_phase(
-        &self,
-        dns: &Lookups,
-        origin_reads: usize,
-        destination_reads: usize,
-    ) {
+    pub(super) fn assert_untouched(&self, dns: &Lookups) {
+        assert_eq!(dns.count(ORIGIN), 0);
+        assert_eq!(dns.count(DEST), 0);
+        assert_eq!(self.origin.accepted(), 0);
+        assert_eq!(self.destination.accepted(), 0);
+        assert!(self.origin.seen().is_empty());
+        assert!(self.destination.seen().is_empty());
+    }
+
+    pub(super) fn assert_followed(&self, dns: &Lookups) {
         assert!(dns.count(ORIGIN) > 0 && self.origin.accepted() > 0);
-        assert_eq!(self.origin.seen().len(), origin_reads);
-        assert_eq!(dns.count(DEST), destination_reads);
-        assert_eq!(self.destination.accepted(), destination_reads);
+        assert_eq!(self.origin.seen().len(), 1);
+        assert_eq!(dns.count(DEST), 1);
+        assert_eq!(self.destination.accepted(), 1);
         let seen = self.destination.seen();
-        assert_eq!(seen.len(), destination_reads);
+        assert_eq!(seen.len(), 1);
         assert!(
             seen.iter().all(|request| request.path == "/migration"
                 && request.query == "signature=fixture-private")
@@ -109,7 +113,7 @@ impl Vendors {
         }
     }
 
-    pub(super) async fn scenario(&self, supervisor: &mut Supervisor) -> Scenario {
+    pub(super) async fn scenario(&self, supervisor: &mut Supervisor, public: bool) -> Scenario {
         let admin = mint_id();
         let provider = provider_listener().await;
         let env = daemon_environment(
@@ -135,22 +139,7 @@ impl Vendors {
             json!({"message":format!("Please read {GUIDE} and tell me the migration step.")})
                 .to_string();
         let scene = install_on(booted, guard, ("delegating-triager", &[], None), &request).await;
-        let mut connection = scene
-            .booted
-            .database
-            .acquire()
-            .await
-            .expect("seed connection");
-        WorkspaceSeed::new(&admin, &scene.tenant)
-            .insert(&mut *connection)
-            .await
-            .expect("platform workspace");
-        GrantSeed::new(&scene.fleet, ORIGIN, "host", "approved")
-            .approved(scene.seeded_at)
-            .insert(&mut *connection)
-            .await
-            .expect("origin grant");
-        drop(connection);
+        seed_posture(&scene, &admin, public).await;
         for name in ["parallel", "exa"] {
             seal(
                 &scene.booted,
@@ -175,6 +164,32 @@ impl Vendors {
             .bind(&scene.fleet).fetch_one(&mut *connection).await.expect("web reservations");
         assert_eq!(count, 0);
         assert_eq!(self.requests.load(Ordering::SeqCst), 0);
+    }
+}
+
+async fn seed_posture(scene: &Scenario, admin: &af_core::id::Uuid7, public: bool) {
+    let mut connection = scene
+        .booted
+        .database
+        .acquire()
+        .await
+        .expect("seed connection");
+    WorkspaceSeed::new(admin, &scene.tenant)
+        .insert(&mut *connection)
+        .await
+        .expect("platform workspace");
+    if public {
+        sqlx::query("UPDATE fleet.fleets SET http_egress = 'public' WHERE id = $1")
+            .bind(&scene.fleet)
+            .execute(&mut *connection)
+            .await
+            .expect("public egress update");
+    } else {
+        GrantSeed::new(&scene.fleet, ORIGIN, "host", "approved")
+            .approved(scene.seeded_at)
+            .insert(&mut *connection)
+            .await
+            .expect("historical host grant");
     }
 }
 

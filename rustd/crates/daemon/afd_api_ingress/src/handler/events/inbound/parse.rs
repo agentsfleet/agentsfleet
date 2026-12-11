@@ -304,4 +304,47 @@ mod tests {
             .map(|d| d.classify(Policy::AppIngress, jiff::Timestamp::UNIX_EPOCH));
         assert!(matches!(classified, Ok(Ingest::Ignore(REASON_SELF_LOOP))));
     }
+
+    #[test]
+    fn should_drop_missing_or_unsupported_inbound_fields() {
+        let drops = [
+            (Provider::Slack, json!({})),
+            (Provider::Linear, json!({})),
+            (Provider::Linear, json!({ "organizationId": "o" })),
+            (
+                Provider::Linear,
+                json!({ "organizationId": "o", "type": "Issue" }),
+            ),
+            (
+                Provider::Linear,
+                json!({ "organizationId": "o", "type": "Other", "data": {} }),
+            ),
+            (Provider::Jira, json!({})),
+            (Provider::Jira, json!({ "cloudId": "c" })),
+            (
+                Provider::Jira,
+                json!({ "cloudId": "c", "webhookEvent": "issue_created" }),
+            ),
+            (
+                Provider::Jira,
+                json!({ "cloudId": "c", "webhookEvent": "other", "issue": { "key": "K-1" } }),
+            ),
+            (Provider::Zoho, json!({})),
+            (Provider::Zoho, json!({ "orgId": "1" })),
+            (
+                Provider::Zoho,
+                json!({ "orgId": "1", "eventType": "Ticket_Add" }),
+            ),
+            (
+                Provider::Zoho,
+                json!({ "orgId": "1", "eventType": "Other", "payload": {} }),
+            ),
+        ];
+        for (provider, payload) in drops {
+            assert!(matches!(
+                parse(provider, &payload, b"{}"),
+                ParsedInbound::Drop(_)
+            ));
+        }
+    }
 }

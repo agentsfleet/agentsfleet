@@ -264,3 +264,7 @@ impl<P: CommentProtocol, T: TokenSource> Deliver for CommentPoster<P, T> {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "comment_tests.rs"]
+mod tests;

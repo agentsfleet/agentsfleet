@@ -112,3 +112,30 @@ fn parse_secret_bytes(raw: &[u8]) -> Option<SecretBytes> {
     let trimmed = std::str::from_utf8(raw).ok()?.trim();
     (!trimmed.is_empty()).then(|| SecretBytes::new(trimmed.as_bytes().to_vec()))
 }
+
+#[cfg(test)]
+mod tests {
+    use serde_json::json;
+
+    use super::{ConnectorHandle, parse_secret_bytes};
+
+    #[test]
+    fn handle_debug_is_redacted_and_secret_bytes_parse_json_or_plain() {
+        let handle = ConnectorHandle::new(json!({"access_token": "tok-secret"}));
+        assert_eq!(format!("{handle:?}"), "ConnectorHandle(<redacted>)");
+        assert_eq!(
+            parse_secret_bytes(br#"{"secret":"abc"}"#)
+                .as_ref()
+                .map(af_crypto::secret::SecretBytes::expose),
+            Some(&b"abc"[..])
+        );
+        assert!(parse_secret_bytes(br#"{"other":"abc"}"#).is_none());
+        assert_eq!(
+            parse_secret_bytes(b"  raw-secret \n")
+                .as_ref()
+                .map(af_crypto::secret::SecretBytes::expose),
+            Some(&b"raw-secret"[..])
+        );
+        assert!(parse_secret_bytes(b"   ").is_none());
+    }
+}

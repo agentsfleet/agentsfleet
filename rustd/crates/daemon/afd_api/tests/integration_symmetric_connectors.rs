@@ -123,6 +123,29 @@ impl SymmetricFixture {
         .expect("trigger inserts");
     }
 
+    async fn seed_shadow_subscriber(&self, provider: Provider, events: &[&str]) {
+        let shadow_fleet = mint_id();
+        let mut conn = self.database.acquire().await.expect("db conn");
+        FleetSeed::new(&shadow_fleet, &self.workspace, &self.tenant, "active")
+            .name("ticket-shadow")
+            .insert(&mut *conn)
+            .await
+            .expect("shadow fleet seeds");
+        let events_owned: Vec<String> = events.iter().map(|e| (*e).to_owned()).collect();
+        sqlx::query(
+            "INSERT INTO fleet.triggers (id, fleet_id, workspace_id, trigger_type, source, events, created_at) \
+             VALUES ($1, $2, $3, 'app_event', $4, $5, NOW())",
+        )
+        .bind(mint_id())
+        .bind(&shadow_fleet)
+        .bind(&self.workspace)
+        .bind(provider.id())
+        .bind(&events_owned)
+        .execute(&mut *conn)
+        .await
+        .expect("shadow trigger inserts");
+    }
+
     async fn turns_reply_rows(&self) -> Vec<(Option<String>, Option<String>)> {
         let mut conn = self.database.acquire().await.expect("db conn");
         sqlx::query_as(
@@ -201,6 +224,9 @@ async fn integration_linear_inbound_event_and_replay() {
     let org_id = format!("lin-org-{}", mint_id());
     fixture
         .seed_install_and_trigger(Provider::Linear, &org_id, &["Issue", "Comment"])
+        .await;
+    fixture
+        .seed_shadow_subscriber(Provider::Linear, &["Issue", "Comment"])
         .await;
 
     let router = fixture.router();

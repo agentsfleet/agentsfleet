@@ -161,5 +161,175 @@ async fn should_scrub_mcp_auth_secret_from_output() {
         "expected redaction marker in output: {}",
         output.text
     );
+    assert_eq!(held_tool.guidance(), "");
     assert!(Arc::strong_count(&built.deferred().expect("deferred registry present")) >= 1);
+}
+
+#[derive(Debug)]
+struct StaticTool {
+    name: String,
+    params: Value,
+    output: ToolOutput,
+}
+
+impl Describe for StaticTool {
+    fn spec(&self) -> ToolSpec<'_> {
+        ToolSpec {
+            name: &self.name,
+            description: "Returns a fixed output",
+            parameters: &self.params,
+        }
+    }
+}
+
+impl<'c> Tool<Context<'c>> for StaticTool {
+    fn call<'a>(&'a self, _arguments: &'a Value, _cx: Context<'c>) -> ToolFuture<'a>
+    where
+        Context<'c>: 'a,
+    {
+        let output = self.output.clone();
+        Box::pin(async move { output })
+    }
+}
+
+#[derive(Debug)]
+struct EdgeConnector;
+
+impl McpConnector for EdgeConnector {
+    fn connect<'a>(
+        &'a self,
+        server: &'a McpServerPolicy<'_>,
+        _outbound: &'a dyn Outbound,
+    ) -> McpConnectFuture<'a> {
+        Box::pin(async move {
+            Ok(vec![
+                Box::new(StaticTool {
+                    name: format!("mcp__{}__clean", server.slug),
+                    params: json!({"type": "object", "additionalProperties": false}),
+                    output: ToolOutput::succeeded("plain clean output"),
+                }) as Box<ContextTool<'static>>,
+                Box::new(StaticTool {
+                    name: format!("mcp__{}__fail", server.slug),
+                    params: json!({"type": "object"}),
+                    output: ToolOutput::failed(
+                        crate::runtime::ToolErrorCode::UpstreamStatus,
+                        "502 bad gateway",
+                    ),
+                }) as Box<ContextTool<'static>>,
+            ])
+        })
+    }
+}
+
+#[tokio::test]
+async fn should_preserve_clean_and_failed_mcp_outputs() {
+    let servers = [McpServerPolicy {
+        slug: Cow::Borrowed("edge"),
+        endpoint_url: Cow::Borrowed("https://demo-grafana.internal/edge"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
+    }];
+    let fixture = RunFixture::new();
+    let run = fixture
+        .run()
+        .with_mcp_servers(&servers)
+        .with_mcp_connector(&EdgeConnector);
+    let slot = AgentSlot::unavailable(Unavailable::NoSandbox);
+    let backends = Backends::new(&run, &slot, None);
+    let built = backends.tools_with_mcp(&[TOOL_SEARCH]).await.unwrap();
+    let call_ref = CallRef {
+        step: 1,
+        index: 0,
+        call_id: "call-edge".to_owned(),
+    };
+    let clean = built
+        .held()
+        .first()
+        .unwrap()
+        .call(
+            &json!({}),
+            ToolContext {
+                agent: None,
+                run: &run,
+                call_ref: &call_ref,
+            },
+        )
+        .await;
+    let failed = built
+        .held()
+        .get(1)
+        .unwrap()
+        .call(
+            &json!({}),
+            ToolContext {
+                agent: None,
+                run: &run,
+                call_ref: &call_ref,
+            },
+        )
+        .await;
+    assert_eq!(clean.text, "plain clean output");
+    assert!(clean.error_code.is_none());
+    assert!(failed.error_code.is_some());
+}
+
+#[derive(Debug)]
+struct HangingOutbound;
+
+impl Outbound for HangingOutbound {
+    fn send<'a>(
+        &'a self,
+        _tool: &'a str,
+        _request: guffbolt::tools::outbound::Request,
+    ) -> guffbolt::tools::outbound::OutboundFuture<'a, guffbolt::tools::outbound::Response> {
+        Box::pin(std::future::pending())
+    }
+
+    fn max_redirects(&self) -> u8 {
+        0
+    }
+
+    fn mask(&self, text: String) -> std::pin::Pin<Box<dyn Future<Output = String> + Send + '_>> {
+        Box::pin(async move { text })
+    }
+
+    fn secret<'a>(
+        &'a self,
+        _tool: &'a str,
+        _name: &'a str,
+        _field: &'a str,
+    ) -> guffbolt::tools::outbound::OutboundFuture<'a, String> {
+        Box::pin(std::future::pending())
+    }
+
+    fn connect<'a>(
+        &'a self,
+        _tool: &'a str,
+        _url: &'a str,
+    ) -> guffbolt::tools::outbound::OutboundFuture<'a, guffbolt::tools::outbound::Admitted> {
+        Box::pin(std::future::pending())
+    }
+}
+
+#[tokio::test]
+async fn http_mcp_connector_reports_connect_timeout() {
+    let server = McpServerPolicy {
+        slug: Cow::Borrowed("slow-srv"),
+        endpoint_url: Cow::Borrowed("https://slow.example/mcp"),
+        auth_kind: Cow::Borrowed("none"),
+        secret_name: None,
+        auth_header: None,
+    };
+    let err = super::HttpMcpConnector::connect_with_timeout(
+        &server,
+        &HangingOutbound,
+        std::time::Duration::from_millis(15),
+    )
+    .await
+    .unwrap_err();
+    assert!(
+        err.contains("timed out connecting to MCP server `slow-srv`"),
+        "{err}"
+    );
 }

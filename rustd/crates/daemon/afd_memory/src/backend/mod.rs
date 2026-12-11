@@ -223,13 +223,8 @@ pub trait MemoryBackend: Send + Sync + fmt::Debug {
 
 /// Logs degraded external backend operations without ever emitting credentials or payloads.
 pub fn log_degraded(operation: &'static str, error: &BackendError) {
-    let error_code = error.code();
-    tracing::warn!(
-        operation,
-        error_code,
-        event = EVENT_BACKEND_DEGRADED,
-        "memory backend degraded; continuing with Postgres memory"
-    );
+    let (error_code, event) = (error.code(), EVENT_BACKEND_DEGRADED);
+    tracing::warn!(operation, error_code, event);
 }
 
 #[cfg(test)]
@@ -262,5 +257,32 @@ mod tests {
         let roundtrip = ScrubbedTurn::from_persisted_json(&wire).expect("deserializes");
         assert_eq!(roundtrip.user_message(), scrubbed.user_message());
         assert_eq!(roundtrip.assistant_message(), scrubbed.assistant_message());
+        assert_eq!(ScrubbedTurn::from_persisted_json("not-json").ok(), None);
+        assert_eq!(
+            ScrubbedTurn::from_persisted_json(
+                r#"{"turn_id":"bad","user_message":"u","assistant_message":"a","shared":false}"#
+            )
+            .ok(),
+            None
+        );
+        for (err, code, retryable) in [
+            (BackendError::Timeout, "timeout", true),
+            (
+                BackendError::Unavailable("down".into()),
+                "unavailable",
+                true,
+            ),
+            (BackendError::Unauthorized, "unauthorized", false),
+            (
+                BackendError::BadResponse("bad".into()),
+                "bad_response",
+                false,
+            ),
+        ] {
+            assert_eq!(err.code(), code);
+            assert_eq!(err.is_retryable(), retryable);
+            assert_ne!(err.to_string(), "");
+            log_degraded("unit_test", &err);
+        }
     }
 }

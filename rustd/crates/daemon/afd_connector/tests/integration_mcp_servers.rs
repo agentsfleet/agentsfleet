@@ -445,5 +445,95 @@ async fn a_server_with_an_incomplete_or_removed_credential_cannot_probe() {
         .expect("remove credential");
     let deleted = probe().await.expect_err("credential was removed");
     assert_eq!(deleted.code(), error_code::MCP_SECRET_NOT_FOUND);
+    let default_store = McpServers::new(
+        fx.database.clone(),
+        fx.vault.clone(),
+        Entropy::new(),
+        afd_identity::direct(std::time::Duration::from_secs(2))
+            .build()
+            .expect("client"),
+    );
+    assert_eq!(
+        default_store
+            .list(&fx.workspace)
+            .await
+            .expect("list via production constructor")
+            .len(),
+        1
+    );
+    fx.cleanup().await;
+}
+
+#[tokio::test]
+async fn integration_mcp_store_edges_and_jira_forget_cleanup() {
+    let fx = Fixture::setup().await;
+    let err = fx
+        .servers
+        .refresh_credential(&fx.workspace, Some("notion-mcp"), NOW)
+        .await
+        .expect_err("hosted refresh without OAuth app must fail");
+    assert_eq!(err.code(), error_code::MCP_PROBE_FAILED);
+
+    let mismatched = afd_connector::mcp::EnabledMcpServer {
+        slug: "notion-bad".to_owned(),
+        display_name: "Bad Notion".to_owned(),
+        endpoint_url: "https://evil.example/mcp".to_owned(),
+        auth_kind: AuthKind::BearerSecret,
+        secret_name: Some("notion-mcp".to_owned()),
+        auth_header: None,
+    };
+    assert_eq!(
+        fx.servers
+            .prepare_enabled(&fx.workspace, vec![mismatched])
+            .await
+            .len(),
+        0
+    );
+
+    let mut anon = fx
+        .servers
+        .create(&fx.workspace, sample_server("anon-mcp", None), NOW)
+        .await
+        .expect("create anonymous server");
+    let anon_probe = StubProbe::new("");
+    let anon_store = McpServers::with_probe(
+        fx.database.clone(),
+        fx.vault.clone(),
+        Entropy::new(),
+        Arc::new(anon_probe),
+    );
+    let outcome = anon_store
+        .probe_record(anon.clone(), NOW)
+        .await
+        .expect("probe anonymous server");
+    assert_ne!(outcome.tools.len(), 0);
+
+    anon.auth_kind = AuthKind::BearerSecret;
+    anon.secret_name = None;
+    assert_eq!(
+        anon_store
+            .probe_record(anon.clone(), NOW)
+            .await
+            .expect_err("missing secret name")
+            .code(),
+        error_code::MCP_SECRET_NOT_FOUND
+    );
+    anon.secret_name = Some("INVALID SECRET!".to_owned());
+    assert_eq!(
+        anon_store
+            .probe_record(anon, NOW)
+            .await
+            .expect_err("invalid secret name")
+            .code(),
+        error_code::MCP_SECRET_NOT_FOUND
+    );
+
+    let grants = afd_connector::Grants::new(fx.vault.clone(), fx.database.clone(), Entropy::new());
+    fx.seed_secret("jira-webhook-secret", r#"{"secret":"whsec"}"#)
+        .await;
+    let _ = grants
+        .forget(&fx.workspace, afd_connector::Provider::Jira)
+        .await
+        .expect("forget Jira removes webhook secret");
     fx.cleanup().await;
 }

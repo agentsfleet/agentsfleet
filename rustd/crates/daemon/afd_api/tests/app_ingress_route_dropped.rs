@@ -159,3 +159,23 @@ async fn a_deployment_status_delivery_is_acknowledged_and_records_nothing() {
         "no run was started for an event this build cannot act on"
     );
 }
+
+#[tokio::test]
+async fn a_self_authored_issue_comment_is_dropped_as_self_loop() {
+    let ingress = deployment(vec![subscriber(signed::FLEET)]);
+    let body = serde_json::json!({
+        "action": "created",
+        "installation": { "id": 99_001 },
+        "repository": { "full_name": "acme/widgets" },
+        "issue": { "number": 7, "title": "Fix bug" },
+        "comment": {
+            "id": 11,
+            "body": "Done\n<!-- agentsfleet:turn=01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01 -->",
+            "user": { "login": "agentsfleet-bot", "type": "Bot" }
+        }
+    })
+    .to_string();
+    let answered = deliver(&ingress, SHIPPED, "issue_comment", APP_SECRET, &body).await;
+    assert_eq!(dropped_for(answered).await, "self_authored_comment");
+    assert_eq!(ingress.deliveries().len(), 0);
+}

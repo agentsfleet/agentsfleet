@@ -1,7 +1,6 @@
 //! OpenAI-compatible HTTP calls for semantic embeddings and single-call fact
 //! reconciliation (`ADD` / `UPDATE` / `DELETE` / `NONE`).
 
-use std::fmt::Write as _;
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
@@ -196,9 +195,10 @@ fn build_reconcile_prompt(existing: &[ExistingFact], turn: &ScrubbedTurn) -> Str
         prompt.push_str("(none)\n");
     } else {
         for (idx, fact) in existing.iter().enumerate() {
-            if writeln!(prompt, "{idx}: {}", fact.content).is_err() {
-                break;
-            }
+            prompt.push_str(&idx.to_string());
+            prompt.push_str(": ");
+            prompt.push_str(&fact.content);
+            prompt.push('\n');
         }
     }
     prompt.push_str("\nNew turn:\nUser: ");
@@ -262,9 +262,7 @@ pub(super) fn format_vector(values: &[f32]) -> Result<String, BackendError> {
         if idx > 0 {
             out.push(',');
         }
-        if write!(out, "{val}").is_err() {
-            return Err(BackendError::BadResponse("vector format failed".into()));
-        }
+        out.push_str(&val.to_string());
     }
     out.push(']');
     Ok(out)

@@ -94,13 +94,12 @@ pub(crate) async fn create<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_WRITE))?;
 
-    tracing::info!(
-        event = "mcp_server_added",
-        workspace_id = %owned.workspace,
-        slug = %saved.slug,
-        auth_kind = saved.auth_kind.as_str(),
-        "workspace MCP server registered"
+    let (workspace_id, slug, auth_kind) = (
+        owned.workspace.as_str(),
+        saved.slug.as_str(),
+        saved.auth_kind.as_str(),
     );
+    tracing::info!(event = "mcp_server_added", workspace_id, slug, auth_kind);
 
     Ok(respond_record(&saved, StatusCode::CREATED))
 }

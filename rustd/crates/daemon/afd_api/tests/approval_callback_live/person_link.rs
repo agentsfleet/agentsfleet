@@ -32,6 +32,17 @@ async fn integration_slack_approval_requires_linked_person() {
         document.get("error_code").and_then(Value::as_str),
         Some(error_code::AUTH_FORBIDDEN.as_str())
     );
+    let partial_identity = json!({
+        "action_id": fixture.action.as_str(),
+        "decision": "approve",
+        "team": { "id": "T0LINKTEST1" }
+    })
+    .to_string();
+    let partial_resp = callback(&router, fixture.fleet.as_str(), &partial_identity).await;
+    assert_eq!(partial_resp.status(), StatusCode::FORBIDDEN);
+    let unknown_fleet = mint_id();
+    let missing_resp = callback(&router, unknown_fleet.as_str(), &unlinked_body).await;
+    assert_eq!(missing_resp.status(), StatusCode::NOT_FOUND);
     assert_eq!(fixture.gate_state(&fixture.gate).await.0, "pending");
     assert_eq!(fixture.continuations(&fixture.event).await, 0);
 

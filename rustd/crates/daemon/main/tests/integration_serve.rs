@@ -157,13 +157,15 @@ fn assert_supervises_every_task(supervisor: &Supervisor) {
             agentsfleetd::inventory::TIMER_DISPATCHER,
             agentsfleetd::inventory::BILLING_SETTLER,
             agentsfleetd::inventory::CHECKPOINT_MAINTENANCE,
+            agentsfleetd::inventory::MEMORY_INGEST,
             "runner_stream_scheduler",
             "runner_stream_listener",
             agentsfleetd::serve::ACCEPT_LOOP,
             agentsfleetd::inventory::ANALYTICS_FLUSH,
         ],
         "a booted daemon supervises its pump, outbound delivery, timer dispatcher, checkpoint \
-         maintenance, its native scheduler and listener, its accept loop and its analytics flush"
+         maintenance, hybrid memory ingest, its native scheduler and listener, its accept loop \
+         and its analytics flush"
     );
 }
 

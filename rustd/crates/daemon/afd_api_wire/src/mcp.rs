@@ -228,12 +228,20 @@ mod tests {
         let omitted: PatchMcpServerRequest = serde_json::from_str(r#"{"enabled":false}"#)?;
         assert_eq!(omitted.secret_name, NullablePatch::Absent);
         assert_eq!(omitted.auth_header, NullablePatch::Absent);
+        assert!(!omitted.secret_name.is_present());
         assert_eq!(omitted.enabled, Some(false));
 
         let cleared: PatchMcpServerRequest =
             serde_json::from_str(r#"{"auth_kind":"none","secret_name":null,"auth_header":null}"#)?;
         assert_eq!(cleared.secret_name, NullablePatch::Clear);
         assert_eq!(cleared.auth_header, NullablePatch::Clear);
+        assert!(cleared.secret_name.is_present());
+
+        let created: super::CreateMcpServerRequest = serde_json::from_str(
+            r#"{"slug":"docs","display_name":"Docs","endpoint_url":"https://docs.example/mcp"}"#,
+        )?;
+        assert_eq!(created.auth_kind, "none");
+        assert!(created.enabled);
         Ok(())
     }
 }

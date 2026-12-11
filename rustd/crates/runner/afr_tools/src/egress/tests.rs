@@ -144,3 +144,99 @@ async fn should_attach_resolved_mcp_auth_headers_for_bearer_and_header_secrets()
         )]
     );
 }
+
+#[tokio::test]
+async fn should_handle_mcp_auth_edge_cases_and_fallbacks() {
+    use af_wire::policy::McpServerPolicy;
+    use guffbolt::tools::outbound::Outbound as _;
+    use serde_json::json;
+    use std::borrow::Cow;
+
+    let policy = |slug, path, auth_kind, secret_name: Option<&'static str>| McpServerPolicy {
+        slug: Cow::Borrowed(slug),
+        endpoint_url: Cow::Borrowed(path),
+        auth_kind: Cow::Borrowed(auth_kind),
+        secret_name: secret_name.map(Cow::Borrowed),
+        auth_header: None,
+    };
+    let mcp_servers = [
+        policy("open", "https://demo-grafana.internal/open", "none", None),
+        policy(
+            "missing",
+            "https://demo-grafana.internal/missing",
+            "bearer_secret",
+            None,
+        ),
+        policy(
+            "prov",
+            "https://demo-grafana.internal/prov",
+            "bearer_secret",
+            Some("provider_bag"),
+        ),
+        policy(
+            "custom",
+            "https://demo-grafana.internal/custom",
+            "header_secret",
+            Some("custom_bag"),
+        ),
+        policy(
+            "other",
+            "https://demo-grafana.internal/other",
+            "mtls",
+            Some("grafana"),
+        ),
+    ];
+    let mut fixture = crate::testing::RunFixture::new();
+    if let Some(map) = fixture
+        .policy
+        .secrets_map
+        .as_mut()
+        .and_then(serde_json::Value::as_object_mut)
+    {
+        map.insert(
+            "provider_bag".to_owned(),
+            json!({"provider": "notion", "token": "ignored"}),
+        );
+        map.insert(
+            "custom_bag".to_owned(),
+            json!({"host": "demo-grafana.internal", "refresh_token": "r", "secret_val": "s-42"}),
+        );
+    }
+    let run = fixture.run().with_mcp_servers(&mcp_servers);
+    let egressed = super::Egressed::new(None, &run);
+
+    assert!(
+        egressed
+            .connect("mcp", "https://demo-grafana.internal/open")
+            .await
+            .is_ok_and(|a| a.headers.is_empty())
+    );
+    assert!(
+        egressed
+            .connect("mcp", "https://demo-grafana.internal/missing")
+            .await
+            .is_err_and(|e| e.code == ToolErrorCode::SecretNotFound.into())
+    );
+    assert!(
+        egressed
+            .connect("mcp", "https://demo-grafana.internal/prov")
+            .await
+            .is_err_and(|e| e.code == ToolErrorCode::SecretNotFound.into())
+    );
+    let Ok(custom) = egressed
+        .connect("mcp", "https://demo-grafana.internal/custom")
+        .await
+    else {
+        unreachable!("custom single-field secret must resolve");
+    };
+    assert_eq!(
+        custom.headers,
+        vec![("x-api-key".to_owned(), "s-42".to_owned())]
+    );
+    assert!(
+        egressed
+            .connect("mcp", "https://demo-grafana.internal/other")
+            .await
+            .is_ok_and(|a| a.headers.is_empty())
+    );
+}

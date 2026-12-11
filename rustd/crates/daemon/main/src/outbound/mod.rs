@@ -93,12 +93,12 @@ impl TokenSource for BrokerTokens {
                 .await
                 .is_err()
                 {
-                    tracing::warn!(
-                        event = "outbound_refresh_rotation_failed",
-                        workspace_id = workspace.as_str(),
-                        provider = provider.id(),
-                        "could not save the replacement refresh token"
+                    let (workspace_id, provider, event) = (
+                        workspace.as_str(),
+                        provider.id(),
+                        "outbound_refresh_rotation_failed",
                     );
+                    tracing::warn!(event, workspace_id, provider);
                 }
                 TokenLookup::Ready(OutboundAuth {
                     token: SecretString::new((*minted.token).clone()),

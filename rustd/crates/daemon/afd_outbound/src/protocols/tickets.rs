@@ -146,6 +146,24 @@ impl<T: TokenSource> JiraPoster<T> {
     }
 }
 
+#[cfg(test)]
+impl JiraProtocol {
+    pub(super) fn for_test(api_base: &str) -> Self {
+        Self {
+            api_base: api_base.to_owned(),
+        }
+    }
+}
+
+#[cfg(test)]
+impl ZohoProtocol {
+    pub(super) const fn for_test() -> Self {
+        Self {
+            api_base_override: None,
+        }
+    }
+}
+
 /// Zoho Desk ticket comment protocol.
 #[derive(Debug, Clone)]
 pub struct ZohoProtocol {

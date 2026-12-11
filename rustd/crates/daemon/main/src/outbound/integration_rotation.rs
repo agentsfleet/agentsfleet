@@ -86,7 +86,9 @@ async fn outbound_reply_persists_replacement_before_returning()
         rotated_refresh_token: Some(String::from("replacement").into()),
     })));
     assert!(matches!(
-        source.resolve(&workspace, Provider::Jira, None).await,
+        source
+            .resolve(&workspace, Provider::Jira, Some("acme/demo"))
+            .await,
         TokenLookup::Ready(_)
     ));
     let saved = source
@@ -148,6 +150,44 @@ async fn reply_token_lookup_distinguishes_disconnected_accounts_from_retryable_e
     assert_eq!(auth.token.expose(), "direct");
     assert_eq!(auth.org_id.as_deref(), Some("my-org"));
     assert_eq!(auth.api_base.as_deref(), Some("https://desk.zoho.eu"));
+
+    // Unreachable vault during refresh-token rotation still returns the minted token cleanly.
+    let dead_env = af_core::env::MapEnv::from_pairs([
+        (DbRole::Api.url_knob(), "postgres://127.0.0.1:1/none"),
+        ("DB_ACQUIRE_TIMEOUT_MS", "50"),
+    ]);
+    let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, DbRole::Api)?;
+    let dead_db = Db::unreachable(&dead_pool);
+    let dead_vault = Vault::new(
+        dead_db.clone(),
+        Arc::new(af_crypto::secret::Kek::from_bytes([7; 32])),
+        Entropy::new(),
+    );
+    let dead_grants = BrokerTokens {
+        grants: Grants::new(dead_vault.clone(), dead_db, Entropy::new()),
+        vault: dead_vault.clone(),
+        broker: None,
+    };
+    assert!(matches!(
+        dead_grants
+            .resolve(&workspace, Provider::Linear, None)
+            .await,
+        TokenLookup::Retryable("connector_grant_load_failed")
+    ));
+    let mut split = BrokerTokens {
+        grants: source.grants,
+        vault: dead_vault,
+        broker: Some(broker(Outcome::Ok(Minted {
+            token: String::from("rotated-token").into(),
+            expires_at: NEVER_EXPIRES,
+            rotated_refresh_token: Some(String::from("new-refresh").into()),
+        }))),
+    };
+    assert!(matches!(
+        split.resolve(&workspace, Provider::Linear, None).await,
+        TokenLookup::Ready(_)
+    ));
+    let _ = &mut split;
     cleanup.finish().await?;
     Ok(())
 }

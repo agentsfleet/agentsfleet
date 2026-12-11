@@ -11,7 +11,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use agentsfleetd::daemon::{Daemon, StopCause};
 use agentsfleetd::inventory::{
     ANALYTICS_FLUSH, BACKGROUND_TASKS, BILLING_SETTLER, BUS_SHUTDOWN, CHECKPOINT_MAINTENANCE,
-    OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
+    MEMORY_INGEST, OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
 };
 use agentsfleetd::supervisor::Supervisor;
 
@@ -161,12 +161,14 @@ fn test_the_daemon_supervises_what_it_claims() {
             TIMER_DISPATCHER,
             BILLING_SETTLER,
             CHECKPOINT_MAINTENANCE,
+            MEMORY_INGEST,
             OTLP_EXPORT,
             ANALYTICS_FLUSH
         ],
         "this build supervises the pub/sub pump, the connector answer-delivery \
          worker, the PostgreSQL timer dispatcher, checkpoint maintenance, the \
-         span exporter and the analytics flush, and nothing else"
+         hybrid memory ingest worker, the span exporter and the analytics flush, \
+         and nothing else"
     );
 }
 

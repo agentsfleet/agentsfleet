@@ -74,12 +74,8 @@ impl IngestWorker {
                 Ok(processed) if processed > 0 => continue,
                 Ok(_) => {}
                 Err(err) => {
-                    let reason = err.to_string();
-                    tracing::warn!(
-                        reason,
-                        event = "memory_ingest_worker_failed",
-                        "memory ingest claim pass failed"
-                    );
+                    let (reason, event) = (err.to_string(), "memory_ingest_worker_failed");
+                    tracing::warn!(reason, event);
                 }
             }
             tokio::select! {

@@ -1,0 +1,209 @@
+#![expect(
+    clippy::expect_used,
+    reason = "unit tests assert invariants by panicking"
+)]
+
+use af_core::id::Uuid7;
+use af_secrets::Scrub;
+
+use super::{
+    ExistingFact, PreparedMutation, TURN_QUERY_MAX_BYTES, collect_texts, merge_candidates, openai,
+    prepare_mutations, turn_query_text,
+};
+use crate::backend::ScrubbedTurn;
+
+#[test]
+fn turn_query_text_handles_empty_and_multibyte_truncation() {
+    let scrub = Scrub::of(std::iter::empty::<(String, &str)>()).expect("empty scrub");
+    let turn_id = Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e9f").expect("uuid7");
+    let empty = ScrubbedTurn::scrub(turn_id.clone(), &scrub, "  ".into(), String::new(), false);
+    assert_eq!(turn_query_text(&empty), "");
+    let assistant_only = ScrubbedTurn::scrub(
+        turn_id.clone(),
+        &scrub,
+        String::new(),
+        "only answer".into(),
+        false,
+    );
+    assert_eq!(turn_query_text(&assistant_only), "only answer");
+
+    // Odd leading ASCII byte ensures `TURN_QUERY_MAX_BYTES` lands inside a 2-byte UTF-8 char.
+    let mut long_utf8 = String::from("a");
+    long_utf8.push_str(&"é".repeat(TURN_QUERY_MAX_BYTES));
+    let long = ScrubbedTurn::scrub(turn_id, &scrub, long_utf8, "done".into(), false);
+    let trimmed = turn_query_text(&long);
+    assert!(trimmed.len() < TURN_QUERY_MAX_BYTES);
+    assert_ne!(trimmed, "");
+}
+
+#[test]
+fn merge_candidates_dedupes_and_stops_at_limit() {
+    let f1 = ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
+        content: "one".into(),
+    };
+    let f2 = ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
+        content: "two".into(),
+    };
+    let f3 = ExistingFact {
+        id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e03").expect("id3"),
+        content: "three".into(),
+    };
+    let merged = merge_candidates(vec![f1.clone(), f2], vec![f1, f3], 2);
+    assert_eq!(merged.len(), 2);
+}
+
+#[test]
+fn reconcile_actions_and_mutations_cover_add_update_and_delete() {
+    let existing = vec![
+        ExistingFact {
+            id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("id1"),
+            content: "old".into(),
+        },
+        ExistingFact {
+            id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("id2"),
+            content: "remove".into(),
+        },
+    ];
+    let actions = openai::parse_actions(
+        r#"{"actions":[{"op":"ADD","text":"fresh"},{"op":"UPDATE","id":0,"text":"newer"},{"op":"DELETE","id":1}]}"#,
+        existing.len(),
+    )
+    .expect("actions parse");
+    assert_eq!(collect_texts(&actions), vec!["fresh", "newer"]);
+    let mutations = prepare_mutations(&existing, actions, vec!["[1]".into(), "[2]".into()], true);
+    assert!(matches!(
+        mutations.as_slice(),
+        [
+            PreparedMutation::Insert { shared: true, .. },
+            PreparedMutation::Update { shared: true, .. },
+            PreparedMutation::Delete { .. }
+        ]
+    ));
+    let skipped = prepare_mutations(
+        &existing,
+        vec![
+            super::ReconcileAction::Add {
+                text: "no-embed".into(),
+            },
+            super::ReconcileAction::Update {
+                index: 99,
+                text: "oob".into(),
+            },
+            super::ReconcileAction::Delete { index: 99 },
+        ],
+        Vec::new(),
+        false,
+    );
+    assert_eq!(skipped.len(), 0);
+}
+
+#[tokio::test]
+async fn openai_embed_handles_timeout_transport_and_bad_payloads() {
+    use std::time::Duration;
+
+    use af_crypto::secret::SecretString;
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    use tokio::net::TcpListener;
+
+    use super::{DEFAULT_EMBED_MODEL, DEFAULT_LLM_MODEL, HybridConfig};
+    use crate::backend::BackendError;
+
+    let key = SecretString::new("sk-test".into());
+    #[expect(
+        clippy::disallowed_methods,
+        reason = "loopback test client for OpenAI error paths"
+    )]
+    let client = reqwest::Client::builder()
+        .no_proxy()
+        .build()
+        .expect("client");
+    let mk_cfg = |base: String| HybridConfig {
+        openai_base_url: base,
+        llm_model: DEFAULT_LLM_MODEL.into(),
+        embed_model: DEFAULT_EMBED_MODEL.into(),
+        recall_timeout: Duration::from_millis(50),
+        ingest_timeout: Duration::from_millis(50),
+    };
+
+    let err = openai::embed_one(
+        &client,
+        &mk_cfg("http://127.0.0.1:1/v1".into()),
+        &key,
+        "hi",
+        Duration::from_millis(50),
+    )
+    .await
+    .expect_err("closed port is unavailable");
+    assert!(matches!(err, BackendError::Unavailable(_)));
+
+    let bad_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let bad_addr = bad_listener.local_addr().expect("addr");
+    let bad_srv = tokio::spawn(async move {
+        if let Ok((mut s, _)) = bad_listener.accept().await {
+            let mut buf = [0_u8; 512];
+            drop(s.read(&mut buf).await);
+            drop(
+                s.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 7\r\n\r\nnotjson")
+                    .await,
+            );
+        }
+    });
+    let err = openai::embed_one(
+        &client,
+        &mk_cfg(format!("http://{bad_addr}/v1")),
+        &key,
+        "hi",
+        Duration::from_secs(1),
+    )
+    .await
+    .expect_err("invalid JSON is BadResponse");
+    assert!(matches!(err, BackendError::BadResponse(_)));
+    bad_srv.abort();
+
+    let hang_listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
+    let hang_addr = hang_listener.local_addr().expect("addr");
+    let hang_srv = tokio::spawn(async move {
+        if let Ok((_s, _)) = hang_listener.accept().await {
+            tokio::time::sleep(Duration::from_secs(5)).await;
+        }
+    });
+    let err = openai::embed_one(
+        &client,
+        &mk_cfg(format!("http://{hang_addr}/v1")),
+        &key,
+        "hi",
+        Duration::from_millis(20),
+    )
+    .await
+    .expect_err("hanging server times out");
+    assert!(matches!(err, BackendError::Timeout));
+    hang_srv.abort();
+
+    let dead_env = af_core::env::MapEnv::from_pairs([(
+        afd_db::config::DbRole::Api.url_knob(),
+        "postgres://127.0.0.1:1/none",
+    )]);
+    let dead_pool = afd_db::config::PoolConfig::resolve(&dead_env, afd_db::config::DbRole::Api)
+        .expect("lazy dead pool");
+    let dead_db = afd_db::Db::unreachable(&dead_pool);
+    let scope = crate::backend::MemoryScope {
+        workspace_id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").expect("ws"),
+        fleet_id: Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e02").expect("fl"),
+        include_shared: false,
+    };
+    super::store::apply_mutations(
+        &dead_db,
+        &af_crypto::entropy::Entropy::new(),
+        &scope,
+        Vec::new(),
+        jiff::Timestamp::UNIX_EPOCH,
+    )
+    .await
+    .expect("empty mutations short-circuit");
+    assert!(matches!(
+        super::store::db_err(sqlx::Error::RowNotFound),
+        BackendError::Unavailable(_)
+    ));
+}

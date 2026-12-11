@@ -114,8 +114,7 @@ impl WebhookDelivery for HarnessIngress {
     ) -> IngressResult<Fanout> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .provider_subscribers(workspace, provider, event)
+                WebhookDelivery::provider_subscribers(ingress.as_ref(), workspace, provider, event)
                     .await
             }
             Self::Scripted(scripted) => Ok(scripted.fanout()),
@@ -131,9 +130,14 @@ impl WebhookDelivery for HarnessIngress {
     ) -> IngressResult<Admitted> {
         match self {
             Self::Unreachable(ingress) => {
-                ingress
-                    .deliver_with_reply(surface, binding, delivery, reply)
-                    .await
+                WebhookDelivery::deliver_with_reply(
+                    ingress.as_ref(),
+                    surface,
+                    binding,
+                    delivery,
+                    reply,
+                )
+                .await
             }
             Self::Scripted(scripted) => Ok(scripted.append(surface, binding, delivery)),
         }

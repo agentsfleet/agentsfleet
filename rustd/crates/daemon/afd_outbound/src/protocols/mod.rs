@@ -242,3 +242,79 @@ impl<T: TokenSource> LinearPoster<T> {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use af_crypto::secret::SecretString;
+
+    use super::*;
+
+    #[test]
+    fn protocol_scanners_and_headers_handle_malformed_and_empty_pages() {
+        let turn =
+            Uuid7::parse("01912d4e-8f2a-7c3b-9d1e-4a5b6c7d8e01").unwrap_or_else(|_| unreachable!());
+        let gh = GitHubProtocol {
+            api_base: GITHUB_API_BASE.into(),
+        };
+        assert!(matches!(
+            gh.scan_check_page(None, &turn, 1),
+            PageScan::Failed("github_check_unreadable", Verdict::Retryable)
+        ));
+        assert!(matches!(
+            gh.scan_check_page(Some(&json!([])), &turn, 1),
+            PageScan::Absent
+        ));
+
+        let lin = LinearProtocol {
+            api_base: LINEAR_API_BASE.into(),
+        };
+        assert!(matches!(
+            lin.scan_check_page(None, &turn, 0),
+            PageScan::Failed("linear_check_unreadable", Verdict::Retryable)
+        ));
+        assert!(matches!(
+            lin.scan_check_page(Some(&json!({"data":{}})), &turn, 0),
+            PageScan::Failed("linear_check_unreadable", Verdict::Retryable)
+        ));
+        assert_eq!(
+            LinearProtocol::check_post_body(r#"{"errors":[{"message":"boom"}]}"#),
+            Some(("linear_graphql_error", Verdict::Permanent))
+        );
+
+        let jira = JiraProtocol::for_test(JIRA_API_BASE);
+        assert!(matches!(
+            jira.scan_check_page(None, &turn, 0),
+            PageScan::Failed("jira_check_unreadable", Verdict::Retryable)
+        ));
+        assert!(matches!(
+            jira.scan_check_page(Some(&json!({})), &turn, 0),
+            PageScan::Failed("jira_check_unreadable", Verdict::Retryable)
+        ));
+        assert!(matches!(
+            jira.scan_check_page(Some(&json!({"comments":[],"total":0})), &turn, 0),
+            PageScan::Absent
+        ));
+
+        let zoho = ZohoProtocol::for_test();
+        let auth = OutboundAuth {
+            token: SecretString::new("t".into()),
+            cloud_id: None,
+            org_id: None,
+            api_base: None,
+        };
+        let dest: ZohoDestination =
+            serde_json::from_str(r#"{"ticket_id":"42"}"#).unwrap_or_else(|_| unreachable!());
+        #[expect(
+            clippy::disallowed_methods,
+            reason = "unit test inspects a built request without sending"
+        )]
+        let client = reqwest::Client::new();
+        let _req = zoho
+            .build_check_page(&client, &dest, &auth, 0)
+            .unwrap_or_else(|_| unreachable!());
+        assert!(matches!(
+            zoho.scan_check_page(Some(&json!({"data":[{"content":"other"}]})), &turn, 0),
+            PageScan::Absent
+        ));
+    }
+}

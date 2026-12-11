@@ -93,23 +93,59 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
     let cleared = json_body(cleared).await;
     assert!(cleared.get("secret_name").is_none_or(Value::is_null));
     assert!(cleared.get("auth_header").is_none_or(Value::is_null));
+    let cleared_tag = cleared.get("etag").and_then(Value::as_str).expect("tag");
+    assert_invalid_patch_and_delete(&router, &list, &path, token, cleared_tag).await;
+    fixture.cleanup().await;
+}
+
+async fn assert_invalid_patch_and_delete(
+    router: &axum::Router,
+    list: &str,
+    path: &str,
+    token: Option<&str>,
+    tag: &str,
+) {
+    for bad_patch in [
+        json!({"auth_kind":"unknown"}).to_string(),
+        json!({"display_name":"x".repeat(200)}).to_string(),
+    ] {
+        let bad = send_with_headers(
+            router,
+            Method::PATCH,
+            path,
+            token,
+            &bad_patch,
+            &[(header::IF_MATCH, tag)],
+        )
+        .await;
+        assert_eq!(bad.status(), StatusCode::BAD_REQUEST);
+    }
     assert_eq!(
-        send(&router, Method::DELETE, &path, token, "")
-            .await
-            .status(),
+        send(
+            router,
+            Method::GET,
+            &format!("{list}/not-a-uuid"),
+            token,
+            ""
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    assert_eq!(
+        send(router, Method::DELETE, path, token, "").await.status(),
         StatusCode::NO_CONTENT
     );
     assert_eq!(
-        send(&router, Method::GET, &path, token, "").await.status(),
+        send(router, Method::GET, path, token, "").await.status(),
         StatusCode::NOT_FOUND
     );
     assert_eq!(
-        send(&router, Method::POST, &format!("{path}/probe"), token, "")
+        send(router, Method::POST, &format!("{path}/probe"), token, "")
             .await
             .status(),
         StatusCode::NOT_FOUND
     );
-    fixture.cleanup().await;
 }
 
 #[tokio::test]
@@ -163,6 +199,25 @@ async fn invalid_remote_settings_cannot_create_a_workspace_connection() {
     let missing = send(&router, Method::POST, &list, token, &credential.to_string()).await;
     let body = json_body(missing).await;
     assert!(body.to_string().contains("UZ-MCP-004"), "{body}");
+    let oversized_create = json!({
+        "slug": "too-long",
+        "display_name": "x".repeat(200),
+        "endpoint_url": "https://docs.example.com/mcp",
+        "auth_kind": "none",
+        "enabled": true
+    });
+    assert_eq!(
+        send(
+            &router,
+            Method::POST,
+            &list,
+            token,
+            &oversized_create.to_string()
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
     let listed = json_body(send(&router, Method::GET, &list, token, "").await).await;
     assert_eq!(listed.get("items"), Some(&json!([])));
     fixture.cleanup().await;
@@ -188,6 +243,34 @@ async fn assert_version_required(
         .await;
         assert_eq!(response.status(), StatusCode::BAD_REQUEST);
     }
+    let bad_patch_name = json!({"display_name": "x".repeat(200)}).to_string();
+    assert_eq!(
+        send_with_headers(
+            router,
+            Method::PATCH,
+            path,
+            token,
+            &bad_patch_name,
+            &[(header::IF_MATCH, "\"1\"")]
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
+    let bad_patch_auth = json!({"auth_kind": "bogus"}).to_string();
+    assert_eq!(
+        send_with_headers(
+            router,
+            Method::PATCH,
+            path,
+            token,
+            &bad_patch_auth,
+            &[(header::IF_MATCH, "\"1\"")]
+        )
+        .await
+        .status(),
+        StatusCode::BAD_REQUEST
+    );
 }
 
 #[derive(Debug)]

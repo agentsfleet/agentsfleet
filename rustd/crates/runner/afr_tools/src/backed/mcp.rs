@@ -50,38 +50,50 @@ pub struct HttpMcpConnector;
 /// Process-wide singleton of [`HttpMcpConnector`].
 pub static HTTP_MCP_CONNECTOR: HttpMcpConnector = HttpMcpConnector;
 
+impl HttpMcpConnector {
+    async fn connect_with_timeout(
+        server: &McpServerPolicy<'_>,
+        outbound: &dyn Outbound,
+        timeout: Duration,
+    ) -> Result<Vec<Box<ContextTool<'static>>>, String> {
+        let fut = async {
+            let connected =
+                Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound)
+                    .await
+                    .map_err(|err| err.to_string())?;
+            let listed = Arc::new(connected)
+                .tools()
+                .await
+                .map_err(|err| err.to_string())?;
+            Ok::<Vec<Box<ContextTool<'static>>>, String>(
+                listed
+                    .into_iter()
+                    .map(|tool| Box::new(tool) as Box<ContextTool<'static>>)
+                    .collect(),
+            )
+        };
+        tokio::time::timeout(timeout, fut)
+            .await
+            .unwrap_or_else(|_elapsed| {
+                Err(format!(
+                    "timed out connecting to MCP server `{}` after {timeout:?}",
+                    server.slug
+                ))
+            })
+    }
+}
+
 impl McpConnector for HttpMcpConnector {
     fn connect<'a>(
         &'a self,
         server: &'a McpServerPolicy<'_>,
         outbound: &'a dyn Outbound,
     ) -> McpConnectFuture<'a> {
-        Box::pin(async move {
-            let fut = async {
-                let connected =
-                    Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound)
-                        .await
-                        .map_err(|err| err.to_string())?;
-                let listed = Arc::new(connected)
-                    .tools()
-                    .await
-                    .map_err(|err| err.to_string())?;
-                Ok::<Vec<Box<ContextTool<'static>>>, String>(
-                    listed
-                        .into_iter()
-                        .map(|tool| Box::new(tool) as Box<ContextTool<'static>>)
-                        .collect(),
-                )
-            };
-            tokio::time::timeout(MCP_CONNECT_TIMEOUT, fut)
-                .await
-                .unwrap_or_else(|_elapsed| {
-                    Err(format!(
-                        "timed out connecting to MCP server `{}` after {MCP_CONNECT_TIMEOUT:?}",
-                        server.slug
-                    ))
-                })
-        })
+        Box::pin(Self::connect_with_timeout(
+            server,
+            outbound,
+            MCP_CONNECT_TIMEOUT,
+        ))
     }
 }
 

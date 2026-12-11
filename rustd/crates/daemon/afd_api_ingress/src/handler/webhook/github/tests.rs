@@ -323,3 +323,40 @@ fn a_delivery_naming_no_repository_is_ignored_under_either_policy() {
         assert_eq!(ignored(ingest), REASON_MISSING_REPOSITORY, "{policy:?}");
     }
 }
+
+#[test]
+fn issue_comment_accepts_human_comments_and_ignores_edits() {
+    let base = |action: &str| {
+        serde_json::json!({
+            "action": action,
+            "repository": { "full_name": "acme/web" },
+            "issue": { "number": 42, "title": "Fix crash", "html_url": "https://github.com/acme/web/issues/42" },
+            "comment": { "id": 7, "body": "Please investigate.", "user": { "login": "alice", "type": "User" } }
+        })
+        .to_string()
+    };
+    let created = classify(
+        Policy::AppIngress,
+        "issue_comment",
+        base("created").as_bytes(),
+        RECEIVED_AT,
+    )
+    .expect("human comment reads");
+    let digest: serde_json::Value = serde_json::from_str(&accepted(created)).expect("digest json");
+    assert_eq!(
+        (
+            digest["repo"].as_str(),
+            digest["number"].as_i64(),
+            digest["author"].as_str()
+        ),
+        (Some("acme/web"), Some(42), Some("alice"))
+    );
+    let edited = classify(
+        Policy::AppIngress,
+        "issue_comment",
+        base("edited").as_bytes(),
+        RECEIVED_AT,
+    )
+    .expect("edited comment reads");
+    assert_eq!(ignored(edited), "uninteresting_action");
+}

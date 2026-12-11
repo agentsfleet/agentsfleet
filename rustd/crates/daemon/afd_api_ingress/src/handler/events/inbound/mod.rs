@@ -75,19 +75,23 @@ pub(crate) async fn receive<D: IngressPlane>(
     else {
         return Ok(dropped(provider, &proven.body, REASON_ACCOUNT_NOT_MAPPED));
     };
-    let Fanout::To(fleets) = services
+    let fleets = match services
         .ingress()
         .provider_subscribers(&workspace, provider.id(), &event.event_name)
         .await
         .map_err(Refusal::at(EVENT_APPEND))?
-    else {
+    {
+        Fanout::To(fleets) => fleets,
+        Fanout::Nobody => Vec::new(),
+    };
+    let Some((first, rest)) = fleets.split_first() else {
         return Ok(dropped(
             provider,
             &proven.body,
             error_code::WEBHOOK_SUBSCRIPTION_NOT_FOUND.as_str(),
         ));
     };
-    deliver_to_fleets(services, provider, &fleets, &event).await
+    deliver_to_fleets(services, provider, first, rest, &event).await
 }
 
 async fn resolve_workspace<D: IngressPlane>(
@@ -107,41 +111,33 @@ async fn resolve_workspace<D: IngressPlane>(
 async fn deliver_to_fleets<D: IngressPlane>(
     services: &Arc<D>,
     provider: Provider,
-    fleets: &[afd_ingress::Binding],
+    first: &afd_ingress::Binding,
+    rest: &[afd_ingress::Binding],
     event: &InboundEvent,
 ) -> Result<Response, Refusal> {
-    let mut first_turn: Option<(Uuid7, bool)> = None;
-    for binding in fleets {
-        let admitted = services
+    let delivery = Delivery {
+        event_id: &event.event_id,
+        actor: &event.actor,
+        request_json: &event.digest_json,
+    };
+    let reply = Some((provider.id(), event.reply_address.as_str()));
+    let head = services
+        .ingress()
+        .deliver_with_reply(Surface::App, first, &delivery, reply)
+        .await
+        .map_err(Refusal::at(EVENT_APPEND))?;
+    for binding in rest {
+        let _admitted = services
             .ingress()
-            .deliver_with_reply(
-                Surface::App,
-                binding,
-                &Delivery {
-                    event_id: &event.event_id,
-                    actor: &event.actor,
-                    request_json: &event.digest_json,
-                },
-                Some((provider.id(), &event.reply_address)),
-            )
+            .deliver_with_reply(Surface::App, binding, &delivery, reply)
             .await
             .map_err(Refusal::at(EVENT_APPEND))?;
-        if first_turn.is_none() {
-            first_turn = Some((admitted.stored.id, admitted.replayed));
-        }
     }
-    let Some((turn_id, replayed)) = first_turn else {
-        return Ok(dropped(
-            provider,
-            &Bytes::new(),
-            error_code::WEBHOOK_SUBSCRIPTION_NOT_FOUND.as_str(),
-        ));
-    };
     Ok((
         StatusCode::OK,
         Json(EventsAnswer::Accepted(Accepted {
-            turn_id: Cow::Owned(turn_id.into()),
-            replayed,
+            turn_id: Cow::Owned(head.stored.id.into()),
+            replayed: head.replayed,
         })),
     )
         .into_response())
