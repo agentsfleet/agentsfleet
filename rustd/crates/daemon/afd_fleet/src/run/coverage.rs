@@ -15,7 +15,7 @@
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use afd_billing::Nanos;
-use afd_billing::biller::{Account, Funds};
+use afd_billing::biller::{Account, Ask, Funds, WorkKey};
 use afd_billing::rates::{Estimate, Posture};
 
 use crate::error::{Result, renewal_no_credits};
@@ -54,9 +54,15 @@ impl RunService {
             tenant: run.tenant_id.clone(),
             workspace: run.workspace_id.clone(),
         };
+        let _ = spent;
+        let required = Nanos::from_i64(estimate.floor().as_i64().max(1));
         let funds = self
             .biller
-            .deduct(&payer, Some(run_key), spent, estimate.floor())
+            .check(&Ask {
+                work: WorkKey::FleetRun(run_key.clone()),
+                payer,
+                next: required,
+            })
             .await;
 
         match funds {

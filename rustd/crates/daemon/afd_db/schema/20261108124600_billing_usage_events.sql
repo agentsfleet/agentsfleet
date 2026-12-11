@@ -1,5 +1,5 @@
 -- Strictly append-only ledger of priced provider requests and runtime slices, settled
--- asynchronously through `billing.usage_settlement_queue` and `billing.settle_usage_events`.
+-- synchronously by `billing.usage_events_settle()` in strict lock order.
 -- No foreign keys: a usage event outlives what it names, so references are opaque and
 -- `fleet_name` is the name at write time. Amounts are nanodollars.
 CREATE TABLE billing.usage_events (
@@ -28,8 +28,8 @@ CREATE TABLE billing.usage_events (
     platform_model_price_id     UUID,
     unpriced_token_count        BIGINT  NOT NULL,
     charged_nanos               BIGINT  NOT NULL,
-    -- Marks the one opening event of an attempt so the async settler counts `run_count` without
-    -- scanning history. `event_counted` marks rows whose fleet turn was already counted synchronously.
+    -- Marks the one opening event of an attempt so the settlement trigger counts `run_count` without
+    -- scanning history. `event_counted` marks rows whose fleet turn was already counted on admit.
     attempt_opened              BOOLEAN NOT NULL DEFAULT FALSE,
     event_counted               BOOLEAN NOT NULL DEFAULT FALSE,
     created_at                  TIMESTAMPTZ(3) NOT NULL,

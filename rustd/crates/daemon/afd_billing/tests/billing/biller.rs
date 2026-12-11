@@ -26,23 +26,18 @@ pub(crate) fn ledger(lane: &Lane) -> LedgerBiller {
     LedgerBiller::new(lane.pool.clone())
 }
 
-/// Logs `settlement` on its own connection and runs the async settler so the
-/// wallet and daily rollup reflect the logged events, answering the model
-/// spend it newly wrote.
+/// Logs `settlement` on its own connection; the statement trigger debits the
+/// wallet and updates the daily rollup atomically in the same statement.
 pub(crate) async fn log(lane: &Lane, settlement: &Settlement) -> Nanos {
     let now = Timestamp::now();
-    let written = log_lines(
+    log_lines(
         &mut *lane.pool.acquire().await.expect("the lane answers"),
         &Entropy::new(),
         now,
         settlement,
     )
     .await
-    .expect("the work logs its lines");
-    afd_billing::settler::settle_all(&lane.pool, now)
-        .await
-        .expect("the settler drains queued usage events");
-    written
+    .expect("the work logs its lines")
 }
 
 pub(crate) async fn funded_lane() -> (Lane, Account) {

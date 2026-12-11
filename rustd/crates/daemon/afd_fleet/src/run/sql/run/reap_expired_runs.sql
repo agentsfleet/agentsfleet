@@ -69,12 +69,6 @@ WITH instant AS MATERIALIZED (
         updated_at = now()
     FROM reaped r
     WHERE s.id = r.lane_id AND s.fencing_token = r.fencing_token
-), settled_holds AS (
-    UPDATE billing.credit_holds h
-    SET settle_ready = TRUE,
-        updated_at = now()
-    FROM reaped r
-    WHERE h.attempt_id = r.id AND h.released_at IS NULL
 ), measured AS MATERIALIZED (
     SELECT r.*,
            LEAST((EXTRACT(EPOCH FROM r.metered_until - r.last_metered_at) * $3::bigint)::bigint,

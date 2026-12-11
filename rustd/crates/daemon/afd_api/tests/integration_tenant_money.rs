@@ -280,10 +280,6 @@ impl Fixture {
             .await
             .expect("the charge row seeds");
         }
-        drop(connection);
-        afd_billing::settler::settle_all(&self.database, af_core::clock::now())
-            .await
-            .expect("seeded charge rows settle");
     }
 
     async fn remove_wallet(&self) {

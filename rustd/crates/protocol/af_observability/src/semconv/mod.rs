@@ -228,12 +228,6 @@ pub const LABEL_CHANGE: &str = "change";
 /// Coarse bucket for the number of attempts affected by a host-connection reap.
 pub const LABEL_ATTEMPTS_BUCKET: &str = "attempts_bucket";
 
-/// Account credit-tranche tier for a billing replenishment event.
-pub const LABEL_TIER: &str = "tier";
-
-/// Coarse batch-size bucket for asynchronous billing settlement commits.
-pub const LABEL_BATCH_SIZE_BUCKET: &str = "batch_size_bucket";
-
 /// Every label key the census's own columns name.
 ///
 /// The vocabulary's completeness claim, and what
@@ -265,8 +259,6 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_SURFACE,
     LABEL_STAGE,
     LABEL_KIND,
-    LABEL_TIER,
-    LABEL_BATCH_SIZE_BUCKET,
     ATTR_PROVIDER_NAME,
     LABEL_CACHE,
     LABEL_CHANGE,

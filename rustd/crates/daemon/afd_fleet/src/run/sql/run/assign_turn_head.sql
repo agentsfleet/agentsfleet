@@ -169,12 +169,6 @@ WITH fleet AS MATERIALIZED (
   WHERE l.id = p.id AND l.status = $6
   RETURNING l.id, l.runner_id, p.tenant_id, p.workspace_id, p.fleet_id, p.turn_id,
             p.posture, p.provider, p.model, p.created_at, p.last_metered_at, p.metered_until
-), bumped_holds AS (
-  UPDATE billing.credit_holds h
-  SET settle_ready = TRUE,
-      updated_at = now()
-  FROM bumped b
-  WHERE h.attempt_id = b.id AND h.released_at IS NULL
 ), bumped_measured AS MATERIALIZED (
   SELECT b.*,
          LEAST((EXTRACT(EPOCH FROM b.metered_until - b.last_metered_at) * $16::bigint)::bigint,

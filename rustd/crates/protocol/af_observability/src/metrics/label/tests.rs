@@ -6,9 +6,8 @@
 )]
 
 use crate::metrics::declared::{
-    billing, bus, database, durable_task, fleet, http, library, outbound, scheduler,
+    bus, database, durable_task, fleet, http, library, outbound, scheduler,
 };
-use crate::metrics::label::billing as billing_labels;
 use crate::metrics::label::bus as bus_labels;
 use crate::metrics::label::database as database_labels;
 use crate::metrics::label::durable_task as durable_task_labels;
@@ -46,7 +45,6 @@ fn label_products() -> Vec<(&'static str, usize)> {
     products.extend(stream_products());
     products.extend(transport_products());
     products.extend(durable_task_products());
-    products.extend(billing_products());
     products.extend(http_products());
     products.extend(fleet_products());
     products.extend(library_products());
@@ -187,19 +185,6 @@ fn durable_task_products() -> [(&'static str, usize); 2] {
             durable_task::DURABLE_TASK_OPERATION_SECONDS.wire_name(),
             durable_task_labels::DurableTaskOperation::ALL.len()
                 * durable_task_labels::DurableTaskOutcome::ALL.len(),
-        ),
-    ]
-}
-
-fn billing_products() -> [(&'static str, usize); 2] {
-    [
-        (
-            billing::BILLING_TRANCHE_REPLENISHMENTS_TOTAL.wire_name(),
-            billing_labels::TrancheTier::ALL.len() * billing_labels::TrancheOutcome::ALL.len(),
-        ),
-        (
-            billing::BILLING_SETTLER_LAG_SECONDS.wire_name(),
-            billing_labels::SettlerBatchBucket::ALL.len(),
         ),
     ]
 }

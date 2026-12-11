@@ -67,12 +67,6 @@ WITH instant AS MATERIALIZED (
     WHERE m.d_ms > 0
     ON CONFLICT (run_id, kind, seq) DO NOTHING
     RETURNING run_id
-), settled_holds AS (
-    UPDATE billing.credit_holds h
-    SET settle_ready = TRUE,
-        updated_at = (SELECT checked_at FROM instant)
-    FROM reaped_runs r
-    WHERE h.attempt_id = r.id AND h.released_at IS NULL
 ), released_lanes AS (
     UPDATE exec.lanes s
     SET active_conn_id = NULL,

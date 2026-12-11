@@ -1,16 +1,12 @@
-//! Unit tests for `RunService::let_go` release-failure logging and billing-hold release warnings.
+//! Unit tests for `RunService::let_go` release-failure logging.
 #![expect(
     clippy::expect_used,
     reason = "a test asserts by panicking; the restriction set is for the daemon"
 )]
 
-use std::sync::Arc;
-
 use af_core::test_util::trace::Capture;
-use afd_billing::biller::{Account, Ask, Balance, Biller, Funds, ReserveAsk};
 
-use super::Held;
-use crate::run::affinity::{EVENT_ASSIGNMENT_RELEASE_FAILED, Fence};
+use crate::run::affinity::EVENT_ASSIGNMENT_RELEASE_FAILED;
 use crate::run::test_dead;
 
 /// A fault after the assignment reaches the caller as the fault, and the assignment
@@ -48,56 +44,5 @@ async fn should_raise_the_fault_and_log_a_release_the_datastore_refuses() {
         line.get("error_code").map(String::as_str),
         Some(fault.code().as_str()),
         "the refused release carries the same outage's code"
-    );
-}
-
-#[tokio::test]
-async fn let_go_logs_warning_when_hold_release_fails() {
-    #[derive(Debug)]
-    struct FailingSettleBiller;
-    #[async_trait::async_trait]
-    impl Biller for FailingSettleBiller {
-        async fn check(&self, _: &Ask) -> afd_billing::Result<Funds> {
-            Ok(Funds::Covered)
-        }
-        async fn balance(&self, _: &Account) -> afd_billing::Result<Balance> {
-            Ok(Balance {
-                balance: afd_billing::Nanos::ZERO,
-                exhausted_at: None,
-            })
-        }
-        async fn reserve(&self, _: &ReserveAsk) -> afd_billing::Result<Funds> {
-            Ok(Funds::Covered)
-        }
-        async fn mark_attempt_settled(
-            &self,
-            _: &af_core::id::Uuid7,
-            _: bool,
-        ) -> afd_billing::Result<()> {
-            Err(afd_billing::Error::from(
-                afd_db::test_util::unreachable_db()
-                    .acquire()
-                    .await
-                    .expect_err("dead db"),
-            ))
-        }
-    }
-
-    let log = Capture::install();
-    let mut plane = test_dead::plane();
-    plane.biller = Arc::new(FailingSettleBiller);
-    let held = Held {
-        lane_id: test_dead::id(1),
-        fleet_id: test_dead::id(1),
-        fence: Fence::from_i64(1),
-        turn_id: test_dead::id(2),
-        attempt_id: test_dead::id(3),
-        hold_reserved: true,
-    };
-    assert!(!plane.let_go(&held).await);
-    assert!(
-        log.events()
-            .iter()
-            .any(|e| e.field("event") == Some("billing_hold_release_failed"))
     );
 }

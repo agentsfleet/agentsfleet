@@ -298,9 +298,6 @@ async fn seed_as(members: &Members, person: &Person, lines: Lines<'_>) {
         .execute(&mut *members.database.acquire().await.expect("a connection"))
         .await
         .expect("report lines seed");
-    afd_billing::settler::settle_all(&members.database, now())
-        .await
-        .expect("report lines settle");
 }
 
 /// The person's logged lines and their money.

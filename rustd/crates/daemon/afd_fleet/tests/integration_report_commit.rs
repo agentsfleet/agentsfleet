@@ -122,9 +122,6 @@ async fn assert_the_retry_commits_all_four(
 }
 
 async fn assert_closing_carries_the_counters(held: &Held, closed: &afd_turns::view::Closed) {
-    afd_billing::settler::settle_all(&held.fixtures.database, af_core::clock::now())
-        .await
-        .expect("settler drains closing usage events");
     let stored = afd_turns::view::fleet_counters(&held.fixtures.database, &held.fleet)
         .await
         .expect("the counters read back");

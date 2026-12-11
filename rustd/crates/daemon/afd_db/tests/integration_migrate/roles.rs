@@ -68,7 +68,7 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
 /// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 63] = [
+const GRANTS: [(&str, &str, &[Verb]); 60] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
@@ -126,9 +126,6 @@ const GRANTS: [(&str, &str, &[Verb]); 63] = [
     ("thread.replay_receipts", "api_runtime", WRITE_ONCE),
     ("billing.wallets", "api_runtime", READ_WRITE),
     ("billing.usage_events", "api_runtime", APPEND_ONLY),
-    ("billing.usage_settlement_queue", "api_runtime", WRITE_ONCE),
-    ("billing.credit_tranches", "api_runtime", READ_WRITE),
-    ("billing.credit_holds", "api_runtime", READ_WRITE),
     ("billing.usage_daily", "api_runtime", KEPT),
     ("memory.entries", "memory_runtime", READ_WRITE),
     ("memory.ingest_jobs", "memory_runtime", READ_WRITE),
@@ -234,13 +231,16 @@ async fn assert_money_is_integral(connection: &mut PgConnection) {
     for expected in [
         "billing.usage_events.charged_nanos",
         "billing.wallets.balance_nanos",
-        "billing.wallets.reserved_nanos",
     ] {
         assert!(
             names.contains(expected),
             "{expected} missing from {names:?}"
         );
     }
+    assert!(
+        !names.contains("billing.wallets.reserved_nanos"),
+        "reserved_nanos must not exist on billing.wallets"
+    );
     for (name, data_type) in &nanos {
         assert_eq!(data_type, "bigint", "{name} stores money as {data_type}");
     }
@@ -310,4 +310,31 @@ async fn execute(connection: &mut PgConnection, statement: String) {
         .execute(&mut *connection)
         .await;
     assert!(outcome.is_ok(), "`{statement}`: {:?}", outcome.err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_migrate_schema_excludes_tranches_and_holds() {
+    let (database, db) = migrated().await;
+    let mut connection = db.acquire().await.unwrap();
+    let billing_tables: Vec<String> = sqlx::query_scalar(
+        "SELECT table_schema || '.' || table_name \
+           FROM information_schema.tables \
+          WHERE table_type = 'BASE TABLE' AND table_schema = 'billing' \
+          ORDER BY 1",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .unwrap();
+    assert_eq!(
+        billing_tables,
+        vec![
+            "billing.usage_daily",
+            "billing.usage_events",
+            "billing.wallets"
+        ],
+        "billing schema must contain only wallets, usage_events, and usage_daily"
+    );
+    drop(connection);
+    db.close().await;
+    database.cleanup().await;
 }

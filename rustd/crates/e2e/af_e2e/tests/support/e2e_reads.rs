@@ -174,34 +174,8 @@ pub(crate) async fn event_column_of(
         .map(|row| row.try_get(0).expect("the column must be readable as text"))
 }
 
-/// The scenario tenant's settled balance, waiting for the booted daemon's
-/// 2-second async settler when queued usage events exist for the tenant.
+/// The scenario tenant's settled balance (debited synchronously on usage insert).
 pub(crate) async fn balance(scene: &Scenario) -> Option<i64> {
-    let _settled = tokio::time::timeout(std::time::Duration::from_secs(6), async {
-        loop {
-            let mut conn = scene
-                .booted
-                .database
-                .acquire()
-                .await
-                .expect("a pooled connection");
-            let pending: bool = sqlx::query_scalar(
-                "SELECT EXISTS(SELECT 1 FROM billing.usage_settlement_queue q \
-                                 JOIN billing.usage_events e ON e.id = q.event_id \
-                                WHERE e.tenant_id = $1)",
-            )
-            .bind(&scene.tenant)
-            .fetch_one(&mut *conn)
-            .await
-            .expect("settlement queue read");
-            if !pending {
-                break;
-            }
-            drop(conn);
-            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
-        }
-    })
-    .await;
     let mut connection = scene
         .booted
         .database

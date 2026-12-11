@@ -30,8 +30,8 @@ async fn verify_durable_child_usage_and_settle_rollup(
 ) {
     // Fund the tenant wallet so mid-run usage reporting passes credit checks and rolls up into the task.
     sqlx::query(
-        "INSERT INTO billing.wallets (tenant_id, balance_nanos, reserved_nanos, created_at, updated_at) \
-         VALUES ($1, 100000000000, 0, now(), now()) \
+        "INSERT INTO billing.wallets (tenant_id, balance_nanos, created_at, updated_at) \
+         VALUES ($1, 100000000000, now(), now()) \
          ON CONFLICT (tenant_id) DO UPDATE SET balance_nanos = 100000000000",
     )
     .bind(&tree.tenant)

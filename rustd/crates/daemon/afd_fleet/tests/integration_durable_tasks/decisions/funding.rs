@@ -113,10 +113,7 @@ async fn recover(fixture: &Decisions<'_>, balance: i64) {
     replay.replayed = true;
     assert_eq!(fixture.record(&request.call_id, receipt).await, replay);
     assert_eq!(fixture.counts().await, (1, 1, 1));
-    afd_billing::settler::settle_all(&case.held.fixtures.database, af_core::clock::now())
-        .await
-        .expect("settler drains decision charge");
-    // The known receipt's line debits the wallet once when settled.
+    // The known receipt's line debits the wallet once atomically on insert.
     assert_eq!(
         case.held.fixtures.balance(&case.held.tenant).await,
         Some(balance - 3)

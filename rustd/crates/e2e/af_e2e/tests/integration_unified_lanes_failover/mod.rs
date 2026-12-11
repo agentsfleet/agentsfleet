@@ -77,7 +77,6 @@ async fn integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing()
     // 7. Verify incremental SSE frames + terminal event, async settler drain, and HTTP parity.
     sse.wait_for_text(RUNNER2_CHUNK).await;
     sse.wait_for_text(CHAT_ANSWER).await;
-    verify::wait_for_billing_settlement(&scene).await;
     verify::assert_turns_and_charges_http_parity(
         &client,
         &scene,

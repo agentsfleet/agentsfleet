@@ -44,7 +44,7 @@ pub(super) struct Gate {
     pub(super) on_fault: OnFault,
 }
 
-/// The tenant's credit pool. Fails CLOSED on database outage when leasing a tranche or hold.
+/// The tenant's credit pool. Fails CLOSED on database outage.
 pub(super) const BALANCE: Gate = Gate {
     event: "run_balance_unavailable",
     on_fault: OnFault::Retry,

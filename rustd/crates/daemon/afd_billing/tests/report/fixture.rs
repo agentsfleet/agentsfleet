@@ -251,9 +251,6 @@ pub(super) async fn seed(db: &Db, lines: &[Line]) {
         .execute(&mut *db.acquire().await.unwrap())
         .await
         .unwrap();
-    afd_billing::settler::settle_all(db, af_core::clock::now())
-        .await
-        .unwrap();
 }
 
 /// Every line `tenant` logged: how many, and what they cost. A report that
