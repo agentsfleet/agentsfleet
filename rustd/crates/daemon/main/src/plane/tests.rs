@@ -11,7 +11,7 @@
 
 use std::sync::Arc;
 
-use af_crypto::secret::{Kek, SecretBytes};
+use af_crypto::secret::Kek;
 use af_observability::Analytics;
 use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
@@ -79,7 +79,7 @@ fn plane_storing(
         slack_api_base: String::new(),
         vendor_client: reqwest::Client::new(),
         login: LoginConfig {
-            code_pepper: SecretBytes::new(b"plane-test-pepper".to_vec()),
+            cli_oauth: None,
             app_url: afd_connector::Dashboard::parse(DASHBOARD)
                 .expect("the fixture dashboard is a URL"),
             api_url: DEPLOYMENT.into(),
@@ -99,7 +99,10 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
     assert!(same(RunnerPlane::runners(&plane), &plane.runners));
     assert!(same(OperatorPlane::runners(&plane), &plane.runners));
     assert!(same(RunnerPlane::runs(&plane), &plane.runs));
-    assert!(same(TenantPlane::sessions(&plane), &plane.login.logins));
+    assert_eq!(
+        TenantPlane::cli_oauth_config(&plane),
+        plane.login.cli_oauth.as_ref()
+    );
     assert!(same(Shared::workspaces(&plane), &plane.tenant.workspaces));
     assert!(same(
         TenantPlane::workspace_directory(&plane),

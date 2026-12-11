@@ -149,23 +149,6 @@ const REFUSED: &[(&str, &str)] = &[
         "[checkpoint]\ntask_increment_save_ceiling_bytes=0",
         "task_increment_save_ceiling_bytes",
     ),
-    ("[auth]\ncli_login_ttl_seconds=0", "cli_login_ttl_seconds"),
-    (
-        "[auth]\ncli_login_ttl_seconds=86401",
-        "cli_login_ttl_seconds",
-    ),
-    (
-        "[auth]\ncli_login_code_replay_seconds=86401",
-        "cli_login_code_replay_seconds",
-    ),
-    (
-        "[auth]\nmax_cli_login_code_attempts=0",
-        "max_cli_login_code_attempts",
-    ),
-    (
-        "[auth]\nmax_cli_login_code_attempts=11",
-        "max_cli_login_code_attempts",
-    ),
     (
         "[auth]\noauth_state_ttl_minutes=1441",
         "oauth_state_ttl_minutes",

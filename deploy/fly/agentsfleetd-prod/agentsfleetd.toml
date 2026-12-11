@@ -128,7 +128,9 @@ credential_name = "cloudflare-r2"
 wake_queue_capacity_fleets = 1024
 
 [identity]
+issuer = "https://clerk.agentsfleet.net"
 audience = "https://api.agentsfleet.net"
+client_id = "Kj9XtVqWFE7AqIU4"
 clerk_api_base = "https://api.clerk.com/v1"
 
 [telemetry]

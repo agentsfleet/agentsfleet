@@ -59,11 +59,7 @@ pub fn webhook_handler_for<D: IngressPlane>(verb: WebhookRoute) -> MethodRouter<
 pub fn auth_handler_for<D: IngressPlane>(verb: AuthRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
         AuthRoute::IdentityEventClerk => Some(post(handler::webhook::identity_route::receive::<D>)),
-        AuthRoute::CreateSession
-        | AuthRoute::PollSession
-        | AuthRoute::ApproveSession
-        | AuthRoute::VerifySession
-        | AuthRoute::DeleteOwnSessions => None,
+        AuthRoute::CliConfig => None,
     }
 }
 

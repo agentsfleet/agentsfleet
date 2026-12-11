@@ -21,7 +21,9 @@ use afd_billing::price::RatedLine;
 use afd_billing::{Nanos, Posture};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id, unreachable_db};
+use afd_db::test_util::{
+    FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id, unreachable_db,
+};
 use jiff::Timestamp;
 use tokio::sync::Barrier;
 
@@ -180,7 +182,10 @@ async fn integration_ledger_biller_start_gate_refuses_exhausted_and_outage() {
     let payer = fixture.payer();
 
     assert!(matches!(
-        biller.check(&ask(&payer, 1)).await.expect("zero balance check"),
+        biller
+            .check(&ask(&payer, 1))
+            .await
+            .expect("zero balance check"),
         Funds::Short { .. }
     ));
     let mut conn = fixture.pool.acquire().await.expect("conn");
@@ -202,6 +207,40 @@ async fn integration_ledger_biller_start_gate_refuses_exhausted_and_outage() {
         "start gate must fail closed on database outage, got {outage:?}"
     );
     fixture.close().await;
+}
+
+fn spawn_concurrent_worker(
+    pool: Db,
+    biller: Arc<LedgerBiller>,
+    barrier: Arc<Barrier>,
+    payer: Account,
+    target_fleet: Uuid7,
+    cost: i64,
+    now: Timestamp,
+) -> tokio::task::JoinHandle<Duration> {
+    tokio::spawn(async move {
+        let entry = settlement(
+            &payer.tenant,
+            &payer.workspace,
+            &target_fleet,
+            &mint_id(),
+            vec![rated_line(0, cost, now)],
+        );
+        barrier.wait().await;
+        assert_eq!(
+            biller
+                .check(&ask(&payer, 1))
+                .await
+                .expect("parallel start gate"),
+            Funds::Covered
+        );
+        let started = Instant::now();
+        let mut conn = pool.acquire().await.expect("worker conn");
+        log_lines(&mut *conn, &Entropy::new(), now, &entry)
+            .await
+            .expect("direct billing settlement must not deadlock");
+        started.elapsed()
+    })
 }
 
 /// Dimension 2.2: 50 concurrent turn settlements + parallel starts + concurrent fleet
@@ -241,25 +280,15 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
         } else {
             fixture.fleet.clone()
         };
-        let pool = fixture.pool.clone();
-        let biller = Arc::clone(&biller);
-        let barrier = Arc::clone(&barrier);
-        let (tenant, workspace) = (fixture.tenant.clone(), fixture.workspace.clone());
-        handles.push(tokio::spawn(async move {
-            let entry = settlement(&tenant, &workspace, &target_fleet, &mint_id(), vec![rated_line(0, cost, now)]);
-            let payer = Account { tenant, workspace };
-            barrier.wait().await;
-            assert_eq!(
-                biller.check(&ask(&payer, 1)).await.expect("parallel start gate"),
-                Funds::Covered
-            );
-            let started = Instant::now();
-            let mut conn = pool.acquire().await.expect("worker conn");
-            log_lines(&mut *conn, &Entropy::new(), now, &entry)
-                .await
-                .expect("direct billing settlement must not deadlock");
-            started.elapsed()
-        }));
+        handles.push(spawn_concurrent_worker(
+            fixture.pool.clone(),
+            Arc::clone(&biller),
+            Arc::clone(&barrier),
+            fixture.payer(),
+            target_fleet,
+            cost,
+            now,
+        ));
     }
 
     let delete_pool = fixture.pool.clone();
@@ -286,7 +315,10 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
     let p99 = latencies[(WORKERS * 99) / 100].as_secs_f64() * 1000.0;
     eprintln!("direct_billing_50_concurrent_latency_ms: p50={p50:.2} p95={p95:.2} p99={p99:.2}");
 
-    let final_balance = biller.balance(&fixture.payer()).await.expect("final balance");
+    let final_balance = biller
+        .balance(&fixture.payer())
+        .await
+        .expect("final balance");
     assert_eq!(
         final_balance.balance.as_i64(),
         INITIAL_POOL_NANOS - expected_spend,
@@ -342,9 +374,18 @@ async fn integration_replayed_usage_events_never_double_deduct() {
     .expect("replay insert");
 
     assert_eq!(first.as_i64(), 35_000);
-    assert_eq!(replay.as_i64(), 0, "replayed lines must report 0 newly charged");
     assert_eq!(
-        biller.balance(&fixture.payer()).await.expect("bal").balance.as_i64(),
+        replay.as_i64(),
+        0,
+        "replayed lines must report 0 newly charged"
+    );
+    assert_eq!(
+        biller
+            .balance(&fixture.payer())
+            .await
+            .expect("bal")
+            .balance
+            .as_i64(),
         65_000,
         "wallet debited exactly once"
     );
@@ -371,7 +412,10 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
 
     // 3 concurrent runs all see positive balance at start.
     for _ in 0..3 {
-        assert_eq!(biller.check(&ask(&payer, 1)).await.expect("start"), Funds::Covered);
+        assert_eq!(
+            biller.check(&ask(&payer, 1)).await.expect("start"),
+            Funds::Covered
+        );
     }
     // Each settles $0.20 -> -$0.10 soft overdraft debt.
     for _ in 0..3 {
@@ -382,14 +426,25 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
             &mint_id(),
             vec![rated_line(0, 200_000_000, now)],
         );
-        log_lines(&mut *fixture.pool.acquire().await.expect("settle"), &Entropy::new(), now, &s)
-            .await
-            .expect("settle");
+        log_lines(
+            &mut *fixture.pool.acquire().await.expect("settle"),
+            &Entropy::new(),
+            now,
+            &s,
+        )
+        .await
+        .expect("settle");
     }
 
-    let bal = biller.balance(&payer).await.expect("balance after overdraft");
+    let bal = biller
+        .balance(&payer)
+        .await
+        .expect("balance after overdraft");
     assert_eq!(bal.balance.as_i64(), -100_000_000);
-    assert!(bal.exhausted_at.is_some(), "exhausted_at stamped on crossing <= 0");
+    assert!(
+        bal.exhausted_at.is_some(),
+        "exhausted_at stamped on crossing <= 0"
+    );
     assert!(matches!(
         biller.check(&ask(&payer, 1)).await.expect("mid-run check"),
         Funds::Short { .. }
@@ -404,6 +459,9 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
     .execute(&mut *fixture.pool.acquire().await.expect("topup"))
     .await
     .expect("top up");
-    assert_eq!(biller.check(&ask(&payer, 1)).await.expect("after topup"), Funds::Covered);
+    assert_eq!(
+        biller.check(&ask(&payer, 1)).await.expect("after topup"),
+        Funds::Covered
+    );
     fixture.close().await;
 }

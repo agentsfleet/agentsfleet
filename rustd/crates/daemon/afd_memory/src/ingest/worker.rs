@@ -78,11 +78,7 @@ impl IngestWorker {
 
     /// Runs the zero-idle-poll claim loop with an optional boot-opened
     /// [`afd_bus::Subject::MemoryIngestWake`] subscription until `token` is cancelled.
-    pub async fn run_with_wake(
-        self,
-        mut wake_bus: Option<Subscription>,
-        token: CancellationToken,
-    ) {
+    pub async fn run_with_wake(self, mut wake_bus: Option<Subscription>, token: CancellationToken) {
         while !token.is_cancelled() {
             let next_due = match self.process_once(af_core::clock::now()).await {
                 Ok(processed) if processed > 0 => continue,

@@ -1,6 +1,6 @@
 //! Contextual constructors for tenant failures.
 
-use super::{ApiKeyField, Error, ErrorKind, InviteConflict, SessionField};
+use super::{ApiKeyField, Error, ErrorKind, InviteConflict};
 
 /// Reports a statement that failed, naming what it was doing.
 pub(crate) fn query(context: &'static str) -> impl Fn(sqlx::Error) -> Error {
@@ -12,56 +12,6 @@ pub(crate) fn role_unknown(stored: &str) -> Error {
     Error::new(ErrorKind::RoleUnknown {
         stored: stored.into(),
     })
-}
-
-/// Reports a device session row this build cannot read, naming what about it.
-pub(crate) fn session_unreadable(what: impl Into<Box<str>>) -> Error {
-    Error::new(ErrorKind::SessionUnreadable { what: what.into() })
-}
-
-/// Refuses a device-flow field this daemon will not store.
-pub(crate) fn session_field(field: SessionField) -> Error {
-    Error::new(ErrorKind::SessionFieldInvalid { field })
-}
-
-/// Reports a session id naming nothing this daemon holds.
-pub(crate) fn session_missing() -> Error {
-    Error::new(ErrorKind::SessionMissing)
-}
-
-/// Reports a session past its expiry.
-pub(crate) fn session_expired() -> Error {
-    Error::new(ErrorKind::SessionExpired)
-}
-
-/// Reports a session whose credential was already collected.
-pub(crate) fn session_consumed() -> Error {
-    Error::new(ErrorKind::SessionConsumed)
-}
-
-/// Reports a session somebody cancelled.
-pub(crate) fn session_aborted() -> Error {
-    Error::new(ErrorKind::SessionAborted)
-}
-
-/// Reports a session aborted by its own attempt ceiling.
-pub(crate) fn session_rate_limited() -> Error {
-    Error::new(ErrorKind::SessionRateLimited)
-}
-
-/// Reports a verify against a session nobody has approved.
-pub(crate) fn session_not_approved() -> Error {
-    Error::new(ErrorKind::SessionNotApproved)
-}
-
-/// Reports a second approval of one session.
-pub(crate) fn session_already_approved() -> Error {
-    Error::new(ErrorKind::SessionAlreadyApproved)
-}
-
-/// Reports a verification code that did not match.
-pub(crate) fn session_code_rejected() -> Error {
-    Error::new(ErrorKind::SessionCodeRejected)
 }
 
 /// Refuses an api-key field this daemon will not store.

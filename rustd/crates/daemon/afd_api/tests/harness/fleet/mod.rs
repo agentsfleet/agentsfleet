@@ -4,7 +4,7 @@ mod clients;
 mod setup;
 
 use super::*;
-use clients::{connectors, interjector, logins, schedules};
+use clients::{connectors, interjector, schedules};
 
 /// One durable ledger shared by this fixture's turn producers.
 pub(crate) fn turns(database: &Db, bus: &afd_bus::Handle) -> afd_turns::Turns {
@@ -83,7 +83,11 @@ impl Fleet {
             team: HarnessTeam::new(database.clone()),
             invite_mail: afd_mail::InviteMailer::new(vault(database.clone())),
             cli_credentials: CliCredentials::new(database.clone(), Entropy::new()),
-            logins: logins(&database),
+            cli_oauth_config: Some(afd_api_tenant::services::CliOAuthConfig {
+                issuer: "https://identity.example.test".into(),
+                client_id: "fixture-cli-client-id".into(),
+                app_url: FIXTURE_APP_URL.into(),
+            }),
             fleets: clients::fleets(&database),
             secrets: vault(database.clone()),
             connectors: connectors(&database),

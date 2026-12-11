@@ -12,8 +12,8 @@ const nextConfig: NextConfig = {
   // Compiled into Next's routes manifest; changing the serving shell cannot restamp a build.
   headers: async () => [
     ...(buildId ? [{ source: "/:path*", headers: [{ key: "x-agentsfleet-build", value: buildId }] }] : []),
-    { source: "/cli-auth/:session_id", headers: [
-      { key: "Referrer-Policy", value: "origin" },
+    { source: "/oauth/:path*", headers: [
+      { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "no-store" },
     ] },
   ],

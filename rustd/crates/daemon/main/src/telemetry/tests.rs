@@ -28,7 +28,7 @@ use af_otlp::{OTEL_ENDPOINT_KNOB, OTEL_HEADERS_KNOB, OTEL_PROTOCOL_KNOB, OTEL_TI
 const UNREACHABLE: &str = "http://127.0.0.1:1";
 
 /// Everything preflight requires before it will answer at all.
-fn required() -> [(&'static str, &'static str); 9] {
+fn required() -> [(&'static str, &'static str); 8] {
     [
         (
             "DATABASE_URL_API",
@@ -38,10 +38,6 @@ fn required() -> [(&'static str, &'static str); 9] {
         (
             "ENCRYPTION_MASTER_KEY",
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        ),
-        (
-            "AUTH_SESSION_CODE_PEPPER",
-            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
         ),
         ("OIDC_ISSUER", "https://identity.fixture.test"),
         ("OIDC_AUDIENCE", "agentsfleetd-lane"),

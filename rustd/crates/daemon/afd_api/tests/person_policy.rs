@@ -1,24 +1,4 @@
 //! The credential-class matrix: every policy against every class, in one place.
-//!
-//! # Why this test can exist at all
-//!
-//! The four hand-written extractors this replaced could not be tested this way.
-//! Each was its own `FromRequestParts` impl with the rule buried in a `match`
-//! arm, so a suite could only reach them one route at a time — and covered
-//! whichever routes somebody remembered. A rule nobody wrote a handler test for
-//! was a rule nobody tested.
-//!
-//! `ClassPolicy` makes each rule DATA: an admit-list, a code, a sentence. So
-//! the matrix below is a loop, and adding a fifth policy that forgets a class
-//! fails here rather than in production.
-//!
-//! # The sentence is the assertion, not just the code
-//!
-//! Two of these policies answer the same `UZ-AUTH-001`. A test asserting only
-//! the code cannot tell "not a browser sign-in" from "not a person", so it
-//! would stay green with the freshness rule deleted — an `afc_` credential
-//! would simply fall through to the wider check and start minting successors.
-//! Every refusal below is therefore checked against the policy's own constant.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::indexing_slicing,
@@ -26,9 +6,7 @@
 )]
 
 use afd_auth::principal::PersonCredential;
-use afd_http::auth::{
-    AnyClass, ClassPolicy, DashboardClass, FreshSessionClass, HumanClass, SignedInClass,
-};
+use afd_http::auth::{AnyClass, ClassPolicy, FreshSessionClass, HumanClass, SignedInClass};
 
 /// A session token with no workspace ceiling.
 const SESSION: PersonCredential = PersonCredential::SessionToken {
@@ -54,9 +32,8 @@ const CLASSES: [PersonCredential; 3] = [
 /// Membership is the same for all three; these are the exceptions.
 #[test]
 fn every_policy_admits_exactly_the_documented_classes() {
-    let matrix: [(&str, &[PersonCredential], [bool; 3]); 5] = [
+    let matrix: [(&str, &[PersonCredential], [bool; 3]); 4] = [
         ("any", AnyClass::ADMITS, [true, true, true]),
-        ("dashboard", DashboardClass::ADMITS, [true, false, false]),
         (
             "fresh session",
             FreshSessionClass::ADMITS,
@@ -74,26 +51,22 @@ fn every_policy_admits_exactly_the_documented_classes() {
     }
 }
 
-/// The dashboard and the credential mint admit a browser session and nothing else.
+/// The credential mint admits a browser/OAuth sign-in session and nothing else.
 #[test]
-fn the_session_only_policies_admit_exactly_one_class() {
-    for (name, admitted) in [
-        ("dashboard", DashboardClass::ADMITS),
-        ("fresh session", FreshSessionClass::ADMITS),
-    ] {
-        assert!(
-            admits(admitted, &SESSION),
-            "{name} must admit a browser session"
-        );
-        assert!(
-            !admits(admitted, &PersonCredential::TenantApiKey),
-            "{name} must refuse an organisation's key"
-        );
-        assert!(
-            !admits(admitted, &PersonCredential::CliCredential),
-            "{name} must refuse a credential minting its own successor"
-        );
-    }
+fn the_session_only_policy_admits_exactly_one_class() {
+    let admitted = FreshSessionClass::ADMITS;
+    assert!(
+        admits(admitted, &SESSION),
+        "fresh session must admit a browser or OAuth sign-in session"
+    );
+    assert!(
+        !admits(admitted, &PersonCredential::TenantApiKey),
+        "fresh session must refuse an organisation's key"
+    );
+    assert!(
+        !admits(admitted, &PersonCredential::CliCredential),
+        "fresh session must refuse a credential minting its own successor"
+    );
 }
 
 /// The revoke policy admits a terminal, so `logout` needs no browser.
@@ -113,40 +86,13 @@ fn the_human_policy_admits_a_terminal_but_never_an_organisation() {
     );
 }
 
-/// The two session-only policies differ in their REFUSAL and nowhere else.
-///
-/// This is the pair a code-only assertion cannot separate. If the two sentences
-/// ever collapse into one, the freshness rule stops being independently
-/// provable and this fails.
-#[test]
-fn the_session_only_policies_are_told_apart_by_their_sentences() {
-    assert_eq!(
-        DashboardClass::ADMITS.len(),
-        FreshSessionClass::ADMITS.len(),
-        "the two admit the same set, which is why the sentence has to differ"
-    );
-    assert_ne!(
-        DashboardClass::DETAIL,
-        FreshSessionClass::DETAIL,
-        "two policies admitting the same classes must refuse in distinguishable words"
-    );
-    assert_ne!(
-        DashboardClass::EVENT,
-        FreshSessionClass::EVENT,
-        "and must be separable in a log"
-    );
-}
-
 /// Every policy names a sentence and an event, and no two share an event.
-///
-/// The event is what an operator greps for. Two policies sharing one would make
-/// a refusal untraceable to the rule that produced it.
 #[test]
 fn every_policy_is_diagnosable() {
     let events = [
-        DashboardClass::EVENT,
         FreshSessionClass::EVENT,
         HumanClass::EVENT,
+        SignedInClass::EVENT,
     ];
     for (index, event) in events.iter().enumerate() {
         assert!(!event.is_empty(), "a policy with no event cannot be traced");
@@ -156,9 +102,9 @@ fn every_policy_is_diagnosable() {
         );
     }
     for detail in [
-        DashboardClass::DETAIL,
         FreshSessionClass::DETAIL,
         HumanClass::DETAIL,
+        SignedInClass::DETAIL,
     ] {
         assert!(
             !detail.is_empty(),

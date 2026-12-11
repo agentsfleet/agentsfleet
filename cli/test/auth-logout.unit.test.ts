@@ -18,7 +18,7 @@ import { Credentials } from "../src/services/credentials.ts";
 import { HttpClient } from "../src/services/http-client.ts";
 import { Output, OUTPUT_FORMAT } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
-import { AUTH_SESSIONS_PATH, CLI_CREDENTIALS_PATH } from "../src/lib/api-paths.ts";
+import { CLI_CREDENTIALS_PATH } from "../src/lib/api-paths.ts";
 import { CLI_CREDENTIAL_BODY_LEN, CLI_CREDENTIAL_PREFIX } from "../src/constants/cli-credential.ts";
 import { ServerError, type CliError } from "../src/errors/index.ts";
 import { useFreshStateDir } from "./helpers-cli-state.ts";
@@ -27,7 +27,6 @@ useFreshStateDir();
 
 const CREDENTIAL = `${CLI_CREDENTIAL_PREFIX}${"a".repeat(CLI_CREDENTIAL_BODY_LEN)}`;
 const CREDENTIAL_ID = "0192a3b4-c5d6-7e8f-9012-345678901234";
-const OWN_SESSIONS_PATH = AUTH_SESSIONS_PATH;
 const REVOKE_PATH = `${CLI_CREDENTIALS_PATH}/${CREDENTIAL_ID}`;
 const METHOD_DELETE = "DELETE" as const;
 const REVOKE_FAILED_CODE = "UZ-INTERNAL-001";
@@ -170,16 +169,13 @@ describe("test_logout_revokes_and_clears", () => {
 });
 
 describe("test_logout_does_not_revoke_browser_session", () => {
-  test("logout touches only the device-session abort and this machine's credential", async () => {
+  test("logout touches only this machine's CLI credential", async () => {
     const rec = makeRec();
     await runLogout(rec);
     // A terminal logout must not sign a person out of the dashboard they are
-    // reading. The browser holds a Clerk-refreshed credential class, and
-    // nothing here addresses it — pinned as the exact call set, so a future
-    // Clerk admin-API call cannot be added without this failing.
-    expect(rec.calls.map((c) => c.path).sort()).toEqual(
-      [OWN_SESSIONS_PATH, REVOKE_PATH].sort(),
-    );
+    // reading. Pinned as the exact call set, so a future Clerk admin-API call
+    // cannot be added without this failing.
+    expect(rec.calls.map((c) => c.path)).toEqual([REVOKE_PATH]);
   });
 });
 
@@ -206,18 +202,14 @@ describe("test_failed_revoke_reports_and_continues", () => {
     expect(warning).toContain("dashboard");
   });
 
-  test("the JSON envelope reports the two revokes separately", async () => {
+  test("the JSON envelope reports the credential revoke outcome", async () => {
     const rec = makeRec();
     await runLogout(rec, { failPath: REVOKE_PATH, jsonMode: true });
     const body = JSON.parse(rec.stdout.join("")) as {
       logged_out: boolean;
-      server_revoke: string;
       credential_revoke: string;
     };
-    // Session abort and credential revoke fail differently and cost
-    // differently, so a machine reading this can tell which one happened.
     expect(body.logged_out).toBe(true);
-    expect(body.server_revoke).toBe("ok");
     expect(body.credential_revoke).toBe("failed");
   });
 });

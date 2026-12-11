@@ -175,7 +175,7 @@ fn mounted_routes<D: Serving>(
         let template = meta.template;
         let class = meta.class;
         tracing::debug!(template, ?class, event = "route_mounted", "route mounted");
-        let handler = layered(handler, meta, dependencies);
+        let handler = layered(handler, route, meta, dependencies);
         // Counts route identities, not unique paths. Two identities sharing one
         // template remain two separately tabled pieces of the surface.
         mounted += 1;
@@ -227,6 +227,7 @@ pub fn unlayered_mount<D: Serving>(route: Route) -> Option<MethodRouter<Arc<D>>>
 /// comes back untouched.
 fn layered<D: Serving>(
     handler: MethodRouter<Arc<D>>,
+    route: Route,
     meta: RouteMeta,
     dependencies: &Arc<D>,
 ) -> MethodRouter<Arc<D>> {
@@ -241,7 +242,7 @@ fn layered<D: Serving>(
     } else {
         handler
     };
-    authenticate_route(owned, meta, dependencies)
+    authenticate_route(owned, route, meta, dependencies)
 }
 
 /// `router`'s routes counted against one in-flight ceiling of `limit`.
@@ -267,10 +268,22 @@ where
 /// Choose authentication once from the route's declared guard and traffic class.
 fn authenticate_route<D: Serving>(
     handler: MethodRouter<Arc<D>>,
+    route: Route,
     meta: RouteMeta,
     dependencies: &Arc<D>,
 ) -> MethodRouter<Arc<D>> {
+    use afd_api_tenant::CliCredentialMintAuthentication;
     use afd_http::auth::{BearerAuthentication, RunnerStreamAuthentication};
+    if matches!(
+        route,
+        Route::Tenant(crate::route::TenantRoute::CliCredentials)
+    ) {
+        let authentication = CliCredentialMintAuthentication::new(Arc::clone(dependencies));
+        return handler.layer(from_fn_with_state(
+            Gate::new(authentication, meta),
+            prove::<CliCredentialMintAuthentication<D>>,
+        ));
+    }
     match (meta.guard, meta.class, plane_of(meta.guard)) {
         (crate::route::Guard::RunnerBearer, RouteClass::Stream, _) => {
             let authentication = RunnerStreamAuthentication::new(Arc::clone(dependencies));

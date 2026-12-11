@@ -39,15 +39,17 @@ use afd_auth::{Error, Plane};
 
 use crate::route::Guard;
 
-pub use self::guard::{Gate, prove};
+pub use self::guard::{Gate, prove, reject};
 pub use self::identity::RunnerIdentity;
 pub use self::ownership::{Acting, DETAIL_NOT_YOURS, Owned, Owner, WorkspaceContext, own};
 pub use self::person::{
-    AnyClass, ClassPolicy, DETAIL_NOT_DASHBOARD, DETAIL_PERSON_REQUIRED, DETAIL_SESSION_REQUIRED,
-    DETAIL_SIGNED_IN_REQUIRED, DashboardClass, DashboardIdentity, FreshSession, FreshSessionClass,
-    HumanClass, HumanIdentity, PersonIdentity, Proven, SignedInClass, SignedInPerson,
+    AnyClass, ClassPolicy, DETAIL_PERSON_REQUIRED, DETAIL_SESSION_REQUIRED,
+    DETAIL_SIGNED_IN_REQUIRED, FreshSession, FreshSessionClass, HumanClass, HumanIdentity,
+    PersonIdentity, Proven, SignedInClass, SignedInPerson,
 };
-pub use self::request::{AuthenticationResult, BearerAuthentication, RequestAuthentication};
+pub use self::request::{
+    AuthenticationResult, BearerAuthentication, RequestAuthentication, bearer_header,
+};
 pub use self::runner_stream::{
     AuthenticatedRunnerCredential, AuthenticatedRunnerStream, ConnectionAuthenticationResult,
     ConnectionCredentials, NativeRunnerConnection, RunnerConnectionAuthentication,
@@ -78,6 +80,20 @@ pub trait Authenticator: Send + Sync + std::fmt::Debug + 'static {
         plane: Plane,
         header: Option<&str>,
     ) -> impl Future<Output = Result<Principal, Error>> + Send;
+
+    /// Verifies a Clerk OAuth 2.0 `id_token` (`aud == client_id`) and resolves
+    /// live capabilities for `POST /v1/cli-credentials` ONLY.
+    ///
+    /// # Errors
+    /// [`Error`] when absent, malformed, wrong audience/signature, expired, or provider unavailable.
+    fn verify_cli_oauth(
+        &self,
+        _header: Option<&str>,
+    ) -> impl Future<
+        Output = Result<(afd_auth::principal::Subject, afd_auth::scope::ScopeSet), Error>,
+    > + Send {
+        std::future::ready(Err(Plane::Tenant.refusal()))
+    }
 }
 
 /// One registry per plane, over one directory, capability source and verifier.
@@ -137,6 +153,16 @@ where
             // The same refusal a wrong-class credential gets: the one an
             // unauthenticated caller must not be able to distinguish.
             None => Err(plane.refusal()),
+        }
+    }
+
+    async fn verify_cli_oauth(
+        &self,
+        header: Option<&str>,
+    ) -> Result<(afd_auth::principal::Subject, afd_auth::scope::ScopeSet), Error> {
+        match header {
+            Some(value) => self.tenant.verify_cli_oauth_header(value).await,
+            None => Err(Plane::Tenant.refusal()),
         }
     }
 }

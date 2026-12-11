@@ -24,6 +24,7 @@ fn configured() -> IdentityConfig {
     IdentityConfig {
         issuer: "https://identity.example.test".into(),
         audience: "agentsfleet".into(),
+        client_id: None,
         jwks_url: None,
         api_base: "https://api.example.test".into(),
         secret: ProviderSecret::new("fixture-secret").expect("fixture secret is valid"),

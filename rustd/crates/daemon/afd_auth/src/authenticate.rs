@@ -214,6 +214,30 @@ where
         self.authenticate(&presented).await
     }
 
+    /// Verifies a Clerk OAuth 2.0 `id_token` (`aud == client_id`) and resolves
+    /// live provider capabilities for `POST /v1/cli-credentials` ONLY.
+    ///
+    /// # Errors
+    /// [`Error`] when the token is absent, malformed, not an OIDC JWT, fails
+    /// JWKS/audience verification, or the capability provider is unavailable.
+    pub async fn verify_cli_oauth_header(
+        &self,
+        header: &str,
+    ) -> Result<(crate::principal::Subject, crate::scope::ScopeSet)> {
+        let presented = Presented::from_authorization(header).map_err(|_blank| self.refusal())?;
+        let kind = CredentialKind::of(&presented);
+        if kind != CredentialKind::OidcSessionToken || !self.plane.admits(kind) {
+            return Err(self.refusal());
+        }
+        let subject = self
+            .verifier
+            .verify_cli_id_token(&presented)
+            .await
+            .map_err(|err| Self::redact(err, self.refusal()))?;
+        let scopes = self.capabilities.capabilities(&subject).await?;
+        Ok((subject, scopes))
+    }
+
     /// Authenticates a credential already parsed out of its header.
     ///
     /// # Errors

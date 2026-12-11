@@ -1,6 +1,6 @@
 //! Dimension 3.1 (`M270_001`): an idle `agentsfleetd` replica executes 0 background
 //! Postgres queries over 10 seconds across EVERY task in `BACKGROUND_TASKS` (even with
-//! OTLP export active) and carries no `billing_settler`.
+//! OTLP export active) and carries no async billing settler task.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -14,8 +14,8 @@ use af_core::env::MapEnv;
 use af_core::id::Uuid7;
 use afd_db::config::DbRole;
 use afd_db::test_util::statements::{Window, counted_database};
-use afd_memory::backend::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
 use afd_memory::IngestWorker;
+use afd_memory::backend::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
 use agentsfleetd::inventory::{
     CHECKPOINT_MAINTENANCE, MEMORY_INGEST, OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
 };
@@ -72,10 +72,8 @@ async fn mock_otlp_collector() -> (String, tokio::task::JoinHandle<()>) {
         .expect("bind collector");
     let endpoint = format!("http://{}", listener.local_addr().expect("collector addr"));
     let handle = tokio::spawn(async move {
-        let router = axum::Router::new().route(
-            "/v1/{signal}",
-            post(async || Json(serde_json::json!({}))),
-        );
+        let router =
+            axum::Router::new().route("/v1/{signal}", post(async || Json(serde_json::json!({}))));
         axum::serve(listener, router)
             .await
             .expect("mock collector serves until aborted");
@@ -99,7 +97,6 @@ async fn integration_idle_daemon_zero_background_queries() {
         ("OTEL_EXPORTER_OTLP_TIMEOUT", "1000"),
     ]
     .into_iter()
-    .chain(agentsfleetd::test_util::SESSION_PEPPER)
     .chain(agentsfleetd::test_util::IDENTITY)
     .chain(agentsfleetd::test_util::runner_stream::environment())
     .collect();
@@ -129,8 +126,8 @@ async fn integration_idle_daemon_zero_background_queries() {
 
     let inventory = supervisor.inventory();
     assert!(
-        !inventory.contains(&"billing_settler"),
-        "billing_settler must be deleted from BACKGROUND_TASKS: {inventory:?}"
+        inventory.iter().all(|name| !name.starts_with("billing")),
+        "no background billing settler task may remain in BACKGROUND_TASKS: {inventory:?}"
     );
     for required in [
         OUTBOUND_WORKER,

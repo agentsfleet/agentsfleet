@@ -149,6 +149,9 @@ const RETIRED_EXTERNAL_SCHEDULER_ROUTES: usize = 2;
 /// Workspace remote HTTP MCP servers: collection, item, and live probe (`M268_002`).
 const MCP_SERVER_ADDITIONS: usize = 3;
 
+/// Retired 5 custom `/v1/auth/sessions*` routes and added 1 `/v1/auth/cli-config` (`M270_001`).
+const RETIRED_AUTH_SESSION_ROUTES: usize = 4;
+
 /// What this daemon's union must carry.
 const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     + VERB_SPLITS
@@ -174,7 +177,8 @@ const RUST_ROUTE_COUNT: usize = PINNED_ROUTE_COUNT - DECLARED_DIVERGENCES
     - RETIRED_PLUGIN_ROUTES
     - RETIRED_PREFERENCE_ROUTES
     - RETIRED_SETUP_ROUTES
-    - RETIRED_EXTERNAL_SCHEDULER_ROUTES;
+    - RETIRED_EXTERNAL_SCHEDULER_ROUTES
+    - RETIRED_AUTH_SESSION_ROUTES;
 
 /// Every family's roster is reachable from `Route::all`, and nothing is
 /// counted twice.

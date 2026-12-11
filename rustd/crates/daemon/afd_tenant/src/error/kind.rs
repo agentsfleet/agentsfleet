@@ -1,6 +1,6 @@
 //! Private failure vocabulary owned by the tenant crate.
 
-use super::{ApiKeyField, InviteConflict, SessionField};
+use super::{ApiKeyField, InviteConflict};
 
 /// What actually went wrong. Private so a new variant is not a breaking change.
 #[derive(Debug, thiserror::Error)]
@@ -18,12 +18,6 @@ pub(crate) enum ErrorKind {
         source: sqlx::Error,
     },
 
-    #[error("a device session row is unreadable: {what}")]
-    SessionUnreadable {
-        /// What about the row this build cannot read.
-        what: Box<str>,
-    },
-
     #[error("a stored role holds {stored}, which this build does not know")]
     RoleUnknown {
         /// The stored bytes, so the log names what a newer daemon wrote.
@@ -38,33 +32,6 @@ pub(crate) enum ErrorKind {
         #[source]
         source: af_crypto::error::Error,
     },
-
-    #[error("a device-flow login field was refused: {field}")]
-    SessionFieldInvalid { field: SessionField },
-
-    #[error("no device-flow login session is held under that id")]
-    SessionMissing,
-
-    #[error("the device-flow login session's window closed before it was redeemed")]
-    SessionExpired,
-
-    #[error("the device-flow login session was already redeemed")]
-    SessionConsumed,
-
-    #[error("the device-flow login session was cancelled, superseded, or rate-limited")]
-    SessionAborted,
-
-    #[error("the device-flow login session was aborted by its own attempt ceiling")]
-    SessionRateLimited,
-
-    #[error("no human has approved this device-flow login session yet")]
-    SessionNotApproved,
-
-    #[error("this device-flow login session is already past pending")]
-    SessionAlreadyApproved,
-
-    #[error("the presented code did not match the session's stored digest")]
-    SessionCodeRejected,
 
     #[error("an api-key field was refused: {field}")]
     ApiKeyFieldInvalid { field: ApiKeyField },

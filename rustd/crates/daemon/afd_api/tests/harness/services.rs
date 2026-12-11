@@ -25,7 +25,6 @@ use afd_tenant::apikey::ApiKeys;
 use afd_tenant::cli_credential::CliCredentials;
 use afd_tenant::models::Models;
 use afd_tenant::onboarding::Onboarding;
-use afd_tenant::session::Sessions as Logins;
 use afd_tenant::workspace::Workspaces;
 use afd_turns::view::{History, Steer};
 use afd_vault::Vault as SecretVault;
@@ -65,7 +64,6 @@ impl TenantPlane for Fleet {
     type Catalogue = Models;
     type TenantProviders = HarnessProviders;
     type InviteMail = afd_mail::InviteMailer;
-    type Sessions = Logins;
     type Fleets = Fleets;
     type Secrets = SecretVault;
     type Approvals = Inbox;
@@ -115,8 +113,8 @@ impl TenantPlane for Fleet {
         &self.invite_mail
     }
 
-    fn sessions(&self) -> &Self::Sessions {
-        &self.logins
+    fn cli_oauth_config(&self) -> Option<&afd_api_tenant::services::CliOAuthConfig> {
+        self.cli_oauth_config.as_ref()
     }
 
     fn fleets(&self) -> &Self::Fleets {

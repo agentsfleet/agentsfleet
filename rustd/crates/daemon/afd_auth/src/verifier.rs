@@ -141,6 +141,18 @@ pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
         &self,
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send;
+
+    /// Verifies an OAuth 2.0 `id_token` minted for this deployment's public CLI
+    /// client (`aud == client_id`). Only `POST /v1/cli-credentials` calls this.
+    ///
+    /// # Errors
+    /// [`VerifyError`] describing either the token, missing `client_id`, or key set.
+    fn verify_cli_id_token(
+        &self,
+        _presented: &Presented,
+    ) -> impl Future<Output = Result<crate::principal::Subject, VerifyError>> + Send {
+        std::future::ready(Err(VerifyError::NotConfigured))
+    }
 }
 
 /// A shared verifier is still a verifier.
@@ -161,6 +173,13 @@ impl<V: TokenVerifier> TokenVerifier for std::sync::Arc<V> {
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
         V::verify(self, presented)
+    }
+
+    fn verify_cli_id_token(
+        &self,
+        presented: &Presented,
+    ) -> impl Future<Output = Result<crate::principal::Subject, VerifyError>> + Send {
+        V::verify_cli_id_token(self, presented)
     }
 }
 

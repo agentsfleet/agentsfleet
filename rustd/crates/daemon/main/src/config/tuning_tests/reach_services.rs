@@ -83,20 +83,11 @@ fn checkpoint_ceilings_default_to_the_owners_numbers_and_reach_the_runtime() -> 
 #[test]
 fn auth_values_reach_the_runtime() -> Checked {
     let auth = tuned(
-        "[auth]\ncli_login_ttl_seconds=120\ncli_login_code_replay_seconds=30\n\
-         max_cli_login_code_attempts=3\noauth_state_ttl_minutes=4\nidentity_timeout_seconds=6\n\
+        "[auth]\noauth_state_ttl_minutes=4\nidentity_timeout_seconds=6\n\
          jwks_fetch_timeout_seconds=7\njwks_cache_hours=2\n\
          jwks_stale_grace_minutes=9\njwks_min_refresh_seconds=11",
     )?
     .auth;
-    assert_eq!(
-        (
-            auth.cli_login_ttl_seconds,
-            auth.cli_login_code_replay_seconds,
-            auth.max_cli_login_code_attempts
-        ),
-        (120, 30, 3)
-    );
     assert_eq!(auth.oauth_state_ttl_minutes, 4);
     assert_eq!(
         (

@@ -44,39 +44,6 @@ mod kind;
 
 use self::kind::ErrorKind;
 
-/// Which device-flow field a refusal names.
-///
-/// One kind with a field rather than five kinds, because the five differ in
-/// exactly one way — the code and sentence they answer with — and a table
-/// keyed on the field says that once. Five error kinds, each re-paired with
-/// its code and its sentence at a switch arm, would write the same fact three
-/// times.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SessionField {
-    /// The command line's public key, presented at creation.
-    PublicKey,
-    /// The label the minted credential will carry.
-    TokenName,
-    /// The relayed envelope the dashboard sealed.
-    Ciphertext,
-    /// The nonce that envelope was sealed under.
-    Nonce,
-    /// The six digits a person reads out of the browser.
-    VerificationCode,
-}
-
-impl Display for SessionField {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::PublicKey => "public_key",
-            Self::TokenName => "token_name",
-            Self::Ciphertext => "ciphertext",
-            Self::Nonce => "nonce",
-            Self::VerificationCode => "verification_code",
-        })
-    }
-}
-
 /// Which api-key field a refusal names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiKeyField {
@@ -152,17 +119,7 @@ impl Error {
             ErrorKind::Datastore { .. }
             | ErrorKind::Query { .. }
             | ErrorKind::RoleUnknown { .. }
-            | ErrorKind::SessionUnreadable { .. }
             | ErrorKind::Crypto { .. }
-            | ErrorKind::SessionFieldInvalid { .. }
-            | ErrorKind::SessionMissing
-            | ErrorKind::SessionExpired
-            | ErrorKind::SessionConsumed
-            | ErrorKind::SessionAborted
-            | ErrorKind::SessionRateLimited
-            | ErrorKind::SessionNotApproved
-            | ErrorKind::SessionAlreadyApproved
-            | ErrorKind::SessionCodeRejected
             | ErrorKind::ApiKeyFieldInvalid { .. }
             | ErrorKind::ApiKeyNotFound
             | ErrorKind::ApiKeyNameTaken
@@ -191,9 +148,9 @@ impl Error {
     pub const fn code(&self) -> ErrorCode {
         match self.inner.kind {
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
-            ErrorKind::Query { .. }
-            | ErrorKind::RoleUnknown { .. }
-            | ErrorKind::SessionUnreadable { .. } => error_code::INTERNAL_DB_QUERY,
+            ErrorKind::Query { .. } | ErrorKind::RoleUnknown { .. } => {
+                error_code::INTERNAL_DB_QUERY
+            }
             // One internal code for two failures the caller shares an
             // inability to correct. One is this instance's own: a
             // cryptographic step — a draw, an identifier, a key — that failed.
@@ -202,25 +159,6 @@ impl Error {
             ErrorKind::Crypto { .. } | ErrorKind::CliCredentialMachineCollision => {
                 error_code::INTERNAL_OPERATION_FAILED
             }
-            ErrorKind::SessionFieldInvalid { field } => match field {
-                SessionField::PublicKey => error_code::INVALID_PUBLIC_KEY,
-                SessionField::TokenName => error_code::INVALID_TOKEN_NAME,
-                SessionField::Ciphertext => error_code::INVALID_CIPHERTEXT,
-                SessionField::Nonce => error_code::INVALID_NONCE,
-                SessionField::VerificationCode => error_code::INVALID_VERIFICATION_CODE,
-            },
-            ErrorKind::SessionMissing => error_code::SESSION_NOT_FOUND,
-            ErrorKind::SessionExpired => error_code::SESSION_EXPIRED,
-            ErrorKind::SessionConsumed => error_code::SESSION_CONSUMED,
-            // One code for both, and the sentences differ rather than the
-            // codes: a client acts identically on either — stop, log in again —
-            // and the ceiling is the only one of the two worth naming in prose.
-            ErrorKind::SessionAborted | ErrorKind::SessionRateLimited => {
-                error_code::SESSION_ABORTED
-            }
-            ErrorKind::SessionNotApproved => error_code::SESSION_NOT_APPROVED,
-            ErrorKind::SessionAlreadyApproved => error_code::SESSION_ALREADY_APPROVED,
-            ErrorKind::SessionCodeRejected => error_code::VERIFICATION_FAILED,
             // A subject with no user row may not proceed, and cannot fix it by
             // re-authenticating.
             ErrorKind::UnknownSubject => error_code::AUTH_FORBIDDEN,
@@ -269,24 +207,8 @@ impl Error {
             // cause is in the log beside the request id.
             ErrorKind::Query { .. }
             | ErrorKind::RoleUnknown { .. }
-            | ErrorKind::SessionUnreadable { .. }
             | ErrorKind::Crypto { .. }
             | ErrorKind::CliCredentialMachineCollision => DETAIL_DATABASE_ERROR,
-            ErrorKind::SessionFieldInvalid { field } => match field {
-                SessionField::PublicKey => DETAIL_SESSION_PUBLIC_KEY,
-                SessionField::TokenName => DETAIL_SESSION_TOKEN_NAME,
-                SessionField::Ciphertext => DETAIL_SESSION_CIPHERTEXT,
-                SessionField::Nonce => DETAIL_SESSION_NONCE,
-                SessionField::VerificationCode => DETAIL_SESSION_CODE_SHAPE,
-            },
-            ErrorKind::SessionMissing => DETAIL_SESSION_MISSING,
-            ErrorKind::SessionExpired => DETAIL_SESSION_EXPIRED,
-            ErrorKind::SessionConsumed => DETAIL_SESSION_CONSUMED,
-            ErrorKind::SessionAborted => DETAIL_SESSION_ABORTED,
-            ErrorKind::SessionRateLimited => DETAIL_SESSION_RATE_LIMITED,
-            ErrorKind::SessionNotApproved => DETAIL_SESSION_NOT_APPROVED,
-            ErrorKind::SessionAlreadyApproved => DETAIL_SESSION_ALREADY_APPROVED,
-            ErrorKind::SessionCodeRejected => DETAIL_SESSION_CODE_REJECTED,
             ErrorKind::ApiKeyFieldInvalid { field } => match field {
                 ApiKeyField::Name => DETAIL_APIKEY_NAME,
             },

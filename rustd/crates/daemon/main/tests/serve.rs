@@ -33,10 +33,6 @@ fn parses_but_dead() -> MapEnv {
     MapEnv::from_pairs(
         [(DATABASE_KNOB, DEAD_DATABASE), (KEK_KNOB, GOOD_KEK)]
             .into_iter()
-            // Both are required at boot and resolved rather than dialled, so
-            // supplying them well-formed keeps this fixture's failure the DATASTORE
-            // one it is asserting about.
-            .chain(agentsfleetd::test_util::SESSION_PEPPER)
             .chain(agentsfleetd::test_util::BUS)
             .chain(agentsfleetd::test_util::runner_stream::environment())
             .chain(agentsfleetd::test_util::IDENTITY),

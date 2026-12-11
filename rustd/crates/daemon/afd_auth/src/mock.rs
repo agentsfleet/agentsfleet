@@ -177,6 +177,7 @@ impl CapabilitySource for MockCapabilities {
 #[derive(Debug, Clone)]
 pub struct MockVerifier {
     inner: Arc<Mutex<Result<VerifiedClaims, VerifyError>>>,
+    cli_oauth: Arc<Mutex<Result<Subject, VerifyError>>>,
 }
 
 impl MockVerifier {
@@ -185,6 +186,7 @@ impl MockVerifier {
     pub fn accepting(claims: VerifiedClaims) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Ok(claims))),
+            cli_oauth: Arc::new(Mutex::new(Err(VerifyError::NotConfigured))),
         }
     }
 
@@ -193,7 +195,18 @@ impl MockVerifier {
     pub fn refusing(reason: VerifyError) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Err(reason))),
+            cli_oauth: Arc::new(Mutex::new(Err(VerifyError::NotConfigured))),
         }
+    }
+
+    /// Configures what `verify_cli_id_token` answers for `POST /v1/cli-credentials`.
+    #[must_use]
+    pub fn with_cli_oauth(self, outcome: Result<Subject, VerifyError>) -> Self {
+        *self
+            .cli_oauth
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner) = outcome;
+        self
     }
 }
 
@@ -204,6 +217,18 @@ impl TokenVerifier for MockVerifier {
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
         let answer = self
             .inner
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+            .clone();
+        std::future::ready(answer)
+    }
+
+    fn verify_cli_id_token(
+        &self,
+        _presented: &Presented,
+    ) -> impl Future<Output = Result<Subject, VerifyError>> + Send {
+        let answer = self
+            .cli_oauth
             .lock()
             .unwrap_or_else(PoisonError::into_inner)
             .clone();

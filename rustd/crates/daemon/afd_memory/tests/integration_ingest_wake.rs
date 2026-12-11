@@ -73,7 +73,10 @@ impl MemoryBackend for ScriptedBackend {
         if attempt < self.fail_first.load(Ordering::SeqCst) {
             return Err(BackendError::Unavailable("transient error".to_owned()));
         }
-        self.ingested_turns.lock().await.push(turn.turn_id().clone());
+        self.ingested_turns
+            .lock()
+            .await
+            .push(turn.turn_id().clone());
         Ok(())
     }
 
@@ -186,8 +189,7 @@ async fn integration_memory_ingest_nats_wake_backoff_and_lease_reclaim() {
 
     // Replica A enqueues with its own local `Notify` (not shared with Replica B),
     // proving cross-replica NATS wake delivers pickup in < 200ms.
-    let replica_a =
-        Memories::new(fixture.database.clone(), Entropy::new()).with_bus(bus.clone());
+    let replica_a = Memories::new(fixture.database.clone(), Entropy::new()).with_bus(bus.clone());
     let backend = Arc::new(ScriptedBackend::new(0));
     let worker = IngestWorker::new(
         fixture.database.clone(),
@@ -212,7 +214,10 @@ async fn integration_memory_ingest_nats_wake_backoff_and_lease_reclaim() {
         .expect("enqueue fast turn");
     let deadline = Instant::now() + Duration::from_secs(2);
     while backend.count_turn(&turn_fast).await == 0 {
-        assert!(Instant::now() < deadline, "cross-replica NATS wake timed out");
+        assert!(
+            Instant::now() < deadline,
+            "cross-replica NATS wake timed out"
+        );
         tokio::time::sleep(Duration::from_millis(10)).await;
     }
     let elapsed = started.elapsed();
@@ -238,7 +243,10 @@ async fn integration_memory_ingest_nats_wake_backoff_and_lease_reclaim() {
         .expect("enqueue retry turn");
     let retry_deadline = Instant::now() + Duration::from_secs(6);
     while backend.count_turn(&turn_retry).await == 0 {
-        assert!(Instant::now() < retry_deadline, "backoff retry did not fire");
+        assert!(
+            Instant::now() < retry_deadline,
+            "backoff retry did not fire"
+        );
         tokio::time::sleep(Duration::from_millis(30)).await;
     }
     assert_eq!(backend.count_turn(&turn_retry).await, 1);
@@ -246,15 +254,23 @@ async fn integration_memory_ingest_nats_wake_backoff_and_lease_reclaim() {
     // Crashed-replica 60s lease expiry: insert a row claimed 59.8s ago and verify
     // the worker reclaims it ONCE right after the 60s lease expires.
     let turn_lease = mint_id();
-    seed_crashed_lease(&fixture.database, &fixture.workspace_id, &fixture.fleet_id, &turn_lease)
-        .await;
+    seed_crashed_lease(
+        &fixture.database,
+        &fixture.workspace_id,
+        &fixture.fleet_id,
+        &turn_lease,
+    )
+    .await;
     bus.publish(&Subject::MemoryIngestWake, "")
         .await
         .expect("publish wake");
 
     let lease_deadline = Instant::now() + Duration::from_secs(3);
     while backend.count_turn(&turn_lease).await == 0 {
-        assert!(Instant::now() < lease_deadline, "crashed lease was not reclaimed");
+        assert!(
+            Instant::now() < lease_deadline,
+            "crashed lease was not reclaimed"
+        );
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
     tokio::time::sleep(Duration::from_millis(150)).await;
@@ -313,7 +329,10 @@ async fn integration_memory_ingest_recovers_on_nats_gap() {
     server.gap(&Subject::MemoryIngestWake);
     let deadline = Instant::now() + Duration::from_secs(2);
     while backend.count_turn(&turn_gap).await == 0 {
-        assert!(Instant::now() < deadline, "worker did not recover on Received::Gap");
+        assert!(
+            Instant::now() < deadline,
+            "worker did not recover on Received::Gap"
+        );
         tokio::time::sleep(Duration::from_millis(15)).await;
     }
 

@@ -35,11 +35,8 @@ const INVENTORY: &[&str] = &[
     "/v1/runners/me/stream",
     "/v1/runners/me/runs/{run_id}/searches",
     "/v1/runners/me/runs/{run_id}/extracts",
-    // The device-flow login surface.
-    "/v1/auth/sessions",
-    "/v1/auth/sessions/{session_id}",
-    "/v1/auth/sessions/{session_id}/approve",
-    "/v1/auth/sessions/{session_id}/verify",
+    // Public OAuth 2.0 discovery for `agentsfleet login`.
+    "/v1/auth/cli-config",
     // The tenant plane.
     "/v1/models",
     "/v1/workspaces",

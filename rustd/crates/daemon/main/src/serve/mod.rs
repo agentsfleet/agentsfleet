@@ -55,7 +55,7 @@ pub(crate) use self::exporting::{
 };
 use self::listen::listen;
 pub use self::listen::{ACCEPT_LOOP, dual_stack_listener};
-use self::optional::open_analytics;
+pub use self::optional::{POSTHOG_VAULT_BAG_NAME, open_analytics};
 use self::runtime::{Runtime, open_runtime, spawn_background};
 #[doc(inline)]
 pub use crate::error::BootFailure;
@@ -123,24 +123,7 @@ async fn boot_configured(
     port: u16,
     supervisor: &mut Supervisor,
 ) -> Result<Booted, BootFailure> {
-    let analytics = open_analytics(config.posthog()).await;
-
-    match open(config, analytics.clone(), port, supervisor).await {
-        Ok(booted) => Ok(booted),
-        Err(failure) => {
-            analytics.report(&Telemetry::StartupFailed {
-                command: COMMAND_SERVE.to_owned(),
-                phase: failure.phase().to_owned(),
-                reason: failure.to_string(),
-                error_code: failure.code().as_str().to_owned(),
-            });
-            // Delivered before returning, because the caller's next move is to
-            // render the fault and exit — and a queued event on a client that
-            // is about to be dropped is an event nobody sees.
-            analytics.flush().await;
-            Err(failure)
-        }
-    }
+    open(config, port, supervisor).await
 }
 
 /// [`boot`], with every credential minted through `exchanger` in place of the
@@ -157,8 +140,7 @@ pub async fn boot_with_exchanger<E: EnvSource + ?Sized + Sync>(
     exchanger: std::sync::Arc<dyn afd_credential::credential::Exchanger>,
 ) -> Result<Booted, BootFailure> {
     let config = preflight(env)?.with_exchanger(exchanger);
-    let analytics = open_analytics(config.posthog()).await;
-    open(config, analytics, port, supervisor).await
+    open(config, port, supervisor).await
 }
 
 /// The subcommand a boot failure names.
@@ -167,7 +149,6 @@ const COMMAND_SERVE: &str = "serve";
 /// Everything after the knobs are known, so its failures can be reported.
 async fn open(
     config: BootConfig,
-    analytics: Analytics,
     port: u16,
     supervisor: &mut Supervisor,
 ) -> Result<Booted, BootFailure> {
@@ -176,28 +157,38 @@ async fn open(
     // opens the database, and the records it emits while doing so —
     // `pool_initialized`, `pool_warmed`, `pool_warm_incomplete` — are exactly
     // the ones an operator wants when asking whether an instance warmed its
-    // pool. The reload slot `main` installed is empty until something fills
-    // it, so filling it after this line means those records reach stderr and
-    // nothing else. They did, for as long as this ran the other way round.
-    //
-    // Only the gauge PRODUCERS need what boot has not opened yet, and they
-    // wait below.
+    // pool.
     let prepared = attach_exports(&config)?;
-    // Not `?`, and that is the cost of attaching early. From the line above
-    // until `open_telemetry` below, the exporters are filled but unsupervised:
-    // a `?` here would return holding the very pool records the attach exists
-    // to preserve, and drop them. This is the only fallible call in that
-    // window; after the handoff the supervisor owns the flush.
-    let runtime = match open_runtime(&config, &analytics).await {
+    let runtime = match open_runtime(&config).await {
         Ok(runtime) => runtime,
         Err(failure) => {
             flush_unsupervised(prepared).await;
             return Err(failure);
         }
     };
+    let analytics = runtime.analytics.clone();
     let sources = gauge_sources(&runtime.live, &runtime.database);
-    open_telemetry(prepared, supervisor, &sources)?;
-    serve_plane(runtime, &config, analytics, port, supervisor).await
+    if let Err(failure) = open_telemetry(prepared, supervisor, &sources) {
+        report_startup_failure(&analytics, &failure).await;
+        return Err(failure);
+    }
+    match serve_plane(runtime, &config, analytics.clone(), port, supervisor).await {
+        Ok(booted) => Ok(booted),
+        Err(failure) => {
+            report_startup_failure(&analytics, &failure).await;
+            Err(failure)
+        }
+    }
+}
+
+async fn report_startup_failure(analytics: &Analytics, failure: &BootFailure) {
+    analytics.report(&Telemetry::StartupFailed {
+        command: COMMAND_SERVE.to_owned(),
+        phase: failure.phase().to_owned(),
+        reason: failure.to_string(),
+        error_code: failure.code().as_str().to_owned(),
+    });
+    analytics.flush().await;
 }
 
 /// Routes the plane, starts every background worker, then binds the port.

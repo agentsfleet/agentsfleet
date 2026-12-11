@@ -35,27 +35,24 @@ pub(crate) mod runtime;
 mod runtime_tests;
 
 pub use self::checkpoint::CHECKPOINT_STORAGE_KNOB;
-pub use self::config::{BootConfig, IdentityConfig, PostHogConfig};
+pub use self::config::{BootConfig, IdentityConfig};
 pub use self::runtime::RuntimeSettings;
 use af_otlp::OtlpConfig;
 
 pub use self::knobs::{
     API_URL_KNOB, APP_URL_KNOB, ENCRYPTION_MASTER_KEY_KNOB, IDENTITY_HTTP_PROXY_URL_KNOB,
-    IDENTITY_WEBHOOK_SECRET_KNOB, OIDC_AUDIENCE_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB,
-    PLATFORM_ADMIN_WORKSPACE_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB,
-    SESSION_CODE_PEPPER_KNOB, SLACK_API_URL_KNOB,
+    IDENTITY_WEBHOOK_SECRET_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB,
+    OIDC_JWKS_URL_KNOB, PLATFORM_ADMIN_WORKSPACE_KNOB, PROVIDER_API_BASE_KNOB,
+    PROVIDER_SECRET_KNOB, SLACK_API_URL_KNOB,
 };
 
-use self::knobs::{
-    API_URL_DEFAULT, APP_URL_DEFAULT, POSTHOG_HOST_KNOB, POSTHOG_KEY_KNOB, WHY_DATABASE, WHY_NATS,
-    WHY_SESSION_PEPPER,
-};
+use self::knobs::{API_URL_DEFAULT, APP_URL_DEFAULT, POSTHOG_HOST_KNOB, WHY_DATABASE, WHY_NATS};
 
-use self::read::{classify, identity, is_set, read_kek, required};
+use self::read::{classify, identity, is_set, read_kek};
 
 use af_core::env::{EnvSource, optional};
 use af_core::id::Uuid7;
-use af_crypto::secret::{Kek, SecretBytes};
+use af_crypto::secret::Kek;
 use afd_connector::Dashboard;
 use afd_db::config::{DbRole, PoolConfig};
 
@@ -91,12 +88,11 @@ struct Readings {
     api_pool: Option<PoolConfig>,
     bus: Option<afd_bus::nats::Config>,
     kek: Option<Kek>,
-    session_code_pepper: Option<SecretBytes>,
     sse_max_streams: usize,
     runner_wake: Option<afd_bus::wake::Wake>,
     frame_memory: Option<af_stream::MemoryLimits>,
     runner_listener: Option<runner_listener::RunnerListenerConfig>,
-    posthog: Option<PostHogConfig>,
+    posthog_host: Option<Box<str>>,
     otlp: Option<OtlpConfig>,
     slack_api_url: Option<Box<str>>,
     dashboard: Option<Dashboard>,
@@ -117,14 +113,13 @@ fn read_every_knob<E: EnvSource + ?Sized>(
 ) -> Readings {
     let (api_pool, bus) = datastores(env, faults, budget);
     let kek = read_kek(env, faults);
-    let session_code_pepper = session_code_pepper(env, faults);
     let optional_url =
         |knob: &str, fallback: &str| optional(env, knob).unwrap_or_else(|| fallback.into());
     let sse_max_streams = read::sse_max_streams(env, faults);
     let runner_wake = read::runner_wake(env, faults, runtime.operations.tuning.wake);
     let frame_memory = read::frame_memory(env, faults);
     let runner_listener = runner_listener::read(env, faults);
-    let posthog = posthog(env);
+    let posthog_host = optional(env, POSTHOG_HOST_KNOB);
     let otlp = otlp::otlp(
         env,
         faults,
@@ -144,12 +139,11 @@ fn read_every_knob<E: EnvSource + ?Sized>(
         api_pool,
         bus,
         kek,
-        session_code_pepper,
         sse_max_streams,
         runner_wake,
         frame_memory,
         runner_listener,
-        posthog,
+        posthog_host,
         otlp,
         slack_api_url,
         dashboard,
@@ -186,28 +180,6 @@ fn datastores<E: EnvSource + ?Sized>(
     (api_pool, bus)
 }
 
-/// The device-flow login pepper, required, as the bytes it is keyed with.
-fn session_code_pepper<E: EnvSource + ?Sized>(
-    env: &E,
-    faults: &mut Vec<Fault>,
-) -> Option<SecretBytes> {
-    required(env, faults, SESSION_CODE_PEPPER_KNOB, WHY_SESSION_PEPPER)
-        .map(|pepper| SecretBytes::new(pepper.into_bytes()))
-}
-
-/// Where product events go, when a project key is set.
-///
-/// Absent is analytics off, and it is not a fault: a deployment that reports
-/// nothing is the normal case, and refusing to boot over an unset key would
-/// make every developer configure a product-analytics project to run the
-/// daemon.
-fn posthog<E: EnvSource + ?Sized>(env: &E) -> Option<PostHogConfig> {
-    optional(env, POSTHOG_KEY_KNOB).map(|project_key| PostHogConfig {
-        project_key,
-        host: optional(env, POSTHOG_HOST_KNOB),
-    })
-}
-
 impl Readings {
     /// The boot configuration, when every required knob read and no fault was
     /// pushed; otherwise a refusal naming every fault.
@@ -224,13 +196,12 @@ impl Readings {
                 bus: Some(bus),
                 kek: Some(kek),
                 identity: Some(identity),
-                session_code_pepper: Some(session_code_pepper),
                 dashboard: Some(dashboard),
                 runner_wake: Some(runner_wake),
                 frame_memory: Some(frame_memory),
                 runner_listener: Some(runner_listener),
                 sse_max_streams,
-                posthog,
+                posthog_host,
                 otlp,
                 slack_api_url,
                 deployment,
@@ -241,7 +212,6 @@ impl Readings {
                 api_pool,
                 bus,
                 kek,
-                session_code_pepper,
                 app_url: dashboard,
                 api_url: deployment,
                 identity,
@@ -253,7 +223,7 @@ impl Readings {
                 runner_wake,
                 frame_memory,
                 runner_listener,
-                posthog,
+                posthog_host,
                 otlp: otlp.map(|config| config.with_pipeline(&telemetry)),
                 #[cfg(feature = "test-util")]
                 exchanger: None,

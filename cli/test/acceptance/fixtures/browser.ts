@@ -3,7 +3,7 @@
  *
  * Establishes a real Clerk session from a one-time sign-in ticket (the same
  * mechanism the dashboard acceptance suite's `signInAs` uses), then drives
- * the `/cli-auth/{session_id}` approve action. Automatic login completes
+ * the `/oauth/consent` or `/oauth/device` approval action. Automatic login completes
  * through the local callback and returns null; manual login returns its code.
  *
  * Why a ticket and not a manual cookie-mount: a Backend-API-minted

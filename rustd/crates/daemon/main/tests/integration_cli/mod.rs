@@ -81,7 +81,6 @@ fn lane_knobs() -> Vec<(&'static str, String)> {
         ("DATABASE_POOL_SIZE", LANE_POOL_SIZE.to_owned()),
     ]
     .into_iter()
-    .chain(agentsfleetd::test_util::SESSION_PEPPER.map(|(knob, value)| (knob, value.to_owned())))
     .chain(
         agentsfleetd::test_util::runner_stream::environment()
             .map(|(knob, value)| (knob, value.to_owned())),
@@ -129,7 +128,6 @@ fn spawn(args: &[&str], knobs: &[(&str, String)]) -> Child {
         "DATABASE_POOL_SIZE",
     ]
     .into_iter()
-    .chain(agentsfleetd::test_util::SESSION_PEPPER.map(|(knob, _value)| knob))
     .chain(agentsfleetd::test_util::runner_stream::environment().map(|(knob, _value)| knob))
     .chain(agentsfleetd::test_util::IDENTITY_KNOBS)
     {

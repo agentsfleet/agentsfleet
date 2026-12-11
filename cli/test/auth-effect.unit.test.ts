@@ -31,6 +31,7 @@ describe("logoutEffect", () => {
       savedAt: 1700000000000,
       sessionId: "sess-1",
       apiUrl: "https://api.test.local",
+      credentialId: "cred-1",
     };
     const program = logoutEffect().pipe(
       Effect.provide(configLayer()),
@@ -54,6 +55,7 @@ describe("logoutEffect", () => {
       savedAt: 1700000000000,
       sessionId: "sess-1",
       apiUrl: "https://api.test.local",
+      credentialId: "cred-1",
     };
     const program = logoutEffect().pipe(
       Effect.provide(configLayer({ jsonMode: true })),
@@ -73,6 +75,7 @@ describe("logoutEffect", () => {
       savedAt: 1700000000000,
       sessionId: "sess-1",
       apiUrl: "https://api.test.local",
+      credentialId: "cred-1",
     };
     const program = logoutEffect({ all: true }).pipe(
       Effect.provide(configLayer()),
@@ -93,6 +96,7 @@ describe("logoutEffect", () => {
       savedAt: 1700000000000,
       sessionId: "sess-1",
       apiUrl: "https://api.test.local",
+      credentialId: "cred-1",
     };
     const program = logoutEffect().pipe(
       Effect.provide(configLayer()),
@@ -116,7 +120,7 @@ describe("logoutEffect", () => {
     const exit = await runWith(program);
     expect(Exit.isSuccess(exit)).toBe(true);
     expect(rec.credentialOps).toEqual(["clear"]);
-    expect(rec.stderr.some((line) => line.includes("server-side session revocation failed"))).toBe(true);
+    expect(rec.stderr.some((line) => line.includes("this machine's credential could not be revoked"))).toBe(true);
   });
 });
 

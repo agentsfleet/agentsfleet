@@ -1,62 +1,36 @@
-//! The device-flow login surface and the identity events that follow it.
+//! Public CLI OAuth discovery and identity webhooks.
 
 use super::{Guard, NONE, RouteClass, RouteMeta, Scopes, Verb};
 
-/// Login sessions and identity webhooks.
+/// Authentication discovery and identity provider webhooks.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AuthRoute {
-    /// `POST /v1/auth/sessions` — the CLI opens a login.
-    CreateSession,
-    /// `GET` one session — the CLI polls for status and, after approval, the
-    /// public material it needs to verify. Never returns ciphertext.
-    PollSession,
-    /// `PATCH .../approve` — the dashboard submits the ECDH ciphertext and
-    /// verification code once a person clicks Approve.
-    ApproveSession,
-    /// `POST .../verify` — the CLI submits the six-digit code. No bearer: the
-    /// code is the credential.
-    VerifySession,
-    /// `DELETE /v1/auth/sessions` — abort the caller's own in-flight logins.
-    DeleteOwnSessions,
+    /// `GET /v1/auth/cli-config` — public OAuth 2.0 config (`issuer`, `client_id`, `app_url`)
+    /// for `agentsfleet login`. Zero database queries.
+    CliConfig,
     /// The identity provider's own event delivery.
     IdentityEventClerk,
 }
 
 impl AuthRoute {
     /// Every auth route.
-    pub const ALL: &'static [Self] = &[
-        Self::CreateSession,
-        Self::PollSession,
-        Self::ApproveSession,
-        Self::VerifySession,
-        Self::DeleteOwnSessions,
-        Self::IdentityEventClerk,
-    ];
+    pub const ALL: &'static [Self] = &[Self::CliConfig, Self::IdentityEventClerk];
 
     /// The verbs this route identity serves.
     #[must_use]
     pub const fn verbs(self) -> &'static [Verb] {
         match self {
-            Self::CreateSession | Self::VerifySession | Self::IdentityEventClerk => &[Verb::Post],
-            Self::PollSession => &[Verb::Get],
-            Self::ApproveSession => &[Verb::Patch],
-            Self::DeleteOwnSessions => &[Verb::Delete],
+            Self::CliConfig => &[Verb::Get],
+            Self::IdentityEventClerk => &[Verb::Post],
         }
     }
 
-    /// Open where the payload is the credential, bearer where a person is
-    /// acting on their own session. No capability scope reaches this family:
-    /// the object is the caller's own session and ownership is checked in the
-    /// handler, which is a claim about identity rather than capability.
+    /// Open for public non-secret OAuth discovery; payload-signed for identity webhooks.
     #[must_use]
     pub const fn meta(self) -> RouteMeta {
         let (guard, template) = match self {
-            Self::CreateSession => (Guard::Open, "/v1/auth/sessions"),
-            Self::PollSession => (Guard::Open, "/v1/auth/sessions/{session_id}"),
-            Self::VerifySession => (Guard::Open, "/v1/auth/sessions/{session_id}/verify"),
+            Self::CliConfig => (Guard::Open, "/v1/auth/cli-config"),
             Self::IdentityEventClerk => (Guard::PayloadSigned, "/v1/auth/identity-events/clerk"),
-            Self::ApproveSession => (Guard::Bearer, "/v1/auth/sessions/{session_id}/approve"),
-            Self::DeleteOwnSessions => (Guard::Bearer, "/v1/auth/sessions"),
         };
         RouteMeta::new(guard, RouteClass::Api, template, Scopes::Always(NONE))
     }

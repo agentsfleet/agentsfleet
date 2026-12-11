@@ -49,13 +49,6 @@ use crate::request_id::RequestId;
 /// The refusal a handler mounted without its guard answers with.
 const DETAIL_UNPROVEN: &str = "person identity required";
 
-/// The refusal a class that cannot approve a login answers with.
-///
-/// Says nothing about which class WOULD work. A caller holding an api-key
-/// learns that this endpoint is not for api-keys from the documentation, not
-/// from an error message enumerating what else it might try.
-pub const DETAIL_NOT_DASHBOARD: &str = "User context missing";
-
 /// The refusal a credential that is not a person's earns on the command-line
 /// credential surface.
 ///
@@ -119,31 +112,7 @@ impl ClassPolicy for AnyClass {
     const EVENT: &'static str = "person_class_refused";
 }
 
-/// A browser session only — the class that proves a human is at a screen NOW.
-///
-/// Approving a device login takes this, because a stolen `agt_t` key resolving
-/// to the same person must not be able to approve its own logins forever.
-#[derive(Debug, Clone, Copy)]
-pub struct DashboardClass;
-
-impl ClassPolicy for DashboardClass {
-    const ADMITS: &'static [PersonCredential] = &[PersonCredential::SessionToken {
-        workspace_scope: None,
-    }];
-    /// A 401 rather than a 403: the caller has not PROVEN the thing this route
-    /// needs proven, and a capability they could be granted would not change
-    /// it.
-    const CODE: ErrorCode = error_code::AUTH_UNAUTHORIZED;
-    const DETAIL: &'static str = DETAIL_NOT_DASHBOARD;
-    const EVENT: &'static str = "session_credential_required";
-}
-
 /// A browser session only, refusing the way the credential mint refuses.
-///
-/// Admits exactly what [`DashboardClass`] admits and is a separate policy,
-/// because the two refuse differently — 403 with its own sentence, where the
-/// dashboard answers 401 with another — and both spellings are pinned,
-/// because a client already branches on them.
 ///
 /// # Why minting costs a browser session every time
 ///
@@ -211,12 +180,12 @@ impl ClassPolicy for SignedInClass {
 /// A person whose credential class satisfied `P`.
 ///
 /// The `PhantomData` carries the policy at the type level and nothing at
-/// runtime, so `Proven<DashboardClass>` and `Proven<HumanClass>` are different
+/// runtime, so `Proven<FreshSessionClass>` and `Proven<HumanClass>` are different
 /// types to the compiler and the same bytes to the machine.
 ///
-/// Both fields are PRIVATE, where the four extractors this replaced each had a
+/// Both fields are PRIVATE, where the extractors this replaced each had a
 /// public one. That was the weaker choice: a public field lets any code build
-/// `DashboardIdentity(some_api_key_person)` and hold a value whose entire
+/// `FreshSession(some_api_key_person)` and hold a value whose entire
 /// meaning is "this class was checked". Now [`FromRequestParts`] is the only
 /// constructor, so holding one IS the proof — the same argument the value
 /// newtypes in `afd_tenant` make for keeping their contents private.
@@ -281,9 +250,6 @@ fn admits<P: ClassPolicy>(credential: &PersonCredential) -> bool {
 
 /// A person, whatever they proved it with.
 pub type PersonIdentity = Proven<AnyClass>;
-
-/// A person acting through a browser session, on the device-flow surface.
-pub type DashboardIdentity = Proven<DashboardClass>;
 
 /// A person proving a browser sign-in, for the verb that mints a credential.
 pub type FreshSession = Proven<FreshSessionClass>;

@@ -61,11 +61,6 @@ fn lane_environment_on(nats: &str) -> MapEnv {
             ("ENCRYPTION_MASTER_KEY", GOOD_KEK),
         ]
         .into_iter()
-        // The provider and the login pepper are required at boot. This lane
-        // boots for real, so it must supply both — each is resolved rather
-        // than used, so well-formed is enough and nothing here reaches the
-        // issuer or takes a digest.
-        .chain(agentsfleetd::test_util::SESSION_PEPPER)
         .chain(agentsfleetd::test_util::runner_stream::environment())
         .chain(agentsfleetd::test_util::IDENTITY),
     )

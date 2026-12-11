@@ -1,16 +1,26 @@
+// Browser PKCE loopback login flow (RFC 7636 + RFC 8252).
+
 import { Effect } from "effect";
-import { InterruptedError, InvalidSessionError, SessionAbortedError, type CliError } from "../../errors/index.ts";
-import type { CliKeypair } from "../../lib/cli-flow.ts";
+import {
+  InterruptedError,
+  SessionAbortedError,
+  type CliError,
+} from "../../errors/index.ts";
 import { SIGINT } from "../../constants/signals.ts";
 import { Browser } from "../../services/browser.service.ts";
-import { HttpClient } from "../../services/http-client.ts";
+import { CliConfig } from "../../services/config.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
-import { verifyAndDecrypt } from "./login-device-flow.ts";
-import { LoginCallback } from "./login-callback.ts";
 import {
-  CALLBACK_DECISION, CALLBACK_STATUS, browserHandoffUrl, loginComparisonCode,
-  trustedLoginUrl, type CallbackDecision,
-} from "./login-callback-protocol.ts";
+  buildAuthorizeUrl,
+  exchangeAuthCode,
+  generatePkcePair,
+  type CliOAuthConfig,
+} from "./login-oauth.ts";
+import {
+  CALLBACK_STATUS,
+  LoginCallback,
+  type CallbackDecision,
+} from "./login-callback.ts";
 
 const RETRY_LOGIN = "retry `agentsfleet login`";
 const INPUT_EVENT = "data";
@@ -25,6 +35,7 @@ interface TerminalInput {
   removeListener(event: string, listener: (chunk: Buffer | string) => void): unknown;
   pause(): unknown;
 }
+
 interface SignalSource {
   on(event: string, listener: () => void): unknown;
   removeListener(event: string, listener: () => void): unknown;
@@ -39,12 +50,18 @@ export class TerminalLoginControls {
   readonly #onData: (chunk: Buffer | string) => void;
   #reading = false;
 
-  constructor(callback: LoginCallback, input: TerminalInput = process.stdin, signals: SignalSource = process) {
+  constructor(
+    callback: LoginCallback,
+    input: TerminalInput = process.stdin,
+    signals: SignalSource = process,
+  ) {
     this.#input = input;
     this.#signals = signals;
     this.#rawBefore = Boolean(input.isRaw);
     this.#pausedBefore = input.isPaused();
-    this.#cancel = () => { callback.cancel(); };
+    this.#cancel = () => {
+      callback.cancel();
+    };
     this.#onData = (chunk) => {
       const key = typeof chunk === "string" ? chunk : chunk.toString("utf8");
       if (key === CANCEL_KEY.escape || key === CANCEL_KEY.interrupt) this.#cancel();
@@ -56,7 +73,10 @@ export class TerminalLoginControls {
         input.setRawMode(true);
         input.on(INPUT_EVENT, this.#onData);
       }
-    } catch (error) { this.close(); throw error; }
+    } catch (error) {
+      this.close();
+      throw error;
+    }
   }
 
   stopReading(): void {
@@ -68,82 +88,101 @@ export class TerminalLoginControls {
   }
 
   close(): void {
-    try { this.stopReading(); }
-    finally { this.#signals.removeListener(SIGINT, this.#cancel); }
+    try {
+      this.stopReading();
+    } finally {
+      this.#signals.removeListener(SIGINT, this.#cancel);
+    }
   }
-}
-
-interface BrowserLoginOptions {
-  readonly sessionId: string;
-  readonly keypair: CliKeypair;
-  readonly dashboardUrl: string;
-  readonly loginUrl: string;
 }
 
 function decisionFailure(decision: CallbackDecision): CliError {
-  if (decision.status === CALLBACK_DECISION.canceled) {
+  if (decision.status === CALLBACK_STATUS.canceled) {
     return new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN });
   }
-  return new SessionAbortedError({ detail: "login was denied in your browser", suggestion: RETRY_LOGIN });
+  return new SessionAbortedError({
+    detail: "login was denied in your browser",
+    suggestion: RETRY_LOGIN,
+  });
 }
 
-const announceBrowserSession = Effect.fnUntraced(function* (url: string, code: string) {
+const announceBrowserLogin = Effect.fnUntraced(function* (url: string) {
   const output = yield* Output;
   if (output.format !== OUTPUT_FORMAT.text) return;
   yield* output.printSection("Sign in to the agentsfleet CLI");
   yield* output.info("Open this link in a browser on this computer.");
   yield* output.printKeyValue({ login_url: url });
-  yield* output.info(`Check code: ${code}`);
-  yield* output.info("Confirm the code matches before you authorize.");
   yield* output.info("Waiting for authorization… (Esc to cancel)");
 });
 
 export const browserLogin = <A, E, R>(
-  options: BrowserLoginOptions,
-  complete: (token: string) => Effect.Effect<A, E, R>,
-): Effect.Effect<A, CliError | E, Browser | Output | HttpClient | R> =>
-  Effect.gen(function* () {
-    const login = yield* Effect.try({
-      try: () => trustedLoginUrl(options.dashboardUrl, options.loginUrl, options.sessionId),
-      catch: () => new InvalidSessionError({ detail: "the login URL does not match the configured dashboard", suggestion: RETRY_LOGIN }),
-    });
-    return yield* Effect.acquireUseRelease(
-      Effect.try({
-        try: () => new LoginCallback({ sessionId: options.sessionId, dashboardOrigin: login.origin }),
-        catch: () => new SessionAbortedError({ detail: "could not start the local authorization listener", suggestion: "retry or use `agentsfleet login --no-open` for manual code entry" }),
-      }),
-      (callback) => useBrowserCallback(options, login, callback, complete),
-      (callback) => Effect.promise(() => callback.close()),
-    );
-  });
+  oauthConfig: CliOAuthConfig,
+  complete: (idToken: string) => Effect.Effect<A, E, R>,
+  createCallback: (state: string) => LoginCallback = (state) => new LoginCallback(state),
+  createControls: (callback: LoginCallback) => TerminalLoginControls = (callback) =>
+    new TerminalLoginControls(callback),
+): Effect.Effect<A, CliError | E, Browser | CliConfig | Output | R> => {
+  const pkce = generatePkcePair();
+  return Effect.acquireUseRelease(
+    Effect.try({
+      try: () => createCallback(pkce.state),
+      catch: () =>
+        new SessionAbortedError({
+          detail: "could not start the local authorization listener",
+          suggestion: "retry or use `agentsfleet login --no-open` for headless sign-in",
+        }),
+    }),
+    (callback) => runBrowserCallback(oauthConfig, pkce, callback, complete, createControls),
+    (callback) => Effect.promise(() => callback.close()),
+  );
+};
 
-const useBrowserCallback = <A, E, R>(
-  options: BrowserLoginOptions, login: URL, callback: LoginCallback,
-  complete: (token: string) => Effect.Effect<A, E, R>,
-): Effect.Effect<A, CliError | E, Browser | Output | HttpClient | R> =>
+const runBrowserCallback = <A, E, R>(
+  oauthConfig: CliOAuthConfig,
+  pkce: ReturnType<typeof generatePkcePair>,
+  callback: LoginCallback,
+  complete: (idToken: string) => Effect.Effect<A, E, R>,
+  createControls: (callback: LoginCallback) => TerminalLoginControls,
+): Effect.Effect<A, CliError | E, Browser | CliConfig | Output | R> =>
   Effect.acquireUseRelease(
     Effect.try({
-      try: () => new TerminalLoginControls(callback),
-      catch: () => new SessionAbortedError({ detail: "could not read terminal cancellation keys", suggestion: RETRY_LOGIN }),
+      try: () => createControls(callback),
+      catch: () =>
+        new SessionAbortedError({
+          detail: "could not read terminal cancellation keys",
+          suggestion: RETRY_LOGIN,
+        }),
     }),
-    (controls) => Effect.gen(function* () {
-      const output = yield* Output;
-      const browser = yield* Browser;
-      const url = browserHandoffUrl(login, options.sessionId, options.keypair.publicKeyBase64Url, callback.callbackUrl, callback.state);
-      const code = yield* Effect.promise(() => loginComparisonCode(options.sessionId, options.keypair.publicKeyBase64Url));
-      yield* announceBrowserSession(url, code);
-      const opened = yield* browser.open(url);
-      if (output.format === OUTPUT_FORMAT.text) {
-        yield* output.info(opened ? "browser: opened" : "Browser not opened. Use the link on this computer, or restart with --no-open for another device.");
-      }
-      const decision = yield* Effect.promise(() => callback.waitForDecision());
-      controls.stopReading();
-      if (decision.status !== CALLBACK_STATUS.approved) return yield* Effect.fail(decisionFailure(decision));
-      if (output.format === OUTPUT_FORMAT.text) yield* output.info("Finalizing sign-in…");
-      const token = yield* verifyAndDecrypt(options.sessionId, options.keypair, decision.verificationCode);
-      const result = yield* complete(token);
-      callback.finish(true);
-      return result;
-    }),
+    (controls) =>
+      Effect.gen(function* () {
+        const config = yield* CliConfig;
+        const output = yield* Output;
+        const browser = yield* Browser;
+        const authorizeUrl = buildAuthorizeUrl(oauthConfig, callback.callbackUrl, pkce);
+        yield* announceBrowserLogin(authorizeUrl);
+        const opened = yield* browser.open(authorizeUrl);
+        if (output.format === OUTPUT_FORMAT.text) {
+          yield* output.info(
+            opened
+              ? "browser: opened"
+              : "Browser not opened. Use the link on this computer, or restart with --no-open for another device.",
+          );
+        }
+        const decision = yield* Effect.promise(() => callback.waitForDecision());
+        controls.stopReading();
+        if (decision.status !== CALLBACK_STATUS.approved) {
+          return yield* Effect.fail(decisionFailure(decision));
+        }
+        if (output.format === OUTPUT_FORMAT.text) yield* output.info("Finalizing sign-in…");
+        const fetchFn = config.fetchImpl ?? fetch;
+        const idToken = yield* exchangeAuthCode(fetchFn, oauthConfig, {
+          code: decision.code,
+          verifier: pkce.verifier,
+          redirectUri: callback.callbackUrl,
+        });
+        const result = yield* complete(idToken);
+        callback.finish(true);
+        return result;
+      }),
     (controls) => Effect.sync(() => controls.close()),
   );

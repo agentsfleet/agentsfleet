@@ -107,7 +107,10 @@ async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle(
         .maintain_checkpoints(&mut cursor)
         .await
         .expect("idle maintenance pass must skip vault session");
-    assert_eq!((pass.owners, pass.bases, pass.objects, pass.purged), (0, 0, 0, 0));
+    assert_eq!(
+        (pass.owners, pass.bases, pass.objects, pass.purged),
+        (0, 0, 0, 0)
+    );
     assert_eq!(
         tasks
             .next_checkpoint_maintenance_delay()

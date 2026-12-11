@@ -17,7 +17,7 @@ export const QUERY_PROVIDER = "provider";
 // so the audit catches drift if a server-side rename ships without a
 // CLI mirror.
 export const HEALTHZ_PATH = "/healthz";
-export const AUTH_SESSIONS_PATH = "/v1/auth/sessions";
+export const AUTH_CLI_CONFIG_PATH = "/v1/auth/cli-config";
 // Durable per-user credential minted by `login` from the recovered session
 // token. Mirrors the daemon's route, declared in
 // rustd/crates/daemon/afd_http/src/route/tenant.rs and served by

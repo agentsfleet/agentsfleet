@@ -7,8 +7,9 @@
 #![deny(unused_crate_dependencies)]
 #![deny(clippy::self_named_module_files)]
 
-use afd_http::{auth, client, request_id, route};
+use afd_http::{auth, request_id, route};
 
+pub mod cli_exchange;
 pub mod services;
 
 pub(crate) mod handler;
@@ -16,6 +17,7 @@ pub(crate) mod handler;
 // The document generator, compiled only when it is asked for.
 #[cfg(feature = "openapi")]
 pub mod openapi;
+pub use cli_exchange::CliCredentialMintAuthentication;
 pub use handler::{fleet, secret, tenant};
 
 use std::sync::Arc;
@@ -33,14 +35,10 @@ fn reading<D: TenantPlane>(router: MethodRouter<Arc<D>>, max: usize) -> MethodRo
     router.layer(DefaultBodyLimit::max(max))
 }
 
-/// Selects the device-flow handler for an authentication route.
+/// Selects the tenant-owned handler for an authentication route.
 pub fn auth_handler_for<D: TenantPlane>(verb: AuthRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
-        AuthRoute::CreateSession => Some(post(handler::auth::open::<D>)),
-        AuthRoute::PollSession => Some(get(handler::auth::poll::<D>)),
-        AuthRoute::ApproveSession => Some(patch(handler::auth::approve::<D>)),
-        AuthRoute::VerifySession => Some(post(handler::auth::verify::<D>)),
-        AuthRoute::DeleteOwnSessions => Some(delete(handler::auth::delete_all::<D>)),
+        AuthRoute::CliConfig => Some(get(handler::auth::cli_config::<D>)),
         AuthRoute::IdentityEventClerk => None,
     }
 }

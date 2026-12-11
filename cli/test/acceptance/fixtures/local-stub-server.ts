@@ -3,9 +3,10 @@
  * real one — `agentsfleet login` SIGINT semantics, --no-open behavior, etc.
  *
  * Responds to:
- *   POST /v1/auth/sessions             → { session_id, login_url, status: "pending" }
- *   GET  /v1/auth/sessions/{id}        → { status: "pending" } (forever — caller decides when to interrupt)
- *   GET  /v1/users/me                  → { scopes } when the policy sets `scopes` (counted)
+ *   GET  /v1/auth/cli-config            → { issuer, client_id, app_url }
+ *   POST /oauth/device_authorization    → { device_code, user_code, verification_uri, expires_in, interval }
+ *   POST /oauth/token                   → { error: "authorization_pending" } (forever — caller decides when to interrupt)
+ *   GET  /v1/users/me                   → { scopes } when the policy sets `scopes` (counted)
  *
  * Everything else returns 404. No persistence, no auth, no concurrency
  * concerns — each test gets its own server bound to an ephemeral port.
@@ -15,9 +16,8 @@ import http from "node:http";
 import type { AddressInfo } from "node:net";
 
 export interface LocalStubPolicy {
-  readonly sessionId?: string;
-  readonly loginUrl?: string;
-  readonly pollStatus?: string;
+  readonly appUrl?: string;
+  readonly clientId?: string;
   // When set, the identity read answers with these scopes; scoped help reads them.
   readonly scopes?: ReadonlyArray<string>;
 }
@@ -32,6 +32,7 @@ export interface LocalStubHandle {
 export async function startLocalStubServer(opts?: LocalStubPolicy): Promise<LocalStubHandle> {
   const policy: LocalStubPolicy = opts ?? {};
   let identityReads = 0;
+  let baseUrl = "";
   const server = http.createServer((req, res) => {
     const reqUrl = req.url ?? "";
     if (req.method === "GET" && reqUrl === "/v1/users/me" && policy.scopes !== undefined) {
@@ -39,16 +40,26 @@ export async function startLocalStubServer(opts?: LocalStubPolicy): Promise<Loca
       respondJson(res, 200, { scopes: policy.scopes });
       return;
     }
-    if (req.method === "POST" && reqUrl === "/v1/auth/sessions") {
+    if (req.method === "GET" && reqUrl === "/v1/auth/cli-config") {
       respondJson(res, 200, {
-        session_id: policy.sessionId ?? "sess_stub_local",
-        login_url: policy.loginUrl ?? "http://127.0.0.1:65535/cli-auth/stub",
-        status: "pending",
+        issuer: baseUrl,
+        client_id: policy.clientId ?? "stub_cli_client_id",
+        app_url: policy.appUrl ?? "https://app.stub.local",
       });
       return;
     }
-    if (req.method === "GET" && /^\/v1\/auth\/sessions\/[^/]+$/.test(reqUrl)) {
-      respondJson(res, 200, { status: policy.pollStatus ?? "pending" });
+    if (req.method === "POST" && reqUrl === "/oauth/device_authorization") {
+      respondJson(res, 200, {
+        device_code: "dev_code_stub",
+        user_code: "STUB-CODE",
+        verification_uri: `${policy.appUrl ?? "https://app.stub.local"}/oauth/device`,
+        expires_in: 600,
+        interval: 1,
+      });
+      return;
+    }
+    if (req.method === "POST" && reqUrl === "/oauth/token") {
+      respondJson(res, 400, { error: "authorization_pending" });
       return;
     }
     respondJson(res, 404, { error_code: "NOT_FOUND", detail: `no route: ${req.method} ${reqUrl}` });
@@ -60,7 +71,7 @@ export async function startLocalStubServer(opts?: LocalStubPolicy): Promise<Loca
   });
 
   const address = server.address() as AddressInfo;
-  const baseUrl = `http://127.0.0.1:${address.port}`;
+  baseUrl = `http://127.0.0.1:${address.port}`;
 
   return {
     baseUrl,

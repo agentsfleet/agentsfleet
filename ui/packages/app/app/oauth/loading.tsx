@@ -1,6 +1,6 @@
 import { RouteLoading } from "@/components/layout/RouteLoading";
 
-/** This route waits on server reads; its own boundary keeps the full-screen spinner. */
+/** OAuth consent and device routes load client-side Clerk state; keep the shared spinner. */
 export default function Loading() {
   return <RouteLoading fullScreen />;
 }

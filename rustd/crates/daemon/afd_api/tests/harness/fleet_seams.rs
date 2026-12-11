@@ -53,18 +53,12 @@ impl Fleet {
         self
     }
 
-    /// Runs the device-flow service over a live, test-owned Postgres pool.
-    ///
-    /// Only the session service is replaced. The remaining store-backed seams
-    /// stay unreachable so a device-flow proof cannot accidentally broaden
-    /// into a fleet, approval, or event integration test.
-    pub(crate) fn with_session_store(mut self, database: Db) -> Self {
-        self.logins = Logins::new(
-            afd_tenant::session::DeviceSessions::new(database),
-            SecretBytes::new(FIXTURE_PEPPER.to_vec()),
-            Entropy::new(),
-            FIXTURE_APP_URL,
-        );
+    /// Configures or clears the public CLI OAuth discovery payload served by `GET /v1/auth/cli-config`.
+    pub(crate) fn with_cli_oauth_config(
+        mut self,
+        config: Option<afd_api_tenant::services::CliOAuthConfig>,
+    ) -> Self {
+        self.cli_oauth_config = config;
         self
     }
 

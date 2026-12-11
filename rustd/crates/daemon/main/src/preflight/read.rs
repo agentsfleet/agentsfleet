@@ -16,10 +16,11 @@ use url::Host;
 
 use super::knobs::{
     API_URL_KNOB, APP_URL_KNOB, ENCRYPTION_MASTER_KEY_KNOB, IDENTITY_HTTP_PROXY_URL_KNOB,
-    OIDC_AUDIENCE_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB, PLATFORM_ADMIN_WORKSPACE_KNOB,
-    PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB, SLACK_API_URL_KNOB, SSE_MAX_STREAMS_KNOB,
-    WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_API_URL, WHY_APP_URL, WHY_AUDIENCE, WHY_IDENTITY_PROXY,
-    WHY_ISSUER, WHY_KEK, WHY_PLATFORM_ADMIN, WHY_SECRET, WHY_SLACK_API_URL, WHY_SSE_MAX_STREAMS,
+    OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB,
+    PLATFORM_ADMIN_WORKSPACE_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB,
+    SLACK_API_URL_KNOB, SSE_MAX_STREAMS_KNOB, WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_API_URL,
+    WHY_APP_URL, WHY_AUDIENCE, WHY_IDENTITY_PROXY, WHY_ISSUER, WHY_KEK, WHY_PLATFORM_ADMIN,
+    WHY_SECRET, WHY_SLACK_API_URL, WHY_SSE_MAX_STREAMS,
 };
 use super::{Fault, IdentityConfig};
 
@@ -87,6 +88,7 @@ pub(super) fn identity<E: EnvSource + ?Sized>(
     Some(IdentityConfig {
         issuer: issuer.into(),
         audience: audience.into(),
+        client_id: optional(env, OIDC_CLIENT_ID_KNOB),
         // Optional by design: the key-set endpoint is DERIVED from the issuer
         // unless an operator has a reason, which is what keeps the two from
         // ever naming different providers.

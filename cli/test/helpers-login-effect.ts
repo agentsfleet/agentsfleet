@@ -1,10 +1,8 @@
 // Shared fixtures and doubles for the loginEffect suites.
-//
-// Extracted when login-effect.unit.test.ts passed the repository's 350-line cap;
-// the suites that read them are unchanged.
 
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { loginEffect, type LoginFlags } from "../src/commands/auth/login.ts";
+import { AUTH_CLI_CONFIG_PATH } from "../src/lib/api-paths.ts";
 import { Analytics } from "../src/services/telemetry/analytics.service.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { CliConfig } from "../src/services/config.ts";
@@ -14,11 +12,18 @@ import { Input } from "../src/services/input.ts";
 import { Output } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
 import { Stdin } from "../src/services/stdin.ts";
-import { TelemetryRuntime, telemetryRuntimeFromValuesLayer } from "../src/services/telemetry/runtime.service.ts";
+import {
+  TelemetryRuntime,
+  telemetryRuntimeFromValuesLayer,
+} from "../src/services/telemetry/runtime.service.ts";
 import { Workspaces } from "../src/services/workspaces.ts";
 import { NetworkError, ServerError, type CliError } from "../src/errors/index.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
 
-export const SESSION_ID = "sess_branch_test";
+export const OAUTH_ISSUER = "https://clerk.branch-test.local";
+export const OAUTH_CLIENT_ID = "cli_client_branch_test";
+export const OAUTH_APP_URL = "https://app.branch-test.local";
+
 export const DEFAULT_FLAGS: LoginFlags = {
   noOpen: true,
   noInput: true,
@@ -55,9 +60,6 @@ export const inputAlwaysEmpty: Layer.Layer<Input> = Layer.succeed(Input, {
   readLine: () => Effect.sync(() => ""),
 });
 
-// Default: an interactive terminal with nothing piped → resolveDirectToken
-// returns `none` and the device flow runs (what the pre-existing branch
-// tests below exercise). The direct-token suite swaps in a piped variant.
 export const stdinTty: Layer.Layer<Stdin> = Layer.succeed(Stdin, {
   isTTY: true,
   readAll: () => Effect.die("Unexpected piped input"),
@@ -71,10 +73,13 @@ export const credentialsLayer = (
   const state: { token: Option.Option<Redacted.Redacted<string>> } = { token: initial };
   return Layer.succeed(Credentials, {
     getAccessToken: Effect.sync(() => state.token),
-    // Mirrors getAccessToken: the replace-prompt reads the record through
-    // snapshot (one read for token + deployment), so a double whose snapshot
-    // disagrees with its accessor would silently skip the prompt.
-    snapshot: Effect.sync(() => ({ accessToken: state.token, savedAt: null, sessionId: null, apiUrl: null, credentialId: null })),
+    snapshot: Effect.sync(() => ({
+      accessToken: state.token,
+      savedAt: null,
+      sessionId: null,
+      apiUrl: null,
+      credentialId: null,
+    })),
     saveAccessToken: (input) =>
       Effect.sync(() => {
         state.token = Option.some(input.token);
@@ -86,24 +91,18 @@ export const credentialsLayer = (
 };
 
 export const browserLayer: Layer.Layer<Browser> = Layer.succeed(Browser, {
-  open: (loginUrl) => Effect.promise(async () => {
-    const url = new URL(loginUrl);
-    if (url.searchParams.get("flow") === "loopback") {
-      const handoff = new URLSearchParams(url.hash.slice(1));
-      const callback = handoff.get("callback");
-      if (!callback) return false;
-      await fetch(callback, {
-        method: "POST",
-        headers: { Origin: url.origin },
-        body: new URLSearchParams({
-          state: handoff.get("state") ?? "",
-          session_id: handoff.get("session_id") ?? "",
-          status: "denied",
-        }),
-      });
-    }
-    return true;
-  }),
+  open: (authorizeUrl) =>
+    Effect.promise(async () => {
+      const url = new URL(authorizeUrl);
+      const redirectUri = url.searchParams.get("redirect_uri");
+      const state = url.searchParams.get("state");
+      if (!redirectUri || !state) return false;
+      const callback = new URL(redirectUri);
+      callback.searchParams.set("error", "access_denied");
+      callback.searchParams.set("state", state);
+      await fetch(callback.toString(), { method: "GET" });
+      return true;
+    }),
 });
 
 export const workspacesLayer: Layer.Layer<Workspaces> = Layer.succeed(Workspaces, {
@@ -118,15 +117,36 @@ export const analyticsLayer: Layer.Layer<Analytics> = Layer.succeed(Analytics, {
   groupIdentify: () => Effect.void,
 });
 
+export const deniedDeviceFetch: FetchImpl = (async (url: string | URL | Request) => {
+  const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
+  if (target.endsWith("/oauth/device_authorization")) {
+    return new Response(
+      JSON.stringify({
+        device_code: "dev_code_branch",
+        user_code: "BRCH-CODE",
+        verification_uri: `${OAUTH_APP_URL}/oauth/device`,
+        expires_in: 60,
+        interval: 1,
+      }),
+      { status: 200, headers: { "Content-Type": "application/json" } },
+    );
+  }
+  return new Response(JSON.stringify({ error: "access_denied" }), {
+    status: 400,
+    headers: { "Content-Type": "application/json" },
+  });
+}) as FetchImpl;
+
 export const makeConfig = (
-  over: Partial<{ jsonMode: boolean; noOpen: boolean }> = {},
+  over: Partial<{ jsonMode: boolean; noOpen: boolean; fetchImpl: FetchImpl }> = {},
 ): Layer.Layer<CliConfig> =>
   Layer.succeed(CliConfig, {
     apiUrl: "https://api.test.local",
-    dashboardUrl: "https://dash.test.local",
+    dashboardUrl: OAUTH_APP_URL,
     accessToken: Option.none(),
     jsonMode: false,
     noOpen: true,
+    fetchImpl: deniedDeviceFetch,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
     ...over,
@@ -154,18 +174,14 @@ export const noNetworkHttp: Layer.Layer<HttpClient> = Layer.succeed(HttpClient, 
     Effect.die(`http should not be reached — saw ${input.method ?? "GET"} ${input.path}`),
 });
 
-export const successPollHttp: Layer.Layer<HttpClient> = Layer.succeed(HttpClient, {
+export const cliConfigHttp: Layer.Layer<HttpClient> = Layer.succeed(HttpClient, {
   request: <T>(input: HttpRequestInput): Effect.Effect<T, NetworkError | ServerError> => {
     const { path, method = "GET" } = input;
-    if (method === "POST" && path === "/v1/auth/sessions") {
-      return Effect.succeed({ session_id: SESSION_ID } as T);
-    }
-    if (method === "GET" && path === `/v1/auth/sessions/${SESSION_ID}`) {
+    if (method === "GET" && path === AUTH_CLI_CONFIG_PATH) {
       return Effect.succeed({
-        status: "verification_pending",
-        cli_public_key: "stub",
-        token_name: "macos-cli",
-        expires_at: new Date(Date.now() + 60_000).toISOString(),
+        issuer: OAUTH_ISSUER,
+        client_id: OAUTH_CLIENT_ID,
+        app_url: OAUTH_APP_URL,
       } as T);
     }
     return Effect.die(`unexpected ${method} ${path}`);
@@ -177,7 +193,7 @@ export const failingHttp = (
 ): Layer.Layer<HttpClient> =>
   Layer.succeed(HttpClient, {
     request: <T>(input: HttpRequestInput): Effect.Effect<T, NetworkError | ServerError> => {
-      if (input.method === "POST" && input.path === "/v1/auth/sessions") {
+      if ((input.method ?? "GET") === "GET" && input.path === AUTH_CLI_CONFIG_PATH) {
         return responder() as Effect.Effect<T, NetworkError | ServerError>;
       }
       return Effect.die(`unexpected ${input.method ?? "GET"} ${input.path}`);

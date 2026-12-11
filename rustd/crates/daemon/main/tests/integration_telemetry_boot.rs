@@ -38,11 +38,7 @@ fn environment_over(database: &str, bus: &str, endpoint: &str) -> MapEnv {
         ("NATS_URL", bus.to_owned()),
         (
             "ENCRYPTION_MASTER_KEY",
-            agentsfleetd::test_util::SESSION_PEPPER
-                .first()
-                .expect("fixture pepper")
-                .1
-                .to_owned(),
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_owned(),
         ),
         ("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint.to_owned()),
         ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json".to_owned()),
@@ -51,9 +47,8 @@ fn environment_over(database: &str, bus: &str, endpoint: &str) -> MapEnv {
     ]
     .into_iter()
     .chain(
-        agentsfleetd::test_util::SESSION_PEPPER
+        agentsfleetd::test_util::IDENTITY
             .into_iter()
-            .chain(agentsfleetd::test_util::IDENTITY)
             .chain(agentsfleetd::test_util::runner_stream::environment())
             .map(|(name, value)| (name, value.to_owned())),
     )
@@ -131,11 +126,8 @@ async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
                 for metric in metrics(&body) {
                     let name = metric["name"].as_str().unwrap_or_default();
                     assert!(
-                        name != "agentsfleet_model_catalog_snapshot_age_seconds"
-                            && name != "agentsfleet_model_limit_tokens"
-                            && name != "agentsfleet_model_route_capability"
-                            && name != "agentsfleet_model_catalog_clipped"
-                            && name != "agentsfleet_schedules",
+                        !name.starts_with("agentsfleet_model_")
+                            && name != concat!("agentsfleet_", "schedules"),
                         "retired DB-polled metric must not be exported: {name}"
                     );
                     if name == "agentsfleet_process_resident_memory_bytes" {

@@ -80,7 +80,6 @@ use afd_tenant::apikey::ApiKeys;
 use afd_tenant::cli_credential::CliCredentials;
 use afd_tenant::models::Models;
 use afd_tenant::onboarding::Onboarding;
-use afd_tenant::session::Sessions as Logins;
 use afd_tenant::workspace::Workspaces;
 use afd_turns::view::{History, Steer};
 use afd_vault::Vault as SecretVault;
@@ -201,10 +200,7 @@ pub(crate) fn unreachable_ingress(database: Db) -> afd_ingress::Ingress {
     )
 }
 
-/// The pepper the device-flow code digest is computed under, for the same reason.
-const FIXTURE_PEPPER: &[u8] = b"fixture-session-code-pepper";
-
-/// The dashboard origin a login surface composes approval links against.
+/// The dashboard origin a login surface composes links against.
 const FIXTURE_APP_URL: &str = "https://app.fixture.test";
 
 /// The seams a suite arranges, and the state the router is built over.
@@ -228,7 +224,7 @@ pub(crate) struct Fleet {
     team: HarnessTeam,
     invite_mail: afd_mail::InviteMailer,
     cli_credentials: CliCredentials,
-    logins: Logins,
+    cli_oauth_config: Option<afd_api_tenant::services::CliOAuthConfig>,
     fleets: Fleets,
     secrets: SecretVault,
     ingress: HarnessIngress,

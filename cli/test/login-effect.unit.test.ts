@@ -1,21 +1,10 @@
-// Branch coverage for `loginEffect` on the new device-flow surface. The
-// happy path lives in `test/login.acceptance.spec.ts` (full ECDH round
-// trip). This file pins the non-prompting branches that 5.C.1 wired:
-//
-//   - D20 idempotency  — existing creds + --no-input + no --force aborts
-//   - verify --no-input — verification prompt is skipped → InterruptedError
-//   - transport remap  — ServerError/NetworkError on POST /sessions become
-//                        AuthError so every login failure exits 1
-//
-// All assertions are on Exit.cause's typed error so the dispatcher's
-// exit-code map (see src/errors/index.ts:EXIT_CODE) inherits the matrix.
+// Branch coverage for `loginEffect` on the OAuth 2.0 PKCE + RFC 8628 surface.
 
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { loginEffect } from "../src/commands/auth/login.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
-import { Input } from "../src/services/input.ts";
 import {
   AuthError,
   InterruptedError,
@@ -26,19 +15,19 @@ import {
 } from "../src/errors/index.ts";
 import {
   DEFAULT_FLAGS,
+  OAUTH_APP_URL,
+  OAUTH_CLIENT_ID,
   makeRec,
   outputLayer,
   inputAlwaysEmpty,
-  stdinTty,
   stdinPiped,
-  browserLayer,
   workspacesLayer,
   analyticsLayer,
   makeConfig,
   configLayer,
   telemetryLayer,
   noNetworkHttp,
-  successPollHttp,
+  cliConfigHttp,
   failingHttp,
   provideAll,
   failureValue,
@@ -57,11 +46,7 @@ describe("loginEffect — pre-flight aborts", () => {
     expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
   });
 
-  test("non-TTY stdin + existing credential + no --force aborts loudly (never reads the piped token as a Y/n answer)", async () => {
-    // Regression: idempotencyCheck must treat a piped (non-TTY) stdin like
-    // --no-input. Otherwise the replace-prompt consumes the piped token as
-    // its answer and `echo $TOKEN | agentsfleet login` silently fails to
-    // re-auth on a machine that already has a credential.
+  test("non-TTY stdin + existing credential + no --force aborts loudly", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
       provideAll(
@@ -74,20 +59,10 @@ describe("loginEffect — pre-flight aborts", () => {
     );
     expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
   });
-
-  test("verify --no-input aborts at the prompt with InterruptedError (exit 130)", async () => {
-    const rec = makeRec();
-    const exit = await Effect.runPromiseExit(
-      provideAll(rec, successPollHttp)(
-        loginEffect({ ...DEFAULT_FLAGS, force: true }),
-      ),
-    );
-    expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
-  });
 });
 
 describe("loginEffect — transport error remapping", () => {
-  test("POST /sessions ServerError → AuthError (exit 1, not ServerError exit 3)", async () => {
+  test("GET /v1/auth/cli-config ServerError → AuthError (exit 1)", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
       provideAll(
@@ -108,7 +83,7 @@ describe("loginEffect — transport error remapping", () => {
     expect(failureValue(exit)).toBeInstanceOf(AuthError);
   });
 
-  test("POST /sessions NetworkError → AuthError with retry suggestion", async () => {
+  test("GET /v1/auth/cli-config NetworkError → AuthError with retry suggestion", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
       provideAll(
@@ -118,7 +93,7 @@ describe("loginEffect — transport error remapping", () => {
             new NetworkError({
               detail: "fetch failed",
               suggestion: "check network",
-              url: "https://api.test.local/v1/auth/sessions",
+              url: "https://api.test.local/v1/auth/cli-config",
             }),
           ),
         ),
@@ -130,66 +105,33 @@ describe("loginEffect — transport error remapping", () => {
   });
 });
 
-describe("loginEffect — browser open + outcome rendering", () => {
-  test("noOpen:false + config.noOpen:false opens the browser", async () => {
+describe("loginEffect — browser PKCE and device grant outcomes", () => {
+  test("noOpen:false opens the PKCE authorize URL and handles browser denial", async () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      provideAll(rec, successPollHttp, Option.none(), makeConfig({ noOpen: false }))(
+      provideAll(rec, cliConfigHttp, Option.none(), makeConfig({ noOpen: false }))(
         loginEffect({ ...DEFAULT_FLAGS, noOpen: false, force: true }),
       ),
     );
-    // The real callback receives the browser double's denial before any
-    // verification or credential write. The manual prompt is never used.
     expect(failureValue(exit)).toBeInstanceOf(SessionAbortedError);
     expect(failureValue(exit)?.detail).toBe("login was denied in your browser");
-    expect(rec.stdout.some((line) => line.includes("?flow=loopback#"))).toBe(true);
-    expect(rec.stdout.some((line) => /Check code: [A-F0-9]{4}-[A-F0-9]{4}/.test(line))).toBe(true);
+    expect(rec.stdout.some((line) => line.includes("/oauth/authorize?"))).toBe(true);
+    expect(rec.stdout.some((line) => line.includes(`client_id=${OAUTH_CLIENT_ID}`))).toBe(true);
+    expect(rec.stdout.some((line) => line.includes("code_challenge_method=S256"))).toBe(true);
     expect(rec.stdout.some((l) => l.includes("browser: opened"))).toBe(true);
   });
-});
 
-describe("loginEffect — cancel at the code prompt", () => {
-  test("a null read (EOF / Ctrl-C) exits InterruptedError with no credentials written", async () => {
+  test("--no-open uses RFC 8628 device grant pointing at <app_url>/oauth/device", async () => {
     const rec = makeRec();
-    let saves = 0;
-    const recordingCreds: Layer.Layer<Credentials> = Layer.succeed(Credentials, {
-      getAccessToken: Effect.sync(() => Option.none()),
-      snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
-      saveAccessToken: () => Effect.sync(() => { saves += 1; }),
-      clearAccessToken: Effect.void,
-    });
-    const nullInput: Layer.Layer<Input> = Layer.succeed(Input, {
-      readLine: () => Effect.sync(() => null),
-    });
-    // Device flow reached (interactive stdin, no token), prompt returns null
-    // → InterruptedError before persistSuccess, so credentials.json is never
-    // written.
     const exit = await Effect.runPromiseExit(
-      loginEffect({ ...DEFAULT_FLAGS, force: true, noInput: false }).pipe(
-        Effect.provide(successPollHttp),
-        Effect.provide(nullInput),
-        Effect.provide(outputLayer(rec)),
-        Effect.provide(recordingCreds),
-        Effect.provide(browserLayer),
-        Effect.provide(workspacesLayer),
-        Effect.provide(analyticsLayer),
-        Effect.provide(configLayer),
-        Effect.provide(telemetryLayer),
-        Effect.provide(stdinTty),
-      ) as Effect.Effect<void, CliError, never>,
+      provideAll(rec, cliConfigHttp)(loginEffect({ ...DEFAULT_FLAGS, noOpen: true, force: true })),
     );
-    expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
-    expect(saves).toBe(0);
+    expect(failureValue(exit)).toBeInstanceOf(SessionAbortedError);
+    expect(rec.stdout.some((l) => l.includes(`${OAUTH_APP_URL}/oauth/device?user_code=BRCH-CODE`))).toBe(true);
   });
 });
 
 describe("loginEffect — a terminal is required", () => {
-  // Direct-token seeding was retired. AGENTSFLEET_API_KEY
-  // already carries a tenant key on every request and outranks the stored
-  // credential, so `login` has no non-interactive path left at all. What
-  // matters now is that a non-TTY shell is told so, rather than announcing a
-  // device-flow session no human is present to approve.
-
   const recordingBrowser = (): { readonly layer: Layer.Layer<Browser>; readonly opens: () => number } => {
     let opens = 0;
     return {
@@ -212,7 +154,13 @@ describe("loginEffect — a terminal is required", () => {
     return {
       layer: Layer.succeed(Credentials, {
         getAccessToken: Effect.sync(() => state.token),
-        snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+        snapshot: Effect.succeed({
+          accessToken: Option.none(),
+          savedAt: null,
+          sessionId: null,
+          apiUrl: null,
+          credentialId: null,
+        }),
         saveAccessToken: (input) =>
           Effect.sync(() => {
             state.token = Option.some(input.token);
@@ -247,18 +195,18 @@ describe("loginEffect — a terminal is required", () => {
     return { exit, browser, creds };
   };
 
-  test("a non-TTY login fails fast and names the environment variable that serves unattended callers", async () => {
+  test("a non-TTY login fails fast and names AGENTSFLEET_API_KEY", async () => {
     const { exit, browser, creds } = await nonTty("");
     const failure = failureValue(exit);
     expect(failure).toBeInstanceOf(InterruptedError);
-    expect(
-      (failure as InstanceType<typeof InterruptedError>).suggestion,
-    ).toContain("AGENTSFLEET_API_KEY");
+    expect((failure as InstanceType<typeof InterruptedError>).suggestion).toContain(
+      "AGENTSFLEET_API_KEY",
+    );
     expect(browser.opens()).toBe(0);
     expect(creds.saves()).toBe(0);
   });
 
-  test("a piped value is no longer read as a credential — it seeds nothing and opens nothing", async () => {
+  test("a piped value is not read as a credential", async () => {
     const { exit, browser, creds } = await nonTty("  agt_tpiped-value\n");
     expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
     expect(creds.saves()).toBe(0);

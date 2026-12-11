@@ -33,7 +33,6 @@ pub mod cli_credential;
 pub mod error;
 pub mod models;
 pub mod onboarding;
-pub mod session;
 pub mod signup;
 pub mod sql;
 pub mod team;

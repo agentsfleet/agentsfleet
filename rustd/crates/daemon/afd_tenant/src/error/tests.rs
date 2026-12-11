@@ -5,24 +5,13 @@
 //! the code, fixed detail and rendered internal diagnosis, so the table drives
 //! those three methods for every variant without inventing a cause.
 
-use super::{ApiKeyField, Error, InviteConflict, SessionField};
+use super::{ApiKeyField, Error, InviteConflict};
 use af_core::error_code::{self, ErrorCode};
 use std::error::Error as _;
 
 fn data_only_kinds() -> Vec<(&'static str, Error)> {
     let mut kinds = field_kinds();
     kinds.extend([
-        ("session missing", super::session_missing()),
-        ("session expired", super::session_expired()),
-        ("session consumed", super::session_consumed()),
-        ("session aborted", super::session_aborted()),
-        ("session rate limited", super::session_rate_limited()),
-        ("session not approved", super::session_not_approved()),
-        (
-            "session already approved",
-            super::session_already_approved(),
-        ),
-        ("session code rejected", super::session_code_rejected()),
         ("api-key not found", super::apikey_not_found()),
         ("api-key name taken", super::apikey_name_taken()),
         ("api-key already revoked", super::apikey_already_revoked()),
@@ -53,18 +42,7 @@ fn data_only_kinds() -> Vec<(&'static str, Error)> {
 
 /// The refusals that name the field they refused.
 fn field_kinds() -> Vec<(&'static str, Error)> {
-    let mut kinds = Vec::new();
-    for field in [
-        SessionField::PublicKey,
-        SessionField::TokenName,
-        SessionField::Ciphertext,
-        SessionField::Nonce,
-        SessionField::VerificationCode,
-    ] {
-        kinds.push(("session field", super::session_field(field)));
-    }
-    kinds.push(("api-key field", super::apikey_field(ApiKeyField::Name)));
-    kinds
+    vec![("api-key field", super::apikey_field(ApiKeyField::Name))]
 }
 
 /// The team failures, each with the wire code the routes and the dashboard
@@ -137,7 +115,7 @@ fn an_invite_conflict_says_which_one() {
 #[test]
 fn every_data_only_failure_has_a_registered_public_contract() {
     let kinds = data_only_kinds();
-    assert_eq!(kinds.len(), 34, "the table must grow with the enum");
+    assert_eq!(kinds.len(), 21, "the table must grow with the enum");
 
     for (label, failure) in kinds {
         assert!(!failure.code().as_str().is_empty(), "{label}: code");
@@ -152,16 +130,6 @@ fn every_data_only_failure_has_a_registered_public_contract() {
 
 #[test]
 fn field_names_render_as_the_wire_spells_them() {
-    let session = [
-        (SessionField::PublicKey, "public_key"),
-        (SessionField::TokenName, "token_name"),
-        (SessionField::Ciphertext, "ciphertext"),
-        (SessionField::Nonce, "nonce"),
-        (SessionField::VerificationCode, "verification_code"),
-    ];
-    for (field, expected) in session {
-        assert_eq!(field.to_string(), expected);
-    }
     assert_eq!(ApiKeyField::Name.to_string(), "key_name");
 }
 

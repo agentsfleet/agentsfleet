@@ -16,7 +16,7 @@ const STATIC_CHUNK_PREFIX = "static/chunks/";
 const DASHBOARD_LAYOUT_SUFFIX = "/app/(dashboard)/layout";
 const AUTH_APP_PATH = "/(auth)/";
 const CONNECTOR_COMPLETION_APP_PATH = "/connectors/complete/page";
-const CLI_AUTH_APP_PATH = "/cli-auth/";
+const OAUTH_APP_PATH = "/oauth/";
 const DASHBOARD_APP_PATH = "/(dashboard)/";
 const DASHBOARD_ENTRY_APP_PATH = "/(entry)/";
 const PAGE_APP_PATH_SUFFIX = "/page";
@@ -32,7 +32,7 @@ const SERVER_ONLY_MODULE_MARKERS = [
 ];
 const BUDGETS = {
   auth: "217 KiB",
-  cliAuth: "240 KiB",
+  oauth: "240 KiB",
   // Raised from 250 KiB when the tooltip provider moved into
   // `(dashboard)/layout.tsx`. That hoist puts the Radix tooltip runtime
   // (popper + floating-ui) into the chunk EVERY dashboard route loads, worth
@@ -50,7 +50,7 @@ const BUDGETS = {
 };
 const ROUTE_CLASS = {
   auth: "auth",
-  cliAuth: "cli_auth",
+  oauth: "oauth",
   dashboard: "dashboard",
   dashboardEntry: "dashboard_entry",
 };
@@ -133,7 +133,7 @@ function equalSets(left, right) {
 function routeClass(appPath) {
   if (appPath.startsWith(AUTH_APP_PATH)) return ROUTE_CLASS.auth;
   if (appPath === CONNECTOR_COMPLETION_APP_PATH) return ROUTE_CLASS.auth;
-  if (appPath.startsWith(CLI_AUTH_APP_PATH)) return ROUTE_CLASS.cliAuth;
+  if (appPath.startsWith(OAUTH_APP_PATH)) return ROUTE_CLASS.oauth;
   if (appPath.startsWith(DASHBOARD_ENTRY_APP_PATH)) return ROUTE_CLASS.dashboardEntry;
   if (appPath.startsWith(DASHBOARD_APP_PATH)) return ROUTE_CLASS.dashboard;
   return null;
@@ -334,7 +334,7 @@ async function createConfig() {
       const limit =
         route.classification === ROUTE_CLASS.auth
           ? BUDGETS.auth
-          : BUDGETS.cliAuth;
+          : BUDGETS.oauth;
       checks.push(
         sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), limit),
       );

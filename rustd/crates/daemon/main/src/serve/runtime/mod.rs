@@ -13,7 +13,7 @@ use af_observability::Analytics;
 use afd_db::Db;
 
 use super::clients::Clients;
-use super::optional::announce_identity;
+use super::optional::{announce_identity, open_analytics};
 use crate::error::BootFailure;
 use crate::plane::Shared;
 use crate::preflight::BootConfig;
@@ -39,14 +39,13 @@ pub(super) struct Runtime {
     /// The answer-delivery worker's own pool, built with the plane's before
     /// anything was spawned.
     pub(super) outbound_client: reqwest::Client,
+    /// Product analytics resolved once post-database from the `posthog-analytics` admin vault bag.
+    pub(super) analytics: Analytics,
 }
 
 mod plane;
 
-pub(super) async fn open_runtime(
-    config: &BootConfig,
-    analytics: &Analytics,
-) -> Result<Runtime, BootFailure> {
+pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFailure> {
     // First, before a socket opens: a client that will not build is a defect
     // in the build, and nothing below should be opened only to be abandoned.
     let clients = Clients::open()?;
@@ -64,6 +63,13 @@ pub(super) async fn open_runtime(
     );
     announce_identity(&capabilities);
     let kek = Arc::new(config.kek().clone());
+    let vault = afd_vault::Vault::new(database.clone(), Arc::clone(&kek), Entropy::new());
+    let analytics = open_analytics(
+        &vault,
+        config.platform_admin_workspace(),
+        config.posthog_host(),
+    )
+    .await;
     let broker = open_broker(config, &database, &kek, clients.broker).await;
     let bus = afd_bus::nats::connect(config.bus()).await?;
     afd_bus::announce_boot(&bus).await;
@@ -71,7 +77,7 @@ pub(super) async fn open_runtime(
     let observed = live.clone();
     let plane = plane::build(plane::Inputs {
         config,
-        analytics,
+        analytics: &analytics,
         database: &database,
         bus: &bus,
         kek: &kek,
@@ -93,6 +99,7 @@ pub(super) async fn open_runtime(
         kek,
         broker,
         outbound_client: clients.outbound,
+        analytics,
     })
 }
 
@@ -148,10 +155,17 @@ fn identity_webhook_secret(config: &BootConfig) -> Option<af_crypto::secret::Sec
         .map(|secret| af_crypto::secret::SecretBytes::new(secret.expose().as_bytes().to_vec()))
 }
 
-/// What the login flow signs codes with and redirects between.
+/// Deployment origins and public CLI OAuth discovery payload.
 fn login_config(config: &BootConfig) -> crate::plane::LoginConfig {
+    let cli_oauth = config.identity().client_id.as_ref().map(|client_id| {
+        afd_api_tenant::services::CliOAuthConfig {
+            issuer: config.identity().issuer.clone(),
+            client_id: client_id.clone(),
+            app_url: config.app_url().as_str().trim_end_matches('/').into(),
+        }
+    });
     crate::plane::LoginConfig {
-        code_pepper: config.session_code_pepper().clone(),
+        cli_oauth,
         app_url: config.app_url().clone(),
         api_url: config.api_url().into(),
     }
@@ -231,10 +245,6 @@ mod tests {
             (
                 "ENCRYPTION_MASTER_KEY",
                 "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-            ),
-            (
-                "AUTH_SESSION_CODE_PEPPER",
-                "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
             ),
             ("OIDC_ISSUER", "https://identity.fixture.test"),
             ("OIDC_AUDIENCE", "agentsfleetd-lane"),

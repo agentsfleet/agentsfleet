@@ -10,10 +10,21 @@ use afd_http::services::{
 use afd_sse::Live;
 
 use super::{
-    DeviceFlow, FleetGrants, FleetMemories, InviteMail, ModelCatalogue, TenantBilling, TenantKeys,
+    FleetGrants, FleetMemories, InviteMail, ModelCatalogue, TenantBilling, TenantKeys,
     TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces, TerminalCredentials,
     WorkspaceOnboarding, WorkspaceSecrets,
 };
+
+/// Public OAuth 2.0 parameters served by `GET /v1/auth/cli-config`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CliOAuthConfig {
+    /// `OpenID` Connect issuer base URL (`[identity] issuer`).
+    pub issuer: Box<str>,
+    /// Public OAuth 2.0 client identifier (`[identity] client_id`).
+    pub client_id: Box<str>,
+    /// Web application origin (`[server] app_url`).
+    pub app_url: Box<str>,
+}
 
 /// The tenant plane: a person's account, workspaces, fleets and the
 /// connectors and streams over them.
@@ -70,11 +81,8 @@ pub trait TenantPlane: Shared {
     /// The invite email sender.
     fn invite_mail(&self) -> &Self::InviteMail;
 
-    /// The device-flow login surface: the concrete one holds its store, a
-    /// pepper and an entropy source.
-    type Sessions: DeviceFlow;
-    /// The device-flow login surface.
-    fn sessions(&self) -> &Self::Sessions;
+    /// Public OAuth 2.0 CLI login discovery parameters, or `None` when `[identity] client_id` is unset.
+    fn cli_oauth_config(&self) -> Option<&CliOAuthConfig>;
 
     /// The workspace's fleets surface.
     type Fleets: WorkspaceFleets;

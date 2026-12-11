@@ -39,6 +39,9 @@ pub struct VerifierConfig {
     /// replay is refused by the verifier rather than by application logic
     /// (`docs/AUTH.md` §Per-microservice JWT templates).
     pub audience: Box<str>,
+    /// Optional public OAuth 2.0 `client_id` for CLI login `id_token` verification
+    /// on `POST /v1/cli-credentials` ONLY (`[identity] client_id` / `OIDC_CLIENT_ID`).
+    pub client_id: Option<Box<str>>,
     /// How long a fetched key set is served without asking again.
     pub ttl: std::time::Duration,
     /// How long past `ttl` a set is still served after a failed refetch.
@@ -54,10 +57,18 @@ impl VerifierConfig {
         Self {
             issuer: issuer.into(),
             audience: audience.into(),
+            client_id: None,
             ttl: DEFAULT_TTL,
             stale_grace: STALE_GRACE,
             refresh_min_interval: REFRESH_MIN_INTERVAL,
         }
+    }
+
+    /// Configures the public OAuth 2.0 CLI `client_id` accepted ONLY on `POST /v1/cli-credentials`.
+    #[must_use]
+    pub fn with_client_id(mut self, client_id: Option<Box<str>>) -> Self {
+        self.client_id = client_id;
+        self
     }
 }
 
@@ -68,6 +79,7 @@ pub struct JwksVerifier<S> {
     clock: Arc<dyn Clock>,
     issuer: Box<str>,
     audience: Box<str>,
+    client_id: Option<Box<str>>,
 }
 
 impl<S: KeySetSource> JwksVerifier<S> {
@@ -79,6 +91,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
             clock,
             issuer: config.issuer,
             audience: config.audience,
+            client_id: config.client_id,
         }
     }
 
@@ -107,8 +120,8 @@ impl<S: KeySetSource> JwksVerifier<S> {
         self.cache.source()
     }
 
-    /// The whole verification, in the order that makes the order matter.
-    async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, VerifyError> {
+    /// Verifies signature first and returns parsed raw claims.
+    async fn verify_signed_claims(&self, token: &str) -> Result<Claims, VerifyError> {
         let segments = Segments::split(token)?;
         let header_raw = decode_segment(segments.header)?;
         let (_header, kid) = Header::parse(&header_raw)?;
@@ -116,16 +129,19 @@ impl<S: KeySetSource> JwksVerifier<S> {
         let keys = self.cache.resolve(&kid).await?;
         let key = keys.find(&kid).ok_or(VerifyError::KeyNotFound)?;
 
-        let claims = verify_claims(key, segments)?;
-        self.read_claims(claims)
+        verify_claims(key, segments)
     }
 
-    /// Checks the standard claims and lifts the ones this daemon acts on.
-    fn read_claims(&self, claims: Claims) -> Result<VerifiedClaims, VerifyError> {
+    /// Checks `iss`, expected `aud`, `exp`, `nbf`, and non-empty `sub`.
+    fn verify_standard_claims(
+        &self,
+        claims: &Claims,
+        expected_audience: &str,
+    ) -> Result<Subject, VerifyError> {
         if claims.iss.as_deref() != Some(&*self.issuer) {
             return Err(VerifyError::IssuerMismatch);
         }
-        if !claims.audience_contains(&self.audience) {
+        if !claims.audience_contains(expected_audience) {
             return Err(VerifyError::AudienceMismatch);
         }
         // One clock read for both time bounds, so they can never disagree about
@@ -138,15 +154,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
         if exp <= now {
             return Err(VerifyError::Expired);
         }
-        // Checked when present, never required. The configured provider sends
-        // `nbf` on every session token — ten seconds behind `iat` — so this is
-        // unreachable against it; but the issuer is a deployment knob, which
-        // makes this verifier's contract "an OIDC provider" rather than one
-        // vendor, and RFC 7519's not-before rule makes a future `nbf` a
-        // refusal. No
-        // leeway, for the reason `exp` has none: the session token lives sixty
-        // seconds, and a skew allowance large enough to matter is a meaningful
-        // fraction of its whole life.
+        // Checked when present, never required.
         #[expect(
             clippy::cast_precision_loss,
             reason = "a Unix second count is far inside f64's exact-integer range; the widening exists to accept the non-integer NumericDate RFC 7519 permits"
@@ -155,6 +163,29 @@ impl<S: KeySetSource> JwksVerifier<S> {
         if claims.nbf.is_some_and(|nbf| nbf > now_seconds) {
             return Err(VerifyError::NotYetValid);
         }
+        let sub = claims.sub.as_deref().ok_or(VerifyError::MissingClaim)?;
+        Subject::new(sub).map_err(|_blank| VerifyError::MissingClaim)
+    }
+
+    /// The whole verification, in the order that makes the order matter.
+    async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, VerifyError> {
+        let claims = self.verify_signed_claims(token).await?;
+        self.read_claims(claims)
+    }
+
+    /// Verifies a Clerk OAuth 2.0 `id_token` (`iss == issuer`, `aud == client_id`).
+    async fn verify_cli_oauth_token(&self, token: &str) -> Result<Subject, VerifyError> {
+        let client_id = self
+            .client_id
+            .as_deref()
+            .ok_or(VerifyError::NotConfigured)?;
+        let claims = self.verify_signed_claims(token).await?;
+        self.verify_standard_claims(&claims, client_id)
+    }
+
+    /// Checks the standard claims and lifts the ones this daemon acts on.
+    fn read_claims(&self, claims: Claims) -> Result<VerifiedClaims, VerifyError> {
+        let subject = self.verify_standard_claims(&claims, &self.audience)?;
         // Said out loud, because the refusal alone is not: `OidcFlow::redact`
         // collapses this into the generic rejection every bad token gets, so
         // without a line here a mis-provisioned ceiling is an unexplained
@@ -172,12 +203,6 @@ impl<S: KeySetSource> JwksVerifier<S> {
                 tracing::warn!(message, event);
             };
         });
-
-        let subject = claims
-            .sub
-            .as_deref()
-            .ok_or(VerifyError::MissingClaim)
-            .and_then(|sub| Subject::new(sub).map_err(|_blank| VerifyError::MissingClaim))?;
 
         Ok(VerifiedClaims {
             subject,
@@ -205,6 +230,14 @@ impl<S: KeySetSource> TokenVerifier for JwksVerifier<S> {
         // await would tie the caller's lifetime to this verification.
         let token = presented.clone();
         async move { self.verify_token(token.expose()).await }
+    }
+
+    fn verify_cli_id_token(
+        &self,
+        presented: &Presented,
+    ) -> impl Future<Output = Result<Subject, VerifyError>> + Send {
+        let token = presented.clone();
+        async move { self.verify_cli_oauth_token(token.expose()).await }
     }
 }
 

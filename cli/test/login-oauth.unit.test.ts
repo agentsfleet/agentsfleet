@@ -1,0 +1,229 @@
+// Dimension 4.3 (`M270_001`): standard OAuth 2.0 PKCE (`S256`) loopback +
+// RFC 8628 Device Authorization Grant pointing at `<app_url>/oauth/device`.
+
+import { describe, expect, test } from "bun:test";
+import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
+import { loginEffect } from "../src/commands/auth/login.ts";
+import { LoginCallback, CALLBACK_STATUS } from "../src/commands/auth/login-callback.ts";
+import {
+  buildAuthorizeUrl,
+  deviceVerificationUrl,
+  exchangeAuthCode,
+  generatePkcePair,
+  pkceChallenge,
+  pollDeviceToken,
+  type CliOAuthConfig,
+} from "../src/commands/auth/login-oauth.ts";
+import { AUTH_CLI_CONFIG_PATH, CLI_CREDENTIALS_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
+import { AuthError, SessionAbortedError, type CliError } from "../src/errors/index.ts";
+import { Browser } from "../src/services/browser.service.ts";
+import { Credentials } from "../src/services/credentials.ts";
+import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+import {
+  analyticsLayer,
+  inputAlwaysEmpty,
+  makeConfig,
+  makeRec,
+  outputLayer,
+  stdinTty,
+  telemetryLayer,
+  workspacesLayer,
+} from "./helpers-login-effect.ts";
+import { IDENTITY, MINTED_CREDENTIAL, MINTED_CREDENTIAL_ID, TEST_JWT } from "./login-acceptance-fixtures.ts";
+
+const CFG: CliOAuthConfig = {
+  issuer: "https://clerk.oauth-unit.test",
+  client_id: "Ky3rjdwV1MnwI7wU",
+  app_url: "https://app.oauth-unit.test",
+};
+
+describe("cli_oauth_pkce_and_device_login_unit", () => {
+  test("computes RFC 7636 S256 challenge and builds standard authorize URL", () => {
+    // RFC 7636 Appendix B test vector.
+    expect(pkceChallenge("dBjftJeZ4CVP-mB92K27uhbUJU1p1r_wW1gFWFOEjXk")).toBe(
+      "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM",
+    );
+    const pair = generatePkcePair();
+    expect(pair.challenge).toBe(pkceChallenge(pair.verifier));
+    const url = new URL(buildAuthorizeUrl(CFG, "http://127.0.0.1:43210/callback", pair));
+    expect(url.origin + url.pathname).toBe("https://clerk.oauth-unit.test/oauth/authorize");
+    expect(url.searchParams.get("client_id")).toBe(CFG.client_id);
+    expect(url.searchParams.get("code_challenge_method")).toBe("S256");
+    expect(url.searchParams.get("code_challenge")).toBe(pair.challenge);
+    expect(url.searchParams.get("state")).toBe(pair.state);
+    expect(url.searchParams.get("response_type")).toBe("code");
+  });
+
+  test("loopback callback rejects mismatched state (400) and accepts matching state + code", async () => {
+    const callback = new LoginCallback("expected-state-token");
+    try {
+      const badState = await fetch(`${callback.callbackUrl}?code=abc&state=wrong-state`);
+      expect(badState.status).toBe(400);
+      expect(callback.waiting).toBe(true);
+
+      const goodPromise = fetch(`${callback.callbackUrl}?code=good-auth-code&state=expected-state-token`);
+      const decision = await callback.waitForDecision();
+      expect(decision).toEqual({ status: CALLBACK_STATUS.approved, code: "good-auth-code" });
+      callback.finish(true);
+      const goodResp = await goodPromise;
+      expect(goodResp.status).toBe(200);
+      expect(await goodResp.text()).toContain("Authorization granted");
+    } finally {
+      await callback.close();
+    }
+  });
+
+  test("exchanges PKCE authorization code with matching verifier and saves durable afc_", async () => {
+    let seenCode = "";
+    let seenVerifier = "";
+    let seenChallenge = "";
+    const saved: { token: string | null } = { token: null };
+    let callbackResponse: Promise<Response> | null = null;
+
+    const oauthFetch: FetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+      const params = new URLSearchParams(String(init?.body ?? ""));
+      seenCode = params.get("code") ?? "";
+      seenVerifier = params.get("code_verifier") ?? "";
+      expect(pkceChallenge(seenVerifier)).toBe(seenChallenge);
+      expect(params.get("grant_type")).toBe("authorization_code");
+      expect(params.get("client_id")).toBe(CFG.client_id);
+      return new Response(JSON.stringify({ id_token: TEST_JWT, access_token: "at" }), {
+        status: 200,
+        headers: { "Content-Type": "application/json" },
+      });
+    }) as FetchImpl;
+
+    const browser = Layer.succeed(Browser, {
+      open: (authorizeUrl) =>
+        Effect.promise(async () => {
+          const parsed = new URL(authorizeUrl);
+          seenChallenge = parsed.searchParams.get("code_challenge") ?? "";
+          const redirectUri = parsed.searchParams.get("redirect_uri")!;
+          const state = parsed.searchParams.get("state")!;
+          const bad = await fetch(`${redirectUri}?code=forged&state=tampered`);
+          expect(bad.status).toBe(400);
+          callbackResponse = fetch(`${redirectUri}?code=real-pkce-code&state=${encodeURIComponent(state)}`);
+          return true;
+        }),
+    });
+
+    const http = Layer.succeed(HttpClient, {
+      request: <T>(input: HttpRequestInput) => {
+        if (input.path === AUTH_CLI_CONFIG_PATH) return Effect.succeed(CFG as T);
+        if (input.path === CLI_CREDENTIALS_PATH) {
+          expect(input.token ? Redacted.value(input.token) : null).toBe(TEST_JWT);
+          return Effect.succeed({
+            id: MINTED_CREDENTIAL_ID,
+            credential: MINTED_CREDENTIAL,
+            machine_name: "test-host",
+          } as T);
+        }
+        if (input.path === USERS_ME_PATH) return Effect.succeed(IDENTITY as T);
+        if (input.path.startsWith("/v1/tenants/me/workspaces?")) {
+          return Effect.succeed({ items: [], tenant_id: "t", total: null, next_cursor: null } as T);
+        }
+        return Effect.die(`unexpected ${input.path}`);
+      },
+    });
+
+    const creds = Layer.succeed(Credentials, {
+      getAccessToken: Effect.succeed(Option.none()),
+      snapshot: Effect.succeed({
+        accessToken: Option.none(),
+        savedAt: null,
+        sessionId: null,
+        apiUrl: null,
+        credentialId: null,
+      }),
+      saveAccessToken: (input) =>
+        Effect.sync(() => {
+          saved.token = Redacted.value(input.token);
+        }),
+      clearAccessToken: Effect.void,
+    });
+
+    const rec = makeRec();
+    const exit = await Effect.runPromiseExit(
+      loginEffect({ noOpen: false, noInput: false, force: true, tokenName: undefined }).pipe(
+        Effect.provide(http),
+        Effect.provide(inputAlwaysEmpty),
+        Effect.provide(outputLayer(rec)),
+        Effect.provide(creds),
+        Effect.provide(browser),
+        Effect.provide(workspacesLayer),
+        Effect.provide(analyticsLayer),
+        Effect.provide(makeConfig({ noOpen: false, fetchImpl: oauthFetch })),
+        Effect.provide(telemetryLayer),
+        Effect.provide(stdinTty),
+      ) as Effect.Effect<void, CliError, never>,
+    );
+    if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
+    expect(callbackResponse).not.toBeNull();
+    const cbResp = await callbackResponse!;
+    expect(cbResp.status).toBe(200);
+    expect(await cbResp.text()).toContain("Authorization granted");
+    expect(seenCode).toBe("real-pkce-code");
+    expect(seenVerifier.length).toBeGreaterThan(20);
+    expect(saved.token).toBe(MINTED_CREDENTIAL);
+  });
+
+  test("device grant points at <app_url>/oauth/device and handles authorization_pending, slow_down, and errors", async () => {
+    expect(deviceVerificationUrl(CFG, "WXYZ-1234")).toBe(
+      "https://app.oauth-unit.test/oauth/device?user_code=WXYZ-1234",
+    );
+
+    const sleptMs: number[] = [];
+    let attempt = 0;
+    const fetchPoll: FetchImpl = (async () => {
+      attempt += 1;
+      if (attempt === 1) return new Response(JSON.stringify({ error: "authorization_pending" }), { status: 400 });
+      if (attempt === 2) return new Response(JSON.stringify({ error: "slow_down" }), { status: 400 });
+      return new Response(JSON.stringify({ id_token: TEST_JWT }), { status: 200 });
+    }) as FetchImpl;
+
+    const token = await Effect.runPromise(
+      pollDeviceToken(
+        fetchPoll,
+        CFG,
+        {
+          device_code: "dev_123",
+          user_code: "WXYZ-1234",
+          verification_uri: `${CFG.app_url}/oauth/device`,
+          expires_in: 300,
+          interval: 2,
+        },
+        undefined,
+        async (ms) => {
+          sleptMs.push(ms);
+        },
+      ),
+    );
+    expect(token).toBe(TEST_JWT);
+    expect(sleptMs).toEqual([2000, 2000, 7000]);
+
+    const deniedExit = await Effect.runPromiseExit(
+      pollDeviceToken(
+        (async () => new Response(JSON.stringify({ error: "access_denied" }), { status: 400 })) as FetchImpl,
+        CFG,
+        { device_code: "d", user_code: "u", verification_uri: "", expires_in: 60, interval: 1 },
+        undefined,
+        async () => {},
+      ),
+    );
+    expect(Exit.isFailure(deniedExit) && Option.getOrNull(Cause.findErrorOption(deniedExit.cause))).toBeInstanceOf(
+      SessionAbortedError,
+    );
+
+    const expiredExit = await Effect.runPromiseExit(
+      exchangeAuthCode(
+        (async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })) as FetchImpl,
+        CFG,
+        { code: "bad", verifier: "v", redirectUri: "http://127.0.0.1:1/callback" },
+      ),
+    );
+    expect(Exit.isFailure(expiredExit) && Option.getOrNull(Cause.findErrorOption(expiredExit.cause))).toBeInstanceOf(
+      AuthError,
+    );
+  });
+});

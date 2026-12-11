@@ -129,6 +129,13 @@ impl TokenVerifier for Sessions {
             Self::Unconfigured(absent) => absent.verify(presented).await,
         }
     }
+
+    async fn verify_cli_id_token(&self, presented: &Presented) -> Result<Subject, VerifyError> {
+        match self {
+            Self::Jwks(verifier) => verifier.verify_cli_id_token(presented).await,
+            Self::Unconfigured(absent) => absent.verify_cli_id_token(presented).await,
+        }
+    }
 }
 
 /// Builds both seams from what an operator configured.
@@ -308,7 +315,8 @@ where
     match build(identity, url, timing.key_set_timeout) {
         Ok(key_set) => {
             let mut config =
-                VerifierConfig::new(identity.issuer.clone(), identity.audience.clone());
+                VerifierConfig::new(identity.issuer.clone(), identity.audience.clone())
+                    .with_client_id(identity.client_id.clone());
             config.ttl = timing.key_set_ttl;
             config.stale_grace = timing.key_set_stale_grace;
             config.refresh_min_interval = timing.key_set_refresh_min_interval;

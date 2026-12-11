@@ -82,6 +82,7 @@ export interface FakeCredsState {
   savedAt: number | null;
   sessionId: string | null;
   apiUrl: string | null;
+  credentialId?: string | null;
 }
 
 export const credentialsLayer = (
@@ -94,8 +95,8 @@ export const credentialsLayer = (
       accessToken: state.token,
       savedAt: state.savedAt,
       sessionId: state.sessionId,
-      apiUrl: null,
-      credentialId: null,
+      apiUrl: state.apiUrl,
+      credentialId: state.credentialId ?? null,
     })),
     saveAccessToken: (input) =>
       Effect.sync(() => {

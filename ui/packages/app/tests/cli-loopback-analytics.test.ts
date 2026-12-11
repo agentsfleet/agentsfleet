@@ -122,7 +122,7 @@ describe("queued telemetry ownership before the first SDK load", () => {
 afterEach(() => { vi.doUnmock("posthog-js"); vi.unstubAllEnvs(); vi.unstubAllGlobals(); });
 
 describe("authentication telemetry exclusion", () => {
-  it.each(["/cli-auth/session", "/sign-in", "/sign-up/continue"])("never initializes on %s", async (path) => {
+  it.each(["/oauth/consent", "/oauth/device", "/sign-in", "/sign-up/continue"])("never initializes on %s", async (path) => {
     window.history.replaceState(null, "", path);
     const analytics = await import("../lib/analytics/posthog");
     await analytics.initAnalytics();
@@ -138,7 +138,7 @@ describe("authentication telemetry exclusion", () => {
     analytics.trackAppEvent("allowed-event");
     expect(client.capture).toHaveBeenCalledTimes(1);
     client.capture.mockClear();
-    window.history.replaceState(null, "", "/cli-auth/session?flow=loopback#state=sensitive");
+    window.history.replaceState(null, "", "/oauth/consent?client_id=test&state=sensitive");
     analytics.trackAppEvent("blocked-event", { error_message: "sensitive" });
     analytics.identifyAnalyticsUser({ id: "person" });
     analytics.setAnalyticsContext({ workspaceId: "workspace" });
@@ -153,7 +153,7 @@ describe("authentication telemetry exclusion", () => {
     const analytics = await import("../lib/analytics/posthog");
     await analytics.initAnalytics();
     const filter = client.init.mock.calls[0]![1].before_send as (event: unknown) => unknown;
-    for (const path of ["/cli-auth/session#state=secret", "/sign-in?redirect_url=%2Fcli-auth%2Fsession", "%252Fcli-auth%252Fsession"]) {
+    for (const path of ["/oauth/consent?state=secret", "/oauth/device?user_code=ABCD-EFGH", "/sign-in?redirect_url=%2Foauth%2Fconsent", "%252Foauth%252Fdevice"]) {
       analytics.trackAppEvent("navigation", { target: path });
       expect(filter({ properties: { nested: [{ href: path }] } })).toBeNull();
     }
@@ -183,7 +183,7 @@ describe("authentication telemetry exclusion", () => {
     vi.doMock("posthog-js", async () => { loading(); await gate; return { default: client }; });
     const analytics = await import("../lib/analytics/posthog");
     const initialization = analytics.initAnalytics(); await started;
-    window.history.replaceState(null, "", "/cli-auth/session");
+    window.history.replaceState(null, "", "/oauth/consent");
     release(); await initialization;
     expect(client.init).not.toHaveBeenCalled(); expect(client.capture).not.toHaveBeenCalled();
     window.history.replaceState(null, "", "/workspaces");
@@ -241,8 +241,9 @@ describe("authentication telemetry exclusion", () => {
 
   it("recognizes route boundaries without excluding similarly named product pages", () => {
     expect(isSensitiveAuthUrl("/workspaces/sign-in-guide")).toBe(false);
-    expect(isSensitiveAuthUrl("/cli-authentication")).toBe(false);
-    expect(isSensitiveAuthUrl("%2Fcli-auth%2Fsession")).toBe(true);
+    expect(isSensitiveAuthUrl("/oauth-guide")).toBe(false);
+    expect(isSensitiveAuthUrl("%2Foauth%2Fconsent")).toBe(true);
+    expect(isSensitiveAuthUrl("%2Foauth%2Fdevice")).toBe(true);
     expect(isSensitiveAuthUrl("%GG")).toBe(false);
   });
 

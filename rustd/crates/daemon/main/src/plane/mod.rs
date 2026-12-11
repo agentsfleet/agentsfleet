@@ -94,7 +94,7 @@ impl ServingPlane {
         &self.runs
     }
 
-    /// The credit-tranche biller drained on daemon shutdown.
+    /// The ledger biller enforcing start-gate balance checks.
     #[must_use]
     pub fn biller(&self) -> Arc<dyn afd_billing::biller::Biller> {
         Arc::clone(&self.runs.biller)
@@ -231,7 +231,7 @@ impl ServingPlane {
             admin,
             activity,
             outbound,
-            login: surfaces::login(parts.login, &database, &tuning.auth),
+            login: surfaces::login(parts.login),
             probes: LiveDependencies::new(database.clone(), parts.bus),
             signup_writeback: parts.signup_writeback,
             subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),

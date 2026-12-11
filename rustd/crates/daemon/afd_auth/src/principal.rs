@@ -139,6 +139,20 @@ impl Person {
         }
     }
 
+    /// Builds a fresh-session person principal from a verified OAuth 2.0 `id_token`
+    /// (`aud == client_id`) and live provider capabilities for `POST /v1/cli-credentials`.
+    #[must_use]
+    pub const fn from_cli_oauth(tenant: Uuid7, subject: Subject, scopes: ScopeSet) -> Self {
+        Self::new(
+            PersonCredential::SessionToken {
+                workspace_scope: None,
+            },
+            tenant,
+            subject,
+            scopes,
+        )
+    }
+
     /// How this person authenticated.
     #[must_use]
     pub const fn credential(&self) -> &PersonCredential {

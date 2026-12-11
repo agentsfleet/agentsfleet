@@ -1,0 +1,344 @@
+import React from "react";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
+
+const mocks = vi.hoisted(() => ({
+  searchParams: new URLSearchParams(),
+  auth: { isLoaded: true, isSignedIn: true as boolean | undefined },
+  user: { primaryEmailAddress: { emailAddress: "indy@agentsfleet.net" } } as
+    | { primaryEmailAddress?: { emailAddress: string } }
+    | null,
+  clerk: {
+    loaded: true,
+    oauthApplication: {
+      buildConsentActionUrl: vi.fn(({ clientId }: { clientId: string }) =>
+        `https://clerk.agentsfleet.net/oauth/authorize/consent?client_id=${clientId}&_clerk_session_id=sess_123`,
+      ),
+    },
+  },
+  consent: {
+    data: undefined as
+      | {
+          oauthApplicationName: string;
+          redirectDomain: string | null;
+          scopes: { scope: string; description: string | null; requiresConsent: boolean }[];
+        }
+      | undefined,
+    error: null as { message: string } | null,
+    isLoading: false,
+    isFetching: false,
+  },
+  device: {
+    data: undefined as
+      | {
+          oauthApplicationName: string;
+          status: "pending" | "approved" | "denied" | "consumed";
+          scopes: { scope: string; description: string | null; requiresConsent: boolean }[];
+        }
+      | undefined,
+    result: undefined as { object: "oauth_device_verification"; status: "approved" | "denied" } | undefined,
+    error: null as { message: string } | null,
+    isLoading: false,
+    isSubmitting: false,
+    lookup: vi.fn(),
+    approve: vi.fn(),
+    deny: vi.fn(),
+    reset: vi.fn(),
+  },
+}));
+
+vi.mock("next/navigation", () => ({
+  useSearchParams: () => mocks.searchParams,
+}));
+
+vi.mock("@clerk/nextjs", () => ({
+  useAuth: () => mocks.auth,
+  useUser: () => ({ user: mocks.user }),
+  useClerk: () => mocks.clerk,
+  useOAuthConsent: () => mocks.consent,
+  useOAuthDeviceVerification: () => mocks.device,
+}));
+
+import OAuthConsentPage from "@/app/oauth/consent/page";
+import OAuthDevicePage from "@/app/oauth/device/page";
+
+beforeEach(() => {
+  mocks.searchParams = new URLSearchParams();
+  mocks.auth = { isLoaded: true, isSignedIn: true };
+  mocks.user = { primaryEmailAddress: { emailAddress: "indy@agentsfleet.net" } };
+  mocks.clerk.loaded = true;
+  mocks.clerk.oauthApplication.buildConsentActionUrl.mockClear();
+  mocks.consent = { data: undefined, error: null, isLoading: false, isFetching: false };
+  mocks.device = {
+    data: undefined,
+    result: undefined,
+    error: null,
+    isLoading: false,
+    isSubmitting: false,
+    lookup: vi.fn(),
+    approve: vi.fn(),
+    deny: vi.fn(),
+    reset: vi.fn(),
+  };
+});
+
+afterEach(() => {
+  cleanup();
+});
+
+describe("oauth_facade_routes_render_and_handle_denial", () => {
+  it("renders /oauth/consent on the agentsfleet facade with forwarded PKCE params and Allow/Deny buttons", () => {
+    mocks.searchParams = new URLSearchParams({
+      client_id: "Ky3rjdwV1MnwI7wU",
+      redirect_uri: "http://127.0.0.1:43210/callback",
+      response_type: "code",
+      scope: "openid profile email",
+      state: "csrf-state-123",
+      code_challenge: "pkce-challenge",
+      code_challenge_method: "S256",
+    });
+    mocks.consent.data = {
+      oauthApplicationName: "agentsfleet CLI",
+      redirectDomain: null,
+      scopes: [
+        { scope: "openid", description: "Verify your identity", requiresConsent: true },
+        { scope: "email", description: "Read your email address", requiresConsent: true },
+      ],
+    };
+
+    const { container } = render(<OAuthConsentPage />);
+    expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
+    expect(screen.getByText(/indy@agentsfleet\.net/)).toBeTruthy();
+    expect(screen.getByText("Verify your identity")).toBeTruthy();
+    expect(screen.getByText("http://127.0.0.1:43210/callback")).toBeTruthy();
+
+    const form = container.querySelector("form");
+    expect(form?.getAttribute("method")).toBe("POST");
+    expect(form?.getAttribute("action")).toContain("_clerk_session_id=sess_123");
+    expect(form?.getAttribute("action")).not.toContain("accounts.dev/oauth");
+
+    const hidden = Object.fromEntries(
+      Array.from(container.querySelectorAll('input[type="hidden"]')).map((el) => [
+        el.getAttribute("name"),
+        el.getAttribute("value"),
+      ]),
+    );
+    expect(hidden).toMatchObject({
+      client_id: "Ky3rjdwV1MnwI7wU",
+      redirect_uri: "http://127.0.0.1:43210/callback",
+      state: "csrf-state-123",
+      code_challenge: "pkce-challenge",
+      code_challenge_method: "S256",
+      scope: "openid email",
+    });
+
+    const allow = screen.getByRole("button", { name: "Allow" });
+    const deny = screen.getByRole("button", { name: "Deny" });
+    expect(allow.getAttribute("name")).toBe("consented");
+    expect(allow.getAttribute("value")).toBe("true");
+    expect(deny.getAttribute("name")).toBe("consented");
+    expect(deny.getAttribute("value")).toBe("false");
+  });
+
+  it("refuses incomplete /oauth/consent requests cleanly without redirecting", () => {
+    mocks.searchParams = new URLSearchParams({ client_id: "Ky3rjdwV1MnwI7wU" });
+    const { rerender } = render(<OAuthConsentPage />);
+    expect(screen.getByText("Authorization request incomplete")).toBeTruthy();
+
+    mocks.searchParams = new URLSearchParams({ redirect_uri: "http://127.0.0.1:43210/callback" });
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Authorization request incomplete")).toBeTruthy();
+  });
+
+  it("covers /oauth/consent loading, signed-out, error, and fallback branches", () => {
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    const { rerender, container } = render(<OAuthConsentPage />);
+    expect(container.querySelector("form")).toBeNull();
+
+    mocks.auth = { isLoaded: true, isSignedIn: false };
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Sign in to continue")).toBeTruthy();
+
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.searchParams = new URLSearchParams({
+      client_id: "Ky3rjdwV1MnwI7wU",
+      redirect_uri: "http://127.0.0.1:43210/callback",
+    });
+    mocks.consent.error = { message: "Consent lookup failed" };
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Consent lookup failed")).toBeTruthy();
+
+    mocks.consent.error = { message: "" };
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Failed to load OAuth consent details.")).toBeTruthy();
+
+    mocks.consent.error = null;
+    mocks.consent.isLoading = true;
+    rerender(<OAuthConsentPage />);
+    expect(container.querySelector("form")).toBeNull();
+
+    mocks.consent.isLoading = false;
+    mocks.user = null;
+    mocks.consent.data = {
+      oauthApplicationName: "",
+      redirectDomain: "127.0.0.1",
+      scopes: [],
+    };
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
+    expect(screen.getByText("Continue only if you started this sign-in.")).toBeTruthy();
+    expect(screen.getByText("127.0.0.1")).toBeTruthy();
+    expect(container.querySelector('input[name="scope"]')?.getAttribute("value")).toBe("openid");
+
+    mocks.searchParams = new URLSearchParams({
+      client_id: "Ky3rjdwV1MnwI7wU",
+      redirect_uri: "http://127.0.0.1:43210/callback",
+      scope: "openid profile",
+    });
+    rerender(<OAuthConsentPage />);
+    expect(container.querySelector('input[name="scope"]')?.getAttribute("value")).toBe("openid profile");
+
+    mocks.consent.data = {
+      oauthApplicationName: "Custom CLI",
+      redirectDomain: "127.0.0.1",
+      scopes: [{ scope: "offline_access", description: null, requiresConsent: true }],
+    };
+    rerender(<OAuthConsentPage />);
+    expect(screen.getByText("offline_access")).toBeTruthy();
+  });
+
+  it("handles /oauth/device loading, signed-out, empty submit, lookup errors, and consumed reset", async () => {
+    mocks.auth = { isLoaded: false, isSignedIn: false };
+    const { rerender, container } = render(<OAuthDevicePage />);
+    expect(container.querySelector("form")).toBeNull();
+
+    mocks.auth = { isLoaded: true, isSignedIn: false };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Sign in to continue")).toBeTruthy();
+
+    mocks.auth = { isLoaded: true, isSignedIn: true };
+    mocks.device.isLoading = true;
+    mocks.device.error = { message: "Upstream verification error" };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Upstream verification error")).toBeTruthy();
+    expect(screen.getByText("Checking code…")).toBeTruthy();
+
+    mocks.device.isLoading = false;
+    mocks.device.error = { message: "" };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Verification failed.")).toBeTruthy();
+
+    mocks.device.error = null;
+    rerender(<OAuthDevicePage />);
+    const form = container.querySelector("form");
+    expect(form).not.toBeNull();
+    fireEvent.submit(form!);
+    expect(mocks.device.lookup).not.toHaveBeenCalled();
+
+    mocks.device.lookup.mockRejectedValueOnce(new Error("Device code expired"));
+    const input = screen.getByLabelText("Device code");
+    fireEvent.change(input, { target: { value: "BAD-CODE" } });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+
+    await waitFor(() => {
+      expect(screen.getByText("Invalid or expired code")).toBeTruthy();
+      expect(screen.getByText("Device code expired")).toBeTruthy();
+    });
+
+    mocks.device.lookup.mockRejectedValueOnce({ message: "Plain object failure" });
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      expect(screen.getByText("Plain object failure")).toBeTruthy();
+    });
+
+    mocks.device.lookup.mockRejectedValueOnce(null);
+    fireEvent.click(screen.getByRole("button", { name: "Continue" }));
+    await waitFor(() => {
+      expect(screen.getByText("That code was not recognized or has expired.")).toBeTruthy();
+    });
+
+    mocks.device.data = {
+      oauthApplicationName: "agentsfleet CLI",
+      status: "consumed",
+      scopes: [],
+    };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Code already used")).toBeTruthy();
+    fireEvent.click(screen.getByRole("button", { name: "Enter another code" }));
+    expect(mocks.device.reset).toHaveBeenCalledTimes(1);
+  });
+
+  it("approves, denies, and handles decision errors on /oauth/device", async () => {
+    mocks.searchParams = new URLSearchParams({ user_code: "ABCD-EFGH" });
+    mocks.user = null;
+    mocks.device.lookup.mockResolvedValueOnce({
+      oauthApplicationName: "",
+      status: "pending",
+      scopes: [{ scope: "openid", description: "Verify your identity", requiresConsent: true }],
+    });
+    mocks.device.data = {
+      oauthApplicationName: "",
+      status: "pending",
+      scopes: [{ scope: "openid", description: "Verify your identity", requiresConsent: true }],
+    };
+
+    const { rerender } = render(<OAuthDevicePage />);
+    await waitFor(() => {
+      expect(mocks.device.lookup).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
+    });
+    expect(screen.getByText("Authorize agentsfleet CLI")).toBeTruthy();
+    expect(screen.getByText("Confirm code ABCD-EFGH matches your terminal.")).toBeTruthy();
+
+    mocks.user = { primaryEmailAddress: { emailAddress: "indy@agentsfleet.net" } };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText(/Signed in as indy@agentsfleet\.net/)).toBeTruthy();
+
+    mocks.device.approve.mockRejectedValueOnce(new Error(""));
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => {
+      expect(screen.getByText("Could not approve this device sign-in.")).toBeTruthy();
+    });
+
+    mocks.device.deny.mockRejectedValueOnce(null);
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    await waitFor(() => {
+      expect(screen.getByText("Could not deny this device sign-in.")).toBeTruthy();
+    });
+
+    mocks.device.approve.mockResolvedValueOnce({ object: "oauth_device_verification", status: "approved" });
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    await waitFor(() => {
+      expect(mocks.device.approve).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
+    });
+
+    mocks.device.deny.mockResolvedValueOnce({ object: "oauth_device_verification", status: "denied" });
+    fireEvent.click(screen.getByRole("button", { name: "Deny" }));
+    await waitFor(() => {
+      expect(mocks.device.deny).toHaveBeenCalledWith({ userCode: "ABCD-EFGH" });
+    });
+
+    mocks.device.isSubmitting = true;
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Authorizing…")).toBeTruthy();
+
+    mocks.device.isSubmitting = false;
+    mocks.device.result = { object: "oauth_device_verification", status: "denied" };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Authorization denied")).toBeTruthy();
+
+    mocks.device.result = { object: "oauth_device_verification", status: "approved" };
+    rerender(<OAuthDevicePage />);
+    expect(screen.getByText("Authorization granted")).toBeTruthy();
+  });
+
+  it("ignores approval clicks when /oauth/device code is empty", () => {
+    mocks.device.data = {
+      oauthApplicationName: "agentsfleet CLI",
+      status: "pending",
+      scopes: [],
+    };
+    render(<OAuthDevicePage />);
+    fireEvent.click(screen.getByRole("button", { name: "Allow" }));
+    expect(mocks.device.approve).not.toHaveBeenCalled();
+  });
+});

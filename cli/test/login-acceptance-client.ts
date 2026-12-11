@@ -1,9 +1,4 @@
-// The client half of the login acceptance suite: the services `loginEffect`
-// runs against, and the one runner every case drives it through.
-//
-// `runLogin` builds the whole stack once. The first case used to spell it out by
-// hand, which meant two declarations of one fact and a spec that could drift
-// from the suite it belongs to.
+// The client half of the login acceptance suite.
 
 import { Effect, Layer, Option, Redacted } from "effect";
 import { loginEffect } from "../src/commands/auth/login.ts";
@@ -21,8 +16,14 @@ import {
 } from "../src/services/telemetry/runtime.service.ts";
 import { Workspaces } from "../src/services/workspaces.ts";
 import { type CliError } from "../src/errors/index.ts";
-import { VERIFICATION_CODE, type Recorder } from "./login-acceptance-fixtures.ts";
-import { httpLayer, type DeviceFlowFixture } from "./login-acceptance-server.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+import { type Recorder } from "./login-acceptance-fixtures.ts";
+import {
+  ACCEPTANCE_APP_URL,
+  httpLayer,
+  oauthFetchImpl,
+  type OAuthAcceptanceFixture,
+} from "./login-acceptance-server.ts";
 
 const outputLayer = (
   rec: Recorder,
@@ -53,19 +54,20 @@ const outputLayer = (
     printSection: (title) => Effect.sync(() => rec.stdout.push(`# ${title}`)),
   });
 
-const inputLayer = (rec: Recorder, code: string): Layer.Layer<Input> =>
-  Layer.succeed(Input, {
-    readLine: () =>
-      Effect.sync(() => {
-        rec.promptsAsked += 1;
-        return code;
-      }),
-  });
+const inputLayer: Layer.Layer<Input> = Layer.succeed(Input, {
+  readLine: () => Effect.sync(() => ""),
+});
 
 const credentialsLayer = (rec: Recorder): Layer.Layer<Credentials> =>
   Layer.succeed(Credentials, {
     getAccessToken: Effect.sync(() => Option.none<Redacted.Redacted<string>>()),
-    snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+    snapshot: Effect.succeed({
+      accessToken: Option.none(),
+      savedAt: null,
+      sessionId: null,
+      apiUrl: null,
+      credentialId: null,
+    }),
     saveAccessToken: (input) =>
       Effect.sync(() => {
         rec.savedToken = Redacted.value(input.token);
@@ -102,20 +104,18 @@ const analyticsLayer = (rec: Recorder): Layer.Layer<Analytics> =>
     groupIdentify: () => Effect.void,
   });
 
-const makeConfig = (jsonMode: boolean): Layer.Layer<CliConfig> =>
+const makeConfig = (jsonMode: boolean, fetchImpl: FetchImpl): Layer.Layer<CliConfig> =>
   Layer.succeed(CliConfig, {
     apiUrl: "https://api.test.local",
-    dashboardUrl: "https://dash.test.local",
+    dashboardUrl: ACCEPTANCE_APP_URL,
     accessToken: Option.none(),
     jsonMode,
     noOpen: false,
+    fetchImpl,
     telemetryPosthogKey: "phc_test",
     telemetryPosthogHost: "https://us.i.posthog.com",
   });
 
-
-// Interactive terminal so the resolve step returns `none` and the device
-// flow runs — this suite is the full ECDH round trip, not the direct path.
 const stdinLayer: Layer.Layer<Stdin> = Layer.succeed(Stdin, {
   isTTY: true,
   readAll: () => Effect.die("Unexpected piped input"),
@@ -138,14 +138,14 @@ const telemetryLayer: Layer.Layer<TelemetryRuntime> = telemetryRuntimeFromValues
 
 export const runLogin = (
   rec: Recorder,
-  fixture: DeviceFlowFixture,
+  fixture: OAuthAcceptanceFixture,
   opts: {
     jsonMode?: boolean;
     identityFails?: boolean;
     identityNotFound?: boolean;
     identityUnreadable?: boolean;
     identity?: Record<string, unknown>;
-    firstVerifyFails?: boolean;
+    pendingBeforeApprove?: number;
     mintFails?: boolean;
   } = {},
 ): Effect.Effect<void, CliError, never> =>
@@ -161,11 +161,10 @@ export const runLogin = (
         identityNotFound: opts.identityNotFound ?? false,
         identityUnreadable: opts.identityUnreadable ?? false,
         ...(opts.identity !== undefined ? { identity: opts.identity } : {}),
-        firstVerifyFails: opts.firstVerifyFails ?? false,
         mintFails: opts.mintFails ?? false,
       }),
     ),
-    Effect.provide(inputLayer(rec, VERIFICATION_CODE)),
+    Effect.provide(inputLayer),
     Effect.provide(
       outputLayer(
         rec,
@@ -176,13 +175,17 @@ export const runLogin = (
     Effect.provide(browserLayer(rec)),
     Effect.provide(workspacesLayer),
     Effect.provide(analyticsLayer(rec)),
-    Effect.provide(makeConfig(opts.jsonMode ?? false)),
+    Effect.provide(
+      makeConfig(
+        opts.jsonMode ?? false,
+        oauthFetchImpl(fixture, { pendingBeforeApprove: opts.pendingBeforeApprove ?? 0 }),
+      ),
+    ),
     Effect.provide(telemetryLayer),
     Effect.provide(stdinLayer),
   ) as Effect.Effect<void, CliError, never>;
 
-export const freshFixture = (): DeviceFlowFixture => ({
-  capturedCliPubKey: { value: null },
-  verifyCalls: { count: 0 },
+export const freshFixture = (): OAuthAcceptanceFixture => ({
+  deviceTokenPolls: { count: 0 },
   mintCalls: { count: 0, authorization: null, machineName: null },
 });
