@@ -1,6 +1,7 @@
 //! The verbs, driven over the deployment the parent stood up.
 
 use super::*;
+use afd_connector::mcp::{AuthKind, McpEndpointUrl, McpServerPatch, McpSlug, NewMcpServer};
 
 #[tokio::test]
 async fn a_jira_connect_lands_a_grant_naming_the_site_it_was_scoped_to() {
@@ -210,6 +211,24 @@ async fn hosted_connections_seal_rotate_and_disconnect_in_the_workspace() {
         assert_eq!(rows.len(), 1);
         let server = rows.first().expect("hosted server");
         assert!(!server.enabled);
+        let detach = McpServerPatch {
+            auth_kind: Some(AuthKind::None),
+            secret_name: Some(None),
+            expected_version: Some(server.resource_version),
+            ..McpServerPatch::default()
+        };
+        let refused = servers
+            .update(&round.workspace, &server.id, detach, NOW)
+            .await
+            .expect_err("generic settings cannot detach a hosted grant");
+        assert_eq!(refused.code(), af_core::error_code::INVALID_REQUEST);
+        assert_eq!(
+            servers
+                .get(&round.workspace, &server.id)
+                .await
+                .expect("read after refused edit"),
+            *server
+        );
         let refusal = servers
             .delete(&round.workspace, &server.id)
             .await
@@ -394,5 +413,73 @@ async fn failed_hosted_refresh_preserves_the_grant_and_success_can_reuse_the_ref
         Some(vendor::REFRESH_TOKEN)
     );
     assert_eq!(vendor.refreshes(), REPLIES.len());
+    round.drop_private().await;
+}
+
+#[tokio::test]
+async fn a_hosted_refresh_failure_only_withholds_that_server_from_the_fleet() {
+    let vendor = FakeAtlassian::with_refresh_replies(
+        vendor::ACCESS_TOKEN.to_owned(),
+        &[
+            ("503 Service Unavailable", "{}"),
+            (
+                "200 OK",
+                r#"{"access_token":"renewed","token_type":"Bearer","expires_in":3600}"#,
+            ),
+        ],
+    )
+    .await;
+    let (round, migrator) = Round::create_private(&vendor).await;
+    drop(migrator);
+    connect_hosted(&round, Provider::NotionMcp).await;
+    let servers = round.connectors.mcp();
+    let mut existing = servers
+        .list(&round.workspace)
+        .await
+        .expect("list hosted connection");
+    let notion = existing.pop().expect("new Notion server");
+    servers
+        .update(
+            &round.workspace,
+            &notion.id,
+            McpServerPatch {
+                enabled: Some(true),
+                expected_version: Some(notion.resource_version),
+                ..McpServerPatch::default()
+            },
+            NOW,
+        )
+        .await
+        .expect("make Notion available to fleets");
+    servers
+        .create(
+            &round.workspace,
+            NewMcpServer {
+                slug: McpSlug::parse("docs").expect("slug"),
+                display_name: "Docs".to_owned(),
+                endpoint_url: McpEndpointUrl::parse("https://docs.example.com/mcp")
+                    .expect("endpoint"),
+                auth_kind: AuthKind::None,
+                auth_header: None,
+                secret_name: None,
+                enabled: true,
+            },
+            NOW,
+        )
+        .await
+        .expect("register independent docs server");
+
+    let ready_slugs = async || {
+        let ready = servers
+            .list_enabled(&round.workspace)
+            .await
+            .expect("fleet policy inputs");
+        let mut slugs: Vec<_> = ready.into_iter().map(|server| server.slug).collect();
+        slugs.sort();
+        slugs
+    };
+    assert_eq!(ready_slugs().await, ["docs"]);
+    assert_eq!(ready_slugs().await, ["docs", notion.slug.as_str()]);
+    assert_eq!(vendor.refreshes(), 2);
     round.drop_private().await;
 }

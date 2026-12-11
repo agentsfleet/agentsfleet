@@ -26,6 +26,8 @@
 //! the spend is the last thing before the vendor call. The header of
 //! `crate::state` states the same ordering rule from the state's side.
 
+use std::sync::Arc;
+
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretBytes;
@@ -36,6 +38,7 @@ use crate::app::PlatformApp;
 use crate::error::Result;
 use crate::exchange::Exchange;
 use crate::grant::Grants;
+use crate::mcp::{DEFAULT_PROBE_TIMEOUT, HttpMcpProbe, McpProbe, McpServers};
 use crate::oauth;
 use crate::provider::Provider;
 use crate::registry::Archetype;
@@ -112,6 +115,7 @@ impl Spent {
 #[derive(Debug, Clone)]
 pub struct Connectors {
     platform_admin: Option<Uuid7>,
+    mcp_probe: Arc<dyn McpProbe>,
     /// This deployment's own app credentials, and Slack's signing secret.
     pub(crate) app: PlatformApp,
     /// Where a completed connect lands.
@@ -157,12 +161,12 @@ impl Connectors {
     /// Workspace remote HTTPS MCP server store backed by this connector plane's
     /// database pool, vault, entropy source, and HTTP client.
     #[must_use]
-    pub fn mcp(&self) -> crate::mcp::McpServers {
-        crate::mcp::McpServers::new(
+    pub fn mcp(&self) -> McpServers {
+        McpServers::with_probe(
             self.database.clone(),
             self.grants.vault().clone(),
             self.entropy.clone(),
-            self.client.clone(),
+            Arc::clone(&self.mcp_probe),
         )
         .with_hosted_oauth(
             self.platform_admin.clone(),
@@ -170,6 +174,15 @@ impl Connectors {
             self.exchange.pinned_endpoint(),
         )
     }
+
+    /// Substitutes the remote probe for integration tests while retaining the workspace stores.
+    #[cfg(feature = "test-util")]
+    #[must_use]
+    pub fn with_mcp_probe(mut self, probe: Arc<dyn McpProbe>) -> Self {
+        self.mcp_probe = probe;
+        self
+    }
+
     /// Pins every vendor call to a lane's existing exchange boundary.
     #[cfg(feature = "test-util")]
     #[must_use]
@@ -189,6 +202,7 @@ impl Connectors {
         entropy: Entropy,
     ) -> Self {
         Self {
+            mcp_probe: Arc::new(HttpMcpProbe::new(client.clone(), DEFAULT_PROBE_TIMEOUT)),
             app,
             grants,
             exchange,
@@ -345,6 +359,8 @@ mod tests {
         clippy::expect_used,
         reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
     )]
+
+    use std::sync::Arc;
 
     use af_core::id::Uuid7;
 
