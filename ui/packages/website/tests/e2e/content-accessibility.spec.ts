@@ -29,9 +29,10 @@ test("the waitlist link and illustrated handoff fit at 320px with doubled text",
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#other-agents");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await expect(page.getByRole("link", { name: "Get in touch" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Start your first agent" }).first()).toBeVisible();
   await expect(page.locator(".exchange")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
+  await page.getByText("More examples and screenshots", { exact: true }).click();
   await page.getByRole("button", { name: /enlarge.*triage an issue/i }).click();
   await expect(page.getByRole("dialog", { name: /Triage an issue.*Task setup in agentsfleet/ })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -57,26 +58,16 @@ test("phone navigation and footer controls retain full touch targets", async ({ 
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
 });
 
-for (const preference of ["no-preference", "reduce"] as const) {
-  test(`illustrations respect ${preference} motion and leave the text still`, async ({ page }) => {
-    await page.emulateMedia({ reducedMotion: preference });
-    await page.goto("/");
-    const hero = page.locator(".hero-art img");
-    const handoffImage = page.locator(".exchange-actor img").first();
-    if (preference === "no-preference") {
-      await expect(hero).toHaveCSS("animation-name", "paper-glide");
-      await handoffImage.scrollIntoViewIfNeeded();
-      await expect(handoffImage).toHaveCSS("animation-name", "paper-lift");
-      await expect(handoffImage).toHaveCSS("animation-iteration-count", "1");
-    } else {
-      await expect(hero).toHaveCSS("animation-name", "none");
-      await handoffImage.scrollIntoViewIfNeeded();
-      await expect(handoffImage).toHaveCSS("animation-name", "none");
-    }
-    await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
-    await expect(page.getByText("Send a job", { exact: true })).toHaveCSS("animation-name", "none");
-  });
-}
+test("the release example can play with reduced motion", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "reduce" });
+  await page.goto("/");
+  const demo = page.getByRole("region", { name: "Release 0.115" });
+  await expect(demo.getByRole("button", { name: "Play" })).toBeVisible();
+  await demo.getByRole("button", { name: "Play" }).click();
+  await expect(demo.getByRole("button", { name: "Pause" })).toBeVisible();
+  await expect(demo.locator(".work-scene")).toHaveCSS("animation-name", "none");
+  await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
+});
 
 const jobs = [
   ["Triage an issue", "Triage an issue", ["Linear", "Jira"], "issue-brief.webp"],
@@ -137,6 +128,7 @@ test.describe("Product screenshots and use cases without JavaScript", () => {
     test(`at ${width}px, five selectable jobs have matching inputs, results and keyboard-accessible screenshots`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/#works-with");
+      await page.getByText("More examples and screenshots", { exact: true }).click();
       const board = page.locator(".job-gallery");
       const choices = board.getByRole("group", { name: "Choose a job for your fleet" });
       await expect(choices.getByRole("radio")).toHaveCount(jobs.length);

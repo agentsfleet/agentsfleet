@@ -8,9 +8,7 @@
 
 # Give your fleet a recurring job
 
-<img src="rustd/guffbolt/assets/guffy.webp" width="156" alt="Guffy, the folded paper bird, leads a small flock." />
-
-Guffy, the folded paper bird.
+<img src="rustd/guffbolt/assets/guffy.webp" width="156" alt="Guffy, the ivory desk bird with mint wings." />
 
 [![CI](https://img.shields.io/github/actions/workflow/status/agentsfleet/agentsfleet/test.yml?branch=main&label=CI&logo=github&logoColor=white)](https://github.com/agentsfleet/agentsfleet/actions/workflows/test.yml?query=branch%3Amain)
 [![Docs](https://img.shields.io/badge/Docs-agentsfleet.net-B8F0CE?labelColor=151716&logo=gitbook&logoColor=B8F0CE)](https://docs.agentsfleet.net)

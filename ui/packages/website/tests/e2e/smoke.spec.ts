@@ -2,14 +2,14 @@ import { test, expect } from "@playwright/test";
 
 test("the homepage presents recurring work and the waitlist", async ({ page }) => {
   await page.goto("/");
-  await expect(page).toHaveTitle(/agentsfleet.*recurring work/i);
+  await expect(page).toHaveTitle(/agentsfleet.*follow through/i);
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /agentsfleet/);
-  const hero = page.getByRole("region", { name: "A personal AI agent for recurring work." });
-  await expect(hero).toContainText("A fleet is one agent with an ongoing job.");
-  await expect(hero.getByRole("link", { name: "Get in touch" })).toBeVisible();
+  const hero = page.getByRole("region", { name: "Hand off a task. Come back to results." });
+  await expect(hero).toContainText("AI agents for engineering teams.");
+  await expect(hero.getByRole("link", { name: "Start your first agent" })).toBeVisible();
   await expect(page.getByRole("link", { name: /terminal|example/i })).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
-  await expect(nav.getByRole("link")).toHaveText(["Who it's for", "How it works", "Memory", "Use cases", "Docs"]);
+  await expect(nav.getByRole("link")).toHaveText(["How it works", "Security", "Use cases", "Docs"]);
 });
 
 test("the brand, public API and both machine guides resolve", async ({ page }) => {
@@ -28,7 +28,7 @@ test("the brand, public API and both machine guides resolve", async ({ page }) =
     expect(text).toContain("# agentsfleet");
     expect(text).toContain("The account owner connects apps and chooses what they can access.");
     expect(text).toContain("Your fleet can use the access you approved when you connected an app.");
-    expect(text.match(/https:\/\/docs\.agentsfleet\.net\/fleets\/running#inspect-current-work-in-chat/g)).toHaveLength(1);
+    expect(text).toContain("Sign up for early access.");
     expect(text).toContain("https://www.agentsfleet.net/agents");
     expect(text).not.toMatch(/\/examples|terminal/i);
     if (route === "/llms-full.txt") expect(text).toContain("GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories");
@@ -55,7 +55,7 @@ test.describe("Crawler view", () => {
 
   test("a visitor or agent can read the whole page, summary answers, and handoff without JavaScript", async ({ page }) => {
     await page.goto("/");
-    await expect(page.getByRole("heading", { level: 1 })).toHaveText("A personal AI agent for recurring work.");
+    await expect(page.getByRole("heading", { level: 1 })).toHaveText("Hand off a task. Come back to results.");
     await expect(page.locator('link[rel="alternate"][type="text/plain"]')).toHaveAttribute("href", "/llms.txt");
     const exchange = page.getByRole("figure", { name: "A job and its reply through the workspace API" });
     await expect(exchange).toContainText("Send a job");

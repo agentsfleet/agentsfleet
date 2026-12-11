@@ -49,7 +49,7 @@ afterEach(() => {
 describe("website click attribution", () => {
   it.each([
     { name: /^How it works$/, event: NAVIGATION, source: "header_nav_product", target: "product" },
-    { name: /^Memory$/, event: NAVIGATION, source: "header_memory", target: "memory" },
+    { name: /^Security$/, event: NAVIGATION, source: "header_security", target: "security" },
     { name: /^Docs$/, event: NAVIGATION, source: "header_nav_docs", target: "docs" },
   ])("tracks $source from primary navigation", async ({ name, event, ...props }) => {
     renderLanding();
@@ -63,10 +63,10 @@ describe("website click attribution", () => {
     fireEvent.click(footer.getByRole("link", { name }));
     await expectEvent(NAVIGATION, { ...props, surface: "footer" });
   });
-  it("tracks Get in touch from the homepage hero", async () => {
+  it("tracks Start your first agent from the homepage hero", async () => {
     renderLanding();
-    const hero = within(screen.getByRole("region", { name: "A personal AI agent for recurring work." }));
-    fireEvent.click(hero.getByRole("link", { name: "Get in touch" }));
+    const hero = within(screen.getByRole("region", { name: "Hand off a task. Come back to results." }));
+    fireEvent.click(hero.getByRole("link", { name: "Start your first agent" }));
     await expectEvent(SIGNUP, { source: "hero_signup", surface: "hero", mode: "humans" });
   });
 

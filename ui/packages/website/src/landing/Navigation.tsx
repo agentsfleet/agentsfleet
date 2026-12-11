@@ -27,15 +27,14 @@ export function LandingHeader({ waitlistUrl }: { waitlistUrl: string }) {
             <span className="sr-only">Open source on GitHub</span>
           </a>
           <a
-            className="button quiet"
+            className="button button-small"
             data-testid="header-install-cta"
             href={waitlistUrl}
             target="_blank"
             rel="noopener noreferrer"
             {...linkTracking("header_signup", "header", "signup")}
-            aria-describedby="access-note"
           >
-            Get in touch
+            Try agentsfleet
           </a>
         </div>
       </div>
@@ -45,15 +44,12 @@ export function LandingHeader({ waitlistUrl }: { waitlistUrl: string }) {
 
 function MainNavigation() {
   return (
-    <nav className="primary" aria-label="Main navigation">
-      <a href="#who-its-for" {...linkTracking("header_audience", "header", "audience")}>
-        Who it's for
-      </a>
+    <nav className="primary-nav" aria-label="Main navigation">
       <a href="#how-it-works" {...linkTracking("header_nav_product", "header", "product")}>
         How it works
       </a>
-      <a href="#memory" {...linkTracking("header_memory", "header", "memory")}>
-        Memory
+      <a href="#security" {...linkTracking("header_security", "header", "security")}>
+        Security
       </a>
       <a href="#works-with" {...linkTracking("header_connections", "header", "connections")}>
         Use cases
