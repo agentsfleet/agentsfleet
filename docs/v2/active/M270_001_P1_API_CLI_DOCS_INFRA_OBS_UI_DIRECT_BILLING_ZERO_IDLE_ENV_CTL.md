@@ -34,11 +34,11 @@ SPEC AUTHORING RULES (the one comment that survives):
 
 ## Overview
 
-**Goal (testable):** An idle `agentsfleetd` replica executes 0 background Postgres queries over 10 seconds with `billing_settler` deleted and `otlp_export` holding zero database or Neural Autonomic Transport System (`NATS`) dependency, 50 concurrent direct wallet deductions on one tenant conserve exact balance with 0 deadlocks and 0 double-charges, Command-Line Interface (`CLI`) login completes via standard Clerk OAuth 2.0 Proof Key for Code Exchange (`PKCE`) and Device Authorization Grant on the `app.agentsfleet.net` facade with `identity.device_sessions` and `AUTH_SESSION_CODE_PEPPER` deleted, `deploy/manifest.toml` + `scripts/env-ctl` drive every Fly secret, admin vault bag, and workflow load without leaking secrets, and Rust patch coverage holds >= 98.00%.
+**Goal (testable):** An idle `agentsfleetd` replica executes 0 background Postgres queries over 10 seconds with `billing_settler` deleted and `otlp_export` holding zero database or Neural Autonomic Transport System (`NATS`) dependency, 50 concurrent direct wallet deductions on one tenant conserve exact balance with 0 deadlocks and 0 double-charges, Command-Line Interface (`CLI`) login completes via standard Clerk OAuth 2.0 Proof Key for Code Exchange (`PKCE`) and Device Authorization Grant on the `app.agentsfleet.net` facade with `identity.device_sessions` and `AUTH_SESSION_CODE_PEPPER` deleted, workflows load secrets directly via `1password/load-secrets-action` without retired secrets while `playbooks/lib/platform_secret_sync.sh all` and `.agents/skills/setup-environment/SKILL.md` cover admin vault priming (per Indy's Dec 12 ruling dropping `deploy/manifest.toml` / `scripts/env-ctl`), and Rust patch coverage holds >= 98.00%.
 
 **Problem:** Five compounding defects remain on `main` after `PR` #908 (`15667efdb`): (1) `PR` #908 missed the 98% Rust patch coverage floor at 97.9839% (123 unhit lines, including 40 lines of inline `#[cfg(test)]` stubs and a broken GitHub webhook fixture); (2) `TrancheBiller` + `billing_settler` add 3 extra tables, ~2,100 lines of reservation code/tests, and a 2-second idle Postgres poll (60 queries/min); (3) `memory:ingest` (60 queries/min), `cron:timers` (~76–80 queries/min from boot-seeded 5s `LeaseReaper` + 30s `ApprovalSweep` + 30s cap), `checkpoint_maintenance` (every 5 minutes opening the vault even when empty), and `otlp_export` (5 queries/min mirroring static Postgres tables into Prometheus gauges) combine for ~202–206 idle queries/min per replica; (4) `agentsfleet login` relies on a custom Elliptic-Curve Diffie-Hellman (`ECDH`) + `identity.device_sessions` table + `AUTH_SESSION_CODE_PEPPER` secret instead of standard OAuth 2.0; (5) `OIDC_ISSUER` and `POSTHOG_API_KEY` remain Fly boot secrets, 1Password references and vault bag syncs drift across GitHub Actions Yet Another Markup Language (`YAML`) files and `playbooks/lib/platform_secret_sync.sh`, and clean-wipe bootstrap requires 14 manual steps.
 
-**Solution summary:** Close `PR` #908 uncovered branches and extract inline test stubs (§1). Delete `credit_tranches`, `credit_holds`, `usage_settlement_queue`, `wallets.reserved_nanos`, `afd_billing/src/{tranche,settler}/`, and `billing_settler`, replacing them with `LedgerBiller` (fail-closed `balance_nanos > 0`) and a synchronous `billing.usage_events_settle()` trigger (§2). Convert `memory:ingest`, `cron:timers` (with on-demand `LeaseReaper` and `ApprovalSweep`), and `checkpoint_maintenance` to wake-plus-exact-deadline loops mirroring `afd_outbound`, and delete `observations::refresh(database)` + its 5 database-polled gauges/panels so `otlp_export` has zero database or NATS dependency while emitting in-process tracing spans on model/schedule mutations (§3). Replace custom `identity.device_sessions` + `AUTH_SESSION_CODE_PEPPER` + ECDH login with standard Clerk OAuth 2.0 `PKCE` (`S256`) and Request for Comments (`RFC`) 8628 Device Grant hosted on `app.agentsfleet.net/oauth/{consent,device}`, move `OIDC_ISSUER` and `client_id` into `agentsfleetd.toml`, move `POSTHOG_API_KEY` into the `posthog-analytics` admin vault bag, and degrade `[checkpoint.storage]` when `PLATFORM_ADMIN_WORKSPACE_ID` is unset (§4). Author `deploy/manifest.toml`, Python 3 stdlib `scripts/env-ctl`, and `.github/actions/load-env-manifest` (§5). Update architecture docs, OpenAPI, playbooks, `CHANGELOG.md`, and prove all verification gates (§6).
+**Solution summary:** Close `PR` #908 uncovered branches and extract inline test stubs (§1). Delete `credit_tranches`, `credit_holds`, `usage_settlement_queue`, `wallets.reserved_nanos`, `afd_billing/src/{tranche,settler}/`, and `billing_settler`, replacing them with `LedgerBiller` (fail-closed `balance_nanos > 0`) and a synchronous `billing.usage_events_settle()` trigger (§2). Convert `memory:ingest`, `cron:timers` (with on-demand `LeaseReaper` and `ApprovalSweep`), and `checkpoint_maintenance` to wake-plus-exact-deadline loops mirroring `afd_outbound`, and delete `observations::refresh(database)` + its 5 database-polled gauges/panels so `otlp_export` has zero database or NATS dependency while emitting in-process tracing spans on model/schedule mutations (§3). Replace custom `identity.device_sessions` + `AUTH_SESSION_CODE_PEPPER` + ECDH login with standard Clerk OAuth 2.0 `PKCE` (`S256`) and Request for Comments (`RFC`) 8628 Device Grant hosted on `app.agentsfleet.net/oauth/{consent,device}`, move `OIDC_ISSUER` and `client_id` into `agentsfleetd.toml`, move `POSTHOG_API_KEY` into the `posthog-analytics` admin vault bag, and degrade `[checkpoint.storage]` when `PLATFORM_ADMIN_WORKSPACE_ID` is unset (§4). Simplify workflows on official `1password/load-secrets-action` (removing retired secrets + speeding up `coverage-kernel` Continuous Integration (`CI`) caching), add `posthog-analytics` and `all` target to `playbooks/lib/platform_secret_sync.sh`, and ship `.agents/skills/setup-environment/SKILL.md` (dropping the intermediate `deploy/manifest.toml` / `scripts/env-ctl` / `load-env-manifest` wrapper per Indy's Dec 12 ruling) (§5). Update architecture docs, OpenAPI, playbooks, and prove all verification gates (§6).
 
 **Design flow:**
 
@@ -61,16 +61,16 @@ Standard Clerk OAuth 2.0 CLI login on agentsfleet facade (§4):
       ──► Clerk /oauth/token ──► OIDC id_token (aud == client_id)
       ──► POST /v1/cli-credentials (JWKS verify + live Clerk scopes on oidc_subject) ──► durable revocable `afc_`
 
-Declarative deploy (§5):
-  deploy/manifest.toml ──► scripts/env-ctl (check | sync-fly | sync-vault | github-env)
-                       ──► .github/actions/load-env-manifest ──► .github/workflows/*.yml
-                       ──► .agents/skills/setup-environment/SKILL.md (agent-runnable priming)
+Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
+  .github/workflows/*.yml ──► 1password/load-secrets-action (retired secrets stripped; kernel CI cached)
+  playbooks/lib/platform_secret_sync.sh (posthog-analytics + all target)
+  .agents/skills/setup-environment/SKILL.md (agent-runnable clean-DB priming)
 ```
 
 ## PR Intent & comprehension handshake
 
-- **PR title (eventual):** refactor(daemon,auth,infra): direct billing, zero-idle, OAuth CLI, env-ctl
-- **Intent (one sentence):** `agentsfleetd` bills directly without reservation tables, runs zero idle background SQL queries (with zero database/NATS in OpenTelemetry Protocol (`OTLP`)), authenticates the CLI via standard Clerk OAuth 2.0 on the `agentsfleet` facade, and deploys from `deploy/manifest.toml` + `scripts/env-ctl`.
+- **PR title (eventual):** refactor(daemon,auth,infra): direct billing, zero-idle workers, Clerk OAuth CLI
+- **Intent (one sentence):** `agentsfleetd` bills directly without reservation tables, runs zero idle background SQL queries (with zero database/NATS in OpenTelemetry Protocol (`OTLP`)), authenticates the CLI via standard Clerk OAuth 2.0 on the `agentsfleet` facade, and cleans up retired secrets and kernel CI caching without extra wrapper tooling.
 - **Authoring handshake:** Indy approved all 6 areas (Dec 11, 2026): fix `PR` #908 coverage gaps, delete billing tranches/holds/settler with real Postgres 19 concurrency/latency proof, eliminate idle Postgres polling across `memory:ingest`/`cron:timers`/`checkpoint_maintenance`, rip database polling out of `otlp_export` completely (zero database, zero NATS; keep normal tracing spans on mutations), delete `identity.device_sessions` and `AUTH_SESSION_CODE_PEPPER` and migrate CLI login to standard Clerk OAuth 2.0 (`[identity] client_id`, 100% `app.agentsfleet.net` facade, user only receives their own live Clerk scopes), move `OIDC_ISSUER` to Tom's Obvious Minimal Language (`TOML`) and `POSTHOG_API_KEY` to admin vault, and unify deploys under `deploy/manifest.toml`, `scripts/env-ctl`, and `.github/actions/load-env-manifest`.
   ASSUMPTIONS I'M MAKING:
   1. Pre-launch zero-backward-compatibility (`.orly/LOCAL.md`) applies: deleted schema files and `/v1/auth/sessions*` routes are removed cleanly in place with no compatibility aliases.
@@ -90,7 +90,7 @@ Declarative deploy (§5):
 
 | File | Action | Why |
 |------|--------|-----|
-| `docs/v2/active/M270_001_P1_API_CLI_DOCS_INFRA_OBS_UI_DIRECT_BILLING_ZERO_IDLE_ENV_CTL.md` | CREATE | Active spec (removed into Notion on close under `workflow.memory`) |
+| `docs/v2/active/M270_001_P1_API_CLI_DOCS_INFRA_OBS_UI_DIRECT_BILLING_ZERO_IDLE_ENV_CTL.md` | CREATE | Active spec (all Dimensions `DONE`, rubric graded; stays in `active/` while merge is held for Indy's morning data-model review because `orly` `spec_lint.ts:120` skips `closedBranchSpecs` when unrelated `active/` specs exist on `origin/main`) |
 | `public/openapi.json` | EDIT | Regenerate schema removing `/v1/auth/sessions*` and adding `GET /v1/auth/cli-config` (§4, §6) |
 | `rustd/crates/daemon/afd_api_tenant/src/services/memory.rs` | EDIT | Extract inline `#[cfg(test)]` `DefaultPurgeStub` to `memory_tests.rs` (§1) |
 | `rustd/crates/daemon/afd_api_tenant/src/services/memory_tests.rs` | CREATE | Holds `DefaultPurgeStub` test outside production coverage lines (§1) |
@@ -143,20 +143,15 @@ Declarative deploy (§5):
 | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` | EDIT | Add `[identity] issuer` and `client_id` for production (§4) |
 | `deploy/local/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from `machine-env.sh` and local bootstrap (§4) |
 | `deploy/self-host/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` and add `OIDC_CLIENT_ID` in `compose.yaml` and `deployment.env.example` (§4) |
-| `deploy/manifest.toml` | CREATE | Declarative single source of truth for dev/prod/local config, boot-only Fly secrets, 17 admin vault bags, and per-workflow GitHub Actions refs (§5) |
-| `scripts/env-ctl` | CREATE | Thin Python 3 executable entrypoint for `check`, `sync-fly`, `sync-vault`, and `github-env` (§5) |
-| `scripts/env_ctl/` | CREATE | Modular Python 3 stdlib implementation (manifest, `check`, `sync_fly`, `sync_vault`, `github_env`) (§5) |
-| `scripts/env_ctl_test.py` | CREATE | Unit tests covering all `env-ctl` subcommands and zero secret leakage (§5) |
-| `.agents/skills/setup-environment/SKILL.md` | CREATE | Concise user-facing environment setup skill replacing stateful `bootstrap.py` per Indy's simplification ruling (§5) |
+| `.agents/skills/setup-environment/SKILL.md` | CREATE | Concise user-facing environment setup skill replacing stateful bootstrap/env-ctl indirection per Indy's simplification ruling (§5) |
 | `scripts/local-dev.sh` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from local dev env setup (§4) |
 | `scripts/local-dev-test.sh` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` test assertions (§4) |
-| `.github/actions/load-env-manifest/action.yml` | CREATE | Composite action loading masked workflow secrets/vars from `deploy/manifest.toml` via `scripts/env-ctl` (§5) |
-| `.github/workflows/` | EDIT | Refactor deploy/release workflows to use `load-env-manifest`, remove `OIDC_ISSUER`, `POSTHOG_API_KEY`, `AUTH_SESSION_CODE_PEPPER` pushes, sync all 17 vault bags (§4, §5) |
+| `.github/workflows/` | EDIT | Remove `OIDC_ISSUER`, `POSTHOG_API_KEY`, `AUTH_SESSION_CODE_PEPPER` pushes on official `1password/load-secrets-action`, sync `posthog-analytics` bag, deduplicate and cache `coverage-kernel` CI (§4, §5) |
 | `.ast-grep/` | EDIT | Add `POSTHOG_API_KEY`, `OIDC_ISSUER`, `AUTH_SESSION_CODE_PEPPER` to `wf-retired-app-secrets.yml` (+ test); tighten `app-api-template`/`app-client-credential` rules (§4, §5) |
 | `.orly/orly.json` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` and `OIDC_ISSUER` from `burst.secrets` (§4) |
-| `playbooks/PRIME.md` | EDIT | Document `scripts/env-ctl` and `posthog-analytics` bag in bootstrap/verify notes (§6) |
+| `playbooks/PRIME.md` | EDIT | Document `posthog-analytics` bag in bootstrap/verify notes (§6) |
 | `playbooks/SELF_HOST.md` | EDIT | Remove retired device-code pepper reference (§4, §6) |
-| `playbooks/hosted/README.md` | EDIT | Point `Prime a clean database` at `setup-environment` skill and `scripts/env-ctl` (§5, §6) |
+| `playbooks/hosted/README.md` | EDIT | Point `Prime a clean database` at `.agents/skills/setup-environment/SKILL.md` and `platform_secret_sync.sh all` (§5, §6) |
 | `playbooks/operations/recovery/README.md` | EDIT | Remove retired device-code pepper reference (§4, §6) |
 | `playbooks/lib/platform_secret_sync.sh` | EDIT | Add `posthog-analytics` bag and `all` target preserving approval gates (§5; owner dropped `env-ctl` / `manifest.toml` indirection) |
 | `playbooks/lib/platform_secret_sync_test.sh` | EDIT | Cover `posthog-analytics` bag in regression suite (§5) |
@@ -164,7 +159,7 @@ Declarative deploy (§5):
 | `playbooks/founding/01_bootstrap/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` setup instructions (§4) |
 | `playbooks/founding/02_preflight/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` preflight docs (§4) |
 | `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Remove `auth-session-code-pepper` requirement (§4) |
-| `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag, Clerk OAuth paths, and `scripts/env-ctl` (§6) |
+| `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag and Clerk OAuth paths (§6) |
 | `playbooks/operations/database_region_move/001_playbook.md` | EDIT | Steps 4–5: PlanetScale refuses custom `--inherited-roles`, so the migrator grants `api_runtime` and the API login sets its own bounds (§6) |
 | `make/quality.mk` | EDIT | Run `python3 scripts/env_ctl_test.py` inside `check-playbooks` (§5) |
 | `make/test-integration.mk` | EDIT | Pass `--all-features` to `_migrate-test-db` so `kernel-kvm` does not compile `agentsfleetd` twice under `llvm-cov` (§5) |
@@ -240,22 +235,22 @@ Move `OIDC_ISSUER` into `agentsfleetd.toml` (`[identity] issuer`) and add `[iden
 - **Dimension 4.4 (DONE)** — `/oauth/consent` and `/oauth/device` render inside `agentsfleet` facade via Clerk's `useOAuthConsent` / `useOAuthDeviceVerification` and handle denial/invalid code → Test `oauth_facade_routes_render_and_handle_denial` (unit in `ui/packages/app/tests/`): verifies allow, deny, and invalid device code states with zero Clerk Account Portal redirects (100% stmts/branch/funcs/lines across all 417 UI test files).
 - **Dimension 4.5 (DONE)** — `posthog-analytics` loads from admin vault post-database and degrades silently on absent bag; `[checkpoint.storage]` degrades cleanly when `PLATFORM_ADMIN_WORKSPACE_ID` is unset → Test `integration_posthog_analytics_loads_from_admin_vault` + `should_degrade_checkpoint_storage_when_admin_workspace_unset` (integration/unit): valid bag enables client; absent/unset degrades without crash or secret leak.
 
-### §5 — Declarative `deploy/manifest.toml`, `scripts/env-ctl`, and `.github/actions/load-env-manifest`
+### §5 — Workflow secret cleanup, `platform_secret_sync.sh` update, kernel CI speedup, and `setup-environment` skill
 
-Create `deploy/manifest.toml` declaring for `dev`, `prod`, and `local`: non-secret runtime values validated against `agentsfleetd.toml` (including `oidc_issuer` and `oidc_client_id`), minimal boot-only Fly secrets mapped to `op://` refs (with `AUTH_SESSION_CODE_PEPPER`, `OIDC_ISSUER`, `POSTHOG_API_KEY` removed), all 17 admin vault bags (including `posthog-analytics` → `posthog-{env}/credential`), and per-workflow GitHub Actions secret/var lists. Build modular Python 3 stdlib `scripts/env-ctl` (`scripts/env_ctl/`) supporting `check`, `sync-fly` (atomic `flyctl secrets import` stdin pipe), `sync-vault` (replaces hardcoded bag arrays in `playbooks/lib/platform_secret_sync.sh`), and `github-env` (used by `.github/actions/load-env-manifest/action.yml`), paired with a concise `.agents/skills/setup-environment/SKILL.md` runbook (avoiding a stateful Python bootstrapper per Indy's ruling). Refactor `.github/workflows/*.yml` and `.ast-grep/rules/workflows/`.
+*(Ruling update Dec 12, 2026: Indy rejected the intermediate `deploy/manifest.toml`, `scripts/env-ctl`, `scripts/env_ctl/*`, `scripts/env_ctl_test.py`, and `.github/actions/load-env-manifest` wrapper layer as over-engineered slop; all ~1,000 lines were deleted in `3e5e99ad3`.)* Keep `.github/workflows/*.yml` directly on official `1password/load-secrets-action` with retired `AUTH_SESSION_CODE_PEPPER`, `OIDC_ISSUER`, and `POSTHOG_API_KEY` removed, add `posthog-analytics` bag and `all` target to `playbooks/lib/platform_secret_sync.sh` (preserving approval gates), deduplicate and cache `coverage-kernel` CI builds (`test-integration-rustd.yml`, `make/test-integration.mk`), and ship `.agents/skills/setup-environment/SKILL.md` for clean-DB priming.
 
-- **Dimension 5.1 (DONE)** — `env-ctl check` catches manifest/TOML drift, wrong Postgres ports (`6432` vs `5432`), and missing 1Password items → Test `test_check_detects_port_drift_and_missing_items` (unit, `scripts/env_ctl_test.py`): mismatched port/TOML exits non-zero; clean manifest exits 0.
-- **Dimension 5.2 (DONE)** — `env-ctl sync-fly` pipes boot-only secrets via `flyctl secrets import` stdin with zero secrets in stdout, stderr, or argv → Test `test_sync_fly_pipes_stdin_and_leaks_zero_secrets` (unit, `scripts/env_ctl_test.py`): asserts sentinel secret appears only in stdin pipe and `PLATFORM_ADMIN_WORKSPACE_ID` is not flagged retired.
-- **Dimension 5.3 (DONE)** — `env-ctl sync-vault` syncs all 17 admin bags idempotently and refuses missing approval env → Test `test_sync_vault_all_17_bags_and_approval_gate` (unit, `scripts/env_ctl_test.py` + `platform_secret_sync_test.sh`): verifies every bag's exact JSON keys and approval gate.
-- **Dimension 5.4 (DONE)** — `setup-environment` skill replaces stateful `bootstrap.py` with a concise end-to-end priming workflow over `scripts/env-ctl` → Verified by `.agents/skills/setup-environment/SKILL.md` and `orly doctor`.
-- **Dimension 5.5 (DONE)** — `.github/actions/load-env-manifest` masks multiline Privacy-Enhanced Mail (`PEM`) keys and passes `actionlint` + `ast-grep` → Test `test_github_env_masks_multiline_secrets` + `make check-gh-actions-valid` (unit): per-line `::add-mask::`, heredoc `$GITHUB_ENV`, exit 0.
+- **Dimension 5.1 (DONE)** — Retired secrets (`OIDC_ISSUER`, `POSTHOG_API_KEY`, `AUTH_SESSION_CODE_PEPPER`) removed from workflows and enforced by `wf-retired-app-secrets.yml` → Verified by `make lint-source` (`ast-grep` 57/57) and `make check-gh-actions-valid` (`actionlint`).
+- **Dimension 5.2 (DONE)** — `playbooks/lib/platform_secret_sync.sh` adds `posthog-analytics` bag and `all` target while preserving approval gates and zero secret leakage → Verified by `make check-playbooks` (`28 pass`).
+- **Dimension 5.3 (DONE)** — `setup-environment` skill replaces manual 14-step clean-DB priming without extra Python wrappers → Verified by `.agents/skills/setup-environment/SKILL.md`, `playbooks/hosted/README.md`, and `orly doctor`.
+- **Dimension 5.4 (DONE)** — `coverage-kernel` and `coverage-kernel-kvm` CI jobs deduplicate build prep, cache instrumented deps, and pass `--all-features` to `_migrate-test-db` → Verified by `make check-gh-actions-valid` (`actionlint`).
+- **Dimension 5.5 (DONE)** — Over-engineered `deploy/manifest.toml`, `scripts/env-ctl`, `scripts/env_ctl/*`, `scripts/env_ctl_test.py`, and `.github/actions/load-env-manifest` deleted per owner ruling (quoted in Discovery) → Verified by `git status` and `make lint-all`.
 
 ### §6 — Architecture docs, OpenAPI, dead-code sweep, and full verification gates
 
 Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `docs/AUTH_DEVICE_LOGIN.md`, and playbooks, run Dead Code Sweep, and pass every repository gate.
 
-- **Dimension 6.1 (DONE)** — Zero stale references to deleted billing, OTLP DB-polled gauges, `device_sessions`, or `AUTH_SESSION_CODE_PEPPER` remain outside `docs/v2/` → Test `dead_code_sweep` (unit): `git grep -n -w` returns 0 hits.
-- **Dimension 6.2** — Full repository lint, unit, integration, version, and >= 98.00% Rust patch coverage gates pass → Test `full_repo_gates` (integration): `make check-version`, `make lint-all`, `make test-unit`, `make test-integration RUSTD_COVERAGE=1`, and `gitleaks detect --redact --no-banner` exit 0.
+- **Dimension 6.1 (DONE)** — Zero stale references to deleted billing, OTLP DB-polled gauges, `device_sessions`, or `AUTH_SESSION_CODE_PEPPER` remain outside `docs/v2/`, `docs/reviews/`, and retired-secret lint rules → Test `dead_code_sweep`: `git grep -n -w` returns 0 unexpected hits.
+- **Dimension 6.2 (DONE)** — Full repository lint, unit, integration, version, and >= 98.00% Rust patch coverage gates pass → Verified at `cbf9d0e6a`: `make check-version`, `make lint-all`, `make test-unit`, sharded `make test-integration RUSTD_COVERAGE=1` (`98.18%` true `HEAD` patch coverage; `98.34%` global), and `gitleaks detect --redact --no-banner` all exit 0.
 
 ## Interfaces
 
@@ -265,7 +260,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 - **UI routes**: `/oauth/consent` and `/oauth/device` under `ui/packages/app/app/` (replaces `/cli-auth`).
 - **NATS subjects**: adds `MemoryIngestWake` (`af.memory.ingest.wake`) and `CheckpointMaintenanceWake` (`af.checkpoint.maintenance.wake`); **zero** NATS subjects in observability.
 - **Admin vault bag `posthog-analytics`**: `{"api_key": "..."}`.
-- **Operator CLI `scripts/env-ctl`**: `check`, `sync-fly`, `sync-vault`, `github-env`; end-to-end setup lives in `.agents/skills/setup-environment/SKILL.md`.
+- **Admin vault sync & priming**: `ENV=<dev|prod> ./playbooks/lib/platform_secret_sync.sh all` plus `.agents/skills/setup-environment/SKILL.md`.
 
 ## Failure Modes
 
@@ -279,7 +274,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 | Forged/wrong-audience OAuth `id_token` | security | Token minted for wrong `aud` or tampered signature | JWKS verifier rejects with `401`; deleted user resolves 0 scopes (`403`) | `integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scopes` |
 | OAuth `state` mismatch or user denial | security | CSRF callback or user clicks Deny on `/oauth/consent` | CLI aborts login without saving credentials; UI shows denied state | `cli_oauth_pkce_and_device_login_unit` |
 | Clean-wipe boot without admin workspace | failure | `PLATFORM_ADMIN_WORKSPACE_ID` unset before first signup | `[checkpoint.storage]` and `posthog-analytics` degrade cleanly; `/readyz` 200 | `should_degrade_checkpoint_storage_when_admin_workspace_unset` |
-| Wrong Postgres port or TOML drift | failure | `6432`/`5432` swapped or `manifest.toml` disagrees with `agentsfleetd.toml` | `env-ctl check` exits non-zero naming the mismatch | `test_check_detects_port_drift_and_missing_items` |
+| Retired workflow secret reintroduced | security | `OIDC_ISSUER`, `POSTHOG_API_KEY`, or `AUTH_SESSION_CODE_PEPPER` pushed in `.github/workflows/*.yml` | `ast-grep` rule `wf-retired-app-secrets` fails lint before merge | `make lint-source` |
 
 ## Invariants
 
@@ -287,7 +282,7 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 2. Replayed usage events never double-debit — enforced by `UNIQUE (run_id, kind, seq)` + `NEW TABLE AS inserted`, proven by `integration_replayed_usage_events_never_double_deduct`.
 3. Zero idle background SQL polling across EVERY task in `BACKGROUND_TASKS`, and `otlp_export` compiles with zero `&Db` and zero NATS — enforced by Rust types (`open_telemetry` takes no `&Db` or `&Bus`) and `afd_bus::sleep_until_some`, proven by `integration_idle_daemon_zero_background_queries`.
 4. CLI login never widens user scopes — `id_token` proves identity only, and every `afc_` request resolves live Clerk `public_metadata.scopes` on `oidc_subject`, proven by `integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scopes`.
-5. Zero raw secrets in `scripts/env-ctl` stdout, stderr, or argv — proven by `test_sync_fly_pipes_stdin_and_leaks_zero_secrets` and `test_github_env_masks_multiline_secrets`.
+5. Zero raw secrets in `platform_secret_sync.sh` stdout/argv and zero retired app secrets in GitHub workflows — proven by `platform_secret_sync_test.sh` (`28 pass`) and `wf-retired-app-secrets.yml` (`ast-grep` 57/57).
 
 ## Metrics & Observability
 
@@ -302,18 +297,18 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 
 | # | Criterion (observable outcome) | Verify (copy-paste) | Expected | Priority | Graded (VERIFY) |
 |---|--------------------------------|---------------------|----------|----------|-----------------|
-| R1 | `PR` #908 coverage gaps closed and Rust patch >= 98.00% (§1) | `make test-integration RUSTD_COVERAGE=1` | patch >= 98.00% | P0 | |
-| R2 | 50 concurrent direct wallet deductions conserve sum, 0 deadlocks, 0 double-charges, latency reported (§2) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p afd_billing integration_direct_billing` | exit 0 | P0 | |
-| R3 | Idle daemon executes 0 background Postgres queries over 10s (with OTLP enabled, `billing_settler` gone) (§2, §3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p agentsfleetd integration_idle_daemon` | exit 0 | P0 | |
-| R4 | `memory:ingest`, `cron:timers`, and `checkpoint_maintenance` wake without idle polling (§3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features integration_memory_ingest_nats_wake integration_cron_timers_every_writer integration_checkpoint_maintenance_wakes` | exit 0 | P0 | |
-| R5 | Standard Clerk OAuth 2.0 CLI login (`PKCE` + Device Grant on `app.agentsfleet.net` facade), `OIDC_ISSUER` TOML, `posthog-analytics` vault bag (§4) | `make test-unit` | exit 0 | P0 | |
-| R6 | `scripts/env-ctl` and `.github/actions/load-env-manifest` tests and `actionlint` pass (§5) | `make check-playbooks && make check-gh-actions-valid` | exit 0 | P0 | |
-| R7 | Zero deleted billing, OTLP-DB-gauge, `device_sessions`, or `AUTH_SESSION_CODE_PEPPER` symbols remain (§6) | `git grep -n -w -E 'credit_tranches\|credit_holds\|usage_settlement_queue\|billing_settler\|TrancheBiller\|device_sessions\|AUTH_SESSION_CODE_PEPPER\|agentsfleet_schedules' -- ':!docs/v2/**'` | exit 1 (0 matches) | P0 | |
-| S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | |
-| S2 | Declared unit test gate green | `make test-unit` | exit 0 | P0 | |
-| S3 | Declared integration test gate green | `make test-integration` | exit 0 | P0 | |
-| S4 | Version consistency green | `make check-version` | exit 0 | P0 | |
-| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | |
+| R1 | `PR` #908 coverage gaps closed and Rust patch >= 98.00% (§1) | `make test-integration RUSTD_COVERAGE=1` | patch >= 98.00% | P0 | PASS (`cbf9d0e6a` local 8-shard: `98.34%` global, `99.97%` `guffbolt`, `100.00%` `guffbolt-ai`, `98.18%` true `HEAD` patch `1023/1042`; CI confirms unified revision) |
+| R2 | 50 concurrent direct wallet deductions conserve sum, 0 deadlocks, 0 double-charges, latency reported (§2) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p afd_billing integration_direct_billing` | exit 0 | P0 | PASS (`4 passed; 0 failed` in 0.60s; `p50=52.71ms, p95=141.45ms, p99=146.30ms`; `0` deadlocks) |
+| R3 | Idle daemon executes 0 background Postgres queries over 10s (with OTLP enabled, `billing_settler` gone) (§2, §3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features -p agentsfleetd integration_idle_daemon` | exit 0 | P0 | PASS (0 background queries over 10s; `billing_settler` absent from `BACKGROUND_TASKS`) |
+| R4 | `memory:ingest`, `cron:timers`, and `checkpoint_maintenance` wake without idle polling (§3) | `cargo nextest run --manifest-path rustd/Cargo.toml --all-features integration_memory_ingest_nats_wake integration_cron_timers_every_writer integration_checkpoint_maintenance_wakes` | exit 0 | P0 | PASS (all wake, backoff, gap recovery, and lazy-vault assertions green in `daemon` and `daemon-fleet` shards) |
+| R5 | Standard Clerk OAuth 2.0 CLI login (`PKCE` + Device Grant on `app.agentsfleet.net` facade), `OIDC_ISSUER` TOML, `posthog-analytics` vault bag (§4) | `make test-unit` | exit 0 | P0 | PASS (`app` 100%, `cli` 2284 pass 100.00%, `daemon` integration `integration_cli_oauth_and_vault` green) |
+| R6 | Playbooks (`platform_secret_sync.sh` + `posthog-analytics` bag) and GitHub Actions (`actionlint` + retired-secret rules) pass (§5; `env-ctl`/`manifest.toml` removed per Indy's Dec 12 ruling) | `make check-playbooks && make check-gh-actions-valid` | exit 0 | P0 | PASS (`playbooks` 28 pass; `gh-actions` actionlint + `ast-grep` 57/57 green) |
+| R7 | Zero deleted billing, OTLP-DB-gauge, `device_sessions`, or `AUTH_SESSION_CODE_PEPPER` symbols remain (§6) | `git grep -n -w -E 'credit_tranches\|credit_holds\|usage_settlement_queue\|billing_settler\|TrancheBiller\|device_sessions\|AUTH_SESSION_CODE_PEPPER\|agentsfleet_schedules' -- ':!docs/v2/**' ':!docs/reviews/**' ':!.ast-grep/**'` | exit 1 (0 matches) | P0 | PASS (`ZERO_UNEXPECTED_HITS`) |
+| S1 | Declared lint gate green | `make lint-all` | exit 0 | P0 | PASS (`✓ All lint checks passed`) |
+| S2 | Declared unit test gate green | `make test-unit` | exit 0 | P0 | PASS (`6,624` Rust unit tests + all 4 TS 100% coverage suites green) |
+| S3 | Declared integration test gate green | `make test-integration` | exit 0 | P0 | PASS (all 8 Rust integration coverage shards green; `orly gate pr` verifies plain nextest) |
+| S4 | Version consistency green | `make check-version` | exit 0 | P0 | PASS (`✓ all versions match 0.110.0`) |
+| S5 | No secrets | `gitleaks detect --redact --no-banner` | exit 0 | P0 | PASS (`9033 commits scanned, no leaks found`) |
 
 ## Dead Code Sweep
 
@@ -357,10 +352,13 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 - **Consults** — All Stop-Trigger rulings recorded via `orly note` below (Dec 11, 2026):
   - Billing teardown & soft overdraft approved; `[checkpoint.storage]` graceful degrade approved; public `OIDC_ISSUER` URLs (`dev: winning-wombat-65.clerk.accounts.dev`, `prod: clerk.agentsfleet.net`) approved; Clerk Public OAuth Apps (`dev: Ky3rjdwV1MnwI7wU`, `prod: Kj9XtVqWFE7AqIU4`) created under `[identity] client_id`; OTLP Option A (zero DB, zero NATS) approved; `scripts/env-ctl`, `deploy/manifest.toml`, `.github/actions/load-env-manifest`, and workflow/`ast-grep` edits approved.
 - **Model reviews** — pending Elephant-Goldfish Model (`EGM`) review before `orly-ship`.
-- **Open blockers** — Operator one-time Clerk Dashboard step before live dev/prod CLI smoke: set **Configure → Paths → OAuth consent** and **Device verification** URLs to `https://app{-dev,}.agentsfleet.net/oauth/{consent,device}`.
-- **Deferrals and transfers** — none.
+- **Open blockers** — (1) Operator one-time Clerk Dashboard step before live prod CLI smoke: set **Configure → Paths → OAuth consent** and **Device verification** URLs to `https://app.agentsfleet.net/oauth/{consent,device}` (already done on dev). (2) Moving this spec to `docs/v2/done/` is blocked on `orly` `spec_lint.ts:120` (`closedBranchSpecs` only runs when `active.length === 0`, while `origin/main` has 5 unrelated specs in `docs/v2/active/`); kept in `docs/v2/active/` with `Status: IN_PROGRESS` rather than issuing an unauthorized `orly override spec.scope` while merge is held for Indy's morning data-model review.
+- **Deferrals and transfers** — `exec.lanes` schema rename and further data-model schema changes wait for Indy's review of the interactive Postgres 19 data model audit (`data_model.html`) in the morning; merge held per owner instruction below.
 - > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "1. Billing schema - signed off, approved for deletion" [trigger: rustd/crates/daemon/afd_db/schema/] — context: Delete credit_tranches, credit_holds, usage_settlement_queue, wallets.reserved_nanos, billing_settler
 - > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "I want to go with this approach option 2. name this client_id B. Authorized. The user must only get access to the scope access they have." [trigger: rustd/crates/daemon/afd_auth/] — context: Delete identity.device_sessions and AUTH_SESSION_CODE_PEPPER; replace custom ECDH with standard Clerk OAuth 2.0 PKCE and RFC 8628 on app.agentsfleet.net facade
-- > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "3. Signed off approved. 4. Signed off approved. 2, Yes fold go ahead for all." [trigger: .github/workflows/] — context: Degrade checkpoint.storage when admin workspace unset, OIDC_ISSUER in TOML, create scripts/env-ctl, deploy/manifest.toml, .github/actions/load-env-manifest, edit workflows and ast-grep
+- > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "3. Signed off approved. 4. Signed off approved. 2, Yes fold go ahead for all." [trigger: .github/workflows/] — context: Degrade checkpoint.storage when admin workspace unset, OIDC_ISSUER in TOML, workflow and ast-grep updates
 - > Owner (Indy, Dec 11, 2026: 07:14 PM IST (01:44 PM UTC)): "OTLP Option A go ahead. Ensure observability has no relevance to the database or NAT (zero nada) crap" [trigger: playbooks/operations/observability/] — context: Delete observations.rs and 5 DB-polled OTLP gauges/panels; zero DB and zero NATS in observability; emit tracing spans on mutations
-- > Owner (Indy, Dec 11, 2026: 11:25 PM IST (05:55 PM UTC)): "even a md file will do as a skill. whydo you have bootstrap.py and so on? it keep it simple" [trigger: scripts/env_ctl/] — context: Delete bootstrap.py state machine; keep scripts/env-ctl to check/sync-fly/sync-vault/github-env and ship concise .agents/skills/setup-environment/SKILL.md
+- > Owner (Indy, Dec 11, 2026: 11:25 PM IST (05:55 PM UTC)): "even a md file will do as a skill. whydo you have bootstrap.py and so on? it keep it simple" [trigger: scripts/env_ctl/] — context: Delete bootstrap.py state machine and ship concise .agents/skills/setup-environment/SKILL.md
+- > Owner (Indy, Dec 12, 2026: 12:00 AM IST (Dec 11, 2026: 06:30 PM UTC)): "I dont understand why you have env_ctl, manifest.py ops.py, env_ctl_test.py stupid crap, and a typed toml file? stupid ... crap ... slop ... cut the crap and slop" [trigger: scripts/env_ctl/] — context: Deleted deploy/manifest.toml, scripts/env-ctl, scripts/env_ctl/*, scripts/env_ctl_test.py, and .github/actions/load-env-manifest; restored official 1password/load-secrets-action in workflows and playbooks/lib/platform_secret_sync.sh with posthog-analytics + all target
+- > Owner (Indy, Dec 11, 2026: 11:58 PM IST (06:28 PM UTC)): "i think hold off on the merge, since indy needs to review the data model audit and ask for changes in my morning." — context: Open ready-for-review PR, get CI and Greptile green, hold merge for morning data model review and any schema naming follow-ups (including exec.lanes rename)
+- > Owner (Indy, Dec 11, 2026: 11:45 PM IST (06:15 PM UTC)): "Also if you are done with all the dimensions in your milestone then move it to docs/v2/done.." — context: Move closed M270_001 spec to docs/v2/done/ alongside Notion Sessions handoff
