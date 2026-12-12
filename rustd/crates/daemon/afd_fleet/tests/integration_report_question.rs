@@ -1,5 +1,5 @@
-//! `M253_003` §1: a run that asked the person settles its turn `waiting` and
-//! raises a `question` gate on it, in the report's own transaction.
+//! A run that asked the person settles its turn `waiting` and raises a
+//! `question` gate on it, in the report's own transaction.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -42,9 +42,9 @@ async fn commit_waiting_question(held: &Held) {
     assert!(matches!(committed, Committed::Settled { .. }));
 }
 
-/// Dimension 1.1: a run ending on `ask_user` leaves one `question` gate for
-/// its turn, pending and naming the question, and the turn `waiting`. The
-/// checkpoint at the asking call is the runner's, proven by its own suite.
+/// A run ending on `ask_user` leaves one `question` gate for its turn, pending
+/// and naming the question, and the turn `waiting`. The checkpoint at the
+/// asking call is the runner's, proven by its own suite.
 #[tokio::test]
 async fn an_ask_user_ending_writes_a_question_gate() {
     let held = held().await;

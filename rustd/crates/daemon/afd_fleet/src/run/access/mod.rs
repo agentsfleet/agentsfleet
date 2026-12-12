@@ -99,6 +99,14 @@ impl RunService {
                 now,
             )
             .await?;
+        let needs_wake = matches!(
+            requested,
+            Requested::Raised { .. }
+                | Requested::Pending {
+                    retry_action: Some(_),
+                    ..
+                }
+        );
         let approved_by_connection = if connection_consent {
             match self
                 .approve_by_connection(&standing, name, &requested)
@@ -106,7 +114,7 @@ impl RunService {
             {
                 Ok(approved) => approved,
                 Err(error) => {
-                    if matches!(requested, Requested::Raised { .. }) {
+                    if needs_wake {
                         afd_cron::TimerStore::publish_wake(&self.runs.streams()).await;
                     }
                     return Err(error);
@@ -115,16 +123,7 @@ impl RunService {
         } else {
             false
         };
-        if !approved_by_connection
-            && matches!(
-                requested,
-                Requested::Raised { .. }
-                    | Requested::Pending {
-                        retry_action: Some(_),
-                        ..
-                    }
-            )
-        {
+        if !approved_by_connection && needs_wake {
             afd_cron::TimerStore::publish_wake(&self.runs.streams()).await;
         }
         Ok(AccessAsked {

@@ -13,41 +13,11 @@ import { Credentials } from "../src/services/credentials.ts";
 const ISSUER = "https://clerk.example.test";
 const CLIENT_ID = "cli_client_1";
 const API_URL = "https://api-a.example.test";
-
-const makeJwt = (payload: Record<string, unknown>, sig: string): string =>
-  [
-    Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url"),
-    Buffer.from(JSON.stringify(payload)).toString("base64url"),
-    sig,
-  ].join(".");
-
 const USER_A_OLD = makeJwt({ sub: "user_a", exp: 10 }, "sig_a_old");
 const USER_A_FRESH = makeJwt({ sub: "user_a", exp: 4_000_000_000 }, "sig_a_fresh");
 const USER_B_FRESH = makeJwt({ sub: "user_b", exp: 4_000_000_000 }, "sig_b_fresh");
-const NO_SUB_JWT = makeJwt({ exp: 10 }, "sig_no_sub");
-
-const makeSnapshot = (overrides: Partial<CredentialsSnapshot> = {}): CredentialsSnapshot => ({
-  accessToken: Option.some(Redacted.make(USER_A_OLD)),
-  refreshToken: Option.some(Redacted.make("rt_old")),
-  expiresAt: Date.now() - 10_000,
-  issuer: ISSUER,
-  clientId: CLIENT_ID,
-  savedAt: Date.now() - 120_000,
-  apiUrl: API_URL,
-  ...overrides,
-});
-
-const makeConfigLayer = (fetchImpl: FetchImpl): Layer.Layer<CliConfig> =>
-  Layer.succeed(CliConfig, {
-    apiUrl: API_URL,
-    dashboardUrl: "https://app.example.test",
-    accessToken: Option.none(),
-    jsonMode: false,
-    noOpen: true,
-    telemetryPosthogKey: "",
-    telemetryPosthogHost: API_URL,
-    fetchImpl,
-  } satisfies CliConfigShape);
+const NO_SUB_OLD = makeJwt({ exp: 10 }, "sig_no_sub_old");
+const NO_SUB_FRESH = makeJwt({ exp: 4_000_000_000 }, "sig_no_sub_fresh");
 
 describe("refreshStoredTokenIfNeeded session identity guard", () => {
   const cases: ReadonlyArray<{
@@ -95,10 +65,10 @@ describe("refreshStoredTokenIfNeeded session identity guard", () => {
       },
     },
     {
-      name: "refuses when the original token lacks a sub claim",
-      originalToken: NO_SUB_JWT,
+      name: "refuses when both original and refreshed tokens lack a sub claim",
+      originalToken: NO_SUB_OLD,
       latestOverrides: {
-        accessToken: Option.some(Redacted.make(USER_A_FRESH)),
+        accessToken: Option.some(Redacted.make(NO_SUB_FRESH)),
         expiresAt: Date.now() + 600_000,
       },
     },
@@ -139,3 +109,37 @@ describe("refreshStoredTokenIfNeeded session identity guard", () => {
     });
   }
 });
+
+function makeJwt(payload: Record<string, unknown>, sig: string): string {
+  return [
+    Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url"),
+    Buffer.from(JSON.stringify(payload)).toString("base64url"),
+    sig,
+  ].join(".");
+}
+
+function makeSnapshot(overrides: Partial<CredentialsSnapshot> = {}): CredentialsSnapshot {
+  return {
+    accessToken: Option.some(Redacted.make(USER_A_OLD)),
+    refreshToken: Option.some(Redacted.make("rt_old")),
+    expiresAt: Date.now() - 10_000,
+    issuer: ISSUER,
+    clientId: CLIENT_ID,
+    savedAt: Date.now() - 120_000,
+    apiUrl: API_URL,
+    ...overrides,
+  };
+}
+
+function makeConfigLayer(fetchImpl: FetchImpl): Layer.Layer<CliConfig> {
+  return Layer.succeed(CliConfig, {
+    apiUrl: API_URL,
+    dashboardUrl: "https://app.example.test",
+    accessToken: Option.none(),
+    jsonMode: false,
+    noOpen: true,
+    telemetryPosthogKey: "",
+    telemetryPosthogHost: API_URL,
+    fetchImpl,
+  } satisfies CliConfigShape);
+}

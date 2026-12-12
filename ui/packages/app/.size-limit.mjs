@@ -292,6 +292,19 @@ async function assertFilesExist(checks) {
   );
 }
 
+function totalBudgetFor(route) {
+  const limit =
+    route.classification === ROUTE_CLASS.dashboardEntry
+      ? ENTRY_ROUTE_LIMITS.get(route.route)
+      : route.classification === ROUTE_CLASS.auth
+        ? BUDGETS.auth
+        : route.classification === ROUTE_CLASS.oauth
+          ? BUDGETS.oauth
+          : undefined;
+  if (!limit) fail(`${route.route} has no configured total size budget`);
+  return limit;
+}
+
 async function createConfig() {
   const [buildManifest, appPathRoutes, serverAppPaths] = await Promise.all([
     readJson(resolve(BUILD_ROOT, BUILD_MANIFEST_FILE)),
@@ -299,18 +312,10 @@ async function createConfig() {
     readJson(resolve(BUILD_ROOT, SERVER_APP_PATHS_MANIFEST_FILE)),
   ]);
   assertSameAppPaths(appPathRoutes, serverAppPaths);
-  const frameworkFiles = requiredChunks(
-    buildManifest.rootMainFiles,
-    "framework runtime",
-  );
+  const frameworkFiles = requiredChunks(buildManifest.rootMainFiles, "framework runtime");
   const routes = await discoverRoutes(appPathRoutes);
-  const dashboardRoutes = routes.filter(
-    ({ classification }) => classification === ROUTE_CLASS.dashboard,
-  );
-  const sharedFiles = union(
-    frameworkFiles,
-    intersection(dashboardRoutes.map(({ files }) => files)),
-  );
+  const dashboardRoutes = routes.filter(({ classification }) => classification === ROUTE_CLASS.dashboard);
+  const sharedFiles = union(frameworkFiles, intersection(dashboardRoutes.map(({ files }) => files)));
   const sharedSet = new Set(sharedFiles);
   const checks = [
     sizeCheck("framework runtime", frameworkFiles),
@@ -318,25 +323,12 @@ async function createConfig() {
   ];
   for (const route of routes) {
     if (route.classification === ROUTE_CLASS.dashboard) {
-      const files = union(frameworkFiles, route.files).filter(
-        (file) => !sharedSet.has(file),
-      );
+      const files = union(frameworkFiles, route.files).filter((file) => !sharedSet.has(file));
       checks.push(
         sizeCheck(`${route.route} incremental`, files, DASHBOARD_ROUTE_LIMITS.get(route.route) ?? BUDGETS.routeIncremental),
       );
     } else {
-      const limit =
-        route.classification === ROUTE_CLASS.dashboardEntry
-          ? ENTRY_ROUTE_LIMITS.get(route.route)
-          : route.classification === ROUTE_CLASS.auth
-            ? BUDGETS.auth
-            : route.classification === ROUTE_CLASS.oauth
-              ? BUDGETS.oauth
-              : undefined;
-      if (!limit) fail(`${route.route} has no configured total size budget`);
-      checks.push(
-        sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), limit),
-      );
+      checks.push(sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), totalBudgetFor(route)));
     }
   }
   const activeChecks = checks.filter(Boolean);

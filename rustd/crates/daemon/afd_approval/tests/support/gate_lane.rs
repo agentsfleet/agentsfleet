@@ -21,9 +21,10 @@
 //! runs in a row on two different tests, and it is the line: shared when every
 //! writer writes the same row, minted the moment a test reads a set.
 //!
-//! There is no teardown. `TestDatabase::shared` owns no database to drop, so a
-//! `cleanup` here would be a call every test makes that does nothing, implying
-//! an isolation boundary that is not there.
+//! Shared lanes (`Lane::isolated`) need no teardown because
+//! `TestDatabase::shared` owns no private database to drop. Tests asserting
+//! over deployment-wide tables (such as cluster system timers) use
+//! `Lane::private` and drop their database through `Lane::cleanup`.
 //!
 //! Each lane's connection to the integration lane's NATS carries activity
 //! frames, and a test subscribes through the same handle the inbox publishes
@@ -87,12 +88,10 @@ pub(crate) struct Lane {
 impl Lane {
     /// A workspace and fleet of this test's OWN, under the shared tenant.
     ///
-    /// The only constructor, because on one shared database every alternative
-    /// is a race. A lane on fixed identifiers puts every test's gates in every
-    /// other test's fleet: a count of that fleet's events reads a sibling's
-    /// continuation, and a sweep over that workspace expires the gate a
-    /// sibling is about to answer. Both are real failures this suite has had.
-    /// Minting the pair costs three seeding statements and removes the class.
+    /// Default constructor for fleet- and workspace-scoped tests on the shared
+    /// lane database; deployment-wide assertions use [`Self::private`].
+    /// Minting the pair costs three seeding statements and isolates concurrent
+    /// workspace/fleet suites without per-test database setup.
     pub(crate) async fn isolated() -> Self {
         Self::open_in(TestDatabase::shared(), mint(), mint()).await
     }

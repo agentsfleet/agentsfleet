@@ -309,9 +309,10 @@ impl TimerStore {
     /// Emits a best-effort `af.timers.wake` hint on `bus`; failures are logged and never fail the write.
     pub async fn publish_wake(bus: &Handle) {
         if let Err(failure) = bus.publish(&Subject::TimersWake, "").await {
+            let error_code = failure.code().as_str();
             let reason = failure.reason();
             let event = EVENT_WAKE_FAILED;
-            tracing::warn!(reason, event);
+            tracing::warn!(error_code, reason, event);
         }
     }
 

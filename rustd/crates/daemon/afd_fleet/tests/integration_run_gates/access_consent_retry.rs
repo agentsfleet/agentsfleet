@@ -187,3 +187,60 @@ async fn lose_the_answer_turn(fixtures: &Fixtures, live: &Live, action: &Uuid7) 
         .await
         .expect_err("zero-backlog ledger refuses continuation after RESOLVE_GATE commits");
 }
+
+// Value: protects=a transient approve_by_connection failure after grants.request
+// committed the card and ApprovalSweep row still publishes Subject::TimersWake;
+// fails_when=early `?` return skips publish_wake and leaves an idle dispatcher
+// unwoken; seam=RunService::request_access with failing Inbox over Postgres + NATS.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_consent_error_still_publishes_timer_wake() {
+    let fixtures = Fixtures::create().await;
+    let live = connected_priya(&fixtures).await;
+    let (run1_id, fence1) = run_identity(&live.payload);
+    let mut wake = fixtures
+        .bus()
+        .subscribe(&afd_bus::Subject::TimersWake)
+        .await
+        .expect("subscribe timers wake");
+    let broken_db = afd_db::test_util::unreachable_db();
+    let broken_inbox = afd_approval::Inbox::new(
+        broken_db.clone(),
+        fixtures.bus().clone(),
+        afd_turns::Turns::new(broken_db, fixtures.bus().clone(), Entropy::new()),
+    );
+    let plane = afd_fleet::run::RunService {
+        runs: fixtures.runs().with_approvals(broken_inbox),
+        ..fixtures.plane()
+    };
+    let scope = json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})
+        .as_object()
+        .cloned();
+    let request = af_wire::access_verb::AccessRequest {
+        fencing_token: fence1,
+        call_number: None,
+        name: Some(std::borrow::Cow::Borrowed(GITHUB)),
+        host: None,
+        evidence: None,
+        scope,
+    };
+    let valid = garde::Unvalidated::new(request)
+        .validate()
+        .expect("valid request");
+    let err = plane
+        .request_access(&live.ready.runner, run1_id, &valid, fixtures.enrolled_at())
+        .await
+        .expect_err("unreachable inbox must fail approve_by_connection");
+    assert!(
+        err.is_datastore_unavailable(),
+        "expected datastore err: {err}"
+    );
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(2), wake.recv())
+        .await
+        .expect("timer wake must arrive within 2s despite approve_by_connection error")
+        .expect("valid wake frame");
+    assert!(
+        matches!(frame, afd_bus::Received::Message(ref msg) if msg.subject == afd_bus::Subject::TimersWake),
+        "expected TimersWake message, got {frame:?}"
+    );
+    fixtures.cleanup().await;
+}
