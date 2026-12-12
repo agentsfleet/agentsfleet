@@ -56,8 +56,9 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);
   await expect(page.getByRole("button", {name: "Model proposal"})).toHaveCount(0);
-  expect(await page.locator(".review-links button[data-view]").evaluateAll(buttons =>
-    buttons.slice(0, 3).map(button => button.textContent))).toEqual(["App loading", "New fleet", "Conversation"]);
+  const firstTabs = ["App loading", "Sign in", "Sign up", "New fleet", "Conversation"];
+  const tabs = await page.locator(".review-links button[data-view]").allTextContents();
+  expect(tabs.slice(0, firstTabs.length)).toEqual(firstTabs);
   const geometry = await nav.evaluate(rail => {
     const {right, bottom} = rail.getBoundingClientRect();
     const footer = rail.querySelector(".rail-bottom")!.getBoundingClientRect();
@@ -672,33 +673,30 @@ test("stopping a waiting or streaming preview keeps the stopped result and compo
   }
 });
 
-test("Sign-off opens the approved Signal tiles loader and keeps the comparison views available", async ({page}) => {
+test("Sign-off and App loading open Guffy, and sign-in and sign-up have direct tabs", async ({page}) => {
   await page.goto(review("review"));
   for (const approval of ["Conversation approved", "App loading spinner approved", "CLI progress spinner and Orbit approved"]) {
     await expect(page.getByText(approval, {exact: true})).toBeVisible();
   }
   await page.emulateMedia({reducedMotion: "no-preference"});
-  await page.getByRole("link", {name: "Signal tiles"}).click();
-  const loader = page.getByRole("status", {name: "Loading page"});
-  const tiles = loader.locator(".app-loading-tile");
-  await expect(tiles).toHaveCount(15);
-  await expect(tiles.first()).toHaveCSS("animation-name", "app-loading-scan");
-  await expect(tiles.last()).toHaveCSS("animation-delay", "0.57s");
+  await page.getByRole("link", {name: "Guffy loader"}).click();
+  const loader = page.getByRole("status", {name: "Opening your workspace…"});
+  const guffy = loader.locator(".guffy-loader svg");
+  await expect(guffy).toHaveCSS("animation-name", "guffy-hop");
+  await expect(loader.getByText("agentsfleet")).toBeVisible();
+  await expect(page.getByLabel("App loading preview")).toHaveCount(0);
   await page.emulateMedia({reducedMotion: "reduce"});
-  await expect(tiles.first()).toHaveCSS("animation-name", "none");
-  await expect(loader.getByText("Loading…")).toBeVisible();
-  const picker = page.getByLabel("App loading preview");
-  await picker.selectOption("app-loading-braille");
-  const braille = loader.locator(".app-loading-braille");
-  await expect(braille).toBeVisible();
-  const brailleAnimation = () => braille.evaluate(node => getComputedStyle(node, "::before").animationName);
-  await expect.poll(brailleAnimation).toBe("none");
-  await page.emulateMedia({reducedMotion: "no-preference"});
-  await expect.poll(brailleAnimation).toBe("terminal-dots");
-  await picker.selectOption("app-loading-full");
-  await expect(tiles).toHaveCount(15);
-  await picker.selectOption("app-loading-brand");
-  await expect(loader.locator(".app-loading-stroke")).toHaveCount(8);
+  await expect(guffy).toHaveCSS("animation-name", "none");
+  for (const name of ["Sign in", "Sign up"]) {
+    await page.getByRole("button", {name, exact: true}).click();
+    await expect(page.getByRole("img", {name: /Guffy/})).toBeVisible();
+    await page.getByRole("button", {name: "Preview loading"}).click();
+    const status = page.getByRole("status");
+    await expect(status.locator(".guffy-loader svg")).toBeVisible();
+    await expect(status.getByText("agentsfleet")).toBeVisible();
+  }
+  await page.getByRole("button", {name: "App loading"}).click();
+  await expect(guffy).toBeVisible();
 });
 
 test("the CLI tabs show sign-in progress and a delayed runner request", async ({page}) => {

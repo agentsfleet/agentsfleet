@@ -1,6 +1,6 @@
-// The autonomy-tasks journey, from a terminal: cron schedule, signed webhook,
+// The release-scout journey, from a terminal: cron schedule, signed webhook,
 // steering research-chat, and starting a durable task.
-// Reads `tests/fixtures/fleets/autonomy-tasks.json` and `research-chat.json`.
+// Reads `tests/fixtures/fleets/release-scout.json` and `research-chat.json`.
 
 import { describe, it, beforeAll } from "bun:test";
 import assert from "node:assert/strict";
@@ -16,7 +16,7 @@ import { SCHEDULE_STATUS } from "../../src/commands/schedule/read.ts";
 import { REJECTION_CODE } from "../../src/constants/rejection.ts";
 import { EXIT_CODE } from "../../src/errors/index.ts";
 
-const fixture = primeFixture("autonomy-tasks");
+const fixture = primeFixture("release-scout");
 const peer = primeFixture(entry(fixture.steers, 0, "steered fleet"));
 const webhookAsk = entry(fixture.follow_ups, 1, "webhook follow-up");
 const steerAsk = entry(fixture.follow_ups, 2, "fleet-steer follow-up");
@@ -43,11 +43,11 @@ const TriggerDeletedSchema = Schema.Struct({ deleted: Schema.Literal(true), trig
 const taskTurn = (turn: Turn): boolean => turn.actor.startsWith("durable_task:");
 
 if (!isLive) {
-  describe("prime-autonomy-tasks-live.spec.ts", () => {
+  describe("prime-release-scout-live.spec.ts", () => {
     it.skip(`requires ${ACCEPTANCE_TARGET_ENV} to be an https URL`, () => {});
   });
 } else {
-  describe("autonomy-tasks: schedules, webhooks, fleet steering, and durable tasks", () => {
+  describe("release-scout: schedules, webhooks, fleet steering, and durable tasks", () => {
     const session = primeSession(ownWorkspace(WORKSPACE));
     const peerWord = runWord("scout");
     let fleetId = "";
@@ -63,7 +63,7 @@ if (!isLive) {
       const created = await primeFleet(session, fixture);
       fleetId = created.fleet_id;
       await awaitTurn(session, peerId, processed((t) => t.turn_id === worker.turn_id), "peer first turn");
-      await awaitTurn(session, fleetId, processed((t) => t.turn_id === created.turn_id), "autonomy first turn");
+      await awaitTurn(session, fleetId, processed((t) => t.turn_id === created.turn_id), "release-scout first turn");
       session.onClose(async () => {
         for (const row of await schedules()) await session.json([...SCHEDULE, "delete", fleetId, row.schedule_id]);
       });
@@ -71,7 +71,7 @@ if (!isLive) {
 
     it("adds and deletes a schedule and a signed webhook trigger via CLI", async () => {
       assert.deepEqual(await schedules(), []);
-      await steer(session, fleetId, `Call cron_add once with cron ${cron}, timezone UTC, and message "Say what woke you". Reply in one line.`);
+      await session.json([...SCHEDULE, "create", fleetId, "--cron", cron, "--timezone", "UTC", "--message", "Say what woke you"]);
       const addedSchedule = entry((await schedules()).filter((r) => r.cron === cron), 0, "schedule");
       assert.equal(addedSchedule.status, SCHEDULE_STATUS.active);
       assert.equal(Schema.decodeUnknownSync(ScheduleDeletedSchema)(await session.json([...SCHEDULE, "delete", fleetId, addedSchedule.schedule_id])).schedule_id, addedSchedule.schedule_id);
@@ -87,7 +87,7 @@ if (!isLive) {
 
     it("steers research-chat with fleet identity and reports its word back", async () => {
       await steer(session, fleetId, said(steerAsk, `${peer.name}'s fleet_id is ${peerId}.`));
-      await awaitTurn(session, peerId, processed((t) => t.actor === `fleet:${fleetId}`), "turn sent by autonomy-tasks");
+      await awaitTurn(session, peerId, processed((t) => t.actor === `fleet:${fleetId}`), "turn sent by release-scout");
       const reply = await steerForReply(session, `@${fixture.name}`,
         said(steerAsk, `${peer.name}'s fleet_id is ${peerId}. Read its chat with fleet_activity and repeat the word it said.`));
       assert.ok(reply.includes(peerWord), `did not report peer word (${peerWord}): ${reply}`);

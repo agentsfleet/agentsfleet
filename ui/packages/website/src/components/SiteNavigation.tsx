@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { BrandMark, Button, Nav, cn } from "@agentsfleet/design-system";
 import { linkTracking } from "../analytics/link-tracking";
 import { DOCS_URL } from "../lib/site-links";
@@ -73,7 +74,7 @@ export function SiteHeader({
             data-testid="header-install-cta"
             {...linkTracking("header_signup", "header", "signup")}
           >
-            Get in touch
+            {SIGNUP_LABEL}
           </a>
         </Button>
       </div>

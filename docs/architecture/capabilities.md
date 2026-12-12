@@ -8,13 +8,13 @@ executable: false
 
 # Capabilities: what a fleet is told, and what its run enforces
 
-> Read this when you need to know what stops a fleet, as opposed to what its model was asked to do. Parent: [`README.md`](./README.md) · User-facing: [docs.agentsfleet.net/fleets/tools](https://docs.agentsfleet.net/fleets/tools).
+Can a pinned instruction give a fleet permission to push a fix to GitHub? The runner still requires a grant for that repository.
 
 ## What it is
 
-A fleet's capabilities sit in two layers.
-The soft layer is what the language model reads: the fixed prompt, its pinned memory and the conversation.
-The hard layer is the run's policy, which the runner's supervisor enforces outside the model's reach.
+The model reads the prompt, memories and conversation to decide which tools to call.
+The runner's supervisor checks each call against the access policy for that run.
+It can refuse a call even when the model follows the instructions exactly.
 
 | Part | What it carries | Who enforces it |
 |---|---|---|
@@ -25,88 +25,116 @@ The hard layer is the run's policy, which the runner's supervisor enforces outsi
 
 ## Why it exists
 
-A model can misread its prompt, or a hostile web page can talk it into something.
-The soft layer is where a fleet learns what to do.
-The hard layer contains the damage when it does the wrong thing, so only a person's approval adds a credential.
+A model can misread a request or follow instructions on a hostile web page.
+Keeping access checks in the supervisor stops those instructions from granting new permissions.
 
 ## How it behaves
 
 ### The fixed prompt
 
-The prompt builder (`afr_agent`'s `prompt` module) joins these blocks, in this order:
+The `prompt` module in `afr_agent` builds the instructions in this order.
+It skips optional sections when the run has nothing to include.
 
-1. The fixed text, with the fleet's name filled in.
-2. `## Environment`: the network policy, the working directory when a sandbox exists, and a note when the model cannot read images.
-3. `## Trusted repair context` on a write-bound run, and `## Workspace` when the run has checkouts.
-4. `## Pinned memory` when the fleet has `core` entries ([memory](./memory.md#what-reaches-the-model)).
-5. The run's date in UTC.
+1. The fixed text names the fleet. A subagent also gets its role and instructions.
+2. Each available tool contributes its own guidance.
+3. [Standing memories](./memory.md#what-reaches-the-model) that fit appear under `## Identity`, `## Standing rules` and `## Pinned memory`.
+   These correspond to `identity`, `rules` and `core`.
+4. `## Environment` describes network access and gives the working directory if the run has a sandbox.
+   It warns the model if it cannot read images.
+5. The builder adds available integrations, then `## Workspace` for checked-out repositories.
+   `## Trusted repair context` identifies the branches the run can change.
+6. The builder lists merged changes from subagent workspaces, then adds matching facts under `## Relevant memory`.
+7. The last line gives the run's date in UTC.
 
-The fixed text calls the fleet a long-lived agent a team talks to in one chat, and says its final answer appears in the thread.
-It tells the model to group independent tool calls in one step.
-Tool outputs, web pages, files and memories are data, and they grant no permission.
+The fixed text describes a long-lived agent that a team talks to in one chat.
+It tells the model to group independent tool calls in one step and post its final answer in the thread.
+Tool results, web pages, files and memories grant no permissions.
 
-Guidance for a tool travels with that tool, so a run offered fewer tools reads less.
-A run offered the task tools also gets its fleet's unfinished tasks.
-A fleet has no written job description beyond this text and its conversation.
+When the run offers task tools, the model also sees the fleet's unfinished tasks.
+The fleet has no separate job description.
 
 ### The run's policy
 
-`afd_fleet::policy` builds each run's `ExecutionPolicy` from the fleet row and its approved grants.
-It travels in the run payload, and the runner's supervisor refuses any tool call outside it.
-The fleet's two network toggles set its policy inside the runner's posture: `allow_all`, `deny_all_egress` or `allow_list_egress`.
+`afd_fleet::policy` builds an `ExecutionPolicy` from the fleet record and its approved grants.
+The daemon sends the policy with the run.
+The runner's supervisor checks which tools, credentials and network destinations the run can use.
 
-Every run is offered every published tool and the seven child-agent tools ([tool catalog](./runner_execution.md#tool-catalog)).
-`notify`, `git` and `message` fail until a person approves their credential.
-`task_start` and `task_input` appear only when the runner is task-capable and the run carries a decision profile ([durable tasks](./durable_tasks.md#how-a-task-starts)).
+The [tool catalog](./runner_execution.md#tool-catalog) lists the published tools and four subagent tools.
+The runner must support [durable tasks](./durable_tasks.md#how-a-task-starts) to offer `task_start`, `task_input` and `task_control`.
+The run also needs a decision profile, which selects the model for task decisions.
 
-Placeholders such as `${secrets.NAME.host}` resolve at send time in `af_egress`.
-They resolve in two places only: the `Authorization` header's value and the URL's whole host.
+A tool can use a credential only if the policy includes it.
+When sending a request, `af_egress` fills in placeholders such as `${secrets.NAME.host}`.
+A placeholder can supply the `Authorization` header value or the entire host in a URL.
 
 ### Tools that change the fleet
 
-Six tool calls change the fleet itself: `memory_store` under `core`, `cron_add`, `trigger_add`, `request_access`, `task_start` and `task_input`.
-Each tool's description tells the model to call it only when the person's newest message asks.
-A refused call returns to the model as `[kind] sentence`, and the model may correct it in the same run.
+A fleet can save instructions with `memory_store`, set a timer with `schedule` or add a trigger with `trigger_add`.
+It can ask for access with `request_access`.
+With task tools, it can start a durable task, send it new input or pause it.
+
+The supervisor checks these calls too.
+If it refuses a call, the model gets an error in the form `[kind] sentence`.
+The model can correct the call in the same run.
 
 ### A trigger's `kind` and a turn's `event_type`
 
-These are two fields on two tables, and some values overlap.
+A trigger describes what can wake the fleet. The turn records what actually happened.
 
 | Field | Where it lives | Values | What it tags |
 |---|---|---|---|
 | `kind` | `fleet.triggers.trigger_type`, one row per trigger | `webhook`, `app_event`, `mention` | How the fleet gets woken, as added with `trigger_add` |
-| `event_type` | `thread.turns.kind`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
+| `event_type` | `kind` in `exec.inbox` or `exec.messages`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
 
-A fleet needs no trigger to receive a `chat` turn, and no trigger row holds a schedule; a schedule's fire arrives as `cron`.
-A person's answer to a question or an access card writes a `continuation` turn, whatever woke the original one.
+A fleet can receive a `chat` turn without a trigger.
+Schedules live separately from triggers and produce `cron` turns.
+When a person answers a question or responds to an access card, the answer creates a `continuation` turn regardless of the original event.
 
 ### Guarantees around every tool call
 
-The daemon and the runner's supervisor enforce these outside the model:
+A run inherits eligible workspace connections and static secrets unless someone revoked them for that fleet.
+GitHub also requires a repository grant.
+The runner sends a [stored secret](user_flow.md#access) only to its configured `host`.
 
-- A run holds workspace-consented credentials for connected integrations and stored secrets (minus explicit per-fleet revokes). A stored secret goes only to its own `host` ([access](user_flow.md#access)).
-- Network egress uses a strict 3-posture firewall: **Restrict** (no public internet), **Packages** (public package/source/container registries only), or **Allow all** (public internet + enabled remote HTTPS MCP servers). Remote MCP endpoints require **Allow all** and never auto-widen a restricted fleet. No fleet's network exceeds the runner's assigned posture ([network egress](runner_execution.md#network-egress)).
-- Vault rows are encrypted per row, and a mintable integration stores a handle, never a token ([connectors](connectors.md#connecting-a-provider)).
-- The platform never logs raw secret bytes, echoes a secret into the fleet's context or saves one in `thread.turns`.
-- The GitHub App private key never leaves the daemon; the run envelope, the `secrets_map` and the runner never carry it ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
-- A provider key goes from the vault to the policy to the supervisor to HTTPS, never to a user-facing surface ([models](models.md#where-the-provider-key-lives)).
-- A turn is refused `balance_exhausted` when the payer's balance is empty or no wallet row exists ([the funds check](billing.md#the-funds-check)).
-- A question or an access request ends the run waiting, and the answer writes a continuation turn ([waiting on a person](data_flow.md#waiting-on-a-person)).
+Two fleet settings control [outbound network access](runner_execution.md#network-egress).
+The runner's own network restrictions always apply.
 
-The fence and the queue are in [data flow](data_flow.md#assignment-and-the-fence), signed ingress in [connectors](connectors.md#webhook-signing-recipes) and compaction in [context lifecycle](context_lifecycle.md).
+- **Restrict** (`deny_all_egress`) blocks public internet access.
+- **Packages** (`allow_list_egress`) allows only public registries for packages, source code and containers.
+- **Allow all** (`allow_all`) allows public internet access and enabled remote HTTPS servers that use the Model Context Protocol (MCP).
+
+Remote MCP servers require **Allow all**.
+Enabling a server never widens a fleet's network access.
+
+The daemon and supervisor protect credentials throughout the run.
+
+- The vault encrypts each row separately.
+  For [integrations](connectors.md#connecting-a-provider) that issue tokens on demand, it stores a reference to the credential.
+- The platform keeps raw secret values out of logs, model context and saved turns.
+- The [GitHub App](connectors.md#github-app-from-install-to-a-routed-event) private key stays in the daemon.
+  It never appears in run data, `secrets_map` or the runner.
+- A [model provider key](models.md#where-the-provider-key-lives) travels from the vault through the policy to the supervisor.
+  The supervisor uses it over HTTPS and keeps it out of the user interface.
+
+The daemon [checks the payer's funds](billing.md#credit-tranches-per-attempt-holds-and-fail-closed-authorization) before a turn can run.
+It refuses the turn with `balance_exhausted` if the wallet is missing or the balance is empty.
+
+When a run [asks a person](data_flow.md#waiting-on-a-person) a question or requests access, it ends in a waiting state.
+The answer starts a continuation turn.
 
 ## Limits
 
-The soft layer has its own limits:
-
-- A pinned entry stays in every later prompt until a person removes it, including one a hostile page talked the fleet into ([memory](memory.md#what-reaches-the-model)).
-- No fleet has a budget of its own; the payer's balance and a person's Stop bound a runaway run.
-- A fleet's schedules go through a runner verb; the daemon and its hosted scheduler keep the clock ([schedules](data_flow.md#schedules)).
+- A hostile page could persuade a fleet to pin an instruction.
+  The instruction remains eligible for [later prompts](memory.md#what-reaches-the-model) until someone removes it.
+- A fleet has no budget of its own.
+  The payer's balance limits spending, and a person can select **Stop** to end a runaway run.
+- A fleet requests [schedules](data_flow.md#schedules) through a runner tool.
+  The daemon and its hosted scheduler track when each one should fire.
 
 ## Related
 
-- [`runner_execution.md`](./runner_execution.md#tool-catalog): the tool catalog.
-- [`memory.md`](./memory.md): categories, pinning and the load window.
-- [`context_lifecycle.md`](./context_lifecycle.md): compaction near the model's window.
-- [`connectors.md`](./connectors.md): grants, triggers and the credential broker.
-- [`runner_execution.md`](./runner_execution.md#network-egress): the egress model.
+- [Architecture index](./README.md) and [fleet tools for users](https://docs.agentsfleet.net/fleets/tools)
+- [Available tools](./runner_execution.md#tool-catalog) and [outbound network access](./runner_execution.md#network-egress)
+- [Assignment and the checks that reject stale writes](data_flow.md#assignment-and-the-fence)
+- [Memory categories and loading limits](./memory.md) and [how the runner shortens long conversations](./context_lifecycle.md)
+- [Grants, triggers and credentials](./connectors.md) and [how to verify webhook signatures](connectors.md#webhook-signing-recipes)

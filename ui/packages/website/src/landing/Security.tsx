@@ -1,3 +1,4 @@
+import { linkTracking } from "../analytics/link-tracking";
 import { DisplayLG } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { KeyIcon } from "@phosphor-icons/react/dist/ssr/Key";
@@ -13,8 +14,10 @@ export function Security() {
         <p>Code runs in a Firecracker sandbox. The runner adds credentials to approved requests outside it.</p>
         <p>Your fleet can use the access you approved when you connected an app. You can revoke access per agent.</p>
         <div id="decisions">
-          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/tools">Read the security docs</a>
-          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/approvals">Review access requests</a>
+          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/tools"
+            {...linkTracking("security_tools", "security", "tools")}>Read the security docs</a>
+          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/approvals"
+            {...linkTracking("security_approvals", "security", "approvals")}>Review access requests</a>
         </div>
       </div>
       <div className="security-card">

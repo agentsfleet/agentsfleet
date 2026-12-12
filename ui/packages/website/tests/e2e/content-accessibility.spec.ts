@@ -29,7 +29,7 @@ test("the waitlist link and illustrated handoff fit at 320px with doubled text",
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#other-agents");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await expect(page.getByRole("link", { name: "Sign up for early access" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Try agentsfleet" }).first()).toBeVisible();
   await expect(page.locator(".exchange")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: /enlarge.*triage an issue/i }).click();
@@ -66,7 +66,33 @@ test("the release example can play with reduced motion", async ({ page }) => {
   await expect(demo.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(demo.locator(".work-scene")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".flight .bird")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".flight-replay")).toBeHidden();
+  await expect(page.locator(".flight .handoff")).toHaveCSS("opacity", "0");
+  await expect(page.locator(".flight .squad .desk-bot")).toHaveCount(2);
+  await expect(page.locator(".flight .role-build")).toBeVisible();
+  await expect(page.locator(".flight .role-watch")).toBeVisible();
+  await expect(page.locator(".flight-status .pushed")).toHaveCSS("opacity", "0");
+  await expect(page.locator(".flight-status .watching")).toHaveCSS("opacity", "1");
+  await expect(demo.locator(".agent-team .role-test")).toBeVisible();
   await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
+});
+
+test("late artwork cannot start a second flight after Watch takes over", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const sheets = Promise.withResolvers<void>();
+  await page.route(/\/(guffy-flight|agent-watch-motion)\.webp$/, async route => {
+    await sheets.promise;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const flight = page.locator(".flight");
+  await flight.evaluate(node => node.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+  sheets.resolve();
+  await expect(page.locator(".release")).toHaveClass(/guffy-flight/);
+  await expect(page.locator(".release")).toHaveClass(/agent-watch-motion/);
+  await expect(flight.locator(".watching")).toHaveCSS("opacity", "1");
+  await expect(flight.locator(".bird img")).toHaveCSS("opacity", "1");
+  expect(await flight.evaluate(node => node.getAnimations({ subtree: true }).every(a => a.playState === "finished"))).toBe(true);
 });
 
 test("the mascot and the release routes animate, pause and resume with the example", async ({ page }) => {
@@ -74,11 +100,23 @@ test("the mascot and the release routes animate, pause and resume with the examp
   await page.goto("/");
   const demo = page.getByRole("region", { name: "Release 0.115" });
   await expect(page.getByRole("img", { name: /Guffy, the bird in the headset/ })).toBeInViewport();
+  const flight = page.locator(".flight");
+  await expect(flight.locator(".bird")).toHaveCSS("animation-name", "fly-between-agents");
+  await expect(flight.locator(".handoff")).toHaveCSS("animation-name", "pass-signal");
+  await flight.evaluate(node => node.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+  await expect(flight.locator(".watching")).toHaveCSS("opacity", "1");
+  await flight.getByRole("button", { name: "Replay Guffy’s flight" }).press("Enter");
+  await expect(flight.locator(".pushed")).toHaveCSS("opacity", "1");
+  await expect(page.locator(".flight-status .pushed")).toHaveCSS("animation-name", "show-push");
+  await expect(page.locator(".flight-status .watching")).toHaveCSS("animation-name", "start-watch");
   await page.getByRole("link", { name: "See the team work" }).click();
   const routes = demo.locator('.routes [data-state="busy"] .signal').first();
   await expect(routes).toBeVisible();
   await demo.getByRole("button", { name: "Pause" }).click();
   const bird = demo.locator(".work-scene");
+  expect(await bird.evaluate(node => node.getAnimations().some(animation =>
+    animation instanceof CSSAnimation && animation.animationName === "glide" && animation.playState === "paused"
+  ))).toBe(true);
   const sprite = bird.locator(".bot-icon");
   const motion = () => sprite.evaluate(node => {
     const style = getComputedStyle(node, "::after");

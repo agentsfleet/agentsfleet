@@ -135,7 +135,7 @@ it("hands a failed production check back to Build and Test and waits for deploym
   expect(demo.getByRole("status")).toHaveTextContent("Checking exports");
   await advance();
   expect(demo.getByText("Still healthy after 5 min.")).toBeVisible();
-  expect(demo.getByRole("link", { name: "Sign up for early access" })).toHaveAttribute("href", PUBLIC_ACCESS_URL);
+  expect(demo.getByRole("link", { name: "Try agentsfleet" })).toHaveAttribute("href", PUBLIC_ACCESS_URL);
   fireEvent.click(demo.getByRole("button", { name: "Replay" }));
   expect(demo.getByText("Preparing 0.115")).toBeVisible();
   expect(demo.queryByText("Still healthy after 5 min.")).toBeNull();
@@ -183,4 +183,19 @@ it("only swaps artwork for animation sheets that actually loaded", async () => {
   fireEvent.error(images.find(img => img.src.endsWith("agent-watch-motion.webp"))!);
   expect(release).toHaveClass("guffy-flight");
   expect(release).not.toHaveClass("agent-watch-motion");
+
+  const replay = within(container).getByRole("button", { name: "Replay Guffy’s flight" });
+  const hero = within(container).getByRole("region", { name: /Close the tab/ });
+  const scene = within(hero).getByRole("figure");
+  Object.defineProperty(scene, "getAnimations", { value: undefined, configurable: true });
+  fireEvent.click(replay);
+  const animations = [{ currentTime: 4800, play: vi.fn() }, { currentTime: 1180, play: vi.fn() }];
+  const getAnimations = vi.fn(() => animations);
+  Object.defineProperty(scene, "getAnimations", { value: getAnimations });
+  fireEvent.click(replay);
+  expect(getAnimations).toHaveBeenCalledWith({ subtree: true });
+  for (const animation of animations) {
+    expect(animation.currentTime).toBe(0);
+    expect(animation.play).toHaveBeenCalledOnce();
+  }
 });

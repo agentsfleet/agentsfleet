@@ -8,13 +8,18 @@ executable: false
 
 # Durable tasks: one objective kept going across runs
 
-> Read this when a fleet must keep one objective going across runs, and to learn who decides it is done. Parent: [`README.md`](./README.md).
+A person asks the fleet to fix the null-cart error until the checks on pull request (PR) 88 pass.
+What keeps the repair moving while GitHub runs the tests, and who decides when to stop?
 
 ## What it is
 
-A durable task is one objective a fleet accepted, with the completion statements that decide when it is done.
-The fleet keeps its chat, memory, grants and triggers; the task adds objective state on top of them.
-Each attempt is an ordinary run of a continuation turn, and a separate decision model judges after each attempt whether the task is done.
+A durable task keeps one objective across runs.
+The fleet's model turns the request into completion statements, each a question that describes what success looks like.
+A separate decision model evaluates those questions as work progresses.
+
+Each attempt starts with a continuation turn, a request to take the next step on the task.
+The fleet keeps its chat, memory, access grants and triggers.
+You can ask for an update in chat while the repair runs in its own queue, or lane.
 
 | Fact | Value | Source |
 |---|---|---|
@@ -23,9 +28,9 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 | Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
-| Runs per fleet at once | One chat run beside one active run per durable task; each owns a `thread.threads` row | [`data_flow.md`](./data_flow.md) |
+| Runs per fleet at once | Chat and tasks can run together. Each lane has at most one active attempt. | [Execution lanes](./thread_model.md#execlanes-and-runnerparks) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
-| Example fleet | [`autonomy-tasks`](../../tests/fixtures/fleets/autonomy-tasks.json) | prime fixture set |
+| Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
 
 ```text
 Fleet: Linkwarden repair
@@ -38,15 +43,22 @@ Rows run beside each other; each row holds at most one active run at a time.
 
 ## Why it exists
 
-Some work outlives one run: a repair that must wait for CI, or an investigation that spans hours.
-A plain chat turn ends when its run ends, and a lost worker loses its place.
-A task holds the objective, its limits and its progress in Postgres, so any runner can take the next attempt.
+The checks on PR 88 might take longer than a single run.
+An ordinary chat turn ends when its run ends.
+A task keeps its objective, limits and progress in Postgres so another runner can pick up the work.
 
-A greeting, a status question or a one-request answer needs no task.
+A greeting, a status question or a request the fleet can answer in one turn needs no task.
 
 ## How it behaves
 
 ### How a task starts
+
+When the model calls `task_start`, the daemon links the original turn to a task.
+That link is a binding.
+For PR 88, the chat run can finish as soon as it hands off the repair.
+
+In the routes below, `L` stands for `/v1/runners/me/runs/{run_id}`.
+`F` stands for `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`.
 
 ```text
 Person: "Fix the null-cart error until PR 88's checks pass"
@@ -63,9 +75,12 @@ one transaction: one task item + task (ready) + staged continuation turn
 chat run stays ordinary and ends ─► continuation runs on the task's own row
 ```
 
-`L` is the run route prefix `/v1/runners/me/runs/{run_id}`, and `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`.
-`task_start`, `task_input` and `task_control` are offered only when the runner is task-capable and the run carries a decision profile.
-Each chat run receives the fleet's unfinished task records (title, state, generation, pull request, last commit, checks and last answer) in `prompt/tasks.rs`.
+The runner must support tasks and the run must have a decision profile to offer `task_start`, `task_input` and `task_control`.
+The profile selects the model and rules that judge progress.
+
+For a chat run with task tools, `prompt/tasks.rs` lists the fleet's unfinished tasks.
+Each record includes the title, state, generation, pull request, last commit, checks and last answer.
+The generation identifies the current version of the task.
 
 | Tool | Request it posts | What the daemon commits |
 |---|---|---|
@@ -73,44 +88,55 @@ Each chat run receives the fleet's unfinished task records (title, state, genera
 | `task_input` | `{durable_task_id, text}` | One fleet-written input under the task's generation, cancelling any wait and queueing its continuation |
 | `task_control` | `POST L/durable_tasks/{durable_task_id}/control` with `{action}` | Transitions the fleet's task (`pause`, `resume`, or `cancel`) under the calling run's fence |
 
-The daemon refuses a binding, writing nothing, unless every check holds:
+The daemon checks the source of each request before it writes anything.
+The source must be the turn that started the run or a message the run took as additional input.
 
-- The source turn is the run's head turn or one folded into it.
-- The source turn is a person's message, a task stop report (`durable_task_report`), or an automated event (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`). Only an unauthorized caller or replay is refused (`UZ-DT-007`).
-- A new item targeting an existing pull request (`ExistingPr`) deduplicates against any active task already holding that exact target so duplicate webhook deliveries do not fork concurrent tasks.
-- A new item's target is valid and holds at least one statement, each with a stable key and nonblank text.
-- A `task_input` text fits the run frame; oversized text is refused whole.
-- A steer or control names an unfinished task of this fleet; anything else is `UZ-DT-001`.
+- A person's message, an eligible Slack mention or a task stop report (`durable_task_report`) can start work or guide an unfinished task.
+- Automated events (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`) can start new work only.
+  If the source cannot request the action, the daemon returns `UZ-DT-007`.
+- For an automated event targeting an existing pull request (`ExistingPr`), the daemon looks for an unfinished task with that exact target.
+  If it finds one on this fleet, it links the event to that task without starting a second repair.
 
-Bindings are keyed by their tool call (`operation_id`), so one message can start or steer several tasks.
-A refusal returns to the model, which may correct its call ([capabilities](capabilities.md#tools-that-change-the-fleet)).
+A new task needs a valid target and at least one completion statement.
+The daemon rejects the entire `task_input` text if it exceeds the size limit for a runner message.
+Input and control requests must name an unfinished task on this fleet or the daemon returns `UZ-DT-001`.
+
+Each tool call has an `operation_id`, so one message can start or guide several tasks.
+A [refusal](capabilities.md#tools-that-change-the-fleet) goes back to the model, which can correct its call.
 
 ### Completion statements
 
-The statements are the task's own `questions`, stored on `fleet.durable_tasks` beside their `goal_digest`.
-The fleet's model writes them in its `task_start` call, from the outcome the person described.
-Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
+For PR 88, one question could ask whether all checks on the current commit pass.
+In `task_start`, the model gives each yes/no question a stable key and criteria for both `true` and `false`.
+The daemon stores the questions in `fleet.durable_tasks.questions` and a fingerprint of the goal in `goal_digest`.
 
-A key is 1 to 64 ASCII letters, digits, `_`, `.` or `-`, unique within the task.
-Question and criterion text is nonblank, holds no NUL byte and fits the text ceiling.
-An empty list, a duplicate key or a missing criterion is refused, never filled in.
+Keys must be unique within the task.
+Use 1 to 64 ASCII letters, digits, `_`, `.` or `-`.
+Question and criterion text must fit the size limit, contain no NUL byte and include more than whitespace.
 
-A person edits the statements on the task panel, which sends `PATCH F/durable_tasks/{id}` with `{questions, expected_generation}` and `If-Match`.
-The edit writes new `questions` and `goal_digest` and raises the generation by one, so a decision prepared earlier is stale.
-A stale tag answers 412 `UZ-DT-013`, a missing tag 428 `UZ-FLEET-003`, and an API key 403.
+The daemon rejects empty lists, duplicate keys and missing criteria.
+It never invents a missing criterion.
+
+When a person edits the statements, the task panel sends `PATCH F/durable_tasks/{id}` with `{questions, expected_generation}` and `If-Match`.
+The daemon updates `questions` and `goal_digest` and increases the generation by one.
+Decisions prepared against the old generation can no longer finish the task.
+
+A stale tag returns HTTP 412 `UZ-DT-013` and a missing tag returns HTTP 428 `UZ-FLEET-003`.
+Using an API key for this edit returns HTTP 403.
 
 ### How a task runs
 
-Each attempt is a run of a continuation turn: `TurnKind::Continuation`, producer `DurableTaskContinuation`, actor `durable_task:<id>`.
-The run gets a slice of at most ten minutes; the task's running time so far never shortens it.
-The runner stops starting new work with three minutes left: one minute for the goal check, two for checkpoint and report.
+The runner receives a `TurnKind::Continuation` turn from `DurableTaskContinuation` with actor `durable_task:<id>`.
+Each attempt gets up to ten minutes regardless of how long earlier attempts took.
+With three minutes left, the runner stops starting new work.
 
-At the end of each attempt, the decision model answers the task's statements and picks the next action.
-The daemon then settles the task.
+It reserves one minute to check the goal and two minutes to save progress and report the result.
+The decision model evaluates the statements and picks a next action.
+The daemon uses those answers to update the task.
 
-When every statement passes, the task ends as done, whatever the next action says.
-The statements are the task's completion checks, and the daemon reads no check to grant or refuse done.
-When any statement falls short, the next action decides.
+If all statements pass, the daemon marks the task `done` regardless of the next action.
+GitHub checks matter for PR 88 because the person asked for them and the model included them in the statements.
+When a statement falls short, the next action determines what happens.
 
 | Next action | What the daemon does when a statement falls short |
 |---|---|
@@ -119,222 +145,257 @@ When any statement falls short, the next action decides.
 | `DONE` or `BLOCKED` | Blocks the task with reason `goal_blocked`, whatever the confidence |
 | `CONTINUE` or `WAIT` below its thresholds | Blocks the task with reason `goal_uncertain` |
 
-The goal check runs after every action group, so a stop can end a run partway through.
-An unsure check partway through stops the run and asks the person too; the person's reply wakes the task and queues its next attempt.
+The runner also checks the goal after each group of actions, so work can stop before the time limit.
+If that check leaves the next step uncertain, the run stops and asks the person for help.
+The person's reply wakes the task and queues another attempt.
 
-A stopped task's reply is the model's own answer, then the cause and `agentsfleet fleet steer`.
-A run reaching its time limit replies with the model's last answer and `"continuing"` (or `"continuing"` alone).
+When the task stops, its reply gives the model's answer, the cause of the stop and `agentsfleet fleet steer`.
+If a run reaches the time limit, it replies with the model's last answer followed by `"continuing"`.
+If there is no answer yet, it replies with `"continuing"` alone.
 
-Every stop writes one `durable_task_report` turn (key `<task_id>:<generation>`) so the fleet chat reports back once.
-An unknown choice, or a missing or non-finite number, leaves no goal report, and the task blocks as `completion_unverified`.
+Each stop creates one `durable_task_report` turn with key `<task_id>:<generation>` so chat reports the outcome once.
+If the daemon needs a next action, an unknown choice or a missing or non-finite number leaves it without a usable goal report.
+It blocks the task as `completion_unverified`.
 
-Task runs carry `durable_task_id` and `durable_task_title` on their history turns and render in labelled `TaskRunBlock` groups in the conversation.
-If an unread input arrives while a task run settles, the daemon moves the task to `ready` and queues a continuation instead of blocking it.
+History turns carry `durable_task_id` and `durable_task_title`.
+The conversation groups them by task in `TaskRunBlock`.
+If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
 
-Waiting frees the task's row; the fleet chat row stays free throughout so status questions run beside active tasks.
-A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the head and check runs read when it was armed.
-Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
+For PR 88, a `WAIT` releases the runner while GitHub checks the latest commit, called the branch head.
+The task records one wait in `fleet.durable_tasks.wait_*`.
+It saves the head and every app's latest check runs on that commit, including Actions, Vercel and Greptile.
 
-If every one had already finished, the task continues at once.
-Otherwise the task wakes on the next check that finishes on that head.
-The daemon reads the head again after the arming commit, so a check that finished meanwhile wakes it too.
+A single failure wakes the task immediately.
+If a check passes, the task waits for the rest to finish.
+If all checks have already finished, the task continues immediately.
 
-A `task_input` from a person cancels the wait and queues the next attempt.
+A completion event without individual check details can also wake the task.
+GitHub events must match the installation, repository and commit the task watches.
+The daemon uses a fingerprint of the event body to ignore repeat deliveries (`afd_fleet/src/durable_task/waits/wake.rs`).
 
-So does a finished `workflow_run` or `check_run`, whatever its conclusion.
-It must arrive through the GitHub App ingress on the exact head the wait names, in the task's repository and installation.
+The daemon checks the head again after saving the wait and rechecks GitHub every 30 seconds.
+It clears the wait if the pull request closes or the head changes.
+A person can also send new instructions in chat, which the fleet can pass through `task_input` to end the wait.
 
-A result on any other head wakes nothing.
-A redelivered body wakes the task once, keyed by its replay digest (`afd_fleet/src/durable_task/waits/wake.rs`).
-
-Each attempt holds the grants approved for the fleet when that run is issued.
-A grant approved while the task waits reaches its next run, and a revoked one is gone from it.
-`done` and `cancelled` are final; a greeting or late event cannot revive them.
+Each attempt uses the grants in effect when the daemon assigns it.
+If someone grants or revokes access during a wait, the change applies to the next run.
+A message or late event cannot reopen a `done` or `cancelled` task.
 
 ### Goal evaluation
 
-The decision model only judges whether a task is done.
-It never starts a task, links a message to one or widens access, and a plain message makes no decision call.
-Its answers are typed probabilities, so the daemon compares numbers against thresholds instead of parsing prose.
+The decision model judges progress toward the goal and suggests a next step.
+It cannot start tasks, link messages to them or grant access.
+An ordinary chat message needs no decision call.
 
 | Primitive | Meaning | Use in the goal check |
 |---|---|---|
 | Noul | Probability, 0 to 1, that a yes/no statement is true | One per completion statement |
 | Choice | The picked option with per-option probabilities and a confidence | The next action: `CONTINUE`, `WAIT`, `DONE` or `BLOCKED` |
 
-A Noul near 0.5 means uncertain, not missing.
-The daemon compiles each request from the task's statements, a `next_action` question for its native target, and the task state (`durable_task/decision/compile.rs`).
-The objective, a span of the person's message, gives the business context.
+A Noul near 0.5 means the model is uncertain.
+The daemon builds the request from the task's statements, the task state and a `next_action` question for the target (`durable_task/decision/compile.rs`).
+It also includes the part of the person's message that describes the objective.
 
-The runner sends the completed action group whole first.
-If the daemon refuses it as larger than the profile's `input_max_bytes` (`UZ-REQ-002`, before any reservation), the runner sends one summary of it instead.
-A summary never satisfies a native publication or exact-head check.
+The runner first sends the entire group of completed actions.
+If it exceeds the profile's `input_max_bytes`, the daemon returns `UZ-REQ-002` before reserving any funds.
+The runner then sends one summary of that group.
 
-The daemon accepts a report only for its recorded goal call and that call's profile thresholds (`decision/authorize.rs`).
-A completion needs every statement's Noul at or above `statement_min_bps`, whatever the next action says.
-A task bound to a pull request is done by its statements alone.
+The summary cannot prove that GitHub accepted a change or that the branch still points to the expected commit.
+The daemon verifies each goal report against the recorded call and the thresholds from that call's profile (`decision/authorize.rs`).
 
-When the person asks for checks to pass, the fleet's model writes a statement for them and reads them with its tools.
-The daemon adds no check requirement of its own.
+`GoalDecisionPolicy` stores the thresholds as integer basis points under question revision `dt-goal-v1`.
+One basis point is 0.01 percentage points.
+Each profile supplies its own thresholds without defaults in code.
 
-A wait or a continuation needs its picked action to meet that action's probability and confidence thresholds.
-A report that misses its rule is refused as ambiguous (`UZ-DT-007`).
+- Every statement must reach `statement_min_bps` for the task to finish.
+  The fleet's model reads GitHub checks with its tools when the statements require them.
+  The daemon adds no separate requirement for checks to pass.
+- For `CONTINUE` or `WAIT`, both the probability of the chosen action and the model's confidence must meet the thresholds.
+  The profile stores these pairs in `continue_action` and `wait`.
 
-The runner reports by `af_wire::decision::goal_next`, and the daemon authorizes every report by it, so none is refused as forged.
-A `Blocked` report that names its goal call is a stop, and the daemon reads its cause from that call.
-The daemon refuses a stop whose call holds the statements, clears a `CONTINUE` or `WAIT`, or belongs to another run.
+The runner and daemon apply the same rule, `af_wire::decision::goal_next`, to prepare and verify the report.
+The daemon refuses an ambiguous report with `UZ-DT-007`.
 
-Thresholds live in the profile's `GoalDecisionPolicy`, as integer basis points under question revision `dt-goal-v1`.
-`statement_min_bps` decides done, and `continue_action` and `wait` each hold a probability and a confidence threshold.
-Each profile carries its own numbers; nothing in code sets a default.
+For a `Blocked` report that names a goal call, the daemon reads the cause from that call.
+It rejects the stop if the call belongs to another run, satisfies every statement or clears the thresholds for `CONTINUE` or `WAIT`.
 
 ### Decision profiles
 
-A decision profile names the provider, model, endpoint, vault reference, rates, thresholds and input limit.
-Profiles are reviewed revisions in the model catalogue (`model.decision_revisions`).
-An operator selects one per runner with `decision_model_id` on the runner's assigned policy.
+A decision profile specifies the provider, model, endpoint, reference to a vault key, rates, thresholds and input limit.
+The model catalogue stores reviewed versions in `model.decision_revisions`.
+An operator sets `decision_model_id` in each runner's assigned policy.
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
-        ─► heartbeat ─► run issue freezes the profile in thread.runs.decision_snapshot
+        ─► heartbeat ─► run issue freezes the profile in exec.attempts.decision_snapshot
         ─► each goal call uses that snapshot
 ```
 
-An edit reaches later runs; a call in flight keeps its recorded profile.
-A run with no profile, or one the runner cannot serve, is offered no task tools.
-A replacement runner may use another profile without changing the task's objective, history or limits.
+Each run keeps the profile it received at assignment, even if an operator edits the profile during a call.
+A runner offers no task tools if the profile is missing or the runner cannot use it.
+A replacement runner can use another profile while keeping the task's objective, history and limits.
 
-Every read parses a stored profile strictly, so a field this build does not know fails the read.
-An issue on a runner that selects the profile is refused as `profile`, logged once per revision, and its runner keeps its stream.
-Every admin catalogue list and update on that profile fails.
+A profile with an unknown field fails every read on that build.
+The daemon refuses the assignment with reason `profile` and logs the error once per revision.
+The runner stays connected.
 
-The [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md#replace-the-decision-model) replaces a profile.
+Admin catalogue lists and updates that read that profile also fail.
 
-One `DecisionEvaluator` trait in `af_providers` has one implementation, `DecisionClient`, with four wire adapters: TypeSafe, OpenAI, Perplexity and Cloudflare.
-The daemon resolves the provider key from the platform-admin workspace's vault, chosen by `PLATFORM_ADMIN_WORKSPACE_ID`.
-There is no tenant-key or runner-environment fallback, and the key never reaches the sandbox, the conversation or a checkpoint.
+Use the [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md#replace-the-decision-model) to replace a profile.
+
+`DecisionClient` is the sole implementation of `DecisionEvaluator` in `af_providers`.
+Its adapters support TypeSafe, OpenAI, Perplexity and Cloudflare.
+
+The daemon reads the provider key from the administrator workspace vault that `PLATFORM_ADMIN_WORKSPACE_ID` selects.
+It never falls back to a tenant key or runner environment variable.
+The key stays out of the sandbox, conversation and checkpoints.
 
 ### Paying for a decision call
 
-A goal call bills under the issuing run's work identity, as one usage line of kind `decision` with its own rates.
-Before issuing a call, the daemon checks the payer's funds for USD 0.02 (`CALL_NANOS`) and reserves nothing.
-Each physical call is billed once, on its receipt, whichever of the receipt, renewal or report delivers it.
+Before a goal call, the daemon checks that the payer has USD 0.02 (`CALL_NANOS`) without reserving funds.
+Each provider call creates one `decision` usage line under the issuing run's work identifier at the decision model's rates.
+A receipt can arrive directly, with a renewal or in the final report, and the daemon charges it only once.
 
-A connect times out at 3 seconds and one physical request at 12 seconds (the `[provider]` decision keys in the [configuration reference](./config_reference.md)).
-One logical decision gets 30 seconds, with one retry after a 429 or 529 (`durable_task/decision/mod.rs`, `attempt.rs`). A reply may be as large as the 32 MiB message ceiling.
+The [provider settings](./config_reference.md) under `[provider]` allow three seconds to connect and 12 seconds for each request.
+A decision has 30 seconds in total and allows one retry after HTTP 429 or 529 (`durable_task/decision/mod.rs`, `attempt.rs`).
+The reply can be up to 32 MiB.
 
-An unknown network outcome is never retried, and missing usage is never treated as free.
-Timeouts, unsupported replies and provider failures never default to success.
+The daemon skips retries if it cannot tell whether the provider received the request.
+Missing usage never implies a free call.
+Timeouts, unsupported replies and provider failures cannot count as success.
 
 ### Human input while a task runs
 
-The daemon records each message before acknowledging it.
-Between complete action groups, the runner reads pending input through the current run (`GET L/durable_tasks/inputs`).
-The fleet's model links a message to a task with `task_input`, or starts new work with `task_start`.
+Suppose you send “Run the cart tests locally first” while PR 88 waits for checks.
+The daemon records your message before acknowledging it.
+The fleet's model uses `task_input` to pass instructions about a listed task to that task.
 
-The prompt tells the model to hand a message about a listed task to that task with `task_input`.
-The task does the work in its own workspace and publishes it; the chat run does not.
+The task works in its own workspace and publishes its own changes.
+Between groups of actions, the runner reads pending input through `GET L/durable_tasks/inputs`.
+New input can change how the task works within its objective without changing its completion statements or repository permissions.
 
-Accepting an input saves its text and task link in the task's history before the turn leaves the queue.
-A later queued run cannot repeat it, and a resumed run reloads accepted inputs past its checkpoint.
-An input changes the method inside the accepted objective; it grants no new repository access and no new statements.
+The daemon saves the text and task link in history before the turn leaves the queue.
+This prevents a later queued run from repeating the input.
+A resumed run reads accepted instructions that arrived after its last checkpoint.
 
-New work found during a task becomes another task.
-An input for a different task of the same fleet is queued for that task and grants the current run nothing.
+The fleet can start separate work with `task_start`.
+If a message concerns another task on the same fleet, that task receives the input.
+The current run gains no permissions from it.
 
 ### Publishing to a pull request
 
-The runner proposes a change; a publisher in the daemon writes it.
-The publisher calls GitHub's `createCommitOnBranch` with `expectedHeadOid`, so a head a person advanced refuses the write.
-The model never holds the credential that advances the branch.
+For PR 88, the runner proposes a change with `propose_change`.
+The publisher in the daemon holds the credential and calls GitHub's `createCommitOnBranch`.
+It supplies the commit it expects in `expectedHeadOid`, so GitHub can refuse the write if someone else pushed first.
 
 | Mode | When | What the publisher may do |
 |---|---|---|
 | Existing pull request | The fleet's GitHub grant covers an open same-repository pull request | Append commits to that pull request's branch |
 | Turn-owned branch | Otherwise | One branch and one draft pull request |
 
-The publisher refuses fork heads, default or protected target branches, force pushes, merges and deployments.
-A binding reads the pull request, its head branch and head commit, and nothing under the repository's workflows.
+The publisher refuses changes to fork heads, default branches and protected target branches.
+It also refuses force pushes, merges and deployments.
+When linking a task to a pull request, the daemon reads the request, branch and latest commit without inspecting workflow files.
 
-The fleet's write token carries `workflows: write`, so a fleet's commit may change workflow files.
-GitHub runs the repository's workflows on every commit the fleet pushes, with whatever secrets those workflows load.
-The owner accepts this by granting write access (M261_001), as with any person holding push access.
+**Granting write access also allows changes to GitHub workflows.**
+The fleet's write token includes `workflows: write`.
+GitHub runs the repository's workflows on commits the fleet pushes, with any secrets those workflows load.
 
-Changes support ordinary `100644` files; symlinks, submodule changes and other modes block publication.
-Before sending, the daemon rebuilds the candidate tree from its base and compares it with the tree the runner tested.
+The repository owner accepts that risk by granting write access (M261_001), just as for a person with push access.
 
-The daemon saves each effect, its expected head and request digest before the remote call.
-Only one unresolved publication may be outstanding per task.
-After a lost acknowledgement, the effect is `unknown` (`UZ-DT-010`) until a read of the branch settles it; nothing resends blindly.
-GitHub's `Expected branch to point to` error on `createCommitOnBranch` is definite: nothing was written. The effect is `refused`, and the task moves to the live head, as when the head moved before the call ([publish](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs)).
-A timeout, a 5xx answer or any other GraphQL error stays `unknown`.
+Only ordinary files with mode `100644` can change.
+Symlinks, submodule changes and other file modes block publication.
+Before sending, the daemon rebuilds the proposed file tree from its base and compares it with the tree the runner tested.
 
-A run offered `propose_change` reads one guidance line: changes reach the pull request only through it, and `git push` is refused.
-The root logs `task_publication_offered` with the task, `offered`, `target_kind` and, when withheld, `withheld_by` (`no_shell` or `api_only`).
+The daemon records the planned write, called an effect, before contacting GitHub.
+It saves the expected commit and a fingerprint of the request.
+A task can have only one unresolved publication at a time.
 
-Several tasks may share one pull request.
-When another task or person advances the branch head, the daemon updates the stored head and tree without touching the checkpoint.
+- If GitHub reports `Expected branch to point to` on `createCommitOnBranch`, the [publisher](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs) knows the write failed.
+  It marks the effect `refused` and updates the task to the live head, just as if it had detected the change before sending.
+- A lost acknowledgement, timeout, HTTP 5xx response or other GraphQL error leaves the effect `unknown` (`UZ-DT-010`).
+  The daemon must read the branch to find out what happened before it can safely retry.
 
-A run that reads the moved head mid-run stops and saves nothing, since its files still sit on the old head.
-It logs `task_save_skipped` with `reason` `head_moved`.
+When the runner offers `propose_change`, its instructions tell the model to use that tool for publication.
+The runner refuses `git push`.
+The main run logs `task_publication_offered` with the task, `offered` and `target_kind`.
 
-The next run detects the moved head, checks out fresh, and restores only conversation history with a note about dropped edits.
-If GitHub is unreachable during head refresh, the task stays `ready` with its stored head unchanged.
+If the tool is unavailable, `withheld_by` identifies the reason as `no_shell` or `api_only`.
+
+Several tasks can work on one pull request.
+When a person or another task advances the branch, the daemon updates the stored head and file tree without changing the checkpoint.
+If GitHub is unreachable during this refresh, the task stays `ready` and keeps the stored head.
+
+A run that detects a new head stops without saving because it based its edits on the previous commit.
+It logs `task_save_skipped` with `reason` set to `head_moved`.
+The next run checks out the new head and restores only conversation history, with a note about the edits it dropped.
 
 ### Recovery after worker loss
 
-A task's run saves a checkpoint of its files, Git state and covered conversation before yielding.
-A replacement run restores the newest compatible checkpoint, reconciles recorded effects, then continues under a new fence.
-A failed save keeps the previous checkpoint and reports a blocked handoff that names no goal call.
+Before handing off work, the runner saves a checkpoint containing files, Git state and the conversation so far.
+A replacement run restores the newest compatible checkpoint and checks what happened to recorded writes.
+It continues with a new ownership token, or fence, that prevents the old runner from writing.
 
-Every run after a task's first restores that checkpoint into a fresh sandbox; a task never takes a parked one.
-The restore compares no toolbox or guest agent digest, so a runner deploy between two runs does not strand the task.
-An ordinary turn's save is narrower: its scope names the toolbox and sandbox, and it lands only on that build.
+If the save fails, the previous checkpoint remains available.
+The runner reports that it could not save the task's state and sends a blocked report without a goal call.
+The daemon records `prerequisite_unavailable` for that handoff.
 
-The daemon settles that handoff as `prerequisite_unavailable`, and the runner's reply says the task's state could not be saved.
+Every later task run restores into a fresh sandbox.
+The runner never reuses a parked sandbox for a task.
+It skips comparisons of the toolbox and guest agent versions so a runner update need not interrupt the repair.
 
-[`checkpoints.md`](./checkpoints.md) owns checkpoint storage, encryption and restore.
+An ordinary turn can restore only on the matching toolbox and sandbox build.
+See [checkpoints](./checkpoints.md) for storage, encryption and restore details.
 
 ### Reading and controlling a task
 
-A person with `fleet:read` lists the unfinished tasks (title, state, version, next dependency). One task returns its progress, statements, generation, evidence and an ETag.
-A signed-in person, with `fleet:write`, pauses, resumes or cancels a task, or edits its statements, through `PATCH F/durable_tasks/{id}` under `If-Match`.
+With `fleet:read`, you can list unfinished tasks with each title, state, version and next dependency.
+Open PR 88's task to see progress, completion statements, generation, evidence and the version tag (`ETag`).
 
-The browser sends the body's `etag`, the daemon's strong tag, because a compressing proxy may weaken the `ETag` header to `W/"…"`.
+A signed-in person with `fleet:write` can use the task panel to take control.
 
-The runner-side routes live under `L/durable_tasks/`: bindings, inputs, input receipts, decisions, effects and checkpoints.
-[`api_resources.md`](./api_resources.md) and `public/openapi.json` hold their request and response shapes.
+- Select **Pause** to interrupt active work.
+- On a paused or blocked task, select **Resume** to continue or **Cancel** to end the task permanently.
+- Edit the statements under **What counts as done?** to change the completion rules.
 
-The browser's `DurableTaskPanel` shows each task's statements under "What counts as done?" and lets a person edit them.
-Changes publish `durable_task_changed` on the fleet's stream; the browser reads the task again, since frames carry no authority.
+The browser sends `PATCH F/durable_tasks/{id}` with `If-Match` for these changes.
+It uses the strong `etag` value from the response body because a proxy that compresses responses can weaken the `ETag` header to `W/"…"`.
+
+A change sends `durable_task_changed` on the fleet's stream.
+The browser fetches the task again for `DurableTaskPanel` because the notification alone cannot establish its current state.
+
+The runner uses `L/durable_tasks/` for bindings, inputs, input receipts, decisions, effects and checkpoints.
+[API resources](./api_resources.md) and `public/openapi.json` describe the requests and responses.
 
 ## Limits
 
-A task carries no cap of its own: no deadline, running-time, run, publication or decision-call limit.
-The payer's balance is the only bound on paid spend.
-No fleet has a budget of its own.
+The ten-minute limit applies to each attempt.
+A task has no deadline or limit on total running time, runs, publications or decision calls.
+The fleet has no separate budget, so the payer's balance is the only spending limit.
 
-A runaway task runs until the balance cannot fund its next slice.
-The renewal then refuses with `UZ-RUN-012` and cancels the run and its subagents.
+If the balance cannot cover the next period of work, renewal fails with `UZ-RUN-012`.
+The daemon cancels the run and its subagents.
 
-The task still counts what it used, for reporting: model spend, running time, runs, publications and decision calls.
+For reporting, the task tracks model spending, running time, runs, publications and decision calls.
 A decision call counts once, on its first report.
 
-No unfinished-task cap, per-message action cap, read-batch cap or completion-statement cap exists in code or deploy configs.
+- Neither the code nor deployment settings cap unfinished tasks, actions per message, read batch sizes or completion statements.
+- Timers recheck GitHub waits and maintain [checkpoints](checkpoints.md#limits).
+  They cannot recover abandoned input claims or establish whether an unconfirmed external write succeeded.
+- Age alone never prevents the scheduler from assigning a task.
+  Work can continue until the task finishes, someone cancels it or the payer runs out of funds.
+- Sending a message cannot directly assign it to a task.
+  The fleet's model makes that link with `task_input`.
 
-What is not built:
-
-- The only timer pass for tasks is checkpoint maintenance ([checkpoints](checkpoints.md#limits)): nothing reclaims abandoned input claims or reconciles unknown effects.
-- A task is never too old to assign; it ends only when it is done, cancelled or its payer runs dry.
-- A message cannot name a task directly; only the fleet's model links it with `task_input`.
-
-Every task failure is a `UZ-DT-` code. The registry in `rustd/crates/foundation/af_core/src/error_code/durable_task.rs` owns each code's status and meaning, and the codes this page names stay in its prose.
+The registry in `rustd/crates/foundation/af_core/src/error_code/durable_task.rs` defines each `UZ-DT-` code and its HTTP status.
+Related APIs can also return fleet, request and runner errors.
 
 ## Related
 
-- [`checkpoints.md`](./checkpoints.md): task checkpoints and restore.
-- [`api_resources.md`](./api_resources.md): the task routes.
-- [`billing.md`](./billing.md): how usage lines debit a wallet.
-- [`observability.md`](./observability.md): `dt_transition`, `dt_decision_recorded`, `dt_decision_funding_refused` and `dt_effect_uncertain`.
-- [`web_app.md`](./web_app.md): the task panel in the fleet chat.
-- [`connectors.md`](./connectors.md): the GitHub write grant, narrowed to read-only on durable task runs while the daemon publisher pushes commits.
+- [Architecture index](./README.md)
+- [Saving and restoring task checkpoints](./checkpoints.md)
+- [Task routes](./api_resources.md)
+- [How usage affects a wallet](./billing.md)
+- [Monitoring task events](./observability.md) with `dt_transition`, `dt_decision_recorded`, `dt_decision_funding_refused` and `dt_effect_uncertain`
+- [The task panel in fleet chat](./web_app.md)
+- [GitHub grants](./connectors.md) and why durable task runs get read-only access while the daemon publishes commits

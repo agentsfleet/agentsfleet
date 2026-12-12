@@ -11,7 +11,9 @@ describe("fleets routes — list and loading", () => {
     const { default: Loading } = await import("../../app/(dashboard)/w/[workspaceId]/fleets/loading");
     render(React.createElement(Loading));
     const el = screen.getByRole("status", { name: "Loading page" });
-    expect(el.textContent).toBe("Loading…");
+    expect(el.querySelector(".guffy-loader")).not.toBeNull();
+    expect(el.querySelector('[aria-hidden="true"]')?.textContent).toBe("agentsfleet");
+    expect(el.querySelector(".sr-only")?.textContent).toBe("Loading…");
     expect(el.getAttribute("aria-busy")).toBe("true");
   });
 

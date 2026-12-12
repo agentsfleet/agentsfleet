@@ -22,13 +22,13 @@ it("leads with the outcome and offers early access", () => {
 
 it("keeps waitlist links and attributes the next action", () => {
   render(<Home waitlistUrl={WAITLIST} />);
-  for (const signup of screen.getAllByRole("link", { name: "Sign up for early access" })) {
+  for (const signup of screen.getAllByRole("link", { name: "Try agentsfleet" })) {
     expect(signup).toHaveAttribute("href", WAITLIST);
     expect(signup).toHaveAttribute("target", "_blank");
     expect(signup).toHaveAttribute("rel", "noopener noreferrer");
   }
   const hero = within(screen.getByRole("region", { name: "Close the tab. Stay in the loop." }));
-  fireEvent.click(hero.getByRole("link", { name: "Sign up for early access" }));
+  fireEvent.click(hero.getByRole("link", { name: "Try agentsfleet" }));
   expect(trackSignupStarted).toHaveBeenCalledWith({ source: "hero_signup", surface: "hero", mode: "humans" });
 });
 
@@ -49,7 +49,7 @@ it("publishes the configured signup destination to agents and search engines", (
   const app = structuredData(WAITLIST)["@graph"].find((entry) => entry["@type"] === "SoftwareApplication");
   expect(app?.potentialAction).toEqual({
     "@type": "RegisterAction",
-    name: "Sign up for early access",
+    name: "Try agentsfleet",
     target: WAITLIST,
   });
 });

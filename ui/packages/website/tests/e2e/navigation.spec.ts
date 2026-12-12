@@ -15,10 +15,10 @@ test.describe("Footer navigation", () => {
   test("footer access link matches the waitlist destination", async ({ page }) => {
     await page.goto("/privacy");
     const header = page.getByTestId("header-install-cta");
-    await expect(header).toHaveText("Get in touch");
+    await expect(header).toHaveText("Try agentsfleet");
     const href = await header.getAttribute("href");
     expect(href).toMatch(/\/waitlist$/);
-    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Get in touch", exact: true })).toHaveAttribute("href", href!);
+    await expect(page.getByRole("contentinfo").getByRole("link", { name: "Try agentsfleet", exact: true })).toHaveAttribute("href", href!);
   });
 
   test("footer privacy link navigates to /privacy", async ({ page }) => {

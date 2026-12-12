@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import posthog from "posthog-js";
 import { PUBLIC_ACCESS_URL } from "../config";
 import Home from "../pages/Home";
+import Fleets from "../pages/Fleets";
 import { GuideFooter } from "../components/SiteFooter";
 import { bindStaticFooterLinks } from "./link-tracking";
 import { flushAnalyticsForTests, resetAnalyticsForTests } from "./posthog";
@@ -63,11 +64,44 @@ describe("website click attribution", () => {
     fireEvent.click(footer.getByRole("link", { name }));
     await expectEvent(NAVIGATION, { ...props, surface: "footer" });
   });
-  it("tracks Sign up for early access from the homepage hero", async () => {
+  it.each([
+    ["header_signup", "header"],
+    ["hero_signup", "hero"],
+    ["release_demo_signup", "release_demo"],
+    ["closing_signup", "closing"],
+  ])("attributes a Try agentsfleet click to %s exactly once", async (source, surface) => {
     renderLanding();
-    const hero = within(screen.getByRole("region", { name: "Close the tab. Stay in the loop." }));
-    fireEvent.click(hero.getByRole("link", { name: "Sign up for early access" }));
-    await expectEvent(SIGNUP, { source: "hero_signup", surface: "hero", mode: "humans" });
+    const link = screen.getAllByRole("link", { name: "Try agentsfleet" })
+      .find(element => element.dataset.source === source);
+    expect(link).toHaveAttribute("href", PUBLIC_ACCESS_URL);
+    if (!link) throw new Error("Missing signup link for " + source);
+    fireEvent.click(link);
+    await expectEvent(SIGNUP, { source, surface, mode: "humans" });
+  });
+
+  it.each([
+    ["See the team work", "hero_demo", "hero", "release_demo"],
+    ["FAQ", "header_faq", "header", "faq"],
+    ["Read the security docs", "security_tools", "security", "tools"],
+    ["Review access requests", "security_approvals", "security", "approvals"],
+    ["Connect an app", "connections_connectors", "connections", "connectors"],
+    ["Read about fleet memory", "connections_memory", "connections", "memory"],
+    ["How to send work through the API", "connections_agent_guide", "connections", "agent_guide"],
+  ])("distinguishes %s from signup intent", async (name, source, surface, target) => {
+    renderLanding();
+    fireEvent.click(screen.getByRole("link", { name }));
+    await expectEvent(NAVIGATION, { source, surface, target });
+  });
+
+  it("keeps one signup handler on the static agent guide", async () => {
+    const guide = document.createElement("div");
+    guide.innerHTML = renderToStaticMarkup(<Fleets signup="https://example.org/access" />);
+    bindStaticFooterLinks(guide);
+    bindStaticFooterLinks(guide);
+    const signup = within(guide).getByRole("link", { name: "Try agentsfleet" });
+    expect(signup).toHaveAttribute("href", "https://example.org/access");
+    fireEvent.click(signup);
+    await expectEvent(SIGNUP, { source: "agent_guide_signup", surface: "agent_guide", mode: "humans" });
   });
 
   it("binds attributed footer links on server-rendered HTML once", async () => {

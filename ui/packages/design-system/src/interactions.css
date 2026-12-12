@@ -120,34 +120,24 @@
   }
 }
 
-.page-loading-tiles {
-  display: grid;
-  grid-template-columns: repeat(5, 7px);
-  grid-auto-rows: 7px;
-  place-content: center;
-  gap: 3px;
-  width: 60px;
-  height: 60px;
-  flex: none;
-}
-.page-loading-tile {
-  border-radius: 2px;
-  background: var(--tile-color);
-  opacity: var(--tile-rest);
-}
-@media (forced-colors: active) {
-  .page-loading-tile { forced-color-adjust: none; background: CanvasText; }
-}
+.guffy-loader { display: grid; width: 72px; justify-items: center; gap: 8px; }
+.guffy-loader svg { display: block; width: 48px; height: 48px; overflow: visible; }
+.guffy-loader .guffy-shadow { width: 28px; height: 4px; background: currentColor; opacity: .2; border-radius: 50%; }
+.guffy-loader .guffy-wing { transform-box: fill-box; transform-origin: center; }
+.guffy-loader .guffy-eyes { transform-box: fill-box; transform-origin: center; }
 @media (prefers-reduced-motion: no-preference) and (forced-colors: none) {
-  @keyframes page-loading-scan {
-    0%, 44%, 100% { opacity: var(--tile-rest); transform: translateY(0); }
-    16% { opacity: 1; transform: translateY(-2px); }
-  }
-  .page-loading-tile {
-    animation: page-loading-scan 1.65s ease-in-out var(--tile-delay) infinite;
+  .guffy-loader svg { animation: guffy-hop 1.2s steps(6) infinite; }
+  .guffy-loader .guffy-wing { animation: guffy-wing .4s steps(2) infinite; }
+  .guffy-loader .guffy-eyes { animation: guffy-blink 3.6s steps(1) infinite; }
+  .guffy-loader .guffy-shadow { animation: guffy-shadow 1.2s steps(6) infinite; }
+  .guffy-loader svg, .guffy-loader .guffy-shadow, .guffy-loader .guffy-wing, .guffy-loader .guffy-eyes {
     animation-play-state: var(--loading-play-state, running);
   }
 }
+@keyframes guffy-hop { 50% { transform: translateY(-6px); } }
+@keyframes guffy-wing { 50% { transform: translateY(-2px); } }
+@keyframes guffy-blink { 94%, 100% { transform: scaleY(1); } 96% { transform: scaleY(.25); } }
+@keyframes guffy-shadow { 50% { transform: scaleX(.62); opacity: .1; } }
 
 /* Inline strokes form the brand mark around a fixed center. */
 @media (prefers-reduced-motion: no-preference) {

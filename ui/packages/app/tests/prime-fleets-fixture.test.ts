@@ -27,16 +27,16 @@ describe("the prime set", () => {
   });
 
   it("keeps task setup outside the objectives the task's verifier reads", () => {
-    const autonomy = primeFleet(PRIME_FLEET.autonomyTasks);
+    const scout = primeFleet(PRIME_FLEET.releaseScout);
     for (const [index, expectedObjective] of [
       [3, /memory_store .*count-to-three.* After it succeeds, call memory_recall .*verify/iu],
       [4, /agentsfleet\/linkwarden.*Slack channel/iu],
     ] as const) {
-      const request = entry(autonomy, autonomy.follow_ups, index, "task follow-up");
+      const request = entry(scout, scout.follow_ups, index, "task follow-up");
       const paragraphs = request.split("\n\n");
       expect(paragraphs).toHaveLength(2);
-      const handoff = entry(autonomy, paragraphs, 0, "task handoff");
-      const objective = entry(autonomy, paragraphs, 1, "task objective");
+      const handoff = entry(scout, paragraphs, 0, "task handoff");
+      const objective = entry(scout, paragraphs, 1, "task objective");
       expect(handoff).toContain("task_start");
       expect(handoff).toContain("api_only");
       expect(handoff).toContain(`source_start ${Buffer.byteLength(`${handoff}\n\n`)}.`);
@@ -54,10 +54,10 @@ describe("the prime set", () => {
   it("reads the words a journey sends from the file", () => {
     const research = primeFleet(PRIME_FLEET.researchChat);
     expect(entry(research, research.follow_ups, 0, "follow-up")).toBe("Say hello to the team.");
-    const autonomy = primeFleet(PRIME_FLEET.autonomyTasks);
-    expect(wake(autonomy, "schedule")).toEqual({kind: "schedule", cron: "* * * * *"});
-    expect(wake(autonomy, "webhook")).toEqual({kind: "webhook", source: "owl-post", secret_name: "owl-post-key"});
-    expect(autonomy.asks_for.map((row) => row.name)).toEqual(["github", "slack"]);
+    const scout = primeFleet(PRIME_FLEET.releaseScout);
+    expect(wake(scout, "schedule")).toEqual({kind: "schedule", cron: "* * * * *"});
+    expect(wake(scout, "webhook")).toEqual({kind: "webhook", source: "owl-post", secret_name: "owl-post-key"});
+    expect(scout.asks_for.map((row) => row.name)).toEqual(["github", "slack"]);
   });
 
   it("refuses a journey that asserts a different number of lines than the file proves", () => {

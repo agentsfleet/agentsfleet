@@ -36,9 +36,9 @@ describe("auth page loading", () => {
       useClerk.mockReturnValue({status: "loading"});
       render(<Page />);
       const status = screen.getByRole("status", {name: label});
-      expect(status.textContent).toBe(label);
+      expect(status.textContent).toBe(`agentsfleet${label}`);
       expect(status.closest("[data-dashboard-panel]")).toBeNull();
-      expect(status.querySelectorAll(".page-loading-tile")).toHaveLength(15);
+      expect(status.querySelectorAll(".guffy-loader svg")).toHaveLength(1);
       expect(screen.queryByRole("button", {name: "Reload page"})).toBeNull();
     },
   );

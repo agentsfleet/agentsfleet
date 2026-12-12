@@ -10,9 +10,13 @@ executable: false
 
 ## What it is
 
-`agentsfleetd` uses two datastores.
-Postgres holds every durable fact and every compare-and-swap change.
-Core NATS, a message bus with JetStream, its key-value store and its object store all off, carries signals and stores nothing.
+A runner can miss a notification about a build that the API already accepted.
+To find that build, [check the queue in Postgres](#the-hot-inbox-and-ready-lane-queue).
+The NATS message bus carries notifications and keeps no history.
+
+`agentsfleetd` stores durable records in Postgres.
+When an update depends on the previous value, Postgres checks and changes it in one operation.
+The daemon uses Core NATS with JetStream, its key-value store and its object store disabled.
 
 | Fact | Store | Copies, and how they are repaired |
 |---|---|---|
@@ -20,96 +24,128 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 | A run assigned, and its fence | `exec.lanes`, `exec.attempts`, `runner.parks` | The runner connection, rebuilt from Postgres on reconnect |
 | A message folded into a live run | `exec.inbox.input_run_id`, `input_fence` | None |
 | A host-connection lease deadline | `runner.connections.lease_expires_at` | None |
-| Scheduled crons, agent sleep timers, and liveness sweeps | `thread.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
-| Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds`, `billing.wallets` | Settled asynchronously every 2 s by `billing.settle_usage_events` |
-| An outbound reply owed | `thread.deliveries` | None; a NATS ping only wakes a worker |
+| Recurring schedules, sleep timers and checks for disconnected hosts | `thread.timers` | No copy. `af.timers.wake` tells `TimerDispatcher` to check the table early. |
+| Usage and money | `billing.usage_events`, `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds`, `billing.wallets` | `billing.settle_usage_events` applies charges in batches and keeps the original events. The worker waits two seconds between passes by default. |
+| A reply waiting for delivery | `thread.deliveries` | No copy. A NATS message wakes the worker. |
 | A device login, an OAuth nonce | `identity.device_sessions`, `connector.oauth_nonces` | None |
 | A question or access request awaiting a person | `fleet.approval_gates` | None |
-| Live tail, wake-ups, runner commands | Core NATS subjects | Lossy; [When a signal is lost](#when-a-signal-is-lost) names each cost |
+| Live updates, wake-ups and runner commands | Core NATS subjects | Messages can go missing. See [how each subscriber recovers](#when-a-signal-is-lost). |
 
 ## Why it exists
 
-A lost bus node must cost latency, never accepted work or an owed reply.
-Keeping every fact in Postgres makes that true.
-A viewer backfills from `exec.inbox` and `exec.messages`, and a worker claims from `thread.deliveries`.
+If a bus node fails, the dashboard may miss a reply that the fleet already finished.
+The dashboard can fill gaps from `exec.inbox` and `exec.messages`.
+A worker can still find replies it owes other services in `thread.deliveries`.
 
 ## How it behaves
 
 ### Connecting to NATS
 
-Each `agentsfleetd` process opens one NATS connection at boot (`afd_bus/src/nats/mod.rs`).
-It reads `NATS_URL`: comma-separated seeds sharing one user and password in the userinfo (`afd_bus/src/nats/config.rs`).
-An unset or malformed `NATS_URL` refuses boot as `UZ-STARTUP-001`.
+Each `agentsfleetd` process opens one NATS connection at startup (`afd_bus/src/nats/mod.rs`).
+`NATS_URL` lists initial server addresses separated by commas.
+All addresses use the same username and password (`afd_bus/src/nats/config.rs`).
 
-Boot refuses, as `UZ-STARTUP-004`, a seed that does not answer within five seconds.
-It also refuses a server that reports JetStream, no cluster, no headers, or a small `max_payload` (`afd_bus/src/nats/preflight.rs`).
+If `NATS_URL` is missing or malformed, startup fails with `UZ-STARTUP-001`.
+If no server answers within the five-second connection timeout, look for `UZ-STARTUP-004`.
+That code also covers a server with JetStream enabled, no cluster, no header support or too little space per message.
 
-The largest frame is 128 KiB: the live tail's 64 KiB batch (`afd_bus::TAIL_BATCH_BYTES`) plus a 64 KiB envelope.
-NATS's default 1 MiB `max_payload` holds it.
+For a `max_payload` error, check that the server accepts at least 128 kibibytes (KiB) per message (`afd_bus/src/nats/preflight.rs`).
+The largest frame combines a 64 KiB batch of live updates (`afd_bus::TAIL_BATCH_BYTES`) with 64 KiB for its envelope.
+The NATS default of one mebibyte (MiB) fits both.
 
 ### Deployment
 
 | Lane | Nodes | Where |
 |---|---|---|
-| Production | Two, in the Fly app `agentsfleet-nats-prod` | `iad`, no volume (`deploy/fly/nats-prod/fly.toml`; `NATS_MACHINES` in `.github/workflows/release.yml`) |
+| Production | Two, in the Fly app `agentsfleet-nats-prod` | `iad`, no volume (`deploy/fly/nats-prod/fly.toml` and `NATS_MACHINES` in `.github/workflows/release.yml`) |
 | Development | Two, in the Fly app `agentsfleet-nats-dev` | `iad`, no volume (`NATS_MACHINES` in `.github/workflows/deploy-dev-fly.yml`) |
 | Local and test | Three compose nodes, `ant`, `bee` and `elk`, routed as one cluster | `docker-compose.yml` |
 
-The deploy workflows bring NATS up before the daemon.
-`scripts/ensure_fly_app.sh` waits until every NATS machine passes `/healthz`, so a daemon never deploys against a bus that refuses it.
-The daemon reaches NATS in plaintext `nats://` over Fly's private network, which WireGuard already encrypts.
+Deployment starts NATS before the daemon.
+`scripts/ensure_fly_app.sh` waits for each NATS machine to pass `/healthz`.
+The daemon uses `nats://` on Fly's private network, where WireGuard encrypts traffic.
 
-The Rust client is `async-nats` 0.53.0 without default features, so its JetStream module does not compile (`rustd/Cargo.toml`).
+The Rust client uses `async-nats` 0.53.0 with default features disabled (`rustd/Cargo.toml`).
+That build excludes the JetStream module.
 
 ### The hot inbox and ready-lane queue
 
-Unsettled inputs live in `exec.inbox`, keeping the working queue tiny while settled history appends into `exec.messages`.
-Intake writes a row with `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets`, rejects mismatched `payload_digest` replays with HTTP 409, cancels matching `thread.timers`, sets `exec.lanes.ready_at` when idle (or pushes `Down::InboxReady` when active), and broadcasts `Subject::LaneReady` (`af.lane.ready`).
+If the API accepted a build but it hasn't started, find its turn in `exec.inbox`.
+Use `lane_id` to look up `exec.lanes.ready_at`.
+A timestamp means the lane is ready for assignment.
 
-The row commits before any wake is published, so a failed publish loses no accepted work.
-Every replica with matching idle runner capacity wakes on broadcast `Subject::LaneReady`, a detected bus gap, or a runner reporting free credits, and claims disjoint rows from `idx_lanes_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED` (avoiding cross-replica drop hazards of queue groups when runner tags vary).
-No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
+Check the [bus connection](#readiness) and whether an idle runner matches the fleet's tags.
+If a signal disappears silently, the turn waits for another wake or a change in runner capacity.
+The 30-second [timer check](#timers-and-scheduled-wakes) covers `thread.timers` only.
 
-No per-fleet cap exists.
-A deployment ceiling, `[turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
+The daemon writes each new turn to `exec.inbox` without locking `fleet.fleets` (`afd_turns/src/sql/admit_one.sql`).
+The same transaction cancels matching timers and marks an idle lane ready.
+If a retry has a different `payload_digest`, the API returns HTTP 409.
 
-The estimate refreshes every 1,000 turns or five seconds, and every 500 ms while it refuses (`afd_turns/src/budget/ceiling/mod.rs`).
-Replicas can overshoot it between samples.
-[Data flow](./data_flow.md) traces the assignment and report that follow.
+The daemon commits the turn before broadcasting `Subject::LaneReady` (`af.lane.ready`).
+For an active lane, the runner receives `Down::InboxReady`.
+Settlement moves the turn from `exec.inbox` to `exec.messages`.
+
+Replicas check for work after a broadcast, a detected gap or a runner reporting free capacity.
+Each replica uses `idx_lanes_ready_schedule` to find work for its runners.
+With `FOR NO KEY UPDATE SKIP LOCKED`, each replica skips lanes another replica has locked.
+
+The [`[turns] max_queued_turns` setting](./config_reference.md) applies to the entire deployment.
+Individual fleets have no separate queue limit.
+
+Each replica estimates the backlog from its last sample plus the turns it has accepted since then.
+It checks for a fresh count after 1,000 turns or five seconds, whichever comes first.
+While refusing new turns, it checks every 500 milliseconds (`afd_turns/src/budget/ceiling/mod.rs`).
+
+Replicas can accept more than the limit between samples.
+[Data flow](./data_flow.md) traces how a runner receives a turn and reports the result.
 
 ### Timers and scheduled wakes
 
-`thread.timers` stores one-shot agent timers, native recurring crons and system sweeps inside Postgres, with no external scheduler service.
-The system sweeps are `wait_recheck`, `lease_reaper`, `approval_sweep` and `head_refresh_retry`.
+Postgres stores one-time timers, recurring schedules and maintenance checks in `thread.timers`.
+The maintenance checks are `wait_recheck`, `lease_reaper`, `approval_sweep` and `head_refresh_retry`.
 
-`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows.
-It sleeps until the earliest due instant, for at most 30 seconds.
+`TimerDispatcher` reads `MIN(fire_at)` to find the next active timer (`afd_cron/src/timer/dispatcher.rs`).
+It sleeps until that timer is due or 30 seconds pass, whichever comes first.
 
-A writer that inserts or reschedules a timer publishes a best-effort `af.timers.wake` hint on NATS, debounced at 100 ms per replica.
-Sub-second timers then wake promptly without polling.
-If NATS drops the hint, the 30-second read still claims the row with `FOR UPDATE SKIP LOCKED`.
+If a new schedule should run sooner, its writer publishes `af.timers.wake` on NATS.
+Each replica combines signals arriving within 100 milliseconds and checks the timers early.
+A lost signal leaves the timer in Postgres for the next check.
+
+Replicas claim due rows with `FOR UPDATE SKIP LOCKED`.
+Each replica skips timers another worker already holds.
 
 ### Outbound replies
 
-The report writes a `thread.deliveries` row in its transaction, then publishes `af.delivery.wake`.
-A worker claims the head row of each `(provider, workspace_id)` lane with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
+When a build finishes but its reply never reaches the connected app, check `thread.deliveries`.
+The daemon records the reply in the same transaction as the run result.
+After that transaction commits, the daemon publishes `af.delivery.wake`.
 
-A claim lasts 30 s, and the holder renews it every 10 s (`afd_outbound/src/delivery/mod.rs`).
-A worker claims at start, on a ping, when a lane finishes, and once when another holder's earliest claim lapses.
+A delivery lane groups replies by provider and workspace.
+The worker claims the first row in each lane with `FOR UPDATE SKIP LOCKED` (`afd_outbound/src/delivery/sql/claim_heads.sql`).
+A claim lasts 30 seconds, and the worker renews it every 10 seconds (`afd_outbound/src/delivery/mod.rs`).
+
+The worker checks for replies at startup, on a signal and when a lane finishes.
+It also checks once when another worker's earliest claim expires.
 Up to eight deliveries run at once, and each lane holds at most 32 jobs (`afd_outbound/src/lanes/mod.rs`).
 
 ### Sessions and nonces
 
-A device login is an `identity.device_sessions` row.
-By default it lives 300 s, replays for 60 s and survives five wrong codes (`afd_tenant/src/session/store.rs`).
+The daemon stores each device login in `identity.device_sessions`.
+By default, each change of state starts a new 300-second window.
+The fifth wrong code ends the session (`afd_tenant/src/session/store.rs`).
 
-An OAuth nonce is a `connector.oauth_nonces` row that lives 600 s and is spent once by `DELETE … RETURNING`.
-Nothing sweeps expired rows; every read refuses them by `expires_at`.
+If a client loses the reply after redeeming a login, the same client can retry for 60 seconds by default.
+The daemon checks the client's fingerprint before repeating the reply.
+
+A connector uses a one-time value, or nonce, to match a sign-in reply to its request.
+The daemon stores it in `connector.oauth_nonces` for 600 seconds and consumes it with `DELETE … RETURNING`.
+Expired rows can remain in the database, but reads reject them by `expires_at`.
 
 ### When a signal is lost
 
-Core NATS delivers each message at most once and acknowledges nothing.
-Each subject has a Postgres backstop, or none is needed.
+Core NATS delivers a message at most once and sends no acknowledgement.
+Use the subject name to find what the reader can recover from Postgres.
 
 | Subject | A lost message costs | Backstop |
 |---|---|---|
@@ -117,41 +153,42 @@ Each subject has a Postgres backstop, or none is needed.
 | `af.lane.ready` (`Subject::LaneReady`) | Work waits for the next wake, a credit increase or a reconnect | The lane stays marked with `exec.lanes.ready_at IS NOT NULL` and its turn stays in `exec.inbox` |
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `thread.deliveries` |
-| `af.timers.wake` | A newly inserted timer waits up to the 30 s `MIN(fire_at)` sleep cap | The row stays in `thread.timers` and claims on the next adaptive read |
-| `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | An open stream keeps a stale viewer or fleet set | A gap makes every stream re-read; each booting daemon publishes one |
+| `af.timers.wake` | The dispatcher can sleep up to 30 seconds before checking a new timer. | The timer stays in `thread.timers`. The dispatcher checks `MIN(fire_at)` again when it wakes. |
+| `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | A stream may show outdated membership or fleet information. | Each daemon publishes a gap at startup. Streams reread their state when they receive it. |
 
-The bus adapter turns every loss it can see into a `Gap` for the subscriber, which then reads Postgres.
+When the adapter detects missing messages, it sends subscribers a `Gap` signal.
+The signal tells each subscriber to read the latest state from Postgres.
 
-- **Reconnect.** The client reconnects to another seed, and every local subscription receives one `Gap`.
-- **Slow consumer.** Every subscription on that client receives a `Gap`, because the client hides which one fell behind.
-- **Failed or recent publish.** After a reconnect, each subject published in the last 2 s gets one gap marker (`afd_bus/src/nats/debt.rs`).
+- **Reconnect.** After the client connects to another server, each local subscription receives one `Gap`.
+- **Slow reader.** The client cannot identify the reader that fell behind, so every subscription on that client receives a `Gap`.
+- **Failed or recent send.** After reconnecting, the adapter marks subjects with failed sends or messages sent in the previous two seconds (`afd_bus/src/nats/debt.rs`).
 
-Until those markers are sent, every publish fails at once, so no frame overtakes its gap.
-Past 4,096 such subjects, one message on `af.bus.gap` makes every reader in every process re-read Postgres.
+Until the adapter sends these markers, it rejects new messages so readers see the gap first.
+If more than 4,096 subjects need markers, one `af.bus.gap` message tells every process to reread Postgres.
 
 ### Readiness
 
-After boot, `/readyz` reports the bus in its `queue` field and does not fail on it (`rustd/crates/daemon/main/src/probes.rs`).
-Messages are still accepted during a bus outage, because acceptance is a Postgres commit.
+After startup, inspect the `queue` field on `/readyz` (`rustd/crates/daemon/main/src/probes.rs`).
+The daemon can return HTTP 200 with `queue` set to `false` while Postgres still accepts messages.
 
-A NATS restart loses nothing durable, because NATS stored nothing.
+Restarting NATS leaves accepted work in Postgres.
 A deployment replaces application processes, never either datastore.
 
 ## Limits
 
-- A node that dies silently, from a host crash or a network split, resets no connection.
-  The client notices after two unanswered pings, 60 s apart, so in 2 to 3 minutes.
-  Frames sent before the 2 s window in that span carry no gap; the viewer sees them at its next reload.
-- The compose cluster runs three nodes on one host. It proves node loss, not host loss.
-- External side effects keep their own retry limits; no exactly-once delivery to outside services is promised.
-- One million stored fleets is a target with no measurement behind it.
-  A report must state stored fleets, active fleets, concurrent runs and runner processes separately.
+- A host crash or network split can leave a connection looking healthy for two to three minutes.
+  The client waits for two unanswered pings 60 seconds apart.
+  Messages outside the two-second window can go missing without a marker until the viewer reloads.
+- The local cluster runs three nodes on one host. It tests a single node failure, but a host failure would stop all three.
+- External services have their own retry limits. Delivery to those services can repeat.
+- One million stored fleets is an unmeasured target.
+  Report stored fleets, active fleets, concurrent runs and runner processes separately.
 
 ## Related
 
-- [Scaling](./scaling.md): sizing replicas, Postgres and runners.
-- [Data flow](./data_flow.md): assignment, report and the live tail end to end.
-- [Thread model](./thread_model.md): the turn, run and delivery tables.
-- [Development notes](../development.md#shared-development-worktrees): the shared local stack and `AGENTSFLEET_DEV_NAMESPACE`.
-- [Testing](./testing.md): test isolation on the shared lane datastores.
-- [async-nats](https://docs.rs/async-nats/0.53.0/async_nats/): the client's events and server information.
+- [Sizing replicas, Postgres and runners](./scaling.md)
+- [Assignment, results and live updates](./data_flow.md)
+- [Turn, run and delivery tables](./thread_model.md)
+- [Shared development and `AGENTSFLEET_DEV_NAMESPACE`](../development.md#shared-development-worktrees)
+- [Test isolation on shared datastores](./testing.md)
+- [Client events and server information in async-nats](https://docs.rs/async-nats/0.53.0/async_nats/)
