@@ -150,6 +150,11 @@ impl Window {
         }
     }
 
+    /// Reads what has run since [`Window::open`] without closing this window.
+    pub async fn snapshot(&self) -> Ran {
+        Reading::read(&self.owner).await.since(&self.opened)
+    }
+
     /// Stops counting and answers what ran since [`Window::open`].
     pub async fn close(self) -> Ran {
         Reading::read(&self.owner).await.since(&self.opened)

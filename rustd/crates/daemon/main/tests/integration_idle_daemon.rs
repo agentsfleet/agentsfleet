@@ -7,64 +7,29 @@
     reason = "integration proof fails loudly on unmet preconditions"
 )]
 
-use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::env::MapEnv;
-use af_core::id::Uuid7;
-use afd_db::config::DbRole;
 use afd_db::test_util::statements::{Window, counted_database};
-use afd_memory::IngestWorker;
-use afd_memory::backend::{BackendError, MemoryBackend, MemoryHit, MemoryScope, ScrubbedTurn};
 use agentsfleetd::inventory::{
     CHECKPOINT_MAINTENANCE, MEMORY_INGEST, OTLP_EXPORT, OUTBOUND_WORKER, TIMER_DISPATCHER,
 };
 use agentsfleetd::serve::boot;
 use agentsfleetd::supervisor::Supervisor;
 use agentsfleetd::test_util::install_subscriber;
-use async_trait::async_trait;
 use axum::Json;
 use axum::routing::post;
-use tokio::sync::Notify;
 
 const GOOD_KEK: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-#[derive(Debug)]
-struct NoopBackend;
-
-#[async_trait]
-impl MemoryBackend for NoopBackend {
-    fn name(&self) -> &'static str {
-        "noop"
-    }
-
-    async fn search(
-        &self,
-        _scope: &MemoryScope,
-        _query: &str,
-        _limit: usize,
-        _timeout: Duration,
-    ) -> Result<Vec<MemoryHit>, BackendError> {
-        Ok(Vec::new())
-    }
-
-    async fn ingest_turn(
-        &self,
-        _scope: &MemoryScope,
-        _turn: &ScrubbedTurn,
-        _timeout: Duration,
-    ) -> Result<(), BackendError> {
-        Ok(())
-    }
-
-    async fn purge_fleet(&self, _ws: &Uuid7, _fleet: &Uuid7) -> Result<(), BackendError> {
-        Ok(())
-    }
-
-    async fn purge_workspace(&self, _ws: &Uuid7) -> Result<(), BackendError> {
-        Ok(())
-    }
-}
+/// Terminal idle-probe SQL fragments from all four DB-backed background workers
+/// (outbound delivery, timer dispatcher, checkpoint maintenance, memory ingest).
+const BOOT_IDLE_PROBE_MARKERS: [&str; 4] = [
+    "min(claim_expires_at)",
+    "MIN(fire_at)",
+    "runner.checkpoint_purges",
+    "GREATEST(next_attempt_at",
+];
 
 async fn mock_otlp_collector() -> (String, tokio::task::JoinHandle<()>) {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
@@ -116,10 +81,30 @@ fn assert_supervised_inventory(inventory: &[&str]) {
     }
 }
 
+async fn wait_for_boot_idle_probes(boot_window: &Window) {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    loop {
+        let snap = boot_window.snapshot().await;
+        if BOOT_IDLE_PROBE_MARKERS
+            .iter()
+            .all(|marker| snap.calls_containing(marker) > 0)
+        {
+            return;
+        }
+        assert!(
+            tokio::time::Instant::now() < deadline,
+            "background workers did not finish initial idle probes within 15s: {:?}",
+            snap.statements()
+        );
+        tokio::time::sleep(Duration::from_millis(50)).await;
+    }
+}
+
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn integration_idle_daemon_zero_background_queries() {
     install_subscriber();
     let (database, owner) = counted_database().await;
+    let boot_window = Window::open(&owner).await;
     let (otlp_endpoint, collector) = mock_otlp_collector().await;
     let nats = afd_bus::test_util::lane_url().expect("lane NATS URL");
     let api_url = database.api_url();
@@ -129,35 +114,20 @@ async fn integration_idle_daemon_zero_background_queries() {
     let booted = boot(&env, 0, &mut supervisor)
         .await
         .expect("idle daemon boots on counted Postgres 19");
-    let memory_db = database.open(DbRole::Api, &[]).await;
-    let memory_wake = booted
-        .bus
-        .subscribe(&afd_bus::Subject::MemoryIngestWake)
-        .await
-        .expect("subscribe memory ingest wake");
-    let ingest_worker = IngestWorker::new(
-        memory_db.clone(),
-        Arc::new(NoopBackend),
-        Arc::new(Notify::new()),
-    );
-    supervisor.spawn(MEMORY_INGEST, move |token| {
-        ingest_worker.run_with_wake(Some(memory_wake), token)
-    });
     assert_supervised_inventory(&supervisor.inventory());
 
-    // Allow initial boot sweeps across all workers to settle under instrumented coverage builds.
-    tokio::time::sleep(Duration::from_millis(2500)).await;
+    wait_for_boot_idle_probes(&boot_window).await;
+    drop(boot_window);
     let window = Window::open(&owner).await;
     tokio::time::sleep(Duration::from_secs(10)).await;
     let ran = window.close().await;
 
     let report = supervisor.shutdown().await;
-    assert!(report.is_clean(), "clean daemon shutdown: {report:?}");
     collector.abort();
-    memory_db.close().await;
     drop(booted);
     owner.close().await;
     database.cleanup().await;
+    assert!(report.is_clean(), "clean daemon shutdown: {report:?}");
     assert_eq!(
         ran.total(),
         0,
