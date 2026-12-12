@@ -35,8 +35,8 @@ Stop and confirm with the owner before:
 
 ### 3. Admin identity, `platform_admin_workspace_id`, and `platform-priming` API key
 1. Pause once for the owner:
-   - Ensure Clerk Dashboard **Configure → API Keys** is enabled on this environment's Clerk instance (one-time per Clerk instance; backs `ak_` API keys) and the CLI OAuth application permits `offline_access` for rotating refresh tokens.
-   - If the database was wiped and the Clerk admin account already exists, resend the signed `user.created` webhook event in Clerk Dashboard (or sign up at `"$APP_URL"`).
+   - Ensure Clerk Dashboard **Configure → API Keys** is enabled on this Clerk instance. Also allow `offline_access` on the CLI OAuth application for rotating refresh tokens.
+   - If the database was wiped and the Clerk admin account exists, resend the signed `user.created` webhook in Clerk Dashboard (or sign up at `"$APP_URL"`).
    - Ensure Clerk `public_metadata.scopes` includes `runner:register runner:write stream:read model:admin platform-key:admin workspace:any`.
    - Run in an interactive terminal (stores the Clerk OpenID Connect (OIDC) `id_token` and rotating `refresh_token` in `credentials.json`):
      ```bash
@@ -55,7 +55,7 @@ Stop and confirm with the owner before:
    ```text
    Release v<varies> created
    ```
-5. Mint a fresh Clerk-managed `ak_` priming key with `agentsfleet api-keys create --name platform-priming --json`, write the updated `agentsfleet-admin` JSON (`api-key` field) to `<TEMPLATE_FILE>` (`0600` temp file), run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
+5. Mint a fresh Clerk-managed `ak_` priming key with `agentsfleet api-keys create --name platform-priming --json`. Write the updated `agentsfleet-admin` JSON (`api-key` field) to a `0600` `<TEMPLATE_FILE>`, run `op item edit --template <TEMPLATE_FILE>`, and delete `<TEMPLATE_FILE>`.
 
 ### 4. Seed model catalogue, sync all 17 vault bags, select default model
 1. Apply the curated model catalogue:
@@ -66,7 +66,7 @@ Stop and confirm with the owner before:
    ```text
    ✓ model catalogue applied (<varies>)
    ```
-2. Sync all 17 admin workspace vault bags in one command (`github-app`, `slack-app`, `linear-app`, `jira-app`, `zoho-app`, `notion-mcp-app`, `sentry-mcp-app`, `smtp-relay`, `memory-openai`, `posthog-analytics`, `approval-signing`, `typesafe`, `cloudflare-r2`, `parallel`, `exa`, `blazeinfer`, `openrouter`):
+2. Sync all 17 admin workspace vault bags in one command (connector apps, `smtp-relay`, `memory-openai`, `posthog-analytics`, `approval-signing`, `typesafe`, `cloudflare-r2`, `parallel`, `exa`, `blazeinfer`, `openrouter`):
    ```bash
    ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 \
      ./playbooks/lib/platform_secret_sync.sh all

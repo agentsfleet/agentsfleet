@@ -168,8 +168,10 @@ Only the plan can authorize the save.
 If the notification gets lost, the runner retries after the usual delay.
 
 Checkpoint storage writes use a reader-writer advisory lock protocol ([workspace lock functions](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)):
-- **Normal commits and object registration** call `identity.lock_thread_storage(workspace_id, scope_key)`, taking the **shared** workspace lock `pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1))` plus an **exclusive** lock `pg_advisory_xact_lock(hashtextextended(scope_key, 2))` on `thread_id` (or `workspace_id:repository` for repo-scoped tasks sharing `checkpoint_bases`). Parallel lanes in the same workspace commit concurrently without blocking one another. If two concurrent saves in one repository register the same unverified chunk, the daemon returns `Busy` without inserting brand-new rows from that batch, and the runner waits out only the busy batch in ascending chunk-key order (bounded by the plan's `operation_deadline` and run cancellation) so concurrent saves neither fail transiently nor AB/BA deadlock.
-- **Workspace key rotation and orphan Garbage Collection (GC)** call `identity.lock_workspace_storage(workspace_id)`, taking the **exclusive** workspace lock `pg_advisory_xact_lock(hashtextextended(workspace_id::text, 1))` so rotation and GC block until all active lane commits finish, preventing split-key or tombstoned-attach races.
+- **Normal commits and object registration** call `identity.lock_thread_storage(workspace_id, scope_key)`. This takes the **shared** workspace lock `pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1))` plus an **exclusive** lock `pg_advisory_xact_lock(hashtextextended(scope_key, 2))` on `thread_id` (or `workspace_id:repository`). Parallel lanes in the same workspace commit concurrently without blocking one another.
+  
+  If two concurrent saves in one repository register the same unverified chunk, the daemon returns `Busy` without inserting new rows. The runner waits out only the busy batch in ascending chunk-key order (bounded by `operation_deadline` and cancellation), avoiding transient failures and deadlocks.
+- **Workspace key rotation and orphan Garbage Collection (GC)** call `identity.lock_workspace_storage(workspace_id)`. This takes the **exclusive** workspace lock `pg_advisory_xact_lock(hashtextextended(workspace_id::text, 1))`, so rotation and GC wait for active lane commits to finish.
 
 ### Publication
 

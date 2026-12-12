@@ -71,7 +71,7 @@ Every value comes from 1Password at runtime through `playbooks/lib/platform_secr
 
 1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled (`DEV_RUNNER_READY=false`).
    Proof: `/readyz` succeeds.
-2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk Dashboard **Configure → API Keys** (once per Clerk instance) and `offline_access` on the CLI OAuth app, provision the account (or resend `user.created`), grant platform scopes, run `agentsfleet login --force` (pure OpenID Connect with rotating refresh token), store `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk-managed `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
+2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, set up the admin account (or resend `user.created`), and grant platform scopes. Run `agentsfleet login --force`, save `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
    Proof: `agentsfleet whoami` lists the platform scopes.
 3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
 4. Sync all 17 admin workspace vault bags in one command:

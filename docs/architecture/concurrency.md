@@ -51,7 +51,8 @@ Use `std::sync::Mutex` for a short map update that completes before the task wai
 
 `Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
 `test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
-The daemon runs no idle polling loops; long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection, or cancellation.
+
+The daemon runs no idle polling loops. Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection, or cancellation.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
@@ -182,7 +183,7 @@ Lane operations lock `loops.threads` → `loops.inbox` → `loops.runs` (never l
 Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
 Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
 
-Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`) so settlement and continuation insert into `loops.inbox` commit in one flat transaction with zero `SAVEPOINT` subtransactions and without locking `fleet.fleets`.
+Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`). Settlement and continuation insert into `loops.inbox` commit in one flat transaction with no `SAVEPOINT` and without locking `fleet.fleets`.
 
 When a tool posts an item or creates a schedule, Postgres checks its fleet reference with `FOR KEY SHARE`.
 Only `FOR UPDATE` blocks that check, so memory capture uses `FOR NO KEY UPDATE`.

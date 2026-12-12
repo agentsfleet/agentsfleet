@@ -14,7 +14,7 @@ executable: false
 ## What it is
 
 This page says which Postgres schema each table lives in, what each table is for, and how tables link and delete.
-Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`, and the interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (57 tables across 9 schemas).
+Each table's columns live only in its file under `rustd/crates/daemon/afd_db/schema/`. The interactive live-introspected Entity-Relationship diagram and audit report live at [`data_model.html`](./data_model.html) (57 tables across 9 schemas).
 
 ## Why it exists
 

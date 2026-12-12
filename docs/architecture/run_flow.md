@@ -147,7 +147,9 @@ Permission to read a pull request does not imply permission to submit a review.
 The daemon delivers the fleet’s final comment separately.
 
 When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
-For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`, writing a `loops.timers` row and releasing the runner slot immediately at zero token cost.
+For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`.
+
+The daemon writes a `loops.timers` row and releases the runner slot immediately at zero token cost.
 When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
 
 ### 5. What happens while a fleet waits

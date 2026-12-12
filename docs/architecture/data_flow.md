@@ -158,9 +158,9 @@ PostgreSQL (`loops.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock
 - **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own through the runner schedule verbs (`source` `fleet`).
 - **A fleet edits only its own.** Configurable `[schedules]` caps default to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet, bounded by 100.
 - **Deterministic jitter and downtime skip.** When `exact_timing = false`, each cron boundary adds deterministic Blake3 jitter (`0..min(interval/4, 60s)`). After downtime, `TimerDispatcher` advances straight to the next future boundary rather than catching up missed ticks.
-- **Run now.** A person's or fleet's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
-- **A `once` or bounded schedule.** Retires once `fired_count >= max_iterations` (or after its single fire for `once`) and stamps `fired_at` atomically. Non-daemon (`daemon = false`) timers cancel when their owning durable task terminates.
-- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge; deleting the fleet row cascades all `fleet.schedules` and `loops.timers` rows cleanly in PostgreSQL.
+- **Run now.** A person's or fleet's run-now uses the same producer (`run:<turn_id>`), so a reassigned run replays it instead of firing twice.
+- **A `once` or bounded schedule.** Retires once `fired_count >= max_iterations` (or after one fire for `once`) and stamps `fired_at` atomically. Non-daemon (`daemon = false`) timers cancel when their owning durable task ends.
+- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from `If-Match` through purge. Deleting the fleet cascades all `fleet.schedules` and `loops.timers` rows cleanly in PostgreSQL.
 
 - A person creates a schedule through the API or command line (`source` is `api`).
   The runner's schedule operations identify fleet authors with `source` set to `fleet`.
@@ -248,8 +248,9 @@ A person's answer or the connection's approval creates a new `question_answer` t
 The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
 The original turn stays closed.
 
-On-demand `approval_sweep` timers in `loops.timers` (armed at exact card expiry whenever a pending gate opens) transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
-Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB (waking immediately on failure or once all checks settle) and carry a 30-second `wait_recheck` timer that commits its claim before calling GitHub outside any PostgreSQL transaction (`CNX`).
+On-demand `approval_sweep` timers in `loops.timers` arm at card expiry and mark overdue cards `timed_out` with `resolved_at` stamped. Unswept overdue rows also match the `timed_out` filter ([access](user_flow.md#access)).
+
+Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A 30-second `wait_recheck` timer commits its claim before calling GitHub outside any transaction (`CNX`).
 
 Periodic `approval_sweep` timers mark overdue [access cards](user_flow.md#access) as `timed_out` and set `resolved_at`.
 The `timed_out` filter includes overdue cards even before the next sweep.
@@ -315,9 +316,9 @@ The [web app](web_app.md) manages browser retries and keeps track of open stream
 
 ## Limits
 
-- Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` sleeps until the exact `MIN(fire_at)` of active `loops.timers` rows (or indefinitely when empty) with zero idle polling, relying on `af.timers.wake` and `afd_bus` gap recovery for newly armed timers.
+- Turn assignment waits on wake signals or free runner capacity. `TimerDispatcher` sleeps until `MIN(fire_at)` (or indefinitely when empty) with zero idle polling, relying on `af.timers.wake` and `afd_bus` gap recovery.
 - A fleet runs one chat turn at a time. A locked or long-running oldest turn holds chat turns behind it (durable tasks run on their own thread rows).
-- A dead runner's turn waits until its earliest run deadline (`MIN(run_expires_at)`) expires, enforced by the `expiry_reaper` timer across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
+- A dead runner's turn waits until `MIN(run_expires_at)` expires. The `expiry_reaper` timer enforces this across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
 - Deliveries are at least once, so a person can see an answer twice. An abandoned delivery is never retried.
 - The live view is best effort. Settled turn rows are the record, and token chunks are not saved.
 

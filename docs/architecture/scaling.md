@@ -33,7 +33,8 @@ Active fleets also add work for [Postgres](./datastore_scaling.md), even when no
 ### What binds first
 
 The run and report path does the durable writes.
-Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`: one host `Up::Heartbeat` every 15 s updates a single `runner.connections` row, and mid-run `Up::UsageReport` frames append to `billing.usage_events` and debit `billing.wallets` atomically via `billing.usage_events_settle()`.
+Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`. One `Up::Heartbeat` every 15 seconds updates `runner.connections`, while `Up::UsageReport` appends `billing.usage_events` and debits `billing.wallets` via `billing.usage_events_settle()`.
+
 Settlement prunes the finished row from `loops.inbox`, appends it to `loops.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
 ### Datastore limits
@@ -76,21 +77,25 @@ Health checks and streaming routes sit outside that limit.
 
 ### Hot-table storage and lock isolation
 
-Hot mutable tables (`loops.threads`, `loops.inbox`, `runner.parks`, `fleet.tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, and `fleet.activity_counters`) run with `fillfactor = 70`, and `runner.connections` runs with `fillfactor = 50` so 15-second host heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn or page splits under 5,000+ concurrent runs.
-Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so host updates never contend with host heartbeats, and `billing.wallets` is updated strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
-Normal per-lane checkpoint commits take a shared workspace advisory lock plus an exclusive per-lane (or per-repository) advisory lock (`identity.lock_thread_storage`), allowing parallel fleets in one workspace to checkpoint concurrently while workspace key rotation and orphan Garbage Collection (GC) serialize strictly via `identity.lock_workspace_storage`.
-`RunCache` partitions misses per run so durable tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries, and `[nats] default_wake_queue_size` defaults to `1,024` (NATS broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts without evictions.
+Hot mutable tables (`loops.threads`, `loops.inbox`, `runner.parks`, `fleet.tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, `fleet.activity_counters`) use `fillfactor = 70`. `runner.connections` uses `fillfactor = 50` so 15-second host heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn.
+
+Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so updates never contend with heartbeats. `billing.wallets` updates strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
+
+Per-lane checkpoint commits take a shared workspace lock plus an exclusive lane or repository lock (`identity.lock_thread_storage`). Parallel fleets in one workspace commit concurrently, while key rotation and orphan Garbage Collection (GC) serialize through `identity.lock_workspace_storage`.
+
+`RunCache` partitions misses per run so tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries. `[nats] default_wake_queue_size` defaults to `1,024` (broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts.
 
 ### Assignment cost
 
-Assignment claims ready lanes directly from `loops.threads` via the partial index `idx_threads_ready_schedule` (`WHERE ready_at IS NOT NULL`) joined to `fleet.fleets` for `required_tags`, locking disjoint candidates across replicas with `FOR NO KEY UPDATE SKIP LOCKED` (`afd_fleet/src/run/sql/run/claim_ready_lane.sql`).
+Assignment claims ready lanes from `loops.threads` via `idx_threads_ready_schedule` (`WHERE ready_at IS NOT NULL`) joined to `fleet.fleets` for `required_tags`. Replicas lock disjoint candidates with `FOR NO KEY UPDATE SKIP LOCKED` (`afd_fleet/src/run/sql/run/claim_ready_lane.sql`).
 An empty ready set returns immediately with no full-fleet scan.
+
 Because broadcast `Subject::LaneReady` wakes every replica with eligible runner capacity and `SKIP LOCKED` distributes rows without rollback, tagged lanes are never dropped by mismatched replicas.
 
 Assignment updates the claimed lane's `fencing_token` and `active_run_id`, opens an `loops.runs` row bound to the host's `active_connection_id`, and commits before pushing `Down::Run`.
 
 An index in `afd_db/schema` serves each recurring read.
-The reads are ready lanes, a fleet's active attempt, a workspace's or a lane's turn page across `loops.inbox` and `loops.messages`, the fleet list, and the runner list.
+Those reads cover ready lanes, a fleet's active attempt, turn pages across `loops.inbox` and `loops.messages`, fleet lists, and runner lists.
 
 The indexes in `afd_db/schema` also cover active attempts, fleet lists and runner lists.
 A page of workspace or lane history can draw on both pending turns in `loops.inbox` and finished turns in `loops.messages`.
@@ -136,7 +141,8 @@ At the default of two cores per sandbox, 64 busy workers share processors on any
 ### Runner host loss and add
 
 A dead host leaks no datastore or bus connection.
-Its host heartbeat lapses at `runner.connections.heartbeat_expires_at`, `TimerDispatcher` bulk-reaps its `loops.runs` on `active_connection_id`, stamps `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes so another runner re-issues each turn under a higher fence.
+When `runner.connections.heartbeat_expires_at` lapses, `TimerDispatcher` bulk-reaps its `loops.runs` on `active_connection_id` and stamps `billed_at`. It sets `ready_at` on affected `loops.threads` and broadcasts wakes so another runner takes over under a higher fence.
+
 [Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
 
 The daemon records `billed_at`, clears the old assignment and sets `loops.threads.ready_at` for lanes with waiting turns.

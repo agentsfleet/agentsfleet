@@ -172,7 +172,7 @@ The daemon sends `max_message_mib` and `max_control_message_mib` to each runner 
 | `scheduling.turns_per_assignment_pass` | 64 | Ready lanes wait while runners sit idle, or each pass claims slowly |
 | `scheduling.max_subscription_repair_backoff_seconds` | 5 | Bus subscriptions take too long to come back after a NATS hiccup |
 
-Retired keys refused at boot: `[runners]` (folded into `[runner.stream]` and `[runner.scheduling]`), `fallback_renewals_in_flight` (replaced by single-write host-connection heartbeats), and per-run renewal `FUNDS_CHECK_TICKS` (replaced by direct `Up::UsageReport` settlement).
+Retired keys refused at boot: `[runners]` (folded into `[runner.stream]` and `[runner.scheduling]`), `fallback_renewals_in_flight` (replaced by host-connection heartbeats), and `FUNDS_CHECK_TICKS` (replaced by `Up::UsageReport` settlement).
 
 #### `[nats]`
 
@@ -292,7 +292,7 @@ See [API resources](./api_resources.md#shared-wire-rules) for retry errors.
 
 #### `[schedules]`
 
-PostgreSQL (`loops.timers`) and `TimerDispatcher` run all scheduled wakes without idle polling (`MIN(fire_at)` sleep, indefinite when empty, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
+PostgreSQL (`loops.timers`) and `TimerDispatcher` run all scheduled wakes without idle polling (`MIN(fire_at)` sleep, indefinite when empty, `100 ms` `af.timers.wake` debounce, `64` rows per batch). Operators tune only the per-fleet schedule caps below.
 
 | Key | Default | Change it when… |
 |---|---|---|

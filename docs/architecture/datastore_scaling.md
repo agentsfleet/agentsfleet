@@ -71,10 +71,12 @@ That build excludes the JetStream module.
 ### The hot inbox and ready-lane queue
 
 Unsettled inputs live in `loops.inbox`, keeping the working queue tiny while settled history appends into `loops.messages`.
-Intake writes a row with `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets`, rejects mismatched `payload_digest` replays with HTTP 409, cancels matching `loops.timers`, sets `loops.threads.ready_at` when idle (or pushes `Down::InboxReady` when active), and broadcasts `Subject::LaneReady` (`af.lane.ready`).
+Intake writes via `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets` and refuses mismatched `payload_digest` replays with HTTP 409. The same transaction cancels matching `loops.timers`, sets `loops.threads.ready_at` (or pushes `Down::InboxReady`), and broadcasts `Subject::LaneReady`.
 
 The row commits before any wake is published, so a failed publish loses no accepted work.
-Every replica with matching idle runner capacity wakes on broadcast `Subject::LaneReady`, a detected bus gap, or a runner reporting free credits, and claims disjoint rows from `idx_threads_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED` (avoiding cross-replica drop hazards of queue groups when runner tags vary).
+Every replica with idle runner capacity wakes on `Subject::LaneReady`, a bus gap, or free runner credits.
+
+It claims disjoint rows from `idx_threads_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED`, avoiding queue-group drop hazards when runner tags vary.
 No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
 
 No per-fleet cap exists.
@@ -103,7 +105,7 @@ Replicas can accept more than the limit between samples.
 `loops.timers` stores one-shot agent timers, native recurring crons and system sweeps inside Postgres, with no external scheduler service.
 The system sweeps are `wait_recheck`, `expiry_reaper`, `approval_sweep` and `head_refresh_retry`.
 
-`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows and sleeps until the exact earliest due instant — or indefinitely when no timer is active (0 idle SQL queries).
+`TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows and sleeps until that exact instant. When no timer is active, it sleeps indefinitely with zero idle SQL queries.
 
 Every writer that inserts or reschedules a timer publishes a best-effort `af.timers.wake` hint on NATS, debounced at 100 ms per replica.
 Sub-second timers wake promptly without polling, and NATS reconnect delivers `Received::Gap` so a dropped wake still drains immediately.

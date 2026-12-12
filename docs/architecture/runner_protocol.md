@@ -89,7 +89,7 @@ For [`UZ-RUN-032`](../../rustd/crates/daemon/afd_gateway/src/connection/unframed
 
 ### Opening and protocol version
 
-The runner opens with `Hello`, optionally carrying its prior `connection_id` (when reconnecting within the 7-second `STREAM_RECOVERY_BUDGET`), naming the attempts it still holds and its idle worker count.
+The runner opens with `Hello`, optionally carrying its prior `connection_id` within the 7-second `STREAM_RECOVERY_BUDGET`. It lists the attempts it still holds and its idle worker count.
 The daemon answers with `Welcome`, the active `connection_id`, initial host `heartbeat_expires_at`, and the runner's assigned policy.
 
 The daemon proposes a connection identifier in `Prepared`. The runner replies with `Confirm`.
@@ -100,12 +100,15 @@ For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon.
 ### Host-connection heartbeat and streaming usage
 
 Liveness is tracked at the host-connection level (`runner.connections`), never per attempt.
-One periodic `Up::Heartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.heartbeat_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `loops.runs` or `loops.threads`.
+One periodic `Up::Heartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.heartbeat_expires_at` in one Postgres write.
+
+That single write covers every active run on the host, with zero mid-run updates on `loops.runs` or `loops.threads`.
 The daemon replies with `Down::HeartbeatAck { heartbeat_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
 
 Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
-When a new message arrives on an active thread's `loops.inbox`, the daemon pushes `Down::InboxReady { lane_id }` so the runner folds the input at its next safe boundary.
-When a task saves a repository base, the daemon pushes `Down::BaseReady` to each runner with a live task run in that workspace, so a capture waiting on that base plans again at once ([checkpoints](checkpoints.md)).
+When a new message arrives in `loops.inbox` for an active thread, the daemon pushes `Down::InboxReady { lane_id }`. The runner folds that input at its next safe boundary.
+
+When a task saves a repository base, the daemon pushes `Down::BaseReady` to runners with live task runs in that workspace. Waiting captures then plan again immediately ([checkpoints](checkpoints.md)).
 
 | Timing | Value | Meaning |
 |---|---|---|
@@ -125,7 +128,8 @@ Credit enforcement runs through fail-closed `LedgerBiller` balance checks (`bala
 A durable task's run is never permitted past its task deadline; `Down::HeartbeatAck.cancel_attempts` cancels expired tasks promptly.
 
 The runner self-fences all local sandboxes nine seconds before its last confirmed `heartbeat_expires_at`. That leaves time to stop sandboxes and reap their processes before another host can claim the lane.
-If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `loops.runs` row bound to the expired `active_connection_id`, writes bounded runtime events stamped with `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
+
+If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `loops.runs` row on that expired `active_connection_id`. It writes bounded runtime events stamped with `billed_at`, sets `ready_at` on affected `loops.threads`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
 
 ### Reconnect, ownership and drain
 

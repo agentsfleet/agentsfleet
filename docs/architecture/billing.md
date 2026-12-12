@@ -16,7 +16,8 @@ executable: false
 
 Every account (a tenant) has one wallet (`billing.wallets`): a single signed `balance_nanos` column (1 United States Dollar (USD) = 1,000,000,000 nanos).
 A fleet's run streams model usage mid-run via `Up::UsageReport` and records final runtime on report or connection reap into strictly append-only `billing.usage_events`.
-A statement-level Postgres `AFTER INSERT` trigger (`billing.usage_events_settle()`) atomically settles every newly inserted batch into `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets` inside the same transaction — with zero reservation tables and zero background polling tasks.
+
+A statement-level Postgres `AFTER INSERT` trigger (`billing.usage_events_settle()`) atomically settles each batch into `billing.usage_daily`, `fleet.activity_counters`, and `billing.wallets`. This happens inside the same transaction with no reservation tables or background polling.
 
 | Question | Answer | Where in code |
 |---|---|---|
@@ -56,7 +57,8 @@ The runner reports one line per provider request over the runner stream via `Up:
 The daemon measures run time itself on report or host-connection reap (bounded by the connection heartbeat deadline and stamped with `billed_at`).
 
 Each event carries a kind (`af_wire::usage::LineKind`): `model`, `runtime` or `decision`.
-The unique key `(run_id, kind, seq)` on `billing.usage_events` combined with `ON CONFLICT DO NOTHING` and Postgres's `REFERENCING NEW TABLE AS inserted` transition table guarantees idempotency: replayed `Up::UsageReport` or report frames omit conflicting rows from `inserted` and never double-deduct `billing.wallets` or double-count `billing.usage_daily`.
+`UNIQUE (run_id, kind, seq)` with `ON CONFLICT DO NOTHING` and Postgres's `REFERENCING NEW TABLE AS inserted` guarantees idempotency. Replayed `Up::UsageReport` or report frames omit conflicting rows from `inserted` and never double-debit `billing.wallets` or `billing.usage_daily`.
+
 `billing.usage_events` is strictly append-only (no `UPDATE` or `DELETE`).
 
 Message intake stays asynchronous (`202 Accepted`): receiving a turn checks no wallet.

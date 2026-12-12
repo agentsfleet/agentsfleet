@@ -101,9 +101,9 @@ Every route declares a guard in `afd_http`'s route table (`Guard`, `rustd/crates
 
 The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_header`, which parses the Bearer value and calls `authenticate`, `rustd/crates/daemon/afd_auth/src/authenticate.rs`). The registry reads the credential's prefix (`CredentialKind::of`) and picks one of three paths:
 
-- `ak_` → a **Clerk user-scoped API key** verified through the provider-agnostic `ApiKeyVerifier` trait (`ClerkApiKeys` in `afd_identity`, `moka` cache keyed by SHA-256 of the raw key), resolving `subject` → `identity.users.home_tenant_id` and live Clerk `public_metadata.scopes`.
+- `ak_` → a **Clerk user-scoped API key** verified through `ApiKeyVerifier` (`ClerkApiKeys` in `afd_identity`, `moka` cache keyed by key SHA-256). It resolves `subject` to `identity.users.home_tenant_id` and live Clerk `public_metadata.scopes`.
 - `agt_r` → a **runner credential**: SHA-256 digest lookup against `runner.runners` on `Plane::Runner` only.
-- anything else → a **signed-in OIDC session token** (browser dashboard JWT with `aud == audience` or CLI OAuth 2.0 `id_token` with `aud == client_id`), verified against the identity provider's cached JSON Web Key Set (JWKS).
+- anything else → a **signed-in OIDC session token** (dashboard JWT with `aud == audience` or CLI OAuth 2.0 `id_token` with `aud == client_id`). The daemon verifies it against the cached JSON Web Key Set (JWKS).
 
 Every path ends in one `Principal` (`rustd/crates/daemon/afd_auth/src/principal.rs`): a `Person` for signed-in sessions and API keys, or a `Runner` for `agt_r`. Most handlers take a `PersonIdentity` and never learn which credential class was used.
 
@@ -187,7 +187,9 @@ Capabilities reach a principal as an explicit `scopes` claim. The identity provi
 
 **Neither is checked at a gate**, since gates take `Scope` values. All other capability sets are set **manually** at the identity provider.
 
-**Capabilities resolve from Clerk, never stored in Postgres**. Both the CLI OIDC `id_token` (Flow 1) and the Clerk user API key (`ak_`, Flow 3) carry no code-side grant and no database credential row. Each proves *identity* only; capabilities are resolved live from Clerk on `oidc_subject` through one shared resolver and cache, parsed by the same `parse_claim` used by browser sessions.
+**Capabilities resolve from Clerk, never stored in Postgres**. Both the CLI OIDC `id_token` (Flow 1) and the Clerk user API key (`ak_`, Flow 3) carry no code-side grant and no database credential row.
+
+Each proves *identity* only. Capabilities resolve live from Clerk on `oidc_subject` through one shared resolver and cache, parsed by the same `parse_claim` used by browser sessions.
 
 A key is exactly as capable as the person who minted it. Narrowing or deleting that person in Clerk narrows or blocks every terminal and API key they hold within the 60-second cache window. No deploy or backfill is needed.
 
@@ -216,7 +218,7 @@ The gate is scoped to the person. Keeping an automation out of the approval surf
 
 ### CLI and API key credentials: resolved from Clerk
 
-Both CLI OAuth `id_token` sessions (Flow 1) and user-scoped Clerk `ak_` API keys (Flow 3) delegate credential storage and revocation completely to Clerk (`identity.api_keys` and `identity.cli_credentials` are deleted). Postgres stores zero hashes or session rows for people.
+Both CLI OAuth `id_token` sessions (Flow 1) and user-scoped Clerk `ak_` API keys (Flow 3) delegate storage and revocation to Clerk. Both `identity.api_keys` and `identity.cli_credentials` are deleted, so Postgres stores zero hashes or session rows for people.
 
 ```
 Bearer ak_…   → Clerk /v1/api_keys/verify (moka cached 60 s by SHA-256(key),
@@ -230,9 +232,11 @@ Bearer <JWT>  → JWKS verify (aud == audience OR aud == client_id)
               → Principal::Person { SessionToken, scopes }
 ```
 
-Deleting or narrowing a person in Clerk immediately invalidates their OIDC refresh tokens, rejects their `ak_` API keys, and narrows every active terminal within the 60-second cache window.
+Deleting or narrowing a person in Clerk immediately invalidates their OIDC refresh tokens and rejects their `ak_` API keys. Active terminals pick up the change within 60 seconds.
 
-**Failure modes.** Fresh capability and verified-key answers are served from in-memory `moka` caches for 60 seconds without calling Clerk again. Revoking or deleting an API key through `/v1/api-keys/{id}` invalidates its cache entry immediately. When Clerk is unreachable, capability reads serve the last confirmed answer up to 15 minutes (`DEFAULT_TTL`, `DEFAULT_STALE_CEILING`, `rustd/crates/daemon/afd_identity/src/capability.rs`); past that, or with nothing cached, the answer is `503 UZ-AUTH-004`. An unknown Clerk subject (`404`) resolves to an empty scope set and is never cached.
+**Failure modes.** Fresh capability and verified-key answers serve from in-memory `moka` caches for 60 seconds without calling Clerk again. Revoking or deleting an API key through `/v1/api-keys/{id}` invalidates its cache entry immediately.
+
+When Clerk is unreachable, capability reads serve the last confirmed answer up to 15 minutes (`DEFAULT_TTL`, `DEFAULT_STALE_CEILING`, `rustd/crates/daemon/afd_identity/src/capability.rs`). Past that window, or with nothing cached, the answer is `503 UZ-AUTH-004`. An unknown Clerk subject (`404`) resolves to an empty scope set and is never cached.
 
 **Development setup**. To list runners and shared models with `agentsfleet platform`, grant the development user only the required read scopes. Set this Clerk public metadata:
 
@@ -767,7 +771,9 @@ A steer the key sends there is recorded as `machine`. That owner's lever is remo
 
 Rotate on suspected exposure, and prefer an interactive credential (Flow 1 or Flow 2) wherever a human is actually present.
 
-`ak_` verification delegates to Clerk (`POST {CLERK_API_BASE}/api_keys/verify`) and caches only live (positive) `VerifiedApiKey` verdicts in `moka` for 60 seconds keyed by the SHA-256 digest of the raw key (never storing raw secrets in memory maps and never caching revoked verdicts). Revoking or deleting a key through `PATCH/DELETE /v1/api-keys/{id}` (or receiving a `user.deleted` webhook) evicts the local replica's cache immediately while sibling replicas expire within the 60-second TTL. Clerk list metadata returns `display_suffix: null` because Clerk does not retain raw key suffixes.
+`ak_` verification delegates to Clerk (`POST {CLERK_API_BASE}/api_keys/verify`). The `moka` cache holds only positive `VerifiedApiKey` verdicts for 60 seconds, keyed by the raw key's SHA-256 digest. It never stores raw secrets or revoked verdicts.
+
+Revoking or deleting a key through `PATCH/DELETE /v1/api-keys/{id}` or receiving `user.deleted` evicts the local replica immediately. Sibling replicas expire within the 60-second TTL. Clerk list metadata returns `display_suffix: null` because Clerk does not retain raw key suffixes.
 
 ### Provisioning
 
@@ -1212,11 +1218,9 @@ Every named credential / token / identifier in the auth surface, with sensitivit
 ### Local machine secret file
 
 For local development, `make up` starts a native `agentsfleetd` process.
-The launcher loads the machine-owned file named by `AGENTSFLEET_RUSTD_ENV_FILE`
-before starting the daemon (`~/.config/agentsfleet/agentsfleetd.env.local` at mode 0600; every worktree reads
-that same file without a worktree symlink). With `AGENTSFLEET_RUSTD_ENV_FILE`
-unset, the launcher falls back to `.env.agentsfleetd.local` at the checkout root
-(`scripts/local-dev.sh`), so keep the variable set.
+The launcher loads `AGENTSFLEET_RUSTD_ENV_FILE` before starting the daemon (`~/.config/agentsfleet/agentsfleetd.env.local`, mode 0600). Every worktree reads that shared file without a symlink.
+
+With `AGENTSFLEET_RUSTD_ENV_FILE` unset, the launcher falls back to `.env.agentsfleetd.local` at the checkout root (`scripts/local-dev.sh`), so keep the variable set.
 
 A **real secret file** inside a checkout multiplies credential copies and
 violates this rule. Restart each daemon after rotating the shared file.
@@ -1251,7 +1255,9 @@ match the environment's `OIDC_AUDIENCE` value.
 The backend's `require_scope` checks each `agentsfleet platform` request against the scopes declared in `afd_http`'s route table.
 CLI credentials resolve the operator's current scopes from Clerk, as described above; signing in grants no additional permissions.
 
-**Zero browser-minted API-template tokens survive.** Command-line login uses Clerk's standard public OAuth 2.0 Application (`PKCE` `S256` loopback or `RFC 8628` Device Authorization Grant) rendered inside `app.agentsfleet.net/oauth/{consent,device}`. The CLI stores Clerk's OIDC `id_token` (`aud == [identity] client_id`) and rotating `refresh_token` (`offline_access`) directly in mode-`0600` `credentials.json` ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md)); every CLI request presents that `id_token` as Bearer and the daemon resolves live Clerk scopes on `oidc_subject`. No custom browser cryptography or `getToken({ template: "api" })` exists anywhere in `ui/packages/app`.
+**Zero browser-minted API-template tokens survive.** Command-line login uses Clerk's public OAuth 2.0 Application (`PKCE` `S256` loopback or `RFC 8628` Device Grant) on `app.agentsfleet.net/oauth/{consent,device}`. The CLI saves Clerk's OIDC `id_token` (`aud == [identity] client_id`) and rotating `refresh_token` (`offline_access`) in mode-`0600` `credentials.json` ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md)).
+
+Every CLI request sends that `id_token` as Bearer, and the daemon resolves live Clerk scopes on `oidc_subject`. No custom browser cryptography or `getToken({ template: "api" })` exists anywhere in `ui/packages/app`.
 
 **Reversing the claim customization.** In the Clerk dashboard, open **Sessions →
 Customize session token** and reset to default. The next minted token has no

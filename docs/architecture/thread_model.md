@@ -13,19 +13,21 @@ Find the turn in chat, then use its `turn_id` to [look up the tool call](#loopsi
 
 ## What it is
 
-A conversation or task runs on a **lane** (`loops.threads`), and each input on it is a **turn** staged in the hot queue (`loops.inbox`) and archived on settlement into the append-only transcript (`loops.messages`).
+A conversation or task runs on a **lane** (`loops.threads`). Each input is a **turn** staged in `loops.inbox` and archived into append-only `loops.messages` on settlement.
+
 Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
 Each answer owed to a chat destination is a **delivery** (`loops.deliveries`).
 
-Runtime loop tables and conversation records (`threads`, `runs`, `inbox`, `messages`, `items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) all live in the `loops` Postgres schema, while runner liveness (`connections`, `parks`) lives in the `runner` schema.
+Runtime loop tables (`threads`, `runs`, `inbox`, `messages`, `items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) live in the `loops` schema. Runner liveness (`connections`, `parks`) lives in the `runner` schema.
 This page holds their vocabulary and their key design.
+
 Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
 
 ## Why it exists
 
 One fleet owns a chat lane (`thread_type = 'chat'`), optional durable-task lanes (`thread_type = 'task'`), and cross-turn subagent lanes (`thread_type = 'subagent'`), all sharing one unified scheduler and fencing model.
 Each `loops.threads` row serializes its lane, holding at most one active attempt at once (`active_run_id`) and advertising work readiness through a nullable `ready_at` timestamp.
-Separating the hot queue (`loops.inbox`, pruned on settlement) from the append-only cold transcript (`loops.messages`) keeps scheduling index scans compact while preserving accepted work across process or bus loss.
+Separating `loops.inbox` (pruned on settlement) from append-only `loops.messages` keeps scheduling scans compact while preserving work across process or bus loss.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
 
@@ -40,7 +42,7 @@ Deleting the fleet cascades to every lane through `fleet_id`.
 Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection_id`, `head_checkpoint_id`, `ready_at`, `parent_thread_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
 `required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
 
-`fencing_token` rises once per assignment, and every mutation from a run (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
+`fencing_token` rises once per assignment. Every run mutation (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_run_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
 The scheduler indexes ready rows through the partial index `idx_threads_ready_schedule ON loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
 
 Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `thread_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
@@ -56,14 +58,15 @@ Runs whose policy includes no sandbox tools (`needs_sandbox() == false`) skip Fi
 Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
 
 - **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
-- **Workspace isolation.** `inherit` opens a read-only clone; `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the waking parent via runner-mediated patch merge; `branch` keeps an independent branch and checkpoint lineage.
-- **Transactional wakeup and recursive cancellation.** Child settlement, child `Ending::Waiting`, or child boot failure atomically inserts a fenced `subagent_msg` into the parent's `loops.inbox` while cancelling matching `loops.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` debit the tenant's `billing.wallets` row directly via `billing.usage_events_settle()` and roll up into the owning durable task's `used_model_nanos`.
+- **Workspace isolation.** `inherit` opens a read-only clone, and `branch` keeps an independent branch and checkpoint lineage. `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the parent via runner-mediated patch merge.
+- **Transactional wakeup and recursive cancellation.** Child settlement, `Ending::Waiting`, or boot failure inserts a fenced `subagent_msg` into the parent's `loops.inbox` while cancelling matching `loops.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` debit `billing.wallets` directly via `billing.usage_events_settle()` and roll up into the owning task's `used_model_nanos`.
 
 ### loops.inbox and loops.messages
 
 Incoming messages are admitted into the hot queue `loops.inbox` (`20261108125100_loops_inbox.sql`) without locking `fleet.fleets`.
 Intake sets `ready_at` on an idle thread (or emits `Down::InboxReady` to an already running attempt), cancels matching `loops.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
-When an attempt settles a turn, the commit deletes the settled row from `loops.inbox` and appends the immutable completed record into `loops.messages` (`20261108125105_loops_messages.sql`), preserving `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}` via read adapters.
+
+On settlement, the commit deletes the row from `loops.inbox` and appends the immutable record into `loops.messages` (`20261108125105_loops_messages.sql`). That preserves `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}`.
 
 A history-only receipt, such as a model change, writes directly into `loops.messages` with no producer, so nothing runs it.
 The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
@@ -141,7 +144,8 @@ It covers `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND 
 
 One row per try at a thread's head turn (`20261108123210_loops_runs.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
 An attempt copies its scope and its turn's intake time, so billing and history read without a join.
-`active_connection_id` links an active attempt to its host's `runner.connections` heartbeat, so steady-state heartbeats update only `runner.connections.heartbeat_expires_at` and issue zero mid-run updates on `loops.runs`.
+
+`active_connection_id` links an active attempt to its host's `runner.connections` heartbeat, so steady-state heartbeats update only `runner.connections.heartbeat_expires_at` with zero mid-run updates on `loops.runs`.
 `cancel_requested_at` is the durable Stop mark, and `billed_at` records bounded runtime settlement when an attempt finishes or is bulk-reaped on connection expiry.
 
 `runner_id` and `active_connection_id` are the foreign keys (`ON DELETE SET NULL`).
