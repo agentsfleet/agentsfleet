@@ -65,6 +65,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | How does a run resume on a replacement runner? | [checkpoints.md#restore-on-a-replacement-runner](./checkpoints.md#restore-on-a-replacement-runner) |
 | What does each thread table hold? | [thread_model.md#how-it-behaves](./thread_model.md#how-it-behaves) |
 | Which schema holds which table? | [postgres_schemas.md#layout](./postgres_schemas.md#layout) |
+| Where is the live Entity-Relationship diagram and schema audit? | [data_model.html](./data_model.html) |
 | What does deleting a fleet remove? | [postgres_schemas.md#deletion-matrix](./postgres_schemas.md#deletion-matrix) |
 | Where is the work queue? | [datastore_scaling.md#the-hot-inbox-and-ready-lane-queue](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
 | What if a NATS signal is lost? | [datastore_scaling.md#when-a-signal-is-lost](./datastore_scaling.md#when-a-signal-is-lost) |
@@ -102,6 +103,7 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | [`checkpoints.md`](./checkpoints.md) | Saving and restoring a run |
 | [`thread_model.md`](./thread_model.md) | The thread tables |
 | [`postgres_schemas.md`](./postgres_schemas.md) | Schemas, rules and deletion |
+| [`data_model.html`](./data_model.html) | Live-introspected Entity-Relationship diagram, Rust `FromRow` mappings, and schema audit |
 | [`datastore_scaling.md`](./datastore_scaling.md) | Postgres facts and NATS signals |
 | [`concurrency.md`](./concurrency.md) | Tasks, channels, locks and shutdown |
 | [`scaling.md`](./scaling.md) | Limits, budgets, measurements and sizing |

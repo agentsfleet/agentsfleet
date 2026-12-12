@@ -1,8 +1,8 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-12-09
-product_version: 0.99.0
+verified: 2026-12-12
+product_version: 0.110.0
 executable: false
 ---
 
@@ -53,7 +53,7 @@ Register it in `afd_db/src/migration.rs` after the tables it references.
 See the [project instructions](../../.orly/LOCAL.md) for the exception when two tables need each other.
 
 Four foreign keys close a cycle, each in the later table's file.
-They run from `loops.threads` to `runner.checkpoints`, `fleet.tasks` to `runner.checkpoints`, `fleet.task_items` to `fleet.tasks`, and `model.platform_models` to `model.decision_revisions`.
+They run from `loops.threads` to `loops.runs`, `fleet.tasks` to `runner.checkpoints`, `fleet.task_items` to `fleet.tasks`, and `model.platform_models` to `model.decision_revisions`.
 
 - `loops.threads.active_run_id` points to `loops.runs`.
 - `fleet.tasks.checkpoint_id` points to `runner.checkpoints`.

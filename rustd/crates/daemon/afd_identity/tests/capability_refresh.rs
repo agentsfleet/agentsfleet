@@ -206,27 +206,30 @@ async fn evicting_another_subject_does_not_disrupt_inflight_refresh()
 #[tokio::test]
 async fn post_eviction_resolve_retains_full_fresh_and_stale_windows()
 -> Result<(), Box<dyn std::error::Error>> {
-    let ttl = std::time::Duration::from_millis(50);
-    let ceiling = std::time::Duration::from_millis(200);
+    let ttl = std::time::Duration::from_millis(100);
+    let ceiling = std::time::Duration::from_millis(600);
     let (resolver, clock) = resolver_with_windows(ttl, ceiling);
     let who = subject();
     resolver.evict(&who).await;
 
-    // Sleep past half the real wall-clock ceiling before resolving, then verify
-    // both a fresh hit (0 extra provider calls) and a stale fallback past the
-    // original 200ms eviction wall-clock window.
-    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-    clock.advance(std::time::Duration::from_millis(120));
+    // gstack-timing-ok: moka::future::Cache time_to_live reads std::time::Instant
+    // with no public mock clock; 600ms ceiling + 350ms/300ms sleeps leave 300ms of
+    // CI scheduling headroom while crossing the original 600ms eviction window.
+    tokio::time::sleep(std::time::Duration::from_millis(350)).await;
+    clock.advance(std::time::Duration::from_millis(350));
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
+
+    tokio::time::sleep(std::time::Duration::from_millis(300)).await;
+    clock.advance(ttl.saturating_sub(ONE_MS));
     assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
     assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 1);
 
-    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
-    clock.advance(ttl + ONE_MS);
+    clock.advance(ONE_MS + ONE_MS);
     resolver.source().answer(Err(ClaimUnavailable::Unreachable));
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 2);
     Ok(())
 }
 
