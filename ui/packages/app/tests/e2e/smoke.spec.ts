@@ -7,7 +7,10 @@ test.describe("App smoke", () => {
   test("sign-in page loads", async ({ page }) => {
     await page.goto("/sign-in");
     await expect(page).toHaveURL(/\/sign-in/);
-    await expect(page.getByText("agentsfleet", { exact: true })).toBeVisible();
+    await expect(page.locator("main > header").getByText("agentsfleet", { exact: true })).toBeVisible();
+    const guffy = page.getByRole("img", { name: "Guffy, the agentsfleet mascot" });
+    await expect(guffy).toBeVisible();
+    await expect.poll(() => guffy.evaluate((img: HTMLImageElement) => img.naturalWidth)).toBeGreaterThan(0);
   });
 
   test("protected route stays on first-party app surfaces", async ({ page }) => {

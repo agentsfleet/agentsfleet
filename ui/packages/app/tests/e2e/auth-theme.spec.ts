@@ -55,7 +55,7 @@ for (const route of AUTH_ROUTES) {
     await page.goto(route);
     const input = page.locator(INPUT_SELECTOR).first();
     await expect(input).toBeVisible({ timeout: RENDER_TIMEOUT });
-    await expect(page.getByText("agentsfleet", { exact: true })).toBeVisible();
+    await expect(page.locator("main > header").getByText("agentsfleet", { exact: true })).toBeVisible();
     await expect(page.locator('.cl-rootBox img[src="/brand.svg"]')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const pulse = await tokenColor(page, "--pulse");
