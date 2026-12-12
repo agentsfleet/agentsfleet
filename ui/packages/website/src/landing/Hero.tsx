@@ -39,6 +39,7 @@ function Flight() {
     <figure className="flight">
       <svg viewBox="0 0 600 475" fill="none" aria-hidden="true" className="flight-path">
         <path className="trail" d="M112 98C-10 100 -18 230 86 192S77 90 54 203C21 370 412 435 510 275S420 99 458 177Q474 204 541 169" />
+        <path className="handoff" pathLength="1" d="M176 333 Q300 257 424 333" />
       </svg>
       <div className="bird">
         <img src="/illustrations/guffy.webp" alt="Guffy, the bird in the headset, coordinating Build and Watch." width="1080" height="1080" fetchPriority="high" />
@@ -46,6 +47,14 @@ function Flight() {
       <div className="squad" aria-hidden="true">
         {HERO_TEAM.map(role => <Agent key={role} role={role} />)}
       </div>
+      <button type="button" className="flight-replay" aria-label="Replay Guffy’s flight" title="Replay Guffy’s flight"
+        onClick={event => {
+          const flight = event.currentTarget.parentElement!;
+          for (const animation of flight.getAnimations({ subtree: true })) {
+            animation.currentTime = 0;
+            animation.play();
+          }
+        }} />
       <figcaption className="flight-status">
         <span className="sr-only">Fix pushed, then monitoring after deployment.</span>
         <span className="pushed" aria-hidden="true"><CheckIcon weight="bold" />Fix pushed</span>

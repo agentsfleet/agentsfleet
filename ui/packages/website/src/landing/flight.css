@@ -93,9 +93,24 @@
   border-radius: 50%;
   flex: none;
 }
+/* One flight. Build answers on the left, then Watch takes the handoff. */
+.flight { --flight-time: 4.8s; }
+.flight-path .handoff { stroke: var(--green); stroke-linecap: round; stroke-width: 12; stroke-dasharray: .001 1.1; opacity: 0; }
+.flight-replay { display: none; }
 @media screen and (prefers-reduced-motion: no-preference) {
-  .flight-path .trail { animation: flight-line 4.2s linear; }
-  .bird { animation: glide 2.15s ease-in-out 2; }
+  .guffy-flight .flight-replay {
+    display: block;
+    position: absolute;
+    inset: 2% 24% 36%;
+    background: transparent;
+    border: 0;
+    border-radius: 50%;
+    cursor: pointer;
+  }
+  .flight-path .trail { animation: flight-line var(--flight-time) linear; }
+  .flight-path .handoff { animation: pass-signal var(--flight-time) linear; }
+  .flight::after { animation: ground-shadow var(--flight-time) ease-in-out; }
+  .bird { animation: fly-between-agents var(--flight-time) ease-in-out; }
   .guffy-flight .bird::after, .guffy-flight [data-stage] .work-scene .bot-icon::after {
     content: "";
     position: absolute;
@@ -104,31 +119,69 @@
     animation: flap 2.15s steps(8) 2;
     opacity: 0;
   }
-  .guffy-flight .bird img { animation: hide-pose 2.15s steps(1) 2; }
-  .flight-status .pushed { animation: show-push 2.1s ease; }
-  .flight-status .watching { animation: start-watch .32s 2.1s ease backwards; }
+  .guffy-flight .bird::after { animation: wing-beats var(--flight-time) steps(8); }
+  .guffy-flight .bird img { animation: hide-pose var(--flight-time) steps(1); }
+  .flight-status .pushed { animation: show-push var(--flight-time) ease; }
+  .flight-status .watching { animation: start-watch var(--flight-time) ease; }
+  .flight .squad .desk-bot { animation: acknowledge .68s var(--cue) ease-in-out; }
+  .flight .squad .role-build { --cue: 1.18s; }
+  .flight .squad .role-watch { --cue: 2.96s; }
+  .flight .squad .desk-bot::after { animation-duration: 1.18s; animation-delay: calc(var(--cue) - .33s); }
+  /* Keep the completed animations available for a tap or keyboard replay. */
+  .flight::after, .flight .bird, .flight .bird::after, .flight .bird img,
+  .flight .flight-path path, .flight .squad .desk-bot, .flight .squad .desk-bot::after,
+  .flight .flight-status > [aria-hidden] { animation-fill-mode: both; }
+}
+@keyframes fly-between-agents {
+  0%, 100% { transform: none; }
+  5%  { transform: translateY(1.8%) scale(.97); }
+  17% { transform: translate(-9%, -9%) rotate(-7deg) scale(.95); }
+  30% { transform: translate(-19%, -4.5%) rotate(-11deg) scale(.85); }
+  36% { transform: translate(-18%, -7.5%) rotate(-5deg) scale(.87); animation-timing-function: ease-in; }
+  50% { transform: translate(0, -12%) rotate(5deg) scale(.94); animation-timing-function: ease-out; }
+  65% { transform: translate(19%, -7%) rotate(10deg) scale(.85); }
+  72% { transform: translate(16%, -9.5%) rotate(4deg) scale(.88); }
+  87% { transform: translate(2%, -5.5%) rotate(-4deg) scale(1.015); }
+  95% { transform: translateY(.75%); }
+}
+@keyframes wing-beats {
+  0%, 13%, 26%, 46%, 60%, 82%, 99% { background-position-x: 0%; opacity: 1; }
+  6%, 36%, 71% { background-position-x: 100%; opacity: 1; }
+  100% { opacity: 0; }
+}
+@keyframes hide-pose { 0%, 99% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes ground-shadow {
+  0%, 100% { transform: none; }
+  17%, 87% { transform: scale(.82); opacity: .55; }
+  30% { transform: translateX(-15%) scale(.89); }
+  50% { transform: scale(.68); opacity: .38; }
+  65% { transform: translateX(15%) scale(.89); }
+}
+@keyframes acknowledge {
+  0%, 100% { transform: none; }
+  20% { transform: translateY(3%) scale(.97); }
+  56% { transform: translateY(-9%) scale(1.04); }
+}
+@keyframes pass-signal {
+  0%, 35% { stroke-dashoffset: 0; opacity: 0; }
+  39% { opacity: 1; }
+  59% { opacity: 1; }
+  64%, 100% { stroke-dashoffset: -1; opacity: 0; }
 }
 @keyframes show-push {
-  0%, 90% { opacity: 1; }
-  100% { opacity: 0; transform: translateY(-12%); }
+  0%, 57% { opacity: 1; }
+  62%, 100% { opacity: 0; transform: translateY(-12%); }
 }
 @keyframes start-watch {
-  from { opacity: 0; transform: translateY(12%); }
+  0%, 62% { opacity: 0; transform: translateY(12%); }
+  68%, 100% { opacity: 1; }
 }
 @keyframes flight-line {
   to { stroke-dashoffset: -143; }
 }
-@keyframes glide {
-  0%, 100% { transform: none; }
-  30% { transform: translateY(-4%) rotate(-3deg); }
-  67% { transform: translateY(2%); }
-}
 @keyframes flap {
   0%, 30%, 71%, 100% { background-position-x: 0%; opacity: 1; }
   50% { background-position-x: 100%; opacity: 1; }
-}
-@keyframes hide-pose {
-  0%, 100% { opacity: 0; }
 }
 @media (max-width: 62rem) {
   .hero-actions { gap: .6rem .95rem; }
@@ -180,14 +233,9 @@
 .role-test { --still: url("/illustrations/agent-test.webp"); --motion: url("/illustrations/agent-test-motion.webp"); }
 .role-watch { --still: url("/illustrations/agent-watch.webp"); --motion: url("/illustrations/agent-watch-motion.webp"); }
 @media screen and (prefers-reduced-motion: no-preference) {
-  .squad .desk-bot { animation: arrive .56s cubic-bezier(.2,.78,.27,1.28) backwards; }
-  .squad .role-build { animation-delay: .24s; }
-  .squad .role-watch { animation-delay: .54s; }
-  :is(.agent-build-motion .role-build, .agent-test-motion .role-test, .agent-watch-motion .role-watch).desk-bot::after {
+  :where(.agent-build-motion .role-build, .agent-test-motion .role-test, .agent-watch-motion .role-watch).desk-bot::after {
     animation: look 1.82s steps(8);
   }
-  .squad .desk-bot.role-build::after { animation-delay: .38s; }
-  .squad .desk-bot.role-watch::after { animation-delay: 2.1s; }
 }
 @keyframes look {
   0%,18%,95%,100% { background: var(--motion) 0 center/900% 100% no-repeat; }

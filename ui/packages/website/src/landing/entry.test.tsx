@@ -183,4 +183,15 @@ it("only swaps artwork for animation sheets that actually loaded", async () => {
   fireEvent.error(images.find(img => img.src.endsWith("agent-watch-motion.webp"))!);
   expect(release).toHaveClass("guffy-flight");
   expect(release).not.toHaveClass("agent-watch-motion");
+
+  const flight = container.querySelector(".flight")!;
+  const animations = [{ currentTime: 4800, play: vi.fn() }, { currentTime: 1180, play: vi.fn() }];
+  const getAnimations = vi.fn(() => animations);
+  Object.defineProperty(flight, "getAnimations", { value: getAnimations });
+  fireEvent.click(within(container).getByRole("button", { name: "Replay Guffy’s flight" }));
+  expect(getAnimations).toHaveBeenCalledWith({ subtree: true });
+  for (const animation of animations) {
+    expect(animation.currentTime).toBe(0);
+    expect(animation.play).toHaveBeenCalledOnce();
+  }
 });

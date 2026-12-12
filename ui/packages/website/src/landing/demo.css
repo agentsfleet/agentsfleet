@@ -256,9 +256,6 @@
   from { stroke-dashoffset: 12; }
   to { stroke-dashoffset: -102; }
 }
-@keyframes arrive {
-  from { opacity: 0; transform: translateY(-22%); }
-}
 @media (min-width: 48.01rem) and (max-width: 65rem) {
   .task-window .demo-chat { padding-inline: 1rem; }
   .demo-chat p { font-size: .93rem; }

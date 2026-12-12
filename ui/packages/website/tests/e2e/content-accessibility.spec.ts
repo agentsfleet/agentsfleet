@@ -66,6 +66,8 @@ test("the release example can play with reduced motion", async ({ page }) => {
   await expect(demo.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(demo.locator(".work-scene")).toHaveCSS("animation-name", "none");
   await expect(page.locator(".flight .bird")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".flight-replay")).toBeHidden();
+  await expect(page.locator(".flight .handoff")).toHaveCSS("opacity", "0");
   await expect(page.locator(".flight .squad .desk-bot")).toHaveCount(2);
   await expect(page.locator(".flight .role-build")).toBeVisible();
   await expect(page.locator(".flight .role-watch")).toBeVisible();
@@ -80,6 +82,13 @@ test("the mascot and the release routes animate, pause and resume with the examp
   await page.goto("/");
   const demo = page.getByRole("region", { name: "Release 0.115" });
   await expect(page.getByRole("img", { name: /Guffy, the bird in the headset/ })).toBeInViewport();
+  const flight = page.locator(".flight");
+  await expect(flight.locator(".bird")).toHaveCSS("animation-name", "fly-between-agents");
+  await expect(flight.locator(".handoff")).toHaveCSS("animation-name", "pass-signal");
+  await flight.evaluate(node => node.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+  await expect(flight.locator(".watching")).toHaveCSS("opacity", "1");
+  await flight.getByRole("button", { name: "Replay Guffy’s flight" }).press("Enter");
+  await expect(flight.locator(".pushed")).toHaveCSS("opacity", "1");
   await expect(page.locator(".flight-status .pushed")).toHaveCSS("animation-name", "show-push");
   await expect(page.locator(".flight-status .watching")).toHaveCSS("animation-name", "start-watch");
   await page.getByRole("link", { name: "See the team work" }).click();
