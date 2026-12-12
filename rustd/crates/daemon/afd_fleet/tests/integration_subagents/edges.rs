@@ -19,6 +19,7 @@ use afd_fleet::subagent::{InvokeSubagent, NewSubagentRole, SendSubagentMessage};
 
 use super::edges_kills::{
     verify_ghost_rollup_and_reads, verify_kills_orphan_gc_and_cancelled_refusals,
+    verify_missing_parent_and_self_message,
 };
 use super::seed::{SeededTree, invoke_child, seed_tree, simple_report};
 use crate::support::Fixtures;
@@ -262,6 +263,7 @@ async fn integration_subagent_fleet_list_messages_roles_failed_rollup_and_kills(
             .len(),
         2
     );
+    verify_missing_parent_and_self_message(&fixtures, &tree, &guard, &stale_guard).await;
     verify_messages_and_failed_report(&fixtures, &tree, &stale_guard, &a, &b).await;
     verify_kills_orphan_gc_and_cancelled_refusals(&fixtures, &tree, &guard, &stale_guard, &b.0)
         .await;

@@ -222,3 +222,37 @@ fn test_a_subject_the_provider_forgot_authenticates_to_nothing() {
     let _denied = afd_auth::require_scope(&principal, &[Scope::FleetRead])
         .expect_err("zero-scope principal must fail scope gate");
 }
+
+#[test]
+fn test_a_subject_directory_outage_is_never_an_authentication_rejection() {
+    let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
+    let directory = MockDirectory::new().with_subject(&subject(), uuid(TENANT));
+    directory.set_unavailable(true);
+    let registry = Registry::with_api_keys(
+        Plane::Tenant,
+        directory,
+        MockCapabilities::new(),
+        NoVerifier,
+        MockApiKeyVerifier::new().with_key(&raw, verified_key()),
+    );
+    let refused = block_on(registry.authenticate(&present(&raw))).expect_err("directory is down");
+    assert_eq!(refused, Error::Unavailable);
+    assert!(!refused.is_rejection());
+}
+
+#[test]
+fn test_an_api_key_verifier_outage_is_never_an_authentication_rejection() {
+    let raw = format!("{TENANT_API_KEY_PREFIX}{BODY}");
+    let api_keys = MockApiKeyVerifier::new().with_key(&raw, verified_key());
+    api_keys.set_unavailable(true);
+    let registry = Registry::with_api_keys(
+        Plane::Tenant,
+        MockDirectory::new().with_subject(&subject(), uuid(TENANT)),
+        MockCapabilities::new(),
+        NoVerifier,
+        api_keys,
+    );
+    let refused = block_on(registry.authenticate(&present(&raw))).expect_err("verifier is down");
+    assert_eq!(refused, Error::Unavailable);
+    assert!(!refused.is_rejection());
+}

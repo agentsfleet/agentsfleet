@@ -144,12 +144,8 @@ fn unproven() -> Response {
 
 fn refuse(code: ErrorCode, detail: &'static str, event: &'static str) -> Response {
     let request_id = RequestId::current();
-    let code_field = code.as_str();
+    let error_code = code.as_str();
     let request_id_field = request_id.as_str();
-    tracing::debug!(
-        error_code = code_field,
-        request_id = request_id_field,
-        event
-    );
+    tracing::debug!(error_code, request_id = request_id_field, event);
     ProblemResponse::new(code, detail, request_id).into_response()
 }

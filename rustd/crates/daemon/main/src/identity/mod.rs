@@ -223,6 +223,11 @@ fn build_api_keys(
     )
 }
 
+fn log_seam_unavailable(event: &'static str, message: &'static str) {
+    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+    tracing::error!(error_code, event, message);
+}
+
 fn api_keys_backend<A>(identity: &IdentityConfig, build: A) -> ApiKeysBackend
 where
     A: FnOnce(&IdentityConfig) -> Result<ClerkApiKeys, ApiKeyStoreError>,
@@ -230,12 +235,10 @@ where
     match build(identity) {
         Ok(client) => ApiKeysBackend::Clerk(Arc::new(client)),
         Err(_unbuildable) => {
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            tracing::error!(
-                error_code = code,
-                event = "identity_api_keys_unavailable",
+            log_seam_unavailable(
+                "identity_api_keys_unavailable",
                 "no HTTP client for identity-provider API keys — every ak_ verification \
-                 and API-key operation will fail closed"
+                 and API-key operation will fail closed",
             );
             ApiKeysBackend::Unconfigured(NoApiKeyVerifier)
         }
@@ -249,12 +252,10 @@ where
     match build(identity) {
         Ok(metadata) => SignupWriteback::Provider(metadata),
         Err(_unbuildable) => {
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            tracing::error!(
-                error_code = code,
-                event = "identity_writeback_unavailable",
+            log_seam_unavailable(
+                "identity_writeback_unavailable",
                 "no HTTP client for the identity provider — every new account's \
-                 tenant will go unwritten and its next token will carry none"
+                 tenant will go unwritten and its next token will carry none",
             );
             SignupWriteback::Unconfigured(NoWriteback)
         }
@@ -279,12 +280,10 @@ where
             Arc::new(af_core::clock::SystemClock),
         ))),
         Err(_unbuildable) => {
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            tracing::error!(
-                error_code = code,
-                event = "identity_client_unavailable",
+            log_seam_unavailable(
+                "identity_client_unavailable",
                 "no HTTP client for the identity provider — every tenant-plane \
-                 capability read will answer unavailable"
+                 capability read will answer unavailable",
             );
             Capabilities::Unconfigured(NoCapabilitySource)
         }
@@ -313,12 +312,10 @@ where
             )))
         }
         Err(_unbuildable) => {
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            tracing::error!(
-                error_code = code,
-                event = "key_set_client_unavailable",
+            log_seam_unavailable(
+                "key_set_client_unavailable",
                 "no HTTP client for the key-set endpoint — every session token \
-                 will answer unavailable"
+                 will answer unavailable",
             );
             Sessions::Unconfigured(NoVerifier)
         }

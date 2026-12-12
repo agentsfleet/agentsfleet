@@ -109,21 +109,12 @@ impl DaemonTimerHandler {
         timer: &ClaimedTimer,
         error: &(impl af_core::error_code::Coded + Sync),
     ) -> TimerOutcome {
-        let Logged { error_code, reason } = error.logged();
         if timer.fired_count < HEAD_REFRESH_DB_ERROR_MAX_RETRIES {
-            tracing::warn!(
-                event = "timer_head_refresh_retry_failed",
-                error_code,
-                reason
-            );
+            warn_timer_err("timer_head_refresh_retry_failed", error);
             let delay = head_refresh_retry_delay(timer.fired_count.saturating_sub(1));
             return TimerOutcome::RescheduleAt(af_core::clock::after(af_core::clock::now(), delay));
         }
-        tracing::warn!(
-            event = "timer_head_refresh_retry_exhausted",
-            error_code,
-            reason
-        );
+        warn_timer_err("timer_head_refresh_retry_exhausted", error);
         if let Some(fleet_id) = timer.fleet_id.as_ref() {
             afd_bus::wake::publish(&self.bus, fleet_id.clone()).await;
         }
@@ -257,7 +248,7 @@ pub(crate) async fn spawn(
     Ok(())
 }
 
-async fn arm_initial_system_timers(
+pub(crate) async fn arm_initial_system_timers(
     supervisor: &mut Supervisor,
     store: &TimerStore,
     plane: &ServingPlane,
@@ -306,12 +297,8 @@ async fn arm_or_retry_at_boot(
     };
     let timer_type = kind.as_str();
     let Logged { error_code, reason } = error.logged();
-    tracing::warn!(
-        event = "timer_boot_arm_failed",
-        timer_type,
-        error_code,
-        reason
-    );
+    let event = "timer_boot_arm_failed";
+    tracing::warn!(event, timer_type, error_code, reason);
     let retry_store = store.clone();
     supervisor.spawn(task_name, async move |token| {
         let mut attempt: u64 = 0;
@@ -323,18 +310,14 @@ async fn arm_or_retry_at_boot(
             attempt = attempt.saturating_add(1);
             match retry_store.ensure_system_timer(kind, target).await {
                 Ok(()) => {
-                    tracing::info!(event = "timer_boot_arm_recovered", timer_type, attempt);
+                    let event = "timer_boot_arm_recovered";
+                    tracing::info!(event, timer_type, attempt);
                     return;
                 }
                 Err(err) => {
                     let Logged { error_code, reason } = err.logged();
-                    tracing::warn!(
-                        event = "timer_boot_arm_retry_failed",
-                        timer_type,
-                        attempt,
-                        error_code,
-                        reason
-                    );
+                    let event = "timer_boot_arm_retry_failed";
+                    tracing::warn!(event, timer_type, attempt, error_code, reason);
                 }
             }
         }

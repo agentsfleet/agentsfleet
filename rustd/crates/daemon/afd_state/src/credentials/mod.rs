@@ -47,20 +47,17 @@ impl Credentials {
             .acquire()
             .await
             .inspect_err(|failure| {
-                let code = error_code::INTERNAL_DB_UNAVAILABLE.as_str();
+                let error_code = error_code::INTERNAL_DB_UNAVAILABLE.as_str();
                 let Logged {
                     error_code: cause_error_code,
                     reason,
                 } = failure.logged();
-                tracing::warn!(
-                    error_code = code,
-                    cause_error_code,
-                    class,
-                    reason,
-                    event = "credential_lookup_unavailable",
+                let (event, message) = (
+                    "credential_lookup_unavailable",
                     "no connection for a credential lookup — answering unavailable, \
-                     never unknown, so a caller is not told its credential is bad"
+                     never unknown, so a caller is not told its credential is bad",
                 );
+                tracing::warn!(error_code, cause_error_code, class, reason, event, message);
             })
             .map_err(|_logged| Unavailable)?;
 
@@ -69,15 +66,10 @@ impl Credentials {
             .fetch_optional(&mut *connection)
             .await
             .inspect_err(|failure| {
-                let code = error_code::INTERNAL_DB_QUERY.as_str();
+                let error_code = error_code::INTERNAL_DB_QUERY.as_str();
                 let reason = failure.to_string();
-                tracing::warn!(
-                    error_code = code,
-                    class,
-                    reason,
-                    event = "credential_lookup_failed",
-                    "credential lookup failed"
-                );
+                let (event, message) = ("credential_lookup_failed", "credential lookup failed");
+                tracing::warn!(error_code, class, reason, event, message);
             })
             .map_err(|_logged| Unavailable)
     }

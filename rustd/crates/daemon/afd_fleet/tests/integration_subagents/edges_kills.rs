@@ -10,10 +10,11 @@ use af_crypto::entropy::Entropy;
 use af_wire::subagent_verb::WorkspaceMode;
 use afd_billing::Nanos;
 use afd_db::test_util::mint_id;
-use afd_fleet::run::Runs;
 use afd_fleet::run::write_fence::WriteFence;
+use afd_fleet::run::{Runs, Standing};
 use afd_fleet::subagent::{
-    InvokeSubagent, SendSubagentMessage, SettleNotice, SubagentBootFailure, SubagentReads,
+    InvokeSubagent, NewSubagentRole, SendSubagentMessage, SettleNotice, SubagentBootFailure,
+    SubagentReads,
 };
 
 use super::seed::SeededTree;
@@ -162,5 +163,104 @@ pub(super) async fn verify_ghost_rollup_and_reads(fixtures: &Fixtures, tree: &Se
             .expect("reads list")
             .len(),
         2
+    );
+}
+
+pub(super) async fn verify_missing_parent_and_self_message(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    guard: &WriteFence,
+    stale_guard: &WriteFence,
+) {
+    let invoke_req = InvokeSubagent {
+        type_name: "research",
+        role: "Stale Probe",
+        prompt: "noop",
+        model: None,
+        workspace: WorkspaceMode::Inherit,
+    };
+    assert_eq!(
+        fixtures
+            .runs()
+            .invoke_subagent(&tree.parent_standing, invoke_req, stale_guard, tree.now)
+            .await
+            .expect_err("stale fence on live parent")
+            .code(),
+        error_code::RUN_STALE_FENCING_TOKEN
+    );
+    let self_msg = fixtures
+        .runs()
+        .send_subagent_message(
+            &tree.parent_standing,
+            SendSubagentMessage {
+                recipient_lane_id: &tree.fleet,
+                message: "self note",
+            },
+            guard,
+            tree.now,
+        )
+        .await
+        .expect("self-directed subagent message locks single lane");
+    assert_eq!(self_msg.recipient_lane_id, tree.fleet);
+
+    assert_missing_lane_refusals(
+        fixtures,
+        tree,
+        invoke_req,
+        stale_guard,
+        error_code::RUN_STALE_FENCING_TOKEN,
+    )
+    .await;
+    assert_missing_lane_refusals(fixtures, tree, invoke_req, guard, error_code::RUN_NOT_FOUND)
+        .await;
+}
+
+async fn assert_missing_lane_refusals(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    invoke_req: InvokeSubagent<'_>,
+    fence: &WriteFence,
+    expected: error_code::ErrorCode,
+) {
+    let ghost = Standing {
+        lane_id: mint_id(),
+        ..tree.parent_standing.clone()
+    };
+    let role_id = mint_id();
+    let role = NewSubagentRole {
+        role_id: &role_id,
+        name: "ghost_role",
+        description: "never inserted",
+        system_prompt: "noop",
+        write_tools: false,
+        mcp_tools: false,
+        subagent_tools: false,
+    };
+    assert_eq!(
+        fixtures
+            .runs()
+            .invoke_subagent(&ghost, invoke_req, fence, tree.now)
+            .await
+            .expect_err("missing lane spawn")
+            .code(),
+        expected
+    );
+    assert_eq!(
+        fixtures
+            .runs()
+            .define_subagent_role(&ghost, role, fence, tree.now)
+            .await
+            .expect_err("missing lane define")
+            .code(),
+        expected
+    );
+    assert_eq!(
+        fixtures
+            .runs()
+            .kill_subagents(&ghost, &[mint_id()], fence)
+            .await
+            .expect_err("missing lane kill")
+            .code(),
+        expected
     );
 }

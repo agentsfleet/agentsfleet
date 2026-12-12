@@ -126,3 +126,24 @@ pub const fn plane_of(guard: Guard) -> Option<Plane> {
         Guard::Open | Guard::WebhookHmac | Guard::WebhookSignature | Guard::PayloadSigned => None,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use afd_auth::{Error, NoCapabilitySource, NoVerifier, Plane};
+
+    use super::{Authenticator as _, Planes};
+
+    #[tokio::test]
+    async fn planes_new_defaults_to_no_api_key_verifier() {
+        let planes = Planes::new(
+            afd_state::Credentials::new(afd_db::test_util::unreachable_db()),
+            NoCapabilitySource,
+            NoVerifier,
+        );
+        let refused = planes
+            .authenticate(Plane::Tenant, Some("Bearer ak_probe_without_verifier"))
+            .await
+            .err();
+        assert_eq!(refused, Some(Error::InvalidOrMissingToken));
+    }
+}

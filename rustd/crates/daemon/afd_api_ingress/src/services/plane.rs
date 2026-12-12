@@ -61,8 +61,6 @@ pub trait IngressPlane: Shared {
     /// webhook arrives from the identity provider.
     fn on_user_deleted(
         &self,
-        _subject: &afd_auth::principal::Subject,
-    ) -> impl Future<Output = ()> + Send {
-        std::future::ready(())
-    }
+        subject: &afd_auth::principal::Subject,
+    ) -> impl Future<Output = ()> + Send;
 }

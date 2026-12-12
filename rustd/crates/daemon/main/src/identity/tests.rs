@@ -256,3 +256,38 @@ fn an_issuer_that_derives_no_key_set_url_leaves_only_the_session_seam_unconfigur
     ));
     assert!(matches!(resolved.api_keys, ApiKeysBackend::Clerk(_)));
 }
+
+#[tokio::test]
+async fn configured_evictions_and_store_error_mapping_cover_all_variants() {
+    let resolved = resolve(&configured(), Timing::default());
+    let subject = Subject::new("user_evict_configured").expect("subject");
+    resolved.capabilities.evict(&subject).await;
+    resolved.api_keys.evict_subject(&subject);
+
+    let cases = [
+        (
+            ApiKeyStoreError::DuplicateName,
+            af_core::error_code::APIKEY_NAME_TAKEN,
+        ),
+        (
+            ApiKeyStoreError::NotFound,
+            af_core::error_code::APIKEY_NOT_FOUND,
+        ),
+        (
+            ApiKeyStoreError::AlreadyRevoked,
+            af_core::error_code::APIKEY_ALREADY_REVOKED,
+        ),
+        (
+            ApiKeyStoreError::StillActive,
+            af_core::error_code::APIKEY_MUST_REVOKE_FIRST,
+        ),
+        (
+            ApiKeyStoreError::Unavailable,
+            af_core::error_code::AUTH_UNAVAILABLE,
+        ),
+    ];
+    for (err, expected_code) in cases {
+        let mapped = super::api_keys::map_store_error(err);
+        assert_eq!(mapped.code(), expected_code);
+    }
+}

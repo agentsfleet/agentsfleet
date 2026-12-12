@@ -305,3 +305,21 @@ async fn native_tasks_store_checkpoints_only_with_a_location_and_an_admin_worksp
     assert!(!format!("{:?}", unowned.tasks).contains(STORE));
     assert!(!format!("{:?}", plane().tasks).contains(STORE));
 }
+
+#[tokio::test]
+async fn user_deleted_hook_and_boot_timer_fallback_handle_offline_plane() {
+    let plane = plane();
+    let subject = afd_auth::principal::Subject::new("user_plane_evict").expect("subject");
+    IngressPlane::on_user_deleted(&plane, &subject).await;
+
+    let store = afd_cron::TimerStore::new(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+        af_crypto::entropy::Entropy::new(),
+    );
+    let mut supervisor = crate::supervisor::Supervisor::new();
+    crate::timers::arm_initial_system_timers(&mut supervisor, &store, &plane).await;
+    let report = supervisor.shutdown().await;
+    assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
+    assert_eq!(report.joined.len(), 2);
+}

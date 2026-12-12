@@ -4,7 +4,7 @@
     reason = "test module: an unmet precondition should fail the test loudly"
 )]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, VecDeque};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -21,6 +21,7 @@ pub(super) struct FakeClerkState {
     pub(super) keys: Mutex<HashMap<String, Value>>,
     pub(super) next_id: AtomicUsize,
     pub(super) force_verify_response: Mutex<Option<(u16, String)>>,
+    pub(super) scripted_responses: Mutex<VecDeque<(u16, String)>>,
     pub(super) verify_gate: Mutex<Option<VerifyGate>>,
 }
 
@@ -112,7 +113,20 @@ fn handle_item(state: &FakeClerkState, method: &str, rest: &str) -> (u16, String
     }
 }
 
+fn query_usize(path: &str, key: &str, default: usize) -> usize {
+    let needle = format!("{key}=");
+    path.split(&needle)
+        .nth(1)
+        .and_then(|s| s.split('&').next())
+        .and_then(|s| s.parse().ok())
+        .unwrap_or(default)
+}
+
 fn handle_clerk(state: &FakeClerkState, method: &str, path: &str, body: &str) -> (u16, String) {
+    let scripted = state.scripted_responses.lock().expect("lock").pop_front();
+    if let Some(scripted) = scripted {
+        return scripted;
+    }
     if method == "POST" && path == "/v1/api_keys/verify" {
         return handle_verify(state, body);
     }
@@ -122,16 +136,24 @@ fn handle_clerk(state: &FakeClerkState, method: &str, path: &str, body: &str) ->
             .nth(1)
             .and_then(|s| s.split('&').next())
             .unwrap_or("");
+        let offset = query_usize(path, "offset", 0);
+        let limit = query_usize(path, "limit", 100);
         let keys = state.keys.lock().expect("lock");
-        let list: Vec<Value> = keys
+        let mut list: Vec<Value> = keys
             .values()
             .filter(|v| v.get("subject").and_then(Value::as_str) == Some(subject))
             .cloned()
             .collect();
+        list.sort_by(|a, b| {
+            a.get("id")
+                .and_then(Value::as_str)
+                .cmp(&b.get("id").and_then(Value::as_str))
+        });
         let total = list.len();
+        let page: Vec<Value> = list.into_iter().skip(offset).take(limit).collect();
         return (
             200,
-            json!({ "data": list, "total_count": total }).to_string(),
+            json!({ "data": page, "total_count": total }).to_string(),
         );
     }
     if method == "POST" && path == "/v1/api_keys" {

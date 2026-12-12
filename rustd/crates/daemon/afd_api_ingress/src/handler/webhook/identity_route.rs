@@ -187,18 +187,12 @@ async fn handle_non_signup<D: IngressPlane>(
     if event.kind == EVENT_USER_DELETED {
         if let Ok(subject) = Subject::new(&event.data.id) {
             services.on_user_deleted(&subject).await;
-            tracing::info!(
-                provider = "clerk",
-                delivery_id,
-                event = "identity_user_deleted_cache_evicted"
-            );
+            let (provider, event) = ("clerk", "identity_user_deleted_cache_evicted");
+            tracing::info!(provider, delivery_id, event);
         } else {
-            let code = error_code::INVALID_REQUEST.as_str();
-            tracing::warn!(
-                error_code = code,
-                delivery_id,
-                event = "identity_user_deleted_invalid_subject"
-            );
+            let error_code = error_code::INVALID_REQUEST.as_str();
+            let event = "identity_user_deleted_invalid_subject";
+            tracing::warn!(error_code, delivery_id, event);
         }
     }
     (

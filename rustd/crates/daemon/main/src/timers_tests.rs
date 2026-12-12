@@ -231,3 +231,74 @@ async fn boot_arm_retry_logs_attempt_and_stops_cleanly_on_shutdown() {
     assert_eq!(retry.field("timer_type"), Some("expiry_reaper"));
     assert_eq!(retry.field("attempt"), Some("1"));
 }
+
+async fn migrate_private(handle: &afd_db::test_util::TestDatabase) {
+    let migrator = handle.open(afd_db::DbRole::Migrator, &[]).await;
+    afd_db::Migrator::new()
+        .run(&migrator)
+        .await
+        .expect("migrate private db");
+    migrator.close().await;
+}
+
+#[tokio::test]
+async fn integration_earliest_connection_expiry_fails_when_runs_probe_fails() {
+    let handle = afd_db::test_util::TestDatabase::create().await;
+    migrate_private(&handle).await;
+    let database = handle.open(afd_db::DbRole::Api, &[]).await;
+    let healthy_runners = Runners::new(database.clone(), Entropy::new());
+    let offline_runs = Runs::new(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+        Entropy::new(),
+    );
+    assert_eq!(
+        super::earliest_connection_expiry(&healthy_runners, &offline_runs).await,
+        super::ExpiryProbe::Failed
+    );
+    database.close().await;
+    handle.cleanup().await;
+}
+
+#[tokio::test]
+async fn integration_boot_arm_retry_recovers_after_schema_becomes_ready() {
+    let capture = Capture::install();
+    let handle = afd_db::test_util::TestDatabase::create().await;
+    let database = handle.open(afd_db::DbRole::Api, &[]).await;
+    let store = afd_cron::TimerStore::new(
+        database.clone(),
+        afd_bus::test_util::unreachable(),
+        Entropy::new(),
+    );
+    let mut supervisor = crate::supervisor::Supervisor::new();
+    let target = clock::after(clock::now(), super::SYSTEM_RETRY_BACKOFF);
+    super::arm_or_retry_at_boot(
+        &mut supervisor,
+        &store,
+        TimerType::ApprovalSweep,
+        target,
+        "cron:timers:boot-approval-sweep",
+    )
+    .await;
+    migrate_private(&handle).await;
+    for _ in 0..100 {
+        if capture
+            .events()
+            .iter()
+            .any(|ev| ev.field("event") == Some("timer_boot_arm_recovered"))
+        {
+            break;
+        }
+        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+    }
+    let report = supervisor.shutdown().await;
+    assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|ev| ev.field("event") == Some("timer_boot_arm_recovered"))
+    );
+    database.close().await;
+    handle.cleanup().await;
+}

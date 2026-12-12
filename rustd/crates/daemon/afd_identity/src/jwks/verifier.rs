@@ -187,11 +187,12 @@ impl<S: KeySetSource> JwksVerifier<S> {
             });
         }
         let ceiling = claims.ceiling().inspect_err(|_unreadable| {
-            tracing::warn!(
-                event = "workspace_ceiling_unreadable",
+            let (event, message) = (
+                "workspace_ceiling_unreadable",
                 "a token carries a workspace ceiling this daemon cannot read; \
-                 the token is refused rather than served without the confinement"
+                 the token is refused rather than served without the confinement",
             );
+            tracing::warn!(event, message);
         });
 
         Ok(VerifiedClaims {

@@ -5,6 +5,7 @@
 )]
 
 mod fake_clerk;
+mod wire_and_errors;
 
 use std::sync::Arc;
 use std::sync::atomic::Ordering;

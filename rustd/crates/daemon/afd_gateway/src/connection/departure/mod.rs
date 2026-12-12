@@ -129,11 +129,8 @@ async fn arm_expiry_reaper(gateway: &Gateway, at: Timestamp) {
     );
     if let Err(error) = store.ensure_system_timer(TimerType::ExpiryReaper, at).await {
         let Logged { error_code, reason } = error.logged();
-        tracing::warn!(
-            event = "gateway_expiry_reaper_arm_failed",
-            error_code,
-            reason
-        );
+        let event = "gateway_expiry_reaper_arm_failed";
+        tracing::warn!(event, error_code, reason);
     }
 }
 
