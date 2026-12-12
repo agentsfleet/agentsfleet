@@ -24,7 +24,7 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 | Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
 | An outbound reply owed | `loops.deliveries` | None; a NATS ping only wakes a worker |
 | An OAuth connector nonce | `connector.oauth_nonces` | None |
-| A question or access request awaiting a person | `fleet.approval_gates` | None |
+| A question or access request awaiting a person | `fleet.approvals` | None |
 | Live tail, wake-ups, runner commands | Core NATS subjects | Lossy; [When a signal is lost](#when-a-signal-is-lost) names each cost |
 
 ## Why it exists

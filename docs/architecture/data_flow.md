@@ -187,7 +187,7 @@ The waiting row is never reopened, and the continuation actor never nests.
 A resumed `question_answer` run may bind durable tasks (`task_start`) against the asking turn by walking `resumes_turn_id`.
 
 On-demand `approval_sweep` timers in `loops.timers` (armed at exact card expiry whenever a pending gate opens) transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
-Waiting durable-task pull request checks aggregate into `fleet.durable_tasks.wait_checks` JSONB (waking immediately on failure or once all checks settle) and carry a 30-second `wait_recheck` timer that commits its claim before calling GitHub outside any PostgreSQL transaction (`CNX`).
+Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB (waking immediately on failure or once all checks settle) and carry a 30-second `wait_recheck` timer that commits its claim before calling GitHub outside any PostgreSQL transaction (`CNX`).
 
 A daemon gate that refuses a turn before it runs settles it `gate_blocked`, which is also never reopened.
 

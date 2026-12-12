@@ -20,7 +20,7 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 |---|---|---|
 | Who starts a task | The fleet's own model, with `task_start`, from a person's message, a task stop report, or an automated event (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`) | `afd_fleet::durable_task::bindings` |
 | Who judges it done | A decision model, from the task's statements | `af_providers::decision` |
-| Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
+| Tables | `fleet.tasks`, `fleet.task_items`, `fleet.task_inputs`, `fleet.task_commits` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
 | Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
@@ -87,7 +87,7 @@ A refusal returns to the model, which may correct its call ([capabilities](capab
 
 ### Completion statements
 
-The statements are the task's own `questions`, stored on `fleet.durable_tasks` beside their `goal_digest`.
+The statements are the task's own `questions`, stored on `fleet.tasks` beside their `goal_digest`.
 The fleet's model writes them in its `task_start` call, from the outcome the person described.
 Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
 
@@ -132,7 +132,7 @@ Task runs carry `durable_task_id` and `durable_task_title` on their history turn
 If an unread input arrives while a task run settles, the daemon moves the task to `ready` and queues a continuation instead of blocking it.
 
 Waiting frees the task's row; the fleet chat row stays free throughout so status questions run beside active tasks.
-A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the head and check runs read when it was armed.
+A task holds one wait on its own row (`fleet.tasks.wait_state`), with the head and check runs read when it was armed.
 Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
 
 If every one had already finished, the task continues at once.

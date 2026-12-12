@@ -140,6 +140,6 @@ Each row is a one-line pointer; the linked section owns the definition.
 | **Grant** (`connector.integration_grants`) | One fleet's approved credential: a workspace secret or an integration. [(more)](./user_flow.md#access) |
 | **Trigger** (`fleet.triggers`) | A row that lets a webhook, a GitHub App event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |
 | **Schedule** (`fleet.schedules`) | A cron row the fleet or a person adds. [(more)](./data_flow.md#schedules) |
-| **Durable task** (`fleet.durable_tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
+| **Durable task** (`fleet.tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
 | **Steer** | A person's or another fleet's message to a fleet. [(more)](./user_flow.md#talking-to-it) |
 | **guffbolt** (`rustd/guffbolt`) | The agent harness the runner embeds. [(more)](./runner_execution.md#crates) |

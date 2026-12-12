@@ -80,10 +80,10 @@ A checkpoint names its turn and owner, never a version of the fleet. A restore u
 |---|---|---|
 | Chat lane, no files | Encrypted history root in Postgres | `loops.threads.head_checkpoint_id` (and the turn's head reference) |
 | Chat lane, with files | The same root, plus an ordered manifest and encrypted file chunks in R2 | The same lane head |
-| Durable task lane | Task history and a file manifest over a shared repository base | `loops.threads.head_checkpoint_id` and `fleet.durable_tasks.checkpoint_id` |
+| Durable task lane | Task history and a file manifest over a shared repository base | `loops.threads.head_checkpoint_id` and `fleet.tasks.checkpoint_id` |
 
 ```text
-loops.threads.head_checkpoint_id ──┐        ┌── fleet.durable_tasks.checkpoint_id
+loops.threads.head_checkpoint_id ──┐        ┌── fleet.tasks.checkpoint_id
                                 ▼        ▼
                        runner.checkpoints (thread_id NOT NULL -> loops.threads.id)
                          │ pages · pins · object_refs

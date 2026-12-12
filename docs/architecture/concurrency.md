@@ -161,7 +161,7 @@ Lane operations lock `loops.threads` → `loops.inbox` → `loops.runs` (never l
 | Direct billing settle | `billing.usage_daily`, `UPDATE`-first `fleet.activity_counters` (zero `fleet.fleets` lock), leaf `billing.wallets` (`ORDER BY tenant_id`) | `billing.usage_events_settle()` trigger |
 | Checkpoint commit (normal) | Advisory `identity.lock_thread_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
-| Decision reservation | Workspace, fleet `KEY SHARE`, then `loops.threads`, `loops.runs`, `fleet.durable_tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
+| Decision reservation | Workspace, fleet `KEY SHARE`, then `loops.threads`, `loops.runs`, `fleet.tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
 | Memory capture, grant change | Fleet `FOR NO KEY UPDATE` | `afd_fleet`'s `run/fence/lock_memory_fleet.sql`, `afd_memory`'s `lock_capture.sql`, `lock_access.sql` |
 | Schedule create or edit | Fleet `KEY SHARE`, then an advisory lock on `uuid_hash(fleet_id)` | `afd_cron`'s `lock_fleet.sql`, `lock_fleet_in_workspace.sql` |
 | Revoked runner retire | Runner row; foreign keys clear its connections, parks, and attempt runner links | `afd_runner`'s `delete_runner_if_in_state.sql` |
