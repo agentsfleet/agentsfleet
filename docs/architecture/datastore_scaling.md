@@ -74,25 +74,15 @@ Unsettled inputs live in `loops.inbox`, keeping the working queue tiny while set
 Intake writes via `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets` and refuses mismatched `payload_digest` replays with HTTP 409. That transaction cancels matching `loops.timers` and sets `loops.threads.ready_at` when idle.
 
 The row commits before any wake is published, so a failed publish loses no accepted work.
-After commit, intake pushes `Down::InboxReady` when active and broadcasts `Subject::LaneReady`.
-Every replica with idle runner capacity wakes on `Subject::LaneReady`, a bus gap, or free runner credits.
+After commit, intake broadcasts `Subject::LaneReady` (`af.lane.ready`).
+On that wake, a replica hosting an active chat lane pushes `Down::InboxReady` to that runner.
 
+Every replica with idle runner capacity wakes on `Subject::LaneReady`, a bus gap, or free runner credits.
 Each replica claims disjoint rows from `idx_threads_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED`, avoiding queue-group drop hazards when runner tags vary.
 No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
 
 No per-fleet cap exists.
 A deployment ceiling, `[fleet.turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
-
-The daemon commits the turn before broadcasting `Subject::LaneReady` (`af.lane.ready`).
-For an active lane, the runner receives `Down::InboxReady`.
-Settlement moves the turn from `loops.inbox` to `loops.messages`.
-
-Replicas check for work after a broadcast, a detected gap or a runner reporting free capacity.
-Each replica uses `idx_lanes_ready_schedule` to find work for its runners.
-With `FOR NO KEY UPDATE SKIP LOCKED`, each replica skips lanes another replica has locked.
-
-The [`[turns] max_queued_turns` setting](./config_reference.md) applies to the entire deployment.
-Individual fleets have no separate queue limit.
 
 Each replica estimates the backlog from its last sample plus the turns it has accepted since then.
 It checks for a fresh count after 1,000 turns or five seconds, whichever comes first.

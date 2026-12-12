@@ -252,15 +252,6 @@ Opening a pending gate arms an `approval_sweep` timer in `loops.timers` for card
 
 Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A 30-second `wait_recheck` timer commits its claim before calling GitHub outside any transaction (`CNX`).
 
-Periodic `approval_sweep` timers mark overdue [access cards](user_flow.md#access) as `timed_out` and set `resolved_at`.
-The `timed_out` filter includes overdue cards even before the next sweep.
-
-A durable task waiting for pull request checks tracks their combined state in `fleet.tasks.wait_state` as JSONB.
-It wakes on the first failure or when all checks finish.
-Every 30 seconds the daemon claims a `wait_recheck` timer.
-
-The daemon commits that claim before contacting GitHub outside the database transaction (`CNX`).
-
 If the daemon refuses a turn before a runner starts, it closes the turn as `gate_blocked`.
 That turn stays closed too.
 

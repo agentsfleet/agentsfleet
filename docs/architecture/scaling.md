@@ -141,13 +141,11 @@ At the default of two cores per sandbox, 64 busy workers share processors on any
 ### Runner host loss and add
 
 A dead host leaks no datastore or bus connection.
-When `runner.connections.heartbeat_expires_at` lapses, `TimerDispatcher` bulk-reaps the host's `loops.runs` on `active_connection_id` and stamps `billed_at`. `TimerDispatcher` sets `ready_at` on affected `loops.threads` and broadcasts wakes so another runner takes over under a higher fence.
+When `runner.connections.heartbeat_expires_at` lapses, `TimerDispatcher` bulk-reaps the host's `loops.runs` on `active_connection_id` and stamps `billed_at`.
 
+`TimerDispatcher` sets `ready_at` on affected `loops.threads` with waiting turns and broadcasts wakes so another runner takes over under a higher fence.
+That higher fencing token lets the daemon reject late updates from the old runner.
 [Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
-
-The daemon records `billed_at`, clears the old assignment and sets `loops.threads.ready_at` for lanes with waiting turns.
-It wakes the scheduler so another runner can take eligible work with a higher fencing token.
-That token lets the daemon reject late updates from the old runner.
 
 A new host announces free capacity when it connects.
 Runs already in progress stay on their current hosts.
