@@ -1,21 +1,31 @@
 import { DisplayLG } from "@agentsfleet/design-system";
+import { PushPinIcon } from "@phosphor-icons/react/dist/ssr/PushPin";
+import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
+import { Guffy } from "./Guffy";
 import { UseCases } from "./UseCases";
 
 export function Connections() {
   return (
-    <section id="works-with" aria-labelledby="connections-title">
-      <div className="wrap connections">
-        <div className="connection-heading">
-          <DisplayLG id="connections-title">What work can I hand to my fleet?</DisplayLG>
-        </div>
+    <section id="works-with" className="section workflows" aria-labelledby="connections-title">
+      <div className="wrap">
+        <DisplayLG id="connections-title">What would you hand off?</DisplayLG>
         <UseCases />
         <div className="connection-access">
           <p>The account owner connects apps and chooses what they can access.</p>
-          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors">
-            Connect an app
-          </a>
+          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors">Connect an app</a>
         </div>
-        <AgentHandoff />
+        <div className="more-tools">
+          <article className="memory-note" id="memory" aria-labelledby="memory-title">
+            <h3 id="memory-title">Set the rules once</h3>
+            <p>Pin instructions for future runs. Share notes with the agents you choose.</p>
+            <a className="guide-link" href="https://docs.agentsfleet.net/memory">Read about fleet memory</a>
+            <blockquote>
+              <span><PushPinIcon weight="fill" aria-hidden="true" /> Pinned instruction</span>
+              Run the smoke tests before every release.
+            </blockquote>
+          </article>
+          <AgentHandoff />
+        </div>
       </div>
     </section>
   );
@@ -29,7 +39,7 @@ function AgentHandoff() {
         <figcaption id="exchange-title" className="sr-only">
           A job and its reply through the workspace API
         </figcaption>
-        <HandoffActor src="/illustrations/dispatch.webp" label="Other agent" />
+        <div className="exchange-actor"><RobotIcon aria-hidden="true" /><span>Other agent</span></div>
         <ol className="exchange-trips">
           <li className="outbound">
             <span>Send a job</span>
@@ -48,7 +58,7 @@ function AgentHandoff() {
             <span className="sr-only"> from the fleet when it is ready.</span>
           </li>
         </ol>
-        <HandoffActor src="/illustrations/fleet-desk.webp" label="Your fleet" />
+        <div className="exchange-actor"><Guffy /><span>Your fleet</span></div>
       </figure>
       <div className="exchange-copy">
         <p>
@@ -60,21 +70,5 @@ function AgentHandoff() {
         </a>
       </div>
     </article>
-  );
-}
-
-function HandoffActor({ src, label }: { src: string; label: string }) {
-  return (
-    <div className="exchange-actor">
-      <img
-        src={src}
-        width="512"
-        height="512"
-        alt=""
-        loading="lazy"
-        decoding="async"
-      />
-      <span>{label}</span>
-    </div>
   );
 }

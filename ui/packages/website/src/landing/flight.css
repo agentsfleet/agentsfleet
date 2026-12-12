@@ -1,0 +1,198 @@
+.hero {
+  display: grid;
+  grid-template-columns: minmax(0, 1.06fr) minmax(0, 1fr);
+  align-items: center;
+  padding-block: clamp(3.6rem, 5vw, 4.25rem) clamp(3.8rem, 5.65vw, 5.15rem);
+}
+#who-its-for {
+  display: flex;
+  align-items: center;
+  gap: .66rem;
+  color: var(--green);
+  font-size: .99rem;
+  font-weight: 730;
+  letter-spacing: -.012em;
+}
+#who-its-for::before { content: ""; width: 1.9rem; border-top: 2px solid; }
+.hero h1 { margin: 1rem 0 1.35rem -.045em; font-size: clamp(3.1rem, 5.98vw, 5rem); line-height: 1.04; font-weight: 740; letter-spacing: -.061em; }
+.hero em { color: var(--green); font-style: normal; }
+.intro { color: var(--muted); font-size: clamp(1rem, 1.48vw, 1.26rem); max-width: 44ch; letter-spacing: -.017em; text-wrap: pretty; }
+.hero-actions { display: flex; gap: .6rem clamp(1rem, 2.14vw, 1.9rem); align-items: center; flex-wrap: wrap; margin-top: 1.9rem; }
+.watch {
+  display: inline-flex;
+  align-items: center;
+  gap: .47rem;
+  min-height: 2.75rem;
+  font-size: .95rem;
+  font-weight: 730;
+  text-decoration: none;
+}
+.watch svg { font-size: 1.14rem; }
+.assurance {
+  display: flex;
+  align-items: center;
+  gap: .38rem;
+  color: var(--muted);
+  margin-top: .96rem;
+  font-size: .85rem;
+  font-weight: 570;
+}
+.assurance svg { font-size: 1.2rem; flex-shrink: 0; color: var(--green); }
+.flight { position: relative; aspect-ratio: 600/475; width: 100%; isolation: isolate; }
+.flight::before {
+  content: "";
+  position: absolute;
+  inset: 3% 13% 5%;
+  background: radial-gradient(circle at 55% 75%, var(--tint), transparent 64%), color-mix(in srgb, var(--mint) 11%, var(--tint));
+  border-radius: 50%;
+}
+.flight::after {
+  content: "";
+  position: absolute;
+  inset: 90% 9% 0;
+  background: radial-gradient(ellipse, #12291e40, transparent 69%);
+  border-radius: 50%;
+  z-index: -1;
+}
+.flight-path { position: absolute; inset: 0; width: 100%; color: var(--green); }
+.trail, .specks { stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.trail { stroke-dasharray: 4 9; opacity: .56; }
+.spark { fill: currentColor; }
+.bird { position: absolute; width: 73%; top: -9%; left: 14.5%; }
+.bird img { width: 100%; height: auto; }
+.build-badge {
+  position: absolute;
+  top: 10%;
+  left: 1%;
+  display: inline-flex;
+  align-items: center;
+  gap: .6em;
+  padding: .7em 1em .7em .8em;
+  font-size: clamp(.84rem, 1.32vw, 1.1rem);
+  font-weight: 760;
+  line-height: 1.25;
+  letter-spacing: -.02em;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: .85em;
+  box-shadow: 0 .7em 1.65em -.68em #12281f38, 0 2px 2px #14251f09;
+  transform: rotate(-6deg);
+}
+.build-badge svg {
+  background: #ffce9e;
+  color: #552b0a;
+  width: 1.45em;
+  height: 1.45em;
+  padding: .21em;
+  border-radius: 50%;
+  flex: none;
+}
+.build-badge.success { top: 53%; left: auto; right: 0; transform: rotate(5deg); }
+.success svg { background: var(--mint); color: var(--forest); }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .flight-path .trail { animation: flight-line 4.2s linear; }
+  .bird { animation: glide 2.15s ease-in-out 2; }
+  .guffy-flight .bird::after, .guffy-flight [data-stage] .work-scene .bot-icon::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: url("/illustrations/guffy-flight.webp") left center / 900% 100% no-repeat;
+    animation: flap 2.15s steps(8) 2;
+    opacity: 0;
+  }
+  .guffy-flight .bird img { animation: hide-pose 2.15s steps(1) 2; }
+  .spark { transform-origin: center; animation: sparkle 2.15s ease 2; }
+  .success { animation: confirm .55s .85s ease backwards; }
+}
+@keyframes flight-line {
+  to { stroke-dashoffset: -143; }
+}
+@keyframes glide {
+  0%, 100% { transform: none; }
+  30% { transform: translateY(-4%) rotate(-3deg); }
+  67% { transform: translateY(2%); }
+}
+@keyframes flap {
+  0%, 30%, 71%, 100% { background-position-x: 0%; opacity: 1; }
+  50% { background-position-x: 100%; opacity: 1; }
+}
+@keyframes hide-pose {
+  0%, 100% { opacity: 0; }
+}
+@keyframes sparkle {
+  50% { opacity: .28; transform: scale(.96); }
+}
+@keyframes confirm {
+  0% { transform: translateY(-20%) scale(.92) rotate(-2deg); }
+  55% { transform: translateY(4%) scale(1.02) rotate(6deg); }
+}
+@media (max-width: 62rem) {
+  .hero-actions { gap: .6rem .95rem; }
+  .hero-actions .button { font-size: .91rem; padding-inline: 1rem; }
+  .watch { font-size: .87rem; }
+}
+@media (max-width: 51rem) {
+  .hero { grid-template-columns: minmax(0, 1fr); justify-items: center; text-align: center; padding-block: 2.55rem 2.1rem; }
+  .hero h1 { font-size: clamp(2.4rem, 11.43vw, 4rem); margin-top: .7rem; margin-bottom: .96rem; }
+  .intro { margin-inline: auto; text-wrap: balance; }
+  #who-its-for, .hero-actions, .assurance { justify-content: center; }
+  #who-its-for { font-size: .88rem; }
+  #who-its-for::before { display: none; }
+  .hero-actions { margin-top: 1.3rem; }
+  .assurance { font-size: .8rem; margin-top: .55rem; }
+  .flight { max-width: 27rem; margin-top: 1.5rem; }
+}
+@media (max-width: 30rem) {
+  .hero { padding-top: 2rem; }
+  .hero-actions { gap: .1rem; flex-direction: column; }
+  .hero-actions .button { min-height: 3rem; padding-inline: 1.2rem; }
+  .assurance { margin-top: 0; }
+  .build-badge { font-size: min(3.44vw, .95rem); }
+}
+
+.squad {
+  position: absolute;
+  inset: 65% 10% 0;
+  display: flex;
+  justify-content: center;
+  align-items: flex-start;
+  gap: 0;
+}
+.desk-bot {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1;
+  flex: none;
+  background: transparent;
+}
+.squad .desk-bot { width: 33%; filter: drop-shadow(0 .5rem .35rem #0e352122); }
+.squad .role-test { margin-top: 4%; }
+.desk-bot::after { content: ""; position: absolute; inset: 0; background: var(--still) center/contain no-repeat; }
+
+.role-build { --still: url("/illustrations/agent-build.webp"); --motion: url("/illustrations/agent-build-motion.webp"); }
+.role-test { --still: url("/illustrations/agent-test.webp"); --motion: url("/illustrations/agent-test-motion.webp"); }
+.role-watch { --still: url("/illustrations/agent-watch.webp"); --motion: url("/illustrations/agent-watch-motion.webp"); }
+@media screen and (prefers-reduced-motion: no-preference) {
+  .squad .desk-bot { animation: arrive .56s cubic-bezier(.2,.78,.27,1.28) backwards; }
+  .squad .role-build { animation-delay: .24s; }
+  .squad .role-test { animation-delay: .39s; }
+  .squad .role-watch { animation-delay: .54s; }
+  :is(.agent-build-motion .role-build, .agent-test-motion .role-test, .agent-watch-motion .role-watch).desk-bot::after {
+    animation: look 1.82s steps(8) 2;
+  }
+  .squad .desk-bot.role-build::after { animation-delay: .38s; }
+  .squad .desk-bot.role-test::after { animation-delay: .65s; }
+  .squad .desk-bot.role-watch::after { animation-delay: .93s; }
+}
+@keyframes look {
+  0%,18%,95%,100% { background: var(--motion) 0 center/900% 100% no-repeat; }
+  54% { background: var(--motion) 100% center/900% 100% no-repeat; }
+}
+@keyframes working {
+  to { transform: translateY(-7%); }
+}
+@media (min-width: 51.01rem) and (max-width: 60rem) {
+  .hero-actions { flex-direction: column; align-items: flex-start; gap: .3rem; }
+  .assurance { margin-top: .1rem; }
+}

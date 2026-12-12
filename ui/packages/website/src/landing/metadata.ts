@@ -1,7 +1,7 @@
 import { CREATOR_URL, GITHUB_URL, MARKETING_SITE_URL } from "../lib/site-links";
 import { faq } from "./faq";
 
-export const structuredData = {
+export const structuredData = (signupUrl: string) => ({
   "@context": "https://schema.org",
   "@graph": [
     {
@@ -22,6 +22,11 @@ export const structuredData = {
         license: `${GITHUB_URL}/blob/main/LICENSE`,
       },
       applicationCategory: "BusinessApplication",
+      potentialAction: {
+        "@type": "RegisterAction",
+        name: "Sign up for early access",
+        target: signupUrl,
+      },
       operatingSystem: "Web",
       audience: {
         "@type": "Audience",
@@ -62,4 +67,4 @@ export const structuredData = {
       })),
     },
   ],
-};
+});
