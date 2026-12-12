@@ -137,10 +137,10 @@ async fn an_extract_whose_receipt_cannot_be_kept_still_answers_the_page_and_says
         .await;
     let mut connection = owner.acquire().await.expect("the lane owner's connection");
     for statement in [
-        "CREATE FUNCTION thread.refuse_receipt() RETURNS trigger LANGUAGE plpgsql AS \
+        "CREATE FUNCTION loops.refuse_receipt() RETURNS trigger LANGUAGE plpgsql AS \
          $$ BEGIN RAISE EXCEPTION 'receipt refused' USING ERRCODE = 'P0001'; END $$",
         "CREATE TRIGGER refuse_receipt BEFORE UPDATE OF response ON loops.run_web_calls \
-         FOR EACH ROW EXECUTE FUNCTION thread.refuse_receipt()",
+         FOR EACH ROW EXECUTE FUNCTION loops.refuse_receipt()",
     ] {
         sqlx::query(statement)
             .execute(&mut *connection)

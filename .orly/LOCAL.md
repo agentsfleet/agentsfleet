@@ -162,8 +162,7 @@ repository:
   `af_core::error_lifts!`.
 - **OpenAPI:** `public/openapi.json` is regenerated from `rustd/` with
   `--no-banner`, never edited by hand.
-- **Auth:** `afd_auth`, `afd_credential`, `ui/packages/app/lib/auth/**` and the
-  device-session statements in `afd_tenant/src/sql/session/`.
+- **Auth:** `afd_auth`, `afd_credential`, `afd_identity` and `ui/packages/app/lib/auth/**`.
 - **Events:** test helpers come from the `afd_turns` `test-util` feature.
 
 ## Running lanes here

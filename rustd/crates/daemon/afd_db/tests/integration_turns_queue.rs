@@ -10,11 +10,11 @@ use afd_db::{Migrator, config::DbRole, test_util::TestDatabase};
 /// Type, nullability, default and timestamp precision of each queue column.
 const COLUMNS: &str = "SELECT column_name::text, data_type::text, is_nullable::text, \
     column_default::text, datetime_precision FROM information_schema.columns \
-    WHERE table_schema = 'exec' AND table_name = 'inbox' \
+    WHERE table_schema = 'loops' AND table_name = 'inbox' \
       AND column_name = ANY($1) ORDER BY column_name";
 /// The actual index expression, including its column order and partial predicate.
 const INDEX: &str = "SELECT indexdef FROM pg_indexes \
-    WHERE schemaname = 'exec' AND indexname = 'idx_threads_ready_schedule'";
+    WHERE schemaname = 'loops' AND indexname = 'idx_threads_ready_schedule'";
 /// A zero-row update still checks privileges on the hot inbox table.
 const UPDATE: &str = "UPDATE loops.inbox \
     SET run_fence = 1, opened_at = now() WHERE false";

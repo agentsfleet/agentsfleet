@@ -35,6 +35,7 @@ nextest-version = "0.9.152"
 # One slot: the tests in it run one at a time even when the lane has threads.
 cluster = { max-threads = 1 }
 host-egress = { max-threads = 1 }
+memory-ingest = { max-threads = 1 }
 
 # Every profile inherits these. No retries and no timeouts beyond nextest's
 # defaults: a flaky test is fixed at its race, never rerun.
@@ -80,6 +81,13 @@ filter = '''
 | test(/^integration_steer_races::/)
 '''
 threads-required = "num-test-threads"
+
+# `integration_hybrid*` tests drain the shared `memory.ingest_jobs` queue on the
+# shared test database; serialize them across nextest processes so concurrent
+# workers cannot steal each other's queued turns.
+[[profile.default.overrides]]
+filter = 'test(/^integration_hybrid(_edges)?::/)'
+test-group = 'memory-ingest'
 
 [profile.unit]
 default-filter = 'not (binary(/^integration_/) | test(/(^|::)integration_/))'
