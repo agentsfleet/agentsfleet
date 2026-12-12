@@ -1,7 +1,7 @@
 WITH deadline AS MATERIALIZED (
     SELECT CASE WHEN $9 THEN c.expires_at
         ELSE clock_timestamp() + make_interval(secs => $10) END AS at
-    FROM fleet.durable_tasks t JOIN runner.checkpoints c ON c.durable_task_id = t.id
+    FROM fleet.tasks t JOIN runner.checkpoints c ON c.durable_task_id = t.id
     WHERE t.id = $3 AND c.id = $2
 )
 INSERT INTO runner.checkpoint_pins (id, checkpoint_id, kind,

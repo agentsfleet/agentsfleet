@@ -8,7 +8,7 @@ CREATE TABLE loops.timers (
     fleet_id            UUID REFERENCES fleet.fleets(id) ON DELETE CASCADE,
     thread_id           UUID REFERENCES loops.threads(id) ON DELETE CASCADE,
     schedule_id         UUID REFERENCES fleet.schedules(id) ON DELETE CASCADE,
-    durable_task_id     UUID REFERENCES fleet.durable_tasks(id) ON DELETE CASCADE,
+    durable_task_id     UUID REFERENCES fleet.tasks(id) ON DELETE CASCADE,
     timer_type          TEXT NOT NULL,
     prompt              TEXT NOT NULL,
     fire_at             TIMESTAMPTZ(3) NOT NULL,
@@ -57,7 +57,7 @@ CREATE INDEX idx_timers_fleet_id
     ON loops.timers (fleet_id)
     WHERE fleet_id IS NOT NULL;
 
--- Serves task-scoped (`daemon = false`) cancellation and `fleet.durable_tasks` cascade.
+-- Serves task-scoped (`daemon = false`) cancellation and `fleet.tasks` cascade.
 CREATE INDEX idx_timers_durable_task_id
     ON loops.timers (durable_task_id)
     WHERE durable_task_id IS NOT NULL;

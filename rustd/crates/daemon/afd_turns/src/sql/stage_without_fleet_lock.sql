@@ -1,6 +1,6 @@
 -- Stages an internal turn (such as a durable task stop report or continuation)
 -- without locking `fleet.fleets`, avoiding lock-order inversions when the caller
--- already holds `loops.runs` or `fleet.durable_tasks`.
+-- already holds `loops.runs` or `fleet.tasks`.
 --
 -- Queued turns (`$13 IS NULL`) insert into `loops.inbox`, mark the target lane
 -- ready when idle, and cancel matching armed timers atomically. A turn staged

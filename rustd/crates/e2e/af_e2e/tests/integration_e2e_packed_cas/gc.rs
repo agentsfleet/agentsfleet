@@ -107,7 +107,7 @@ pub(super) async fn run_batch_gc(scene: &Scenario, task: &Uuid7, admin: &Uuid7, 
 async fn expire_workspace_checkpoints(scene: &Scenario, task: &Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query(
-        "UPDATE fleet.durable_tasks \
+        "UPDATE fleet.tasks \
             SET terminal_at = now() - interval '30 days', \
                 checkpoint_cleanup_at = now() - interval '1 minute' \
           WHERE id = $1",

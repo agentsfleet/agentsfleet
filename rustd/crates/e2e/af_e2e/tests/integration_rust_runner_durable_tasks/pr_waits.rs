@@ -31,12 +31,12 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
          'stop_generation', stop_generation, 'head', target->>'head', \
          'input_sequence', input_sequence, \
          'covered_input_sequence', covered_input_sequence, \
-         'effect_cursor', effect_cursor, \
-         'confirmed_effect_watermark', confirmed_effect_watermark, \
-         'checkpoint_id', checkpoint_id, 'wait_sequence', wait_sequence, \
-         'wait_expected_head', wait_expected_head, \
+         'effect_cursor', commit_seq, \
+         'confirmed_effect_watermark', confirmed_commit_seq, \
+         'checkpoint_id', checkpoint_id, 'wait_sequence', (wait_state->>'sequence')::bigint, \
+         'wait_expected_head', wait_head, \
          'wait_cancelled_at', wait_cancelled_at, 'used_runs', used_runs) \
-         FROM fleet.durable_tasks WHERE id = $1), \
+         FROM fleet.tasks WHERE id = $1), \
          'runs', (SELECT jsonb_agg(jsonb_build_object('id', id, 'runner_id', runner_id, \
          'status', status, 'generation', durable_task_generation, \
          'settled_at', settled_at) ORDER BY created_at) \
@@ -58,7 +58,7 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
          'status', status, 'expected_head', expected_head, \
          'tested_tree', tested_tree, 'commit_oid', commit_oid, \
          'runner_id', original_runner_id) ORDER BY ordinal) \
-         FROM fleet.durable_task_effects WHERE durable_task_id = $1)))",
+         FROM fleet.task_commits WHERE durable_task_id = $1)))",
     )
     .bind(task)
     .bind(format!("durable_task_report:{task}"))
@@ -80,9 +80,9 @@ pub(super) async fn wait_for_blocked_on(
     while !armed && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         armed = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM fleet.durable_tasks \
-              WHERE id = $1 AND status = $2 AND wait_expected_head = $3 \
-                AND wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL)",
+            "SELECT EXISTS (SELECT 1 FROM fleet.tasks \
+              WHERE id = $1 AND status = $2 AND wait_head = $3 \
+                AND wait_cancelled_at IS NULL)",
         )
         .bind(task)
         .bind(DurableTaskState::Blocked.as_str())
@@ -161,7 +161,7 @@ pub(super) async fn confirmed(
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query_as(
         "SELECT expected_head, tested_tree, commit_oid, original_runner_id \
-           FROM fleet.durable_task_effects \
+           FROM fleet.task_commits \
           WHERE durable_task_id = $1 AND status = $2 ORDER BY ordinal",
     )
     .bind(task)

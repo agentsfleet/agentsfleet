@@ -6,5 +6,5 @@ SELECT a.durable_task_id, a.durable_task_generation AS turn_generation, t.genera
 FROM loops.inbox a
 JOIN fleet.fleets f ON f.id = a.fleet_id AND f.workspace_id = a.workspace_id
 JOIN runner.runners r ON r.id = $3
-LEFT JOIN fleet.durable_tasks t ON t.id = a.durable_task_id AND t.fleet_id = a.fleet_id AND t.workspace_id = a.workspace_id
+LEFT JOIN fleet.tasks t ON t.id = a.durable_task_id AND t.fleet_id = a.fleet_id AND t.workspace_id = a.workspace_id
 WHERE a.id = $1 AND a.fleet_id = $2

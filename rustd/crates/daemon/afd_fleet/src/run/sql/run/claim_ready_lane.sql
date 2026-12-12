@@ -68,7 +68,7 @@ WITH instant AS MATERIALIZED (
     AND (l.thread_type <> $23 OR (
          h.durable_task_capable
          AND EXISTS (
-           SELECT 1 FROM fleet.durable_tasks t
+           SELECT 1 FROM fleet.tasks t
            WHERE t.id = l.id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
              AND t.status IN ($9, $10) AND t.terminal_at IS NULL
              AND EXISTS (
@@ -95,7 +95,7 @@ WITH instant AS MATERIALIZED (
   FROM loops.inbox a
   JOIN claimed_lane cl ON cl.id = a.thread_id
   WHERE (cl.thread_type <> $23 OR EXISTS (
-    SELECT 1 FROM fleet.durable_tasks t
+    SELECT 1 FROM fleet.tasks t
     WHERE t.id = a.durable_task_id AND t.generation = a.durable_task_generation
       AND t.fleet_id = cl.fleet_id AND t.workspace_id = cl.workspace_id
   ))

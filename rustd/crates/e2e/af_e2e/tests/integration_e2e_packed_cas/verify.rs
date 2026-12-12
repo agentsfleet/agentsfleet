@@ -34,7 +34,7 @@ pub(super) async fn wait_for_blocked_generation(
     while !ready && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         ready = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM fleet.durable_tasks \
+            "SELECT EXISTS (SELECT 1 FROM fleet.tasks \
               WHERE id = $1 AND status = $2 AND used_runs = $3 AND checkpoint_id IS NOT NULL)",
         )
         .bind(task)
@@ -93,7 +93,7 @@ async fn task_diagnostics(scene: &Scenario, task: &Uuid7, github: &GithubServer)
         "SELECT jsonb_pretty(jsonb_build_object( \
          'task', (SELECT jsonb_build_object('status', status, 'generation', generation, \
                   'checkpoint_id', checkpoint_id, 'head', target->>'head', \
-                  'used_runs', used_runs) FROM fleet.durable_tasks WHERE id = $1), \
+                  'used_runs', used_runs) FROM fleet.tasks WHERE id = $1), \
          'runs', (SELECT jsonb_agg(jsonb_build_object('id', id, 'runner_id', runner_id, \
                   'status', status, 'generation', durable_task_generation) ORDER BY created_at) \
                   FROM loops.runs WHERE durable_task_id = $1), \

@@ -71,7 +71,7 @@ async fn unwaking_steer_race_requires_a_queued_continuation() {
         .await
         .expect("unsettle cont");
         owner.close().await;
-        sqlx::query("UPDATE fleet.durable_tasks SET status = 'running' WHERE id = $1")
+        sqlx::query("UPDATE fleet.tasks SET status = 'running' WHERE id = $1")
             .bind(&task)
             .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
             .await
@@ -94,12 +94,11 @@ async fn race_unwaking_steer(
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 =
-        sqlx::query_scalar("SELECT id FROM fleet.durable_tasks WHERE id = $1 FOR UPDATE")
-            .bind(task)
-            .fetch_one(&mut *tx)
-            .await
-            .expect("lock task");
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM fleet.tasks WHERE id = $1 FOR UPDATE")
+        .bind(task)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lock task");
     let input = valid(DurableTaskBindingsInput {
         fencing_token: case.run().fencing_token,
         source_turn_id: source.to_string(),
@@ -135,7 +134,7 @@ async fn race_unwaking_steer(
             .await
             .expect("settle cont");
         }
-        sqlx::query("UPDATE fleet.durable_tasks SET status = 'blocked' WHERE id = $1")
+        sqlx::query("UPDATE fleet.tasks SET status = 'blocked' WHERE id = $1")
             .bind(task)
             .execute(&mut *tx)
             .await
@@ -196,18 +195,17 @@ async fn assert_stale_resume_and_duplicate_stop_report(case: &Case, task: &Uuid7
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 =
-        sqlx::query_scalar("SELECT id FROM fleet.durable_tasks WHERE id = $1 FOR UPDATE")
-            .bind(task)
-            .fetch_one(&mut *tx)
-            .await
-            .expect("lock");
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM fleet.tasks WHERE id = $1 FOR UPDATE")
+        .bind(task)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lock");
     let resume_fut = case
         .tasks
         .control_from_run(case.run(), task, DurableTaskControl::Resume);
     let bump = async {
         wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
-        sqlx::query("UPDATE fleet.durable_tasks SET generation = generation + 1 WHERE id = $1")
+        sqlx::query("UPDATE fleet.tasks SET generation = generation + 1 WHERE id = $1")
             .bind(task)
             .execute(&mut *tx)
             .await

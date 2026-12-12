@@ -39,7 +39,7 @@ async fn integration_a_chat_turn_is_assigned_while_a_task_run_is_live() {
         let (task_acquired, _task_issued) = assign_and_issue(case, &case.held.runner).await;
         assert_eq!(task_acquired.durable_task_id.as_ref(), Some(&task_id));
         let task_stats_before: (i64, i32) =
-            sqlx::query_as("SELECT generation, used_runs FROM fleet.durable_tasks WHERE id = $1")
+            sqlx::query_as("SELECT generation, used_runs FROM fleet.tasks WHERE id = $1")
                 .bind(&task_id)
                 .fetch_one(
                     &mut *case
@@ -91,7 +91,7 @@ async fn integration_a_chat_turn_is_assigned_while_a_task_run_is_live() {
         assert_eq!(chat_issued.task, None);
 
         let task_stats_after: (i64, i32) =
-            sqlx::query_as("SELECT generation, used_runs FROM fleet.durable_tasks WHERE id = $1")
+            sqlx::query_as("SELECT generation, used_runs FROM fleet.tasks WHERE id = $1")
                 .bind(&task_id)
                 .fetch_one(
                     &mut *case

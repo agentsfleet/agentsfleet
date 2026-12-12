@@ -110,6 +110,6 @@ async fn install(fixture: &Decisions<'_>, installation: u32) {
         .bind(mint_id()).bind(installation.to_string()).bind(&case.scope.workspace_id).execute(&mut *connection).await.expect("workspace-owned installation");
     // The fleet's approved GitHub grant, with its scope, is `configured`'s
     // `approve_github`; a fleet holds one grant per service.
-    sqlx::query("UPDATE fleet.durable_tasks SET target=jsonb_set(target,'{installation_id}',to_jsonb($2::bigint)) WHERE fleet_id=$1")
+    sqlx::query("UPDATE fleet.tasks SET target=jsonb_set(target,'{installation_id}',to_jsonb($2::bigint)) WHERE fleet_id=$1")
         .bind(&case.held.fleet).bind(i64::from(installation)).execute(&mut *connection).await.expect("fixture target installation");
 }

@@ -138,7 +138,7 @@ async fn durable_task_resume_admits_a_task_that_used_many_runs() {
         .acquire()
         .await
         .expect("usage connection");
-    sqlx::query("UPDATE fleet.durable_tasks SET used_runs=10000 WHERE id=$1")
+    sqlx::query("UPDATE fleet.tasks SET used_runs=10000 WHERE id=$1")
         .bind(&fixture.ids[2])
         .execute(&mut *connection)
         .await

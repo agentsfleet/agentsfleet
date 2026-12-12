@@ -26,7 +26,7 @@ WITH instant AS MATERIALIZED (
   JOIN fleet.fleets f ON f.id = l.fleet_id
   LEFT JOIN runner.connections c ON c.id = l.active_connection_id
   LEFT JOIN runner.parks pk ON pk.thread_id = l.id AND l.id = l.fleet_id
-  LEFT JOIN fleet.durable_tasks t ON t.id = l.id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
+  LEFT JOIN fleet.tasks t ON t.id = l.id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
   WHERE f.status = $1
     AND (host.platform_owned OR host.tenant_id = f.tenant_id)
     AND (host.platform_owned OR f.tenant_model_id IS NOT NULL)

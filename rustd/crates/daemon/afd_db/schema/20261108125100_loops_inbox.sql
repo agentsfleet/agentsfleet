@@ -29,7 +29,7 @@ CREATE TABLE loops.inbox (
     created_at                      TIMESTAMPTZ(3) NOT NULL,
     updated_at                      TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT fk_inbox_durable_task_id_scope FOREIGN KEY (durable_task_id, fleet_id, workspace_id)
-        REFERENCES fleet.durable_tasks (id, fleet_id, workspace_id) ON DELETE SET NULL (durable_task_id),
+        REFERENCES fleet.tasks (id, fleet_id, workspace_id) ON DELETE SET NULL (durable_task_id),
     CONSTRAINT uq_inbox_thread_id_producer_producer_key UNIQUE (thread_id, producer, producer_key),
     CONSTRAINT uq_inbox_thread_id_sequence UNIQUE (thread_id, sequence),
     CONSTRAINT ck_inbox_producer_all_or_none

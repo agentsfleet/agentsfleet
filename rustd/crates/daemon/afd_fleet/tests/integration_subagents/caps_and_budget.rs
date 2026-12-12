@@ -271,7 +271,7 @@ async fn verify_child_spend_rolls_up_without_cancelling_tree(
         .await
         .expect("roll up child spend");
     let (used, status, ended): (i64, String, bool) = sqlx::query_as(
-        "SELECT used_model_nanos, status, terminal_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $1",
+        "SELECT used_model_nanos, status, terminal_at IS NOT NULL FROM fleet.tasks WHERE id = $1",
     )
     .bind(&task_id)
     .fetch_one(&mut *conn)
@@ -309,8 +309,8 @@ async fn verify_wallet_exhaustion_cancels_tree(
 ) {
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000, used_runs = 10000, \
-         used_publications = 10000, used_decision_calls = 10000, \
+        "UPDATE fleet.tasks SET used_running_nanos = 3600000000000000, used_runs = 10000, \
+         used_commits = 10000, used_decision_calls = 10000, \
          created_at = created_at - interval '365 days' WHERE id = $1",
     )
     .bind(task_id)

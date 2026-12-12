@@ -15,7 +15,7 @@ WITH locked AS MATERIALIZED (
            END AS run_expires_at,
            t.id AS task_id, t.used_model_nanos, t.used_running_nanos
     FROM loops.runs l
-    JOIN fleet.durable_tasks t
+    JOIN fleet.tasks t
       ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
     LEFT JOIN runner.connections c ON c.id = l.active_connection_id
     WHERE l.id = $1 AND l.durable_task_id IS NOT NULL
@@ -40,10 +40,10 @@ WITH locked AS MATERIALIZED (
     JOIN measured m ON m.task_id = k.task_id
     WHERE (SELECT count(*) FROM cursor) >= 0
 ), updated AS (
-    UPDATE fleet.durable_tasks t
+    UPDATE fleet.tasks t
     SET used_model_nanos = totals.model_nanos,
         used_running_nanos = totals.running_nanos,
-        resource_version = t.resource_version + 1,
+        version = t.version + 1,
         updated_at = now()
     FROM totals WHERE t.id = totals.id
     RETURNING t.status = $4 AS allowed

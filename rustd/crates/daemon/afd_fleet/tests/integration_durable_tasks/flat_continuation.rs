@@ -42,14 +42,12 @@ async fn seed_ready_task_checkpoint(case: &Case, task_id: &Uuid7) -> Uuid7 {
     .execute(&mut *db)
     .await
     .expect("seed ready checkpoint");
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1",
-    )
-    .bind(task_id)
-    .bind(&cp)
-    .execute(&mut *db)
-    .await
-    .expect("attach checkpoint");
+    sqlx::query("UPDATE fleet.tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1")
+        .bind(task_id)
+        .bind(&cp)
+        .execute(&mut *db)
+        .await
+        .expect("attach checkpoint");
     cp
 }
 
@@ -59,7 +57,7 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
         sqlx::query_as(
             "SELECT a.xmin::text, t.xmin::text, i.xmin::text, l.ready_at IS NOT NULL \
              FROM loops.runs a \
-             JOIN fleet.durable_tasks t ON t.id = $2 \
+             JOIN fleet.tasks t ON t.id = $2 \
              JOIN loops.threads l ON l.id = $2 \
              JOIN loops.inbox i ON i.thread_id = $2 \
                AND i.durable_task_id = $2 \
@@ -84,7 +82,7 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
         "continuation insert must share the top-level xid (zero SAVEPOINT subtransactions)"
     );
     let (has_lane_fk, has_xor_check, lane_not_null): (bool, bool, bool) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_durable_tasks_thread'), \
+        "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_tasks_thread'), \
                 EXISTS (SELECT 1 FROM pg_constraint \
                          WHERE conrelid = 'runner.checkpoints'::regclass \
                            AND contype = 'c' \
@@ -98,7 +96,7 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
     .expect("inspect schema constraints");
     assert!(
         has_lane_fk,
-        "fleet.durable_tasks must bind 1:1 FK onto loops.threads"
+        "fleet.tasks must bind 1:1 FK onto loops.threads"
     );
     assert!(
         !has_xor_check,

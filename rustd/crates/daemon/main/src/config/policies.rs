@@ -8,7 +8,7 @@ pub(super) fn read(
 ) -> Result<OperationalSettings, crate::preflight::Refusal> {
     let tasks = garde::Unvalidated::new(settings.fleet.durable_tasks)
         .validate()
-        .map_err(|report| invalid(format!("fleet.durable_tasks: {report}")))?;
+        .map_err(|report| invalid(format!("fleet.tasks: {report}")))?;
     Ok(OperationalSettings {
         outbound_retries: afd_outbound::retry::RetryPolicy::new(
             &garde::Unvalidated::new(settings.outbound.retries)

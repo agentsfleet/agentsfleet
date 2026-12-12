@@ -44,8 +44,21 @@ async fn publish(case: &Case) {
 }
 
 async fn counts(case: &Case, task: &Uuid7) {
-    let row: (i32, i64, String) = sqlx::query_as("SELECT used_publications,confirmed_effect_watermark,target->>'head' FROM fleet.durable_tasks t WHERE id=$1")
-        .bind(task).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("observer")).await.expect("native receipt counters");
+    let row: (i32, i64, String) = sqlx::query_as(
+        "SELECT used_commits,confirmed_commit_seq,target->>'head' FROM fleet.tasks t WHERE id=$1",
+    )
+    .bind(task)
+    .fetch_one(
+        &mut *case
+            .held
+            .fixtures
+            .database
+            .acquire()
+            .await
+            .expect("observer"),
+    )
+    .await
+    .expect("native receipt counters");
     assert_eq!(row, (1, 1, "3".repeat(40)));
 }
 

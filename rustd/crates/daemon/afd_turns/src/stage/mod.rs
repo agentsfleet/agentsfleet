@@ -96,7 +96,7 @@ impl Turns {
 
     /// Stages an internal turn on `connection` without sampling the deployment
     /// backlog ceiling or locking `fleet.fleets`, avoiding lock-order inversions
-    /// for callers that already hold `loops.runs` or `fleet.durable_tasks`.
+    /// for callers that already hold `loops.runs` or `fleet.tasks`.
     ///
     /// A supplied answer records an already settled notification, excluded from
     /// both assignment and folding. Returns the new turn id, or `None` when the

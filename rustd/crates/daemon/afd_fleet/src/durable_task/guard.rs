@@ -149,5 +149,5 @@ pub(super) fn wire(text: &str) -> Result<Uuid7> {
 }
 
 pub(super) fn id(text: &str, column: &'static str) -> Result<Uuid7> {
-    Uuid7::parse(text).map_err(crate::error::row_malformed("fleet.durable_tasks", column))
+    Uuid7::parse(text).map_err(crate::error::row_malformed("fleet.tasks", column))
 }

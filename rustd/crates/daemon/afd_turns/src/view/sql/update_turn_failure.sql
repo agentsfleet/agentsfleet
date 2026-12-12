@@ -52,4 +52,4 @@ SELECT c.fleet_id, c.turn_id, c.workspace_id,
                   WHERE k.fleet_id = c.fleet_id), 0) AS budget_used_nanos
 FROM closed c
 JOIN fleet.fleets f ON f.id = c.fleet_id
-LEFT JOIN fleet.durable_tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id
+LEFT JOIN fleet.tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id

@@ -22,7 +22,7 @@ WITH live AS MATERIALIZED (
                 AND ch.head_checkpoint_id IS NOT NULL
           ))
           AND (a.durable_task_id IS NULL OR EXISTS (
-              SELECT 1 FROM fleet.durable_tasks t
+              SELECT 1 FROM fleet.tasks t
               WHERE t.id = a.durable_task_id
                 AND t.generation = a.durable_task_generation
                 AND t.fleet_id = a.fleet_id
@@ -51,7 +51,7 @@ SELECT
                     AND ch.head_checkpoint_id IS NOT NULL
               ))
               AND (a.durable_task_id IS NULL OR EXISTS (
-                  SELECT 1 FROM fleet.durable_tasks t
+                  SELECT 1 FROM fleet.tasks t
                   WHERE t.id = a.durable_task_id
                     AND t.generation = a.durable_task_generation
                     AND t.fleet_id = a.fleet_id

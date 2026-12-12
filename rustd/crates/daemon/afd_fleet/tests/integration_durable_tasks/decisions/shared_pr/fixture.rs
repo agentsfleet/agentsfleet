@@ -125,7 +125,7 @@ pub(super) async fn seed_checkpoint(case: &Case, task_id: &Uuid7, commit_oid: &s
                 repeat('b', 64), repeat('c', 64), 1, 0, 'incremental', 'github:101', $7, 1, 0, \
                 now() + interval '1 hour', now(), now(), now() \
             ) RETURNING id \
-         ) UPDATE fleet.durable_tasks SET checkpoint_id = (SELECT id FROM ins), checkpoint_sequence = 1 WHERE id = $2",
+         ) UPDATE fleet.tasks SET checkpoint_id = (SELECT id FROM ins), checkpoint_sequence = 1 WHERE id = $2",
     )
     .bind(&checkpoint_id)
     .bind(task_id)

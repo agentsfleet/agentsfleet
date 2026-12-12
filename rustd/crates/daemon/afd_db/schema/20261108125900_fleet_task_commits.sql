@@ -2,7 +2,7 @@
 -- request columns are written once; only `status`, `commit_oid` and the private `target` change.
 -- Ids are opaque, with no foreign key, so the effect and its receipt survive task and fleet
 -- purge; a task's purge clears only its private `target`.
-CREATE TABLE fleet.durable_task_effects (
+CREATE TABLE fleet.task_commits (
     id UUID PRIMARY KEY,
     durable_task_id UUID NOT NULL,
     fleet_id UUID NOT NULL,
@@ -30,44 +30,44 @@ CREATE TABLE fleet.durable_task_effects (
     target JSONB,
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT uq_durable_task_effects_ordinal UNIQUE (durable_task_id, ordinal),
-    CONSTRAINT uq_durable_task_effects_operation UNIQUE (durable_task_id, operation_id)
+    CONSTRAINT uq_task_commits_ordinal UNIQUE (durable_task_id, ordinal),
+    CONSTRAINT uq_task_commits_operation UNIQUE (durable_task_id, operation_id)
 );
 
 -- The request never changes, and a target is only ever cleared.
-CREATE FUNCTION fleet.durable_task_effects_refuse_update() RETURNS trigger AS $$
-BEGIN RAISE EXCEPTION 'durable_task_effects request is append-only'; END;
+CREATE FUNCTION fleet.task_commits_refuse_update() RETURNS trigger AS $$
+BEGIN RAISE EXCEPTION 'task_commits request is append-only'; END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_durable_task_effects_refuse_update BEFORE UPDATE OF id, durable_task_id,
+CREATE TRIGGER trg_task_commits_refuse_update BEFORE UPDATE OF id, durable_task_id,
     fleet_id, workspace_id, source_item_id, original_run_id, original_runner_id, original_fence,
     durable_task_generation, stop_generation, ordinal, operation_id, covered_input_sequence,
     expected_head, tested_tree, request_digest, github_repository_id, github_installation_id,
-    issuance_expires_at, created_at ON fleet.durable_task_effects
-    FOR EACH ROW EXECUTE FUNCTION fleet.durable_task_effects_refuse_update();
+    issuance_expires_at, created_at ON fleet.task_commits
+    FOR EACH ROW EXECUTE FUNCTION fleet.task_commits_refuse_update();
 
-CREATE TRIGGER trg_durable_task_effects_refuse_target BEFORE UPDATE OF target
-    ON fleet.durable_task_effects
+CREATE TRIGGER trg_task_commits_refuse_target BEFORE UPDATE OF target
+    ON fleet.task_commits
     FOR EACH ROW WHEN (NEW.target IS NOT NULL)
-    EXECUTE FUNCTION fleet.durable_task_effects_refuse_update();
+    EXECUTE FUNCTION fleet.task_commits_refuse_update();
 
--- A task's purge clears its effects' private target in the same statement; the opaque effect
+-- A task's purge clears its commits' private target in the same statement; the opaque commit
 -- and its acknowledgement stay. SECURITY DEFINER, as the payload's cascade ran as the owner, so
 -- the purge never depends on the deleting role's grants.
-CREATE FUNCTION fleet.durable_task_effects_purge_target() RETURNS trigger
+CREATE FUNCTION fleet.task_commits_purge_target() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO pg_catalog, fleet
 AS $$
 BEGIN
-    UPDATE fleet.durable_task_effects SET target = NULL, updated_at = now()
+    UPDATE fleet.task_commits SET target = NULL, updated_at = now()
      WHERE durable_task_id = OLD.id AND fleet_id = OLD.fleet_id
        AND workspace_id = OLD.workspace_id AND target IS NOT NULL;
     RETURN NULL;
 END;
 $$;
 
-CREATE TRIGGER trg_durable_tasks_purge_effect_target AFTER DELETE ON fleet.durable_tasks
-    FOR EACH ROW EXECUTE FUNCTION fleet.durable_task_effects_purge_target();
+CREATE TRIGGER trg_tasks_purge_commit_target AFTER DELETE ON fleet.tasks
+    FOR EACH ROW EXECUTE FUNCTION fleet.task_commits_purge_target();
 
-GRANT SELECT, INSERT ON fleet.durable_task_effects TO api_runtime;
-GRANT UPDATE (status, commit_oid, target, updated_at) ON fleet.durable_task_effects TO api_runtime;
+GRANT SELECT, INSERT ON fleet.task_commits TO api_runtime;
+GRANT UPDATE (status, commit_oid, target, updated_at) ON fleet.task_commits TO api_runtime;

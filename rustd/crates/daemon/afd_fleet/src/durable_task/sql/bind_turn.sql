@@ -6,7 +6,7 @@
 WITH target AS MATERIALIZED (
     SELECT a.id, a.thread_id AS old_lane_id, t.id AS new_lane_id,
            t.workspace_id, t.fleet_id, t.tenant_id, t.generation, a.created_at
-    FROM fleet.durable_tasks t
+    FROM fleet.tasks t
     JOIN loops.inbox a
       ON a.id = $2
      AND a.durable_task_id IS NULL

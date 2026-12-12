@@ -92,7 +92,7 @@ async fn settle_heavy_running_time(case: &Case) {
     Box::pin(race_report_mutation(
         case,
         &task,
-        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
+        "UPDATE fleet.tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
         case.held.now,
     ))
     .await;
@@ -110,13 +110,11 @@ async fn settle_heavy_running_time(case: &Case) {
 
 async fn settle_many_runs_on_unread_input(case: &Case) {
     let task = attach_task(case, "many-runs").await;
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET used_runs = 10000, input_sequence = 2 WHERE id = $1",
-    )
-    .bind(&task)
-    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-    .await
-    .expect("ten thousand runs used");
+    sqlx::query("UPDATE fleet.tasks SET used_runs = 10000, input_sequence = 2 WHERE id = $1")
+        .bind(&task)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("ten thousand runs used");
     let req = request(case, Some(blocked_report(&task)));
     commit(case, &req).await;
     assert_eq!(
@@ -154,7 +152,7 @@ async fn settle_snapshot_mismatch(case: &Case) {
     Box::pin(race_report_mutation(
         case,
         &task,
-        "UPDATE fleet.durable_tasks SET goal_digest = repeat('f', 64) WHERE id = $1",
+        "UPDATE fleet.tasks SET goal_hash = repeat('f', 64) WHERE id = $1",
         at,
     ))
     .await;
@@ -176,13 +174,11 @@ async fn original_request_on_expired_run_keeps_heavy_task(case: &Case) {
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
     let mut conn = case.held.fixtures.database.acquire().await.expect("db");
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
-    )
-    .bind(&task)
-    .execute(&mut *conn)
-    .await
-    .expect("a thousand running hours");
+    sqlx::query("UPDATE fleet.tasks SET used_running_nanos = 3600000000000000 WHERE id = $1")
+        .bind(&task)
+        .execute(&mut *conn)
+        .await
+        .expect("a thousand running hours");
     sqlx::query("UPDATE loops.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1")
         .bind(&case.held.run_key)
         .execute(&mut *conn)

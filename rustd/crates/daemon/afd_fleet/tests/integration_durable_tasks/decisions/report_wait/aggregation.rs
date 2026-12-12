@@ -71,9 +71,9 @@ async fn read_task_wait_state(case: &Case, task: &Uuid7) -> (String, i32, i64, i
         "SELECT status, used_runs, \
          (SELECT count(*) FROM loops.timers WHERE durable_task_id = $1 \
           AND timer_type = 'wait_recheck' AND cancelled_at IS NULL AND fired_at IS NULL), \
-         (SELECT count(*) FROM jsonb_array_elements(COALESCE(wait_checks, '[]'::jsonb)) elem \
+         (SELECT count(*) FROM jsonb_array_elements(COALESCE(wait_state->'checks', '[]'::jsonb)) elem \
           WHERE elem->>'status' = 'completed') \
-         FROM fleet.durable_tasks WHERE id = $1",
+         FROM fleet.tasks WHERE id = $1",
     )
     .bind(task)
     .fetch_one(&mut *conn)
@@ -91,7 +91,7 @@ async fn read_armed_ids(case: &Case, task: &Uuid7) -> (u64, u64) {
         .expect("observer");
     let (repo, install): (i64, i64) = sqlx::query_as(
         "SELECT (target->>'repository_id')::bigint, (target->>'installation_id')::bigint \
-         FROM fleet.durable_tasks WHERE id = $1",
+         FROM fleet.tasks WHERE id = $1",
     )
     .bind(task)
     .fetch_one(&mut *conn)

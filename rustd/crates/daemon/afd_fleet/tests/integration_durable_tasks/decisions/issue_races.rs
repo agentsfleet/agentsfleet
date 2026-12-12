@@ -31,10 +31,10 @@ const NEXT_FENCE: &str = "UPDATE loops.threads SET fencing_token = fencing_token
 /// The three things a person's Cancel moves on the task (`durable_task/sql/control.sql`),
 /// one at a time: the issue statement refuses on each alone.
 const TASK_MOVES: [&str; 3] = [
-    "UPDATE fleet.durable_tasks SET status = $2, updated_at = now() WHERE id = $1",
-    "UPDATE fleet.durable_tasks SET generation = generation + 1, updated_at = now() \
+    "UPDATE fleet.tasks SET status = $2, updated_at = now() WHERE id = $1",
+    "UPDATE fleet.tasks SET generation = generation + 1, updated_at = now() \
      WHERE id = $1 AND $2::text IS NOT NULL",
-    "UPDATE fleet.durable_tasks SET stop_generation = stop_generation + 1, updated_at = now() \
+    "UPDATE fleet.tasks SET stop_generation = stop_generation + 1, updated_at = now() \
      WHERE id = $1 AND $2::text IS NOT NULL",
 ];
 

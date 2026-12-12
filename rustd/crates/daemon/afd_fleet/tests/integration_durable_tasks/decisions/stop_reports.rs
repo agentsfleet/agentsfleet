@@ -188,13 +188,11 @@ async fn verify_heavy_metering_stops_nothing(case: &Case) {
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
-    )
-    .bind(&task_id)
-    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-    .await
-    .expect("a thousand running hours");
+    sqlx::query("UPDATE fleet.tasks SET used_running_nanos = 3600000000000000 WHERE id = $1")
+        .bind(&task_id)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("a thousand running hours");
     let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
     let lines = [RequestUsage {
         seq: 1,
@@ -283,14 +281,12 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     .execute(&mut *db)
     .await
     .expect("seed ready checkpoint");
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1",
-    )
-    .bind(&task_id)
-    .bind(&cp)
-    .execute(&mut *db)
-    .await
-    .expect("attach checkpoint");
+    sqlx::query("UPDATE fleet.tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1")
+        .bind(&task_id)
+        .bind(&cp)
+        .execute(&mut *db)
+        .await
+        .expect("attach checkpoint");
     drop(db);
     let req = request(
         case,

@@ -122,12 +122,11 @@ async fn verify_durable_child_usage_and_settle_rollup(
         })
         .await;
 
-    let used: i64 =
-        sqlx::query_scalar("SELECT used_model_nanos FROM fleet.durable_tasks WHERE id = $1")
-            .bind(task_id)
-            .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
-            .await
-            .expect("used_model_nanos");
+    let used: i64 = sqlx::query_scalar("SELECT used_model_nanos FROM fleet.tasks WHERE id = $1")
+        .bind(task_id)
+        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("used_model_nanos");
     assert!(used >= 25_000, "expected >= 25000 rolled up, got {used}");
 }
 

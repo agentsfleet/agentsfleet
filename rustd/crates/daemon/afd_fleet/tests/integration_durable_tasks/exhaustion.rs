@@ -52,10 +52,10 @@ async fn resumes(case: &Case, task: &Uuid7, resource: &str) {
         .expect("pause before heavy usage");
     // A thousand running hours, ten thousand of every counter, or a year of age.
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET used_model_nanos = 50, \
+        "UPDATE fleet.tasks SET used_model_nanos = 50, \
          used_running_nanos = CASE WHEN $2 = 'running' THEN 3600000000000000 ELSE 10 END, \
          used_runs = CASE WHEN $2 = 'counts' THEN 10000 ELSE used_runs END, \
-         used_publications = CASE WHEN $2 = 'counts' THEN 10000 ELSE used_publications END, \
+         used_commits = CASE WHEN $2 = 'counts' THEN 10000 ELSE used_commits END, \
          used_decision_calls = CASE WHEN $2 = 'counts' THEN 10000 ELSE used_decision_calls END, \
          created_at = CASE WHEN $2 = 'age' THEN created_at - interval '365 days' ELSE created_at END \
          WHERE id = $1",

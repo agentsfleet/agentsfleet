@@ -4,6 +4,6 @@ FROM loops.inbox a
 -- Admitted turns: an activity receipt has no producer.
 WHERE a.producer IS NOT NULL
   AND (a.producer <> $1 OR a.durable_task_generation IS NULL OR EXISTS (
-    SELECT 1 FROM fleet.durable_tasks t WHERE t.id = a.durable_task_id AND t.fleet_id = a.fleet_id
+    SELECT 1 FROM fleet.tasks t WHERE t.id = a.durable_task_id AND t.fleet_id = a.fleet_id
       AND t.workspace_id = a.workspace_id AND t.generation = a.durable_task_generation
       AND t.terminal_at IS NULL))

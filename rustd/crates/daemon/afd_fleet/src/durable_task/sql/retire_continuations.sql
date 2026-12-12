@@ -3,7 +3,7 @@ WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at
 ), retired_inbox AS (
     DELETE FROM loops.inbox a
-    USING fleet.durable_tasks t
+    USING fleet.tasks t
     WHERE t.id = $1
       AND a.durable_task_id = t.id
       AND a.fleet_id = t.fleet_id

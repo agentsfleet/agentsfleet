@@ -60,7 +60,7 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
     let mut conn = fixtures.database.acquire().await.expect("seed connection");
     let mut tx = sqlx::Acquire::begin(&mut *conn).await.expect("seed tx");
     sqlx::query(
-        "INSERT INTO fleet.durable_task_items \
+        "INSERT INTO fleet.task_items \
          (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, action, \
           durable_task_id, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $1, 0, repeat('a', 64), 'new_work', $5, now(), now())",
@@ -75,20 +75,19 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
     .expect("task item");
     seed_task_lane(&mut tx, &task, spec).await;
     sqlx::query(
-        "INSERT INTO fleet.durable_tasks \
-         (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title, \
-          objective, questions, goal_digest, target, status, resource_version, generation, \
-          stop_generation, input_sequence, covered_input_sequence, effect_cursor, \
-          confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs, \
-          used_publications, used_decision_calls, created_at, updated_at, \
-          wait_sequence, wait_expected_head, wait_checks, wait_updated_at) \
+        "INSERT INTO fleet.tasks \
+         (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title, \
+          objective, questions, goal_hash, target, status, version, generation, \
+          stop_generation, input_sequence, covered_input_sequence, commit_seq, \
+          confirmed_commit_seq, used_model_nanos, used_running_nanos, used_runs, \
+          used_commits, used_decision_calls, created_at, updated_at, \
+          wait_head, wait_state) \
          VALUES ($1, $2, $3, $4, $5, $6, 'objective', '[]'::jsonb, repeat('b', 64), $7, $8, \
           1, 2, 0, 0, 0, 1, 1, 0, 0, 1, 1, 1, \
           now(), now(), \
-          CASE WHEN $9::jsonb IS NULL THEN NULL ELSE 1 END, \
           CASE WHEN $9::jsonb IS NULL THEN NULL ELSE $10 END, \
-          $9::jsonb, \
-          CASE WHEN $9::jsonb IS NULL THEN NULL ELSE now() END)",
+          CASE WHEN $9::jsonb IS NULL THEN NULL \
+               ELSE jsonb_build_object('sequence', 1, 'checks', $9::jsonb, 'updated_at', now()::timestamptz(3)) END)",
     )
     .bind(&task)
     .bind(spec.fleet)
@@ -105,7 +104,7 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
     .expect("durable task");
     if let Some(commit) = spec.commit {
         sqlx::query(
-            "INSERT INTO fleet.durable_task_effects \
+            "INSERT INTO fleet.task_commits \
              (id, durable_task_id, fleet_id, workspace_id, source_item_id, original_run_id, \
               original_runner_id, original_fence, durable_task_generation, stop_generation, \
               ordinal, operation_id, covered_input_sequence, expected_head, tested_tree, \

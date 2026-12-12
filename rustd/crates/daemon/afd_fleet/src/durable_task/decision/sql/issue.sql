@@ -69,7 +69,7 @@ WITH workspace AS MATERIALIZED (
 ), task AS MATERIALIZED (
   -- Only when the run names a task; a run that names none takes no task lock.
   SELECT t.id
-  FROM fleet.durable_tasks t
+  FROM fleet.tasks t
   JOIN run ON true
   WHERE $33::uuid IS NOT NULL AND t.id = $33 AND t.fleet_id = $5 AND t.workspace_id = $6
     AND t.generation = $34 AND t.stop_generation = run.durable_task_stop_generation

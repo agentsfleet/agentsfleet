@@ -22,7 +22,7 @@ pub(super) async fn seed_durable_task_lane(scene: &Scenario) -> (Uuid7, Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("db");
     let mut tx = sqlx::Acquire::begin(&mut *conn).await.expect("begin tx");
     sqlx::query(
-        "INSERT INTO fleet.durable_task_items \
+        "INSERT INTO fleet.task_items \
          (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, action, \
           durable_task_id, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $1, 0, repeat('a', 64), 'new_work', $5, now(), now())",
@@ -49,12 +49,12 @@ pub(super) async fn seed_durable_task_lane(scene: &Scenario) -> (Uuid7, Uuid7) {
     .await
     .expect("seed task lane");
     sqlx::query(
-        "INSERT INTO fleet.durable_tasks \
-         (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title, \
-          objective, questions, goal_digest, target, status, resource_version, generation, \
-          stop_generation, input_sequence, covered_input_sequence, effect_cursor, \
-          confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs, \
-          used_publications, used_decision_calls, created_at, updated_at) \
+        "INSERT INTO fleet.tasks \
+         (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title, \
+          objective, questions, goal_hash, target, status, version, generation, \
+          stop_generation, input_sequence, covered_input_sequence, commit_seq, \
+          confirmed_commit_seq, used_model_nanos, used_running_nanos, used_runs, \
+          used_commits, used_decision_calls, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'failover-task', 'verify task lane', '[]'::jsonb, \
                  repeat('b', 64), '{\"kind\":\"api_only\"}'::jsonb, 'ready', 1, 1, 0, 0, 0, 0, 0, \
                  0, 0, 0, 0, 0, \

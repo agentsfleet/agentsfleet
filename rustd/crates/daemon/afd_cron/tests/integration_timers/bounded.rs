@@ -138,12 +138,12 @@ async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
         .expect("defer mutual durable task constraints");
     insert_task_item_and_thread(&mut tx, fixture, &task_id, &item_id, &turn_id, &binding_key).await;
     sqlx::query(
-        "INSERT INTO fleet.durable_tasks \
-         (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, \
-          title, objective, questions, goal_digest, target, status, \
-          resource_version, generation, stop_generation, input_sequence, covered_input_sequence, \
-          effect_cursor, confirmed_effect_watermark, used_model_nanos, \
-          used_running_nanos, used_runs, used_publications, used_decision_calls, \
+        "INSERT INTO fleet.tasks \
+         (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, \
+          title, objective, questions, goal_hash, target, status, \
+          version, generation, stop_generation, input_sequence, covered_input_sequence, \
+          commit_seq, confirmed_commit_seq, used_model_nanos, \
+          used_running_nanos, used_runs, used_commits, used_decision_calls, \
           created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'task scoped timer test', 'verify daemon=false cancellation', \
                  '[]'::jsonb, 'digest', '{}'::jsonb, 'running', 1, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, now(), now())",
@@ -169,7 +169,7 @@ async fn insert_task_item_and_thread(
     binding_key: &Uuid7,
 ) {
     sqlx::query(
-        "INSERT INTO fleet.durable_task_items \
+        "INSERT INTO fleet.task_items \
          (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, \
           binding_digest, action, durable_task_id, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 0, 'digest', 'create', $6, now(), now())",

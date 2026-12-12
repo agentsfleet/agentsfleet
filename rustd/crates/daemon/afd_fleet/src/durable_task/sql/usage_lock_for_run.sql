@@ -1,6 +1,6 @@
 SELECT t.id
   FROM loops.runs l
-  JOIN fleet.durable_tasks t
+  JOIN fleet.tasks t
     ON t.id = l.durable_task_id
    AND t.fleet_id = l.fleet_id
    AND t.workspace_id = l.workspace_id

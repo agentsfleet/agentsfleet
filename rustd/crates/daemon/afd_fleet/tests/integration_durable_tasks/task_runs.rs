@@ -192,7 +192,7 @@ async fn a_plain_message_makes_no_decision_call() {
         .await;
         alter(
             case,
-            "UPDATE fleet.durable_tasks SET status = 'waiting' WHERE id = $1",
+            "UPDATE fleet.tasks SET status = 'waiting' WHERE id = $1",
             &task,
         )
         .await;

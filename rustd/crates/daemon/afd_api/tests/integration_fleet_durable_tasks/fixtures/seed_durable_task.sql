@@ -7,12 +7,12 @@ WITH task_lane AS (
     FROM fleet.fleets f WHERE f.id = $2
     ON CONFLICT (id) DO NOTHING
 )
-INSERT INTO fleet.durable_tasks
-  (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id,
-   title, objective, questions, goal_digest, target, status, resource_version,
+INSERT INTO fleet.tasks
+  (id, fleet_id, workspace_id, tenant_id, originating_task_item_id,
+   title, objective, questions, goal_hash, target, status, version,
    generation, stop_generation, input_sequence, covered_input_sequence,
-   effect_cursor, confirmed_effect_watermark, used_model_nanos,
-   used_running_nanos, used_runs, used_publications, used_decision_calls,
+   commit_seq, confirmed_commit_seq, used_model_nanos,
+   used_running_nanos, used_runs, used_commits, used_decision_calls,
    terminal_at, created_at, updated_at)
 SELECT $1, f.id, f.workspace_id, f.tenant_id, $3,
        $4, 'Repair the accepted redirect defect.', $5::jsonb, repeat('b', 64),

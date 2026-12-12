@@ -5,7 +5,7 @@
 -- `queued` or `answered` (`mode`), the retry key and request digest, and the private reply. Read
 -- by `afd_fleet/src/durable_task/input_receipt/sql/` and the task input recovery reads; the reply
 -- goes with the item.
-CREATE TABLE fleet.durable_task_items (
+CREATE TABLE fleet.task_items (
     id                  UUID PRIMARY KEY,
     fleet_id            UUID NOT NULL,
     workspace_id        UUID NOT NULL,
@@ -21,39 +21,39 @@ CREATE TABLE fleet.durable_task_items (
     response_text       TEXT,
     created_at          TIMESTAMPTZ(3) NOT NULL,
     updated_at          TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT fk_durable_task_items_fleet FOREIGN KEY (fleet_id)
+    CONSTRAINT fk_task_items_fleet FOREIGN KEY (fleet_id)
         REFERENCES fleet.fleets (id) ON DELETE CASCADE,
-    CONSTRAINT uq_durable_task_items_fleet_binding_key UNIQUE (fleet_id, binding_key, ordinal),
-    CONSTRAINT uq_durable_task_items_id_scope UNIQUE (id, fleet_id, workspace_id),
-    CONSTRAINT ck_durable_task_items_receipt_all_or_none CHECK (
+    CONSTRAINT uq_task_items_fleet_binding_key UNIQUE (fleet_id, binding_key, ordinal),
+    CONSTRAINT uq_task_items_id_scope UNIQUE (id, fleet_id, workspace_id),
+    CONSTRAINT ck_task_items_receipt_all_or_none CHECK (
         num_nulls(mode, operation_id, request_digest, response_text) IN (0, 4))
 );
 
-CREATE INDEX idx_durable_task_items_turn_id ON fleet.durable_task_items (turn_id, fleet_id, workspace_id);
+CREATE INDEX idx_task_items_turn_id ON fleet.task_items (turn_id, fleet_id, workspace_id);
 
-CREATE INDEX idx_durable_task_items_durable_task_scope ON fleet.durable_task_items (durable_task_id, fleet_id, workspace_id);
+CREATE INDEX idx_task_items_durable_task_scope ON fleet.task_items (durable_task_id, fleet_id, workspace_id);
 
 -- One operation answers one receipt per fleet; an input's apply receipt is checked beside it.
-CREATE UNIQUE INDEX uq_durable_task_items_fleet_operation ON fleet.durable_task_items (fleet_id, operation_id)
+CREATE UNIQUE INDEX uq_task_items_fleet_operation ON fleet.task_items (fleet_id, operation_id)
     WHERE operation_id IS NOT NULL;
 
-CREATE FUNCTION fleet.durable_task_items_refuse_update() RETURNS trigger AS $$
+CREATE FUNCTION fleet.task_items_refuse_update() RETURNS trigger AS $$
 BEGIN
-    RAISE EXCEPTION 'durable_task_items is append-only';
+    RAISE EXCEPTION 'task_items is append-only';
 END;
 $$ LANGUAGE plpgsql;
 
-CREATE TRIGGER trg_durable_task_items_refuse_update
+CREATE TRIGGER trg_task_items_refuse_update
     BEFORE UPDATE OF id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, action,
-        durable_task_id, created_at ON fleet.durable_task_items
-    FOR EACH ROW EXECUTE FUNCTION fleet.durable_task_items_refuse_update();
+        durable_task_id, created_at ON fleet.task_items
+    FOR EACH ROW EXECUTE FUNCTION fleet.task_items_refuse_update();
 
-CREATE TRIGGER trg_durable_task_items_refuse_receipt
+CREATE TRIGGER trg_task_items_refuse_receipt
     BEFORE UPDATE OF mode, operation_id, request_digest, response_text
-    ON fleet.durable_task_items
+    ON fleet.task_items
     FOR EACH ROW WHEN (OLD.request_digest IS NOT NULL)
-    EXECUTE FUNCTION fleet.durable_task_items_refuse_update();
+    EXECUTE FUNCTION fleet.task_items_refuse_update();
 
-GRANT SELECT, INSERT, DELETE ON fleet.durable_task_items TO api_runtime;
+GRANT SELECT, INSERT, DELETE ON fleet.task_items TO api_runtime;
 GRANT UPDATE (mode, operation_id, request_digest, response_text, updated_at)
-    ON fleet.durable_task_items TO api_runtime;
+    ON fleet.task_items TO api_runtime;

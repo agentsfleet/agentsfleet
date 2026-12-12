@@ -18,7 +18,7 @@ CREATE TABLE runner.decision_payloads (
         REFERENCES fleet.fleets (id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT fk_decision_payloads_durable_task_scope
         FOREIGN KEY (durable_task_id, fleet_id, workspace_id)
-        REFERENCES fleet.durable_tasks (id, fleet_id, workspace_id) ON DELETE CASCADE
+        REFERENCES fleet.tasks (id, fleet_id, workspace_id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_decision_payloads_fleet ON runner.decision_payloads (fleet_id);

@@ -41,7 +41,7 @@ SELECT EXTRACT(EPOCH FROM (
          WHERE p.ready_at IS NULL),
         CASE WHEN $1 THEN (
             SELECT MIN(checkpoint_cleanup_at)
-            FROM fleet.durable_tasks
+            FROM fleet.tasks
             WHERE checkpoint_cleanup_at IS NOT NULL
         ) END,
         CASE WHEN $1 THEN (

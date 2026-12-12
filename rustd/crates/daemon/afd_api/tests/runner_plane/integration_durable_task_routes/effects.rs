@@ -62,7 +62,7 @@ fn digest(bound: &Bound) -> String {
 }
 
 const SEED_EFFECT: &str = "\
-INSERT INTO fleet.durable_task_effects (id, durable_task_id, fleet_id, workspace_id,
+INSERT INTO fleet.task_commits (id, durable_task_id, fleet_id, workspace_id,
     source_item_id, original_run_id, original_runner_id, original_fence,
     durable_task_generation, stop_generation, ordinal, operation_id,
     covered_input_sequence, expected_head, tested_tree, request_digest,
@@ -113,7 +113,7 @@ async fn unseed(effects: &[Uuid7]) {
     let owner = lane.open(DbRole::Migrator, &[]).await;
     let mut connection = owner.acquire().await.expect("a cleanup connection");
     for effect in effects {
-        sqlx::query("DELETE FROM fleet.durable_task_effects WHERE id = $1")
+        sqlx::query("DELETE FROM fleet.task_commits WHERE id = $1")
             .bind(effect)
             .execute(&mut *connection)
             .await

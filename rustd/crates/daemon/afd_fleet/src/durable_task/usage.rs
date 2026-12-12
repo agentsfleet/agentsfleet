@@ -8,9 +8,9 @@ use sqlx::PgConnection;
 
 const NANOS_PER_SECOND: i64 = 1_000_000_000;
 
-/// Pre-locks the run's owning `fleet.durable_tasks` row (`FOR UPDATE`) so any
+/// Pre-locks the run's owning `fleet.tasks` row (`FOR UPDATE`) so any
 /// transaction that writes `billing.usage_events` (whose trigger locks
-/// `billing.wallets` as a leaf) acquires `fleet.durable_tasks` first.
+/// `billing.wallets` as a leaf) acquires `fleet.tasks` first.
 pub(crate) async fn lock_for_run(connection: &mut PgConnection, run: &Uuid7) -> Result<()> {
     sqlx::query_scalar::<_, Uuid7>(include_str!("sql/usage_lock_for_run.sql"))
         .bind(run)

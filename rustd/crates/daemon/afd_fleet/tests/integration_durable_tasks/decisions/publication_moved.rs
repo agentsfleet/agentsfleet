@@ -69,21 +69,20 @@ async fn moved(case: &Case) {
     assert!(!replayed);
     assert_eq!(receipt.state, DurableTaskEffectState::Refused);
     assert_eq!(receipt.commit, None);
-    let target: (String, String) = sqlx::query_as(
-        "SELECT target->>'head', target->>'tree' FROM fleet.durable_tasks WHERE id=$1",
-    )
-    .bind(&durable_task_id)
-    .fetch_one(
-        &mut *case
-            .held
-            .fixtures
-            .database
-            .acquire()
+    let target: (String, String) =
+        sqlx::query_as("SELECT target->>'head', target->>'tree' FROM fleet.tasks WHERE id=$1")
+            .bind(&durable_task_id)
+            .fetch_one(
+                &mut *case
+                    .held
+                    .fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("observer"),
+            )
             .await
-            .expect("observer"),
-    )
-    .await
-    .expect("the task's target");
+            .expect("the task's target");
     assert_eq!(target, (LIVE_HEAD.to_owned(), LIVE_TREE.to_owned()));
     let mut next = input;
     next.operation_id = mint_id().into();

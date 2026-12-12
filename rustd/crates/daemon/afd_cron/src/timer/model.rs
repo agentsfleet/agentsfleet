@@ -131,7 +131,7 @@ pub struct Timer {
     pub thread_id: Option<Uuid7>,
     /// Owning `fleet.schedules` row when `timer_type == TimerType::Cron`.
     pub schedule_id: Option<Uuid7>,
-    /// Optional owning `fleet.durable_tasks` row for task-scoped cancellation.
+    /// Optional owning `fleet.tasks` row for task-scoped cancellation.
     pub durable_task_id: Option<Uuid7>,
     /// Kind of timer.
     pub timer_type: TimerType,
@@ -180,7 +180,7 @@ pub struct NewTimer<'a> {
     pub thread_id: Option<&'a Uuid7>,
     /// Optional parent `fleet.schedules` row.
     pub schedule_id: Option<&'a Uuid7>,
-    /// Optional parent `fleet.durable_tasks` row.
+    /// Optional parent `fleet.tasks` row.
     pub durable_task_id: Option<&'a Uuid7>,
     /// Kind of timer.
     pub timer_type: TimerType,

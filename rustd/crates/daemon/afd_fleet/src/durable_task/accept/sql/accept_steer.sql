@@ -9,22 +9,22 @@
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at
 ), updated_task AS (
-    UPDATE fleet.durable_tasks
+    UPDATE fleet.tasks
     SET input_sequence = input_sequence + 1,
         generation = generation + $10::boolean::integer,
         stop_generation = stop_generation + $10::boolean::integer,
         status = CASE WHEN $10 THEN $11 ELSE status END,
         wait_cancelled_at = CASE
-            WHEN $10 AND wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL
+            WHEN $10 AND wait_head IS NOT NULL AND wait_cancelled_at IS NULL
                 THEN (SELECT at FROM instant)
             ELSE wait_cancelled_at
         END,
-        wait_updated_at = CASE
-            WHEN $10 AND wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL
-                THEN (SELECT at FROM instant)
-            ELSE wait_updated_at
+        wait_state = CASE
+            WHEN $10 AND wait_head IS NOT NULL AND wait_cancelled_at IS NULL
+                THEN jsonb_set(wait_state, '{updated_at}', to_jsonb((SELECT at FROM instant)))
+            ELSE wait_state
         END,
-        resource_version = resource_version + 1,
+        version = version + 1,
         updated_at = (SELECT at FROM instant)
     WHERE id = $1
     RETURNING id, fleet_id, workspace_id, input_sequence, generation
@@ -74,16 +74,16 @@ WITH instant AS MATERIALIZED (
       AND l.active_connection_id IS NULL
       AND l.run_expires_at <= (SELECT at FROM instant)
 ), inserted_item AS (
-    INSERT INTO fleet.durable_task_items
+    INSERT INTO fleet.task_items
         (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, action,
          durable_task_id, created_at, updated_at)
     SELECT $4, $2, $3, $5, $6, $7, $8, $9, $1, instant.at, instant.at
     FROM instant
     RETURNING id
 ), inserted_input AS (
-    INSERT INTO fleet.durable_task_inputs
+    INSERT INTO fleet.task_inputs
         (id, durable_task_id, fleet_id, workspace_id, sequence,
-         accepted_text, interpretation, created_at, updated_at)
+         instruction, parsed_intent, created_at, updated_at)
     SELECT inserted_item.id, updated_task.id, updated_task.fleet_id, updated_task.workspace_id,
            updated_task.input_sequence, $13, $14, instant.at, instant.at
     FROM inserted_item

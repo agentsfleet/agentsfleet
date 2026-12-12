@@ -65,8 +65,8 @@ async fn parked(case: &Case, task: &Uuid7, status: &'static str) {
 /// The items bound to `task`, and its stored status.
 async fn state(case: &Case, task: &Uuid7) -> (i64, String) {
     sqlx::query_as(
-        "SELECT (SELECT count(*) FROM fleet.durable_task_items WHERE durable_task_id = $1), \
-         (SELECT status FROM fleet.durable_tasks WHERE id = $1)",
+        "SELECT (SELECT count(*) FROM fleet.task_items WHERE durable_task_id = $1), \
+         (SELECT status FROM fleet.tasks WHERE id = $1)",
     )
     .bind(task)
     .fetch_one(
@@ -119,7 +119,7 @@ async fn a_task_input_wakes_a_waiting_task() {
     exercise(async |case| {
         woken(
             case,
-            "UPDATE fleet.durable_tasks SET status = 'waiting' WHERE id = $1",
+            "UPDATE fleet.tasks SET status = 'waiting' WHERE id = $1",
         )
         .await;
     })
@@ -131,7 +131,7 @@ async fn a_task_input_wakes_a_blocked_task() {
     exercise(async |case| {
         woken(
             case,
-            "UPDATE fleet.durable_tasks SET status = 'blocked' WHERE id = $1",
+            "UPDATE fleet.tasks SET status = 'blocked' WHERE id = $1",
         )
         .await;
     })
@@ -161,7 +161,12 @@ async fn a_task_input_under_a_machine_turn_is_refused() {
                 &valid(task_input(case, &spoken, foreign.as_str(), "Repair")),
             )
             .await;
-        alter(case, "UPDATE fleet.durable_tasks SET status = 'done', terminal_at = clock_timestamp() WHERE id = $1", &task).await;
+        alter(
+            case,
+            "UPDATE fleet.tasks SET status = 'done', terminal_at = clock_timestamp() WHERE id = $1",
+            &task,
+        )
+        .await;
         let finished = case
             .tasks
             .interpret(
@@ -170,8 +175,13 @@ async fn a_task_input_under_a_machine_turn_is_refused() {
             )
             .await;
 
-        let code = |answer: afd_fleet::Result<_>| answer.err().map(|refusal: afd_fleet::Error| refusal.code());
-        assert_eq!(code(machine), Some(error_code::DURABLE_TASK_INPUT_AMBIGUOUS));
+        let code = |answer: afd_fleet::Result<_>| {
+            answer.err().map(|refusal: afd_fleet::Error| refusal.code())
+        };
+        assert_eq!(
+            code(machine),
+            Some(error_code::DURABLE_TASK_INPUT_AMBIGUOUS)
+        );
         assert_eq!(code(absent), Some(error_code::DURABLE_TASK_NOT_FOUND));
         assert_eq!(code(finished), Some(error_code::DURABLE_TASK_NOT_FOUND));
         assert_eq!(state(case, &task).await.0, items, "no input row");
@@ -241,7 +251,7 @@ async fn integration_one_message_reaches_two_tasks() {
         assert!(!first.replayed);
         assert!(!second.replayed);
         let texts: Vec<(Uuid7, String)> = sqlx::query_as(
-            "SELECT durable_task_id, accepted_text FROM fleet.durable_task_inputs \
+            "SELECT durable_task_id, instruction FROM fleet.task_inputs \
              WHERE fleet_id = $1 ORDER BY created_at, id",
         )
         .bind(&case.scope.fleet_id)

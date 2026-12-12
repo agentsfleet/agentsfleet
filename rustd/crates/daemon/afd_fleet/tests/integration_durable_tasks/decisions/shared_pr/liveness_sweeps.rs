@@ -86,24 +86,21 @@ async fn age_task(case: &Case, task_id: &af_core::id::Uuid7) {
         .execute(&mut *conn)
         .await
         .expect("settle seed chat turn");
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET created_at = now() - interval '30 days' WHERE id = $1",
-    )
-    .bind(task_id)
-    .execute(&mut *conn)
-    .await
-    .expect("age durable task");
+    sqlx::query("UPDATE fleet.tasks SET created_at = now() - interval '30 days' WHERE id = $1")
+        .bind(task_id)
+        .execute(&mut *conn)
+        .await
+        .expect("age durable task");
 }
 
 async fn assert_task_still_running(db: &afd_db::Db, task_id: &af_core::id::Uuid7) {
     let mut conn = db.acquire().await.expect("conn");
-    let (status, terminal): (String, bool) = sqlx::query_as(
-        "SELECT status, terminal_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $1",
-    )
-    .bind(task_id)
-    .fetch_one(&mut *conn)
-    .await
-    .expect("aged task row");
+    let (status, terminal): (String, bool) =
+        sqlx::query_as("SELECT status, terminal_at IS NOT NULL FROM fleet.tasks WHERE id = $1")
+            .bind(task_id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("aged task row");
     assert_eq!(status, DurableTaskState::Running.as_str());
     assert!(!terminal, "age alone never ends a task");
 }
@@ -421,7 +418,7 @@ async fn verify_immediate_pause_and_cancel(
         let active_run_id = mint_id();
         {
             let mut conn = db.acquire().await.expect("conn");
-            sqlx::query("UPDATE fleet.durable_tasks SET status = 'running' WHERE id = $1")
+            sqlx::query("UPDATE fleet.tasks SET status = 'running' WHERE id = $1")
                 .bind(&active_task_id)
                 .execute(&mut *conn)
                 .await

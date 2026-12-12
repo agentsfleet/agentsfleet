@@ -3,20 +3,21 @@
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at
 ), moved AS (
-    UPDATE fleet.durable_tasks
+    UPDATE fleet.tasks
     SET status = $2,
         generation = generation + 1,
         stop_generation = stop_generation + 1,
-        resource_version = resource_version + 1,
+        version = version + 1,
         terminal_at = CASE WHEN $3 THEN (SELECT at FROM instant) ELSE terminal_at END,
         checkpoint_cleanup_at = (SELECT at FROM instant),
         wait_cancelled_at = CASE
-            WHEN wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL THEN (SELECT at FROM instant)
+            WHEN wait_head IS NOT NULL AND wait_cancelled_at IS NULL THEN (SELECT at FROM instant)
             ELSE wait_cancelled_at
         END,
-        wait_updated_at = CASE
-            WHEN wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL THEN now()
-            ELSE wait_updated_at
+        wait_state = CASE
+            WHEN wait_head IS NOT NULL AND wait_cancelled_at IS NULL
+                THEN jsonb_set(wait_state, '{updated_at}', to_jsonb(now()))
+            ELSE wait_state
         END,
         updated_at = now()
     WHERE id = $1

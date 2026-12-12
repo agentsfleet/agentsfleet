@@ -50,7 +50,7 @@ WITH scope AS MATERIALIZED (
   LEFT JOIN runner.connections c ON c.id = l.active_connection_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4 FOR NO KEY UPDATE OF l
 ), locked_inbox AS MATERIALIZED (
-  -- Lock active inbox turn BEFORE `fleet.durable_tasks` and `billing.usage_events`.
+  -- Lock active inbox turn BEFORE `fleet.tasks` and `billing.usage_events`.
   SELECT a.id FROM probe p JOIN loops.inbox a
     ON a.id = p.turn_id AND a.fleet_id = p.fleet_id AND a.run_fence = p.fencing_token
   FOR UPDATE OF a
@@ -62,7 +62,7 @@ WITH scope AS MATERIALIZED (
   WHERE s.parent_thread_id IS NOT NULL
 ), locked_durable_tasks AS MATERIALIZED (
   -- Lock owning durable tasks AFTER `loops.inbox` and BEFORE `billing.usage_events`.
-  SELECT t.id FROM fleet.durable_tasks t
+  SELECT t.id FROM fleet.tasks t
   WHERE (SELECT count(*) FROM locked_inbox) >= 0
     AND t.id IN (
       SELECT p.durable_task_id FROM probe p WHERE p.durable_task_id IS NOT NULL
@@ -323,4 +323,4 @@ CROSS JOIN LATERAL (
 LEFT JOIN probe p ON true
 LEFT JOIN closed c ON true
 LEFT JOIN fleet.fleets f ON f.id = c.fleet_id
-LEFT JOIN fleet.durable_tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id
+LEFT JOIN fleet.tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id

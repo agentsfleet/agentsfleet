@@ -14,17 +14,17 @@ WITH instant AS MATERIALIZED (
     FROM instant
     ON CONFLICT (id) DO NOTHING
 )
-INSERT INTO fleet.durable_tasks
-  (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id,
-   title, objective, questions, goal_digest, target, status, resource_version,
+INSERT INTO fleet.tasks
+  (id, fleet_id, workspace_id, tenant_id, originating_task_item_id,
+   title, objective, questions, goal_hash, target, status, version,
    generation, stop_generation, input_sequence, covered_input_sequence,
-   effect_cursor, confirmed_effect_watermark, used_model_nanos,
-   used_running_nanos, used_runs, used_publications, used_decision_calls,
-   reply_provider, reply_address, created_at, updated_at)
+   commit_seq, confirmed_commit_seq, used_model_nanos,
+   used_running_nanos, used_runs, used_commits, used_decision_calls,
+   reply, created_at, updated_at)
 SELECT $1, $2, $3, $4, $5,
        $6, $7, $8::jsonb, $9, $10::jsonb, $11, 1, 1, 0, 0, 0, 0, 0,
        0, 0, 0, 0, 0,
-       $12, $13,
+       CASE WHEN $12::text IS NOT NULL THEN jsonb_build_object('provider', $12::text, 'address', $13::text) ELSE NULL END,
        instant.admitted_at, instant.admitted_at
 FROM instant
 RETURNING id

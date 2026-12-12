@@ -86,18 +86,18 @@ fn key_names_match(
     if target_column == "id" {
         (column.ends_with("_id") && column.ends_with(&format!("{}_id", singular(target))))
             // Shared primary key: each durable task input is keyed by its item's `id` (F15).
-            || (table == "durable_task_inputs"
+            || (table == "task_inputs"
                 && column == "id"
-                && target == "durable_task_items")
+                && target == "task_items")
             // Shared primary key: each durable task is bound 1:1 onto its `loops.threads` row.
-            || (table == "durable_tasks"
+            || (table == "tasks"
                 && column == "id"
                 && target == "threads")
     } else {
         arity > 1
             && (column == target_column
                     // A task's recovery pointer proves the checkpoint is the task's own.
-                    || (table == "durable_tasks"
+                    || (table == "tasks"
                         && column == "id"
                         && target == "checkpoints"
                         && target_column == "durable_task_id")
@@ -126,7 +126,7 @@ fn composite_scope_columns_preserve_target_identity() {
         3
     ));
     assert!(key_names_match(
-        "durable_tasks",
+        "tasks",
         "id",
         "checkpoints",
         "durable_task_id",
@@ -147,14 +147,14 @@ fn composite_scope_columns_preserve_target_identity() {
         3
     ));
     assert!(!key_names_match(
-        "other_durable_tasks",
+        "other_tasks",
         "id",
         "checkpoints",
         "durable_task_id",
         4
     ));
     assert!(!key_names_match(
-        "durable_tasks",
+        "tasks",
         "id",
         "checkpoints",
         "other_durable_task_id",
@@ -169,7 +169,7 @@ fn composite_scope_columns_preserve_target_identity() {
     ));
     assert!(!key_names_match("members", "email", "users", "email", 1));
     assert!(!key_names_match(
-        "durable_tasks",
+        "tasks",
         "id",
         "checkpoints",
         "durable_task_id",

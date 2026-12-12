@@ -1,13 +1,13 @@
 WITH locked AS MATERIALIZED (
     SELECT id
-    FROM fleet.durable_tasks
+    FROM fleet.tasks
     WHERE id = $2 AND fleet_id = $7 AND workspace_id = $8
     FOR UPDATE
 ), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS at FROM locked
 ), started AS (
-    UPDATE fleet.durable_tasks t SET status = $4, used_runs = used_runs + 1,
-        resource_version = resource_version + 1, updated_at = now()
+    UPDATE fleet.tasks t SET status = $4, used_runs = used_runs + 1,
+        version = version + 1, updated_at = now()
     FROM locked
     CROSS JOIN instant
     JOIN loops.runs l ON l.id = $1 AND l.durable_task_id = locked.id

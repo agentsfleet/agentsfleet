@@ -98,7 +98,7 @@ WITH fleet AS MATERIALIZED (
                WHERE ll.thread_type <> $22 AND ll.thread_type <> $23 AND ll.status <> 'cancelled'
              ))
          OR ($15::uuid IS NOT NULL AND a.durable_task_id = $15::uuid AND EXISTS (
-           SELECT 1 FROM fleet.durable_tasks t JOIN runner.runners r ON r.id = $2
+           SELECT 1 FROM fleet.tasks t JOIN runner.runners r ON r.id = $2
            WHERE t.id = a.durable_task_id AND t.generation = a.durable_task_generation
              AND t.fleet_id = a.fleet_id AND t.workspace_id = a.workspace_id
              AND r.durable_tasks_enabled AND r.capability_report @> jsonb_build_object($8::text, true)

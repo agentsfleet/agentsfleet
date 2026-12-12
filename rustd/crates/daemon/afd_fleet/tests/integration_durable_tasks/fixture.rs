@@ -172,7 +172,7 @@ impl Case {
     }
 
     pub(super) async fn counts(&self) -> (i64, i64, i64) {
-        sqlx::query_as("SELECT (SELECT count(*) FROM fleet.durable_tasks WHERE fleet_id=$1), (SELECT count(*) FROM fleet.durable_task_items WHERE fleet_id=$1), ((SELECT count(*) FROM loops.inbox WHERE fleet_id=$1) + (SELECT count(*) FROM loops.messages WHERE fleet_id=$1))")
+        sqlx::query_as("SELECT (SELECT count(*) FROM fleet.tasks WHERE fleet_id=$1), (SELECT count(*) FROM fleet.task_items WHERE fleet_id=$1), ((SELECT count(*) FROM loops.inbox WHERE fleet_id=$1) + (SELECT count(*) FROM loops.messages WHERE fleet_id=$1))")
             .bind(&self.scope.fleet_id)
             .fetch_one(&mut *self.held.fixtures.database.acquire().await.expect("count connection"))
             .await.expect("all residual state is readable")

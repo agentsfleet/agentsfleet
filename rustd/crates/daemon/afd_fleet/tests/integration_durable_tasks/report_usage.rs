@@ -21,7 +21,7 @@ async fn heavy_measured_usage_never_exhausts_a_task_at_report() {
         let task = bind(case).await;
         let durable_task = id(&task.durable_task_id);
         sqlx::query(
-            "UPDATE fleet.durable_tasks SET used_running_nanos = $2, used_publications = 10000, \
+            "UPDATE fleet.tasks SET used_running_nanos = $2, used_commits = 10000, \
              used_decision_calls = 10000, created_at = created_at - interval '365 days' \
              WHERE id = $1",
         )

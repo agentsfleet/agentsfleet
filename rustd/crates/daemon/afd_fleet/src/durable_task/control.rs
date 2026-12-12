@@ -225,7 +225,7 @@ async fn run_transition_tx(
 type ReplyTarget = Option<(Option<String>, Option<String>)>;
 
 /// Pre-locks active task runs before `LOCK_DURABLE_TASK` on Pause/Cancel so
-/// control transactions follow the global `loops.runs -> fleet.durable_tasks` order.
+/// control transactions follow the global `loops.runs -> fleet.tasks` order.
 async fn lock_active_task_runs_if_stopping(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     durable_task_id: &Uuid7,

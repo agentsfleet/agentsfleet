@@ -64,8 +64,8 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// Every product table, the role that reaches it, and what that role may do, as
 /// the slots grant it. No row grants `TRUNCATE`. `connector.channels` grants
 /// UPDATE on its rebind columns only, which a whole-row probe does not reach;
-/// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
-/// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
+/// so do `fleet.task_items` and `fleet.task_inputs` on their
+/// receipt columns and `fleet.task_commits` on its acknowledgement and
 /// private target.
 const GRANTS: [(&str, &str, &[Verb]); 59] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
@@ -83,10 +83,10 @@ const GRANTS: [(&str, &str, &[Verb]); 59] = [
     ("model.platform_defaults", "api_runtime", READ_WRITE),
     ("model.tenant_models", "api_runtime", READ_WRITE),
     ("fleet.fleets", "api_runtime", READ_WRITE),
-    ("fleet.durable_task_items", "api_runtime", WRITE_ONCE),
-    ("fleet.durable_tasks", "api_runtime", READ_WRITE),
-    ("fleet.durable_task_inputs", "api_runtime", WRITE_ONCE),
-    ("fleet.durable_task_effects", "api_runtime", APPEND_ONLY),
+    ("fleet.task_items", "api_runtime", WRITE_ONCE),
+    ("fleet.tasks", "api_runtime", READ_WRITE),
+    ("fleet.task_inputs", "api_runtime", WRITE_ONCE),
+    ("fleet.task_commits", "api_runtime", APPEND_ONLY),
     ("connector.integration_grants", "api_runtime", KEPT),
     ("connector.installs", "api_runtime", READ_WRITE),
     ("connector.person_links", "api_runtime", READ_WRITE),

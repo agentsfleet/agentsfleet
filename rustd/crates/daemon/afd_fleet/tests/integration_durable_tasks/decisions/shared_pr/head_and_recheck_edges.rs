@@ -76,7 +76,7 @@ async fn verify_head_refresh_retry_edges(case: &Case, tasks: &DurableTasks, pr_t
         TimerOutcome::Fired
     );
 
-    sqlx::query("UPDATE fleet.durable_tasks SET status = $2 WHERE id = $1")
+    sqlx::query("UPDATE fleet.tasks SET status = $2 WHERE id = $1")
         .bind(pr_task_id)
         .bind(DurableTaskState::Paused.as_str())
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
@@ -132,13 +132,11 @@ async fn verify_recheck_wait_early_exits(
             .expect("unknown task"),
         TimerOutcome::CancelledRace
     );
-    sqlx::query(
-        r#"UPDATE fleet.durable_tasks SET target = '{"kind":"api_only"}'::jsonb WHERE id = $1"#,
-    )
-    .bind(api_task_id)
-    .execute(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
-    .await
-    .expect("set api_only target");
+    sqlx::query(r#"UPDATE fleet.tasks SET target = '{"kind":"api_only"}'::jsonb WHERE id = $1"#)
+        .bind(api_task_id)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("set api_only target");
     let api_timer = fake_timer(
         &case.scope,
         Some(api_task_id.clone()),
@@ -166,9 +164,10 @@ async fn verify_recheck_moved_head_and_settled_wake(
     let arm_wait = async |head: &'static str| {
         let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
         sqlx::query(
-            "UPDATE fleet.durable_tasks \
-             SET status = $2, wait_sequence = 1, wait_expected_head = $3, \
-                 wait_checks = '[]'::jsonb, wait_updated_at = now(), wait_cancelled_at = NULL \
+            "UPDATE fleet.tasks \
+             SET status = $2, wait_head = $3, \
+                 wait_state = jsonb_build_object('sequence', 1, 'checks', '[]'::jsonb, 'updated_at', now()::timestamptz(3)), \
+                 wait_cancelled_at = NULL \
              WHERE id = $1",
         )
         .bind(pr_task_id)
@@ -203,13 +202,12 @@ async fn verify_recheck_moved_head_and_settled_wake(
             .expect("moved head clears wait"),
         TimerOutcome::Fired
     );
-    let cancelled: bool = sqlx::query_scalar(
-        "SELECT wait_cancelled_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $1",
-    )
-    .bind(pr_task_id)
-    .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
-    .await
-    .expect("wait cancelled");
+    let cancelled: bool =
+        sqlx::query_scalar("SELECT wait_cancelled_at IS NOT NULL FROM fleet.tasks WHERE id = $1")
+            .bind(pr_task_id)
+            .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("conn"))
+            .await
+            .expect("wait cancelled");
     assert!(cancelled, "moved head must clear the stale wait");
     arm_wait(H0).await;
     verify_recheck_in_progress_then_settled_wake(tasks, server, &some_timer, &repository).await;

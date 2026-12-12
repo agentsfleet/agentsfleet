@@ -218,11 +218,11 @@ pub(super) async fn seed(case: &Case, task: &Uuid7, ordinal: i64, state: &str) -
         .expect("atomic crash-recovery fixture");
     // A persisted intent owns an allocated ordinal. Unknown/issued fixtures also
     // retain the spent publication attempt, as after a lost remote acknowledgement.
-    sqlx::query("UPDATE fleet.durable_tasks SET effect_cursor=GREATEST(effect_cursor,$2),used_publications=used_publications+CASE WHEN $3 IN ('issued','unknown') THEN 1 ELSE 0 END WHERE id=$1")
+    sqlx::query("UPDATE fleet.tasks SET commit_seq=GREATEST(commit_seq,$2),used_commits=used_commits+CASE WHEN $3 IN ('issued','unknown') THEN 1 ELSE 0 END WHERE id=$1")
         .bind(task).bind(ordinal).bind(state).execute(&mut *transaction)
         .await.expect("retain allocation and any issued attempt");
     // The request, its unconfirmed state and its private recovery target, in one row.
-    sqlx::query("INSERT INTO fleet.durable_task_effects (id,durable_task_id,fleet_id,workspace_id,source_item_id,original_run_id,original_runner_id,original_fence,durable_task_generation,stop_generation,ordinal,operation_id,covered_input_sequence,expected_head,tested_tree,request_digest,github_repository_id,github_installation_id,issuance_expires_at,status,target,created_at,updated_at) SELECT $1,id,fleet_id,workspace_id,originating_durable_task_item_id,$3,$4,$5,generation,stop_generation,$6,$7,0,$8,$9,$10,(target->>'repository_id')::bigint,(target->>'installation_id')::bigint,now()+interval '1 minute',$11,target,now(),now() FROM fleet.durable_tasks WHERE id=$2")
+    sqlx::query("INSERT INTO fleet.task_commits (id,durable_task_id,fleet_id,workspace_id,source_item_id,original_run_id,original_runner_id,original_fence,durable_task_generation,stop_generation,ordinal,operation_id,covered_input_sequence,expected_head,tested_tree,request_digest,github_repository_id,github_installation_id,issuance_expires_at,status,target,created_at,updated_at) SELECT $1,id,fleet_id,workspace_id,originating_task_item_id,$3,$4,$5,generation,stop_generation,$6,$7,0,$8,$9,$10,(target->>'repository_id')::bigint,(target->>'installation_id')::bigint,now()+interval '1 minute',$11,target,now(),now() FROM fleet.tasks WHERE id=$2")
         .bind(&effect).bind(task).bind(case.run().run_id).bind(case.run().runner_id)
         .bind(i64::try_from(case.run().fencing_token).expect("fixture fence")).bind(ordinal).bind(mint_id())
         .bind("0".repeat(40)).bind("1".repeat(40)).bind("a".repeat(64)).bind(state)

@@ -43,7 +43,7 @@ CREATE TABLE runner.checkpoints (
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT fk_checkpoints_durable_task FOREIGN KEY (durable_task_id, fleet_id, workspace_id)
-        REFERENCES fleet.durable_tasks (id, fleet_id, workspace_id) ON DELETE CASCADE,
+        REFERENCES fleet.tasks (id, fleet_id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT fk_checkpoints_base FOREIGN KEY (checkpoint_base_id, workspace_id, repository)
         REFERENCES runner.checkpoint_bases (id, workspace_id, repository),
     CONSTRAINT fk_checkpoints_parent FOREIGN KEY (parent_checkpoint_id, workspace_id)
@@ -91,6 +91,6 @@ CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoin
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON runner.checkpoints TO api_runtime;
 
-ALTER TABLE fleet.durable_tasks ADD CONSTRAINT fk_durable_tasks_checkpoint
+ALTER TABLE fleet.tasks ADD CONSTRAINT fk_tasks_checkpoint
     FOREIGN KEY (checkpoint_id, id) REFERENCES runner.checkpoints (id, durable_task_id)
     ON DELETE SET NULL (checkpoint_id) DEFERRABLE INITIALLY DEFERRED;

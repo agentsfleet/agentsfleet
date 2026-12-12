@@ -1,5 +1,5 @@
 WITH counter AS (
-UPDATE fleet.durable_tasks SET checkpoint_sequence = COALESCE(checkpoint_sequence, 0) + 1,
+UPDATE fleet.tasks SET checkpoint_sequence = COALESCE(checkpoint_sequence, 0) + 1,
     checkpoint_cleanup_at = clock_timestamp() + make_interval(secs => $21), updated_at = now()
 WHERE id = $2 RETURNING id, checkpoint_sequence
 ), checkpoint AS (

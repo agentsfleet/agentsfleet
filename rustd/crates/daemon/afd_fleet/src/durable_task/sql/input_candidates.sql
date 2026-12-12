@@ -1,12 +1,12 @@
 SELECT t.id, t.title, t.status AS state, t.generation,
        t.target::text AS target,
-       t.wait_checks::text AS wait_checks,
+       (t.wait_state->'checks')::text AS wait_checks,
        pub.commit_oid AS last_commit,
        last_turn.answer_text AS last_answer
-FROM fleet.durable_tasks t
+FROM fleet.tasks t
 LEFT JOIN LATERAL (
     SELECT e.commit_oid
-    FROM fleet.durable_task_effects e
+    FROM fleet.task_commits e
     WHERE e.durable_task_id = t.id AND e.fleet_id = t.fleet_id
       AND e.workspace_id = t.workspace_id AND e.status = $3
     ORDER BY e.ordinal DESC LIMIT 1

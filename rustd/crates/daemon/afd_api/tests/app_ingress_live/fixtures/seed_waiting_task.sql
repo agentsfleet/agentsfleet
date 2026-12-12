@@ -7,17 +7,17 @@ WITH task_lane AS (
     FROM fleet.fleets f WHERE f.id = $2
     ON CONFLICT (id) DO NOTHING
 )
-INSERT INTO fleet.durable_tasks
-  (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id,
-   title, objective, questions, goal_digest, target, status, resource_version,
+INSERT INTO fleet.tasks
+  (id, fleet_id, workspace_id, tenant_id, originating_task_item_id,
+   title, objective, questions, goal_hash, target, status, version,
    generation, stop_generation, input_sequence, covered_input_sequence,
-   effect_cursor, confirmed_effect_watermark, used_model_nanos,
-   used_running_nanos, used_runs, used_publications, used_decision_calls,
-   created_at, updated_at, wait_sequence, wait_expected_head,
-   wait_checks, wait_updated_at)
+   commit_seq, confirmed_commit_seq, used_model_nanos,
+   used_running_nanos, used_runs, used_commits, used_decision_calls,
+   created_at, updated_at, wait_head, wait_state)
 SELECT $1, f.id, f.workspace_id, f.tenant_id, $3,
        'Fix the failing pull request', 'Make the pull request checks pass.', '[]'::jsonb,
        repeat('b', 64), $4::jsonb, $5, 1, 1, 0, 0, 0, 0, 0,
        0, 0, 1, 1, 1,
-       now(), now(), 1, $6, '[]'::jsonb, now()
+       now(), now(), $6,
+       jsonb_build_object('sequence', 1, 'checks', '[]'::jsonb, 'updated_at', now()::timestamptz(3))
 FROM fleet.fleets f WHERE f.id = $2

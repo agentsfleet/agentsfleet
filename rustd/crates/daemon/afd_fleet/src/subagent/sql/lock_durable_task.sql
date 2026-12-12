@@ -1,1 +1,1 @@
-SELECT id FROM fleet.durable_tasks WHERE id = $1::uuid FOR UPDATE
+SELECT id FROM fleet.tasks WHERE id = $1::uuid FOR UPDATE
