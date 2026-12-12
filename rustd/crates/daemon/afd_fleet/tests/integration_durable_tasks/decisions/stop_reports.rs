@@ -263,12 +263,14 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     sqlx::query(
         "INSERT INTO runner.checkpoints \
             (id, thread_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
-             format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
-             logical_bytes, entry_count, manifest_root, durable_task_generation, stop_generation, \
-             mode, repository, covered_input_sequence, effect_watermark, expires_at, ready_at, \
+             page_ids, upload_budget_bytes, uploaded_bytes, repository, \
+             manifest, runtime_env, task_state, expires_at, ready_at, \
              created_at, updated_at) \
-         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
-             0, 0, 'root', 1, 0, 'overlay', '', 0, 0, clock_timestamp() + interval '1 hour', \
+         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, ARRAY[$7::uuid], 1024, 0, '', \
+             jsonb_build_object('format_version', 1, 'cipher', 'aes-256-gcm', 'logical_bytes', 0, 'entry_count', 0, 'manifest_root', 'root'), \
+             jsonb_build_object('toolbox_digest', 'tb'), \
+             jsonb_build_object('durable_task_generation', 1, 'stop_generation', 0, 'mode', 'overlay', 'covered_input_sequence', 0, 'effect_watermark', 0), \
+             clock_timestamp() + interval '1 hour', \
              clock_timestamp(), now(), now())",
     )
     .bind(&cp)

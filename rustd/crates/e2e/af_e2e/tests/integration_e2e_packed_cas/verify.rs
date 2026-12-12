@@ -132,7 +132,7 @@ async fn load_effective_v2_files(
 ) -> BTreeMap<String, (CheckpointTier, CheckpointContent)> {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     let chain: Vec<(Uuid7, i32, String)> = sqlx::query_as(
-        "SELECT id, format_version, cipher \
+        "SELECT id, (manifest->>'format_version')::integer, manifest->>'cipher' \
            FROM runner.checkpoints \
           WHERE durable_task_id = $1 AND ready_at IS NOT NULL \
           ORDER BY generation ASC",

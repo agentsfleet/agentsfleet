@@ -300,7 +300,7 @@ pub(super) fn unusable(capture: &Capture, fault: &str) -> usize {
 pub(super) async fn recorded(case: &Case, workspace: &Uuid7) -> Checked<Vec<String>> {
     let mut connection = case.fixtures.database.acquire().await?;
     Ok(sqlx::query_scalar(
-        "SELECT cipher FROM runner.checkpoints WHERE workspace_id=$1 ORDER BY generation",
+        "SELECT manifest->>'cipher' FROM runner.checkpoints WHERE workspace_id=$1 ORDER BY generation",
     )
     .bind(workspace)
     .fetch_all(&mut *connection)

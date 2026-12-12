@@ -14,27 +14,23 @@ CREATE TABLE runner.decision_calls (
     durable_task_generation BIGINT,
     fencing_token BIGINT NOT NULL CHECK (fencing_token >= 0),
     operation_id UUID NOT NULL,
-    request_digest TEXT NOT NULL,
     assessment_id UUID NOT NULL,
     -- Typed logical assessment identity (`M265_002` KS5): replaces stringified `assessment_key`
     -- and removes `LIKE` prefix matching on profile-switch checks.
     action_group_id UUID NOT NULL,
-    context_digest TEXT NOT NULL,
+    context_hash TEXT NOT NULL,
     attempt_number SMALLINT NOT NULL CHECK (attempt_number >= 0 AND attempt_number <= 1),
     retry_of_decision_call_id UUID REFERENCES runner.decision_calls (id),
-    logical_expires_at TIMESTAMPTZ(3) NOT NULL,
+    expires_at TIMESTAMPTZ(3) NOT NULL,
     purpose TEXT NOT NULL,
     status TEXT NOT NULL,
     provider TEXT NOT NULL,
-    fleet_name TEXT NOT NULL,
-    profile_snapshot JSONB NOT NULL,
     -- Typed copies of the snapshot's model and revision, so no statement casts an id out of the
     -- JSON. No foreign keys: the call outlives the catalogue rows it names.
     platform_model_id UUID NOT NULL,
     decision_revision_id UUID NOT NULL,
-    price_snapshot JSONB NOT NULL,
-    -- Non-secret generations and cursors this call assessed.
-    context_snapshot JSONB NOT NULL,
+    -- Immutable issuance snapshot: `{"request_digest", "fleet_name", "profile", "price", "context"}`.
+    snapshot JSONB NOT NULL,
     -- Decision usage lines number from 0 per run under the usage kind `decision`.
     usage_sequence BIGINT NOT NULL CHECK (usage_sequence >= 0),
     -- The statement that inserts the call issues it, so this is its clock; the column stays
@@ -42,19 +38,16 @@ CREATE TABLE runner.decision_calls (
     issued_at TIMESTAMPTZ(3),
     -- NULL while physical usage is unresolved.
     accounted_at TIMESTAMPTZ(3),
-    known_usage JSONB,
     charged_nanos BIGINT CHECK (charged_nanos >= 0),
-    canonical_receipt_digest TEXT,
-    -- A first unknown outcome cannot later be rewritten into retry evidence.
-    failure_receipt_digest TEXT,
-    failure_reason JSONB,
-    failure_recorded_at TIMESTAMPTZ(3),
+    -- Outcome receipt (`NULL` until recorded):
+    -- `{"known_usage", "canonical_digest", "failure_digest", "failure_reason", "failure_recorded_at"}`.
+    receipt JSONB,
     created_at TIMESTAMPTZ(3) NOT NULL,
     updated_at TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_decision_calls_scope UNIQUE (id, fleet_id, workspace_id, tenant_id),
     CONSTRAINT uq_decision_calls_operation UNIQUE (original_run_id, operation_id),
     CONSTRAINT uq_decision_calls_assessment UNIQUE NULLS NOT DISTINCT
-        (durable_task_id, durable_task_generation, action_group_id, context_digest, attempt_number),
+        (durable_task_id, durable_task_generation, action_group_id, context_hash, attempt_number),
     CONSTRAINT uq_decision_calls_usage UNIQUE (original_run_id, usage_sequence),
     CONSTRAINT ck_decision_calls_attempt CHECK (
         (attempt_number = 0 AND retry_of_decision_call_id IS NULL)
@@ -64,7 +57,7 @@ CREATE TABLE runner.decision_calls (
         (durable_task_id IS NULL AND durable_task_generation IS NULL)
         OR (durable_task_id IS NOT NULL AND durable_task_generation IS NOT NULL AND durable_task_generation > 0)
     ),
-    CONSTRAINT ck_decision_calls_known_usage CHECK (known_usage IS NULL OR issued_at IS NOT NULL),
+    CONSTRAINT ck_decision_calls_receipt CHECK (receipt IS NULL OR issued_at IS NOT NULL),
     CONSTRAINT ck_decision_calls_charge_accounted CHECK (charged_nanos IS NULL OR accounted_at IS NOT NULL)
 );
 

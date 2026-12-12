@@ -1,8 +1,10 @@
 UPDATE runner.checkpoints c SET abandoned_at = clock_timestamp(), updated_at = now()
 FROM fleet.tasks t
 WHERE c.durable_task_id = $1 AND t.id = c.durable_task_id AND c.ready_at IS NULL AND c.abandoned_at IS NULL
-  AND (c.expires_at <= clock_timestamp() OR t.generation <> c.durable_task_generation
-       OR t.stop_generation <> c.stop_generation OR t.terminal_at IS NOT NULL
+  AND (c.expires_at <= clock_timestamp()
+       OR t.generation <> (c.task_state->>'durable_task_generation')::bigint
+       OR t.stop_generation <> (c.task_state->>'stop_generation')::bigint
+       OR t.terminal_at IS NOT NULL
        OR NOT EXISTS (
            SELECT 1
            FROM loops.runs l

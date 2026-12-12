@@ -233,7 +233,7 @@ async fn covers(scene: &Scenario, fold: &Uuid7) -> Checked<bool> {
     Ok(sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM runner.checkpoint_heads t
             JOIN runner.checkpoints c ON c.id=t.head_checkpoint_id
-            WHERE t.turn_id=$1 AND $2=ANY(c.covered_fold_ids))",
+            WHERE t.turn_id=$1 AND c.manifest->'covered_fold_ids' @> to_jsonb($2::text))",
     )
     .bind(&scene.turn_id)
     .bind(fold)
@@ -246,7 +246,10 @@ async fn covers(scene: &Scenario, fold: &Uuid7) -> Checked<bool> {
 async fn generations(scene: &Scenario) -> Checked<Vec<(i64, bool, bool, Option<Vec<Uuid7>>)>> {
     let mut connection = scene.booted.database.acquire().await?;
     Ok(sqlx::query_as(
-        "SELECT generation,ready_at IS NOT NULL,abandoned_at IS NOT NULL,covered_fold_ids
+        "SELECT generation,ready_at IS NOT NULL,abandoned_at IS NOT NULL, \
+         CASE WHEN jsonb_typeof(manifest->'covered_fold_ids') = 'array' \
+              THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(manifest->'covered_fold_ids'))::uuid[], '{}'::uuid[]) \
+              ELSE NULL END
         FROM runner.checkpoints WHERE turn_id=$1 ORDER BY generation",
     )
     .bind(&scene.turn_id)

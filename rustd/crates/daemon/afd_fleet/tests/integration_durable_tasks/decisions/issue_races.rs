@@ -40,7 +40,8 @@ const TASK_MOVES: [&str; 3] = [
 
 /// What a late provider receipt writes on the call it accounts (`decision/sql/record.sql`).
 const RECEIPTED: &str = "UPDATE runner.decision_calls SET status = $2, \
-    canonical_receipt_digest = 'late receipt', updated_at = now() WHERE id = $1";
+    receipt = COALESCE(receipt, '{}'::jsonb) || jsonb_build_object('canonical_digest', 'late receipt'), \
+    updated_at = now() WHERE id = $1";
 
 /// Fleet delete's first hold (`afd_fleet_lifecycle/src/creation/sql/lock.sql`).
 const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $1 FOR UPDATE";
@@ -49,7 +50,7 @@ const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $
 /// and assessment, as a sibling reservation of the run would insert it.
 const NEXT_USAGE_NUMBER: &str = "INSERT INTO runner.decision_calls \
     SELECT (jsonb_populate_record(NULL::runner.decision_calls, to_jsonb(c) || jsonb_build_object( \
-        'id', $2::uuid, 'operation_id', $3::uuid, 'context_digest', $4::text, \
+        'id', $2::uuid, 'operation_id', $3::uuid, 'context_hash', $4::text, \
         'usage_sequence', c.usage_sequence + 1))).* \
     FROM runner.decision_calls c WHERE c.id = $1";
 

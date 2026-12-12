@@ -116,13 +116,14 @@ pub(super) async fn seed_checkpoint(case: &Case, task_id: &Uuid7, commit_oid: &s
         "WITH ins AS ( \
             INSERT INTO runner.checkpoints ( \
                 id, thread_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
-                format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
-                logical_bytes, entry_count, manifest_root, history_digest, durable_task_generation, \
-                stop_generation, mode, repository, commit_oid, covered_input_sequence, effect_watermark, \
+                page_ids, upload_budget_bytes, uploaded_bytes, repository, \
+                manifest, runtime_env, task_state, \
                 expires_at, ready_at, created_at, updated_at \
             ) VALUES ( \
-                $1, $2, $2, $3, $4, 1, $5, 1, 1, 'xchacha20poly1305', repeat('a', 64), ARRAY[$6::uuid], 0, 0, 0, 0, \
-                repeat('b', 64), repeat('c', 64), 1, 0, 'incremental', 'github:101', $7, 1, 0, \
+                $1, $2, $2, $3, $4, 1, $5, 1, ARRAY[$6::uuid], 0, 0, 'github:101', \
+                jsonb_build_object('format_version', 1, 'cipher', 'xchacha20poly1305', 'logical_bytes', 0, 'entry_count', 0, 'manifest_root', repeat('b', 64), 'history_digest', repeat('c', 64)), \
+                jsonb_build_object('toolbox_digest', repeat('a', 64)), \
+                jsonb_build_object('durable_task_generation', 1, 'stop_generation', 0, 'mode', 'incremental', 'commit_oid', $7::text, 'covered_input_sequence', 1, 'effect_watermark', 0), \
                 now() + interval '1 hour', now(), now(), now() \
             ) RETURNING id \
          ) UPDATE fleet.tasks SET checkpoint_id = (SELECT id FROM ins), checkpoint_sequence = 1 WHERE id = $2",

@@ -87,7 +87,7 @@ async fn late(fixture: &Decisions<'_>, task: &DecisionDurableTaskVersion, balanc
     assert_eq!(fixture.goal_snapshot(task).await, expected);
     assert_eq!(fixture.wallet().await, balance - 3);
     assert_eq!(fixture.counts().await, (1, 1, 1));
-    let generation: (i64, String) = sqlx::query_as("SELECT durable_task_generation,context_snapshot #>> '{execution,generation}' FROM runner.decision_calls WHERE id=$1")
+    let generation: (i64, String) = sqlx::query_as("SELECT durable_task_generation,snapshot #>> '{context,execution,generation}' FROM runner.decision_calls WHERE id=$1")
         .bind(id(&request.call_id)).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("original generation observer")).await.expect("native generation binding");
     assert_eq!(generation, (1, "1".to_owned()));
 }

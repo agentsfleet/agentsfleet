@@ -10,33 +10,23 @@ CREATE TABLE runner.checkpoints (
     -- No FK on `owner_run_id`: checkpoints outlive settled runs.
     owner_run_id UUID NOT NULL,
     owner_fence BIGINT NOT NULL CHECK (owner_fence > 0),
-    format_version INTEGER NOT NULL CHECK (format_version > 0),
-    cipher TEXT NOT NULL,
-    toolbox_digest TEXT,
-    engine TEXT,
-    guest_agent_digest TEXT,
+    -- Kept typed for `ANY(c.page_ids)` joins in `chain_page.sql`.
     page_ids UUID[] NOT NULL,
     upload_budget_bytes BIGINT NOT NULL CHECK (upload_budget_bytes >= 0),
     uploaded_bytes BIGINT NOT NULL CHECK (uploaded_bytes >= 0),
-    logical_bytes BIGINT NOT NULL CHECK (logical_bytes >= 0),
-    entry_count INTEGER NOT NULL CHECK (entry_count >= 0),
-    manifest_root TEXT,
-    history_digest TEXT,
     parent_checkpoint_id UUID,
-    expected_head_checkpoint_id UUID,
-    covered_fold_ids UUID[],
-    covered_fold_sequences BIGINT[],
     root_nonce BYTEA,
     root_sealed BYTEA,
-    durable_task_generation BIGINT CHECK (durable_task_generation > 0),
-    stop_generation BIGINT CHECK (stop_generation >= 0),
-    mode TEXT,
     repository TEXT,
-    scope_id UUID,
     checkpoint_base_id UUID,
-    commit_oid TEXT,
-    covered_input_sequence BIGINT CHECK (covered_input_sequence >= 0),
-    effect_watermark BIGINT CHECK (effect_watermark >= 0),
+    -- Format, cipher, sizes, roots, expected head, and covered fold vectors.
+    manifest JSONB NOT NULL,
+    -- Sandbox execution environment (`NULL` for API-only checkpoints):
+    -- `{"toolbox_digest", "engine", "guest_agent_digest"}`.
+    runtime_env JSONB,
+    -- Durable-task progress metadata (`NULL` for turn checkpoints):
+    -- `{"durable_task_generation", "stop_generation", "mode", "scope_id", "commit_oid", "covered_input_sequence", "effect_watermark"}`.
+    task_state JSONB,
     expires_at TIMESTAMPTZ(3) NOT NULL,
     ready_at TIMESTAMPTZ(3),
     abandoned_at TIMESTAMPTZ(3),
@@ -52,28 +42,18 @@ CREATE TABLE runner.checkpoints (
     CONSTRAINT uq_checkpoints_id_durable_task_id UNIQUE (id, durable_task_id),
     -- Workspace first: scope reads walk it, and `(id, workspace_id)` foreign keys resolve through it.
     CONSTRAINT uq_checkpoints_workspace_id_id UNIQUE (workspace_id, id),
-    CONSTRAINT ck_checkpoints_durable_task_columns CHECK (
-        num_nulls(durable_task_id, durable_task_generation,
-            stop_generation, mode, covered_input_sequence, effect_watermark) IN (0, 6)
-        AND (
-            (durable_task_id IS NULL AND repository IS NULL AND scope_id IS NULL)
-            OR (durable_task_id IS NOT NULL AND num_nonnulls(repository, scope_id) = 1)
-        )
+    CONSTRAINT ck_checkpoints_task_state CHECK (
+        (durable_task_id IS NULL) = (task_state IS NULL)
+        AND (durable_task_id IS NOT NULL OR repository IS NULL)
     ),
     CONSTRAINT ck_checkpoints_base_repository CHECK (checkpoint_base_id IS NULL OR repository IS NOT NULL),
     CONSTRAINT ck_checkpoints_durable_task_files CHECK (durable_task_id IS NULL OR (
-        toolbox_digest IS NOT NULL AND cardinality(page_ids) > 0)),
-    CONSTRAINT ck_checkpoints_api_only CHECK (toolbox_digest IS NOT NULL OR (
-        cardinality(page_ids) = 0 AND logical_bytes = 0 AND entry_count = 0 AND upload_budget_bytes = 0)),
-    CONSTRAINT ck_checkpoints_sandbox CHECK ((engine IS NULL OR toolbox_digest IS NOT NULL)
-        AND (guest_agent_digest IS NULL OR engine IS NOT NULL)),
-    CONSTRAINT ck_checkpoints_turn_sandbox CHECK (turn_id IS NULL OR (toolbox_digest IS NULL) = (engine IS NULL)),
+        runtime_env IS NOT NULL AND cardinality(page_ids) > 0)),
+    CONSTRAINT ck_checkpoints_api_only CHECK (runtime_env IS NOT NULL OR (
+        cardinality(page_ids) = 0 AND upload_budget_bytes = 0)),
     CONSTRAINT ck_checkpoints_uploaded_within_budget CHECK (uploaded_bytes <= upload_budget_bytes),
-    CONSTRAINT ck_checkpoints_folds CHECK ((covered_fold_ids IS NULL) = (covered_fold_sequences IS NULL)
-        AND cardinality(covered_fold_ids) = cardinality(covered_fold_sequences)),
-    CONSTRAINT ck_checkpoints_ready_root CHECK (ready_at IS NULL OR manifest_root IS NOT NULL),
-    CONSTRAINT ck_checkpoints_turn_ready CHECK (turn_id IS NULL OR ready_at IS NULL OR (history_digest IS NOT NULL
-        AND covered_fold_ids IS NOT NULL AND root_nonce IS NOT NULL AND root_sealed IS NOT NULL)),
+    CONSTRAINT ck_checkpoints_turn_ready CHECK (turn_id IS NULL OR ready_at IS NULL OR (
+        root_nonce IS NOT NULL AND root_sealed IS NOT NULL)),
     CONSTRAINT ck_checkpoints_disposition CHECK (ready_at IS NULL OR abandoned_at IS NULL)
 );
 

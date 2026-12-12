@@ -105,7 +105,7 @@ WITH workspace AS MATERIALIZED (
   FROM runner.decision_calls p
   CROSS JOIN (SELECT count(*) FROM source) ordered
   WHERE $16::uuid IS NOT NULL AND p.id = $16
-    AND p.status = $41 AND p.canonical_receipt_digest IS NULL
+    AND p.status = $41 AND (p.receipt->>'canonical_digest') IS NULL
   FOR SHARE OF p
 ), instant AS MATERIALIZED (
   SELECT clock_timestamp() AS at FROM (SELECT count(*) FROM parent) locked
@@ -129,14 +129,20 @@ WITH workspace AS MATERIALIZED (
   INSERT INTO runner.decision_calls AS c (
       id, original_runner_id, original_run_id, source_turn_id,
       fleet_id, workspace_id, tenant_id, durable_task_id, durable_task_generation,
-      fencing_token, operation_id, request_digest, assessment_id, action_group_id, context_digest,
-      attempt_number, retry_of_decision_call_id, logical_expires_at, purpose, status, provider,
-      fleet_name, profile_snapshot, price_snapshot, context_snapshot, usage_sequence,
+      fencing_token, operation_id, assessment_id, action_group_id, context_hash,
+      attempt_number, retry_of_decision_call_id, expires_at, purpose, status, provider,
+      snapshot, usage_sequence,
       issued_at, created_at, updated_at, platform_model_id, decision_revision_id)
   SELECT $1, $2, $3, $4, $5, $6, $7, $8, $9,
-         $10, $11, $12, $13, $14, $44,
+         $10, $11, $13, $14, $44,
          $15, $16, COALESCE($17::timestamptz, p.at + make_interval(secs => $18)), $19, $20, $21,
-         $22, $23, $24, $25,
+         jsonb_build_object(
+           'request_digest', $12::text,
+           'fleet_name', $22::text,
+           'profile', $23::jsonb,
+           'price', $24::jsonb,
+           'context', $25::jsonb
+         ),
          -- The run's next decision line, from 0: a concurrent statement of the same run that
          -- drew the same number fails `uq_decision_calls_usage`, and its caller runs this again.
          (SELECT COALESCE(MAX(n.usage_sequence) + 1, 0)
@@ -147,7 +153,7 @@ WITH workspace AS MATERIALIZED (
   -- would write a new row version, whose index entries can wait on a concurrent
   -- inserter that is itself waiting on this transaction: a deadlock under a storm.
   ON CONFLICT (original_run_id, operation_id) DO NOTHING
-  RETURNING c.id, c.logical_expires_at, c.created_at
+  RETURNING c.id, c.expires_at AS logical_expires_at, c.created_at
 ), payload AS (
   INSERT INTO runner.decision_payloads (
       decision_call_id, fleet_id, workspace_id, tenant_id, durable_task_id, request,

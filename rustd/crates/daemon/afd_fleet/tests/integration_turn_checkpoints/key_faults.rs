@@ -315,7 +315,7 @@ async fn a_generation_recorded_under_an_unknown_cipher_is_refused_at_its_read() 
     let descriptor = published(&case, &store).await?;
     let checkpoint = Uuid7::parse(&descriptor.checkpoint_id.0)?;
     let mut connection = case.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE runner.checkpoints SET cipher=$2 WHERE id=$1")
+    sqlx::query("UPDATE runner.checkpoints SET manifest = jsonb_set(manifest, '{cipher}', to_jsonb($2::text)) WHERE id=$1")
         .bind(&checkpoint)
         .bind("rot13")
         .execute(&mut *connection)
