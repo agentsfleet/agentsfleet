@@ -275,12 +275,6 @@ export const revokeRefreshToken = (
   );
 };
 
-const base64Url = (bytes: Uint8Array): string =>
-  Buffer.from(bytes).toString("base64url");
-
-const isLoopbackHost = (hostname: string): boolean =>
-  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
-
 export const isSafeEndpointUrl = (raw: string): boolean => {
   try {
     const parsed = new URL(raw);
@@ -291,6 +285,12 @@ export const isSafeEndpointUrl = (raw: string): boolean => {
     return false;
   }
 };
+
+const base64Url = (bytes: Uint8Array): string =>
+  Buffer.from(bytes).toString("base64url");
+
+const isLoopbackHost = (hostname: string): boolean =>
+  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
 
 const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
   const declared = Number(response.headers?.get("content-length"));

@@ -273,7 +273,7 @@ fn refuse_steer(error: afd_turns::view::Error) -> Refusal {
 
 /// The actor this credential records, decided by its CLASS.
 ///
-/// Never by whether a subject is present. An `agt_t` api-key resolves to the
+/// Never by whether a subject is present. An `ak_` API key resolves to the
 /// capabilities of the person who minted it and carries their subject, so a
 /// presence test would record every machine-driven wake as that human — worse
 /// than recording nobody, because it lets an actor-shaped assertion certify "a

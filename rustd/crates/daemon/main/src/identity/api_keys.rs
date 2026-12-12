@@ -113,7 +113,6 @@ fn into_row(item: ProviderApiKey) -> KeyRow {
     KeyRow {
         id: item.id.into_string(),
         name: item.name.into_string(),
-        display_suffix: None,
         created_at: item.created_at,
         revoked_at: item.revoked_at,
     }

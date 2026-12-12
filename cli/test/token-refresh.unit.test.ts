@@ -131,6 +131,12 @@ describe("extractOAuthTokens and OIDC token refresh", () => {
       }),
     );
     expect(Exit.isFailure(refreshExit)).toBe(true);
+    const unsafeErr = Exit.isFailure(refreshExit)
+      ? Option.getOrNull(Cause.findErrorOption(refreshExit.cause))
+      : null;
+    expect(unsafeErr).toBeInstanceOf(AuthError);
+    expect((unsafeErr as AuthError).code).toBe("UZ-AUTH-025");
+    expect((unsafeErr as AuthError).detail).toContain("unsafe");
     const revokeErr = await Effect.runPromise(
       revokeRefreshToken(failFetch, {
         issuer: "http://evil.example.test",
@@ -144,39 +150,24 @@ describe("extractOAuthTokens and OIDC token refresh", () => {
 
   test("refreshIdToken fails with AuthError on HTTP error or network throw", async () => {
     const httpExit = await Effect.runPromiseExit(
-      refreshIdToken(
-        jsonFetch(400, { error: "invalid_grant", error_description: "refresh token revoked" }),
-        { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH },
-      ),
+      refreshIdToken(jsonFetch(400, { error: "invalid_grant", error_description: "refresh token revoked" }), { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH }),
     );
     expect(Exit.isFailure(httpExit)).toBe(true);
-    const httpErr = Exit.isFailure(httpExit)
-      ? Option.getOrNull(Cause.findErrorOption(httpExit.cause))
-      : null;
+    const httpErr = Exit.isFailure(httpExit) ? Option.getOrNull(Cause.findErrorOption(httpExit.cause)) : null;
     expect(httpErr).toBeInstanceOf(AuthError);
     expect((httpErr as AuthError).detail).toContain("refresh token revoked");
 
     const errExit = await Effect.runPromiseExit(
-      refreshIdToken(
-        async () => { throw new Error("socket closed"); },
-        { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH },
-      ),
+      refreshIdToken(async () => { throw new Error("socket closed"); }, { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH }),
     );
-    const netErr = Exit.isFailure(errExit)
-      ? Option.getOrNull(Cause.findErrorOption(errExit.cause))
-      : null;
+    const netErr = Exit.isFailure(errExit) ? Option.getOrNull(Cause.findErrorOption(errExit.cause)) : null;
     expect(netErr).toBeInstanceOf(AuthError);
     expect((netErr as AuthError).detail).toContain("socket closed");
 
     const strExit = await Effect.runPromiseExit(
-      refreshIdToken(
-        () => Promise.reject("offline"),
-        { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH },
-      ),
+      refreshIdToken(() => Promise.reject("offline"), { issuer: ISSUER, clientId: CLIENT_ID, refreshToken: OLD_REFRESH }),
     );
-    const strErr = Exit.isFailure(strExit)
-      ? Option.getOrNull(Cause.findErrorOption(strExit.cause))
-      : null;
+    const strErr = Exit.isFailure(strExit) ? Option.getOrNull(Cause.findErrorOption(strExit.cause)) : null;
     expect(strErr).toBeInstanceOf(AuthError);
     expect((strErr as AuthError).detail).toContain("offline");
   });
@@ -295,6 +286,39 @@ describe("needsTokenRefresh and refreshStoredTokenIfNeeded", () => {
     expect(locked).toBe(1);
     expect(fetchCalls).toBe(0);
     expect(Redacted.value(result)).toBe(REFRESHED_JWT);
+  });
+
+  test("refreshStoredTokenIfNeeded fails closed if concurrent logout cleared session", async () => {
+    let fetchCalls = 0;
+    const clearedSnap = makeSnapshot({
+      accessToken: Option.none(),
+      refreshToken: Option.none(),
+      expiresAt: null,
+    });
+    const credsLayer = Layer.succeed(Credentials, {
+      getAccessToken: Effect.succeed(Option.none()),
+      snapshot: Effect.succeed(clearedSnap),
+      saveAccessToken: () => Effect.void,
+      clearAccessToken: Effect.void,
+      withRefreshLock: (eff) => eff,
+    });
+    const exit = await Effect.runPromiseExit(
+      refreshStoredTokenIfNeeded(makeSnapshot(), Redacted.make(CURRENT_JWT)).pipe(
+        Effect.provide(
+          Layer.merge(
+            makeConfigLayer(async () => {
+              fetchCalls += 1;
+              return new Response("{}", { status: 200 });
+            }),
+            credsLayer,
+          ),
+        ),
+      ),
+    );
+    expect(fetchCalls).toBe(0);
+    const err = Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
+    expect(err).toBeInstanceOf(AuthError);
+    expect((err as AuthError).detail).toContain("cleared");
   });
 });
 

@@ -83,7 +83,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 1. `rustd/crates/daemon/afd_outbound/src/worker/mod.rs` — canonical zero-idle-poll worker pattern (`afd_bus::sleep_until_some`, boot subscription, gap recovery).
 2. `rustd/crates/daemon/afd_billing/src/ledger/mod.rs` — existing `LedgerBiller` and direct wallet read seam.
 3. `rustd/crates/daemon/afd_db/schema/20261108124610_billing_usage_daily.sql` — current `billing.settle_usage_events()` replaced by direct statement trigger.
-4. `rustd/crates/daemon/afd_auth/src/authenticate.rs` — credential routing and JSON Web Key Set (`JWKS`) verification for `POST /v1/cli-credentials`.
+4. `rustd/crates/daemon/afd_auth/src/authenticate.rs` — credential routing, JWKS verification for dashboard/CLI OIDC `id_token`s, and `ApiKeyVerifier` facade for Clerk `ak_` API keys.
 5. `playbooks/lib/platform_secret_sync.sh` — existing 16 admin workspace vault bags and secret-handling discipline.
 
 ## Files Changed (blast radius)
@@ -140,13 +140,13 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/e2e/af_e2e/` | EDIT | Remove `usage_settlement_queue` waits and `TrancheConfig` references (§2); update `loops.*` schema/column names (§6) |
 | `rustd/crates/daemon/afd_state/` | EDIT | Replace `identity.api_keys` and `identity.cli_credentials` credential lookups with `select_user_tenant_by_subject.sql` (Indy's Dec 12 Option A single-source Clerk auth ruling) (§4, §6) |
 | `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, `src/cli_credential/`, `src/sql/apikey/`, `src/sql/cli_credential/`, and `tests/integration_device_flow*.rs`; delegate API keys to Clerk provider behind `afd_auth` facade (§4, §6) |
-| `rustd/crates/daemon/afd_identity/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`) and resolve live user scopes on `oidc_subject` for `POST /v1/cli-credentials` (§4) |
-| `rustd/crates/daemon/afd_auth/` | EDIT | Support `verify_cli_id_token` on `POST /v1/cli-credentials` enforcing user's exact live Clerk scopes (§4) |
-| `rustd/crates/daemon/afd_http/` | EDIT | Remove 5 `/v1/auth/sessions*` routes and `DashboardClass`, register `GET /v1/auth/cli-config`, update `route_inventory.rs` and `route_meta_total.rs` (§4) |
-| `rustd/crates/daemon/afd_api_wire/` | EDIT | Remove device-session wire types, add `CliConfigResponse` wire type (§4) |
-| `rustd/crates/daemon/afd_api_tenant/` | EDIT | Remove `/v1/auth/sessions*` handlers + `DeviceFlow` trait, add `GET /v1/auth/cli-config`, support Clerk OAuth `id_token` on `POST /v1/cli-credentials` (§4) |
-| `rustd/crates/daemon/afd_api_ingress/` | EDIT | Update `AuthRoute` match after removing session routes and adding `CliConfig` (§4) |
-| `rustd/crates/daemon/afd_api/` | EDIT | Update route/OpenAPI/billing/auth tests, add `PR` #908 coverage + `cli-config` / OAuth `id_token` mint tests (§1, §2, §4) |
+| `rustd/crates/daemon/afd_identity/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`), implement `ClerkApiKeys` behind `afd_auth::api_key::ApiKeyVerifier` with Moka cache + invalidation epoch, and guard `ProviderCapabilities::evict` (§4, §6) |
+| `rustd/crates/daemon/afd_auth/` | EDIT | Route OIDC session/CLI `id_token` (`aud == audience || aud == client_id`) and Clerk `ak_` API keys behind provider-agnostic `ApiKeyVerifier` enforcing user's exact live Clerk scopes (§4, §6) |
+| `rustd/crates/daemon/afd_http/` | EDIT | Remove 5 `/v1/auth/sessions*` routes, `/v1/cli-credentials*`, and `DashboardClass`, register `GET /v1/auth/cli-config`, update `route_inventory.rs` and `route_meta_total.rs` (§4, §6) |
+| `rustd/crates/daemon/afd_api_wire/` | EDIT | Remove device-session and CLI-credential wire types, add `CliConfigResponse` wire type (§4, §6) |
+| `rustd/crates/daemon/afd_api_tenant/` | EDIT | Remove `/v1/auth/sessions*` and `/v1/cli-credentials*` handlers + `DeviceFlow` trait, add `GET /v1/auth/cli-config`, proxy `/v1/api-keys*` to Clerk API Keys (§4, §6) |
+| `rustd/crates/daemon/afd_api_ingress/` | EDIT | Update `AuthRoute` match and evict live capability/API-key caches on signed `user.deleted` webhooks (§4, §6) |
+| `rustd/crates/daemon/afd_api/` | EDIT | Update route/OpenAPI/billing/auth tests, add `PR` #908 coverage + `cli-config` / OIDC `id_token` / Clerk API key round-trip tests (§1, §2, §4, §6) |
 | `rustd/Cargo.lock` | EDIT | Workspace dependency lockfile update (`afd_admin` tracing, `afd_memory` `afd_bus`, `afd_tenant` shear) (§3, §4) |
 | `rustd/crates/daemon/main/src/serve/observations.rs` | DELETE | Remove database polling from `otlp_export` (§3) |
 | `rustd/crates/daemon/main/Cargo.toml` | EDIT | Update `agentsfleetd` crate dependencies for config/telemetry cleanup (§3, §4) |
@@ -154,7 +154,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/daemon/main/tests/` | EDIT | Update task inventory, telemetry boot, and preflight tests; add idle-daemon 10-second zero-query proof (§2, §3, §4) |
 | `rustd/.config/nextest.toml` | EDIT | Remove `integration_credit_tranches`, register new exclusive concurrency/idle tests, and serialize `integration_hybrid*` across nextest processes via `memory-ingest` group (§2, §3, §6) |
 | `ui/packages/app/` | EDIT | Delete custom `/cli-auth` ECDH pages, `lib/auth/cli-flow.ts`, `cli-loopback-store.ts`, fragment capture; add `/oauth/consent` (`useOAuthConsent`) and `/oauth/device` (`useOAuthDeviceVerification`) on `agentsfleet` facade + tests (§4) |
-| `cli/` | EDIT | Delete custom ECDH `cli-flow.ts` and `login-callback-protocol.ts`; implement standard OAuth 2.0 `PKCE` (`S256`) loopback + `RFC 8628` Device Grant (`--no-open` pointing at `<app_url>/oauth/device`) calling `GET /v1/auth/cli-config` and `POST /v1/cli-credentials` + unit tests (§4) |
+| `cli/` | EDIT | Delete custom ECDH `cli-flow.ts` and `login-callback-protocol.ts`; implement standard OAuth 2.0 `PKCE` (`S256`) loopback + `RFC 8628` Device Grant (`--no-open` pointing at `<app_url>/oauth/device`) calling `GET /v1/auth/cli-config`, persisting OIDC `id_token` + rotating `refresh_token` atomically under an exclusive refresh lock, and revoking via `/oauth/revoke` on logout + unit tests (§4, §6) |
 | `deploy/fly/agentsfleetd-dev/agentsfleetd.toml` | EDIT | Add `[identity] issuer` and `client_id` for development (§4) |
 | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` | EDIT | Add `[identity] issuer` and `client_id` for production (§4) |
 | `deploy/local/` | EDIT | Remove `AUTH_SESSION_CODE_PEPPER` from `machine-env.sh` and local bootstrap (§4) |

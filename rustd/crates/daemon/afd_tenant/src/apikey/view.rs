@@ -114,8 +114,6 @@ pub struct KeyRow {
     pub id: String,
     /// Human-readable label.
     pub name: String,
-    /// Optional recognition suffix when known.
-    pub display_suffix: Option<String>,
     /// When it was created.
     pub created_at: Timestamp,
     /// When it was revoked, if revoked.

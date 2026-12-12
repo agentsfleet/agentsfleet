@@ -56,8 +56,8 @@ const FLAG_WORKSPACE = "--workspace" as const;
 const WS_PERSISTED = "01900000-0000-7000-8000-0000000ab1de";
 const WS_OVERRIDE = "01900000-0000-7000-8000-0000000fffff";
 
-// The on-disk value is a minted credential, so it carries the afc_ shape
-// services/credentials.ts validates on load. Built by repetition so this
+// The on-disk value is an OIDC id_token JWT shape
+// services/credentials.ts validates on load. Built programmatically so this
 // file holds no high-entropy literal.
 const DISK_TOKEN = FIXTURE_CREDENTIAL;
 const ENV_API_KEY = "ak_envkey_fixture";

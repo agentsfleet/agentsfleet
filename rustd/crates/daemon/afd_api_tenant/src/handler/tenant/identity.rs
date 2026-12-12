@@ -10,7 +10,7 @@
 //! short for — and a scope here would break the client that uses this route to
 //! prove a fresh login, which is any terminal, capability or none.
 //!
-//! An `agt_t` key is deliberately admitted rather than refused. It resolves to
+//! An `ak_` API key is deliberately admitted rather than refused. It resolves to
 //! the person who created it, so answering with that person is the honest
 //! reply; the `credential` field says which class asked, so a caller can tell a
 //! terminal's answer from an automation's.

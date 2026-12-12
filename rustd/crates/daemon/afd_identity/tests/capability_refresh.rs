@@ -96,3 +96,41 @@ async fn a_cancelled_refresh_preserves_the_stale_claim() {
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
 }
+
+#[tokio::test]
+async fn evict_clears_fresh_and_stale_and_blocks_inflight_repopulation() {
+    let (resolver, _) = resolver();
+    warm(&resolver).await;
+    let who = subject();
+
+    // Immediate eviction drops both fresh and stale caches.
+    resolver.evict(&who).await;
+    resolver.source().answer(Err(ClaimUnavailable::Unreachable));
+    resolver.source().release.add_permits(1);
+    assert_eq!(resolver.capabilities(&who).await, Err(Unavailable));
+
+    // Eviction while a provider claim is in flight must not leave stale scopes cached.
+    resolver.source().answer(Ok(CLAIM.to_owned()));
+    let before_calls = resolver
+        .source()
+        .calls
+        .load(std::sync::atomic::Ordering::SeqCst);
+    let bg_resolver = resolver.clone();
+    let bg_who = who.clone();
+    let inflight = tokio::spawn(async move { bg_resolver.capabilities(&bg_who).await });
+    while resolver
+        .source()
+        .calls
+        .load(std::sync::atomic::Ordering::SeqCst)
+        == before_calls
+    {
+        tokio::task::yield_now().await;
+    }
+    resolver.evict(&who).await;
+    resolver.source().release.add_permits(1);
+    let _inflight = inflight.await;
+
+    resolver.source().answer(Err(ClaimUnavailable::Unreachable));
+    resolver.source().release.add_permits(1);
+    assert_eq!(resolver.capabilities(&who).await, Err(Unavailable));
+}

@@ -34,8 +34,10 @@ export const STATE_FILE_CREDENTIALS_LOCK = "credentials.json.lock";
 export const STATE_FILE_WORKSPACES = "workspaces.json";
 
 const LOCK_RETRY_DELAY_MS = 25;
+const LOCK_MAX_RETRY_DELAY_MS = 250;
 const LOCK_TIMEOUT_MS = 10_000;
 const LOCK_STALE_MS = 30_000;
+const MAX_LOCK_ATTEMPTS = 500;
 
 export interface LockOptions {
   readonly retryDelayMs?: number;
@@ -44,6 +46,8 @@ export interface LockOptions {
 }
 
 const ignoreFsError = (): undefined => undefined;
+const errorCode = (err: unknown): unknown =>
+  typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
 
 // The recovery hint both store services put on an UnexpectedError — one
 // declaration site (RULE UFS), owned here with the store it describes.
@@ -168,7 +172,7 @@ export async function acquireCredentialsLock(
   const staleMs = options?.staleMs ?? LOCK_STALE_MS;
   const deadline = Date.now() + timeoutMs;
 
-  for (;;) {
+  for (let attempt = 0; attempt < MAX_LOCK_ATTEMPTS; attempt += 1) {
     try {
       const handle = await fs.open(lockPath, "wx", STATE_FILE_MODE);
       await handle.close();
@@ -176,19 +180,23 @@ export async function acquireCredentialsLock(
         await fs.unlink(lockPath).catch(ignoreFsError);
       };
     } catch (err) {
-      const code = (err as { code?: unknown } | null)?.code;
-      if (code !== "EEXIST") throw err;
+      if (errorCode(err) !== "EEXIST") throw err;
+      if (Date.now() >= deadline) break;
       const stat = await fs.stat(lockPath).catch(ignoreFsError);
       if (stat !== undefined && Date.now() - stat.mtimeMs >= staleMs) {
-        await fs.unlink(lockPath).catch(ignoreFsError);
+        try {
+          await fs.unlink(lockPath);
+        } catch (unlinkErr) {
+          if (errorCode(unlinkErr) !== "ENOENT") throw unlinkErr;
+        }
         continue;
       }
-      if (Date.now() >= deadline) {
-        throw new Error("timed out waiting for credentials refresh lock");
-      }
-      await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs));
+      const backoff = Math.min(retryDelayMs * (attempt + 1), LOCK_MAX_RETRY_DELAY_MS);
+      const jitter = Math.floor(Math.random() * retryDelayMs);
+      await new Promise<void>((resolve) => setTimeout(resolve, backoff + jitter));
     }
   }
+  throw new Error("timed out waiting for credentials refresh lock");
 }
 
 export async function loadCredentials(env: NodeJS.ProcessEnv): Promise<Credentials> {

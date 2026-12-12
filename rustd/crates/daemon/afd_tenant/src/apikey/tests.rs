@@ -15,7 +15,6 @@ fn row(id: &str, name: &str, secs_offset: i64) -> KeyRow {
     KeyRow {
         id: id.to_owned(),
         name: name.to_owned(),
-        display_suffix: None,
         created_at: Timestamp::constant(1_724_800_000 + secs_offset, 0),
         revoked_at: None,
     }

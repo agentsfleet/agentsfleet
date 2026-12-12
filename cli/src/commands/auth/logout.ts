@@ -63,19 +63,24 @@ export const logoutEffect = (
     const analytics = yield* Analytics;
     const configDir = yield* getConfigDir;
 
-    const stored = yield* credentials.snapshot;
-    const credentialError =
-      Option.isSome(stored.refreshToken) &&
-      stored.issuer !== null &&
-      stored.clientId !== null
-        ? yield* revokeRefreshToken(config.fetchImpl ?? fetch, {
-            issuer: stored.issuer,
-            clientId: stored.clientId,
-            refreshToken: Redacted.value(stored.refreshToken.value),
-          })
-        : null;
-
-    yield* credentials.clearAccessToken;
+    const revokeAndClear = Effect.gen(function* () {
+      const stored = yield* credentials.snapshot;
+      const err =
+        Option.isSome(stored.refreshToken) &&
+        stored.issuer !== null &&
+        stored.clientId !== null
+          ? yield* revokeRefreshToken(config.fetchImpl ?? fetch, {
+              issuer: stored.issuer,
+              clientId: stored.clientId,
+              refreshToken: Redacted.value(stored.refreshToken.value),
+            })
+          : null;
+      yield* credentials.clearAccessToken;
+      return err;
+    });
+    const credentialError = yield* (
+      credentials.withRefreshLock ? credentials.withRefreshLock(revokeAndClear) : revokeAndClear
+    );
     yield* clearDistinctId(configDir);
     yield* analytics.capture(EVT_LOGOUT_COMPLETED);
 

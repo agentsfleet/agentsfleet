@@ -20,7 +20,7 @@ pub const ANSWER_FAILED_END: &str = "]";
 #[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct Turn<'a> {
-    /// The turn's place in its thread (`thread.turns.sequence`). A saved
+    /// The turn's place in its thread (`loops.messages.sequence`). A saved
     /// summary's watermark counts in it, and a run skips the turns a loaded
     /// summary covers.
     pub sequence: u64,

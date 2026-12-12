@@ -15,6 +15,7 @@
 use crate::error::{ClaimUnavailable, Result};
 use moka::ops::compute::Op;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use af_core::clock::{Clock, after};
@@ -72,6 +73,7 @@ pub struct ProviderCapabilities<S> {
     clock: Arc<dyn Clock>,
     cache: moka::future::Cache<Box<str>, Cached>,
     stale: moka::future::Cache<Box<str>, Cached>,
+    invalidation_epoch: Arc<AtomicU64>,
     ttl: Duration,
     ceiling: Duration,
 }
@@ -90,6 +92,7 @@ impl<S> Clone for ProviderCapabilities<S> {
             clock: Arc::clone(&self.clock),
             cache: self.cache.clone(),
             stale: self.stale.clone(),
+            invalidation_epoch: Arc::clone(&self.invalidation_epoch),
             ttl: self.ttl,
             ceiling: self.ceiling,
         }
@@ -123,6 +126,7 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
             clock,
             cache: cache(),
             stale: cache(),
+            invalidation_epoch: Arc::new(AtomicU64::new(0)),
             ttl,
             ceiling,
         }
@@ -136,6 +140,7 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
 
     /// Immediately removes fresh and stale capability entries for `subject`.
     pub async fn evict(&self, subject: &Subject) {
+        self.invalidation_epoch.fetch_add(1, Ordering::SeqCst);
         let key: Box<str> = subject.as_str().into();
         self.cache.invalidate(&key).await;
         self.stale.invalidate(&key).await;
@@ -163,13 +168,20 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
             })
             .await;
 
+        let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
         let fetched = self
             .cache
-            .try_get_with(key.clone(), self.fetch(subject, key.as_ref()))
+            .try_get_with(key.clone(), self.fetch(subject, key.as_ref(), epoch))
             .await;
 
         match fetched {
-            Ok(entry) => Ok(entry.scopes),
+            Ok(entry) => {
+                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                    self.cache.invalidate(&key).await;
+                    self.stale.invalidate(&key).await;
+                }
+                Ok(entry.scopes)
+            }
             Err(err) if *err == ClaimUnavailable::UnknownSubject => {
                 // Deliberately not cached: a deletion is permanent and needs no
                 // cache, while a transient miss must not blank a live operator
@@ -188,14 +200,24 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         }
     }
 
-    async fn fetch(&self, subject: &Subject, key: &str) -> Result<Cached, ClaimUnavailable> {
+    async fn fetch(
+        &self,
+        subject: &Subject,
+        key: &str,
+        epoch: u64,
+    ) -> Result<Cached, ClaimUnavailable> {
         match self.source.claim(subject).await {
             Ok(claim) => {
                 let entry = Cached {
                     scopes: parse_claim(&claim),
                     fetched_at: self.clock.now(),
                 };
-                self.stale.insert(key.into(), entry).await;
+                if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
+                    self.stale.insert(key.into(), entry).await;
+                    if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                        self.stale.invalidate(key).await;
+                    }
+                }
                 Ok(entry)
             }
             Err(ClaimUnavailable::UnknownSubject) => {

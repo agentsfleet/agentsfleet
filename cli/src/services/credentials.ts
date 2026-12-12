@@ -7,6 +7,7 @@
 
 import { Effect, Layer, Option, Redacted, Context } from "effect";
 import { isSafeEndpointUrl } from "../commands/auth/login-oauth.ts";
+import { isRecord } from "../lib/guards.ts";
 import {
   STATE_STORE_SUGGESTION,
   acquireCredentialsLock,
@@ -71,36 +72,48 @@ const loadRecord = (
 const isPersistable = (token: string): boolean => OIDC_TOKEN_PATTERN.test(token);
 
 const tokenOf = (
-  rec: CredentialsRecord,
+  rec: unknown,
 ): Option.Option<Redacted.Redacted<string>> =>
-  rec.token && isPersistable(rec.token)
-    ? Option.some(Redacted.make(rec.token))
+  isRecord(rec) && typeof rec["token"] === "string" && isPersistable(rec["token"])
+    ? Option.some(Redacted.make(rec["token"]))
     : Option.none<Redacted.Redacted<string>>();
 
 const refreshOf = (
-  rec: CredentialsRecord,
+  rec: unknown,
 ): Option.Option<Redacted.Redacted<string>> =>
-  typeof rec.refresh_token === "string" && rec.refresh_token.length > 0
-    ? Option.some(Redacted.make(rec.refresh_token))
+  isRecord(rec) && typeof rec["refresh_token"] === "string" && rec["refresh_token"].length > 0
+    ? Option.some(Redacted.make(rec["refresh_token"]))
     : Option.none<Redacted.Redacted<string>>();
+
+const parseSnapshot = (raw: unknown): CredentialsSnapshot => {
+  const rec = isRecord(raw) ? raw : {};
+  return {
+    accessToken: tokenOf(rec),
+    refreshToken: refreshOf(rec),
+    expiresAt:
+      typeof rec["expires_at"] === "number" && Number.isFinite(rec["expires_at"])
+        ? rec["expires_at"]
+        : null,
+    issuer:
+      typeof rec["issuer"] === "string" && isSafeEndpointUrl(rec["issuer"])
+        ? rec["issuer"]
+        : null,
+    clientId:
+      typeof rec["client_id"] === "string" && rec["client_id"].length > 0
+        ? rec["client_id"]
+        : null,
+    savedAt:
+      typeof rec["saved_at"] === "number" && Number.isFinite(rec["saved_at"])
+        ? rec["saved_at"]
+        : null,
+    apiUrl:
+      typeof rec["api_url"] === "string" && rec["api_url"].length > 0 ? rec["api_url"] : null,
+  };
+};
 
 const makeLive = (env: NodeJS.ProcessEnv): CredentialsShape => ({
   getAccessToken: loadRecord(env).pipe(Effect.map(tokenOf)),
-  snapshot: loadRecord(env).pipe(
-    Effect.map((rec) => ({
-      accessToken: tokenOf(rec),
-      refreshToken: refreshOf(rec),
-      expiresAt:
-        typeof rec.expires_at === "number" && Number.isFinite(rec.expires_at)
-          ? rec.expires_at
-          : null,
-      issuer:
-        typeof rec.issuer === "string" && isSafeEndpointUrl(rec.issuer) ? rec.issuer : null,
-      clientId: typeof rec.client_id === "string" && rec.client_id.length > 0 ? rec.client_id : null,
-      savedAt: rec.saved_at ?? null,
-      apiUrl: rec.api_url ?? null,
-    })),
-  ),
+  snapshot: loadRecord(env).pipe(Effect.map(parseSnapshot)),
   saveAccessToken: (input) =>
     Effect.tryPromise({
       try: () =>

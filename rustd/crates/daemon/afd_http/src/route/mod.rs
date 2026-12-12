@@ -199,7 +199,7 @@ const fn starts_with(haystack: &[u8], needle: &[u8]) -> bool {
 pub enum Guard {
     /// Nothing. The route is either a probe or authenticated by its payload.
     Open,
-    /// A tenant-plane credential — session bearer, `agt_t`, or `afc_`.
+    /// A tenant-plane credential — OIDC session/CLI token or Clerk `ak_` API key.
     Bearer,
     /// A runner-plane credential (`agt_r`). Refused for tenant callers by
     /// [`afd_auth::Plane`], which is data rather than which router mounted it.

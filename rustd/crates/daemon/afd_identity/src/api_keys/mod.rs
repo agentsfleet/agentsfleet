@@ -246,7 +246,10 @@ impl ApiKeyVerifier for ClerkApiKeys {
         }
         let verified = decode_verified(&body)?;
         if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
-            self.cache.insert(digest, verified.clone()).await;
+            self.cache.insert(digest.clone(), verified.clone()).await;
+            if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                self.cache.invalidate(&digest).await;
+            }
         }
         Ok(verified)
     }

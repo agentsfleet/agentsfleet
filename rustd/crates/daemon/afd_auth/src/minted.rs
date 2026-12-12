@@ -9,15 +9,10 @@
 //! crate to draw one. Here, minting sits with classification: the two halves of
 //! one fact, which is that a credential's class is carried by its bytes.
 //!
-//! Three credential classes are drawn this way — the runner's `agt_r`, the
-//! tenant's `agt_t`, and the command line's `afc_`. Drawing each in its own
-//! file, with its own byte count, its own hex render and its own concatenation,
-//! is three places for a digest to be taken over the wrong bytes, and the
-//! failure has no test: it stores a value no lookup will ever match, and the
-//! class it belongs to simply cannot log in.
-//!
-//! Here it is one type taking the class's marker. What varies between the three
-//! is the marker and nothing else, which is what the parameter says.
+//! Locally minted credentials (the runner's `agt_r`) are drawn here with one
+//! byte count, one hex render, and one concatenation so the digest is always
+//! taken over the exact bytes that lookups match. Account API keys (`ak_`) and
+//! CLI OIDC sessions are minted by Clerk rather than locally.
 
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::{SecretString, Zeroizing};

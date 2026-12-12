@@ -183,7 +183,6 @@ impl TenantKeys for InMemoryApiKeys {
                     .map(|e| KeyRow {
                         id: e.id.clone(),
                         name: e.name.clone(),
-                        display_suffix: None,
                         created_at: e.created_at,
                         revoked_at: e.revoked_at,
                     })

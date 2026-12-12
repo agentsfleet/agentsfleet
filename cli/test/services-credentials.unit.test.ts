@@ -2,9 +2,10 @@
 // saveAccessToken / clearAccessToken against a tempdir-backed state store.
 
 import { describe, expect, test } from "bun:test";
-import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cause, Effect, Exit, Option, Redacted } from "effect";
+import { STATE_DIR_ENV } from "../src/constants/env.ts";
 import { Credentials, credentialsLayer } from "../src/services/credentials.ts";
 import { UnexpectedError } from "../src/errors/index.ts";
 import {
@@ -163,8 +164,13 @@ describe("Credentials service", () => {
     }
   });
 
-  test("snapshot rejects non-finite expires_at and unsafe cleartext issuer", async () => {
+  test("snapshot rejects non-object JSON, non-finite expires_at, and unsafe cleartext issuer", async () => {
     const file = join(stateDir(), "credentials.json");
+    writeFileSync(file, "null");
+    const nullSnap = await provideEffect(Effect.flatMap(Credentials, (c) => c.snapshot));
+    expect(Option.isNone(nullSnap.accessToken)).toBe(true);
+    expect(nullSnap.issuer).toBeNull();
+
     writeFileSync(
       file,
       JSON.stringify({
@@ -173,8 +179,8 @@ describe("Credentials service", () => {
         expires_at: "not-a-number",
         issuer: "http://evil.example.test",
         client_id: "cli_123",
-        saved_at: Date.now(),
-        api_url: "https://api.test.local",
+        saved_at: "bad",
+        api_url: 42,
       }),
       { mode: 0o644 },
     );
@@ -182,6 +188,8 @@ describe("Credentials service", () => {
     const snap = await provideEffect(Effect.flatMap(Credentials, (c) => c.snapshot));
     expect(snap.expiresAt).toBeNull();
     expect(snap.issuer).toBeNull();
+    expect(snap.savedAt).toBeNull();
+    expect(snap.apiUrl).toBeNull();
 
     // Atomic rewrite tightens looser 0o644 permissions back to 0o600.
     await saveCredentials(process.env, { ...emptyCredentials(), token: ROUNDTRIP_TOKEN });
@@ -190,10 +198,18 @@ describe("Credentials service", () => {
 
   test("writeJson cleans up temp file when target path is a directory", async () => {
     mkdirSync(join(stateDir(), "credentials.json"));
-    await expect(saveCredentials(process.env, emptyCredentials())).rejects.toThrow();
+    let caught: unknown;
+    try {
+      await saveCredentials(process.env, emptyCredentials());
+    } catch (err) {
+      caught = err;
+    }
+    const code = typeof caught === "object" && caught !== null && "code" in caught ? caught.code : undefined;
+    expect(["EISDIR", "ENOTEMPTY", "EPERM"]).toContain(String(code));
+    expect(readdirSync(stateDir())).toEqual(["credentials.json"]);
   });
 
-  test("acquireCredentialsLock serializes, recovers stale locks, times out, and surfaces non-EEXIST", async () => {
+  test("acquireCredentialsLock serializes, recovers stale locks, fails fast on stale dir and non-EEXIST", async () => {
     const lockPath = join(stateDir(), STATE_FILE_CREDENTIALS_LOCK);
     const release = await acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 200 });
     await expect(
@@ -220,11 +236,43 @@ describe("Credentials service", () => {
     );
     expect(out).toBe("ok");
 
-    // Non-EEXIST error propagates when lock path cannot be opened (directory at lockPath).
+    // Stale un-unlinkable directory at lockPath must fail immediately (never spin infinitely).
     mkdirSync(lockPath);
-    await expect(
-      acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 50, staleMs: 60_000 }),
-    ).rejects.toThrow();
+    utimesSync(lockPath, past, past);
+    let staleDirErr: unknown;
+    try {
+      await acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 2000, staleMs: 1000 });
+    } catch (err) {
+      staleDirErr = err;
+    }
+    const staleCode =
+      typeof staleDirErr === "object" && staleDirErr !== null && "code" in staleDirErr
+        ? staleDirErr.code
+        : undefined;
+    expect(["EISDIR", "EPERM"]).toContain(String(staleCode));
+
+    // Genuine non-EEXIST open failure (EACCES on read-only baseDir) propagates immediately.
+    const roDir = join(stateDir(), "ro-state");
+    mkdirSync(roDir, { mode: 0o500 });
+    chmodSync(roDir, 0o500);
+    try {
+      let openErr: unknown;
+      try {
+        await acquireCredentialsLock(
+          { ...process.env, [STATE_DIR_ENV]: roDir },
+          { retryDelayMs: 5, timeoutMs: 2000, staleMs: 60_000 },
+        );
+      } catch (err) {
+        openErr = err;
+      }
+      const openCode =
+        typeof openErr === "object" && openErr !== null && "code" in openErr
+          ? openErr.code
+          : undefined;
+      expect(openCode).toBe("EACCES");
+    } finally {
+      chmodSync(roDir, 0o700);
+    }
   });
 
   test("discoverVisibility skips OIDC refresh for expiring tokens and returns UNKNOWN_VISIBILITY", async () => {

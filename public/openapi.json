@@ -31719,7 +31719,7 @@
           "sequence": {
             "type": "integer",
             "format": "int64",
-            "description": "The turn's place in its thread (`thread.turns.sequence`). A saved\nsummary's watermark counts in it, and a run skips the turns a loaded\nsummary covers.",
+            "description": "The turn's place in its thread (`loops.messages.sequence`). A saved\nsummary's watermark counts in it, and a run skips the turns a loaded\nsummary covers.",
             "minimum": 0
           },
           "task": {
