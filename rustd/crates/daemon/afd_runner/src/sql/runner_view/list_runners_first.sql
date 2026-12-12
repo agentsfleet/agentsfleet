@@ -1,11 +1,15 @@
 WITH matched AS MATERIALIZED (
-    SELECT r.id, r.host_id, r.sandbox_tier, r.status, r.cordon_reason, r.cordoned_at,
+    SELECT r.id, r.host_id, r.sandbox_tier, r.status,
+           r.cordon->>'reason' AS cordon_reason,
+           (r.cordon->>'cordoned_at')::timestamptz AS cordoned_at,
            r.labels::text AS labels, r.last_seen_at, r.created_at,
            r.network_policy, r.registry_allowlist::text AS registry_allowlist,
            r.worker_count, r.capability_report::text AS capability_report,
            r.degraded_reason, r.durable_tasks_enabled,
            r.decision_platform_model_id AS decision_model_id, r.tenant_id,
-           r.host_cpu_count, r.host_memory_bytes, r.host_free_disk_bytes
+           (r.host_specs->>'cpu_count')::integer AS host_cpu_count,
+           (r.host_specs->>'memory_bytes')::bigint AS host_memory_bytes,
+           (r.host_specs->>'free_disk_bytes')::bigint AS host_free_disk_bytes
     FROM runner.runners r
     WHERE ($4::boolean OR r.tenant_id = $3::uuid)
 ), total AS (

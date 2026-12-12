@@ -79,7 +79,7 @@ const TOKEN: &str = "%SELECT id AS runner, status, degraded_reason IS NOT NULL A
 // afd_fleet/src/run/sql/select_run_target.sql; a native cache hit avoids this join.
 const TARGET: &str = "%SELECT l.fleet_id, l.turn_id, l.created_at, l.turn_created_at,%FROM loops.runs l%WHERE l.id =%";
 // afd_runner/src/capacity/sql/lock_host.sql; Ready must reach this durable guard.
-const HOST: &str = "%SELECT worker_count, status, cordon_reason, degraded_reason IS NOT NULL AS degraded, run_version,%FROM runner.runners%WHERE id =%FOR UPDATE%";
+const HOST: &str = "%SELECT worker_count, status, cordon->>'reason' AS cordon_reason, degraded_reason IS NOT NULL AS degraded, run_version,%FROM runner.runners%WHERE id =%FOR UPDATE%";
 // afd_fleet/src/run/sql/select_run_for_report.sql; a session that kept
 // the assignment's facts reports without it.
 const REPORTED: &str = "%SELECT l.fleet_id, l.workspace_id,%l.tenant_id, l.turn_id, e.actor, l.posture%FROM loops.runs l%WHERE l.id = $1 AND l.runner_id = $2%";

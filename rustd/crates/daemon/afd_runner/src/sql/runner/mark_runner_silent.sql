@@ -3,9 +3,13 @@
 -- runner is cordoned for missed heartbeats; any other status keeps its cordon fields.
 -- $1 runner · $2 the observed beat · $3 the never-seen sentinel · $4 active · $5 reason
 UPDATE runner.runners
-SET cordon_reason = CASE WHEN status = $4 THEN $5 ELSE cordon_reason END,
-    cordoned_at = CASE WHEN status = $4 THEN COALESCE(cordoned_at, now()) ELSE cordoned_at END,
-    cordon_healthy_since_at = CASE WHEN status = $4 THEN NULL ELSE cordon_healthy_since_at END,
+SET cordon = CASE
+      WHEN status = $4 THEN jsonb_build_object(
+        'reason', $5::text,
+        'cordoned_at', COALESCE((cordon->>'cordoned_at')::timestamptz(3), now()::timestamptz(3))
+      )
+      ELSE cordon
+    END,
     updated_at = now()
 WHERE id = $1 AND last_seen_at = $2 AND last_seen_at <> $3
-RETURNING old.cordon_reason IS NULL AND new.cordon_reason IS NOT NULL AS cordoned
+RETURNING old.cordon IS NULL AND new.cordon IS NOT NULL AS cordoned

@@ -133,7 +133,7 @@ async fn racing(change: Change) -> Checked {
 
 async fn health(fixture: &Fixture, runner: &Uuid7) -> Checked<serde_json::Value> {
     Ok(sqlx::query_scalar(
-        "SELECT jsonb_build_array(last_seen_at,cordon_healthy_since_at,cordon_reason,cordoned_at)
+        "SELECT jsonb_build_array(last_seen_at,(cordon->>'healthy_since_at')::timestamptz,cordon->>'reason',(cordon->>'cordoned_at')::timestamptz)
          FROM runner.runners WHERE id=$1",
     )
     .bind(runner)

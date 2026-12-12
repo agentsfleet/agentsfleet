@@ -11,7 +11,7 @@ WITH instant AS MATERIALIZED (
               THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[])
               ELSE '{}'::text[] END AS tags
   FROM runner.runners
-  WHERE id = $2 AND cordon_reason IS NULL
+  WHERE id = $2 AND cordon IS NULL
 ), eligible AS MATERIALIZED (
   SELECT l.id AS thread_id, l.fleet_id, l.workspace_id, l.thread_type,
          CASE WHEN l.id <> l.fleet_id THEN l.id END AS durable_task_id,

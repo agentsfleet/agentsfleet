@@ -21,7 +21,7 @@ WITH instant AS MATERIALIZED (
               THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[])
               ELSE '{}'::text[] END AS tags
   FROM runner.runners
-  WHERE id = $1 AND cordon_reason IS NULL
+  WHERE id = $1 AND cordon IS NULL
 ), conn_ok AS MATERIALIZED (
   SELECT COALESCE(
            (SELECT c.heartbeat_expires_at FROM runner.connections c

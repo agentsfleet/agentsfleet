@@ -248,7 +248,7 @@ pub(super) async fn quarantined(scene: &Scenario) -> Checked {
         loop {
             let mut connection = scene.booted.database.acquire().await?;
             let (status, reason): (String, Option<String>) =
-                sqlx::query_as("SELECT status,cordon_reason FROM runner.runners WHERE id=$1")
+                sqlx::query_as("SELECT status,cordon->>'reason' FROM runner.runners WHERE id=$1")
                     .bind(&scene.runner_id)
                     .fetch_one(&mut *connection)
                     .await?;

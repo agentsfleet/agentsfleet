@@ -20,7 +20,8 @@ const FACTS: HostFacts = HostFacts {
 };
 
 /// The stored facts and the last beat, as the runner row holds them.
-const STORED: &str = "SELECT host_cpu_count, host_memory_bytes, host_free_disk_bytes, \
+const STORED: &str = "SELECT (host_specs->>'cpu_count')::integer, \
+    (host_specs->>'memory_bytes')::bigint, (host_specs->>'free_disk_bytes')::bigint, \
     (EXTRACT(EPOCH FROM last_seen_at) * 1000)::bigint FROM runner.runners WHERE id = $1";
 
 /// Each fact column, then the last beat in milliseconds since the epoch.

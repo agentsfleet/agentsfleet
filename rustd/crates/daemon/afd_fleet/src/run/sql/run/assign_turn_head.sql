@@ -35,7 +35,7 @@ WITH fleet AS MATERIALIZED (
          $21::uuid, NULL, now(), now()
   FROM instant
   CROSS JOIN fleet f
-  WHERE EXISTS (SELECT 1 FROM runner.runners host WHERE host.id = $2 AND host.cordon_reason IS NULL)
+  WHERE EXISTS (SELECT 1 FROM runner.runners host WHERE host.id = $2 AND host.cordon IS NULL)
     AND ($21::uuid IS NULL OR EXISTS (
           SELECT 1 FROM runner.connections c
           WHERE c.id = $21::uuid AND c.closed_at IS NULL AND c.heartbeat_expires_at > instant.checked_at
@@ -90,7 +90,7 @@ WITH fleet AS MATERIALIZED (
   FROM loops.inbox a
   JOIN fleet f ON f.id = a.fleet_id AND f.workspace_id = a.workspace_id
   JOIN runner.runners host ON host.id = $2
-  WHERE a.thread_id = COALESCE($15::uuid, $1) AND host.cordon_reason IS NULL
+  WHERE a.thread_id = COALESCE($15::uuid, $1) AND host.cordon IS NULL
     AND (($15::uuid IS NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
          OR ($15::uuid IS NOT NULL AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
              AND EXISTS (

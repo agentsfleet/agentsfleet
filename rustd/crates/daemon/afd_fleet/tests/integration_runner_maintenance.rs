@@ -45,7 +45,10 @@ async fn test_runner_selftest_request_distinguishes_missing_and_revoked() {
     );
     assert_eq!(
         fixtures
-            .instant(Row::Runner(&enrolled.runner_id), "selftest_requested_at")
+            .instant(
+                Row::Runner(&enrolled.runner_id),
+                "(selftest->>'requested_at')::timestamptz",
+            )
             .await,
         Some(requested.requested_at()),
         "the answer reports the instant the row stores"

@@ -1,5 +1,5 @@
 SELECT
-    slug,
+    name AS slug,
     display_name,
     endpoint_url,
     auth_kind,
@@ -14,4 +14,4 @@ WHERE workspace_id = $1
         AND credential.key_name = server.secret_name
         AND credential.meta_kind = 'custom_secret'
   ))
-ORDER BY slug ASC
+ORDER BY name ASC

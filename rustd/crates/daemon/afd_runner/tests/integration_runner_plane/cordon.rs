@@ -52,7 +52,7 @@ async fn silence(fixture: &Fixture, runner: &Uuid7) {
 async fn quarantined(fixture: &Fixture, runner: &Uuid7) {
     silence(fixture, runner).await;
     sqlx::query(
-        "UPDATE runner.runners SET cordon_reason = $2, cordoned_at = clock_timestamp() \
+        "UPDATE runner.runners SET cordon = jsonb_build_object('reason', $2::text, 'cordoned_at', clock_timestamp()::timestamptz(3)) \
          WHERE id = $1",
     )
     .bind(runner)
@@ -75,7 +75,7 @@ async fn beat(fixture: &Fixture, owner: &Authority) {
 
 async fn prove_elapsed(fixture: &Fixture, runner: &Uuid7) {
     // Advance only the proof's start; last_seen remains a current proved beat.
-    sqlx::query("UPDATE runner.runners SET cordon_healthy_since_at = clock_timestamp() - $2::interval WHERE id = $1")
+    sqlx::query("UPDATE runner.runners SET cordon = cordon || jsonb_build_object('healthy_since_at', (clock_timestamp() - $2::interval)::timestamptz(3)) WHERE id = $1")
         .bind(runner).bind(afd_runner::timing::UNCORDON_AFTER + std::time::Duration::from_secs(1))
         .execute(&mut *fixture.database.acquire().await.expect("connection")).await.expect("age proof");
 }
@@ -190,7 +190,7 @@ async fn a_failed_lift_can_record_liveness_without_proving_healthy_return() {
         "runner.runners",
         "lift",
         runner.as_str(),
-        &format!("NEW.id = '{runner}'::uuid AND OLD.cordon_reason IS NOT NULL AND NEW.cordon_reason IS NULL"),
+        &format!("NEW.id = '{runner}'::uuid AND OLD.cordon IS NOT NULL AND NEW.cordon IS NULL"),
         "RAISE EXCEPTION 'fixture refuses lift'",
     )
     .await
@@ -221,12 +221,13 @@ async fn a_failed_lift_can_record_liveness_without_proving_healthy_return() {
 }
 
 async fn assert_proof_reset(fixture: &Fixture, runner: &Uuid7) {
-    let started: Option<jiff_sqlx::Timestamp> =
-        sqlx::query_scalar("SELECT cordon_healthy_since_at FROM runner.runners WHERE id = $1")
-            .bind(runner)
-            .fetch_one(&mut *fixture.database.acquire().await.expect("connection"))
-            .await
-            .expect("proof");
+    let started: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
+        "SELECT (cordon->>'healthy_since_at')::timestamptz FROM runner.runners WHERE id = $1",
+    )
+    .bind(runner)
+    .fetch_one(&mut *fixture.database.acquire().await.expect("connection"))
+    .await
+    .expect("proof");
     assert!(started.is_none());
     assert!(
         fixture

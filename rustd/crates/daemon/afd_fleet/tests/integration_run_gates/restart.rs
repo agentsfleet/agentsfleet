@@ -99,7 +99,7 @@ async fn an_issue_refused_after_reservation_publishes_no_restart() -> Checked {
         .ok_or("replacement assignment")?;
     assert_eq!(selected.kind, Kind::Reassigned);
     sqlx::query(
-        "UPDATE runner.runners SET cordon_reason=$2,cordoned_at=clock_timestamp() WHERE id=$1",
+        "UPDATE runner.runners SET cordon=jsonb_build_object('reason',$2::text,'cordoned_at',clock_timestamp()::timestamptz(3)) WHERE id=$1",
     )
     .bind(&chat.spare)
     .bind(afd_api_wire::operator::CordonReason::MissedHeartbeats.as_str())
