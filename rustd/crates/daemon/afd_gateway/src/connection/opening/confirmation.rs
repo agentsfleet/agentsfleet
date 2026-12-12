@@ -16,7 +16,6 @@ impl ConnectionOpening {
     pub(in super::super) async fn confirm(mut self) -> Result<ConfirmedConnection> {
         self.send_prepared().await?;
         self.receive_confirmation().await?;
-        let credits = i32::try_from(self.hello.credits).unwrap_or(i32::MAX);
         let confirmed = within(
             &self.context.native.stop,
             self.deadline,
@@ -27,7 +26,7 @@ impl ConnectionOpening {
                         .inner
                         .dependencies
                         .runners
-                        .confirm_heartbeat(self.prepared, credits)
+                        .confirm_heartbeat(self.prepared)
                         .await?,
                 )
             },

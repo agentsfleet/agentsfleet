@@ -102,12 +102,8 @@ async fn recover(fixture: &Decisions<'_>, balance: i64) {
     let receipt = known(&request);
     let recorded = fixture.record(&request.call_id, receipt.clone()).await;
     assert_eq!(
-        (
-            recorded.state,
-            recorded.charged_nanos.as_deref(),
-            recorded.reserved_nanos.as_str()
-        ),
-        (DecisionCallState::Known, Some("3"), "0")
+        (recorded.state, recorded.charged_nanos.as_deref()),
+        (DecisionCallState::Known, Some("3"))
     );
     let mut replay = recorded;
     replay.replayed = true;

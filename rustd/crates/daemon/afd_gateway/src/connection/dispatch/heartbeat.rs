@@ -34,7 +34,6 @@ impl ConnectionServices {
             .iter()
             .map(|id| Uuid7::parse(id.as_ref()))
             .collect::<af_core::error::Result<Vec<_>>>()?;
-        let credits = i32::try_from(self.handle.snapshot.lock().credits).unwrap_or(i32::MAX);
         self.handle.liveness.received();
         let result = self
             .operation(Operation::Heartbeat, async {
@@ -48,7 +47,6 @@ impl ConnectionServices {
                             &host_facts,
                             Some(&parked),
                             &attempts,
-                            Some(credits),
                             self.gateway.inner.dependencies.wall_clock.now(),
                         )
                         .await?,

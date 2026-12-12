@@ -24,7 +24,6 @@ impl Runners {
         beat: &HeartbeatRequest<'_>,
         parked: Option<&Valid<ParkedFleets<'_>>>,
         active_attempts: &[Uuid7],
-        worker_credits: Option<i32>,
         now: Timestamp,
     ) -> Result<Decision<Beat>> {
         let mut connection = self.pool().acquire().await?;
@@ -40,7 +39,7 @@ impl Runners {
             Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
         };
         let Some(heartbeat_expires_at) = self
-            .extend_connection_heartbeat(&mut connection, authority, worker_credits)
+            .extend_connection_heartbeat(&mut connection, authority)
             .await?
         else {
             return Ok(Decision::Refused(Refusal::Superseded));
@@ -64,7 +63,7 @@ impl Runners {
         parked: Option<&Valid<ParkedFleets<'_>>>,
         now: Timestamp,
     ) -> Result<Decision<Beat>> {
-        self.renew_connection(authority, beat, parked, &[], None, now)
+        self.renew_connection(authority, beat, parked, &[], now)
             .await
     }
 

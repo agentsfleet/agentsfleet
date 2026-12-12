@@ -10,7 +10,7 @@ const Count = z.number().int().nonnegative();
 const Totals = z.object({
   charged_nanos: nanosSchema,
   input_tokens: Count, output_tokens: Count, runtime_ms: Count,
-  line_count: Count, activity_count: Count.optional(), unpriced_tokens: Count,
+  activity_count: Count.optional(), unpriced_tokens: Count,
 });
 const CountedTotals = Totals.extend({ activity_count: Count });
 const Breakdown = z.object({ key: z.string().nullable(), label: z.string().nullable(), totals: Totals });

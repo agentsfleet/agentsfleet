@@ -16,7 +16,7 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
         &[("outcome", "expired"), ("attempts_bucket", "2_8")],
     );
     let fixture = HeartbeatFixture::create(8).await;
-    let initial = open_connection(&fixture, None, 8).await;
+    let initial = open_connection(&fixture, None).await;
     let conn_id = initial.authority.connection().clone();
     let attempts = fixture.seed_attempts(&conn_id, 8, 12).await;
     let attempt_ids: Vec<Uuid7> = attempts.iter().map(|(_, run)| run.clone()).collect();
@@ -65,7 +65,7 @@ async fn verify_transient_reconnect_reuses_connection(
 
     let Decision::Allowed(reconnected) = fixture
         .runners
-        .confirm_heartbeat(reconnected_prep, 0)
+        .confirm_heartbeat(reconnected_prep)
         .await
         .expect("confirm transient reconnect")
     else {
@@ -144,12 +144,12 @@ async fn verify_expiry_bulk_reaps(
 }
 
 async fn verify_clean_restart_supersedes(fixture: &HeartbeatFixture) {
-    let fresh_conn = open_connection(fixture, None, 4).await;
+    let fresh_conn = open_connection(fixture, None).await;
     assert!(!fresh_conn.reused);
     let superseded_attempts = fixture
         .seed_attempts(fresh_conn.authority.connection(), 2, 5)
         .await;
-    let restarted = open_connection(fixture, None, 4).await;
+    let restarted = open_connection(fixture, None).await;
     assert_eq!(
         restarted.superseded_connections,
         vec![fresh_conn.authority.connection().clone()]

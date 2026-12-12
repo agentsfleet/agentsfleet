@@ -162,8 +162,8 @@ async fn assert_conservation(fixture: &Fixture, biller: &LedgerBiller, expected_
         INITIAL_POOL_NANOS - expected_spend,
         "exact sum conservation across 50 concurrent single-tenant deductions"
     );
-    let (daily_spend, daily_lines): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint, COALESCE(SUM(line_count), 0)::bigint \
+    let daily_spend: i64 = sqlx::query_scalar(
+        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint \
            FROM billing.usage_daily WHERE tenant_id = $1",
     )
     .bind(&fixture.tenant)
@@ -171,5 +171,4 @@ async fn assert_conservation(fixture: &Fixture, biller: &LedgerBiller, expected_
     .await
     .expect("read usage_daily");
     assert_eq!(daily_spend, expected_spend);
-    assert_eq!(daily_lines, i64::try_from(WORKERS + 1).expect("count"));
 }

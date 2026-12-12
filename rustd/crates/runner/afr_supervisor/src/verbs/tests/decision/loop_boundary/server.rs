@@ -170,7 +170,7 @@ fn respond(
     } else if uri.path().contains("/durable_tasks/decisions/") {
         let id = uri.path().rsplit('/').next().unwrap();
         json!({"call_id":if mode == "mismatched_receipt" {CALL} else {id},"state":"not_sent",
-            "replayed":false,"disposition":"unusable","charged_nanos":"0","reserved_nanos":"0"})
+            "replayed":false,"disposition":"unusable","charged_nanos":"0"})
     } else {
         assert!(uri.path().ends_with("/activity"));
         json!({"ok":true})

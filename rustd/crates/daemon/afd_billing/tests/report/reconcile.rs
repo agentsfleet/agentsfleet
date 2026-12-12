@@ -40,7 +40,7 @@ SELECT $6::int AS dimension, NULL::text AS key, NULL::text AS label, NULL::text 
        COALESCE(SUM(input_token_count) FILTER (WHERE selected), 0)::bigint AS input_tokens,
        COALESCE(SUM(output_token_count) FILTER (WHERE selected), 0)::bigint AS output_tokens,
        COALESCE(SUM(runtime_ms) FILTER (WHERE selected), 0)::bigint AS runtime_ms,
-       COUNT(*) FILTER (WHERE selected)::bigint AS line_count,
+       COALESCE(BOOL_OR(selected), false) AS selected,
        (SELECT COALESCE(SUM(runs), 0) FROM runs)::bigint AS activity_count,
        COALESCE(SUM(unpriced_token_count) FILTER (WHERE selected), 0)::bigint AS unpriced_tokens
   FROM lines
@@ -52,7 +52,7 @@ SELECT $7, l.fleet_id::text, MAX(l.fleet_name), NULL,
        COALESCE(SUM(l.input_token_count) FILTER (WHERE l.selected), 0)::bigint,
        COALESCE(SUM(l.output_token_count) FILTER (WHERE l.selected), 0)::bigint,
        COALESCE(SUM(l.runtime_ms) FILTER (WHERE l.selected), 0)::bigint,
-       COUNT(*) FILTER (WHERE l.selected)::bigint,
+       COALESCE(BOOL_OR(l.selected), false),
        COALESCE(MAX(r.runs), 0)::bigint,
        COALESCE(SUM(l.unpriced_token_count) FILTER (WHERE l.selected), 0)::bigint
   FROM lines l LEFT JOIN runs r ON r.fleet_id IS NOT DISTINCT FROM l.fleet_id
@@ -63,7 +63,7 @@ SELECT $8, model, NULL, NULL, ARRAY[]::text[],
        COALESCE(SUM(input_token_count) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(output_token_count) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(runtime_ms) FILTER (WHERE selected), 0)::bigint,
-       COUNT(*) FILTER (WHERE selected)::bigint, NULL::bigint,
+       COALESCE(BOOL_OR(selected), false), NULL::bigint,
        COALESCE(SUM(unpriced_token_count) FILTER (WHERE selected), 0)::bigint
   FROM lines GROUP BY model
 UNION ALL
@@ -72,7 +72,7 @@ SELECT $9, NULL, NULL, day::text, ARRAY[]::text[],
        COALESCE(SUM(input_token_count) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(output_token_count) FILTER (WHERE selected), 0)::bigint,
        COALESCE(SUM(runtime_ms) FILTER (WHERE selected), 0)::bigint,
-       COUNT(*) FILTER (WHERE selected)::bigint, NULL::bigint,
+       COALESCE(BOOL_OR(selected), false), NULL::bigint,
        COALESCE(SUM(unpriced_token_count) FILTER (WHERE selected), 0)::bigint
   FROM lines GROUP BY day";
 
@@ -88,7 +88,7 @@ struct Group {
     input_tokens: i64,
     output_tokens: i64,
     runtime_ms: i64,
-    line_count: i64,
+    selected: bool,
     activity_count: Option<i64>,
     unpriced_tokens: i64,
 }
@@ -105,7 +105,7 @@ impl From<&Aggregate> for Group {
             input_tokens: row.input_tokens,
             output_tokens: row.output_tokens,
             runtime_ms: row.runtime_ms,
-            line_count: row.line_count,
+            selected: row.selected,
             activity_count: row.activity_count,
             unpriced_tokens: row.unpriced_tokens,
         }

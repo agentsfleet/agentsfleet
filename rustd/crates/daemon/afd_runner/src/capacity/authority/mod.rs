@@ -280,7 +280,7 @@ impl Runners {
     /// # Errors
     /// Preserves database failures; durable refusals remain classified decisions.
     pub async fn confirm_connection(&self, prepared: Prepared) -> Result<Decision<Authority>> {
-        Ok(match self.confirm_heartbeat(prepared, 0).await? {
+        Ok(match self.confirm_heartbeat(prepared).await? {
             Decision::Allowed(confirmed) => Decision::Allowed(confirmed.authority),
             Decision::Refused(refusal) => Decision::Refused(refusal),
         })

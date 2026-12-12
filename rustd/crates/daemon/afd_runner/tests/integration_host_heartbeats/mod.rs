@@ -23,7 +23,7 @@ use self::fixture::HeartbeatFixture;
 #[tokio::test]
 async fn integration_host_connection_heartbeat_renews_in_one_update_and_streams_usage() {
     let fixture = HeartbeatFixture::create(16).await;
-    let confirmed = open_connection(&fixture, None, 16).await;
+    let confirmed = open_connection(&fixture, None).await;
     let attempts = fixture
         .seed_attempts(confirmed.authority.connection(), 16, 1)
         .await;
@@ -48,7 +48,6 @@ async fn integration_host_connection_heartbeat_renews_in_one_update_and_streams_
 async fn open_connection(
     fixture: &HeartbeatFixture,
     previous: Option<&Uuid7>,
-    credits: i32,
 ) -> afd_runner::capacity::authority::Confirmed {
     let Decision::Allowed(prepared) = fixture
         .runners
@@ -66,7 +65,7 @@ async fn open_connection(
     };
     let Decision::Allowed(confirmed) = fixture
         .runners
-        .confirm_heartbeat(prepared, credits)
+        .confirm_heartbeat(prepared)
         .await
         .expect("confirm connection")
     else {
@@ -103,7 +102,6 @@ async fn verify_three_heartbeats(
                 &NO_REPORT,
                 None,
                 attempt_ids,
-                Some(0),
                 clock::now(),
             )
             .await

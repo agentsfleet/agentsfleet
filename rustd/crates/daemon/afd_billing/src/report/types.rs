@@ -69,8 +69,8 @@ pub struct Aggregate {
     pub output_tokens: i64,
     /// Recorded runtime.
     pub runtime_ms: i64,
-    /// Number of physical usage lines.
-    pub line_count: i64,
+    /// Whether this group has at least one matching row under the active filter.
+    pub selected: bool,
     /// Runs counted on their first runtime slice's day; only the totals and
     /// fleet groups carry one, since one run spans several models and days.
     pub activity_count: Option<i64>,
@@ -92,7 +92,7 @@ pub(super) struct AggregateRow {
     input_tokens: i64,
     output_tokens: i64,
     runtime_ms: i64,
-    line_count: i64,
+    selected: bool,
     activity_count: Option<i64>,
     unpriced_tokens: i64,
 }
@@ -109,7 +109,7 @@ impl From<AggregateRow> for Aggregate {
             input_tokens: row.input_tokens,
             output_tokens: row.output_tokens,
             runtime_ms: row.runtime_ms,
-            line_count: row.line_count,
+            selected: row.selected,
             activity_count: row.activity_count,
             unpriced_tokens: row.unpriced_tokens,
         }

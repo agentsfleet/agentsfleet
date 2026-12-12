@@ -5,20 +5,15 @@
 
 use std::time::Instant;
 
-use af_core::error_code;
-use af_wire::durable_task::DecisionCallState;
 use afd_db::{config::DbRole, test_util::statements};
-use afd_fleet::{
-    durable_task::{DurableTaskLifecycle as _, DurableTasks},
-    run::Runs,
-};
+use afd_fleet::{durable_task::DurableTasks, run::Runs};
 use serde_json::json;
 use sqlx::Connection as _;
 
 use super::{
     super::fixture::{Case, exercise},
     concurrency::{Operations, contend},
-    fixture::{Decisions, known, request},
+    fixture::Decisions,
     steps::another_operation,
 };
 
@@ -27,7 +22,6 @@ async fn a_replay_of_a_saved_call_answers_existing_when_funding_would_refuse() {
     exercise(async |case: &Case| {
         let fixture = Decisions::create(case).await;
         unfunded(&fixture).await;
-        overcharged(&fixture).await;
         fixture.model.finish().await.expect("model cleanup");
     })
     .await;
@@ -57,37 +51,6 @@ async fn unfunded(fixture: &Decisions<'_>) {
         .fixtures
         .seed_wallet(&case.held.tenant, balance)
         .await;
-}
-
-/// A call charged above its reservation blocks a new assessment of the run, and still
-/// replays for its own operation and for another operation of its assessment.
-async fn overcharged(fixture: &Decisions<'_>) {
-    let task = fixture.bind_goal().await;
-    fixture.reprice().await;
-    let input = fixture.goal_reservation(&task);
-    let (issued, body) = fixture.reserve(&input).await;
-    assert!(issued);
-    let call = body
-        .get("call_id")
-        .and_then(serde_json::Value::as_str)
-        .expect("the goal's call");
-    let recorded = fixture.record(call, known(&request(&body))).await;
-    assert_eq!(recorded.state, DecisionCallState::Known);
-    assert_eq!(recorded.overage_nanos.as_deref(), Some("20000002"));
-
-    let another = another_operation(&input);
-    for replay in [&input, &another] {
-        let (issued, saved) = fixture.reserve(replay).await;
-        assert!(!issued);
-        assert_eq!(saved.get("state"), Some(&json!("known")));
-        assert_eq!(saved.get("call_id"), Some(&json!(call)));
-    }
-    let refused = fixture
-        .tasks
-        .reserve_decision(fixture.case.run(), &fixture.goal_reservation(&task))
-        .await
-        .expect_err("an overcharged run takes no new assessment");
-    assert_eq!(refused.code(), error_code::DURABLE_TASK_LIMIT_EXHAUSTED);
 }
 
 #[tokio::test]

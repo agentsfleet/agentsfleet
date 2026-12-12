@@ -1,6 +1,6 @@
 -- Atomically opens or reuses a `runner.connections` host heartbeat under `runner.runners` lock.
 -- $1 runner · $2 token digest · $3 connection id · $4 active status · $5 expected prior conn ·
--- $6 reuse existing open connection · $7 heartbeat TTL · $8 worker credits
+-- $6 reuse existing open connection · $7 heartbeat TTL
 WITH locked AS MATERIALIZED (
     SELECT id, token_hash = $2 AS credential_matches, status = $4 AS active, status,
            connection_id
@@ -20,7 +20,6 @@ WITH locked AS MATERIALIZED (
 ), reused_conn AS (
     UPDATE runner.connections c
     SET heartbeat_expires_at = e.next_expiry,
-        worker_credits = $8,
         updated_at = e.checked_at
     FROM eligible e
     WHERE $6::boolean
@@ -31,8 +30,8 @@ WITH locked AS MATERIALIZED (
     RETURNING c.id, c.heartbeat_expires_at
 ), inserted_conn AS (
     INSERT INTO runner.connections
-        (id, runner_id, heartbeat_expires_at, worker_credits, created_at, updated_at)
-    SELECT $3, e.id, e.next_expiry, $8, e.checked_at, e.checked_at
+        (id, runner_id, heartbeat_expires_at, created_at, updated_at)
+    SELECT $3, e.id, e.next_expiry, e.checked_at, e.checked_at
     FROM eligible e
     WHERE NOT $6::boolean
     RETURNING id, heartbeat_expires_at

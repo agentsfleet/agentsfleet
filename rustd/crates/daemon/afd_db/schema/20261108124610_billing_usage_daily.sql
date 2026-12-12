@@ -10,7 +10,6 @@ CREATE TABLE billing.usage_daily (
     input_token_count     BIGINT NOT NULL,
     output_token_count    BIGINT NOT NULL,
     runtime_ms            BIGINT NOT NULL,
-    line_count            BIGINT NOT NULL,
     run_count             BIGINT NOT NULL,
     unpriced_token_count  BIGINT NOT NULL,
     created_at            TIMESTAMPTZ(3) NOT NULL,
@@ -19,7 +18,7 @@ CREATE TABLE billing.usage_daily (
         UNIQUE NULLS NOT DISTINCT (tenant_id, day, fleet_id, model),
     CONSTRAINT ck_usage_daily_non_negative
         CHECK (charged_nanos >= 0 AND input_token_count >= 0 AND output_token_count >= 0
-            AND runtime_ms >= 0 AND line_count > 0 AND run_count >= 0
+            AND runtime_ms >= 0 AND run_count >= 0
             AND unpriced_token_count >= 0)
 ) WITH (fillfactor = 70);
 
@@ -41,9 +40,9 @@ BEGIN
     IF NOT EXISTS (SELECT 1 FROM inserted) THEN RETURN NULL; END IF;
     INSERT INTO billing.usage_daily AS d
         (tenant_id, day, fleet_id, model, fleet_name, charged_nanos, input_token_count,
-         output_token_count, runtime_ms, line_count, run_count, unpriced_token_count, created_at, updated_at)
+         output_token_count, runtime_ms, run_count, unpriced_token_count, created_at, updated_at)
     SELECT e.tenant_id, e.created_at::date, e.fleet_id, e.model, max(e.fleet_name), sum(e.charged_nanos),
-           sum(e.input_token_count), sum(e.output_token_count), sum(e.runtime_ms), count(*),
+           sum(e.input_token_count), sum(e.output_token_count), sum(e.runtime_ms),
            count(*) FILTER (WHERE e.run_opened), sum(e.unpriced_token_count), v_now, v_now
       FROM inserted e
      GROUP BY e.tenant_id, e.created_at::date, e.fleet_id, e.model
@@ -53,7 +52,6 @@ BEGIN
         input_token_count = d.input_token_count + EXCLUDED.input_token_count,
         output_token_count = d.output_token_count + EXCLUDED.output_token_count,
         runtime_ms = d.runtime_ms + EXCLUDED.runtime_ms,
-        line_count = d.line_count + EXCLUDED.line_count,
         run_count = d.run_count + EXCLUDED.run_count,
         unpriced_token_count = d.unpriced_token_count + EXCLUDED.unpriced_token_count,
         fleet_name = COALESCE(EXCLUDED.fleet_name, d.fleet_name),

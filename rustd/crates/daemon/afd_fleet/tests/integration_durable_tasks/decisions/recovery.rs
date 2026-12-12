@@ -75,13 +75,11 @@ async fn late_accounting(
             result.state,
             result.disposition,
             result.charged_nanos.as_deref(),
-            result.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Known,
             DecisionRecordDisposition::Unusable,
             Some("3"),
-            "0"
         )
     );
     assert!(fixture.record(call, receipt).await.replayed);

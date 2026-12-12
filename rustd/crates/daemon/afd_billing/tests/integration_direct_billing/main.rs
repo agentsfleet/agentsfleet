@@ -13,7 +13,7 @@ mod concurrency;
 
 mod helpers;
 
-use helpers::{log_batch, read_daily_totals, top_up_wallet};
+use helpers::{log_batch, read_daily_spend, top_up_wallet};
 
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
@@ -280,7 +280,7 @@ async fn integration_replayed_usage_events_never_double_deduct() {
             .as_i64(),
         65_000
     );
-    assert_eq!(read_daily_totals(&fixture).await, (35_000, 3));
+    assert_eq!(read_daily_spend(&fixture).await, 35_000);
     Arc::try_unwrap(fixture)
         .ok()
         .expect("all contenders joined")

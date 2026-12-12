@@ -59,7 +59,6 @@ async fn report_returns_exact_full_totals_without_private_content() {
     let report = harness::json_body(response).await;
     let totals = report.get("totals").expect("report totals");
     assert_eq!(text(totals, "charged_nanos"), Some("68"));
-    assert_eq!(totals.get("line_count"), Some(&json!(4)));
     // No line here is a runtime slice, so no run is counted.
     assert_eq!(totals.get("activity_count"), Some(&json!(0)));
     assert!(report.get("activities").is_none(), "{report}");
@@ -235,7 +234,6 @@ fn assert_week_projection(body: &Value) {
     }
     let last = daily.last().expect("last date");
     assert_eq!(last.pointer("/totals/charged_nanos"), Some(&json!("51")));
-    assert_eq!(last.pointer("/totals/line_count"), Some(&json!(3)));
     assert_eq!(body.pointer("/totals/charged_nanos"), Some(&json!("51")));
     assert_eq!(
         body.pointer("/spending/by_fleet/0/models"),

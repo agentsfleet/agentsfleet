@@ -121,8 +121,6 @@ async fn assert_unpriced(
             recorded.replayed,
             recorded.usage,
             recorded.charged_nanos,
-            recorded.overage_nanos,
-            recorded.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Unknown,
@@ -130,8 +128,6 @@ async fn assert_unpriced(
             replayed,
             Some(usage),
             None,
-            None,
-            "20000000"
         )
     );
     assert_eq!(fixture.counts().await, (1, 1, 0));

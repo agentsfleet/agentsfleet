@@ -42,9 +42,9 @@ async fn connection_loss_during_the_report_read_keeps_money_and_retry_intact() {
     assert_eq!(
         (
             fixture::summary(&retry).charged_nanos,
-            fixture::summary(&retry).line_count
+            fixture::summary(&retry).selected
         ),
-        (17, 1)
+        (17, true)
     );
     db.close().await;
     proxy.close().await;

@@ -18,9 +18,9 @@ pub(super) async fn log_batch(fixture: &Fixture, now: Timestamp, batch: &Settlem
     .as_i64()
 }
 
-pub(super) async fn read_daily_totals(fixture: &Fixture) -> (i64, i64) {
-    sqlx::query_as(
-        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint, COALESCE(SUM(line_count), 0)::bigint \
+pub(super) async fn read_daily_spend(fixture: &Fixture) -> i64 {
+    sqlx::query_scalar(
+        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint \
            FROM billing.usage_daily WHERE tenant_id = $1",
     )
     .bind(&fixture.tenant)

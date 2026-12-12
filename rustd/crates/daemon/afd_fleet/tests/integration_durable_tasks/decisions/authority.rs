@@ -71,13 +71,11 @@ async fn late(fixture: &Decisions<'_>, task: &DecisionDurableTaskVersion, balanc
             written.state,
             written.disposition,
             written.charged_nanos.as_deref(),
-            written.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Known,
             DecisionRecordDisposition::Stale,
             Some("3"),
-            "0"
         )
     );
     let mut expected = paused;

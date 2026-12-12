@@ -48,14 +48,11 @@ async fn the_report_sums_lines_by_day() {
     let days: Vec<_> = fixture::usage_daily(&f.admin, &f.tenant)
         .await
         .into_iter()
-        .map(|row| (row.day, row.charged_nanos, row.line_count))
+        .map(|row| (row.day, row.charged_nanos))
         .collect();
     assert_eq!(
         days,
-        [
-            ("2026-10-09".to_owned(), 22, 2),
-            ("2026-10-10".to_owned(), 26, 2)
-        ]
+        [("2026-10-09".to_owned(), 22), ("2026-10-10".to_owned(), 26)]
     );
     assert_eq!(
         fixture::usage_daily(&f.admin, &f.tenant).await,
@@ -107,16 +104,16 @@ async fn a_line_counts_in_the_month_it_was_written() {
     let october = f.billing.report(&f.tenant, &request).await.unwrap();
     let total = fixture::summary(&october);
     assert_eq!(
-        (total.charged_nanos, total.line_count, total.activity_count),
-        (17, 1, Some(1))
+        (total.charged_nanos, total.selected, total.activity_count),
+        (17, true, Some(1))
     );
     request.window.from = fixture::instant("2026-11-01T00:00:00Z");
     request.window.through = fixture::instant("2026-11-30T23:59:59.999Z");
     let november = f.billing.report(&f.tenant, &request).await.unwrap();
     let total = fixture::summary(&november);
     assert_eq!(
-        (total.charged_nanos, total.line_count, total.activity_count),
-        (5, 1, Some(0))
+        (total.charged_nanos, total.selected, total.activity_count),
+        (5, true, Some(0))
     );
     f.close().await;
 }
@@ -133,7 +130,7 @@ async fn an_erased_payer_joins_the_rollup() {
     assert_eq!(
         usage
             .iter()
-            .map(|row| (row.charged_nanos, row.line_count))
+            .map(|row| (row.charged_nanos, row.run_count))
             .collect::<Vec<_>>(),
         [(13, 1)]
     );
@@ -320,11 +317,11 @@ async fn opposite_order_writes_on_shared_rows_finish_without_deadlock() {
     let usage: Vec<_> = written
         .usage
         .iter()
-        .map(|row| (row.day.as_str(), row.charged_nanos, row.line_count))
+        .map(|row| (row.day.as_str(), row.charged_nanos, row.run_count))
         .collect();
     assert_eq!(
         usage,
-        [("2026-10-20", 55_000, 100), ("2026-10-21", 55_000, 100)]
+        [("2026-10-20", 55_000, 50), ("2026-10-21", 55_000, 50)]
     );
     let runs: Vec<_> = written
         .runs

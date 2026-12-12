@@ -183,7 +183,7 @@ test("an empty scoped period keeps its fleet label until All Fleets is selected"
   const reads: URLSearchParams[] = [];
   await page.route("**/backend/v1/tenants/me/billing/reports/current?*", route => {
     const query = new URL(route.request().url()).searchParams; reads.push(query);
-    const report = query.has("fleet_id") ? billingReport({totals: billingTotals({charged_nanos: "0", activity_count: 0, line_count: 0}),
+    const report = query.has("fleet_id") ? billingReport({totals: billingTotals({charged_nanos: "0", activity_count: 0}),
       daily: [], spending: {by_fleet: [], by_model: []}, filters: {fleets: []}}) : billingReport();
     return route.fulfill({json: report});
   });

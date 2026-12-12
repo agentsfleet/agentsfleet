@@ -147,16 +147,12 @@ async fn accounted(
             recorded.replayed,
             recorded.disposition,
             recorded.charged_nanos.as_deref(),
-            recorded.overage_nanos.as_deref(),
-            recorded.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Known,
             false,
             DecisionRecordDisposition::Current,
             Some("3"),
-            Some("0"),
-            "0"
         )
     );
     let mut expected_replay = recorded;

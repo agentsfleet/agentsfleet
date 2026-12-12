@@ -23,12 +23,7 @@ impl Runners {
     ///
     /// # Errors
     /// Preserves database failures; durable refusals remain classified decisions.
-    pub async fn confirm_heartbeat(
-        &self,
-        prepared: Prepared,
-        worker_credits: i32,
-    ) -> Result<Decision<Confirmed>> {
-        let credits = worker_credits.max(0);
+    pub async fn confirm_heartbeat(&self, prepared: Prepared) -> Result<Decision<Confirmed>> {
         let row = sqlx::query_as::<_, AcquiredRow>(sql::ACQUIRE)
             .bind(&prepared.runner)
             .bind(prepared.digest.as_str())
@@ -37,7 +32,6 @@ impl Runners {
             .bind(prepared.previous.as_ref())
             .bind(prepared.reused)
             .bind(self.clock().ttl())
-            .bind(credits)
             .fetch_optional(&mut *self.pool().acquire().await?)
             .await
             .map_err(query(sql::CONTEXT))?;
@@ -83,13 +77,11 @@ impl Runners {
         &self,
         connection: &mut PgConnection,
         authority: &Authority,
-        worker_credits: Option<i32>,
     ) -> Result<Option<Timestamp>> {
         let expiry: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(sql::EXTEND_HEARTBEAT)
             .bind(authority.connection())
             .bind(authority.runner())
             .bind(self.clock().ttl())
-            .bind(worker_credits.map(|c| c.max(0)))
             .fetch_optional(connection)
             .await
             .map_err(query(sql::CONTEXT))?;

@@ -36,8 +36,6 @@ CREATE TABLE fleet.fleets (
 CREATE INDEX idx_fleets_tenant_model_id
     ON fleet.fleets (tenant_model_id) WHERE tenant_model_id IS NOT NULL;
 
-CREATE INDEX idx_fleets_required_tags_gin ON fleet.fleets USING gin (required_tags);
-
 CREATE INDEX idx_fleets_workspace_id_created_at_id
     ON fleet.fleets (workspace_id, created_at DESC, id DESC);
 
