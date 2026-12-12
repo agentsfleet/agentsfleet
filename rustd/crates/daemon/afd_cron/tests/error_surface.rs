@@ -87,3 +87,27 @@ async fn arm_system_timer_logs_and_survives_unreachable_database() {
         "arm_system_timer must log timer_system_arm_failed on datastore failure"
     );
 }
+
+#[tokio::test]
+async fn publish_wake_logs_error_code_and_reason_on_unreachable_bus() {
+    let capture = af_core::test_util::trace::Capture::install();
+    let bus = afd_bus::test_util::unreachable();
+    afd_cron::TimerStore::publish_wake(&bus).await;
+    let logged = capture
+        .events()
+        .into_iter()
+        .find(|event| event.field("event") == Some("timer_wake_publish_failed"))
+        .expect("publish_wake must log timer_wake_publish_failed on bus failure");
+    assert!(
+        logged
+            .field("error_code")
+            .is_some_and(|code| !code.is_empty()),
+        "timer_wake_publish_failed must include a non-empty error_code"
+    );
+    assert!(
+        logged
+            .field("reason")
+            .is_some_and(|reason| !reason.is_empty()),
+        "timer_wake_publish_failed must include a non-empty reason"
+    );
+}
