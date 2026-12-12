@@ -21,11 +21,6 @@ use tokio_util::sync::CancellationToken;
 
 const SEEDED_AT: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
-/// `TimerDispatcher` and `next_due_delay` read the shared `loops.timers` table
-/// cluster-wide, so tests inside this binary must not interleave schedule
-/// inserts with idle-table assertions.
-static WAKE_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
-
 struct WakeFixture {
     handle: TestDatabase,
     database: Db,
@@ -36,19 +31,18 @@ struct WakeFixture {
 
 impl WakeFixture {
     async fn seed() -> Self {
-        let handle = TestDatabase::shared();
+        let handle = TestDatabase::create().await;
+        let migrator = handle.open(DbRole::Migrator, &[]).await;
+        afd_db::Migrator::new()
+            .run(&migrator)
+            .await
+            .expect("migrate private test database");
+        migrator.close().await;
         let database = handle.open(DbRole::Api, &[]).await;
         let tenant = mint_id();
         let workspace = mint_id();
         let fleet = mint_id();
         let mut conn = database.acquire().await.expect("pooled connection");
-        sqlx::query(
-            "UPDATE loops.timers SET cancelled_at = statement_timestamp() \
-             WHERE fired_at IS NULL AND cancelled_at IS NULL",
-        )
-        .execute(&mut *conn)
-        .await
-        .expect("quiesce prior test timers");
         TenantSeed::new(&tenant)
             .at(SEEDED_AT)
             .insert(&mut *conn)
@@ -125,7 +119,6 @@ impl afd_cron::TimerHandler for RecordingHandler {
 
 #[tokio::test]
 async fn integration_schedule_mutations_emit_tracing_events() {
-    let _serial = WAKE_SERIAL.lock().await;
     let capture = af_core::test_util::trace::Capture::install();
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
@@ -173,7 +166,6 @@ async fn integration_schedule_mutations_emit_tracing_events() {
 /// wakes the zero-idle-poll dispatcher in < 200ms without a 30s cap and returns to idle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_cron_timers_every_writer_wakes_immediately() {
-    let _serial = WAKE_SERIAL.lock().await;
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
     let wake = bus

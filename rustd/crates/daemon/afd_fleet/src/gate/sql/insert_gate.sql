@@ -3,5 +3,5 @@ INSERT INTO fleet.approvals
    approval_type, summary, evidence, impact, expires_at,
    status, detail, connection_consent, created_at, updated_at, turn_id)
 VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9::jsonb, $10,
-        now() + $11::interval, $12, '', false, now(), now(), $13)
+        clock_timestamp() + $11::interval, $12, '', false, now(), now(), $13)
 RETURNING expires_at

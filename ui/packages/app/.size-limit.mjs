@@ -33,22 +33,9 @@ const SERVER_ONLY_MODULE_MARKERS = [
 const BUDGETS = {
   auth: "217 KiB",
   oauth: "240 KiB",
-  // Raised from 250 KiB when the tooltip provider moved into
-  // `(dashboard)/layout.tsx`. That hoist puts the Radix tooltip runtime
-  // (popper + floating-ui) into the chunk EVERY dashboard route loads, worth
-  // ~18.6 KiB gzipped, where previously only routes rendering a tooltip paid
-  // for it. Measured: 252.04 KiB before, 271.66 KiB after. Bought deliberately
-  // — eight islands each carried their own provider, and an island that forgot
-  // one took its whole page down, because Radix's tooltip Root throws without
-  // provider context rather than degrading. Headroom here is ~4.8 KiB, the same
-  // margin the 250 KiB budget carried; treat a further rise as a real decision,
-  // not a formality.
-  // Indy approved 288 KiB on Nov 13, 2026 after the refresh measured
-  // 292.30 kB gzip. Route-owned increments are measured separately below.
+  // Indy approved 288 KiB on Nov 13, 2026 (292.30 kB measured) after hoisting
+  // the Radix TooltipProvider into `(dashboard)/layout.tsx`.
   dashboardShared: "288 KiB",
-  // `/(entry)/*` routes render outside `(dashboard)/layout.tsx`; total cap
-  // avoids cross-layout chunk-hash drift and beats the old 313 KiB sum (286.17 KiB measured).
-  dashboardEntry: "298 KiB",
   routeIncremental: "100 KiB",
 };
 const ROUTE_CLASS = {
@@ -57,6 +44,13 @@ const ROUTE_CLASS = {
   dashboard: "dashboard",
   dashboardEntry: "dashboard_entry",
 };
+// Indy approved per-route total budgets for `/(entry)/*` on Dec 12, 2026:
+// `/` renders outside `(dashboard)/layout.tsx`, so total caps avoid cross-layout
+// chunk-hash drift while tightening both ceilings (286.17 KiB / 231.27 KiB measured).
+const ENTRY_ROUTE_LIMITS = new Map([
+  ["/", "293 KiB"],
+  ["/w/[workspaceId]/fleets", "240 KiB"],
+]);
 // Production gzip increments, with a small allowance for chunk emission changes.
 // The 100 KiB dashboard ceiling still guards newly introduced routes.
 const DASHBOARD_ROUTE_LIMITS = new Map([
@@ -333,8 +327,13 @@ async function createConfig() {
     } else {
       const limit =
         route.classification === ROUTE_CLASS.dashboardEntry
-          ? BUDGETS.dashboardEntry
-          : BUDGETS[route.classification];
+          ? ENTRY_ROUTE_LIMITS.get(route.route)
+          : route.classification === ROUTE_CLASS.auth
+            ? BUDGETS.auth
+            : route.classification === ROUTE_CLASS.oauth
+              ? BUDGETS.oauth
+              : undefined;
+      if (!limit) fail(`${route.route} has no configured total size budget`);
       checks.push(
         sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), limit),
       );

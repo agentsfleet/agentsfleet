@@ -69,10 +69,8 @@ const TENANT: &str = "0195b4ba-8d3a-7a11-8abc-000000000001";
 
 /// A migrated database, a bus, and one fleet to hang gates from.
 pub(crate) struct Lane {
-    /// Held, not used: `TestDatabase::shared` is what resolves the lane's URL,
-    /// and dropping it early would close nothing but would make the pool's
-    /// provenance unreadable.
-    _database: TestDatabase,
+    /// Owns the test database handle so [`Self::cleanup`] drops private databases.
+    database: TestDatabase,
     pub(crate) pool: Db,
     /// The bus the lane's inbox and turns publish on, and the one its
     /// tests subscribe through.
@@ -96,12 +94,29 @@ impl Lane {
     /// sibling is about to answer. Both are real failures this suite has had.
     /// Minting the pair costs three seeding statements and removes the class.
     pub(crate) async fn isolated() -> Self {
-        Self::open(mint(), mint()).await
+        Self::open_in(TestDatabase::shared(), mint(), mint()).await
+    }
+
+    /// A private database for tests asserting over deployment-wide tables
+    /// such as cluster system timers (`ISO-2`).
+    pub(crate) async fn private() -> Self {
+        let database = TestDatabase::create().await;
+        let migrator = database.open(DbRole::Migrator, &[]).await;
+        afd_db::Migrator::new()
+            .run(&migrator)
+            .await
+            .expect("migrate private test database");
+        migrator.close().await;
+        Self::open_in(database, mint(), mint()).await
+    }
+
+    /// Drops the private database created by [`Self::private`].
+    pub(crate) async fn cleanup(self) {
+        self.database.cleanup().await;
     }
 
     /// Opens the lane over `workspace` and `fleet`, seeding both.
-    async fn open(workspace: Uuid7, fleet: Uuid7) -> Self {
-        let database = TestDatabase::shared();
+    async fn open_in(database: TestDatabase, workspace: Uuid7, fleet: Uuid7) -> Self {
         let pool = database.open(DbRole::Api, &[]).await;
         let bus = afd_bus::test_util::lane()
             .await
@@ -113,7 +128,7 @@ impl Lane {
                 bus.clone(),
                 afd_turns::Turns::for_tests(pool.clone(), bus.clone()),
             ),
-            _database: database,
+            database,
             pool,
             bus,
             fleet,

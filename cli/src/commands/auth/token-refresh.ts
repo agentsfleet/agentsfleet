@@ -14,12 +14,26 @@ import {
 } from "../../services/credentials.ts";
 import { oauthAuthError, refreshIdToken } from "./login-oauth.ts";
 
+const DETAIL_SESSION_CLEARED = "session was cleared while refreshing credentials";
+const DETAIL_CREDENTIALS_CHANGED =
+  "saved credentials changed while refreshing — retry the command";
+
 export const needsTokenRefresh = (stored: CredentialsSnapshot, nowMs: number = Date.now()): boolean =>
   stored.expiresAt !== null &&
   nowMs >= stored.expiresAt - TOKEN_REFRESH_SKEW_MS &&
   Option.isSome(stored.refreshToken) &&
   stored.issuer !== null &&
   stored.clientId !== null;
+
+export const refreshStoredTokenIfNeeded = (
+  stored: CredentialsSnapshot,
+  current: Redacted.Redacted<string>,
+): Effect.Effect<Redacted.Redacted<string>, AuthError | UnexpectedError, CliConfig | Credentials> =>
+  Effect.gen(function* () {
+    if (!needsTokenRefresh(stored)) return current;
+    const credentials = yield* Credentials;
+    return yield* runWithRefreshLock(credentials, performRefresh(stored, current));
+  });
 
 const isSameSession = (
   original: CredentialsSnapshot,
@@ -38,16 +52,6 @@ const isSameSession = (
   );
 };
 
-export const refreshStoredTokenIfNeeded = (
-  stored: CredentialsSnapshot,
-  current: Redacted.Redacted<string>,
-): Effect.Effect<Redacted.Redacted<string>, AuthError | UnexpectedError, CliConfig | Credentials> =>
-  Effect.gen(function* () {
-    if (!needsTokenRefresh(stored)) return current;
-    const credentials = yield* Credentials;
-    return yield* runWithRefreshLock(credentials, performRefresh(stored, current));
-  });
-
 const performRefresh = (
   original: CredentialsSnapshot,
   current: Redacted.Redacted<string>,
@@ -65,14 +69,10 @@ const performRefresh = (
     // file or switched deployments/accounts, fail closed.
     const latest = yield* credentials.snapshot;
     if (Option.isNone(latest.accessToken)) {
-      return yield* Effect.fail(
-        oauthAuthError("session was cleared while refreshing credentials"),
-      );
+      return yield* Effect.fail(oauthAuthError(DETAIL_SESSION_CLEARED));
     }
     if (!isSameSession(original, current, latest, latest.accessToken.value)) {
-      return yield* Effect.fail(
-        oauthAuthError("saved credentials changed while refreshing — retry the command"),
-      );
+      return yield* Effect.fail(oauthAuthError(DETAIL_CREDENTIALS_CHANGED));
     }
     if (!needsTokenRefresh(latest)) return latest.accessToken.value;
     const refreshToken = Option.getOrThrow(latest.refreshToken);

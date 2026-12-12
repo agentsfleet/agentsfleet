@@ -3,8 +3,8 @@
 //! A gate is PENDING while `resolved_at` is NULL — the schema's one marker
 //! (`afd_db/schema/20261108122600_fleet_approvals.sql`) — and every
 //! instant on it is the database's: the row is stamped `now()`, and its
-//! deadline, which a card shows and nothing enforces, is `now()` plus the
-//! caller's window. The resolve is the tenant plane's.
+//! deadline is `clock_timestamp()` plus the caller's window, enforced by the
+//! `ApprovalSweep` system timer. The resolve is the tenant plane's.
 
 /// Raise one approval gate, in the `pending` state a human answers out of,
 /// and return its database-stamped `expires_at` so the caller can arm the

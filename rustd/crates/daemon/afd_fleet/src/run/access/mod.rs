@@ -100,12 +100,31 @@ impl RunService {
             )
             .await?;
         let approved_by_connection = if connection_consent {
-            self.approve_by_connection(&standing, name, &requested)
-                .await?
+            match self
+                .approve_by_connection(&standing, name, &requested)
+                .await
+            {
+                Ok(approved) => approved,
+                Err(error) => {
+                    if matches!(requested, Requested::Raised { .. }) {
+                        afd_cron::TimerStore::publish_wake(&self.runs.streams()).await;
+                    }
+                    return Err(error);
+                }
+            }
         } else {
             false
         };
-        if !approved_by_connection && matches!(requested, Requested::Raised { .. }) {
+        if !approved_by_connection
+            && matches!(
+                requested,
+                Requested::Raised { .. }
+                    | Requested::Pending {
+                        retry_action: Some(_),
+                        ..
+                    }
+            )
+        {
             afd_cron::TimerStore::publish_wake(&self.runs.streams()).await;
         }
         Ok(AccessAsked {

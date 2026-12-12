@@ -13,14 +13,14 @@ impl Runs {
         transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
         report: &TerminalReport<'_>,
         settled: &mut SettledReport,
-    ) -> Result<bool> {
+    ) -> Result<Option<jiff::Timestamp>> {
         // Subagents escalate `Ending::Waiting` back to their parent thread via
         // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
         if !report.outcome.verdict.waiting() || report.run.is_subagent() {
-            return Ok(false);
+            return Ok(None);
         }
         let Some(closed) = settled.closed.as_mut() else {
-            return Ok(false);
+            return Ok(None);
         };
         let raised = self
             .raise_question(
@@ -30,7 +30,7 @@ impl Runs {
                 report.now,
             )
             .await?;
-        if raised {
+        if raised.is_some() {
             closed.pending_approvals = closed.pending_approvals.saturating_add(1);
         }
         Ok(raised)

@@ -1,11 +1,14 @@
+import type { FetchImpl } from "../src/lib/http.ts";
+import type { CliConfigShape } from "../src/services/config.ts";
+import type { CredentialsSnapshot } from "../src/services/credentials.ts";
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
 
+import { RETRY_LOGIN } from "../src/commands/auth/login-oauth.ts";
 import { refreshStoredTokenIfNeeded } from "../src/commands/auth/token-refresh.ts";
 import { AuthError } from "../src/errors/index.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
-import { CliConfig, type CliConfigShape } from "../src/services/config.ts";
-import { Credentials, type CredentialsSnapshot } from "../src/services/credentials.ts";
+import { CliConfig } from "../src/services/config.ts";
+import { Credentials } from "../src/services/credentials.ts";
 
 const ISSUER = "https://clerk.example.test";
 const CLIENT_ID = "cli_client_1";
@@ -130,6 +133,8 @@ describe("refreshStoredTokenIfNeeded session identity guard", () => {
       expect(fetchCalls).toBe(0);
       const err = Exit.isFailure(exit) ? Option.getOrNull(Cause.findErrorOption(exit.cause)) : null;
       expect(err).toBeInstanceOf(AuthError);
+      expect((err as AuthError).code).toBe("UZ-AUTH-025");
+      expect((err as AuthError).suggestion).toBe(RETRY_LOGIN);
       expect((err as AuthError).detail).toContain("changed while refreshing");
     });
   }
