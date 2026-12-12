@@ -8,9 +8,9 @@
  * update with nothing in it never leaves the machine, and a deleted schedule
  * answers as unknown.
  *
- * The fleet is research-chat: it adds no
- * schedule of its own, so every row here is one this file wrote. A schedule a
- * fleet adds for itself is prime-release-scout-live.spec.ts's to prove.
+ * This test creates every schedule on research-chat. The browser test in
+ * ui/packages/app/tests/e2e/acceptance/prime-release-scout.spec.ts also
+ * checks the timer a fleet sets for itself.
  *
  * # Where the scheduler comes from
  *

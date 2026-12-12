@@ -165,7 +165,8 @@ A refusal returns to the model as a tool result of the form `[kind] sentence`, a
 |---|---|
 | `POST L/access` | `request_access` |
 | `POST L/triggers`, `GET L/triggers`, `DELETE L/triggers/{id}` | `trigger_add`, `trigger_list`, `trigger_remove` |
-| `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | the schedule API. The fleet’s `schedule` tool manages timers separately. |
+| `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | Managed schedules and their run history |
+| `POST L/timers`, `GET L/timers` and `DELETE L/timers/{timer_id}` | The `schedule` tool creates, lists and cancels the fleet's own timers. |
 | `POST L/messages` | `message`, a line to the held turn's thread |
 | `POST L/steers` | `fleet_steer`, work put on another fleet in the workspace; a resend answers the first turn |
 | `GET L/fleets`, `GET L/fleets/{fleet_id}/turns` | `fleet_activity`, reading other fleets |

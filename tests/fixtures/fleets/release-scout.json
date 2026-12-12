@@ -42,7 +42,8 @@
   ],
   "repository": "agentsfleet/linkwarden",
   "proves": [
-    "A schedule the fleet added wakes it and records its answer on the fleet thread.",
+    "The fleet sets a timer, wakes once and answers in its chat.",
+    "A schedule a person creates wakes the fleet and appears in its chat.",
     "The person keeps chatting after a scheduled wake.",
     "A signed delivery to its webhook wakes it once, replays wake nothing, and a wrong signature is refused.",
     "One fleet steers research-chat with its sender identity and reports the answer in its own chat.",

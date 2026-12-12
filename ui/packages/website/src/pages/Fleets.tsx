@@ -12,7 +12,7 @@ export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: str
         <p>
           Need a workspace? Ask your teammate to open{" "}
           <a href={signup} data-source="agent_guide_signup" target="_blank" rel="noopener noreferrer">{SIGNUP_LABEL}</a>{" "}
-          and create a fleet. Start with a task that needs no connected apps.
+          to request access. Once you have access, create a fleet and start with a task that needs no connected apps.
         </p>
       </header>
       <div className="guide-body">

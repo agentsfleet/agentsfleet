@@ -1,7 +1,7 @@
 /**
  * prime-release-scout.spec.ts — cron, signed webhook, fleet-to-fleet, and durable tasks (with GitHub + Slack).
  *
- * Covers the six proofs of `tests/fixtures/fleets/release-scout.json`:
+ * Covers the seven proofs of `tests/fixtures/fleets/release-scout.json`:
  * scheduled cron wake + subsequent human chat, signed webhook delivery/replay/forged
  * refusal, steering `research-chat` with fleet sender identity, durable task
  * authoring and completion checks, and plain-chat isolation + connected GitHub/Slack
@@ -30,7 +30,7 @@ import { purgeFixtureFleet } from "./fixtures/teardown";
 
 const fixture = primeFleet(PRIME_FLEET.releaseScout);
 const peer = primeFleet(PRIME_FLEET.researchChat);
-const proof = proofs(fixture, 6);
+const proof = proofs(fixture, 7);
 const schedule = wake(fixture, "schedule");
 const webhook = wake(fixture, "webhook");
 const taskRequest = entry(fixture, fixture.follow_ups, 3, "durable task follow-up");
@@ -125,7 +125,10 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     if (fired === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: "fleet timer did not fire"});
     assertPassed(classifyTerminalTurn(fired));
     expect(fired.response_text).toContain(probeReply(token));
+  });
 
+  test(proof(1), async ({page}) => {
+    await signInAs(page, PRIME_PERSON);
     const scheduleToken = uniqueTag();
     await clientFor(PRIME_PERSON).post(`${fleetPath()}/schedules`, {
       cron: schedule.cron, timezone: "UTC", message: tokenMessage(entry(fixture, fixture.remembers, 0, "memory"), scheduleToken),
@@ -140,7 +143,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await expect(page.getByLabel("Fleet chat").getByText("Woke up on schedule").first()).toBeVisible({timeout: RENDER_TIMEOUT_MS});
   });
 
-  test(proof(1), async ({page}) => {
+  test(proof(2), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     for (const row of await schedules()) await clientFor(PRIME_PERSON).delete(`${fleetPath()}/schedules/${row.schedule_id}`);
     await expect.poll(async () => (await schedules()).length, {timeout: SYNC_TIMEOUT_MS}).toBe(0);
@@ -151,7 +154,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(answered.response_text).toContain(probeReply(token));
   });
 
-  test(proof(2), async ({page}) => {
+  test(proof(3), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     const asked = await say(page, workspaceId, primed().id,
       `${entry(fixture, fixture.follow_ups, 1, "webhook follow-up")} Call trigger_add once with kind "webhook", source "${webhook.source}", secret_name "${webhook.secret_name}" and verifier ${JSON.stringify(VERIFIER)}.`);
@@ -182,7 +185,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(webhookTurns.map((turn) => turn.turn_id)).toEqual([accepted.turn_id]);
   });
 
-  test(proof(3), async ({page}) => {
+  test(proof(4), async ({page}) => {
     if (directed === null) throw new Error("peer fleet research-chat was not created");
     await signInAs(page, PRIME_PERSON);
     expect(entry(fixture, fixture.steers, 0, "steered fleet")).toBe(peer.name);
@@ -200,7 +203,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(reported).not.toBeNull();
   });
 
-  test(proof(4), async ({page}) => {
+  test(proof(5), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     expect(await tasks()).toEqual([]);
     const asked = await say(page, workspaceId, primed().id, taskRequest);
@@ -234,7 +237,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(await tasks()).toEqual([]);
   });
 
-  test(proof(5), async ({page}) => {
+  test(proof(6), async ({page}) => {
     await signInAs(page, PRIME_PERSON);
     const before = (await taskDetail(startedTaskId)).usage.decision_calls;
     const token = uniqueTag();

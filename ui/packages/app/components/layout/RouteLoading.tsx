@@ -6,7 +6,7 @@ export function RouteLoading({ fullScreen = false, label, children }: { fullScre
     <div
       className={`flex w-full flex-1 flex-col items-center justify-center gap-lg p-xl ${fullScreen ? "min-h-dvh" : "min-h-full"}`}
     >
-      <Spinner variant={fullScreen ? "full-screen" : "page"} label={label ?? "Loading…"} aria-label={label ?? "Loading page"} />
+      <Spinner variant={fullScreen ? "full-screen" : "page"} label={label} srLabel="Loading…" aria-label={label ?? "Loading page"} />
       {children}
     </div>
   );
