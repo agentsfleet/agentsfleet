@@ -212,7 +212,7 @@ async fn post_eviction_resolve_retains_full_fresh_and_stale_windows()
     let who = subject();
     resolver.evict(&who).await;
 
-    // `moka::future::Cache::time_to_live` reads `std::time::Instant` with no
+    // `moka::future::CacheBuilder::time_to_live` reads `std::time::Instant` with no
     // public mock clock; a 600ms ceiling with 350ms/300ms sleeps leaves 300ms
     // of scheduling headroom while crossing the original 600ms eviction window.
     tokio::time::sleep(std::time::Duration::from_millis(350)).await;

@@ -44,7 +44,7 @@ Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection
 The scheduler indexes ready rows through the partial index `idx_threads_ready_schedule ON loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
 
 Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `thread_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
-When an eligible chat run finishes `processed`, `agentsfleet-runner` syncs the guest filesystem and stops the Firecracker monitor.
+When an eligible chat run finishes `processed` or `sleeping`, `agentsfleet-runner` syncs the guest filesystem and stops the Firecracker monitor.
 The host keeps the ext4 `/workspace` disk image locally until `expires_at` ([parking between runs](runner_execution.md#parking-between-runs)).
 
 Durable tasks never park their local disk.
@@ -85,7 +85,7 @@ Foreign keys on `loops.inbox` and `loops.messages` reference `loops.threads` and
 Durable-task continuations insert into `loops.inbox` inside the same flat settlement transaction (`loops.threads` → `loops.inbox` → `loops.runs`) with no `SAVEPOINT` subtransaction and without locking `fleet.fleets`.
 
 `loops.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens.
-In the same transaction, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets`.
+On each `billing.usage_events` insert, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in that same transaction.
 
 Every wake-up source drops work into `loops.inbox` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
 Those sources include user chat, connector webhooks, scheduled timers, subagent rollups, and approval decisions.
@@ -155,7 +155,7 @@ For an edit, `changes` holds `[{path, added, removed}]`.
 
 The unique key `(run_id, sequence)` prevents duplicate records when the runner retries a post.
 Side-effecting tool calls (`loops.items.idempotency_key`) and paid web calls (`loops.run_web_calls.idempotency_key`) store a Secure Hash Algorithm 256-bit (SHA-256) digest of the call.
-If a runner dies mid-turn, the replacement run looks up that digest and replays the stored `answer` or `response`.
+If a replacement run repeats that call after a crash, `agentsfleetd` looks up the digest and returns the stored `answer` or `response`.
 
 An item survives the move from `loops.inbox` to `loops.messages`, keeping large tool outputs out of the chat transcript table.
 Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
@@ -165,7 +165,7 @@ Deleting the lane removes its items through `thread_id` ([item schema](../../rus
 
 One row per outbound reply owed to an external connector destination (`20261108122700_loops_deliveries.sql`).
 Web user interface (UI) and command-line interface (CLI) chat write zero rows here.
-Connector turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per `(provider, workspace_id)` lane, ordered by `sequence`.
+Connector turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per turn, ordered by `sequence` within each `(provider, workspace_id)` lane.
 
 Each time the zero-idle `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
 Every later write must match that receipt so a lapsed worker cannot overwrite the outcome.
