@@ -150,6 +150,7 @@ async fn verify_platform_override(workspaces: &Workspaces, fixture: &Fixture) {
             workspace_scope: None,
         },
         PersonCredential::TenantApiKey,
+        PersonCredential::CliSession,
     ] {
         let stale = person(credential, &fixture.own_tenant, UNKNOWN_SUBJECT, platform);
         assert_eq!(
