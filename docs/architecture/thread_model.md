@@ -44,9 +44,12 @@ Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection
 The scheduler indexes ready rows through the partial index `idx_threads_ready_schedule ON loops.threads (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
 
 Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `thread_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
-When a run ends, the runner syncs the guest filesystem, stops the Firecracker monitor (freeing CPU and RAM), and keeps the thread's ext4 `/workspace` disk image parked locally until `expires_at`.
-The next turn routes back to that runner and boots Firecracker (~100 ms) onto the warm disk without downloading an R2 checkpoint or re-cloning git.
-Simple chat runs whose enabled policy carries no sandbox tools (`needs_sandbox() == false`) skip Firecracker completely and run directly in `guffbolt` on the runner.
+When an eligible chat run finishes `processed`, `agentsfleet-runner` syncs the guest filesystem and stops the Firecracker monitor.
+The host keeps the ext4 `/workspace` disk image locally until `expires_at` ([parking between runs](runner_execution.md#parking-between-runs)).
+
+Durable tasks never park their local disk.
+The next chat turn routes back to that runner and mounts the warm disk without fetching a Cloudflare R2 checkpoint.
+Runs whose policy includes no sandbox tools (`needs_sandbox() == false`) skip Firecracker and run directly in `guffbolt`.
 
 ### loops.subagent_roles and cross-turn subagents
 
@@ -81,9 +84,14 @@ Foreign keys on `loops.inbox` and `loops.messages` reference `loops.threads` and
 `head_checkpoint_id` references `runner.checkpoints` via `thread_id`.
 Durable-task continuations insert into `loops.inbox` inside the same flat settlement transaction (`loops.threads` → `loops.inbox` → `loops.runs`) with no `SAVEPOINT` subtransaction and without locking `fleet.fleets`.
 
-`loops.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens, and the synchronous `billing.usage_events_settle()` statement trigger updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in the same transaction.
-Why the split is named `inbox` → `messages` while callers pass `turn_id`: every wake-up source (user chat, connector webhooks, scheduled timers, subagent rollups, approval decisions) drops work into `loops.inbox` under a Daemon-minted UUIDv7 `id`.
-That row is deleted from `loops.inbox` and inserted into append-only `loops.messages` (`BEFORE UPDATE` refused) with the same UUIDv7 once the final answer and metrics exist, so `turn_id` on `loops.runs`, `loops.items`, `loops.deliveries`, and `billing.usage_events` stays stable across both stages.
+`loops.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens.
+In the same transaction, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets`.
+
+Every wake-up source drops work into `loops.inbox` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
+Those sources include user chat, connector webhooks, scheduled timers, subagent rollups, and approval decisions.
+Once the answer exists, the daemon deletes that row from `loops.inbox` and inserts it into append-only `loops.messages` with the same `id`.
+
+Because both tables share that UUIDv7, `turn_id` on `loops.runs`, `loops.items`, `loops.deliveries`, and `billing.usage_events` stays stable forever.
 
 `af_core::turn::status` defines the stored statuses.
 
@@ -141,51 +149,30 @@ A settled attempt is history that outlives its fleet, turn and task, so those id
 
 ### loops.items
 
-One row per tool call or sandbox process a run executed, written when the call finishes (`20261108125110_loops_items.sql`).
+One row per tool call a run made, written when the call finishes (`20261108125110_loops_items.sql`).
 `kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::item`).
 For an edit, `changes` holds `[{path, added, removed}]`.
+
 The unique key `(run_id, sequence)` prevents duplicate records when the runner retries a post.
+Side-effecting tool calls (`loops.items.idempotency_key`) and paid web calls (`loops.run_web_calls.idempotency_key`) store a Secure Hash Algorithm 256-bit (SHA-256) digest of the call.
+If a runner dies mid-turn, the replacement run looks up that digest and replays the stored `answer` or `response`.
 
-Side-effecting tool calls (`loops.items.idempotency_key`) and paid web calls (`loops.run_web_calls.idempotency_key`) store `SHA-256(turn_id + tool/operation + canonical_args)` with per-run fields stripped.
-If a runner crashes mid-turn and a replacement run replays the same call on that turn, the daemon returns the stored `answer` or `response` (`call_count = 0`) instead of repeating the external action or charging the web vendor twice.
-
-An item survives the move from `loops.inbox` to `loops.messages`, keeping full stdout/stderr and diffs out of the chat transcript table.
+An item survives the move from `loops.inbox` to `loops.messages`, keeping large tool outputs out of the chat transcript table.
 Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
 Deleting the lane removes its items through `thread_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_loops_items.sql)).
 
 ### loops.deliveries
 
 One row per outbound reply owed to an external connector destination (`20261108122700_loops_deliveries.sql`).
-Web UI and CLI chat write zero rows here; connector-originated turns (`reply_provider` set across Slack, GitHub, Linear, Jira, Zoho, or Email) queue one row per `(fleet_id, turn_id)` ordered by `sequence` per `(provider, workspace_id)` lane.
-Each time the zero-idle `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`, and every later write must match that receipt so a lapsed worker cannot overwrite the outcome.
+Web user interface (UI) and command-line interface (CLI) chat write zero rows here.
+Connector turns for Slack, GitHub, Linear, Jira, or Zoho queue one row per `(provider, workspace_id)` lane, ordered by `sequence`.
+
+Each time the zero-idle `afd_outbound` worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
+Every later write must match that receipt so a lapsed worker cannot overwrite the outcome.
 
 Deleting the fleet removes its deliveries through `fleet_id`.
 `UNIQUE (fleet_id, turn_id)` allows one delivery per turn so retries never double-post.
 `turn_id` has no foreign key because a connector notice can need delivery without a corresponding turn.
-
-### End-to-end actor sequence
-
-Every execution path runs on the same actor boundary:
-
-```text
-User (UI / CLI / Connector)
-  ──HTTPS──▶ Daemon (agentsfleetd) ◀──SQL──▶ Postgres 19
-                   ▲    │
-               WSS │    ▼ NATS (wake doorbells)
-  ┌────────────────▼─────────────────────────────────────────────────────────┐
-  │ Runner Host (Linux KVM)                                                  │
-  │  Runner (agentsfleet_runner / afr_supervisor) + Guffbolt [holds keys]    │
-  │   ├─ Calls LLM HTTPS directly (keys never enter the microVM)             │
-  │   ├─ Daemon-backed tools (web search, memory, subagents) ──▶ Daemon      │
-  │   └─ Sandbox tools ──vsock :1024 (JSON-RPC 2.0)──▶ Firecracker microVM   │
-  │        └─ PID 1 Guest (afg_agent): process/spawn, fs/*, /workspace ext4  │
-  └──────────────────────────────────────────────────────────────────────────┘
-```
-
-1. **Chat turn:** Daemon inserts `loops.inbox` (`id = turn_id`), marks `loops.threads.ready_at`, and wakes NATS. Scheduler checks `billing.wallets`, claims `loops.threads`, inserts `loops.runs`, and pushes `Down::Assign` over WebSocket. Runner/Guffbolt executes LLM + tools (writing `loops.items` and `billing.usage_events`), parks the ext4 disk (`runner.parks`), and sends `commit_report`. Daemon atomically deletes `loops.inbox` into append-only `loops.messages` (same `turn_id`), queues `loops.deliveries` (connectors only), and queues `memory.ingest_jobs`.
-2. **Processes:** Shell and background commands live inside the Firecracker microVM via JSON-RPC over vsock `:1024` (`process/spawn`, `process/output`, `process/status`, `process/list`, `process/write`, `process/kill`, `process/exited`); only tool call results land in `loops.items`.
-3. **Subagents:** `define_subagent` writes `loops.subagent_roles`; `invoke_subagent` inserts a child `loops.threads` (`parent_thread_id`) + `loops.inbox` + NATS wake. When the child settles, Daemon inserts a rollup row into the parent's `loops.inbox` and wakes the parent thread.
-4. **Tasks:** `fleet.tasks` owns a parallel `loops.threads` (`id = task_id`, leaving chat free), tracks interpretations and follow-ups in `fleet.task_items` / `fleet.task_inputs`, saves workspace snapshots in `runner.checkpoints`, records goal/publish checks in `runner.decision_calls` and `fleet.task_commits`, and pauses without polling via `fleet.approvals` or `loops.timers`.
 
 ### loops.compactions and loops.replay_receipts
 
@@ -208,5 +195,8 @@ It is append-only and has no foreign keys, so a key outlives what it created.
 - [Interactive Data Model (`data_model.html`)](./data_model.html)
 - [Schema names and what deletion removes](postgres_schemas.md)
 - [How a turn moves from intake to answer](data_flow.md)
+- [Runner stream protocol (HTTP/3, HTTP/2, `Down::Run`, `Up::Report`)](runner_protocol.md)
+- [Runner processes, Firecracker sandboxes, and `agentsfleet-guest`](runner_execution.md#process-model)
+- [Durable tasks (`fleet.tasks`, `task_items`, `task_inputs`, `task_commits`)](durable_tasks.md)
 - [How the turn queue scales](datastore_scaling.md)
 - [Which checkpoint a turn can resume from](checkpoints.md)
