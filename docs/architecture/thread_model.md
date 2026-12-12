@@ -75,16 +75,16 @@ An image sent during a live run stays queued in `loops.inbox` for its own turn, 
 To trace a retry or find the answer, follow these fields across both tables.
 
 - **Order.** `sequence` orders a lane's turns across `loops.inbox` and `loops.messages`.
-- **Retry key.** `producer`, `producer_key` and `payload_digest` are all set or all NULL; `UNIQUE (thread_id, producer, producer_key)` deduplicates matching digests and refuses mismatched `payload_digest` replays with HTTP 409.
+- **Retry key.** `producer` and `payload_digest` are set or NULL together, and `producer_key` requires `producer`. `UNIQUE (thread_id, producer, producer_key)` deduplicates matching digests and refuses mismatched replays with HTTP 409.
 - **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
 - **Attempt stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the attempt that folded it in.
 - **Answer.** `tool_calls` is a summary, and `loops.items` holds the detail.
 
-Foreign keys on `loops.inbox` and `loops.messages` reference `loops.threads` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
-`head_checkpoint_id` references `runner.checkpoints` via `thread_id`.
-Durable-task continuations insert into `loops.inbox` inside the same flat settlement transaction (`loops.threads` → `loops.inbox` → `loops.runs`) with no `SAVEPOINT` subtransaction and without locking `fleet.fleets`.
+Both `loops.inbox` and `loops.messages` cascade from `loops.threads`, and `loops.messages.workspace_id` cascades from `identity.workspaces`.
+`loops.inbox` nulls `durable_task_id` on `fleet.tasks` deletion, and `runner.checkpoint_heads.head_checkpoint_id` references `runner.checkpoints` via `turn_id`.
+Durable-task continuations insert into `loops.inbox` inside the flat settlement transaction (`loops.threads` → `loops.inbox` → `loops.runs`) with no `SAVEPOINT` and without locking `fleet.fleets`.
 
-`loops.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens.
+Triggers on `loops.inbox` and `loops.messages` count each opened turn once in `fleet.activity_counters.event_count`.
 On each `billing.usage_events` insert, `billing.usage_events_settle()` updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in that same transaction.
 
 Every wake-up source drops work into `loops.inbox` under a daemon-minted Universally Unique Identifier version 7 (UUIDv7) `id`.
@@ -150,7 +150,7 @@ A settled attempt is history that outlives its fleet, turn and task, so those id
 ### loops.items
 
 One row per tool call a run made, written when the call finishes (`20261108125110_loops_items.sql`).
-`kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::item`).
+`kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::{ItemKind, ItemStatus}`).
 For an edit, `changes` holds `[{path, added, removed}]`.
 
 The unique key `(run_id, sequence)` prevents duplicate records when the runner retries a post.
