@@ -122,6 +122,33 @@ fn query_usize(path: &str, key: &str, default: usize) -> usize {
         .unwrap_or(default)
 }
 
+fn handle_list(state: &FakeClerkState, path: &str) -> (u16, String) {
+    let subject = path
+        .split("subject=")
+        .nth(1)
+        .and_then(|s| s.split('&').next())
+        .unwrap_or("");
+    let offset = query_usize(path, "offset", 0);
+    let limit = query_usize(path, "limit", 100);
+    let keys = state.keys.lock().expect("lock");
+    let mut list: Vec<Value> = keys
+        .values()
+        .filter(|v| v.get("subject").and_then(Value::as_str) == Some(subject))
+        .cloned()
+        .collect();
+    list.sort_by(|a, b| {
+        a.get("id")
+            .and_then(Value::as_str)
+            .cmp(&b.get("id").and_then(Value::as_str))
+    });
+    let total = list.len();
+    let page: Vec<Value> = list.into_iter().skip(offset).take(limit).collect();
+    (
+        200,
+        json!({ "data": page, "total_count": total }).to_string(),
+    )
+}
+
 fn handle_clerk(state: &FakeClerkState, method: &str, path: &str, body: &str) -> (u16, String) {
     let scripted = state.scripted_responses.lock().expect("lock").pop_front();
     if let Some(scripted) = scripted {
@@ -131,30 +158,7 @@ fn handle_clerk(state: &FakeClerkState, method: &str, path: &str, body: &str) ->
         return handle_verify(state, body);
     }
     if method == "GET" && path.starts_with("/v1/api_keys?") {
-        let subject = path
-            .split("subject=")
-            .nth(1)
-            .and_then(|s| s.split('&').next())
-            .unwrap_or("");
-        let offset = query_usize(path, "offset", 0);
-        let limit = query_usize(path, "limit", 100);
-        let keys = state.keys.lock().expect("lock");
-        let mut list: Vec<Value> = keys
-            .values()
-            .filter(|v| v.get("subject").and_then(Value::as_str) == Some(subject))
-            .cloned()
-            .collect();
-        list.sort_by(|a, b| {
-            a.get("id")
-                .and_then(Value::as_str)
-                .cmp(&b.get("id").and_then(Value::as_str))
-        });
-        let total = list.len();
-        let page: Vec<Value> = list.into_iter().skip(offset).take(limit).collect();
-        return (
-            200,
-            json!({ "data": page, "total_count": total }).to_string(),
-        );
+        return handle_list(state, path);
     }
     if method == "POST" && path == "/v1/api_keys" {
         let parsed: Value = serde_json::from_str(body).unwrap_or_default();

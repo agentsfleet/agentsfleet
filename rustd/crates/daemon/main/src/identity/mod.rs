@@ -223,9 +223,10 @@ fn build_api_keys(
     )
 }
 
-fn log_seam_unavailable(event: &'static str, message: &'static str) {
+fn log_seam_unavailable(event: &'static str, detail: &'static str) {
     let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-    tracing::error!(error_code, event, message);
+    let message = format_args!("{detail}");
+    tracing::error!(message, error_code, event);
 }
 
 fn api_keys_backend<A>(identity: &IdentityConfig, build: A) -> ApiKeysBackend
@@ -322,5 +323,7 @@ where
     }
 }
 
+#[cfg(test)]
+pub(crate) mod test_stub;
 #[cfg(test)]
 mod tests;

@@ -1,4 +1,4 @@
-//! Unit tests for `DaemonTimerHandler` error-logging branches across system timers.
+//! Unit and live-database tests for `DaemonTimerHandler` and boot timer retry paths.
 #![expect(
     clippy::expect_used,
     reason = "test module: unmet fixture setup preconditions fail loudly"
@@ -232,73 +232,108 @@ async fn boot_arm_retry_logs_attempt_and_stops_cleanly_on_shutdown() {
     assert_eq!(retry.field("attempt"), Some("1"));
 }
 
-async fn migrate_private(handle: &afd_db::test_util::TestDatabase) {
-    let migrator = handle.open(afd_db::DbRole::Migrator, &[]).await;
-    afd_db::Migrator::new()
-        .run(&migrator)
-        .await
-        .expect("migrate private db");
-    migrator.close().await;
-}
+mod integration_timers {
+    use std::sync::atomic::{AtomicUsize, Ordering};
 
-#[tokio::test]
-async fn integration_earliest_connection_expiry_fails_when_runs_probe_fails() {
-    let handle = afd_db::test_util::TestDatabase::create().await;
-    migrate_private(&handle).await;
-    let database = handle.open(afd_db::DbRole::Api, &[]).await;
-    let healthy_runners = Runners::new(database.clone(), Entropy::new());
-    let offline_runs = Runs::new(
-        afd_db::test_util::unreachable_db(),
-        afd_bus::test_util::unreachable(),
-        Entropy::new(),
-    );
-    assert_eq!(
-        super::earliest_connection_expiry(&healthy_runners, &offline_runs).await,
-        super::ExpiryProbe::Failed
-    );
-    database.close().await;
-    handle.cleanup().await;
-}
+    use super::*;
 
-#[tokio::test]
-async fn integration_boot_arm_retry_recovers_after_schema_becomes_ready() {
-    let capture = Capture::install();
-    let handle = afd_db::test_util::TestDatabase::create().await;
-    let database = handle.open(afd_db::DbRole::Api, &[]).await;
-    let store = afd_cron::TimerStore::new(
-        database.clone(),
-        afd_bus::test_util::unreachable(),
-        Entropy::new(),
-    );
-    let mut supervisor = crate::supervisor::Supervisor::new();
-    let target = clock::after(clock::now(), super::SYSTEM_RETRY_BACKOFF);
-    super::arm_or_retry_at_boot(
-        &mut supervisor,
-        &store,
-        TimerType::ApprovalSweep,
-        target,
-        "cron:timers:boot-approval-sweep",
-    )
-    .await;
-    migrate_private(&handle).await;
-    for _ in 0..100 {
-        if capture
-            .events()
-            .iter()
-            .any(|ev| ev.field("event") == Some("timer_boot_arm_recovered"))
-        {
-            break;
+    #[derive(Debug, Default)]
+    struct CountingSystemHandler(Arc<AtomicUsize>);
+
+    #[async_trait::async_trait]
+    impl afd_cron::TimerHandler for CountingSystemHandler {
+        async fn handle_one_shot(&self, _: &ClaimedTimer) -> afd_cron::Result<TimerOutcome> {
+            Ok(TimerOutcome::Fired)
         }
-        tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        async fn handle_cron(&self, _: &ClaimedTimer) -> afd_cron::Result<TimerOutcome> {
+            Ok(TimerOutcome::Fired)
+        }
+        async fn handle_system(&self, timer: &ClaimedTimer) -> afd_cron::Result<TimerOutcome> {
+            if timer.timer_type == TimerType::ApprovalSweep {
+                self.0.fetch_add(1, Ordering::SeqCst);
+            }
+            Ok(TimerOutcome::Fired)
+        }
     }
-    let report = supervisor.shutdown().await;
-    assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
-    assert!(
-        capture
-            .events()
-            .iter()
-            .any(|ev| ev.field("event") == Some("timer_boot_arm_recovered"))
-    );
-    database.close().await;
-    handle.cleanup().await;
+
+    async fn migrate_private(handle: &afd_db::test_util::TestDatabase) {
+        let migrator = handle.open(afd_db::DbRole::Migrator, &[]).await;
+        afd_db::Migrator::new()
+            .run(&migrator)
+            .await
+            .expect("migrate private db");
+        migrator.close().await;
+    }
+
+    #[tokio::test]
+    async fn earliest_connection_expiry_fails_when_runs_probe_fails() {
+        let capture = Capture::install();
+        let database = afd_db::test_util::TestDatabase::shared()
+            .open(afd_db::DbRole::Api, &[])
+            .await;
+        let healthy_runners = Runners::new(database.clone(), Entropy::new());
+        let offline_runs = Runs::new(
+            afd_db::test_util::unreachable_db(),
+            afd_bus::test_util::unreachable(),
+            Entropy::new(),
+        );
+        let probe = super::super::earliest_connection_expiry(&healthy_runners, &offline_runs).await;
+        database.close().await;
+        assert_eq!(probe, super::super::ExpiryProbe::Failed);
+        let logged = capture.only("timer_run_next_expiry_failed");
+        assert_eq!(
+            logged.field("error_code"),
+            Some(af_core::error_code::INTERNAL_DB_UNAVAILABLE.as_str())
+        );
+    }
+
+    #[tokio::test]
+    async fn boot_arm_retry_recovers_after_schema_becomes_ready() {
+        let handle = afd_db::test_util::TestDatabase::create().await;
+        let database = handle.open(afd_db::DbRole::Api, &[]).await;
+        let capture = Capture::install();
+        let store = afd_cron::TimerStore::new(
+            database.clone(),
+            afd_bus::test_util::unreachable(),
+            Entropy::new(),
+        );
+        let mut supervisor = crate::supervisor::Supervisor::new();
+        super::super::arm_or_retry_at_boot(
+            &mut supervisor,
+            &store,
+            TimerType::ApprovalSweep,
+            clock::now(),
+            "cron:timers:boot-approval-sweep",
+        )
+        .await;
+        migrate_private(&handle).await;
+        for _ in 0..300 {
+            if capture
+                .events()
+                .iter()
+                .any(|ev| ev.field("event") == Some("timer_boot_arm_recovered"))
+            {
+                break;
+            }
+            tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+        }
+        let report = supervisor.shutdown().await;
+        let seen = Arc::new(AtomicUsize::new(0));
+        let claimed = afd_cron::TimerDispatcher::new(
+            database.clone(),
+            Arc::new(CountingSystemHandler(Arc::clone(&seen))),
+        )
+        .claim_and_dispatch_once()
+        .await
+        .expect("claim armed approval_sweep timer");
+        database.close().await;
+        handle.cleanup().await;
+
+        assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
+        assert_eq!(claimed, 1);
+        assert_eq!(seen.load(Ordering::SeqCst), 1);
+        let recovered = capture.only("timer_boot_arm_recovered");
+        assert_eq!(recovered.field("timer_type"), Some("approval_sweep"));
+        assert!(recovered.field("attempt").is_some());
+    }
 }

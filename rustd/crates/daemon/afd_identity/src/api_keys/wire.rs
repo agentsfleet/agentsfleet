@@ -3,40 +3,31 @@
 use afd_auth::api_key::{ApiKeyVerifyError, VerifiedApiKey};
 use afd_auth::principal::Subject;
 use jiff::Timestamp;
-use serde::{Deserialize, Serialize};
+use serde::Deserialize;
 
 use crate::error::{ApiKeyStoreError, Result};
 
 use super::{CreatedProviderApiKey, ProviderApiKey};
 use af_crypto::secret::SecretString;
 
-/// Request body for `POST {api_base}/api_keys`.
-#[derive(Debug, Serialize)]
-pub(super) struct CreateApiKeyBody<'a> {
-    #[serde(rename = "type")]
-    pub(super) kind: &'static str,
-    pub(super) subject: &'a str,
-    pub(super) name: &'a str,
+/// Serializes `POST {api_base}/api_keys` JSON body infallibly.
+pub(super) fn create_api_key_body(kind: &str, subject: &str, name: &str) -> String {
+    serde_json::json!({
+        "type": kind,
+        "subject": subject,
+        "name": name,
+    })
+    .to_string()
 }
 
-/// Request body for `POST {api_base}/api_keys/verify`.
-pub(super) struct VerifyApiKeyBody<'a> {
-    pub(super) secret: &'a str,
+/// Serializes `POST {api_base}/api_keys/verify` JSON body infallibly.
+pub(super) fn verify_api_key_body(secret: &str) -> String {
+    serde_json::json!({ "secret": secret }).to_string()
 }
 
-impl Serialize for VerifyApiKeyBody<'_> {
-    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
-        use serde::ser::SerializeStruct as _;
-        let mut state = serializer.serialize_struct("VerifyApiKeyBody", 1)?;
-        state.serialize_field("secret", self.secret)?;
-        state.end()
-    }
-}
-
-/// Request body for `POST {api_base}/api_keys/{id}/revoke`.
-#[derive(Debug, Serialize)]
-pub(super) struct RevokeApiKeyBody<'a> {
-    pub(super) revocation_reason: &'a str,
+/// Serializes `POST {api_base}/api_keys/{id}/revoke` JSON body infallibly.
+pub(super) fn revoke_api_key_body(revocation_reason: &str) -> String {
+    serde_json::json!({ "revocation_reason": revocation_reason }).to_string()
 }
 
 /// A Clerk Backend API key resource.

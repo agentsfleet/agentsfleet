@@ -248,7 +248,7 @@ pub(crate) async fn spawn(
     Ok(())
 }
 
-pub(crate) async fn arm_initial_system_timers(
+async fn arm_initial_system_timers(
     supervisor: &mut Supervisor,
     store: &TimerStore,
     plane: &ServingPlane,

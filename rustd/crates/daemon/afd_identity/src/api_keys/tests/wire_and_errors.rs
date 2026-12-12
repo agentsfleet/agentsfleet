@@ -7,10 +7,10 @@
 use std::sync::Arc;
 use std::time::Duration;
 
+use af_core::test_util::trace::Capture;
 use afd_auth::api_key::{ApiKeyVerifier as _, ApiKeyVerifyError};
 use afd_auth::credential::Presented;
 use afd_auth::principal::Subject;
-use serde::Serialize;
 use serde_json::json;
 use tokio::io::{AsyncReadExt as _, AsyncWriteExt as _};
 use tokio::net::TcpListener;
@@ -23,14 +23,6 @@ use crate::api_keys::wire::{
 };
 use crate::api_keys::{ApiKeyStoreError, ClerkApiKeys};
 use crate::transport::Transport;
-
-struct FailingSerialize;
-
-impl Serialize for FailingSerialize {
-    fn serialize<S: serde::Serializer>(&self, _serializer: S) -> Result<S::Ok, S::Error> {
-        Err(serde::ser::Error::custom("intentional test failure"))
-    }
-}
 
 fn push_scripted(state: &FakeClerkState, status: u16, body: &str) {
     state
@@ -45,9 +37,16 @@ async fn spawn_raw_responder(response: Vec<u8>) -> (String, tokio::task::JoinHan
     let addr = listener.local_addr().expect("addr");
     let handle = tokio::spawn(async move {
         if let Ok((mut stream, _)) = listener.accept().await {
-            let mut req = [0u8; 2048];
-            let _read = stream.read(&mut req).await;
-            let _write = stream.write_all(&response).await;
+            let mut request = Vec::new();
+            let mut byte = [0_u8; 1];
+            while stream.read_exact(&mut byte).await.is_ok() {
+                request.push(byte[0]);
+                if request.ends_with(b"\r\n\r\n") {
+                    break;
+                }
+            }
+            drop(stream.write_all(&response).await);
+            drop(stream.shutdown().await);
         }
     });
     (format!("http://{addr}/v1"), handle)
@@ -254,38 +253,32 @@ async fn manage_delete_error_paths() {
 }
 
 #[tokio::test]
-async fn client_debug_serialization_and_closed_port_errors() {
-    let listener = TcpListener::bind("127.0.0.1:0").await.expect("bind");
-    let closed_base = format!("http://{}/v1", listener.local_addr().expect("addr"));
-    drop(listener);
+async fn client_debug_redacts_secret_and_reports_unreachable_port() {
+    let provider_secret = secret();
     let client = ClerkApiKeys::new(
-        &closed_base,
-        secret(),
+        "http://127.0.0.1:1/v1",
+        provider_secret.clone(),
         Duration::from_secs(2),
         &Transport::Direct,
     )
     .expect("client");
     let debug_str = format!("{client:?}");
     assert!(debug_str.contains("ClerkApiKeys") && debug_str.contains("endpoint"));
-    assert_eq!(
-        client
-            .post_json(client.endpoint.clone(), &FailingSerialize)
-            .await
-            .expect_err("serialize error"),
-        ApiKeyStoreError::Unavailable
-    );
+    assert!(!debug_str.contains(provider_secret.expose()));
+    assert!(!debug_str.contains("secret"));
     let presented = Presented::new("ak_closed_port").expect("presented");
     assert_eq!(
         client
             .verify_api_key(&presented)
             .await
-            .expect_err("closed port transport error"),
+            .expect_err("unreachable port transport error"),
         ApiKeyVerifyError::Unavailable
     );
 }
 
 #[tokio::test]
 async fn client_send_handles_oversized_and_truncated_bodies() {
+    let capture = Capture::install();
     let subject = Subject::new("user_cap").expect("subject");
     let mut big_resp = format!(
         "HTTP/1.1 200 OK\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
@@ -324,4 +317,12 @@ async fn client_send_handles_oversized_and_truncated_bodies() {
         ApiKeyStoreError::Unavailable
     );
     trunc_task.abort();
+
+    let events = capture.events();
+    let reasons: Vec<_> = events
+        .iter()
+        .filter(|ev| ev.field("event") == Some("clerk_api_keys_body_read_failed"))
+        .map(|ev| ev.field("reason"))
+        .collect();
+    assert_eq!(reasons, vec![Some("too_large"), Some("transport")]);
 }

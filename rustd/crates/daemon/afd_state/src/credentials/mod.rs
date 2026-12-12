@@ -54,10 +54,12 @@ impl Credentials {
                 } = failure.logged();
                 let (event, message) = (
                     "credential_lookup_unavailable",
-                    "no connection for a credential lookup — answering unavailable, \
-                     never unknown, so a caller is not told its credential is bad",
+                    format_args!(
+                        "no connection for a credential lookup — answering unavailable, \
+                         never unknown, so a caller is not told its credential is bad"
+                    ),
                 );
-                tracing::warn!(error_code, cause_error_code, class, reason, event, message);
+                tracing::warn!(message, error_code, cause_error_code, class, reason, event);
             })
             .map_err(|_logged| Unavailable)?;
 
@@ -68,8 +70,11 @@ impl Credentials {
             .inspect_err(|failure| {
                 let error_code = error_code::INTERNAL_DB_QUERY.as_str();
                 let reason = failure.to_string();
-                let (event, message) = ("credential_lookup_failed", "credential lookup failed");
-                tracing::warn!(error_code, class, reason, event, message);
+                let (event, message) = (
+                    "credential_lookup_failed",
+                    format_args!("credential lookup failed"),
+                );
+                tracing::warn!(message, error_code, class, reason, event);
             })
             .map_err(|_logged| Unavailable)
     }

@@ -118,7 +118,7 @@ fn into_row(item: ProviderApiKey) -> KeyRow {
     }
 }
 
-pub(super) fn map_store_error(err: ApiKeyStoreError) -> afd_tenant::Error {
+fn map_store_error(err: ApiKeyStoreError) -> afd_tenant::Error {
     match err {
         ApiKeyStoreError::DuplicateName => tenant_error::apikey_name_taken(),
         ApiKeyStoreError::NotFound => tenant_error::apikey_not_found(),

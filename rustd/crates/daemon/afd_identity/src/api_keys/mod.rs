@@ -28,7 +28,7 @@ use crate::error::Result;
 use crate::provider::{JSON_MEDIA_TYPE, ProviderSecret};
 use crate::transport::Transport;
 
-use self::wire::{VerifyApiKeyBody, classify_verify_failure, decode_verified};
+use self::wire::{classify_verify_failure, decode_verified, verify_api_key_body};
 
 /// Default TTL for cached live API-key verifications.
 pub const DEFAULT_VERIFY_TTL: Duration = Duration::from_secs(60);
@@ -191,15 +191,11 @@ impl ClerkApiKeys {
     }
 
     /// Sends an authenticated JSON POST to Clerk and reads a capped body.
-    pub(super) async fn post_json<T: serde::Serialize + Sync>(
+    pub(super) async fn post_json(
         &self,
         url: Url,
-        body: &T,
+        payload: String,
     ) -> Result<(u16, Vec<u8>), ApiKeyStoreError> {
-        let payload = serde_json::to_vec(body).map_err(|_unserializable| {
-            tracing::warn!(event = "clerk_api_keys_serialize_failed");
-            ApiKeyStoreError::Unavailable
-        })?;
         self.send(
             self.client
                 .post(url)
@@ -251,12 +247,7 @@ impl ApiKeyVerifier for ClerkApiKeys {
         let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
         let url = self.verify_url().ok_or(ApiKeyVerifyError::Unavailable)?;
         let (status, body) = self
-            .post_json(
-                url,
-                &VerifyApiKeyBody {
-                    secret: presented.expose(),
-                },
-            )
+            .post_json(url, verify_api_key_body(presented.expose()))
             .await
             .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
         if !(200..=299).contains(&status) {

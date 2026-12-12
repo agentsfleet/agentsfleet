@@ -6,8 +6,8 @@ use jiff::Timestamp;
 use crate::error::{ApiKeyStoreError, Result};
 
 use super::wire::{
-    ClerkApiKeyDto, ClerkApiKeyListDto, CreateApiKeyBody, RevokeApiKeyBody, decode_created,
-    is_duplicate_error, ms_to_timestamp, to_summary,
+    ClerkApiKeyDto, ClerkApiKeyListDto, create_api_key_body, decode_created, is_duplicate_error,
+    ms_to_timestamp, revoke_api_key_body, to_summary,
 };
 use super::{ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
 
@@ -72,12 +72,8 @@ impl ClerkApiKeys {
         if existing.iter().any(|k| k.name.as_ref() == name) {
             return Err(ApiKeyStoreError::DuplicateName);
         }
-        let payload = CreateApiKeyBody {
-            kind: CLERK_API_KEY_TYPE,
-            subject: subject.as_str(),
-            name,
-        };
-        let (status, body) = self.post_json(self.endpoint.clone(), &payload).await?;
+        let payload = create_api_key_body(CLERK_API_KEY_TYPE, subject.as_str(), name);
+        let (status, body) = self.post_json(self.endpoint.clone(), payload).await?;
         if is_duplicate_error(status, &body) {
             return Err(ApiKeyStoreError::DuplicateName);
         }
@@ -105,12 +101,7 @@ impl ClerkApiKeys {
             .key_url(key_id, &["revoke"])
             .ok_or(ApiKeyStoreError::NotFound)?;
         let (status, body) = self
-            .post_json(
-                url,
-                &RevokeApiKeyBody {
-                    revocation_reason: REVOKE_REASON,
-                },
-            )
+            .post_json(url, revoke_api_key_body(REVOKE_REASON))
             .await?;
         if status == 404 {
             return Err(ApiKeyStoreError::NotFound);

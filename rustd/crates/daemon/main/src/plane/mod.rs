@@ -331,4 +331,6 @@ impl Dependencies for ServingPlane {
 pub type Shared = Arc<ServingPlane>;
 
 #[cfg(test)]
+mod evict_tests;
+#[cfg(test)]
 mod tests;
