@@ -79,6 +79,7 @@ filter = '''
 | test(/^integration_ledger_queue::(contention|lost_rings|ordering)::/)
 | test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
 | test(/^integration_steer_races::/)
+| test(/^integration_subagents::/)
 '''
 threads-required = "num-test-threads"
 
