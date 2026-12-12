@@ -59,11 +59,19 @@ pub trait ClaimSource: Send + Sync + std::fmt::Debug + 'static {
     ) -> impl Future<Output = Result<String, ClaimUnavailable>> + Send;
 }
 
-/// One cached answer.
+/// One cached answer, tagged with the invalidation epoch read before the fetch.
 #[derive(Debug, Clone, Copy)]
 struct Cached {
     scopes: ScopeSet,
     fetched_at: Timestamp,
+    epoch: u64,
+}
+
+/// Internal fetch refusal separating provider failures from concurrent eviction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FetchError {
+    Source(ClaimUnavailable),
+    Evicted,
 }
 
 /// Live capabilities, cached against the provider.
@@ -149,82 +157,86 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
     /// Resolves `subject`, asking the provider only when it must.
     async fn resolve(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
         let key: Box<str> = subject.as_str().into();
-        let held = self.cache.get(&key).await;
+        // At most two attempts: if a concurrent `evict` invalidates a coalesced
+        // fetch, retry once against the provider (never falling back to stale).
+        for _ in 0..2 {
+            let held = self.cache.get(&key).await;
+            if let Some(entry) = held
+                && self.within(entry, self.ttl)
+            {
+                return Ok(entry.scopes);
+            }
 
-        if let Some(entry) = held
-            && self.within(entry, self.ttl)
-        {
-            return Ok(entry.scopes);
-        }
+            self.cache
+                .entry(key.clone())
+                .and_compute_with(async move |entry| {
+                    if entry.is_some_and(|entry| !self.within(*entry.value(), self.ttl)) {
+                        Op::Remove
+                    } else {
+                        Op::Nop
+                    }
+                })
+                .await;
 
-        self.cache
-            .entry(key.clone())
-            .and_compute_with(async move |entry| {
-                if entry.is_some_and(|entry| !self.within(*entry.value(), self.ttl)) {
-                    Op::Remove
-                } else {
-                    Op::Nop
+            let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
+            let fetched = self
+                .cache
+                .try_get_with(key.clone(), self.fetch(subject, key.as_ref(), epoch))
+                .await;
+
+            match fetched {
+                Ok(entry) if self.invalidation_epoch.load(Ordering::SeqCst) == entry.epoch => {
+                    return Ok(entry.scopes);
                 }
-            })
-            .await;
-
-        let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
-        let fetched = self
-            .cache
-            .try_get_with(key.clone(), self.fetch(subject, key.as_ref(), epoch))
-            .await;
-
-        match fetched {
-            Ok(entry) => {
-                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                Ok(_) => {
                     self.cache.invalidate(&key).await;
                     self.stale.invalidate(&key).await;
                 }
-                Ok(entry.scopes)
+                Err(err) => match *err {
+                    FetchError::Source(ClaimUnavailable::UnknownSubject) => {
+                        let subject = subject.as_str().to_owned();
+                        {
+                            let (event, message) = (
+                                &"scopes_subject_unknown_to_provider",
+                                format_args!("resolving to no capabilities"),
+                            );
+                            tracing::warn!(message, subject, event);
+                        };
+                        return Ok(ScopeSet::EMPTY);
+                    }
+                    FetchError::Source(ClaimUnavailable::Unreachable) => {
+                        return self.serve_stale_or_refuse(subject, self.stale.get(&key).await);
+                    }
+                    FetchError::Evicted => {}
+                },
             }
-            Err(err) if *err == ClaimUnavailable::UnknownSubject => {
-                // Deliberately not cached: a deletion is permanent and needs no
-                // cache, while a transient miss must not blank a live operator
-                // for a whole freshness window.
-                let subject = subject.as_str().to_owned();
-                {
-                    let (event, message) = (
-                        &"scopes_subject_unknown_to_provider",
-                        format_args!("resolving to no capabilities"),
-                    );
-                    tracing::warn!(message, subject, event);
-                };
-                Ok(ScopeSet::EMPTY)
-            }
-            Err(_unreachable) => self.serve_stale_or_refuse(subject, self.stale.get(&key).await),
         }
+        Err(Unavailable)
     }
 
-    async fn fetch(
-        &self,
-        subject: &Subject,
-        key: &str,
-        epoch: u64,
-    ) -> Result<Cached, ClaimUnavailable> {
+    async fn fetch(&self, subject: &Subject, key: &str, epoch: u64) -> Result<Cached, FetchError> {
         match self.source.claim(subject).await {
             Ok(claim) => {
+                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                    return Err(FetchError::Evicted);
+                }
                 let entry = Cached {
                     scopes: parse_claim(&claim),
                     fetched_at: self.clock.now(),
+                    epoch,
                 };
-                if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
-                    self.stale.insert(key.into(), entry).await;
-                    if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
-                        self.stale.invalidate(key).await;
-                    }
+                self.stale.insert(key.into(), entry).await;
+                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                    self.stale.invalidate(key).await;
+                    return Err(FetchError::Evicted);
                 }
                 Ok(entry)
             }
             Err(ClaimUnavailable::UnknownSubject) => {
                 self.stale.invalidate(key).await;
-                Err(ClaimUnavailable::UnknownSubject)
+                Err(FetchError::Source(ClaimUnavailable::UnknownSubject))
             }
-            Err(error) => Err(error),
+            Err(error) => Err(FetchError::Source(error)),
         }
     }
 

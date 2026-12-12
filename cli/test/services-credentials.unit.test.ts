@@ -209,7 +209,7 @@ describe("Credentials service", () => {
     expect(readdirSync(stateDir())).toEqual(["credentials.json"]);
   });
 
-  test("acquireCredentialsLock serializes, recovers stale locks, fails fast on stale dir and non-EEXIST", async () => {
+  test("acquireCredentialsLock serializes, times out, recovers stale locks, and runs withRefreshLock", async () => {
     const lockPath = join(stateDir(), STATE_FILE_CREDENTIALS_LOCK);
     const release = await acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 200 });
     await expect(
@@ -230,13 +230,15 @@ describe("Credentials service", () => {
     });
     await releaseStale();
 
-    // Live credentialsLayer.withRefreshLock runs effect and releases lock.
     const out = await provideEffect(
       Effect.flatMap(Credentials, (c) => c.withRefreshLock!(Effect.succeed("ok"))),
     );
     expect(out).toBe("ok");
+  });
 
-    // Stale un-unlinkable directory at lockPath must fail immediately (never spin infinitely).
+  test("acquireCredentialsLock fails fast on stale directory and non-EEXIST open errors", async () => {
+    const lockPath = join(stateDir(), STATE_FILE_CREDENTIALS_LOCK);
+    const past = new Date(Date.now() - 60_000);
     mkdirSync(lockPath);
     utimesSync(lockPath, past, past);
     let staleDirErr: unknown;
@@ -251,7 +253,6 @@ describe("Credentials service", () => {
         : undefined;
     expect(["EISDIR", "EPERM"]).toContain(String(staleCode));
 
-    // Genuine non-EEXIST open failure (EACCES on read-only baseDir) propagates immediately.
     const roDir = join(stateDir(), "ro-state");
     mkdirSync(roDir, { mode: 0o500 });
     chmodSync(roDir, 0o500);

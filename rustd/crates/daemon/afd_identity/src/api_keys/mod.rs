@@ -190,6 +190,25 @@ impl ClerkApiKeys {
         Some(url)
     }
 
+    /// Sends an authenticated JSON POST to Clerk and reads a capped body.
+    pub(super) async fn post_json<T: serde::Serialize + Sync>(
+        &self,
+        url: Url,
+        body: &T,
+    ) -> Result<(u16, Vec<u8>), ApiKeyStoreError> {
+        let payload = serde_json::to_vec(body).map_err(|_unserializable| {
+            tracing::warn!(event = "clerk_api_keys_serialize_failed");
+            ApiKeyStoreError::Unavailable
+        })?;
+        self.send(
+            self.client
+                .post(url)
+                .header(reqwest::header::CONTENT_TYPE, JSON_MEDIA_TYPE)
+                .body(payload),
+        )
+        .await
+    }
+
     /// Sends an authenticated Clerk Backend API request and reads a capped body.
     pub(super) async fn send(
         &self,
@@ -232,9 +251,12 @@ impl ApiKeyVerifier for ClerkApiKeys {
         let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
         let url = self.verify_url().ok_or(ApiKeyVerifyError::Unavailable)?;
         let (status, body) = self
-            .send(self.client.post(url).json(&VerifyApiKeyBody {
-                secret: presented.expose(),
-            }))
+            .post_json(
+                url,
+                &VerifyApiKeyBody {
+                    secret: presented.expose(),
+                },
+            )
             .await
             .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
         if !(200..=299).contains(&status) {

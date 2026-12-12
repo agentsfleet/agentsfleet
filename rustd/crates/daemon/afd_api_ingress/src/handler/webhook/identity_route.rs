@@ -174,23 +174,20 @@ pub(crate) async fn receive<D: IngressPlane>(
     if event.kind != EVENT_USER_CREATED {
         if event.kind == EVENT_USER_DELETED {
             let delivery_id = presented.id;
-            match Subject::new(&event.data.id) {
-                Ok(subject) => {
-                    services.on_user_deleted(&subject).await;
-                    tracing::info!(
-                        provider = "clerk",
-                        delivery_id,
-                        event = "identity_user_deleted_cache_evicted"
-                    );
-                }
-                Err(_) => {
-                    let code = error_code::INVALID_REQUEST.as_str();
-                    tracing::warn!(
-                        error_code = code,
-                        delivery_id,
-                        event = "identity_user_deleted_invalid_subject"
-                    );
-                }
+            if let Ok(subject) = Subject::new(&event.data.id) {
+                services.on_user_deleted(&subject).await;
+                tracing::info!(
+                    provider = "clerk",
+                    delivery_id,
+                    event = "identity_user_deleted_cache_evicted"
+                );
+            } else {
+                let code = error_code::INVALID_REQUEST.as_str();
+                tracing::warn!(
+                    error_code = code,
+                    delivery_id,
+                    event = "identity_user_deleted_invalid_subject"
+                );
             }
         }
         // 200 and a reason, never a 4xx — an event this daemon serves no rule

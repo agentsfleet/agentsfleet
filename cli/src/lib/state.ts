@@ -3,6 +3,7 @@ import fs from "node:fs/promises";
 import path from "node:path";
 
 import { resolveConfigDir } from "./config-dir.ts";
+import { isRecord } from "./guards.ts";
 
 // On-disk state shapes. All files live under the directory `config-dir.ts`
 // resolves from the caller-supplied environment, at mode 0o600. JSON is
@@ -48,6 +49,8 @@ export interface LockOptions {
 const ignoreFsError = (): undefined => undefined;
 const errorCode = (err: unknown): unknown =>
   typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+const errorName = (err: unknown): unknown =>
+  typeof err === "object" && err !== null && "name" in err ? err.name : undefined;
 
 // The recovery hint both store services put on an UnexpectedError — one
 // declaration site (RULE UFS), owned here with the store it describes.
@@ -123,17 +126,52 @@ async function ensureBaseDir(baseDir: string): Promise<void> {
   await fs.mkdir(baseDir, { recursive: true, mode: 0o700 });
 }
 
-async function readJson<T>(filePath: string, fallback: T): Promise<T> {
+async function readJsonRecord(filePath: string): Promise<Record<string, unknown> | null> {
   try {
     const raw = await fs.readFile(filePath, "utf8");
-    return JSON.parse(raw) as T;
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : null;
   } catch (err) {
-    if (err !== null && typeof err === "object") {
-      const e = err as { code?: unknown; name?: unknown };
-      if (e.code === "ENOENT" || e.name === "SyntaxError") return fallback;
-    }
+    if (errorCode(err) === "ENOENT" || errorName(err) === "SyntaxError") return null;
     throw err;
   }
+}
+
+const optString = (v: unknown): string | null => (typeof v === "string" ? v : null);
+const optFinite = (v: unknown): number | null =>
+  typeof v === "number" && Number.isFinite(v) ? v : null;
+
+function parseCredentialsRecord(rec: Record<string, unknown> | null): Credentials {
+  if (rec === null) return emptyCredentials();
+  return {
+    token: optString(rec["token"]),
+    refresh_token: optString(rec["refresh_token"]),
+    expires_at: optFinite(rec["expires_at"]),
+    issuer: optString(rec["issuer"]),
+    client_id: optString(rec["client_id"]),
+    saved_at: optFinite(rec["saved_at"]),
+    api_url: optString(rec["api_url"]),
+  };
+}
+
+function parseWorkspacesRecord(rec: Record<string, unknown> | null): Workspaces {
+  if (rec === null) return emptyWorkspaces();
+  const rawItems = Array.isArray(rec["items"]) ? rec["items"] : [];
+  const items: WorkspaceItem[] = [];
+  for (const entry of rawItems) {
+    if (isRecord(entry) && typeof entry["workspace_id"] === "string") {
+      items.push({
+        workspace_id: entry["workspace_id"],
+        name: optString(entry["name"]),
+        created_at: optString(entry["created_at"]),
+      });
+    }
+  }
+  return {
+    tenant_id: optString(rec["tenant_id"]),
+    current_workspace_id: optString(rec["current_workspace_id"]),
+    items,
+  };
 }
 
 // Takes the resolved paths, not the environment: one resolution per
@@ -201,7 +239,7 @@ export async function acquireCredentialsLock(
 
 export async function loadCredentials(env: NodeJS.ProcessEnv): Promise<Credentials> {
   const { credentialsPath } = resolveStatePaths(env);
-  return readJson<Credentials>(credentialsPath, emptyCredentials());
+  return parseCredentialsRecord(await readJsonRecord(credentialsPath));
 }
 
 export async function saveCredentials(
@@ -224,7 +262,7 @@ export async function clearCredentials(env: NodeJS.ProcessEnv): Promise<void> {
 
 export async function loadWorkspaces(env: NodeJS.ProcessEnv): Promise<Workspaces> {
   const { workspacesPath } = resolveStatePaths(env);
-  return readJson<Workspaces>(workspacesPath, emptyWorkspaces());
+  return parseWorkspacesRecord(await readJsonRecord(workspacesPath));
 }
 
 export async function saveWorkspaces(

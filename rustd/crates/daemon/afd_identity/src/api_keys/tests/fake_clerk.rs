@@ -21,7 +21,6 @@ pub(super) struct FakeClerkState {
     pub(super) keys: Mutex<HashMap<String, Value>>,
     pub(super) next_id: AtomicUsize,
     pub(super) force_verify_response: Mutex<Option<(u16, String)>>,
-    pub(super) force_status: Mutex<Option<u16>>,
     pub(super) verify_gate: Mutex<Option<VerifyGate>>,
 }
 
@@ -114,10 +113,6 @@ fn handle_item(state: &FakeClerkState, method: &str, rest: &str) -> (u16, String
 }
 
 fn handle_clerk(state: &FakeClerkState, method: &str, path: &str, body: &str) -> (u16, String) {
-    let forced_status = *state.force_status.lock().expect("lock");
-    if let Some(code) = forced_status {
-        return (code, r#"{"errors":[{"code":"server_error"}]}"#.to_owned());
-    }
     if method == "POST" && path == "/v1/api_keys/verify" {
         return handle_verify(state, body);
     }

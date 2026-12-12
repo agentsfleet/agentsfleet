@@ -7,7 +7,7 @@
  */
 
 import { Effect } from "effect";
-import { Credentials } from "../../services/credentials.ts";
+import { Credentials, runWithRefreshLock } from "../../services/credentials.ts";
 import {
   CLI_ERROR_TAG,
   MeValidationError,
@@ -35,7 +35,7 @@ export const rollbackOnIdentityFailure = Effect.fnUntraced(function* (
   err: ServerError | NetworkError | UnexpectedError,
 ) {
   const credentials = yield* Credentials;
-  yield* credentials.clearAccessToken.pipe(Effect.ignore);
+  yield* runWithRefreshLock(credentials, credentials.clearAccessToken).pipe(Effect.ignore);
   return yield* Effect.fail(
     new MeValidationError({
       detail: CREDENTIAL_UNCONFIRMED,

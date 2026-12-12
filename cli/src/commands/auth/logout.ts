@@ -6,7 +6,7 @@ import { Analytics } from "../../services/telemetry/analytics.service.ts";
 import { getConfigDir } from "../../services/telemetry/consent.ts";
 import { clearDistinctId } from "../../services/telemetry/identity.ts";
 import { CliConfig } from "../../services/config.ts";
-import { Credentials } from "../../services/credentials.ts";
+import { Credentials, runWithRefreshLock } from "../../services/credentials.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import { EVT_LOGOUT_COMPLETED } from "../../constants/analytics-events.ts";
@@ -78,9 +78,7 @@ export const logoutEffect = (
       yield* credentials.clearAccessToken;
       return err;
     });
-    const credentialError = yield* (
-      credentials.withRefreshLock ? credentials.withRefreshLock(revokeAndClear) : revokeAndClear
-    );
+    const credentialError = yield* runWithRefreshLock(credentials, revokeAndClear);
     yield* clearDistinctId(configDir);
     yield* analytics.capture(EVT_LOGOUT_COMPLETED);
 

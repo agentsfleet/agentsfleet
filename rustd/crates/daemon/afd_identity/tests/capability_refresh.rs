@@ -109,15 +109,16 @@ async fn evict_clears_fresh_and_stale_and_blocks_inflight_repopulation() {
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Err(Unavailable));
 
-    // Eviction while a provider claim is in flight must not leave stale scopes cached.
+    // Eviction while a provider claim is in flight must reject pre-eviction scopes for both
+    // the initiator (T1) and any post-eviction coalesced waiter (T2), retrying fresh post-eviction.
     resolver.source().answer(Ok(CLAIM.to_owned()));
     let before_calls = resolver
         .source()
         .calls
         .load(std::sync::atomic::Ordering::SeqCst);
-    let bg_resolver = resolver.clone();
-    let bg_who = who.clone();
-    let inflight = tokio::spawn(async move { bg_resolver.capabilities(&bg_who).await });
+    let t1_resolver = resolver.clone();
+    let t1_who = who.clone();
+    let t1 = tokio::spawn(async move { t1_resolver.capabilities(&t1_who).await });
     while resolver
         .source()
         .calls
@@ -127,9 +128,22 @@ async fn evict_clears_fresh_and_stale_and_blocks_inflight_repopulation() {
         tokio::task::yield_now().await;
     }
     resolver.evict(&who).await;
-    resolver.source().release.add_permits(1);
-    let _inflight = inflight.await;
 
+    // T2 arrives after eviction completes and coalesces onto T1's in-flight waiter.
+    let t2_resolver = resolver.clone();
+    let t2_who = who.clone();
+    let t2 = tokio::spawn(async move { t2_resolver.capabilities(&t2_who).await });
+    tokio::task::yield_now().await;
+
+    // Post-eviction retries observe UnknownSubject; release T1's pre-eviction call and retry.
+    resolver
+        .source()
+        .answer(Err(ClaimUnavailable::UnknownSubject));
+    resolver.source().release.add_permits(3);
+    assert_eq!(t1.await.ok(), Some(Ok(ScopeSet::EMPTY)));
+    assert_eq!(t2.await.ok(), Some(Ok(ScopeSet::EMPTY)));
+
+    // Neither fresh nor stale cache was populated with pre-eviction scopes.
     resolver.source().answer(Err(ClaimUnavailable::Unreachable));
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Err(Unavailable));

@@ -165,13 +165,16 @@ async fn verify_classifies_expired_revoked_invalid_and_unavailable() {
         );
     }
 
-    let _bad_url = ClerkApiKeys::new(
-        "not-a-url",
-        secret(),
-        Duration::from_secs(1),
-        &Transport::Direct,
-    )
-    .expect_err("invalid URL must fail");
+    assert_eq!(
+        ClerkApiKeys::new(
+            "not-a-url",
+            secret(),
+            Duration::from_secs(1),
+            &Transport::Direct,
+        )
+        .expect_err("invalid URL must fail"),
+        ApiKeyStoreError::Unavailable
+    );
     task.abort();
 }
 

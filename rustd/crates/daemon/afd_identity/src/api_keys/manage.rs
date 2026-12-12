@@ -77,9 +77,7 @@ impl ClerkApiKeys {
             subject: subject.as_str(),
             name,
         };
-        let (status, body) = self
-            .send(self.client.post(self.endpoint.clone()).json(&payload))
-            .await?;
+        let (status, body) = self.post_json(self.endpoint.clone(), &payload).await?;
         if is_duplicate_error(status, &body) {
             return Err(ApiKeyStoreError::DuplicateName);
         }
@@ -107,9 +105,12 @@ impl ClerkApiKeys {
             .key_url(key_id, &["revoke"])
             .ok_or(ApiKeyStoreError::NotFound)?;
         let (status, body) = self
-            .send(self.client.post(url).json(&RevokeApiKeyBody {
-                revocation_reason: REVOKE_REASON,
-            }))
+            .post_json(
+                url,
+                &RevokeApiKeyBody {
+                    revocation_reason: REVOKE_REASON,
+                },
+            )
             .await?;
         if status == 404 {
             return Err(ApiKeyStoreError::NotFound);

@@ -143,6 +143,12 @@ const makeLive = (env: NodeJS.ProcessEnv): CredentialsShape => ({
     ),
 });
 
+export const runWithRefreshLock = <A, E, R>(
+  credentials: CredentialsShape,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | UnexpectedError, R> =>
+  credentials.withRefreshLock ? credentials.withRefreshLock(effect) : effect;
+
 export const credentialsLayer = (
   env: NodeJS.ProcessEnv,
 ): Layer.Layer<Credentials> =>

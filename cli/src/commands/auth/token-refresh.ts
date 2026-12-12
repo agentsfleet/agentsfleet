@@ -2,11 +2,15 @@
 // Shared by `resolveAuthToken` and `whoami` so an expiring CLI session
 // silently rotates once under an exclusive lock instead of bouncing with 401.
 
+import type { AuthError, UnexpectedError } from "../../errors/index.ts";
 import { Effect, Option, Redacted } from "effect";
 import { TOKEN_REFRESH_SKEW_MS } from "../../constants/cli-credential.ts";
-import type { AuthError, UnexpectedError } from "../../errors/index.ts";
 import { CliConfig } from "../../services/config.ts";
-import { Credentials, type CredentialsSnapshot } from "../../services/credentials.ts";
+import {
+  Credentials,
+  runWithRefreshLock,
+  type CredentialsSnapshot,
+} from "../../services/credentials.ts";
 import { oauthAuthError, refreshIdToken } from "./login-oauth.ts";
 
 export const needsTokenRefresh = (stored: CredentialsSnapshot, nowMs: number = Date.now()): boolean =>
@@ -23,8 +27,7 @@ export const refreshStoredTokenIfNeeded = (
   Effect.gen(function* () {
     if (!needsTokenRefresh(stored)) return current;
     const credentials = yield* Credentials;
-    const run = performRefresh();
-    return yield* (credentials.withRefreshLock ? credentials.withRefreshLock(run) : run);
+    return yield* runWithRefreshLock(credentials, performRefresh());
   });
 
 const performRefresh = (): Effect.Effect<

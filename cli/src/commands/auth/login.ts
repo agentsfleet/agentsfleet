@@ -8,7 +8,7 @@ import { TelemetryRuntime } from "../../services/telemetry/runtime.service.ts";
 import { Browser } from "../../services/browser.service.ts";
 import { CliConfig } from "../../services/config.ts";
 import { API_KEY_ENV } from "../../constants/env.ts";
-import { Credentials } from "../../services/credentials.ts";
+import { Credentials, runWithRefreshLock } from "../../services/credentials.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { Input } from "../../services/input.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
@@ -103,14 +103,17 @@ const persistSuccess = Effect.fnUntraced(function* (
   const config = yield* CliConfig;
   const credentials = yield* Credentials;
   const redacted = Redacted.make(tokens.idToken);
-  yield* credentials.saveAccessToken({
-    token: redacted,
-    refreshToken: tokens.refreshToken !== null ? Redacted.make(tokens.refreshToken) : null,
-    expiresAt: tokens.expiresAt,
-    issuer: oauthConfig.issuer,
-    clientId: oauthConfig.client_id,
-    apiUrl: config.apiUrl,
-  });
+  yield* runWithRefreshLock(
+    credentials,
+    credentials.saveAccessToken({
+      token: redacted,
+      refreshToken: tokens.refreshToken !== null ? Redacted.make(tokens.refreshToken) : null,
+      expiresAt: tokens.expiresAt,
+      issuer: oauthConfig.issuer,
+      clientId: oauthConfig.client_id,
+      apiUrl: config.apiUrl,
+    }),
+  );
   return redacted;
 });
 
