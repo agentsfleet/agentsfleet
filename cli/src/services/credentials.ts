@@ -55,37 +55,50 @@ export const Credentials = Context.Service<Credentials>(
   "agentsfleet/auth/Credentials",
 );
 
-const unexpected = (op: string) =>
-  (cause: unknown): UnexpectedError =>
+export const runWithRefreshLock = <A, E, R>(
+  credentials: CredentialsShape,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | UnexpectedError, R> =>
+  credentials.withRefreshLock ? credentials.withRefreshLock(effect) : effect;
+
+export const credentialsLayer = (
+  env: NodeJS.ProcessEnv,
+): Layer.Layer<Credentials> =>
+  Layer.succeed(Credentials, Credentials.of(makeLive(env)));
+
+function unexpected(op: string): (cause: unknown) => UnexpectedError {
+  return (cause: unknown): UnexpectedError =>
     new UnexpectedError({
       detail: `credentials ${op} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
       suggestion: STATE_STORE_SUGGESTION,
     });
+}
 
-const loadRecord = (
+function loadRecord(
   env: NodeJS.ProcessEnv,
-): Effect.Effect<CredentialsRecord, UnexpectedError> =>
-  Effect.tryPromise({ try: () => loadCredsRaw(env), catch: unexpected("load") });
+): Effect.Effect<CredentialsRecord, UnexpectedError> {
+  return Effect.tryPromise({ try: () => loadCredsRaw(env), catch: unexpected("load") });
+}
 
 // Refused on load: only a well-formed compact JWS (`header.payload.signature`)
 // is surfaced as usable OIDC session material.
-const isPersistable = (token: string): boolean => OIDC_TOKEN_PATTERN.test(token);
+function isPersistable(token: string): boolean {
+  return OIDC_TOKEN_PATTERN.test(token);
+}
 
-const tokenOf = (
-  rec: unknown,
-): Option.Option<Redacted.Redacted<string>> =>
-  isRecord(rec) && typeof rec["token"] === "string" && isPersistable(rec["token"])
+function tokenOf(rec: unknown): Option.Option<Redacted.Redacted<string>> {
+  return isRecord(rec) && typeof rec["token"] === "string" && isPersistable(rec["token"])
     ? Option.some(Redacted.make(rec["token"]))
     : Option.none<Redacted.Redacted<string>>();
+}
 
-const refreshOf = (
-  rec: unknown,
-): Option.Option<Redacted.Redacted<string>> =>
-  isRecord(rec) && typeof rec["refresh_token"] === "string" && rec["refresh_token"].length > 0
+function refreshOf(rec: unknown): Option.Option<Redacted.Redacted<string>> {
+  return isRecord(rec) && typeof rec["refresh_token"] === "string" && rec["refresh_token"].length > 0
     ? Option.some(Redacted.make(rec["refresh_token"]))
     : Option.none<Redacted.Redacted<string>>();
+}
 
-const parseSnapshot = (raw: unknown): CredentialsSnapshot => {
+function parseSnapshot(raw: unknown): CredentialsSnapshot {
   const rec = isRecord(raw) ? raw : {};
   return {
     accessToken: tokenOf(rec),
@@ -109,47 +122,38 @@ const parseSnapshot = (raw: unknown): CredentialsSnapshot => {
     apiUrl:
       typeof rec["api_url"] === "string" && rec["api_url"].length > 0 ? rec["api_url"] : null,
   };
-};
+}
 
-const makeLive = (env: NodeJS.ProcessEnv): CredentialsShape => ({
-  getAccessToken: loadRecord(env).pipe(Effect.map(tokenOf)),
-  snapshot: loadRecord(env).pipe(Effect.map(parseSnapshot)),
-  saveAccessToken: (input) =>
-    Effect.tryPromise({
-      try: () =>
-        saveCredsRaw(env, {
-          token: Redacted.value(input.token),
-          refresh_token: input.refreshToken ? Redacted.value(input.refreshToken) : null,
-          expires_at: input.expiresAt ?? null,
-          issuer: input.issuer ?? null,
-          client_id: input.clientId ?? null,
-          saved_at: Date.now(),
-          api_url: input.apiUrl ?? null,
-        }),
-      catch: unexpected("save"),
-    }),
-  clearAccessToken: Effect.tryPromise({
-    try: () => clearCredsRaw(env),
-    catch: unexpected("clear"),
-  }),
-  withRefreshLock: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
-    Effect.acquireUseRelease(
+function makeLive(env: NodeJS.ProcessEnv): CredentialsShape {
+  return {
+    getAccessToken: loadRecord(env).pipe(Effect.map(tokenOf)),
+    snapshot: loadRecord(env).pipe(Effect.map(parseSnapshot)),
+    saveAccessToken: (input) =>
       Effect.tryPromise({
-        try: () => acquireCredentialsLock(env),
-        catch: unexpected("lock"),
+        try: () =>
+          saveCredsRaw(env, {
+            token: Redacted.value(input.token),
+            refresh_token: input.refreshToken ? Redacted.value(input.refreshToken) : null,
+            expires_at: input.expiresAt ?? null,
+            issuer: input.issuer ?? null,
+            client_id: input.clientId ?? null,
+            saved_at: Date.now(),
+            api_url: input.apiUrl ?? null,
+          }),
+        catch: unexpected("save"),
       }),
-      () => effect,
-      (release) => Effect.promise(release),
-    ),
-});
-
-export const runWithRefreshLock = <A, E, R>(
-  credentials: CredentialsShape,
-  effect: Effect.Effect<A, E, R>,
-): Effect.Effect<A, E | UnexpectedError, R> =>
-  credentials.withRefreshLock ? credentials.withRefreshLock(effect) : effect;
-
-export const credentialsLayer = (
-  env: NodeJS.ProcessEnv,
-): Layer.Layer<Credentials> =>
-  Layer.succeed(Credentials, Credentials.of(makeLive(env)));
+    clearAccessToken: Effect.tryPromise({
+      try: () => clearCredsRaw(env),
+      catch: unexpected("clear"),
+    }),
+    withRefreshLock: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(
+        Effect.tryPromise({
+          try: () => acquireCredentialsLock(env),
+          catch: unexpected("lock"),
+        }),
+        () => effect,
+        (release) => Effect.promise(release),
+      ),
+  };
+}

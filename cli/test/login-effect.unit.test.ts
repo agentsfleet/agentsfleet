@@ -3,11 +3,15 @@
 import { describe, expect, test } from "bun:test";
 import { Effect, Layer, Option, Redacted } from "effect";
 import { loginEffect } from "../src/commands/auth/login.ts";
+import { rollbackOnIdentityFailure } from "../src/commands/auth/login-identity-rollback.ts";
+import { AUTH_CLI_CONFIG_PATH, TENANT_WORKSPACES_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
+import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
 import {
   AuthError,
   InterruptedError,
+  MeValidationError,
   NetworkError,
   ServerError,
   SessionAbortedError,
@@ -17,10 +21,12 @@ import {
   DEFAULT_FLAGS,
   OAUTH_APP_URL,
   OAUTH_CLIENT_ID,
+  OAUTH_ISSUER,
   makeRec,
   outputLayer,
   inputAlwaysEmpty,
   stdinPiped,
+  stdinTty,
   workspacesLayer,
   analyticsLayer,
   makeConfig,
@@ -32,6 +38,7 @@ import {
   provideAll,
   failureValue,
 } from "./helpers-login-effect.ts";
+import { FIXTURE_CREDENTIAL } from "./helpers-cli-state.ts";
 
 describe("loginEffect — pre-flight aborts", () => {
   test("D20: existing creds + --no-input + no --force aborts as InterruptedError", async () => {
@@ -213,5 +220,101 @@ describe("loginEffect — a terminal is required", () => {
     expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
     expect(creds.saves()).toBe(0);
     expect(browser.opens()).toBe(0);
+  });
+});
+
+describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization", () => {
+  const lockedCredsLayer = (events: string[]): Layer.Layer<Credentials> =>
+    Layer.succeed(Credentials, {
+      getAccessToken: Effect.succeed(Option.none()),
+      snapshot: Effect.succeed({
+        accessToken: Option.none(),
+        refreshToken: Option.none(),
+        expiresAt: null,
+        issuer: null,
+        clientId: null,
+        savedAt: null,
+        apiUrl: null,
+      }),
+      saveAccessToken: () => Effect.sync(() => void events.push("save")),
+      clearAccessToken: Effect.sync(() => void events.push("clear")),
+      withRefreshLock: (effect) =>
+        Effect.sync(() => void events.push("lock:enter")).pipe(
+          Effect.andThen(effect),
+          Effect.tap(() => Effect.sync(() => void events.push("lock:exit"))),
+        ),
+    });
+
+  const okDeviceFetch = async (url: string | URL | Request): Promise<Response> => {
+    const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
+    const body = target.endsWith("/oauth/device_authorization")
+      ? {
+          device_code: "dev_lock",
+          user_code: "LOCK-1234",
+          verification_uri: `${OAUTH_APP_URL}/oauth/device`,
+          expires_in: 60,
+          interval: 1,
+        }
+      : { id_token: FIXTURE_CREDENTIAL, refresh_token: "rt_lock", expires_in: 3600 };
+    return new Response(JSON.stringify(body), {
+      status: 200,
+      headers: { "Content-Type": "application/json" },
+    });
+  };
+
+  const okLoginHttp = Layer.succeed(HttpClient, {
+    request: <T>(input: HttpRequestInput): Effect.Effect<T, NetworkError | ServerError> => {
+      const responses: Record<string, unknown> = {
+        [AUTH_CLI_CONFIG_PATH]: { issuer: OAUTH_ISSUER, client_id: OAUTH_CLIENT_ID, app_url: OAUTH_APP_URL },
+        [USERS_ME_PATH]: {
+          user_id: "usr_1",
+          email: "a@example.com",
+          display_name: "Ada",
+          tenant_id: "ten_1",
+          tenant_name: "Acme",
+          credential: "session",
+          scopes: [],
+        },
+        [TENANT_WORKSPACES_PATH]: { items: [] },
+      };
+      return input.path in responses
+        ? Effect.succeed(responses[input.path] as T)
+        : Effect.die(`unexpected ${input.path}`);
+    },
+  });
+
+  test("loginEffect acquires withRefreshLock around saveAccessToken", async () => {
+    const events: string[] = [];
+    const exit = await Effect.runPromiseExit(
+      loginEffect({ ...DEFAULT_FLAGS, noOpen: true, force: true }).pipe(
+        Effect.provide(okLoginHttp),
+        Effect.provide(inputAlwaysEmpty),
+        Effect.provide(outputLayer(makeRec())),
+        Effect.provide(lockedCredsLayer(events)),
+        Effect.provide(Layer.succeed(Browser, { open: () => Effect.succeed(false) })),
+        Effect.provide(workspacesLayer),
+        Effect.provide(analyticsLayer),
+        Effect.provide(makeConfig({ noOpen: true, fetchImpl: okDeviceFetch })),
+        Effect.provide(telemetryLayer),
+        Effect.provide(stdinTty),
+      ) as Effect.Effect<void, CliError, never>,
+    );
+    expect(failureValue(exit)).toBeNull();
+    expect(events).toEqual(["lock:enter", "save", "lock:exit"]);
+  });
+
+  test("rollbackOnIdentityFailure acquires withRefreshLock around clearAccessToken", async () => {
+    const events: string[] = [];
+    const exit = await Effect.runPromiseExit(
+      rollbackOnIdentityFailure(
+        new NetworkError({
+          detail: "me failed",
+          suggestion: "retry",
+          url: "https://api.test.local/v1/users/me",
+        }),
+      ).pipe(Effect.provide(lockedCredsLayer(events))),
+    );
+    expect(failureValue(exit)).toBeInstanceOf(MeValidationError);
+    expect(events).toEqual(["lock:enter", "clear", "lock:exit"]);
   });
 });

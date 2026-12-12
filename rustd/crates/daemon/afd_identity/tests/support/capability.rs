@@ -21,6 +21,7 @@ pub(crate) const CALLERS: u32 = 100;
 pub(crate) struct ClaimProvider {
     answer: Mutex<Result<String, ClaimUnavailable>>,
     pub(crate) calls: AtomicUsize,
+    pub(crate) entered: Semaphore,
     pub(crate) release: Semaphore,
 }
 
@@ -36,6 +37,7 @@ impl ClaimProvider {
 impl ClaimSource for ClaimProvider {
     async fn claim(&self, _subject: &Subject) -> Result<String, ClaimUnavailable> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.entered.add_permits(1);
         let answer = self
             .answer
             .lock()
@@ -59,6 +61,7 @@ pub(crate) fn resolver() -> (ProviderCapabilities<ClaimProvider>, Arc<FixedClock
     let source = ClaimProvider {
         answer: Mutex::new(Ok(CLAIM.to_owned())),
         calls: AtomicUsize::new(0),
+        entered: Semaphore::new(0),
         release: Semaphore::new(0),
     };
     (

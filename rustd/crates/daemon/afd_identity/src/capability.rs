@@ -15,7 +15,6 @@
 use crate::error::{ClaimUnavailable, Result};
 use moka::ops::compute::Op;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use af_core::clock::{Clock, after};
@@ -81,7 +80,7 @@ pub struct ProviderCapabilities<S> {
     clock: Arc<dyn Clock>,
     cache: moka::future::Cache<Box<str>, Cached>,
     stale: moka::future::Cache<Box<str>, Cached>,
-    invalidation_epoch: Arc<AtomicU64>,
+    evictions: moka::future::Cache<Box<str>, u64>,
     ttl: Duration,
     ceiling: Duration,
 }
@@ -100,7 +99,7 @@ impl<S> Clone for ProviderCapabilities<S> {
             clock: Arc::clone(&self.clock),
             cache: self.cache.clone(),
             stale: self.stale.clone(),
-            invalidation_epoch: Arc::clone(&self.invalidation_epoch),
+            evictions: self.evictions.clone(),
             ttl: self.ttl,
             ceiling: self.ceiling,
         }
@@ -134,7 +133,10 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
             clock,
             cache: cache(),
             stale: cache(),
-            invalidation_epoch: Arc::new(AtomicU64::new(0)),
+            evictions: moka::future::Cache::builder()
+                .max_capacity(MAX_CACHED_SUBJECTS)
+                .time_to_live(ceiling)
+                .build(),
             ttl,
             ceiling,
         }
@@ -148,10 +150,20 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
 
     /// Immediately removes fresh and stale capability entries for `subject`.
     pub async fn evict(&self, subject: &Subject) {
-        self.invalidation_epoch.fetch_add(1, Ordering::SeqCst);
         let key: Box<str> = subject.as_str().into();
+        self.evictions
+            .entry(key.clone())
+            .and_compute_with(async |entry| {
+                let next = entry.map_or(1, |held| held.into_value().saturating_add(1));
+                Op::Put(next)
+            })
+            .await;
         self.cache.invalidate(&key).await;
         self.stale.invalidate(&key).await;
+    }
+
+    async fn current_epoch(&self, key: &str) -> u64 {
+        self.evictions.get(key).await.unwrap_or(0)
     }
 
     /// Resolves `subject`, asking the provider only when it must.
@@ -160,8 +172,9 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         // At most two attempts: if a concurrent `evict` invalidates a coalesced
         // fetch, retry once against the provider (never falling back to stale).
         for _ in 0..2 {
-            let held = self.cache.get(&key).await;
-            if let Some(entry) = held
+            let epoch = self.current_epoch(&key).await;
+            if let Some(entry) = self.cache.get(&key).await
+                && entry.epoch == epoch
                 && self.within(entry, self.ttl)
             {
                 return Ok(entry.scopes);
@@ -170,22 +183,21 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
             self.cache
                 .entry(key.clone())
                 .and_compute_with(async move |entry| {
-                    if entry.is_some_and(|entry| !self.within(*entry.value(), self.ttl)) {
-                        Op::Remove
-                    } else {
-                        Op::Nop
-                    }
+                    let expired = entry.is_some_and(|held| {
+                        let value = *held.value();
+                        value.epoch != epoch || !self.within(value, self.ttl)
+                    });
+                    if expired { Op::Remove } else { Op::Nop }
                 })
                 .await;
 
-            let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
             let fetched = self
                 .cache
                 .try_get_with(key.clone(), self.fetch(subject, key.as_ref(), epoch))
                 .await;
 
             match fetched {
-                Ok(entry) if self.invalidation_epoch.load(Ordering::SeqCst) == entry.epoch => {
+                Ok(entry) if self.current_epoch(&key).await == entry.epoch => {
                     return Ok(entry.scopes);
                 }
                 Ok(_) => {
@@ -194,30 +206,33 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
                 }
                 Err(err) => match *err {
                     FetchError::Source(ClaimUnavailable::UnknownSubject) => {
-                        let subject = subject.as_str().to_owned();
-                        {
-                            let (event, message) = (
-                                &"scopes_subject_unknown_to_provider",
-                                format_args!("resolving to no capabilities"),
-                            );
-                            tracing::warn!(message, subject, event);
-                        };
+                        let (event, message) = (
+                            &"scopes_subject_unknown_to_provider",
+                            format_args!("resolving to no capabilities"),
+                        );
+                        tracing::warn!(message, event);
                         return Ok(ScopeSet::EMPTY);
                     }
                     FetchError::Source(ClaimUnavailable::Unreachable) => {
-                        return self.serve_stale_or_refuse(subject, self.stale.get(&key).await);
+                        let stale_epoch = self.current_epoch(&key).await;
+                        return self.serve_stale_or_refuse(
+                            subject,
+                            self.stale.get(&key).await,
+                            stale_epoch,
+                        );
                     }
                     FetchError::Evicted => {}
                 },
             }
         }
+        tracing::warn!(event = "scopes_eviction_retry_exhausted");
         Err(Unavailable)
     }
 
     async fn fetch(&self, subject: &Subject, key: &str, epoch: u64) -> Result<Cached, FetchError> {
         match self.source.claim(subject).await {
             Ok(claim) => {
-                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                if self.current_epoch(key).await != epoch {
                     return Err(FetchError::Evicted);
                 }
                 let entry = Cached {
@@ -226,7 +241,7 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
                     epoch,
                 };
                 self.stale.insert(key.into(), entry).await;
-                if self.invalidation_epoch.load(Ordering::SeqCst) != epoch {
+                if self.current_epoch(key).await != epoch {
                     self.stale.invalidate(key).await;
                     return Err(FetchError::Evicted);
                 }
@@ -245,8 +260,11 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         &self,
         subject: &Subject,
         held: Option<Cached>,
+        expected_epoch: u64,
     ) -> Result<ScopeSet, Unavailable> {
-        let Some(entry) = held.filter(|entry| self.within(*entry, self.ceiling)) else {
+        let Some(entry) =
+            held.filter(|entry| entry.epoch == expected_epoch && self.within(*entry, self.ceiling))
+        else {
             let subject = subject.as_str().to_owned();
             {
                 let (event, message) = (

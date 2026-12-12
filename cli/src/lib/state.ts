@@ -46,17 +46,6 @@ export interface LockOptions {
   readonly staleMs?: number;
 }
 
-const ignoreFsError = (): undefined => undefined;
-const errorCode = (err: unknown): unknown =>
-  typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
-const errorName = (err: unknown): unknown =>
-  typeof err === "object" && err !== null && "name" in err ? err.name : undefined;
-
-// The recovery hint both store services put on an UnexpectedError — one
-// declaration site (RULE UFS), owned here with the store it describes.
-export const STATE_STORE_SUGGESTION =
-  "check the CLI config directory permissions and disk space";
-
 export interface Credentials {
   token: string | null;
   refresh_token: string | null;
@@ -81,14 +70,10 @@ export interface Workspaces {
   items: WorkspaceItem[];
 }
 
-function resolveStatePaths(env: NodeJS.ProcessEnv): StatePaths {
-  const baseDir = resolveConfigDir(env);
-  return {
-    baseDir,
-    credentialsPath: path.join(baseDir, STATE_FILE_CREDENTIALS),
-    workspacesPath: path.join(baseDir, STATE_FILE_WORKSPACES),
-  };
-}
+// The recovery hint both store services put on an UnexpectedError — one
+// declaration site (RULE UFS), owned here with the store it describes.
+export const STATE_STORE_SUGGESTION =
+  "check the CLI config directory permissions and disk space";
 
 // The logged-out record. Returned fresh on each call rather than shared, so a
 // caller that mutates what it read cannot corrupt the next reader's fallback.
@@ -117,85 +102,6 @@ export function emptyWorkspaces(): Workspaces {
     current_workspace_id: null,
     items: [],
   };
-}
-
-// Owner-only, matching the telemetry writer's mode for the same directory —
-// without it the first writer's umask decides whether the credentials
-// directory is world-listable.
-async function ensureBaseDir(baseDir: string): Promise<void> {
-  await fs.mkdir(baseDir, { recursive: true, mode: 0o700 });
-}
-
-async function readJsonRecord(filePath: string): Promise<Record<string, unknown> | null> {
-  try {
-    const raw = await fs.readFile(filePath, "utf8");
-    const parsed: unknown = JSON.parse(raw);
-    return isRecord(parsed) ? parsed : null;
-  } catch (err) {
-    if (errorCode(err) === "ENOENT" || errorName(err) === "SyntaxError") return null;
-    throw err;
-  }
-}
-
-const optString = (v: unknown): string | null => (typeof v === "string" ? v : null);
-const optFinite = (v: unknown): number | null =>
-  typeof v === "number" && Number.isFinite(v) ? v : null;
-
-function parseCredentialsRecord(rec: Record<string, unknown> | null): Credentials {
-  if (rec === null) return emptyCredentials();
-  return {
-    token: optString(rec["token"]),
-    refresh_token: optString(rec["refresh_token"]),
-    expires_at: optFinite(rec["expires_at"]),
-    issuer: optString(rec["issuer"]),
-    client_id: optString(rec["client_id"]),
-    saved_at: optFinite(rec["saved_at"]),
-    api_url: optString(rec["api_url"]),
-  };
-}
-
-function parseWorkspacesRecord(rec: Record<string, unknown> | null): Workspaces {
-  if (rec === null) return emptyWorkspaces();
-  const rawItems = Array.isArray(rec["items"]) ? rec["items"] : [];
-  const items: WorkspaceItem[] = [];
-  for (const entry of rawItems) {
-    if (isRecord(entry) && typeof entry["workspace_id"] === "string") {
-      items.push({
-        workspace_id: entry["workspace_id"],
-        name: optString(entry["name"]),
-        created_at: optString(entry["created_at"]),
-      });
-    }
-  }
-  return {
-    tenant_id: optString(rec["tenant_id"]),
-    current_workspace_id: optString(rec["current_workspace_id"]),
-    items,
-  };
-}
-
-// Takes the resolved paths, not the environment: one resolution per
-// operation, so a caller's env object mutating between the path computation
-// and the directory creation cannot split a write across two directories.
-// Writes via a mode-0o600 sibling temp file + chmod + atomic rename so a
-// concurrent reader never observes truncated JSON and pre-existing looser
-// permissions are always tightened to 0o600.
-async function writeJson(
-  paths: StatePaths,
-  filePath: string,
-  value: unknown,
-): Promise<void> {
-  await ensureBaseDir(paths.baseDir);
-  const body = `${JSON.stringify(value, null, 2)}\n`;
-  const tmpPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
-  try {
-    await fs.writeFile(tmpPath, body, { mode: STATE_FILE_MODE });
-    await fs.chmod(tmpPath, STATE_FILE_MODE);
-    await fs.rename(tmpPath, filePath);
-  } catch (err) {
-    await fs.unlink(tmpPath).catch(ignoreFsError);
-    throw err;
-  }
 }
 
 export async function acquireCredentialsLock(
@@ -276,3 +182,107 @@ export async function saveWorkspaces(
 export const stateInternals = {
   resolveStatePaths,
 } as const;
+
+function ignoreFsError(): undefined {
+  return undefined;
+}
+
+function errorCode(err: unknown): unknown {
+  return typeof err === "object" && err !== null && "code" in err ? err.code : undefined;
+}
+
+function errorName(err: unknown): unknown {
+  return typeof err === "object" && err !== null && "name" in err ? err.name : undefined;
+}
+
+function resolveStatePaths(env: NodeJS.ProcessEnv): StatePaths {
+  const baseDir = resolveConfigDir(env);
+  return {
+    baseDir,
+    credentialsPath: path.join(baseDir, STATE_FILE_CREDENTIALS),
+    workspacesPath: path.join(baseDir, STATE_FILE_WORKSPACES),
+  };
+}
+
+// Owner-only, matching the telemetry writer's mode for the same directory —
+// without it the first writer's umask decides whether the credentials
+// directory is world-listable.
+async function ensureBaseDir(baseDir: string): Promise<void> {
+  await fs.mkdir(baseDir, { recursive: true, mode: 0o700 });
+}
+
+async function readJsonRecord(filePath: string): Promise<Record<string, unknown> | null> {
+  try {
+    const raw = await fs.readFile(filePath, "utf8");
+    const parsed: unknown = JSON.parse(raw);
+    return isRecord(parsed) ? parsed : null;
+  } catch (err) {
+    if (errorCode(err) === "ENOENT" || errorName(err) === "SyntaxError") return null;
+    throw err;
+  }
+}
+
+function optString(v: unknown): string | null {
+  return typeof v === "string" ? v : null;
+}
+
+function optFinite(v: unknown): number | null {
+  return typeof v === "number" && Number.isFinite(v) ? v : null;
+}
+
+function parseCredentialsRecord(rec: Record<string, unknown> | null): Credentials {
+  if (rec === null) return emptyCredentials();
+  return {
+    token: optString(rec["token"]),
+    refresh_token: optString(rec["refresh_token"]),
+    expires_at: optFinite(rec["expires_at"]),
+    issuer: optString(rec["issuer"]),
+    client_id: optString(rec["client_id"]),
+    saved_at: optFinite(rec["saved_at"]),
+    api_url: optString(rec["api_url"]),
+  };
+}
+
+function parseWorkspacesRecord(rec: Record<string, unknown> | null): Workspaces {
+  if (rec === null) return emptyWorkspaces();
+  const rawItems = Array.isArray(rec["items"]) ? rec["items"] : [];
+  const items: WorkspaceItem[] = [];
+  for (const entry of rawItems) {
+    if (isRecord(entry) && typeof entry["workspace_id"] === "string") {
+      items.push({
+        workspace_id: entry["workspace_id"],
+        name: optString(entry["name"]),
+        created_at: optString(entry["created_at"]),
+      });
+    }
+  }
+  return {
+    tenant_id: optString(rec["tenant_id"]),
+    current_workspace_id: optString(rec["current_workspace_id"]),
+    items,
+  };
+}
+
+// Takes the resolved paths, not the environment: one resolution per
+// operation, so a caller's env object mutating between the path computation
+// and the directory creation cannot split a write across two directories.
+// Writes via a mode-0o600 sibling temp file + chmod + atomic rename so a
+// concurrent reader never observes truncated JSON and pre-existing looser
+// permissions are always tightened to 0o600.
+async function writeJson(
+  paths: StatePaths,
+  filePath: string,
+  value: unknown,
+): Promise<void> {
+  await ensureBaseDir(paths.baseDir);
+  const body = `${JSON.stringify(value, null, 2)}\n`;
+  const tmpPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(tmpPath, body, { mode: STATE_FILE_MODE });
+    await fs.chmod(tmpPath, STATE_FILE_MODE);
+    await fs.rename(tmpPath, filePath);
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(ignoreFsError);
+    throw err;
+  }
+}
