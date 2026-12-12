@@ -43,7 +43,7 @@ export const startDeviceAuthorization = (
   fetchFn: FetchImpl,
   cfg: CliOAuthConfig,
   signal?: AbortSignal,
-): Effect.Effect<DeviceAuthorizationResponse, AuthError> =>
+): Effect.Effect<DeviceAuthorizationResponse, AuthError | InterruptedError> =>
   Effect.tryPromise({
     try: () =>
       postOAuthForm(
@@ -53,9 +53,11 @@ export const startDeviceAuthorization = (
         signal,
       ),
     catch: (err) =>
-      oauthAuthError(
-        `device authorization request failed: ${err instanceof Error ? err.message : String(err)}`,
-      ),
+      signal?.aborted
+        ? new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN })
+        : oauthAuthError(
+            `device authorization request failed: ${err instanceof Error ? err.message : String(err)}`,
+          ),
   }).pipe(
     Effect.flatMap(({ status, body }) => {
       if (status >= 200 && status < 300) {
@@ -108,7 +110,9 @@ export const pollDeviceToken = (
     catch: (err): CliError =>
       err instanceof AuthError || err instanceof InterruptedError || err instanceof SessionAbortedError
         ? err
-        : oauthAuthError(`device login failed: ${err instanceof Error ? err.message : String(err)}`),
+        : signal?.aborted
+          ? new InterruptedError({ detail: "login canceled", suggestion: RETRY_LOGIN })
+          : oauthAuthError(`device login failed: ${err instanceof Error ? err.message : String(err)}`),
   });
 
 const decodeDeviceAuthorization = (

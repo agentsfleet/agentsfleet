@@ -126,11 +126,11 @@ Each row is a one-line pointer; the linked section owns the definition.
 | **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and connector installs belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
-| **Thread** (`loops.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#threadthreads) |
-| **Turn** (`thread.turns`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#threadturns) |
+| **Thread** (`loops.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |
+| **Turn** (`loops.inbox` / `loops.messages`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#loopsinbox-and-loopsmessages) |
 | **Fencing token** | The thread's counter an assignment raises; a report with an older one is refused. [(more)](./data_flow.md#assignment-and-the-fence) |
-| **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#threadruns) |
-| **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#threaditems) |
+| **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#loopsruns) |
+| **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#loopsitems) |
 | **Delivery** (`loops.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
 | **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-turns-ledger-is-the-queue) |
 | **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |

@@ -234,4 +234,25 @@ describe("what login saves", () => {
     expect(rec.savedToken ?? "").toMatch(CLI_CREDENTIAL_PATTERN);
     expect(rec.savedToken).not.toBe(TEST_JWT);
   });
+
+  test("exchangeForCredential honors a custom --token-name label and ignores blank ones", async () => {
+    const seen: string[] = [];
+    const http = Layer.succeed(HttpClient, {
+      request: <T>(input: HttpRequestInput) => {
+        const body = input.body as { readonly machine_name?: string };
+        seen.push(body.machine_name ?? "");
+        return Effect.succeed({ id: "0190f5a2-4b2d-7c11-8d5e-2a5f31d98210", credential: WELL_FORMED } as T);
+      },
+    });
+    const custom = await Effect.runPromise(
+      exchangeForCredential(Redacted.make(SESSION_TOKEN), "  dev-laptop-1  ").pipe(Effect.provide(http)),
+    );
+    expect(custom.machineName).toBe("dev-laptop-1");
+    expect(seen[0]).toBe("dev-laptop-1");
+
+    const blank = await Effect.runPromise(
+      exchangeForCredential(Redacted.make(SESSION_TOKEN), "   ").pipe(Effect.provide(http)),
+    );
+    expect(blank.machineName).toBe(machineName());
+  });
 });

@@ -9,7 +9,7 @@ use super::{
     DurableTaskControl, DurableTaskRefusal, DurableTaskRun, DurableTaskScope, DurableTaskSnapshot,
     DurableTasks, continuation::Continuation, guard, read, sql,
 };
-use crate::error::{Result, query};
+use crate::error::{Result, query, run_not_found};
 
 pub(super) const fn operation(control: DurableTaskControl) -> DurableTaskOperation {
     match control {
@@ -104,6 +104,21 @@ async fn authorize_scope<'a>(
             Ok((scope.clone(), Some((expected_tag, expected_generation))))
         }
         Auth::RunFence(run) => {
+            let (fleet_id, workspace_id): (Uuid7, Uuid7) = sqlx::query_as(sql::RUN_SCOPE)
+                .bind(run.run_id)
+                .bind(run.runner_id)
+                .fetch_optional(&mut **transaction)
+                .await
+                .map_err(query(CONTEXT))?
+                .ok_or_else(run_not_found)?;
+            let scope = DurableTaskScope {
+                fleet_id,
+                workspace_id,
+            };
+            // Lock workspace -> fleet -> all fleet threads in canonical `id` order
+            // before `guard::run` locks the caller's run, serializing cross-task
+            // controls against `commit_report` without AB-BA cycles.
+            guard::scope(transaction, &scope).await?;
             let current = guard::run(transaction, run).await?;
             Ok((
                 DurableTaskScope {
@@ -179,6 +194,21 @@ async fn run_transition_tx(
     bool,
 )> {
     let (scope, versioned) = authorize_scope(tx, auth).await?;
+    if matches!(
+        control,
+        DurableTaskControl::Pause | DurableTaskControl::Cancel
+    ) {
+        // Pre-lock active task runs before `LOCK_DURABLE_TASK` so control
+        // transactions follow the same `loops.runs -> fleet.durable_tasks`
+        // order as mid-run usage accounting and terminal report commits.
+        sqlx::query_scalar::<_, Uuid7>(sql::LOCK_ACTIVE_TASK_RUNS)
+            .bind(durable_task_id)
+            .bind(&scope.fleet_id)
+            .bind(crate::run::sql::RUN_STATUS_ACTIVE)
+            .fetch_all(&mut **tx)
+            .await
+            .map_err(query(CONTEXT))?;
+    }
     let (changed, previous, reply) =
         transition(tx, &scope, durable_task_id, versioned, next_gen, control).await?;
     let cancelled_runs = if changed {

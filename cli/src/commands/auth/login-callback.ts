@@ -21,13 +21,6 @@ const STAGE = { waiting: "waiting", finalizing: "finalizing", closed: "closed" }
 const IDLE_TIMEOUT_SECONDS = 30;
 const REFUSAL = "This terminal cannot accept that authorization. Start a new sign-in.";
 
-function stateMatches(expected: string, actual: string | null): boolean {
-  if (actual === null) return false;
-  const a = createHash("sha256").update(expected, "utf8").digest();
-  const b = createHash("sha256").update(actual, "utf8").digest();
-  return timingSafeEqual(a, b);
-}
-
 export class LoginCallback {
   readonly #server: Bun.Server<undefined>;
   readonly #expectedState: string;
@@ -107,4 +100,11 @@ export class LoginCallback {
     server.timeout(request, 0);
     return this.#response.promise;
   }
+}
+
+function stateMatches(expected: string, actual: string | null): boolean {
+  if (actual === null) return false;
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(actual, "utf8").digest();
+  return timingSafeEqual(a, b);
 }

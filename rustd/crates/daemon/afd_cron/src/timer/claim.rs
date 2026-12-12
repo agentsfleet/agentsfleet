@@ -173,13 +173,12 @@ async fn lease_or_advance(
         .unwrap_or(claimed_at);
 
     match timer_type {
-        TimerType::OneShot | TimerType::LeaseReaper | TimerType::ApprovalSweep => {
+        TimerType::OneShot
+        | TimerType::LeaseReaper
+        | TimerType::ApprovalSweep
+        | TimerType::HeadRefreshRetry => {
             let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
             Ok((false, ClaimCompletion::StampFired { leased_fire_at }))
-        }
-        TimerType::HeadRefreshRetry => {
-            stamp_fired(tx, row, next_count_i32).await?;
-            Ok((false, ClaimCompletion::AlreadyFinalized))
         }
         TimerType::Cron => {
             let (exhausted, next_at) = next_cron_state(row, next_count, max_iterations, claimed_at);
@@ -220,22 +219,6 @@ fn next_cron_state(
         next_cron_fire(&row.id, next_count, cron, tz, claimed_at, row.exact_timing)
     });
     (next_at.is_none(), next_at)
-}
-
-async fn stamp_fired(
-    tx: &mut Transaction<'_, Postgres>,
-    row: &ClaimRow,
-    fired_count: i32,
-) -> Result<()> {
-    sqlx::query(queries::STAMP_FIRED)
-        .bind(&row.id)
-        .bind(fired_count)
-        .bind(row.fire_at)
-        .bind(row.fired_count)
-        .execute(&mut **tx)
-        .await
-        .map_err(query(CONTEXT_CLAIM))?;
-    Ok(())
 }
 
 async fn reschedule(

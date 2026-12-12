@@ -34,7 +34,7 @@ impl Pricing {
 
 impl crate::run::Runs {
     /// Financial acknowledgement for a report or mid-run usage frame without
-    /// advancing runtime or modifying `thread.runs`.
+    /// advancing runtime or modifying `loops.runs`.
     ///
     /// Under the run's own row lock, `FOR NO KEY UPDATE`, and no host lock.
     /// The lines are model lines numbered by the runner, so there is no

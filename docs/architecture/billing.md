@@ -56,7 +56,7 @@ The runner reports one line per provider request over the runner stream via `Up:
 The daemon measures run time itself on report or host-connection reap (bounded by the connection lease deadline and stamped with `billed_at`).
 
 Each event carries a kind (`af_wire::usage::LineKind`): `model`, `runtime` or `decision`.
-The unique key `(work_type, work_id, kind, seq)` on `billing.usage_events` combined with `ON CONFLICT DO NOTHING` and Postgres's `REFERENCING NEW TABLE AS inserted` transition table guarantees idempotency: replayed `Up::UsageReport` or report frames omit conflicting rows from `inserted` and never double-deduct `billing.wallets` or double-count `billing.usage_daily`.
+The unique key `(run_id, kind, seq)` on `billing.usage_events` combined with `ON CONFLICT DO NOTHING` and Postgres's `REFERENCING NEW TABLE AS inserted` transition table guarantees idempotency: replayed `Up::UsageReport` or report frames omit conflicting rows from `inserted` and never double-deduct `billing.wallets` or double-count `billing.usage_daily`.
 `billing.usage_events` is strictly append-only (no `UPDATE` or `DELETE`).
 
 Message intake stays asynchronous (`202 Accepted`): receiving a turn checks no wallet.

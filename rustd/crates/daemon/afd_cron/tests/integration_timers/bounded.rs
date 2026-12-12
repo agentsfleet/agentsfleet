@@ -31,12 +31,24 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
         fixture.database.clone(),
         Arc::new(TurnTimerHandler::new(turns)),
     );
+    verify_bounded_cron_exhaustion(&fixture, &store, &dispatcher, &metrics, before_exhausted).await;
+    verify_task_scoped_cron_cancellation(&fixture, &store).await;
+    fixture.cleanup().await;
+}
+
+async fn verify_bounded_cron_exhaustion(
+    fixture: &TimerFixture,
+    store: &TimerStore,
+    dispatcher: &TimerDispatcher,
+    metrics: &MetricsCapture,
+    before_exhausted: u64,
+) {
     let past = af_core::clock::now()
         .checked_sub(SignedDuration::from_secs(5))
         .expect("past instant");
     let bounded = create_cron(
-        &store,
-        &fixture,
+        store,
+        fixture,
         None,
         "bounded recurring check",
         past,
@@ -44,27 +56,21 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
         true,
     )
     .await;
-
     assert_eq!(
         dispatcher.claim_and_dispatch_once().await.expect("fire 1"),
         1
     );
-    backdate_timer(&fixture, &bounded.id).await;
+    backdate_timer(fixture, &bounded.id).await;
     assert_eq!(
         dispatcher.claim_and_dispatch_once().await.expect("fire 2"),
         1
     );
-    backdate_timer(&fixture, &bounded.id).await;
+    backdate_timer(fixture, &bounded.id).await;
     assert_eq!(
         dispatcher.claim_and_dispatch_once().await.expect("fire 3"),
         0
     );
-    assert_eq!(
-        fixture.turn_count().await,
-        2,
-        "must never fire a third turn"
-    );
-
+    assert_eq!(fixture.turn_count().await, 2, "must never fire a third turn");
     let (fired_at, fired_count) = read_timer_fired(&fixture.database, &bounded.id).await;
     assert!(fired_at.is_some(), "exhausted cron stamps fired_at");
     assert_eq!(fired_count, 2);
@@ -73,9 +79,6 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
         &[("timer_type", "cron"), ("outcome", "exhausted")],
     );
     assert_eq!(after_exhausted - before_exhausted, 1);
-
-    verify_task_scoped_cron_cancellation(&fixture, &store).await;
-    fixture.cleanup().await;
 }
 
 async fn backdate_timer(fixture: &TimerFixture, id: &Uuid7) {
@@ -129,35 +132,7 @@ async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
         .execute(&mut *tx)
         .await
         .expect("defer mutual durable task constraints");
-    sqlx::query(
-        "INSERT INTO fleet.durable_task_items \
-         (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, \
-          binding_digest, action, durable_task_id, created_at, updated_at) \
-         VALUES ($1, $2, $3, $4, $5, 0, 'digest', 'create', $6, now(), now())",
-    )
-    .bind(&item_id)
-    .bind(&fixture.fleet)
-    .bind(&fixture.workspace)
-    .bind(&turn_id)
-    .bind(&binding_key)
-    .bind(&task_id)
-    .execute(&mut *tx)
-    .await
-    .expect("seed durable task item");
-    sqlx::query(
-        "INSERT INTO loops.threads \
-         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
-          fencing_token, run_expires_at, created_at, updated_at) \
-         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
-         ON CONFLICT (id) DO NOTHING",
-    )
-    .bind(&task_id)
-    .bind(&fixture.fleet)
-    .bind(&fixture.workspace)
-    .bind(&fixture.tenant)
-    .execute(&mut *tx)
-    .await
-    .expect("seed durable task lane");
+    insert_task_item_and_thread(&mut tx, fixture, &task_id, &item_id, &turn_id, &binding_key).await;
     sqlx::query(
         "INSERT INTO fleet.durable_tasks \
          (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, \
@@ -179,6 +154,45 @@ async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
     .expect("seed durable task");
     tx.commit().await.expect("commit durable task seed");
     task_id
+}
+
+async fn insert_task_item_and_thread(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    fixture: &TimerFixture,
+    task_id: &Uuid7,
+    item_id: &Uuid7,
+    turn_id: &Uuid7,
+    binding_key: &Uuid7,
+) {
+    sqlx::query(
+        "INSERT INTO fleet.durable_task_items \
+         (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, \
+          binding_digest, action, durable_task_id, created_at, updated_at) \
+         VALUES ($1, $2, $3, $4, $5, 0, 'digest', 'create', $6, now(), now())",
+    )
+    .bind(item_id)
+    .bind(&fixture.fleet)
+    .bind(&fixture.workspace)
+    .bind(turn_id)
+    .bind(binding_key)
+    .bind(task_id)
+    .execute(&mut **tx)
+    .await
+    .expect("seed durable task item");
+    sqlx::query(
+        "INSERT INTO loops.threads \
+         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
+          fencing_token, run_expires_at, created_at, updated_at) \
+         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(task_id)
+    .bind(&fixture.fleet)
+    .bind(&fixture.workspace)
+    .bind(&fixture.tenant)
+    .execute(&mut **tx)
+    .await
+    .expect("seed durable task thread");
 }
 
 async fn verify_task_scoped_cron_cancellation(fixture: &TimerFixture, store: &TimerStore) {

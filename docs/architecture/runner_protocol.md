@@ -75,7 +75,7 @@ The connection authenticates once on the control stream. Three more streams then
 | Stream | Carries |
 |---|---|
 | `control` | Hello, credits, host-lease heartbeats (`Up::LeaseHeartbeat` / `Down::LeaseAck`), mid-run usage (`Up::UsageReport` / `Down::UsageAck`), inbox nudges (`Down::InboxReady`), saved-base nudges (`Down::BaseReady`), cancellation and drain |
-| `loops` | Runs (`Down::Run`), folded input, and a chat run's context load and save |
+| `work` | Runs (`Down::Run`), folded input, and a chat run's context load and save |
 | `reports` | Run completion and its acknowledgement |
 | `activity` | Live progress frames, with no acknowledgement |
 
@@ -101,7 +101,7 @@ One periodic `Up::LeaseHeartbeat { connection_id, host_facts, active_attempts, p
 The daemon replies with `Down::LeaseAck { lease_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
 
 Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
-When a new message arrives on an active lane's `loops.inbox`, the daemon pushes `Down::InboxReady { thread_id }` so the runner folds the input at its next safe boundary.
+When a new message arrives on an active thread's `loops.inbox`, the daemon pushes `Down::InboxReady { lane_id }` so the runner folds the input at its next safe boundary.
 When a task saves a repository base, the daemon pushes `Down::BaseReady` to each runner with a live task run in that workspace, so a capture waiting on that base plans again at once ([checkpoints](checkpoints.md)).
 
 | Timing | Value | Meaning |

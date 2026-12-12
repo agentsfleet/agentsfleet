@@ -14,7 +14,6 @@ use crate::error::{Result, query};
 use crate::run::delivery::Owing;
 use crate::run::fold::Folds;
 use crate::run::report::RunTokens;
-use crate::run::runner_runs;
 use crate::run::settle::Reported;
 use crate::run::sql::report_statement::{ReportAnswer, ReportStatement, SettledReport};
 use crate::run::store::Runs;
@@ -22,6 +21,7 @@ use crate::run::unanswered;
 use crate::run::usage::Pricing;
 use crate::run::verdict::Terminal;
 
+mod after;
 mod question;
 mod steps;
 
@@ -293,61 +293,5 @@ impl Runs {
             folds,
             has_checkpoint_head: settled.has_checkpoint_head,
         })
-    }
-
-    async fn maybe_raise_question(
-        &self,
-        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-        report: &TerminalReport<'_>,
-        settled: &mut SettledReport,
-    ) -> Result<bool> {
-        // Subagents escalate `Ending::Waiting` back to their parent lane via
-        // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
-        if !report.outcome.verdict.waiting() || report.run.is_subagent() {
-            return Ok(false);
-        }
-        let Some(closed) = settled.closed.as_mut() else {
-            return Ok(false);
-        };
-        let raised = self
-            .raise_question(
-                transaction,
-                report.run,
-                report.outcome.response_text,
-                report.now,
-            )
-            .await?;
-        if raised {
-            closed.pending_approvals = closed.pending_approvals.saturating_add(1);
-        }
-        Ok(raised)
-    }
-
-    async fn finish_after_commit(
-        &self,
-        report: &TerminalReport<'_>,
-        question_raised: bool,
-        subagent_rollup: Option<&crate::subagent::RollupOutcome>,
-        staged: Option<(
-            crate::durable_task::stop_report::StopReport,
-            crate::durable_task::stop_report::StagedReport,
-        )>,
-    ) {
-        if question_raised {
-            let fire_at = af_core::clock::after(report.now, question::QUESTION_DEADLINE);
-            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
-                .await;
-        }
-        if let Some(rollup) = subagent_rollup {
-            self.publish_rollup_outcome(rollup).await;
-        }
-        if let Some((stop, staged)) = staged {
-            stop.confirm_after_run(self, staged).await;
-        }
-        runner_runs::reported(
-            report.runner_id,
-            report.outcome.verdict.succeeded() || report.outcome.verdict.sleeping(),
-        );
     }
 }

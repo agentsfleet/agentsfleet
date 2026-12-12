@@ -88,8 +88,8 @@ const persistSuccess = Effect.fnUntraced(function* (minted: MintedCredential) {
   return minted.credential;
 });
 
-const completeLogin = Effect.fnUntraced(function* (idToken: string) {
-  const minted = yield* exchangeForCredential(Redacted.make(idToken));
+const completeLogin = Effect.fnUntraced(function* (idToken: string, tokenName?: string) {
+  const minted = yield* exchangeForCredential(Redacted.make(idToken), tokenName);
   const redacted = yield* persistSuccess(minted);
   const identity = yield* readIdentity(redacted).pipe(
     Effect.catch(rollbackOnIdentityFailure),
@@ -99,7 +99,10 @@ const completeLogin = Effect.fnUntraced(function* (idToken: string) {
   return identity;
 });
 
-const deviceGrantLogin = Effect.fnUntraced(function* (oauthConfig: CliOAuthConfig) {
+const deviceGrantLogin = Effect.fnUntraced(function* (
+  oauthConfig: CliOAuthConfig,
+  tokenName?: string,
+) {
   const config = yield* CliConfig;
   const output = yield* Output;
   const fetchFn = config.fetchImpl ?? fetch;
@@ -118,7 +121,7 @@ const deviceGrantLogin = Effect.fnUntraced(function* (oauthConfig: CliOAuthConfi
         yield* output.warn(`Open ${verifyUrl} and approve code ${auth.user_code}`);
       }
       const idToken = yield* pollDeviceToken(fetchFn, oauthConfig, auth, signal);
-      return yield* completeLogin(idToken);
+      return yield* completeLogin(idToken, tokenName);
     }),
   );
 });
@@ -141,8 +144,8 @@ const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
 
   const oauthConfig = yield* fetchCliOAuthConfig();
   const identity = yield* flags.noOpen || config.noOpen
-    ? deviceGrantLogin(oauthConfig)
-    : browserLogin(oauthConfig, completeLogin);
+    ? deviceGrantLogin(oauthConfig, flags.tokenName)
+    : browserLogin(oauthConfig, (idToken) => completeLogin(idToken, flags.tokenName));
   yield* renderSuccess(identity);
 });
 

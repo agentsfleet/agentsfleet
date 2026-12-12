@@ -11,6 +11,10 @@
 
 mod concurrency;
 
+use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
+use af_core::error_code;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_wire::usage::{LineKind, UsageLine};
@@ -194,35 +198,72 @@ async fn integration_ledger_biller_start_gate_refuses_exhausted_and_outage() {
     ));
 
     let dead = LedgerBiller::new(unreachable_db());
-    let outage = dead.check(&ask(&payer, 1)).await;
-    assert!(
-        outage.is_err(),
-        "start gate must fail closed on database outage, got {outage:?}"
+    let outage = dead
+        .check(&ask(&payer, 1))
+        .await
+        .expect_err("start gate must fail closed on database outage");
+    assert_eq!(
+        outage.code(),
+        error_code::INTERNAL_DB_UNAVAILABLE,
+        "expected INTERNAL_DB_UNAVAILABLE on outage, got {outage:?}"
     );
     fixture.close().await;
 }
 
-/// Replayed `Up::UsageReport` or `commit_report` lines never double-deduct.
-#[tokio::test(flavor = "multi_thread")]
+async fn run_concurrent_replays(
+    fixture: &Arc<Fixture>,
+    run_id: &Uuid7,
+    now: Timestamp,
+    contenders: usize,
+) -> (usize, i64, usize) {
+    let barrier = Arc::new(tokio::sync::Barrier::new(contenders));
+    let in_flight = Arc::new(AtomicUsize::new(0));
+    let peak_in_flight = Arc::new(AtomicUsize::new(0));
+    let mut handles = Vec::with_capacity(contenders);
+    for _ in 0..contenders {
+        let (f, run, gate) = (Arc::clone(fixture), run_id.clone(), Arc::clone(&barrier));
+        let (active, peak) = (Arc::clone(&in_flight), Arc::clone(&peak_in_flight));
+        handles.push(tokio::spawn(async move {
+            let batch = settlement(
+                &f.tenant,
+                &f.workspace,
+                &f.fleet,
+                &run,
+                vec![
+                    rated_line(0, 10_000, now),
+                    rated_line(1, 20_000, now),
+                    rated_line(2, 5_000, now),
+                ],
+            );
+            gate.wait().await;
+            let current = active.fetch_add(1, Ordering::AcqRel) + 1;
+            peak.fetch_max(current, Ordering::AcqRel);
+            let charged = log_batch(&f, now, &batch).await;
+            active.fetch_sub(1, Ordering::AcqRel);
+            charged
+        }));
+    }
+    let (mut winners, mut total_charged) = (0_usize, 0_i64);
+    for handle in handles {
+        let charged = handle.await.expect("replay task");
+        if charged > 0 {
+            winners += 1;
+            total_charged += charged;
+        }
+    }
+    (winners, total_charged, peak_in_flight.load(Ordering::Acquire))
+}
+
+/// 100 concurrent replayed `Up::UsageReport` or `commit_report` batches sharing
+/// `(run_id, kind, seq)` never double-deduct `billing.wallets` or `usage_daily`.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn integration_replayed_usage_events_never_double_deduct() {
-    let fixture = Fixture::create(100_000).await;
+    let fixture = Arc::new(Fixture::create(100_000).await);
     let biller = LedgerBiller::new(fixture.pool.clone());
-    let run_id = mint_id();
-    let now = Timestamp::now();
-    let batch = settlement(
-        &fixture.tenant,
-        &fixture.workspace,
-        &fixture.fleet,
-        &run_id,
-        vec![
-            rated_line(0, 10_000, now),
-            rated_line(1, 20_000, now),
-            rated_line(2, 5_000, now),
-        ],
-    );
-    let first = log_batch(&fixture, now, &batch).await;
-    let replay = log_batch(&fixture, now, &batch).await;
-    assert_eq!((first, replay), (35_000, 0));
+    let (winners, total_charged, peak) =
+        run_concurrent_replays(&fixture, &mint_id(), Timestamp::now(), 100).await;
+    assert!(peak > 1, "contenders must overlap in flight, peak={peak}");
+    assert_eq!((winners, total_charged), (1, 35_000));
     assert_eq!(
         biller
             .balance(&fixture.payer())
@@ -233,7 +274,10 @@ async fn integration_replayed_usage_events_never_double_deduct() {
         65_000
     );
     assert_eq!(read_daily_totals(&fixture).await, (35_000, 3));
-    fixture.close().await;
+    Arc::try_unwrap(fixture)
+        .unwrap_or_else(|_| panic!("all contenders joined"))
+        .close()
+        .await;
 }
 
 /// Mid-run exhaustion crossing `balance_nanos <= 0` stamps `exhausted_at`,

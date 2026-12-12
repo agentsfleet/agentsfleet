@@ -245,7 +245,7 @@ export const fleetModelFlag = textFlag(
 
 export const tokenNameFlag = textFlag(
   "token-name",
-  "Name for this sign-in, shown when you approve it and in `whoami` (default: your operating system)",
+  "Machine label for this CLI credential, shown in `whoami` (default: your hostname)",
   METAVAR.label,
 );
 export const forceFlag = Flag.Boolean("force").pipe(

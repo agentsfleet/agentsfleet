@@ -222,9 +222,9 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
     grant_id
 }
 
-/// `M265_002` Dimension 4.3 (`S11`): proves Postgres naturally plans open-card
-/// lookups on `uq_approval_gates_open_grant_id` and grant lookups/cascades on
-/// `idx_approval_gates_grant_id` once `ANALYZE` populates planner statistics.
+/// Proves Postgres naturally plans open-card lookups on
+/// `uq_approval_gates_open_integration_grant_id` and grant lookups/cascades on
+/// `idx_approval_gates_integration_grant_id` once `ANALYZE` populates planner statistics.
 #[tokio::test]
 async fn grant_id_queries_use_open_and_cascade_indexes() {
     let database = afd_db::test_util::TestDatabase::create().await;

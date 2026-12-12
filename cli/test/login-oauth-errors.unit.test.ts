@@ -3,6 +3,7 @@
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import {
+  MAX_OAUTH_RESPONSE_BYTES,
   decodeCliOAuthConfig,
   exchangeAuthCode,
   fetchCliOAuthConfig,
@@ -166,5 +167,62 @@ describe("login-oauth validation and error branches", () => {
       ),
     );
     expect(quick).toBe("tok");
+  });
+
+  test("rejects oversized OAuth responses and maps in-flight SIGINT abort to InterruptedError", async () => {
+    const oversizedHeader: FetchImpl = (async () =>
+      new Response("{}", {
+        status: 200,
+        headers: { "content-length": String(MAX_OAUTH_RESPONSE_BYTES + 1) },
+      })) as FetchImpl;
+    const oversizedStream: FetchImpl = (async () =>
+      new Response("x".repeat(MAX_OAUTH_RESPONSE_BYTES + 16), { status: 200 })) as FetchImpl;
+    const oversizedBodyless: FetchImpl = (async () =>
+      ({
+        status: 200,
+        headers: new Headers(),
+        body: null,
+        text: async () => "x".repeat(MAX_OAUTH_RESPONSE_BYTES + 16),
+      }) as Response) as FetchImpl;
+    const emptyBody: FetchImpl = (async () => new Response(null, { status: 204 })) as FetchImpl;
+
+    for (const fetchImpl of [oversizedHeader, oversizedStream, oversizedBodyless, emptyBody]) {
+      expect(
+        errOf(
+          await Effect.runPromiseExit(
+            exchangeAuthCode(fetchImpl, CFG, { code: "c", verifier: "v", redirectUri: "http://127.0.0.1/cb" }),
+          ),
+        ),
+      ).toBeInstanceOf(AuthError);
+    }
+
+    const startAbort = new AbortController();
+    const abortingFetch: FetchImpl = (async () => {
+      startAbort.abort();
+      throw new DOMException("aborted", "AbortError");
+    }) as FetchImpl;
+    expect(
+      errOf(await Effect.runPromiseExit(startDeviceAuthorization(abortingFetch, CFG, startAbort.signal))),
+    ).toBeInstanceOf(InterruptedError);
+
+    const pollAbort = new AbortController();
+    const abortingPollFetch: FetchImpl = (async () => {
+      pollAbort.abort();
+      throw new DOMException("aborted", "AbortError");
+    }) as FetchImpl;
+    const baseAuth = {
+      device_code: "d",
+      user_code: "u",
+      verification_uri: `${CFG.app_url}/oauth/device`,
+      expires_in: 60,
+      interval: 1,
+    };
+    expect(
+      errOf(
+        await Effect.runPromiseExit(
+          pollDeviceToken(abortingPollFetch, CFG, baseAuth, pollAbort.signal, async () => {}),
+        ),
+      ),
+    ).toBeInstanceOf(InterruptedError);
   });
 });

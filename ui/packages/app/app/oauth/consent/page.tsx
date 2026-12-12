@@ -21,7 +21,7 @@ import {
   OAuthNotice,
   OAuthScopeList,
   OAuthShell,
-} from "../oauth-shell";
+} from "../OAuthShell";
 
 const ALLOWED_FORWARDED_PARAMS = new Set([
   "client_id",

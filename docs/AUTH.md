@@ -1314,8 +1314,6 @@ The backend's `require_scope` checks each `agentsfleet platform` request against
 CLI credentials resolve the operator's current scopes from Clerk, as described above; signing in grants no additional permissions.
 
 **Zero browser-minted API-template tokens survive.** Command-line login uses Clerk's standard public OAuth 2.0 Application (`PKCE` `S256` loopback or `RFC 8628` Device Authorization Grant) rendered inside `app.agentsfleet.net/oauth/{consent,device}`. The CLI exchanges Clerk's OAuth 2.0 `id_token` (`aud == [identity] client_id`) once at `POST /v1/cli-credentials` for a durable `afc_` credential ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md)). No custom browser cryptography or `getToken({ template: "api" })` exists anywhere in `ui/packages/app`.
-encrypted handoff payload: it lacks the session ID required by Clerk middleware.
-A redirected approval response never counts as confirmed approval.
 
 **Reversing the claim customization.** In the Clerk dashboard, open **Sessions →
 Customize session token** and reset to default. The next minted token has no

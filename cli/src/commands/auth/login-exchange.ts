@@ -83,10 +83,12 @@ const decodeMinted = (raw: unknown): Omit<MintedCredential, "machineName"> | nul
 
 export const exchangeForCredential = (
   sessionToken: Redacted.Redacted<string>,
+  customName?: string,
 ): Effect.Effect<MintedCredential, CliError, HttpClient> =>
   Effect.gen(function* () {
     const http = yield* HttpClient;
-    const machine = machineName();
+    const trimmed = customName?.trim();
+    const machine = machineName(trimmed && trimmed.length > 0 ? trimmed : undefined);
     const raw = yield* http
       .request<unknown>({
         path: CLI_CREDENTIALS_PATH,

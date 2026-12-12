@@ -60,7 +60,7 @@ Producer      agentsfleetd                 Postgres               Runner      Vi
 ```
 
 Turn assignment stays event-driven (woken by a thread wake, a bus gap or reconnect, or a runner gaining free slots).
-Scheduled crons, agent sleep timers, and liveness sweeps run through PostgreSQL `loops.timers` and `TimerDispatcher` (adaptive `MIN(fire_at)` sleep capped at 30 s plus `af.timers.wake` hints).
+Scheduled crons, agent sleep timers, and on-demand liveness sweeps run through PostgreSQL `loops.timers` and `TimerDispatcher` (zero-idle-poll exact `MIN(fire_at)` sleep plus `af.timers.wake` hints).
 
 ### Create and recovery
 
@@ -186,7 +186,7 @@ The person's answer or the connection's Approve writes a `question_answer` turn 
 The waiting row is never reopened, and the continuation actor never nests.
 A resumed `question_answer` run may bind durable tasks (`task_start`) against the asking turn by walking `resumes_turn_id`.
 
-Periodic `approval_sweep` timers in `loops.timers` transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
+On-demand `approval_sweep` timers in `loops.timers` (armed at exact card expiry whenever a pending gate opens) transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
 Waiting durable-task pull request checks aggregate into `fleet.durable_tasks.wait_checks` JSONB (waking immediately on failure or once all checks settle) and carry a 30-second `wait_recheck` timer that commits its claim before calling GitHub outside any PostgreSQL transaction (`CNX`).
 
 A daemon gate that refuses a turn before it runs settles it `gate_blocked`, which is also never reopened.
@@ -240,7 +240,7 @@ Frames that arrive before the answer names the turn wait in a small buffer, then
 
 ## Limits
 
-- Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` polls `loops.timers` at most every 30 s when idle to backstop lost `af.timers.wake` hints.
+- Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` sleeps until the exact `MIN(fire_at)` of active `loops.timers` rows (or indefinitely when empty) with zero idle polling, relying on `af.timers.wake` and `afd_bus` gap recovery for newly armed timers.
 - A fleet runs one chat turn at a time. A locked or long-running oldest turn holds chat turns behind it (durable tasks run on their own thread rows).
 - A dead runner's turn waits until its earliest run lease (`MIN(run_expires_at)`) expires, enforced by the `lease_reaper` timer across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
 - Deliveries are at least once, so a person can see an answer twice. An abandoned delivery is never retried.

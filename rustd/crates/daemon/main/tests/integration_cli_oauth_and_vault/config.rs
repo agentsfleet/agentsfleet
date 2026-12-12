@@ -1,6 +1,8 @@
 //! `GET /v1/auth/cli-config` TOML discovery, zero-DB proof, and preflight audience isolation.
 
+use af_core::error_code;
 use afd_db::test_util::statements::{Window, counted_database};
+use agentsfleetd::error::BootFailure;
 use agentsfleetd::serve::boot;
 use agentsfleetd::supervisor::Supervisor;
 use agentsfleetd::test_util::install_subscriber;
@@ -83,6 +85,11 @@ async fn integration_cli_config_serves_toml_identity_without_env() {
         .await
         .expect("GET /v1/auth/cli-config unconfigured");
     assert_eq!(resp2.status(), StatusCode::SERVICE_UNAVAILABLE);
+    let body2: Value = resp2.json().await.expect("503 json body");
+    assert_eq!(
+        body2.get("error_code").and_then(Value::as_str),
+        Some(error_code::AUTH_UNAVAILABLE.as_str())
+    );
 
     let same_aud = write_identity_toml(
         &dir,
@@ -92,11 +99,17 @@ async fn integration_cli_config_serves_toml_identity_without_env() {
         ),
     );
     let mut supervisor3 = Supervisor::new();
+    let err = boot(&toml_env(&same_aud, &api_url, &nats), 0, &mut supervisor3)
+        .await
+        .expect_err("boot must reject client_id == audience");
     assert!(
-        boot(&toml_env(&same_aud, &api_url, &nats), 0, &mut supervisor3)
-            .await
-            .is_err(),
-        "boot must reject client_id == audience"
+        matches!(err, BootFailure::Environment(_)),
+        "expected BootFailure::Environment, got {err:?}"
+    );
+    let rendered = err.to_string();
+    assert!(
+        rendered.contains("OIDC_CLIENT_ID"),
+        "boot failure must name OIDC_CLIENT_ID, got: {rendered}"
     );
 
     assert!(supervisor2.shutdown().await.is_clean());

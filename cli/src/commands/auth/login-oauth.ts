@@ -32,6 +32,7 @@ export const OAUTH_SCOPE = "openid profile email" as const;
 export const RETRY_LOGIN = "retry `agentsfleet login`";
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
+export const MAX_OAUTH_RESPONSE_BYTES = 64 * 1024;
 const ERR_OAUTH_EXCHANGE = "UZ-AUTH-025" as const;
 
 export const oauthAuthError = (
@@ -120,7 +121,7 @@ export const postOAuthForm = async (
     body: new URLSearchParams(params).toString(),
     signal: requestSignal,
   });
-  const text = await response.text();
+  const text = await readBoundedText(response, MAX_OAUTH_RESPONSE_BYTES);
   try {
     const parsed: unknown = JSON.parse(text);
     return {
@@ -195,4 +196,36 @@ const isSafeEndpointUrl = (raw: string): boolean => {
   } catch {
     return false;
   }
+};
+
+const readBoundedText = async (response: Response, maxBytes: number): Promise<string> => {
+  const declared = Number(response.headers?.get("content-length"));
+  if (Number.isFinite(declared) && declared > maxBytes) {
+    throw new Error(`OAuth response exceeded ${maxBytes} bytes`);
+  }
+  if (!response.body) {
+    const text = await response.text();
+    if (Buffer.byteLength(text, "utf8") > maxBytes) {
+      throw new Error(`OAuth response exceeded ${maxBytes} bytes`);
+    }
+    return text;
+  }
+  const reader = response.body.getReader();
+  const chunks: Uint8Array[] = [];
+  let total = 0;
+  try {
+    while (true) {
+      const { done, value } = await reader.read();
+      if (done) break;
+      total += value.byteLength;
+      if (total > maxBytes) {
+        await reader.cancel();
+        throw new Error(`OAuth response exceeded ${maxBytes} bytes`);
+      }
+      chunks.push(value);
+    }
+  } finally {
+    reader.releaseLock();
+  }
+  return new TextDecoder().decode(Buffer.concat(chunks, total));
 };

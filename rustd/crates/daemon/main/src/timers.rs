@@ -191,7 +191,10 @@ impl TimerHandler for DaemonTimerHandler {
                             error_code,
                             reason
                         );
-                        Ok(TimerOutcome::Fired)
+                        Ok(TimerOutcome::RescheduleAt(af_core::clock::after(
+                            af_core::clock::now(),
+                            SYSTEM_RETRY_BACKOFF,
+                        )))
                     }
                 }
             }

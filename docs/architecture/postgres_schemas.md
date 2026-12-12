@@ -67,8 +67,7 @@ A domain store takes the caller's connection or transaction; there is no generic
 |---|---|
 | `identity` | Accounts, people, membership, credentials |
 | `fleet` | Fleets, their triggers, schedules, approval cards and durable tasks |
-| `loops` | Execution lanes (`lanes`), hot turn queue (`inbox`), append-only transcript (`messages`), and run attempts (`attempts`) |
-| `thread` | Conversation side-artifacts: tool items, outbound deliveries, compactions, retry receipts, timers, and web call receipts |
+| `loops` | Execution threads (`threads`), hot turn queue (`inbox`), append-only transcript (`messages`), run records (`runs`), tool items (`items`), outbound deliveries (`deliveries`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
 | `runner` | Enrolled hosts, host-connection leases (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `connector` | Outside accounts, channel bindings, fleet-to-service grants |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
@@ -120,19 +119,19 @@ A domain store takes the caller's connection or transaction; there is no generic
 `triggers` is a table, because a run adds and removes one row at a time and ingress finds rows by workspace, trigger type and source.
 A durable task's accepted plan is its source turn's `plan` column (`loops.inbox` / `loops.messages`), and its retry keys live in `loops.replay_receipts`.
 
-### exec and thread
+### loops
 
 ```
  fleet.fleets ◀── loops.threads (chat 1:1 id = fleet_id; task 1:1 with fleet.durable_tasks; subagent via parent_thread_id)
  loops.threads ◀── loops.inbox (hot queue, pruned on settle), loops.messages (append-only transcript),
-                runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
+                loops.subagent_roles, runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
  loops.threads.head_checkpoint_id ──▶ runner.checkpoints;  loops.threads.active_connection_id ──▶ runner.connections
- loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, lanes, turns: no foreign key
+ loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, threads, turns: no foreign key
  loops.items ──▶ fleet.fleets;  loops.deliveries ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
  loops.replay_receipts: no foreign keys
 ```
 
-[Thread model](thread_model.md) owns every column and key of the `loops` and `thread` tables; `loops.messages` and `loops.replay_receipts` are append-only.
+[Thread model](thread_model.md) owns every column and key of the `loops` tables; `loops.messages` and `loops.replay_receipts` are append-only.
 After a fleet create's retry window ([API resources](./api_resources.md#shared-wire-rules)), the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
 
 ### runner
@@ -195,7 +194,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | Table | Purpose | Notes |
 |---|---|---|
 | `wallets` | The tenant's balance (`balance_nanos`, `exhausted_at`) | `balance_nanos` goes negative while the tenant owes; leaf lock in `tenant_id` order |
-| `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (work_type, work_id, kind, seq)`; carries `run_opened` |
+| `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (run_id, kind, seq)`; carries `run_opened` |
 | `usage_daily` | Usage and run counts per tenant, day, fleet and model | Upserted synchronously by `billing.usage_events_settle()`; rebuildable from `usage_events` |
 
 Money outlives every deletion.

@@ -24,7 +24,7 @@ import {
   OAuthNotice,
   OAuthScopeList,
   OAuthShell,
-} from "../oauth-shell";
+} from "../OAuthShell";
 
 interface DeviceFormProps {
   readonly code: string;

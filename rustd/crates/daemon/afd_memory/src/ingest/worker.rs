@@ -148,8 +148,7 @@ impl IngestWorker {
             let Some(job) = self.claim_one(step_now).await? else {
                 break;
             };
-            let finished_at = af_core::clock::after(now, started.elapsed());
-            self.finish_job(job, finished_at).await?;
+            self.finish_job(job, now, started).await?;
             processed = processed.saturating_add(1);
         }
         Ok(processed)
@@ -179,13 +178,19 @@ impl IngestWorker {
         Ok(job)
     }
 
-    async fn finish_job(&self, job: ClaimedJob, now: Timestamp) -> Result<()> {
+    async fn finish_job(
+        &self,
+        job: ClaimedJob,
+        base_now: Timestamp,
+        started: std::time::Instant,
+    ) -> Result<()> {
         let turn = match ScrubbedTurn::from_persisted_json(&job.payload_json) {
             Ok(turn) => turn,
             Err(err) => {
                 log_degraded("ingest_decode", &err);
+                let finished_at = af_core::clock::after(base_now, started.elapsed());
                 return self
-                    .mark_abandoned(&job.id, job.claimed_at, err.code(), now)
+                    .mark_abandoned(&job.id, job.claimed_at, err.code(), finished_at)
                     .await;
             }
         };
@@ -194,12 +199,18 @@ impl IngestWorker {
             fleet_id: job.fleet_id,
             include_shared: false,
         };
-        match self
+        let outcome = self
             .backend
             .ingest_turn(&scope, &turn, self.ingest_timeout)
-            .await
-        {
-            Ok(()) => self.mark_completed(&job.id, job.claimed_at, now).await,
+            .await;
+        // Measure completion time AFTER vendor HTTP I/O so retry backoff is computed
+        // relative to the failure instant rather than before a 15s timeout elapsed.
+        let finished_at = af_core::clock::after(base_now, started.elapsed());
+        match outcome {
+            Ok(()) => {
+                self.mark_completed(&job.id, job.claimed_at, finished_at)
+                    .await
+            }
             Err(err) => {
                 log_degraded("ingest", &err);
                 let next_attempt = job.attempt_count.saturating_add(1);
@@ -207,11 +218,11 @@ impl IngestWorker {
                     let shift = u32::try_from(job.attempt_count.clamp(0, 6)).unwrap_or(0);
                     let delay =
                         Duration::from_secs(BASE_BACKOFF_SECS.saturating_mul(1_u64 << shift));
-                    let retry_at = af_core::clock::after(now, delay);
-                    self.mark_retry(&job.id, job.claimed_at, err.code(), retry_at, now)
+                    let retry_at = af_core::clock::after(finished_at, delay);
+                    self.mark_retry(&job.id, job.claimed_at, err.code(), retry_at, finished_at)
                         .await
                 } else {
-                    self.mark_abandoned(&job.id, job.claimed_at, err.code(), now)
+                    self.mark_abandoned(&job.id, job.claimed_at, err.code(), finished_at)
                         .await
                 }
             }

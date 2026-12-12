@@ -9,28 +9,6 @@ import { Input } from "../../services/input.ts";
 import { Output } from "../../services/output.ts";
 import { InterruptedError, type CliError } from "../../errors/index.ts";
 
-const noInputAbort = (detail: string): InstanceType<typeof InterruptedError> =>
-  new InterruptedError({
-    detail,
-    suggestion: "re-run interactively (without --no-input) or pass --force",
-  });
-
-const promptYesNo = (
-  question: string,
-): Effect.Effect<boolean, never, Input | Output> =>
-  Effect.gen(function* () {
-    const input = yield* Input;
-    const raw = yield* input.readLine(`${question} [Y/n] `);
-    if (raw === null) return false;
-    const trimmed = raw.trim().toLowerCase();
-    return trimmed === "" || trimmed === "y" || trimmed === "yes";
-  });
-
-const replacementWarning = (stored: string | null, target: string): string =>
-  stored && stored !== target
-    ? `an existing credential for ${stored} is already saved on this machine — logging into ${target} replaces it locally and LEAVES IT LIVE on ${stored}, revocable only from that deployment's dashboard`
-    : "an existing credential is already saved on this machine";
-
 export const idempotencyCheck = (
   opts: { readonly force: boolean; readonly noInput: boolean },
 ): Effect.Effect<void, CliError, CliConfig | Credentials | Input | Output> =>
@@ -56,3 +34,25 @@ export const idempotencyCheck = (
       );
     }
   });
+
+const noInputAbort = (detail: string): InstanceType<typeof InterruptedError> =>
+  new InterruptedError({
+    detail,
+    suggestion: "re-run interactively (without --no-input) or pass --force",
+  });
+
+const promptYesNo = (
+  question: string,
+): Effect.Effect<boolean, never, Input | Output> =>
+  Effect.gen(function* () {
+    const input = yield* Input;
+    const raw = yield* input.readLine(`${question} [Y/n] `);
+    if (raw === null) return false;
+    const trimmed = raw.trim().toLowerCase();
+    return trimmed === "" || trimmed === "y" || trimmed === "yes";
+  });
+
+const replacementWarning = (stored: string | null, target: string): string =>
+  stored && stored !== target
+    ? `an existing credential for ${stored} is already saved on this machine — logging into ${target} replaces it locally and LEAVES IT LIVE on ${stored}, revocable only from that deployment's dashboard`
+    : "an existing credential is already saved on this machine";

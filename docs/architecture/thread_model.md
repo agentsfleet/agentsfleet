@@ -16,7 +16,7 @@ A conversation or task executes on an **execution lane** (`loops.threads`), and 
 Each try at answering a turn is an **attempt** (`loops.runs`), and each tool call an attempt makes is an **item** (`loops.items`).
 Each answer owed to a chat destination is a **delivery** (`loops.deliveries`).
 
-Execution tables live in the `loops` Postgres schema, while conversation artifacts (`items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`) stay in the `thread` schema and runner liveness (`connections`, `parks`) lives in the `runner` schema.
+Execution tables and conversation records (`threads`, `runs`, `inbox`, `messages`, `items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`, `subagent_roles`) all live in the `loops` Postgres schema, while runner liveness (`connections`, `parks`) lives in the `runner` schema.
 This page holds their vocabulary and their key design.
 Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
 
@@ -32,7 +32,7 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 
 ### loops.threads and runner.parks
 
-One chat lane per fleet is written when the fleet is created (`20261108123200_exec_threads.sql`), with `id = fleet_id` and `thread_type = 'chat'`.
+One chat thread per fleet is written when the fleet is created (`20261108123200_loops_threads.sql`), with `id = fleet_id` and `thread_type = 'chat'`.
 Each durable task attaches 1:1 onto its own lane (`id = task_id`, `thread_type = 'task'`, `fk_durable_tasks_thread`).
 Deleting the fleet cascades to every lane through `fleet_id`.
 
@@ -46,7 +46,7 @@ Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`
 
 ### loops.subagent_roles and cross-turn subagents
 
-Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_exec_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
+Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_loops_subagent_roles.sql`), scoped by `root_thread_id` with unique `(root_thread_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
 
 - **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
 - **Workspace isolation.** `inherit` opens a read-only clone; `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the waking parent via runner-mediated patch merge; `branch` keeps an independent branch and checkpoint lineage.
@@ -54,9 +54,9 @@ Reusable custom subagent roles live in `loops.subagent_roles` (`20261207140000_e
 
 ### loops.inbox and loops.messages
 
-Incoming messages are admitted into the hot queue `loops.inbox` (`20261108125100_exec_inbox.sql`) without locking `fleet.fleets`.
-Intake sets `ready_at` on an idle lane (or emits `Down::InboxReady` to an already running attempt), cancels matching `loops.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
-When an attempt settles a turn, the commit deletes the settled row from `loops.inbox` and appends the immutable completed record into `loops.messages` (`20261108125105_exec_messages.sql`), preserving `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}` via read adapters.
+Incoming messages are admitted into the hot queue `loops.inbox` (`20261108125100_loops_inbox.sql`) without locking `fleet.fleets`.
+Intake sets `ready_at` on an idle thread (or emits `Down::InboxReady` to an already running attempt), cancels matching `loops.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
+When an attempt settles a turn, the commit deletes the settled row from `loops.inbox` and appends the immutable completed record into `loops.messages` (`20261108125105_loops_messages.sql`), preserving `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}` via read adapters.
 
 A history-only receipt, such as a model change, writes directly into `loops.messages` with no producer, so nothing runs it.
 The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
@@ -95,7 +95,7 @@ The stored statuses are named in `af_core::turn::status`:
 
 ### loops.timers
 
-One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_exec_timers.sql`).
+One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_loops_timers.sql`).
 `timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `lease_reaper`, `approval_sweep`, `head_refresh_retry`).
 
 - **Single-fire authority.** `TimerDispatcher` claims due rows (`fire_at <= statement_timestamp()`) in batches of up to 64 with `FOR UPDATE SKIP LOCKED` on `idx_timers_due`, stamping `fired_at` (for one-shot or exhausted crons) or advancing `fire_at` to the next jittered future boundary atomically.
@@ -104,7 +104,7 @@ One row per armed timer, recurring cron, or internal liveness sweep (`2026120712
 
 ### loops.runs
 
-One row per try at a lane's head turn (`20261108123210_exec_runs.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
+One row per try at a thread's head turn (`20261108123210_loops_runs.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
 An attempt copies its scope and its turn's intake time, so billing and history read without a join.
 `active_connection_id` links an active attempt to its host's `runner.connections` lease, so steady-state heartbeats update only `runner.connections.lease_expires_at` and issue zero mid-run updates on `loops.runs`.
 `cancel_requested_at` is the durable Stop mark, and `billed_at` records bounded runtime settlement when an attempt finishes or is bulk-reaped on connection expiry.
@@ -114,7 +114,7 @@ A settled attempt is history that outlives its fleet, turn and task, so those id
 
 ### loops.items
 
-One row per tool call a run made, written when the call finishes (`20261108125110_exec_items.sql`).
+One row per tool call a run made, written when the call finishes (`20261108125110_loops_items.sql`).
 `kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::item`).
 For an edit, `changes` holds `[{path, added, removed}]`.
 
@@ -123,7 +123,7 @@ For an edit, `changes` holds `[{path, added, removed}]`.
 
 ### loops.deliveries
 
-One row per answer owed to one destination (`20261108122700_exec_deliveries.sql`).
+One row per answer owed to one destination (`20261108122700_loops_deliveries.sql`).
 A lane is one `(provider, workspace_id)` pair, ordered by `sequence`; Slack is the only provider.
 A claim writes a fresh `receipt`, and every later write matches it, so a lapsed holder's late write changes nothing ([outbound deliveries](data_flow.md#outbound-deliveries)).
 

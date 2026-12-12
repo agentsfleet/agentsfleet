@@ -270,8 +270,8 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
 
 // Value: protects=a task's run cannot overwrite the fleet chat's compacted
 // summary through ContextSave; fails_when=save_context ignores durable_task
-// and commits generation 2 over loops.compactions; why_new=§1 guarded
-// load_context for task runs without guarding save_context; seam=RunService
+// and commits generation 2 over loops.compactions; why_new=load_context
+// was guarded for task runs without guarding save_context; seam=RunService
 // context save over live Postgres.
 #[tokio::test]
 async fn integration_a_task_run_cannot_save_over_the_fleet_chat_summary() {

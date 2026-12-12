@@ -90,15 +90,28 @@ if [ "$method" = "GET" ]; then
     exit 22
   fi
   if [ "${SECRET_EXISTS:-0}" = "1" ]; then
-    printf '{"secrets":[{"name":"%s"}]}\n' "$EXPECTED_NAME" >"$output"
+    printf '{"secrets":[{"name":"%s"}]}\n' "${EXPECTED_NAME:-}" >"$output"
   else
     printf '{"secrets":[]}\n' >"$output"
   fi
   exit 0
 fi
 
+# When testing the `all` target, `EXPECTED_NAME` is unset; derive the bag name
+# from the payload so every synced bag is recorded and validated.
+bag_name="${EXPECTED_NAME:-}"
+if [ -z "$bag_name" ] && [ -n "$payload" ]; then
+  bag_name="$(jq -r '.name // empty' "$payload")"
+fi
+if [ -n "${SYNCED_LOG:-}" ] && [ -n "$bag_name" ]; then
+  printf '%s\n' "$bag_name" >>"$SYNCED_LOG"
+fi
+if [ -n "${FAIL_BAG:-}" ] && [ "$bag_name" = "$FAIL_BAG" ]; then
+  exit 22
+fi
+
 # The exact keys each bag must carry; one check below applies the list.
-case "$EXPECTED_NAME" in
+case "$bag_name" in
   github-app) expected='["app_id","app_slug","client_id","client_secret","private_key_pem","webhook_secret"]' ;;
   slack-app | linear-app) expected='["client_id","client_secret","signing_secret"]' ;;
   smtp-relay) expected='["from_address","host","password","port","username"]' ;;
@@ -110,15 +123,15 @@ case "$EXPECTED_NAME" in
   *) expected="" ;;
 esac
 if [ -n "$expected" ]; then
-  jq -e --argjson expected "$expected" '
-    (.name == env.EXPECTED_NAME or .data != null)
+  jq -e --arg bag "$bag_name" --argjson expected "$expected" '
+    (.name == $bag or .data != null)
     and ((.data // {}) | keys == $expected)
-    and ((.data // {}) as $data | ($data | has("provider") | not) or $data.provider == env.EXPECTED_NAME)
+    and ((.data // {}) as $data | ($data | has("provider") | not) or $data.provider == $bag)
   ' "$payload" >/dev/null
 fi
 
 printf '%s|%s\n' "$method" "$url" >>"$CALLS_FILE"
-printf '{"name":"%s"}\n' "${RESPONSE_NAME:-$EXPECTED_NAME}" >"$output"
+printf '{"name":"%s"}\n' "${RESPONSE_NAME:-$bag_name}" >"$output"
 STUB
 
 chmod +x "$stub_dir/op" "$stub_dir/curl"
@@ -298,12 +311,62 @@ test_ignores_ambient_api_endpoint_override() {
   fi
 }
 
+test_all_target_syncs_every_bag_and_fails_closed() {
+  local name="all target syncs every declared bag and fails closed on error"
+  local synced_log="$work_dir/synced_all"
+  local output status=0
+  : >"$synced_log"
+  output="$(
+    env \
+      PATH="$stub_dir:$PATH" \
+      ENV=dev \
+      ALLOW_VAULT_READS=1 \
+      ALLOW_PLATFORM_SECRET_WRITES=1 \
+      CALLS_FILE="$work_dir/calls" \
+      SYNCED_LOG="$synced_log" \
+      bash "$script_under_test" all 2>&1
+  )" || status=$?
+  local expected_bags=(
+    github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app
+    smtp-relay memory-openai posthog-analytics approval-signing typesafe
+    cloudflare-r2 parallel exa blazeinfer openrouter
+  )
+  if [ "$status" -ne 0 ]; then
+    bad "$name" "all target failed unexpectedly: $output"
+    return
+  fi
+  local bag
+  for bag in "${expected_bags[@]}"; do
+    if ! grep -qx "$bag" "$synced_log"; then
+      bad "$name" "all target skipped bag $bag"
+      return
+    fi
+  done
+  status=0
+  output="$(
+    env \
+      PATH="$stub_dir:$PATH" \
+      ENV=dev \
+      ALLOW_VAULT_READS=1 \
+      ALLOW_PLATFORM_SECRET_WRITES=1 \
+      CALLS_FILE="$work_dir/calls" \
+      FAIL_BAG="posthog-analytics" \
+      bash "$script_under_test" all 2>&1
+  )" || status=$?
+  if [ "$status" -eq 0 ]; then
+    bad "$name" "all target did not fail closed when a bag write failed"
+  else
+    ok "$name"
+  fi
+}
+
 echo "platform-secret sync regression tests"
 test_requires_explicit_write_approval
 test_creates_complete_github_bag_without_leaking
 test_replaces_existing_bag_in_one_put
 test_maps_every_provider_field_name
 test_secret_sync_maps_smtp_relay
+test_all_target_syncs_every_bag_and_fails_closed
 test_rejects_invalid_inputs_before_writes
 test_rejects_invalid_environment
 test_rejects_failed_or_mismatched_api_responses
