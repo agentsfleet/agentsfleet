@@ -141,7 +141,7 @@ At the default of two cores per sandbox, 64 busy workers share processors on any
 ### Runner host loss and add
 
 A dead host leaks no datastore or bus connection.
-When `runner.connections.heartbeat_expires_at` lapses, `TimerDispatcher` bulk-reaps its `loops.runs` on `active_connection_id` and stamps `billed_at`. It sets `ready_at` on affected `loops.threads` and broadcasts wakes so another runner takes over under a higher fence.
+When `runner.connections.heartbeat_expires_at` lapses, `TimerDispatcher` bulk-reaps the host's `loops.runs` on `active_connection_id` and stamps `billed_at`. `TimerDispatcher` sets `ready_at` on affected `loops.threads` and broadcasts wakes so another runner takes over under a higher fence.
 
 [Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
 

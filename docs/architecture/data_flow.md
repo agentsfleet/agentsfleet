@@ -248,7 +248,7 @@ A person's answer or the connection's approval creates a new `question_answer` t
 The actor is `continuation:<waiting_turn_id>`, and `resumes_turn_id` points back to the question.
 The original turn stays closed.
 
-On-demand `approval_sweep` timers in `loops.timers` arm at card expiry and mark overdue cards `timed_out` with `resolved_at` stamped. Unswept overdue rows also match the `timed_out` filter ([access](user_flow.md#access)).
+Opening a pending gate arms an `approval_sweep` timer in `loops.timers` for card expiry to mark overdue cards `timed_out` with `resolved_at` stamped. Unswept overdue rows also match the `timed_out` filter ([access](user_flow.md#access)).
 
 Waiting durable-task pull request checks aggregate into `fleet.tasks.wait_state` JSONB, waking on failure or when all checks settle. A 30-second `wait_recheck` timer commits its claim before calling GitHub outside any transaction (`CNX`).
 

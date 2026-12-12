@@ -71,12 +71,13 @@ That build excludes the JetStream module.
 ### The hot inbox and ready-lane queue
 
 Unsettled inputs live in `loops.inbox`, keeping the working queue tiny while settled history appends into `loops.messages`.
-Intake writes via `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets` and refuses mismatched `payload_digest` replays with HTTP 409. The same transaction cancels matching `loops.timers`, sets `loops.threads.ready_at` (or pushes `Down::InboxReady`), and broadcasts `Subject::LaneReady`.
+Intake writes via `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets` and refuses mismatched `payload_digest` replays with HTTP 409. That transaction cancels matching `loops.timers` and sets `loops.threads.ready_at` when idle.
 
 The row commits before any wake is published, so a failed publish loses no accepted work.
+After commit, intake pushes `Down::InboxReady` when active and broadcasts `Subject::LaneReady`.
 Every replica with idle runner capacity wakes on `Subject::LaneReady`, a bus gap, or free runner credits.
 
-It claims disjoint rows from `idx_threads_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED`, avoiding queue-group drop hazards when runner tags vary.
+Each replica claims disjoint rows from `idx_threads_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED`, avoiding queue-group drop hazards when runner tags vary.
 No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
 
 No per-fleet cap exists.

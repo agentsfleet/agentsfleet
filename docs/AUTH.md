@@ -101,7 +101,7 @@ Every route declares a guard in `afd_http`'s route table (`Guard`, `rustd/crates
 
 The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_header`, which parses the Bearer value and calls `authenticate`, `rustd/crates/daemon/afd_auth/src/authenticate.rs`). The registry reads the credential's prefix (`CredentialKind::of`) and picks one of three paths:
 
-- `ak_` → a **Clerk user-scoped API key** verified through `ApiKeyVerifier` (`ClerkApiKeys` in `afd_identity`, `moka` cache keyed by key SHA-256). It resolves `subject` to `identity.users.home_tenant_id` and live Clerk `public_metadata.scopes`.
+- `ak_` → a **Clerk user-scoped API key** verified through `ApiKeyVerifier` (`ClerkApiKeys` in `afd_identity`, `moka` cache keyed by key SHA-256). The registry resolves `subject` to `identity.users.home_tenant_id` and live Clerk `public_metadata.scopes`.
 - `agt_r` → a **runner credential**: SHA-256 digest lookup against `runner.runners` on `Plane::Runner` only.
 - anything else → a **signed-in OIDC session token** (dashboard JWT with `aud == audience` or CLI OAuth 2.0 `id_token` with `aud == client_id`). The daemon verifies it against the cached JSON Web Key Set (JWKS).
 
@@ -773,7 +773,7 @@ Rotate on suspected exposure, and prefer an interactive credential (Flow 1 or Fl
 
 `ak_` verification delegates to Clerk (`POST {CLERK_API_BASE}/api_keys/verify`). The `moka` cache holds only positive `VerifiedApiKey` verdicts for 60 seconds, keyed by the raw key's SHA-256 digest. It never stores raw secrets or revoked verdicts.
 
-Revoking or deleting a key through `PATCH/DELETE /v1/api-keys/{id}` or receiving `user.deleted` evicts the local replica immediately. Sibling replicas expire within the 60-second TTL. Clerk list metadata returns `display_suffix: null` because Clerk does not retain raw key suffixes.
+Revoking or deleting a key through `PATCH/DELETE /v1/api-keys/{id}` or receiving `user.deleted` evicts the local replica's cache immediately. Sibling replicas expire within the 60-second TTL. Clerk list metadata returns `display_suffix: null` because Clerk does not retain raw key suffixes.
 
 ### Provisioning
 
