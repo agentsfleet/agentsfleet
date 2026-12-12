@@ -57,6 +57,7 @@
 #![cfg_attr(not(test), deny(unused_crate_dependencies))]
 #![deny(clippy::self_named_module_files)]
 
+pub mod api_key;
 pub mod authenticate;
 pub mod capability;
 pub mod credential;
@@ -72,10 +73,11 @@ pub mod verifier;
 #[cfg(feature = "test-util")]
 pub mod mock;
 
+pub use crate::api_key::{ApiKeyVerifier, ApiKeyVerifyError, NoApiKeyVerifier, VerifiedApiKey};
 pub use crate::authenticate::Registry;
 pub use crate::capability::{CapabilitySource, NoCapabilitySource};
 pub use crate::credential::{Blank, CredentialKind, Presented};
-pub use crate::directory::{CredentialDirectory, CredentialRecord, Digest, Liveness};
+pub use crate::directory::{CredentialDirectory, Digest, Liveness, RunnerRecord};
 pub use crate::error::{Error, Unavailable};
 pub use crate::gate::{Denied, require_scope};
 pub use crate::plane::Plane;

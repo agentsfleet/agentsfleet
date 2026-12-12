@@ -28,7 +28,7 @@ pub use self::onboarding::WorkspaceOnboarding;
 pub use self::plane::{CliOAuthConfig, TenantPlane};
 pub use self::provider::TenantProviders;
 pub use self::team::TenantTeam;
-pub use self::tenant::{TenantKeys, TenantWorkspaces, TerminalCredentials};
+pub use self::tenant::{TenantKeys, TenantWorkspaces};
 pub use self::vault::WorkspaceSecrets;
 
 pub(crate) use afd_http::services::{

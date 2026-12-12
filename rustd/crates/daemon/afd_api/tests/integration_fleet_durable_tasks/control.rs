@@ -13,7 +13,7 @@ use afd_db::test_util::TestDatabase;
 use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
-use super::fixture::{DurableTasks, SUBJECT};
+use super::fixture::DurableTasks;
 use crate::harness::{Fleet, json_body, send, send_with_headers};
 
 #[tokio::test]
@@ -22,9 +22,10 @@ async fn durable_task_controls_enforce_resource_tags_generation_and_terminal_fen
     let fixture = DurableTasks::create(&lane).await;
     let router = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead, Scope::FleetWrite]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(fixture.base.workspace.clone())
     .router();
     let path = fixture.item(0);

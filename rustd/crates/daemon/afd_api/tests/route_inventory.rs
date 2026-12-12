@@ -50,8 +50,6 @@ const INVENTORY: &[&str] = &[
     "/v1/tenants/me/models/{id}",
     "/v1/api-keys",
     "/v1/api-keys/{id}",
-    "/v1/cli-credentials",
-    "/v1/cli-credentials/{id}",
     // The caller's identity read. Listed here beside the tenant plane's own
     // rows because it is read for the caller itself, like every path above it.
     "/v1/users/me",

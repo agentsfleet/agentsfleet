@@ -6,7 +6,7 @@
 //! together they put the file over its length cap.
 
 use super::*;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, UserSeed, WorkspaceSeed};
+use afd_db::test_util::{TenantSeed, UserSeed, WorkspaceSeed};
 
 impl Fixture {
     pub(crate) async fn seed(&self) {
@@ -25,7 +25,6 @@ impl Fixture {
 
     /// The tenant, the connected workspace, the admin workspace, and the owner.
     async fn seed_rows(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Connector callback live")
@@ -51,18 +50,12 @@ impl Fixture {
         .insert(&mut *connection)
         .await
         .expect("its owner seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), &self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("the owner's API key seeds");
 
         // The bystander: a second person holding a membership in the same
         // tenant, with a credential of their own. Without one, presenting the
         // starter's token would present the STARTER, and the callback would
         // refuse on scope rather than on the state binding this fixture exists
         // to exercise.
-        let bystander_digest =
-            Digest::of(&Presented::new(&self.bystander_token).expect("the token is valid"));
         TenantSeed::new(&self.bystander_tenant)
             .name("Connector callback bystander")
             .insert(&mut *connection)
@@ -87,16 +80,6 @@ impl Fixture {
         .execute(&mut *connection)
         .await
         .expect("the bystander membership seeds");
-        ApiKeySeed::new(
-            &self.bystander_key,
-            &self.tenant,
-            bystander_digest.as_str(),
-            &self.bystander,
-        )
-        .name("bystander")
-        .insert(&mut *connection)
-        .await
-        .expect("the bystander's credential seeds");
     }
 
     /// Seals `document` into the admin workspace under `key`.

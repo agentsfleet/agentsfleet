@@ -49,12 +49,14 @@ impl Fleet {
             tenant: Some(tenant()),
             workspace_scope: None,
             scope_claim: (!claimed.is_empty()).then(|| claimed.join(" ").into_boxed_str()),
+            is_cli_oauth: false,
         };
         self.capabilities = self.capabilities.with(&subject, scopes);
-        self.authenticator = Planes::new(
+        self.authenticator = Planes::with_api_keys(
             self.directory.clone(),
             self.capabilities.clone(),
             MockVerifier::accepting(claims),
+            self.api_keys.clone(),
         );
         self
     }

@@ -17,13 +17,7 @@ fn data_only_kinds() -> Vec<(&'static str, Error)> {
         ("api-key already revoked", super::apikey_already_revoked()),
         ("api-key readonly", super::apikey_readonly_field()),
         ("api-key must revoke", super::apikey_must_revoke_first()),
-        ("cli machine name", super::cli_credential_machine_name()),
-        ("cli credential missing", super::cli_credential_not_found()),
-        (
-            "cli machine collision",
-            super::cli_credential_machine_collision(),
-        ),
-        ("cli subject missing", super::unknown_subject()),
+        ("subject missing", super::unknown_subject()),
         ("workspace name invalid", super::workspace_name_invalid()),
         ("workspace name long", super::workspace_name_too_long()),
         ("workspace name exists", super::workspace_name_exists()),
@@ -42,7 +36,10 @@ fn data_only_kinds() -> Vec<(&'static str, Error)> {
 
 /// The refusals that name the field they refused.
 fn field_kinds() -> Vec<(&'static str, Error)> {
-    vec![("api-key field", super::apikey_field(ApiKeyField::Name))]
+    vec![
+        ("api-key name", super::apikey_field(ApiKeyField::Name)),
+        ("api-key id", super::apikey_field(ApiKeyField::Id)),
+    ]
 }
 
 /// The team failures, each with the wire code the routes and the dashboard
@@ -115,7 +112,7 @@ fn an_invite_conflict_says_which_one() {
 #[test]
 fn every_data_only_failure_has_a_registered_public_contract() {
     let kinds = data_only_kinds();
-    assert_eq!(kinds.len(), 21, "the table must grow with the enum");
+    assert_eq!(kinds.len(), 19, "the table must grow with the enum");
 
     for (label, failure) in kinds {
         assert!(!failure.code().as_str().is_empty(), "{label}: code");
@@ -131,6 +128,7 @@ fn every_data_only_failure_has_a_registered_public_contract() {
 #[test]
 fn field_names_render_as_the_wire_spells_them() {
     assert_eq!(ApiKeyField::Name.to_string(), "key_name");
+    assert_eq!(ApiKeyField::Id.to_string(), "id");
 }
 
 #[test]
@@ -146,10 +144,11 @@ fn contextual_database_failures_keep_their_classification_and_cause() {
 }
 
 #[test]
-fn a_machine_collision_is_detectable_only_inside_the_tenant_crate() {
-    let collision = super::cli_credential_machine_collision();
-    assert!(collision.is_machine_collision());
-    assert_eq!(collision.code(), error_code::INTERNAL_OPERATION_FAILED);
+fn provider_unavailability_is_classified_as_unavailable() {
+    let unavailable = super::provider_unavailable();
+    assert!(unavailable.is_datastore_unavailable());
+    assert_eq!(unavailable.code(), error_code::AUTH_UNAVAILABLE);
+    assert_eq!(unavailable.detail(), super::DETAIL_PROVIDER_UNAVAILABLE);
 }
 
 /// A cryptographic failure lifts through `From` and keeps its cause.

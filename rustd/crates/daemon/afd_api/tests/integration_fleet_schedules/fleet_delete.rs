@@ -24,6 +24,7 @@ fn router(fixture: &Fixture, subject: &str) -> axum::Router {
             Scope::ScheduleWrite,
         ]),
     )
+    .with_live_api_key(&fixture.token, subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router()
 }

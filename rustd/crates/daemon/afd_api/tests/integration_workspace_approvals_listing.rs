@@ -50,6 +50,7 @@ async fn the_inbox_narrows_by_filter_and_pages_by_cursor() {
         LISTING_SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, LISTING_SUBJECT)
     .with_owned_workspace(fixture.workspace.clone())
     .with_approval_queue(fixture.database.clone(), harness::bus().await)
     .router();

@@ -6,7 +6,7 @@ use af_core::id::Uuid7;
 use af_core::money::NANOS_PER_USD;
 use afd_api_tenant::services::TenantPlane as _;
 use afd_auth::Scope;
-use afd_db::test_util::{ApiKeySeed, ModelSeed};
+use afd_db::test_util::ModelSeed;
 use afd_tenant::test_util::{Signup, sign_up};
 use afd_vault::{SecretBody, SecretName};
 
@@ -30,7 +30,7 @@ const MODEL_INFERENCE: &str =
 const CHAT_INFERENCE: &str =
     r#"{"api":"chat","base_url":"https://models.example.com/v1","max_output_tokens":8192}"#;
 
-pub(super) async fn account(f: &Fixture, digest: &str) {
+pub(super) async fn account(f: &Fixture) {
     sign_up(
         &f.db,
         &Signup {
@@ -44,11 +44,6 @@ pub(super) async fn account(f: &Fixture, digest: &str) {
         },
     )
     .await;
-    // The account's API key, the credential the router's requests present.
-    ApiKeySeed::new(&mint(), &f.tenant, digest, f.owner.as_str())
-        .insert(&mut *f.db.acquire().await.expect("seed connection"))
-        .await
-        .expect("seed authenticated account");
 }
 
 /// A second person with an account of their own and a membership in the

@@ -67,14 +67,12 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// so do `fleet.task_items` and `fleet.task_inputs` on their
 /// receipt columns and `fleet.task_commits` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 59] = [
+const GRANTS: [(&str, &str, &[Verb]); 57] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
     ("identity.memberships", "api_runtime", WRITE_ONCE),
     ("identity.invites", "api_runtime", READ_WRITE),
-    ("identity.api_keys", "api_runtime", READ_WRITE),
-    ("identity.cli_credentials", "api_runtime", READ_WRITE),
     ("vault.secrets", "api_runtime", READ_WRITE),
     ("model.platform_models", "api_runtime", READ_WRITE),
     ("model.platform_model_prices", "api_runtime", READ_WRITE),

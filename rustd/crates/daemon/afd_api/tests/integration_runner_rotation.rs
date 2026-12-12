@@ -10,12 +10,10 @@ use crate::harness;
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_wire::runner::{AssignedPolicy, NetworkPolicy, RegisterRequest, SandboxTier};
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, mint_id};
+use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, mint_id};
 use afd_runner::Runners;
 use http::{Method, StatusCode};
 use jiff::Timestamp;
@@ -23,7 +21,7 @@ use std::borrow::Cow;
 
 use self::harness::{Fleet, json_body, send};
 
-const OPERATOR: &str = "fixture:platform-operator";
+const OPERATOR_PREFIX: &str = "fixture:platform-operator-";
 const NOW: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
 #[tokio::test]
@@ -33,16 +31,17 @@ async fn platform_operator_rotates_runner_token_once() {
 
     let runners = Runners::new(fixtures.database.clone(), Entropy::new());
     let enrolled = runners
-        .register(&enrolment(), "fixture:platform-operator", NOW)
+        .register(&enrolment(), &fixtures.operator_subject, NOW)
         .await
         .expect("the runner enrols");
     let runner_id = enrolled.runner_id.clone();
     let old_token = enrolled.token.expose().to_owned();
     let router = Fleet::live(
         fixtures.database.clone(),
-        OPERATOR,
+        &fixtures.operator_subject,
         ScopeSet::from_scopes(&[Scope::RunnerWrite]),
     )
+    .with_live_api_key(&fixtures.operator_token, &fixtures.operator_subject)
     .router();
 
     let before = send(&router, Method::GET, "/v1/runners/me", Some(&old_token), "").await;
@@ -77,7 +76,10 @@ async fn platform_operator_rotates_runner_token_once() {
     assert_eq!(retired.status(), StatusCode::UNAUTHORIZED);
     let replacement = send(&router, Method::GET, "/v1/runners/me", Some(&new_token), "").await;
     assert_eq!(replacement.status(), StatusCode::OK);
-    assert_eq!(fixtures.rotation_actor(&runner_id).await, OPERATOR);
+    assert_eq!(
+        fixtures.rotation_actor(&runner_id).await,
+        fixtures.operator_subject
+    );
 
     // A runner the platform never enrolled has no token to rotate, and the
     // refusal reveals nothing a client could hold.
@@ -119,6 +121,8 @@ struct Fixtures {
     lane: TestDatabase,
     database: Db,
     tenant: Uuid7,
+    user: Uuid7,
+    operator_subject: String,
     operator_token: String,
 }
 
@@ -130,26 +134,29 @@ impl Fixtures {
         Self {
             database: lane.open(DbRole::Api, &[]).await,
             tenant: mint_id(),
-            operator_token: format!("agt_t{first}{second}"),
+            user: mint_id(),
+            operator_subject: format!("{OPERATOR_PREFIX}{}", mint_id()),
+            operator_token: format!("ak_{first}{second}"),
             lane,
         }
     }
 
     async fn seed_operator(&self) {
-        let digest =
-            Digest::of(&Presented::new(&self.operator_token).expect("fixture token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Rotation test")
             .insert(&mut *connection)
             .await
             .expect("the operator's tenant seeds");
-        let key = mint_id();
-        ApiKeySeed::new(&key, &self.tenant, digest.as_str(), OPERATOR)
-            .name("operator")
-            .insert(&mut *connection)
-            .await
-            .expect("the operator credential seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.operator_subject,
+            "rotation-operator@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("the operator user seeds");
     }
 
     async fn rotation_actor(&self, runner_id: &Uuid7) -> String {

@@ -5,7 +5,7 @@ use afd_db::test_util::TestDatabase;
 use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
-use super::super::fixture::{DurableTasks, SUBJECT};
+use super::super::fixture::DurableTasks;
 use super::{concurrent_control, patch, preserved, queued, read_durable_task, resource_tag};
 use crate::harness::{Fleet, json_body, send_with_headers};
 
@@ -15,9 +15,10 @@ async fn durable_task_resume_queues_one_continuation_and_refuses_foreign_childre
     let fixture = DurableTasks::create(&lane).await;
     let router = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead, Scope::FleetWrite]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(fixture.base.workspace.clone())
     .router();
     let paused = pause(&router, &fixture).await;
@@ -99,9 +100,10 @@ async fn foreign_control(router: &axum::Router, fixture: &DurableTasks<'_>, tag:
     let foreign = fixture.base.other_workspace().await;
     let router = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetWrite]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(foreign.clone())
     .router();
     let path = format!(
@@ -126,9 +128,10 @@ async fn durable_task_resume_admits_a_task_that_used_many_runs() {
     let fixture = DurableTasks::create(&lane).await;
     let router = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead, Scope::FleetWrite]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(fixture.base.workspace.clone())
     .router();
     pause(&router, &fixture).await;

@@ -135,7 +135,8 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/runner/main/tests/recovery_process/main.rs` | EDIT | Update `afr_engine_firecracker::test_util::HostGuard` import and `.guard` access (§6) |
 | `rustd/guffbolt/src/tools/subagents/invoke.rs` | EDIT | Update example prompt from `exec.lanes` to `loops.threads` (§6) |
 | `rustd/crates/e2e/af_e2e/` | EDIT | Remove `usage_settlement_queue` waits and `TrancheConfig` references (§2); update `loops.*` schema/column names (§6) |
-| `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, and `tests/integration_device_flow*.rs` (§4) |
+| `rustd/crates/daemon/afd_state/` | EDIT | Replace `identity.api_keys` and `identity.cli_credentials` credential lookups with `select_user_tenant_by_subject.sql` (Indy's Dec 12 Option A single-source Clerk auth ruling) (§4, §6) |
+| `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, `src/cli_credential/`, `src/sql/apikey/`, `src/sql/cli_credential/`, and `tests/integration_device_flow*.rs`; delegate API keys to Clerk provider behind `afd_auth` facade (§4, §6) |
 | `rustd/crates/daemon/afd_identity/` | EDIT | Verify Clerk OAuth `id_token` (`iss == issuer`, `aud == client_id`) and resolve live user scopes on `oidc_subject` for `POST /v1/cli-credentials` (§4) |
 | `rustd/crates/daemon/afd_auth/` | EDIT | Support `verify_cli_id_token` on `POST /v1/cli-credentials` enforcing user's exact live Clerk scopes (§4) |
 | `rustd/crates/daemon/afd_http/` | EDIT | Remove 5 `/v1/auth/sessions*` routes and `DashboardClass`, register `GET /v1/auth/cli-config`, update `route_inventory.rs` and `route_meta_total.rs` (§4) |

@@ -34,13 +34,6 @@
     reason = "test support: an unmet precondition should fail the test loudly"
 )]
 mod access_lane;
-#[path = "support/apikey_lane.rs"]
-#[allow(
-    clippy::expect_used,
-    clippy::panic,
-    reason = "test support: an unmet precondition should fail the test loudly"
-)]
-mod apikey_lane;
 #[path = "support/onboarding_lane.rs"]
 #[allow(
     clippy::expect_used,
@@ -51,10 +44,6 @@ mod onboarding_lane;
 #[path = "support/team_lane.rs"]
 mod team_lane;
 
-#[path = "integration_api_key_paging.rs"]
-mod integration_api_key_paging;
-#[path = "integration_cli_credential_race.rs"]
-mod integration_cli_credential_race;
 #[path = "integration_identity.rs"]
 mod integration_identity;
 #[path = "integration_invite_resolved_once.rs"]

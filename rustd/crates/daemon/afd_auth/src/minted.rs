@@ -128,35 +128,29 @@ mod tests {
     /// formatter would still hand an attacker the search space.
     #[test]
     fn the_debug_rendering_never_carries_the_token() -> Result<(), &'static str> {
-        for kind in [
-            CredentialKind::TenantApiKey,
-            CredentialKind::CliCredential,
-            CredentialKind::RunnerToken,
-        ] {
-            let minted = Minted::draw(kind, &Entropy::new())
-                .map_err(|_drained| "the host draws entropy for a credential")?;
-            let token = minted.expose().to_owned();
-            let rendered = format!("{minted:?}");
+        let minted = Minted::draw(CredentialKind::RunnerToken, &Entropy::new())
+            .map_err(|_drained| "the host draws entropy for a credential")?;
+        let token = minted.expose().to_owned();
+        let rendered = format!("{minted:?}");
 
-            assert!(
-                !rendered.contains(&token),
-                "the whole token must not render"
-            );
-            assert!(
-                !rendered.contains(&token[..16]),
-                "nor a leading fragment of it — a truncated credential is still \
-                 a search space handed over"
-            );
-            assert!(
-                rendered.contains("redacted"),
-                "and the reader is told the value was withheld rather than absent"
-            );
-            assert_eq!(rendered, format!("Minted({} bytes, redacted)", token.len()));
-            assert_eq!(
-                minted.digest(),
-                &crate::directory::Digest::of_minted(&token)
-            );
-        }
+        assert!(
+            !rendered.contains(&token),
+            "the whole token must not render"
+        );
+        assert!(
+            !rendered.contains(&token[..16]),
+            "nor a leading fragment of it — a truncated credential is still \
+             a search space handed over"
+        );
+        assert!(
+            rendered.contains("redacted"),
+            "and the reader is told the value was withheld rather than absent"
+        );
+        assert_eq!(rendered, format!("Minted({} bytes, redacted)", token.len()));
+        assert_eq!(
+            minted.digest(),
+            &crate::directory::Digest::of_minted(&token)
+        );
         Ok(())
     }
 }

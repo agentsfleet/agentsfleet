@@ -26,15 +26,11 @@
 use crate::harness;
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_connector::Provider;
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{
-    ApiKeySeed, InstallSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id,
-};
+use afd_db::test_util::{InstallSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use afd_vault::{SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
@@ -82,6 +78,7 @@ async fn a_workspace_reads_lists_and_lets_go_of_what_its_vault_actually_holds() 
         &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
 
@@ -107,7 +104,6 @@ struct Fixture {
     workspace: Uuid7,
     subject: String,
     user: Uuid7,
-    key: Uuid7,
     token: String,
 }
 
@@ -122,8 +118,7 @@ impl Fixture {
             workspace: mint_id(),
             subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
             user: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{first}{second}"),
+            token: format!("ak_{first}{second}"),
             lane,
         }
     }
@@ -199,7 +194,6 @@ impl Fixture {
     }
 
     async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the fixture token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Connector status live")
@@ -220,10 +214,6 @@ impl Fixture {
         .insert(&mut *connection)
         .await
         .expect("its person seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), &self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("its API key seeds");
     }
 
     /// Seals `body` under `provider`'s grant key, replacing whatever was there.

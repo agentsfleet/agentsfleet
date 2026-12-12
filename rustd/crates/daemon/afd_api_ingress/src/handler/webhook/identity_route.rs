@@ -67,6 +67,9 @@ const EVENT_WRITEBACK: &str = "identity_metadata_writeback_failed";
 /// The event type that opens an account.
 const EVENT_USER_CREATED: &str = "user.created";
 
+/// The event type signalling a user was removed at the identity provider.
+const EVENT_USER_DELETED: &str = "user.deleted";
+
 /// What the identity provider is told when it could not take the writeback.
 ///
 /// It reads this on a delivery it will send again: the account is open, and
@@ -168,6 +171,11 @@ pub(crate) async fn receive<D: IngressPlane>(
         .map_err(|_unreadable| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_UNREADABLE))?;
 
     if event.kind != EVENT_USER_CREATED {
+        if event.kind == EVENT_USER_DELETED
+            && let Ok(subject) = Subject::new(&event.data.id)
+        {
+            services.on_user_deleted(&subject).await;
+        }
         // 200 and a reason, never a 4xx — an event this daemon serves no rule
         // for is a correctly-signed delivery, and answering an error would put
         // it in the provider's retry queue forever.

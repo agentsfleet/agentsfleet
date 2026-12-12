@@ -56,6 +56,10 @@ pub const SELECT_WORKSPACE_TENANT: &str = include_str!("workspace/select_workspa
 pub const SELECT_USER_TENANT_BY_SUBJECT: &str =
     include_str!("workspace/select_user_tenant_by_subject.sql");
 
+/// A user's full profile and home-tenant metadata, selected by `oidc_subject`.
+pub const SELECT_USER_IDENTITY_BY_SUBJECT: &str =
+    include_str!("workspace/select_user_identity_by_subject.sql");
+
 /// One workspace row.
 ///
 /// The casts are load-bearing: both identity columns are UUID and the driver

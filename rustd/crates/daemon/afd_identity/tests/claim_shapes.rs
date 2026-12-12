@@ -217,4 +217,53 @@ fn test_an_unparseable_identifier_claim_reads_as_absent() {
     .expect("the token itself is fine");
     assert!(claims.tenant.is_none());
     assert!(claims.workspace_scope.is_none());
+    assert!(!claims.is_cli_oauth);
+}
+
+/// A configured CLI OAuth client ID verifies with `is_cli_oauth = true`, and a
+/// multi-audience CLI token requires `azp == client_id` (OIDC Core §3.1.3.7).
+#[test]
+fn test_cli_oauth_id_token_sets_flag_and_enforces_azp() {
+    use crate::support::signing::{NOW, key_set, sign};
+    use af_core::clock::{Clock, FixedClock};
+    use afd_auth::verifier::TokenVerifier as _;
+    use afd_identity::{JwksVerifier, StaticKeySet, VerifierConfig};
+    use std::sync::Arc;
+
+    const CLI_CLIENT: &str = "cli_client_123";
+    let verifier = JwksVerifier::new(
+        StaticKeySet::new(key_set().into_bytes()),
+        VerifierConfig::new(ISSUER, AUDIENCE).with_client_id(Some(CLI_CLIENT.into())),
+        Arc::new(FixedClock::at(NOW)) as Arc<dyn Clock>,
+    );
+    let rt = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()
+        .expect("runtime");
+
+    let single = sign(&format!(
+        "{{\"sub\":\"user_cli\",\"iss\":\"{ISSUER}\",\"aud\":\"{CLI_CLIENT}\",\"exp\":{NOT_EXPIRED}}}"
+    ));
+    let claims = rt
+        .block_on(verifier.verify(&single))
+        .expect("single aud cli token");
+    assert!(claims.is_cli_oauth);
+    assert_eq!(claims.subject.as_str(), "user_cli");
+
+    let multi_no_azp = sign(&format!(
+        "{{\"sub\":\"user_cli\",\"iss\":\"{ISSUER}\",\"aud\":[\"{CLI_CLIENT}\",\"other\"],\"exp\":{NOT_EXPIRED}}}"
+    ));
+    assert_eq!(
+        rt.block_on(verifier.verify(&multi_no_azp))
+            .expect_err("multi-aud requires azp"),
+        VerifyError::AudienceMismatch
+    );
+
+    let multi_with_azp = sign(&format!(
+        "{{\"sub\":\"user_cli\",\"iss\":\"{ISSUER}\",\"aud\":[\"{CLI_CLIENT}\",\"other\"],\"azp\":\"{CLI_CLIENT}\",\"exp\":{NOT_EXPIRED}}}"
+    ));
+    let multi_claims = rt
+        .block_on(verifier.verify(&multi_with_azp))
+        .expect("multi aud with azp");
+    assert!(multi_claims.is_cli_oauth);
 }

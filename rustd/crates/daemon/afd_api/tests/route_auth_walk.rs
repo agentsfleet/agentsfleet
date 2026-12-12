@@ -34,10 +34,10 @@ use http::{Method, StatusCode};
 use self::harness::{FOREIGN_WORKSPACE, Fleet, OWNED_WORKSPACE, concrete_path, exchange};
 
 /// A tenant api-key holding every scope.
-const CAPABLE: &str = "agt_t0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a";
+const CAPABLE: &str = "ak_0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a";
 
 /// A tenant api-key holding none.
-const BARE: &str = "agt_t0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
+const BARE: &str = "ak_0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
 
 /// The body every probe carries: refusals answer before any extractor reads it.
 const BODY: &str = "{}";

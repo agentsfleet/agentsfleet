@@ -69,6 +69,7 @@ async fn successful_connection_test_returns_the_catalog_and_persists_probe_statu
         &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .with_mcp_probe(Arc::new(DocsProbe))
     .router();

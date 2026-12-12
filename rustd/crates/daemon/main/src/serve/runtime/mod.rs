@@ -48,11 +48,11 @@ mod plane;
 pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFailure> {
     let clients = open_clients(config)?;
     let database = open_database(config).await?;
-    let (capabilities, sessions, signup_writeback) = crate::identity::resolve(
+    let identity = crate::identity::resolve(
         config.identity(),
         config.runtime.operations.tuning.identity(),
     );
-    announce_identity(&capabilities);
+    announce_identity(&identity.capabilities);
     let kek = Arc::new(config.kek().clone());
     let vault = afd_vault::Vault::new(database.clone(), Arc::clone(&kek), Entropy::new());
     let analytics = open_analytics(
@@ -72,7 +72,7 @@ pub(super) async fn open_runtime(config: &BootConfig) -> Result<Runtime, BootFai
         database: &database,
         bus: &bus,
         kek: &kek,
-        identity: (capabilities, sessions, signup_writeback),
+        identity,
         broker: Arc::clone(&broker),
         live,
         storage_client: clients.storage,

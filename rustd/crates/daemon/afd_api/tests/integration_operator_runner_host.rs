@@ -9,7 +9,7 @@ use afd_db::test_util::mint_id;
 use afd_runner::Runners;
 use http::{Method, StatusCode};
 
-use super::{Fixture, NOW, SUBJECT};
+use super::{Fixture, NOW};
 use crate::harness::{Fleet, json_body, send};
 
 /// Facts a host could report, inside every bound.
@@ -62,9 +62,10 @@ async fn a_beats_host_facts_reach_the_operator_runner_view() {
     .await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
     let path = format!("/v1/admin/runners/{}", fixture.runner);
 

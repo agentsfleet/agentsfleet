@@ -14,6 +14,7 @@ async fn mcp_settings_round_trip_with_versioned_edits_and_vault_references() {
         &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
     let token = Some(fixture.token.as_str());
@@ -183,6 +184,7 @@ async fn invalid_remote_settings_cannot_create_a_workspace_connection() {
         &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
     let token = Some(fixture.token.as_str());

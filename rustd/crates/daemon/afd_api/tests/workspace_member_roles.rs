@@ -22,12 +22,12 @@ use http::StatusCode;
 
 use self::harness::{Fleet, OWNED_WORKSPACE, concrete_path, exchange, send};
 
-const TERMINAL: &str = "afc_0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e";
+const TERMINAL: &str = "eyJhbGciOiJSUzI1NiJ9.cli.sig";
 const SUBJECT: &str = "user_2member_roles";
 
 /// A browser session's bearer; the harness verifier accepts any.
 const SESSION: &str = "session";
-const API_KEY: &str = "agt_t0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e";
+const API_KEY: &str = "ak_0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e0e";
 
 /// The owner's invite list, a team route resolved through `OwnTenant`.
 const INVITES: &str = "/v1/tenants/me/invites";
@@ -176,12 +176,12 @@ async fn an_outage_is_unavailable_for_every_credential() {
     let scopes = || ScopeSet::from_scopes(&[Scope::WorkspaceAdmin]);
     for (class, token, fleet) in [
         (
-            "afc_",
+            "cli_session",
             TERMINAL,
             Fleet::new().with_terminal(TERMINAL, SUBJECT, scopes()),
         ),
         (
-            "agt_t",
+            "ak_",
             API_KEY,
             Fleet::new().with_person(API_KEY, SUBJECT, scopes()),
         ),

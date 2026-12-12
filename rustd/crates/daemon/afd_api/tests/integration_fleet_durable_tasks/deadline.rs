@@ -10,7 +10,7 @@ use futures_util::FutureExt as _;
 use http::{Method, StatusCode};
 use sqlx::{Acquire as _, PgConnection};
 
-use super::fixture::{DurableTasks, SUBJECT};
+use super::fixture::DurableTasks;
 use crate::harness::{Fleet, code_of, json_body, send};
 
 #[tokio::test]
@@ -37,9 +37,10 @@ async fn exercise(lane: &TestDatabase) {
     let fixture = DurableTasks::create(lane).await;
     let router = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(fixture.base.workspace.clone())
     .router();
     let migrator = fixture.base.lane.open(DbRole::Migrator, &[]).await;

@@ -1,12 +1,6 @@
-//! A member's terminal credential and API key, over the production router and
-//! live Postgres: they reach John's workspace as Bob's browser session does,
-//! are withheld the owner-only routes the same way, and stop the moment John
-//! removes Bob.
-//!
-//! Both credentials are minted through their own routes by Bob's browser
-//! session and then authenticated against the stored rows, so the access
-//! decision is the production resolver reading real membership rows for a
-//! credential that never carried a session claim.
+//! A member's API key over the production router and live Postgres: it reaches
+//! John's workspace as Bob's browser session does, is withheld owner-only routes,
+//! and stops the moment John removes Bob.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -24,30 +18,7 @@ use crate::integration_workspace_members::fixture::{Members, Person, owner_scope
 
 const LIST: &str = "/v1/tenants/me/workspaces";
 
-/// Bob's two non-browser credentials, each named for the assertion that
-/// fails on it.
-struct Minted {
-    terminal: String,
-    api_key: String,
-}
-
-impl Minted {
-    fn each(&self) -> [(&'static str, &str); 2] {
-        [("afc_", &self.terminal), ("agt_t", &self.api_key)]
-    }
-}
-
-/// Mints a terminal credential and an API key with `who`'s browser session.
-async fn mint(router: &Router, who: &Person) -> Minted {
-    let (status, terminal) = exchange(
-        router,
-        Method::POST,
-        "/v1/cli-credentials",
-        Some(&who.token),
-        r#"{"machine_name":"members-cli"}"#,
-    )
-    .await;
-    assert_eq!(status, StatusCode::CREATED, "{terminal}");
+async fn mint_api_key(router: &Router, who: &Person) -> String {
     let (status, key) = exchange(
         router,
         Method::POST,
@@ -57,15 +28,7 @@ async fn mint(router: &Router, who: &Person) -> Minted {
     )
     .await;
     assert_eq!(status, StatusCode::CREATED, "{key}");
-    Minted {
-        terminal: field(&terminal, "credential"),
-        api_key: field(&key, "key"),
-    }
-}
-
-fn field(document: &Value, name: &str) -> String {
-    document
-        .get(name)
+    key.get("key")
         .and_then(Value::as_str)
         .expect("the minted secret is in the response")
         .to_owned()
@@ -76,19 +39,15 @@ fn workspace_path(owner: &Person, rest: &str) -> String {
 }
 
 #[tokio::test]
-async fn a_member_cli_credential_and_api_key_read_and_are_withheld_owner_routes() {
+async fn a_member_api_key_reads_and_is_withheld_owner_routes() {
     let members = Members::create().await;
     let router = members.router(&members.bob, owner_scopes());
-    let minted = mint(&router, &members.bob).await;
-    for (class, token) in minted.each() {
-        assert_reads_as_a_member(&router, &members.john, class, token).await;
-        assert_withheld_owner_routes(&router, &members.john, class, token).await;
-    }
+    let api_key = mint_api_key(&router, &members.bob).await;
+    assert_reads_as_a_member(&router, &members.john, "ak_", &api_key).await;
+    assert_withheld_owner_routes(&router, &members.john, "ak_", &api_key).await;
     members.cleanup().await;
 }
 
-/// `token` reads `owner`'s fleets and secret names, and lists their workspace
-/// with the `member` role.
 async fn assert_reads_as_a_member(router: &Router, owner: &Person, class: &str, token: &str) {
     for rest in ["/fleets", "/secrets"] {
         let (status, body) = exchange(
@@ -114,8 +73,6 @@ async fn assert_reads_as_a_member(router: &Router, owner: &Person, class: &str, 
     );
 }
 
-/// `token` is refused writing a secret and connecting an app in `owner`'s
-/// workspace, with the owner-only code.
 async fn assert_withheld_owner_routes(router: &Router, owner: &Person, class: &str, token: &str) {
     for (method, rest, body) in [
         (Method::PUT, "/secrets/FIXTURE", r#"{"value":"x"}"#),
@@ -139,19 +96,13 @@ async fn assert_withheld_owner_routes(router: &Router, owner: &Person, class: &s
 }
 
 #[tokio::test]
-async fn a_removed_member_is_refused_on_the_next_request_by_every_credential() {
+async fn a_removed_member_is_refused_on_the_next_request_by_api_key() {
     let members = Members::create().await;
     let router = members.router(&members.bob, owner_scopes());
-    let minted = mint(&router, &members.bob).await;
+    let api_key = mint_api_key(&router, &members.bob).await;
     let fleets = workspace_path(&members.john, "/fleets");
-    for (class, token) in minted.each() {
-        let (status, _) = exchange(&router, Method::GET, &fleets, Some(token), "").await;
-        assert_eq!(
-            status,
-            StatusCode::OK,
-            "{class} reaches John's before removal"
-        );
-    }
+    let (status, _) = exchange(&router, Method::GET, &fleets, Some(&api_key), "").await;
+    assert_eq!(status, StatusCode::OK);
 
     let john = members.live(&members.john, owner_scopes()).await;
     let (status, removed) = exchange(
@@ -164,14 +115,11 @@ async fn a_removed_member_is_refused_on_the_next_request_by_every_credential() {
     .await;
     assert_eq!(status, StatusCode::NO_CONTENT, "{removed}");
 
-    for (class, token) in minted.each() {
-        let (status, refused) = exchange(&router, Method::GET, &fleets, Some(token), "").await;
-        assert_eq!(status, StatusCode::FORBIDDEN, "{class}: {refused}");
-        assert_eq!(
-            harness::error_code(&refused),
-            Some(error_code::AUTH_FORBIDDEN.as_str()),
-            "{class}"
-        );
-    }
+    let (status, refused) = exchange(&router, Method::GET, &fleets, Some(&api_key), "").await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{refused}");
+    assert_eq!(
+        harness::error_code(&refused),
+        Some(error_code::AUTH_FORBIDDEN.as_str()),
+    );
     members.cleanup().await;
 }

@@ -51,14 +51,8 @@ pub(crate) enum ErrorKind {
     #[error("an active api-key must be revoked before it can be deleted")]
     ApiKeyMustRevokeFirst,
 
-    #[error("a machine name was refused")]
-    CliCredentialMachineNameInvalid,
-
-    #[error("no live command-line credential with that id belongs to this user")]
-    CliCredentialNotFound,
-
-    #[error("another login for this machine committed first")]
-    CliCredentialMachineCollision,
+    #[error("the identity provider backing API keys could not be reached")]
+    ProviderUnavailable,
 
     #[error("the authenticated subject has no user record")]
     UnknownSubject,

@@ -23,7 +23,7 @@ use self::harness::Fleet;
 const MODELS: &str = "/v1/models";
 
 /// A tenant api-key, shaped as the authenticator classifies one.
-const TENANT_KEY: &str = "agt_tcafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe";
+const TENANT_KEY: &str = "ak_cafebabecafebabecafebabecafebabecafebabecafebabecafebabecafebabe";
 
 /// The subject the fixture credential resolves to.
 const SUBJECT: &str = "user_2models";

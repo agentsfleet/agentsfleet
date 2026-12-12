@@ -19,6 +19,7 @@ async fn the_schedules_surface_completes_its_real_lifecycle() {
         SUBJECT_LIFECYCLE,
         ScopeSet::from_scopes(&[Scope::ScheduleRead, Scope::ScheduleWrite]),
     )
+    .with_live_api_key(&fixture.token, SUBJECT_LIFECYCLE)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
 

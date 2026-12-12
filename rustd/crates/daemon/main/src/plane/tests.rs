@@ -17,14 +17,16 @@ use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
 use afd_api_tenant::services::TenantPlane;
-use afd_auth::{NoCapabilitySource, NoVerifier};
+use afd_auth::{NoApiKeyVerifier, NoCapabilitySource, NoVerifier};
 use afd_credential::credential::platform::Platform;
 use afd_credential::credential::{Broker, Vendors};
 use afd_credential::secrets::Registry;
 use afd_http::services::Shared;
 use afd_sse::{Live, StreamLimit};
 
-use super::{Capabilities, LoginConfig, PlaneParts, ServingPlane, Sessions, SignupWriteback};
+use super::{
+    ApiKeysBackend, Capabilities, LoginConfig, PlaneParts, ServingPlane, Sessions, SignupWriteback,
+};
 
 /// Where a person is sent, which the plane must never confuse with the API.
 const DASHBOARD: &str = "https://app.fixture.test";
@@ -62,6 +64,7 @@ fn plane_storing(
         capabilities: Capabilities::Unconfigured(NoCapabilitySource),
         signup_writeback: SignupWriteback::Unconfigured(crate::identity::NoWriteback),
         sessions: Sessions::Unconfigured(NoVerifier),
+        api_keys: ApiKeysBackend::Unconfigured(NoApiKeyVerifier),
         broker: Arc::new(Broker::new(
             Arc::new(Registry::default()),
             Arc::new(vendors),
@@ -108,11 +111,7 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
         TenantPlane::workspace_directory(&plane),
         &plane.tenant.workspaces
     ));
-    assert!(same(TenantPlane::api_keys(&plane), &plane.tenant.api_keys));
-    assert!(same(
-        TenantPlane::cli_credentials(&plane),
-        &plane.tenant.cli_credentials
-    ));
+    assert!(same(TenantPlane::api_keys(&plane), &plane.api_keys));
     assert!(same(TenantPlane::fleets(&plane), &plane.tenant.fleets));
     assert!(same(RunnerPlane::fleets(&plane), &plane.tenant.fleets));
 }

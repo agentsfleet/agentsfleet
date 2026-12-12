@@ -7,7 +7,7 @@ use crate::support;
 use af_core::id::Uuid7;
 use af_wire::runner::{NetworkPolicy, SandboxTier};
 use afd_api_wire::admin::RunnerAdminAction;
-use afd_auth::credential::{CredentialKind, Presented};
+use afd_auth::credential::Presented;
 use afd_auth::directory::{CredentialDirectory as _, Digest};
 use afd_state::Credentials;
 
@@ -102,7 +102,7 @@ async fn test_runner_rotation_takeover() {
     let directory = Credentials::new(fixtures.database.clone());
     assert!(
         directory
-            .resolve(CredentialKind::RunnerToken, &old_digest)
+            .resolve_runner(&old_digest)
             .await
             .expect("the directory answers")
             .is_some()
@@ -124,7 +124,7 @@ async fn test_runner_rotation_takeover() {
 
     assert!(
         directory
-            .resolve(CredentialKind::RunnerToken, &old_digest)
+            .resolve_runner(&old_digest)
             .await
             .expect("the old lookup answers")
             .is_none(),
@@ -132,7 +132,7 @@ async fn test_runner_rotation_takeover() {
     );
     assert!(
         directory
-            .resolve(CredentialKind::RunnerToken, &new_digest)
+            .resolve_runner(&new_digest)
             .await
             .expect("the new lookup answers")
             .is_some(),

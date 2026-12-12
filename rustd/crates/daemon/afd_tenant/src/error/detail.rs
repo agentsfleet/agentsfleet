@@ -29,22 +29,11 @@ pub const DETAIL_APIKEY_READONLY_FIELD: &str =
 /// Its refusal for a delete of a key that is still live.
 pub const DETAIL_APIKEY_MUST_REVOKE_FIRST: &str = "Active key must be revoked before deletion";
 
-/// The command-line credential surface's refusal for a label it cannot store.
-///
-/// Deliberately NOT a grammar. The surface accepts any name a machine actually
-/// has — spaces, apostrophes, any script — and refuses only a label that names
-/// nothing once trimmed or does not fit the column. See
-/// [`crate::cli_credential::MachineName`] for why the ASCII grammar this
-/// replaced was the wrong rule in the wrong layer.
-pub const DETAIL_CLI_CREDENTIAL_MACHINE_NAME: &str =
-    "machine_name must be 1-64 characters and not blank";
+/// Its refusal for a malformed provider API-key identifier.
+pub const DETAIL_APIKEY_ID: &str = "id must be 1-128 chars, alphanumeric + hyphen + underscore";
 
-/// Its refusal for an id naming no live credential this user holds.
-///
-/// One sentence for never-existed, already-revoked, and belongs-to-somebody-
-/// else: the revoke is owner-scoped in the statement, and distinguishing them
-/// would confirm another person's credential to whoever guessed its identifier.
-pub const DETAIL_CLI_CREDENTIAL_NOT_FOUND: &str = "Command-line credential not found";
+/// The detail when the identity provider cannot serve an API-key operation.
+pub const DETAIL_PROVIDER_UNAVAILABLE: &str = "Identity provider unavailable";
 
 /// The refusal any verb answers a proven subject with no `identity.users` row with.
 ///

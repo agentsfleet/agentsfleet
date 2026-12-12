@@ -19,8 +19,6 @@ use afd_fleet_lifecycle::Fleets;
 use afd_fleet_ops::RunnerRunHistory;
 use afd_ingress::Ingress;
 use afd_mail::InviteMailer;
-use afd_tenant::apikey::ApiKeys;
-use afd_tenant::cli_credential::CliCredentials;
 use afd_tenant::models::Models;
 use afd_tenant::onboarding::Onboarding;
 use afd_tenant::signup::Signups;
@@ -37,10 +35,8 @@ use super::platform;
 pub(super) struct Tenant {
     pub(super) workspaces: Workspaces,
     pub(super) fleets: Fleets,
-    pub(super) api_keys: ApiKeys,
     pub(super) team: Team,
     pub(super) invite_mail: InviteMailer,
-    pub(super) cli_credentials: CliCredentials,
     pub(super) billing: Billing,
     /// The tenant's READ of the priced catalogue; [`Admin::models`] writes it.
     pub(super) models: Models,
@@ -65,10 +61,8 @@ pub(super) fn tenant(
     Tenant {
         workspaces: Workspaces::new(database.clone(), Entropy::new()),
         fleets: Fleets::new(database.clone()),
-        api_keys: ApiKeys::new(database.clone(), Entropy::new()),
         team: Team::new(database.clone(), Entropy::new()),
         invite_mail: platform::invite_mailer(database, kek, mail_deadline),
-        cli_credentials: CliCredentials::new(database.clone(), Entropy::new()),
         billing: Billing::new(database.clone()),
         models: Models::new(database.clone()),
         providers: providers.clone(),

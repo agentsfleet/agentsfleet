@@ -12,23 +12,27 @@ pub(crate) fn turns(database: &Db, bus: &afd_bus::Handle) -> afd_turns::Turns {
 }
 
 impl Fleet {
-    /// Uses real stores over unreachable dependencies for the refusal matrix.
-    pub(crate) fn new() -> Self {
-        Self::stores(Db::unreachable(&unreachable_pool()))
-    }
-
     /// Uses the same store wiring with a live credential directory and database.
     pub(crate) fn live(database: Db, subject: &str, scopes: ScopeSet) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
-        let mut fleet = Self::stores(database.clone());
+        let mut fleet = Self::stores(database.clone(), InMemoryApiKeys::new());
         fleet.directory = Directory::Live(Credentials::new(database));
         fleet.capabilities = MockCapabilities::new().with(&who, scopes);
-        fleet.authenticator = Planes::new(
+        fleet.authenticator = Planes::with_api_keys(
             fleet.directory.clone(),
             fleet.capabilities.clone(),
             MockVerifier::refusing(VerifyError::NotConfigured),
+            fleet.api_keys.clone(),
         );
         fleet
+    }
+
+    /// Uses real stores over unreachable dependencies for the refusal matrix.
+    pub(crate) fn new() -> Self {
+        Self::stores(
+            Db::unreachable(&unreachable_pool()),
+            InMemoryApiKeys::unavailable_crud(),
+        )
     }
 
     /// Streams through `bus` while setting the stream ceiling for the load ladder.
@@ -38,7 +42,7 @@ impl Fleet {
         self
     }
 
-    fn stores(database: Db) -> Self {
+    fn stores(database: Db, api_keys: InMemoryApiKeys) -> Self {
         let Inputs {
             database,
             bus,
@@ -48,7 +52,7 @@ impl Fleet {
             directory,
             capabilities,
             authenticator,
-        } = Inputs::new(database);
+        } = Inputs::new(database, api_keys.clone());
         Self {
             native: None,
             ready: ReadyInputs {
@@ -58,6 +62,7 @@ impl Fleet {
             mock_directory,
             directory,
             capabilities,
+            api_keys,
             authenticator,
             runners: Runners::new(database.clone(), Entropy::new()),
             runner_commands: bus.clone(),
@@ -79,10 +84,8 @@ impl Fleet {
             creations: setup::creations(&database, &ledger),
             workspaces: Ownership::Stub(OneWorkspace::fixed()),
             workspace_directory: Workspaces::new(database.clone(), Entropy::new()),
-            api_keys: ApiKeys::new(database.clone(), Entropy::new()),
             team: HarnessTeam::new(database.clone()),
             invite_mail: afd_mail::InviteMailer::new(vault(database.clone())),
-            cli_credentials: CliCredentials::new(database.clone(), Entropy::new()),
             cli_oauth_config: Some(afd_api_tenant::services::CliOAuthConfig {
                 issuer: "https://identity.example.test".into(),
                 client_id: "fixture-cli-client-id".into(),
@@ -124,18 +127,19 @@ struct Inputs {
     mock_directory: MockDirectory,
     directory: Directory,
     capabilities: MockCapabilities,
-    authenticator: Planes<Directory, MockCapabilities, MockVerifier>,
+    authenticator: Planes<Directory, MockCapabilities, MockVerifier, InMemoryApiKeys>,
 }
 
 impl Inputs {
-    fn new(database: Db) -> Self {
+    fn new(database: Db, api_keys: InMemoryApiKeys) -> Self {
         let mock_directory = MockDirectory::new();
         let directory = Directory::Mock(mock_directory.clone());
         let capabilities = MockCapabilities::new();
-        let authenticator = Planes::new(
+        let authenticator = Planes::with_api_keys(
             directory.clone(),
             capabilities.clone(),
             MockVerifier::refusing(VerifyError::NotConfigured),
+            api_keys,
         );
         let bus = afd_bus::test_util::unreachable();
         let ledger = turns(&database, &bus);

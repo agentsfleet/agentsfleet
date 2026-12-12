@@ -55,8 +55,7 @@ use af_observability::Analytics;
 use afd_admin::{Models as AdminModels, PlatformKeys};
 use afd_api::router::{Dependencies, ReadyInputs, build};
 use afd_approval::{Inbox, IntegrationGrants};
-use afd_auth::credential::CredentialKind;
-use afd_auth::directory::{CredentialDirectory, CredentialRecord, Digest, Liveness};
+use afd_auth::directory::{CredentialDirectory, Digest, Liveness, RunnerRecord};
 use afd_auth::error::Unavailable;
 use afd_auth::mock::{MockCapabilities, MockDirectory, MockVerifier};
 use afd_auth::principal::Subject;
@@ -76,8 +75,6 @@ use afd_memory::Memories;
 use afd_runner::Runners;
 use afd_sse::{Live, StreamLimit};
 use afd_state::Credentials;
-use afd_tenant::apikey::ApiKeys;
-use afd_tenant::cli_credential::CliCredentials;
 use afd_tenant::models::Models;
 use afd_tenant::onboarding::Onboarding;
 use afd_tenant::workspace::Workspaces;
@@ -86,10 +83,13 @@ use afd_vault::Vault as SecretVault;
 use axum::Router;
 use jiff::Timestamp;
 
+mod in_memory_api_keys;
 mod readiness;
 mod stubs_identity;
 mod stubs_ingress;
 mod stubs_provider;
+
+pub(crate) use self::in_memory_api_keys::InMemoryApiKeys;
 
 use self::readiness::{NOWHERE_GITHUB, NOWHERE_SLACK, unreachable_pool};
 mod stubs_runner;
@@ -212,7 +212,8 @@ pub(crate) struct Fleet {
     mock_directory: MockDirectory,
     directory: Directory,
     capabilities: MockCapabilities,
-    authenticator: Planes<Directory, MockCapabilities, MockVerifier>,
+    api_keys: InMemoryApiKeys,
+    authenticator: Planes<Directory, MockCapabilities, MockVerifier, InMemoryApiKeys>,
     runners: Runners,
     runner_commands: afd_bus::Handle,
     runs: NoWork,
@@ -220,10 +221,8 @@ pub(crate) struct Fleet {
     subagents: afd_fleet::subagent::SubagentReads,
     workspaces: Ownership,
     workspace_directory: Workspaces,
-    api_keys: ApiKeys,
     team: HarnessTeam,
     invite_mail: afd_mail::InviteMailer,
-    cli_credentials: CliCredentials,
     cli_oauth_config: Option<afd_api_tenant::services::CliOAuthConfig>,
     fleets: Fleets,
     secrets: SecretVault,
@@ -271,14 +270,17 @@ pub(crate) enum Directory {
 }
 
 impl CredentialDirectory for Directory {
-    async fn resolve(
-        &self,
-        kind: CredentialKind,
-        digest: &Digest,
-    ) -> Result<Option<CredentialRecord>, Unavailable> {
+    async fn resolve_runner(&self, digest: &Digest) -> Result<Option<RunnerRecord>, Unavailable> {
         match self {
-            Self::Mock(directory) => directory.resolve(kind, digest).await,
-            Self::Live(directory) => directory.resolve(kind, digest).await,
+            Self::Mock(directory) => directory.resolve_runner(digest).await,
+            Self::Live(directory) => directory.resolve_runner(digest).await,
+        }
+    }
+
+    async fn resolve_subject(&self, subject: &Subject) -> Result<Option<Uuid7>, Unavailable> {
+        match self {
+            Self::Mock(directory) => directory.resolve_subject(subject).await,
+            Self::Live(directory) => directory.resolve_subject(subject).await,
         }
     }
 }

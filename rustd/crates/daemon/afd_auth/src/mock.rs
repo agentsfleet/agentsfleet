@@ -1,30 +1,24 @@
-//! In-memory implementations of the three seams, for proving the branches.
+//! In-memory implementations of the four auth seams, for proving every branch.
 //!
 //! `M-TEST-UTIL`: gated behind the `test-util` feature, so a release build has
-//! no constructor that can substitute a directory that says yes to everything.
-//! `M-MOCKABLE-SYSCALLS` names the category — anything "reliant on external
-//! state" — and all three seams are that.
-//!
-//! These are what make credential routing provable. One shared set, rather than a
-//! hand-written mock per test file, means the routing table is exercised
-//! against the same directory the liveness branches are, rather than against
-//! three that could disagree.
-//!
-//! Every controller follows `M-SERVICES-CLONE`, so the handle a test keeps and
-//! the one the registry holds are the same state.
+//! no constructor that can substitute a directory or verifier that says yes to
+//! everything.
 
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
 
+use af_core::id::Uuid7;
+
+use crate::api_key::{ApiKeyVerifier, ApiKeyVerifyError, VerifiedApiKey};
 use crate::capability::CapabilitySource;
-use crate::credential::{CredentialKind, Presented};
-use crate::directory::{CredentialDirectory, CredentialRecord, Digest};
+use crate::credential::Presented;
+use crate::directory::{CredentialDirectory, Digest, RunnerRecord};
 use crate::error::Unavailable;
 use crate::principal::Subject;
 use crate::scope::ScopeSet;
 use crate::verifier::{TokenVerifier, VerifiedClaims, VerifyError};
 
-/// A directory backed by a map, with a switch for the outage branch.
+/// A directory backed by in-memory maps, with a switch for the outage branch.
 #[derive(Debug, Clone, Default)]
 pub struct MockDirectory {
     inner: Arc<Mutex<DirectoryState>>,
@@ -32,32 +26,34 @@ pub struct MockDirectory {
 
 #[derive(Debug, Default)]
 struct DirectoryState {
-    rows: HashMap<(CredentialKind, String), CredentialRecord>,
+    runners: HashMap<String, RunnerRecord>,
+    subjects: HashMap<String, Uuid7>,
     unavailable: bool,
     lookups: usize,
 }
 
 impl MockDirectory {
-    /// An empty directory: every credential is unknown.
+    /// An empty directory: every runner token and subject is unknown.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
     }
 
-    /// Files `record` under the digest of `presented`, in `kind`'s store.
-    ///
-    /// Takes the credential rather than a digest so a test names the value it
-    /// will actually present — computing the digest itself would let a test
-    /// pass while the production hash disagreed.
+    /// Files `record` under the digest of `presented` in the runner store.
     #[must_use]
-    pub fn with(
-        self,
-        kind: CredentialKind,
-        presented: &Presented,
-        record: CredentialRecord,
-    ) -> Self {
-        let key = (kind, Digest::of(presented).as_str().to_owned());
-        self.lock().rows.insert(key, record);
+    pub fn with_runner(self, presented: &Presented, record: RunnerRecord) -> Self {
+        self.lock()
+            .runners
+            .insert(Digest::of(presented).as_str().to_owned(), record);
+        self
+    }
+
+    /// Maps an identity-provider `subject` to its home `tenant`.
+    #[must_use]
+    pub fn with_subject(self, subject: &Subject, tenant: Uuid7) -> Self {
+        self.lock()
+            .subjects
+            .insert(subject.as_str().to_owned(), tenant);
         self
     }
 
@@ -66,35 +62,45 @@ impl MockDirectory {
         self.lock().unavailable = unavailable;
     }
 
-    /// How many lookups have been made.
-    ///
-    /// The assertion that proves a shape check or a plane refusal happened
-    /// BEFORE the round trip rather than instead of its result.
+    /// How many lookups (runner + subject) have been made.
     #[must_use]
     pub fn lookups(&self) -> usize {
         self.lock().lookups
     }
 
     fn lock(&self) -> std::sync::MutexGuard<'_, DirectoryState> {
-        // A poisoned mock is a test that already failed; reading through the
-        // poison reports THAT failure rather than masking it with a panic here.
         self.inner.lock().unwrap_or_else(PoisonError::into_inner)
     }
 }
 
 impl CredentialDirectory for MockDirectory {
-    fn resolve(
+    fn resolve_runner(
         &self,
-        kind: CredentialKind,
         digest: &Digest,
-    ) -> impl Future<Output = Result<Option<CredentialRecord>, Unavailable>> + Send {
+    ) -> impl Future<Output = Result<Option<RunnerRecord>, Unavailable>> + Send {
         let found = {
             let mut state = self.lock();
             state.lookups += 1;
             if state.unavailable {
                 Err(Unavailable)
             } else {
-                Ok(state.rows.get(&(kind, digest.as_str().to_owned())).cloned())
+                Ok(state.runners.get(digest.as_str()).cloned())
+            }
+        };
+        std::future::ready(found)
+    }
+
+    fn resolve_subject(
+        &self,
+        subject: &Subject,
+    ) -> impl Future<Output = Result<Option<Uuid7>, Unavailable>> + Send {
+        let found = {
+            let mut state = self.lock();
+            state.lookups += 1;
+            if state.unavailable {
+                Err(Unavailable)
+            } else {
+                Ok(state.subjects.get(subject.as_str()).cloned())
             }
         };
         std::future::ready(found)
@@ -116,9 +122,6 @@ struct CapabilityState {
 
 impl MockCapabilities {
     /// A source that knows nobody: every subject resolves to the empty set.
-    ///
-    /// The fail-closed default, and the one an unknown subject genuinely lands
-    /// in at the provider — not an error.
     #[must_use]
     pub fn new() -> Self {
         Self::default()
@@ -160,8 +163,6 @@ impl CapabilitySource for MockCapabilities {
             if state.unavailable {
                 Err(Unavailable)
             } else {
-                // An unknown subject is an ANSWER, not a failure: the person is
-                // gone, so every gate refuses them by name.
                 Ok(state
                     .claims
                     .get(subject.as_str())
@@ -177,7 +178,6 @@ impl CapabilitySource for MockCapabilities {
 #[derive(Debug, Clone)]
 pub struct MockVerifier {
     inner: Arc<Mutex<Result<VerifiedClaims, VerifyError>>>,
-    cli_oauth: Arc<Mutex<Result<Subject, VerifyError>>>,
 }
 
 impl MockVerifier {
@@ -186,7 +186,6 @@ impl MockVerifier {
     pub fn accepting(claims: VerifiedClaims) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Ok(claims))),
-            cli_oauth: Arc::new(Mutex::new(Err(VerifyError::NotConfigured))),
         }
     }
 
@@ -195,18 +194,7 @@ impl MockVerifier {
     pub fn refusing(reason: VerifyError) -> Self {
         Self {
             inner: Arc::new(Mutex::new(Err(reason))),
-            cli_oauth: Arc::new(Mutex::new(Err(VerifyError::NotConfigured))),
         }
-    }
-
-    /// Configures what `verify_cli_id_token` answers for `POST /v1/cli-credentials`.
-    #[must_use]
-    pub fn with_cli_oauth(self, outcome: Result<Subject, VerifyError>) -> Self {
-        *self
-            .cli_oauth
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner) = outcome;
-        self
     }
 }
 
@@ -222,16 +210,76 @@ impl TokenVerifier for MockVerifier {
             .clone();
         std::future::ready(answer)
     }
+}
 
-    fn verify_cli_id_token(
+/// An in-memory API-key verifier for proving every `ak_` verification branch.
+#[derive(Debug, Clone, Default)]
+pub struct MockApiKeyVerifier {
+    inner: Arc<Mutex<ApiKeyVerifierState>>,
+}
+
+#[derive(Debug, Default)]
+struct ApiKeyVerifierState {
+    outcomes: HashMap<String, Result<VerifiedApiKey, ApiKeyVerifyError>>,
+    unavailable: bool,
+    verifications: usize,
+}
+
+impl MockApiKeyVerifier {
+    /// An empty verifier: every key returns [`ApiKeyVerifyError::Invalid`].
+    #[must_use]
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    /// Registers a live API key secret that resolves to `verified`.
+    #[must_use]
+    pub fn with_key(self, raw: &str, verified: VerifiedApiKey) -> Self {
+        self.lock().outcomes.insert(raw.to_owned(), Ok(verified));
+        self
+    }
+
+    /// Registers a specific verification error for `raw`.
+    #[must_use]
+    pub fn with_error(self, raw: &str, error: ApiKeyVerifyError) -> Self {
+        self.lock().outcomes.insert(raw.to_owned(), Err(error));
+        self
+    }
+
+    /// Makes every later verification report the provider as unreachable.
+    pub fn set_unavailable(&self, unavailable: bool) {
+        self.lock().unavailable = unavailable;
+    }
+
+    /// How many verification attempts reached this mock.
+    #[must_use]
+    pub fn verifications(&self) -> usize {
+        self.lock().verifications
+    }
+
+    fn lock(&self) -> std::sync::MutexGuard<'_, ApiKeyVerifierState> {
+        self.inner.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+}
+
+impl ApiKeyVerifier for MockApiKeyVerifier {
+    fn verify_api_key(
         &self,
-        _presented: &Presented,
-    ) -> impl Future<Output = Result<Subject, VerifyError>> + Send {
-        let answer = self
-            .cli_oauth
-            .lock()
-            .unwrap_or_else(PoisonError::into_inner)
-            .clone();
+        presented: &Presented,
+    ) -> impl Future<Output = Result<VerifiedApiKey, ApiKeyVerifyError>> + Send {
+        let answer = {
+            let mut state = self.lock();
+            state.verifications += 1;
+            if state.unavailable {
+                Err(ApiKeyVerifyError::Unavailable)
+            } else {
+                state
+                    .outcomes
+                    .get(presented.expose())
+                    .cloned()
+                    .unwrap_or(Err(ApiKeyVerifyError::Invalid))
+            }
+        };
         std::future::ready(answer)
     }
 }

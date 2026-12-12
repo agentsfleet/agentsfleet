@@ -19,18 +19,21 @@ pub(crate) fn apikey_field(field: ApiKeyField) -> Error {
     Error::new(ErrorKind::ApiKeyFieldInvalid { field })
 }
 
-/// Reports an id naming no key this tenant holds.
-pub(crate) fn apikey_not_found() -> Error {
+/// Reports an id naming no key this user holds.
+#[must_use]
+pub fn apikey_not_found() -> Error {
     Error::new(ErrorKind::ApiKeyNotFound)
 }
 
-/// Reports a name this tenant already uses.
-pub(crate) fn apikey_name_taken() -> Error {
+/// Reports a name this user already uses.
+#[must_use]
+pub fn apikey_name_taken() -> Error {
     Error::new(ErrorKind::ApiKeyNameTaken)
 }
 
 /// Reports a revoke of a key that was already revoked.
-pub(crate) fn apikey_already_revoked() -> Error {
+#[must_use]
+pub fn apikey_already_revoked() -> Error {
     Error::new(ErrorKind::ApiKeyAlreadyRevoked)
 }
 
@@ -40,18 +43,15 @@ pub(crate) fn apikey_readonly_field() -> Error {
 }
 
 /// Refuses a delete of a key that is still live.
-pub(crate) fn apikey_must_revoke_first() -> Error {
+#[must_use]
+pub fn apikey_must_revoke_first() -> Error {
     Error::new(ErrorKind::ApiKeyMustRevokeFirst)
 }
 
-/// Refuses a machine name this daemon will not store.
-pub(crate) fn cli_credential_machine_name() -> Error {
-    Error::new(ErrorKind::CliCredentialMachineNameInvalid)
-}
-
-/// Reports an id naming no live credential this user holds.
-pub(crate) fn cli_credential_not_found() -> Error {
-    Error::new(ErrorKind::CliCredentialNotFound)
+/// Reports that the external identity provider backing API keys is unreachable.
+#[must_use]
+pub fn provider_unavailable() -> Error {
+    Error::new(ErrorKind::ProviderUnavailable)
 }
 
 /// Refuses a workspace name carrying a character this daemon will not store.
@@ -77,16 +77,6 @@ pub(crate) fn workspace_tenant_vanished() -> Error {
 /// Reports a catalogue page statement that would not answer.
 pub(crate) fn library_page_unavailable(source: sqlx::Error) -> Error {
     Error::new(ErrorKind::LibraryPageUnavailable { source })
-}
-
-/// Reports an insert the machine's unique index refused.
-///
-/// Not a refusal a caller ever sees on the first attempt: [`crate::
-/// cli_credential::CliCredentials::mint`] retries on it, because it means
-/// another login for this machine committed first and a second pass will
-/// revoke that row and take its place.
-pub(crate) fn cli_credential_machine_collision() -> Error {
-    Error::new(ErrorKind::CliCredentialMachineCollision)
 }
 
 /// Reports a proven subject with no `identity.users` row behind it.
@@ -119,7 +109,8 @@ pub(crate) fn email_invalid() -> Error {
     Error::new(ErrorKind::EmailInvalid)
 }
 
-/// A paging cursor whose row identifier is not one this daemon minted.
-pub(crate) fn cursor_invalid() -> Error {
+/// A paging cursor whose row identifier is malformed.
+#[must_use]
+pub fn cursor_invalid() -> Error {
     Error::new(ErrorKind::CursorInvalid)
 }

@@ -13,7 +13,7 @@ use fixture::{Watched, assert_frame, chunk, completion, next_frame};
 
 #[tokio::test]
 async fn a_missing_fleet_refuses_without_retaining_a_stream_slot() {
-    use super::{Fixture, SUBJECT};
+    use super::Fixture;
     use crate::harness::{self, Fleet};
     use afd_auth::scope::{Scope, ScopeSet};
     use http::{Method, StatusCode};
@@ -22,9 +22,10 @@ async fn a_missing_fleet_refuses_without_retaining_a_stream_slot() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .carrying_at_most(1)
     .router();

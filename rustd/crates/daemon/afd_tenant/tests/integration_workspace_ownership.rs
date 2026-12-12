@@ -49,10 +49,7 @@ async fn verify_machine_and_terminal_credentials(workspaces: &Workspaces, fixtur
         None
     );
 
-    for credential in [
-        PersonCredential::TenantApiKey,
-        PersonCredential::CliCredential,
-    ] {
+    for credential in [PersonCredential::TenantApiKey, PersonCredential::CliSession] {
         let principal = person(credential, &fixture.own_tenant, SUBJECT, ScopeSet::EMPTY);
         assert_eq!(
             workspaces

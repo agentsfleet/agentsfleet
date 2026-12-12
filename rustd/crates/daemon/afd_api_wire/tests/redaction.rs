@@ -11,7 +11,7 @@ use std::borrow::Cow;
 
 use afd_api_wire::admin::RunnerTokenRotatedResponse;
 use afd_api_wire::secret::{ReplaceSecretRequest, StoreSecretRequest};
-use afd_api_wire::tenant::{MintedApiKeyResponse, MintedCliCredentialResponse};
+use afd_api_wire::tenant::MintedApiKeyResponse;
 
 /// A value no legitimate field would contain, so finding it anywhere in a
 /// rendered string is unambiguous evidence of a leak.
@@ -52,7 +52,7 @@ fn should_not_leak_a_secret_body_through_debug_and_still_read_it_verbatim() {
 }
 
 #[test]
-fn should_not_leak_a_minted_key_or_credential_through_debug() {
+fn should_not_leak_a_minted_api_key_through_debug() {
     let key = MintedApiKeyResponse {
         id: Cow::Borrowed("key-id"),
         key_name: Cow::Borrowed("ci"),
@@ -63,15 +63,4 @@ fn should_not_leak_a_minted_key_or_credential_through_debug() {
     assert!(!rendered.contains(SECRET), "api key leaked: {rendered}");
     assert!(rendered.contains("key-id") && rendered.contains("ci"));
     assert!(serde_json::to_string(&key).unwrap().contains(SECRET));
-
-    let credential = MintedCliCredentialResponse {
-        id: Cow::Borrowed("credential-id"),
-        credential: Cow::Borrowed(SECRET),
-        machine_name: Cow::Borrowed("laptop"),
-        deployment: Cow::Borrowed("agentsfleet.test"),
-    };
-    let rendered = format!("{credential:?}");
-    assert!(!rendered.contains(SECRET), "credential leaked: {rendered}");
-    assert!(rendered.contains("laptop") && rendered.contains("agentsfleet.test"));
-    assert!(serde_json::to_string(&credential).unwrap().contains(SECRET));
 }

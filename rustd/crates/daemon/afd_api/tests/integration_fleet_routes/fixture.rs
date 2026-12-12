@@ -3,11 +3,7 @@
 use super::{json_body, mint, seed, send};
 use crate::harness::Fleet;
 use af_core::id::Uuid7;
-use afd_auth::{
-    credential::Presented,
-    directory::Digest,
-    scope::{Scope, ScopeSet},
-};
+use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::{
     Db,
     config::DbRole,
@@ -53,7 +49,7 @@ impl Fixture {
             catalogue: mint(),
             member: mint(),
             member_tenant: mint(),
-            token: format!("agt_t{}{}", mint(), mint()).replace('-', ""),
+            token: format!("ak_{}{}", mint(), mint()).replace('-', ""),
         };
         f.cleanup.record_text(
             "DELETE FROM loops.replay_receipts WHERE scope LIKE $1",
@@ -71,8 +67,7 @@ impl Fixture {
             "DELETE FROM model.platform_models WHERE id=$1",
             &f.catalogue,
         );
-        let digest = Digest::of(&Presented::new(&f.token).expect("fixture token"));
-        seed::account(&f, digest.as_str()).await;
+        seed::account(&f).await;
         seed::member(&f, &f.member_tenant).await;
         seed::model(&f).await;
         f
@@ -85,6 +80,7 @@ impl Fixture {
             self.owner.as_str(),
             ScopeSet::from_scopes(scopes),
         )
+        .with_live_api_key(&self.token, self.owner.as_str())
         .at(af_core::clock::now())
         .with_owned_workspace(self.workspace.clone())
     }

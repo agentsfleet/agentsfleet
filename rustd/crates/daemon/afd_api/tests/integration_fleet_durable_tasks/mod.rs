@@ -14,7 +14,7 @@ use http::{Method, StatusCode, header};
 use serde_json::{Value, json};
 
 use crate::harness::{Fleet, code_of, items, json_body, send, send_with_headers};
-use fixture::{DurableTasks, SUBJECT};
+use fixture::DurableTasks;
 
 #[tokio::test]
 async fn durable_task_reads_preserve_scope_paging_accepted_questions_and_resource_tags() {
@@ -22,9 +22,10 @@ async fn durable_task_reads_preserve_scope_paging_accepted_questions_and_resourc
     let fixture = DurableTasks::create(&lane).await;
     let router = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(fixture.base.workspace.clone())
     .router();
     pages(&router, &fixture).await;
@@ -173,9 +174,10 @@ async fn foreign(router: &axum::Router, fixture: &DurableTasks<'_>) {
     let foreign_workspace = fixture.base.other_workspace().await;
     let foreign_scope = Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead]),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(foreign_workspace.clone())
     .router();
     let response = send(

@@ -2,18 +2,17 @@
 
 use super::SUBJECT;
 use af_core::id::Uuid7;
-use afd_auth::{credential::Presented, directory::Digest};
 use afd_db::{
     Db,
     config::DbRole,
-    test_util::{ApiKeySeed, ModelSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id},
+    test_util::{ModelSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id},
 };
 
 pub(super) struct Fixture {
     pub(super) lane: TestDatabase,
     pub(super) database: Db,
     pub(super) tenant: Uuid7,
-    pub(super) key: Uuid7,
+    pub(super) user: Uuid7,
     pub(super) token: String,
     pub(super) workspace: Uuid7,
     pub(super) platform_model_row: Uuid7,
@@ -36,8 +35,8 @@ impl Fixture {
         Self {
             database: lane.open(DbRole::Api, &[]).await,
             tenant: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{first}{second}"),
+            user: mint_id(),
+            token: format!("ak_{first}{second}"),
             workspace: mint_id(),
             platform_model_row: mint_id(),
             platform_model: "platform-key-model".to_owned(),
@@ -56,7 +55,6 @@ impl Fixture {
     }
 
     pub(super) async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the fixture token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Platform catalogue")
@@ -68,11 +66,15 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("its workspace seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .name("platform")
-            .insert(&mut *connection)
-            .await
-            .expect("the platform credential seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            SUBJECT,
+            "platform-catalogue@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("the platform operator seeds");
         ModelSeed::new(
             &self.platform_model_row,
             &self.provider,

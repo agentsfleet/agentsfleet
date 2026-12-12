@@ -41,6 +41,10 @@ pub struct VerifiedClaims {
     /// none. Left unparsed so [`crate::scope::parse_claim`] stays the single
     /// place a claim becomes a capability set.
     pub scope_claim: Option<Box<str>>,
+    /// True when the token is a CLI OAuth 2.0 `id_token` (`aud == client_id`),
+    /// whose tenant and live scopes resolve from `identity.users` and the
+    /// capability provider rather than embedded session claims.
+    pub is_cli_oauth: bool,
 }
 
 /// Why a token was not accepted.
@@ -133,7 +137,8 @@ impl VerifyError {
 /// key set lives in `afd_identity`, so this crate stays free of an HTTP client
 /// and its branches stay provable with fixtures.
 pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
-    /// Verifies the token and returns what it claimed.
+    /// Verifies the token (browser session JWT or CLI OAuth `id_token`) and
+    /// returns what it claimed.
     ///
     /// # Errors
     /// [`VerifyError`] describing either the token or the key set.
@@ -141,18 +146,6 @@ pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
         &self,
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send;
-
-    /// Verifies an OAuth 2.0 `id_token` minted for this deployment's public CLI
-    /// client (`aud == client_id`). Only `POST /v1/cli-credentials` calls this.
-    ///
-    /// # Errors
-    /// [`VerifyError`] describing either the token, missing `client_id`, or key set.
-    fn verify_cli_id_token(
-        &self,
-        _presented: &Presented,
-    ) -> impl Future<Output = Result<crate::principal::Subject, VerifyError>> + Send {
-        std::future::ready(Err(VerifyError::NotConfigured))
-    }
 }
 
 /// A shared verifier is still a verifier.
@@ -173,13 +166,6 @@ impl<V: TokenVerifier> TokenVerifier for std::sync::Arc<V> {
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
         V::verify(self, presented)
-    }
-
-    fn verify_cli_id_token(
-        &self,
-        presented: &Presented,
-    ) -> impl Future<Output = Result<crate::principal::Subject, VerifyError>> + Send {
-        V::verify_cli_id_token(self, presented)
     }
 }
 

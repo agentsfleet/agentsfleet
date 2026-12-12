@@ -134,6 +134,13 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         &self.source
     }
 
+    /// Immediately removes fresh and stale capability entries for `subject`.
+    pub async fn evict(&self, subject: &Subject) {
+        let key: Box<str> = subject.as_str().into();
+        self.cache.invalidate(&key).await;
+        self.stale.invalidate(&key).await;
+    }
+
     /// Resolves `subject`, asking the provider only when it must.
     async fn resolve(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
         let key: Box<str> = subject.as_str().into();

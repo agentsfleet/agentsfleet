@@ -8,7 +8,7 @@ use af_crypto::entropy::Entropy;
 use af_stream::Transport;
 use af_wire::protocol::StreamKind;
 use afd_auth::{credential::CredentialKind, minted::Minted};
-use afd_db::test_util::{ApiKeySeed, TenantSeed, UserSeed, WorkspaceSeed, mint_id};
+use afd_db::test_util::{TenantSeed, UserSeed, WorkspaceSeed, mint_id};
 
 // Value: protects=a queued turn Stop cancels is never assigned;
 // fails_when=the assignment still takes a cancelled turn;
@@ -184,7 +184,6 @@ struct Stranger {
     tenant: Uuid7,
     workspace: Uuid7,
     user: Uuid7,
-    key: Uuid7,
     token: Minted,
     http: reqwest::Client,
 }
@@ -195,7 +194,6 @@ impl Stranger {
             tenant: mint_id(),
             workspace: mint_id(),
             user: mint_id(),
-            key: mint_id(),
             token: Minted::draw(CredentialKind::TenantApiKey, &Entropy::new())?,
             http: afd_identity::direct(std::time::Duration::from_secs(5)).build()?,
         };
@@ -215,15 +213,10 @@ impl Stranger {
         )
         .insert(&mut *connection)
         .await?;
-        ApiKeySeed::new(
-            &stranger.key,
-            &stranger.tenant,
-            stranger.token.digest().as_str(),
+        crate::e2e_seed_keys::register_clerk_api_key(
+            stranger.token.expose(),
             stranger.user.as_str(),
-        )
-        .name("Other workspace review")
-        .insert(&mut *connection)
-        .await?;
+        );
         Ok(stranger)
     }
 
@@ -246,7 +239,6 @@ impl Stranger {
     async fn remove(self, fixture: &Fixture) -> TestResult {
         let mut connection = fixture.scene.booted.database.acquire().await?;
         for (statement, id) in [
-            ("DELETE FROM identity.api_keys WHERE id=$1", &self.key),
             ("DELETE FROM identity.users WHERE id=$1", &self.user),
             (
                 "DELETE FROM identity.workspaces WHERE id=$1",

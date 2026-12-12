@@ -1,4 +1,4 @@
-//! What a tenant may call an api-key.
+//! Validated API-key names, provider key identifiers, and deactivation intents.
 
 use af_validate::charset;
 use garde::{Unvalidated, Valid, Validate};
@@ -9,13 +9,10 @@ use crate::error::{self, ApiKeyField};
 /// The longest name a key may carry.
 const NAME_MAX: usize = 64;
 
+/// The longest opaque provider key identifier accepted in URLs and cursors.
+const ID_MAX: usize = 128;
+
 /// A key name that passed its bound and its character set.
-///
-/// A newtype rather than a checked `&str`, for the reason
-/// [`crate::session::input`]'s are: the value goes into a UNIQUE index and a
-/// log line, and a caller that skipped the check would put whatever it liked in
-/// both. There is no constructor but [`KeyName::parse`], and its bound and
-/// character set are declared on the field garde proves.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Validate)]
 #[garde(transparent)]
 pub struct KeyName<'a>(
@@ -23,7 +20,7 @@ pub struct KeyName<'a>(
 );
 
 impl<'a> KeyName<'a> {
-    /// The name, for the statement and the log line.
+    /// The validated key name.
     #[must_use]
     pub const fn as_str(self) -> &'a str {
         self.0
@@ -31,21 +28,37 @@ impl<'a> KeyName<'a> {
 
     /// Accepts a name of 1 to 64 characters from `[A-Za-z0-9_-]`.
     ///
-    /// Deliberately narrower than the printable-ASCII rule a token name takes.
-    /// A key name is read back in a shell, pasted into an environment file, and
-    /// grepped for in a log; every character outside this set is one that would
-    /// need quoting in at least one of those places.
-    ///
     /// # Errors
-    /// Refuses an empty name, one past the bound, and one holding any other
-    /// character — as one refusal, because a caller corrects all three the same
-    /// way.
+    /// Refuses an empty name, one past the bound, or one holding any other character.
     pub fn parse(raw: &'a str) -> Result<Self> {
         proved(Self(raw), ApiKeyField::Name)
     }
 }
 
-/// A character a key name may carry: `[A-Za-z0-9_-]`.
+/// An opaque provider-issued API-key identifier (e.g. Clerk `ak_...`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Validate)]
+#[garde(transparent)]
+pub struct KeyId<'a>(
+    #[garde(length(bytes, min = 1, max = ID_MAX), custom(charset(is_name_char)))] &'a str,
+);
+
+impl<'a> KeyId<'a> {
+    /// The validated opaque identifier.
+    #[must_use]
+    pub const fn as_str(self) -> &'a str {
+        self.0
+    }
+
+    /// Accepts a provider key identifier of 1 to 128 characters from `[A-Za-z0-9_-]`.
+    ///
+    /// # Errors
+    /// Refuses blank, oversized, or path-unsafe identifiers.
+    pub fn parse(raw: &'a str) -> Result<Self> {
+        proved(Self(raw), ApiKeyField::Id)
+    }
+}
+
+/// A character a key name or opaque provider key id may carry: `[A-Za-z0-9_-]`.
 const fn is_name_char(character: char) -> bool {
     character.is_ascii_alphanumeric() || character == '-' || character == '_'
 }
@@ -58,16 +71,8 @@ fn proved<T: Validate<Context = ()>>(field: T, named: ApiKeyField) -> Result<T> 
         .map_err(|_report| error::apikey_field(named))
 }
 
-/// The one mutation this surface accepts, as a value that proves it was asked.
-///
-/// `PATCH /v1/api-keys/{id}` takes `{"active": false}` and nothing else. Making
-/// that a TYPE rather than an `if` in the handler means
-/// [`ApiKeys::revoke`](super::ApiKeys::revoke) cannot be reached without the
-/// refusal having been considered — a re-activation is not a call this code can
-/// make, rather than one it remembers not to.
-///
-/// A unit struct with a private field: it carries nothing, and it cannot be
-/// constructed anywhere but [`Deactivation::parse`].
+/// The one mutation this surface accepts (`{"active": false}`), as a value that
+/// proves it was asked.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Deactivation(());
 
@@ -75,9 +80,7 @@ impl Deactivation {
     /// Accepts `active: false`, and only that.
     ///
     /// # Errors
-    /// Refuses `active: true`. A key whose plaintext may already be in
-    /// somebody's shell history must not become live again on one request —
-    /// the remedy is a new key, which is what the refusal says.
+    /// Refuses `active: true`.
     pub fn parse(active: bool) -> Result<Self> {
         if active {
             Err(error::apikey_readonly_field())
@@ -101,8 +104,6 @@ mod tests {
         for good in ["a", "ci-deploy", "ci_deploy", "Key9", &"k".repeat(NAME_MAX)] {
             assert_eq!(refusal(KeyName::parse(good)), None, "name {good:?}");
         }
-        // The space and the dot are the interesting refusals: both are
-        // plausible names and both need quoting somewhere downstream.
         for bad in [
             "",
             "ci deploy",
@@ -115,6 +116,31 @@ mod tests {
                 refusal(KeyName::parse(bad)),
                 Some(error_code::INVALID_REQUEST),
                 "name {bad:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_key_id_accepts_provider_identifiers_and_refuses_path_traversal() {
+        for good in [
+            "ak_2abcDEF123",
+            "0195b4ba-8d3a-7f13-8abc-2b3e1e0f7031",
+            &"x".repeat(ID_MAX),
+        ] {
+            assert_eq!(refusal(KeyId::parse(good)), None, "id {good:?}");
+        }
+        for bad in [
+            "",
+            "..",
+            "ak/123",
+            "ak?x=1",
+            "ak 1",
+            &"x".repeat(ID_MAX + 1),
+        ] {
+            assert_eq!(
+                refusal(KeyId::parse(bad)),
+                Some(error_code::INVALID_REQUEST),
+                "id {bad:?}"
             );
         }
     }

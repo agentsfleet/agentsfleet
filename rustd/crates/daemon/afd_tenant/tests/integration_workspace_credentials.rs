@@ -30,7 +30,6 @@ const CREDENTIALS: &[PersonCredential] = &[
     PersonCredential::SessionToken {
         workspace_scope: None,
     },
-    PersonCredential::CliCredential,
     PersonCredential::TenantApiKey,
 ];
 

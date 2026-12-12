@@ -13,12 +13,10 @@
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet, TENANT_OWNER_GRANT};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, RunnerPolicy, RunnerSeed, TenantSeed, TestDatabase, mint_id};
+use afd_db::test_util::{RunnerPolicy, RunnerSeed, TenantSeed, TestDatabase, UserSeed, mint_id};
 use axum::Router;
 use http::{HeaderName, Method, StatusCode};
 use serde_json::Value;
@@ -56,13 +54,12 @@ impl Fixture {
         }
     }
 
-    /// A tenant with a key whose subject holds `scopes`.
+    /// A tenant with a user whose API key subject holds `scopes`.
     async fn caller(&mut self, name: &str, scopes: &[Scope]) -> Caller {
         let tenant = mint_id();
-        let key = mint_id();
-        let subject = format!("user_{key}");
-        let token = format!("agt_t{}{}", mint_id(), mint_id()).replace('-', "");
-        let digest = Digest::of(&Presented::new(&token).expect("the token is valid"));
+        let user = mint_id();
+        let subject = format!("user_{user}");
+        let token = format!("ak_{}{}", mint_id(), mint_id()).replace('-', "");
         let mut connection = self.database.acquire().await.expect("a connection");
         TenantSeed::new(&tenant)
             .name(name)
@@ -70,11 +67,11 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the tenant seeds");
-        ApiKeySeed::new(&key, &tenant, digest.as_str(), &subject)
+        UserSeed::new(&user, &tenant, &subject, &format!("{subject}@example.test"))
             .at(NOW)
             .insert(&mut *connection)
             .await
-            .expect("the key seeds");
+            .expect("the user seeds");
         drop(connection);
         self.tenants.push(tenant.clone());
         let router = Fleet::live(
@@ -82,6 +79,7 @@ impl Fixture {
             &subject,
             ScopeSet::from_scopes(scopes),
         )
+        .with_live_api_key(&token, &subject)
         .router();
         Caller {
             tenant,

@@ -11,7 +11,7 @@ use axum::Router;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use super::fixture::{DurableTasks, SUBJECT};
+use super::fixture::DurableTasks;
 use crate::harness::{Fleet, json_body, send};
 
 /// Asked for by the fleet and waiting on a person: it grants nothing yet.
@@ -91,9 +91,10 @@ async fn foreign_fleet(fixture: &DurableTasks<'_>) {
 fn router(fixture: &DurableTasks<'_>, scopes: &[Scope]) -> Router {
     Fleet::live(
         fixture.base.database.clone(),
-        SUBJECT,
+        &fixture.base.subject,
         ScopeSet::from_scopes(scopes),
     )
+    .with_live_api_key(&fixture.base.token, &fixture.base.subject)
     .with_owned_workspace(fixture.base.workspace.clone())
     .router()
 }

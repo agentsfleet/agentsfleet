@@ -128,8 +128,6 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261108120400_identity_users.sql"),
     migration!("20261108120500_identity_memberships.sql"),
     migration!("20261108120600_identity_invites.sql"),
-    migration!("20261108120700_identity_api_keys.sql"),
-    migration!("20261108120800_identity_cli_credentials.sql"),
     migration!("20261108121000_vault_secrets.sql"),
     migration!("20261108121100_model_platform_models.sql"),
     migration!("20261108121150_model_decision_revisions.sql"),

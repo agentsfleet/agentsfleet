@@ -1,7 +1,6 @@
 //! What a credential lookup says when the pool gives it no connection.
 
 use af_core::test_util::trace::Capture;
-use afd_auth::credential::CredentialKind;
 use afd_auth::directory::{CredentialDirectory as _, Digest};
 
 use super::Credentials;
@@ -15,7 +14,7 @@ async fn an_unavailable_credential_lookup_reason_carries_no_code_prefix() {
     let credentials = Credentials::new(afd_db::test_util::unreachable_db());
 
     let answered = credentials
-        .resolve(CredentialKind::TenantApiKey, &Digest::of_minted("agt_t0"))
+        .resolve_runner(&Digest::of_minted("agt_r0"))
         .await;
 
     assert_eq!(answered.err(), Some(Unavailable));

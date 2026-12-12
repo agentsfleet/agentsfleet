@@ -104,7 +104,7 @@ mod tests {
             ("connector:write secret:write", true),
         ] {
             let person = Principal::Person(Person::new(
-                PersonCredential::CliCredential,
+                PersonCredential::CliSession,
                 tenant.clone(),
                 subject.clone(),
                 parse_claim(claim),

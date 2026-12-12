@@ -33,7 +33,7 @@ async fn a_credential_header_outside_visible_ascii_is_refused_by_each_plane() {
         ("/v1/api-keys", "UZ-AUTH-002"),
         ("/v1/runners/me", "UZ-RUN-001"),
     ] {
-        for header in ["Bearer agt_t\u{e9}", "Bearer \u{1f980}"] {
+        for header in ["Bearer ak_\u{e9}", "Bearer \u{1f980}"] {
             let refused = send_with_headers(
                 &router,
                 Method::GET,

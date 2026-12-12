@@ -70,7 +70,6 @@ impl Plane {
             Self::Tenant => &[
                 CredentialKind::OidcSessionToken,
                 CredentialKind::TenantApiKey,
-                CredentialKind::CliCredential,
             ],
             Self::Runner => &[CredentialKind::RunnerToken],
         }

@@ -89,23 +89,18 @@ impl std::fmt::Display for Subject {
 /// capabilities.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum PersonCredential {
-    /// A browser session token, verified against the provider's key set.
-    ///
-    /// The only credential that can be narrowed to a single workspace, because
-    /// the `workspace_id` claim exists only on a session token. The ceiling
-    /// lives here rather than beside `tenant` so the other two credentials have
-    /// no field to set it in.
+    /// A browser session token, verified against the identity provider's JWKS.
     SessionToken {
         /// A ceiling, not a grant: when present, the principal may act only on
         /// this workspace, whatever its capabilities otherwise allow.
         workspace_scope: Option<Uuid7>,
     },
-    /// An `agt_t` tenant api-key. Resolves to the capabilities of the person
-    /// named in the row's `created_by`, so a key is exactly as capable as its
-    /// creator — no more, and no longer than they hold them.
+    /// A CLI OAuth 2.0 `id_token` (`aud == client_id`), verified against JWKS
+    /// with live scopes resolved from the identity provider.
+    CliSession,
+    /// An `ak_` API key verified by the identity provider. Resolves to its
+    /// owning user's live capabilities and home tenant.
     TenantApiKey,
-    /// An `afc_` credential minted by `agentsfleet login`.
-    CliCredential,
 }
 
 /// A person, whatever they proved it with.
@@ -137,20 +132,6 @@ impl Person {
             subject,
             scopes,
         }
-    }
-
-    /// Builds a fresh-session person principal from a verified OAuth 2.0 `id_token`
-    /// (`aud == client_id`) and live provider capabilities for `POST /v1/cli-credentials`.
-    #[must_use]
-    pub const fn from_cli_oauth(tenant: Uuid7, subject: Subject, scopes: ScopeSet) -> Self {
-        Self::new(
-            PersonCredential::SessionToken {
-                workspace_scope: None,
-            },
-            tenant,
-            subject,
-            scopes,
-        )
     }
 
     /// How this person authenticated.
@@ -190,7 +171,7 @@ impl Person {
     pub const fn workspace_scope(&self) -> Option<&Uuid7> {
         match &self.credential {
             PersonCredential::SessionToken { workspace_scope } => workspace_scope.as_ref(),
-            PersonCredential::TenantApiKey | PersonCredential::CliCredential => None,
+            PersonCredential::CliSession | PersonCredential::TenantApiKey => None,
         }
     }
 }

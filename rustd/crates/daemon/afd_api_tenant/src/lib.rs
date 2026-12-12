@@ -9,7 +9,6 @@
 
 use afd_http::{auth, request_id, route};
 
-pub mod cli_exchange;
 pub mod services;
 
 pub(crate) mod handler;
@@ -17,7 +16,6 @@ pub(crate) mod handler;
 // The document generator, compiled only when it is asked for.
 #[cfg(feature = "openapi")]
 pub mod openapi;
-pub use cli_exchange::CliCredentialMintAuthentication;
 pub use handler::{fleet, secret, tenant};
 
 use std::sync::Arc;
@@ -48,7 +46,6 @@ pub fn tenant_handler_for<D: TenantPlane>(verb: TenantRoute) -> Option<MethodRou
     match verb {
         TenantRoute::ApiKeys => Some(get(tenant::list::<D>).post(tenant::mint::<D>)),
         TenantRoute::ApiKey => Some(patch(tenant::revoke::<D>).delete(tenant::delete::<D>)),
-        TenantRoute::CliCredentials => Some(post(tenant::mint_cli::<D>)),
         TenantRoute::CurrentUser => Some(get(tenant::current_user::<D>)),
         TenantRoute::Invites => {
             Some(get(tenant::invite::list::<D>).post(tenant::invite::create::<D>))
@@ -59,7 +56,6 @@ pub fn tenant_handler_for<D: TenantPlane>(verb: TenantRoute) -> Option<MethodRou
         TenantRoute::Member => Some(delete(tenant::member::remove::<D>)),
         TenantRoute::InvitesForMe => Some(get(tenant::invite::waiting::<D>)),
         TenantRoute::InviteAcceptance => Some(post(tenant::invite::accept::<D>)),
-        TenantRoute::CliCredential => Some(delete(tenant::revoke_cli::<D>)),
         TenantRoute::Billing => Some(get(tenant::billing_snapshot::<D>)),
         TenantRoute::BillingCharges => Some(get(tenant::billing_charges::<D>)),
         TenantRoute::BillingReport => Some(get(tenant::billing_report::report::<D>)),

@@ -27,15 +27,11 @@ use afd_runner::Runners;
 use afd_sse::Live;
 use afd_state::Credentials;
 
-use crate::identity::{Capabilities, Sessions, SignupWriteback};
+use crate::identity::{ApiKeysBackend, Capabilities, Sessions, SignupWriteback};
 use crate::probes::LiveDependencies;
 
 /// The authenticator this daemon serves both planes through.
-///
-/// Spelled once, because the three parameters appear in the state type, in the
-/// associated type, and at construction — and a reader should have to reconcile
-/// them in one place rather than three.
-pub type Authenticator = Planes<Credentials, Capabilities, Sessions>;
+pub type Authenticator = Planes<Credentials, Capabilities, Sessions, ApiKeysBackend>;
 
 /// Everything one request is served through, in production.
 ///
@@ -51,6 +47,8 @@ pub struct ServingPlane {
     login: surfaces::Login,
     probes: LiveDependencies,
     signup_writeback: SignupWriteback,
+    capabilities: Capabilities,
+    api_keys: ApiKeysBackend,
     authenticator: Authenticator,
     runners: Runners,
     runs: RunService,
@@ -214,7 +212,14 @@ impl ServingPlane {
             probes: LiveDependencies::new(database.clone(), parts.bus),
             signup_writeback: parts.signup_writeback,
             subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
-            authenticator: authenticator(database, parts.capabilities, parts.sessions),
+            capabilities: parts.capabilities.clone(),
+            api_keys: parts.api_keys.clone(),
+            authenticator: authenticator(
+                database,
+                parts.capabilities,
+                parts.sessions,
+                parts.api_keys,
+            ),
             runners: native.runners,
             runner_streams: native.streams,
             runner_commands,
@@ -300,8 +305,9 @@ fn authenticator(
     database: afd_db::Db,
     capabilities: Capabilities,
     sessions: Sessions,
+    api_keys: ApiKeysBackend,
 ) -> Authenticator {
-    Planes::new(Credentials::new(database), capabilities, sessions)
+    Planes::with_api_keys(Credentials::new(database), capabilities, sessions, api_keys)
 }
 
 mod config;

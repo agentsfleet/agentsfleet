@@ -9,12 +9,10 @@ use crate::harness;
 use af_core::id::Uuid7;
 
 use af_core::paging::DEFAULT_LIMIT;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, RunnerPolicy, RunnerSeed, TenantSeed, TestDatabase, mint_id};
+use afd_db::test_util::{RunnerPolicy, RunnerSeed, TenantSeed, TestDatabase, UserSeed, mint_id};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -25,7 +23,7 @@ mod host;
 #[path = "integration_operator_runner_retirement.rs"]
 mod retirement;
 
-pub(crate) const SUBJECT: &str = "user_live_runner_operator";
+const SUBJECT_PREFIX: &str = "user_live_runner_operator_";
 pub(crate) const NOW: jiff::Timestamp = jiff::Timestamp::constant(1_760_000_000, 0);
 const POLICY: &str = r#"{"assigned_policy":{"sandbox_tier":"firecracker","network_policy":"allow_all","registry_allowlist":[],"worker_count":99,"durable_tasks_enabled":true}}"#;
 
@@ -35,9 +33,10 @@ async fn operator_reads_and_mutates_a_real_runner() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
     let runner_path = format!("/v1/admin/runners/{}", fixture.runner);
 
@@ -60,9 +59,10 @@ async fn a_platform_hosts_second_registration_answers_409_naming_the_runner() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
     let host = unique_host();
     let runner = enrol(&router, &fixture.token, &host).await;
@@ -348,7 +348,8 @@ pub(crate) struct Fixture {
     lane: TestDatabase,
     pub(crate) database: Db,
     tenant: Uuid7,
-    key: Uuid7,
+    user: Uuid7,
+    pub(crate) subject: String,
     pub(crate) runner: Uuid7,
     pub(crate) token: String,
 }
@@ -360,15 +361,15 @@ impl Fixture {
         Self {
             database: lane.open(DbRole::Api, &[]).await,
             tenant: mint_id(),
-            key: mint_id(),
+            user: mint_id(),
+            subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
             runner: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            token: format!("ak_{token_bits}"),
             lane,
         }
     }
 
     pub(crate) async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Runner operator")
@@ -376,11 +377,16 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the operator's tenant seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .at(NOW)
-            .insert(&mut *connection)
-            .await
-            .expect("the operator's key seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "runner-operator@example.test",
+        )
+        .at(NOW)
+        .insert(&mut *connection)
+        .await
+        .expect("the operator's user seeds");
         RunnerSeed::new(
             &self.runner,
             afd_state::sql::RUNNER_STATUS_ACTIVE,

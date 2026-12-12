@@ -32,6 +32,7 @@ async fn integration_schedule_caps_and_fleet_delete_cascade() {
             Scope::ScheduleWrite,
         ]),
     )
+    .with_live_api_key(&fixture.token, SUBJECT_CAPS)
     .with_owned_workspace(fixture.workspace.clone())
     .with_schedule_caps(fixture.database.clone(), caps);
 

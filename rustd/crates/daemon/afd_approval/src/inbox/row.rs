@@ -240,7 +240,7 @@ impl From<StoredResolution> for Resolved {
             fleet_id: stored.fleet_id,
             status: stored.status,
             resolved_at: stored.resolved_at,
-            resolved_by: stored.resolution.map(|r| r.0.by).unwrap_or_default(),
+            resolved_by: stored.resolution.map_or_default(|r| r.0.by),
             detail: stored.detail,
             turn_id: stored.turn_id,
             gate_type: stored.kind,

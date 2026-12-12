@@ -16,14 +16,11 @@
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_approval::{GrantKind, IntegrationGrants, Requested, Wanted};
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
-    ApiKeySeed, FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed,
-    WorkspaceSeed, mint_id,
+    FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed, WorkspaceSeed, mint_id,
 };
 use afd_vault::{SecretBody, SecretName};
 
@@ -79,7 +76,6 @@ pub(super) struct Fixture {
     pub(super) fleet: Uuid7,
     pub(super) other_fleet: Uuid7,
     pub(super) user: Uuid7,
-    key: Uuid7,
     /// Each fleet's card and the action a callback names it by. The store mints
     /// them when [`Self::seed`] raises the cards; until then they name nothing.
     pub(super) gate: Uuid7,
@@ -106,14 +102,13 @@ impl Fixture {
             fleet: mint_id(),
             other_fleet: mint_id(),
             user: mint_id(),
-            key: mint_id(),
             gate: mint_id(),
             other_gate: mint_id(),
             action: mint_id(),
             other_action: mint_id(),
             event: mint_id(),
             other_event: mint_id(),
-            token: format!("agt_t{bits}"),
+            token: format!("ak_{bits}"),
             lane,
         }
     }
@@ -125,6 +120,7 @@ impl Fixture {
     pub(super) fn router(&self) -> axum::Router {
         let scopes = ScopeSet::from_scopes(&Scope::ALL);
         harness::Fleet::live(self.database.clone(), &self.subject, scopes)
+            .with_live_api_key(&self.token, &self.subject)
             .with_dashboard_holding(&self.subject, scopes)
             .with_owned_workspace(self.other_workspace.clone())
             .with_platform_admin(self.admin.clone())
@@ -138,9 +134,8 @@ impl Fixture {
         self.seal_signing_secret().await;
     }
 
-    /// The tenant, both workspaces, the person, their key, and both fleets.
+    /// The tenant, both workspaces, the person, and both fleets.
     async fn seed_tenant(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Approval callback live")
@@ -167,10 +162,6 @@ impl Fixture {
         .insert(&mut *connection)
         .await
         .expect("its person seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), &self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("their API key seeds");
         for (fleet, workspace, name) in [
             (&self.fleet, &self.workspace, "callback"),
             (&self.other_fleet, &self.other_workspace, "dashboard"),

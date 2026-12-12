@@ -56,4 +56,13 @@ pub trait IngressPlane: Shared {
     /// every delivery: fail-closed is the only safe answer for a route that
     /// creates accounts.
     fn identity_webhook_secret(&self) -> Option<&SecretBytes>;
+
+    /// Evicts cached API keys and capabilities when a verified `user.deleted`
+    /// webhook arrives from the identity provider.
+    fn on_user_deleted(
+        &self,
+        _subject: &afd_auth::principal::Subject,
+    ) -> impl Future<Output = ()> + Send {
+        std::future::ready(())
+    }
 }

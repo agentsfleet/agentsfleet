@@ -15,7 +15,7 @@ use serde_json::json;
 
 use self::harness::{Fleet, send};
 
-const TENANT_KEY: &str = "agt_t0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const TENANT_KEY: &str = "ak_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OPERATOR: &str = "user_operator_runner_edit";
 const RUNNER_PATH: &str = "/v1/admin/runners/019329c5-0000-7000-8000-0000000000a1";
 const LABELS_ONLY: &str = r#"{"labels":["gpu","linux","gpu"]}"#;

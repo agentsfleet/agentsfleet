@@ -7,19 +7,16 @@ use af_wire::{
     decision::{DecisionQuestion, NamedQuestion, NoulCriteria},
     durable_task::DurableTaskState,
 };
-use afd_auth::{credential::Presented, directory::Digest};
 use afd_db::{
     Db,
     config::DbRole,
-    test_util::{
-        ApiKeySeed, FleetSeed, OwnedRows, TenantSeed, TestDatabase, WorkspaceSeed, mint_id,
-    },
+    test_util::{FleetSeed, OwnedRows, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id},
 };
 use sqlx::Acquire as _;
 
 use crate::harness;
 
-pub(super) const SUBJECT: &str = "user_live_durable_task_operator";
+const SUBJECT_PREFIX: &str = "user_live_durable_task_operator_";
 
 pub(super) struct DurableTasks<'lane> {
     pub(super) base: Owner<'lane>,
@@ -128,6 +125,7 @@ pub(super) struct Owner<'lane> {
     tenant: Uuid7,
     pub(super) workspace: Uuid7,
     pub(super) fleet: Uuid7,
+    pub(super) subject: String,
     pub(super) token: String,
     // Pooled handles drop first on unwind, before cleanup waits on their rows.
     cleanup: OwnedRows,
@@ -139,13 +137,13 @@ impl<'lane> Owner<'lane> {
         let tenant = mint_id();
         let workspace = mint_id();
         let fleet = mint_id();
+        let subject = format!("{SUBJECT_PREFIX}{tenant}");
         let mut cleanup = OwnedRows::new(lane);
         cleanup.record(include_str!("fixtures/cleanup.sql"), &tenant);
         let token = format!(
-            "agt_t{}",
+            "ak_{}",
             format!("{}{}", mint_id(), mint_id()).replace('-', "")
         );
-        let digest = Digest::of(&Presented::new(&token).expect("test token"));
         let mut connection = database.acquire().await.expect("owner connection");
         TenantSeed::new(&tenant)
             .name("Task progress owner")
@@ -157,10 +155,10 @@ impl<'lane> Owner<'lane> {
             .insert(&mut *connection)
             .await
             .expect("workspace seeds");
-        ApiKeySeed::new(&mint_id(), &tenant, digest.as_str(), SUBJECT)
+        UserSeed::new(&mint_id(), &tenant, &subject, "durable-task@example.test")
             .insert(&mut *connection)
             .await
-            .expect("reader credential seeds");
+            .expect("reader user seeds");
         FleetSeed::new(
             &fleet,
             &workspace,
@@ -178,6 +176,7 @@ impl<'lane> Owner<'lane> {
             tenant,
             workspace,
             fleet,
+            subject,
             token,
             cleanup,
         }

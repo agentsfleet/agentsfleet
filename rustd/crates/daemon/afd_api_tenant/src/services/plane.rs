@@ -11,8 +11,8 @@ use afd_sse::Live;
 
 use super::{
     FleetGrants, FleetMemories, InviteMail, ModelCatalogue, TenantBilling, TenantKeys,
-    TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces, TerminalCredentials,
-    WorkspaceOnboarding, WorkspaceSecrets,
+    TenantModelEntries, TenantProviders, TenantTeam, TenantWorkspaces, WorkspaceOnboarding,
+    WorkspaceSecrets,
 };
 
 /// Public OAuth 2.0 parameters served by `GET /v1/auth/cli-config`.
@@ -51,11 +51,6 @@ pub trait TenantPlane: Shared {
     type Team: TenantTeam;
     /// The account's invite and member store.
     fn team(&self) -> &Self::Team;
-
-    /// A person's own command-line credentials.
-    type CliCredentials: TerminalCredentials;
-    /// The command-line credential store.
-    fn cli_credentials(&self) -> &Self::CliCredentials;
 
     /// The tenant's billing reads.
     type Billing: TenantBilling;

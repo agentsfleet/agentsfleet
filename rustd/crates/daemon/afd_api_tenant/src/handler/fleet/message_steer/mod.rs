@@ -284,7 +284,7 @@ fn actor_for(person: &afd_auth::principal::Person) -> String {
         // A terminal credential and a browser session both name their human:
         // the whole point of a user-scoped credential is that a steer from a
         // terminal is attributable to one.
-        PersonCredential::SessionToken { .. } | PersonCredential::CliCredential => {
+        PersonCredential::SessionToken { .. } | PersonCredential::CliSession => {
             afd_turns::view::steer_actor(person.subject().as_str())
         }
         PersonCredential::TenantApiKey => afd_turns::view::ACTOR_MACHINE.to_owned(),
