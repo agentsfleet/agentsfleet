@@ -145,7 +145,8 @@ async fn integration_idle_daemon_zero_background_queries() {
     });
     assert_supervised_inventory(&supervisor.inventory());
 
-    tokio::time::sleep(Duration::from_millis(1500)).await;
+    // Allow initial boot sweeps across all workers to settle under instrumented coverage builds.
+    tokio::time::sleep(Duration::from_millis(2500)).await;
     let window = Window::open(&owner).await;
     tokio::time::sleep(Duration::from_secs(10)).await;
     let ran = window.close().await;

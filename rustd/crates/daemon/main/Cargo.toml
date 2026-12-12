@@ -221,3 +221,11 @@ name = "integration_telemetry_boot"
 path = "tests/integration_telemetry_boot.rs"
 required-features = ["test-util"]
 
+# Measures a 10 s zero-query `pg_stat_statements` window against the lane's
+# shared NATS bus, so no concurrent `daemon_suite` test may broadcast wake
+# rings during observation under `libtest` coverage runs.
+[[test]]
+name = "integration_idle_daemon"
+path = "tests/integration_idle_daemon.rs"
+required-features = ["test-util"]
+
