@@ -6,7 +6,8 @@ import { listTenantModelEntriesCached } from "./lib/reads";
 import { ModelCatalogueProvider } from "./components/ModelCatalogueProvider";
 import ModelsRegistryTable from "./components/ModelsRegistryTable";
 import { libraryErrorFromCause, type LibraryError } from "@/lib/api/library-types";
-import { listTenantWorkspacesCached } from "@/lib/workspace";
+import { dashboardWorkspaces } from "@/lib/auth/workspace-refusal";
+import { RejectedSession } from "@/components/layout/RejectedSession";
 
 export const dynamic = "force-dynamic";
 
@@ -61,9 +62,9 @@ export async function ModelsRegistryData({ workspaceId }: { workspaceId: string 
   }
   // Reuse the shell's per-request read for display labels only. Every write
   // uses the workspace persisted on the model, regardless of these labels.
-  const workspaces = await listTenantWorkspacesCached(token)
-    .then(({items}) => items.map(({id, name}) => ({id, name})))
-    .catch(() => []);
+  const list = await dashboardWorkspaces(token);
+  if (list.kind === "rejected") return <RejectedSession sessionId={list.sessionId} />;
+  const workspaces = list.items?.map(({id, name}) => ({id, name})) ?? [];
 
   return (
     <ModelCatalogueProvider>

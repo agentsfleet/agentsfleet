@@ -6,7 +6,9 @@ use afd_auth::{credential::Presented, directory::Digest};
 use afd_db::{
     Db,
     config::DbRole,
-    test_util::{ApiKeySeed, ModelSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id},
+    test_util::{
+        ApiKeySeed, ModelSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id,
+    },
 };
 
 pub(super) struct Fixture {
@@ -68,6 +70,13 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("its workspace seeds");
+        // The operator can cross accounts without a membership, but still
+        // needs a local identity like every other workspace caller.
+        UserSeed::new(&mint_id(), &self.tenant, SUBJECT, "operator@example.test")
+            .without_membership()
+            .insert(&mut *connection)
+            .await
+            .expect("the platform operator seeds");
         ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
             .name("platform")
             .insert(&mut *connection)

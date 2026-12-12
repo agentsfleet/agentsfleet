@@ -1,6 +1,9 @@
 // @vitest-environment node
 // The page is a Server Component: in Node the API client takes the absolute
 // API origin, as it does on the server, not the browser's `/backend` proxy.
+import { AppRouterContext } from "next/dist/shared/lib/app-router-context.shared-runtime";
+import { renderToStaticMarkup } from "react-dom/server";
+import { AuthProvider } from "@/lib/auth/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import NoWorkspaceEmptyState from "@/components/layout/NoWorkspaceEmptyState";
 import { ApiError } from "@/lib/api/errors";
@@ -9,13 +12,16 @@ import { ERROR_CODE } from "@/lib/errors";
 import { workspacePath } from "@/lib/workspace-routes";
 import { FLEET_DETAIL } from "@/tests/helpers/fleet-fixtures";
 import { AccountSetup } from "./AccountSetup";
+import { RejectedSession } from "@/components/layout/RejectedSession";
+import DashboardLayout from "../(dashboard)/layout";
+import FleetsPage from "./w/[workspaceId]/fleets/page";
 import DashboardIndexPage from "./page";
 
 // The dashboard entry decides, from one refused request, whether a new
 // account is still opening: Clerk has the person, but the daemon's
 // `user.created` handler has not yet written the tenant back, so the token
-// carries none. Only that case may wait on `AccountSetup`; every other refusal
-// must reach the error boundary, where "try again" is the honest answer.
+// carries none. Only that case may wait on `AccountSetup`. A rejected session
+// that already has a tenant must end before the browser visits sign-in.
 //
 // Only the boundaries are doubles: Clerk's `auth()` and the network. The page,
 // the credential reads, the workspace walk, the API client and Next's
@@ -29,10 +35,11 @@ vi.mock("@clerk/nextjs/server", () => ({
 
 const TENANT = "01900000-0000-7000-8000-00000000c0de";
 const WORKSPACE = "01900000-0000-7000-8000-0000000000a1";
+const params = Promise.resolve({ workspaceId: WORKSPACE, id: FLEET_DETAIL.id });
 /** A session token minted before signup's writeback: no tenant yet. */
 const OPENING_CLAIMS = { sub: "user_opening" };
 /** The same person's token after the writeback, as the session template projects it. */
-const OPENED_CLAIMS = { sub: "user_opened", metadata: { tenant_id: TENANT } };
+const OPENED_CLAIMS = { sub: "user_opened", sid: "sess_opened", metadata: { tenant_id: TENANT } };
 const OWNED_WORKSPACE = {
   id: WORKSPACE,
   name: "Support triage",
@@ -86,10 +93,33 @@ describe("dashboard entry — an account still opening", () => {
     expect(entry.props.children.type).toBe(AccountSetup);
   });
 
-  it("sends a refused token that already carries a tenant to the error page: waiting cannot help it", async () => {
+  it("ends only the rejected session when Clerk still has the deleted account", async () => {
     clerk.claims = OPENED_CLAIMS;
     network.mockResolvedValueOnce(problem(401, ERROR_CODE.AUTH_UNAUTHORIZED));
-    await expect(DashboardIndexPage()).rejects.toMatchObject({ status: 401, code: ERROR_CODE.AUTH_UNAUTHORIZED });
+    const entry = await DashboardIndexPage();
+    expect(entry.type).toBe(RejectedSession);
+    expect(entry.props).toEqual({ sessionId: "sess_opened" });
+    const publishableKey = "pk_test_" + btoa("clerk.example.test$");
+    const router = { back() {}, forward() {}, refresh() {}, push() {}, replace() {}, prefetch() {}, bfcacheId: "/" };
+    const html = renderToStaticMarkup(
+      <AppRouterContext.Provider value={router}>
+        <AuthProvider publishableKey={publishableKey}>{entry}</AuthProvider>
+      </AppRouterContext.Provider>,
+    );
+    expect(html).toContain("Returning to sign-in");
+    expect(network).toHaveBeenCalledOnce();
+  });
+
+  it.each([
+    [403, ERROR_CODE.INSUFFICIENT_SCOPE],
+    [403, ERROR_CODE.AUTH_FORBIDDEN],
+    [401, "UZ-AUTH-003"],
+    [503, "UZ-AUTH-004"],
+    [503, ERROR_CODE.AUTH_UNAUTHORIZED],
+  ])("keeps an established session on other failures (%i %s)", async (status, code) => {
+    clerk.claims = OPENED_CLAIMS;
+    network.mockResolvedValueOnce(problem(status, code));
+    await expect(DashboardIndexPage()).rejects.toMatchObject({ status, code });
   });
 
   it("never mistakes an outage for an opening account, even before the tenant lands", async () => {
@@ -111,6 +141,38 @@ describe("dashboard entry — an account still opening", () => {
 describe("dashboard entry — an opened account", () => {
   beforeEach(() => {
     clerk.claims = OPENED_CLAIMS;
+  });
+
+  it("ends the stale session on a direct dashboard visit even if other shell reads fail", async () => {
+    network.mockImplementation(async () => problem(401, ERROR_CODE.AUTH_UNAUTHORIZED));
+    const entry = await DashboardLayout({ children: "protected" });
+    expect(entry.type).toBe(RejectedSession);
+    expect(entry.props).toEqual({ sessionId: "sess_opened" });
+  });
+
+  it("checks the account after a refused fleet link before signing out", async () => {
+    network.mockResolvedValueOnce(problem(403, ERROR_CODE.AUTH_FORBIDDEN));
+    network.mockResolvedValueOnce(problem(401, ERROR_CODE.AUTH_UNAUTHORIZED));
+    const entry = await FleetsPage({ params: Promise.resolve({ workspaceId: WORKSPACE }) });
+    expect(entry.type).toBe(RejectedSession);
+    expect(entry.props).toEqual({ sessionId: "sess_opened" });
+  });
+
+  it.each([
+    ["workspace guard", async () => (await import("../(dashboard)/w/[workspaceId]/layout")).default({ children: "private", params })],
+    ["new fleet", async () => (await import("../(dashboard)/w/[workspaceId]/fleets/new/page")).default({ params })],
+    ["fleet detail", async () => (await import("../(dashboard)/w/[workspaceId]/fleets/[id]/page")).default({ params })],
+    ["model settings", async () => (await import("../(dashboard)/w/[workspaceId]/settings/models/page")).ModelsRegistryData({ workspaceId: WORKSPACE })],
+  ])("ends a deleted session on %s when Next reuses the dashboard layout", async (_name, visit) => {
+    network.mockImplementation(async input => {
+      const path = new URL(input instanceof Request ? input.url : input.toString()).pathname;
+      return path === "/v1/tenants/me/workspaces"
+        ? problem(401, ERROR_CODE.AUTH_UNAUTHORIZED)
+        : problem(403, ERROR_CODE.AUTH_FORBIDDEN);
+    });
+    const entry = await visit();
+    expect(entry?.type).toBe(RejectedSession);
+    expect(entry?.props).toEqual({ sessionId: "sess_opened" });
   });
 
   it.each([

@@ -65,6 +65,23 @@ A failed send returns an error to the caller, who can [resend the message](#send
 Sections under `Suspense` handle read errors without rejecting the request.
 The dashboard offers a retry so you can tell a failed read from an empty list.
 
+### When a Clerk session outlives the account
+
+The dashboard checks `GET /v1/tenants/me/workspaces` when you arrive.
+If the local user was deleted, the API rejects the credential with [`401 UZ-AUTH-002`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-002).
+When the token already names a tenant, the dashboard signs out that Clerk session and opens `/sign-in`.
+
+If you switched accounts in another tab, the dashboard reloads with the new session.
+Signing in again cannot recreate the deleted account.
+New users waiting for their tenant claim stay on the setup screen.
+
+Losing all memberships returns [`403 UZ-AUTH-001`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-001) and keeps you signed in.
+Ask an owner to invite you back.
+Owners with no workspaces get an empty list and can create a workspace.
+
+Even operators with [`workspace:any`](../AUTH.md#platform-crossing) need a local user to open a workspace.
+This rule covers browser sessions, terminal credentials and API keys.
+
 ### How the browser reaches the API
 
 The `/live` handlers serve fleet messages, turns, turn streams, uploads and task reads.

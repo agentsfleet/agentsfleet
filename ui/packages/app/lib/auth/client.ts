@@ -167,3 +167,10 @@ export const AuthSignUp = SignUp;
 export function useAuthLoadFailed(): boolean {
   return useClerk().status === "error";
 }
+
+/** Only the current session identifier and the sign-out operation leave the provider. */
+export function useBrowserSignOut() {
+  const clerk = useClerk();
+  const { isLoaded, session } = useSession();
+  return { isLoaded, activeId: session?.id, providerFailed: clerk.status === "error", signOut: clerk.signOut };
+}

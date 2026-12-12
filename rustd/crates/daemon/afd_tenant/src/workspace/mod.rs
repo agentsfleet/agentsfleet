@@ -91,7 +91,7 @@ impl Workspaces {
         if let Some(access) = self.membership(person, workspace).await? {
             return Ok(Some(access));
         }
-        self.cross_tenant_override(principal, workspace).await
+        self.cross_tenant_override(person, workspace).await
     }
 
     /// The caller's grant from inside the owning account, when they hold a
@@ -128,15 +128,16 @@ impl Workspaces {
     /// caller knows the method and an open stream re-asks this on every beat.
     async fn cross_tenant_override(
         &self,
-        principal: &Principal,
+        person: &Person,
         workspace: &Uuid7,
     ) -> Result<Option<Access>> {
-        if !principal.scopes().contains(Scope::WorkspaceAny) {
+        if !person.scopes().contains(Scope::WorkspaceAny) {
             return Ok(None);
         }
         let mut connection = self.database.acquire().await?;
         let tenant: Option<Uuid7> = sqlx::query_scalar(sql::SELECT_WORKSPACE_TENANT)
             .bind(workspace)
+            .bind(person.subject().as_str())
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query("resolve workspace tenant"))?;

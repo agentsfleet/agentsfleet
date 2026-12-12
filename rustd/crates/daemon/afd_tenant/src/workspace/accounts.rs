@@ -7,8 +7,8 @@
 use af_core::id::Uuid7;
 use afd_auth::principal::Person;
 
+use super::Workspaces;
 use super::access::{ROLE_OWNER, Role};
-use super::{HeldRow, Workspaces};
 use crate::sql::workspace as sql;
 use crate::{Result, error};
 
@@ -52,8 +52,8 @@ impl Accounts {
 }
 
 impl Workspaces {
-    /// The accounts `person` holds, with their role in each, or `None` when
-    /// the subject names no user row.
+    /// The accounts `person` holds. A missing user returns `None`. A person who
+    /// lost their last membership still has a home and an empty account list.
     ///
     /// A person, not a principal: a runner holds no account, and taking the
     /// type that cannot be one keeps callers honest.
@@ -73,10 +73,20 @@ impl Workspaces {
             return Ok(None);
         };
         let home = first.home_tenant_id.clone();
-        let held = rows
-            .into_iter()
-            .map(AccountRow::parse)
-            .collect::<Result<_>>()?;
+        let mut held = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (Some(tenant), Some(role), Some(owner_name)) =
+                (row.tenant_id, row.role, row.owner_name)
+            else {
+                // The left join preserves the local user without granting any access.
+                continue;
+            };
+            held.push(Account {
+                tenant,
+                role: Role::parse(&role)?,
+                owner_name,
+            });
+        }
         Ok(Some(Accounts { home, held }))
     }
 }
@@ -85,20 +95,8 @@ impl Workspaces {
 /// caller's own account, repeated on every row.
 #[derive(Debug, sqlx::FromRow)]
 struct AccountRow {
-    #[sqlx(flatten)]
-    held: HeldRow,
-    owner_name: String,
+    tenant_id: Option<Uuid7>,
+    role: Option<String>,
+    owner_name: Option<String>,
     home_tenant_id: Uuid7,
-}
-
-impl AccountRow {
-    /// The held account, held as the access check holds it.
-    fn parse(self) -> Result<Account> {
-        let (tenant, _user, role) = self.held.parse()?;
-        Ok(Account {
-            tenant,
-            role,
-            owner_name: self.owner_name,
-        })
-    }
 }

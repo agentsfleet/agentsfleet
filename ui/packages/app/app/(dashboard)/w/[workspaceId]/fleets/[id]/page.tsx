@@ -7,7 +7,8 @@ import { workspacePath } from "@/lib/workspace-routes";
 import { ApiError } from "@/lib/api/errors";
 import { getFleet } from "@/lib/api/fleets";
 import { runtimeModelLabel, type WorkspaceModel } from "@/lib/api/workspace-models";
-import { listTenantWorkspacesCached } from "@/lib/workspace";
+import { dashboardWorkspaces } from "@/lib/auth/workspace-refusal";
+import { RejectedSession } from "@/components/layout/RejectedSession";
 import { FleetWorkspace } from "@/components/domain/fleet/FleetWorkspace";
 import { FleetListSections } from "@/components/domain/fleet/FleetListSections";
 import { FleetNetworkSection } from "@/components/domain/network/FleetNetworkSection";
@@ -40,12 +41,14 @@ export default async function FleetDetailPage({
   const [fleetResult, billing, workspaces, sessionClaims] = await Promise.all([
     loadFleet(workspaceId, id, token),
     getTenantBillingCached(token).catch(() => null),
-    listTenantWorkspacesCached(token).catch(() => null),
+    dashboardWorkspaces(token),
     claims(),
   ]);
+  if (workspaces.kind === "rejected") return <RejectedSession sessionId={workspaces.sessionId} />;
   if (!fleetResult) notFound();
+  if ("failure" in fleetResult) throw fleetResult.failure;
 
-  const account = workspaces?.items.find(item => item.id === workspaceId)?.account.tenant_id ?? null;
+  const account = workspaces.items?.find(item => item.id === workspaceId)?.account.tenant_id ?? null;
   const viewer = typeof sessionClaims?.sub === "string" ? sessionClaims.sub : null;
   // afd_auth::scope::parse_claim separates a session token's scopes on literal spaces.
   const scopes = expandScopes(typeof sessionClaims?.scopes === "string" ? sessionClaims.scopes.split(" ") : []);
@@ -71,7 +74,8 @@ export default async function FleetDetailPage({
 async function loadFleet(workspaceId: string, id: string, token: string) {
   return getFleet(workspaceId, id, token).catch((error: unknown) => {
     if (error instanceof ApiError && (error.status === 400 || error.status === 404)) return null;
-    throw error;
+    // A parallel workspace read can explain this failure with a stale session.
+    return { failure: error };
   });
 }
 
