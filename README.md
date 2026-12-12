@@ -8,9 +8,7 @@
 
 # Give your fleet a recurring job
 
-<img src="rustd/guffbolt/assets/guffy.webp" width="156" alt="Guffy, the folded paper bird, leads a small flock." />
-
-Guffy, the folded paper bird.
+<img src="rustd/guffbolt/assets/guffy.webp" width="176" height="176" alt="Guffy, the ivory bird with mint wings and a headset." />
 
 [![CI](https://img.shields.io/github/actions/workflow/status/agentsfleet/agentsfleet/test.yml?branch=main&label=CI&logo=github&logoColor=white)](https://github.com/agentsfleet/agentsfleet/actions/workflows/test.yml?query=branch%3Amain)
 [![Docs](https://img.shields.io/badge/Docs-agentsfleet.net-B8F0CE?labelColor=151716&logo=gitbook&logoColor=B8F0CE)](https://docs.agentsfleet.net)
@@ -25,7 +23,7 @@ You control its tools and can use the platform model or connect your own model p
 
 ## Quick start
 
-[Create a fleet in the dashboard](https://docs.agentsfleet.net/quickstart) · [Open the dashboard](https://app.agentsfleet.net) · [Get in touch with the team](https://accounts.agentsfleet.net/waitlist)
+[Sign up for early access](https://accounts.agentsfleet.net/waitlist) · [Create a fleet in the dashboard](https://docs.agentsfleet.net/quickstart) · [Open the dashboard](https://app.agentsfleet.net)
 
 [Read the docs as Markdown](https://docs.agentsfleet.net/llms.txt) · [Send work through the API](https://docs.agentsfleet.net/api-reference/introduction)
 
