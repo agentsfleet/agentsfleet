@@ -13,8 +13,8 @@ pub const OIDC_ISSUER_KNOB: &str = "OIDC_ISSUER";
 /// The audience this daemon accepts, checked strictly.
 pub const OIDC_AUDIENCE_KNOB: &str = "OIDC_AUDIENCE";
 
-/// Public OAuth 2.0 `client_id` for CLI login `id_token` verification on
-/// `POST /v1/cli-credentials` (`[identity] client_id`).
+/// Public OAuth 2.0 `client_id` for CLI login OIDC `id_token` verification
+/// (`[identity] client_id`).
 pub const OIDC_CLIENT_ID_KNOB: &str = "OIDC_CLIENT_ID";
 
 /// An explicit key-set endpoint, overriding the one derived from the issuer.

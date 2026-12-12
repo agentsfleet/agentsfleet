@@ -5,5 +5,5 @@
 -- $1 fleet · $2 turn · $3 the grant card's gate type
 SELECT EXISTS (
     SELECT 1 FROM fleet.approvals g
-     WHERE g.fleet_id = $1 AND g.turn_id = $2 AND g.kind = $3
+     WHERE g.fleet_id = $1 AND g.turn_id = $2 AND g.approval_type = $3
 )

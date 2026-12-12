@@ -13,7 +13,7 @@ CREATE TABLE connector.mcp_servers (
     enabled            BOOLEAN     NOT NULL,
     -- Latest probe snapshot: `{"tool_count": N, "probed_at": ..., "error": ...}`.
     probe_status       JSONB       NOT NULL,
-    version            BIGINT      NOT NULL,
+    resource_version   BIGINT      NOT NULL,
     created_at         TIMESTAMPTZ(3) NOT NULL,
     updated_at         TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_mcp_servers_workspace_name UNIQUE (workspace_id, name)

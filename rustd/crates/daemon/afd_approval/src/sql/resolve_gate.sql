@@ -32,7 +32,7 @@ WITH fleet AS MATERIALIZED (
   WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
     AND (ag.fleet_id = $5 OR $5 IS NULL)
     AND ag.fleet_id IN (SELECT fleet_id FROM thread)
-    AND ag.kind = $9
+    AND ag.approval_type = $9
   ORDER BY g.id
   FOR UPDATE OF g
 ), resolved AS (
@@ -56,7 +56,7 @@ WITH fleet AS MATERIALIZED (
     -- written, whatever `$12` is.
     AND (SELECT NOT $12 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
   RETURNING id, action_id, workspace_id, fleet_id, integration_grant_id, status, resolved_at,
-            resolution, detail, kind, evidence, turn_id
+            resolution, detail, approval_type, evidence, turn_id
 ), granted AS (
   -- A card's answer is what its grant becomes: Approve moves the asked scope into force,
   -- Deny revokes, and either clears the ask.
@@ -70,12 +70,12 @@ WITH fleet AS MATERIALIZED (
       updated_at      = now()
   FROM resolved r
   WHERE g.id = r.integration_grant_id
-    AND r.kind = $9
+    AND r.approval_type = $9
   RETURNING g.id
 )
 
 SELECT id AS gate_id, action_id, workspace_id,
-       fleet_id, status, resolved_at, resolution, detail, turn_id, kind,
+       fleet_id, status, resolved_at, resolution, detail, turn_id, approval_type,
        CASE WHEN evidence->>'kind' = $11 THEN evidence->>'service' END AS approved_host,
        CASE WHEN evidence->>'kind' = $11 THEN evidence->'redirect'->>'tool' END AS refused_tool,
        (SELECT COUNT(*) FROM fleet.approvals g

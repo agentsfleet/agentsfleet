@@ -15,7 +15,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MintApiKeyRequest<'a> {
-    /// What the key will be called. Unique per tenant.
+    /// What the key will be called. Unique per user.
     #[serde(borrow)]
     pub key_name: Cow<'a, str>,
 }

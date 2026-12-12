@@ -11,11 +11,11 @@ SET
     secret_name  = $6,
     auth_header  = $7,
     enabled      = $8,
-    version      = version + 1,
+    resource_version = resource_version + 1,
     updated_at   = $9
 WHERE id = $1
   AND workspace_id = $2
-  AND ($10::BIGINT IS NULL OR version = $10)
+  AND ($10::BIGINT IS NULL OR resource_version = $10)
 RETURNING
     id,
     workspace_id,
@@ -29,6 +29,6 @@ RETURNING
     COALESCE((probe_status->>'tool_count')::integer, 0) AS cached_tool_count,
     (probe_status->>'probed_at')::timestamptz AS last_probed_at,
     probe_status->>'error' AS last_probe_error,
-    version AS resource_version,
+    resource_version,
     created_at,
     updated_at

@@ -83,13 +83,14 @@ async fn approve_without_a_question_card(fixtures: &Fixtures, live: &Live) {
 
     let settled = report_silent_waiting(fixtures, live).await;
     assert!(matches!(settled, Committed::Settled { .. }), "{settled:?}");
-    let question_cards: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM fleet.approvals WHERE turn_id = $1 AND kind = $2")
-            .bind(&live.ready.turn_id)
-            .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)
-            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
-            .await
-            .expect("question card count");
+    let question_cards: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM fleet.approvals WHERE turn_id = $1 AND approval_type = $2",
+    )
+    .bind(&live.ready.turn_id)
+    .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)
+    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("question card count");
     assert_eq!(question_cards, 0, "no phantom question card on Waiting");
 }
 

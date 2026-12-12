@@ -7,7 +7,7 @@ WITH instant AS MATERIALIZED (
     SET status = $2,
         generation = generation + 1,
         stop_generation = stop_generation + 1,
-        version = version + 1,
+        resource_version = resource_version + 1,
         terminal_at = CASE WHEN $3 THEN (SELECT at FROM instant) ELSE terminal_at END,
         checkpoint_cleanup_at = (SELECT at FROM instant),
         wait_cancelled_at = CASE

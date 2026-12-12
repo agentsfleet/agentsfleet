@@ -45,7 +45,7 @@ async fn publish(case: &Case) {
 
 async fn counts(case: &Case, task: &Uuid7) {
     let row: (i32, i64, String) = sqlx::query_as(
-        "SELECT used_commits,confirmed_commit_seq,target->>'head' FROM fleet.tasks t WHERE id=$1",
+        "SELECT used_commits,confirmed_commit_sequence,target->>'head' FROM fleet.tasks t WHERE id=$1",
     )
     .bind(task)
     .fetch_one(

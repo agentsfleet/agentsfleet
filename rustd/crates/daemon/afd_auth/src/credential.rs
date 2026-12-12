@@ -15,7 +15,7 @@
 //!
 //! # The property a chain would hold by accident
 //!
-//! `agt_t` and `agt_r` differ in one byte. A branch chain says nothing about
+//! `ak_` and `agt_r` are disjoint prefixes. A branch chain says nothing about
 //! two markers not being prefixes of one another — it holds because of the
 //! order somebody wrote the branches in, and a future `agt_` class would break
 //! it silently by being tested first. The table is asserted PREFIX-FREE at
@@ -151,8 +151,8 @@ const fn const_starts_with(haystack: &str, needle: &str) -> bool {
 /// The property that makes a first-match walk equal a longest-match one. Each
 /// unordered pair is checked once in both directions, so two identical markers
 /// mapped to different classes fail here too. A future `agt_` class added
-/// carelessly fails at BUILD time rather than by quietly swallowing `agt_t` and
-/// `agt_r` at run time.
+/// carelessly fails at BUILD time rather than by quietly swallowing `agt_r`
+/// at run time.
 const PREFIXES_ARE_PREFIX_FREE: bool = {
     let mut rest: &[(&str, CredentialKind)] = &PREFIXES;
     let mut ok = true;

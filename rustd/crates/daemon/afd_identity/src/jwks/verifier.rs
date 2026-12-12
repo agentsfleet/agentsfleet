@@ -99,7 +99,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
     ///
     /// A boot check rather than a separate diagnostic command, because a key
     /// set with no key this daemon can verify against would otherwise
-    /// 401 every session token while `agt_t` and `afc_` kept working — the
+    /// 401 every OIDC session or CLI token while `ak_` API keys kept working — the
     /// "signed in, but nothing loads" signature `docs/AUTH.md` records.
     ///
     /// # Errors

@@ -22,7 +22,7 @@ import { Console, Effect, Layer, Option, Redacted, References, Schema } from "ef
 import { Credentials, credentialsLayer } from "../../services/credentials.ts";
 import { HttpClient, httpClientLayer } from "../../services/http-client.ts";
 import { CliConfig, cliConfigFromValuesLayer } from "../../services/config.ts";
-import { refreshStoredTokenIfNeeded } from "../../commands/auth/token-refresh.ts";
+import { needsTokenRefresh } from "../../commands/auth/token-refresh.ts";
 import { USERS_ME_PATH } from "../../lib/api-paths.ts";
 import { normalizeApiUrl } from "../../util/url.ts";
 import { walkCommandPath, booleanFlagNames, childrenOf } from "../tree/resolve-path.ts";
@@ -118,7 +118,10 @@ const eligibleToken = (
     const snapshot = yield* Effect.orElseSucceed((yield* Credentials).snapshot, () => null);
     if (snapshot === null || Option.isNone(snapshot.accessToken) || snapshot.apiUrl === null) return Option.none();
     if (normalizeApiUrl(snapshot.apiUrl) !== input.apiUrl) return Option.none();
-    return yield* Effect.option(refreshStoredTokenIfNeeded(snapshot, snapshot.accessToken.value));
+    // Read-only `--help` / `--completions` must never stall on OAuth refresh or
+    // mutate `credentials.json`; an expiring token fails closed to UNKNOWN_VISIBILITY.
+    if (needsTokenRefresh(snapshot)) return Option.none();
+    return snapshot.accessToken;
   });
 
 const readScopes = (input: DiscoveryInput): Effect.Effect<Visibility, never, CliConfig | Credentials | HttpClient> =>

@@ -113,7 +113,7 @@ async fn verify_approval_gate_sweep(case: &Case) {
         let mut conn = db.acquire().await.expect("conn");
         sqlx::query(
             "INSERT INTO fleet.approvals \
-             (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+             (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
               summary, evidence, impact, expires_at, status, detail, \
               connection_consent, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, 'shell', 'run', 'tool_action', 'echo hi', '{}'::jsonb, \

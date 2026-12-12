@@ -132,7 +132,7 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#loopsruns) |
 | **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#loopsitems) |
 | **Delivery** (`loops.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
-| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-turns-ledger-is-the-queue) |
+| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
 | **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
 | **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
 | **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |

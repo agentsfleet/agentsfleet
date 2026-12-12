@@ -11,7 +11,7 @@ SELECT
     COALESCE((probe_status->>'tool_count')::integer, 0) AS cached_tool_count,
     (probe_status->>'probed_at')::timestamptz AS last_probed_at,
     probe_status->>'error' AS last_probe_error,
-    version AS resource_version,
+    resource_version,
     created_at,
     updated_at
 FROM connector.mcp_servers

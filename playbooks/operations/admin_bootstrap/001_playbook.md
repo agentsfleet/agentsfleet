@@ -52,7 +52,7 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    ```
 
    The daemon restarts; wait for `/readyz`. Never use the Clerk `tenant_id` or `user.id` here.
-5. **Create the sync key.** Run `agentsfleet api-keys create --name platform-priming --json`; it reveals the `agt_t` value once.
+5. **Create the sync key.** Run `agentsfleet api-keys create --name platform-priming --json`; it reveals the `ak_` value once.
    Store it in the concealed `api-key` field of `agentsfleet-admin` through a template file, never as a command argument.
    Use `op item get --format json`, set the field, then `op item edit --template <file>`, and delete the file.
 

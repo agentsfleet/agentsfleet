@@ -94,7 +94,7 @@ pub(super) async fn checkpoint(scene: &Scenario, covered: &Uuid7) -> Checked<Uui
     let mut connection = scene.booted.database.acquire().await?;
     let head: Option<(Uuid7, bool, bool, Vec<Uuid7>)> = sqlx::query_as(
         "SELECT p.id,p.ready_at IS NOT NULL,p.root_sealed IS NOT NULL, \
-         COALESCE(ARRAY(SELECT jsonb_array_elements_text(p.manifest->'covered_fold_ids'))::uuid[], '{}'::uuid[])
+         COALESCE(p.covered_fold_ids, '{}'::uuid[])
         FROM runner.checkpoint_heads h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.turn_id=$1",
     )
     .bind(&scene.turn_id)

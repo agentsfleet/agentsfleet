@@ -66,7 +66,7 @@ fn each_predicate_answers_for_exactly_the_kinds_it_owns() {
         .collect();
     assert_eq!(
         is_provider_unavailable.len(),
-        2,
-        "`is_provider_unavailable` now answers for {is_provider_unavailable:?}, not 2 kinds"
+        3,
+        "`is_provider_unavailable` now answers for {is_provider_unavailable:?}, not 3 kinds"
     );
 }

@@ -116,7 +116,7 @@ The daemon and supervisor protect credentials throughout the run.
 - A [model provider key](models.md#where-the-provider-key-lives) travels from the vault through the policy to the supervisor.
   The supervisor uses it over HTTPS and keeps it out of the user interface.
 
-The daemon [checks the payer's funds](billing.md#credit-tranches-per-attempt-holds-and-fail-closed-authorization) before a turn can run.
+The daemon [checks the payer's funds](billing.md#how-a-run-is-charged) before a turn can run.
 It refuses the turn with `balance_exhausted` if the wallet is missing or the balance is empty.
 
 When a run [asks a person](data_flow.md#waiting-on-a-person) a question or requests access, it ends in a waiting state.

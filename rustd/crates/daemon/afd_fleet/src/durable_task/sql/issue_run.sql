@@ -7,7 +7,7 @@ WITH locked AS MATERIALIZED (
     SELECT clock_timestamp() AS at FROM locked
 ), started AS (
     UPDATE fleet.tasks t SET status = $4, used_runs = used_runs + 1,
-        version = version + 1, updated_at = now()
+        resource_version = resource_version + 1, updated_at = now()
     FROM locked
     CROSS JOIN instant
     JOIN loops.runs l ON l.id = $1 AND l.durable_task_id = locked.id

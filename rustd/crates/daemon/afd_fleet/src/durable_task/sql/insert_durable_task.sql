@@ -16,9 +16,9 @@ WITH instant AS MATERIALIZED (
 )
 INSERT INTO fleet.tasks
   (id, fleet_id, workspace_id, tenant_id, originating_task_item_id,
-   title, objective, questions, goal_hash, target, status, version,
+   title, objective, questions, goal_hash, target, status, resource_version,
    generation, stop_generation, input_sequence, covered_input_sequence,
-   commit_seq, confirmed_commit_seq, used_model_nanos,
+   commit_sequence, confirmed_commit_sequence, used_model_nanos,
    used_running_nanos, used_runs, used_commits, used_decision_calls,
    reply, created_at, updated_at)
 SELECT $1, $2, $3, $4, $5,

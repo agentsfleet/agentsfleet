@@ -119,11 +119,11 @@ impl TenantRoute {
     /// MODEL ones because both reference vault material: what they expose is a
     /// credential, whatever the row is called.
     ///
-    /// Command-line credentials carry no capability and none could — a tenant
-    /// key already holds every scope this family might name, so the refusal
-    /// that matters is on principal mode and lives beside the ownership check.
-    /// The identity read carries none for a different reason, recorded on its
-    /// own arm: there is no capability a person can be short for their own name.
+    /// API-key lifecycle routes require `Guard::Person` (checked on principal
+    /// mode) so an API key cannot mint or revoke sibling keys; each user manages
+    /// their own Clerk API keys under their live account scopes. The identity
+    /// read (`CurrentUser`) carries no required scope because there is no
+    /// capability a person can be short for reading their own profile.
     #[must_use]
     pub const fn meta(self) -> RouteMeta {
         let (template, scopes) = match self {

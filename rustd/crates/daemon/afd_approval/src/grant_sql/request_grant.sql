@@ -50,7 +50,7 @@ WITH requested AS MATERIALIZED (
 ), raised AS (
   INSERT INTO fleet.approvals
     (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-     kind, summary, evidence, impact, expires_at,
+     approval_type, summary, evidence, impact, expires_at,
      status, detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id,
      call_run_id, call_number)
   SELECT $7, $1, $8, $9, $2, $2,
@@ -70,7 +70,7 @@ WITH requested AS MATERIALIZED (
     AND NOT EXISTS (SELECT 1 FROM open_card)
     AND g.fleet_id = $1
     AND g.turn_id = $10
-    AND g.kind = $11
+    AND g.approval_type = $11
     AND g.status = $18
     AND g.connection_consent
     AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)

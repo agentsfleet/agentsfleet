@@ -186,7 +186,7 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
 pub(super) async fn rows(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM connector.integration_grants WHERE fleet_id = $1), \
-         (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND kind = $2)",
+         (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2)",
     )
     .bind(fleet)
     .bind(KIND_INTEGRATION_GRANT)
@@ -291,7 +291,7 @@ async fn a_request_access_raises_one_card_and_waits() {
     assert!(matches!(settled, Committed::Settled { .. }), "{settled:?}");
     let (status, questions): (String, i64) = sqlx::query_as(
         "SELECT status, (SELECT count(*) FROM fleet.approvals \
-           WHERE turn_id = $1 AND kind = $2) FROM loops.messages WHERE id = $1",
+           WHERE turn_id = $1 AND approval_type = $2) FROM loops.messages WHERE id = $1",
     )
     .bind(&live.ready.turn_id)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)

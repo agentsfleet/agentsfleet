@@ -39,10 +39,10 @@ const NEW_REFRESH = "rt_rotated_refresh";
 const jsonFetch = (
   status: number,
   body: Record<string, unknown>,
-  capture?: (url: string, bodyText: string) => void,
+  capture?: (url: string, bodyText: string, init?: RequestInit) => void,
 ): FetchImpl =>
   async (input, init) => {
-    capture?.(String(input), typeof init?.body === "string" ? init.body : "");
+    capture?.(String(input), typeof init?.body === "string" ? init.body : "", init);
     return new Response(JSON.stringify(body), {
       status,
       headers: { "content-type": "application/json" },
@@ -87,15 +87,17 @@ describe("extractOAuthTokens and OIDC token refresh", () => {
     expect(tokens!.expiresAt!).toBeLessThanOrEqual(after + 120_000);
   });
 
-  test("refreshIdToken posts refresh_token grant and decodes rotated tokens", async () => {
+  test("refreshIdToken posts refresh_token grant with redirect:error and decodes rotated tokens", async () => {
     let seenUrl = "";
     let seenBody = "";
+    let seenRedirect: string | undefined;
     const fetchFn = jsonFetch(
       200,
       { id_token: REFRESHED_JWT, refresh_token: NEW_REFRESH },
-      (url, bodyText) => {
+      (url, bodyText, init) => {
         seenUrl = url;
         seenBody = bodyText;
+        seenRedirect = init?.redirect;
       },
     );
     const refreshed = await Effect.runPromise(
@@ -106,12 +108,38 @@ describe("extractOAuthTokens and OIDC token refresh", () => {
       }),
     );
     expect(seenUrl).toBe(`${ISSUER}/oauth/token`);
+    expect(seenRedirect).toBe("error");
     expect(seenBody).toContain("grant_type=refresh_token");
     expect(seenBody).toContain(`client_id=${CLIENT_ID}`);
     expect(seenBody).toContain(`refresh_token=${OLD_REFRESH}`);
     expect(refreshed.idToken).toBe(REFRESHED_JWT);
     expect(refreshed.refreshToken).toBe(NEW_REFRESH);
     expect(refreshed.expiresAt).toBe(4_000_000_000_000);
+  });
+
+  test("refreshIdToken and revokeRefreshToken reject unsafe issuer URLs without dialing", async () => {
+    let called = 0;
+    const failFetch: FetchImpl = async () => {
+      called += 1;
+      return new Response("{}", { status: 200 });
+    };
+    const refreshExit = await Effect.runPromiseExit(
+      refreshIdToken(failFetch, {
+        issuer: "http://evil.example.test",
+        clientId: CLIENT_ID,
+        refreshToken: OLD_REFRESH,
+      }),
+    );
+    expect(Exit.isFailure(refreshExit)).toBe(true);
+    const revokeErr = await Effect.runPromise(
+      revokeRefreshToken(failFetch, {
+        issuer: "http://evil.example.test",
+        clientId: CLIENT_ID,
+        refreshToken: OLD_REFRESH,
+      }),
+    );
+    expect(revokeErr).toContain("unsafe");
+    expect(called).toBe(0);
   });
 
   test("refreshIdToken fails with AuthError on HTTP error or network throw", async () => {
@@ -221,7 +249,12 @@ describe("needsTokenRefresh and refreshStoredTokenIfNeeded", () => {
         Effect.provide(
           Layer.merge(
             makeConfigLayer(jsonFetch(200, { id_token: REFRESHED_JWT })),
-            credsLayer,
+            Layer.succeed(Credentials, {
+              getAccessToken: Effect.succeed(Option.some(Redacted.make(CURRENT_JWT))),
+              snapshot: Effect.succeed(makeSnapshot({ apiUrl: null })),
+              saveAccessToken: (input) => Effect.sync(() => { saved.push(input); }),
+              clearAccessToken: Effect.void,
+            }),
           ),
         ),
       ),
@@ -229,6 +262,39 @@ describe("needsTokenRefresh and refreshStoredTokenIfNeeded", () => {
     expect(Redacted.value(kept)).toBe(REFRESHED_JWT);
     expect(Redacted.value(saved[1]!.refreshToken!)).toBe(OLD_REFRESH);
     expect(saved[1]!.apiUrl).toBeUndefined();
+  });
+
+  test("refreshStoredTokenIfNeeded acquires lock and reuses fresh token written by sibling process", async () => {
+    let fetchCalls = 0;
+    let locked = 0;
+    const freshSnap = makeSnapshot({
+      accessToken: Option.some(Redacted.make(REFRESHED_JWT)),
+      expiresAt: Date.now() + 600_000,
+    });
+    const credsLayer = Layer.succeed(Credentials, {
+      getAccessToken: Effect.succeed(Option.some(Redacted.make(REFRESHED_JWT))),
+      snapshot: Effect.succeed(freshSnap),
+      saveAccessToken: () => Effect.void,
+      clearAccessToken: Effect.void,
+      withRefreshLock: (eff) =>
+        Effect.sync(() => { locked += 1; }).pipe(Effect.andThen(eff)),
+    });
+    const result = await Effect.runPromise(
+      refreshStoredTokenIfNeeded(makeSnapshot(), Redacted.make(CURRENT_JWT)).pipe(
+        Effect.provide(
+          Layer.merge(
+            makeConfigLayer(async () => {
+              fetchCalls += 1;
+              return new Response("{}", { status: 200 });
+            }),
+            credsLayer,
+          ),
+        ),
+      ),
+    );
+    expect(locked).toBe(1);
+    expect(fetchCalls).toBe(0);
+    expect(Redacted.value(result)).toBe(REFRESHED_JWT);
   });
 });
 

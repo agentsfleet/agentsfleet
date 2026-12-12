@@ -133,7 +133,7 @@ pub(crate) async fn list<D: TenantPlane>(
     ),
     request_body = PatchApiKeyRequest,
     params(
-        afd_http::openapi::path::Id,
+        afd_http::openapi::path::ApiKeyId,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = RevokedApiKeyResponse<'_>),
@@ -177,7 +177,7 @@ pub(crate) async fn revoke<D: TenantPlane>(
         "409 `UZ-APIKEY-008`.",
     ),
     params(
-        afd_http::openapi::path::Id,
+        afd_http::openapi::path::ApiKeyId,
     ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),

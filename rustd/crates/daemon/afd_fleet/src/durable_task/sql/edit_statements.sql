@@ -6,6 +6,6 @@
 UPDATE fleet.tasks
 SET questions = $4::jsonb, goal_hash = $5, generation = generation + 1,
     status = CASE WHEN $7 THEN $8 ELSE status END,
-    version = version + 1, updated_at = now()
-WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3 AND version = $6
+    resource_version = resource_version + 1, updated_at = now()
+WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3 AND resource_version = $6
 RETURNING id

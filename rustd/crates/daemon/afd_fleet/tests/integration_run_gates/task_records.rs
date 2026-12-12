@@ -77,9 +77,9 @@ async fn seed_task(fixtures: &Fixtures, spec: &SeededTask<'_>) -> Uuid7 {
     sqlx::query(
         "INSERT INTO fleet.tasks \
          (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title, \
-          objective, questions, goal_hash, target, status, version, generation, \
-          stop_generation, input_sequence, covered_input_sequence, commit_seq, \
-          confirmed_commit_seq, used_model_nanos, used_running_nanos, used_runs, \
+          objective, questions, goal_hash, target, status, resource_version, generation, \
+          stop_generation, input_sequence, covered_input_sequence, commit_sequence, \
+          confirmed_commit_sequence, used_model_nanos, used_running_nanos, used_runs, \
           used_commits, used_decision_calls, created_at, updated_at, \
           wait_head, wait_state) \
          VALUES ($1, $2, $3, $4, $5, $6, 'objective', '[]'::jsonb, repeat('b', 64), $7, $8, \

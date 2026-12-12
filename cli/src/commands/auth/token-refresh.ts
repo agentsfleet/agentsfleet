@@ -16,18 +16,24 @@ export const needsTokenRefresh = (stored: CredentialsSnapshot, nowMs: number = D
   stored.issuer !== null &&
   stored.clientId !== null;
 
-export const refreshStoredTokenIfNeeded = (
+const performRefresh = (
   stored: CredentialsSnapshot,
   current: Redacted.Redacted<string>,
 ): Effect.Effect<Redacted.Redacted<string>, AuthError | UnexpectedError, CliConfig | Credentials> =>
   Effect.gen(function* () {
-    if (!needsTokenRefresh(stored)) return current;
     const config = yield* CliConfig;
     const credentials = yield* Credentials;
-    const refreshToken = Option.getOrThrow(stored.refreshToken);
+    // Re-read credentials inside the exclusive lock so if a sibling CLI process
+    // already rotated the single-use refresh_token while we waited, we reuse its
+    // fresh id_token instead of replaying the spent refresh_token.
+    const latest = yield* credentials.snapshot;
+    const active = Option.isSome(latest.accessToken) ? latest : stored;
+    const activeToken = Option.isSome(latest.accessToken) ? latest.accessToken.value : current;
+    if (!needsTokenRefresh(active)) return activeToken;
+    const refreshToken = Option.getOrThrow(active.refreshToken);
     const refreshed = yield* refreshIdToken(config.fetchImpl ?? fetch, {
-      issuer: stored.issuer as string,
-      clientId: stored.clientId as string,
+      issuer: active.issuer as string,
+      clientId: active.clientId as string,
       refreshToken: Redacted.value(refreshToken),
     });
     const nextToken = Redacted.make(refreshed.idToken);
@@ -36,9 +42,20 @@ export const refreshStoredTokenIfNeeded = (
       refreshToken:
         refreshed.refreshToken !== null ? Redacted.make(refreshed.refreshToken) : refreshToken,
       expiresAt: refreshed.expiresAt,
-      issuer: stored.issuer,
-      clientId: stored.clientId,
-      apiUrl: stored.apiUrl ?? undefined,
+      issuer: active.issuer,
+      clientId: active.clientId,
+      apiUrl: active.apiUrl ?? undefined,
     });
     return nextToken;
+  });
+
+export const refreshStoredTokenIfNeeded = (
+  stored: CredentialsSnapshot,
+  current: Redacted.Redacted<string>,
+): Effect.Effect<Redacted.Redacted<string>, AuthError | UnexpectedError, CliConfig | Credentials> =>
+  Effect.gen(function* () {
+    if (!needsTokenRefresh(stored)) return current;
+    const credentials = yield* Credentials;
+    const run = performRefresh(stored, current);
+    return yield* (credentials.withRefreshLock ? credentials.withRefreshLock(run) : run);
   });

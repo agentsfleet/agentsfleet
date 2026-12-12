@@ -98,8 +98,8 @@ VALUES ('${RUNNER_ID}', 'bench-host-1', 'bench-hash-1', 'firecracker', 'active',
         'allow_all', '[]'::jsonb, 16, now(), 0, true, true, now(), now());
 
 INSERT INTO runner.connections
-  (id, runner_id, heartbeat_expires_at, worker_credits, created_at, updated_at)
-VALUES ('${CONN_ID}', '${RUNNER_ID}', now() + interval '5 minutes', 16, now(), now());
+  (id, runner_id, heartbeat_expires_at, created_at, updated_at)
+VALUES ('${CONN_ID}', '${RUNNER_ID}', now() + interval '5 minutes', now(), now());
 
 INSERT INTO fleet.fleets
   (id, workspace_id, tenant_id, name, status, tenant_model_id, http_egress, package_domains,
@@ -182,9 +182,9 @@ INSERT INTO connector.integration_grants
   (id, fleet_id, service, grant_type, status, requested_reason, created_at, updated_at)
 VALUES ('${GRANT_1}', '${FLEET_1}', 'github', 'integration', 'pending', 'bench', now(), now());
 
-INSERT INTO fleet.approval_gates
+INSERT INTO fleet.approvals
   (id, fleet_id, workspace_id, turn_id, integration_grant_id, call_run_id, call_number, action_id,
-   tool_name, action_name, gate_type, proposed_action, evidence, blast_radius, expires_at,
+   tool_name, action_name, approval_type, summary, evidence, impact, expires_at,
    status, detail, connection_consent, created_at, updated_at)
 SELECT
   uuidv7(), '${FLEET_1}', '${WORKSPACE_ID}',
@@ -204,7 +204,7 @@ INSERT INTO loops.threads
 VALUES ('${TASK_1}', '${WORKSPACE_ID}', '${FLEET_1}', '${TENANT_ID}', 'task', 'running', 1,
         now() + interval '5 minutes', now(), now());
 
-INSERT INTO fleet.durable_task_items
+INSERT INTO fleet.task_items
   (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, action,
    durable_task_id, created_at, updated_at)
 VALUES (
@@ -213,12 +213,12 @@ VALUES (
   '019b0000-0000-7000-8000-000000000701', 0, repeat('a', 64), 'new_work', '${TASK_1}', now(), now()
 );
 
-INSERT INTO fleet.durable_tasks
-  (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title,
-   objective, questions, goal_digest, target, status, resource_version, generation,
-   stop_generation, input_sequence, covered_input_sequence, effect_cursor,
-   confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs,
-   used_publications, used_decision_calls, created_at, updated_at)
+INSERT INTO fleet.tasks
+  (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title,
+   objective, questions, goal_hash, target, status, resource_version, generation,
+   stop_generation, input_sequence, covered_input_sequence, commit_sequence,
+   confirmed_commit_sequence, used_model_nanos, used_running_nanos, used_runs,
+   used_commits, used_decision_calls, created_at, updated_at)
 VALUES (
   '${TASK_1}', '${FLEET_1}', '${WORKSPACE_ID}', '${TENANT_ID}',
   '019b0000-0000-7000-8000-000000000701', 'bench-task', 'obj', '[]'::jsonb, repeat('b', 64),
@@ -227,19 +227,19 @@ VALUES (
 
 INSERT INTO runner.decision_calls
   (id, original_runner_id, original_run_id, source_turn_id, fleet_id, workspace_id, tenant_id,
-   durable_task_id, durable_task_generation, fencing_token, operation_id, request_digest,
-   assessment_id, action_group_id, context_digest, attempt_number, logical_expires_at,
-   purpose, status, provider, fleet_name, profile_snapshot, platform_model_id,
-   decision_revision_id, price_snapshot, context_snapshot, usage_sequence, reserved_nanos,
-   created_at, updated_at)
+   durable_task_id, durable_task_generation, fencing_token, operation_id,
+   assessment_id, action_group_id, context_hash, attempt_number, expires_at,
+   purpose, status, provider, platform_model_id, decision_revision_id,
+   usage_sequence, snapshot, created_at, updated_at)
 SELECT
   uuidv7(), '${RUNNER_ID}', '${RUN_1}',
   (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1),
-  '${FLEET_1}', '${WORKSPACE_ID}', '${TENANT_ID}', '${TASK_1}', 1, 1, uuidv7(), repeat('e', 64),
+  '${FLEET_1}', '${WORKSPACE_ID}', '${TENANT_ID}', '${TASK_1}', 1, 1, uuidv7(),
   uuidv7(), CASE WHEN g = 1 THEN '${ACTION_GROUP_1}'::uuid ELSE uuidv7() END,
   repeat('d', 60) || lpad(g::text, 4, '0'), 0, now() + interval '1 hour',
-  'goal', 'completed', 'anthropic', 'bench-fleet-1', '{}'::jsonb, '${PLATFORM_MODEL_ID}',
-  uuidv7(), '{}'::jsonb, '{}'::jsonb, g, 0, now(), now()
+  'goal', 'completed', 'anthropic', '${PLATFORM_MODEL_ID}', uuidv7(),
+  g, jsonb_build_object('request_digest', repeat('e', 64), 'fleet_name', 'bench-fleet-1', 'profile', '{}'::jsonb, 'price', '{}'::jsonb, 'context', '{}'::jsonb),
+  now(), now()
 FROM generate_series(1, 500) g;
 
 INSERT INTO billing.usage_events
@@ -302,9 +302,9 @@ bench_query "q1_chat_history_load" 1 \
 bench_query "q1b_tool_calls_batch" 1 \
   "SELECT turn_id, sequence, tool, status FROM loops.items WHERE fleet_id = '${FLEET_1}' AND turn_id = ANY(ARRAY(SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' AND sequence > ${COVERED_SEQ} ORDER BY sequence ASC LIMIT 100)) ORDER BY turn_id, sequence"
 bench_query "q2_ready_thread_claim" 1 \
-  "WITH host AS MATERIALIZED (SELECT id, platform_owned, tenant_id, COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[]) AS tags FROM runner.runners WHERE id = '${RUNNER_ID}' AND cordon_reason IS NULL) SELECT t.id, f.workspace_id, f.tenant_model_id FROM loops.threads t JOIN fleet.fleets f ON f.id = t.fleet_id CROSS JOIN host WHERE t.ready_at IS NOT NULL AND f.status = 'active' AND (host.platform_owned OR host.tenant_id = f.tenant_id) AND f.required_tags <@ host.tags ORDER BY t.ready_at ASC, t.id ASC LIMIT 1"
+  "WITH host AS MATERIALIZED (SELECT id, platform_owned, tenant_id, COALESCE(ARRAY(SELECT jsonb_array_elements_text(labels)), '{}'::text[]) AS tags FROM runner.runners WHERE id = '${RUNNER_ID}' AND cordon IS NULL) SELECT t.id, f.workspace_id, f.tenant_model_id FROM loops.threads t JOIN fleet.fleets f ON f.id = t.fleet_id CROSS JOIN host WHERE t.ready_at IS NOT NULL AND f.status = 'active' AND (host.platform_owned OR host.tenant_id = f.tenant_id) AND f.required_tags <@ host.tags ORDER BY t.ready_at ASC, t.id ASC LIMIT 1"
 bench_query "q3_open_approval_gate" 1 \
-  "SELECT id, action_id, call_run_id, call_number FROM fleet.approval_gates WHERE integration_grant_id = '${GRANT_1}' AND resolved_at IS NULL"
+  "SELECT id, action_id, call_run_id, call_number FROM fleet.approvals WHERE integration_grant_id = '${GRANT_1}' AND resolved_at IS NULL"
 
 BILLING_BATCH_SQL="INSERT INTO billing.usage_events (id, run_id, seq, kind, tenant_id, workspace_id, fleet_id, fleet_name, turn_id, provider, model, posture, requested_at, input_token_count, cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count, output_token_count, runtime_ms, unpriced_token_count, charged_nanos, run_opened, created_at) SELECT uuidv7(), '${RUN_1}', g, 'model', '${TENANT_ID}', '${WORKSPACE_ID}', '${FLEET_1}', 'bench-fleet-1', (SELECT id FROM loops.messages WHERE thread_id = '${FLEET_1}' ORDER BY sequence LIMIT 1), 'anthropic', 'claude-sonnet', 'platform', now(), 10, 0, 0, 0, 0, 5, 0, 0, 10, false, now() FROM generate_series(100, 119) g"
 bench_query "q4_billing_20_events_insert" 1 "$BILLING_BATCH_SQL"

@@ -1986,7 +1986,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "Resource identifier (version 7 universally unique identifier, or UUID).",
+            "description": "Opaque provider API key identifier (such as `ak_...`).",
             "required": true,
             "schema": {
               "type": "string"
@@ -2095,7 +2095,7 @@
           {
             "name": "id",
             "in": "path",
-            "description": "Resource identifier (version 7 universally unique identifier, or UUID).",
+            "description": "Opaque provider API key identifier (such as `ak_...`).",
             "required": true,
             "schema": {
               "type": "string"
@@ -27189,7 +27189,7 @@
         "properties": {
           "key_name": {
             "type": "string",
-            "description": "What the key will be called. Unique per tenant."
+            "description": "What the key will be called. Unique per user."
           }
         },
         "additionalProperties": false
@@ -32597,7 +32597,7 @@
         "type": "http",
         "scheme": "bearer",
         "bearerFormat": "JWT",
-        "description": "Send a dashboard session token, an account API key (`agt_t`), or a command-line credential (`afc_`) as a Bearer token. Each endpoint lists accepted credential types."
+        "description": "Send a dashboard or CLI OpenID Connect (OIDC) token, or a Clerk account API key (`ak_`), as a Bearer token. Each endpoint lists accepted credential types."
       },
       "RunnerBearerAuth": {
         "type": "http",

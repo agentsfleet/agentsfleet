@@ -24,7 +24,7 @@ WITH instant AS MATERIALIZED (
                 THEN jsonb_set(wait_state, '{updated_at}', to_jsonb((SELECT at FROM instant)))
             ELSE wait_state
         END,
-        version = version + 1,
+        resource_version = resource_version + 1,
         updated_at = (SELECT at FROM instant)
     WHERE id = $1
     RETURNING id, fleet_id, workspace_id, input_sequence, generation

@@ -9,6 +9,8 @@ mod manage;
 mod wire;
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use af_crypto::secret::SecretString;
@@ -20,7 +22,9 @@ use afd_auth::principal::Subject;
 use jiff::Timestamp;
 use reqwest::Url;
 
-use crate::capped::read_capped;
+use crate::capped::{CapBreak, read_capped};
+pub use crate::error::ApiKeyStoreError;
+use crate::error::Result;
 use crate::provider::{JSON_MEDIA_TYPE, ProviderSecret};
 use crate::transport::Transport;
 
@@ -43,8 +47,6 @@ pub struct ProviderApiKey {
     pub id: Box<str>,
     /// Human-readable key label.
     pub name: Box<str>,
-    /// Optional recognition suffix when known.
-    pub display_suffix: Option<Box<str>>,
     /// Whether the key has been revoked.
     pub revoked: bool,
     /// When the key was created.
@@ -76,26 +78,6 @@ impl fmt::Debug for CreatedProviderApiKey {
     }
 }
 
-/// Outcomes of API-key management operations against the identity provider.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
-pub enum ApiKeyStoreError {
-    /// Another key for this user already carries this name.
-    #[error("an API key with that name already exists")]
-    DuplicateName,
-    /// No key with this identifier belongs to the caller.
-    #[error("API key not found")]
-    NotFound,
-    /// The key was already revoked.
-    #[error("API key is already revoked")]
-    AlreadyRevoked,
-    /// Active keys must be revoked before deletion.
-    #[error("API key must be revoked before deletion")]
-    StillActive,
-    /// The identity provider could not be reached or answered unexpectedly.
-    #[error("identity provider API keys service is unavailable")]
-    Unavailable,
-}
-
 /// Clerk Backend API client for API-key verification and lifecycle management.
 #[derive(Clone)]
 pub struct ClerkApiKeys {
@@ -103,6 +85,7 @@ pub struct ClerkApiKeys {
     pub(super) endpoint: Url,
     secret: ProviderSecret,
     cache: moka::future::Cache<Digest, VerifiedApiKey>,
+    invalidation_epoch: Arc<AtomicU64>,
 }
 
 impl fmt::Debug for ClerkApiKeys {
@@ -159,11 +142,13 @@ impl ClerkApiKeys {
             endpoint,
             secret,
             cache,
+            invalidation_epoch: Arc::new(AtomicU64::new(0)),
         })
     }
 
     /// Immediately evicts any cached verification matching `key_id`.
     pub fn evict_key(&self, key_id: &str) {
+        self.invalidation_epoch.fetch_add(1, Ordering::SeqCst);
         let target = key_id.to_owned();
         if let Err(err) = self
             .cache
@@ -176,6 +161,7 @@ impl ClerkApiKeys {
 
     /// Immediately evicts all cached API-key verifications belonging to `subject`.
     pub fn evict_subject(&self, subject: &Subject) {
+        self.invalidation_epoch.fetch_add(1, Ordering::SeqCst);
         let target = subject.as_str().to_owned();
         if let Err(err) = self
             .cache
@@ -208,21 +194,28 @@ impl ClerkApiKeys {
     pub(super) async fn send(
         &self,
         request: reqwest::RequestBuilder,
-    ) -> Result<(u16, Vec<u8>), ()> {
+    ) -> Result<(u16, Vec<u8>), ApiKeyStoreError> {
         let response = request
             .bearer_auth(self.secret.expose())
             .header(reqwest::header::ACCEPT, JSON_MEDIA_TYPE)
             .send()
             .await
-            .inspect_err(|failure| {
-                let cause = failure.to_string();
+            .map_err(|failure| {
+                let cause = failure.without_url().to_string();
                 tracing::warn!(cause, event = "clerk_api_keys_request_failed");
-            })
-            .map_err(|_send_err| ())?;
+                ApiKeyStoreError::Unavailable
+            })?;
         let status = response.status().as_u16();
         let body = read_capped(response, API_KEY_MAX_RESPONSE_BYTES, INITIAL_BODY_BYTES)
             .await
-            .map_err(|_read_err| ())?;
+            .inspect_err(|broke| {
+                let reason = match broke {
+                    CapBreak::TooLarge => "too_large",
+                    CapBreak::Transport => "transport",
+                };
+                tracing::warn!(status, reason, event = "clerk_api_keys_body_read_failed");
+            })
+            .map_err(|_read_err| ApiKeyStoreError::Unavailable)?;
         Ok((status, body))
     }
 }
@@ -236,18 +229,25 @@ impl ApiKeyVerifier for ClerkApiKeys {
         if let Some(hit) = self.cache.get(&digest).await {
             return Ok(hit);
         }
+        let epoch = self.invalidation_epoch.load(Ordering::SeqCst);
         let url = self.verify_url().ok_or(ApiKeyVerifyError::Unavailable)?;
         let (status, body) = self
             .send(self.client.post(url).json(&VerifyApiKeyBody {
                 secret: presented.expose(),
             }))
             .await
-            .map_err(|()| ApiKeyVerifyError::Unavailable)?;
+            .map_err(|_unavailable| ApiKeyVerifyError::Unavailable)?;
         if !(200..=299).contains(&status) {
-            return Err(classify_verify_failure(status, &body));
+            let err = classify_verify_failure(status, &body);
+            if err == ApiKeyVerifyError::Unavailable {
+                tracing::warn!(status, event = "clerk_api_keys_verify_unavailable");
+            }
+            return Err(err);
         }
         let verified = decode_verified(&body)?;
-        self.cache.insert(digest, verified.clone()).await;
+        if self.invalidation_epoch.load(Ordering::SeqCst) == epoch {
+            self.cache.insert(digest, verified.clone()).await;
+        }
         Ok(verified)
     }
 }

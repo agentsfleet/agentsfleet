@@ -125,7 +125,7 @@ The report reads `billing.usage_daily`, maintained synchronously by `billing.usa
 
 | Table | One row per |
 |---|---|
-| `billing.usage_daily` | Each tenant, day in Coordinated Universal Time (UTC), fleet and model. The row holds charges, token counts, run time, line count and run count. |
+| `billing.usage_daily` | Each tenant, day in Coordinated Universal Time (UTC), fleet and model. The row holds charges, token counts, run time, unpriced tokens and run count. |
 
 An event belongs to the UTC day it was created.
 A run counts once, on the UTC day of its first `run_opened` usage event.

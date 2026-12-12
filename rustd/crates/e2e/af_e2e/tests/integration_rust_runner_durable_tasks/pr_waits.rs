@@ -31,8 +31,8 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
          'stop_generation', stop_generation, 'head', target->>'head', \
          'input_sequence', input_sequence, \
          'covered_input_sequence', covered_input_sequence, \
-         'effect_cursor', commit_seq, \
-         'confirmed_effect_watermark', confirmed_commit_seq, \
+         'effect_cursor', commit_sequence, \
+         'confirmed_effect_watermark', confirmed_commit_sequence, \
          'checkpoint_id', checkpoint_id, 'wait_sequence', (wait_state->>'sequence')::bigint, \
          'wait_expected_head', wait_head, \
          'wait_cancelled_at', wait_cancelled_at, 'used_runs', used_runs) \

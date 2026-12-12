@@ -2,11 +2,20 @@
 // saveAccessToken / clearAccessToken against a tempdir-backed state store.
 
 import { describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cause, Effect, Exit, Option, Redacted } from "effect";
 import { Credentials, credentialsLayer } from "../src/services/credentials.ts";
 import { UnexpectedError } from "../src/errors/index.ts";
+import {
+  STATE_FILE_CREDENTIALS_LOCK,
+  acquireCredentialsLock,
+  saveCredentials,
+  emptyCredentials,
+} from "../src/lib/state.ts";
+import { discoverVisibility } from "../src/program/entry/discovery.ts";
+import { buildCommandTree } from "../src/program/tree/index.ts";
+import { UNKNOWN_VISIBILITY } from "../src/program/tree/visibility.ts";
 import { FIXTURE_CREDENTIAL, useFreshStateDir } from "./helpers-cli-state.ts";
 
 const ROUNDTRIP_TOKEN = FIXTURE_CREDENTIAL;
@@ -152,5 +161,106 @@ describe("Credentials service", () => {
       expect(ue.detail).toMatch(/credentials load failed/);
       expect(ue.suggestion).toMatch(/permissions/);
     }
+  });
+
+  test("snapshot rejects non-finite expires_at and unsafe cleartext issuer", async () => {
+    const file = join(stateDir(), "credentials.json");
+    writeFileSync(
+      file,
+      JSON.stringify({
+        token: ROUNDTRIP_TOKEN,
+        refresh_token: ROUNDTRIP_REFRESH,
+        expires_at: "not-a-number",
+        issuer: "http://evil.example.test",
+        client_id: "cli_123",
+        saved_at: Date.now(),
+        api_url: "https://api.test.local",
+      }),
+      { mode: 0o644 },
+    );
+    chmodSync(file, 0o644);
+    const snap = await provideEffect(Effect.flatMap(Credentials, (c) => c.snapshot));
+    expect(snap.expiresAt).toBeNull();
+    expect(snap.issuer).toBeNull();
+
+    // Atomic rewrite tightens looser 0o644 permissions back to 0o600.
+    await saveCredentials(process.env, { ...emptyCredentials(), token: ROUNDTRIP_TOKEN });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  test("writeJson cleans up temp file when target path is a directory", async () => {
+    mkdirSync(join(stateDir(), "credentials.json"));
+    await expect(saveCredentials(process.env, emptyCredentials())).rejects.toThrow();
+  });
+
+  test("acquireCredentialsLock serializes, recovers stale locks, times out, and surfaces non-EEXIST", async () => {
+    const lockPath = join(stateDir(), STATE_FILE_CREDENTIALS_LOCK);
+    const release = await acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 200 });
+    await expect(
+      acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 15, staleMs: 60_000 }),
+    ).rejects.toThrow(/timed out/);
+    await release();
+    // Double release exercises ignoreFsError when already unlinked.
+    await release();
+
+    // Stale lock is broken and re-acquired.
+    writeFileSync(lockPath, "");
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, past, past);
+    const releaseStale = await acquireCredentialsLock(process.env, {
+      retryDelayMs: 5,
+      timeoutMs: 200,
+      staleMs: 1000,
+    });
+    await releaseStale();
+
+    // Live credentialsLayer.withRefreshLock runs effect and releases lock.
+    const out = await provideEffect(
+      Effect.flatMap(Credentials, (c) => c.withRefreshLock!(Effect.succeed("ok"))),
+    );
+    expect(out).toBe("ok");
+
+    // Non-EEXIST error propagates when lock path cannot be opened (directory at lockPath).
+    mkdirSync(lockPath);
+    await expect(
+      acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 50, staleMs: 60_000 }),
+    ).rejects.toThrow();
+  });
+
+  test("discoverVisibility skips OIDC refresh for expiring tokens and returns UNKNOWN_VISIBILITY", async () => {
+    await provideEffect(
+      Effect.flatMap(Credentials, (c) =>
+        c.saveAccessToken({
+          token: Redacted.make(ROUNDTRIP_TOKEN),
+          refreshToken: Redacted.make(ROUNDTRIP_REFRESH),
+          expiresAt: Date.now() - 10_000,
+          issuer: "https://clerk.test.local",
+          clientId: "cli_123",
+          apiUrl: "https://api.test.local",
+        }),
+      ),
+    );
+    let fetchCalls = 0;
+    const vis = await Effect.runPromise(
+      discoverVisibility({
+        argv: ["--help"],
+        tree: buildCommandTree(),
+        apiUrl: "https://api.test.local",
+        apiKey: null,
+        config: {
+          apiUrl: "https://api.test.local",
+          fetchImpl: async () => {
+            fetchCalls += 1;
+            return new Response("{}", { status: 200 });
+          },
+        },
+        env: process.env,
+        stdout: { isTTY: false, write: () => true },
+        stderr: { isTTY: false, write: () => true },
+        logLevel: undefined,
+      }),
+    );
+    expect(vis).toEqual(UNKNOWN_VISIBILITY);
+    expect(fetchCalls).toBe(0);
   });
 });

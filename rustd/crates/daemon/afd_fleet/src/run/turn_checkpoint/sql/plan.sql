@@ -1,7 +1,7 @@
 SELECT id, owner_run_id, owner_fence, generation,
        (manifest->>'format_version')::integer AS format_version,
        manifest->>'cipher' AS cipher,
-       (manifest->>'expected_head_checkpoint_id')::uuid AS expected_head_id,
+       expected_head_checkpoint_id AS expected_head_id,
        parent_checkpoint_id AS parent_id,
        runtime_env IS NOT NULL AS has_workspace,
        runtime_env->>'toolbox_digest' AS toolbox_digest,
@@ -10,9 +10,7 @@ SELECT id, owner_run_id, owner_fence, generation,
        page_ids,
        manifest->>'history_digest' AS history_digest,
        manifest->>'manifest_root' AS manifest_root,
-       CASE WHEN jsonb_typeof(manifest->'covered_fold_ids') = 'array'
-            THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(manifest->'covered_fold_ids'))::uuid[], '{}'::uuid[])
-            ELSE NULL END AS covered_fold_ids,
+       covered_fold_ids,
        CASE WHEN jsonb_typeof(manifest->'covered_fold_sequences') = 'array'
             THEN COALESCE(ARRAY(SELECT jsonb_array_elements_text(manifest->'covered_fold_sequences'))::bigint[], '{}'::bigint[])
             ELSE NULL END AS covered_fold_sequences,

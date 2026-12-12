@@ -93,7 +93,7 @@ The runner opens with `Hello`, optionally carrying its prior `connection_id` (wh
 The daemon answers with `Welcome`, the active `connection_id`, initial host `heartbeat_expires_at`, and the runner's assigned policy.
 
 The daemon proposes a connection identifier in `Prepared`. The runner replies with `Confirm`.
-Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, `lease_expires_at`, heartbeat interval and frame limits.
+Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, `heartbeat_expires_at`, heartbeat interval and frame limits.
 
 For `UZ-RUN-023`, compare `af_wire::protocol::VERSION` on the runner and daemon. Both must use `agentsfleet.runner.v11`. The daemon rejects any other version at `Hello`, before assigning work.
 

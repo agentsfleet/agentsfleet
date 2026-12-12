@@ -24,14 +24,15 @@
 //! than the code it was meant to hide. If the leak is worth closing it is worth
 //! closing for the family, in one change, rather than here.
 //!
-//! # Why `user.deleted` is answered and not acted on
+//! # Why `user.deleted` evicts caches without deleting the account
 //!
-//! Acting on `user.deleted` would tear an account down. That is a destructive
-//! path with its own blast radius and it is not part of opening an account;
-//! serving it under cover of this route would land a delete nobody reviewed.
-//! It is answered as an event this daemon serves no rule for — the same 200
-//! every other unhandled type gets — so a provider retries nothing and the gap
-//! is visible in the answer rather than hidden in a 404.
+//! Acting destructively on `user.deleted` would tear an account down. That is a
+//! destructive path with its own blast radius and it is not part of opening an
+//! account; serving it under cover of this route would land a delete nobody
+//! reviewed. Instead, `user.deleted` immediately evicts this replica's live
+//! capability and API-key verification caches for the deleted subject (preventing
+//! cached credentials from lingering up to the 60 s TTL) and answers 200
+//! `ignored` so the provider does not retry while the gap remains visible.
 
 use std::sync::Arc;
 
@@ -171,10 +172,16 @@ pub(crate) async fn receive<D: IngressPlane>(
         .map_err(|_unreadable| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_UNREADABLE))?;
 
     if event.kind != EVENT_USER_CREATED {
-        if event.kind == EVENT_USER_DELETED
-            && let Ok(subject) = Subject::new(&event.data.id)
-        {
-            services.on_user_deleted(&subject).await;
+        if event.kind == EVENT_USER_DELETED {
+            match Subject::new(&event.data.id) {
+                Ok(subject) => {
+                    services.on_user_deleted(&subject).await;
+                    tracing::info!(event = "identity_user_deleted_cache_evicted");
+                }
+                Err(_) => {
+                    tracing::warn!(event = "identity_user_deleted_invalid_subject");
+                }
+            }
         }
         // 200 and a reason, never a 4xx — an event this daemon serves no rule
         // for is a correctly-signed delivery, and answering an error would put

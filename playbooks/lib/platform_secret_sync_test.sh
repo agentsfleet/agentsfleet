@@ -37,7 +37,7 @@ if [ -n "${EMPTY_REF_MATCH:-}" ] && [[ "$ref" == *"$EMPTY_REF_MATCH"* ]]; then
 fi
 case "$ref" in
   */agentsfleet-admin/api-key)
-    printf '%s\n' "${OP_API_KEY:-agt_t$(printf 'a%.0s' {1..64})}"
+    printf '%s\n' "${OP_API_KEY:-ak_test_$(printf 'a%.0s' {1..32})}"
     ;;
   */agentsfleet-admin/platform_admin_workspace_id)
     printf '%s\n' "${OP_WORKSPACE_ID:-0190f5a2-4b2d-7c11-8d5e-2a5f31d98210}"
@@ -179,7 +179,7 @@ test_creates_complete_github_bag_without_leaking() {
     'POST|https://api-dev.agentsfleet.net/v1/workspaces/0190f5a2-4b2d-7c11-8d5e-2a5f31d98210/secrets' \
     "$work_dir/calls"; then
     bad "$name" "create did not use the workspace collection"
-  elif [[ "$output" == *provider-secret-sentinel* ]] || [[ "$output" == *agt_t* ]]; then
+  elif [[ "$output" == *provider-secret-sentinel* ]] || [[ "$output" == *ak_test_* ]]; then
     bad "$name" "secret material reached output"
   else
     ok "$name"

@@ -9,7 +9,7 @@ executable: false
 # Thread model
 
 A fleet says a test failed. Which command did it run, and what did the test print?
-Find the turn in chat, then use its `turn_id` to [look up the tool call](#threaditems).
+Find the turn in chat, then use its `turn_id` to [look up the tool call](#loopsitems).
 
 ## What it is
 
@@ -34,7 +34,7 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 ### loops.threads and runner.parks
 
 One chat thread per fleet is written when the fleet is created (`20261108123200_loops_threads.sql`), with `id = fleet_id` and `thread_type = 'chat'`.
-Each durable task attaches 1:1 onto its own lane (`id = task_id`, `thread_type = 'task'`, `fk_durable_tasks_thread`).
+Each durable task attaches 1:1 onto its own lane (`id = task_id`, `thread_type = 'task'`, `fk_tasks_thread`).
 Deleting the fleet cascades to every lane through `fleet_id`.
 
 Each lane carries `status`, `fencing_token`, `active_run_id`, `active_connection_id`, `head_checkpoint_id`, `ready_at`, `parent_thread_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
@@ -153,7 +153,7 @@ The unique key `(run_id, sequence)` prevents duplicate records when the runner r
 
 An item survives the move from `loops.inbox` to `loops.messages`.
 Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
-Deleting the lane removes its items through `lane_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_thread_items.sql)).
+Deleting the lane removes its items through `thread_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_loops_items.sql)).
 
 ### loops.deliveries
 

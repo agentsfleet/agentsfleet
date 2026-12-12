@@ -121,7 +121,7 @@ impl Fixture {
             .expect("the gated turn seeds");
         sqlx::query(
             "INSERT INTO fleet.approvals \
-               (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+               (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
                 summary, evidence, impact, expires_at, status, \
                 detail, connection_consent, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'git', 'push', 'tool', \
@@ -170,7 +170,7 @@ impl Fixture {
             .expect("the gated turn seeds");
         sqlx::query(
             "INSERT INTO fleet.approvals \
-               (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+               (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
                 summary, evidence, impact, expires_at, status, \
                 detail, connection_consent, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'stripe', 'charge', $7, \

@@ -169,9 +169,9 @@ async fn insert_task_rows(
     sqlx::query(
         "INSERT INTO fleet.tasks \
          (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title, \
-          objective, questions, goal_hash, target, status, version, generation, \
-          stop_generation, input_sequence, covered_input_sequence, commit_seq, \
-          confirmed_commit_seq, used_model_nanos, used_running_nanos, used_runs, \
+          objective, questions, goal_hash, target, status, resource_version, generation, \
+          stop_generation, input_sequence, covered_input_sequence, commit_sequence, \
+          confirmed_commit_sequence, used_model_nanos, used_running_nanos, used_runs, \
           used_commits, used_decision_calls, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, $6, 'run packed cas task', '[]'::jsonb, repeat('b', 64), \
                  $7::jsonb, 'ready', 1, 1, 0, 0, 0, 0, 0, \

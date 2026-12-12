@@ -54,7 +54,7 @@ async fn an_ask_user_ending_writes_a_question_gate() {
         Some(af_core::turn::status::WAITING)
     );
     let gates: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT kind, status, summary FROM fleet.approvals \
+        "SELECT approval_type, status, summary FROM fleet.approvals \
          WHERE fleet_id = $1 AND turn_id = $2",
     )
     .bind(&held.fleet)

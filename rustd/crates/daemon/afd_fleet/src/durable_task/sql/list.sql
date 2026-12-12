@@ -1,7 +1,7 @@
 WITH owner AS (
     SELECT id FROM fleet.fleets WHERE id = $1 AND workspace_id = $2
 ), page AS (
-    SELECT id, title, status AS state, version AS resource_version, generation, created_at
+    SELECT id, title, status AS state, resource_version, generation, created_at
     FROM fleet.tasks
     WHERE fleet_id = $1 AND workspace_id = $2
       AND terminal_at IS NULL

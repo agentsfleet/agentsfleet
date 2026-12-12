@@ -36,13 +36,6 @@ The run and report path does the durable writes.
 Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`: one host `Up::Heartbeat` every 15 s updates a single `runner.connections` row, and mid-run `Up::UsageReport` frames append to `billing.usage_events` and debit `billing.wallets` atomically via `billing.usage_events_settle()`.
 Settlement prunes the finished row from `loops.inbox`, appends it to `loops.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
-By default, each host sends `Up::LeaseHeartbeat` every 15 seconds.
-One heartbeat updates a single `runner.connections` row for all active runs on that host.
-Each `Up::UsageReport` adds usage events that the [billing worker](./billing.md#how-a-run-is-charged) settles in batches.
-
-At completion, the daemon moves the turn from `loops.inbox` to `loops.messages`.
-The same statement releases the lane and records any outbound delivery (`afd_fleet/src/run/sql/commit_report.sql`).
-
 ### Datastore limits
 
 | Limit | Value | Where |

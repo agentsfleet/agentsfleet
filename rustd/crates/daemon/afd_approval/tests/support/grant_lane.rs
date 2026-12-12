@@ -167,7 +167,7 @@ pub(crate) async fn cards(lane: &Lane) -> Vec<Card> {
     let rows: Vec<CardRow> = sqlx::query_as(
         "SELECT id, action_id, turn_id, evidence::text AS evidence, status, resolved_at
            FROM fleet.approvals
-          WHERE fleet_id = $1 AND kind = $2
+          WHERE fleet_id = $1 AND approval_type = $2
           ORDER BY created_at, id",
     )
     .bind(&lane.fleet)

@@ -1,4 +1,4 @@
--- Expires a bounded batch of overdue pending approvals atomically (`M266_001` §4).
+-- Expires a bounded batch of overdue pending approvals atomically.
 -- $1 limit · $2 timed_out status · $3 system resolver · $4 detail
 WITH due AS (
     SELECT id

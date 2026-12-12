@@ -43,7 +43,7 @@ WITH locked AS MATERIALIZED (
     UPDATE fleet.tasks t
     SET used_model_nanos = totals.model_nanos,
         used_running_nanos = totals.running_nanos,
-        version = t.version + 1,
+        resource_version = t.resource_version + 1,
         updated_at = now()
     FROM totals WHERE t.id = totals.id
     RETURNING t.status = $4 AS allowed

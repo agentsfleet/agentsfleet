@@ -1,5 +1,5 @@
 SELECT i.durable_task_id, t.generation, t.title, n.sequence, t.covered_input_sequence,
-       t.status AS state, t.version AS resource_version
+       t.status AS state, t.resource_version
 FROM fleet.task_items i
 LEFT JOIN LATERAL (
     SELECT i2.producer, i2.actor

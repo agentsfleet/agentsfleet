@@ -101,6 +101,7 @@ impl Fleet {
             platform_admin: None,
             signups: afd_tenant::signup::Signups::new(database.clone(), Entropy::new()),
             identity_webhook_secret: None,
+            evicted_subjects: Arc::new(std::sync::Mutex::new(Vec::new())),
             onboarding: Onboarding::new(database.clone()),
             approvals: Inbox::new(database.clone(), bus, ledger.clone()),
             grants: IntegrationGrants::new(database.clone(), Entropy::new()),

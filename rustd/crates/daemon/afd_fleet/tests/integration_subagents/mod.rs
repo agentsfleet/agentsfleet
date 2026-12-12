@@ -261,7 +261,7 @@ async fn verify_waiting_escalation_and_boot_failure(
         .await
         .expect("child B waiting settles");
     let gate_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND kind = $2",
+        "SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2",
     )
     .bind(&tree.fleet)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)

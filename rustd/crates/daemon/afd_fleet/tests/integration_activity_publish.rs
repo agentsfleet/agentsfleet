@@ -213,7 +213,7 @@ async fn seed_gate(run: &report_seed::Held, status: &str) {
     sqlx::query(
         "INSERT INTO fleet.approvals
            (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-            kind, summary, evidence, impact, expires_at,
+            approval_type, summary, evidence, impact, expires_at,
             status, detail, connection_consent, created_at, updated_at, turn_id)
          VALUES ($1, $2, $3, $4, 'git', 'push',
                  'repository_write', 'open a pull request', '{}'::jsonb,

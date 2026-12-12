@@ -10,13 +10,13 @@ CREATE TABLE fleet.tasks (
     goal_hash               TEXT NOT NULL,
     target                  JSONB NOT NULL,
     status                  TEXT NOT NULL,
-    version                 BIGINT NOT NULL CHECK (version > 0),
+    resource_version        BIGINT NOT NULL CHECK (resource_version > 0),
     generation              BIGINT NOT NULL CHECK (generation > 0),
     stop_generation         BIGINT NOT NULL CHECK (stop_generation >= 0),
     input_sequence          BIGINT NOT NULL CHECK (input_sequence >= 0),
     covered_input_sequence  BIGINT NOT NULL CHECK (covered_input_sequence >= 0),
-    commit_seq              BIGINT NOT NULL CHECK (commit_seq >= 0),
-    confirmed_commit_seq    BIGINT NOT NULL CHECK (confirmed_commit_seq >= 0),
+    commit_sequence         BIGINT NOT NULL CHECK (commit_sequence >= 0),
+    confirmed_commit_sequence BIGINT NOT NULL CHECK (confirmed_commit_sequence >= 0),
     used_model_nanos        BIGINT NOT NULL CHECK (used_model_nanos >= 0),
     used_running_nanos      BIGINT NOT NULL CHECK (used_running_nanos >= 0),
     used_runs               INTEGER NOT NULL CHECK (used_runs >= 0),
@@ -46,7 +46,7 @@ CREATE TABLE fleet.tasks (
     CONSTRAINT uq_tasks_originating_task_item UNIQUE (originating_task_item_id),
     CONSTRAINT uq_tasks_id_scope UNIQUE (id, fleet_id, workspace_id),
     CONSTRAINT ck_tasks_input_coverage CHECK (covered_input_sequence <= input_sequence),
-    CONSTRAINT ck_tasks_commit_coverage CHECK (confirmed_commit_seq <= commit_seq),
+    CONSTRAINT ck_tasks_commit_coverage CHECK (confirmed_commit_sequence <= commit_sequence),
     CONSTRAINT ck_tasks_wait CHECK (
         (wait_head IS NULL) = (wait_state IS NULL)
         AND (wait_cancelled_at IS NULL OR wait_head IS NOT NULL))

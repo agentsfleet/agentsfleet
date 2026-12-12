@@ -329,4 +329,11 @@ impl IngressPlane for Fleet {
     fn identity_webhook_secret(&self) -> Option<&af_crypto::secret::SecretBytes> {
         self.identity_webhook_secret.as_ref()
     }
+
+    async fn on_user_deleted(&self, subject: &afd_auth::principal::Subject) {
+        self.evicted_subjects
+            .lock()
+            .expect("evicted_subjects lock")
+            .push(subject.as_str().to_owned());
+    }
 }

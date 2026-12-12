@@ -4,7 +4,7 @@ WITH locked AS MATERIALIZED (
            t.status, t.generation, t.stop_generation,
            l.durable_task_generation, l.durable_task_stop_generation,
            t.goal_hash AS goal_digest, t.covered_input_sequence, t.input_sequence,
-           t.commit_seq AS effect_cursor, t.confirmed_commit_seq AS confirmed_effect_watermark,
+           t.commit_sequence AS effect_cursor, t.confirmed_commit_sequence AS confirmed_effect_watermark,
            t.checkpoint_id, t.target
     FROM loops.runs l
     JOIN fleet.tasks t ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id

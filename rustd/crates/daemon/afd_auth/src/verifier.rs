@@ -177,8 +177,9 @@ impl<V: TokenVerifier> TokenVerifier for std::sync::Arc<V> {
 /// the answer is the type's whole body.
 ///
 /// It is also what makes credential routing's second half structural rather than
-/// procedural: with no verifier configured, an `agt_t` or `afc_` credential is
-/// still resolved, because those classes never consult a verifier at all.
+/// procedural: with no OIDC verifier configured, an `ak_` API key or `agt_r`
+/// runner credential is still resolved, because those classes never consult the
+/// JWKS verifier at all.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoVerifier;
 

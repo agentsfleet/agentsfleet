@@ -33,12 +33,12 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Part | Where it lives | Who sets it |
 |---|---|---|
 | Name | `fleet.fleets.name`, unique in the workspace | The create body, else `fleet-` and the last 12 hex digits of its ID; a person can rename it |
-| Model | `fleet.fleets.model_ref` | The create body, else the workspace's selected model; a person changes it ([models](models.md)) |
+| Model | `fleet.fleets.tenant_model_id` | The create body, else the workspace's selected model; a person changes it ([models](models.md)) |
 | Thread | `loops.threads`, whose ID is the fleet's | Written with the fleet; every message, delivery and schedule fire is a turn on it ([thread model](thread_model.md)) |
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
 | Grants | `connector.integration_grants` | Auto-approved on first request for connected workspace integrations and stored secrets; explicit per-fleet revoke requires human re-approval ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
-| Schedules | `fleet.schedules` and `thread.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
+| Schedules | `fleet.schedules` and `loops.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
 | Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start on **Restrict**. Only a signed-in person can enable **Allow all** or **Packages**. See [network access](runner_execution.md#network-egress). |
 
 ## Why it exists

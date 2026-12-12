@@ -3,16 +3,28 @@
 use afd_auth::principal::Subject;
 use jiff::Timestamp;
 
+use crate::error::{ApiKeyStoreError, Result};
+
 use super::wire::{
     ClerkApiKeyDto, ClerkApiKeyListDto, CreateApiKeyBody, RevokeApiKeyBody, decode_created,
     is_duplicate_error, ms_to_timestamp, to_summary,
 };
-use super::{ApiKeyStoreError, ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
+use super::{ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
 
 const PAGE_LIMIT: usize = 100;
 const MAX_LIST_PAGES: usize = 20;
 const CLERK_API_KEY_TYPE: &str = "api_key";
 const REVOKE_REASON: &str = "revoked_by_owner";
+
+fn log_status_unavailable(op: &'static str, status: u16) -> ApiKeyStoreError {
+    tracing::warn!(op, status, event = "clerk_api_keys_status_unavailable");
+    ApiKeyStoreError::Unavailable
+}
+
+fn log_decode_unavailable(op: &'static str) -> ApiKeyStoreError {
+    tracing::warn!(op, event = "clerk_api_keys_decode_unavailable");
+    ApiKeyStoreError::Unavailable
+}
 
 impl ClerkApiKeys {
     /// Lists every API key (active and revoked) owned by `subject`.
@@ -30,15 +42,12 @@ impl ClerkApiKeys {
                 .append_pair("include_invalid", "true")
                 .append_pair("limit", &limit)
                 .append_pair("offset", &offset);
-            let (status, body) = self
-                .send(self.client.get(url))
-                .await
-                .map_err(|()| ApiKeyStoreError::Unavailable)?;
+            let (status, body) = self.send(self.client.get(url)).await?;
             if !(200..=299).contains(&status) {
-                return Err(ApiKeyStoreError::Unavailable);
+                return Err(log_status_unavailable("list", status));
             }
             let dto: ClerkApiKeyListDto = af_core::json::object_from_slice(&body)
-                .map_err(|_parse_err| ApiKeyStoreError::Unavailable)?;
+                .map_err(|_parse_err| log_decode_unavailable("list"))?;
             let page_len = dto.data.len();
             for item in dto.data {
                 all.push(to_summary(item)?);
@@ -70,13 +79,12 @@ impl ClerkApiKeys {
         };
         let (status, body) = self
             .send(self.client.post(self.endpoint.clone()).json(&payload))
-            .await
-            .map_err(|()| ApiKeyStoreError::Unavailable)?;
+            .await?;
         if is_duplicate_error(status, &body) {
             return Err(ApiKeyStoreError::DuplicateName);
         }
         if !(200..=299).contains(&status) {
-            return Err(ApiKeyStoreError::Unavailable);
+            return Err(log_status_unavailable("create", status));
         }
         decode_created(&body)
     }
@@ -102,19 +110,18 @@ impl ClerkApiKeys {
             .send(self.client.post(url).json(&RevokeApiKeyBody {
                 revocation_reason: REVOKE_REASON,
             }))
-            .await
-            .map_err(|()| ApiKeyStoreError::Unavailable)?;
+            .await?;
         if status == 404 {
             return Err(ApiKeyStoreError::NotFound);
         }
         if !(200..=299).contains(&status) {
-            return Err(ApiKeyStoreError::Unavailable);
+            return Err(log_status_unavailable("revoke", status));
         }
         self.evict_key(key_id);
         let updated: ClerkApiKeyDto = af_core::json::object_from_slice(&body)
-            .map_err(|_parse_err| ApiKeyStoreError::Unavailable)?;
+            .map_err(|_parse_err| log_decode_unavailable("revoke"))?;
         let ms = updated.updated_at.unwrap_or(updated.created_at);
-        ms_to_timestamp(ms).ok_or(ApiKeyStoreError::Unavailable)
+        ms_to_timestamp(ms).ok_or_else(|| log_decode_unavailable("revoke"))
     }
 
     /// Deletes a revoked `key_id` owned by `subject`, then evicts cache.
@@ -130,15 +137,12 @@ impl ClerkApiKeys {
         let url = self
             .key_url(key_id, &[])
             .ok_or(ApiKeyStoreError::NotFound)?;
-        let (status, _body) = self
-            .send(self.client.delete(url))
-            .await
-            .map_err(|()| ApiKeyStoreError::Unavailable)?;
+        let (status, _body) = self.send(self.client.delete(url)).await?;
         if status == 404 {
             return Err(ApiKeyStoreError::NotFound);
         }
         if !(200..=299).contains(&status) {
-            return Err(ApiKeyStoreError::Unavailable);
+            return Err(log_status_unavailable("delete", status));
         }
         self.evict_key(key_id);
         Ok(())
@@ -153,18 +157,15 @@ impl ClerkApiKeys {
         let url = self
             .key_url(key_id, &[])
             .ok_or(ApiKeyStoreError::NotFound)?;
-        let (status, body) = self
-            .send(self.client.get(url))
-            .await
-            .map_err(|()| ApiKeyStoreError::Unavailable)?;
+        let (status, body) = self.send(self.client.get(url)).await?;
         if status == 404 {
             return Err(ApiKeyStoreError::NotFound);
         }
         if !(200..=299).contains(&status) {
-            return Err(ApiKeyStoreError::Unavailable);
+            return Err(log_status_unavailable("fetch", status));
         }
         let dto: ClerkApiKeyDto = af_core::json::object_from_slice(&body)
-            .map_err(|_parse_err| ApiKeyStoreError::Unavailable)?;
+            .map_err(|_parse_err| log_decode_unavailable("fetch"))?;
         if dto.subject != subject.as_str() {
             return Err(ApiKeyStoreError::NotFound);
         }

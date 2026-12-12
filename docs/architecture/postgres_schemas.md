@@ -114,10 +114,10 @@ It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 | Table | Purpose | Notes |
 |---|---|---|
-| `fleets` | The agent a workspace talks to: name, `model_ref`, `http_egress`, `package_domains` | `UNIQUE (workspace_id, name)`; `status` is `active` or `archived`; no instructions column |
+| `fleets` | The agent a workspace talks to: name, `tenant_model_id`, `http_egress`, `package_domains` | `UNIQUE (workspace_id, name)`; `status` is `active` or `archived`; no instructions column |
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, driven by `loops.timers` | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
-| `approvals` | A card waiting for a person (`kind`, `summary`, `impact`, `resolution` JSONB) | No `DELETE` grant; goes only with its fleet |
+| `approvals` | A card waiting for a person (`approval_type`, `summary`, `impact`, `resolution` JSONB) | No `DELETE` grant; goes only with its fleet |
 | `activity_counters` | Dashboard totals for event counts and budget spend | `loops.inbox` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` synchronously |
 | `tasks` | One durable objective, its limits, lifecycle, `reply` JSONB and `wait_state` JSONB | Attached 1:1 to a `loops.threads` row (`id = thread_id`, `fk_tasks_thread`, `thread_type = 'task'`); `checkpoint_id` points at its recovery generation |
 | `task_items` | Immutable interpretation receipts, each with one reply receipt | Survive turn cleanup |

@@ -9,7 +9,7 @@ INSERT INTO connector.mcp_servers (
     auth_header,
     enabled,
     probe_status,
-    version,
+    resource_version,
     created_at,
     updated_at
 ) VALUES (
@@ -28,6 +28,6 @@ RETURNING
     COALESCE((probe_status->>'tool_count')::integer, 0) AS cached_tool_count,
     (probe_status->>'probed_at')::timestamptz AS last_probed_at,
     probe_status->>'error' AS last_probe_error,
-    version AS resource_version,
+    resource_version,
     created_at,
     updated_at

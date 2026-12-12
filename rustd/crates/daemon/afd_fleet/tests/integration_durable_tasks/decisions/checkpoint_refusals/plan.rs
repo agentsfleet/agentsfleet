@@ -175,13 +175,12 @@ async fn api(case: &Case) {
         .acquire()
         .await
         .expect("acquire connection");
-    let stored: (Option<String>, Option<af_core::id::Uuid7>) = sqlx::query_as(
-        "SELECT repository, (task_state->>'scope_id')::uuid FROM runner.checkpoints WHERE id = $1",
-    )
-    .bind(id(&overlay.checkpoint_id))
-    .fetch_one(&mut *connection)
-    .await
-    .expect("read planned API-only checkpoint");
+    let stored: (Option<String>, Option<af_core::id::Uuid7>) =
+        sqlx::query_as("SELECT repository, scope_id FROM runner.checkpoints WHERE id = $1")
+            .bind(id(&overlay.checkpoint_id))
+            .fetch_one(&mut *connection)
+            .await
+            .expect("read planned API-only checkpoint");
     assert_eq!(stored, (None, Some(case.held.fleet.clone())));
     fixture.model.finish().await.expect("fixture cleanup");
 }

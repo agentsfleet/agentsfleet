@@ -126,7 +126,7 @@ The runner uses `CALL_TIMEOUT` in `afr_supervisor` for daemon calls.
 `af_egress` sets outbound network timeouts, and `af_providers` sets model client timeouts.
 
 If a runner disconnects mid-build, the daemon checks the earliest outstanding run or connection deadline.
-It schedules recovery locally and records a `lease_reaper` timer in Postgres (`afd_gateway/src/connection/departure/mod.rs`).
+It schedules recovery locally and records an `expiry_reaper` timer in Postgres (`afd_gateway/src/connection/departure/mod.rs`).
 When a replica shuts down, it leaves that timer for another replica.
 
 A replacement connection cancels the need to mark the host offline, but abandoned runs can still expire.

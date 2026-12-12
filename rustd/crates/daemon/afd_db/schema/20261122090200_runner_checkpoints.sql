@@ -15,17 +15,20 @@ CREATE TABLE runner.checkpoints (
     upload_budget_bytes BIGINT NOT NULL CHECK (upload_budget_bytes >= 0),
     uploaded_bytes BIGINT NOT NULL CHECK (uploaded_bytes >= 0),
     parent_checkpoint_id UUID,
+    expected_head_checkpoint_id UUID,
+    covered_fold_ids UUID[],
     root_nonce BYTEA,
     root_sealed BYTEA,
     repository TEXT,
+    scope_id UUID,
     checkpoint_base_id UUID,
-    -- Format, cipher, sizes, roots, expected head, and covered fold vectors.
+    -- Format, cipher, sizes, roots, and covered fold sequences.
     manifest JSONB NOT NULL,
     -- Sandbox execution environment (`NULL` for API-only checkpoints):
     -- `{"toolbox_digest", "engine", "guest_agent_digest"}`.
     runtime_env JSONB,
     -- Durable-task progress metadata (`NULL` for turn checkpoints):
-    -- `{"durable_task_generation", "stop_generation", "mode", "scope_id", "commit_oid", "covered_input_sequence", "effect_watermark"}`.
+    -- `{"durable_task_generation", "stop_generation", "mode", "commit_oid", "covered_input_sequence", "effect_watermark"}`.
     task_state JSONB,
     expires_at TIMESTAMPTZ(3) NOT NULL,
     ready_at TIMESTAMPTZ(3),

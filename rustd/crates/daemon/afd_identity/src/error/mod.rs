@@ -88,6 +88,9 @@ pub(crate) enum ErrorKind {
     /// A signup's tenant never reached the identity provider.
     #[error(transparent)]
     Metadata { source: MetadataUnwritten },
+    /// An identity-provider API-key lifecycle call failed.
+    #[error(transparent)]
+    ApiKeyStore { source: ApiKeyStoreError },
 }
 
 impl Error {
@@ -95,8 +98,11 @@ impl Error {
     const fn answer(&self) -> (ErrorCode, &'static str) {
         match self.kind() {
             ErrorKind::BlankSecret => (error_code::STARTUP_ENV_CHECK, DETAIL_BLANK_SECRET),
-            ErrorKind::Claim { .. } => (error_code::AUTH_UNAVAILABLE, DETAIL_CLAIM),
-            ErrorKind::Metadata { .. } => (
+            ErrorKind::Claim { .. }
+            | ErrorKind::ApiKeyStore {
+                source: ApiKeyStoreError::Unavailable,
+            } => (error_code::AUTH_UNAVAILABLE, DETAIL_CLAIM),
+            ErrorKind::Metadata { .. } | ErrorKind::ApiKeyStore { .. } => (
                 error_code::INTERNAL_OPERATION_FAILED,
                 af_core::error::DETAIL_OPERATION_FAILED,
             ),
@@ -131,6 +137,8 @@ impl Error {
                 source: ClaimUnavailable::Unreachable
             } | ErrorKind::Metadata {
                 source: MetadataUnwritten::Unreachable
+            } | ErrorKind::ApiKeyStore {
+                source: ApiKeyStoreError::Unavailable
             }
         )
     }
@@ -184,4 +192,28 @@ pub enum ClaimUnavailable {
     /// Telling a terminal to retry would be telling it to retry forever.
     #[error("the identity provider does not know this subject")]
     UnknownSubject,
+}
+
+/// Outcomes of API-key management operations against the identity provider.
+///
+/// Its own type for the same reason [`ClaimUnavailable`] is: callers
+/// discriminate between user conflicts (`DuplicateName`, `NotFound`,
+/// `AlreadyRevoked`, `StillActive`) and a provider outage (`Unavailable`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
+pub enum ApiKeyStoreError {
+    /// Another key for this user already carries this name.
+    #[error("an API key with that name already exists")]
+    DuplicateName,
+    /// No key with this identifier belongs to the caller.
+    #[error("API key not found")]
+    NotFound,
+    /// The key was already revoked.
+    #[error("API key is already revoked")]
+    AlreadyRevoked,
+    /// Active keys must be revoked before deletion.
+    #[error("API key must be revoked before deletion")]
+    StillActive,
+    /// The identity provider could not be reached or answered unexpectedly.
+    #[error("identity provider API keys service is unavailable")]
+    Unavailable,
 }

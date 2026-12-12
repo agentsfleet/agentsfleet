@@ -1,3 +1,4 @@
+import { randomBytes } from "node:crypto";
 import fs from "node:fs/promises";
 import path from "node:path";
 
@@ -29,7 +30,20 @@ const STATE_FILE_MODE = 0o600;
 // The store's on-disk filenames, named once (RULE UFS) — path resolution and
 // the user-facing load warning in cli.ts both reference these.
 export const STATE_FILE_CREDENTIALS = "credentials.json";
+export const STATE_FILE_CREDENTIALS_LOCK = "credentials.json.lock";
 export const STATE_FILE_WORKSPACES = "workspaces.json";
+
+const LOCK_RETRY_DELAY_MS = 25;
+const LOCK_TIMEOUT_MS = 10_000;
+const LOCK_STALE_MS = 30_000;
+
+export interface LockOptions {
+  readonly retryDelayMs?: number;
+  readonly timeoutMs?: number;
+  readonly staleMs?: number;
+}
+
+const ignoreFsError = (): undefined => undefined;
 
 // The recovery hint both store services put on an UnexpectedError — one
 // declaration site (RULE UFS), owned here with the store it describes.
@@ -121,6 +135,9 @@ async function readJson<T>(filePath: string, fallback: T): Promise<T> {
 // Takes the resolved paths, not the environment: one resolution per
 // operation, so a caller's env object mutating between the path computation
 // and the directory creation cannot split a write across two directories.
+// Writes via a mode-0o600 sibling temp file + chmod + atomic rename so a
+// concurrent reader never observes truncated JSON and pre-existing looser
+// permissions are always tightened to 0o600.
 async function writeJson(
   paths: StatePaths,
   filePath: string,
@@ -128,7 +145,50 @@ async function writeJson(
 ): Promise<void> {
   await ensureBaseDir(paths.baseDir);
   const body = `${JSON.stringify(value, null, 2)}\n`;
-  await fs.writeFile(filePath, body, { mode: STATE_FILE_MODE });
+  const tmpPath = `${filePath}.${process.pid}.${randomBytes(6).toString("hex")}.tmp`;
+  try {
+    await fs.writeFile(tmpPath, body, { mode: STATE_FILE_MODE });
+    await fs.chmod(tmpPath, STATE_FILE_MODE);
+    await fs.rename(tmpPath, filePath);
+  } catch (err) {
+    await fs.unlink(tmpPath).catch(ignoreFsError);
+    throw err;
+  }
+}
+
+export async function acquireCredentialsLock(
+  env: NodeJS.ProcessEnv,
+  options?: LockOptions,
+): Promise<() => Promise<void>> {
+  const paths = resolveStatePaths(env);
+  await ensureBaseDir(paths.baseDir);
+  const lockPath = path.join(paths.baseDir, STATE_FILE_CREDENTIALS_LOCK);
+  const retryDelayMs = options?.retryDelayMs ?? LOCK_RETRY_DELAY_MS;
+  const timeoutMs = options?.timeoutMs ?? LOCK_TIMEOUT_MS;
+  const staleMs = options?.staleMs ?? LOCK_STALE_MS;
+  const deadline = Date.now() + timeoutMs;
+
+  for (;;) {
+    try {
+      const handle = await fs.open(lockPath, "wx", STATE_FILE_MODE);
+      await handle.close();
+      return async () => {
+        await fs.unlink(lockPath).catch(ignoreFsError);
+      };
+    } catch (err) {
+      const code = (err as { code?: unknown } | null)?.code;
+      if (code !== "EEXIST") throw err;
+      const stat = await fs.stat(lockPath).catch(ignoreFsError);
+      if (stat !== undefined && Date.now() - stat.mtimeMs >= staleMs) {
+        await fs.unlink(lockPath).catch(ignoreFsError);
+        continue;
+      }
+      if (Date.now() >= deadline) {
+        throw new Error("timed out waiting for credentials refresh lock");
+      }
+      await new Promise<void>((resolve) => setTimeout(resolve, retryDelayMs));
+    }
+  }
 }
 
 export async function loadCredentials(env: NodeJS.ProcessEnv): Promise<Credentials> {

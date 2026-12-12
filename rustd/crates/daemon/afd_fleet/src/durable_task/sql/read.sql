@@ -1,9 +1,9 @@
 SELECT t.id, t.originating_task_item_id AS originating_item_id, t.target::text,
        t.title, t.objective,
-       t.questions::text, t.goal_hash AS goal_digest, t.status AS state, t.version AS resource_version, t.generation,
+       t.questions::text, t.goal_hash AS goal_digest, t.status AS state, t.resource_version, t.generation,
        t.stop_generation, t.covered_input_sequence, t.input_sequence, t.checkpoint_id,
        c.generation AS checkpoint_generation, c.task_state->>'commit_oid' AS checkpoint_commit_oid,
-       t.commit_seq AS effect_cursor, t.confirmed_commit_seq AS confirmed_effect_watermark, t.used_model_nanos,
+       t.commit_sequence AS effect_cursor, t.confirmed_commit_sequence AS confirmed_effect_watermark, t.used_model_nanos,
        t.used_running_nanos, t.used_runs, t.used_commits AS used_publications, t.used_decision_calls,
        CASE WHEN t.wait_state IS NULL THEN NULL ELSE jsonb_build_object(
            'active', t.wait_cancelled_at IS NULL,

@@ -207,8 +207,7 @@ Retired keys refused at boot: `[runners]` (folded into `[runner.stream]` and `[r
 
 #### `[billing]`
 
-A tranche is a share of an account's credit that one daemon replica reserves for its runs.
-For low balances, the daemon reserves credit separately for each attempt.
+The daemon checks `billing.wallets.balance_nanos > 0` before admitting a run and settles usage synchronously in Postgres via `billing.usage_events_settle()`.
 See [billing](./billing.md) for how the daemon settles charges.
 
 | Key | Default | Change it when… |

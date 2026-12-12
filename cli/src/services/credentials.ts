@@ -6,8 +6,10 @@
 // storing standard Clerk OIDC `id_token` + rotating `refresh_token` metadata.
 
 import { Effect, Layer, Option, Redacted, Context } from "effect";
+import { isSafeEndpointUrl } from "../commands/auth/login-oauth.ts";
 import {
   STATE_STORE_SUGGESTION,
+  acquireCredentialsLock,
   loadCredentials as loadCredsRaw,
   saveCredentials as saveCredsRaw,
   clearCredentials as clearCredsRaw,
@@ -42,6 +44,9 @@ export interface CredentialsShape {
   readonly snapshot: Effect.Effect<CredentialsSnapshot, UnexpectedError>;
   readonly saveAccessToken: (input: SaveAccessTokenInput) => Effect.Effect<void, UnexpectedError>;
   readonly clearAccessToken: Effect.Effect<void, UnexpectedError>;
+  readonly withRefreshLock?: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | UnexpectedError, R>;
 }
 
 export type Credentials = CredentialsShape;
@@ -85,8 +90,12 @@ const makeLive = (env: NodeJS.ProcessEnv): CredentialsShape => ({
     Effect.map((rec) => ({
       accessToken: tokenOf(rec),
       refreshToken: refreshOf(rec),
-      expiresAt: typeof rec.expires_at === "number" ? rec.expires_at : null,
-      issuer: typeof rec.issuer === "string" && rec.issuer.length > 0 ? rec.issuer : null,
+      expiresAt:
+        typeof rec.expires_at === "number" && Number.isFinite(rec.expires_at)
+          ? rec.expires_at
+          : null,
+      issuer:
+        typeof rec.issuer === "string" && isSafeEndpointUrl(rec.issuer) ? rec.issuer : null,
       clientId: typeof rec.client_id === "string" && rec.client_id.length > 0 ? rec.client_id : null,
       savedAt: rec.saved_at ?? null,
       apiUrl: rec.api_url ?? null,
@@ -110,6 +119,15 @@ const makeLive = (env: NodeJS.ProcessEnv): CredentialsShape => ({
     try: () => clearCredsRaw(env),
     catch: unexpected("clear"),
   }),
+  withRefreshLock: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+    Effect.acquireUseRelease(
+      Effect.tryPromise({
+        try: () => acquireCredentialsLock(env),
+        catch: unexpected("lock"),
+      }),
+      () => effect,
+      (release) => Effect.promise(release),
+    ),
 });
 
 export const credentialsLayer = (

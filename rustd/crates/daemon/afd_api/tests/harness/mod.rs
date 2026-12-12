@@ -235,6 +235,8 @@ pub(crate) struct Fleet {
     signups: afd_tenant::signup::Signups,
     /// What a signup event is verified against — `None` refuses every one.
     identity_webhook_secret: Option<SecretBytes>,
+    /// Subjects passed to `on_user_deleted` during tests.
+    evicted_subjects: Arc<std::sync::Mutex<Vec<String>>>,
     /// The dashboard base a connect relays through, parsed as boot parses it.
     dashboard_base: afd_connector::Dashboard,
     onboarding: Onboarding,

@@ -168,7 +168,7 @@ esac
 api_key="$(op read "op://$vault/agentsfleet-admin/api-key")"
 workspace_id="$(op read "op://$vault/agentsfleet-admin/platform_admin_workspace_id")"
 
-if ! [[ "$api_key" =~ ^agt_t[0-9a-f]{64}$ ]]; then
+if ! [[ "$api_key" =~ ^ak_[A-Za-z0-9_-]+$ ]]; then
   echo "ERROR: agentsfleet-admin/api-key is missing or malformed" >&2
   exit 1
 fi

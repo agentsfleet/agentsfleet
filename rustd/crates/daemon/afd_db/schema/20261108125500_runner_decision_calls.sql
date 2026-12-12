@@ -15,7 +15,7 @@ CREATE TABLE runner.decision_calls (
     fencing_token BIGINT NOT NULL CHECK (fencing_token >= 0),
     operation_id UUID NOT NULL,
     assessment_id UUID NOT NULL,
-    -- Typed logical assessment identity (`M265_002` KS5): replaces stringified `assessment_key`
+    -- Typed logical assessment identity: replaces stringified `assessment_key`
     -- and removes `LIKE` prefix matching on profile-switch checks.
     action_group_id UUID NOT NULL,
     context_hash TEXT NOT NULL,

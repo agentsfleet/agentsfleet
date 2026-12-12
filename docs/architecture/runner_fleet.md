@@ -36,7 +36,7 @@ The daemon, `agentsfleetd`, assigns each turn to a host process called `agentsfl
 
 A fleet has its own conversation, memory and access. See `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md).
 
-A [lane](thread_model.md#execlanes-and-runnerparks) holds work that must run in order. Each lane allows one active attempt at a time. A fleet can answer a chat message while a durable task runs in a separate lane.
+A [lane](thread_model.md#loopsthreads-and-runnerparks) holds work that must run in order. Each lane allows one active attempt at a time. A fleet can answer a chat message while a durable task runs in a separate lane.
 
 ## Why it exists
 
@@ -132,7 +132,7 @@ An `active` runner can still be offline or in quarantine. Check operator intent,
 | Fact | Where it lives | Values |
 |---|---|---|
 | Operator intent | `runner.runners.status` | `active`, `cordoned`, `draining`, `drained`, `revoked` |
-| Automatic quarantine | `cordon_reason`, `cordoned_at`, `cordon_healthy_since_at` | `missed_heartbeats` |
+| Automatic quarantine | `runner.runners.cordon` JSONB (`reason`, `cordoned_at`, `healthy_since_at`) | `missed_heartbeats` |
 | Liveness | Derived on read from `last_seen_at` and live runs | `registered`, `online`, `busy`, `offline` |
 | History | `runner.history`, append-only | `runner_registered`, `runner_online`, `run_acquired`, `run_released`, `runner_revoked` and more |
 

@@ -1,6 +1,6 @@
 SELECT g.id AS gate_id, g.fleet_id,
        COALESCE(z.name, '') AS fleet_name, g.workspace_id,
-       g.action_id, g.tool_name, g.action_name, g.kind, g.summary,
+       g.action_id, g.tool_name, g.action_name, g.approval_type, g.summary,
        g.evidence::text AS evidence_json, g.impact, d.status, g.detail,
        g.created_at, g.expires_at, g.resolved_at, g.resolution
 FROM fleet.approvals g

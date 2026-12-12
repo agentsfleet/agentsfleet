@@ -39,10 +39,10 @@ async fn a_second_active_reference_is_refused_by_the_database() {
     ask(&lane, SENTRY, GrantKind::Secret, None, &turn).await;
     let failure = sqlx::query(
         "INSERT INTO fleet.approvals
-        (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind,
+        (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type,
          summary, evidence, impact, expires_at, status,
          detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id)
-        SELECT $2, fleet_id, workspace_id, $3, tool_name, action_name, kind,
+        SELECT $2, fleet_id, workspace_id, $3, tool_name, action_name, approval_type,
          summary, evidence, impact, expires_at, status,
          detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id
         FROM fleet.approvals WHERE fleet_id = $1",
@@ -185,7 +185,7 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
     .expect("grant row");
     sqlx::query(
         "INSERT INTO fleet.approvals \
-         (id, fleet_id, workspace_id, integration_grant_id, action_id, tool_name, action_name, kind, \
+         (id, fleet_id, workspace_id, integration_grant_id, action_id, tool_name, action_name, approval_type, \
           summary, evidence, impact, expires_at, status, detail, \
           connection_consent, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'sentry', 'sentry', 'integration_grant', \
@@ -202,7 +202,7 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
     .expect("open grant gate");
     sqlx::query(
         "INSERT INTO fleet.approvals \
-         (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+         (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
           summary, evidence, impact, expires_at, status, detail, \
           connection_consent, created_at, updated_at) \
          SELECT uuidv7(), $1, $2, uuidv7(), 'shell', 'check', 'confirm', \

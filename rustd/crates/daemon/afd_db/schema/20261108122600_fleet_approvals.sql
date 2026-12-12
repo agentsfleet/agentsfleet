@@ -9,14 +9,14 @@ CREATE TABLE fleet.approvals (
     workspace_id         UUID   NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
     turn_id              UUID,
     integration_grant_id UUID REFERENCES connector.integration_grants(id) ON DELETE CASCADE,
-    -- Typed call provenance for access requests raised during a run (`M265_002` F12).
+    -- Typed call provenance for access requests raised during a run.
     -- No FK on `call_run_id`: approvals outlive runs if settled runs are purged.
     call_run_id          UUID,
     call_number          BIGINT,
     action_id            UUID   NOT NULL,
     tool_name            TEXT   NOT NULL,
     action_name          TEXT   NOT NULL,
-    kind                 TEXT   NOT NULL,
+    approval_type        TEXT   NOT NULL,
     summary              TEXT   NOT NULL,
     evidence             JSONB  NOT NULL,
     impact               TEXT   NOT NULL,
@@ -34,7 +34,7 @@ CREATE TABLE fleet.approvals (
 );
 
 -- At most one open approval card per grant; `integration_grant_id` stays populated after resolution so
--- history and audit queries join by id instead of JSON text (`M265_002` S11).
+-- history and audit queries join by id instead of JSON text.
 CREATE UNIQUE INDEX uq_approvals_open_integration_grant_id
     ON fleet.approvals (integration_grant_id) WHERE integration_grant_id IS NOT NULL AND resolved_at IS NULL;
 

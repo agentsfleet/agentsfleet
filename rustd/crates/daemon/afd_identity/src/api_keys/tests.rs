@@ -27,6 +27,12 @@ struct FakeClerkState {
     next_id: AtomicUsize,
     force_verify_response: Mutex<Option<(u16, String)>>,
     force_status: Mutex<Option<u16>>,
+    verify_gate: Mutex<
+        Option<(
+            tokio::sync::oneshot::Sender<()>,
+            tokio::sync::oneshot::Receiver<()>,
+        )>,
+    >,
 }
 
 async fn spawn_fake_clerk(state: Arc<FakeClerkState>) -> (String, tokio::task::JoinHandle<()>) {
@@ -40,6 +46,13 @@ async fn spawn_fake_clerk(state: Arc<FakeClerkState>) -> (String, tokio::task::J
                 let n = stream.read(&mut buf).await.unwrap_or(0);
                 let req = String::from_utf8_lossy(buf.get(..n).unwrap_or_default());
                 let (method, path, body) = parse_http(&req);
+                if method == "POST" && path == "/v1/api_keys/verify" {
+                    let gate = st.verify_gate.lock().expect("lock").take();
+                    if let Some((entered, release)) = gate {
+                        let _entered = entered.send(());
+                        let _released = release.await;
+                    }
+                }
                 let (status, json_body) = handle_clerk(&st, method, path, body);
                 let resp = format!(
                     "HTTP/1.1 {status} OK\r\nContent-Type: application/json\r\n\
@@ -270,6 +283,16 @@ async fn verify_classifies_expired_revoked_invalid_and_unavailable() {
             ApiKeyVerifyError::Invalid,
         ),
         (
+            401,
+            r#"{"errors":[{"code":"authentication_invalid"}]}"#,
+            ApiKeyVerifyError::Unavailable,
+        ),
+        (
+            400,
+            r#"{"errors":[{"code":"authorization_invalid"}]}"#,
+            ApiKeyVerifyError::Unavailable,
+        ),
+        (
             500,
             r#"{"errors":[{"code":"internal"}]}"#,
             ApiKeyVerifyError::Unavailable,
@@ -298,5 +321,35 @@ async fn verify_classifies_expired_revoked_invalid_and_unavailable() {
         &Transport::Direct,
     )
     .expect_err("invalid URL must fail");
+    task.abort();
+}
+
+#[tokio::test]
+async fn verify_skips_cache_insert_when_evicted_mid_flight() {
+    let state = Arc::new(FakeClerkState::default());
+    let (base, task) = spawn_fake_clerk(Arc::clone(&state)).await;
+    let client = ClerkApiKeys::new(&base, secret(), Duration::from_secs(5), &Transport::Direct)
+        .expect("clerk client");
+    let subject = Subject::new("user_race_1").expect("subject");
+    let created = client.create(&subject, "race").await.expect("create");
+    let presented = Presented::new(created.secret.expose()).expect("presented");
+
+    let (entered_tx, entered_rx) = tokio::sync::oneshot::channel();
+    let (release_tx, release_rx) = tokio::sync::oneshot::channel();
+    *state.verify_gate.lock().expect("lock") = Some((entered_tx, release_rx));
+
+    let client_bg = client.clone();
+    let presented_bg = presented.clone();
+    let inflight = tokio::spawn(async move { client_bg.verify_api_key(&presented_bg).await });
+    entered_rx.await.expect("verify entered");
+    client.evict_key(&created.id);
+    release_tx.send(()).expect("release verify");
+    let _ = inflight.await.expect("join").expect("first verify");
+
+    let _ = client
+        .verify_api_key(&presented)
+        .await
+        .expect("second verify");
+    assert_eq!(state.verify_hits.load(Ordering::SeqCst), 2);
     task.abort();
 }
