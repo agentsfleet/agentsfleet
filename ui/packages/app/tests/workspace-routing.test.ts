@@ -214,11 +214,13 @@ describe("dashboard entry page", () => {
     expect(markup).not.toContain("no-workspace-empty-state");
   });
 
-  it("an authentication refusal of a token that carries a tenant propagates: the credential is bad, not early", async () => {
-    signedInWith({ sub: "user_old", metadata: { tenant_id: "tenant_1" } });
-    firstTenantWorkspace.mockRejectedValue(tenantlessRefusal());
+  it("keeps the error boundary when the rejected token has no session identifier", async () => {
     const Page = await importEntry();
-    await expect(Page()).rejects.toThrow("invalid or missing token");
+    for (const sid of [undefined, ""]) {
+      signedInWith({ sub: "user_old", sid, metadata: { tenant_id: "tenant_1" } });
+      firstTenantWorkspace.mockRejectedValue(tenantlessRefusal());
+      await expect(Page()).rejects.toThrow("invalid or missing token");
+    }
   });
 
   it("a scope refusal on a token that carries a tenant propagates: waiting never brings a scope an operator removed", async () => {

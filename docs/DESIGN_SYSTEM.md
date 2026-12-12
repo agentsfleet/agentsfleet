@@ -890,7 +890,8 @@ CLI setup names Claude Code, Codex, and OpenCode and uses the shared Terminal co
 Keep installer release status in installation documentation; the entrance has no preview or planned label.
 A future authenticated handoff needs its reviewed draft APIs before signup can retain a server-saved request.
 
-The website JavaScript budget is 128 kB gzip; the CSS budget remains 20 kB.
+The website homepage can load up to 120 kB of gzipped JavaScript and 20 kB of gzipped CSS.
+Count each linked script, module preload and stylesheet once, including shared chunks.
 
 ## Product copy and pricing
 

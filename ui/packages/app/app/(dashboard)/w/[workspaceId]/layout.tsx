@@ -1,6 +1,7 @@
 import { requireCredential } from "@/lib/auth/credential";
 import { notFound } from "next/navigation";
-import { listTenantWorkspacesCached } from "@/lib/workspace";
+import { dashboardWorkspaces } from "@/lib/auth/workspace-refusal";
+import { RejectedSession } from "@/components/layout/RejectedSession";
 
 // Ownership guard for the workspace-scoped subtree. The URL `workspaceId` is a
 // UX selector, so a hand-edited/shared/stale id that the tenant doesn't own
@@ -18,20 +19,11 @@ export default async function WorkspaceLayout({
   const { workspaceId } = await params;
   const token = await requireCredential();
 
-  // Fail OPEN on a transient list-read failure: this guard is a UX affordance,
-  // not the security boundary — every backend call under this route re-authorizes
-  // with `ownsWithinTenant` and 403s an un-owned id regardless. Blanking a
-  // possibly-owned workspace to a hard 404 on a list-endpoint blip would be worse
-  // than letting the backend gate. Only a confirmed miss from the complete
-  // cursor walk renders `notFound()`.
-  let owned = true;
-  try {
-    const { items } = await listTenantWorkspacesCached(token);
-    owned = items.some((workspace) => workspace.id === workspaceId);
-  } catch {
-    owned = true;
-  }
-  if (!owned) notFound();
+  // Only a successful list can establish that this workspace is missing.
+  // A transient failure leaves authorization to the backend.
+  const list = await dashboardWorkspaces(token);
+  if (list.kind === "rejected") return <RejectedSession sessionId={list.sessionId} />;
+  if (list.items && !list.items.some(workspace => workspace.id === workspaceId)) notFound();
 
   return <>{children}</>;
 }

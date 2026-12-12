@@ -40,10 +40,7 @@ const QUERY_NAME: &str = "name";
 /// The refusal a create body this daemon cannot read earns.
 pub const DETAIL_CREATE_BODY: &str = "Malformed JSON";
 
-/// The create's refusal for a session resolving to no tenant.
-///
-/// A 401 where the list's is a 403: a list caller lacks a context, a create
-/// caller's session has gone stale under it.
+/// The create's refusal for a person without an owner membership.
 pub const DETAIL_CREATE_NO_TENANT: &str = "Missing tenant context on session";
 
 /// The state a name-conflict 409 names in its envelope.
@@ -95,8 +92,13 @@ pub(crate) async fn list<D: TenantPlane>(
         .await
         .map_err(Refusal::at(EVENT_TENANT))?
     else {
-        return Err(Refusal::forbidden(super::DETAIL_TENANT_REQUIRED));
+        return Err(Refusal::unauthorized(
+            afd_tenant::error::DETAIL_UNKNOWN_SUBJECT,
+        ));
     };
+    if accounts.held.is_empty() {
+        return Err(Refusal::forbidden(super::DETAIL_TENANT_REQUIRED));
+    }
 
     let page = services
         .workspace_directory()
@@ -150,9 +152,7 @@ pub(crate) async fn create<D: TenantPlane>(
         Some(raw) => Chosen::parse(raw).map_err(Refusal::at(EVENT_CREATE))?,
     };
 
-    // A person always resolves to a tenant — its user row's, else its claim's
-    // — so the shared resolver's no-tenant refusal is never this verb's answer
-    // in practice; it carries this verb's sentence all the same.
+    // Creation needs the owner membership in the caller's home account.
     let tenant = super::tenant_of(&services, person, DETAIL_CREATE_NO_TENANT, EVENT_TENANT).await?;
 
     let created = services

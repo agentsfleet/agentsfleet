@@ -66,12 +66,15 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("its workspace seeds");
+        // The operator can cross accounts without a membership, but still
+        // needs a local identity like every other workspace caller.
         UserSeed::new(
             &self.user,
             &self.tenant,
             SUBJECT,
             "platform-catalogue@example.test",
         )
+        .without_membership()
         .insert(&mut *connection)
         .await
         .expect("the platform operator seeds");

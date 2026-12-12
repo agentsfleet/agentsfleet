@@ -43,6 +43,7 @@
 pub const AUTHORIZE_WORKSPACE: &str = include_str!("workspace/authorize_workspace.sql");
 
 /// The tenant owning one workspace, for the audited cross-tenant override.
+/// The operator's subject (`$2`) must still have a local user row.
 ///
 /// Read only AFTER the verdict above has denied, and only for a principal
 /// holding the platform-wide scope — so it is the second statement of a path
@@ -78,8 +79,8 @@ pub const INSERT_WORKSPACE: &str = include_str!("workspace/insert_workspace.sql"
 /// The accounts a signed-in person holds, with their role in each.
 ///
 /// `$1` the identity provider's subject · `$2` the owner role's spelling.
-/// Every membership row held by the person, plus their home tenant repeated on
-/// every row. No row at all means no user row or no memberships.
+/// No row means the user is gone. A user with no memberships still returns
+/// their home tenant, with NULL membership columns and no access.
 pub const SELECT_SUBJECT_ACCOUNTS: &str = include_str!("workspace/select_subject_accounts.sql");
 
 /// The first page of the workspaces across a person's accounts.
