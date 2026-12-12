@@ -178,9 +178,10 @@ The four `billing:read` routes in `public/openapi.json` serve different purposes
 - Use `GET /v1/tenants/me/billing/charges` for individual events from `billing.usage_events`. The newest entries come first, with pagination by `(created_at, id)`.
 - The retired route for an activity's charges returns `410 Gone` with `UZ-REQ-003`.
 
-The current report accepts `period` (`month`, `week` or `today`), `fleet_id`, `activity_type` and `through_at`.
-Only `runtime` is valid for `activity_type`.
-The API rejects a `model` filter.
+For today’s totals, request `GET /v1/tenants/me/billing/reports/current?period=today`.
+The report also accepts `week` or `month` for `period`. Use `fleet_id` to select a fleet and `through_at` for the cutoff time.
+
+The API rejects `model` and `activity_type`, including `activity_type=runtime`.
 
 The report's `activity_count` counts runs across the period and for each fleet.
 The API returns the original charges as integer nanodollar strings, even if prices have since changed.

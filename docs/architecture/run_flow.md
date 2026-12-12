@@ -149,7 +149,7 @@ The daemon delivers the fleet’s final comment separately.
 For write access, `RepositoryBinding.repair_branch` names the branch the runner shows under `## Trusted repair context`.
 See [network access](runner_execution.md#network-egress) for the controls on outgoing requests.
 
-### 5. Zero-token sleep, reactive waits, and async subagents
+### 5. What happens while a fleet waits
 
 A build can take ten minutes. The model doesn’t need to spend those ten minutes asking whether it finished.
 

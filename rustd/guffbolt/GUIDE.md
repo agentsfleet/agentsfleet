@@ -212,8 +212,14 @@ Have the receiving service recognize that key and return the earlier result on a
 One agent can inspect the export code while another checks earlier builds.
 Supply `agents::Raise` to create child runs. The parent can send a message, wait for a reply or stop a child.
 
-Before saving a running family, pause the children and save their state with the parent’s `DriveState`.
-The [resume test](tests/public_api/resume.rs) shows how to restore their messages and pending work.
+What if your app needs to restart while a child is still reading the log?
+From the root agent, call `agents.pause().await`. It returns `None` if a child is working or waiting to start.
+
+Only the root should wait for the children with `agents.quiet().await`.
+Give the caller a way to cancel that wait in case a child never finishes.
+
+Once you have a pause token, call `agents.save(&pause, &mut state)` with the root’s `DriveState`.
+Check that it returned `true` before saving the checkpoint. The [resume test](tests/public_api/resume.rs) shows how to restore the children and their messages.
 
 For agents that run in a separate process, supply a `SubagentBackend` through `ToolsBuilder::with_subagents`.
 The model can use `define_subagent`, `invoke_subagent`, `send_message` and `manage_subagents` when you enable those tools.

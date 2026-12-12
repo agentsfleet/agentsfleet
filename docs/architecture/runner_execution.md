@@ -101,10 +101,10 @@ The guest agent uses `afg_` crates in `rustd/crates/guest/`. Their external work
 
 | Crate | Role |
 |---|---|
-| `guffbolt` | The agent loop as a library: model turns, tool calls, child agents. It knows no run, fleet or task |
-| `guffbolt-ai` | The model wires: Chat Completions, Responses, Messages, Gemini and Ollama |
-| `af_providers` | Runs a model wire for one run, with its error codes and logs |
-| `afr_agent` | Embeds `guffbolt` for a run: prompt, context window, checkpoints, frames and the tool router |
+| [`guffbolt`](../../rustd/guffbolt/GUIDE.md) | Runs the conversation, calls tools and manages child agents. You can use it in a separate Rust application. |
+| [`guffbolt-ai`](../../rustd/guffbolt-ai/README.md) | Sends requests and reads replies for Chat Completions, Responses, Messages, Gemini and Ollama. |
+| `af_providers` | Connects a run to the model provider, logs the calls and reports errors. |
+| `afr_agent` | Gives Guffbolt the prompt, chooses the history that fits and routes tool calls. It also manages checkpoints and activity updates. |
 | `afr_tools` | The tool catalog and the verbs that reach `agentsfleetd` |
 | `afr_supervisor` | The stream, worker pool, renewals, reports, holds, clones, host stages and checkpoint transfer. It reaches every engine through `afr_engine` and names no engine crate |
 
@@ -149,7 +149,10 @@ If a long test log has a gap, the command may have produced output faster than t
 
 Setting `daemon = true` suppresses stall alerts and lets the process freeze during a mid-run checkpoint. When a turn ends or a sandbox moves to another host, the runner records which daemons stopped. On resume, check `daemon_stopped_on_migrate` for processes you need to restart.
 
-A tool can change fleet settings only when the person's latest message requests that change. For `task_start` and `task_input`, the daemon also checks who sent the message.
+The [instructions for `trigger_add`](../../rustd/crates/runner/afr_tools/src/verbs/triggers/mod.rs) tell the model to wait for a request in the person’s latest message.
+The [daemon](../../rustd/crates/daemon/afd_api_runner/src/handler/runner/trigger.rs) checks that the runner still holds the assignment. It does not interpret the message.
+
+For `task_start` and `task_input`, the daemon also checks who sent the message.
 
 Git hooks and aliases can run arbitrary commands. Treat access to `git` like access to `run_command`. The sandbox confines both.
 
