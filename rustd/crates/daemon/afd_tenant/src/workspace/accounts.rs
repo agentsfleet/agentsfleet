@@ -5,7 +5,7 @@
 //! terminal or an API key, because the access check gives each the same reach.
 
 use af_core::id::Uuid7;
-use afd_auth::principal::{Person, PersonCredential};
+use afd_auth::principal::Person;
 
 use super::Workspaces;
 use super::access::{ROLE_OWNER, Role};
@@ -52,14 +52,15 @@ impl Accounts {
 }
 
 impl Workspaces {
-    /// The accounts `person` holds, or `None` when they have no memberships.
+    /// The accounts `person` holds. A missing user returns `None`. A person who
+    /// lost their last membership still has a home and an empty account list.
     ///
     /// A person, not a principal: a runner holds no account, and taking the
     /// type that cannot be one keeps callers honest.
     ///
     /// # Errors
-    /// Refuses a browser session that outlived its user. Reports datastore
-    /// failures and stored values this build cannot read.
+    /// Reports a datastore that would not answer, and a stored value this
+    /// build cannot read.
     pub async fn accounts_of(&self, person: &Person) -> Result<Option<Accounts>> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<AccountRow> = sqlx::query_as(sql::SELECT_SUBJECT_ACCOUNTS)
@@ -69,9 +70,6 @@ impl Workspaces {
             .await
             .map_err(error::query(CONTEXT_ACCOUNTS))?;
         let Some(first) = rows.first() else {
-            if matches!(person.credential(), PersonCredential::SessionToken { .. }) {
-                return Err(error::workspace_tenant_vanished());
-            }
             return Ok(None);
         };
         let home = first.home_tenant_id.clone();
@@ -80,8 +78,8 @@ impl Workspaces {
             let (Some(tenant), Some(role), Some(owner_name)) =
                 (row.tenant_id, row.role, row.owner_name)
             else {
-                // The left join preserves the user after their last membership is removed.
-                return Ok(None);
+                // The left join preserves the local user without granting any access.
+                continue;
             };
             held.push(Account {
                 tenant,

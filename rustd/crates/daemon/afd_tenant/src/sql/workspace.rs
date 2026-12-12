@@ -43,7 +43,7 @@
 pub const AUTHORIZE_WORKSPACE: &str = include_str!("workspace/authorize_workspace.sql");
 
 /// The tenant owning one workspace, for the audited cross-tenant override.
-/// A browser session supplies its subject (`$2`) and must still have a local user row.
+/// The operator's subject (`$2`) must still have a local user row.
 ///
 /// Read only AFTER the verdict above has denied, and only for a principal
 /// holding the platform-wide scope — so it is the second statement of a path

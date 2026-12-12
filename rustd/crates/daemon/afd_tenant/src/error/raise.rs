@@ -119,7 +119,7 @@ pub(crate) fn workspace_name_exists() -> Error {
     Error::new(ErrorKind::WorkspaceNameExists)
 }
 
-/// Refuses a session that has lost its local user or tenant.
+/// Refuses a create whose session names a tenant with no row behind it.
 pub(crate) fn workspace_tenant_vanished() -> Error {
     Error::new(ErrorKind::WorkspaceTenantVanished)
 }

@@ -114,8 +114,11 @@ pub const DETAIL_WORKSPACE_NAME_TOO_LONG: &str = "Workspace name must be 128 cha
 /// Its refusal for a name this tenant already uses.
 pub const DETAIL_WORKSPACE_NAME_EXISTS: &str = "A workspace with this name already exists";
 
-/// A stale session can survive deletion of either the user or the tenant.
-pub const DETAIL_WORKSPACE_TENANT_VANISHED: &str = "Session has no local account";
+/// Its refusal for a tenant claim naming no tenant row.
+///
+/// A 401 rather than a 403: the session itself is stale — its tenant is gone —
+/// so re-authenticating is exactly the remedy.
+pub const DETAIL_WORKSPACE_TENANT_VANISHED: &str = "Tenant on session does not exist";
 
 /// The catalogue read's report of a page statement that would not answer.
 ///

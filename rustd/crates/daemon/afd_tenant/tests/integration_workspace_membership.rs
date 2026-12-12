@@ -91,8 +91,7 @@ async fn a_stored_role_this_build_does_not_know_is_reported_not_guessed() {
 
 #[tokio::test]
 async fn the_accounts_a_person_holds_are_their_own_and_every_membership() {
-    let fixture =
-        Fixture::with_john(Account::minted("John").with_account_name(RENAMED_ACCOUNT)).await;
+    let fixture = Fixture::create().await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
     let (john, bob) = (&fixture.john, &fixture.bob);
 
@@ -153,21 +152,28 @@ async fn an_api_key_holds_the_persons_accounts(
     );
 }
 
-/// A deleted subject cannot sign in even when the claimed account survives.
+/// A session whose subject has no user row holds no accounts and is refused.
 #[tokio::test]
-async fn a_session_without_a_local_user_cannot_claim_an_account() {
-    let fixture = Fixture::create().await;
+async fn should_return_none_when_session_subject_has_no_user_row() {
+    let fixture =
+        Fixture::with_john(Account::minted("John").with_account_name(RENAMED_ACCOUNT)).await;
     let workspaces = Workspaces::new(fixture.database.clone(), Entropy::new());
     let unknown = format!("user_unknown_{}", mint_id());
 
-    for tenant in [&fixture.john.tenant, &mint_id()] {
-        let claim = session(tenant, &unknown);
-        let refusal = workspaces
-            .accounts_of(claim.person().expect("a session is a person"))
-            .await
-            .expect_err("a signed tenant claim cannot replace a user row");
-        assert_eq!(refusal.code(), error_code::AUTH_UNAUTHORIZED);
-    }
+    let claim = session(&fixture.john.tenant, &unknown);
+    let claimed = workspaces
+        .accounts_of(claim.person().expect("a session is a person"))
+        .await
+        .expect("the account read answers");
+    assert_eq!(claimed, None, "no user row means no held accounts");
+
+    let nowhere = mint_id();
+    let nowhere_claim = session(&nowhere, &unknown);
+    let empty = workspaces
+        .accounts_of(nowhere_claim.person().expect("a session is a person"))
+        .await
+        .expect("the account read answers");
+    assert_eq!(empty, None, "no user row means no held accounts");
     fixture.cleanup().await;
 }
 

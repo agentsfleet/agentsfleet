@@ -68,7 +68,7 @@ The dashboard offers a retry so you can tell a failed read from an empty list.
 ### When a Clerk session outlives the account
 
 The dashboard checks `GET /v1/tenants/me/workspaces` when you arrive.
-If the local user was deleted, the API rejects the browser session with [`401 UZ-AUTH-002`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-002).
+If the local user was deleted, the API rejects the credential with [`401 UZ-AUTH-002`](https://docs.agentsfleet.net/api-reference/error-codes#UZ-AUTH-002).
 When the token already names a tenant, the dashboard signs out that Clerk session and opens `/sign-in`.
 
 If you switched accounts in another tab, the dashboard reloads with the new session.
@@ -79,7 +79,8 @@ Losing all memberships returns [`403 UZ-AUTH-001`](https://docs.agentsfleet.net/
 Ask an owner to invite you back.
 Owners with no workspaces get an empty list and can create a workspace.
 
-Even operators with [`workspace:any`](../AUTH.md#platform-crossing) need a local user to open a workspace from a browser session.
+Even operators with [`workspace:any`](../AUTH.md#platform-crossing) need a local user to open a workspace.
+This rule covers browser sessions, terminal credentials and API keys.
 
 ### How the browser reaches the API
 
