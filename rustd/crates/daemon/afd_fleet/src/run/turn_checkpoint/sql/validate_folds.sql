@@ -2,22 +2,22 @@ WITH source AS MATERIALIZED (
     SELECT sequence, reply_provider, reply_address
     FROM (
         SELECT sequence, reply_provider, reply_address
-        FROM exec.inbox WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3
+        FROM loops.inbox WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3
         UNION ALL
         SELECT sequence, reply_provider, reply_address
-        FROM exec.messages WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3
+        FROM loops.messages WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3
     ) found
     LIMIT 1
 ), candidates AS MATERIALIZED (
     (SELECT a.id, a.sequence
-     FROM exec.inbox a CROSS JOIN source s
+     FROM loops.inbox a CROSS JOIN source s
      WHERE s.reply_provider IS NOT NULL AND a.fleet_id = $2 AND a.workspace_id = $3
        AND a.reply_provider = s.reply_provider AND a.reply_address = s.reply_address
        AND a.sequence > s.sequence AND a.sequence <= $4
      ORDER BY a.sequence LIMIT $5)
     UNION ALL
     (SELECT a.id, a.sequence
-     FROM exec.inbox a CROSS JOIN source s
+     FROM loops.inbox a CROSS JOIN source s
      WHERE s.reply_provider IS NULL AND a.fleet_id = $2 AND a.workspace_id = $3
        AND a.reply_provider IS NULL AND a.reply_address IS NULL
        AND a.sequence > s.sequence AND a.sequence <= $4
@@ -26,7 +26,7 @@ WITH source AS MATERIALIZED (
     SELECT a.id, a.sequence, a.input_run_id, a.input_fence,
            a.durable_task_id, a.durable_task_generation, a.producer, a.actor,
            a.workspace_id
-    FROM exec.inbox a JOIN candidates c ON c.id = a.id
+    FROM loops.inbox a JOIN candidates c ON c.id = a.id
     ORDER BY a.sequence FOR UPDATE OF a
 )
 SELECT id, sequence, input_run_id, input_fence,

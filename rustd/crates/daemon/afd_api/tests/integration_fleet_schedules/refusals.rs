@@ -20,6 +20,7 @@ async fn integration_invalid_and_retired_schedule_requests_write_nothing() {
         SUBJECT_REFUSALS,
         ScopeSet::from_scopes(&[Scope::ScheduleRead, Scope::ScheduleWrite]),
     )
+    .with_live_api_key(&fixture.token, SUBJECT_REFUSALS)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
 

@@ -30,9 +30,10 @@ struct Purge {
 }
 
 /// Purges up to the policy's batch of due objects; how many completed and
-/// how many were deferred.
+/// how many were deferred. Opens the vault/object-store session lazily ONLY
+/// after claiming non-empty due purges, so idle passes touch zero secrets.
 pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Result<(u64, u64)> {
-    let session = storage.session().await?;
+    let mut session: Option<StorageSession<'_>> = None;
     let (mut completed, mut deferred, mut attempted) = (0, 0, 0_i64);
     let batch = tasks.times().gc_batch();
     let request = i64::try_from(DELETE_OBJECTS_KEYS).unwrap_or(i64::MAX);
@@ -53,8 +54,14 @@ pub(super) async fn run(tasks: &DurableTasks, storage: &R2CheckpointStore) -> Re
                 &DurableTaskRefusal::StorageUnavailable.into(),
             );
         }
-        let deleted = delete(&session, ours, &mut deferred).await;
-        completed += acknowledge_all(tasks, deleted, &mut deferred).await;
+        if !ours.is_empty() {
+            let active = match session.as_ref() {
+                Some(active) => active,
+                None => session.insert(storage.session().await?),
+            };
+            let deleted = delete(active, ours, &mut deferred).await;
+            completed += acknowledge_all(tasks, deleted, &mut deferred).await;
+        }
     }
     Ok((completed, deferred))
 }

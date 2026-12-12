@@ -1,4 +1,4 @@
-UPDATE thread.deliveries
+UPDATE loops.deliveries
    SET claim_expires_at = clock_timestamp(),
        updated_at       = now()
  WHERE id = $1 AND receipt = $2

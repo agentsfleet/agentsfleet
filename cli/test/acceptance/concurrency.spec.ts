@@ -62,7 +62,7 @@ import type { CredentialsRecord } from "./fixtures/concurrency-ops.ts";
 
 const NO_COLOR = "1";
 const STATE_DIR_PREFIX = "agentsfleet-concurrency-";
-const SEED_SESSION_ID = `${ACCEPTANCE_RUN_PREFIX}-seed-session`;
+const SEED_CLIENT_ID = `${ACCEPTANCE_RUN_PREFIX}-seed-client`;
 // doctor exits 0 (all checks pass) or 1 (a check logically failed, e.g. a
 // stale binding); both are clean exits. A crash, an unhandled rejection, or
 // a state-file race would surface as a different code (2, 128, …).
@@ -210,8 +210,11 @@ if (!isLive) {
       let seedBytes: string = "";
       const seedRecord: CredentialsRecord = {
         token: "",
+        refresh_token: null,
+        expires_at: null,
+        issuer: null,
+        client_id: SEED_CLIENT_ID,
         saved_at: 0,
-        session_id: SEED_SESSION_ID,
         api_url: "",
       };
 
@@ -231,12 +234,11 @@ if (!isLive) {
         });
         const record: CredentialsRecord = {
           ...seedRecord,
-          // Pin the live exchanged credential so this remains a genuine
-          // credentials.json while concurrent readers exercise the file.
-          token: hydrated.cliCredential.credential,
+          // Pin the live OIDC token so this remains a genuine credentials.json
+          // while concurrent readers exercise the file.
+          token: hydrated.token,
           saved_at: Date.now(),
           api_url: apiUrl,
-          credential_id: hydrated.cliCredential.id,
         };
         seedBytes = await seedCredentialsFile(sharedDir, record);
         sharedEnv = envFor(sharedDir);
@@ -265,7 +267,7 @@ if (!isLive) {
         assert.equal(after, seedBytes,
           `credentials.json mutated under concurrent reads — expected byte-identical seed`);
         const parsed = JSON.parse(after) as CredentialsRecord;
-        assert.equal(parsed.session_id, SEED_SESSION_ID, "seed session_id survived the read storm");
+        assert.equal(parsed.client_id, SEED_CLIENT_ID, "seed client_id survived the read storm");
         assert.equal(typeof parsed.token, "string", "token field intact after concurrent reads");
       });
 

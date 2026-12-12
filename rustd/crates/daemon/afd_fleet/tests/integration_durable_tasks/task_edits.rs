@@ -8,7 +8,7 @@ use super::task_tools::{started, statement};
 
 /// The task's stored `(generation, goal_digest)`.
 async fn goal(case: &Case, task: &Uuid7) -> (i64, String) {
-    sqlx::query_as("SELECT generation, goal_digest FROM fleet.durable_tasks WHERE id = $1")
+    sqlx::query_as("SELECT generation, goal_hash FROM fleet.tasks WHERE id = $1")
         .bind(task)
         .fetch_one(
             &mut *case

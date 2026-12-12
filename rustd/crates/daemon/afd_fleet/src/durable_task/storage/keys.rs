@@ -102,6 +102,7 @@ pub struct CheckpointKeys {
     vault: Vault,
     entropy: Entropy,
     cipher: CheckpointCipher,
+    bus: Option<afd_bus::Handle>,
 }
 
 impl std::fmt::Debug for CheckpointKeys {
@@ -126,7 +127,15 @@ impl CheckpointKeys {
             vault,
             entropy: Entropy::new(),
             cipher,
+            bus: None,
         }
+    }
+
+    /// Attaches the NATS bus handle so key rotation and retirement wake checkpoint maintenance.
+    #[must_use]
+    pub fn with_bus(mut self, bus: afd_bus::Handle) -> Self {
+        self.bus = Some(bus);
+        self
     }
 
     /// Keys over `database` under `kek`, for a suite that builds its own plane.
@@ -233,12 +242,25 @@ impl CheckpointKeys {
     /// # Errors
     /// A datastore or vault failure, with nothing changed.
     pub async fn rotate(&self, workspace: &Uuid7) -> Result<Option<RetiredCheckpoints>> {
-        crate::durable_task::checkpoint::rotate(self, &self.database, workspace).await
+        let retired =
+            crate::durable_task::checkpoint::rotate(self, &self.database, workspace).await?;
+        if let (Some(bus), Some(counts)) = (&self.bus, retired)
+            && (counts.generations > 0 || counts.objects > 0)
+        {
+            crate::durable_task::checkpoint::wake_maintenance(bus).await;
+        }
+        Ok(retired)
     }
 
     /// Retires what a missing or unreadable key sealed.
     pub(crate) async fn retire(&self, workspace: &Uuid7) -> Result<RetiredCheckpoints> {
-        crate::durable_task::checkpoint::retire(&self.database, workspace).await
+        let retired = crate::durable_task::checkpoint::retire(&self.database, workspace).await?;
+        if let Some(bus) = &self.bus
+            && (retired.generations > 0 || retired.objects > 0)
+        {
+            crate::durable_task::checkpoint::wake_maintenance(bus).await;
+        }
+        Ok(retired)
     }
 
     /// The key a restore's frames carry, read on a connection of its own.

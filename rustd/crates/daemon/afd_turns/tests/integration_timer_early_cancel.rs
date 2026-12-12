@@ -71,7 +71,7 @@ impl Fixture {
         let id = mint_id();
         let mut conn = self.database.acquire().await.expect("pooled connection");
         sqlx::query(
-            "INSERT INTO thread.timers \
+            "INSERT INTO loops.timers \
              (id, workspace_id, fleet_id, thread_id, timer_type, prompt, fire_at, \
               cancel_condition, cancel_sender_id, exact_timing, fired_count, daemon, \
               created_at, updated_at) \
@@ -93,7 +93,7 @@ impl Fixture {
     async fn is_cancelled(&self, timer_id: &Uuid7) -> bool {
         let mut conn = self.database.acquire().await.expect("pooled connection");
         let cancelled: Option<jiff_sqlx::Timestamp> =
-            sqlx::query_scalar("SELECT cancelled_at FROM thread.timers WHERE id = $1")
+            sqlx::query_scalar("SELECT cancelled_at FROM loops.timers WHERE id = $1")
                 .bind(timer_id)
                 .fetch_one(&mut *conn)
                 .await

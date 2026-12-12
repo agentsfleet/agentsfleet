@@ -9,7 +9,7 @@ use afd_db::test_util::mint_id;
 use afd_runner::Runners;
 use http::{Method, StatusCode};
 
-use super::{Fixture, NOW, SUBJECT};
+use super::{Fixture, NOW};
 use crate::harness::{Fleet, json_body, send};
 
 /// Facts a host could report, inside every bound.
@@ -20,7 +20,8 @@ const FACTS: HostFacts = HostFacts {
 };
 
 /// The stored facts and the last beat, as the runner row holds them.
-const STORED: &str = "SELECT host_cpu_count, host_memory_bytes, host_free_disk_bytes, \
+const STORED: &str = "SELECT (host_specs->>'cpu_count')::integer, \
+    (host_specs->>'memory_bytes')::bigint, (host_specs->>'free_disk_bytes')::bigint, \
     (EXTRACT(EPOCH FROM last_seen_at) * 1000)::bigint FROM runner.runners WHERE id = $1";
 
 /// Each fact column, then the last beat in milliseconds since the epoch.
@@ -61,9 +62,10 @@ async fn a_beats_host_facts_reach_the_operator_runner_view() {
     .await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
     let path = format!("/v1/admin/runners/{}", fixture.runner);
 

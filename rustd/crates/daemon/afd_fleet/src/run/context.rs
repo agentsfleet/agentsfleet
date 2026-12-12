@@ -6,7 +6,7 @@
 //!     no  ─► run not found, or the stale-fence refusal: nothing is read
 //!     yes ─► a task's run: its scope and no checkpoint, since the chat's
 //!            summary is not the task's conversation
-//!            a chat's run: the thread's `thread.compactions` row, validated,
+//!            a chat's run: the thread's `loops.compactions` row, validated,
 //!            and its scope
 //!  ContextSave { run, fencing_token, resource_version, checkpoint }
 //!         ─► a task's run is refused as stale-fenced; a chat's run saves via

@@ -4,7 +4,7 @@
 -- missing.
 WITH RECURSIVE doomed AS MATERIALIZED (
     SELECT c.id
-    FROM runner.checkpoints c JOIN fleet.durable_tasks t ON t.id = c.durable_task_id
+    FROM runner.checkpoints c JOIN fleet.tasks t ON t.id = c.durable_task_id
     WHERE c.durable_task_id = $1
       AND NOT EXISTS (SELECT 1 FROM runner.checkpoint_pins p
           WHERE p.checkpoint_id = c.id AND p.released_at IS NULL AND p.expires_at > clock_timestamp())

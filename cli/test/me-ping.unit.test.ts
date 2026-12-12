@@ -35,7 +35,7 @@ const BODY = {
   display_name: "Ada Lovelace",
   tenant_id: "0193c5e0-0000-7000-8000-000000001234",
   tenant_name: "Ada's Workshop",
-  credential: "cli_credential",
+  credential: "session_token",
   scopes: ["fleet:read", "fleet:write"],
 } as const;
 
@@ -57,7 +57,7 @@ describe("decodeIdentity", () => {
     expect(identity?.email).toBe("ada@example.com");
     expect(identity?.displayName).toBe("Ada Lovelace");
     expect(identity?.tenantName).toBe("Ada's Workshop");
-    expect(identity?.credential).toBe("cli_credential");
+    expect(identity?.credential).toBe("session_token");
     expect(identity?.scopes).toEqual(["fleet:read", "fleet:write"]);
   });
 

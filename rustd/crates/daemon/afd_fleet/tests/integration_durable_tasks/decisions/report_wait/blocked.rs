@@ -131,8 +131,8 @@ async fn integration_an_unarmed_blocked_report_does_not_recheck_github() {
             DurableTaskState::Blocked
         );
         let live_waits: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM fleet.durable_tasks \
-             WHERE id = $1 AND wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL",
+            "SELECT count(*) FROM fleet.tasks \
+             WHERE id = $1 AND wait_head IS NOT NULL AND wait_cancelled_at IS NULL",
         )
         .bind(&task)
         .fetch_one(&mut *observer(case).await)
@@ -209,7 +209,7 @@ async fn heard(
 ) -> usize {
     let (repository, installation): (i64, i64) = sqlx::query_as(
         "SELECT (target->>'repository_id')::bigint, (target->>'installation_id')::bigint \
-         FROM fleet.durable_tasks WHERE id = $1",
+         FROM fleet.tasks WHERE id = $1",
     )
     .bind(task)
     .fetch_one(&mut *observer(case).await)
@@ -247,9 +247,10 @@ async fn second_goal(case: &Case) -> Uuid7 {
 /// Moves `second` onto `first`'s head, waiting on it.
 async fn wait_beside(case: &Case, second: &Uuid7, first: &Uuid7) {
     sqlx::query(
-        "UPDATE fleet.durable_tasks t SET target = f.target, status = $3, wait_sequence = 1, \
-         wait_expected_head = f.target->>'head', wait_checks = '[]', wait_updated_at = now(), \
-         wait_cancelled_at = NULL FROM fleet.durable_tasks f WHERE t.id = $1 AND f.id = $2",
+        "UPDATE fleet.tasks t SET target = f.target, status = $3, \
+         wait_head = f.target->>'head', \
+         wait_state = jsonb_build_object('sequence', 1, 'checks', '[]'::jsonb, 'updated_at', now()::timestamptz(3)), \
+         wait_cancelled_at = NULL FROM fleet.tasks f WHERE t.id = $1 AND f.id = $2",
     )
     .bind(second)
     .bind(first)
@@ -262,8 +263,9 @@ async fn wait_beside(case: &Case, second: &Uuid7, first: &Uuid7) {
 /// A wait the running task armed on its head before this run.
 async fn arm_earlier_wait(case: &Case, task: &Uuid7) {
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET wait_sequence = 1, wait_expected_head = $2, \
-         wait_checks = '[]', wait_updated_at = now(), wait_cancelled_at = NULL WHERE id = $1",
+        "UPDATE fleet.tasks SET wait_head = $2, \
+         wait_state = jsonb_build_object('sequence', 1, 'checks', '[]'::jsonb, 'updated_at', now()::timestamptz(3)), \
+         wait_cancelled_at = NULL WHERE id = $1",
     )
     .bind(task)
     .bind(OLD)
@@ -273,7 +275,7 @@ async fn arm_earlier_wait(case: &Case, task: &Uuid7) {
 }
 
 async fn status(case: &Case, task: &Uuid7) -> String {
-    sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
+    sqlx::query_scalar("SELECT status FROM fleet.tasks WHERE id = $1")
         .bind(task)
         .fetch_one(&mut *observer(case).await)
         .await
@@ -281,7 +283,7 @@ async fn status(case: &Case, task: &Uuid7) -> String {
 }
 
 async fn generation(case: &Case, task: &Uuid7) -> i64 {
-    sqlx::query_scalar("SELECT generation FROM fleet.durable_tasks WHERE id = $1")
+    sqlx::query_scalar("SELECT generation FROM fleet.tasks WHERE id = $1")
         .bind(task)
         .fetch_one(&mut *observer(case).await)
         .await

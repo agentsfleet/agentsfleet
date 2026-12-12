@@ -102,7 +102,7 @@ impl Ledger {
 
     pub(super) async fn delivered(&self) -> i64 {
         let mut connection = self.database.acquire().await.expect("a connection");
-        sqlx::query_scalar("SELECT count(*) FROM thread.deliveries WHERE delivered_at IS NOT NULL")
+        sqlx::query_scalar("SELECT count(*) FROM loops.deliveries WHERE delivered_at IS NOT NULL")
             .fetch_one(&mut *connection)
             .await
             .expect("the count reads")
@@ -125,7 +125,7 @@ impl Ledger {
             "SELECT delivered_at IS NOT NULL AS delivered, abandoned_at IS NOT NULL AS abandoned, \
              attempt_count, receipt, \
              extract(epoch FROM claim_expires_at)::float8 AS claim_expires \
-             FROM thread.deliveries WHERE turn_id = $1",
+             FROM loops.deliveries WHERE turn_id = $1",
         )
         .bind(event)
         .fetch_one(&mut *connection)
@@ -156,7 +156,7 @@ impl Ledger {
     pub(super) async fn steal(&self, event: &Uuid7) {
         sql(
             &self.database,
-            "UPDATE thread.deliveries SET receipt = $2 WHERE turn_id = $1",
+            "UPDATE loops.deliveries SET receipt = $2 WHERE turn_id = $1",
             &[event, &thief()],
         )
         .await;

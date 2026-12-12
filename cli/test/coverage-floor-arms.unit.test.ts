@@ -59,13 +59,13 @@ describe("api_key floor arms", () => {
   test("revoke rejects a malformed id before any request", async () => {
     const cap = newCapture();
     const paths: string[] = [];
-    const exit = await runWith(apiKeyRevokeEffectFromId("not-a-uuid"), {
+    const exit = await runWith(apiKeyRevokeEffectFromId("bad id!"), {
       cap,
       http: httpLayerReturning({}, paths),
     });
     const err = failureOf(exit);
     expect(err).toBeInstanceOf(ValidationError);
-    expect(err?.suggestion).toContain("uuidv7");
+    expect(err?.suggestion).toContain("API key");
     expect(paths).toEqual([]);
   });
 

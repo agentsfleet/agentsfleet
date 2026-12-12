@@ -8,7 +8,7 @@ pub(super) fn read(
 ) -> Result<OperationalSettings, crate::preflight::Refusal> {
     let tasks = garde::Unvalidated::new(settings.fleet.durable_tasks)
         .validate()
-        .map_err(|report| invalid(format!("fleet.durable_tasks: {report}")))?;
+        .map_err(|report| invalid(format!("fleet.tasks: {report}")))?;
     Ok(OperationalSettings {
         outbound_retries: afd_outbound::retry::RetryPolicy::new(
             &garde::Unvalidated::new(settings.outbound.retries)
@@ -16,9 +16,9 @@ pub(super) fn read(
                 .map_err(|report| invalid(format!("outbound.retries: {report}")))?,
         ),
         tasks: afd_fleet::durable_task::policy::DurableTaskPolicy::new(&tasks),
-        telemetry: garde::Unvalidated::new(settings.telemetry.otlp)
+        telemetry: garde::Unvalidated::new(settings.telemetry.pipeline_settings())
             .validate()
-            .map_err(|report| invalid(format!("telemetry.otlp: {report}")))?,
+            .map_err(|report| invalid(format!("telemetry: {report}")))?,
         tuning: super::tuning::Tuning::from(&**settings),
         schedule_caps: settings.schedules.caps().ok_or_else(|| {
             invalid(
@@ -86,12 +86,12 @@ mod tests {
             ("[outbound.retries]\nmax_attempts = 11", "outbound.retries"),
             ("[outbound.retries]\nmax_attempts = 0", "outbound.retries"),
             (
-                "[telemetry.otlp]\nmetrics_export_interval_seconds = 0",
-                "telemetry.otlp",
+                "[telemetry]\nmetrics_export_interval_seconds = 0",
+                "telemetry",
             ),
             (
-                "[telemetry.otlp]\ntrace_queue_capacity = 8\ntrace_batch_size = 9",
-                "telemetry.otlp",
+                "[telemetry]\ntrace_queue_capacity = 8\ntrace_batch_size = 9",
+                "telemetry",
             ),
         ] {
             let mut file = tempfile::NamedTempFile::new()?;

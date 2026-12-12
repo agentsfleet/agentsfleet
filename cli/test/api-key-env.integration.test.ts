@@ -124,12 +124,12 @@ test("AGENTSFLEET_API_KEY authenticates a request and writes no credentials file
       };
     });
     await runCli(["--json", "fleet", "list"], {
-      env: envWith({ AGENTSFLEET_API_KEY: `agt_t${"b".repeat(48)}` }),
+      env: envWith({ AGENTSFLEET_API_KEY: `ak_${"b".repeat(48)}` }),
       stdout: out.stream,
       stderr: err.stream,
       fetchImpl,
     });
-    assert.ok(authHeader?.startsWith("Bearer agt_t"), `env key must reach the wire; got ${authHeader}`);
+    assert.ok(authHeader?.startsWith("Bearer ak_"), `env key must reach the wire; got ${authHeader}`);
 
     const credentialsWritten = await fs
       .access(path.join(dir, "credentials.json"))

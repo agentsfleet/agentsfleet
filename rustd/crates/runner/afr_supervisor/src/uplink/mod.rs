@@ -140,7 +140,7 @@ impl SessionSender {
         let kind = message.stream_kind();
         let priority = matches!(
             message,
-            Up::Ping { .. } | Up::LeaseHeartbeat { .. } | Up::UsageReport { .. } | Up::Ready { .. }
+            Up::Ping { .. } | Up::Heartbeat { .. } | Up::UsageReport { .. } | Up::Ready { .. }
         );
         let frame = af_stream::encode_within(
             message,

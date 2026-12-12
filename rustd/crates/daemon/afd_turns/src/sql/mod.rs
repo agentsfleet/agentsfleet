@@ -2,6 +2,9 @@
 
 /// Locks the fleet, answers a repeat or admits, in one statement.
 pub(crate) const ADMIT_ONE: &str = include_str!("admit_one.sql");
+/// Pre-locks `fleet.fleets` (`FOR KEY SHARE`) then its chat `loops.threads` row
+/// (`FOR NO KEY UPDATE`) before a guarded intake's `Precondition::holds`.
+pub(crate) const LOCK_CHAT_SCOPE: &str = include_str!("lock_chat_scope.sql");
 /// Stages an internal turn without locking `fleet.fleets`.
 pub(crate) const STAGE_WITHOUT_FLEET_LOCK: &str = include_str!("stage_without_fleet_lock.sql");
 /// What a steer's disposition is named from, read after its turn.

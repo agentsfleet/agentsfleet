@@ -25,8 +25,8 @@ The `af_context` crate chooses which messages to include, and the runner asks th
 | History read in pages of | 64 complete groups | `af_context::plan` |
 | Recent groups kept verbatim | Up to 2 | `af_context::plan` |
 | Summary output | At most 2,048 tokens; at most 32,768 bytes after validation | `af_context::summary` |
-| Saved summaries | One `thread.compactions` row per thread | `20261108123655_thread_compactions.sql` |
-| Who saves one | A fresh fleet chat's root run, through `context_save` | `afr_agent` loop context |
+| Saved summaries | One `loops.compactions` row per thread | `20261108123655_loops_compactions.sql` |
+| Who saves one | A fleet chat's root run, through the `context_load` and `context_save` stream verbs | `afr_agent` loop context |
 
 A group keeps an assistant message together with all its tool results.
 A single authored message also counts as one group.

@@ -217,7 +217,7 @@ async fn a_save_without_checkpoint_storage_is_refused_once_as_unconfigured() -> 
     let mut connection = case.fixtures.database.acquire().await?;
     let allocated: i64 = sqlx::query_scalar(
         "SELECT (SELECT count(*) FROM runner.checkpoints WHERE turn_id=$1)
-              + (SELECT count(*) FROM thread.replay_receipts WHERE scope LIKE $2)",
+              + (SELECT count(*) FROM loops.replay_receipts WHERE scope LIKE $2)",
     )
     .bind(&case.acquired.turn_id)
     .bind(super::receipts_of(&case.acquired.turn_id))

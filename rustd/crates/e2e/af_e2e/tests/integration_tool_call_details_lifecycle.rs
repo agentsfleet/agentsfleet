@@ -23,7 +23,7 @@ async fn test_event_delete_cascades_tool_call_details() {
     assert_eq!(status, 200);
     execute(
         &scene,
-        "DELETE FROM exec.lanes WHERE id = $1 AND $2 IS NOT NULL",
+        "DELETE FROM loops.threads WHERE id = $1 AND $2 IS NOT NULL",
     )
     .await;
     assert_eq!(rows(&scene).await, 0);
@@ -42,7 +42,7 @@ async fn test_tool_call_details_grants_allow_runtime() {
             &scene,
             &format!(
                 "SELECT (has_table_privilege('api_runtime', \
-                 'thread.items', '{privilege}') \
+                 'loops.items', '{privilege}') \
                  AND $1 IS NOT NULL AND $2 IS NOT NULL)::int::bigint"
             ),
             None,
@@ -63,21 +63,21 @@ async fn plant_dead_record(scene: &Scenario, fence: u64) {
         scene,
         &format!(
             "WITH dead AS ( \
-               INSERT INTO exec.attempts \
-                 (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+               INSERT INTO loops.runs \
+                 (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
                   posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
                   status, created_at, updated_at) \
-               SELECT '{dead}'::uuid, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, \
+               SELECT '{dead}'::uuid, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, \
                       turn_created_at, posture, provider, model, last_metered_at, {fence}, \
                       to_timestamp(0), 'expired', now(), now() \
-               FROM exec.attempts WHERE fleet_id = $1 AND turn_id = $2 \
+               FROM loops.runs WHERE fleet_id = $1 AND turn_id = $2 \
                  AND fencing_token = {fence} + 1 \
-               RETURNING id, lane_id, workspace_id, fleet_id, turn_id) \
-             INSERT INTO thread.items \
-             (id, lane_id, workspace_id, fleet_id, run_id, turn_id, fencing_token, sequence, kind, tool, \
+               RETURNING id, thread_id, workspace_id, fleet_id, turn_id) \
+             INSERT INTO loops.items \
+             (id, thread_id, workspace_id, fleet_id, run_id, turn_id, fencing_token, sequence, kind, tool, \
               status, arguments, truncated_arguments, output, output_line_count, truncated, \
               created_at, updated_at) \
-             SELECT '{record}'::uuid, lane_id, workspace_id, fleet_id, id, turn_id, {fence}, 1, \
+             SELECT '{record}'::uuid, thread_id, workspace_id, fleet_id, id, turn_id, {fence}, 1, \
                     'tool_call', 'shell', 'succeeded', '{{}}'::jsonb, false, 'dead', 1, false, \
                     now(), now() \
              FROM dead"

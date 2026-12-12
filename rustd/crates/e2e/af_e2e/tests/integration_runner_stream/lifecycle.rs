@@ -106,7 +106,7 @@ async fn a_durable_revocation_closes_at_the_next_native_heartbeat_without_a_push
             .send(
                 StreamKind::Control,
                 &json!({
-                    "type":"lease_heartbeat",
+                    "type":"heartbeat",
                     "request_id":4,
                     "connection_id":native.owner,
                     "host_facts":crate::wire::capable_beat(),
@@ -116,7 +116,7 @@ async fn a_durable_revocation_closes_at_the_next_native_heartbeat_without_a_push
                 }),
             )
             .await;
-        let reply = native.expect(StreamKind::Control, "lease_ack").await;
+        let reply = native.expect(StreamKind::Control, "heartbeat_ack").await;
         assert_eq!((*crate::wire::pointer(&reply, "/answer/status")), "refused");
         assert_eq!(
             (*crate::wire::pointer(&reply, "/answer/error_code")),

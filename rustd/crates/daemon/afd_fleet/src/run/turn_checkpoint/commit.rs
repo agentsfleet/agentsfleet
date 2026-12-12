@@ -57,6 +57,7 @@ pub(super) async fn publish(
     owner.commit().await?;
     transaction::recycle(connection);
     told.announce_on(&runs.streams()).await;
+    checkpoint::wake_maintenance(&runs.streams()).await;
     Ok(response)
 }
 
@@ -83,7 +84,7 @@ async fn accept(
     let uploaded = super::objects::ids(uploaded)?;
     let workspace = owner.current.workspace_id.clone();
     let lane_key = owner.current.fleet_id.as_str().to_owned();
-    checkpoint::lock_lane_storage(&mut owner.tx, &workspace, &lane_key).await?;
+    checkpoint::lock_thread_storage(&mut owner.tx, &workspace, &lane_key).await?;
     checkpoint::accept(
         &mut owner.tx,
         &workspace,

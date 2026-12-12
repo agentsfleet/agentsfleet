@@ -1,4 +1,4 @@
-//! Durable CRUD operations over `thread.timers` with best-effort NATS wake hints.
+//! Durable CRUD operations over `loops.timers` with best-effort NATS wake hints.
 
 use af_core::clock;
 use af_core::id::Uuid7;
@@ -21,6 +21,7 @@ const CONTEXT_CANCEL_SCHEDULE: &str = "cancel schedule timers";
 const CONTEXT_CANCEL_TASK: &str = "cancel task-scoped timers";
 const CONTEXT_ENSURE_SYSTEM: &str = "ensure cluster system timer";
 const EVENT_WAKE_FAILED: &str = "timer_wake_publish_failed";
+const EVENT_SYSTEM_ARM_FAILED: &str = "timer_system_arm_failed";
 
 /// Store for creating, listing, and cancelling PostgreSQL timers.
 #[derive(Debug, Clone)]
@@ -71,6 +72,14 @@ impl TimerStore {
     ) -> Result<core::result::Result<Timer, Refused>> {
         let mut conn = self.database.acquire().await?;
         let mut tx = conn.begin().await.map_err(query(CONTEXT_INSERT))?;
+        if input.fleet_id.is_some() || input.thread_id.is_some() {
+            sqlx::query(queries::LOCK_GUARD_SCOPE)
+                .bind(input.fleet_id)
+                .bind(input.thread_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(query(CONTEXT_INSERT))?;
+        }
         if !guard.holds(&mut tx).await.map_err(query(CONTEXT_INSERT))? {
             return Ok(Err(Refused::Unheld));
         }
@@ -245,6 +254,30 @@ impl TimerStore {
     }
 
     /// Ensures a single active cluster-wide system timer (`workspace_id IS NULL`) exists
+    /// for `timer_type` on an existing caller connection or transaction without emitting
+    /// NATS I/O. Callers should call [`Self::publish_wake`] after their transaction commits.
+    ///
+    /// # Errors
+    /// Propagates entropy or datastore failures.
+    pub async fn ensure_system_timer_on(
+        conn: &mut PgConnection,
+        entropy: &Entropy,
+        timer_type: TimerType,
+        fire_at: Timestamp,
+    ) -> Result<()> {
+        let id = entropy.uuid7(clock::now())?;
+        sqlx::query(queries::ENSURE_SYSTEM_TIMER)
+            .bind(&id)
+            .bind(timer_type.as_str())
+            .bind(fire_at.to_sqlx())
+            .bind(CancelCondition::Never.as_str())
+            .execute(conn)
+            .await
+            .map_err(query(CONTEXT_ENSURE_SYSTEM))?;
+        Ok(())
+    }
+
+    /// Ensures a single active cluster-wide system timer (`workspace_id IS NULL`) exists
     /// for `timer_type`, deduplicated via `uq_timers_cluster_system_active`.
     ///
     /// # Errors
@@ -254,27 +287,37 @@ impl TimerStore {
         timer_type: TimerType,
         fire_at: Timestamp,
     ) -> Result<()> {
-        let id = self.entropy.uuid7(clock::now())?;
         let mut conn = self.database.acquire().await?;
-        sqlx::query(queries::ENSURE_SYSTEM_TIMER)
-            .bind(&id)
-            .bind(timer_type.as_str())
-            .bind(fire_at.to_sqlx())
-            .bind(CancelCondition::Never.as_str())
-            .execute(&mut *conn)
-            .await
-            .map_err(query(CONTEXT_ENSURE_SYSTEM))?;
+        Self::ensure_system_timer_on(&mut conn, &self.entropy, timer_type, fire_at).await?;
         drop(conn);
         self.notify_wake().await;
         Ok(())
     }
 
-    /// Emits a best-effort `af.timers.wake` hint; failures are logged and never fail the write.
-    pub async fn notify_wake(&self) {
-        if let Err(failure) = self.bus.publish(&Subject::TimersWake, "").await {
+    /// Best-effort wrapper around [`Self::ensure_system_timer`] that logs datastore
+    /// failures without failing the caller's already-committed write.
+    pub async fn arm_system_timer(&self, timer_type: TimerType, fire_at: Timestamp) {
+        if let Err(error) = self.ensure_system_timer(timer_type, fire_at).await {
+            let af_core::error_code::Logged { error_code, reason } =
+                af_core::error_code::Coded::logged(&error);
+            let timer_type = timer_type.as_str();
+            let event = EVENT_SYSTEM_ARM_FAILED;
+            tracing::warn!(event, timer_type, error_code, reason);
+        }
+    }
+
+    /// Emits a best-effort `af.timers.wake` hint on `bus`; failures are logged and never fail the write.
+    pub async fn publish_wake(bus: &Handle) {
+        if let Err(failure) = bus.publish(&Subject::TimersWake, "").await {
+            let error_code = failure.code().as_str();
             let reason = failure.reason();
             let event = EVENT_WAKE_FAILED;
-            tracing::warn!(reason, event);
+            tracing::warn!(error_code, reason, event);
         }
+    }
+
+    /// Emits a best-effort `af.timers.wake` hint; failures are logged and never fail the write.
+    pub async fn notify_wake(&self) {
+        Self::publish_wake(&self.bus).await;
     }
 }

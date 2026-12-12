@@ -2,7 +2,7 @@
 //! context cap is reached, the run is stopped, or the provider fails.
 //!
 //! Each lane (`chat`, `task`, or cross-turn `subagent`) runs its own independent
-//! [`Harness`] loop against its own sandbox and `exec.lanes` transcript.
+//! [`Harness`] loop against its own sandbox and `loops.threads` transcript.
 //! `guffbolt` makes each model call, runs and ends each tool call, and keeps
 //! the transcript; cross-turn async subagent calls go through fenced daemon verbs.
 //! `docs/architecture/runner_execution.md` §"Tool catalog" is the design.

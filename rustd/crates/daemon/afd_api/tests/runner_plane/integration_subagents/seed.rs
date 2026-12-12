@@ -156,7 +156,7 @@ pub(super) async fn seed_run(
 
 pub(super) async fn count_child_lanes(database: &afd_db::Db, fleet: &Uuid7) -> i64 {
     sqlx::query_scalar(
-        "SELECT count(*) FROM exec.lanes WHERE fleet_id = $1 AND lane_type = 'subagent'",
+        "SELECT count(*) FROM loops.threads WHERE fleet_id = $1 AND thread_type = 'subagent'",
     )
     .bind(fleet)
     .fetch_one(&mut *database.acquire().await.expect("conn"))

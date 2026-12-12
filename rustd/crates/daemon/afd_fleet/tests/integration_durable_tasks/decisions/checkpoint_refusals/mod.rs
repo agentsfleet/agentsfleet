@@ -39,7 +39,7 @@ async fn connection(case: &Case) -> PoolConnection<sqlx::Postgres> {
 /// The task's target becomes an API-only objective: no repository, so no commit.
 async fn api_only(case: &Case, task: &DecisionDurableTaskVersion) {
     let changed = sqlx::query(
-        "UPDATE fleet.durable_tasks SET target = '{\"kind\":\"api_only\"}'::jsonb WHERE id = $1",
+        "UPDATE fleet.tasks SET target = '{\"kind\":\"api_only\"}'::jsonb WHERE id = $1",
     )
     .bind(id(&task.durable_task_id))
     .execute(&mut *connection(case).await)

@@ -7,7 +7,7 @@
  * The key name is unique per run so the mint/revoke/delete cycle is
  * self-contained and does not race other specs on the shared fixture tenant.
  *
- * Pins the reveal-once invariant: after the dialog closes, the raw agt_t
+ * Pins the reveal-once invariant: after the dialog closes, the raw ak_
  * value is gone from the DOM (CreateApiKeyDialog discards it).
  */
 import { expect, test } from "@playwright/test";
@@ -15,7 +15,7 @@ import { signInAs } from "./fixtures/auth";
 import { FIXTURE_KEY } from "./fixtures/constants";
 
 // A failure between reveal and revoke would otherwise retain a trace or
-// screenshot whose DOM snapshot contains the one-time raw agt_t value —
+// screenshot whose DOM snapshot contains the one-time raw ak_ value —
 // a replayable live credential inside an uploaded CI artifact. This spec
 // trades failure evidence for keeping that value out of every artifact.
 test.use({ trace: "off", screenshot: "off" });
@@ -42,18 +42,18 @@ test.describe("Security API keys", () => {
     const field = page.getByLabel(/api key value/i);
     await expect(field).toBeVisible();
     const raw = await field.inputValue();
-    expect(raw.startsWith("agt_t")).toBe(true);
+    expect(raw.startsWith("ak_")).toBe(true);
 
     // Close — the raw value must not survive in the DOM (Invariant 1).
     await page.getByRole("button", { name: /done/i }).click();
     await expect(page.getByLabel(/api key value/i)).toHaveCount(0);
     await expect(page.getByText(raw, { exact: false })).toHaveCount(0);
 
-    // The new key is listed (newest-first → page 1) under the masked ending of
-    // the value just revealed, so an operator can match a key to its row.
+    // The new key is listed (newest-first → page 1). Clerk list metadata does
+    // not return a raw key suffix, so the row renders Identifier unavailable.
     await expect(page.getByText(name, { exact: true })).toBeVisible();
     const row = page.getByRole("listitem").filter({ hasText: name });
-    await expect(row.getByText(`agt_t••••••••${raw.slice(-4)}`, { exact: true })).toBeVisible();
+    await expect(row.getByText("Identifier unavailable", { exact: true })).toBeVisible();
     // The row carries no last-use line; it only ever read "unavailable".
     await expect(row.getByText("Last used", { exact: false })).toHaveCount(0);
 

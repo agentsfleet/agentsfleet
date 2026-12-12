@@ -1,25 +1,17 @@
-//! Turning a credential into the row it names, behind a seam.
+//! Turning a runner credential or provider subject into the Postgres row it names.
 //!
 //! The seam exists because the routing decision must be provable without a
 //! network or a database. This crate reaches that wall by construction:
 //! `afd_auth` does not list `sqlx` and so cannot name it.
 //!
 //! The Postgres implementation lives with the host, in
-//! `afd_state::credentials`. What ships here is the trait, the record it
+//! `afd_state::credentials`. What ships here is the trait, the runner record it
 //! returns, and — under `test-util` — an in-memory directory that proves every
 //! branch.
-//!
-//! # Why the record is an enum and not a struct with optional fields
-//!
-//! The same argument [`crate::principal`] makes. A flat record with
-//! `tenant`, `subject`, `runner` and `degraded` all optional needs four rules
-//! about which combinations are legal, and each rule is a comment a lookup
-//! implementation has to remember. Here a machine record has no tenant field to
-//! populate and a person record has no `degraded` field to invert.
 
 use af_core::id::Uuid7;
 
-use crate::credential::{CredentialKind, Presented};
+use crate::credential::Presented;
 use crate::error::Unavailable;
 use crate::principal::Subject;
 
@@ -108,72 +100,48 @@ pub enum Liveness {
     Paused,
 }
 
-/// What a directory found.
+/// A runner row resolved by token digest from `runner.runners`.
+///
+/// No tenant field, because a runner holds no tenant authority: secret
+/// delivery to a runner is placement, not a standing grant.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub enum CredentialRecord {
-    /// A credential belonging to a person.
-    ///
-    /// Carries the identity-provider SUBJECT, never an `identity.users` primary key.
-    /// [`Subject`] is a distinct type, so a directory implementation that hands
-    /// over a row id does not compile.
-    ///
-    /// It carries no workspace ceiling, and has no field for one: a ceiling
-    /// reaches a principal only from a session token's `workspace_id` claim,
-    /// which no stored credential has.
-    Person {
-        /// The tenant the person acts in.
-        tenant: Uuid7,
-        /// The provider subject capabilities resolve against.
-        subject: Subject,
-        /// Whether the row is still usable.
-        live: Liveness,
-    },
-    /// A credential belonging to a machine.
-    ///
-    /// No tenant field, because a runner holds no tenant authority: secret
-    /// delivery to a runner is placement, not a standing grant.
-    Machine {
-        /// The `runner.runners` row the credential proved.
-        runner: Uuid7,
-        /// The row's reconciled verdict, read in the same statement as the
-        /// token hash so the run gate never re-reads the row.
-        degraded: bool,
-        /// Whether the row is still usable.
-        live: Liveness,
-    },
+pub struct RunnerRecord {
+    /// The `runner.runners` row the credential proved.
+    pub runner: Uuid7,
+    /// The row's reconciled verdict, read in the same statement as the
+    /// token hash so the run gate never re-reads the row.
+    pub degraded: bool,
+    /// Whether the row is still usable.
+    pub live: Liveness,
 }
 
-/// Resolves a credential digest to the record it names.
+/// Resolves runner token digests and identity-provider subjects against Postgres.
 ///
 /// # Errors
 /// [`Unavailable`] when the datastore could not answer — never for a credential
-/// that simply matches nothing, which is `Ok(None)`. Collapsing the two would
-/// report a Postgres outage as an authentication rejection, and the runner
-/// client counts rejections toward a self-termination ceiling.
-///
-/// # Design
-///
-/// One method, per `M-DI-HIERARCHY`'s "each trait should be relatively narrow".
-/// Returns `impl Future` rather than being an `async fn` in a `dyn`-safe trait
-/// because callers take it as a generic parameter — one level deep, which is
-/// the rung the guideline puts above `dyn Trait`.
+/// or subject that simply matches nothing, which is `Ok(None)`. Collapsing the
+/// two would report a Postgres outage as an authentication rejection, and the
+/// runner client counts rejections toward a self-termination ceiling.
 pub trait CredentialDirectory: Send + Sync + std::fmt::Debug {
-    /// Looks `digest` up in the store `kind` names.
-    ///
-    /// One method across all three stored classes rather than one trait each,
-    /// because one implementation holds one pool and runs three queries.
-    /// Splitting it would make the plumbing three times as wide to say the
-    /// same thing.
-    ///
-    /// `kind` is never [`CredentialKind::OidcSessionToken`]: a session token is
-    /// verified, never looked up, and the one call site proves it by dispatch.
-    /// An implementation asked anyway should answer `Ok(None)`.
+    /// Resolves a runner credential digest against `runner.runners`.
     ///
     /// # Errors
     /// [`Unavailable`] when the datastore could not answer.
-    fn resolve(
+    fn resolve_runner(
         &self,
-        kind: CredentialKind,
         digest: &Digest,
-    ) -> impl Future<Output = Result<Option<CredentialRecord>, Unavailable>> + Send;
+    ) -> impl Future<Output = Result<Option<RunnerRecord>, Unavailable>> + Send;
+
+    /// Resolves an identity-provider `subject` (`oidc_subject`) to its home
+    /// tenant in `identity.users`.
+    ///
+    /// Returns `Ok(None)` when no active user row matches (e.g. unprovisioned
+    /// or deleted user), causing authentication to fail closed.
+    ///
+    /// # Errors
+    /// [`Unavailable`] when the datastore could not answer.
+    fn resolve_subject(
+        &self,
+        subject: &Subject,
+    ) -> impl Future<Output = Result<Option<Uuid7>, Unavailable>> + Send;
 }

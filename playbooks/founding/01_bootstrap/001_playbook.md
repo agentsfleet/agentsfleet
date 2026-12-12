@@ -38,11 +38,10 @@ Record account and project names, never credentials.
 Create every bootstrap item and field listed in [step 02](../02_preflight/001_playbook.md#bootstrap-inputs).
 Store values directly in 1Password.
 
-Generate three independent values per environment with `openssl rand -hex 32`.
+Generate two independent values per environment with `openssl rand -hex 32`.
 Development and production values must differ.
 
 - `encryption-master-key/credential`
-- `auth-session-code-pepper/credential`
 - `approval-signing-secret/credential`
 
 Create two dedicated Clerk acceptance identities per environment.

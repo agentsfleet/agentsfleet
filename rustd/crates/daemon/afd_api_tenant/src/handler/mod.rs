@@ -17,5 +17,5 @@ pub mod tenant;
 pub(crate) mod turn;
 
 pub(crate) use afd_http::handler::{
-    BrokenEscape, Refusal, decoded_parameter, malformed, parameter, provider_of, refuse,
+    BrokenEscape, Refusal, decoded_parameter, parameter, provider_of,
 };

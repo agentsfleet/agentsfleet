@@ -114,7 +114,7 @@ async fn a_gate_that_vanishes_mid_decision_is_absent() {
         .expect("the editor names its backend");
     // The action the concurrent edit moves the gate to: one nothing names.
     let moved_action = afd_db::test_util::mint_id();
-    sqlx::query("UPDATE fleet.approval_gates SET action_id = $2 WHERE id = $1")
+    sqlx::query("UPDATE fleet.approvals SET action_id = $2 WHERE id = $1")
         .bind(&fixture.gate)
         .bind(&moved_action)
         .execute(&mut *edit)

@@ -1,4 +1,4 @@
-INSERT INTO fleet.durable_task_effects (id, durable_task_id, fleet_id, workspace_id, source_item_id,
+INSERT INTO fleet.task_commits (id, durable_task_id, fleet_id, workspace_id, source_item_id,
     original_run_id, original_runner_id, original_fence, durable_task_generation, stop_generation,
     ordinal, operation_id, covered_input_sequence, expected_head, tested_tree, request_digest,
     issuance_expires_at, github_repository_id, github_installation_id, status, target,

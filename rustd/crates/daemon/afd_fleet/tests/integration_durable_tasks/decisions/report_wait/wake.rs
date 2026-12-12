@@ -110,8 +110,8 @@ async fn waking(case: &Case) {
 /// The head the task waits on and the provider identities its target names.
 async fn armed(case: &Case, task: &af_core::id::Uuid7) -> Armed {
     let (head, repository, installation): (String, i64, i64) = sqlx::query_as(
-        "SELECT wait_expected_head, (target->>'repository_id')::bigint, \
-         (target->>'installation_id')::bigint FROM fleet.durable_tasks WHERE id = $1",
+        "SELECT wait_head, (target->>'repository_id')::bigint, \
+         (target->>'installation_id')::bigint FROM fleet.tasks WHERE id = $1",
     )
     .bind(task)
     .fetch_one(
@@ -134,7 +134,7 @@ async fn armed(case: &Case, task: &af_core::id::Uuid7) -> Armed {
 
 /// `assignment` applied to the task's row, whatever else it holds.
 async fn set(case: &Case, task: &af_core::id::Uuid7, assignment: &str) {
-    let statement = format!("UPDATE fleet.durable_tasks SET {assignment} WHERE id = $1");
+    let statement = format!("UPDATE fleet.tasks SET {assignment} WHERE id = $1");
     let changed = sqlx::query(sqlx::AssertSqlSafe(statement))
         .bind(task)
         .execute(
@@ -154,7 +154,7 @@ async fn set(case: &Case, task: &af_core::id::Uuid7, assignment: &str) {
 /// The task's status, and how many of its waits are cancelled.
 async fn state(case: &Case, task: &af_core::id::Uuid7) -> (String, i64) {
     sqlx::query_as(
-        "SELECT status, count(wait_cancelled_at) FROM fleet.durable_tasks \
+        "SELECT status, count(wait_cancelled_at) FROM fleet.tasks \
          WHERE id = $1 GROUP BY status",
     )
     .bind(task)
@@ -172,7 +172,7 @@ async fn state(case: &Case, task: &af_core::id::Uuid7) -> (String, i64) {
 }
 
 async fn generation_of(case: &Case, task: &af_core::id::Uuid7) -> i64 {
-    sqlx::query_scalar("SELECT generation FROM fleet.durable_tasks WHERE id = $1")
+    sqlx::query_scalar("SELECT generation FROM fleet.tasks WHERE id = $1")
         .bind(task)
         .fetch_one(
             &mut *case
@@ -216,7 +216,7 @@ async fn moved_while_waking(
         .await
         .expect("the sibling's backend");
     let generation: i64 = sqlx::query_scalar(
-        "UPDATE fleet.durable_tasks SET generation = generation + 1 WHERE id = $1 RETURNING generation",
+        "UPDATE fleet.tasks SET generation = generation + 1 WHERE id = $1 RETURNING generation",
     )
     .bind(task)
     .fetch_one(&mut *sibling)

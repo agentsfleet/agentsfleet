@@ -100,7 +100,7 @@ async fn recovered(connected: Duration, answer_delay: Duration) -> crate::Result
         poll!(&mut keeping).is_pending(),
         "a permitted recovery must leave the complete answer budget before self-fence"
     );
-    registry.extend_host_lease(jiff::Timestamp::constant(120, 0));
+    registry.extend_host_heartbeat(jiff::Timestamp::constant(120, 0));
     assert!(poll!(&mut renewing).is_pending());
     assert!(poll!(&mut keeping).is_pending());
     stop.cancel();

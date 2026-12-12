@@ -146,46 +146,20 @@ GitHub checks the [token’s permissions](connectors.md#github-app-from-install-
 Permission to read a pull request does not imply permission to submit a review.
 The daemon delivers the fleet’s final comment separately.
 
-For write access, `RepositoryBinding.repair_branch` names the branch the runner shows under `## Trusted repair context`.
-See [network access](runner_execution.md#network-egress) for the controls on outgoing requests.
+When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
+For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`.
+
+The daemon writes a `loops.timers` row and releases the runner slot immediately at zero token cost.
+When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
 
 ### 5. What happens while a fleet waits
 
-A build can take ten minutes. The model doesn’t need to spend those ten minutes asking whether it finished.
+When a parent calls `invoke_subagent`, the daemon opens an independent child row in `loops.threads` and returns `conversation_id` at once.
+The parent can then end its turn and sleep at zero tokens.
 
-**Wait for a timer.** The `schedule` tool calls `POST /v1/runners/me/runs/{run_id}/timers`.
-The daemon saves the timer in `thread.timers`.
-
-A one-time delay ends the turn by default. A recurring schedule normally lets the turn continue.
-The caller can override either choice with `yield_turn`.
-
-When the tool returns `ToolOutput::yield_turn`, the loop returns `Ending::Sleeping` and releases the runner slot.
-At `fire_at`, `TimerDispatcher` queues a `timer_fire` turn.
-If a matching message arrives first, `admit_one.sql` cancels the timer in the same transaction.
-
-**Wait for a command.** A live run can wait for a background process without calling the model.
-For a process that keeps the run open, `EventWait` listens for progress, an exit, a new message or cancellation.
-
-Look for `ProcessEvent::StillRunning`, `ProcessEvent::Exited`, `Down::InboxReady` or `Down::Cancel` in the code.
-The runner still holds the run during this wait.
-
-**Read several files.** `guffbolt::drive` can run up to eight consecutive read-only calls together.
-The results keep their original order. Calls that change state run one at a time.
-
-The read-only group includes `file_read`, `find`, `ls`, `grep`, `web_search` and the `list` and `status` actions of `manage_process`.
-
-**Check a longer task.** A durable task checks for new input after each step.
-It asks `assess_durable_task` to judge progress when the model answers, yields or reaches the end of its allotted work.
-
-**Hand work to a child.** A parent calls `invoke_subagent` and receives a `conversation_id` immediately.
-The daemon gives the child a separate queue in `exec.lanes`. The parent can now end its turn.
-
-When the child finishes, asks a question or fails to start, the daemon queues a `subagent_msg` in the parent’s `exec.inbox`.
-Look for `[Source: subagent]` and any file changes the child chose to `share`.
-The same transaction cancels matching sleep timers.
-
-The parent and children share one wallet.
-If the balance runs out, the daemon sends `Down::Cancel` to the parent and every active descendant.
+When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_msg` into the parent's `loops.inbox`.
+That message carries any `share` diff overlay, and the same transaction cancels matching sleep timers.
+If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
 
 ### 6. The next push
 

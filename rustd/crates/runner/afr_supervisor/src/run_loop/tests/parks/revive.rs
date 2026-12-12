@@ -202,12 +202,12 @@ async fn test_a_reused_sandbox_is_marked_on_the_run_span_and_logged() {
     );
 }
 
-/// Cancels the fleet's next run on its first host lease heartbeat, and no other.
+/// Cancels the fleet's next run on its first host heartbeat, and no other.
 fn next_run_cut(call: &Call) -> Option<Answer> {
     (call.verb == Verb::Heartbeat).then(|| {
         let policy = crate::test_support::healthy().to(Some(Verb::Heartbeat));
         let reply = serde_json::json!({
-            "lease_expires_at": "2030-01-01T00:00:00Z",
+            "heartbeat_expires_at": "2030-01-01T00:00:00Z",
             "cancel_attempts": [NEXT_RUN_ID],
             "policy": policy,
         });

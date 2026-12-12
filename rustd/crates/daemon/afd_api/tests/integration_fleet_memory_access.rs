@@ -3,7 +3,7 @@
 #![cfg(feature = "test-util")]
 
 use crate::harness;
-use crate::integration_fleet_memories::{Fixture, SUBJECT};
+use crate::integration_fleet_memories::Fixture;
 
 use afd_auth::scope::{Scope, ScopeSet};
 use http::{Method, StatusCode};
@@ -24,9 +24,10 @@ async fn test_memory_access_route_needs_fleet_write() {
     let router = |scopes: &[Scope]| {
         Fleet::live(
             fixture.database.clone(),
-            SUBJECT,
+            &fixture.subject,
             ScopeSet::from_scopes(scopes),
         )
+        .with_live_api_key(&fixture.token, &fixture.subject)
         .with_owned_workspace(fixture.workspace.clone())
         .router()
     };

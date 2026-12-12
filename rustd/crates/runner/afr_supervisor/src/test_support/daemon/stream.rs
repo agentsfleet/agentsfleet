@@ -193,7 +193,7 @@ async fn respond(
 
 async fn response(api: &dyn RunnerApi, frame: &OwnedFrame) -> Result<Option<Value>> {
     let reply = match frame.decode::<Up<'_>>()? {
-        Up::LeaseHeartbeat {
+        Up::Heartbeat {
             request_id,
             mut host_facts,
             parked,
@@ -202,7 +202,7 @@ async fn response(api: &dyn RunnerApi, frame: &OwnedFrame) -> Result<Option<Valu
         } => {
             host_facts.parked = parked;
             host_facts.closing = closing;
-            lease_heartbeat_reply(api, request_id, &host_facts).await?
+            heartbeat_reply(api, request_id, &host_facts).await?
         }
         Up::UsageReport {
             request_id,
@@ -297,20 +297,20 @@ async fn activity_reply(
     Ok(None)
 }
 
-async fn lease_heartbeat_reply(
+async fn heartbeat_reply(
     api: &dyn RunnerApi,
     request_id: std::num::NonZeroU64,
     request: &af_wire::runner::HeartbeatRequest<'_>,
 ) -> Result<Value> {
     let raw = answer(api, Verb::Heartbeat, request).await?;
     let wrapped = match raw.get("status").and_then(Value::as_str) {
-        Some("ok") if raw.pointer("/response/lease_expires_at").is_none() => {
+        Some("ok") if raw.pointer("/response/heartbeat_expires_at").is_none() => {
             let policy = raw.get("response").cloned().unwrap_or(Value::Null);
-            json!({"status": "ok", "response": {"lease_expires_at": "2030-01-01T00:00:00Z", "cancel_attempts": [], "policy": policy}})
+            json!({"status": "ok", "response": {"heartbeat_expires_at": "2030-01-01T00:00:00Z", "cancel_attempts": [], "policy": policy}})
         }
         _ => raw,
     };
-    Ok(json!({"type":"lease_ack", "request_id":request_id, "answer":wrapped}))
+    Ok(json!({"type":"heartbeat_ack", "request_id":request_id, "answer":wrapped}))
 }
 
 async fn usage_report_reply(

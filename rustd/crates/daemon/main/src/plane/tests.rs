@@ -11,20 +11,22 @@
 
 use std::sync::Arc;
 
-use af_crypto::secret::{Kek, SecretBytes};
+use af_crypto::secret::Kek;
 use af_observability::Analytics;
 use afd_api_ingress::services::IngressPlane;
 use afd_api_operator::OperatorPlane;
 use afd_api_runner::services::RunnerPlane;
 use afd_api_tenant::services::TenantPlane;
-use afd_auth::{NoCapabilitySource, NoVerifier};
+use afd_auth::{NoApiKeyVerifier, NoCapabilitySource, NoVerifier};
 use afd_credential::credential::platform::Platform;
 use afd_credential::credential::{Broker, Vendors};
 use afd_credential::secrets::Registry;
 use afd_http::services::Shared;
 use afd_sse::{Live, StreamLimit};
 
-use super::{Capabilities, LoginConfig, PlaneParts, ServingPlane, Sessions, SignupWriteback};
+use super::{
+    ApiKeysBackend, Capabilities, LoginConfig, PlaneParts, ServingPlane, Sessions, SignupWriteback,
+};
 
 /// Where a person is sent, which the plane must never confuse with the API.
 const DASHBOARD: &str = "https://app.fixture.test";
@@ -36,7 +38,7 @@ fn same<T: ?Sized>(left: &T, right: &T) -> bool {
     std::ptr::eq(left, right)
 }
 
-fn plane() -> ServingPlane {
+pub(super) fn plane() -> ServingPlane {
     plane_with(None)
 }
 
@@ -62,6 +64,7 @@ fn plane_storing(
         capabilities: Capabilities::Unconfigured(NoCapabilitySource),
         signup_writeback: SignupWriteback::Unconfigured(crate::identity::NoWriteback),
         sessions: Sessions::Unconfigured(NoVerifier),
+        api_keys: ApiKeysBackend::Unconfigured(NoApiKeyVerifier),
         broker: Arc::new(Broker::new(
             Arc::new(Registry::default()),
             Arc::new(vendors),
@@ -79,7 +82,7 @@ fn plane_storing(
         slack_api_base: String::new(),
         vendor_client: reqwest::Client::new(),
         login: LoginConfig {
-            code_pepper: SecretBytes::new(b"plane-test-pepper".to_vec()),
+            cli_oauth: None,
             app_url: afd_connector::Dashboard::parse(DASHBOARD)
                 .expect("the fixture dashboard is a URL"),
             api_url: DEPLOYMENT.into(),
@@ -99,17 +102,16 @@ async fn production_plane_maps_every_service_to_its_owned_store() {
     assert!(same(RunnerPlane::runners(&plane), &plane.runners));
     assert!(same(OperatorPlane::runners(&plane), &plane.runners));
     assert!(same(RunnerPlane::runs(&plane), &plane.runs));
-    assert!(same(TenantPlane::sessions(&plane), &plane.login.logins));
+    assert_eq!(
+        TenantPlane::cli_oauth_config(&plane),
+        plane.login.cli_oauth.as_ref()
+    );
     assert!(same(Shared::workspaces(&plane), &plane.tenant.workspaces));
     assert!(same(
         TenantPlane::workspace_directory(&plane),
         &plane.tenant.workspaces
     ));
-    assert!(same(TenantPlane::api_keys(&plane), &plane.tenant.api_keys));
-    assert!(same(
-        TenantPlane::cli_credentials(&plane),
-        &plane.tenant.cli_credentials
-    ));
+    assert!(same(TenantPlane::api_keys(&plane), &plane.api_keys));
     assert!(same(TenantPlane::fleets(&plane), &plane.tenant.fleets));
     assert!(same(RunnerPlane::fleets(&plane), &plane.tenant.fleets));
 }

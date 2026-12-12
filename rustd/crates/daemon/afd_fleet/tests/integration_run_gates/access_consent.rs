@@ -53,7 +53,7 @@ pub(super) async fn connected_priya(fixtures: &Fixtures) -> Live {
 /// a runner that accepts `task_start`.
 pub(super) async fn priya_with_tasks(fixtures: &Fixtures) -> Live {
     let live = Live::with_request(fixtures, &json!({"message": PRIYA_MESSAGE}).to_string()).await;
-    sqlx::query("UPDATE exec.inbox SET actor = 'steer:user_priya' WHERE id = $1")
+    sqlx::query("UPDATE loops.inbox SET actor = 'steer:user_priya' WHERE id = $1")
         .bind(&live.ready.turn_id)
         .execute(&mut *fixtures.database.acquire().await.expect("a connection"))
         .await
@@ -341,8 +341,8 @@ pub(super) fn recorded_scope(scope: &Value) -> String {
 /// How many answer turns resume `turn`.
 pub(super) async fn continuations(fixtures: &Fixtures, turn: &Uuid7) -> i64 {
     sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE resumes_turn_id = $1) \
-              + (SELECT count(*) FROM exec.messages WHERE resumes_turn_id = $1)",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE resumes_turn_id = $1) \
+              + (SELECT count(*) FROM loops.messages WHERE resumes_turn_id = $1)",
     )
     .bind(turn)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))

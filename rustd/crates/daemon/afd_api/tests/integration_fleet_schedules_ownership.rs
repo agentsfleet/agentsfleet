@@ -10,14 +10,10 @@ use crate::harness;
 
 use af_core::id::Uuid7;
 use afd_api_tenant::services::TenantPlane as _;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{
-    ApiKeySeed, FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id,
-};
+use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use afd_http::services::FleetSchedules as _;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
@@ -147,9 +143,8 @@ impl Holder {
             tenant: mint_id(),
             workspace: mint_id(),
             fleet: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            token: format!("ak_{token_bits}"),
         };
-        let digest = Digest::of(&Presented::new(&seeded.token).expect("the token is valid"));
         let mut connection = database.acquire().await.expect("an API connection");
         TenantSeed::new(&seeded.tenant)
             .name("Schedule ownership")
@@ -170,10 +165,6 @@ impl Holder {
         .insert(&mut *connection)
         .await
         .expect("its person seeds");
-        ApiKeySeed::new(&mint_id(), &seeded.tenant, digest.as_str(), subject)
-            .insert(&mut *connection)
-            .await
-            .expect("its key seeds");
         FleetSeed::new(
             &seeded.fleet,
             &seeded.workspace,
@@ -218,6 +209,7 @@ impl Holder {
             self.subject,
             ScopeSet::from_scopes(&[Scope::ScheduleRead, Scope::ScheduleWrite]),
         )
+        .with_live_api_key(&self.token, self.subject)
         .with_owned_workspace(self.workspace.clone())
     }
 

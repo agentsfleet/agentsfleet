@@ -1,7 +1,7 @@
--- Warm parked-sandbox affinity detached from thread/lane execution rows so park updates
--- and heartbeat reconciliations never contend on lane liveness state.
+-- Warm parked-sandbox affinity detached from thread execution rows so park updates
+-- and heartbeat reconciliations never contend on thread liveness state.
 CREATE TABLE runner.parks (
-    lane_id    UUID PRIMARY KEY REFERENCES exec.lanes(id) ON DELETE CASCADE,
+    thread_id  UUID PRIMARY KEY REFERENCES loops.threads(id) ON DELETE CASCADE,
     runner_id  UUID           NOT NULL REFERENCES runner.runners(id) ON DELETE CASCADE,
     expires_at TIMESTAMPTZ(3) NOT NULL,
     created_at TIMESTAMPTZ(3) NOT NULL,

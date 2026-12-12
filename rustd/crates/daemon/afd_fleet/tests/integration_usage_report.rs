@@ -1,6 +1,6 @@
 //! Mid-run model usage reporting (`Up::UsageReport`): idempotent sequence
 //! cursor, fencing checks, cancellation/loss verdicts, and zero updates to
-//! `exec.attempts` or `exec.lanes`.
+//! `loops.runs` or `loops.threads`.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -34,7 +34,7 @@ async fn integration_usage_report_is_idempotent_fenced_and_never_updates_run_row
 
     let (run_xmin_before, thread_xmin_before): (String, String) = sqlx::query_as(
         "SELECT l.xmin::text, s.xmin::text \
-         FROM exec.attempts l JOIN exec.lanes s ON s.id = l.fleet_id \
+         FROM loops.runs l JOIN loops.threads s ON s.id = l.fleet_id \
          WHERE l.id = $1",
     )
     .bind(run_id)
@@ -80,7 +80,7 @@ async fn integration_usage_report_is_idempotent_fenced_and_never_updates_run_row
 
     let (run_xmin_after, thread_xmin_after): (String, String) = sqlx::query_as(
         "SELECT l.xmin::text, s.xmin::text \
-         FROM exec.attempts l JOIN exec.lanes s ON s.id = l.fleet_id \
+         FROM loops.runs l JOIN loops.threads s ON s.id = l.fleet_id \
          WHERE l.id = $1",
     )
     .bind(run_id)
@@ -89,14 +89,14 @@ async fn integration_usage_report_is_idempotent_fenced_and_never_updates_run_row
     .expect("read post-usage xmins");
     assert_eq!(
         run_xmin_after, run_xmin_before,
-        "mid-run usage reports must issue zero UPDATEs to exec.attempts"
+        "mid-run usage reports must issue zero UPDATEs to loops.runs"
     );
     assert_eq!(
         thread_xmin_after, thread_xmin_before,
-        "mid-run usage reports must issue zero UPDATEs to exec.lanes"
+        "mid-run usage reports must issue zero UPDATEs to loops.threads"
     );
 
-    sqlx::query("UPDATE exec.attempts SET cancel_requested_at = clock_timestamp() WHERE id = $1")
+    sqlx::query("UPDATE loops.runs SET cancel_requested_at = clock_timestamp() WHERE id = $1")
         .bind(run_id)
         .execute(&mut *held.fixtures.database.acquire().await.expect("db"))
         .await

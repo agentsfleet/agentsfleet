@@ -4,9 +4,8 @@
  *
  * The walk a person runs to rotate the key a nightly job holds:
  *
- *   - `api-keys create` reveals an `agt_t` key once; `api-keys list` shows its
- *     last four characters, the ending the dashboard masks it to, and never
- *     the key itself
+ *   - `api-keys create` reveals an `ak_` key once; `api-keys list` shows its
+ *     metadata and never the key itself
  *   - the key alone, exported as AGENTSFLEET_API_KEY in a terminal holding no
  *     login, answers `whoami` as the person who minted it
  *   - `api-keys delete` refuses a key that still authenticates
@@ -50,10 +49,8 @@ const NO_COLOR = "1" as const;
 const JSON_FLAG = "--json" as const;
 const API_KEYS = "api-keys" as const;
 const WHOAMI = ["whoami", JSON_FLAG] as const;
-// `afd_auth::credential::TENANT_API_KEY_PREFIX` and its 64-hex body.
-const TENANT_KEY_SHAPE = /^agt_t[0-9a-f]{64}$/u;
-// `afd_api_wire::tenant::ApiKeySummary::display_suffix`: the final four characters.
-const DISPLAY_SUFFIX_LENGTH = 4;
+// Clerk-issued user API key prefix (`ak_`).
+const TENANT_KEY_SHAPE = /^ak_[A-Za-z0-9_-]+$/u;
 // `credential_class` and the source `whoami` reports for an exported key
 // (src/commands/auth/whoami.ts).
 const CREDENTIAL_TENANT_API_KEY = "tenant_api_key" as const;
@@ -159,7 +156,7 @@ if (!isLive) {
       }
     });
 
-    it("`api-keys create` reveals an agt_t key once, and the list shows only its ending", async () => {
+    it("`api-keys create` reveals an ak_ key once, and the list never echoes the secret", async () => {
       const created = await run(env, [API_KEYS, "create", "--name", keyName, JSON_FLAG], true);
       assert.equal(created.code, 0, `api-keys create failed: ${created.stderr}`);
       const mint = Schema.decodeUnknownSync(MintedSchema)(JSON.parse(created.stdout.trim()));
@@ -172,8 +169,8 @@ if (!isLive) {
       assert.ok(row, `api-keys list does not show the key just created: ${keyId}`);
       assert.equal(row.active, true);
       assert.equal(row.revoked_at, null);
-      assert.equal(row.display_suffix, keyValue.slice(-DISPLAY_SUFFIX_LENGTH),
-        "the masked ending a person matches against must be the key's own last characters");
+      assert.equal(row.display_suffix, null,
+        "Clerk list metadata never returns the raw key suffix");
     });
 
     it("the key alone authenticates `whoami` as the person who minted it", async () => {

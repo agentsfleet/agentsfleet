@@ -66,7 +66,7 @@ pub(crate) async fn create<D: TenantPlane>(
 const fn origin(credential: &PersonCredential) -> FleetOrigin {
     match credential {
         PersonCredential::SessionToken { .. } => FleetOrigin::Dashboard,
-        PersonCredential::CliCredential => FleetOrigin::Cli,
+        PersonCredential::CliSession => FleetOrigin::Cli,
         PersonCredential::TenantApiKey => FleetOrigin::Api,
     }
 }
@@ -86,7 +86,7 @@ mod tests {
             }),
             FleetOrigin::Dashboard
         );
-        assert_eq!(origin(&PersonCredential::CliCredential), FleetOrigin::Cli);
+        assert_eq!(origin(&PersonCredential::CliSession), FleetOrigin::Cli);
     }
 
     #[test]

@@ -17,11 +17,11 @@ pub(super) fn answer(healthy: &Healthy, message: &Up<'_>) -> Option<Value> {
             connection_id,
         } => json!({"type":"welcome", "request_id":request_id,
             "connection_id":connection_id, "heartbeat_interval_ms":healthy.interval_ms,
-            "lease_expires_at":healthy.granted_until.to_string()}),
-        Up::LeaseHeartbeat { request_id, .. } => {
-            json!({"type":"lease_ack", "request_id":request_id,
+            "heartbeat_expires_at":healthy.granted_until.to_string()}),
+        Up::Heartbeat { request_id, .. } => {
+            json!({"type":"heartbeat_ack", "request_id":request_id,
             "answer":{"status":"ok", "response":{
-                "lease_expires_at":healthy.granted_until.to_string(),
+                "heartbeat_expires_at":healthy.granted_until.to_string(),
                 "cancel_attempts":[],
                 "policy":healthy.to(Some(Verb::Heartbeat)),
             }}})

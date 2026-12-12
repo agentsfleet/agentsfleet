@@ -50,7 +50,7 @@ fn dispatch(api: &str, purpose: &str) -> serde_json::Value {
 
 fn acknowledged() -> serde_json::Value {
     serde_json::json!({"call_id":CALL,"state":"not_sent","replayed":false,
-        "disposition":"unusable","charged_nanos":"0","reserved_nanos":"0"})
+        "disposition":"unusable","charged_nanos":"0"})
 }
 
 #[tokio::test]
@@ -304,7 +304,7 @@ async fn a_provider_the_egress_guard_refuses_is_receipted_unknown_and_never_retr
             saved.lock().unwrap().push(receipt);
             json(
                 &serde_json::json!({"call_id":CALL,"state":"unknown","replayed":false,
-                "disposition":"unusable","charged_nanos":"0","reserved_nanos":"0"}),
+                "disposition":"unusable","charged_nanos":"0"}),
             )
         }
         Verb::Progress => json(&serde_json::json!({})),

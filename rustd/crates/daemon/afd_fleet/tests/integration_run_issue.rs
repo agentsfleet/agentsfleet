@@ -2,7 +2,7 @@
 //! reachable.
 //!
 //! `integration_run_assign.rs` proves how work is FOUND. This proves what
-//! happens once a runner is given it: the `exec.attempts` row lands, and
+//! happens once a runner is given it: the `loops.runs` row lands, and
 //! with it the reassignment path becomes reachable at all — reassignment looks for a
 //! still-`active` run, and nothing else writes one.
 //!
@@ -27,7 +27,7 @@ use crate::rows::{LAPSE, Row};
 ///
 /// The distinction is money. A reassignment carries the dead holder's billing
 /// forward and never charges again; a fresh pull would bill the same event a
-/// second time. Reaching this path needs a `exec.attempts` row, which is
+/// second time. Reaching this path needs a `loops.runs` row, which is
 /// why this test issues one and the sibling above does not.
 #[tokio::test]
 async fn test_a_lapsed_run_is_reassigned_not_re_pulled() {
@@ -223,7 +223,7 @@ async fn test_a_stale_assignment_writes_no_run() {
     );
     let mut connection = fixtures.database.acquire().await.expect("database");
     let active: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.attempts WHERE fleet_id = $1 AND status = 'active'",
+        "SELECT count(*) FROM loops.runs WHERE fleet_id = $1 AND status = 'active'",
     )
     .bind(&fleet)
     .fetch_one(&mut *connection)

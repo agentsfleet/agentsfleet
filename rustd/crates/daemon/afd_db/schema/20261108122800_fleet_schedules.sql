@@ -1,5 +1,5 @@
 -- `resource_version` is positive for optimistic concurrency (`ETag` / `If-Match`).
--- Active clock state (`fire_at`, `fired_count`) lives solely in `thread.timers`
+-- Active clock state (`fire_at`, `fired_count`) lives solely in `loops.timers`
 -- (`SQL-ONEFACT`); deleting a schedule or fleet cascades its timer rows.
 CREATE TABLE fleet.schedules (
     id               UUID PRIMARY KEY,

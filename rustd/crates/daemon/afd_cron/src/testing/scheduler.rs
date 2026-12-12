@@ -128,7 +128,7 @@ impl FakeScheduler {
     /// Arms a recurring cron using the real Blake3 jitter computation.
     #[expect(
         clippy::too_many_arguments,
-        reason = "deterministic test-util constructor mirrors thread.timers fields"
+        reason = "deterministic test-util constructor mirrors loops.timers fields"
     )]
     pub fn arm_cron(
         &mut self,

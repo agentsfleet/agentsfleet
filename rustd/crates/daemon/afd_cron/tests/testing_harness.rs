@@ -198,8 +198,8 @@ fn fake_liveness_monitor_tracks_min_expiry_supersede_drain_silence_and_backoff()
 
     let short_exp = Timestamp::constant(1_773_565_203, 0);
     let long_exp = Timestamp::constant(1_773_565_238, 0);
-    monitor.register_lease(short_run.clone(), runner.clone(), fleet.clone(), short_exp);
-    monitor.register_lease(long_run, runner.clone(), fleet.clone(), long_exp);
+    monitor.register_run(short_run.clone(), runner.clone(), fleet.clone(), short_exp);
+    monitor.register_run(long_run, runner.clone(), fleet.clone(), long_exp);
     assert_eq!(monitor.earliest_expiry(), Some(short_exp));
 
     monitor.supersede_runner(&runner);

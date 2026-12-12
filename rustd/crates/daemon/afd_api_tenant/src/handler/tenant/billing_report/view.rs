@@ -69,7 +69,7 @@ fn groups(rows: &[store::Aggregate]) -> (wire::Spending<'_>, wire::Choices<'_>) 
                     id: bucket.key.clone(),
                     name: bucket.label.clone(),
                 });
-                if row.line_count > 0 {
+                if row.selected {
                     spending.by_fleet.push(wire::FleetBreakdown {
                         group: bucket,
                         models: row
@@ -80,7 +80,7 @@ fn groups(rows: &[store::Aggregate]) -> (wire::Spending<'_>, wire::Choices<'_>) 
                     });
                 }
             }
-            dimension::MODEL if row.line_count > 0 => spending.by_model.push(bucket),
+            dimension::MODEL if row.selected => spending.by_model.push(bucket),
             _ => {}
         }
     }
@@ -110,7 +110,6 @@ const fn totals(row: &store::Aggregate) -> wire::Totals {
         input_tokens: row.input_tokens,
         output_tokens: row.output_tokens,
         runtime_ms: row.runtime_ms,
-        line_count: row.line_count,
         activity_count: row.activity_count,
         unpriced_tokens: row.unpriced_tokens,
     }

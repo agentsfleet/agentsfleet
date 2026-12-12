@@ -118,16 +118,9 @@ impl Runs {
         else {
             return Ok(Err(Refused::HostUnproven));
         };
-        if let Err(refused) = self.permits_issue(host, runner_id, &billed) {
-            return Ok(Err(refused));
-        }
-        let decision = match super::decision::freeze(
-            &mut transaction,
-            runner_id,
-            host.decision_selected(),
-            self.unreadable_profiles(),
-        )
-        .await?
+        let decision = match self
+            .validate_and_freeze(&mut transaction, host, runner_id, &billed)
+            .await?
         {
             Ok(decision) => decision,
             Err(refused) => return Ok(Err(refused)),
@@ -156,9 +149,15 @@ impl Runs {
             return Ok(Err(Refused::Task));
         };
         transaction.commit().await.map_err(query(CONTEXT_ISSUE))?;
-        runner_runs::acquired(runner_id);
-
-        record_issued(&run_id, runner_id, acquired, decision.as_deref());
+        self.record_issued_run(
+            runner_id,
+            &run_id,
+            acquired,
+            decision.as_deref(),
+            task.is_some(),
+            expires_at,
+        )
+        .await;
         Ok(Ok(Issued {
             run_id,
             created_at,
@@ -166,6 +165,43 @@ impl Runs {
             task,
             expires_at,
         }))
+    }
+
+    async fn validate_and_freeze(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        host: afd_runner::capacity::Held,
+        runner_id: &Uuid7,
+        billed: &Billed<'_>,
+    ) -> Result<core::result::Result<Option<Box<DecisionAssignment>>, Refused>> {
+        if let Err(refused) = self.permits_issue(host, runner_id, billed) {
+            return Ok(Err(refused));
+        }
+        super::decision::freeze(
+            transaction,
+            runner_id,
+            host.decision_selected(),
+            self.unreadable_profiles(),
+        )
+        .await
+    }
+
+    async fn record_issued_run(
+        &self,
+        runner_id: &Uuid7,
+        run_id: &Uuid7,
+        acquired: &Acquired,
+        decision: Option<&DecisionAssignment>,
+        has_task: bool,
+        expires_at: Timestamp,
+    ) {
+        if has_task || self.active_connection().is_none() {
+            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
+                .arm_system_timer(afd_cron::TimerType::ExpiryReaper, expires_at)
+                .await;
+        }
+        runner_runs::acquired(runner_id);
+        record_issued(run_id, runner_id, acquired, decision);
     }
 
     /// Whether the locked host may take this run before the insert counts
@@ -200,7 +236,7 @@ fn run_row<'a>(
     run_id: &'a Uuid7,
     decision_snapshot: Option<&'a DecisionAssignment>,
     run_version: i64,
-    active_conn_id: Option<&'a Uuid7>,
+    active_connection_id: Option<&'a Uuid7>,
 ) -> sql::run::RunRow<'a> {
     sql::run::RunRow {
         run_id,
@@ -219,7 +255,7 @@ fn run_row<'a>(
         run_version,
         held_until: acquired.held_until,
         durable_task_id: acquired.durable_task_id.as_ref(),
-        active_conn_id,
+        active_connection_id,
         lane_id: &acquired.lane_id,
     }
 }

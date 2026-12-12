@@ -1,32 +1,5 @@
-//! The three statements a credential digest is resolved by, and the status
-//! spellings the runner plane compares and writes.
-//!
-//! The statements sit side by side in this directory, one `.sql` file each,
-//! because reading the three together is how the differences between them stay
-//! deliberate rather than accidental.
-//!
-//! # Why one of them joins and two do not
-//!
-//! `identity.api_keys.created_by_subject` holds the identity provider's subject
-//! claim directly (`afd_db/schema/20261108120700_identity_api_keys.sql`).
-//! `identity.cli_credentials.user_id` is a foreign key into `identity.users`,
-//! so the subject has to be joined for. The asymmetry is in the schema, not in
-//! this file, and a join added to the first would resolve nothing.
-//!
-//! # Why liveness is a column and not a filter
-//!
-//! Each statement selects whether the credential is usable rather than
-//! filtering on it: a revoked credential must come back as a row so it can
-//! answer its own code (`UZ-APIKEY-004`, `UZ-AUTH-023`, `UZ-RUN-009`) instead of
-//! being indistinguishable from a credential that never existed. Revocation is
-//! the nullness of `revoked_at`, never its value, which is also what
-//! `uq_cli_credentials_user_id_machine_name_live` is built on.
-
-/// `agt_t` — a tenant api-key, by the SHA-256 hex of the presented value.
-pub const SELECT_TENANT_API_KEY: &str = include_str!("select_tenant_api_key.sql");
-
-/// `afc_` — a durable command-line credential, joined to the person who holds it.
-pub const SELECT_CLI_CREDENTIAL: &str = include_str!("select_cli_credential.sql");
+//! The runner-token and user-subject statements, and the status spellings the
+//! runner plane compares and writes.
 
 /// `agt_r` — a host runner's machine credential.
 ///
@@ -34,6 +7,10 @@ pub const SELECT_CLI_CREDENTIAL: &str = include_str!("select_cli_credential.sql"
 /// re-read this exact row for that one flag, doubling every idle poll's cost. A
 /// runner is degraded when it holds a reason (`degraded_reason IS NOT NULL`).
 pub const SELECT_RUNNER_TOKEN: &str = include_str!("select_runner_token.sql");
+
+/// Maps an identity-provider `oidc_subject` to its `home_tenant_id` in
+/// `identity.users`.
+pub const SELECT_USER_TENANT_BY_SUBJECT: &str = include_str!("select_user_tenant_by_subject.sql");
 
 /// The status a `thread.runs` row opens in.
 ///

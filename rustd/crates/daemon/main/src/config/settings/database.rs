@@ -1,4 +1,4 @@
-//! `[database]`: the pool every role starts from, and the migration lock.
+//! `[database]`: the pool every role starts from, and the migration pool + lock.
 
 use garde::Validate;
 use serde::Deserialize;
@@ -8,14 +8,12 @@ use super::{mins, seconds, secs};
 /// The pool settings below are defaults: `DATABASE_POOL_SIZE`,
 /// `DATABASE_MIN_POOL_SIZE` and their `_API` / `_MIGRATOR` forms still
 /// override `max_connections` and `min_connections`, because deployments set
-/// them, and a `[database.api]` or `[database.migrator]` value overrides both.
+/// them, and a `[database.api]` or `[database.migration]` value overrides both.
 #[derive(Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Database {
     #[garde(skip)]
     pub api: afd_db::config::PoolOverrides,
-    #[garde(skip)]
-    pub migrator: afd_db::config::PoolOverrides,
     #[garde(dive)]
     pub migration: Migration,
     /// Connections this daemon may hold.
@@ -44,7 +42,6 @@ impl Default for Database {
         let pool = afd_db::config::PoolDefaults::default();
         Self {
             api: afd_db::config::PoolOverrides::default(),
-            migrator: afd_db::config::PoolOverrides::default(),
             migration: Migration::default(),
             max_connections: pool.max_connections,
             min_connections: pool.min_connections,
@@ -71,18 +68,54 @@ impl Database {
     }
 }
 
+/// `[database.migration]`: migrator session pool overrides and lock contention retries.
 #[derive(Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(in crate::config) struct Migration {
+    #[garde(skip)]
+    pub max_connections: Option<u32>,
+    #[garde(skip)]
+    pub min_connections: Option<u32>,
+    #[garde(skip)]
+    pub acquire_timeout_ms: Option<u64>,
+    #[garde(skip)]
+    pub connect_timeout_ms: Option<u64>,
+    #[garde(skip)]
+    pub idle_timeout_seconds: Option<u64>,
+    #[garde(skip)]
+    pub max_lifetime_seconds: Option<u64>,
+    #[garde(skip)]
+    pub ping_after_idle_ms: Option<u64>,
     #[garde(range(min = 1, max = 1000))]
     pub lock_max_attempts: u32,
     #[garde(range(min = 1, max = 300_000 / u64::from(self.lock_max_attempts.max(1))))]
     pub lock_retry_interval_ms: u64,
 }
 
+impl Migration {
+    pub(in crate::config) fn pool_overrides(&self) -> afd_db::config::PoolOverrides {
+        afd_db::config::PoolOverrides {
+            max_connections: self.max_connections,
+            min_connections: self.min_connections,
+            acquire_timeout_ms: self.acquire_timeout_ms,
+            connect_timeout_ms: self.connect_timeout_ms,
+            idle_timeout_seconds: self.idle_timeout_seconds,
+            max_lifetime_seconds: self.max_lifetime_seconds,
+            ping_after_idle_ms: self.ping_after_idle_ms,
+        }
+    }
+}
+
 impl Default for Migration {
     fn default() -> Self {
         Self {
+            max_connections: None,
+            min_connections: None,
+            acquire_timeout_ms: None,
+            connect_timeout_ms: None,
+            idle_timeout_seconds: None,
+            max_lifetime_seconds: None,
+            ping_after_idle_ms: None,
             lock_max_attempts: 30,
             lock_retry_interval_ms: 1000,
         }

@@ -179,11 +179,11 @@ describe("CLI acceptance lane membership", () => {
   });
 
   it("extracts login URLs from human and colon-delimited output", () => {
-    expect(extractLoginUrl("  login_url   ·  https://app.test/cli-auth/abc")).toBe(
-      "https://app.test/cli-auth/abc",
+    expect(extractLoginUrl("  login_url   ·  https://app.test/oauth/device?user_code=ABCD")).toBe(
+      "https://app.test/oauth/device?user_code=ABCD",
     );
-    expect(extractLoginUrl("login_url: https://app.test/cli-auth/xyz")).toBe(
-      "https://app.test/cli-auth/xyz",
+    expect(extractLoginUrl("login_url: https://app.test/oauth/consent?client_id=xyz")).toBe(
+      "https://app.test/oauth/consent?client_id=xyz",
     );
     expect(extractLoginUrl("browser: not opened")).toBeNull();
   });

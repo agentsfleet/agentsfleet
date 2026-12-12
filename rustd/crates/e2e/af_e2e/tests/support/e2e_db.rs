@@ -29,7 +29,7 @@ use af_core::env::MapEnv;
 use sqlx::AssertSqlSafe;
 
 use crate::e2e::GOOD_KEK;
-use agentsfleetd::test_util::{IDENTITY, SESSION_PEPPER};
+use agentsfleetd::test_util::IDENTITY;
 
 /// Runs one statement on the lane's admin database.
 pub(crate) async fn admin(base_url: &str, statement: AssertSqlSafe<String>) {
@@ -80,9 +80,6 @@ pub(crate) fn daemon_environment(
             ("AGENTSFLEET_RESUME_FROM_CHECKPOINT", "true"),
         ]
         .into_iter()
-        // Required at boot, and resolved rather than used: this lane boots the
-        // daemon for real, so it has to satisfy preflight in full.
-        .chain(SESSION_PEPPER)
         .chain(agentsfleetd::test_util::runner_stream::environment())
         .chain(IDENTITY)
         // LAST, so a caller's live provider wins over the fixture base above.

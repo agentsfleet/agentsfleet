@@ -43,7 +43,7 @@ const SETTLED: [&str; 5] = [
 ];
 
 /// A settled event's answer, NULL when no run produced one.
-const ANSWER: &str = "SELECT answer_text FROM exec.messages \
+const ANSWER: &str = "SELECT answer_text FROM loops.messages \
                       WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL";
 
 /// How one run's event ended.
@@ -84,7 +84,7 @@ pub(crate) async fn run_event_from(
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let browser_installed = engine.has_browser();
     let mut runner = tokio::spawn(runner(
@@ -108,7 +108,7 @@ pub(crate) async fn run_event_from(
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     let status = status
         .unwrap_or_else(|| panic!("event {turn_id} did not settle within {SETTLE_DEADLINE:?}"));
     let answer = answer_of(scene, turn_id).await.unwrap_or_default();

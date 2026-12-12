@@ -19,6 +19,16 @@ fi
 env_name="${ENV:-}"
 secret_name="${1:-}"
 
+if [ "$secret_name" = "all" ]; then
+  for bag in \
+    github-app slack-app linear-app jira-app zoho-app notion-mcp-app sentry-mcp-app \
+    smtp-relay memory-openai posthog-analytics approval-signing typesafe \
+    cloudflare-r2 parallel exa blazeinfer openrouter; do
+    bash "$0" "$bag"
+  done
+  exit 0
+fi
+
 case "$env_name" in
   dev)
     vault="${VAULT:-ZMB_CD_DEV}"
@@ -95,6 +105,12 @@ case "$secret_name" in
       "api_key|mem0/openai-api-key"
     )
     ;;
+  posthog-analytics)
+    # Product analytics project key; read from the admin workspace vault at startup.
+    field_refs=(
+      "api_key|posthog-${env_name}/credential"
+    )
+    ;;
   approval-signing)
     # The deployment-level HMAC key. The daemon reads it as a vault row, never
     # from the environment, so this sync is what puts it in reach. The row
@@ -152,7 +168,7 @@ esac
 api_key="$(op read "op://$vault/agentsfleet-admin/api-key")"
 workspace_id="$(op read "op://$vault/agentsfleet-admin/platform_admin_workspace_id")"
 
-if ! [[ "$api_key" =~ ^agt_t[0-9a-f]{64}$ ]]; then
+if ! [[ "$api_key" =~ ^ak_[A-Za-z0-9_-]+$ ]]; then
   echo "ERROR: agentsfleet-admin/api-key is missing or malformed" >&2
   exit 1
 fi

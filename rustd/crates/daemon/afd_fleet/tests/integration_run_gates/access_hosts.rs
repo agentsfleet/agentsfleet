@@ -51,7 +51,7 @@ async fn a_host_request_raises_one_card_and_waits() {
     let first = request_host(&fixtures, &live).await;
     assert!(matches!(first, Requested::Raised { .. }));
     let (turn, evidence): (af_core::id::Uuid7, sqlx::types::Json<Value>) =
-        sqlx::query_as("SELECT turn_id, evidence FROM fleet.approval_gates WHERE id = $1")
+        sqlx::query_as("SELECT turn_id, evidence FROM fleet.approvals WHERE id = $1")
             .bind(first.gate())
             .fetch_one(&mut *fixtures.database.acquire().await.expect("connection"))
             .await
@@ -91,9 +91,9 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
         Requested::Covered { .. }
     ));
     let message: String = sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM exec.inbox WHERE resumes_turn_id = $1 \
+        "SELECT request_json->>'message' FROM loops.inbox WHERE resumes_turn_id = $1 \
          UNION ALL \
-         SELECT request_json->>'message' FROM exec.messages WHERE resumes_turn_id = $1",
+         SELECT request_json->>'message' FROM loops.messages WHERE resumes_turn_id = $1",
     )
     .bind(&live.ready.turn_id)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("connection"))
@@ -103,8 +103,8 @@ async fn an_approved_host_joins_the_allowlist_and_opens_no_search() {
         message.contains(HOST) && message.contains("web_fetch") && message.contains("approved")
     );
     let receipts: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND request_json->>'service' = $2) \
-              + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND request_json->>'service' = $2)",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND request_json->>'service' = $2) \
+              + (SELECT count(*) FROM loops.messages WHERE fleet_id = $1 AND request_json->>'service' = $2)",
     )
     .bind(&live.ready.fleet)
     .bind(HOST)

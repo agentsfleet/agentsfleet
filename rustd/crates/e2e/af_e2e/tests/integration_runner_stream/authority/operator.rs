@@ -4,7 +4,7 @@ use super::TestResult;
 use crate::e2e::Scenario;
 use af_crypto::entropy::Entropy;
 use afd_auth::{credential::CredentialKind, minted::Minted};
-use afd_db::test_util::{ApiKeySeed, UserSeed, mint_id};
+use afd_db::test_util::{UserSeed, mint_id};
 use serde_json::{Value, json};
 use std::time::Duration;
 use tokio_util::{sync::CancellationToken, task::AbortOnDropHandle};
@@ -13,7 +13,6 @@ pub(super) struct Operator {
     pub(super) provider: String,
     http: reqwest::Client,
     token: Minted,
-    key: af_core::id::Uuid7,
     user: af_core::id::Uuid7,
     stop: CancellationToken,
     owner: AbortOnDropHandle<std::io::Result<()>>,
@@ -21,14 +20,21 @@ pub(super) struct Operator {
 
 impl Operator {
     pub(super) async fn start() -> TestResult<Self> {
-        let app = axum::Router::new().route(
-            "/users/{subject}",
-            axum::routing::get(async || {
-                axum::Json(
-                    json!({"public_metadata":{"scopes":"runner:write runner:tenant fleet:admin"}}),
-                )
-            }),
-        );
+        let app = axum::Router::new()
+            .route(
+                "/users/{subject}",
+                axum::routing::get(async || {
+                    axum::Json(
+                        json!({"public_metadata":{"scopes":"runner:write runner:tenant fleet:admin"}}),
+                    )
+                }),
+            )
+            .route(
+                "/api_keys/verify",
+                axum::routing::post(async |body| {
+                    crate::e2e_seed_keys::verify_clerk_api_key(body)
+                }),
+            );
         let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
         let provider = format!("http://{}", listener.local_addr()?);
         let stop = CancellationToken::new();
@@ -38,12 +44,14 @@ impl Operator {
                 .with_graceful_shutdown(stopped.cancelled_owned())
                 .await
         }));
+        let token = Minted::draw(CredentialKind::TenantApiKey, &Entropy::new())?;
+        let user = mint_id();
+        crate::e2e_seed_keys::register_clerk_api_key(token.expose(), user.as_str());
         Ok(Self {
             provider,
             http: afd_identity::direct(Duration::from_secs(5)).build()?,
-            token: Minted::draw(CredentialKind::TenantApiKey, &Entropy::new())?,
-            key: mint_id(),
-            user: mint_id(),
+            token,
+            user,
             stop,
             owner,
         })
@@ -57,15 +65,6 @@ impl Operator {
             self.user.as_str(),
             &format!("{}@fixture.test", self.user),
         )
-        .insert(&mut *connection)
-        .await?;
-        ApiKeySeed::new(
-            &self.key,
-            &scene.tenant,
-            self.token.digest().as_str(),
-            self.user.as_str(),
-        )
-        .name("Native runner review")
         .insert(&mut *connection)
         .await?;
         Ok(())
@@ -257,10 +256,6 @@ impl Operator {
 
     pub(super) async fn finish(mut self, scene: &Scenario) -> TestResult {
         let mut connection = scene.booted.database.acquire().await?;
-        sqlx::query("DELETE FROM identity.api_keys WHERE id=$1")
-            .bind(&self.key)
-            .execute(&mut *connection)
-            .await?;
         sqlx::query("DELETE FROM identity.users WHERE id=$1")
             .bind(&self.user)
             .execute(&mut *connection)

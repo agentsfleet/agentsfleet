@@ -1,5 +1,5 @@
 SELECT l.created_at
-FROM exec.attempts l
+FROM loops.runs l
 LEFT JOIN fleet.fleets f ON f.id = l.fleet_id
 WHERE l.id = $1
   AND l.runner_id = $2

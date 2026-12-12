@@ -1,13 +1,10 @@
-//! The tenant plane's payloads: api-keys, and the credentials beside them.
+//! The tenant plane's payloads: provider-issued API keys and billing.
 //!
 //! # The mint reply is the only place a secret appears
 //!
 //! [`MintedApiKeyResponse`] carries `key`; nothing else in this module has a
 //! field that could. That is structural rather than careful — a list shape with
-//! no secret field cannot leak one however the statement behind it changes —
-//! and it is half of what "revealed exactly once" means. The other half is
-//! `afd_auth::minted::Minted`, which zeroes the plaintext when the
-//! response holding it is done.
+//! no secret field cannot leak one however the statement behind it changes.
 
 use std::borrow::Cow;
 
@@ -18,7 +15,7 @@ use serde::{Deserialize, Serialize};
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct MintApiKeyRequest<'a> {
-    /// What the key will be called. Unique per tenant.
+    /// What the key will be called. Unique per user.
     #[serde(borrow)]
     pub key_name: Cow<'a, str>,
 }
@@ -36,39 +33,6 @@ pub struct MintedApiKeyResponse<'a> {
     /// When it was minted.
     #[serde(with = "af_wire::instant")]
     pub created_at: jiff::Timestamp,
-}
-
-/// Request to create this machine's command-line credential.
-//
-// Unknown fields are refused with a 400, as on [`MintApiKeyRequest`] beside it:
-// a field this daemon does not read is a client believing something about the
-// mint that is not true.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct MintCliCredentialRequest<'a> {
-    /// The terminal's own label, as an operator will read it back.
-    #[serde(borrow)]
-    pub machine_name: Cow<'a, str>,
-}
-
-// Carries `credential` for the reason [`MintedApiKeyResponse`] carries `key`,
-// and nothing else on this surface has a field that could: there is no list
-// verb here at all, so the mint reply is the whole of the exposure.
-/// The only response that returns a command-line credential in plaintext.
-///
-/// Save the value when you receive it. No later call returns it again.
-#[cfg_attr(feature = "openapi", derive(utoipa::ToSchema))]
-#[derive(Clone, PartialEq, Eq, Serialize)]
-pub struct MintedCliCredentialResponse<'a> {
-    /// The credential row's identifier, which the revoke addresses it by.
-    pub id: Cow<'a, str>,
-    /// The credential itself. Shown once and never stored in this shape.
-    pub credential: Cow<'a, str>,
-    /// The terminal's label, echoed back as it was stored.
-    pub machine_name: Cow<'a, str>,
-    /// Deployment that issued this credential, assigned by the server.
-    pub deployment: Cow<'a, str>,
 }
 
 /// `PATCH /v1/api-keys/{id}` — the only mutation, and only downward.

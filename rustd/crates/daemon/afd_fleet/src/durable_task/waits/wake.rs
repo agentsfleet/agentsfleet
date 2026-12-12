@@ -1,6 +1,6 @@
 //! Pull-request check wait aggregation and out-of-transaction `wait_recheck` (`M266_001` §4).
 //!
-//! Incoming provider check deliveries merge into `fleet.durable_tasks.wait_checks`:
+//! Incoming provider check deliveries merge into `fleet.tasks.wait_checks`:
 //! a failing conclusion wakes the task immediately, while a passing check only wakes
 //! once every tracked check on `wait_expected_head` has completed. Periodic
 //! `wait_recheck` timers recover dropped webhooks by reading GitHub strictly outside
@@ -65,7 +65,7 @@ pub struct DurableTaskCheck<'a> {
     pub head: &'a str,
     /// The delivery's replay key: a replay of it wakes nothing.
     pub delivery: &'a str,
-    /// Optional individual check result to aggregate into `fleet.durable_tasks.wait_checks`.
+    /// Optional individual check result to aggregate into `fleet.tasks.wait_checks`.
     /// When `Some`, wakes immediately on failure or once all tracked checks complete.
     /// When `None`, wakes immediately (used by recheck or unscoped deliveries).
     pub check: Option<DeliveredCheck<'a>>,
@@ -371,9 +371,9 @@ async fn transition(
     }
     if let Some(delivered) = check.check {
         let existing: Option<Option<Json<Vec<StoredCheck>>>> = sqlx::query_scalar(
-            "SELECT wait_checks FROM fleet.durable_tasks \
-             WHERE id = $1 AND wait_expected_head = $2 \
-               AND wait_sequence IS NOT NULL AND wait_cancelled_at IS NULL",
+            "SELECT wait_state->'checks' FROM fleet.tasks \
+             WHERE id = $1 AND wait_head = $2 \
+               AND wait_head IS NOT NULL AND wait_cancelled_at IS NULL",
         )
         .bind(id)
         .bind(check.head)

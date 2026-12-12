@@ -53,18 +53,12 @@ impl Fleet {
         self
     }
 
-    /// Runs the device-flow service over a live, test-owned Postgres pool.
-    ///
-    /// Only the session service is replaced. The remaining store-backed seams
-    /// stay unreachable so a device-flow proof cannot accidentally broaden
-    /// into a fleet, approval, or event integration test.
-    pub(crate) fn with_session_store(mut self, database: Db) -> Self {
-        self.logins = Logins::new(
-            afd_tenant::session::DeviceSessions::new(database),
-            SecretBytes::new(FIXTURE_PEPPER.to_vec()),
-            Entropy::new(),
-            FIXTURE_APP_URL,
-        );
+    /// Configures or clears the public CLI OAuth discovery payload served by `GET /v1/auth/cli-config`.
+    pub(crate) fn with_cli_oauth_config(
+        mut self,
+        config: Option<afd_api_tenant::services::CliOAuthConfig>,
+    ) -> Self {
+        self.cli_oauth_config = config;
         self
     }
 
@@ -199,47 +193,63 @@ impl Fleet {
         self
     }
 
-    /// Files a person row under the digest of `key`, holding `scopes`.
+    /// Registers an active `ak_` API key for `subject` holding `scopes`.
     pub(crate) fn with_person(mut self, key: &str, subject: &str, scopes: ScopeSet) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
-        let _filed = self.mock_directory.clone().with(
-            CredentialKind::TenantApiKey,
-            &presented(key),
-            CredentialRecord::Person {
-                tenant: tenant(),
-                subject: who.clone(),
-                live: Liveness::Live,
-            },
-        );
+        let _filed = self.mock_directory.clone().with_subject(&who, tenant());
+        let _id = self.api_keys.register_live(key, subject);
         self.capabilities = self.capabilities.with(&who, scopes);
         self
     }
 
-    /// Files a person row under the digest of an `afc_` command-line credential.
-    ///
-    /// Sibling of [`Self::with_person`], and the difference is the whole point:
-    /// the two resolve to the same person with the same capabilities and differ
-    /// only in credential CLASS, which is exactly the axis the command-line
-    /// credential routes refuse on. A suite cannot prove that rule with one of
-    /// them.
+    /// Registers an active `ak_` API key on a live-DB fleet (no Postgres key row).
+    pub(crate) fn with_live_api_key(self, raw: &str, subject: &str) -> Self {
+        let _id = self.api_keys.register_live(raw, subject);
+        self
+    }
+
+    /// Shares one `InMemoryApiKeys` backend across multiple routers.
+    pub(crate) fn with_shared_api_keys(mut self, api_keys: InMemoryApiKeys) -> Self {
+        self.api_keys = api_keys.clone();
+        self.authenticator = Planes::with_api_keys(
+            self.directory.clone(),
+            self.capabilities.clone(),
+            MockVerifier::refusing(VerifyError::NotConfigured),
+            api_keys,
+        );
+        self
+    }
+
+    /// Configures a signed-in CLI OIDC session (`CliSession`) for `subject`
+    /// holding `scopes`. Present any unmarked JWT string (e.g. `eyJ.cli.sig`).
     pub(crate) fn with_terminal(
         mut self,
-        credential: &str,
+        _credential: &str,
         subject: &str,
         scopes: ScopeSet,
     ) -> Self {
         let who = Subject::new(subject).expect("the fixture subject is not blank");
-        self.mock_directory = self.mock_directory.with(
-            CredentialKind::CliCredential,
-            &presented(credential),
-            CredentialRecord::Person {
-                tenant: tenant(),
-                subject: who.clone(),
-                live: Liveness::Live,
-            },
-        );
+        let _filed = self.mock_directory.clone().with_subject(&who, tenant());
         self.capabilities = self.capabilities.with(&who, scopes);
+        let claims = afd_auth::verifier::VerifiedClaims {
+            subject: who,
+            tenant: None,
+            workspace_scope: None,
+            scope_claim: None,
+            is_cli_oauth: true,
+        };
+        self.authenticator = Planes::with_api_keys(
+            self.directory.clone(),
+            self.capabilities.clone(),
+            MockVerifier::accepting(claims),
+            self.api_keys.clone(),
+        );
         self
+    }
+
+    /// Handle to the in-memory API-key store for revoking or inspecting keys.
+    pub(crate) const fn api_key_store(&self) -> &InMemoryApiKeys {
+        &self.api_keys
     }
 
     /// The directory, for a suite that revokes between two requests.

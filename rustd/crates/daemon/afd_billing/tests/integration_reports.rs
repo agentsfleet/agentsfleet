@@ -56,7 +56,7 @@ async fn report_totals_cover_the_whole_period() {
     let total = fixture::summary(&report);
     assert_eq!(total.charged_nanos, 31 * 17 + 29);
     // The lone model call has no runtime slice, so only the 31 runtime-led runs count.
-    assert_eq!((total.activity_count, total.line_count), (Some(31), 32));
+    assert_eq!((total.activity_count, total.selected), (Some(31), true));
     assert_eq!(total.input_tokens, 32 * fixture::INPUT);
     assert_eq!(total.output_tokens, 32 * fixture::OUTPUT);
     // Only the runtime slices carry run time; the model call carries none.
@@ -92,11 +92,11 @@ async fn out_of_period_lines_are_excluded() {
     let summary = fixture::summary(&report);
     assert_eq!(
         (
-            summary.line_count,
+            summary.selected,
             summary.charged_nanos,
             summary.unpriced_tokens
         ),
-        (2, 666, 5)
+        (true, 666, 5)
     );
     let days: Vec<_> = report
         .aggregates

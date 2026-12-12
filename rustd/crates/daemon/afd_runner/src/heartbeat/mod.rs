@@ -75,8 +75,8 @@ pub struct Beat {
     /// Whether this beat cleared a degradation the row still held: the one
     /// moment work the issue refused on that row can be assigned.
     pub recovered: bool,
-    /// Extended host-connection lease deadline (`Some` for every connected lease beat).
-    pub lease_expires_at: Option<Timestamp>,
+    /// Extended host-connection heartbeat deadline (`Some` for every connected heartbeat).
+    pub heartbeat_expires_at: Option<Timestamp>,
     /// Reported active attempts that are cancelled, superseded, or no longer running.
     pub cancel_attempts: Vec<Uuid7>,
 }
@@ -192,7 +192,7 @@ impl Runners {
             assignment: row.assignment,
             verdict,
             recovered: row.stored.cleared_by(verdict),
-            lease_expires_at: None,
+            heartbeat_expires_at: None,
             cancel_attempts: Vec::new(),
         }))
     }
@@ -294,9 +294,9 @@ fn report(event: &'static str, runner: &Uuid7, error: &Error) {
     tracing::warn!(error_code, cause_error_code, runner_id, reason, event);
 }
 
+mod connection;
 mod cordon;
 mod host;
-mod lease;
 pub mod parked;
 pub(crate) use host::RefusedFacts;
 mod policy;

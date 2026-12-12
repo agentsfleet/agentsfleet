@@ -1,30 +1,28 @@
-//! The tenant's own HTTP seams: the workspace directory, api-keys and terminal
-//! credentials.
+//! The tenant's own HTTP seams: workspace directory, user profiles, and provider-owned API keys.
 
 use af_core::id::Uuid7;
 use af_core::paging::Page;
-use afd_auth::principal::Person;
-use afd_tenant::apikey::{ApiKeySort, Deactivation, Listing, MintRequest, Revealed, Revoked};
+use afd_auth::principal::{Person, Subject};
+use afd_tenant::apikey::{
+    ApiKeySort, Deactivation, KeyId, Listing, MintRequest, Revealed, Revoked,
+};
+use afd_tenant::workspace::UserIdentity;
 use afd_tenant::workspace::accounts::Accounts;
 use afd_tenant::workspace::directory::{After, Created, WorkspacePage};
 use afd_tenant::workspace::name::Chosen;
 use jiff::Timestamp;
-// Renamed at the import, not at the definition: `afd_tenant::apikey` already
-// spells `MintRequest`, `Revealed` and `Revoked` for the api-key family, and
-// this file names both families. The `Cli` prefix belongs to the collision, so
-// it lives here rather than in the crate that has no collision.
-use afd_tenant::cli_credential::{
-    MintRequest as CliMintRequest, Revealed as CliRevealed, Revoked as CliRevoked, UserIdentity,
-};
 
-/// The tenant's workspace directory — the list, and the create beside it.
-///
-/// Separate from [`afd_http::services::WorkspaceOwnership`] though production answers both with
-/// one value: the ownership seam is mounted as a LAYER and its suite stub
-/// owns exactly one workspace to prove both halves of the refusal matrix,
-/// while these verbs are ordinary handler calls whose stub refuses like every
-/// other store. One trait would force one stub to be both things.
+/// The tenant's workspace directory and caller identity profile lookup.
 pub trait TenantWorkspaces: Send + Sync + std::fmt::Debug + 'static {
+    /// Resolves a proven subject to their `identity.users` profile row.
+    ///
+    /// # Errors
+    /// Refuses a subject with no user row, or reports a datastore outage.
+    fn user_of(
+        &self,
+        subject: &str,
+    ) -> impl Future<Output = afd_tenant::Result<UserIdentity>> + Send;
+
     /// The accounts a person holds, with their role in each.
     ///
     /// # Errors
@@ -62,8 +60,14 @@ pub trait TenantWorkspaces: Send + Sync + std::fmt::Debug + 'static {
     ) -> impl Future<Output = afd_tenant::Result<Created>> + Send;
 }
 
-/// The production directory answers it directly.
 impl TenantWorkspaces for afd_tenant::workspace::Workspaces {
+    fn user_of(
+        &self,
+        subject: &str,
+    ) -> impl Future<Output = afd_tenant::Result<UserIdentity>> + Send {
+        Self::user_of(self, subject)
+    }
+
     fn accounts_of(
         &self,
         person: &Person,
@@ -91,152 +95,50 @@ impl TenantWorkspaces for afd_tenant::workspace::Workspaces {
     }
 }
 
-/// A person's command-line credentials — mint and revoke, and nothing else.
+/// Managing a user's provider-owned (`ak_...`) API keys.
 ///
-/// No list verb, deliberately: `TenantRoute::CliCredentials` admits `POST` and
-/// `TenantRoute::CliCredential` admits `DELETE`, and nothing else. A `GET` that
-/// showed which terminals hold a credential would be a new endpoint, not a verb
-/// this trait is missing.
-pub trait TerminalCredentials: Send + Sync + std::fmt::Debug + 'static {
-    /// Resolves a proven subject to the user row these verbs write against.
-    ///
-    /// # Errors
-    /// Refuses a subject with no user row. Reports a datastore that would not
-    /// answer.
-    fn user_of(
-        &self,
-        subject: &str,
-    ) -> impl Future<Output = afd_tenant::Result<UserIdentity>> + Send;
-
-    /// Mints this machine's credential, revoking whatever it left behind.
-    ///
-    /// # Errors
-    /// Reports a host that cannot draw entropy and a datastore that would not
-    /// answer.
-    fn mint(
-        &self,
-        request: &CliMintRequest<'_>,
-        now: Timestamp,
-    ) -> impl Future<Output = afd_tenant::Result<CliRevealed>> + Send;
-
-    /// Revokes one of this user's credentials.
-    ///
-    /// # Errors
-    /// Refuses an id naming no live credential this user holds.
-    fn revoke(
-        &self,
-        user: &Uuid7,
-        credential: &Uuid7,
-    ) -> impl Future<Output = afd_tenant::Result<CliRevoked>> + Send;
-}
-
-impl TerminalCredentials for afd_tenant::cli_credential::CliCredentials {
-    fn user_of(
-        &self,
-        subject: &str,
-    ) -> impl Future<Output = afd_tenant::Result<UserIdentity>> + Send {
-        Self::user_of(self, subject)
-    }
-
-    fn mint(
-        &self,
-        request: &CliMintRequest<'_>,
-        now: Timestamp,
-    ) -> impl Future<Output = afd_tenant::Result<CliRevealed>> + Send {
-        Self::mint(self, request, now)
-    }
-
-    fn revoke(
-        &self,
-        user: &Uuid7,
-        credential: &Uuid7,
-    ) -> impl Future<Output = afd_tenant::Result<CliRevoked>> + Send {
-        Self::revoke(self, user, credential)
-    }
-}
-
-/// Minting, listing, revoking and deleting a tenant's own credentials.
-///
-/// Every method takes ALREADY-PARSED values — a `KeyName` cannot hold a
-/// space, a [`Deactivation`] cannot mean "make it live again" — so there is no
-/// validation arm in any implementation, and none a stub could get differently
-/// right from the real one.
+/// Every method takes already-validated values (`KeyName`, `KeyId`,
+/// `Deactivation`, `Subject`). Concrete adapters live in the composition root
+/// (`ClerkApiKeys` in production, in-memory store in tests).
 pub trait TenantKeys: Send + Sync + std::fmt::Debug + 'static {
-    /// Mints one key, answering the only view of its plaintext that exists.
+    /// Creates one key at the identity provider, revealing its plaintext once.
     ///
     /// # Errors
-    /// Refuses a name this tenant already uses; reports a host that cannot draw
-    /// entropy and a datastore that would not answer.
+    /// Refuses a duplicate key name or reports a provider outage.
     fn mint(
         &self,
         request: &MintRequest<'_>,
         now: Timestamp,
     ) -> impl Future<Output = afd_tenant::Result<Revealed>> + Send;
 
-    /// One page of this tenant's keys, and its whole key count.
+    /// One sorted, cursor-paginated page of `subject`'s API keys.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer.
+    /// Refuses a malformed cursor or reports a provider outage.
     fn list(
         &self,
-        tenant: &Uuid7,
+        subject: &Subject,
         page: &Page<ApiKeySort>,
     ) -> impl Future<Output = afd_tenant::Result<Listing>> + Send;
 
-    /// Revokes one key, reporting only when this call did it.
+    /// Revokes one key owned by `subject` and evicts it from verification cache.
     ///
     /// # Errors
-    /// Refuses an id naming no key this tenant holds, and one already revoked.
+    /// Refuses an unknown key, an already-revoked key, or reports an outage.
     fn revoke(
         &self,
-        tenant: &Uuid7,
-        key: &Uuid7,
+        subject: &Subject,
+        key: KeyId<'_>,
         intent: Deactivation,
     ) -> impl Future<Output = afd_tenant::Result<Revoked>> + Send;
 
-    /// Deletes one already-revoked key.
+    /// Deletes one already-revoked key owned by `subject`.
     ///
     /// # Errors
-    /// Refuses an id naming no key this tenant holds, and one still active.
+    /// Refuses an unknown key, an active key, or reports an outage.
     fn delete(
         &self,
-        tenant: &Uuid7,
-        key: &Uuid7,
+        subject: &Subject,
+        key: KeyId<'_>,
     ) -> impl Future<Output = afd_tenant::Result<()>> + Send;
-}
-
-/// The production store answers it directly.
-impl TenantKeys for afd_tenant::apikey::ApiKeys {
-    fn mint(
-        &self,
-        request: &MintRequest<'_>,
-        now: Timestamp,
-    ) -> impl Future<Output = afd_tenant::Result<Revealed>> + Send {
-        Self::mint(self, request, now)
-    }
-
-    fn list(
-        &self,
-        tenant: &Uuid7,
-        page: &Page<ApiKeySort>,
-    ) -> impl Future<Output = afd_tenant::Result<Listing>> + Send {
-        Self::list(self, tenant, page)
-    }
-
-    fn revoke(
-        &self,
-        tenant: &Uuid7,
-        key: &Uuid7,
-        intent: Deactivation,
-    ) -> impl Future<Output = afd_tenant::Result<Revoked>> + Send {
-        Self::revoke(self, tenant, key, intent)
-    }
-
-    fn delete(
-        &self,
-        tenant: &Uuid7,
-        key: &Uuid7,
-    ) -> impl Future<Output = afd_tenant::Result<()>> + Send {
-        Self::delete(self, tenant, key)
-    }
 }

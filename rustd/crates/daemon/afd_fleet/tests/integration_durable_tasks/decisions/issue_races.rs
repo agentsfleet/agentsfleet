@@ -25,22 +25,23 @@ const BLOCKING: &str = "SELECT EXISTS(SELECT 1 FROM pg_stat_activity \
       AND $1 = ANY(pg_blocking_pids(pid)))";
 
 /// What a takeover writes on the thread: the next fence.
-const NEXT_FENCE: &str = "UPDATE exec.lanes SET fencing_token = fencing_token + 1, \
+const NEXT_FENCE: &str = "UPDATE loops.threads SET fencing_token = fencing_token + 1, \
     updated_at = now() WHERE fleet_id = $1";
 
 /// The three things a person's Cancel moves on the task (`durable_task/sql/control.sql`),
 /// one at a time: the issue statement refuses on each alone.
 const TASK_MOVES: [&str; 3] = [
-    "UPDATE fleet.durable_tasks SET status = $2, updated_at = now() WHERE id = $1",
-    "UPDATE fleet.durable_tasks SET generation = generation + 1, updated_at = now() \
+    "UPDATE fleet.tasks SET status = $2, updated_at = now() WHERE id = $1",
+    "UPDATE fleet.tasks SET generation = generation + 1, updated_at = now() \
      WHERE id = $1 AND $2::text IS NOT NULL",
-    "UPDATE fleet.durable_tasks SET stop_generation = stop_generation + 1, updated_at = now() \
+    "UPDATE fleet.tasks SET stop_generation = stop_generation + 1, updated_at = now() \
      WHERE id = $1 AND $2::text IS NOT NULL",
 ];
 
 /// What a late provider receipt writes on the call it accounts (`decision/sql/record.sql`).
 const RECEIPTED: &str = "UPDATE runner.decision_calls SET status = $2, \
-    canonical_receipt_digest = 'late receipt', updated_at = now() WHERE id = $1";
+    receipt = COALESCE(receipt, '{}'::jsonb) || jsonb_build_object('canonical_digest', 'late receipt'), \
+    updated_at = now() WHERE id = $1";
 
 /// Fleet delete's first hold (`afd_fleet_lifecycle/src/creation/sql/lock.sql`).
 const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $1 FOR UPDATE";
@@ -49,7 +50,7 @@ const LOCK_FLEET: &str = "SELECT pg_backend_pid() FROM fleet.fleets WHERE id = $
 /// and assessment, as a sibling reservation of the run would insert it.
 const NEXT_USAGE_NUMBER: &str = "INSERT INTO runner.decision_calls \
     SELECT (jsonb_populate_record(NULL::runner.decision_calls, to_jsonb(c) || jsonb_build_object( \
-        'id', $2::uuid, 'operation_id', $3::uuid, 'context_digest', $4::text, \
+        'id', $2::uuid, 'operation_id', $3::uuid, 'context_hash', $4::text, \
         'usage_sequence', c.usage_sequence + 1))).* \
     FROM runner.decision_calls c WHERE c.id = $1";
 
@@ -233,7 +234,7 @@ async fn a_fleet_delete_and_a_decision_reservation_both_finish() {
             "the issue statement waits at the fleet, its first lock"
         );
         for statement in [
-            "DELETE FROM exec.attempts WHERE fleet_id = $1",
+            "DELETE FROM loops.runs WHERE fleet_id = $1",
             "DELETE FROM fleet.fleets WHERE id = $1",
         ] {
             sqlx::query(statement)

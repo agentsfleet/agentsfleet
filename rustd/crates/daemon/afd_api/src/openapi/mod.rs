@@ -28,7 +28,7 @@ use afd_http::route::Route;
 const BEARER_SCHEME: &str = "BearerAuth";
 
 /// How a caller obtains the bearer the tenant plane is read with.
-const BEARER_DESCRIPTION: &str = "Send a dashboard session token, an account API key (`agt_t`), or a command-line credential (`afc_`) as a Bearer token. Each endpoint lists accepted credential types.";
+const BEARER_DESCRIPTION: &str = "Send a dashboard or CLI OpenID Connect (OIDC) token, or a Clerk account API key (`ak_`), as a Bearer token. Each endpoint lists accepted credential types.";
 
 /// The scheme name every runner-plane operation refers to.
 ///

@@ -48,14 +48,11 @@ async fn the_report_sums_lines_by_day() {
     let days: Vec<_> = fixture::usage_daily(&f.admin, &f.tenant)
         .await
         .into_iter()
-        .map(|row| (row.day, row.charged_nanos, row.line_count))
+        .map(|row| (row.day, row.charged_nanos))
         .collect();
     assert_eq!(
         days,
-        [
-            ("2026-10-09".to_owned(), 22, 2),
-            ("2026-10-10".to_owned(), 26, 2)
-        ]
+        [("2026-10-09".to_owned(), 22), ("2026-10-10".to_owned(), 26)]
     );
     assert_eq!(
         fixture::usage_daily(&f.admin, &f.tenant).await,
@@ -107,16 +104,16 @@ async fn a_line_counts_in_the_month_it_was_written() {
     let october = f.billing.report(&f.tenant, &request).await.unwrap();
     let total = fixture::summary(&october);
     assert_eq!(
-        (total.charged_nanos, total.line_count, total.activity_count),
-        (17, 1, Some(1))
+        (total.charged_nanos, total.selected, total.activity_count),
+        (17, true, Some(1))
     );
     request.window.from = fixture::instant("2026-11-01T00:00:00Z");
     request.window.through = fixture::instant("2026-11-30T23:59:59.999Z");
     let november = f.billing.report(&f.tenant, &request).await.unwrap();
     let total = fixture::summary(&november);
     assert_eq!(
-        (total.charged_nanos, total.line_count, total.activity_count),
-        (5, 1, Some(0))
+        (total.charged_nanos, total.selected, total.activity_count),
+        (5, true, Some(0))
     );
     f.close().await;
 }
@@ -133,7 +130,7 @@ async fn an_erased_payer_joins_the_rollup() {
     assert_eq!(
         usage
             .iter()
-            .map(|row| (row.charged_nanos, row.line_count))
+            .map(|row| (row.charged_nanos, row.run_count))
             .collect::<Vec<_>>(),
         [(13, 1)]
     );
@@ -142,8 +139,8 @@ async fn an_erased_payer_joins_the_rollup() {
     f.close().await;
 }
 
-/// One statement trigger enqueues usage events without locking derived billing
-/// tables, and no row-level AFTER INSERT trigger remains on `billing.usage_events`.
+/// One statement trigger settles usage events into derived billing tables in strict
+/// lock order, and no row-level AFTER INSERT trigger remains on `billing.usage_events`.
 #[tokio::test]
 async fn the_wallet_debit_fires_after_the_rollups() {
     let f = Fixture::shared().await;
@@ -151,7 +148,7 @@ async fn the_wallet_debit_fires_after_the_rollups() {
         .fetch_all(&mut *f.admin.acquire().await.unwrap())
         .await
         .unwrap();
-    assert_eq!(fired, ["trg_usage_events_enqueue"]);
+    assert_eq!(fired, ["trg_usage_events_settle"]);
     let row_after_insert: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM pg_trigger \
          WHERE tgrelid = 'billing.usage_events'::regclass AND NOT tgisinternal \
@@ -168,10 +165,9 @@ async fn the_wallet_debit_fires_after_the_rollups() {
 }
 
 /// Inserting 20 usage events in one statement updates `fleet.activity_counters`
-/// zero times on insert and once when the async settler drains the batch
-/// (verified via `pg_stat_get_xact_tuples_updated`), a subsequent NULL
-/// `fleet_name` preserves the existing name in `billing.usage_daily`, and
-/// `EXPLAIN` scans only `billing.usage_daily` (no `billing.runs_daily`).
+/// once via the statement trigger (verified via `pg_stat_get_xact_tuples_updated`),
+/// a subsequent NULL `fleet_name` preserves the existing name in `billing.usage_daily`,
+/// and `EXPLAIN` scans only `billing.usage_daily` (no `billing.runs_daily`).
 #[tokio::test]
 async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     let f = Fixture::shared().await;
@@ -215,20 +211,6 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
     .unwrap();
     let xact_updates =
         "SELECT pg_stat_get_xact_tuples_updated('fleet.activity_counters'::regclass)";
-    assert_eq!(
-        sqlx::query_scalar::<_, i64>(xact_updates)
-            .fetch_one(&mut *tx)
-            .await
-            .unwrap(),
-        0
-    );
-    afd_billing::settler::settle_batch_on(
-        &mut tx,
-        afd_billing::settler::DEFAULT_BATCH_LIMIT,
-        af_core::clock::now(),
-    )
-    .await
-    .unwrap();
     let updated: i64 = sqlx::query_scalar(xact_updates)
         .fetch_one(&mut *tx)
         .await
@@ -239,14 +221,13 @@ async fn integration_usage_lines_single_trigger_and_fleet_name_preserved() {
         "20 usage events must update fleet.activity_counters once, not 20 times"
     );
 
-    assert_null_fleet_name_preserved(&mut conn, &f.api, &f.tenant, &workspace, &fleet).await;
+    assert_null_fleet_name_preserved(&mut conn, &f.tenant, &workspace, &fleet).await;
     drop(conn);
     f.close().await;
 }
 
 async fn assert_null_fleet_name_preserved(
     conn: &mut sqlx::PgConnection,
-    db: &afd_db::Db,
     tenant: &af_core::id::Uuid7,
     workspace: &af_core::id::Uuid7,
     fleet: &af_core::id::Uuid7,
@@ -271,9 +252,6 @@ async fn assert_null_fleet_name_preserved(
     .execute(&mut *conn)
     .await
     .unwrap();
-    afd_billing::settler::settle_all(db, af_core::clock::now())
-        .await
-        .unwrap();
     let kept_name: Option<String> = sqlx::query_scalar(
         "SELECT fleet_name FROM billing.usage_daily \
           WHERE tenant_id = $1 AND fleet_id = $2 AND model = $3",
@@ -339,11 +317,11 @@ async fn opposite_order_writes_on_shared_rows_finish_without_deadlock() {
     let usage: Vec<_> = written
         .usage
         .iter()
-        .map(|row| (row.day.as_str(), row.charged_nanos, row.line_count))
+        .map(|row| (row.day.as_str(), row.charged_nanos, row.run_count))
         .collect();
     assert_eq!(
         usage,
-        [("2026-10-20", 55_000, 100), ("2026-10-21", 55_000, 100)]
+        [("2026-10-20", 55_000, 50), ("2026-10-21", 55_000, 50)]
     );
     let runs: Vec<_> = written
         .runs

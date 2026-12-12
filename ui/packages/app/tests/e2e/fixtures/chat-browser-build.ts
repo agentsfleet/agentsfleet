@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import path from "node:path";
 
 const built = await Bun.build({

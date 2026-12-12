@@ -186,10 +186,10 @@ impl Crew {
             "SELECT id, producer, actor, kind, request_json, reply_provider, reply_address \
              FROM ( \
                SELECT id, sequence, producer, actor, kind, request_json::text, reply_provider, reply_address \
-               FROM exec.inbox WHERE fleet_id = $1 AND producer IS NOT NULL \
+               FROM loops.inbox WHERE fleet_id = $1 AND producer IS NOT NULL \
                UNION ALL \
                SELECT id, sequence, producer, actor, kind, request_json::text, reply_provider, reply_address \
-               FROM exec.messages WHERE fleet_id = $1 AND producer IS NOT NULL \
+               FROM loops.messages WHERE fleet_id = $1 AND producer IS NOT NULL \
              ) t ORDER BY sequence",
         )
         .bind(fleet)
@@ -242,7 +242,7 @@ impl Crew {
             .await
             .expect("a connection");
         sqlx::query(
-            "INSERT INTO exec.messages (lane_id, fleet_id, workspace_id, id, actor, kind, status, \
+            "INSERT INTO loops.messages (thread_id, fleet_id, workspace_id, id, actor, kind, status, \
              request_json, answer_text, opened_at, settled_at, created_at) \
              VALUES ($1, $1, $2, $3, 'steer:fixture', 'chat', 'processed', '{\"message\":\"asked\"}'::jsonb, \
              $4, now(), now(), now())",

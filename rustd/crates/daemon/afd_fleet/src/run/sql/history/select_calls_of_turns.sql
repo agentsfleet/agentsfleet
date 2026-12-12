@@ -11,7 +11,7 @@ WITH requested AS (
     SELECT r.ord, i.turn_id, i.fencing_token, i.sequence, i.tool, i.status,
            i.arguments::text AS arguments, i.output
       FROM requested r
-      JOIN thread.items i
+      JOIN loops.items i
         ON i.turn_id = r.turn_id
        AND i.workspace_id = $1 AND i.fleet_id = $2 AND i.tool IS NOT NULL
 ), per_turn AS (

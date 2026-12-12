@@ -47,7 +47,7 @@ async fn backlog_growth_does_not_expand_each_fleets_head_probe() {
         let ids: Vec<_> = (previous..size)
             .map(|_| afd_db::test_util::mint_id())
             .collect();
-        sqlx::query("INSERT INTO exec.inbox (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, request_json, created_at, updated_at) SELECT id,$1,$1,$2,'steer',id,'fixture','fixture','chat','queued','{}',now(),now() FROM unnest($3) id")
+        sqlx::query("INSERT INTO loops.inbox (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, request_json, created_at, updated_at) SELECT id,$1,$1,$2,'steer',id,'fixture','fixture','chat','queued','{}',now(),now() FROM unnest($3) id")
             .bind(&fleet).bind(&workspace).bind(&ids).execute(&mut *tx).await.expect("grow backlog");
         let plan = head_plan(&mut tx, &runner).await;
         let scans = relation_scans(&plan, "inbox");
@@ -61,7 +61,7 @@ async fn backlog_growth_does_not_expand_each_fleets_head_probe() {
             .filter(|scan| {
                 scan["Index Cond"]
                     .as_str()
-                    .is_some_and(|s| s.contains("lane_id"))
+                    .is_some_and(|s| s.contains("thread_id"))
             })
             .collect();
         assert_eq!(
@@ -72,14 +72,14 @@ async fn backlog_growth_does_not_expand_each_fleets_head_probe() {
         assert!(
             fleet_scoped
                 .iter()
-                .any(|scan| scan["Index Name"] == "uq_inbox_lane_id_sequence"),
+                .any(|scan| scan["Index Name"] == "uq_inbox_thread_id_sequence"),
             "the lane head reads in sequence order: {plan}"
         );
         for scan in fleet_scoped {
             assert!(
                 scan["Index Name"]
                     .as_str()
-                    .is_some_and(|name| name.contains("inbox_lane_id")),
+                    .is_some_and(|name| name.contains("inbox_thread_id")),
                 "{plan}"
             );
             assert!(

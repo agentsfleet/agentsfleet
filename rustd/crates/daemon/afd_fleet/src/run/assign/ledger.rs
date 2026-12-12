@@ -183,6 +183,22 @@ impl Runs {
         }
         Ok(fleets)
     }
+
+    /// Returns the earliest expiry among active unsettled attempts eligible for
+    /// [`Self::reap_expired_runs`], or `None` when none exist.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn next_reap_expiry(&self) -> Result<Option<Timestamp>> {
+        const CONTEXT_NEXT_REAP: &str = "read next active attempt reap expiry";
+        let mut connection = self.pool().acquire().await?;
+        let next: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(queue::NEXT_REAP_EXPIRY)
+            .bind(sql::RUN_STATUS_ACTIVE)
+            .fetch_one(&mut *connection)
+            .await
+            .map_err(query(CONTEXT_NEXT_REAP))?;
+        Ok(next.map(jiff_sqlx::Timestamp::to_jiff))
+    }
 }
 
 fn record_assignment(scan: &mut RecoveryScan, batch: usize) {

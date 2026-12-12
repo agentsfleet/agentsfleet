@@ -1,11 +1,11 @@
 -- Stages an internal turn (such as a durable task stop report or continuation)
 -- without locking `fleet.fleets`, avoiding lock-order inversions when the caller
--- already holds `exec.attempts` or `fleet.durable_tasks`.
+-- already holds `loops.runs` or `fleet.tasks`.
 --
--- Queued turns (`$13 IS NULL`) insert into `exec.inbox`, mark the target lane
+-- Queued turns (`$13 IS NULL`) insert into `loops.inbox`, mark the target lane
 -- ready when idle, and cancel matching armed timers atomically. A turn staged
 -- with its answer (`$13 IS NOT NULL`) is already settled and starts no run, so
--- it inserts directly into `exec.messages` and neither wakes the lane nor
+-- it inserts directly into `loops.messages` and neither wakes the lane nor
 -- cancels any timer.
 --
 -- $1 row_id · $2 fleet_id · $3 workspace_id · $4 producer · $5 producer_key ·
@@ -13,47 +13,47 @@
 -- $11 reply_provider · $12 reply_address · $13 answer already shown on the originating turn ·
 -- $14 optional sender_id · $15 `cancel_condition` spelling for `any` ·
 -- $16 `cancel_condition` spelling for `sender` ·
--- $17 optional lane_id (defaults to `$2`, the fleet's chat lane)
+-- $17 optional thread_id (defaults to `$2`, the fleet's chat lane)
 WITH already_sent AS MATERIALIZED (
     SELECT id
     FROM (
         SELECT a.id
-        FROM exec.inbox a
+        FROM loops.inbox a
         WHERE $5::text IS NOT NULL AND a.producer = $4 AND a.producer_key = $5
         UNION ALL
         SELECT m.id
-        FROM exec.messages m
+        FROM loops.messages m
         WHERE $5::text IS NOT NULL AND m.producer = $4 AND m.producer_key = $5
     ) found
     LIMIT 1
 ),
 new_inbox_message AS (
-    INSERT INTO exec.inbox
-        (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
+    INSERT INTO loops.inbox
+        (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
          actor, kind, status, request_json,
          reply_provider, reply_address, created_at, updated_at)
     SELECT $1, COALESCE($17::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb, $11, $12, now(), now()
     WHERE $13::text IS NULL
       AND NOT EXISTS (SELECT 1 FROM already_sent)
-    ON CONFLICT ON CONSTRAINT uq_inbox_lane_id_producer_producer_key DO NOTHING
+    ON CONFLICT ON CONSTRAINT uq_inbox_thread_id_producer_producer_key DO NOTHING
     RETURNING id
 ),
 new_settled_message AS (
-    INSERT INTO exec.messages
-        (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
+    INSERT INTO loops.messages
+        (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
          actor, kind, status, request_json,
          reply_provider, reply_address, answer_text, settled_at, created_at)
     SELECT $1, COALESCE($17::uuid, $2), $2, $3, $4, $5, $6, $7, $8, $9, $10::jsonb,
            $11, $12, $13, now(), now()
     WHERE $13::text IS NOT NULL
       AND NOT EXISTS (SELECT 1 FROM already_sent)
-    ON CONFLICT ON CONSTRAINT uq_messages_lane_id_producer_producer_key DO NOTHING
+    ON CONFLICT ON CONSTRAINT uq_messages_thread_id_producer_producer_key DO NOTHING
     RETURNING id
 ),
 ready_lane AS (
-    UPDATE exec.lanes l
-    SET ready_at = CASE WHEN l.active_attempt_id IS NULL
-                             AND l.active_conn_id IS NULL
+    UPDATE loops.threads l
+    SET ready_at = CASE WHEN l.active_run_id IS NULL
+                             AND l.active_connection_id IS NULL
                              AND l.run_expires_at <= clock_timestamp()
                         THEN COALESCE(l.ready_at, now())
                         ELSE l.ready_at END,
@@ -63,7 +63,7 @@ ready_lane AS (
     RETURNING l.id
 ),
 cancelled_timers AS (
-    UPDATE thread.timers t
+    UPDATE loops.timers t
     SET cancelled_at = statement_timestamp(),
         updated_at = statement_timestamp()
     WHERE EXISTS (SELECT 1 FROM new_inbox_message)
@@ -88,13 +88,13 @@ SELECT COALESCE(
            (SELECT id FROM new_inbox_message),
            (SELECT id FROM new_settled_message),
            (SELECT id FROM already_sent),
-           (SELECT a.id FROM exec.inbox a
+           (SELECT a.id FROM loops.inbox a
              WHERE $5::text IS NOT NULL
-               AND a.lane_id = COALESCE($17::uuid, $2)
+               AND a.thread_id = COALESCE($17::uuid, $2)
                AND a.producer = $4
                AND a.producer_key = $5
              LIMIT 1),
-           (SELECT m.id FROM exec.messages m
+           (SELECT m.id FROM loops.messages m
              WHERE $5::text IS NOT NULL
                AND m.producer = $4
                AND m.producer_key = $5

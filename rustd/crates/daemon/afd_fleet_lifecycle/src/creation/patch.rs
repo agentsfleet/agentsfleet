@@ -53,30 +53,12 @@ impl Creations {
         expected: Option<&str>,
         patch: &garde::Valid<PatchFleetRequest>,
     ) -> Result<SavedFleet> {
-        if patch.status.is_none()
-            && patch.name.is_none()
-            && patch.model_ref.is_none()
-            && !patch.opens_network()
-        {
-            return Err(invalid(
-                "A name, status, model or network setting is required",
-            ));
-        }
-        if let Some(name) = &patch.name {
-            FleetName::parse(name)?;
-        }
+        validate_patch_input(patch)?;
         let mut connection = self.database.acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
         let person = person::current(&mut tx, access).await?;
         let row = read::lock(&mut tx, access.workspace, fleet).await?;
-        let expected = expected.ok_or(ErrorKind::Precondition)?;
-        let current = etag(fleet, row.resource_version);
-        if expected != current {
-            return Err(ErrorKind::Stale { etag: current }.into());
-        }
-        if row.status == ARCHIVED {
-            return Err(ErrorKind::Archived.into());
-        }
+        check_patch_preconditions(fleet, &row, expected)?;
         let previous_model_ref = model::display_ref(row.tenant_model_id.as_ref());
         let (tenant_model_id, model_changed) = match patch.model_ref.as_deref() {
             Some(requested) if requested != previous_model_ref => (
@@ -95,6 +77,13 @@ impl Creations {
             package_domains: patch.package_domains.unwrap_or(row.package_domains),
         };
         update(&mut tx, access.workspace, fleet, &changed).await?;
+        if changed.status == ARCHIVED {
+            sqlx::query(crate::sql::LOCK_FLEET_THREADS)
+                .bind(fleet)
+                .execute(&mut *tx)
+                .await
+                .map_err(query(CONTEXT))?;
+        }
         if model_changed {
             let current_model_ref = model::display_ref(changed.tenant_model_id.as_ref());
             record_model_change(
@@ -118,6 +107,38 @@ impl Creations {
         self.announce_cancellations(cancelled).await;
         self.read(access, fleet).await
     }
+}
+
+fn validate_patch_input(patch: &garde::Valid<PatchFleetRequest>) -> Result<()> {
+    if patch.status.is_none()
+        && patch.name.is_none()
+        && patch.model_ref.is_none()
+        && !patch.opens_network()
+    {
+        return Err(invalid(
+            "A name, status, model or network setting is required",
+        ));
+    }
+    if let Some(name) = &patch.name {
+        FleetName::parse(name)?;
+    }
+    Ok(())
+}
+
+fn check_patch_preconditions(
+    fleet: &Uuid7,
+    row: &read::Stored,
+    expected: Option<&str>,
+) -> Result<()> {
+    let expected = expected.ok_or(ErrorKind::Precondition)?;
+    let current = etag(fleet, row.resource_version);
+    if expected != current {
+        return Err(ErrorKind::Stale { etag: current }.into());
+    }
+    if row.status == ARCHIVED {
+        return Err(ErrorKind::Archived.into());
+    }
+    Ok(())
 }
 
 /// The stored scope a requested toggle names.

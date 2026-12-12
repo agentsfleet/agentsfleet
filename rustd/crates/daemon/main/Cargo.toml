@@ -52,7 +52,7 @@ openapi = ["afd_api/openapi"]
 af_fleet_runtime.workspace = true
 af_config.workspace = true
 async-trait.workspace = true
-# The runner link's frame ceilings bound `[runners]`' message sizes.
+# The runner link's frame ceilings bound `[runner.stream]`'s message sizes.
 af_wire.workspace = true
 toml.workspace = true
 serde.workspace = true
@@ -85,7 +85,7 @@ afd_api_operator.workspace = true
 afd_api_runner.workspace = true
 afd_api_tenant.workspace = true
 afd_http.workspace = true
-# The `[api]` page sizes, as the `?limit` ceiling every list route reads.
+# The `[server]` page sizes, as the `?limit` ceiling every list route reads.
 af_validate.workspace = true
 afd_billing.workspace = true
 afd_credential.workspace = true
@@ -173,9 +173,11 @@ tracing.workspace = true
 tracing-subscriber.workspace = true
 
 [dev-dependencies]
+af_crypto = { workspace = true, features = ["test-util"] }
 afd_admin = { workspace = true, features = ["test-util"] }
 af_stream = { workspace = true, features = ["test-util"] }
 afd_bus = { workspace = true, features = ["test-util"] }
+base64.workspace = true
 # The `tracing` capture the suites read their log lines back through
 # (`af_core::test_util::trace`). A dev-dependency feature only.
 af_core = { workspace = true, features = ["test-util"] }
@@ -217,5 +219,13 @@ path = "tests/daemon_suite.rs"
 [[test]]
 name = "integration_telemetry_boot"
 path = "tests/integration_telemetry_boot.rs"
+required-features = ["test-util"]
+
+# Measures a 10 s zero-query `pg_stat_statements` window against the lane's
+# shared NATS bus, so no concurrent `daemon_suite` test may broadcast wake
+# rings during observation under `libtest` coverage runs.
+[[test]]
+name = "integration_idle_daemon"
+path = "tests/integration_idle_daemon.rs"
 required-features = ["test-util"]
 

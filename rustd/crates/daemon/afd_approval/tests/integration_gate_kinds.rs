@@ -74,7 +74,10 @@ async fn a_stop_closes_its_turns_question_and_leaves_another_turns_card_pending(
         stopped.stop
     );
     assert_eq!(lane.status_of(&question).await, status::ARCHIVED);
-    assert_eq!(lane.gate_column(&question, "resolved_by").await, "stop");
+    assert_eq!(
+        lane.gate_column(&question, "resolution->>'by'").await,
+        "stop"
+    );
     assert_eq!(
         lane.continuations(Producer::QuestionAnswer, &question)
             .await,
@@ -107,12 +110,11 @@ async fn a_fleet_delete_takes_its_cards_and_questions_with_it() {
         .expect("the delete runs");
     deleting.commit().await.expect("the delete commits");
 
-    let left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM fleet.approval_gates WHERE fleet_id = $1")
-            .bind(&lane.fleet)
-            .fetch_one(&mut *lane.pool.acquire().await.expect("a connection"))
-            .await
-            .expect("the gates read");
+    let left: i64 = sqlx::query_scalar("SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1")
+        .bind(&lane.fleet)
+        .fetch_one(&mut *lane.pool.acquire().await.expect("a connection"))
+        .await
+        .expect("the gates read");
     assert_eq!(left, 0, "the delete cascades to every gate");
     let fleet = lane.fleet.to_string();
     for (gate, decision) in [(&card, Decision::Approved), (&question, Decision::Answered)] {

@@ -91,9 +91,9 @@ async fn run_round(f: &Fixture, api: &Db, round: usize) {
         assert_eq!(
             (
                 fixture::summary(&report).charged_nanos,
-                fixture::summary(&report).line_count
+                fixture::summary(&report).selected
             ),
-            (17, 1)
+            (17, true)
         );
         completed += 1;
     }

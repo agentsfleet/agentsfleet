@@ -10,27 +10,27 @@
 use std::time::Duration;
 
 use af_core::timing::{
-    HOST_LEASE_INTERVAL, HOST_LEASE_TTL, LEASE_SELF_FENCE_MARGIN, MAX_RUN_SECONDS, RENEWAL_WINDOW,
-    STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
+    HEARTBEAT_SELF_FENCE_MARGIN, HOST_HEARTBEAT_INTERVAL, HOST_HEARTBEAT_TTL, MAX_RUN_SECONDS,
+    RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT, STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
 };
 
 mod run;
 pub use run::{MIN_HEARTBEAT_SECONDS, MIN_RUN_SECONDS, RunClock, RunSettings};
 
-/// How long a host connection lease stays valid before the daemon bulk-reaps its attempts,
-/// and the span each `Up::LeaseHeartbeat` extends it by.
-pub const RUN_TTL: Duration = HOST_LEASE_TTL;
+/// How long a host connection heartbeat stays valid before the daemon bulk-reaps its attempts,
+/// and the span each `Up::Heartbeat` extends it by.
+pub const RUN_TTL: Duration = HOST_HEARTBEAT_TTL;
 
 /// Silence after which a runner is DERIVED offline by a fleet read.
 ///
-/// Three host lease lifetimes: an idle host beats every cycle, and a busy one
+/// Three host heartbeat lifetimes: an idle host beats every cycle, and a busy one
 /// is reported `busy` by the live-run check before this threshold is consulted.
 pub const RUNNER_OFFLINE_AFTER: Duration = RUN_TTL.saturating_mul(3);
 
-/// How often a runner sends `Up::LeaseHeartbeat` to extend its host-connection lease.
+/// How often a runner sends `Up::Heartbeat` to extend its host-connection heartbeat.
 ///
 /// The default of the daemon's `heartbeat_interval_seconds`, advertised in `Down::Welcome`.
-pub const HEARTBEAT_INTERVAL: Duration = HOST_LEASE_INTERVAL;
+pub const HEARTBEAT_INTERVAL: Duration = HOST_HEARTBEAT_INTERVAL;
 
 /// Continuous healthy native heartbeats required to lift automatic quarantine.
 pub const UNCORDON_AFTER: Duration = HEARTBEAT_INTERVAL.saturating_mul(3);
@@ -40,12 +40,15 @@ pub const SANDBOX_PARK_IDLE: Duration = Duration::from_mins(10);
 
 // The relationships, proven at compile time, as `af_core`'s are.
 const _: () = assert!(
-    HEARTBEAT_INTERVAL.as_nanos() < RUN_TTL.saturating_sub(LEASE_SELF_FENCE_MARGIN).as_nanos(),
-    "a host lease heartbeat cadence must stay strictly below the runner self-fence deadline"
+    HEARTBEAT_INTERVAL.as_nanos()
+        < RUN_TTL
+            .saturating_sub(HEARTBEAT_SELF_FENCE_MARGIN)
+            .as_nanos(),
+    "a host heartbeat cadence must stay strictly below the runner self-fence deadline"
 );
 const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos() < RUN_TTL.as_nanos(),
-    "a host lease heartbeat must find a silent stream before the host lease lapses"
+    "a host heartbeat must find a silent stream before the host heartbeat lapses"
 );
 const _: () = assert!(
     HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
@@ -62,7 +65,7 @@ const _: () = assert!(
         + STREAM_RECOVERY_BUDGET.as_nanos()
         + RENEWAL_WINDOW.as_nanos()
         < RUN_TTL.as_nanos(),
-    "a failed lease heartbeat and bounded reconnect must leave a complete renewal window"
+    "a failed heartbeat and bounded reconnect must leave a complete renewal window"
 );
 const _: () = assert!(
     RENEWAL_WINDOW.as_nanos() < RUN_TTL.as_nanos(),
@@ -79,7 +82,7 @@ const _: () = assert!(
 );
 const _: () = assert!(
     RUN_TTL.as_secs() <= MAX_RUN_SECONDS,
-    "the default host lease lifetime must be one a deployment may configure"
+    "the default host heartbeat lifetime must be one a deployment may configure"
 );
 
 #[cfg(test)]

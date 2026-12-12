@@ -45,7 +45,7 @@ async fn a_first_message_creates_an_active_fleet_with_its_turn() {
     assert!(!created.replayed);
     assert_eq!(created.fleet.status, "active");
     assert_eq!(created.fleet.model_ref, f.model.to_string());
-    let thread: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.lanes WHERE fleet_id = $1")
+    let thread: Uuid7 = sqlx::query_scalar("SELECT id FROM loops.threads WHERE fleet_id = $1")
         .bind(&created.fleet.id)
         .fetch_one(&mut *f.connection().await)
         .await
@@ -131,7 +131,7 @@ async fn a_create_that_loses_the_receipt_race_answers_the_winners_fleet() {
         .await
         .expect("the winner's create");
     let filed: Receipt = sqlx::query_as(
-        "DELETE FROM thread.replay_receipts WHERE scope LIKE $1 \
+        "DELETE FROM loops.replay_receipts WHERE scope LIKE $1 \
          RETURNING scope, operation_id, request_digest, resource_id",
     )
     .bind(format!("{}:%", f.workspace))
@@ -148,7 +148,7 @@ async fn a_create_that_loses_the_receipt_race_answers_the_winners_fleet() {
         .await
         .expect("the sibling's backend");
     sqlx::query(
-        "INSERT INTO thread.replay_receipts (scope, operation_id, request_digest, resource_id, created_at) \
+        "INSERT INTO loops.replay_receipts (scope, operation_id, request_digest, resource_id, created_at) \
          VALUES ($1, $2, $3, $4, now())",
     )
     .bind(&filed.scope)

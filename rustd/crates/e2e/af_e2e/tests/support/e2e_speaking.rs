@@ -103,11 +103,13 @@ impl Speaking {
             .acquire()
             .await
             .expect("a connection");
-        sqlx::query("UPDATE exec.lanes SET fencing_token = fencing_token + 1 WHERE fleet_id = $1")
-            .bind(&self.scene.fleet)
-            .execute(&mut *connection)
-            .await
-            .expect("the sequence moves");
+        sqlx::query(
+            "UPDATE loops.threads SET fencing_token = fencing_token + 1 WHERE fleet_id = $1",
+        )
+        .bind(&self.scene.fleet)
+        .execute(&mut *connection)
+        .await
+        .expect("the sequence moves");
     }
 
     pub(crate) async fn finish(self, supervisor: Supervisor) {

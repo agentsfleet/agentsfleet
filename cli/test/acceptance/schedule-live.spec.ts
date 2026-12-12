@@ -14,7 +14,7 @@
  *
  * # Where the scheduler comes from
  *
- * The daemon stores each schedule and its backing `thread.timers` row
+ * The daemon stores each schedule and its backing `loops.timers` row
  * transactionally inside PostgreSQL (`rustd/crates/daemon/afd_cron/src/lib.rs`)
  * and dispatches due timers via `TimerDispatcher` with zero external scheduler
  * dependency.

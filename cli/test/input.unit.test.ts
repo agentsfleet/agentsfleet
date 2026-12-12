@@ -2,7 +2,7 @@
 // can't run against stdin/stdout inside bun:test (would block the
 // runner waiting for keystrokes), so what we exercise here is the
 // Service shape itself + a hand-rolled Layer.succeed fake — the same
-// pattern login-device-flow tests in the dimension batch will use.
+// pattern the OAuth login tests use.
 
 import { describe, test, expect } from "bun:test";
 import { Effect, Layer } from "effect";

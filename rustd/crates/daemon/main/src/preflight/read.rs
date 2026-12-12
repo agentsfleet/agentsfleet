@@ -11,17 +11,15 @@ use af_core::env::{EnvSource, optional};
 use af_core::id::Uuid7;
 use af_crypto::secret::Kek;
 use afd_connector::Dashboard;
-use afd_identity::ProviderSecret;
 use url::Host;
 
+use super::Fault;
+pub(super) use super::identity::identity;
 use super::knobs::{
-    API_URL_KNOB, APP_URL_KNOB, ENCRYPTION_MASTER_KEY_KNOB, IDENTITY_HTTP_PROXY_URL_KNOB,
-    OIDC_AUDIENCE_KNOB, OIDC_ISSUER_KNOB, OIDC_JWKS_URL_KNOB, PLATFORM_ADMIN_WORKSPACE_KNOB,
-    PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB, SLACK_API_URL_KNOB, SSE_MAX_STREAMS_KNOB,
-    WHY_API_BASE, WHY_API_BASE_UNSAFE, WHY_API_URL, WHY_APP_URL, WHY_AUDIENCE, WHY_IDENTITY_PROXY,
-    WHY_ISSUER, WHY_KEK, WHY_PLATFORM_ADMIN, WHY_SECRET, WHY_SLACK_API_URL, WHY_SSE_MAX_STREAMS,
+    API_URL_KNOB, APP_URL_KNOB, ENCRYPTION_MASTER_KEY_KNOB, PLATFORM_ADMIN_WORKSPACE_KNOB,
+    SLACK_API_URL_KNOB, SSE_MAX_STREAMS_KNOB, WHY_API_URL, WHY_APP_URL, WHY_KEK,
+    WHY_PLATFORM_ADMIN, WHY_SLACK_API_URL, WHY_SSE_MAX_STREAMS,
 };
-use super::{Fault, IdentityConfig};
 
 /// The one host name a plain-http Slack base may name: every other loopback
 /// host is an address the parser has already classified.
@@ -48,96 +46,6 @@ pub(super) fn deployment(raw: Box<str>, faults: &mut Vec<Fault>) -> Box<str> {
         .ok_or(WHY_API_URL);
     classify(faults, true, API_URL_KNOB, WHY_API_URL, valid);
     raw
-}
-
-/// Resolves the identity provider, which every boot must have.
-///
-/// Returns `None` after pushing a fault for each knob that is unset or
-/// unusable. There is no "configured nothing" answer: boot refuses without
-/// `OIDC_ISSUER` and `OIDC_AUDIENCE`. A half-configured provider — say
-/// `OIDC_JWKS_URL` set but `OIDC_ISSUER` missing — is refused here too,
-/// because it would otherwise fail at the first tenant request rather than at
-/// boot, which is the furthest possible point from the mistake.
-pub(super) fn identity<E: EnvSource + ?Sized>(
-    env: &E,
-    faults: &mut Vec<Fault>,
-) -> Option<IdentityConfig> {
-    let issuer = required(env, faults, OIDC_ISSUER_KNOB, WHY_ISSUER);
-    let audience = required(env, faults, OIDC_AUDIENCE_KNOB, WHY_AUDIENCE);
-    let api_base = required(env, faults, PROVIDER_API_BASE_KNOB, WHY_API_BASE)
-        .and_then(|raw| provider_api_base(raw, faults));
-    let raw_secret = required_secret(env, faults, PROVIDER_SECRET_KNOB, WHY_SECRET);
-    let transport = identity_transport(env, faults);
-
-    let secret = raw_secret.and_then(|raw| {
-        classify(
-            faults,
-            true,
-            PROVIDER_SECRET_KNOB,
-            WHY_SECRET,
-            ProviderSecret::new(raw.expose()),
-        )
-    });
-
-    let (Some(issuer), Some(audience), Some(api_base), Some(secret), Some(transport)) =
-        (issuer, audience, api_base, secret, transport)
-    else {
-        return None;
-    };
-    Some(IdentityConfig {
-        issuer: issuer.into(),
-        audience: audience.into(),
-        // Optional by design: the key-set endpoint is DERIVED from the issuer
-        // unless an operator has a reason, which is what keeps the two from
-        // ever naming different providers.
-        jwks_url: optional(env, OIDC_JWKS_URL_KNOB),
-        api_base: api_base.into(),
-        secret,
-        transport,
-    })
-}
-
-/// Reads the explicit identity route once; ordinary proxy variables do not opt in.
-pub(super) fn identity_transport<E: EnvSource + ?Sized>(
-    env: &E,
-    faults: &mut Vec<Fault>,
-) -> Option<afd_identity::Transport> {
-    let Some(raw) = optional(env, IDENTITY_HTTP_PROXY_URL_KNOB) else {
-        return Some(afd_identity::Transport::Direct);
-    };
-    let proxy = reqwest::Url::parse(&raw)
-        .ok()
-        .filter(|url| {
-            matches!(url.scheme(), "http" | "https")
-                && url.host_str().is_some()
-                && url.path() == "/"
-                && url.query().is_none()
-                && url.fragment().is_none()
-        })
-        .and_then(|url| reqwest::Proxy::all(url).ok());
-    if let Some(proxy) = proxy {
-        return Some(afd_identity::Transport::TrustedProxy(Box::new(proxy)));
-    }
-    faults.push(Fault::Invalid {
-        knob: IDENTITY_HTTP_PROXY_URL_KNOB,
-        why: WHY_IDENTITY_PROXY.to_owned(),
-    });
-    None
-}
-
-/// The provider API base, refused unless the provider secret can travel to it
-/// safely: every capability read sends `CLERK_SECRET_KEY` there, so a base
-/// that is plain http off a loopback host, or not a URL at all, refuses boot
-/// rather than leaking the secret or answering 503 on every read.
-fn provider_api_base(raw: String, faults: &mut Vec<Fault>) -> Option<String> {
-    if reqwest::Url::parse(&raw).is_ok_and(|url| carries_a_token_safely(&url)) {
-        return Some(raw);
-    }
-    faults.push(Fault::Invalid {
-        knob: PROVIDER_API_BASE_KNOB,
-        why: WHY_API_BASE_UNSAFE.to_owned(),
-    });
-    None
 }
 
 /// Reads a knob that must be present, recording a fault when it is not.
@@ -285,7 +193,7 @@ pub(super) fn slack_api_url<E: EnvSource + ?Sized>(
 }
 
 /// Whether `url` is https, or http on a loopback host.
-fn carries_a_token_safely(url: &reqwest::Url) -> bool {
+pub(super) fn carries_a_token_safely(url: &reqwest::Url) -> bool {
     // The parser has already classified the host — a numeric one is an
     // address, bracketed or not — so nothing is trimmed or re-parsed here.
     let loopback = match url.host() {

@@ -122,9 +122,6 @@ async fn assert_the_retry_commits_all_four(
 }
 
 async fn assert_closing_carries_the_counters(held: &Held, closed: &afd_turns::view::Closed) {
-    afd_billing::settler::settle_all(&held.fixtures.database, af_core::clock::now())
-        .await
-        .expect("settler drains closing usage events");
     let stored = afd_turns::view::fleet_counters(&held.fixtures.database, &held.fleet)
         .await
         .expect("the counters read back");
@@ -234,7 +231,7 @@ async fn test_a_report_over_an_ended_event_keeps_the_stored_result() {
 
 async fn assert_all_four_landed(held: &Held, slice: i64) {
     let settled: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id = $1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id = $1)")
             .bind(&held.turn_id)
             .fetch_one(&mut *held.fixtures.database.acquire().await.expect("database"))
             .await

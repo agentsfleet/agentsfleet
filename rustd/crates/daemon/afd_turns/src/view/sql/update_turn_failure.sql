@@ -1,19 +1,19 @@
--- Atomically closes and archives a failed or gate-blocked turn from `exec.inbox` to `exec.messages`.
+-- Atomically closes and archives a failed or gate-blocked turn from `loops.inbox` to `loops.messages`.
 --
 -- $1 fleet · $2 event · $3 new status · $4 failure reason · $5 guarded status ·
 -- $6 failure detail · $7 pending gate status
 WITH removed AS (
-  DELETE FROM exec.inbox a
+  DELETE FROM loops.inbox a
   WHERE a.fleet_id = $1 AND a.id = $2 AND a.status = $5
   RETURNING a.*
 ), closed AS (
-  INSERT INTO exec.messages
-    (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+  INSERT INTO loops.messages
+    (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      failure_reason, failure_detail, resumes_turn_id, run_fence, input_run_id, input_fence,
      opened_at, interpreted_at, settled_at, durable_task_id, durable_task_generation,
      durable_task_activity, durable_task_activity_sequence, opening_counted, created_at)
-  SELECT r.id, r.sequence, r.lane_id, r.fleet_id, r.workspace_id, r.kind, r.actor, $3,
+  SELECT r.id, r.sequence, r.thread_id, r.fleet_id, r.workspace_id, r.kind, r.actor, $3,
          r.producer, r.producer_key, r.payload_digest, r.request_json, r.reply_provider, r.reply_address,
          $4, NULLIF($6, ''), r.resumes_turn_id, r.run_fence, r.input_run_id, r.input_fence,
          COALESCE(r.opened_at, now()), r.interpreted_at, clock_timestamp(),
@@ -24,15 +24,15 @@ WITH removed AS (
             status, token_count, wall_ms, failure_reason, failure_detail,
             resumes_turn_id, durable_task_id, created_at, settled_at AS updated_at
 ), refreshed_lanes AS (
-  UPDATE exec.lanes l
-  SET ready_at = CASE WHEN l.active_attempt_id IS NULL
-                           AND l.active_conn_id IS NULL
+  UPDATE loops.threads l
+  SET ready_at = CASE WHEN l.active_run_id IS NULL
+                           AND l.active_connection_id IS NULL
                            AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM exec.inbox i
-                             WHERE i.lane_id = l.id AND i.id NOT IN (SELECT id FROM removed))
+                      THEN (SELECT MIN(i.created_at) FROM loops.inbox i
+                             WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM removed))
                       ELSE l.ready_at END,
       updated_at = now()
-  WHERE l.id IN (SELECT DISTINCT lane_id FROM removed)
+  WHERE l.id IN (SELECT DISTINCT thread_id FROM removed)
 )
 SELECT c.fleet_id, c.turn_id, c.workspace_id,
        c.actor, c.event_type, c.status, c.token_count, c.wall_ms,
@@ -44,7 +44,7 @@ SELECT c.fleet_id, c.turn_id, c.workspace_id,
          WHERE charge.turn_id = c.turn_id
            AND charge.fleet_id = c.fleet_id) AS cost_nanos,
        f.status AS fleet_status,
-       (SELECT COUNT(*) FROM fleet.approval_gates g
+       (SELECT COUNT(*) FROM fleet.approvals g
          WHERE g.fleet_id = c.fleet_id AND g.status = $7) AS pending_approvals,
        COALESCE((SELECT k.event_count FROM fleet.activity_counters k
                   WHERE k.fleet_id = c.fleet_id), 0) AS event_count,
@@ -52,4 +52,4 @@ SELECT c.fleet_id, c.turn_id, c.workspace_id,
                   WHERE k.fleet_id = c.fleet_id), 0) AS budget_used_nanos
 FROM closed c
 JOIN fleet.fleets f ON f.id = c.fleet_id
-LEFT JOIN fleet.durable_tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id
+LEFT JOIN fleet.tasks dt ON dt.id = c.durable_task_id AND dt.fleet_id = c.fleet_id AND dt.workspace_id = c.workspace_id

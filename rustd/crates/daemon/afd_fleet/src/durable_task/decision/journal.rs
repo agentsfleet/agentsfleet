@@ -117,10 +117,6 @@ impl Recording<'_> {
             DecisionReceipt::Unknown { cause } => Some(Json(cause)),
             DecisionReceipt::Provider { .. } | DecisionReceipt::NotSent { .. } => None,
         };
-        let model = match self.receipt {
-            DecisionReceipt::Provider { result } => result.reported_model.as_deref(),
-            DecisionReceipt::Unknown { .. } | DecisionReceipt::NotSent { .. } => None,
-        };
         let at: jiff_sqlx::Timestamp = sqlx::query_scalar(sql::RECORD)
             .bind(&self.call.id)
             .bind(accounting.state.as_str())
@@ -130,7 +126,6 @@ impl Recording<'_> {
             .bind(accounting.canonical.then_some(self.digest))
             .bind(accounting.failure.then_some(self.digest))
             .bind(reason)
-            .bind(model)
             .fetch_one(connection)
             .await
             .map_err(query("record original-owner decision accounting"))?;

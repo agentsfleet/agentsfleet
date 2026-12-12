@@ -79,6 +79,9 @@ pub(crate) async fn log_measured(
     settlement: Option<&Settlement>,
 ) -> Result<(bool, afd_billing::Nanos)> {
     if let Some(settled) = settlement {
+        // Pre-lock the owning durable task before `log_lines` fires
+        // `billing.usage_events_settle()` so `billing.wallets` remains a leaf lock.
+        crate::durable_task::usage::lock_for_run(&mut *connection, settled.work.id()).await?;
         let fresh = afd_billing::ledger::log_lines(&mut *connection, entropy, now, settled).await?;
         let outcome =
             crate::durable_task::usage::record(connection, settled.work.id(), fresh).await?;

@@ -76,7 +76,7 @@ impl ConnectionServices {
     async fn handle(&self, message: Request<'_>) -> Result<()> {
         match message {
             Up::Ping { request_id } => self.send(&Message::Pong { request_id }).await?,
-            Up::LeaseHeartbeat {
+            Up::Heartbeat {
                 request_id,
                 connection_id,
                 host_facts,
@@ -84,7 +84,7 @@ impl ConnectionServices {
                 parked,
                 closing,
             } => {
-                self.lease_heartbeat(
+                self.heartbeat(
                     request_id,
                     connection_id.as_ref(),
                     host_facts,
@@ -152,7 +152,7 @@ impl ConnectionServices {
 fn operation(message: &Request<'_>) -> &'static str {
     match message {
         Up::Ping { .. } => "ping",
-        Up::LeaseHeartbeat { .. } => "lease_heartbeat",
+        Up::Heartbeat { .. } => "heartbeat",
         Up::UsageReport { .. } => "usage_report",
         Up::Report { .. } => "report",
         Up::Folds { .. } => "folds",

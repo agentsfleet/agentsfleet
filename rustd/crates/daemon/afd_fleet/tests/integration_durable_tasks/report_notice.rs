@@ -11,7 +11,7 @@ use std::sync::Arc;
 #[tokio::test]
 async fn a_notice_is_owed_when_the_run_answered_nothing() {
     exercise(async |case| {
-        sqlx::query("UPDATE exec.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
+        sqlx::query("UPDATE loops.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
             .bind(&case.held.turn_id)
             .bind(afd_connector::Provider::Slack.id())
             .bind("C0FIXTURE:1700000000.000100")
@@ -47,8 +47,8 @@ async fn a_notice_is_owed_when_the_run_answered_nothing() {
             .expect("the report settles");
 
         let (owed, answered): (Option<String>, String) = sqlx::query_as(
-            "SELECT (SELECT o.answer FROM thread.deliveries o WHERE o.turn_id = e.id), \
-                    e.answer_text FROM exec.messages e WHERE e.id = $1",
+            "SELECT (SELECT o.answer FROM loops.deliveries o WHERE o.turn_id = e.id), \
+                    e.answer_text FROM loops.messages e WHERE e.id = $1",
         )
         .bind(&case.held.turn_id)
         .fetch_one(

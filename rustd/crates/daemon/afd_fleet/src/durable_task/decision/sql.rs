@@ -15,4 +15,3 @@ pub(super) const ACCOUNT_DURABLE_TASK: &str = include_str!("sql/account_durable_
 pub(super) const LOCK_PARENT: &str = include_str!("sql/lock_parent.sql");
 pub(super) const SEMANTIC_OWNER: &str = include_str!("sql/semantic_owner.sql");
 pub(super) const SEMANTIC_DURABLE_TASK: &str = include_str!("sql/semantic_durable_task.sql");
-pub(super) const OVERAGE: &str = include_str!("sql/overage.sql");

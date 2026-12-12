@@ -18,6 +18,7 @@ async fn a_connect_whose_starter_lost_the_workspace_is_refused_before_the_vendor
         &fixture.subject,
         afd_auth::scope::ScopeSet::from_scopes(&afd_auth::Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .with_platform_admin(
         af_core::id::Uuid7::parse(fixture.admin_workspace()).expect("the admin workspace"),

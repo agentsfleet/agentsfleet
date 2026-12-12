@@ -228,12 +228,6 @@ pub const LABEL_CHANGE: &str = "change";
 /// Coarse bucket for the number of attempts affected by a host-connection reap.
 pub const LABEL_ATTEMPTS_BUCKET: &str = "attempts_bucket";
 
-/// Account credit-tranche tier for a billing replenishment event.
-pub const LABEL_TIER: &str = "tier";
-
-/// Coarse batch-size bucket for asynchronous billing settlement commits.
-pub const LABEL_BATCH_SIZE_BUCKET: &str = "batch_size_bucket";
-
 /// Every label key the census's own columns name.
 ///
 /// The vocabulary's completeness claim, and what
@@ -247,8 +241,6 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     ATTR_HTTP_REQUEST_METHOD,
     LABEL_ROLE,
     LABEL_STATE,
-    LABEL_LIMIT,
-    LABEL_CAPABILITY,
     LABEL_STATUS_CLASS,
     ATTR_REQUEST_MODEL,
     LABEL_REASON,
@@ -265,8 +257,6 @@ pub const CENSUS_LABEL_KEYS: &[&str] = &[
     LABEL_SURFACE,
     LABEL_STAGE,
     LABEL_KIND,
-    LABEL_TIER,
-    LABEL_BATCH_SIZE_BUCKET,
     ATTR_PROVIDER_NAME,
     LABEL_CACHE,
     LABEL_CHANGE,
@@ -284,10 +274,6 @@ pub const LABEL_ROLE: &str = "role";
 pub const LABEL_KEY_EXCHANGE: &str = "key_exchange";
 /// A closed inventory or connection state.
 pub const LABEL_STATE: &str = "state";
-/// A model's configured limit kind.
-pub const LABEL_LIMIT: &str = "limit";
-/// A configured model-route capability.
-pub const LABEL_CAPABILITY: &str = "capability";
 /// Bounded response class, including cancelled requests.
 pub const LABEL_STATUS_CLASS: &str = "status_class";
 /// Which kind of PostgreSQL timer the dispatcher resolved.

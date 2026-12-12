@@ -18,9 +18,9 @@ use crate::report_seed::{Held, held};
 /// thread is still held.
 async fn state(held: &Held) -> (Option<String>, bool) {
     sqlx::query_as(
-        "SELECT (SELECT status FROM exec.attempts WHERE id = $1), \
+        "SELECT (SELECT status FROM loops.runs WHERE id = $1), \
                 s.run_expires_at > clock_timestamp() \
-         FROM exec.lanes s WHERE s.id = $2",
+         FROM loops.threads s WHERE s.id = $2",
     )
     .bind(&held.issued.run_id)
     .bind(&held.fleet)
@@ -87,7 +87,7 @@ async fn a_release_off_its_fence_or_runner_or_after_settlement_changes_nothing()
         );
     }
 
-    sqlx::query("UPDATE exec.attempts SET status = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.runs SET status = $2 WHERE id = $1")
         .bind(&held.issued.run_id)
         .bind(RUN_STATUS_REPORTED)
         .execute(

@@ -11,6 +11,7 @@ import { describe, test, expect } from "bun:test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Cause, Effect, Exit, Option } from "effect";
+import { STATE_FILE_WORKSPACES } from "../src/lib/state.ts";
 import {
   Workspaces,
   workspacesLayer,
@@ -105,13 +106,51 @@ describe("workspacesLayer — load (disk)", () => {
     expect(result.items[0]?.name).toBeNull();
     expect(result.items[0]?.created_at).toBeNull();
   });
+
+  test("malformed JSON shapes in workspaces.json fall back cleanly without crashing", async () => {
+    await withFreshStateDir(async (dir) => {
+      const target = path.join(dir, STATE_FILE_WORKSPACES);
+      await fs.writeFile(target, "null\n");
+      expect(await runLoad(dir)).toEqual({
+        tenant_id: null,
+        current_workspace_id: null,
+        items: [],
+      });
+
+      await fs.writeFile(target, JSON.stringify({ tenant_id: 42, items: "not-an-array" }));
+      expect(await runLoad(dir)).toEqual({
+        tenant_id: null,
+        current_workspace_id: null,
+        items: [],
+      });
+
+      await fs.writeFile(
+        target,
+        JSON.stringify({
+          tenant_id: "ten-1",
+          current_workspace_id: "ws-good",
+          items: [
+            null,
+            "bad-entry",
+            { workspace_id: 99, name: "bad-id" },
+            { workspace_id: "ws-good", name: "Good", created_at: "2026-12-12T00:00:00Z" },
+          ],
+        }),
+      );
+      expect(await runLoad(dir)).toEqual({
+        tenant_id: "ten-1",
+        current_workspace_id: "ws-good",
+        items: [{ workspace_id: "ws-good", name: "Good", created_at: "2026-12-12T00:00:00Z" }],
+      });
+    });
+  });
 });
 
 describe("workspacesLayer — load error path", () => {
   test("non-ENOENT IO error surfaces as UnexpectedError with the cause embedded", async () => {
     // A directory where the state file is expected makes readFile throw
     // EISDIR — a non-ENOENT, non-SyntaxError error that propagates through
-    // readJson to the load catch. Deterministic for every uid, unlike chmod
+    // readJsonRecord to the load catch. Deterministic for every uid, unlike chmod
     // 000 (which the file owner / root can still read).
     const exit = await withFreshStateDir(async (dir) => {
       await fs.mkdir(path.join(dir, "workspaces.json"));

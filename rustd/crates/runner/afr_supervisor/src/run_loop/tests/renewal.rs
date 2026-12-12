@@ -26,7 +26,7 @@ async fn renewal_keeps_the_run_through_a_slow_settle_and_stops_once_answered() {
     tokio::time::sleep(ROUND * 4).await;
     assert!(
         rig.calls().iter().all(|call| call.verb != Verb::Heartbeat),
-        "no host lease beat after acknowledgement"
+        "no host heartbeat beat after acknowledgement"
     );
     let heartbeats: Vec<_> = calls
         .iter()

@@ -159,7 +159,7 @@ pub(super) async fn send_as(
         RunFacts::default()
     };
     let mut connection = held.fixtures.database.acquire().await?;
-    let sequence = sqlx::query_scalar("SELECT sequence FROM exec.inbox WHERE id = $1")
+    let sequence = sqlx::query_scalar("SELECT sequence FROM loops.inbox WHERE id = $1")
         .bind(&admitted.stored.id)
         .fetch_one(&mut *connection)
         .await?;
@@ -174,7 +174,7 @@ pub(super) async fn send_as(
 /// would have.
 pub(super) async fn stamp_assignment(held: &Held, turn: &Uuid7, fence: i64) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE exec.inbox SET input_fence = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.inbox SET input_fence = $2 WHERE id = $1")
         .bind(turn)
         .bind(fence)
         .execute(&mut *connection)
@@ -196,14 +196,14 @@ async fn change(held: &Held, statement: &'static str, turn: &Uuid7) -> Checked {
 pub(super) async fn settle_directly(held: &Held, turn: &Uuid7) -> Checked {
     change(
         held,
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 opened_at, interpreted_at, now(), durable_task_id, durable_task_generation, \
@@ -217,7 +217,7 @@ pub(super) async fn settle_directly(held: &Held, turn: &Uuid7) -> Checked {
 /// Points the held run at a durable task, or at none.
 pub(super) async fn set_run_durable_task(held: &Held, task: Option<&Uuid7>) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE exec.attempts SET durable_task_id = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.runs SET durable_task_id = $2 WHERE id = $1")
         .bind(&held.issued.run_id)
         .bind(task)
         .execute(&mut *connection)
@@ -258,16 +258,16 @@ pub(super) async fn assign_as_holder(held: &Held, after: i64) -> Checked<Vec<Ass
 /// Whether `turn` is settled, and the event it opened, if it has.
 pub(super) async fn settled(held: &Held, turn: &Uuid7) -> Checked<Settlement> {
     let mut connection = held.fixtures.database.acquire().await?;
-    let settled = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id = $1)")
+    let settled = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id = $1)")
         .bind(turn)
         .fetch_one(&mut *connection)
         .await?;
     let event = sqlx::query_as(
         "SELECT status, NULL::text AS response_text, resumes_turn_id AS resumes_turn_id \
-         FROM exec.inbox WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
+         FROM loops.inbox WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
          UNION ALL \
          SELECT status, answer_text AS response_text, resumes_turn_id AS resumes_turn_id \
-         FROM exec.messages WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
+         FROM loops.messages WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
     )
     .bind(&held.fleet)
     .bind(turn)
@@ -309,7 +309,7 @@ pub(super) async fn report_read_through(
 /// Makes the held run's own message a reply in `address`, a Slack thread.
 pub(super) async fn address_head(held: &Held, address: &str) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE exec.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
+    sqlx::query("UPDATE loops.inbox SET reply_provider = $2, reply_address = $3 WHERE id = $1")
         .bind(&held.turn_id)
         .bind(afd_connector::Provider::Slack.id())
         .bind(address)

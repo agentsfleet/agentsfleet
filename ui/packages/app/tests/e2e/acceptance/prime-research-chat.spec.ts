@@ -3,7 +3,7 @@
  *
  * Covers the seven proofs of `tests/fixtures/fleets/research-chat.json`:
  * API/UI/CLI fleet creation and chat streaming, public `web_search` + `web_fetch`
- * citations and local `exec.attempts`/`thread.run_web_calls` reservations, image
+ * citations and local `loops.runs`/`loops.run_web_calls` reservations, image
  * upload understanding, browser navigation/screenshot inspection, and native
  * Postgres semantic memory superseding and recall.
  */
@@ -76,8 +76,8 @@ function webReservations(workspace: string, fleet: string, turn: string) {
   const input = `
     SELECT row_to_json(reservation) FROM (
       SELECT r.id AS run_id, w.vendor, w.operation, w.call_count
-        FROM exec.attempts r
-        JOIN thread.run_web_calls w ON w.run_id = r.id
+        FROM loops.runs r
+        JOIN loops.run_web_calls w ON w.run_id = r.id
        WHERE r.workspace_id = :'workspace'::uuid AND r.fleet_id = :'fleet'::uuid AND r.turn_id = :'turn'::uuid
        ORDER BY r.id, w.operation, w.vendor
     ) reservation;

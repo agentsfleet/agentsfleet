@@ -1,9 +1,9 @@
 -- One access receipt on each fleet of the workspace that holds a grant for the
--- stored name or a trigger it signs, appended directly to `exec.messages`.
+-- stored name or a trigger it signs, appended directly to `loops.messages`.
 --
 -- $1 workspace · $2 stored name · $3 actor · $4 type · $5 status · $6 metadata
-INSERT INTO exec.messages
-    (id, lane_id, fleet_id, workspace_id, actor, kind, status, request_json,
+INSERT INTO loops.messages
+    (id, thread_id, fleet_id, workspace_id, actor, kind, status, request_json,
      opened_at, settled_at, created_at)
 SELECT uuidv7(), f.id, f.id, f.workspace_id,
        $3, $4, $5, $6::jsonb, now(), now(), now()

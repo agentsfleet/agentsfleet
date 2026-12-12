@@ -105,16 +105,15 @@ async fn assert_head_refresh_race_and_outage(
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 =
-        sqlx::query_scalar("SELECT id FROM fleet.durable_tasks WHERE id = $1 FOR UPDATE")
-            .bind(task_id)
-            .fetch_one(&mut *tx)
-            .await
-            .expect("lock task");
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM fleet.tasks WHERE id = $1 FOR UPDATE")
+        .bind(task_id)
+        .fetch_one(&mut *tx)
+        .await
+        .expect("lock task");
     let refresh_fut = tasks.refresh_head(case.scope.clone(), task_id.clone(), approved);
     let pause_fut = async {
         wait_for_blocked_waiter(&case.held.fixtures.database, pid).await;
-        sqlx::query("UPDATE fleet.durable_tasks SET status = 'paused' WHERE id = $1")
+        sqlx::query("UPDATE fleet.tasks SET status = 'paused' WHERE id = $1")
             .bind(task_id)
             .execute(&mut *tx)
             .await
@@ -124,7 +123,7 @@ async fn assert_head_refresh_race_and_outage(
     let (res, ()) = tokio::join!(refresh_fut, pause_fut);
     assert_eq!(res.expect("refresh proceeds"), HeadRefresh::Proceed);
 
-    sqlx::query("UPDATE fleet.durable_tasks SET status = 'ready' WHERE id = $1")
+    sqlx::query("UPDATE fleet.tasks SET status = 'ready' WHERE id = $1")
         .bind(task_id)
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
         .await

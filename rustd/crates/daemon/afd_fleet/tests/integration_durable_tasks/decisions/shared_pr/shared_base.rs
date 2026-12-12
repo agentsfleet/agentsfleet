@@ -153,7 +153,7 @@ async fn lapsed_saver(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
-/// A's run loses its lease with the base unsaved: B's plan retires that base
+/// A's run loses its heartbeat with the base unsaved: B's plan retires that base
 /// at once, inside A's transfer window, and allocates its own.
 #[tokio::test]
 async fn integration_a_base_whose_saver_died_holds_no_other_task() {
@@ -161,8 +161,7 @@ async fn integration_a_base_whose_saver_died_holds_no_other_task() {
 }
 
 async fn dead_saver(case: &Case) {
-    let lapse =
-        "UPDATE exec.attempts SET run_expires_at = now() - interval '1 minute' WHERE id = $1";
+    let lapse = "UPDATE loops.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1";
     saver_gone(case, lapse).await;
 }
 
@@ -175,7 +174,7 @@ async fn integration_a_base_whose_saver_settled_holds_no_other_task() {
 async fn settled_saver(case: &Case) {
     saver_gone(
         case,
-        "UPDATE exec.attempts SET status = 'reported' WHERE id = $1",
+        "UPDATE loops.runs SET status = 'reported' WHERE id = $1",
     )
     .await;
 }

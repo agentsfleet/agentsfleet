@@ -15,7 +15,7 @@ pub enum DurableTaskInputAction {
 }
 
 impl DurableTaskInputAction {
-    /// The stored `fleet.durable_task_items.action` spelling.
+    /// The stored `fleet.task_items.action` spelling.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
         match self {

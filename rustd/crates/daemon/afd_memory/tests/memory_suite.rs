@@ -23,3 +23,5 @@ mod integration_capture_concurrency;
 mod integration_hybrid;
 #[path = "integration_hybrid_edges.rs"]
 mod integration_hybrid_edges;
+#[path = "integration_ingest_wake.rs"]
+mod integration_ingest_wake;

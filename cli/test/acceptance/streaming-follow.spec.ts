@@ -8,9 +8,12 @@ const WORKSPACE_ID = "01910000-0000-7000-8000-000000a6e711";
 const FLEET_ID = "01910000-0000-7000-8000-000000a67e57";
 const TURN_ID = "01910000-0000-7000-8000-000000e1e711";
 const TURN_PATH = `/v1/workspaces/${WORKSPACE_ID}/fleets/${FLEET_ID}/turns/${TURN_ID}`;
-// A well-formed command-line credential: the load check refuses anything
-// else, so a session-token-shaped stub reads as logged out.
-const TEST_TOKEN = `afc_${"f".repeat(64)}`;
+// A well-formed compact OIDC JWS: the load check refuses anything else.
+const TEST_TOKEN = [
+  Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url"),
+  Buffer.from(JSON.stringify({ sub: "user_streaming" })).toString("base64url"),
+  "streaming_sig",
+].join(".");
 const STEER_COMMAND = ["fleet", "steer"] as const;
 const JSON_FLAG = "--json";
 const TEST_MESSAGE = "return one short acknowledgement";

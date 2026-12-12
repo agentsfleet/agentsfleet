@@ -30,19 +30,18 @@ async fn integration_access_replay_keeps_the_prompt_when_the_card_lacks_a_servic
         &[(json!({"name": SENTRY}), &waiting)],
     )
     .await;
-    let updated = sqlx::query(
-        "UPDATE fleet.approval_gates SET evidence = evidence - 'service' WHERE id = $1",
-    )
-    .bind(&gate)
-    .execute(
-        &mut *fixtures
-            .database
-            .acquire()
+    let updated =
+        sqlx::query("UPDATE fleet.approvals SET evidence = evidence - 'service' WHERE id = $1")
+            .bind(&gate)
+            .execute(
+                &mut *fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("the isolated database"),
+            )
             .await
-            .expect("the isolated database"),
-    )
-    .await
-    .expect("remove the service from the legacy card");
+            .expect("remove the service from the legacy card");
     assert_eq!(updated.rows_affected(), 1);
     let _ = live.report_waiting(&fixtures).await;
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Denied).await;
@@ -82,9 +81,9 @@ async fn integration_access_replay_keeps_the_prompt_when_call_history_is_unavail
     let mut connection = owner.acquire().await.expect("the isolated database owner");
     // The columns that reconcile a run takeover remain readable.
     sqlx::raw_sql(
-        "REVOKE SELECT ON thread.items FROM api_runtime;
+        "REVOKE SELECT ON loops.items FROM api_runtime;
          GRANT SELECT (turn_id, fencing_token, sequence, tool, status, arguments, output, run_id)
-         ON thread.items TO api_runtime",
+         ON loops.items TO api_runtime",
     )
     .execute(&mut *connection)
     .await
@@ -104,7 +103,7 @@ async fn integration_access_replay_keeps_the_prompt_when_call_history_is_unavail
     drop(captured);
     assert_credential_continuation(&live, &resumed, "approved");
     assert_eq!(holds_sentry(&resumed), (true, false));
-    sqlx::query("GRANT SELECT ON thread.items TO api_runtime")
+    sqlx::query("GRANT SELECT ON loops.items TO api_runtime")
         .execute(&mut *connection)
         .await
         .expect("restore the isolated database's read privilege");

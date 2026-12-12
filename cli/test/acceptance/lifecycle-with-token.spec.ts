@@ -28,6 +28,7 @@ import assert from "node:assert/strict";
 import path from "node:path";
 import {
   COMMAND_GROUPS,
+  INVALID_API_KEY_ID_SAMPLES,
   INVALID_ID_SAMPLES,
   PER_AGENTSFLEET_READ_ONLY_COMMANDS,
   READ_ONLY_COMMANDS,
@@ -219,7 +220,8 @@ if (!isLive) {
 
       for (const row of REQUIRES_IDENTIFIER) {
         if (!row.validatesClient) continue;
-        for (const sample of rejectingSamples) {
+        const samples = row.idKind === "api_key" ? INVALID_API_KEY_ID_SAMPLES : rejectingSamples;
+        for (const sample of samples) {
           it(`${row.args.join(" ")} "${sample}" rejected without ECONNREFUSED`, async () => {
             // Auth resolves from the seeded credentials.json in stateDir; the
             // unroutable API URL proves the id is rejected client-side first.
@@ -232,7 +234,9 @@ if (!isLive) {
             assert.notEqual(result.code, 0, `expected non-zero exit; stdout=${result.stdout} stderr=${result.stderr}`);
             assertNoConnectionError(result, [...row.args, sample]);
             assertNoSecretLeak(result, session.token());
-            const liveStem = validateModule.validateRequiredId(sample, row.argName).message;
+            const liveStem = row.idKind === "api_key"
+              ? validateModule.validateRequiredApiKeyId(sample, row.argName).message
+              : validateModule.validateRequiredId(sample, row.argName).message;
             assert.ok(result.stdout.includes(liveStem) || result.stderr.includes(liveStem),
               `expected validator stem "${liveStem}"; got stdout=${result.stdout} stderr=${result.stderr}`);
           });

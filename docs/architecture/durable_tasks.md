@@ -25,10 +25,10 @@ You can ask for an update in chat while the repair runs in its own queue, or lan
 |---|---|---|
 | Who starts a task | The fleet's own model, with `task_start`, from a person's message, a task stop report, or an automated event (`webhook`, `webhook_app`, `schedule_fire`, `timer_fire`) | `afd_fleet::durable_task::bindings` |
 | Who judges it done | A decision model, from the task's statements | `af_providers::decision` |
-| Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
+| Tables | `fleet.tasks`, `fleet.task_items`, `fleet.task_inputs`, `fleet.task_commits` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
-| Runs per fleet at once | Chat and tasks can run together. Each lane has at most one active attempt. | [Execution lanes](./thread_model.md#execlanes-and-runnerparks) |
+| Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
 | Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
 
@@ -106,9 +106,9 @@ A [refusal](capabilities.md#tools-that-change-the-fleet) goes back to the model,
 
 ### Completion statements
 
-For PR 88, one question could ask whether all checks on the current commit pass.
-In `task_start`, the model gives each yes/no question a stable key and criteria for both `true` and `false`.
-The daemon stores the questions in `fleet.durable_tasks.questions` and a fingerprint of the goal in `goal_digest`.
+The statements are the task's own `questions`, stored on `fleet.tasks` beside their `goal_digest`.
+The fleet's model writes them in its `task_start` call, from the outcome the person described.
+Each holds a stable key, a yes/no question, and what counts as `true` and as `false`.
 
 Keys must be unique within the task.
 Use 1 to 64 ASCII letters, digits, `_`, `.` or `-`.
@@ -161,9 +161,9 @@ History turns carry `durable_task_id` and `durable_task_title`.
 The conversation groups them by task in `TaskRunBlock`.
 If unread input arrives as a run finishes, the daemon returns the task to `ready` and queues another attempt instead of blocking it.
 
-For PR 88, a `WAIT` releases the runner while GitHub checks the latest commit, called the branch head.
-The task records one wait in `fleet.durable_tasks.wait_*`.
-It saves the head and every app's latest check runs on that commit, including Actions, Vercel and Greptile.
+Waiting frees the task's row; the fleet chat row stays free throughout so status questions run beside active tasks.
+A task holds one wait on its own row (`fleet.tasks.wait_state`), with the head and check runs read when it was armed.
+Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
 
 A single failure wakes the task immediately.
 If a check passes, the task waits for the rest to finish.
@@ -227,7 +227,7 @@ An operator sets `decision_model_id` in each runner's assigned policy.
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
-        ─► heartbeat ─► run issue freezes the profile in exec.attempts.decision_snapshot
+        ─► heartbeat ─► run issue freezes the profile in loops.runs.decision_snapshot
         ─► each goal call uses that snapshot
 ```
 

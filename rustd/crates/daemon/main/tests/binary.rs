@@ -39,7 +39,6 @@ fn run(knobs: &[(&str, &str)]) -> Output {
     let mut command = Command::new(DAEMON);
     for knob in [DATABASE_KNOB, KEK_KNOB]
         .into_iter()
-        .chain(agentsfleetd::test_util::SESSION_PEPPER.map(|(knob, _value)| knob))
         .chain(agentsfleetd::test_util::BUS.map(|(name, _value)| name))
         .chain(agentsfleetd::test_util::IDENTITY_KNOBS)
         .chain([LISTEN_ADDR, TLS_CERT_FILE, TLS_KEY_FILE])
@@ -95,7 +94,6 @@ fn test_preflight_lists_missing() {
     assert!(!output.status.success(), "an empty environment cannot boot");
     for knob in [DATABASE_KNOB, KEK_KNOB]
         .into_iter()
-        .chain(agentsfleetd::test_util::SESSION_PEPPER.map(|(knob, _value)| knob))
         .chain(agentsfleetd::test_util::BUS.map(|(name, _value)| name))
         .chain(agentsfleetd::test_util::IDENTITY.map(|(knob, _value)| knob))
         .chain([TLS_CERT_FILE, TLS_KEY_FILE])
@@ -115,7 +113,6 @@ fn test_preflight_lists_missing() {
 #[test]
 fn test_boot_announces_itself_when_the_environment_is_complete() {
     let mut knobs = vec![(DATABASE_KNOB, GOOD_DATABASE), (KEK_KNOB, GOOD_KEK)];
-    knobs.extend_from_slice(&agentsfleetd::test_util::SESSION_PEPPER);
     knobs.extend_from_slice(&agentsfleetd::test_util::BUS);
     knobs.extend_from_slice(&agentsfleetd::test_util::IDENTITY);
     knobs.extend(agentsfleetd::test_util::runner_stream::environment());

@@ -29,18 +29,16 @@ use std::borrow::Cow;
 
 use serde::Serialize;
 
-/// The wire spellings of the three credential classes a person can act through.
+/// The wire spellings of the two credential classes a person can act through.
 ///
 /// Snake case, matching every other discriminant this crate emits, and named
 /// once here because the daemon renders them and clients branch on them —
 /// two ends of one fact.
 pub mod credential_class {
-    /// A browser session token, verified against the provider's key set.
+    /// An OIDC session or CLI OAuth token, verified against the provider's key set.
     pub const SESSION_TOKEN: &str = "session_token";
-    /// An `agt_t` key, resolving to the person who created it.
+    /// A provider-issued `ak_` key, resolving to the person who created it.
     pub const TENANT_API_KEY: &str = "tenant_api_key";
-    /// An `afc_` credential minted by `agentsfleet login`.
-    pub const CLI_CREDENTIAL: &str = "cli_credential";
 }
 
 /// `GET /v1/users/me` — the person, the tenant, and how they proved it.
@@ -63,7 +61,7 @@ pub struct CurrentUserResponse<'a> {
     pub tenant_id: Cow<'a, str>,
     /// That tenant's display name.
     pub tenant_name: Cow<'a, str>,
-    /// How you signed in: `session_token`, `tenant_api_key`, or `cli_credential`.
+    /// How you signed in: `session_token` or `tenant_api_key`.
     pub credential: Cow<'a, str>,
     /// What you may do. Each entry is a scope name, such as `fleet:read`.
     ///

@@ -55,10 +55,10 @@ pub(crate) fn report_with(run_id: &str, scene: &Scenario, fence: u64, tool_calls
 /// read are NULL exactly when the case passes.
 async fn nullable_column(scene: &Scenario, column: &str) -> Option<String> {
     let statement = AssertSqlSafe(format!(
-        "SELECT NULL::text FROM exec.inbox \
+        "SELECT NULL::text FROM loops.inbox \
           WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
          UNION ALL \
-         SELECT {column}::text FROM exec.messages \
+         SELECT {column}::text FROM loops.messages \
           WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
     ));
     let mut connection = scene.booted.database.acquire().await.expect("a connection");
@@ -150,7 +150,7 @@ async fn test_fenced_report_writes_no_tool_calls() {
     // that bump without the reassignment, so the report is the stale holder's.
     let mut connection = scene.booted.database.acquire().await.expect("a connection");
     sqlx::query(AssertSqlSafe(
-        "UPDATE exec.lanes SET fencing_token = fencing_token + 1 \
+        "UPDATE loops.threads SET fencing_token = fencing_token + 1 \
          WHERE fleet_id = $1"
             .to_owned(),
     ))

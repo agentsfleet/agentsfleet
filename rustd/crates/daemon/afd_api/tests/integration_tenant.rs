@@ -1,4 +1,4 @@
-//! Tenant API-key and workspace lifecycles over the migrated schema.
+//! Tenant API-key and workspace lifecycles over the migrated schema and provider seam.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -8,12 +8,10 @@
 use crate::harness;
 use af_core::id::Uuid7;
 
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, UserSeed, mint_id};
+use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, mint_id};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -25,14 +23,15 @@ const SUBJECT: &str = "user_live_tenant_lifecycle";
 async fn tenant_keys_and_workspaces_complete_their_real_lifecycles() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
-    let router = Fleet::live(
+    let fleet = Fleet::live(
         fixture.database.clone(),
         SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
-    )
-    .router();
+    );
+    let seed_key_id = fleet.api_key_store().register_live(&fixture.token, SUBJECT);
+    let router = fleet.router();
 
-    exercise_api_keys(&router, &fixture.token, fixture.key.as_str()).await;
+    exercise_api_keys(&router, &fixture.token, &seed_key_id).await;
     exercise_workspaces(&router, &fixture.token).await;
 
     fixture.cleanup().await;
@@ -69,7 +68,7 @@ async fn mint_key(router: &axum::Router, token: &str) -> String {
         Some(&http::HeaderValue::from_static("no-store, max-age=0"))
     );
     let minted = json_body(minted).await;
-    assert!(text(&minted, "key").starts_with("agt_t"));
+    assert!(text(&minted, "key").starts_with("ak_"));
     let listed = json_body(send(router, Method::GET, "/v1/api-keys", Some(token), "").await).await;
     let row = listed
         .get("items")
@@ -78,9 +77,6 @@ async fn mint_key(router: &axum::Router, token: &str) -> String {
         .iter()
         .find(|row| text(row, "id") == text(&minted, "id"))
         .expect("the minted key is listed");
-    let suffix = text(row, "display_suffix");
-    assert_eq!(suffix.len(), 4);
-    assert!(text(&minted, "key").ends_with(suffix));
     assert!(row.get("key").is_none());
     assert!(row.get("key_hash").is_none());
     text(&minted, "id").to_owned()
@@ -156,11 +152,7 @@ async fn assert_workspace_creation(router: &axum::Router, token: &str) {
     let first = create_workspace(router, token, r#"{"name":"deploy bots"}"#).await;
     assert_eq!(text(&first, "name"), "deploy bots");
     let generated = create_workspace(router, token, "{}").await;
-    assert!(
-        !text(&generated, "name").is_empty(),
-        "{:?}",
-        text(&generated, "name")
-    );
+    assert_ne!(text(&generated, "name"), "");
 
     let duplicate = send(
         router,
@@ -240,7 +232,6 @@ struct Fixture {
     lane: TestDatabase,
     database: Db,
     tenant: Uuid7,
-    key: Uuid7,
     token: String,
 }
 
@@ -248,18 +239,15 @@ impl Fixture {
     async fn create() -> Self {
         let lane = TestDatabase::shared();
         let first = mint_id().as_str().replace('-', "");
-        let second = mint_id().as_str().replace('-', "");
         Self {
             database: lane.open(DbRole::Api, &[]).await,
             tenant: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{first}{second}"),
+            token: format!("ak_{first}"),
             lane,
         }
     }
 
     async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the fixture token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Tenant lifecycle")
@@ -275,10 +263,6 @@ impl Fixture {
         .insert(&mut *connection)
         .await
         .expect("the tenant user seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .insert(&mut *connection)
-            .await
-            .expect("the tenant credential seeds");
     }
 
     async fn cleanup(self) {

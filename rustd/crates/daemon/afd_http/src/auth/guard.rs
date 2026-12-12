@@ -57,7 +57,8 @@ pub async fn prove<A: RequestAuthentication>(
     response
 }
 
-pub(super) fn reject(
+/// Renders a typed authentication or authorization refusal for `meta`.
+pub fn reject(
     meta: RouteMeta,
     code: af_core::error_code::ErrorCode,
     detail: impl Into<String>,

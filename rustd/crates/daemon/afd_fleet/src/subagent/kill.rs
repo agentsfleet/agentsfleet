@@ -90,8 +90,8 @@ pub struct KillOutcome {
 
 #[derive(Debug, sqlx::FromRow)]
 struct KilledRow {
-    lane_id: Uuid7,
-    parent_lane_id: Option<Uuid7>,
+    thread_id: Uuid7,
+    parent_thread_id: Option<Uuid7>,
     role_name: Option<String>,
     workspace_mode: Option<String>,
     run_id: Option<Uuid7>,
@@ -113,9 +113,10 @@ impl Runs {
             .map_err(query(CONTEXT_LIST))?
             .ok_or(SubagentRefusal::LaneNotFound)?;
         let rows: Vec<RawSubagentRow> = sqlx::query_as(sql::LIST_TREE_SUBAGENTS)
-            .bind(&lineage.root_lane_id)
+            .bind(&lineage.root_thread_id)
             .bind(&standing.fleet_id)
             .bind(&standing.workspace_id)
+            .bind(af_core::lane::lane_type::SUBAGENT)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_LIST))?;
@@ -156,21 +157,7 @@ impl Runs {
     ) -> Result<KillOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_KILL))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_KILL))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        // Acquire root lane lock first so any concurrent depth-2 spawn serializes cleanly.
-        let _locked: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
-            .bind(&lineage.root_lane_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?;
+        lock_tree_and_check_fence(&mut tx, standing, guard).await?;
         let killed: Vec<KilledRow> = sqlx::query_as(sql::KILL_SUBTREE)
             .bind(target_ids)
             .bind(&standing.lane_id)
@@ -179,14 +166,14 @@ impl Runs {
             .bind(af_core::lane::status::CANCELLED)
             .bind(run_sql::RUN_STATUS_ACTIVE)
             .bind(af_core::turn::status::CANCELLED)
+            .bind(af_core::lane::lane_type::SUBAGENT)
             .fetch_all(&mut *tx)
             .await
             .map_err(query(CONTEXT_KILL))?;
         if killed.is_empty() {
             return Err(SubagentRefusal::LaneNotFound.into());
         }
-        let outcome = finalize_kill(self, standing, tx, killed).await?;
-        Ok(outcome)
+        finalize_kill(self, standing, tx, killed).await
     }
 
     /// Recursively cancels every descendant subagent lane beneath the caller.
@@ -200,20 +187,7 @@ impl Runs {
     ) -> Result<KillOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_KILL))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_KILL))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        let _locked: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
-            .bind(&lineage.root_lane_id)
-            .fetch_all(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?;
+        lock_tree_and_check_fence(&mut tx, standing, guard).await?;
         let killed: Vec<KilledRow> = sqlx::query_as(sql::KILL_ALL_DESCENDANTS)
             .bind(&standing.lane_id)
             .bind(&standing.fleet_id)
@@ -221,11 +195,52 @@ impl Runs {
             .bind(af_core::lane::status::CANCELLED)
             .bind(run_sql::RUN_STATUS_ACTIVE)
             .bind(af_core::turn::status::CANCELLED)
+            .bind(af_core::lane::lane_type::SUBAGENT)
             .fetch_all(&mut *tx)
             .await
             .map_err(query(CONTEXT_KILL))?;
         finalize_kill(self, standing, tx, killed).await
     }
+}
+
+/// Locks the caller's root thread and all its current descendants in ascending
+/// `id` order BEFORE checking `WriteFence` (`loops.runs FOR SHARE`), preserving
+/// the global `loops.threads -> loops.runs` lock DAG.
+async fn lock_tree_and_check_fence(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    standing: &Standing,
+    guard: &WriteFence,
+) -> Result<()> {
+    let Some(lineage): Option<LaneLineage> = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        .bind(&standing.lane_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_KILL))?
+    else {
+        if !guard.holds(tx).await.map_err(query(CONTEXT_KILL))? {
+            return Err(stale_fence());
+        }
+        return Err(SubagentRefusal::LaneNotFound.into());
+    };
+    let _root: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
+        .bind(&lineage.root_thread_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_KILL))?;
+    let _descendants: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_TREE_DESCENDANTS)
+        .bind(&lineage.root_thread_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .bind(af_core::lane::lane_type::SUBAGENT)
+        .fetch_all(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_KILL))?;
+    if !guard.holds(tx).await.map_err(query(CONTEXT_KILL))? {
+        return Err(stale_fence());
+    }
+    Ok(())
 }
 
 async fn finalize_kill(
@@ -234,19 +249,51 @@ async fn finalize_kill(
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     killed: Vec<KilledRow>,
 ) -> Result<KillOutcome> {
+    let (lane_set, cancel_targets, orphaned_checkpoints, settled_tails) =
+        collect_killed_rows(standing, killed);
+    if !orphaned_checkpoints.is_empty() {
+        sqlx::query(sql::GC_SUBAGENT_CHECKPOINTS)
+            .bind(&orphaned_checkpoints)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_KILL))?;
+    }
+    tx.commit().await.map_err(query(CONTEXT_KILL))?;
+    notify_after_kill(
+        runs,
+        !orphaned_checkpoints.is_empty(),
+        &cancel_targets,
+        &settled_tails,
+    )
+    .await;
+    Ok(KillOutcome {
+        cancelled_ids: lane_set.into_iter().collect(),
+        cancel_targets,
+    })
+}
+
+fn collect_killed_rows(
+    standing: &Standing,
+    killed: Vec<KilledRow>,
+) -> (
+    BTreeSet<Uuid7>,
+    Vec<CancelTarget>,
+    Vec<Uuid7>,
+    Vec<super::SettleTail>,
+) {
     let mut lane_set = BTreeSet::new();
     let mut cancel_targets = Vec::new();
     let mut orphaned_checkpoints = Vec::new();
     let mut settled_tails = Vec::new();
     for row in killed {
-        if lane_set.insert(row.lane_id.clone()) {
+        if lane_set.insert(row.thread_id.clone()) {
             settled_tails.push(super::SettleTail {
                 fleet_id: standing.fleet_id.clone(),
                 turn_id: standing.turn_id.clone(),
                 parent_lane_id: row
-                    .parent_lane_id
+                    .parent_thread_id
                     .unwrap_or_else(|| standing.lane_id.clone()),
-                child_lane_id: row.lane_id,
+                child_lane_id: row.thread_id,
                 role: row.role_name.unwrap_or_else(|| "subagent".to_owned()),
                 workspace_mode: row.workspace_mode.unwrap_or_else(|| "inherit".to_owned()),
                 status: af_core::lane::status::CANCELLED.to_owned(),
@@ -259,22 +306,27 @@ async fn finalize_kill(
             orphaned_checkpoints.push(ckpt_id);
         }
     }
-    if !orphaned_checkpoints.is_empty() {
-        sqlx::query(sql::GC_SUBAGENT_CHECKPOINTS)
-            .bind(&orphaned_checkpoints)
-            .execute(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?;
+    (
+        lane_set,
+        cancel_targets,
+        orphaned_checkpoints,
+        settled_tails,
+    )
+}
+
+async fn notify_after_kill(
+    runs: &Runs,
+    wake_checkpoints: bool,
+    cancel_targets: &[CancelTarget],
+    settled_tails: &[super::SettleTail],
+) {
+    if wake_checkpoints {
+        crate::durable_task::checkpoint::wake_maintenance(&runs.streams()).await;
     }
-    tx.commit().await.map_err(query(CONTEXT_KILL))?;
-    publish_cancels(runs, &cancel_targets).await;
-    for tail in &settled_tails {
+    publish_cancels(runs, cancel_targets).await;
+    for tail in settled_tails {
         super::tail::publish_settled(runs, tail).await;
     }
-    Ok(KillOutcome {
-        cancelled_ids: lane_set.into_iter().collect(),
-        cancel_targets,
-    })
 }
 
 /// Best-effort post-commit `Down::Cancel` publication to every affected runner host.

@@ -73,7 +73,7 @@ async fn a_run_serving_two_turns_answers_both() -> Checked {
     );
     let mut connection = held.fixtures.database.acquire().await?;
     let runs: Vec<(af_core::id::Uuid7, String)> =
-        sqlx::query_as("SELECT id, status FROM exec.attempts WHERE fleet_id = $1")
+        sqlx::query_as("SELECT id, status FROM loops.runs WHERE fleet_id = $1")
             .bind(&held.fleet)
             .fetch_all(&mut *connection)
             .await?;

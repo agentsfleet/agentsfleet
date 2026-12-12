@@ -93,7 +93,6 @@ dev_load_environment() {
   set -a
   source "$DEV_INFRA/ports.env"
   set +a
-  [ -n "${AUTH_SESSION_CODE_PEPPER:-}" ] || dev_fail 'AUTH_SESSION_CODE_PEPPER is missing; load the local developer environment'
   [ -n "${ENCRYPTION_MASTER_KEY:-}" ] || dev_fail 'ENCRYPTION_MASTER_KEY is missing; load the local developer environment'
   export DATABASE_URL_API="postgresql://agentsfleet:agentsfleet@127.0.0.1:$AGENTSFLEET_PG_HOST_PORT/$DEV_DB?sslmode=disable"
   export DATABASE_URL_MIGRATOR="$DATABASE_URL_API"

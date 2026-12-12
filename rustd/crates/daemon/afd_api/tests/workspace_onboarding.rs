@@ -15,7 +15,7 @@ use http::Method;
 use self::harness::{Fleet, OWNED_WORKSPACE};
 
 /// A tenant api-key, shaped as the authenticator classifies one.
-const TENANT_KEY: &str = "agt_tdeadbeefdecafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbad";
+const TENANT_KEY: &str = "ak_deadbeefdecafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbad";
 
 /// The subject the fixture credential resolves to.
 const SUBJECT: &str = "user_2onboarding";

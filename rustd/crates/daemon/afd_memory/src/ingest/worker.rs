@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use af_core::id::Uuid7;
+use afd_bus::Subscription;
 use afd_db::Db;
 use jiff::Timestamp;
 use sqlx::Acquire as _;
@@ -21,8 +22,11 @@ use crate::ingest::sql;
 const BATCH_LIMIT: i64 = 8;
 const DEFAULT_MAX_ATTEMPTS: i32 = 5;
 const DEFAULT_INGEST_TIMEOUT: Duration = Duration::from_secs(15);
-const DEFAULT_POLL_INTERVAL: Duration = Duration::from_secs(2);
-const CLAIM_LEASE: Duration = Duration::from_secs(60);
+/// Retry delay used ONLY after a Postgres read/write error, never when idle.
+const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
+/// Minimum sleep floor when a zero-progress pass still sees a locked due row.
+const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
+const CLAIM_HOLD: Duration = Duration::from_secs(60);
 const BASE_BACKOFF_SECS: u64 = 2;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -36,13 +40,16 @@ struct ClaimedJob {
 }
 
 /// Supervised worker draining settled turns from `memory.ingest_jobs` into `backend`.
+///
+/// Mirrors `afd_outbound::worker`: zero timed polling when idle — sleeps indefinitely
+/// until a local `Notify`, a cross-replica `af.memory.ingest.wake` (or bus gap), or
+/// the single earliest `next_attempt_at` / claim-hold expiry instant read from Postgres.
 #[derive(Debug)]
 pub struct IngestWorker {
     database: Db,
     backend: Arc<dyn MemoryBackend>,
     wake: Arc<Notify>,
     ingest_timeout: Duration,
-    poll_interval: Duration,
     max_attempts: i32,
 }
 
@@ -55,7 +62,6 @@ impl IngestWorker {
             backend,
             wake,
             ingest_timeout: DEFAULT_INGEST_TIMEOUT,
-            poll_interval: DEFAULT_POLL_INTERVAL,
             max_attempts: DEFAULT_MAX_ATTEMPTS,
         }
     }
@@ -67,29 +73,69 @@ impl IngestWorker {
         self
     }
 
-    /// Runs the claim loop until `token` is cancelled.
+    /// Runs the zero-idle-poll claim loop with local `Notify` only until `token` is cancelled.
     pub async fn run(self, token: CancellationToken) {
+        self.run_with_wake(None, token).await;
+    }
+
+    /// Runs the zero-idle-poll claim loop with an optional boot-opened
+    /// [`afd_bus::Subject::MemoryIngestWake`] subscription until `token` is cancelled.
+    pub async fn run_with_wake(self, mut wake_bus: Option<Subscription>, token: CancellationToken) {
         while !token.is_cancelled() {
-            match self.process_once(af_core::clock::now()).await {
+            let now = af_core::clock::now();
+            let next_due = match self.process_once(now).await {
                 Ok(processed) if processed > 0 => continue,
-                Ok(_) => {}
-                Err(err) => {
-                    let (reason, event) = (err.to_string(), "memory_ingest_worker_failed");
-                    tracing::warn!(reason, event);
-                }
-            }
+                Ok(_) => match self.next_due_delay(af_core::clock::now()).await {
+                    Ok(delay) => {
+                        delay.map(|d| tokio::time::Instant::now() + d.max(CONTENDED_RETRY_FLOOR))
+                    }
+                    Err(err) => Some(retry_after_db_error("memory_ingest_next_due_failed", &err)),
+                },
+                Err(err) => Some(retry_after_db_error("memory_ingest_worker_failed", &err)),
+            };
             tokio::select! {
                 biased;
                 () = token.cancelled() => break,
                 () = self.wake.notified() => {}
-                () = tokio::time::sleep(self.poll_interval) => {}
+                () = pinged(&mut wake_bus) => {}
+                () = afd_bus::sleep_until_some(next_due) => {}
             }
         }
     }
 
+    /// Reads the exact duration until the earliest pending backoff or claim-hold expiry deadline,
+    /// or `None` when no unfinished jobs exist.
+    async fn next_due_delay(&self, now: Timestamp) -> Result<Option<Duration>> {
+        let mut connection = self.database.acquire().await?;
+        let mut tx = connection
+            .begin()
+            .await
+            .map_err(error::query("read next due memory ingest job"))?;
+        sqlx::query(crate::sql::ASSUME_MEMORY_ROLE)
+            .execute(&mut *tx)
+            .await
+            .map_err(error::query("read next due memory ingest job"))?;
+        let delay_secs: Option<f64> = sqlx::query_scalar(sql::NEXT_DUE)
+            .bind(CLAIM_HOLD.as_secs_f64())
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
+            .fetch_one(&mut *tx)
+            .await
+            .map_err(error::query("read next due memory ingest job"))?;
+        tx.commit()
+            .await
+            .map_err(error::query("read next due memory ingest job"))?;
+        let Some(secs) = delay_secs else {
+            return Ok(None);
+        };
+        if secs <= 0.0 || !secs.is_finite() {
+            return Ok(Some(Duration::ZERO));
+        }
+        Ok(Some(Duration::from_secs_f64(secs)))
+    }
+
     /// Claims up to one batch of due jobs one at a time so each job runs under
-    /// a fresh lease with NO database connection held, and fences completion
-    /// against the exact `claimed_at` lease timestamp.
+    /// a fresh claim hold with NO database connection held, and fences completion
+    /// against the exact `claimed_at` timestamp.
     ///
     /// # Errors
     /// Reports a datastore failure while claiming or recording job status.
@@ -102,15 +148,14 @@ impl IngestWorker {
             let Some(job) = self.claim_one(step_now).await? else {
                 break;
             };
-            let finished_at = af_core::clock::after(now, started.elapsed());
-            self.finish_job(job, finished_at).await?;
+            self.finish_job(job, now, started).await?;
             processed = processed.saturating_add(1);
         }
         Ok(processed)
     }
 
     async fn claim_one(&self, now: Timestamp) -> Result<Option<ClaimedJob>> {
-        let lease_cutoff = af_core::clock::before(now, CLAIM_LEASE);
+        let claim_cutoff = af_core::clock::before(now, CLAIM_HOLD);
         let mut connection = self.database.acquire().await?;
         let mut tx = connection
             .begin()
@@ -122,7 +167,7 @@ impl IngestWorker {
             .map_err(error::query("claim memory ingest jobs"))?;
         let job = sqlx::query_as::<_, ClaimedJob>(sql::CLAIM)
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(lease_cutoff))
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(claim_cutoff))
             .bind(1_i64)
             .fetch_optional(&mut *tx)
             .await
@@ -133,13 +178,19 @@ impl IngestWorker {
         Ok(job)
     }
 
-    async fn finish_job(&self, job: ClaimedJob, now: Timestamp) -> Result<()> {
+    async fn finish_job(
+        &self,
+        job: ClaimedJob,
+        base_now: Timestamp,
+        started: std::time::Instant,
+    ) -> Result<()> {
         let turn = match ScrubbedTurn::from_persisted_json(&job.payload_json) {
             Ok(turn) => turn,
             Err(err) => {
                 log_degraded("ingest_decode", &err);
+                let finished_at = af_core::clock::after(base_now, started.elapsed());
                 return self
-                    .mark_abandoned(&job.id, job.claimed_at, err.code(), now)
+                    .mark_abandoned(&job.id, job.claimed_at, err.code(), finished_at)
                     .await;
             }
         };
@@ -148,12 +199,18 @@ impl IngestWorker {
             fleet_id: job.fleet_id,
             include_shared: false,
         };
-        match self
+        let outcome = self
             .backend
             .ingest_turn(&scope, &turn, self.ingest_timeout)
-            .await
-        {
-            Ok(()) => self.mark_completed(&job.id, job.claimed_at, now).await,
+            .await;
+        // Measure completion time AFTER vendor HTTP I/O so retry backoff is computed
+        // relative to the failure instant rather than before a 15s timeout elapsed.
+        let finished_at = af_core::clock::after(base_now, started.elapsed());
+        match outcome {
+            Ok(()) => {
+                self.mark_completed(&job.id, job.claimed_at, finished_at)
+                    .await
+            }
             Err(err) => {
                 log_degraded("ingest", &err);
                 let next_attempt = job.attempt_count.saturating_add(1);
@@ -161,11 +218,11 @@ impl IngestWorker {
                     let shift = u32::try_from(job.attempt_count.clamp(0, 6)).unwrap_or(0);
                     let delay =
                         Duration::from_secs(BASE_BACKOFF_SECS.saturating_mul(1_u64 << shift));
-                    let retry_at = af_core::clock::after(now, delay);
-                    self.mark_retry(&job.id, job.claimed_at, err.code(), retry_at, now)
+                    let retry_at = af_core::clock::after(finished_at, delay);
+                    self.mark_retry(&job.id, job.claimed_at, err.code(), retry_at, finished_at)
                         .await
                 } else {
-                    self.mark_abandoned(&job.id, job.claimed_at, err.code(), now)
+                    self.mark_abandoned(&job.id, job.claimed_at, err.code(), finished_at)
                         .await
                 }
             }
@@ -257,3 +314,29 @@ impl IngestWorker {
         Ok(())
     }
 }
+
+/// Logs a datastore failure and returns the fixed retry deadline.
+fn retry_after_db_error(event: &'static str, err: &crate::Error) -> tokio::time::Instant {
+    let error_code = err.code().as_str();
+    let reason = err.to_string();
+    tracing::warn!(error_code, reason, event);
+    tokio::time::Instant::now() + DB_ERROR_RETRY
+}
+
+/// Returns on the next bus wake or gap, or stays pending once the subscription closes.
+async fn pinged(wake: &mut Option<Subscription>) {
+    let Some(subscription) = wake.as_mut() else {
+        return std::future::pending().await;
+    };
+    if let Err(failure) = subscription.recv().await {
+        let error_code = failure.code().as_str();
+        let reason = failure.reason();
+        let event = "memory_ingest_wake_closed";
+        tracing::warn!(error_code, reason, event);
+        *wake = None;
+    }
+}
+
+#[cfg(test)]
+#[path = "worker_tests.rs"]
+mod tests;

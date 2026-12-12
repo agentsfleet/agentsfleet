@@ -59,7 +59,7 @@ impl Frames {
                     "hello",
                     "confirm",
                     "ready",
-                    "lease_heartbeat",
+                    "heartbeat",
                     "ping"
                 ]
                 .contains(&kind))),

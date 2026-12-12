@@ -238,6 +238,8 @@ pub fn spelling(subject: &Subject) -> String {
         Subject::RunnerCommand(runner) => format!("af.runner.{runner}.cmd"),
         Subject::DeliveryWake => "af.delivery.wake".to_owned(),
         Subject::TimersWake => "af.timers.wake".to_owned(),
+        Subject::MemoryIngestWake => "af.memory.ingest.wake".to_owned(),
+        Subject::CheckpointMaintenanceWake => "af.checkpoint.maintenance.wake".to_owned(),
         Subject::Members(tenant) => format!("af.tenant.{tenant}.members"),
         Subject::Fleets(workspace) => format!("af.workspace.{workspace}.fleets"),
         Subject::Gap => "af.bus.gap".to_owned(),

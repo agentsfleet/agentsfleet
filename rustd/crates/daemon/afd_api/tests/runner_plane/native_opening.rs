@@ -1,6 +1,6 @@
 //! Native opening metadata and shared stream capacity use the production router.
 
-use super::fixture::{self as stream_fixture, Fixture, SUBJECT};
+use super::fixture::{self as stream_fixture, Fixture};
 use crate::harness::{self, Fleet, native::Session};
 use af_core::{error_code, id::Uuid7};
 use afd_auth::{
@@ -53,9 +53,10 @@ impl Routed {
     fn services(&self) -> Fleet {
         Fleet::live(
             self.fixture.database.clone(),
-            SUBJECT,
+            &self.fixture.subject,
             ScopeSet::from_scopes(&Scope::ALL),
         )
+        .with_live_api_key(&self.fixture.token, &self.fixture.subject)
         .with_owned_workspace(self.fixture.workspace.clone())
         .with_native_gateway(self.fixture.database.clone())
     }
@@ -119,7 +120,7 @@ async fn a_runner_on_another_protocol_version_is_refused() {
         owner.is_none(),
         "an unsupported protocol cannot acquire ownership"
     );
-    let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE runner_id=$1")
+    let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE runner_id=$1")
         .bind(&enrolled.runner)
         .fetch_one(&mut *connection)
         .await

@@ -1,24 +1,5 @@
--- Hybrid semantic + full-text memory columns on `memory.entries`, plus the
--- async turn-ingest queue `memory.ingest_jobs`.
--- Reachable only through `memory_runtime` (assumed by `api_runtime` via SET LOCAL ROLE).
-CREATE EXTENSION IF NOT EXISTS vector;
-
-GRANT USAGE ON SCHEMA public TO memory_runtime;
-
-ALTER TABLE memory.entries
-    ADD COLUMN embedding    public.vector(1536),
-    ADD COLUMN content_hash TEXT,
-    ADD COLUMN tsv          TSVECTOR;
-
-CREATE INDEX idx_entries_embedding_hnsw
-    ON memory.entries USING hnsw (embedding public.vector_cosine_ops)
-    WHERE embedding IS NOT NULL;
-
-CREATE INDEX idx_entries_tsv
-    ON memory.entries USING gin (tsv)
-    WHERE tsv IS NOT NULL;
-
 -- Async queue for secret-scrubbed settled turns awaiting semantic fact compounding.
+-- Reachable only through `memory_runtime` (assumed by `api_runtime` via SET LOCAL ROLE).
 -- Composite FK proves `workspace_id` matches the fleet and cascades fleet/workspace
 -- deletes through the `fleet_id` prefix of `uq_ingest_jobs_fleet_id_turn_id`.
 CREATE TABLE memory.ingest_jobs (

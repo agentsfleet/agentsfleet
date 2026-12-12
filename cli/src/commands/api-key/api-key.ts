@@ -8,7 +8,7 @@ import { Credentials } from "../../services/credentials.ts";
 import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import {
-  requireValidId,
+  requireValidApiKeyId,
   requireValue,
   resolveAuthToken,
 } from "../workspace/guards.ts";
@@ -212,7 +212,7 @@ export const apiKeyRevokeEffectFromId = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const id = yield* requireValidId(rawId, API_KEY_ID, `pass <${API_KEY_ID}> as a positional argument`);
+    const id = yield* requireValidApiKeyId(rawId, API_KEY_ID, `pass <${API_KEY_ID}> as a positional argument`);
 
     const res = yield* http.request<RevokedApiKey>({
       path: tenantApiKeyPath(id),
@@ -234,7 +234,7 @@ export const apiKeyDeleteEffectFromId = (
     const output = yield* Output;
     const http = yield* HttpClient;
     const token = yield* resolveAuthToken;
-    const id = yield* requireValidId(rawId, API_KEY_ID, `pass <${API_KEY_ID}> as a positional argument`);
+    const id = yield* requireValidApiKeyId(rawId, API_KEY_ID, `pass <${API_KEY_ID}> as a positional argument`);
 
     yield* http.request<unknown>({
       path: tenantApiKeyPath(id),

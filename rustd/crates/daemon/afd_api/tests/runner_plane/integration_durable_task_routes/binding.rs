@@ -91,7 +91,7 @@ pub(super) async fn bind(fixture: &Fixture) -> Bound {
 
 /// The fleet's tasks, by state.
 async fn task_states(fixture: &Fixture) -> Vec<String> {
-    sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE fleet_id = $1")
+    sqlx::query_scalar("SELECT status FROM fleet.tasks WHERE fleet_id = $1")
         .bind(&fixture.owner.fleet)
         .fetch_all(&mut *fixture.database.acquire().await.expect("a connection"))
         .await

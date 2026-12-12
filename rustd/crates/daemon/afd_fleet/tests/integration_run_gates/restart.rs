@@ -73,7 +73,7 @@ async fn one_hundred_contending_runners_publish_one_committed_restart() -> Check
     assert_eq!(frame["turn_id"], event.as_str());
     assert_eq!(frame["fencing_token"], selected.fence.as_i64().to_string());
     let created: jiff_sqlx::Timestamp = sqlx::query_scalar(
-        "SELECT created_at FROM exec.attempts WHERE fleet_id=$1 AND fencing_token=$2",
+        "SELECT created_at FROM loops.runs WHERE fleet_id=$1 AND fencing_token=$2",
     )
     .bind(chat.fleet())
     .bind(selected.fence.as_i64())
@@ -99,7 +99,7 @@ async fn an_issue_refused_after_reservation_publishes_no_restart() -> Checked {
         .ok_or("replacement assignment")?;
     assert_eq!(selected.kind, Kind::Reassigned);
     sqlx::query(
-        "UPDATE runner.runners SET cordon_reason=$2,cordoned_at=clock_timestamp() WHERE id=$1",
+        "UPDATE runner.runners SET cordon=jsonb_build_object('reason',$2::text,'cordoned_at',clock_timestamp()::timestamptz(3)) WHERE id=$1",
     )
     .bind(&chat.spare)
     .bind(afd_api_wire::operator::CordonReason::MissedHeartbeats.as_str())
@@ -125,16 +125,16 @@ async fn an_issue_refused_after_reservation_publishes_no_restart() -> Checked {
 
 async fn expire(chat: &Chat) -> Checked {
     let mut connection = chat.fixtures.database.acquire().await?;
-    sqlx::query("UPDATE exec.attempts SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE loops.runs SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(chat.fleet()).execute(&mut *connection).await?;
-    sqlx::query("UPDATE exec.lanes SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE loops.threads SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(chat.fleet()).execute(&mut *connection).await?;
     Ok(())
 }
 
 async fn issued(chat: &Chat) -> Checked<i64> {
     Ok(
-        sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE fleet_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE fleet_id=$1")
             .bind(chat.fleet())
             .fetch_one(&mut *chat.fixtures.database.acquire().await?)
             .await?,

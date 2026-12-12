@@ -1,9 +1,9 @@
 SELECT g.id AS gate_id, g.fleet_id,
        COALESCE(z.name, '') AS fleet_name, g.workspace_id,
-       g.action_id, g.tool_name, g.action_name, g.gate_type, g.proposed_action,
-       g.evidence::text AS evidence_json, g.blast_radius, d.status, g.detail,
-       g.created_at, g.expires_at, g.resolved_at, g.resolved_by, g.resolved_by_name
-FROM fleet.approval_gates g
+       g.action_id, g.tool_name, g.action_name, g.approval_type, g.summary,
+       g.evidence::text AS evidence_json, g.impact, d.status, g.detail,
+       g.created_at, g.expires_at, g.resolved_at, g.resolution
+FROM fleet.approvals g
 JOIN fleet.fleets z ON z.id = g.fleet_id
 -- Nothing expires a gate: an unanswered one past its deadline reads `timed_out` and
 -- stays answerable.

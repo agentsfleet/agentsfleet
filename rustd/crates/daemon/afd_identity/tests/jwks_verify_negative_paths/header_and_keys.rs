@@ -65,7 +65,7 @@ fn test_a_malformed_token_is_refused_before_any_key_is_read() {
 /// This daemon verifies with `RSA_PKCS1_2048_8192_SHA256`, whose floor is 2048
 /// bits. What this pins is that a smaller key cannot fail quietly: a key set
 /// carrying only such a key is `KeySetUnavailable`, which `prime()` turns into
-/// a boot refusal — not a 401 on every session token while `agt_t` and `afc_`
+/// a boot refusal — not a 401 on every session token while `ak_` keys
 /// keep working.
 #[test]
 fn test_a_key_below_the_verifiable_floor_is_refused_at_parse() {

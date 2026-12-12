@@ -29,7 +29,7 @@ async fn an_empty_ledger_skips_fleet_scans_at_twenty_thousand_idle_fleets() {
         .await
         .expect("idle population");
     assert_eq!(inserted.rows_affected(), POPULATION as u64);
-    for table in ["fleet.fleets", "exec.inbox", "exec.lanes"] {
+    for table in ["fleet.fleets", "loops.inbox", "loops.threads"] {
         run(&mut tx, &format!("ANALYZE {table}")).await;
     }
     let plan = head_plan(&mut tx, &runner).await;

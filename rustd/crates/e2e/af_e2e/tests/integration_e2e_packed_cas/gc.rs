@@ -107,7 +107,7 @@ pub(super) async fn run_batch_gc(scene: &Scenario, task: &Uuid7, admin: &Uuid7, 
 async fn expire_workspace_checkpoints(scene: &Scenario, task: &Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query(
-        "UPDATE fleet.durable_tasks \
+        "UPDATE fleet.tasks \
             SET terminal_at = now() - interval '30 days', \
                 checkpoint_cleanup_at = now() - interval '1 minute' \
           WHERE id = $1",
@@ -144,7 +144,7 @@ fn maintenance_plane(scene: &Scenario, admin: &Uuid7, s3: &S3Server) -> DurableT
     let runs = afd_fleet::run::Runs::new(db.clone(), scene.booted.bus.clone(), entropy.clone());
     let turns = afd_turns::Turns::new(db.clone(), scene.booted.bus.clone(), entropy.clone());
     let providers = afd_credential::provider::Providers::new(db.clone(), Arc::clone(&kek), entropy);
-    let biller = agentsfleetd::billing::biller(db.clone(), afd_billing::TrancheConfig::default());
+    let biller = agentsfleetd::billing::biller(db.clone());
     let config = garde::Unvalidated::new(S3Server::storage_config())
         .validate()
         .expect("valid S3 storage config");

@@ -1,4 +1,4 @@
-//! Typed domain model for `thread.timers` rows and dispatcher claims.
+//! Typed domain model for `loops.timers` rows and dispatcher claims.
 
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use jiff::Timestamp;
 
 use crate::error::{Result, row_unreadable};
 
-/// Closed set of `thread.timers.timer_type` values (`STS`: validated in Rust, never SQL `CHECK`).
+/// Closed set of `loops.timers.timer_type` values (`STS`: validated in Rust, never SQL `CHECK`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimerType {
     /// Agent or user one-shot sleep timer.
@@ -18,8 +18,8 @@ pub enum TimerType {
     Cron,
     /// Out-of-transaction durable-task external wait recheck.
     WaitRecheck,
-    /// Multi-replica runner lease expiry reaper.
-    LeaseReaper,
+    /// Multi-replica runner heartbeat expiry reaper.
+    ExpiryReaper,
     /// Periodic expired approval-gate sweeper.
     ApprovalSweep,
     /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.
@@ -34,7 +34,7 @@ impl TimerType {
             Self::OneShot => timer_type::ONE_SHOT,
             Self::Cron => timer_type::CRON,
             Self::WaitRecheck => timer_type::WAIT_RECHECK,
-            Self::LeaseReaper => timer_type::LEASE_REAPER,
+            Self::ExpiryReaper => timer_type::EXPIRY_REAPER,
             Self::ApprovalSweep => timer_type::APPROVAL_SWEEP,
             Self::HeadRefreshRetry => timer_type::HEAD_REFRESH_RETRY,
         }
@@ -47,7 +47,7 @@ impl TimerType {
             timer_type::ONE_SHOT => Some(Self::OneShot),
             timer_type::CRON => Some(Self::Cron),
             timer_type::WAIT_RECHECK => Some(Self::WaitRecheck),
-            timer_type::LEASE_REAPER => Some(Self::LeaseReaper),
+            timer_type::EXPIRY_REAPER => Some(Self::ExpiryReaper),
             timer_type::APPROVAL_SWEEP => Some(Self::ApprovalSweep),
             timer_type::HEAD_REFRESH_RETRY => Some(Self::HeadRefreshRetry),
             _ => None,
@@ -61,19 +61,22 @@ impl TimerType {
             Self::OneShot => MetricTimerType::OneShot,
             Self::Cron => MetricTimerType::Cron,
             Self::WaitRecheck => MetricTimerType::WaitRecheck,
-            Self::LeaseReaper => MetricTimerType::LeaseReaper,
+            Self::ExpiryReaper => MetricTimerType::ExpiryReaper,
             Self::ApprovalSweep => MetricTimerType::ApprovalSweep,
             Self::HeadRefreshRetry => MetricTimerType::HeadRefreshRetry,
         }
     }
 
-    /// Periodic lease interval for recurring cluster system timers; `None` for non-periodic types.
+    /// Periodic recheck interval for recurring task timers; `None` for one-shot and on-demand types.
     #[must_use]
-    pub const fn system_lease_interval(self) -> Option<Duration> {
+    pub const fn system_recheck_interval(self) -> Option<Duration> {
         match self {
-            Self::LeaseReaper => Some(Duration::from_secs(5)),
-            Self::WaitRecheck | Self::ApprovalSweep => Some(Duration::from_secs(30)),
-            Self::OneShot | Self::Cron | Self::HeadRefreshRetry => None,
+            Self::WaitRecheck => Some(Duration::from_secs(30)),
+            Self::OneShot
+            | Self::Cron
+            | Self::ExpiryReaper
+            | Self::ApprovalSweep
+            | Self::HeadRefreshRetry => None,
         }
     }
 
@@ -81,7 +84,7 @@ impl TimerType {
     pub const USER_VISIBLE: &'static [&'static str] = &[timer_type::ONE_SHOT, timer_type::CRON];
 }
 
-/// Closed set of `thread.timers.cancel_condition` values.
+/// Closed set of `loops.timers.cancel_condition` values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CancelCondition {
     /// Never cancels early when incoming turns arrive.
@@ -115,7 +118,7 @@ impl CancelCondition {
     }
 }
 
-/// Persisted `thread.timers` row decoded into typed Rust values.
+/// Persisted `loops.timers` row decoded into typed Rust values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timer {
     /// Primary identifier (`UUIDv7`).
@@ -128,7 +131,7 @@ pub struct Timer {
     pub thread_id: Option<Uuid7>,
     /// Owning `fleet.schedules` row when `timer_type == TimerType::Cron`.
     pub schedule_id: Option<Uuid7>,
-    /// Optional owning `fleet.durable_tasks` row for task-scoped cancellation.
+    /// Optional owning `fleet.tasks` row for task-scoped cancellation.
     pub durable_task_id: Option<Uuid7>,
     /// Kind of timer.
     pub timer_type: TimerType,
@@ -164,7 +167,7 @@ pub struct Timer {
     pub updated_at: Timestamp,
 }
 
-/// Validated input for creating a new `thread.timers` row.
+/// Validated input for creating a new `loops.timers` row.
 #[derive(Debug, Clone)]
 pub struct NewTimer<'a> {
     /// Caller-supplied identifier (e.g. `item_id` for idempotent runner calls), or `None` to mint.
@@ -177,7 +180,7 @@ pub struct NewTimer<'a> {
     pub thread_id: Option<&'a Uuid7>,
     /// Optional parent `fleet.schedules` row.
     pub schedule_id: Option<&'a Uuid7>,
-    /// Optional parent `fleet.durable_tasks` row.
+    /// Optional parent `fleet.tasks` row.
     pub durable_task_id: Option<&'a Uuid7>,
     /// Kind of timer.
     pub timer_type: TimerType,

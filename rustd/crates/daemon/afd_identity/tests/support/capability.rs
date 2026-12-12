@@ -21,6 +21,7 @@ pub(crate) const CALLERS: u32 = 100;
 pub(crate) struct ClaimProvider {
     answer: Mutex<Result<String, ClaimUnavailable>>,
     pub(crate) calls: AtomicUsize,
+    pub(crate) entered: Semaphore,
     pub(crate) release: Semaphore,
 }
 
@@ -36,6 +37,7 @@ impl ClaimProvider {
 impl ClaimSource for ClaimProvider {
     async fn claim(&self, _subject: &Subject) -> Result<String, ClaimUnavailable> {
         self.calls.fetch_add(1, Ordering::SeqCst);
+        self.entered.add_permits(1);
         let answer = self
             .answer
             .lock()
@@ -55,14 +57,30 @@ pub(crate) fn subject() -> Subject {
 }
 
 pub(crate) fn resolver() -> (ProviderCapabilities<ClaimProvider>, Arc<FixedClock>) {
+    resolver_with_windows(
+        afd_identity::capability::DEFAULT_TTL,
+        afd_identity::capability::DEFAULT_STALE_CEILING,
+    )
+}
+
+pub(crate) fn resolver_with_windows(
+    ttl: std::time::Duration,
+    ceiling: std::time::Duration,
+) -> (ProviderCapabilities<ClaimProvider>, Arc<FixedClock>) {
     let clock = Arc::new(FixedClock::at(super::CLOCK_ORIGIN));
     let source = ClaimProvider {
         answer: Mutex::new(Ok(CLAIM.to_owned())),
         calls: AtomicUsize::new(0),
+        entered: Semaphore::new(0),
         release: Semaphore::new(0),
     };
     (
-        ProviderCapabilities::new(source, Arc::clone(&clock) as Arc<dyn Clock>),
+        ProviderCapabilities::with_windows(
+            source,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            ttl,
+            ceiling,
+        ),
         clock,
     )
 }

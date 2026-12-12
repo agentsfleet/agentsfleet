@@ -164,9 +164,6 @@ async fn record(fixture: &Fixture, item: &str, receipt: &Value, call_id: &str) {
         assert_eq!(field(&recorded, "/replayed"), &json!(replayed));
         assert_eq!(counts(fixture).await, (1, 1, 1), "one charge");
     }
-    afd_billing::settler::settle_all(&fixture.database, af_core::clock::now())
-        .await
-        .expect("settler drains decision charges");
     assert!(
         balance(fixture).await < BALANCE,
         "the known call is charged"

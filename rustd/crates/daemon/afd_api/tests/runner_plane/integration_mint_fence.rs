@@ -209,7 +209,7 @@ async fn seed_mint_fence_runs(
     let turn_id = mint_id();
     let mut conn = database.acquire().await.expect("conn");
     sqlx::query(
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET last_runner_id = $2, fencing_token = 2, \
              run_expires_at = now() + interval '120 seconds', updated_at = now() \
          WHERE id = $1",
@@ -221,8 +221,8 @@ async fn seed_mint_fence_runs(
     .expect("seed lane at fence 2");
     for (rid, fence) in [(&run_stale, 1i64), (&run_current, 2i64)] {
         sqlx::query(
-            "INSERT INTO exec.attempts \
-             (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+            "INSERT INTO loops.runs \
+             (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
               posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
               status, created_at, updated_at) \
              VALUES ($1, $3, $2, $3, $4, $5, $6, now(), 'platform', 'anthropic', 'claude-sonnet-4-6', \

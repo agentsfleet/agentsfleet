@@ -23,6 +23,8 @@ afd_bus.workspace = true
 # queued. Its unique index on the gate's action is what makes a retried
 # resolve continue the run exactly once.
 afd_turns.workspace = true
+# Arms the `ApprovalSweep` system timer atomically with each raised approval card.
+afd_cron.workspace = true
 af_core = { workspace = true, features = ["sqlx"] }
 # Entropy for the identifiers a grant request mints — the grant row, its gate,
 # and the action a person answers about.
@@ -47,7 +49,8 @@ af_wire.workspace = true
 jiff.workspace = true
 jiff-sqlx.workspace = true
 # The live-tail frames a resolve and a sweep announce are built as values and
-# rendered once; nothing here parses JSON.
+# rendered once; `serde` decodes the typed `resolution` JSONB column.
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true
@@ -57,6 +60,7 @@ tracing.workspace = true
 # M-TEST-UTIL. Unlocks the refusals a stubbed service answers with, so a router
 # suite reaches this crate's seam with no datastore behind it.
 test-util = [
+    "afd_cron/test-util",
     "afd_turns/test-util",
     "af_core/test-util",
     "afd_bus/test-util",
@@ -69,6 +73,7 @@ test-util = [
 # in-process half is also the one the live-tail suites publish and subscribe on.
 af_core = { workspace = true, features = ["test-util"] }
 afd_bus = { workspace = true, features = ["test-util"] }
+afd_cron = { workspace = true, features = ["test-util"] }
 afd_db = { workspace = true, features = ["test-util"] }
 # The race the resolve exists to decide is worthless single-threaded: the
 # interleaving two operators produce cannot happen without threads under it.

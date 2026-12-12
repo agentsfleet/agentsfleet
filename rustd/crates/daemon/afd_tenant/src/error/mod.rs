@@ -44,50 +44,20 @@ mod kind;
 
 use self::kind::ErrorKind;
 
-/// Which device-flow field a refusal names.
-///
-/// One kind with a field rather than five kinds, because the five differ in
-/// exactly one way — the code and sentence they answer with — and a table
-/// keyed on the field says that once. Five error kinds, each re-paired with
-/// its code and its sentence at a switch arm, would write the same fact three
-/// times.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum SessionField {
-    /// The command line's public key, presented at creation.
-    PublicKey,
-    /// The label the minted credential will carry.
-    TokenName,
-    /// The relayed envelope the dashboard sealed.
-    Ciphertext,
-    /// The nonce that envelope was sealed under.
-    Nonce,
-    /// The six digits a person reads out of the browser.
-    VerificationCode,
-}
-
-impl Display for SessionField {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.write_str(match self {
-            Self::PublicKey => "public_key",
-            Self::TokenName => "token_name",
-            Self::Ciphertext => "ciphertext",
-            Self::Nonce => "nonce",
-            Self::VerificationCode => "verification_code",
-        })
-    }
-}
-
 /// Which api-key field a refusal names.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ApiKeyField {
     /// The name the key is listed and grepped under.
     Name,
+    /// The provider-assigned opaque key identifier.
+    Id,
 }
 
 impl Display for ApiKeyField {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Self::Name => "key_name",
+            Self::Id => "id",
         })
     }
 }
@@ -122,25 +92,14 @@ impl Error {
         Self::from(kind)
     }
 
-    /// Whether this is a lost race for one machine's live credential.
-    ///
-    /// The mint asks, and retries once when it is true. Crate-private: a lost
-    /// race is that module's business to resolve, not something a caller should
-    /// be branching on.
-    pub(crate) const fn is_machine_collision(&self) -> bool {
-        matches!(self.inner.kind, ErrorKind::CliCredentialMachineCollision)
-    }
-
-    /// Whether the datastore behind this plane could not be reached.
-    ///
-    /// The question the HTTP edge turns on: an outage is this instance's
-    /// problem to report as a 503, where every other failure here is the
-    /// caller's to correct.
+    /// Whether the datastore or identity provider behind this plane could not be reached.
     #[must_use]
     pub const fn is_datastore_unavailable(&self) -> bool {
         matches!(
             self.inner.kind,
-            ErrorKind::Datastore { .. } | ErrorKind::LibraryPageUnavailable { .. }
+            ErrorKind::Datastore { .. }
+                | ErrorKind::LibraryPageUnavailable { .. }
+                | ErrorKind::ProviderUnavailable
         )
     }
 
@@ -152,26 +111,14 @@ impl Error {
             ErrorKind::Datastore { .. }
             | ErrorKind::Query { .. }
             | ErrorKind::RoleUnknown { .. }
-            | ErrorKind::SessionUnreadable { .. }
             | ErrorKind::Crypto { .. }
-            | ErrorKind::SessionFieldInvalid { .. }
-            | ErrorKind::SessionMissing
-            | ErrorKind::SessionExpired
-            | ErrorKind::SessionConsumed
-            | ErrorKind::SessionAborted
-            | ErrorKind::SessionRateLimited
-            | ErrorKind::SessionNotApproved
-            | ErrorKind::SessionAlreadyApproved
-            | ErrorKind::SessionCodeRejected
             | ErrorKind::ApiKeyFieldInvalid { .. }
             | ErrorKind::ApiKeyNotFound
             | ErrorKind::ApiKeyNameTaken
             | ErrorKind::ApiKeyAlreadyRevoked
             | ErrorKind::ApiKeyReadonlyField
             | ErrorKind::ApiKeyMustRevokeFirst
-            | ErrorKind::CliCredentialMachineNameInvalid
-            | ErrorKind::CliCredentialNotFound
-            | ErrorKind::CliCredentialMachineCollision
+            | ErrorKind::ProviderUnavailable
             | ErrorKind::UnknownSubject
             | ErrorKind::WorkspaceNameInvalid
             | ErrorKind::WorkspaceNameTooLong
@@ -191,59 +138,25 @@ impl Error {
     pub const fn code(&self) -> ErrorCode {
         match self.inner.kind {
             ErrorKind::Datastore { .. } => error_code::INTERNAL_DB_UNAVAILABLE,
-            ErrorKind::Query { .. }
-            | ErrorKind::RoleUnknown { .. }
-            | ErrorKind::SessionUnreadable { .. } => error_code::INTERNAL_DB_QUERY,
-            // One internal code for two failures the caller shares an
-            // inability to correct. One is this instance's own: a
-            // cryptographic step — a draw, an identifier, a key — that failed.
-            // A machine collision reaching the edge means the mint's retry
-            // already lost twice in a row. The log's source chain separates them.
-            ErrorKind::Crypto { .. } | ErrorKind::CliCredentialMachineCollision => {
-                error_code::INTERNAL_OPERATION_FAILED
+            ErrorKind::ProviderUnavailable => error_code::AUTH_UNAVAILABLE,
+            ErrorKind::Query { .. } | ErrorKind::RoleUnknown { .. } => {
+                error_code::INTERNAL_DB_QUERY
             }
-            ErrorKind::SessionFieldInvalid { field } => match field {
-                SessionField::PublicKey => error_code::INVALID_PUBLIC_KEY,
-                SessionField::TokenName => error_code::INVALID_TOKEN_NAME,
-                SessionField::Ciphertext => error_code::INVALID_CIPHERTEXT,
-                SessionField::Nonce => error_code::INVALID_NONCE,
-                SessionField::VerificationCode => error_code::INVALID_VERIFICATION_CODE,
-            },
-            ErrorKind::SessionMissing => error_code::SESSION_NOT_FOUND,
-            ErrorKind::SessionExpired => error_code::SESSION_EXPIRED,
-            ErrorKind::SessionConsumed => error_code::SESSION_CONSUMED,
-            // One code for both, and the sentences differ rather than the
-            // codes: a client acts identically on either — stop, log in again —
-            // and the ceiling is the only one of the two worth naming in prose.
-            ErrorKind::SessionAborted | ErrorKind::SessionRateLimited => {
-                error_code::SESSION_ABORTED
-            }
-            ErrorKind::SessionNotApproved => error_code::SESSION_NOT_APPROVED,
-            ErrorKind::SessionAlreadyApproved => error_code::SESSION_ALREADY_APPROVED,
-            ErrorKind::SessionCodeRejected => error_code::VERIFICATION_FAILED,
-            // A subject with no user row may not proceed, and cannot fix it by
-            // re-authenticating.
+            ErrorKind::Crypto { .. } => error_code::INTERNAL_OPERATION_FAILED,
             ErrorKind::UnknownSubject => error_code::AUTH_FORBIDDEN,
             ErrorKind::ApiKeyFieldInvalid { .. }
-            | ErrorKind::CliCredentialMachineNameInvalid
             | ErrorKind::WorkspaceNameInvalid
             | ErrorKind::WorkspaceNameTooLong
             | ErrorKind::EmailInvalid
             | ErrorKind::CursorInvalid => error_code::INVALID_REQUEST,
             ErrorKind::WorkspaceNameExists => error_code::WORKSPACE_NAME_EXISTS,
-            // A 401 and not a 403: the session's tenant is GONE, so the
-            // credential itself is stale and re-authenticating is the remedy.
             ErrorKind::WorkspaceTenantVanished => error_code::AUTH_UNAUTHORIZED,
-            // The library family's own transient code, not INTERNAL-001: the
-            // catalogue read has carried `UZ-LIBRARY-006` since it shipped,
-            // and a dashboard's retry logic may already branch on it.
             ErrorKind::LibraryPageUnavailable { .. } => error_code::LIBRARY_DB_UNAVAILABLE,
             ErrorKind::ApiKeyNotFound => error_code::APIKEY_NOT_FOUND,
             ErrorKind::ApiKeyNameTaken => error_code::APIKEY_NAME_TAKEN,
             ErrorKind::ApiKeyAlreadyRevoked => error_code::APIKEY_ALREADY_REVOKED,
             ErrorKind::ApiKeyReadonlyField => error_code::APIKEY_READONLY_FIELD,
             ErrorKind::ApiKeyMustRevokeFirst => error_code::APIKEY_MUST_REVOKE_FIRST,
-            ErrorKind::CliCredentialNotFound => error_code::AUTH_CLI_CREDENTIAL_NOT_FOUND,
             ErrorKind::InviteNotFound => error_code::INVITE_NOT_FOUND,
             ErrorKind::InviteEmailMismatch => error_code::INVITE_EMAIL_MISMATCH,
             ErrorKind::InviteConflict { .. } => error_code::INVITE_CONFLICT,
@@ -252,51 +165,23 @@ impl Error {
     }
 
     /// The sentence the caller is told.
-    ///
-    /// A rejection quotes its own detail, because the caller can act on it.
-    /// Every internal failure answers a FIXED sentence: one that quoted its
-    /// cause would be leaking that cause to whoever provoked it, and the cause
-    /// is in the log beside the request id.
     #[must_use]
     pub const fn detail(&self) -> &'static str {
         match self.inner.kind {
             ErrorKind::Datastore { .. } => DETAIL_DATABASE_UNAVAILABLE,
-            // Every internal failure answers ONE fixed sentence, deliberately:
-            // a statement that failed, a row this daemon cannot read, a clock
-            // that cannot name an instant and a host that cannot draw random
-            // bytes are all this process's problem, and telling the caller
-            // which would be leaking the cause to whoever provoked it. The
-            // cause is in the log beside the request id.
-            ErrorKind::Query { .. }
-            | ErrorKind::RoleUnknown { .. }
-            | ErrorKind::SessionUnreadable { .. }
-            | ErrorKind::Crypto { .. }
-            | ErrorKind::CliCredentialMachineCollision => DETAIL_DATABASE_ERROR,
-            ErrorKind::SessionFieldInvalid { field } => match field {
-                SessionField::PublicKey => DETAIL_SESSION_PUBLIC_KEY,
-                SessionField::TokenName => DETAIL_SESSION_TOKEN_NAME,
-                SessionField::Ciphertext => DETAIL_SESSION_CIPHERTEXT,
-                SessionField::Nonce => DETAIL_SESSION_NONCE,
-                SessionField::VerificationCode => DETAIL_SESSION_CODE_SHAPE,
-            },
-            ErrorKind::SessionMissing => DETAIL_SESSION_MISSING,
-            ErrorKind::SessionExpired => DETAIL_SESSION_EXPIRED,
-            ErrorKind::SessionConsumed => DETAIL_SESSION_CONSUMED,
-            ErrorKind::SessionAborted => DETAIL_SESSION_ABORTED,
-            ErrorKind::SessionRateLimited => DETAIL_SESSION_RATE_LIMITED,
-            ErrorKind::SessionNotApproved => DETAIL_SESSION_NOT_APPROVED,
-            ErrorKind::SessionAlreadyApproved => DETAIL_SESSION_ALREADY_APPROVED,
-            ErrorKind::SessionCodeRejected => DETAIL_SESSION_CODE_REJECTED,
+            ErrorKind::ProviderUnavailable => DETAIL_PROVIDER_UNAVAILABLE,
+            ErrorKind::Query { .. } | ErrorKind::RoleUnknown { .. } | ErrorKind::Crypto { .. } => {
+                DETAIL_DATABASE_ERROR
+            }
             ErrorKind::ApiKeyFieldInvalid { field } => match field {
                 ApiKeyField::Name => DETAIL_APIKEY_NAME,
+                ApiKeyField::Id => DETAIL_APIKEY_ID,
             },
             ErrorKind::ApiKeyNotFound => DETAIL_APIKEY_NOT_FOUND,
             ErrorKind::ApiKeyNameTaken => DETAIL_APIKEY_NAME_TAKEN,
             ErrorKind::ApiKeyAlreadyRevoked => DETAIL_APIKEY_ALREADY_REVOKED,
             ErrorKind::ApiKeyReadonlyField => DETAIL_APIKEY_READONLY_FIELD,
             ErrorKind::ApiKeyMustRevokeFirst => DETAIL_APIKEY_MUST_REVOKE_FIRST,
-            ErrorKind::CliCredentialMachineNameInvalid => DETAIL_CLI_CREDENTIAL_MACHINE_NAME,
-            ErrorKind::CliCredentialNotFound => DETAIL_CLI_CREDENTIAL_NOT_FOUND,
             ErrorKind::UnknownSubject => DETAIL_UNKNOWN_SUBJECT,
             ErrorKind::WorkspaceNameInvalid => DETAIL_WORKSPACE_NAME_INVALID,
             ErrorKind::WorkspaceNameTooLong => DETAIL_WORKSPACE_NAME_TOO_LONG,
@@ -323,4 +208,13 @@ af_core::error_lifts!(Error, ErrorKind:
 
 mod raise;
 
-pub(crate) use self::raise::*;
+pub use self::raise::{
+    apikey_already_revoked, apikey_must_revoke_first, apikey_name_taken, apikey_not_found,
+    cursor_invalid, provider_unavailable,
+};
+pub(crate) use self::raise::{
+    apikey_field, apikey_readonly_field, email_invalid, invite_conflict, invite_email_mismatch,
+    invite_not_found, library_page_unavailable, member_last_owner, query, role_unknown,
+    unknown_subject, workspace_name_exists, workspace_name_invalid, workspace_name_too_long,
+    workspace_tenant_vanished,
+};

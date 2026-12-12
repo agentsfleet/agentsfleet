@@ -198,9 +198,9 @@ impl Fixture {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
             "SELECT actor FROM ( \
-                 SELECT actor, created_at, id FROM exec.inbox WHERE fleet_id = $1 AND kind <> $2 \
+                 SELECT actor, created_at, id FROM loops.inbox WHERE fleet_id = $1 AND kind <> $2 \
                  UNION ALL \
-                 SELECT actor, created_at, id FROM exec.messages WHERE fleet_id = $1 AND kind <> $2 \
+                 SELECT actor, created_at, id FROM loops.messages WHERE fleet_id = $1 AND kind <> $2 \
              ) t ORDER BY created_at, id",
         )
         .bind(&self.fleet)

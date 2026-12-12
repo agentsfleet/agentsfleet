@@ -3,5 +3,5 @@
 --
 -- $1 run · $2 the call's number in it
 SELECT answer
-  FROM thread.items
+  FROM loops.items
  WHERE run_id = $1 AND sequence = $2 AND answer IS NOT NULL

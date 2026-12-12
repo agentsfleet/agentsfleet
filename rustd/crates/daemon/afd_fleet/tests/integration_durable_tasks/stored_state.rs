@@ -35,7 +35,7 @@ async fn unreadable(case: &Case) {
         ("unrecognized_saved_state", questions.as_str()),
         ("running", "{}"),
     ] {
-        sqlx::query("UPDATE fleet.durable_tasks SET status=$2,questions=$3::jsonb WHERE id=$1")
+        sqlx::query("UPDATE fleet.tasks SET status=$2,questions=$3::jsonb WHERE id=$1")
             .bind(task)
             .bind(status)
             .bind(saved_questions)
@@ -52,7 +52,7 @@ async fn unreadable(case: &Case) {
             .expect("schema-valid unreadable saved data");
         unreadable_result(case, task, before.context.objective.as_ref()).await;
     }
-    sqlx::query("UPDATE fleet.durable_tasks SET status=$2,questions=$3::jsonb WHERE id=$1")
+    sqlx::query("UPDATE fleet.tasks SET status=$2,questions=$3::jsonb WHERE id=$1")
         .bind(task)
         .bind(before.context.state.as_str())
         .bind(&questions)

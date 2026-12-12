@@ -27,8 +27,6 @@ mod integration_identity_grants;
 #[path = "tenant_current_user.rs"]
 mod tenant_current_user;
 
-#[path = "auth_sessions.rs"]
-mod auth_sessions;
 mod fleet_durable_tasks;
 #[path = "fleet_grants.rs"]
 mod fleet_grants;
@@ -51,8 +49,6 @@ mod fleets;
 mod input_bounds;
 #[path = "integration_api_key_metadata.rs"]
 mod integration_api_key_metadata;
-#[path = "integration_auth_sessions.rs"]
-mod integration_auth_sessions;
 #[path = "integration_billing_report.rs"]
 mod integration_billing_report;
 #[path = "integration_fleet_admitted.rs"]
@@ -76,8 +72,6 @@ mod integration_team_routes;
 mod integration_team_routes_scope;
 #[path = "integration_tenant.rs"]
 mod integration_tenant;
-#[path = "integration_tenant_cli.rs"]
-mod integration_tenant_cli;
 #[path = "integration_tenant_models.rs"]
 mod integration_tenant_models;
 #[path = "integration_tenant_money.rs"]
@@ -114,8 +108,6 @@ mod tenant_api_keys;
 mod tenant_billing;
 #[path = "tenant_billing_report.rs"]
 mod tenant_billing_report;
-#[path = "tenant_cli_credential.rs"]
-mod tenant_cli_credential;
 #[path = "tenant_model_entry_input.rs"]
 mod tenant_model_entry_input;
 #[path = "tenant_model_entry_route.rs"]

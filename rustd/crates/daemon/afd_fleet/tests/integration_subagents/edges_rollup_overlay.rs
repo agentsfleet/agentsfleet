@@ -30,8 +30,8 @@ async fn verify_durable_child_usage_and_settle_rollup(
 ) {
     // Fund the tenant wallet so mid-run usage reporting passes credit checks and rolls up into the task.
     sqlx::query(
-        "INSERT INTO billing.wallets (tenant_id, balance_nanos, reserved_nanos, created_at, updated_at) \
-         VALUES ($1, 100000000000, 0, now(), now()) \
+        "INSERT INTO billing.wallets (tenant_id, balance_nanos, created_at, updated_at) \
+         VALUES ($1, 100000000000, now(), now()) \
          ON CONFLICT (tenant_id) DO UPDATE SET balance_nanos = 100000000000",
     )
     .bind(&tree.tenant)
@@ -44,7 +44,7 @@ async fn verify_durable_child_usage_and_settle_rollup(
     fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query("UPDATE exec.attempts SET provider = $2, model = $3 WHERE id = $1")
+    sqlx::query("UPDATE loops.runs SET provider = $2, model = $3 WHERE id = $1")
         .bind(child_run_id)
         .bind(crate::seed::PROVIDER)
         .bind(crate::seed::MODEL)
@@ -122,13 +122,67 @@ async fn verify_durable_child_usage_and_settle_rollup(
         })
         .await;
 
-    let used: i64 =
-        sqlx::query_scalar("SELECT used_model_nanos FROM fleet.durable_tasks WHERE id = $1")
+    let used: i64 = sqlx::query_scalar("SELECT used_model_nanos FROM fleet.tasks WHERE id = $1")
+        .bind(task_id)
+        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("used_model_nanos");
+    assert!(used >= 25_000, "expected >= 25000 rolled up, got {used}");
+}
+
+async fn assert_task_isolated_from_chat_kill_all(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    task_id: &Uuid7,
+    guard: &afd_fleet::run::write_fence::WriteFence,
+) {
+    let task_parent: Option<Uuid7> =
+        sqlx::query_scalar("SELECT parent_thread_id FROM loops.threads WHERE id = $1")
             .bind(task_id)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
             .await
-            .expect("used_model_nanos");
-    assert!(used >= 25_000, "expected >= 25000 rolled up, got {used}");
+            .expect("task parent");
+    assert_eq!(task_parent, None);
+    let chat_kill_all = fixtures
+        .runs()
+        .kill_all_subagents(&tree.parent_standing, guard)
+        .await
+        .expect("chat kill_all must not touch sibling durable task");
+    assert_eq!(chat_kill_all.cancelled_ids, Vec::<Uuid7>::new());
+    let task_status: String = sqlx::query_scalar("SELECT status FROM loops.threads WHERE id = $1")
+        .bind(task_id)
+        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("task status");
+    assert_ne!(task_status, af_core::lane::status::CANCELLED);
+}
+
+async fn assert_cross_tree_message_refused(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    standing_one: &afd_fleet::run::Standing,
+    run_one: &Uuid7,
+    fence_one: u64,
+) {
+    let child_one_guard = afd_fleet::run::write_fence::WriteFence::new(
+        tree.runner_id.clone(),
+        run_one.clone(),
+        fence_one,
+    );
+    let cross_tree = fixtures
+        .runs()
+        .send_subagent_message(
+            standing_one,
+            SendSubagentMessage {
+                recipient_lane_id: &tree.fleet,
+                message: "cross tree refusal",
+            },
+            &child_one_guard,
+            tree.now,
+        )
+        .await
+        .expect_err("cross-tree subagent message must refuse");
+    assert_eq!(cross_tree.code(), af_core::error_code::RUN_NOT_FOUND);
 }
 
 #[tokio::test]
@@ -138,13 +192,8 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
     let tree = seed_tree(&fixtures, &mut cleanup).await;
     let (task_id, task_standing) = bind_durable_task(&fixtures, &tree).await;
-    // Make `task_id` a root task lane so child lineage resolves `root_durable_task_id = Some(task_id)`.
-    sqlx::query("UPDATE exec.lanes SET parent_lane_id = NULL WHERE id = $1")
-        .bind(&task_id)
-        .execute(&mut *fixtures.database.acquire().await.expect("conn"))
-        .await
-        .expect("root task lane");
     let guard = tree.parent_guard();
+    assert_task_isolated_from_chat_kill_all(&fixtures, &tree, &task_id, &guard).await;
 
     let child_one = invoke_child(
         &fixtures,
@@ -158,26 +207,7 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     .await;
     let (run_one, fence_one, standing_one) =
         open_child_run(&fixtures, &tree, &child_one.conversation_id).await;
-    // Cross-tree message (`child_one` root is `task_id`, while `tree.fleet` is a distinct root) refuses (`message.rs:99`).
-    let child_one_guard = afd_fleet::run::write_fence::WriteFence::new(
-        tree.runner_id.clone(),
-        run_one.clone(),
-        fence_one,
-    );
-    let cross_tree = fixtures
-        .runs()
-        .send_subagent_message(
-            &standing_one,
-            SendSubagentMessage {
-                recipient_lane_id: &tree.fleet,
-                message: "cross tree refusal",
-            },
-            &child_one_guard,
-            tree.now,
-        )
-        .await
-        .expect_err("cross-tree subagent message must refuse");
-    assert_eq!(cross_tree.code(), af_core::error_code::RUN_NOT_FOUND);
+    assert_cross_tree_message_refused(&fixtures, &tree, &standing_one, &run_one, fence_one).await;
     verify_durable_child_usage_and_settle_rollup(
         &fixtures,
         &tree,
@@ -189,14 +219,13 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     .await;
 
     verify_overlay_delivery(&fixtures, &tree, &task_id).await;
-
     cleanup.finish().await.expect("cleanup");
 }
 
 async fn verify_overlay_delivery(fixtures: &Fixtures, tree: &SeededTree, task_id: &Uuid7) {
     // Wake and deliver `task_id` so `assign_selected` loads the pending `ShareOverlay` with `checkpoint_id` (`overlays.rs:49,173`).
     sqlx::query(
-        "UPDATE exec.lanes SET status = 'idle', active_attempt_id = NULL, active_conn_id = NULL, run_expires_at = '1970-01-01 00:00:00+00' WHERE id = $1",
+        "UPDATE loops.threads SET status = 'idle', active_run_id = NULL, active_connection_id = NULL, run_expires_at = '1970-01-01 00:00:00+00' WHERE id = $1",
     )
     .bind(task_id)
     .execute(&mut *fixtures.database.acquire().await.expect("conn"))

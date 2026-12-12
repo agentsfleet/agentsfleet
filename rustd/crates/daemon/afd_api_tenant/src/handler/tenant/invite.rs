@@ -11,9 +11,9 @@ use afd_api_wire::team::{AcceptedInviteResponse, CreateInviteRequest, WaitingInv
 use afd_api_wire::workspace::WorkspaceAccount;
 use afd_auth::principal::Person;
 use afd_http::handler::{IdPath, IdSegment};
-use afd_tenant::cli_credential::UserIdentity;
 use afd_tenant::error::InviteConflict;
 use afd_tenant::team::{Email, Invitee, NewInvite, Waiting};
+use afd_tenant::workspace::UserIdentity;
 use axum::Json;
 use axum::body::Bytes;
 use axum::extract::State;
@@ -22,7 +22,7 @@ use http::StatusCode;
 
 use crate::auth::PersonIdentity;
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, TenantTeam as _, TerminalCredentials as _};
+use crate::services::{TenantPlane, TenantTeam as _, TenantWorkspaces as _};
 
 use super::invite_email::email_new_invite;
 use super::invite_view::{invite_link, summary};
@@ -267,7 +267,7 @@ pub(crate) async fn accept<D: TenantPlane>(
 /// The user row behind `person`, or the refusal a subject with none earns.
 async fn me<D: TenantPlane>(services: &D, person: &Person) -> Result<UserIdentity, Refusal> {
     services
-        .cli_credentials()
+        .workspace_directory()
         .user_of(person.subject().as_str())
         .await
         .map_err(Refusal::at(EVENT_PERSON))

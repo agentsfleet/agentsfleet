@@ -69,7 +69,7 @@ mod tests {
 
     fn operator() -> Principal {
         Principal::Person(Person::new(
-            PersonCredential::CliCredential,
+            PersonCredential::CliSession,
             id(OPERATOR_TENANT),
             Subject::new(SUBJECT).expect("the fixture subject is not blank"),
             ScopeSet::from_scopes(&[Scope::WorkspaceAny]),

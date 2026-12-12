@@ -27,8 +27,6 @@ pub enum DurableTaskRefusal {
     /// The complete request does not fit what the decision model reads whole;
     /// a shorter description of the same evidence may.
     DecisionInputTooLarge,
-    /// A physical cost exceeded its reservation; related paid work is blocked.
-    DecisionOverage,
     /// Remote acknowledgement does not prove whether the saved publication occurred.
     EffectUncertain,
     /// Only a complete compatible retained checkpoint can be attached.
@@ -57,9 +55,7 @@ impl DurableTaskRefusal {
             Self::StaleState | Self::BaseRetired => error_code::DURABLE_TASK_STALE_STATE,
             Self::ReplayConflict => error_code::DURABLE_TASK_REPLAY_CONFLICT,
             Self::InvalidTarget => error_code::DURABLE_TASK_INVALID_TARGET,
-            Self::LimitExhausted | Self::DecisionOverage => {
-                error_code::DURABLE_TASK_LIMIT_EXHAUSTED
-            }
+            Self::LimitExhausted => error_code::DURABLE_TASK_LIMIT_EXHAUSTED,
             Self::DecisionUnavailable => error_code::DURABLE_TASK_DECISION_UNAVAILABLE,
             // The shared byte-bound code, apart from an unavailable decision,
             // so a runner tells "send less" from "cannot decide now".
@@ -96,9 +92,6 @@ impl DurableTaskRefusal {
             }
             Self::DecisionInputTooLarge => {
                 "the decision request exceeds the decision model's reviewed input limit"
-            }
-            Self::DecisionOverage => {
-                "a decision cost exceeded its reservation; related paid work is blocked"
             }
         }
     }

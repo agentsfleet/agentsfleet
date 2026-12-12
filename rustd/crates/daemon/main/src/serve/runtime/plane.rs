@@ -1,11 +1,7 @@
 //! Assemble request services after boot has opened their shared dependencies.
 
 use super::{identity_webhook_secret, login_config};
-use crate::{
-    identity::{Capabilities, Sessions, SignupWriteback},
-    plane::ServingPlane,
-    preflight::BootConfig,
-};
+use crate::{identity::ResolvedIdentity, plane::ServingPlane, preflight::BootConfig};
 use af_crypto::secret::Kek;
 use af_observability::Analytics;
 use afd_db::Db;
@@ -18,7 +14,7 @@ pub(super) struct Inputs<'a> {
     pub(super) database: &'a Db,
     pub(super) bus: &'a afd_bus::Handle,
     pub(super) kek: &'a Arc<Kek>,
-    pub(super) identity: (Capabilities, Sessions, SignupWriteback),
+    pub(super) identity: ResolvedIdentity,
     pub(super) broker: Arc<afd_credential::credential::Broker>,
     pub(super) live: Live,
     pub(super) storage_client: reqwest::Client,
@@ -46,9 +42,10 @@ pub(super) fn build(inputs: Inputs<'_>) -> ServingPlane {
         runner_wake: config.runner_wake().clone(),
         frame_memory: config.frame_memory(),
         kek: Arc::clone(kek),
-        capabilities: identity.0,
-        signup_writeback: identity.2,
-        sessions: identity.1,
+        capabilities: identity.capabilities,
+        signup_writeback: identity.signup_writeback,
+        sessions: identity.sessions,
+        api_keys: identity.api_keys,
         platform_admin_workspace: config.platform_admin_workspace().cloned(),
         checkpoint_storage: config.checkpoint_storage().cloned(),
         identity_webhook_secret: identity_webhook_secret(config),

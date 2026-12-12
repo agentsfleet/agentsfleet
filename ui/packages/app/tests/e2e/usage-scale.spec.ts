@@ -17,7 +17,7 @@ function fleets(count: number) {
 function amounts(daily: bigint, activities: number, days: number) {
   const lines = activities * days;
   return billingTotals({charged_nanos: (daily * BigInt(days)).toString(), activity_count: activities,
-    input_tokens: lines * 40, output_tokens: lines * 10, runtime_ms: lines * 1_000, line_count: lines});
+    input_tokens: lines * 40, output_tokens: lines * 10, runtime_ms: lines * 1_000});
 }
 
 function rowAmounts({activity_count: _count, ...row}: ReturnType<typeof amounts>) { return billingRowTotals(row); }

@@ -1,9 +1,6 @@
 //! Allocate a complete immutable capture plan before any transfer authorization.
 
-use super::{
-    guard,
-    row::{Pin, Plan},
-};
+use super::{guard, plan_replay::replay_existing, row::Plan};
 use crate::{
     Result,
     durable_task::{
@@ -20,61 +17,69 @@ use af_core::id::Uuid7;
 use af_wire::durable_task::{CheckpointMode, CheckpointPlan, CheckpointPlanInput};
 use sqlx::{PgConnection, types::Json};
 
-/// A task's allocation receipt: the plan the operation created and the request
-/// that created it.
-#[derive(sqlx::FromRow)]
-struct Receipt {
-    checkpoint_id: Uuid7,
-    request_digest: String,
-}
-
 pub(in crate::durable_task) async fn create(
     tasks: &DurableTasks,
     run: DurableTaskRun<'_>,
     input: &garde::Valid<CheckpointPlanInput>,
 ) -> Result<CheckpointPlan> {
-    // Replay and plan allocation need no remote round trip; upload activation
-    // is proved before coding admission and again before the first signed PUT.
     let _configured = guard::storage(tasks)?;
     let digest = request_digest(input)?;
     let mut connection = transaction::acquire(tasks.runs.pool()).await?;
     let mut tx = transaction::begin(&mut connection).await?;
-    let current = durable_task_guard::run(&mut tx, run).await?;
-    let task = current
-        .durable_task_id
-        .clone()
-        .filter(|task| *task == input.durable_task.durable_task_id)
-        .ok_or(DurableTaskRefusal::NotFound)?;
+    let (current, task) = load_run_task(&mut tx, run, &input.durable_task.durable_task_id).await?;
     let scope = super::receipt_scope(&current.workspace_id, &task);
-    let existing: Option<Receipt> = sqlx::query_as(include_str!("sql/plan_replay.sql"))
-        .bind(&scope)
-        .bind(durable_task_guard::wire(&input.operation_id)?)
-        .fetch_optional(&mut *tx)
-        .await
-        .map_err(query("read immutable checkpoint plan replay"))?;
-    if let Some(receipt) = existing {
-        if receipt.request_digest != digest {
-            return Err(DurableTaskRefusal::ReplayConflict.into());
-        }
-        let id = receipt.checkpoint_id;
-        let plan = Plan::load(&mut tx, &id, &task).await?;
-        let pin: Pin = sqlx::query_as(include_str!("sql/plan_pin.sql"))
-            .bind(&id)
-            .bind("writer")
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(query("read original checkpoint writer pin"))?;
-        let response = plan.wire(&pin, true)?;
+    if let Some(response) = replay_existing(&mut tx, &scope, &task, &digest, input).await? {
         tx.commit()
             .await
             .map_err(query("finish checkpoint plan replay"))?;
         transaction::recycle(connection);
         return Ok(response);
     }
-    let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
-    let scope_target = target(
+    let response = allocate_plan(
+        tasks,
         &mut tx,
+        run,
+        input,
+        current,
         &task,
+        (&digest, &scope),
+    )
+    .await?;
+    tx.commit()
+        .await
+        .map_err(query("commit checkpoint plan and writer pin"))?;
+    transaction::recycle(connection);
+    super::wake_maintenance(&tasks.runs.streams()).await;
+    Ok(response)
+}
+
+async fn load_run_task(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run: DurableTaskRun<'_>,
+    expected: &str,
+) -> Result<(durable_task_guard::RunRow, Uuid7)> {
+    let current = durable_task_guard::run(tx, run).await?;
+    let task = current
+        .durable_task_id
+        .clone()
+        .filter(|task| task.as_str() == expected)
+        .ok_or(DurableTaskRefusal::NotFound)?;
+    Ok((current, task))
+}
+
+async fn allocate_plan(
+    tasks: &DurableTasks,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run: DurableTaskRun<'_>,
+    input: &garde::Valid<CheckpointPlanInput>,
+    current: durable_task_guard::RunRow,
+    task: &Uuid7,
+    receipt: (&str, &str),
+) -> Result<CheckpointPlan> {
+    let owned = execution::on_current(tx, current, &input.durable_task).await?;
+    let scope_target = target(
+        tx,
+        task,
         &owned.current.fleet_id,
         input.commit_oid.as_deref(),
     )
@@ -82,48 +87,45 @@ pub(in crate::durable_task) async fn create(
     if input.mode == CheckpointMode::RetainBase && input.base_id.is_some() {
         return Err(DurableTaskRefusal::CheckpointIncompatible.into());
     }
-    parent(&mut tx, input, &owned, &task).await?;
-    let lock_scope = match &scope_target {
+    parent(tx, input, &owned, task).await?;
+    retire_stale_captures(tx, task, run, &owned, &scope_target).await?;
+    let id = allocate(tasks, tx, run, input, &owned, receipt, scope_target).await?;
+    let plan = Plan::load(tx, &id, task).await?;
+    let pin = super::pins::insert(tasks, tx, &owned, &plan, run, "writer").await?;
+    plan.wire(&pin, false)
+}
+
+async fn retire_stale_captures(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    task: &Uuid7,
+    run: DurableTaskRun<'_>,
+    owned: &execution::Owned,
+    scope_target: &Target,
+) -> Result<()> {
+    let lock_scope = match scope_target {
         Target::Repository { repository, .. } => {
             format!("{}:{repository}", owned.current.workspace_id)
         }
         Target::ApiOnly { .. } => task.as_str().to_owned(),
     };
-    super::lock_lane_storage(&mut tx, &owned.current.workspace_id, &lock_scope).await?;
+    super::lock_thread_storage(tx, &owned.current.workspace_id, &lock_scope).await?;
     sqlx::query(include_str!("sql/abandon_capture.sql"))
-        .bind(&task)
+        .bind(task)
         .bind(run.run_id)
         .bind(owned.current.fence)
-        .execute(&mut *tx)
+        .execute(&mut **tx)
         .await
         .map_err(query("abandon only stale checkpoint capture ownership"))?;
-    if let Target::Repository { repository, .. } = &scope_target {
+    if let Target::Repository { repository, .. } = scope_target {
         sqlx::query(include_str!("sql/retire_unfinished_base.sql"))
             .bind(&owned.current.workspace_id)
             .bind(repository)
             .bind(crate::run::sql::RUN_STATUS_ACTIVE)
-            .execute(&mut *tx)
+            .execute(&mut **tx)
             .await
             .map_err(query("retire abandoned unfinished repository bases"))?;
     }
-    let id = allocate(
-        tasks,
-        &mut tx,
-        run,
-        input,
-        &owned,
-        (&digest, &scope),
-        scope_target,
-    )
-    .await?;
-    let plan = Plan::load(&mut tx, &id, &task).await?;
-    let pin = super::pins::insert(tasks, &mut tx, &owned, &plan, run, "writer").await?;
-    let response = plan.wire(&pin, false)?;
-    tx.commit()
-        .await
-        .map_err(query("commit checkpoint plan and writer pin"))?;
-    transaction::recycle(connection);
-    Ok(response)
+    Ok(())
 }
 
 /// A delta is applied over the task's current checkpoint, over the same

@@ -123,7 +123,7 @@ async fn an_opening_frame_on_an_open_connection_is_a_protocol_error() -> TestRes
 }
 
 #[tokio::test]
-async fn a_usage_report_validates_id_and_run_ownership_and_heartbeat_extends_lease() -> TestResult {
+async fn usage_report_validates_ownership_and_heartbeat_extends_connection() -> TestResult {
     let mut live = Live::connect().await?;
     let unknown = mint_id();
     let malformed = live
@@ -174,7 +174,7 @@ async fn a_usage_report_validates_id_and_run_ownership_and_heartbeat_extends_lea
     };
     let ack = live
         .ask(&json!({
-            "type": "lease_heartbeat",
+            "type": "heartbeat",
             "request_id": 6,
             "connection_id": live.connection.services().handle.connection_id,
             "host_facts": host_facts,
@@ -183,9 +183,9 @@ async fn a_usage_report_validates_id_and_run_ownership_and_heartbeat_extends_lea
             "closing": false
         }))
         .await?;
-    assert_eq!(ack["type"], "lease_ack");
+    assert_eq!(ack["type"], "heartbeat_ack");
     assert_eq!(ack["answer"]["status"], "ok");
-    assert!(ack["answer"]["response"]["lease_expires_at"].is_string());
+    assert!(ack["answer"]["response"]["heartbeat_expires_at"].is_string());
     live.close().await
 }
 

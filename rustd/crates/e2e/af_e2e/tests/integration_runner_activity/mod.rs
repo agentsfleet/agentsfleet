@@ -157,7 +157,7 @@ async fn text_deltas_fan_out_and_are_not_stored() {
         .await
         .expect("a connection");
     let kept: Vec<(i64, String)> = sqlx::query_as(
-        "SELECT sequence, output FROM thread.items WHERE turn_id = $1 ORDER BY sequence",
+        "SELECT sequence, output FROM loops.items WHERE turn_id = $1 ORDER BY sequence",
     )
     .bind(&tailed.scene.turn_id)
     .fetch_all(&mut *connection)

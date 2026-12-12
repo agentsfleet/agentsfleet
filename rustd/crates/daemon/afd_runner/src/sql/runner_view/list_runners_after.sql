@@ -1,11 +1,15 @@
 WITH matched AS MATERIALIZED (
-    SELECT r.id, r.host_id, r.sandbox_tier, r.status, r.cordon_reason, r.cordoned_at,
+    SELECT r.id, r.host_id, r.sandbox_tier, r.status,
+           r.cordon->>'reason' AS cordon_reason,
+           (r.cordon->>'cordoned_at')::timestamptz AS cordoned_at,
            r.labels::text AS labels, r.last_seen_at, r.created_at,
            r.network_policy, r.registry_allowlist::text AS registry_allowlist,
            r.worker_count, r.capability_report::text AS capability_report,
            r.degraded_reason, r.durable_tasks_enabled,
            r.decision_platform_model_id AS decision_model_id, r.tenant_id,
-           r.host_cpu_count, r.host_memory_bytes, r.host_free_disk_bytes
+           (r.host_specs->>'cpu_count')::integer AS host_cpu_count,
+           (r.host_specs->>'memory_bytes')::bigint AS host_memory_bytes,
+           (r.host_specs->>'free_disk_bytes')::bigint AS host_free_disk_bytes
     FROM runner.runners r
     WHERE ($6::boolean OR r.tenant_id = $5::uuid)
 ), total AS (
@@ -21,7 +25,7 @@ SELECT t.total,
        p.id AS id, p.host_id, p.sandbox_tier, p.status, p.cordon_reason, p.cordoned_at,
        p.labels, p.last_seen_at, p.created_at, statement_timestamp() AS checked_at,
        CASE WHEN p.id IS NULL THEN NULL ELSE EXISTS (
-         SELECT 1 FROM exec.attempts l
+         SELECT 1 FROM loops.runs l
          WHERE l.runner_id = p.id AND l.status = $1::text
            AND l.run_expires_at > statement_timestamp()
        ) END AS live_run,

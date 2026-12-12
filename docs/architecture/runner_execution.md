@@ -133,7 +133,7 @@ If the model calls a tool outside the policy, the call fails and the run continu
 | `message`, `fleet_activity`, `fleet_steer` | Supervisor, through runner verbs | Post to the turn's thread, read the workspace's fleets, or message another fleet |
 | `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Needs nothing |
-| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `exec.lanes`; depth cap 2, open cap 8, strict parent privilege intersection |
+| `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8, strict parent privilege intersection |
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
 | `git` | Sandbox, on a clone the supervisor made | Remote subcommands (`push`, `fetch`, `pull`, `remote`, `clone`) are refused |
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
@@ -490,7 +490,7 @@ Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Ot
 ## Related pages
 
 - [Runner fleet](runner_fleet.md): registration, policy, tiers and failure recovery
-- [Runner protocol](runner_protocol.md): the stream, leases and report delivery
+- [Runner protocol](runner_protocol.md): the stream, heartbeats and report delivery
 - [Checkpoints](checkpoints.md): what a replacement runner restores
 - [Access](user_flow.md#access): where a grant and its secret hosts come from
 - [Configuration reference](config_reference.md): runner keys such as `[sandbox]`, `[tools]` and `[egress]`

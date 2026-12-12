@@ -5,14 +5,32 @@
 // parsing, on ids that never passed through a flag.
 
 import { validate as isValidUuid, version as uuidVersion } from "uuid";
+import { API_KEY_ID_PATTERN } from "../constants/cli-credential.ts";
 import { isString } from "./guards.ts";
 
 /** A well-formed id, for the "here is what one looks like" half of a refusal. */
 export const EXAMPLE_UUIDV7 = "0192a3b4-c5d6-7e8f-9012-345678901234";
+export const EXPECTED_API_KEY_ID = "expected an API key ID (1 to 128 letters, digits, - or _)" as const;
 
 const UUID_VERSION_7 = 7;
 
 export type ValidateResult = { ok: true } | { ok: false; message: string };
+
+export const isValidApiKeyId = (value: unknown): value is string =>
+  isString(value) && API_KEY_ID_PATTERN.test(value);
+
+export const validateRequiredApiKeyId = (value: unknown, name: string): ValidateResult => {
+  if (!value || !isString(value) || value.trim().length === 0) {
+    return { ok: false, message: `${name} is required` };
+  }
+  if (!isValidApiKeyId(value)) {
+    return {
+      ok: false,
+      message: `invalid ${name}: ${EXPECTED_API_KEY_ID}`,
+    };
+  }
+  return { ok: true };
+};
 
 export const isValidId = (value: unknown): value is string => {
   if (!value || !isString(value)) return false;

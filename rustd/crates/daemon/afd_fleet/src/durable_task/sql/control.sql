@@ -1,4 +1,4 @@
-UPDATE fleet.durable_tasks
+UPDATE fleet.tasks
 SET status = $4, resource_version = resource_version + 1,
     generation = generation + 1,
     stop_generation = stop_generation + $5,
@@ -7,4 +7,4 @@ SET status = $4, resource_version = resource_version + 1,
     updated_at = now()
 WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3
   AND resource_version = $7
-RETURNING id, reply_provider, reply_address
+RETURNING id, reply->>'provider' AS reply_provider, reply->>'address' AS reply_address

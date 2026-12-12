@@ -18,8 +18,7 @@ pub(super) struct Coverage {
     pub required: Nanos,
 }
 
-/// What the run must still be able to pay: its unaccounted decision reservations,
-/// this call's, and the coding headroom its model's price book sets.
+/// What the run must still be able to pay: the coding headroom its model's price book sets.
 pub(super) async fn proposed(
     connection: &mut PgConnection,
     durable_task_run: DurableTaskRun<'_>,
@@ -45,10 +44,7 @@ pub(super) async fn proposed(
     let Estimate::Priced(headroom) = estimate else {
         return Err(refused(durable_task_run, "coding_price_unavailable"));
     };
-    let unaccounted =
-        super::credit::required_on(connection, durable_task_run.run_id, headroom).await?;
-    let required = unaccounted.saturating_add(Nanos::from_i64(super::budget::CALL_NANOS));
-    Ok(Coverage { required })
+    Ok(Coverage { required: headroom })
 }
 
 /// The payer's wallet covers [`Coverage::required`].

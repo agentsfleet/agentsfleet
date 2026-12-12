@@ -182,10 +182,12 @@ describe("connector commands", () => {
     await withFreshStateDir(async () => {
       await saveCredentials(process.env, {
         token: FIXTURE_CREDENTIAL,
+        refresh_token: null,
+        expires_at: null,
+        issuer: null,
+        client_id: null,
         saved_at: Date.now(),
-        session_id: "sess_connector_no_workspace",
         api_url: null,
-        credential_id: null,
       });
       await saveWorkspaces(process.env, { current_workspace_id: null, items: [] });
       await withMockApi({}, async (apiUrl, calls) => {

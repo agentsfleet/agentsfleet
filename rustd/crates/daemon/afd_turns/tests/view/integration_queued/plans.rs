@@ -19,11 +19,11 @@ async fn test_queued_read_plans_on_the_undelivered_index() {
         .execute(&mut *connection)
         .await
         .expect("the ledger history inserts");
-    sqlx::query("ANALYZE exec.messages")
+    sqlx::query("ANALYZE loops.messages")
         .execute(&mut *connection)
         .await
         .expect("statistics refresh");
-    sqlx::query("ANALYZE exec.inbox")
+    sqlx::query("ANALYZE loops.inbox")
         .execute(&mut *connection)
         .await
         .expect("inbox statistics refresh");

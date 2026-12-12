@@ -257,7 +257,9 @@ async fn test_optional_heartbeat_failures_still_land_liveness() {
         "a refused unsolicited verdict does not fabricate an operator request"
     );
     assert_eq!(
-        fixtures.text(Row::Runner(&runner), "selftest_checks").await,
+        fixtures
+            .text(Row::Runner(&runner), "(selftest->'checks')")
+            .await,
         None,
         "a contradictory verdict is not persisted"
     );

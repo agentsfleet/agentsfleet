@@ -56,7 +56,7 @@ describe("Billing report filters preserve period totals", () => {
     expect(screen.getByText(/Billing history includes deleted fleets/)).toBeTruthy();
   });
   it("renders full-period totals with the recorded physical runtime count", () => {
-    view(billingReport({ totals: billingTotals({ charged_nanos: "5200000000", activity_count: 52, line_count: 150 }) }));
+    view(billingReport({ totals: billingTotals({ charged_nanos: "5200000000", activity_count: 52 }) }));
     const totals = within(screen.getByLabelText("Period totals"));
     expect(totals.getByText("$5.20")).toBeTruthy();
     expect(totals.getByText("52")).toBeTruthy();
@@ -119,7 +119,7 @@ describe("Billing report filters preserve period totals", () => {
   });
 
   it("keeps a successful empty report distinct from recovery", () => {
-    view(billingReport({ totals: billingTotals({charged_nanos: "0", activity_count: 0, line_count: 0}),
+    view(billingReport({ totals: billingTotals({charged_nanos: "0", activity_count: 0}),
       daily: [], spending: {by_fleet: [], by_model: []}, filters: {fleets: []} }));
     expect(screen.getByText("No settled charges for this period.")).toBeTruthy();
     expect(screen.queryByText("Billing report unavailable")).toBeNull();
@@ -130,7 +130,7 @@ describe("Billing report filters preserve period totals", () => {
 
   it("keeps an empty scoped fleet labelled and can clear it without changing the period", async () => {
     current.params = new URLSearchParams({fleet: BILLING_FLEET, period: "month", through_at: BILLING_AT});
-    view(billingReport({totals: billingTotals({charged_nanos: "0", activity_count: 0, line_count: 0}),
+    view(billingReport({totals: billingTotals({charged_nanos: "0", activity_count: 0}),
       daily: [], spending: {by_fleet: [], by_model: []}, filters: {fleets: []}}));
     expect(screen.getByRole("combobox", {name: "Fleet"}).textContent).toBe(BILLING_FLEET);
     expect(screen.getByText(`Daily spend · ${BILLING_FLEET}`)).toBeTruthy();

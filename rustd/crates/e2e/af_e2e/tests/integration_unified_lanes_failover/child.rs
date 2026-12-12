@@ -35,7 +35,7 @@ pub(super) struct KilledRun {
 }
 
 /// Separate OS child entry point invoked by the parent E2E test and killed via
-/// `SIGKILL` while holding a live runner lease and active attempt.
+/// `SIGKILL` while holding a live runner heartbeat and active attempt.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn runner_one_sigkill_worker() {
     let Some(addr_text) = optional(&ProcessEnv, ENV_ADDR) else {
@@ -57,7 +57,7 @@ async fn runner_one_sigkill_worker() {
     writeln!(out, "{READY_PREFIX}{marker}").expect("write ready marker");
     out.flush().expect("flush ready marker");
     drop(out);
-    // Hold socket and lease open indefinitely until the parent sends SIGKILL.
+    // Hold socket and heartbeat open indefinitely until the parent sends SIGKILL.
     std::future::pending::<()>().await;
 }
 

@@ -2,7 +2,7 @@
 //! creating, listing, the fence, and the fleet's own schedule cap.
 //!
 //! Each case boots the daemon against the lane's Postgres and NATS, verifying
-//! both `fleet.schedules` and the transactional `thread.timers` row created in
+//! both `fleet.schedules` and the transactional `loops.timers` row created in
 //! the same transaction. The fleet is always the run's: no body here names one.
 //! The edits are in `integration_runner_schedules_edit`, the runs in
 //! `integration_runner_schedules_runs`.
@@ -24,7 +24,7 @@ use serde_json::json;
 
 use crate::schedules::{Assigned, KOLKATA, WEEKLY, itemized};
 
-/// A valid create stores a `fleet`-sourced row and its native `thread.timers`
+/// A valid create stores a `fleet`-sourced row and its native `loops.timers`
 /// row transactionally, and the fleet's own list returns it.
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
 async fn test_fleet_creates_its_own_schedule() {
@@ -66,7 +66,7 @@ async fn a_retried_create_whose_answer_was_lost_creates_one_schedule() {
     let item = Uuid7::parse(body["item_id"].as_str().expect("the item id"))
         .expect("the suite mints canonical ids");
     // What a record that failed after the create committed leaves behind.
-    let dropped = sqlx::query("DELETE FROM thread.items WHERE id = $1")
+    let dropped = sqlx::query("DELETE FROM loops.items WHERE id = $1")
         .bind(&item)
         .execute(&mut *assigned.connection().await)
         .await

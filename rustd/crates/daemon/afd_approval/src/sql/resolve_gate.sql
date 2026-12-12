@@ -8,7 +8,7 @@
 WITH fleet AS MATERIALIZED (
   SELECT f.id
   FROM fleet.fleets f
-  WHERE f.id IN (SELECT g.fleet_id FROM fleet.approval_gates g
+  WHERE f.id IN (SELECT g.fleet_id FROM fleet.approvals g
                   WHERE g.action_id = $4 AND g.resolved_at IS NULL
                     AND (g.fleet_id = $5 OR $5 IS NULL))
   ORDER BY f.id
@@ -16,44 +16,47 @@ WITH fleet AS MATERIALIZED (
 ), thread AS MATERIALIZED (
   -- In id order, as the renewal batch takes threads, locking chat and task rows alike.
   SELECT s.id, s.fleet_id
-  FROM exec.lanes s
+  FROM loops.threads s
   WHERE s.fleet_id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
 ), grant_lock AS MATERIALIZED (
-  -- Lock the grant row before updating the gate on every integration_grant
+  -- Lock the grant row before updating the approval on every integration_grant
   -- resolution so human answers and connection consent share request_grant.sql's
-  -- lock order (integration_grants -> approval_gates) and never deadlock, while
+  -- lock order (integration_grants -> approvals) and never deadlock, while
   -- also letting connection consent observe a concurrent revocation under lock.
   SELECT g.id, g.status
   FROM connector.integration_grants g
-  JOIN fleet.approval_gates ag
-    ON ag.grant_id = g.id
+  JOIN fleet.approvals ag
+    ON ag.integration_grant_id = g.id
   WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
     AND (ag.fleet_id = $5 OR $5 IS NULL)
     AND ag.fleet_id IN (SELECT fleet_id FROM thread)
-    AND ag.gate_type = $9
+    AND ag.approval_type = $9
   ORDER BY g.id
   FOR UPDATE OF g
 ), resolved AS (
-  UPDATE fleet.approval_gates
-  SET status = $1, detail = $2, resolved_by = $3,
+  UPDATE fleet.approvals
+  SET status = $1, detail = $2,
       resolved_at = now(), updated_at = now(),
-      resolved_by_name = (
-        SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM identity.users u
-          JOIN fleet.fleets z ON z.id = fleet.approval_gates.fleet_id
-          JOIN identity.memberships m ON m.tenant_id = z.tenant_id AND m.user_id = u.id
-          WHERE u.oidc_subject = $3)
+      resolution = jsonb_build_object(
+        'by', $3::text,
+        'by_name', (
+          SELECT COALESCE(NULLIF(u.display_name, ''), u.email) FROM identity.users u
+            JOIN fleet.fleets z ON z.id = fleet.approvals.fleet_id
+            JOIN identity.memberships m ON m.tenant_id = z.tenant_id AND m.user_id = u.id
+            WHERE u.oidc_subject = $3::text)
+      )
   WHERE action_id = $4 AND resolved_at IS NULL
     AND (fleet_id = $5 OR $5 IS NULL)
     AND fleet_id IN (SELECT fleet_id FROM thread)
     AND NOT EXISTS (SELECT 1 FROM fleet.fleets z
-                     WHERE z.id = fleet.approval_gates.fleet_id AND z.status = $10)
-    -- An aggregate reads every `grant_lock` row, so the grant is locked before any gate is
+                     WHERE z.id = fleet.approvals.fleet_id AND z.status = $10)
+    -- An aggregate reads every `grant_lock` row, so the grant is locked before any approval is
     -- written, whatever `$12` is.
     AND (SELECT NOT $12 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
-  RETURNING id, action_id, workspace_id, fleet_id, grant_id, status, resolved_at,
-            resolved_by, detail, gate_type, evidence, turn_id
+  RETURNING id, action_id, workspace_id, fleet_id, integration_grant_id, status, resolved_at,
+            resolution, detail, approval_type, evidence, turn_id
 ), granted AS (
   -- A card's answer is what its grant becomes: Approve moves the asked scope into force,
   -- Deny revokes, and either clears the ask.
@@ -66,16 +69,16 @@ WITH fleet AS MATERIALIZED (
       revoked_at      = CASE WHEN r.status = $6 THEN NULL ELSE now() END,
       updated_at      = now()
   FROM resolved r
-  WHERE g.id = r.grant_id
-    AND r.gate_type = $9
+  WHERE g.id = r.integration_grant_id
+    AND r.approval_type = $9
   RETURNING g.id
 )
 
 SELECT id AS gate_id, action_id, workspace_id,
-       fleet_id, status, resolved_at, resolved_by, detail, turn_id, gate_type,
+       fleet_id, status, resolved_at, resolution, detail, turn_id, approval_type,
        CASE WHEN evidence->>'kind' = $11 THEN evidence->>'service' END AS approved_host,
        CASE WHEN evidence->>'kind' = $11 THEN evidence->'redirect'->>'tool' END AS refused_tool,
-       (SELECT COUNT(*) FROM fleet.approval_gates g
+       (SELECT COUNT(*) FROM fleet.approvals g
          WHERE g.fleet_id = resolved.fleet_id AND g.resolved_at IS NULL
            AND g.id NOT IN (SELECT id FROM resolved)) AS pending_approvals
 FROM resolved

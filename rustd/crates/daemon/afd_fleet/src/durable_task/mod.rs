@@ -8,6 +8,7 @@ mod bindings;
 pub(crate) mod checkpoint;
 mod continuation;
 mod control;
+mod control_ops;
 mod decision;
 mod dependencies;
 mod effects;
@@ -16,6 +17,7 @@ mod fetch;
 mod github;
 mod guard;
 mod head;
+mod head_retry;
 mod implementation;
 mod input_receipt;
 pub(crate) mod inputs;
@@ -55,9 +57,10 @@ pub use decision::LOCKED_DECISION_CALL_STATEMENT;
 pub use decision::ReservedDecision;
 pub use dependencies::DurableTaskDependencies;
 pub use github::Github;
-pub use head::{
+pub use head::HeadRefresh;
+pub use head_retry::{
     HEAD_REFRESH_MAX_RETRIES, HEAD_REFRESH_RETRY_INITIAL_SECS, HEAD_REFRESH_RETRY_MAX_SECS,
-    HeadRefresh, HeadRefreshRetryOutcome, head_refresh_retry_delay,
+    HeadRefreshRetryOutcome, head_refresh_retry_delay,
 };
 use prepared::PreparedItem;
 pub use refusal::DurableTaskRefusal;
@@ -145,7 +148,7 @@ impl DurableTasks {
         afd_bus::observe_notification(&subject, publication);
     }
 
-    /// Executes an out-of-transaction `wait_recheck` timer for a waiting PR task (`M266_001` §4).
+    /// Executes an out-of-transaction `wait_recheck` timer for a waiting PR task.
     ///
     /// # Errors
     /// Propagates datastore or GitHub read failures.
@@ -164,7 +167,16 @@ impl DurableTasks {
         &self,
         timer: &afd_cron::ClaimedTimer,
     ) -> Result<afd_cron::TimerOutcome> {
-        head::handle_retry_timer(self, timer).await
+        head_retry::handle_retry_timer(self, timer).await
+    }
+
+    /// Reads the exact duration until the earliest checkpoint maintenance deadline, or
+    /// `None` when no checkpoint maintenance work exists so the worker sleeps indefinitely.
+    ///
+    /// # Errors
+    /// Propagates datastore failures.
+    pub async fn next_checkpoint_maintenance_delay(&self) -> Result<Option<std::time::Duration>> {
+        checkpoint::next_due_delay(self).await
     }
 }
 

@@ -112,12 +112,18 @@ async fn an_event_this_daemon_serves_no_rule_for_is_answered_rather_than_refused
 }
 
 #[tokio::test]
-async fn the_account_deletion_event_is_ignored_rather_than_acted_on() {
-    // Deliberately NOT ported. Tearing an account down is a destructive path
-    // with its own blast radius, and landing it under cover of the route that
-    // OPENS accounts would ship a delete nobody reviewed. Pinned as a test so
-    // the gap is a decision rather than an oversight.
-    let answer = signed(r#"{"type":"user.deleted","data":{"id":"user_2fJk8Lq0"}}"#).await;
+async fn the_account_deletion_event_evicts_caches_and_answers_ignored() {
+    // Tearing an account down is a destructive path not served here, so the
+    // response stays 200 `ignored`, while live auth/API-key caches for the
+    // deleted subject are evicted immediately.
+    let fleet = harness::Fleet::new().with_identity_secret(crate::identity_signup_route::SECRET);
+    let evicted = fleet.evicted_subjects();
+    let router = fleet.router();
+    let answer = crate::identity_signup_route::deliver(
+        &router,
+        r#"{"type":"user.deleted","data":{"id":"user_2fJk8Lq0"}}"#,
+    )
+    .await;
     assert_eq!(answer.status(), StatusCode::OK);
     assert_eq!(
         json_body(answer)
@@ -125,7 +131,30 @@ async fn the_account_deletion_event_is_ignored_rather_than_acted_on() {
             .get("ignored")
             .and_then(Value::as_str),
         Some("user.deleted"),
-        "an unported destructive path must answer as unhandled, never act"
+        "an unported destructive path must answer as unhandled"
+    );
+    assert_eq!(
+        evicted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .as_slice(),
+        ["user_2fJk8Lq0"],
+        "user.deleted must immediately evict live caches for the subject"
+    );
+
+    // Blank subject fails Subject::new and logs warning without panicking or evicting.
+    let blank = crate::identity_signup_route::deliver(
+        &router,
+        r#"{"type":"user.deleted","data":{"id":""}}"#,
+    )
+    .await;
+    assert_eq!(blank.status(), StatusCode::OK);
+    assert_eq!(
+        evicted
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .len(),
+        1
     );
 }
 

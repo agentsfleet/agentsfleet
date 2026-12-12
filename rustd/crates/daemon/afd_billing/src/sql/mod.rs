@@ -4,9 +4,9 @@
 //! The wallet read, the rate reads and the tenant's charges pages. The rest of
 //! the money path sits beside its callers: the run usage and report
 //! statements in `afd_fleet/src/run/sql/` and the ledger's `ledger/sql/` log
-//! immutable rows into `billing.usage_events`, the async settler settles
-//! wallets and daily rollups, and `INSERT_WALLET` in `afd_tenant` opens a wallet
-//! with its starter grant.
+//! immutable rows into `billing.usage_events`, `billing.usage_events_settle()`
+//! settles wallets and daily rollups synchronously, and `INSERT_WALLET` in
+//! `afd_tenant` opens a wallet with its starter grant.
 //!
 //! Each is a `.sql` file beside this module, schema-qualified (RULE NSQ), and
 //! checked against the rebuilt schema by `afd_db`'s

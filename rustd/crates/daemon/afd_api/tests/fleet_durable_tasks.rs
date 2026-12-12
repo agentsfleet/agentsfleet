@@ -16,7 +16,7 @@ fn collection() -> String {
 
 #[tokio::test]
 async fn durable_task_reads_require_authentication_and_fleet_read_before_storage() {
-    let token = format!("agt_t{}", "cafe".repeat(16));
+    let token = format!("ak_{}", "cafe".repeat(16));
     let router = Fleet::new()
         .with_person(
             &token,
@@ -34,7 +34,7 @@ async fn durable_task_reads_require_authentication_and_fleet_read_before_storage
 
 #[tokio::test]
 async fn durable_task_input_refusals_and_storage_outages_remain_distinct_and_bounded() {
-    let token = format!("agt_t{}", "face".repeat(16));
+    let token = format!("ak_{}", "face".repeat(16));
     let router = Fleet::new()
         .with_person(
             &token,
@@ -98,7 +98,7 @@ async fn durable_task_input_refusals_and_storage_outages_remain_distinct_and_bou
 
 #[tokio::test]
 async fn durable_task_controls_require_write_scope_and_a_bounded_conditional_request() {
-    let token = format!("agt_t{}", "fade".repeat(16));
+    let token = format!("ak_{}", "fade".repeat(16));
     let reader = Fleet::new()
         .with_person(
             &token,

@@ -57,8 +57,7 @@ const BODY_SUGGESTION =
 
 // Parse boundary: the body is unknown until every field is proven. A 200
 // carrying a shape this does not recognise fails typed rather than rendering
-// with holes in it — the same rule `login-exchange.ts` applies to the mint
-// reply, for the same reason: a partial identity is worse than none, because a
+// with holes in it — a partial identity is worse than none, because a
 // person reads it and believes it.
 export const decodeIdentity = (raw: unknown): CallerIdentity | null => {
   if (raw === null || typeof raw !== "object") return null;

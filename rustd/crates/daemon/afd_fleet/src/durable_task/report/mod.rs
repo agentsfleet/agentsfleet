@@ -115,9 +115,9 @@ impl DurableTaskReportOwner for DurableTasks {
         durable_task_id: Uuid7,
         now: jiff::Timestamp,
     ) -> DurableTaskFuture<'_, super::HeadRefreshRetryOutcome> {
-        Box::pin(
-            async move { super::head::schedule_retry(self, &scope, &durable_task_id, now).await },
-        )
+        Box::pin(async move {
+            super::head_retry::schedule_retry(self, &scope, &durable_task_id, now).await
+        })
     }
 }
 
@@ -158,6 +158,7 @@ impl PreparedReport {
             self.tasks
                 .publish_changed(&self.scope, id, snapshot.resource_version)
                 .await;
+            super::checkpoint::wake_maintenance(&self.tasks.runs.streams()).await;
             // A WAIT, and a stop that read its published head, armed a wait.
             let armed = snapshot.dependency.as_ref().is_some_and(|wait| wait.active)
                 && matches!(

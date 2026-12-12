@@ -73,9 +73,9 @@ pub(in super::super) async fn expire(case: &Case) {
         .acquire()
         .await
         .expect("elapsed fixture clock");
-    sqlx::query("UPDATE exec.lanes SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE loops.threads SET run_expires_at=clock_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(&case.held.fleet).execute(&mut *connection).await.expect("prior thread elapsed");
-    sqlx::query("UPDATE exec.attempts SET status='expired' WHERE id=$1")
+    sqlx::query("UPDATE loops.runs SET status='expired' WHERE id=$1")
         .bind(&case.held.run_key)
         .execute(&mut *connection)
         .await
@@ -91,10 +91,10 @@ pub(in super::super) async fn assign(case: &Case) -> Acquired {
 }
 
 pub(super) async fn assert_issued(case: &Case, task: &Uuid7, run: &Uuid7, fence: i64) {
-    let row: (Uuid7, i64, i64, i64, bool, bool, i32) = sqlx::query_as("SELECT l.durable_task_id,l.durable_task_generation,l.durable_task_stop_generation,l.fencing_token,l.run_expires_at<=l.durable_task_execution_deadline_at AND l.run_expires_at=(SELECT s.run_expires_at FROM exec.lanes s WHERE s.id=l.lane_id),l.durable_task_execution_deadline_at<=l.durable_task_started_at+interval '600 seconds',t.used_runs FROM exec.attempts l JOIN fleet.durable_tasks t ON t.id=l.durable_task_id WHERE l.id=$1")
+    let row: (Uuid7, i64, i64, i64, bool, bool, i32) = sqlx::query_as("SELECT l.durable_task_id,l.durable_task_generation,l.durable_task_stop_generation,l.fencing_token,l.run_expires_at<=l.durable_task_execution_deadline_at AND l.run_expires_at=(SELECT s.run_expires_at FROM loops.threads s WHERE s.id=l.thread_id),l.durable_task_execution_deadline_at<=l.durable_task_started_at+interval '600 seconds',t.used_runs FROM loops.runs l JOIN fleet.tasks t ON t.id=l.durable_task_id WHERE l.id=$1")
         .bind(run).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("issued ownership observer")).await.expect("ordinary run owns exact task");
     assert_eq!(row, (task.clone(), 1, 0, fence, true, true, 2));
-    let rows: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM exec.attempts WHERE fleet_id=$1),(SELECT count(*) FROM exec.attempts WHERE fleet_id=$1 AND status='active')")
+    let rows: (i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM loops.runs WHERE fleet_id=$1),(SELECT count(*) FROM loops.runs WHERE fleet_id=$1 AND status='active')")
         .bind(&case.scope.fleet_id).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("single execution observer")).await.expect("old and new runs");
     assert_eq!(rows, (2, 1));
 }
@@ -104,9 +104,9 @@ pub(super) async fn assert_issued(case: &Case, task: &Uuid7, run: &Uuid7, fence:
 /// the task again under the generation the turn names.
 async fn continuation_turn(case: &Case) {
     let bound = sqlx::query(
-        "UPDATE exec.inbox a SET lane_id = l.lane_id, durable_task_id = l.durable_task_id, \
+        "UPDATE loops.inbox a SET thread_id = l.thread_id, durable_task_id = l.durable_task_id, \
          durable_task_generation = l.durable_task_generation \
-         FROM exec.attempts l WHERE l.id = $1 AND a.id = l.turn_id \
+         FROM loops.runs l WHERE l.id = $1 AND a.id = l.turn_id \
          AND a.durable_task_id IS NULL AND l.durable_task_id IS NOT NULL",
     )
     .bind(&case.held.run_key)
@@ -137,7 +137,7 @@ async fn chat_source(case: &Case) {
     // One turn row holds both the queued input and its history, so one update
     // moves the kind for both.
     let turn =
-        sqlx::query("UPDATE exec.inbox SET kind=$3 WHERE fleet_id=$1 AND id=$2 AND kind='steer'")
+        sqlx::query("UPDATE loops.inbox SET kind=$3 WHERE fleet_id=$1 AND id=$2 AND kind='steer'")
             .bind(&case.held.fleet)
             .bind(&case.held.turn_id)
             .bind(af_wire::turn::TurnKind::Chat.as_str())

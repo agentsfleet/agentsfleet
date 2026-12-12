@@ -31,20 +31,18 @@
 use crate::harness;
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, ModelSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
+use afd_db::test_util::{ModelSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use afd_vault::{SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
 use self::harness::{Fleet, json_body, send};
 
-/// The subject the fixture credential authenticates as.
-const SUBJECT: &str = "user_live_model_registry";
+/// Prefix for the unique subject each fixture user authenticates as.
+const SUBJECT_PREFIX: &str = "user_live_model_registry_";
 
 /// The collection and item templates.
 const ENTRIES: &str = "/v1/tenants/me/models";
@@ -70,9 +68,10 @@ async fn the_registry_lifecycle_walks_over_real_rows() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
 
     // REGISTER — the wire echoes the row that was written.
@@ -182,9 +181,10 @@ async fn a_tenant_with_no_selection_reads_a_view_rather_than_a_refusal() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
 
     let view = send(
@@ -219,9 +219,10 @@ async fn a_tenant_with_no_workspace_is_refused_a_registration_naming_it() {
     fixture.seed_credential_only().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
 
     let refused = send(
@@ -251,7 +252,8 @@ struct Fixture {
     database: Db,
     tenant: Uuid7,
     workspace: Uuid7,
-    key: Uuid7,
+    user: Uuid7,
+    subject: String,
     token: String,
     provider: String,
     first_model: String,
@@ -272,42 +274,51 @@ impl Fixture {
             provider: format!("live{}", tenant.as_str().replace('-', "")),
             first_model: format!("model-a-{}", mint_id()),
             second_model: format!("model-b-{}", mint_id()),
+            subject: format!("{SUBJECT_PREFIX}{tenant}"),
             tenant,
             workspace,
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            user: mint_id(),
+            token: format!("ak_{token_bits}"),
             lane,
         }
     }
 
-    /// The tenant and its key, and no workspace: the bootstrap invariant every
+    /// The tenant and its user, and no workspace: the bootstrap invariant every
     /// other case upholds, deliberately broken.
     async fn seed_credential_only(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Live model registry, no workspace")
             .insert(&mut *connection)
             .await
             .expect("the authenticated tenant seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .insert(&mut *connection)
-            .await
-            .expect("its key seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "model-registry@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its user seeds");
     }
 
     async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Live model registry")
             .insert(&mut *connection)
             .await
             .expect("the authenticated tenant seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .insert(&mut *connection)
-            .await
-            .expect("its key seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "model-registry@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its user seeds");
         WorkspaceSeed::new(&self.workspace, &self.tenant)
             .insert(&mut *connection)
             .await

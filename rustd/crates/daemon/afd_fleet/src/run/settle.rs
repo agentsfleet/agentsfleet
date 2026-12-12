@@ -22,7 +22,7 @@ const CONTEXT_LOAD: &str = "report run load";
 /// the data fault it is.
 #[derive(Debug, Clone)]
 pub struct Reported {
-    /// The `exec.lanes` row this run executes.
+    /// The `loops.threads` row this run executes.
     pub lane_id: Uuid7,
     /// The lane category (`chat`, `task`, `subagent`).
     pub lane_type: String,
@@ -93,9 +93,9 @@ impl Runs {
 /// [`sql::report::SELECT_RUN_FOR_REPORT`]'s row.
 #[derive(sqlx::FromRow)]
 struct RunForReport {
-    lane_id: Uuid7,
-    lane_type: String,
-    parent_lane_id: Option<Uuid7>,
+    thread_id: Uuid7,
+    thread_type: String,
+    parent_thread_id: Option<Uuid7>,
     fleet_id: Uuid7,
     workspace_id: Uuid7,
     tenant_id: Uuid7,
@@ -116,9 +116,9 @@ struct RunForReport {
 impl RunForReport {
     fn into_reported(self) -> Reported {
         Reported {
-            lane_id: self.lane_id,
-            lane_type: self.lane_type,
-            parent_lane_id: self.parent_lane_id,
+            lane_id: self.thread_id,
+            lane_type: self.thread_type,
+            parent_lane_id: self.parent_thread_id,
             fleet_id: self.fleet_id,
             workspace_id: self.workspace_id,
             tenant_id: self.tenant_id,

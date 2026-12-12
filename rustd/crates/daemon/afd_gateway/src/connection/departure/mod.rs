@@ -1,6 +1,6 @@
-//! Connection departure liveness: earliest-deadline lease reaping across normal
+//! Connection departure liveness: earliest-deadline heartbeat reaping across normal
 //! disconnects, immediate runner reconnect supersedes, and replica drains, plus
-//! immediate wake of parked chats when a runner goes silent (`M266_001` §4).
+//! immediate wake of parked chats when a runner goes silent.
 
 use std::time::Duration;
 
@@ -17,13 +17,13 @@ use tokio::time::Instant;
 use super::{ConnectionHandle, cache::RunCache};
 use crate::{Gateway, Operation, Result, scheduler};
 
-/// Upper bound on the durable `lease_reaper` handoff write when a replica is draining.
+/// Upper bound on the durable `expiry_reaper` handoff write when a replica is draining.
 const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 
 /// Called once the connection's jobs have stopped, so no renewal can still
 /// move the deadlines `cache` holds.
 ///
-/// - **Draining replica:** arms/advances the durable PostgreSQL `lease_reaper` timer
+/// - **Draining replica:** arms/advances the durable PostgreSQL `expiry_reaper` timer
 ///   at `first_lapse` so a surviving replica reaps any abandoned runs without waiting
 ///   for another boot.
 /// - **Superseded runner connection:** skips the offline silence timer (a successor
@@ -34,58 +34,79 @@ const DRAIN_HANDOFF_TIMEOUT: Duration = Duration::from_secs(2);
 ///   for every parked fleet and triggers `wake.recheck()` immediately.
 pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCache) {
     let dependencies = &gateway.inner.dependencies;
-    let conn_lease_expiry = *handle.lease_expires_at.lock();
+    let conn_heartbeat_expiry = *handle.heartbeat_expires_at.lock();
     let first_expiry = match (
         cache.first_lapse(dependencies.wall_clock.now()),
-        conn_lease_expiry,
+        conn_heartbeat_expiry,
     ) {
         (Some(run_expiry), Some(conn_expiry)) => Some(run_expiry.min(conn_expiry)),
         (run_expiry, conn_expiry) => run_expiry.or(conn_expiry),
     };
     let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
-    let superseded = handle.is_superseded();
-    let draining_connection = handle.drain.is_cancelled();
-
-    if draining_connection {
-        if let Some(at) = first_expiry {
-            let owner = gateway.clone();
-            gateway.inner.tasks.spawn(async move {
-                if tokio::time::timeout(DRAIN_HANDOFF_TIMEOUT, arm_lease_reaper(&owner, at))
-                    .await
-                    .is_err()
-                {
-                    tracing::warn!(event = "lease_reaper_drain_handoff_timed_out");
-                }
-            });
-        }
+    if handle.drain.is_cancelled() {
+        spawn_drain_handoff(gateway, first_expiry);
         return;
     }
-
-    if superseded {
-        if let (Some(at), Some(deadline)) = (first_expiry, lapse) {
-            let draining = gateway.inner.registry.draining();
-            let owner = gateway.clone();
-            gateway.inner.tasks.spawn(async move {
-                let scheduled = async {
-                    tokio::join!(arm_lease_reaper(&owner, at), lapsed(&owner, Some(deadline)));
-                };
-                tokio::select! {
-                    biased;
-                    () = draining.cancelled() => {}
-                    () = scheduled => {}
-                }
-            });
-        }
+    if handle.is_superseded() {
+        spawn_superseded_departure(gateway, first_expiry, lapse);
         return;
     }
+    spawn_normal_departure(gateway, handle.runner.clone(), first_expiry, lapse);
+}
 
-    let runner = handle.runner.clone();
+fn spawn_drain_handoff(gateway: &Gateway, first_expiry: Option<Timestamp>) {
+    let Some(at) = first_expiry else {
+        return;
+    };
+    let owner = gateway.clone();
+    gateway.inner.tasks.spawn(async move {
+        if tokio::time::timeout(DRAIN_HANDOFF_TIMEOUT, arm_expiry_reaper(&owner, at))
+            .await
+            .is_err()
+        {
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            tracing::warn!(event = "expiry_reaper_drain_handoff_timed_out", error_code);
+        }
+    });
+}
+
+fn spawn_superseded_departure(
+    gateway: &Gateway,
+    first_expiry: Option<Timestamp>,
+    lapse: Option<Instant>,
+) {
+    let (Some(at), Some(deadline)) = (first_expiry, lapse) else {
+        return;
+    };
+    let draining = gateway.inner.registry.draining();
+    let owner = gateway.clone();
+    gateway.inner.tasks.spawn(async move {
+        let scheduled = async {
+            tokio::join!(
+                arm_expiry_reaper(&owner, at),
+                lapsed(&owner, Some(deadline))
+            );
+        };
+        tokio::select! {
+            biased;
+            () = draining.cancelled() => {}
+            () = scheduled => {}
+        }
+    });
+}
+
+fn spawn_normal_departure(
+    gateway: &Gateway,
+    runner: Uuid7,
+    first_expiry: Option<Timestamp>,
+    lapse: Option<Instant>,
+) {
     let draining = gateway.inner.registry.draining();
     let owner = gateway.clone();
     gateway.inner.tasks.spawn(async move {
         let arm = async {
             if let Some(at) = first_expiry {
-                arm_lease_reaper(&owner, at).await;
+                arm_expiry_reaper(&owner, at).await;
             }
         };
         let scheduled = async {
@@ -99,20 +120,17 @@ pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCa
     });
 }
 
-async fn arm_lease_reaper(gateway: &Gateway, at: Timestamp) {
+async fn arm_expiry_reaper(gateway: &Gateway, at: Timestamp) {
     let dependencies = &gateway.inner.dependencies;
     let store = TimerStore::new(
         dependencies.database.clone(),
         dependencies.bus.clone(),
         Entropy::new(),
     );
-    if let Err(error) = store.ensure_system_timer(TimerType::LeaseReaper, at).await {
+    if let Err(error) = store.ensure_system_timer(TimerType::ExpiryReaper, at).await {
         let Logged { error_code, reason } = error.logged();
-        tracing::warn!(
-            event = "gateway_lease_reaper_arm_failed",
-            error_code,
-            reason
-        );
+        let event = "gateway_expiry_reaper_arm_failed";
+        tracing::warn!(event, error_code, reason);
     }
 }
 

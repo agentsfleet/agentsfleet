@@ -1,6 +1,6 @@
-//! Hot `exec.inbox` intake avoids `fleet.fleets` locks, rejects mismatched
+//! Hot `loops.inbox` intake avoids `fleet.fleets` locks, rejects mismatched
 //! payload-digest replays with a conflict, and prunes cleanly into append-only
-//! `exec.messages` while keyset `/turns` pages stay intact.
+//! `loops.messages` while keyset `/turns` pages stay intact.
 #![expect(
     clippy::expect_used,
     reason = "test target: an unmet precondition should fail the test loudly"
@@ -76,7 +76,7 @@ async fn admit_under_fleet_lock(lane: &TurnsLane, steer: &Steer) -> Vec<Uuid7> {
         )
         .await
         .expect("intake must not block on fleet.fleets lock")
-        .expect("admit message into exec.inbox");
+        .expect("admit message into loops.inbox");
         assert!(!steered.replayed(), "fresh admission must not be replay");
         ids.push(Uuid7::parse(&steered.turn_id).expect("turn id"));
     }
@@ -90,7 +90,7 @@ async fn settle_all(lane: &TurnsLane, ids: &[Uuid7]) {
     let mut conn = lane.database.acquire().await.expect("settle connection");
     for (idx, id) in ids.iter().enumerate() {
         sqlx::query(
-            "UPDATE exec.inbox SET status = $2, opened_at = now(), updated_at = now() \
+            "UPDATE loops.inbox SET status = $2, opened_at = now(), updated_at = now() \
              WHERE id = $1",
         )
         .bind(id)
@@ -113,7 +113,7 @@ async fn settle_all(lane: &TurnsLane, ids: &[Uuid7]) {
             .bind(Option::<&str>::None)
             .fetch_optional(&mut *conn)
             .await
-            .expect("archive settled turn into exec.messages");
+            .expect("archive settled turn into loops.messages");
         assert!(row.is_some(), "settled turn {id} must archive once");
     }
 }
@@ -121,17 +121,17 @@ async fn settle_all(lane: &TurnsLane, ids: &[Uuid7]) {
 async fn verify_history_keyset_and_immutability(lane: &TurnsLane, ids: &[Uuid7]) {
     let mut conn = lane.database.acquire().await.expect("verify connection");
     let (inbox_count, message_count): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1), \
-                (SELECT count(*) FROM exec.messages WHERE fleet_id = $1)",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id = $1), \
+                (SELECT count(*) FROM loops.messages WHERE fleet_id = $1)",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *conn)
     .await
     .expect("count inbox and messages");
-    assert_eq!(inbox_count, 0, "exec.inbox must be empty after settlement");
+    assert_eq!(inbox_count, 0, "loops.inbox must be empty after settlement");
     assert_eq!(
         message_count, 3,
-        "all three settled turns live in exec.messages"
+        "all three settled turns live in loops.messages"
     );
 
     let mut expected = ids.to_vec();
@@ -168,13 +168,13 @@ async fn verify_history_keyset_and_immutability(lane: &TurnsLane, ids: &[Uuid7])
     );
 
     let first_id = ids.first().expect("first settled turn");
-    let mutated = sqlx::query("UPDATE exec.messages SET answer_text = 'tampered' WHERE id = $1")
+    let mutated = sqlx::query("UPDATE loops.messages SET answer_text = 'tampered' WHERE id = $1")
         .bind(first_id)
         .execute(&mut *conn)
         .await;
     assert!(
         mutated.is_err(),
-        "append-only exec.messages must refuse UPDATE"
+        "append-only loops.messages must refuse UPDATE"
     );
 }
 
@@ -196,7 +196,7 @@ async fn integration_inbox_admit_digest_conflict_and_settle_to_messages() {
             Some(OP_FIRST),
         )
         .await
-        .expect("identical replay after settlement still dedups from exec.messages");
+        .expect("identical replay after settlement still dedups from loops.messages");
     assert!(post_settle_replay.replayed());
     let first_id = ids.first().expect("first admitted turn");
     assert_eq!(post_settle_replay.turn_id.as_str(), first_id.as_str());

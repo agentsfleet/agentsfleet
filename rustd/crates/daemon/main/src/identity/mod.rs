@@ -1,29 +1,12 @@
-//! The identity provider this deployment has, or the refusal it has instead.
-//!
-//! Two seams — what a person may do, and whether a session token is genuine —
-//! and both are reachable only when an operator has configured a provider.
-//!
-//! Each is an enum with two variants, so what an unset knob does is the
-//! variant's own body rather than an optional every call site has to trace. An
-//! unconfigured provider is an OUTAGE — `UZ-AUTH-004`, 503 — never an
-//! empty capability set: an empty set would authenticate a caller and then
-//! refuse them at every gate as though they had been narrowed to nothing, which
-//! is indistinguishable from a real demotion.
-//!
-//! # What the runner plane consults: neither seam
-//!
-//! A runner token resolves through Postgres and derives its capabilities from
-//! the credential class, so neither seam is read on any `/v1/runners/me`
-//! request. That is why an unbuildable provider degrades the tenant surface
-//! alone and never the runner plane. It is NOT a licence to boot without one:
-//! `preflight` requires the provider knobs, so the unconfigured variants below
-//! are reachable only from a construction failure, never from an operator who
-//! set nothing.
+//! The identity provider this deployment has, or the fail-closed refusal it has instead.
+
+mod api_keys;
 
 use std::sync::Arc;
 use std::time::Duration;
 
 use afd_api_ingress::services::SignupMetadata;
+use afd_auth::api_key::NoApiKeyVerifier;
 use afd_auth::capability::{CapabilitySource, NoCapabilitySource};
 use afd_auth::credential::Presented;
 use afd_auth::error::Unavailable;
@@ -31,29 +14,39 @@ use afd_auth::principal::Subject;
 use afd_auth::scope::ScopeSet;
 use afd_auth::verifier::{NoVerifier, TokenVerifier, VerifiedClaims, VerifyError};
 use afd_identity::{
-    ClaimUnavailable, HttpKeySet, JwksVerifier, MetadataUnwritten, ProviderCapabilities,
-    ProviderClaims, ProviderMetadata, VerifierConfig, jwks_url,
+    ApiKeyStoreError, ClaimUnavailable, ClerkApiKeys, HttpKeySet, JwksVerifier, MetadataUnwritten,
+    ProviderCapabilities, ProviderClaims, ProviderMetadata, VerifierConfig, jwks_url,
 };
 
 use crate::preflight::IdentityConfig;
 
-/// How long the provider has to answer a capability read.
-///
-/// Shorter than any request budget it sits inside: a gate that waits longer
-/// than the caller will is a gate that turns a slow provider into a timeout the
-/// caller reports instead.
+pub use self::api_keys::ApiKeysBackend;
+
+/// How long the provider has to answer a capability, metadata, or API-key call.
 pub const PROVIDER_TIMEOUT: Duration = Duration::from_secs(5);
 
 /// How long the key-set endpoint has to answer.
 pub const KEY_SET_TIMEOUT: Duration = Duration::from_secs(5);
 
+/// All four identity-provider seams built once at boot.
+#[derive(Debug)]
+pub struct ResolvedIdentity {
+    /// Live capability resolution with bounded Moka cache.
+    pub capabilities: Capabilities,
+    /// OIDC JWT verifier (browser sessions and CLI OAuth `id_token`s).
+    pub sessions: Sessions,
+    /// Signup metadata writeback to the identity provider.
+    pub signup_writeback: SignupWriteback,
+    /// Provider-owned API-key verification + CRUD (`ak_...`).
+    pub api_keys: ApiKeysBackend,
+}
+
 /// Whether a new account's tenant can be told to the provider.
 #[derive(Debug)]
 pub enum SignupWriteback {
-    /// A configured provider. The write is attempted and its outcome logged.
+    /// A configured provider.
     Provider(ProviderMetadata),
-    /// No provider client. Every writeback is an outage, by design — and one
-    /// that is announced at boot rather than discovered per signup.
+    /// No provider client.
     Unconfigured(NoWriteback),
 }
 
@@ -72,10 +65,6 @@ impl SignupMetadata for SignupWriteback {
 }
 
 /// The writeback a deployment with no provider client has.
-///
-/// Refuses rather than silently succeeding: a signup whose tenant never
-/// reached the provider mints tokens that every gate turns away, and a seam
-/// that answered `Ok` would hide exactly the outage an operator has to repair.
 #[derive(Debug, Clone, Copy)]
 pub struct NoWriteback;
 
@@ -86,8 +75,6 @@ impl SignupMetadata for NoWriteback {
         _tenant_id: &str,
         _scopes: &str,
     ) -> impl Future<Output = Result<(), MetadataUnwritten>> + Send {
-        // Ready rather than `async`: there is nothing to await, and an `async`
-        // body with no await is a future that only looks like it does work.
         std::future::ready(Err(MetadataUnwritten::Unreachable))
     }
 }
@@ -101,6 +88,15 @@ pub enum Capabilities {
     Unconfigured(NoCapabilitySource),
 }
 
+impl Capabilities {
+    /// Immediately evicts cached fresh and stale capabilities for `subject`.
+    pub async fn evict(&self, subject: &Subject) {
+        if let Self::Provider(provider) = self {
+            provider.evict(subject).await;
+        }
+    }
+}
+
 impl CapabilitySource for Capabilities {
     async fn capabilities(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
         match self {
@@ -110,15 +106,12 @@ impl CapabilitySource for Capabilities {
     }
 }
 
-/// Whether a session token is genuine, if anything can check.
-///
-/// The verifier is shared rather than cloned: it owns a key-set cache, and two
-/// copies would be two caches fetching on their own schedules.
+/// Whether a session token or CLI OAuth `id_token` is genuine.
 #[derive(Debug, Clone)]
 pub enum Sessions {
     /// A configured issuer, verified against its published key set.
     Jwks(Arc<JwksVerifier<HttpKeySet>>),
-    /// No issuer. A session token is refused; the marked classes still resolve.
+    /// No issuer. Tokens are refused.
     Unconfigured(NoVerifier),
 }
 
@@ -131,26 +124,16 @@ impl TokenVerifier for Sessions {
     }
 }
 
-/// Builds both seams from what an operator configured.
-///
-/// Answers the unconfigured pair when a configured provider cannot be
-/// CONSTRUCTED — a client builder that fails, or an issuer no key-set URL can
-/// be derived from. That is deliberately not a boot refusal: the failure is a
-/// client, not a credential, so it says the tenant surface is unavailable
-/// rather than taking a healthy runner plane down with it. Preflight has
-/// already refused the boot if a knob was missing, so an absent provider can no
-/// longer reach this function at all.
+/// Builds all four identity seams from what an operator configured.
 #[must_use]
-pub fn resolve(
-    identity: &IdentityConfig,
-    timing: Timing,
-) -> (Capabilities, Sessions, SignupWriteback) {
+pub fn resolve(identity: &IdentityConfig, timing: Timing) -> ResolvedIdentity {
     resolve_with(
         identity,
         timing,
         |identity| build_claims(identity, timing.provider_timeout),
         build_key_set,
         |identity| build_metadata(identity, timing.provider_timeout),
+        |identity| build_api_keys(identity, timing.provider_timeout),
     )
 }
 
@@ -158,9 +141,9 @@ pub fn resolve(
 /// signing keys are trusted.
 #[derive(Debug, Clone, Copy)]
 pub struct Timing {
-    /// One capability read or metadata write; see [`PROVIDER_TIMEOUT`].
+    /// One capability read, metadata write, or API-key call.
     pub provider_timeout: Duration,
-    /// One key-set fetch; see [`KEY_SET_TIMEOUT`].
+    /// One key-set fetch.
     pub key_set_timeout: Duration,
     /// How long a fetched key set is served without asking again.
     pub key_set_ttl: Duration,
@@ -182,23 +165,26 @@ impl Default for Timing {
     }
 }
 
-fn resolve_with<C, K, M>(
+fn resolve_with<C, K, M, A>(
     identity: &IdentityConfig,
     timing: Timing,
     claim_builder: C,
     key_set_builder: K,
     metadata_builder: M,
-) -> (Capabilities, Sessions, SignupWriteback)
+    api_key_builder: A,
+) -> ResolvedIdentity
 where
     C: FnOnce(&IdentityConfig) -> Result<ProviderClaims, ClaimUnavailable>,
     K: FnOnce(&IdentityConfig, String, Duration) -> Result<HttpKeySet, VerifyError>,
     M: FnOnce(&IdentityConfig) -> Result<ProviderMetadata, MetadataUnwritten>,
+    A: FnOnce(&IdentityConfig) -> Result<ClerkApiKeys, ApiKeyStoreError>,
 {
-    (
-        capabilities(identity, claim_builder),
-        sessions(identity, timing, key_set_builder),
-        writeback(identity, metadata_builder),
-    )
+    ResolvedIdentity {
+        capabilities: capabilities(identity, claim_builder),
+        sessions: sessions(identity, timing, key_set_builder),
+        signup_writeback: writeback(identity, metadata_builder),
+        api_keys: api_keys_backend(identity, api_key_builder),
+    }
 }
 
 fn build_claims(
@@ -225,12 +211,41 @@ fn build_metadata(
     )
 }
 
-/// The signup-writeback seam for a configured provider.
-///
-/// Announced at boot like the capability seam, and for a sharper reason: the
-/// writeback runs AFTER a tenant row is committed, so a deployment that cannot
-/// build a client opens accounts whose next token carries no tenant. That is
-/// worth a line at startup rather than one per signup.
+fn build_api_keys(
+    identity: &IdentityConfig,
+    timeout: Duration,
+) -> Result<ClerkApiKeys, ApiKeyStoreError> {
+    ClerkApiKeys::new(
+        &identity.api_base,
+        identity.secret.clone(),
+        timeout,
+        &identity.transport,
+    )
+}
+
+fn log_seam_unavailable(event: &'static str, detail: &'static str) {
+    let error_code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
+    let message = format_args!("{detail}");
+    tracing::error!(message, error_code, event);
+}
+
+fn api_keys_backend<A>(identity: &IdentityConfig, build: A) -> ApiKeysBackend
+where
+    A: FnOnce(&IdentityConfig) -> Result<ClerkApiKeys, ApiKeyStoreError>,
+{
+    match build(identity) {
+        Ok(client) => ApiKeysBackend::Clerk(Arc::new(client)),
+        Err(_unbuildable) => {
+            log_seam_unavailable(
+                "identity_api_keys_unavailable",
+                "no HTTP client for identity-provider API keys — every ak_ verification \
+                 and API-key operation will fail closed",
+            );
+            ApiKeysBackend::Unconfigured(NoApiKeyVerifier)
+        }
+    }
+}
+
 fn writeback<M>(identity: &IdentityConfig, build: M) -> SignupWriteback
 where
     M: FnOnce(&IdentityConfig) -> Result<ProviderMetadata, MetadataUnwritten>,
@@ -238,20 +253,11 @@ where
     match build(identity) {
         Ok(metadata) => SignupWriteback::Provider(metadata),
         Err(_unbuildable) => {
-            // Hoisted: the `log` bridge duplicates field expressions and
-            // llvm-cov scores the dead copy.
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            {
-                let (error_code, event, message) = (
-                    &code,
-                    &"identity_writeback_unavailable",
-                    format_args!(
-                        "no HTTP client for the identity provider — every new account's \
-                 tenant will go unwritten and its next token will carry none"
-                    ),
-                );
-                tracing::error!(message, error_code, event);
-            };
+            log_seam_unavailable(
+                "identity_writeback_unavailable",
+                "no HTTP client for the identity provider — every new account's \
+                 tenant will go unwritten and its next token will carry none",
+            );
             SignupWriteback::Unconfigured(NoWriteback)
         }
     }
@@ -265,7 +271,6 @@ fn build_key_set(
     HttpKeySet::new(url, timeout, &identity.transport)
 }
 
-/// The capability seam for a configured provider.
 fn capabilities<C>(identity: &IdentityConfig, build: C) -> Capabilities
 where
     C: FnOnce(&IdentityConfig) -> Result<ProviderClaims, ClaimUnavailable>,
@@ -276,39 +281,28 @@ where
             Arc::new(af_core::clock::SystemClock),
         ))),
         Err(_unbuildable) => {
-            // Hoisted: the `log` bridge duplicates field expressions and
-            // llvm-cov scores the dead copy.
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            {
-                let (error_code, event, message) = (
-                    &code,
-                    &"identity_client_unavailable",
-                    format_args!(
-                        "no HTTP client for the identity provider — every tenant-plane \
-                 capability read will answer unavailable"
-                    ),
-                );
-                tracing::error!(message, error_code, event);
-            };
+            log_seam_unavailable(
+                "identity_client_unavailable",
+                "no HTTP client for the identity provider — every tenant-plane \
+                 capability read will answer unavailable",
+            );
             Capabilities::Unconfigured(NoCapabilitySource)
         }
     }
 }
 
-/// The session seam for a configured issuer.
 fn sessions<K>(identity: &IdentityConfig, timing: Timing, build: K) -> Sessions
 where
     K: FnOnce(&IdentityConfig, String, Duration) -> Result<HttpKeySet, VerifyError>,
 {
-    // The key-set URL is DERIVED from the issuer unless overridden, so the two
-    // can never name different providers — the property `jwks_url` exists for.
     let Some(url) = jwks_url(identity.jwks_url.as_deref(), Some(&identity.issuer)) else {
         return Sessions::Unconfigured(NoVerifier);
     };
     match build(identity, url, timing.key_set_timeout) {
         Ok(key_set) => {
             let mut config =
-                VerifierConfig::new(identity.issuer.clone(), identity.audience.clone());
+                VerifierConfig::new(identity.issuer.clone(), identity.audience.clone())
+                    .with_client_id(identity.client_id.clone());
             config.ttl = timing.key_set_ttl;
             config.stale_grace = timing.key_set_stale_grace;
             config.refresh_min_interval = timing.key_set_refresh_min_interval;
@@ -319,22 +313,17 @@ where
             )))
         }
         Err(_unbuildable) => {
-            let code = af_core::error_code::AUTH_UNAVAILABLE.as_str();
-            {
-                let (error_code, event, message) = (
-                    &code,
-                    &"key_set_client_unavailable",
-                    format_args!(
-                        "no HTTP client for the key-set endpoint — every session token \
-                 will answer unavailable"
-                    ),
-                );
-                tracing::error!(message, error_code, event);
-            };
+            log_seam_unavailable(
+                "key_set_client_unavailable",
+                "no HTTP client for the key-set endpoint — every session token \
+                 will answer unavailable",
+            );
             Sessions::Unconfigured(NoVerifier)
         }
     }
 }
 
+#[cfg(test)]
+pub(crate) mod test_stub;
 #[cfg(test)]
 mod tests;

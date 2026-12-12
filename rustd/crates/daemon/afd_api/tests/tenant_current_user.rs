@@ -28,10 +28,10 @@ use self::harness::{Fleet, runner_id};
 const CURRENT_USER: &str = "/v1/users/me";
 
 /// A tenant api-key — a person's credential, not a person at a terminal.
-const TENANT_KEY: &str = "agt_t0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const TENANT_KEY: &str = "ak_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
-/// An `afc_` credential — a person at a terminal.
-const TERMINAL: &str = "afc_fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210";
+/// A CLI OIDC `id_token` — a person at a terminal.
+const TERMINAL: &str = "eyJhbGciOiJSUzI1NiJ9.cli.sig";
 
 /// A runner token — a machine, which this route must not answer.
 const RUNNER: &str = "agt_r00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff";

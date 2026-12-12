@@ -49,9 +49,8 @@ jobs:
             .cargo-cache/registry
             .cargo-cache/git
             rustd/target
-          key: ${{ matrix.cache }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}-${{ github.sha }}
+          key: ${{ matrix.cache }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
           restore-keys: |
-            ${{ matrix.cache }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}-
             ${{ matrix.cache }}-
 
       # Separate Cargo invocations preserve each binary's own feature graph.
@@ -87,7 +86,7 @@ jobs:
             ~/.cargo/registry
             ~/.cargo/git
             rustd/target
-          key: cargo-dist-darwin-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}-${{ github.sha }}
+          key: cargo-dist-darwin-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
           restore-keys: cargo-dist-darwin-
       - name: Compile the macOS release download
         run: make candidate-native-macos

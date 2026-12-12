@@ -235,10 +235,10 @@ impl Fixture {
     pub(super) async fn fleet_turns(&self) -> i64 {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT (SELECT COUNT(*) FROM exec.inbox e \
+            "SELECT (SELECT COUNT(*) FROM loops.inbox e \
                      JOIN fleet.fleets f ON f.id = e.fleet_id \
                      WHERE f.tenant_id = $1 AND e.opened_at IS NOT NULL) \
-                  + (SELECT COUNT(*) FROM exec.messages e \
+                  + (SELECT COUNT(*) FROM loops.messages e \
                      JOIN fleet.fleets f ON f.id = e.fleet_id \
                      WHERE f.tenant_id = $1 AND e.opened_at IS NOT NULL)",
         )
@@ -253,9 +253,9 @@ impl Fixture {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
             "SELECT actor FROM ( \
-                 SELECT actor, created_at, id FROM exec.inbox WHERE fleet_id = $1 \
+                 SELECT actor, created_at, id FROM loops.inbox WHERE fleet_id = $1 \
                  UNION ALL \
-                 SELECT actor, created_at, id FROM exec.messages WHERE fleet_id = $1 \
+                 SELECT actor, created_at, id FROM loops.messages WHERE fleet_id = $1 \
              ) t ORDER BY created_at, id",
         )
         .bind(&self.fleet)

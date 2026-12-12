@@ -21,22 +21,20 @@ use afd_fleet_lifecycle::Fleets;
 use afd_http::auth::Planes;
 use afd_http::services::{SchedulePlane, Shared};
 use afd_memory::Memories;
-use afd_tenant::apikey::ApiKeys;
-use afd_tenant::cli_credential::CliCredentials;
 use afd_tenant::models::Models;
 use afd_tenant::onboarding::Onboarding;
-use afd_tenant::session::Sessions as Logins;
 use afd_tenant::workspace::Workspaces;
 use afd_turns::view::{History, Steer};
 use afd_vault::Vault as SecretVault;
 
 use super::HarnessProviders;
+use super::in_memory_api_keys::InMemoryApiKeys;
 use super::stubs_runner::NoWork;
 use super::stubs_tenant::Ownership;
 use super::{DEPLOYMENT, Directory, Fleet, HarnessIngress, HarnessTeam, RecordingWriteback};
 
 impl Shared for Fleet {
-    type Auth = Planes<Directory, MockCapabilities, MockVerifier>;
+    type Auth = Planes<Directory, MockCapabilities, MockVerifier, InMemoryApiKeys>;
     type Workspaces = Ownership;
 
     fn authenticator(&self) -> &Self::Auth {
@@ -58,14 +56,12 @@ impl Shared for Fleet {
 
 impl TenantPlane for Fleet {
     type WorkspaceDirectory = Workspaces;
-    type ApiKeys = ApiKeys;
+    type ApiKeys = InMemoryApiKeys;
     type Team = HarnessTeam;
-    type CliCredentials = CliCredentials;
     type Billing = Billing;
     type Catalogue = Models;
     type TenantProviders = HarnessProviders;
     type InviteMail = afd_mail::InviteMailer;
-    type Sessions = Logins;
     type Fleets = Fleets;
     type Secrets = SecretVault;
     type Approvals = Inbox;
@@ -95,10 +91,6 @@ impl TenantPlane for Fleet {
         &self.team
     }
 
-    fn cli_credentials(&self) -> &Self::CliCredentials {
-        &self.cli_credentials
-    }
-
     fn billing(&self) -> &Self::Billing {
         &self.billing
     }
@@ -115,8 +107,8 @@ impl TenantPlane for Fleet {
         &self.invite_mail
     }
 
-    fn sessions(&self) -> &Self::Sessions {
-        &self.logins
+    fn cli_oauth_config(&self) -> Option<&afd_api_tenant::services::CliOAuthConfig> {
+        self.cli_oauth_config.as_ref()
     }
 
     fn fleets(&self) -> &Self::Fleets {
@@ -336,5 +328,12 @@ impl IngressPlane for Fleet {
 
     fn identity_webhook_secret(&self) -> Option<&af_crypto::secret::SecretBytes> {
         self.identity_webhook_secret.as_ref()
+    }
+
+    async fn on_user_deleted(&self, subject: &afd_auth::principal::Subject) {
+        self.evicted_subjects
+            .lock()
+            .expect("evicted_subjects lock")
+            .push(subject.as_str().to_owned());
     }
 }

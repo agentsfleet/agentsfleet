@@ -1,7 +1,7 @@
-UPDATE thread.timers
-SET fired_at = statement_timestamp(),
+UPDATE loops.timers
+SET fired_at = now(),
     fired_count = $2,
-    updated_at = statement_timestamp()
+    updated_at = now()
 WHERE id = $1
   AND cancelled_at IS NULL
   AND fired_at IS NULL

@@ -1,6 +1,6 @@
 //! Mid-run usage accounting (`Up::UsageReport`).
 //!
-//! Liveness belongs to the runner's single host-connection lease
+//! Liveness belongs to the runner's single host-connection heartbeat
 //! (`runner.connections`), so active runs issue zero mid-run `UPDATE`s to
 //! `thread.runs` or `thread.threads`. Instead, runners stream each completed
 //! model request through [`RunService::record_usage_report`], which validates
@@ -23,7 +23,7 @@ const CONTEXT_LOAD: &str = "usage report run load";
 /// The run a mid-run usage or decision check is about, as the row holds it.
 #[derive(Debug, Clone)]
 pub struct Renewing {
-    /// The `exec.lanes` row this attempt executes.
+    /// The `loops.threads` row this attempt executes.
     pub lane_id: Uuid7,
     /// The lane category (`chat`, `task`, `subagent`).
     pub lane_type: String,
@@ -49,8 +49,8 @@ pub struct Renewing {
     pub live_fence: i64,
     /// Currently active attempt recorded on the owning lane row.
     pub live_attempt_id: Option<Uuid7>,
-    /// Whether the run's effective host-connection or run lease is still live.
-    pub lease_live: bool,
+    /// Whether the run's effective host-connection or run deadline is still live.
+    pub heartbeat_live: bool,
     /// Whether this run owns a durable task.
     pub is_durable_task: bool,
     /// Current authoritative connection owner recorded on `runner.runners`.
@@ -107,8 +107,8 @@ impl Runs {
 /// [`sql::renew::SELECT_RUN_FOR_RENEW`]'s row, retaining native identifiers.
 #[derive(sqlx::FromRow)]
 struct RunForRenew {
-    lane_id: Uuid7,
-    lane_type: String,
+    thread_id: Uuid7,
+    thread_type: String,
     cancelled: bool,
     tenant_id: Uuid7,
     fleet_id: Uuid7,
@@ -120,7 +120,7 @@ struct RunForRenew {
     run_fence: i64,
     live_fence: i64,
     live_attempt_id: Option<Uuid7>,
-    lease_live: bool,
+    heartbeat_live: bool,
     is_durable_task: bool,
     host_connection_id: Option<Uuid7>,
     catalogue_version: Option<i64>,
@@ -129,8 +129,8 @@ struct RunForRenew {
 impl From<RunForRenew> for Renewing {
     fn from(row: RunForRenew) -> Self {
         Self {
-            lane_id: row.lane_id,
-            lane_type: row.lane_type,
+            lane_id: row.thread_id,
+            lane_type: row.thread_type,
             cancelled: row.cancelled,
             tenant_id: row.tenant_id,
             fleet_id: row.fleet_id,
@@ -142,7 +142,7 @@ impl From<RunForRenew> for Renewing {
             run_fence: row.run_fence,
             live_fence: row.live_fence,
             live_attempt_id: row.live_attempt_id,
-            lease_live: row.lease_live,
+            heartbeat_live: row.heartbeat_live,
             is_durable_task: row.is_durable_task,
             host_connection_id: row.host_connection_id,
             catalogue_version: row.catalogue_version,
@@ -185,7 +185,7 @@ impl RunService {
         let (cached, pricing) = self.load_usage_pricing(&run, posture, attempt_id).await;
         let subagent_lane_id =
             (run.lane_type == af_core::lane::lane_type::SUBAGENT).then_some(&run.lane_id);
-        let (recorded_through, task_allowed, spent_nanos) = self
+        let (recorded_through, task_allowed, _spent_nanos) = self
             .runs
             .record_usage_lines(
                 runner_id,
@@ -207,7 +207,7 @@ impl RunService {
             .runs
             .active_connection()
             .is_none_or(|conn| run.host_connection_id.as_ref() == Some(conn));
-        if run.status != sql::RUN_STATUS_ACTIVE || !run.lease_live || !connection_ok {
+        if run.status != sql::RUN_STATUS_ACTIVE || !run.heartbeat_live || !connection_ok {
             return Err(run_lost());
         }
         let estimate = match &cached {
@@ -216,7 +216,7 @@ impl RunService {
             Err(fault) => Err(std::sync::Arc::clone(fault)),
         };
         if let Err(err) = self
-            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), spent_nanos, estimate)
+            .funds_cover_at(&run, attempt_id, attempt_id.as_str(), estimate)
             .await
         {
             self.runs.cancel_lane_tree_on_exhaustion(&run.lane_id).await;

@@ -130,7 +130,7 @@ fn receipt_peer(
         }
         json(
             &serde_json::json!({"call_id":"019f0000-0000-7000-8000-000000000001",
-            "state":"known","replayed":false,"disposition":"stale","reserved_nanos":"0"}),
+            "state":"known","replayed":false,"disposition":"stale"}),
         )
     })
 }

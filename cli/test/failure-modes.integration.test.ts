@@ -41,7 +41,7 @@ describe("failure modes — login surface", () => {
   test("auth service 503 with UZ-AUTH-004 surfaces the code on stderr and exits 1", async () => {
     await withFreshStateDir(async () => {
       const routes: MockRoutes = {
-        "POST /v1/auth/sessions": () => jsonResponse(503,
+        "GET /v1/auth/cli-config": () => jsonResponse(503,
           errorEnvelope("UZ-AUTH-004", "Authentication service unavailable")),
       };
       await withMockApi(routes, async (apiUrl) => {

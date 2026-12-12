@@ -1,9 +1,9 @@
 //! Execution lane types, lifecycle statuses, and workspace isolation modes.
 //!
-//! Shared between storage (`exec.lanes`), scheduling, and runner wire frames so
+//! Shared between storage (`loops.threads`), scheduling, and runner wire frames so
 //! SQL never embeds vocabulary string literals (`STS`).
 
-/// Lane kinds stored in `exec.lanes.lane_type`.
+/// Lane kinds stored in `loops.threads.lane_type`.
 pub mod lane_type {
     /// Primary interactive chat lane for a fleet (`id = fleet_id`).
     pub const CHAT: &str = "chat";
@@ -13,7 +13,7 @@ pub mod lane_type {
     pub const SUBAGENT: &str = "subagent";
 }
 
-/// Lane execution states stored in `exec.lanes.status`.
+/// Lane execution states stored in `loops.threads.status`.
 pub mod status {
     /// No attempt is active; ready for scheduling when `ready_at IS NOT NULL`.
     pub const IDLE: &str = "idle";
@@ -27,7 +27,7 @@ pub mod status {
     pub const CANCELLED: &str = "cancelled";
 }
 
-/// Workspace checkout isolation modes stored in `exec.lanes.workspace_mode`.
+/// Workspace checkout isolation modes stored in `loops.threads.workspace_mode`.
 pub mod workspace_mode {
     /// Share the parent's workspace checkout directly.
     pub const INHERIT: &str = "inherit";

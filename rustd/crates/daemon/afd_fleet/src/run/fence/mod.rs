@@ -1,7 +1,7 @@
 //! Proving a runner holds a live run on its thread row, and what token it holds.
 //!
 //! Every memory verb names its run; the statement derives the fleet from the
-//! run and reads the live fencing sequence from the run's own `exec.lanes`
+//! run and reads the live fencing sequence from the run's own `loops.threads`
 //! row (`lane_id`).
 //!
 //! # The token is `u64`, and the column is not

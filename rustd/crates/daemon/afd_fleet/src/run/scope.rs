@@ -73,7 +73,7 @@ impl Runs {
     /// Returns `Ok(None)` when the run does not exist, belongs to another runner, or
     /// ended without being superseded. Returns `Err(stale_fence)` (HTTP 409
     /// `RUN_STALE_FENCING_TOKEN`) when the presented `fencing_token` does not match
-    /// the run or the thread's current lease fence has superseded it (`M266_001` §4).
+    /// the run or the thread's current run fence has superseded it.
     ///
     /// # Errors
     /// Reports a stale fencing token, a datastore that would not answer, and a stored

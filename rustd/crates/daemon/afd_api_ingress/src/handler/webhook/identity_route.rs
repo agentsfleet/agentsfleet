@@ -24,14 +24,15 @@
 //! than the code it was meant to hide. If the leak is worth closing it is worth
 //! closing for the family, in one change, rather than here.
 //!
-//! # Why `user.deleted` is answered and not acted on
+//! # Why `user.deleted` evicts caches without deleting the account
 //!
-//! Acting on `user.deleted` would tear an account down. That is a destructive
-//! path with its own blast radius and it is not part of opening an account;
-//! serving it under cover of this route would land a delete nobody reviewed.
-//! It is answered as an event this daemon serves no rule for — the same 200
-//! every other unhandled type gets — so a provider retries nothing and the gap
-//! is visible in the answer rather than hidden in a 404.
+//! Acting destructively on `user.deleted` would tear an account down. That is a
+//! destructive path with its own blast radius and it is not part of opening an
+//! account; serving it under cover of this route would land a delete nobody
+//! reviewed. Instead, `user.deleted` immediately evicts this replica's live
+//! capability and API-key verification caches for the deleted subject (preventing
+//! cached credentials from lingering up to the 60 s TTL) and answers 200
+//! `ignored` so the provider does not retry while the gap remains visible.
 
 use std::sync::Arc;
 
@@ -66,6 +67,9 @@ const EVENT_WRITEBACK: &str = "identity_metadata_writeback_failed";
 
 /// The event type that opens an account.
 const EVENT_USER_CREATED: &str = "user.created";
+
+/// The event type signalling a user was removed at the identity provider.
+const EVENT_USER_DELETED: &str = "user.deleted";
 
 /// What the identity provider is told when it could not take the writeback.
 ///
@@ -135,51 +139,75 @@ pub(crate) async fn receive<D: IngressPlane>(
 ) -> Result<Response, Refusal> {
     // Nothing below this line reads the body as anything but bytes until the
     // signature has been checked over the whole of it.
+    let delivery_id = verify_delivery(services.as_ref(), &headers, &body)?;
+    let event: IdentityEvent = serde_json::from_slice(&body)
+        .map_err(|_unreadable| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_UNREADABLE))?;
+
+    if event.kind != EVENT_USER_CREATED {
+        return Ok(handle_non_signup(services.as_ref(), &delivery_id, &event).await);
+    }
+    bootstrap_signup(services.as_ref(), &event).await
+}
+
+fn verify_delivery<D: IngressPlane>(
+    services: &D,
+    headers: &HeaderMap,
+    body: &[u8],
+) -> Result<Box<str>, Refusal> {
     let Some(stored) = services.identity_webhook_secret() else {
         return Err(wall(WallRefusal::Unconfigured));
     };
-    // An absent or malformed secret is unconfigured: verification cannot run.
     let Some(secret) = std::str::from_utf8(stored.expose())
         .ok()
         .and_then(SvixSecret::parse)
     else {
         return Err(wall(WallRefusal::Unconfigured));
     };
-
-    // Absent headers resolve to empty rather than short-circuiting, because the
-    // vendored verifier already refuses an empty field as `Signature`.
     let presented = SvixHeaders {
-        id: text(&headers, svix::ID_HEADER).unwrap_or_default(),
-        timestamp: text(&headers, svix::TIMESTAMP_HEADER).unwrap_or_default(),
-        signature: text(&headers, svix::SIGNATURE_HEADER).unwrap_or_default(),
+        id: text(headers, svix::ID_HEADER).unwrap_or_default(),
+        timestamp: text(headers, svix::TIMESTAMP_HEADER).unwrap_or_default(),
+        signature: text(headers, svix::SIGNATURE_HEADER).unwrap_or_default(),
     };
-
-    match svix::verify_at(&secret, presented, &body, services.now().as_second()) {
-        Verdict::Verified => {}
+    match svix::verify_at(&secret, presented, body, services.now().as_second()) {
+        Verdict::Verified => Ok(presented.id.into()),
         Verdict::Refused(refusal) => {
             if let Some(reason) = signup_failure(refusal) {
                 producers::fleet::signup_failed(reason);
             }
-            return Err(wall(refusal));
+            Err(wall(refusal))
         }
     }
+}
 
-    let event: IdentityEvent = serde_json::from_slice(&body)
-        .map_err(|_unreadable| Refusal::coded(error_code::INVALID_REQUEST, DETAIL_UNREADABLE))?;
-
-    if event.kind != EVENT_USER_CREATED {
-        // 200 and a reason, never a 4xx — an event this daemon serves no rule
-        // for is a correctly-signed delivery, and answering an error would put
-        // it in the provider's retry queue forever.
-        return Ok((
-            StatusCode::OK,
-            Json(IdentityAnswer::Ignored(Ignored {
-                ignored: event.kind.as_str().into(),
-            })),
-        )
-            .into_response());
+async fn handle_non_signup<D: IngressPlane>(
+    services: &D,
+    delivery_id: &str,
+    event: &IdentityEvent,
+) -> Response {
+    if event.kind == EVENT_USER_DELETED {
+        if let Ok(subject) = Subject::new(&event.data.id) {
+            services.on_user_deleted(&subject).await;
+            let (provider, event) = ("clerk", "identity_user_deleted_cache_evicted");
+            tracing::info!(provider, delivery_id, event);
+        } else {
+            let error_code = error_code::INVALID_REQUEST.as_str();
+            let event = "identity_user_deleted_invalid_subject";
+            tracing::warn!(error_code, delivery_id, event);
+        }
     }
+    (
+        StatusCode::OK,
+        Json(IdentityAnswer::Ignored(Ignored {
+            ignored: event.kind.as_str().into(),
+        })),
+    )
+        .into_response()
+}
 
+async fn bootstrap_signup<D: IngressPlane>(
+    services: &D,
+    event: &IdentityEvent,
+) -> Result<Response, Refusal> {
     let email = event.data.verified_email().map_err(|reason| {
         producers::fleet::signup_failed(reason);
         let detail = if reason == SignupFailure::UnverifiedEmail {
@@ -189,16 +217,12 @@ pub(crate) async fn receive<D: IngressPlane>(
         };
         Refusal::coded(error_code::INVALID_REQUEST, detail)
     })?;
-    // An address with no local part is the same fault as no address at all —
-    // see `signup::personal_tenant_name` on why this refuses rather than
-    // substituting a name.
     let Some(tenant_name) = personal_tenant_name(email) else {
         return Err(Refusal::coded(
             error_code::INVALID_REQUEST,
             DETAIL_NO_ADDRESS,
         ));
     };
-
     let display_name = event.data.display_name();
     let opened = services
         .signups()
@@ -215,16 +239,7 @@ pub(crate) async fn receive<D: IngressPlane>(
         .inspect_err(|_refused| producers::fleet::signup_failed(SignupFailure::DatabaseError))
         .map_err(Refusal::at(EVENT_BOOTSTRAP))?;
 
-    // The tenant row exists; the provider does not know about it yet. Until it
-    // does, this person's next session token carries no `tenant_id` and every
-    // call they make is refused for want of a tenant — so the write happens
-    // here, before the 200, on a replay too: a redelivery is how a write that
-    // could not reach the provider is finished.
-    write_back(&services, &event.data.id, opened.tenant_id.as_str()).await?;
-
-    // 200 either way, and the flag says which. A replay is not a conflict: the
-    // provider is right to retry and a 409 would put a delivery it cannot
-    // change into its retry queue forever.
+    write_back(services, &event.data.id, opened.tenant_id.as_str()).await?;
     Ok((
         StatusCode::OK,
         Json(IdentityAnswer::Opened(
@@ -255,7 +270,7 @@ pub(crate) async fn receive<D: IngressPlane>(
 /// # Errors
 /// [`error_code::AUTH_UNAVAILABLE`] when the provider could not be reached.
 async fn write_back<D: IngressPlane>(
-    services: &Arc<D>,
+    services: &D,
     subject: &str,
     tenant_id: &str,
 ) -> Result<(), Refusal> {

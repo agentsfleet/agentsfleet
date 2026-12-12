@@ -25,21 +25,21 @@ SELECT l.id,
        e.failure_detail,
        e.wall_ms,
        EXISTS (
-           SELECT 1 FROM exec.attempts p
+           SELECT 1 FROM loops.runs p
            WHERE p.turn_id = l.turn_id
              AND p.fencing_token < l.fencing_token
        ) AS is_reassignment
-FROM exec.attempts l
+FROM loops.runs l
 LEFT JOIN fleet.fleets f ON f.id = l.fleet_id
 LEFT JOIN LATERAL (
     SELECT kind, actor, status, failure_reason, failure_detail, wall_ms
     FROM (
         SELECT kind, actor, status, failure_reason, failure_detail, wall_ms
-        FROM exec.messages
+        FROM loops.messages
         WHERE id = l.turn_id AND fleet_id = l.fleet_id AND opened_at IS NOT NULL
         UNION ALL
         SELECT kind, actor, status, NULL::text AS failure_reason, NULL::text AS failure_detail, NULL::bigint AS wall_ms
-        FROM exec.inbox
+        FROM loops.inbox
         WHERE id = l.turn_id AND fleet_id = l.fleet_id AND opened_at IS NOT NULL
     ) found
     LIMIT 1

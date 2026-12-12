@@ -206,7 +206,7 @@ fn linkwarden() -> Value {
 async fn statuses(fixtures: &Fixtures, card: &Card) -> (String, String) {
     sqlx::query_as(
         "SELECT (SELECT status FROM connector.integration_grants WHERE id = $1), \
-                (SELECT status FROM fleet.approval_gates WHERE id = $2)",
+                (SELECT status FROM fleet.approvals WHERE id = $2)",
     )
     .bind(&card.grant)
     .bind(&card.gate)
@@ -219,9 +219,9 @@ async fn statuses(fixtures: &Fixtures, card: &Card) -> (String, String) {
 async fn answers(fixtures: &Fixtures, turn: &Uuid7) -> Vec<String> {
     sqlx::query_scalar(
         "SELECT message FROM ( \
-           SELECT id, request_json->>'message' AS message FROM exec.inbox WHERE resumes_turn_id = $1 \
+           SELECT id, request_json->>'message' AS message FROM loops.inbox WHERE resumes_turn_id = $1 \
            UNION ALL \
-           SELECT id, request_json->>'message' AS message FROM exec.messages WHERE resumes_turn_id = $1 \
+           SELECT id, request_json->>'message' AS message FROM loops.messages WHERE resumes_turn_id = $1 \
          ) t ORDER BY id",
     )
     .bind(turn)

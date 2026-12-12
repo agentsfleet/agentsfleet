@@ -22,6 +22,8 @@ jiff-sqlx.workspace = true
 af_core = { workspace = true, features = ["sqlx"] }
 # The entropy a new entry's identifier is drawn from.
 af_crypto.workspace = true
+# Cross-replica wake notifications (`af.memory.ingest.wake`) and `sleep_until_some`.
+afd_bus.workspace = true
 # The pool the Postgres store and the grant reads run on.
 afd_db.workspace = true
 # The memory families a capture and a load window record.
@@ -50,6 +52,7 @@ tracing.workspace = true
 af_core = { workspace = true, features = ["test-util"] }
 af_crypto = { workspace = true, features = ["test-util"] }
 # The integration suites create and drop their own database per test.
+afd_bus = { workspace = true, features = ["test-util"] }
 afd_db = { workspace = true, features = ["test-util"] }
 axum = { workspace = true, features = ["json", "query"] }
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time", "net"] }

@@ -20,6 +20,7 @@ export interface ValidateResult {
 
 export interface ValidateModule {
   validateRequiredId(value: string, label: string): ValidateResult;
+  validateRequiredApiKeyId(value: string, label: string): ValidateResult;
 }
 
 // Random uuidv7 for the invalid-arg-value sweep — backend's `isUuidV7`

@@ -96,7 +96,7 @@ fn test_unusable_keys_are_counted_rather_than_hidden() {
 /// A key set with nothing usable is unavailable, not empty.
 ///
 /// The distinction boot acts on: an empty set that verified nothing would
-/// answer 401 to every session token while `agt_t` and `afc_` kept working.
+/// answer 401 to every session token while `ak_` keys kept working.
 #[test]
 fn test_a_set_with_nothing_usable_is_unavailable() {
     for raw in [

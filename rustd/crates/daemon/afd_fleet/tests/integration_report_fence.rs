@@ -47,18 +47,8 @@ async fn test_a_superseded_report_commits_nothing() {
         "the reassignment must outrank the holder it displaced, or this test proves nothing"
     );
 
-    // Reassignment bills the lapsed run's tail runtime once; flush the async
-    // settlement queue before snapshotting the balance so a concurrent suite's
-    // settler cannot drain this charge mid-test. The stale report itself must
-    // write zero additional balance debit, usage line, or settlement.
-    let mut conn = held.fixtures.database.acquire().await.expect("settler");
-    sqlx::query("SELECT billing.settle_usage_events(1000, $1, $2)")
-        .bind(af_wire::usage::LineKind::Model.as_str())
-        .bind(af_wire::usage::LineKind::Runtime.as_str())
-        .execute(&mut *conn)
-        .await
-        .expect("settle reassignment runtime line");
-    drop(conn);
+    // Reassignment bills the lapsed run's tail runtime synchronously via trigger;
+    // the stale report itself must write zero additional balance debit or usage line.
     let balance_after_reassign = held.fixtures.balance(&held.tenant).await;
     let lines_after_reassign = held.fixtures.ledger_rows(&held.turn_id).await;
 

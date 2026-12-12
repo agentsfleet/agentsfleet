@@ -3,13 +3,13 @@
 mod down;
 mod up;
 
-pub use down::{Answer, Down, LeaseAckResponse, UsageAckResponse};
+pub use down::{Answer, Down, HeartbeatAckResponse, UsageAckResponse};
 pub use up::Up;
 
 /// The one revision this build speaks, negotiated before the server accepts
 /// a runner session; a runner sending any other is refused at hello.
 ///
-/// Active runs renew via one host-connection lease (`LeaseHeartbeat` / `LeaseAck`),
+/// Active runs renew via one host-connection heartbeat (`Heartbeat` / `HeartbeatAck`),
 /// model completions stream via `UsageReport` / `UsageAck`, inbox wakeups arrive
 /// via `InboxReady`, and a saved repository base wakes its waiters via `BaseReady`.
 pub const VERSION: &str = "agentsfleet.runner.v11";

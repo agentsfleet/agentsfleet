@@ -1,1 +1,1 @@
-SELECT input_sequence, target->>'head' AS head FROM fleet.durable_tasks WHERE id = $1
+SELECT input_sequence, target->>'head' AS head FROM fleet.tasks WHERE id = $1

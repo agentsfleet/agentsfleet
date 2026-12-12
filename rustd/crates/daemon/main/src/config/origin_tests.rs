@@ -32,9 +32,9 @@ fn typed_pool_and_export_settings_report_ignored_environment_names_once() -> Tes
     let mut file = tempfile::NamedTempFile::new()?;
     writeln!(
         file,
-        "[database.api]\nmax_connections = 3\n[database.migrator]\nmax_connections = 1\n\
+        "[database.api]\nmax_connections = 3\n[database.migration]\nmax_connections = 1\n\
         [telemetry]\notlp_endpoint = 'http://collector.example.com:4318'\n\
-        [telemetry.otlp]\nexport_timeout_seconds = 3"
+        export_timeout_seconds = 3"
     )?;
     let environment = MapEnv::from_pairs([
         ("DATABASE_POOL_SIZE", "private-env-value"),

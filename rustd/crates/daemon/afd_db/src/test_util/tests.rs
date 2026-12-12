@@ -107,8 +107,8 @@ fn nowhere() -> sqlx::PgPool {
 #[tokio::test]
 async fn a_seed_that_cannot_write_its_row_names_the_row() {
     use super::{
-        ApiKeySeed, FleetSeed, RunnerPolicy, RunnerSeed, SEEDED_TURN, TenantSeed, TurnSeed,
-        UserSeed, WorkspaceSeed, mint_id,
+        FleetSeed, RunnerPolicy, RunnerSeed, SEEDED_TURN, TenantSeed, TurnSeed, UserSeed,
+        WorkspaceSeed, mint_id,
     };
 
     let pool = nowhere();
@@ -122,12 +122,6 @@ async fn a_seed_that_cannot_write_its_row_names_the_row() {
         (
             "seed a workspace",
             WorkspaceSeed::new(&id, &tenant).insert(&pool).await,
-        ),
-        (
-            "seed an API key",
-            ApiKeySeed::new(&id, &tenant, "hash", "user_fixture")
-                .insert(&pool)
-                .await,
         ),
         (
             "seed a person",

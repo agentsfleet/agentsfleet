@@ -267,3 +267,42 @@ pub(super) async fn resolve_profile(
         },
     })
 }
+
+/// Builds the persisted `SubagentSpec` for a newly spawned child lane.
+pub(super) fn build_child_spec(
+    child_id: &Uuid7,
+    parent_spec: Option<&SubagentSpec>,
+    parent_head_checkpoint_id: Option<&Uuid7>,
+    root_durable_task_id: Option<Uuid7>,
+    profile: &RoleProfile,
+    workspace: WorkspaceMode,
+    next_depth: u8,
+) -> SubagentSpec {
+    let parent_caps = ParentCapabilities::from_spec(parent_spec);
+    let requested_write = profile.write_tools && workspace != WorkspaceMode::Inherit;
+    let parent_checkpoint_id = match workspace {
+        WorkspaceMode::Inherit | WorkspaceMode::Share => parent_head_checkpoint_id.cloned(),
+        WorkspaceMode::Branch => None,
+    };
+    let share_branch =
+        (workspace == WorkspaceMode::Share).then(|| format!("agentsfleet/subagent/{child_id}"));
+    let allowed_tools = intersect_tools(
+        parent_spec.map(|spec| spec.allowed_tools.as_slice()),
+        profile,
+        workspace,
+        next_depth,
+    );
+    SubagentSpec {
+        type_name: profile.type_name.clone(),
+        system_prompt: profile.system_prompt.clone(),
+        allowed_tools,
+        write_tools: requested_write && parent_caps.write_tools,
+        mcp_tools: profile.mcp_tools && parent_caps.mcp_tools,
+        subagent_tools: profile.subagent_tools
+            && parent_caps.subagent_tools
+            && next_depth < super::MAX_SUBAGENT_DEPTH,
+        parent_checkpoint_id,
+        share_branch,
+        root_durable_task_id,
+    }
+}

@@ -6,13 +6,13 @@ use crate::lane::{Lane, NOW, mint};
 use afd_approval::{Decision, GrantKind, Requested, Wanted};
 use afd_turns::view::{History, stop::Stop};
 
-const INDEX: &str = "uq_approval_gates_open_grant_id";
+const INDEX: &str = "uq_approvals_open_integration_grant_id";
 
 /// `(total_cards, open_cards_with_grant, all_cards_with_grant)` on the lane's fleet.
 async fn counts(lane: &Lane) -> (i64, i64, i64) {
     sqlx::query_as(
-        "SELECT COUNT(*), COUNT(*) FILTER (WHERE resolved_at IS NULL AND grant_id IS NOT NULL), \
-         COUNT(grant_id) FROM fleet.approval_gates WHERE fleet_id = $1",
+        "SELECT COUNT(*), COUNT(*) FILTER (WHERE resolved_at IS NULL AND integration_grant_id IS NOT NULL), \
+         COUNT(integration_grant_id) FROM fleet.approvals WHERE fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.pool.acquire().await.expect("connection"))
@@ -38,14 +38,14 @@ async fn a_second_active_reference_is_refused_by_the_database() {
     let turn = lane.asking_turn().await;
     ask(&lane, SENTRY, GrantKind::Secret, None, &turn).await;
     let failure = sqlx::query(
-        "INSERT INTO fleet.approval_gates
-        (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type,
-         proposed_action, evidence, blast_radius, expires_at, status,
-         detail, connection_consent, created_at, updated_at, turn_id, grant_id)
-        SELECT $2, fleet_id, workspace_id, $3, tool_name, action_name, gate_type,
-         proposed_action, evidence, blast_radius, expires_at, status,
-         detail, connection_consent, created_at, updated_at, turn_id, grant_id
-        FROM fleet.approval_gates WHERE fleet_id = $1",
+        "INSERT INTO fleet.approvals
+        (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type,
+         summary, evidence, impact, expires_at, status,
+         detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id)
+        SELECT $2, fleet_id, workspace_id, $3, tool_name, action_name, approval_type,
+         summary, evidence, impact, expires_at, status,
+         detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id
+        FROM fleet.approvals WHERE fleet_id = $1",
     )
     .bind(&lane.fleet)
     .bind(mint())
@@ -184,9 +184,9 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
     .await
     .expect("grant row");
     sqlx::query(
-        "INSERT INTO fleet.approval_gates \
-         (id, fleet_id, workspace_id, grant_id, action_id, tool_name, action_name, gate_type, \
-          proposed_action, evidence, blast_radius, expires_at, status, detail, \
+        "INSERT INTO fleet.approvals \
+         (id, fleet_id, workspace_id, integration_grant_id, action_id, tool_name, action_name, approval_type, \
+          summary, evidence, impact, expires_at, status, detail, \
           connection_consent, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'sentry', 'sentry', 'integration_grant', \
                  'ask', '{}'::jsonb, 'workspace', now() + interval '1 hour', \
@@ -201,9 +201,9 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
     .await
     .expect("open grant gate");
     sqlx::query(
-        "INSERT INTO fleet.approval_gates \
-         (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
-          proposed_action, evidence, blast_radius, expires_at, status, detail, \
+        "INSERT INTO fleet.approvals \
+         (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
+          summary, evidence, impact, expires_at, status, detail, \
           connection_consent, created_at, updated_at) \
          SELECT uuidv7(), $1, $2, uuidv7(), 'shell', 'check', 'confirm', \
                 'check', '{}'::jsonb, 'workspace', now() + interval '1 hour', \
@@ -215,16 +215,16 @@ async fn seed_analyzed_gates(connection: &mut sqlx::PgConnection) -> af_core::id
     .execute(&mut *connection)
     .await
     .expect("seed open gates");
-    sqlx::query("ANALYZE fleet.approval_gates")
+    sqlx::query("ANALYZE fleet.approvals")
         .execute(&mut *connection)
         .await
         .expect("owner analyze succeeds");
     grant_id
 }
 
-/// `M265_002` Dimension 4.3 (`S11`): proves Postgres naturally plans open-card
-/// lookups on `uq_approval_gates_open_grant_id` and grant lookups/cascades on
-/// `idx_approval_gates_grant_id` once `ANALYZE` populates planner statistics.
+/// Proves Postgres naturally plans open-card lookups on
+/// `uq_approvals_open_integration_grant_id` and grant lookups/cascades on
+/// `idx_approvals_integration_grant_id` once `ANALYZE` populates planner statistics.
 #[tokio::test]
 async fn grant_id_queries_use_open_and_cascade_indexes() {
     let database = afd_db::test_util::TestDatabase::create().await;
@@ -237,15 +237,15 @@ async fn grant_id_queries_use_open_and_cascade_indexes() {
     let grant_id = seed_analyzed_gates(&mut connection).await;
 
     let open_plan: Vec<String> = sqlx::query_scalar(
-        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.approval_gates \
-         WHERE grant_id = $1 AND resolved_at IS NULL",
+        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.approvals \
+         WHERE integration_grant_id = $1 AND resolved_at IS NULL",
     )
     .bind(&grant_id)
     .fetch_all(&mut *connection)
     .await
     .expect("explain open grant lookup");
     let cascade_plan: Vec<String> = sqlx::query_scalar(
-        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.approval_gates WHERE grant_id = $1",
+        "EXPLAIN (ANALYZE, BUFFERS) SELECT id FROM fleet.approvals WHERE integration_grant_id = $1",
     )
     .bind(&grant_id)
     .fetch_all(&mut *connection)
@@ -257,17 +257,17 @@ async fn grant_id_queries_use_open_and_cascade_indexes() {
 
     let open_text = open_plan.join("\n");
     assert!(
-        (open_text.contains("uq_approval_gates_open_grant_id")
-            || open_text.contains("idx_approval_gates_grant_id"))
-            && open_text.contains("Index Cond: (grant_id =")
+        (open_text.contains("uq_approvals_open_integration_grant_id")
+            || open_text.contains("idx_approvals_integration_grant_id"))
+            && open_text.contains("Index Cond: (integration_grant_id =")
             && !open_text.contains("Rows Removed by Filter"),
-        "open-card lookup must probe grant_id index without filtering:\n{open_text}"
+        "open-card lookup must probe integration_grant_id index without filtering:\n{open_text}"
     );
     let cascade_text = cascade_plan.join("\n");
     assert!(
-        cascade_text.contains("idx_approval_gates_grant_id")
-            && cascade_text.contains("Index Cond: (grant_id =")
+        cascade_text.contains("idx_approvals_integration_grant_id")
+            && cascade_text.contains("Index Cond: (integration_grant_id =")
             && !cascade_text.contains("Rows Removed by Filter"),
-        "grant lookup/cascade must probe grant_id index without filtering:\n{cascade_text}"
+        "grant lookup/cascade must probe integration_grant_id index without filtering:\n{cascade_text}"
     );
 }

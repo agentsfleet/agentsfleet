@@ -149,7 +149,7 @@ impl SymmetricFixture {
     async fn turns_reply_rows(&self) -> Vec<(Option<String>, Option<String>)> {
         let mut conn = self.database.acquire().await.expect("db conn");
         sqlx::query_as(
-            "SELECT reply_provider, reply_address FROM exec.inbox WHERE fleet_id = $1 ORDER BY created_at ASC",
+            "SELECT reply_provider, reply_address FROM loops.inbox WHERE fleet_id = $1 ORDER BY created_at ASC",
         )
         .bind(&self.fleet)
         .fetch_all(&mut *conn)

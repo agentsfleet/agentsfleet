@@ -93,7 +93,8 @@ fn printed(body: &Value) -> String {
 pub(super) async fn checkpoint(scene: &Scenario, covered: &Uuid7) -> Checked<Uuid7> {
     let mut connection = scene.booted.database.acquire().await?;
     let head: Option<(Uuid7, bool, bool, Vec<Uuid7>)> = sqlx::query_as(
-        "SELECT p.id,p.ready_at IS NOT NULL,p.root_sealed IS NOT NULL,p.covered_fold_ids
+        "SELECT p.id,p.ready_at IS NOT NULL,p.root_sealed IS NOT NULL, \
+         COALESCE(p.covered_fold_ids, '{}'::uuid[])
         FROM runner.checkpoint_heads h JOIN runner.checkpoints p ON p.id=h.head_checkpoint_id WHERE h.turn_id=$1",
     )
     .bind(&scene.turn_id)
@@ -108,8 +109,8 @@ pub(super) async fn checkpoint(scene: &Scenario, covered: &Uuid7) -> Checked<Uui
 pub(super) async fn deadline(scene: &Scenario) -> Checked<jiff::Timestamp> {
     let mut connection = scene.booted.database.acquire().await?;
     let expiry: jiff_sqlx::Timestamp = sqlx::query_scalar(
-        "SELECT GREATEST(l.run_expires_at,s.run_expires_at) FROM exec.attempts l
-        JOIN exec.lanes s ON s.fleet_id=l.fleet_id
+        "SELECT GREATEST(l.run_expires_at,s.run_expires_at) FROM loops.runs l
+        JOIN loops.threads s ON s.fleet_id=l.fleet_id
         WHERE l.turn_id=$1 AND l.runner_id=$2 ORDER BY l.created_at DESC LIMIT 1",
     )
     .bind(&scene.turn_id)
@@ -129,7 +130,7 @@ pub(super) async fn no_early_issue(
             let mut connection = scene.booted.database.acquire().await?;
             let (live, issued): (bool, bool) = sqlx::query_as(
                 "SELECT clock_timestamp()<$3::timestamptz,EXISTS(
-                    SELECT 1 FROM exec.attempts WHERE turn_id=$1 AND runner_id=$2)",
+                    SELECT 1 FROM loops.runs WHERE turn_id=$1 AND runner_id=$2)",
             )
             .bind(&scene.turn_id)
             .bind(runner)
@@ -158,8 +159,8 @@ pub(super) async fn replacement(
 ) -> Checked<Winner> {
     let mut connection = scene.booted.database.acquire().await?;
     let (run, fence, previous, issued): (Uuid7, i64, i64, jiff_sqlx::Timestamp) = sqlx::query_as(
-        "SELECT b.id,b.fencing_token,a.fencing_token,b.created_at FROM exec.attempts b
-        JOIN exec.attempts a ON a.turn_id=b.turn_id AND a.runner_id=$3
+        "SELECT b.id,b.fencing_token,a.fencing_token,b.created_at FROM loops.runs b
+        JOIN loops.runs a ON a.turn_id=b.turn_id AND a.runner_id=$3
         WHERE b.turn_id=$1 AND b.runner_id=$2",
     )
     .bind(&scene.turn_id)
@@ -169,7 +170,7 @@ pub(super) async fn replacement(
     .await?;
     assert_eq!(fence, previous + 1);
     assert!(issued.to_jiff() >= deadline);
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE turn_id=$1")
         .bind(&scene.turn_id)
         .fetch_one(&mut *connection)
         .await?;
@@ -180,9 +181,9 @@ pub(super) async fn replacement(
 pub(super) async fn adopted(scene: &Scenario, winner: &Winner, ids: &[Uuid7]) -> Checked {
     let mut connection = scene.booted.database.acquire().await?;
     let inputs: Vec<(Uuid7, i64, bool)> = sqlx::query_as(
-        "SELECT input_run_id,input_fence,FALSE FROM exec.inbox WHERE id=ANY($1::uuid[]) \
+        "SELECT input_run_id,input_fence,FALSE FROM loops.inbox WHERE id=ANY($1::uuid[]) \
          UNION ALL \
-         SELECT input_run_id,input_fence,TRUE FROM exec.messages WHERE id=ANY($1::uuid[])",
+         SELECT input_run_id,input_fence,TRUE FROM loops.messages WHERE id=ANY($1::uuid[])",
     )
     .bind(ids)
     .fetch_all(&mut *connection)
@@ -208,7 +209,7 @@ pub(super) async fn settled(
         loop {
             let mut connection = scene.booted.database.acquire().await?;
             let result: Option<String> = sqlx::query_scalar(
-                "SELECT answer_text FROM exec.messages WHERE id=$1 AND status=$2",
+                "SELECT answer_text FROM loops.messages WHERE id=$1 AND status=$2",
             )
             .bind(&scene.turn_id)
             .bind(af_core::turn::status::PROCESSED)
@@ -225,7 +226,7 @@ pub(super) async fn settled(
     assert_eq!(outcome, format!("{ACCEPTED}\n\n{COMPLETED}"));
     let mut connection = scene.booted.database.acquire().await?;
     let responses: Vec<String> = sqlx::query_scalar(
-        "SELECT answer_text FROM exec.messages WHERE id=ANY($1::uuid[]) AND status=$2",
+        "SELECT answer_text FROM loops.messages WHERE id=ANY($1::uuid[]) AND status=$2",
     )
     .bind(folds)
     .bind(af_core::turn::status::PROCESSED)
@@ -248,7 +249,7 @@ pub(super) async fn quarantined(scene: &Scenario) -> Checked {
         loop {
             let mut connection = scene.booted.database.acquire().await?;
             let (status, reason): (String, Option<String>) =
-                sqlx::query_as("SELECT status,cordon_reason FROM runner.runners WHERE id=$1")
+                sqlx::query_as("SELECT status,cordon->>'reason' FROM runner.runners WHERE id=$1")
                     .bind(&scene.runner_id)
                     .fetch_one(&mut *connection)
                     .await?;

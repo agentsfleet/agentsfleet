@@ -25,9 +25,9 @@ pub(crate) const LAPSE: std::time::Duration = afd_runner::timing::RUN_TTL.satura
 pub(crate) enum Row<'a> {
     /// A `runner.runners` row, by runner id.
     Runner(&'a Uuid7),
-    /// A `exec.attempts` row, by run id.
+    /// A `loops.runs` row, by run id.
     Run(&'a Uuid7),
-    /// A fleet's `exec.lanes` row, by fleet id.
+    /// A fleet's `loops.threads` row, by fleet id.
     Thread(&'a Uuid7),
     /// A warm-parked sandbox row in `runner.parks`, by lane (fleet) id.
     Park(&'a Uuid7),
@@ -64,12 +64,12 @@ impl<'a> Row<'a> {
     const fn locate(self) -> (&'static str, &'static str, &'a Uuid7, Option<Second<'a>>) {
         match self {
             Self::Runner(id) => ("runner.runners", "id = $1", id, None),
-            Self::Run(id) => ("exec.attempts", "id = $1", id, None),
-            Self::Thread(id) => ("exec.lanes", "id = $1", id, None),
-            Self::Park(id) => ("runner.parks", "lane_id = $1", id, None),
-            Self::Turn(id) => ("exec.inbox", "id = $1", id, None),
+            Self::Run(id) => ("loops.runs", "id = $1", id, None),
+            Self::Thread(id) => ("loops.threads", "id = $1", id, None),
+            Self::Park(id) => ("runner.parks", "thread_id = $1", id, None),
+            Self::Turn(id) => ("loops.inbox", "id = $1", id, None),
             Self::Event(fleet, event) => (
-                "exec.inbox",
+                "loops.inbox",
                 "fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
                 fleet,
                 Some(Second::Id(event)),
@@ -132,12 +132,12 @@ impl Fixtures {
                     | "failure_detail"
                     | "settled_at"
             ) {
-                format!("SELECT {msg_expr} FROM exec.messages WHERE {predicate}")
+                format!("SELECT {msg_expr} FROM loops.messages WHERE {predicate}")
             } else {
                 format!(
-                    "SELECT {expression} FROM exec.inbox WHERE {predicate} \
+                    "SELECT {expression} FROM loops.inbox WHERE {predicate} \
                      UNION ALL \
-                     SELECT {msg_expr} FROM exec.messages WHERE {predicate}"
+                     SELECT {msg_expr} FROM loops.messages WHERE {predicate}"
                 )
             }
         } else {

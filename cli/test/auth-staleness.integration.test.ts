@@ -165,7 +165,7 @@ describe("auth staleness — corrupt credentials.json", () => {
   }
 
   test("truncated JSON → graceful auth bounce, file bytes unchanged", async () => {
-    // readJson swallows SyntaxError into the null-token fallback; the file is
+    // readJsonRecord swallows SyntaxError into the null-token fallback; the file is
     // never repaired or cleared, so a hand-edited / interrupted-write file is
     // preserved for the user to inspect.
     await expectGracefulNoWipe('{"token":"header.payload.si', 0o600);

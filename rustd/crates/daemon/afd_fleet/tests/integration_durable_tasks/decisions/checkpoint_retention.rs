@@ -94,7 +94,7 @@ async fn expire(
     sqlx::query("UPDATE runner.checkpoint_objects SET updated_at = now() - interval '2 hours', reclaim_after_at = now() - interval '2 hours' WHERE id = $1")
         .bind(object).execute(&mut *connection).await.expect("aged object");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET checkpoint_cleanup_at = now() - interval '2 hours' WHERE id = $1",
+        "UPDATE fleet.tasks SET checkpoint_cleanup_at = now() - interval '2 hours' WHERE id = $1",
     )
     .bind(task)
     .execute(&mut *connection)
@@ -135,14 +135,14 @@ async fn assert_terminal_receipts_swept(
         .await
         .expect("receipt observer");
     let before: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM thread.replay_receipts WHERE scope = $1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.replay_receipts WHERE scope = $1")
             .bind(&scope)
             .fetch_one(&mut *connection)
             .await
             .expect("task receipts before sweep");
     assert!(before > 0, "task plan wrote at least one replay receipt");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET terminal_at = now() - interval '8 days', checkpoint_cleanup_at = now() - interval '1 minute' WHERE id = $1",
+        "UPDATE fleet.tasks SET terminal_at = now() - interval '8 days', checkpoint_cleanup_at = now() - interval '1 minute' WHERE id = $1",
     )
     .bind(task)
     .execute(&mut *connection)
@@ -163,7 +163,7 @@ async fn assert_terminal_receipts_swept(
         .await
         .expect("receipt post-check");
     let (after, cleanup_due): (i64, bool) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM thread.replay_receipts WHERE scope = $1), (SELECT checkpoint_cleanup_at IS NOT NULL FROM fleet.durable_tasks WHERE id = $2)",
+        "SELECT (SELECT count(*) FROM loops.replay_receipts WHERE scope = $1), (SELECT checkpoint_cleanup_at IS NOT NULL FROM fleet.tasks WHERE id = $2)",
     )
     .bind(&scope)
     .bind(task)

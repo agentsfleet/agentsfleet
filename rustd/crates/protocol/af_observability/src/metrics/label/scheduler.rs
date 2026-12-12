@@ -35,26 +35,7 @@ closed_set! {
     }
 }
 closed_set! {
-    /// Seven independently counted schedule states.
-    ScheduleState {
-        /// Active intent.
-        Active => "active",
-        /// Paused intent.
-        Paused => "paused",
-        /// Pending removal.
-        Deleting => "deleting",
-        /// Upstream agrees.
-        Synced => "synced",
-        /// Reconciliation holds a live or expired fence.
-        Syncing => "syncing",
-        /// Last upstream update failed.
-        Failed => "failed",
-        /// An active one-shot is overdue.
-        OverdueOnce => "overdue_once"
-    }
-}
-closed_set! {
-    /// Bounded `thread.timers.timer_type` label spellings.
+    /// Bounded `loops.timers.timer_type` label spellings.
     TimerType {
         /// Agent or user one-shot sleep timer.
         OneShot => "one_shot",
@@ -62,8 +43,8 @@ closed_set! {
         Cron => "cron",
         /// Out-of-transaction durable-task external wait recheck.
         WaitRecheck => "wait_recheck",
-        /// Multi-replica runner lease expiry reaper.
-        LeaseReaper => "lease_reaper",
+        /// Multi-replica runner heartbeat expiry reaper.
+        ExpiryReaper => "expiry_reaper",
         /// Periodic expired approval-gate sweeper.
         ApprovalSweep => "approval_sweep",
         /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.

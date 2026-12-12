@@ -1,8 +1,4 @@
 // `whoami` — the render, the refusal, and the two ways a server can disappoint.
-//
-// Same pattern as the auth suite beside it: compose the command Effect with
-// in-memory layers, run to an Exit, assert on the Exit and on what the Output
-// service captured. The handler is pure, so nothing is mocked at module level.
 
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
@@ -16,8 +12,12 @@ import { outputDouble } from "./helpers-output-double.ts";
 import { AuthError, ServerError, type CliError } from "../src/errors/index.ts";
 
 const API_URL = "https://api.test.local";
-const FILE_TOKEN = "afc_from_disk";
-const ENV_TOKEN = "agt_t_from_env";
+const FILE_TOKEN = [
+  Buffer.from(JSON.stringify({ alg: "RS256" })).toString("base64url"),
+  Buffer.from(JSON.stringify({ sub: "user_whoami" })).toString("base64url"),
+  "whoami_sig",
+].join(".");
+const ENV_TOKEN = "ak_from_env";
 
 const IDENTITY = {
   user_id: "0193c5e1-0000-7000-8000-00000000abcd",
@@ -25,7 +25,7 @@ const IDENTITY = {
   display_name: "Ada Lovelace",
   tenant_id: "0193c5e0-0000-7000-8000-000000001234",
   tenant_name: "Ada's Workshop",
-  credential: "cli_credential",
+  credential: "session_token",
   scopes: ["fleet:read", "secret:read"],
 } as const;
 
@@ -71,18 +71,19 @@ const outputLayer = (
       }),
   });
 
-const credentialsLayer = (token: string | null, machineName?: string): Layer.Layer<Credentials> =>
+const credentialsLayer = (token: string | null): Layer.Layer<Credentials> =>
   Layer.succeed(Credentials, {
     getAccessToken: Effect.sync(() =>
       token === null ? Option.none() : Option.some(Redacted.make(token)),
     ),
     snapshot: Effect.sync(() => ({
       accessToken: token === null ? Option.none() : Option.some(Redacted.make(token)),
+      refreshToken: Option.none(),
+      expiresAt: null,
+      issuer: null,
+      clientId: null,
       savedAt: null,
-      sessionId: null,
       apiUrl: null,
-      credentialId: null,
-      ...(machineName === undefined ? {} : {machineName}),
     })),
     saveAccessToken: () => Effect.void,
     clearAccessToken: Effect.void,
@@ -117,7 +118,6 @@ const configLayer = (
 interface RunInput {
   readonly jsonMode?: boolean;
   readonly fileToken?: string | null;
-  readonly machineName?: string;
   readonly envToken?: string | null;
   readonly responder?: () => Effect.Effect<unknown, ServerError>;
 }
@@ -135,7 +135,7 @@ const run = async (
             rec,
             input.jsonMode === true ? OUTPUT_FORMAT.json : OUTPUT_FORMAT.text,
           ),
-          credentialsLayer(input.fileToken === undefined ? FILE_TOKEN : input.fileToken, input.machineName),
+          credentialsLayer(input.fileToken === undefined ? FILE_TOKEN : input.fileToken),
           httpLayer(rec, responder),
           configLayer(input.jsonMode ?? false, input.envToken ?? null),
         ),
@@ -159,15 +159,9 @@ describe("whoamiEffect", () => {
     expect(rec.stdout).toContain(
       `tenant: Ada's Workshop (${IDENTITY.tenant_id})`,
     );
-    expect(rec.stdout).toContain("credential: command-line credential (this machine)");
+    expect(rec.stdout).toContain("credential: signed-in session");
     expect(rec.stdout).toContain(`api_url: ${API_URL}`);
     expect(rec.stdout).toContain("scopes: fleet:read, secret:read");
-  });
-
-  test("shows the stored machine name for a device session", async () => {
-    const {rec} = await run({machineName: "studio-workstation"});
-    expect(rec.stdout).toContain("machine: studio-workstation");
-    expect(rec.stdout.some(line => line.startsWith("credential: "))).toBe(false);
   });
 
   test("reads the identity route and sends the stored credential", async () => {
@@ -178,10 +172,10 @@ describe("whoamiEffect", () => {
   });
 
   test("an exported service key wins over the credential on disk", async () => {
-    const { rec } = await run({ envToken: ENV_TOKEN, machineName: "studio-workstation" });
+    const { rec } = await run({ envToken: ENV_TOKEN });
 
     expect(rec.tokens).toEqual([ENV_TOKEN]);
-    expect(rec.stdout.some(line => line.startsWith("machine: "))).toBe(false);
+    expect(rec.stdout).toContain("source: environment");
   });
 
   test("a missing display name renders the placeholder, never a guess", async () => {

@@ -36,7 +36,7 @@ fn queued(
 
 async fn receipts(case: &Case) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT response_text FROM fleet.durable_task_items WHERE fleet_id=$1 AND mode IS NOT NULL ORDER BY response_text",
+        "SELECT response_text FROM fleet.task_items WHERE fleet_id=$1 AND mode IS NOT NULL ORDER BY response_text",
     )
     .bind(&case.scope.fleet_id)
     .fetch_all(&mut *case.held.fixtures.database.acquire().await.expect("receipt observer"))
@@ -59,7 +59,7 @@ async fn a_queued_receipt_for_a_finished_durable_task_is_refused_as_stale() {
         let item = bindings.items.first().expect("accepted item");
         let task = item.durable_task_id.as_ref().expect("task owner");
         let done = sqlx::query(
-            "UPDATE fleet.durable_tasks SET status='done', terminal_at=clock_timestamp() WHERE id=$1",
+            "UPDATE fleet.tasks SET status='done', terminal_at=clock_timestamp() WHERE id=$1",
         )
         .bind(task)
         .execute(

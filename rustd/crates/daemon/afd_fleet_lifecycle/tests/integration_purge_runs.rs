@@ -28,14 +28,14 @@ WITH runner AS (
     VALUES ($4, $8, $9, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, true, now(), now(), now(), true)
 ), event AS (
-    INSERT INTO exec.messages
-      (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
+    INSERT INTO loops.messages
+      (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
        failure_reason, failure_detail, opened_at, settled_at, created_at)
     VALUES ($3, $3, $2, $7, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
             NULL, NULL, now(), now(), now())
 )
-INSERT INTO exec.attempts
-  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO loops.runs
+  (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token, run_expires_at,
    status, created_at, updated_at)
 VALUES
@@ -46,7 +46,7 @@ VALUES
 ";
 
 /// Whether a run row still exists.
-const RUN_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM exec.attempts WHERE id = $1)";
+const RUN_EXISTS: &str = "SELECT EXISTS (SELECT 1 FROM loops.runs WHERE id = $1)";
 
 #[tokio::test(flavor = "multi_thread")]
 async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
@@ -68,7 +68,7 @@ async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
         .expect("the runner, event and runs seed");
 
     for run in [&live, &settled] {
-        sqlx::query("INSERT INTO thread.run_web_calls (run_id, call_number, vendor, operation, effect_key, call_count, created_at, updated_at) VALUES ($1, 1, 'parallel', 'search', 'receipt-key', 1, now(), now())")
+        sqlx::query("INSERT INTO loops.run_web_calls (run_id, call_number, vendor, operation, idempotency_key, call_count, created_at, updated_at) VALUES ($1, 1, 'parallel', 'search', 'receipt-key', 1, now(), now())")
             .bind(run)
             .execute(&mut *lane.connection().await)
             .await
@@ -89,7 +89,7 @@ async fn a_purge_deletes_the_live_run_and_keeps_the_settled_one() {
     );
 
     let retained: Vec<Uuid7> =
-        sqlx::query_scalar("SELECT run_id FROM thread.run_web_calls WHERE run_id IN ($1, $2)")
+        sqlx::query_scalar("SELECT run_id FROM loops.run_web_calls WHERE run_id IN ($1, $2)")
             .bind(&live)
             .bind(&settled)
             .fetch_all(&mut *lane.connection().await)

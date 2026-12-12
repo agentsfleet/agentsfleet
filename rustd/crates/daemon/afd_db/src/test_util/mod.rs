@@ -73,7 +73,7 @@ mod unreachable;
 pub use self::billing::WalletSeed;
 pub use self::connector::{GrantSeed, InstallSeed};
 pub use self::fleet::{FIXTURE_HTTP_EGRESS, FIXTURE_MODEL_REF, FleetSeed};
-pub use self::identity::{ApiKeySeed, TenantSeed, UserSeed, WorkspaceSeed};
+pub use self::identity::{TenantSeed, UserSeed, WorkspaceSeed};
 pub use self::platform_default::{DefaultSeed, PlatformDefault};
 pub use self::platform_model::ModelSeed;
 pub use self::rows::OwnedRows;

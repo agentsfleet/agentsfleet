@@ -31,7 +31,7 @@ const ENTRIES: &str = "/v1/tenants/me/models";
 const ENTRY: &str = "/v1/tenants/me/models/0195b4ba-8d3a-7f13-8abc-cd0000000002";
 
 /// A tenant api-key, shaped as the authenticator classifies one.
-const TENANT_KEY: &str = "agt_tfeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+const TENANT_KEY: &str = "ak_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
 
 /// The subject the fixture credential resolves to.
 const SUBJECT: &str = "user_2registry";

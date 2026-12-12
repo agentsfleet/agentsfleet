@@ -149,10 +149,10 @@ async fn assert_pending(case: &Case, source: &Uuid7) {
         .await
         .expect("completion observer");
     let state: (bool, i64, i64) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id=$1), \
-         (SELECT count(*) FROM exec.inbox WHERE fleet_id=$2 AND id=$1 AND opened_at IS NOT NULL) \
-         + (SELECT count(*) FROM exec.messages WHERE fleet_id=$2 AND id=$1), \
-         (SELECT count(*) FROM thread.deliveries WHERE fleet_id=$2 AND turn_id=$1)",
+        "SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id=$1), \
+         (SELECT count(*) FROM loops.inbox WHERE fleet_id=$2 AND id=$1 AND opened_at IS NOT NULL) \
+         + (SELECT count(*) FROM loops.messages WHERE fleet_id=$2 AND id=$1), \
+         (SELECT count(*) FROM loops.deliveries WHERE fleet_id=$2 AND turn_id=$1)",
     )
     .bind(source)
     .bind(&case.scope.fleet_id)
@@ -175,7 +175,7 @@ async fn assert_completed(case: &Case, source: &Uuid7, reply: Reply<'_>) -> Valu
         .await
         .expect("completed source observer");
     let events: Vec<Value> = sqlx::query_scalar(
-        "SELECT to_jsonb(e) FROM exec.messages e WHERE fleet_id=$1 AND id=$2 AND opened_at IS NOT NULL",
+        "SELECT to_jsonb(e) FROM loops.messages e WHERE fleet_id=$1 AND id=$2 AND opened_at IS NOT NULL",
     )
     .bind(&case.scope.fleet_id)
     .bind(source)
@@ -186,14 +186,20 @@ async fn assert_completed(case: &Case, source: &Uuid7, reply: Reply<'_>) -> Valu
     let event = events.first().expect("one completed event");
     assert_event(event);
     let settled: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id=$1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id=$1)")
             .bind(source)
             .fetch_one(&mut *connection)
             .await
             .expect("settled original source");
     assert!(settled);
-    let deliveries: Vec<(String, Option<String>, String)> = sqlx::query_as("SELECT provider,destination,answer FROM thread.deliveries WHERE fleet_id=$1 AND turn_id=$2")
-        .bind(&case.scope.fleet_id).bind(source).fetch_all(&mut *connection).await.expect("original reply deliveries");
+    let deliveries: Vec<(String, Option<String>, String)> = sqlx::query_as(
+        "SELECT provider,destination,answer FROM loops.deliveries WHERE fleet_id=$1 AND turn_id=$2",
+    )
+    .bind(&case.scope.fleet_id)
+    .bind(source)
+    .fetch_all(&mut *connection)
+    .await
+    .expect("original reply deliveries");
     let expected = match reply {
         Reply::To { connector, address } => vec![(
             connector.to_owned(),
@@ -207,7 +213,7 @@ async fn assert_completed(case: &Case, source: &Uuid7, reply: Reply<'_>) -> Valu
 }
 
 async fn payload(case: &Case) -> Value {
-    sqlx::query_scalar("SELECT to_jsonb(l) FROM exec.attempts l WHERE id=$1")
+    sqlx::query_scalar("SELECT to_jsonb(l) FROM loops.runs l WHERE id=$1")
         .bind(&case.held.run_key)
         .fetch_one(
             &mut *case
@@ -277,8 +283,8 @@ async fn interpreted(case: &Case, source: &Uuid7) {
     // The binding marked the source turn interpreted, which an answer receipt
     // needs to complete it.
     let written: bool = sqlx::query_scalar(
-        "SELECT COALESCE((SELECT interpreted_at IS NOT NULL FROM exec.inbox WHERE id=$1), \
-         (SELECT interpreted_at IS NOT NULL FROM exec.messages WHERE id=$1), false)",
+        "SELECT COALESCE((SELECT interpreted_at IS NOT NULL FROM loops.inbox WHERE id=$1), \
+         (SELECT interpreted_at IS NOT NULL FROM loops.messages WHERE id=$1), false)",
     )
     .bind(source)
     .fetch_one(

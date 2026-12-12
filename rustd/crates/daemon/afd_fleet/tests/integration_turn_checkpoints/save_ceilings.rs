@@ -42,7 +42,7 @@ fn files_begin(case: &Case, new_bytes: u64) -> af_wire::run::TurnCheckpointComma
 async fn notices(case: &Case) -> Checked<Vec<serde_json::Value>> {
     let mut connection = case.fixtures.database.acquire().await?;
     let rows: Vec<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
-        "SELECT request_json FROM exec.messages WHERE fleet_id = $1 AND kind = 'activity'
+        "SELECT request_json FROM loops.messages WHERE fleet_id = $1 AND kind = 'activity'
          AND request_json ->> 'kind' IN ('save_refused_for_size', 'save_resumed')
          ORDER BY created_at, id",
     )

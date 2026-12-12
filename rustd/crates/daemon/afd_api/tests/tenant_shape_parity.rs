@@ -35,8 +35,7 @@
 use std::borrow::Cow;
 
 use afd_api_wire::tenant::{
-    ApiKeySummary, BillingResponse, MintedApiKeyResponse, MintedCliCredentialResponse,
-    RevokedApiKeyResponse,
+    ApiKeySummary, BillingResponse, MintedApiKeyResponse, RevokedApiKeyResponse,
 };
 use serde::Serialize;
 use serde_json::Value;
@@ -149,20 +148,6 @@ fn a_revoked_api_key_answers_the_three_fields_that_changed() {
         },
         "RevokedApiKeyResponse",
         &["id", "active", "revoked_at"],
-    );
-}
-
-#[test]
-fn a_minted_command_line_credential_names_its_deployment() {
-    assert_shape(
-        &MintedCliCredentialResponse {
-            id: Cow::Borrowed(TEXT),
-            credential: Cow::Borrowed(TEXT),
-            machine_name: Cow::Borrowed(TEXT),
-            deployment: Cow::Borrowed(TEXT),
-        },
-        "MintedCliCredentialResponse",
-        &["id", "credential", "machine_name", "deployment"],
     );
 }
 

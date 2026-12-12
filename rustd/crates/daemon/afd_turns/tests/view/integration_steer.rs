@@ -36,7 +36,7 @@ async fn test_steer_returns_the_queued_identity_and_preserves_its_envelope() {
     let row = sqlx::query_as::<_, Envelope>(
         "SELECT id, actor, kind AS event_type, workspace_id AS workspace,
                 request_json::text AS request_json, created_at
-           FROM exec.inbox WHERE fleet_id = $1",
+           FROM loops.inbox WHERE fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *connection)

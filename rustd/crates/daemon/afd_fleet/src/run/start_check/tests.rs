@@ -200,13 +200,13 @@ async fn an_unreadable_balance_fails_closed_into_retry() {
     assert_balance_gate_fails_closed(&decided, &log);
 }
 
-/// Self-managed (BYOK) runs skip credit holds and tranches altogether.
+/// Self-managed (BYOK) runs skip balance checks altogether.
 #[cfg(feature = "test-util")]
 #[tokio::test]
-async fn a_self_managed_run_skips_holds_and_starts() {
+async fn a_self_managed_run_skips_balance_checks_and_starts() {
     let (decided, _log) = decided_on_a_dead_ledger(afd_billing::rates::Posture::SelfManaged).await;
     assert!(
         matches!(decided, super::StartCheck::Start(_)),
-        "self-managed runs bypass credit holds: {decided:?}"
+        "self-managed runs bypass balance checks: {decided:?}"
     );
 }

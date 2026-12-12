@@ -31,7 +31,7 @@ fn server_values_reach_the_runtime() -> Checked {
 #[test]
 fn api_values_reach_the_runtime() -> Checked {
     let tuning = tuned(
-        "[api]\ndefault_page_size=10\nmax_page_size=40\n\
+        "[server]\ndefault_page_size=10\nmax_page_size=40\n\
          default_thread_page_size=5\nmax_thread_page_size=30",
     )?;
     assert_eq!(
@@ -84,8 +84,8 @@ fn nats_values_bound_the_wake_queue() -> Checked {
 #[test]
 fn runners_values_reach_the_runtime() -> Checked {
     let tuning = tuned(
-        "[runners]\nmax_message_mib=16\n\
-         max_control_message_mib=1\nturns_per_assignment_pass=8\nmax_subscription_repair_backoff_seconds=2",
+        "[runner.stream]\nmax_message_mib=16\nmax_control_message_mib=1\n\
+         [runner.scheduling]\nturns_per_assignment_pass=8\nmax_subscription_repair_backoff_seconds=2",
     )?;
     let runners = tuning.runners;
     assert_eq!(
@@ -105,8 +105,8 @@ fn runners_values_reach_the_runtime() -> Checked {
 #[test]
 fn turns_values_reach_the_runtime() -> Checked {
     let tuning = tuned(
-        "[turns]\nmax_runs_per_turn=5\nmax_queued_turns=10\nhistory_turns_per_page=7\n\
-         [turns.checkpoints]\nretention_days=2\ntransfer_window_minutes=3\n\
+        "[fleet.turns]\nmax_runs_per_turn=5\nmax_queued_turns=10\nhistory_turns_per_page=7\n\
+         [fleet.turns.checkpoints]\nretention_days=2\ntransfer_window_minutes=3\n\
          restore_pin_minutes=4\norphan_after_minutes=5",
     )?;
     let turns = tuning.turns;

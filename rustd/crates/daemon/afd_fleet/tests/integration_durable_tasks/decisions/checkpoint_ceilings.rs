@@ -37,7 +37,7 @@ fn chunk(label: &str, size: u64) -> CheckpointPlaintext {
 /// The size notices of the task's fleet, oldest first.
 async fn notices(case: &Case) -> Vec<serde_json::Value> {
     let rows: Vec<sqlx::types::Json<serde_json::Value>> = sqlx::query_scalar(
-        "SELECT request_json FROM exec.messages WHERE fleet_id = $1 AND kind = 'activity'
+        "SELECT request_json FROM loops.messages WHERE fleet_id = $1 AND kind = 'activity'
          AND request_json ->> 'kind' IN ('save_refused_for_size', 'save_resumed')
          ORDER BY created_at, id",
     )
@@ -158,7 +158,7 @@ async fn saved(
 /// The task's pull request head moves to `head`, as a confirmed publication
 /// leaves it.
 async fn published(case: &Case, task: &DecisionDurableTaskVersion, head: &str) {
-    sqlx::query("UPDATE fleet.durable_tasks SET target = jsonb_set(target, ARRAY['head'], to_jsonb($2::text)), updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE fleet.tasks SET target = jsonb_set(target, ARRAY['head'], to_jsonb($2::text)), updated_at = now() WHERE id = $1")
         .bind(id(&task.durable_task_id))
         .bind(head)
         .execute(&mut *observer(case).await)
@@ -255,13 +255,11 @@ async fn unchanged(case: &Case) {
     let fixture = Decisions::create(case).await;
     let task = fixture.bind_goal().await;
     super::steps::durable_tasks_enabled(case, false).await;
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET target = '{\"kind\":\"api_only\"}'::jsonb WHERE id = $1",
-    )
-    .bind(id(&task.durable_task_id))
-    .execute(&mut *observer(case).await)
-    .await
-    .expect("the task becomes API-only");
+    sqlx::query("UPDATE fleet.tasks SET target = '{\"kind\":\"api_only\"}'::jsonb WHERE id = $1")
+        .bind(id(&task.durable_task_id))
+        .execute(&mut *observer(case).await)
+        .await
+        .expect("the task becomes API-only");
     let delta = (CheckpointMode::Incremental, None, None);
     let large = 1024 * 1024;
     let stored = chunk("the workspace the bucket holds", large);

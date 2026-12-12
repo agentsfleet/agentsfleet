@@ -18,10 +18,10 @@ const SKIPPED: &str = "terminal_write_skipped_nonreceived";
 /// The answer an earlier report left on the event.
 const EARLIER: &str = "answered by the first report";
 
-/// Marks `turn` non-received in `exec.inbox` before a folded close runs.
+/// Marks `turn` non-received in `loops.inbox` before a folded close runs.
 async fn mark_inbox_closed(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
-    let closed = sqlx::query("UPDATE exec.inbox SET status = $2, opened_at = now() WHERE id = $1")
+    let closed = sqlx::query("UPDATE loops.inbox SET status = $2, opened_at = now() WHERE id = $1")
         .bind(turn)
         .bind(PROCESSED)
         .execute(&mut *connection)
@@ -30,18 +30,18 @@ async fn mark_inbox_closed(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     Ok(())
 }
 
-/// Closes and archives `turn` into `exec.messages` as an earlier report's commit would have left it.
+/// Closes and archives `turn` into `loops.messages` as an earlier report's commit would have left it.
 async fn answer_earlier(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
     let mut connection = held.fixtures.database.acquire().await?;
     let closed = sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             answer_text, resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, \
             interpreted_at, settled_at, durable_task_id, durable_task_generation, \
             durable_task_activity, durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, $2, \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, $2, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, $3, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 now(), interpreted_at, now(), durable_task_id, durable_task_generation, \
@@ -61,9 +61,9 @@ async fn answer_earlier(held: &Held, turn: &af_core::id::Uuid7) -> Checked {
 async fn result_of(held: &Held, turn: &af_core::id::Uuid7) -> Checked<(String, Option<String>)> {
     let mut connection = held.fixtures.database.acquire().await?;
     Ok(sqlx::query_as(
-        "SELECT status, NULL::text AS answer_text FROM exec.inbox WHERE id = $1 \
+        "SELECT status, NULL::text AS answer_text FROM loops.inbox WHERE id = $1 \
          UNION ALL \
-         SELECT status, answer_text FROM exec.messages WHERE id = $1",
+         SELECT status, answer_text FROM loops.messages WHERE id = $1",
     )
     .bind(turn)
     .fetch_one(&mut *connection)

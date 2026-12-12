@@ -226,9 +226,4 @@ pub struct DecisionReceiptResult {
     /// Exact native charge when priced or proved unsent; absent while unknown.
     #[serde(skip_serializing_if = "Option::is_none")]
     pub charged_nanos: Option<String>,
-    /// Known cost above this call's provisional credit; related paid work stops.
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub overage_nanos: Option<String>,
-    /// Remaining provisional credit, without claiming an unknown cost is zero.
-    pub reserved_nanos: String,
 }

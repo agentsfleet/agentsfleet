@@ -39,6 +39,9 @@ pub struct VerifierConfig {
     /// replay is refused by the verifier rather than by application logic
     /// (`docs/AUTH.md` §Per-microservice JWT templates).
     pub audience: Box<str>,
+    /// Optional public OAuth 2.0 `client_id` for CLI `id_token` verification
+    /// (`[identity] client_id` / `OIDC_CLIENT_ID`).
+    pub client_id: Option<Box<str>>,
     /// How long a fetched key set is served without asking again.
     pub ttl: std::time::Duration,
     /// How long past `ttl` a set is still served after a failed refetch.
@@ -54,10 +57,18 @@ impl VerifierConfig {
         Self {
             issuer: issuer.into(),
             audience: audience.into(),
+            client_id: None,
             ttl: DEFAULT_TTL,
             stale_grace: STALE_GRACE,
             refresh_min_interval: REFRESH_MIN_INTERVAL,
         }
+    }
+
+    /// Configures the public OAuth 2.0 CLI `client_id` accepted for CLI `id_token`s.
+    #[must_use]
+    pub fn with_client_id(mut self, client_id: Option<Box<str>>) -> Self {
+        self.client_id = client_id;
+        self
     }
 }
 
@@ -68,6 +79,7 @@ pub struct JwksVerifier<S> {
     clock: Arc<dyn Clock>,
     issuer: Box<str>,
     audience: Box<str>,
+    client_id: Option<Box<str>>,
 }
 
 impl<S: KeySetSource> JwksVerifier<S> {
@@ -79,6 +91,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
             clock,
             issuer: config.issuer,
             audience: config.audience,
+            client_id: config.client_id,
         }
     }
 
@@ -86,7 +99,7 @@ impl<S: KeySetSource> JwksVerifier<S> {
     ///
     /// A boot check rather than a separate diagnostic command, because a key
     /// set with no key this daemon can verify against would otherwise
-    /// 401 every session token while `agt_t` and `afc_` kept working — the
+    /// 401 every OIDC session or CLI token while `ak_` API keys kept working — the
     /// "signed in, but nothing loads" signature `docs/AUTH.md` records.
     ///
     /// # Errors
@@ -107,8 +120,8 @@ impl<S: KeySetSource> JwksVerifier<S> {
         self.cache.source()
     }
 
-    /// The whole verification, in the order that makes the order matter.
-    async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, VerifyError> {
+    /// Verifies signature first and returns parsed raw claims.
+    async fn verify_signed_claims(&self, token: &str) -> Result<Claims, VerifyError> {
         let segments = Segments::split(token)?;
         let header_raw = decode_segment(segments.header)?;
         let (_header, kid) = Header::parse(&header_raw)?;
@@ -116,37 +129,32 @@ impl<S: KeySetSource> JwksVerifier<S> {
         let keys = self.cache.resolve(&kid).await?;
         let key = keys.find(&kid).ok_or(VerifyError::KeyNotFound)?;
 
-        let claims = verify_claims(key, segments)?;
-        self.read_claims(claims)
+        verify_claims(key, segments)
     }
 
-    /// Checks the standard claims and lifts the ones this daemon acts on.
-    fn read_claims(&self, claims: Claims) -> Result<VerifiedClaims, VerifyError> {
+    /// Checks `iss`, `aud` (API audience or configured CLI `client_id`), `exp`,
+    /// `nbf`, and non-empty `sub`. Returns `(subject, is_cli_oauth)`.
+    fn verify_standard_claims(&self, claims: &Claims) -> Result<(Subject, bool), VerifyError> {
         if claims.iss.as_deref() != Some(&*self.issuer) {
             return Err(VerifyError::IssuerMismatch);
         }
-        if !claims.audience_contains(&self.audience) {
+        let is_cli_oauth = if claims.audience_contains(&self.audience) {
+            false
+        } else if let Some(client_id) = self.client_id.as_deref()
+            && claims.audience_contains(client_id)
+        {
+            if claims.has_multiple_audiences() && claims.azp.as_deref() != Some(client_id) {
+                return Err(VerifyError::AudienceMismatch);
+            }
+            true
+        } else {
             return Err(VerifyError::AudienceMismatch);
-        }
-        // One clock read for both time bounds, so they can never disagree about
-        // when "now" was.
+        };
         let now = self.clock.now().as_second();
         let exp = claims.exp.ok_or(VerifyError::MissingClaim)?;
-        // `exp` is a JWT NumericDate, seconds since the epoch (RFC 7519 §2).
-        // Compared in seconds, and the boundary is inclusive: a token expiring
-        // exactly now is expired.
         if exp <= now {
             return Err(VerifyError::Expired);
         }
-        // Checked when present, never required. The configured provider sends
-        // `nbf` on every session token — ten seconds behind `iat` — so this is
-        // unreachable against it; but the issuer is a deployment knob, which
-        // makes this verifier's contract "an OIDC provider" rather than one
-        // vendor, and RFC 7519's not-before rule makes a future `nbf` a
-        // refusal. No
-        // leeway, for the reason `exp` has none: the session token lives sixty
-        // seconds, and a skew allowance large enough to matter is a meaningful
-        // fraction of its whole life.
         #[expect(
             clippy::cast_precision_loss,
             reason = "a Unix second count is far inside f64's exact-integer range; the widening exists to accept the non-integer NumericDate RFC 7519 permits"
@@ -155,42 +163,46 @@ impl<S: KeySetSource> JwksVerifier<S> {
         if claims.nbf.is_some_and(|nbf| nbf > now_seconds) {
             return Err(VerifyError::NotYetValid);
         }
-        // Said out loud, because the refusal alone is not: `OidcFlow::redact`
-        // collapses this into the generic rejection every bad token gets, so
-        // without a line here a mis-provisioned ceiling is an unexplained
-        // stream of 401s. The VALUE is never logged — it is claim content from
-        // a token, and naming the claim is what an operator needs.
-        let ceiling = claims.ceiling().inspect_err(|_unreadable| {
-            {
-                let (event, message) = (
-                    &"workspace_ceiling_unreadable",
-                    format_args!(
-                        "a token carries a workspace ceiling this daemon cannot read; \
-                 the token is refused rather than served without the confinement"
-                    ),
-                );
-                tracing::warn!(message, event);
-            };
-        });
+        let sub = claims.sub.as_deref().ok_or(VerifyError::MissingClaim)?;
+        let subject = Subject::new(sub).map_err(|_blank| VerifyError::MissingClaim)?;
+        Ok((subject, is_cli_oauth))
+    }
 
-        let subject = claims
-            .sub
-            .as_deref()
-            .ok_or(VerifyError::MissingClaim)
-            .and_then(|sub| Subject::new(sub).map_err(|_blank| VerifyError::MissingClaim))?;
+    /// The whole verification, in the order that makes the order matter.
+    async fn verify_token(&self, token: &str) -> Result<VerifiedClaims, VerifyError> {
+        let claims = self.verify_signed_claims(token).await?;
+        self.read_claims(claims)
+    }
+
+    /// Checks the standard claims and lifts the ones this daemon acts on.
+    fn read_claims(&self, claims: Claims) -> Result<VerifiedClaims, VerifyError> {
+        let (subject, is_cli_oauth) = self.verify_standard_claims(&claims)?;
+        if is_cli_oauth {
+            return Ok(VerifiedClaims {
+                subject,
+                tenant: None,
+                workspace_scope: None,
+                scope_claim: None,
+                is_cli_oauth: true,
+            });
+        }
+        let ceiling = claims.ceiling().inspect_err(|_unreadable| {
+            let (event, message) = (
+                "workspace_ceiling_unreadable",
+                format_args!(
+                    "a token carries a workspace ceiling this daemon cannot read; \
+                     the token is refused rather than served without the confinement"
+                ),
+            );
+            tracing::warn!(message, event);
+        });
 
         Ok(VerifiedClaims {
             subject,
-            // A claim that is present but unparseable is treated as absent
-            // rather than fatal: the daemon refuses a principal with no tenant
-            // anyway, and failing the whole verification would report a
-            // provisioning problem as a bad token.
             tenant: claims.identifier(CLAIM_TENANT_ID),
-            // Fallible where the tenant is not: an unreadable ceiling refuses
-            // the token rather than reading as "no ceiling". See
-            // `Claims::ceiling` for why the two claims part company here.
             workspace_scope: ceiling?,
             scope_claim: claims.scopes.map(Into::into),
+            is_cli_oauth: false,
         })
     }
 }
@@ -200,9 +212,6 @@ impl<S: KeySetSource> TokenVerifier for JwksVerifier<S> {
         &self,
         presented: &Presented,
     ) -> impl Future<Output = Result<VerifiedClaims, VerifyError>> + Send {
-        // The credential is copied out here rather than borrowed into the
-        // future: `Presented` zeroes on drop, and holding a borrow across an
-        // await would tie the caller's lifetime to this verification.
         let token = presented.clone();
         async move { self.verify_token(token.expose()).await }
     }

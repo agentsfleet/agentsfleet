@@ -15,7 +15,7 @@ SELECT f.id,
        f.memory_publishes_workspace,
        COALESCE(c.event_count, 0) AS events_processed,
        COALESCE(c.budget_used_nanos, 0) AS budget_used_nanos,
-       (SELECT count(*) FROM fleet.approval_gates g
+       (SELECT count(*) FROM fleet.approvals g
          WHERE g.fleet_id = f.id AND g.resolved_at IS NULL) AS pending_approvals
   FROM fleet.fleets f
   LEFT JOIN fleet.activity_counters c ON c.fleet_id = f.id

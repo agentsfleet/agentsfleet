@@ -1,10 +1,10 @@
 WITH locked_inbox AS MATERIALIZED (
-    SELECT id FROM exec.inbox
+    SELECT id FROM loops.inbox
     WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3 AND interpreted_at IS NOT NULL
     FOR UPDATE
 )
 SELECT id FROM locked_inbox
 UNION ALL
-SELECT id FROM exec.messages
+SELECT id FROM loops.messages
 WHERE id = $1 AND fleet_id = $2 AND workspace_id = $3 AND interpreted_at IS NOT NULL
   AND NOT EXISTS (SELECT 1 FROM locked_inbox)

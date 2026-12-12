@@ -210,7 +210,7 @@ async fn a_connected_long_team_identity_does_not_create_an_implicit_fleet() {
 }
 
 async fn unconfigured_state(fixture: &Fixture) -> (i64, i64, i64) {
-    sqlx::query_as("SELECT (SELECT count(*) FROM fleet.fleets WHERE workspace_id=$1), (SELECT count(*) FROM connector.channels WHERE provider=$2 AND external_account_id=$3), (SELECT count(*) FROM thread.deliveries WHERE workspace_id=$1)")
+    sqlx::query_as("SELECT (SELECT count(*) FROM fleet.fleets WHERE workspace_id=$1), (SELECT count(*) FROM connector.channels WHERE provider=$2 AND external_account_id=$3), (SELECT count(*) FROM loops.deliveries WHERE workspace_id=$1)")
         .bind(fixture.workspace()).bind(PROVIDER.id()).bind(&fixture.team)
         .fetch_one(&mut *fixture.database().acquire().await.expect("side effect observer"))
         .await.expect("fleets, channel bindings and deliveries")

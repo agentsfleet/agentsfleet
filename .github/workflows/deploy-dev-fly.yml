@@ -55,14 +55,11 @@ jobs:
           ENCRYPTION_MASTER_KEY: op://${{ vars.VAULT_DEV }}/encryption-master-key/credential
           RUNNER_STREAM_CERTIFICATE_CHAIN: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/certificate-chain
           RUNNER_STREAM_PRIVATE_KEY: op://${{ vars.VAULT_DEV }}/agentsfleet-runner-stream/private-key
-          AUTH_SESSION_CODE_PEPPER: op://${{ vars.VAULT_DEV }}/auth-session-code-pepper/credential
-          POSTHOG_API_KEY: op://${{ vars.VAULT_DEV }}/posthog-dev/credential
           CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
           CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_DEV }}/clerk-dev/webhook-secret
           GRAFANA_OTLP_ENDPOINT: op://${{ vars.VAULT_DEV }}/grafana-dev/otlp-endpoint
           GRAFANA_OTLP_INSTANCE_ID: op://${{ vars.VAULT_DEV }}/grafana-dev/instance-id
           GRAFANA_OTLP_API_KEY: op://${{ vars.VAULT_DEV }}/grafana-dev/api-key
-          OIDC_ISSUER: op://${{ vars.VAULT_DEV }}/clerk-dev/issuer
       - uses: superfly/flyctl-actions/setup-flyctl@ed8efb33836e8b2096c7fd3ba1c8afe303ebbff1 # master, 2026-04-08
       - name: Ensure the OTLP collector is running
         # The collector must be serving BEFORE the daemon's endpoint is
@@ -133,11 +130,8 @@ jobs:
             ENCRYPTION_MASTER_KEY="$ENCRYPTION_MASTER_KEY" \
             RUNNER_STREAM_TLS_CERT_BASE64="$stream_chain" \
             RUNNER_STREAM_TLS_KEY_BASE64="$stream_key" \
-            AUTH_SESSION_CODE_PEPPER="$AUTH_SESSION_CODE_PEPPER" \
-            POSTHOG_API_KEY="$POSTHOG_API_KEY" \
             CLERK_SECRET_KEY="$CLERK_SECRET_KEY" \
             CLERK_WEBHOOK_SECRET="$CLERK_WEBHOOK_SECRET" \
-            OIDC_ISSUER="$OIDC_ISSUER" \
             OTEL_EXPORTER_OTLP_HEADERS="Authorization=Basic $otlp_ingest" \
             --stage \
             --app "${{ vars.FLY_APP_DEV }}"

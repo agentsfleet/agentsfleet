@@ -124,8 +124,8 @@ async fn assert_one_execution(scene: &crate::e2e::Scenario, event: &Uuid7) {
         .await
         .expect("the scoped pool");
     let events: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id=$1 AND id=$2 AND opened_at IS NOT NULL) \
-              + (SELECT count(*) FROM exec.messages WHERE fleet_id=$1 AND id=$2 AND opened_at IS NOT NULL)",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id=$1 AND id=$2 AND opened_at IS NOT NULL) \
+              + (SELECT count(*) FROM loops.messages WHERE fleet_id=$1 AND id=$2 AND opened_at IS NOT NULL)",
     )
     .bind(&scene.fleet)
     .bind(event)
@@ -133,7 +133,7 @@ async fn assert_one_execution(scene: &crate::e2e::Scenario, event: &Uuid7) {
     .await
     .expect("the event count");
     let runs: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.attempts l WHERE l.fleet_id=$1 AND l.turn_id=$2",
+        "SELECT count(*) FROM loops.runs l WHERE l.fleet_id=$1 AND l.turn_id=$2",
     )
     .bind(&scene.fleet)
     .bind(event)

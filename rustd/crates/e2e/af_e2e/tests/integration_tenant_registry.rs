@@ -49,7 +49,7 @@ pub(crate) fn mint_tenant_token() -> String {
         afd_db::test_util::mint_id()
     )
     .replace('-', "");
-    format!("agt_t{bits}")
+    format!("ak_{bits}")
 }
 
 /// Answers the provider's `GET /users/{subject}` for every subject, granting
@@ -67,12 +67,17 @@ pub(crate) async fn provider_listener() -> String {
 
 /// [`provider_listener`], granting exactly the space-separated `scopes`.
 pub(crate) async fn provider_granting(scopes: &'static str) -> String {
-    let app = axum::Router::new().route(
-        "/users/{subject}",
-        axum::routing::get(async move || {
-            axum::Json(json!({ "public_metadata": { "scopes": scopes } }))
-        }),
-    );
+    let app = axum::Router::new()
+        .route(
+            "/users/{subject}",
+            axum::routing::get(async move || {
+                axum::Json(json!({ "public_metadata": { "scopes": scopes } }))
+            }),
+        )
+        .route(
+            "/api_keys/verify",
+            axum::routing::post(async |body| crate::e2e_seed_keys::verify_clerk_api_key(body)),
+        );
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("an ephemeral port binds");
@@ -492,12 +497,9 @@ async fn sweep_the_seams_the_registry_never_touches(
         schedules["schedules"].as_array().is_some_and(Vec::is_empty),
         "nothing scheduled this fleet: {schedules}"
     );
-    // The login mint takes a fresh person SESSION, and an api key is not one —
-    // the machine credential must trace to a person who just proved presence,
-    // not to whichever key holder found the route. What this buys the sweep is
-    // the sessions seam: the extractor consults it to classify the credential
-    // before it refuses.
-    let (status, minted) = send_json(
+    // The retired `/v1/cli-credentials` path is unmounted (404), and a
+    // signed-in-only route refuses an API key as the wrong credential class.
+    let (retired_status, _) = send_json(
         http,
         token,
         reqwest::Method::POST,
@@ -506,16 +508,29 @@ async fn sweep_the_seams_the_registry_never_touches(
         &json!({ "machine_name": "e2e-walk" }),
     )
     .await;
-    assert!(
-        (400..500).contains(&status),
+    assert_eq!(retired_status, 404, "retired /v1/cli-credentials must 404");
+    let (status, refused) = send_json(
+        http,
+        token,
+        reqwest::Method::DELETE,
+        &scene.base,
+        &format!(
+            "/v1/workspaces/{}/fleets/{}/integration-grants/{}",
+            scene.workspace, scene.fleet, scene.fleet
+        ),
+        &Value::Null,
+    )
+    .await;
+    assert_eq!(
+        status, 403,
         "an api key is refused as the wrong credential class, not served and \
-         not an outage: {status} {minted}"
+         not an outage: {status} {refused}"
     );
     assert!(
-        minted["error_code"]
+        refused["error_code"]
             .as_str()
             .is_some_and(|code| code.starts_with("UZ-")),
-        "the refusal names its registry code: {minted}"
+        "the refusal names its registry code: {refused}"
     );
 }
 

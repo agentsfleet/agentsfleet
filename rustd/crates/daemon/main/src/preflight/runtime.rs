@@ -76,7 +76,7 @@ pub(crate) fn operations() -> Result<OperationalSettings, Refusal> {
         outbound_retries: afd_outbound::retry::RetryPolicy::DEFAULT,
         telemetry: garde::Unvalidated::new(af_otlp::PipelineSettings::default())
             .validate()
-            .map_err(|report| refused("telemetry.otlp", report.to_string()))?,
+            .map_err(|report| refused("telemetry", report.to_string()))?,
         tuning: crate::config::tuning::Tuning::default(),
         schedule_caps: afd_cron::ScheduleCaps::default(),
         hybrid_memory: crate::config::settings::HybridMemorySettings::default(),

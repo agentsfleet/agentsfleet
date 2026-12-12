@@ -37,10 +37,10 @@ const BODY: &str = r#"{"message": "wait for me"}"#;
 const PAGE: i64 = 26;
 
 /// What an assignment writes to the turn when a runner takes it: its fence.
-const MARK_DELIVERED: &str = "UPDATE exec.inbox SET run_fence = 1 \
+const MARK_DELIVERED: &str = "UPDATE loops.inbox SET run_fence = 1 \
      WHERE fleet_id = $1 AND run_fence IS NULL";
 
-/// The indexes the thread read walks across `exec.messages` and `exec.inbox`.
+/// The indexes the thread read walks across `loops.messages` and `loops.inbox`.
 const IN_FLIGHT_INDEXES: [&str; 2] = [
     "idx_messages_fleet_id_created_at_id",
     "idx_inbox_fleet_id_sequence",
@@ -64,14 +64,14 @@ WITH workspace AS (
       FROM workspace, generate_series(1, $3) f
     RETURNING id, workspace_id, tenant_id
 ), lanes AS (
-    INSERT INTO exec.lanes
-      (id, workspace_id, fleet_id, tenant_id, lane_type, status, fencing_token,
+    INSERT INTO loops.threads
+      (id, workspace_id, fleet_id, tenant_id, thread_type, status, fencing_token,
        run_expires_at, created_at, updated_at)
     SELECT id, workspace_id, id, tenant_id, 'chat', 'idle', 0,
            $2::timestamptz, $2::timestamptz, $2::timestamptz FROM fleets
 ), settled AS (
-    INSERT INTO exec.messages
-      (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
+    INSERT INTO loops.messages
+      (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
        kind, status, request_json, run_fence, settled_at, created_at)
     SELECT uuidv7(), fleets.id, fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,
            'digest', 'steer:api', 'chat', 'queued', '{}', 1,
@@ -80,8 +80,8 @@ WITH workspace AS (
       FROM fleets, generate_series(1, $4) a
      WHERE a % 50 <> 0
 )
-INSERT INTO exec.inbox
-  (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
+INSERT INTO loops.inbox
+  (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor,
    kind, status, request_json, run_fence, created_at, updated_at)
 SELECT uuidv7(), fleets.id, fleets.id, fleets.workspace_id, 'steer', fleets.id || ':' || a,
        'digest', 'steer:api', 'chat', 'queued', '{}', NULL,

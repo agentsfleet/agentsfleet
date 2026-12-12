@@ -79,7 +79,7 @@ fn checked<T>(result: core::result::Result<T, impl std::fmt::Display>) -> Result
 
 /// What keeps the engine's host standing: its toolbox mount and state.
 #[cfg(target_os = "linux")]
-type Held = afr_engine_firecracker::test_util::Lease;
+type Held = afr_engine_firecracker::test_util::HostGuard;
 /// Firecracker boots on Linux alone, so there is nothing to hold.
 #[cfg(not(target_os = "linux"))]
 type Held = ();
@@ -90,7 +90,7 @@ type Booted = (Box<dyn afr_engine::Engine>, afr_engine::HostProbe, Held);
 #[cfg(target_os = "linux")]
 fn kvm() -> Result<Booted> {
     let host = checked(afr_engine_firecracker::test_util::boot_host())?;
-    Ok((Box::new(host.engine), host.probe, host.lease))
+    Ok((Box::new(host.engine), host.probe, host.guard))
 }
 
 #[cfg(not(target_os = "linux"))]

@@ -1,0 +1,104 @@
+//! Identity provider knob readers (`OIDC_ISSUER`, `OIDC_AUDIENCE`, `OIDC_CLIENT_ID`,
+//! `CLERK_API_BASE`, `CLERK_SECRET_KEY`, and explicit proxy transport).
+
+use af_core::env::{EnvSource, optional};
+use afd_identity::ProviderSecret;
+
+use super::knobs::{
+    IDENTITY_HTTP_PROXY_URL_KNOB, OIDC_AUDIENCE_KNOB, OIDC_CLIENT_ID_KNOB, OIDC_ISSUER_KNOB,
+    OIDC_JWKS_URL_KNOB, PROVIDER_API_BASE_KNOB, PROVIDER_SECRET_KNOB, WHY_API_BASE,
+    WHY_API_BASE_UNSAFE, WHY_AUDIENCE, WHY_IDENTITY_PROXY, WHY_ISSUER, WHY_SECRET,
+};
+use super::read::{carries_a_token_safely, classify, required, required_secret};
+use super::{Fault, IdentityConfig};
+
+/// Resolves the identity provider, which every boot must have.
+///
+/// Returns `None` after pushing a fault for each knob that is unset or
+/// unusable. There is no "configured nothing" answer: boot refuses without
+/// `OIDC_ISSUER` and `OIDC_AUDIENCE`.
+pub(super) fn identity<E: EnvSource + ?Sized>(
+    env: &E,
+    faults: &mut Vec<Fault>,
+) -> Option<IdentityConfig> {
+    let issuer = required(env, faults, OIDC_ISSUER_KNOB, WHY_ISSUER);
+    let audience = required(env, faults, OIDC_AUDIENCE_KNOB, WHY_AUDIENCE);
+    let api_base = required(env, faults, PROVIDER_API_BASE_KNOB, WHY_API_BASE)
+        .and_then(|raw| provider_api_base(raw, faults));
+    let raw_secret = required_secret(env, faults, PROVIDER_SECRET_KNOB, WHY_SECRET);
+    let transport = identity_transport(env, faults);
+
+    let secret = raw_secret.and_then(|raw| {
+        classify(
+            faults,
+            true,
+            PROVIDER_SECRET_KNOB,
+            WHY_SECRET,
+            ProviderSecret::new(raw.expose()),
+        )
+    });
+
+    let (Some(issuer), Some(audience), Some(api_base), Some(secret), Some(transport)) =
+        (issuer, audience, api_base, secret, transport)
+    else {
+        return None;
+    };
+    let client_id = optional(env, OIDC_CLIENT_ID_KNOB);
+    if client_id.as_deref() == Some(audience.as_str()) {
+        faults.push(Fault::Invalid {
+            knob: OIDC_CLIENT_ID_KNOB,
+            why: "must differ from OIDC_AUDIENCE so CLI OAuth tokens stay isolated from API tokens"
+                .to_owned(),
+        });
+        return None;
+    }
+    Some(IdentityConfig {
+        issuer: issuer.into(),
+        audience: audience.into(),
+        client_id,
+        jwks_url: optional(env, OIDC_JWKS_URL_KNOB),
+        api_base: api_base.into(),
+        secret,
+        transport,
+    })
+}
+
+/// Reads the explicit identity route once; ordinary proxy variables do not opt in.
+pub(super) fn identity_transport<E: EnvSource + ?Sized>(
+    env: &E,
+    faults: &mut Vec<Fault>,
+) -> Option<afd_identity::Transport> {
+    let Some(raw) = optional(env, IDENTITY_HTTP_PROXY_URL_KNOB) else {
+        return Some(afd_identity::Transport::Direct);
+    };
+    let proxy = reqwest::Url::parse(&raw)
+        .ok()
+        .filter(|url| {
+            matches!(url.scheme(), "http" | "https")
+                && url.host_str().is_some()
+                && url.path() == "/"
+                && url.query().is_none()
+                && url.fragment().is_none()
+        })
+        .and_then(|url| reqwest::Proxy::all(url).ok());
+    if let Some(proxy) = proxy {
+        return Some(afd_identity::Transport::TrustedProxy(Box::new(proxy)));
+    }
+    faults.push(Fault::Invalid {
+        knob: IDENTITY_HTTP_PROXY_URL_KNOB,
+        why: WHY_IDENTITY_PROXY.to_owned(),
+    });
+    None
+}
+
+/// The provider API base, refused unless the provider secret can travel safely.
+fn provider_api_base(raw: String, faults: &mut Vec<Fault>) -> Option<String> {
+    if reqwest::Url::parse(&raw).is_ok_and(|url| carries_a_token_safely(&url)) {
+        return Some(raw);
+    }
+    faults.push(Fault::Invalid {
+        knob: PROVIDER_API_BASE_KNOB,
+        why: WHY_API_BASE_UNSAFE.to_owned(),
+    });
+    None
+}

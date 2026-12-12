@@ -20,7 +20,7 @@ use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use afd_db::config::DbRole;
 use afd_db::test_util::{TestDatabase, mint_id};
-use afd_tenant::cli_credential::CliCredentials;
+use afd_tenant::workspace::Workspaces;
 
 /// The subject the named person answers to.
 const SUBJECT: &str = "user_identity_named";
@@ -41,7 +41,7 @@ const ANONYMOUS_TENANT_NAME: &str = "Unnamed Workshop";
 async fn profile_answers_the_joined_person_and_refuses_an_unknown_subject() {
     let fixture = Fixture::create().await;
     fixture.seed().await;
-    let identities = CliCredentials::new(fixture.database.clone(), Entropy::new());
+    let identities = Workspaces::new(fixture.database.clone(), Entropy::new());
 
     let named = identities
         .user_of(SUBJECT)

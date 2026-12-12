@@ -187,3 +187,70 @@ async fn lose_the_answer_turn(fixtures: &Fixtures, live: &Live, action: &Uuid7) 
         .await
         .expect_err("zero-backlog ledger refuses continuation after RESOLVE_GATE commits");
 }
+
+// Value: protects=a transient approve_by_connection failure after grants.request
+// committed the card and ApprovalSweep row still publishes Subject::TimersWake;
+// fails_when=early `?` return skips publish_wake and leaves an idle dispatcher
+// unwoken; seam=RunService::request_access with failing Inbox over Postgres + NATS.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn connection_consent_error_still_publishes_timer_wake() {
+    let fixtures = Fixtures::create().await;
+    let live = connected_priya(&fixtures).await;
+    let (run1_id, fence1) = run_identity(&live.payload);
+    let namespace = format!("consent-wake-{}", afd_db::test_util::mint_id());
+    let bus = afd_bus::test_util::lane_in(&namespace)
+        .await
+        .expect("isolated NATS namespace");
+    let mut wake = bus
+        .subscribe(&afd_bus::Subject::TimersWake)
+        .await
+        .expect("subscribe timers wake");
+    let plane = broken_approvals_plane(&fixtures, bus);
+    let valid = github_write_request(fence1);
+    let err = plane
+        .request_access(&live.ready.runner, run1_id, &valid, fixtures.enrolled_at())
+        .await
+        .expect_err("unreachable inbox must fail approve_by_connection");
+    assert_eq!(err.code(), af_core::error_code::INTERNAL_DB_UNAVAILABLE);
+    assert!(err.is_datastore_unavailable(), "datastore err: {err}");
+    let frame = tokio::time::timeout(std::time::Duration::from_secs(2), wake.recv())
+        .await
+        .expect("timer wake must arrive within 2s despite approve_by_connection error")
+        .expect("valid wake frame");
+    assert!(
+        matches!(frame, afd_bus::Received::Message(ref msg) if msg.subject == afd_bus::Subject::TimersWake),
+        "expected TimersWake message, got {frame:?}"
+    );
+    fixtures.cleanup().await;
+}
+
+fn broken_approvals_plane(fixtures: &Fixtures, bus: afd_bus::Handle) -> afd_fleet::run::RunService {
+    let broken_db = afd_db::test_util::unreachable_db();
+    let broken_inbox = afd_approval::Inbox::new(
+        broken_db.clone(),
+        bus.clone(),
+        afd_turns::Turns::new(broken_db, bus.clone(), Entropy::new()),
+    );
+    let runs = afd_fleet::run::Runs::new(fixtures.database.clone(), bus, Entropy::new())
+        .with_approvals(broken_inbox);
+    afd_fleet::run::RunService {
+        runs,
+        ..fixtures.plane()
+    }
+}
+
+fn github_write_request(fence: u64) -> garde::Valid<af_wire::access_verb::AccessRequest<'static>> {
+    let scope = json!({"repositories": ["agentsfleet/linkwarden"], "access": "write"})
+        .as_object()
+        .cloned();
+    garde::Unvalidated::new(af_wire::access_verb::AccessRequest {
+        fencing_token: fence,
+        call_number: None,
+        name: Some(std::borrow::Cow::Borrowed(GITHUB)),
+        host: None,
+        evidence: None,
+        scope,
+    })
+    .validate()
+    .expect("valid request")
+}

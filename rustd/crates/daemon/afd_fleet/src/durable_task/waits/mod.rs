@@ -1,6 +1,6 @@
 //! Durable dependency ownership; every wake still uses ordinary turns. The
-//! wait lives on its task's row (`fleet.durable_tasks.wait_*`) and is backed by
-//! a periodic `wait_recheck` timer in `thread.timers` (`M266_001` §4).
+//! wait lives on its task's row (`fleet.tasks.wait_*`) and is backed by
+//! a periodic `wait_recheck` timer in `loops.timers`.
 
 use std::time::Duration;
 

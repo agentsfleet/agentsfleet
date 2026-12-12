@@ -19,8 +19,8 @@ const CONTEXT_LOG: &str = "log usage lines";
 ///
 /// Called inside the WORK's transaction, so a run and what it cost commit or
 /// roll back together. The insert debits the payer's wallet by the new lines'
-/// cost and adds them to the daily rollups in the same statement (the
-/// `billing.settle_usage_events`). A line already logged under its
+/// cost and adds them to the daily rollups in the same statement (via the
+/// `billing.usage_events_settle()` statement trigger). A line already logged under its
 /// `(work, kind, seq)` is left as it is and charged nothing, so a retried
 /// report lands and charges each line once.
 /// Returns only newly inserted coding-request cost, excluding runtime and

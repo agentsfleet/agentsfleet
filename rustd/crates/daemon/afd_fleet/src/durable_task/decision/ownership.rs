@@ -158,7 +158,7 @@ pub(super) async fn context(
     {
         return Err(stale_fence());
     }
-    if !row.run_active || !row.runner_matches || !row.lease_and_person_ok {
+    if !row.run_active || !row.runner_matches || !row.heartbeat_and_person_ok {
         return Err(run_not_found());
     }
     Ok(row)

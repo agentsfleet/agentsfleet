@@ -10,7 +10,7 @@
 //! short for — and a scope here would break the client that uses this route to
 //! prove a fresh login, which is any terminal, capability or none.
 //!
-//! An `agt_t` key is deliberately admitted rather than refused. It resolves to
+//! An `ak_` API key is deliberately admitted rather than refused. It resolves to
 //! the person who created it, so answering with that person is the honest
 //! reply; the `credential` field says which class asked, so a caller can tell a
 //! terminal's answer from an automation's.
@@ -33,7 +33,7 @@ use axum::response::{IntoResponse as _, Response};
 
 use crate::auth::PersonIdentity;
 use crate::handler::Refusal;
-use crate::services::{TenantPlane, TerminalCredentials as _};
+use crate::services::{TenantPlane, TenantWorkspaces as _};
 
 /// The scoped event this read's failures are logged under.
 const EVENT_PROFILE: &str = "caller_profile_unresolved";
@@ -46,9 +46,9 @@ const EVENT_PROFILE: &str = "caller_profile_unresolved";
     operation_id = "get_current_user",
     summary = "Read the current user",
     description = concat!(
-        "Returns your user, account, credential type, and permissions. Accepts browser ",
-        "sessions, account API keys, and command-line credentials. API keys identify their ",
-        "creator. Use this endpoint to check whether a credential works; no additional ",
+        "Returns your user, account, credential type, and permissions. Accepts OIDC ",
+        "sessions (browser and CLI) and account API keys. API keys identify their ",
+        "owner. Use this endpoint to check whether a credential works; no additional ",
         "permission is required.",
     ),
     params(
@@ -68,7 +68,7 @@ pub(crate) async fn current<D: TenantPlane>(
 ) -> Result<Response, Refusal> {
     let person = identity.person();
     let profile = services
-        .cli_credentials()
+        .workspace_directory()
         .user_of(person.subject().as_str())
         .await
         .map_err(Refusal::at(EVENT_PROFILE))?;
@@ -106,9 +106,10 @@ fn scopes_of(person: &Person) -> Vec<Cow<'static, str>> {
 /// is still a session, and the field names the CLASS rather than its reach.
 const fn class_of(credential: &PersonCredential) -> &'static str {
     match credential {
-        PersonCredential::SessionToken { .. } => credential_class::SESSION_TOKEN,
+        PersonCredential::SessionToken { .. } | PersonCredential::CliSession => {
+            credential_class::SESSION_TOKEN
+        }
         PersonCredential::TenantApiKey => credential_class::TENANT_API_KEY,
-        PersonCredential::CliCredential => credential_class::CLI_CREDENTIAL,
     }
 }
 
@@ -129,7 +130,9 @@ mod tests {
     /// A person holding exactly `scopes`.
     fn person_holding(scopes: ScopeSet) -> Person {
         Person::new(
-            PersonCredential::CliCredential,
+            PersonCredential::SessionToken {
+                workspace_scope: None,
+            },
             Uuid7::parse(TENANT).expect("the fixture identifier is well formed"),
             Subject::new("user_fixture").expect("the fixture subject is not blank"),
             scopes,
@@ -185,10 +188,6 @@ mod tests {
         assert_eq!(
             class_of(&PersonCredential::TenantApiKey),
             credential_class::TENANT_API_KEY
-        );
-        assert_eq!(
-            class_of(&PersonCredential::CliCredential),
-            credential_class::CLI_CREDENTIAL
         );
         assert_eq!(
             class_of(&PersonCredential::SessionToken {

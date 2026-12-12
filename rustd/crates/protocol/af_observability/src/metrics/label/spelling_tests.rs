@@ -32,7 +32,6 @@ fn every_closed_set() -> Vec<(&'static str, Vec<&'static str>)> {
         set!(crate::metrics::label::models::CallOutcome),
         set!(crate::metrics::label::scheduler::FireOutcome),
         set!(crate::metrics::label::scheduler::SyncOutcome),
-        set!(crate::metrics::label::scheduler::ScheduleState),
         set!(crate::metrics::label::scheduler::TimerType),
         set!(crate::metrics::label::scheduler::TimerOutcome),
         set!(crate::metrics::label::scheduler::TimerExactTiming),

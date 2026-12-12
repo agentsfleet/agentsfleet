@@ -188,7 +188,6 @@ pub(crate) fn open_telemetry(
     prepared: Option<Prepared>,
     supervisor: &mut Supervisor,
     sources: &GaugeSources,
-    database: &afd_db::Db,
 ) -> Result<(), BootFailure> {
     let Some(Prepared {
         exports,
@@ -205,10 +204,9 @@ pub(crate) fn open_telemetry(
     let installed = af_observability::producers::install_within(&instruments, sources, limits)?;
     crate::telemetry::announce(&otlp, installed, &instruments);
 
-    let database = database.clone();
     let period = Duration::from_secs(otlp.pipeline().metrics_export_interval_seconds);
     supervisor.spawn(crate::OTLP_EXPORT, async move |token| {
-        sample_until_stopped(&database, &token, period).await;
+        sample_until_stopped(&token, period).await;
         // The last thing that happens to telemetry. Every signal the process
         // still holds is delivered here, before the pools it described are
         // dropped — which is the same ordering the analytics flush has, and
@@ -221,14 +219,9 @@ pub(crate) fn open_telemetry(
     Ok(())
 }
 
-/// Keep both boot-owned gauges on the exporter's existing collection cadence.
-async fn sample_until_stopped(
-    database: &afd_db::Db,
-    token: &tokio_util::sync::CancellationToken,
-    period: Duration,
-) {
-    // The resident-set sampler, on the reader's own cadence so the gauge
-    // the callback loads is never older than one collection.
+/// Samples local process resident memory (`/proc`) on the exporter's cadence;
+/// holds zero database and zero NATS references.
+async fn sample_until_stopped(token: &tokio_util::sync::CancellationToken, period: Duration) {
     let mut sampler = tokio::time::interval(period);
     sampler.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Skip);
     loop {
@@ -238,10 +231,6 @@ async fn sample_until_stopped(
                 af_observability::producers::memory::resident_observed(
                     crate::telemetry::resident_bytes(),
                 );
-                tokio::select! {
-                    () = token.cancelled() => break,
-                    () = super::observations::refresh(database) => {}
-                }
             }
         }
     }

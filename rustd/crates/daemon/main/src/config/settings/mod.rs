@@ -43,12 +43,6 @@ pub(super) struct ConfigToml {
     #[garde(dive)]
     pub checkpoint: Checkpoint,
     #[garde(dive)]
-    pub api: super::tuning::ApiTuning,
-    #[garde(dive)]
-    pub runners: super::tuning::RunnersTuning,
-    #[garde(dive)]
-    pub turns: super::tuning::TurnsTuning,
-    #[garde(dive)]
     pub context: super::tuning::ContextTuning,
     #[garde(dive)]
     pub billing: super::tuning::BillingTuning,
@@ -75,6 +69,9 @@ pub(super) struct Outbound {
 #[derive(Default, Deserialize, Validate)]
 #[serde(default, deny_unknown_fields)]
 pub(super) struct Fleet {
+    /// `[fleet.turns]`: queued and running turn bounds and turn checkpoints.
+    #[garde(dive)]
+    pub turns: super::tuning::TurnsTuning,
     /// Validated once, where `policies::read` turns it into the policy.
     #[garde(skip)]
     pub durable_tasks: afd_fleet::durable_task::policy::DurableTaskSettings,

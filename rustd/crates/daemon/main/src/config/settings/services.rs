@@ -37,10 +37,12 @@ pub(in crate::config) struct Identity {
     pub issuer: Option<String>,
     #[garde(skip)]
     pub audience: Option<String>,
+    #[garde(skip)]
+    pub client_id: Option<String>,
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
     pub jwks_url: Option<String>,
     #[garde(inner(custom(|raw, &()| crate::config::urls::public(raw))))]
-    pub clerk_api_base: Option<String>,
+    pub api: Option<String>,
     #[garde(skip)]
     pub platform_admin_workspace_id: Option<String>,
 }

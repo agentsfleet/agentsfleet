@@ -88,6 +88,7 @@ async fn test_migrate_parity_fresh_db() {
 
 mod checkpoint_keys;
 mod edited;
+mod extensions;
 mod immutable;
 mod instants;
 mod literals;

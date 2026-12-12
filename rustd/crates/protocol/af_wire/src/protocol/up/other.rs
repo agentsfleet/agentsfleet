@@ -27,7 +27,7 @@ pub(super) enum Other<'a> {
         revision: NonZeroU64,
         observed_assignments: u64,
     },
-    LeaseHeartbeat {
+    Heartbeat {
         request_id: NonZeroU64,
         #[serde(borrow)]
         connection_id: Cow<'a, str>,
@@ -110,7 +110,7 @@ impl<'a> From<Other<'a>> for Up<'a> {
                 revision,
                 observed_assignments
             },
-            LeaseHeartbeat {
+            Heartbeat {
                 request_id,
                 connection_id,
                 host_facts,

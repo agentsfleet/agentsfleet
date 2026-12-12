@@ -6,9 +6,7 @@ CREATE SCHEMA fleet;
 
 CREATE SCHEMA runner;
 
-CREATE SCHEMA thread;
-
-CREATE SCHEMA exec;
+CREATE SCHEMA loops;
 
 CREATE SCHEMA connector;
 

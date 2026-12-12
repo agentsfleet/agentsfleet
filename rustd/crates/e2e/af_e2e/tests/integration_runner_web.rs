@@ -41,7 +41,7 @@ async fn web_routes_enforce_the_live_fence_and_network_before_reserving() -> Res
         assert!(problem.get("local_read_permitted").is_none());
     }
     let count: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM thread.run_web_calls WHERE run_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.run_web_calls WHERE run_id = $1")
             .bind(&held.run_id)
             .fetch_one(&mut *held.connection().await)
             .await?;

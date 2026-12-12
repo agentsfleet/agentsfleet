@@ -109,20 +109,20 @@ async fn insert_turn(
     .expect("a version-7 id");
     sqlx::query(
         "WITH ins AS (
-           INSERT INTO exec.inbox
-             (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
+           INSERT INTO loops.inbox
+             (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest,
               actor, kind, status, request_json, created_at, updated_at)
            VALUES ($1, $2, $2, $3, $4, $1, $5, $6, $7, $10, $8::jsonb, $9, $9)
-           RETURNING lane_id, created_at
+           RETURNING thread_id, created_at
          )
-         UPDATE exec.lanes l
-         SET ready_at = CASE WHEN l.active_attempt_id IS NULL
-                                  AND l.active_conn_id IS NULL
+         UPDATE loops.threads l
+         SET ready_at = CASE WHEN l.active_run_id IS NULL
+                                  AND l.active_connection_id IS NULL
                                   AND l.run_expires_at <= clock_timestamp()
                              THEN COALESCE(l.ready_at, ins.created_at)
                              ELSE l.ready_at END,
              updated_at = now()
-         FROM ins WHERE l.id = ins.lane_id",
+         FROM ins WHERE l.id = ins.thread_id",
     )
     .bind(&row_id)
     .bind(fleet)

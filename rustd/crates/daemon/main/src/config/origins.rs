@@ -42,14 +42,14 @@ impl Origins {
         pool(
             &mut names,
             environment,
-            settings.database.migrator,
+            settings.database.migration.pool_overrides(),
             [
                 "DATABASE_POOL_SIZE_MIGRATOR",
                 "DATABASE_MIN_POOL_SIZE_MIGRATOR",
                 "DATABASE_ACQUIRE_TIMEOUT_MS_MIGRATOR",
             ],
         );
-        if settings.telemetry.otlp.export_timeout_seconds.is_some()
+        if settings.telemetry.export_timeout_seconds.is_some()
             && environment.get("OTEL_EXPORTER_OTLP_TIMEOUT").is_some()
         {
             names.push(("OTEL_EXPORTER_OTLP_TIMEOUT", "configuration_file"));

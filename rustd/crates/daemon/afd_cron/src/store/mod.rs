@@ -1,5 +1,5 @@
 //! The native PostgreSQL schedule store: every mutation keeps `fleet.schedules`
-//! and `thread.timers` synchronized inside a single transaction (`SQL-ONEFACT`).
+//! and `loops.timers` synchronized inside a single transaction (`SQL-ONEFACT`).
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
@@ -18,7 +18,6 @@ mod create;
 mod decode;
 mod edit;
 mod guarded;
-mod health;
 pub(crate) mod history;
 mod input;
 mod read;
@@ -105,7 +104,7 @@ impl Schedules {
     }
 
     /// Cancels any active timer for `schedule` and, when `schedule.desired_status`
-    /// is [`DesiredStatus::Active`], inserts a fresh `thread.timers` row in the same
+    /// is [`DesiredStatus::Active`], inserts a fresh `loops.timers` row in the same
     /// PostgreSQL transaction. Updates `schedule.next_fire_at` in place.
     pub(crate) async fn sync_timer_on(
         &self,

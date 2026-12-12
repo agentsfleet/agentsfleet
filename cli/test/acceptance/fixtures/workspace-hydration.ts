@@ -2,10 +2,9 @@
  * Seed a live CLI login into a tmpdir-scoped `AGENTSFLEET_STATE_DIR` for the
  * acceptance suites.
  *
- * The suites mint a short-lived Clerk session JWT (`attachJwt`). Production
- * login spends that JWT exactly once to mint a durable `afc_…` credential;
- * this fixture mirrors the same exchange and persists only the result. The
- * session JWT remains available to callers for direct browser/API setup.
+ * The suites mint a Clerk session JWT (`attachJwt`) and persist it directly to
+ * `credentials.json`, matching pure OIDC login where the CLI authenticates
+ * with its stored Clerk OIDC token.
  *
  * We also hydrate `workspaces.json`: the CLI populates it only inside the
  * login post-success branch (`hydrateWorkspacesAfterLogin`), which the
@@ -20,33 +19,8 @@ import { isInstant } from "../../../src/lib/instant.ts";
 import fs from "node:fs/promises";
 import path from "node:path";
 
-import {
-  CLI_CREDENTIAL_PATTERN,
-  MAX_MACHINE_NAME_LEN,
-  MACHINE_NAME_DISALLOWED,
-  MACHINE_NAME_REPLACEMENT,
-} from "../../../src/constants/cli-credential.ts";
-import {
-  CLI_CREDENTIALS_PATH,
-  type MintedCliCredential,
-  REVOKE_LABEL,
-  revokeCliCredential,
-} from "./cli-credential-revoke.ts";
-import {
-  ATTEMPT_TIMEOUT_MS,
-  type RetryFault,
-  type RetryOptions,
-  edgeAnswered,
-  retryAfterMs,
-  UNPROCESSED_STATUSES,
-  withRetries,
-} from "./retryable.ts";
-
 const TENANT_WORKSPACES_PATH = "/v1/tenants/me/workspaces";
-const MACHINE_NAME_PREFIX = "acceptance-";
 const ERROR_DETAIL_MAX_CHARS = 200;
-
-const liveCredentials = new Map<string, MintedCliCredential>();
 
 export interface HydratedWorkspace {
   readonly workspace_id: string;
@@ -63,7 +37,7 @@ export interface HydrateOptions {
 export interface HydrateResult {
   readonly currentWorkspaceId: string;
   readonly workspaces: ReadonlyArray<HydratedWorkspace>;
-  readonly cliCredential: MintedCliCredential;
+  readonly token: string;
 }
 
 interface RawWorkspaceItem {
@@ -88,113 +62,6 @@ function normalizeWorkspace(
     name: typeof item.name === "string" ? item.name : null,
     created_at: isInstant(item.created_at) ? item.created_at : fallbackCreatedAt,
   };
-}
-
-function machineNameFor(stateDir: string): string {
-  return `${MACHINE_NAME_PREFIX}${path.basename(stateDir)}`
-    .replace(MACHINE_NAME_DISALLOWED, MACHINE_NAME_REPLACEMENT)
-    .slice(0, MAX_MACHINE_NAME_LEN);
-}
-
-/** One mint attempt that did not answer a credential; never thrown by the attempt. */
-interface MintFault extends RetryFault {
-  readonly message: string;
-}
-
-/** One POST. Answers the response, or the fault the retry loop decides on. */
-async function mintOnce(
-  apiUrl: string,
-  sessionToken: string,
-  machineName: string,
-): Promise<{ readonly ok: Response } | { readonly fault: MintFault }> {
-  let response: Response;
-  try {
-    response = await fetch(`${apiUrl}${CLI_CREDENTIALS_PATH}`, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${sessionToken}`,
-        "Content-Type": "application/json",
-      },
-      body: JSON.stringify({ machine_name: machineName }),
-      signal: AbortSignal.timeout(ATTEMPT_TIMEOUT_MS),
-    });
-  } catch (cause: unknown) {
-    // A connection that never opened says nothing landed; a timeout may
-    // follow a mint that did, and a second mint would leave the first live.
-    const message = `CLI credential mint never reached the API: ${String(cause)}`;
-    return { fault: { message, retryable: cause instanceof TypeError, retryAfterMs: null } };
-  }
-  if (response.ok) return { ok: response };
-  const detail = await response.text().catch(() => "");
-  const message = `CLI credential mint ${response.status}: ${detail.slice(0, ERROR_DETAIL_MAX_CHARS)}`;
-  return {
-    fault: {
-      message,
-      retryable: UNPROCESSED_STATUSES.has(response.status) || edgeAnswered(response.status, detail),
-      retryAfterMs: retryAfterMs(response),
-    },
-  };
-}
-
-/**
- * Mints a durable CLI credential for `machineName`, retrying only the answers
- * that prove nothing was minted (`UNPROCESSED_STATUSES`, and a 502 the edge
- * answered), so a retry does not leave a second live credential behind the
- * first.
- */
-export async function mintCliCredential(
-  apiUrl: string,
-  sessionToken: string,
-  machineName: string,
-  options: RetryOptions = {},
-): Promise<MintedCliCredential> {
-  const retried = await withRetries(() => mintOnce(apiUrl, sessionToken, machineName), options);
-  if (!("ok" in retried)) {
-    const { last, faults } = retried;
-    if (faults.length === 1) throw new Error(last.message);
-    throw new Error(`${last.message} (gave up after ${faults.length} attempts)`, {
-      cause: new AggregateError(faults.map((fault) => new Error(fault.message))),
-    });
-  }
-  const body = await retried.ok.json() as { id?: unknown; credential?: unknown };
-  if (
-    typeof body.id !== "string" ||
-    typeof body.credential !== "string" ||
-    !CLI_CREDENTIAL_PATTERN.test(body.credential)
-  ) {
-    throw new Error("CLI credential mint returned no usable credential");
-  }
-  const minted = { id: body.id, credential: body.credential };
-  liveCredentials.set(machineName, minted);
-  return minted;
-}
-
-/**
- * Revokes every credential this process minted, waiting for all of them. One
- * the API no longer has is forgotten; one whose revoke gave up stays
- * registered and is named in the error.
- */
-export async function revokeHydratedCliCredentials(
-  apiUrl: string,
-  options: RetryOptions = {},
-): Promise<void> {
-  const credentials = [...liveCredentials.entries()];
-  const failures: unknown[] = [];
-  await Promise.all(credentials.map(async ([machineName, minted]) => {
-    try {
-      await revokeCliCredential(apiUrl, minted, options);
-    } catch (error: unknown) {
-      failures.push(error);
-      return;
-    }
-    if (liveCredentials.get(machineName)?.id === minted.id) {
-      liveCredentials.delete(machineName);
-    }
-  }));
-  if (failures.length === 1) throw failures[0];
-  if (failures.length > 1) {
-    throw new AggregateError(failures, `${REVOKE_LABEL}: ${failures.length} credentials are still live`);
-  }
 }
 
 export async function hydrateWorkspacesForToken(opts: HydrateOptions): Promise<HydrateResult> {
@@ -235,27 +102,23 @@ export async function hydrateWorkspacesForToken(opts: HydrateOptions): Promise<H
   }
   const current_workspace_id = first.workspace_id;
   const payload = { tenant_id: body.tenant_id, current_workspace_id, items };
-  const cliCredential = await mintCliCredential(
-    apiUrl,
-    token,
-    machineNameFor(stateDir),
-  );
 
   await fs.mkdir(stateDir, { recursive: true });
   const target = path.join(stateDir, "workspaces.json");
   await fs.writeFile(target, `${JSON.stringify(payload, null, 2)}\n`, { mode: 0o600 });
 
-  // Persist the exchanged credential, never the short-lived session JWT.
-  // Matches src/lib/state.ts Credentials and the production login flow.
+  // Matches src/lib/state.ts Credentials and pure OIDC login persistence.
   const credentials = {
-    token: cliCredential.credential,
+    token,
+    refresh_token: null,
+    expires_at: null,
+    issuer: null,
+    client_id: null,
     saved_at: Date.now(),
-    session_id: null,
     api_url: apiUrl,
-    credential_id: cliCredential.id,
   };
   const credentialsTarget = path.join(stateDir, "credentials.json");
   await fs.writeFile(credentialsTarget, `${JSON.stringify(credentials, null, 2)}\n`, { mode: 0o600 });
 
-  return { currentWorkspaceId: current_workspace_id, workspaces: items, cliCredential };
+  return { currentWorkspaceId: current_workspace_id, workspaces: items, token };
 }

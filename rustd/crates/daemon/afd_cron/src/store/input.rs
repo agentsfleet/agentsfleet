@@ -48,7 +48,7 @@ pub struct Change<'a> {
 /// Where a manual run-now fire is going.
 #[derive(Debug, Clone)]
 pub struct FireTarget {
-    /// Known active fire instant from `thread.timers`, when armed.
+    /// Known active fire instant from `loops.timers`, when armed.
     pub scheduled_at: Option<jiff::Timestamp>,
     /// The fleet to wake.
     pub fleet: Uuid7,

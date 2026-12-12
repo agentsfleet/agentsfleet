@@ -74,13 +74,8 @@ test-util = [
 # unlike the keyset cursor which encodes only its text half. Same engine as
 # af_core's.
 base64.workspace = true
-# The device-flow suite needs REAL parallelism: its state races — two approves,
-# a verify against an approve — are worthless on a single-threaded runtime,
-# because the interleaving they exist to force cannot happen.
+# Async test runtime for Postgres-backed tenant store integration tests.
 tokio = { workspace = true, features = ["rt-multi-thread", "macros", "time"] }
-# Joins the racers so the datastore, and not the order of a test loop, decides
-# which transition arrives first.
-futures-util = { workspace = true }
 # The crossing audit's proof reads its event back (`af_core::test_util::trace`),
 # and the live harness installs that module's sink subscriber.
 # A dev-dependency feature only.

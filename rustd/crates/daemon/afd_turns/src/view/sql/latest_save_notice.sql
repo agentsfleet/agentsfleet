@@ -3,7 +3,7 @@
 --
 -- $1 fleet · $2 history-only type · $3 refusal kind · $4 resumed kind · $5 scope · $6 task, or ''
 SELECT request_json ->> 'kind' = $3 AS refused
-  FROM exec.messages
+  FROM loops.messages
  WHERE fleet_id = $1
    AND kind = $2
    AND request_json ->> 'kind' IN ($3, $4)

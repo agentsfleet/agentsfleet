@@ -15,7 +15,7 @@
 //!
 //! # The property a chain would hold by accident
 //!
-//! `agt_t` and `agt_r` differ in one byte. A branch chain says nothing about
+//! `ak_` and `agt_r` are disjoint prefixes. A branch chain says nothing about
 //! two markers not being prefixes of one another — it holds because of the
 //! order somebody wrote the branches in, and a future `agt_` class would break
 //! it silently by being tested first. The table is asserted PREFIX-FREE at
@@ -57,23 +57,19 @@ use std::fmt;
 /// toolchain. It cost a compile-time guarantee and bought nothing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub enum CredentialKind {
-    /// `agt_t` — a tenant api-key, resolving to the person who minted it.
+    /// `ak_` — an identity-provider API key scoped to its owning user.
     TenantApiKey,
-    /// `afc_` — a durable credential minted by `agentsfleet login`.
-    CliCredential,
     /// `agt_r` — a host runner's machine credential.
     RunnerToken,
-    /// A signed session token from the identity provider.
+    /// A signed OIDC JWT (dashboard session or CLI OAuth `id_token`).
     ///
     /// Carries no marker of its own: it is what a presented value is when it is
     /// none of the others.
     OidcSessionToken,
 }
 
-/// The marker a tenant api-key carries.
-pub const TENANT_API_KEY_PREFIX: &str = "agt_t";
-/// The marker a credential minted by `agentsfleet login` carries.
-pub const CLI_CREDENTIAL_PREFIX: &str = "afc_";
+/// The marker a provider-issued API key carries.
+pub const TENANT_API_KEY_PREFIX: &str = "ak_";
 /// The runner wire's token prefix, the one the runner presents.
 pub(crate) use af_wire::paths::RUNNER_TOKEN_PREFIX;
 
@@ -83,17 +79,15 @@ pub(crate) use af_wire::paths::RUNNER_TOKEN_PREFIX;
 /// proves no entry is a prefix of another, so first-match and longest-match
 /// agree and the walk cannot classify a credential as a shorter class that
 /// happens to sit earlier.
-const PREFIXES: [(&str, CredentialKind); 3] = [
+const PREFIXES: [(&str, CredentialKind); 2] = [
     (TENANT_API_KEY_PREFIX, CredentialKind::TenantApiKey),
     (RUNNER_TOKEN_PREFIX, CredentialKind::RunnerToken),
-    (CLI_CREDENTIAL_PREFIX, CredentialKind::CliCredential),
 ];
 
 impl CredentialKind {
     /// Every class, in catalogue order.
-    pub const ALL: [Self; 4] = [
+    pub const ALL: [Self; 3] = [
         Self::TenantApiKey,
-        Self::CliCredential,
         Self::RunnerToken,
         Self::OidcSessionToken,
     ];
@@ -127,7 +121,6 @@ impl CredentialKind {
     pub const fn prefix(self) -> Option<&'static str> {
         match self {
             Self::TenantApiKey => Some(TENANT_API_KEY_PREFIX),
-            Self::CliCredential => Some(CLI_CREDENTIAL_PREFIX),
             Self::RunnerToken => Some(RUNNER_TOKEN_PREFIX),
             Self::OidcSessionToken => None,
         }
@@ -158,8 +151,8 @@ const fn const_starts_with(haystack: &str, needle: &str) -> bool {
 /// The property that makes a first-match walk equal a longest-match one. Each
 /// unordered pair is checked once in both directions, so two identical markers
 /// mapped to different classes fail here too. A future `agt_` class added
-/// carelessly fails at BUILD time rather than by quietly swallowing `agt_t` and
-/// `agt_r` at run time.
+/// carelessly fails at BUILD time rather than by quietly swallowing `agt_r`
+/// at run time.
 const PREFIXES_ARE_PREFIX_FREE: bool = {
     let mut rest: &[(&str, CredentialKind)] = &PREFIXES;
     let mut ok = true;

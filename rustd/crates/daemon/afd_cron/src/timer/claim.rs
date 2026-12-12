@@ -17,42 +17,43 @@ use crate::model::DEFAULT_TIMEZONE;
 /// Maximum due timers claimed in one short PostgreSQL transaction.
 pub const CLAIM_BATCH_LIMIT: i64 = 64;
 
-/// Lease window held on `thread.timers.fire_at` while a claimed turn-admitting
-/// timer (`one_shot` or `cron`) executes its handler before committing
-/// `fired_at` or its next cron fire instant. If the replica crashes mid-dispatch,
-/// another replica reclaims the row after this lease expires and turn admission
-/// deduplicates on `timer:{id}:{fired_count}`.
-const DISPATCH_CLAIM_LEASE: Duration = Duration::from_secs(30);
+/// Claim hold window placed on `loops.timers.fire_at` while a claimed timer
+/// executes its handler before committing `fired_at` or its next fire instant.
+/// If the replica crashes mid-dispatch, another replica reclaims the row after
+/// this claim hold expires and turn admission deduplicates on `timer:{id}:{fired_count}`.
+const DISPATCH_CLAIM_HOLD: Duration = Duration::from_secs(30);
 
 const CONTEXT_CLAIM: &str = "claim due timers";
-const CONTEXT_COMPLETE: &str = "complete claimed timer";
-const CONTEXT_RELEASE: &str = "release failed timer claim";
-const CONTEXT_NEXT_DUE: &str = "read next due timer";
-const CONTEXT_CANCEL_RACE: &str = "mark timer cancelled race";
 
-/// Post-handler persistence action for a leased timer claim, carrying the exact
-/// `fire_at` stored when the lease was acquired so stale replicas cannot
-/// overwrite newer progress or rewind `fired_count` after lease expiry.
+pub(super) use super::claim_completion::{
+    complete_claim, release_failed_claim, reschedule_system_claim,
+};
+pub use super::claim_completion::{mark_cancelled_race, mark_fired_before_wake, next_due_delay};
+
+/// Post-handler persistence action for a claimed timer, carrying the exact
+/// `fire_at` stored when the claim hold was acquired so stale replicas cannot
+/// overwrite newer progress or rewind `fired_count` after hold expiry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClaimCompletion {
     /// Already finalized during the claim transaction (periodic system timers).
     AlreadyFinalized,
-    /// Mark terminally fired once handler admission succeeds if the lease still matches.
-    StampFired { leased_fire_at: jiff::Timestamp },
-    /// Advance `fire_at` and `fired_count` once handler admission succeeds if the lease still matches.
+    /// Mark terminally fired once handler admission succeeds if the claim hold still matches.
+    StampFired { claimed_fire_at: jiff::Timestamp },
+    /// Advance `fire_at` and `fired_count` once handler admission succeeds if the claim hold still matches.
     Reschedule {
-        leased_fire_at: jiff::Timestamp,
+        claimed_fire_at: jiff::Timestamp,
         next_at: jiff::Timestamp,
     },
 }
 
 impl ClaimCompletion {
-    const fn leased_fire_at(self) -> Option<jiff::Timestamp> {
+    pub(super) const fn claimed_fire_at(self) -> Option<jiff::Timestamp> {
         match self {
             Self::AlreadyFinalized => None,
-            Self::StampFired { leased_fire_at } | Self::Reschedule { leased_fire_at, .. } => {
-                Some(leased_fire_at)
-            }
+            Self::StampFired { claimed_fire_at }
+            | Self::Reschedule {
+                claimed_fire_at, ..
+            } => Some(claimed_fire_at),
         }
     }
 }
@@ -85,19 +86,22 @@ struct ClaimRow {
     claimed_at: jiff_sqlx::Timestamp,
 }
 
-/// Claims up to [`CLAIM_BATCH_LIMIT`] due rows in one short `FOR UPDATE SKIP LOCKED`
-/// transaction, advancing recurring/system `fire_at` or stamping `fired_at` before commit.
+/// Claims up to [`CLAIM_BATCH_LIMIT`] due rows and finalizes each claimed row
+/// immediately (stamping `fired_at` or advancing `fire_at`).
 ///
 /// # Errors
 /// Propagates datastore errors or unreadable rows without partial commits.
 pub async fn claim_batch(database: &Db) -> Result<Vec<ClaimedTimer>> {
     let pending = claim_pending_batch(database).await?;
+    for entry in &pending {
+        complete_claim(database, entry).await?;
+    }
     Ok(pending.into_iter().map(|entry| entry.timer).collect())
 }
 
 /// Claims up to [`CLAIM_BATCH_LIMIT`] due rows for [`super::TimerDispatcher`],
-/// holding a recoverable lease on `one_shot` and `cron` rows so `fired_at` /
-/// next-schedule persistence happens only after turn admission succeeds.
+/// holding a recoverable claim hold on `one_shot`, `cron`, and on-demand system
+/// rows so `fired_at` / next-schedule persistence happens only after handler delivery.
 pub(super) async fn claim_pending_batch(database: &Db) -> Result<Vec<PendingClaim>> {
     let mut conn = database.acquire().await?;
     let mut tx = conn.begin().await.map_err(query(CONTEXT_CLAIM))?;
@@ -131,7 +135,7 @@ async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Resul
         .transpose()?;
     let claimed_at = row.claimed_at.to_jiff();
     let (exhausted, completion) =
-        lease_or_advance(tx, &row, timer_type, next_count, max_iterations, claimed_at).await?;
+        claim_or_advance(tx, &row, timer_type, next_count, max_iterations, claimed_at).await?;
 
     Ok(PendingClaim {
         timer: ClaimedTimer {
@@ -156,7 +160,7 @@ async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Resul
     })
 }
 
-async fn lease_or_advance(
+async fn claim_or_advance(
     tx: &mut Transaction<'_, Postgres>,
     row: &ClaimRow,
     timer_type: TimerType,
@@ -165,36 +169,35 @@ async fn lease_or_advance(
     claimed_at: jiff::Timestamp,
 ) -> Result<(bool, ClaimCompletion)> {
     let next_count_i32 = i32::try_from(next_count).unwrap_or(i32::MAX);
-    let lease_until = claimed_at
+    let hold_until = claimed_at
         .checked_add(
-            SignedDuration::try_from(DISPATCH_CLAIM_LEASE).unwrap_or(SignedDuration::from_secs(30)),
+            SignedDuration::try_from(DISPATCH_CLAIM_HOLD).unwrap_or(SignedDuration::from_secs(30)),
         )
         .unwrap_or(claimed_at);
 
     match timer_type {
-        TimerType::OneShot => {
-            let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
-            Ok((false, ClaimCompletion::StampFired { leased_fire_at }))
-        }
-        TimerType::HeadRefreshRetry => {
-            stamp_fired(tx, row, next_count_i32).await?;
-            Ok((false, ClaimCompletion::AlreadyFinalized))
+        TimerType::OneShot
+        | TimerType::ExpiryReaper
+        | TimerType::ApprovalSweep
+        | TimerType::HeadRefreshRetry => {
+            let claimed_fire_at = reschedule(tx, row, hold_until, row.fired_count).await?;
+            Ok((false, ClaimCompletion::StampFired { claimed_fire_at }))
         }
         TimerType::Cron => {
             let (exhausted, next_at) = next_cron_state(row, next_count, max_iterations, claimed_at);
-            let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
+            let claimed_fire_at = reschedule(tx, row, hold_until, row.fired_count).await?;
             let completion =
-                next_at.map_or(ClaimCompletion::StampFired { leased_fire_at }, |next_at| {
+                next_at.map_or(ClaimCompletion::StampFired { claimed_fire_at }, |next_at| {
                     ClaimCompletion::Reschedule {
-                        leased_fire_at,
+                        claimed_fire_at,
                         next_at,
                     }
                 });
             Ok((exhausted, completion))
         }
-        periodic => {
-            let interval = periodic
-                .system_lease_interval()
+        TimerType::WaitRecheck => {
+            let interval = TimerType::WaitRecheck
+                .system_recheck_interval()
                 .unwrap_or(Duration::from_secs(30));
             let signed =
                 SignedDuration::try_from(interval).unwrap_or(SignedDuration::from_secs(30));
@@ -221,74 +224,6 @@ fn next_cron_state(
     (next_at.is_none(), next_at)
 }
 
-/// Persists final `fired_at` or next recurring `fire_at` once handler delivery
-/// succeeds, guarded by the claimed `(leased_fire_at, prior_count)` state.
-pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Result<()> {
-    let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
-    match pending.completion {
-        ClaimCompletion::AlreadyFinalized => Ok(()),
-        ClaimCompletion::StampFired { leased_fire_at } => {
-            let mut conn = database.acquire().await?;
-            sqlx::query(queries::STAMP_FIRED)
-                .bind(&pending.timer.id)
-                .bind(next_count)
-                .bind(leased_fire_at.to_sqlx())
-                .bind(pending.prior_count)
-                .execute(&mut *conn)
-                .await
-                .map_err(query(CONTEXT_COMPLETE))?;
-            Ok(())
-        }
-        ClaimCompletion::Reschedule {
-            leased_fire_at,
-            next_at,
-        } => {
-            let mut conn = database.acquire().await?;
-            sqlx::query(queries::RESCHEDULE_CLAIMED)
-                .bind(&pending.timer.id)
-                .bind(next_at.to_sqlx())
-                .bind(next_count)
-                .bind(leased_fire_at.to_sqlx())
-                .bind(pending.prior_count)
-                .execute(&mut *conn)
-                .await
-                .map_err(query(CONTEXT_COMPLETE))?;
-            Ok(())
-        }
-    }
-}
-
-/// Releases a leased claim on handler error only while `(leased_fire_at, prior_count)` matches.
-pub(super) async fn release_failed_claim(database: &Db, pending: &PendingClaim) -> Result<()> {
-    if let Some(leased_fire_at) = pending.completion.leased_fire_at() {
-        let mut conn = database.acquire().await?;
-        sqlx::query(queries::RELEASE_CLAIMED)
-            .bind(&pending.timer.id)
-            .bind(leased_fire_at.to_sqlx())
-            .bind(pending.prior_count)
-            .execute(&mut *conn)
-            .await
-            .map_err(query(CONTEXT_RELEASE))?;
-    }
-    Ok(())
-}
-
-async fn stamp_fired(
-    tx: &mut Transaction<'_, Postgres>,
-    row: &ClaimRow,
-    fired_count: i32,
-) -> Result<()> {
-    sqlx::query(queries::STAMP_FIRED)
-        .bind(&row.id)
-        .bind(fired_count)
-        .bind(row.fire_at)
-        .bind(row.fired_count)
-        .execute(&mut **tx)
-        .await
-        .map_err(query(CONTEXT_CLAIM))?;
-    Ok(())
-}
-
 async fn reschedule(
     tx: &mut Transaction<'_, Postgres>,
     row: &ClaimRow,
@@ -305,37 +240,4 @@ async fn reschedule(
         .await
         .map_err(query(CONTEXT_CLAIM))?;
     Ok(stored.to_jiff())
-}
-
-/// Stamps `cancelled_at` after a post-claim race found the owning fleet archived or deleted.
-///
-/// # Errors
-/// Propagates datastore failures.
-pub async fn mark_cancelled_race(database: &Db, timer_id: &Uuid7) -> Result<()> {
-    let mut conn = database.acquire().await?;
-    sqlx::query(queries::MARK_CANCELLED_RACE)
-        .bind(timer_id)
-        .execute(&mut *conn)
-        .await
-        .map_err(query(CONTEXT_CANCEL_RACE))?;
-    Ok(())
-}
-
-/// Reads `MIN(fire_at) - statement_timestamp()` clamped to `[0, max_poll]`.
-///
-/// # Errors
-/// Propagates datastore failures.
-pub async fn next_due_delay(database: &Db, max_poll: Duration) -> Result<Duration> {
-    let mut conn = database.acquire().await?;
-    let delay_secs: Option<f64> = sqlx::query_scalar(queries::NEXT_DUE_DELAY)
-        .fetch_one(&mut *conn)
-        .await
-        .map_err(query(CONTEXT_NEXT_DUE))?;
-    let Some(secs) = delay_secs else {
-        return Ok(max_poll);
-    };
-    if secs <= 0.0 || !secs.is_finite() {
-        return Ok(Duration::ZERO);
-    }
-    Ok(Duration::from_secs_f64(secs).min(max_poll))
 }

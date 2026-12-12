@@ -52,14 +52,16 @@ Production uses `ENV=prod`, its own vault, `agentsfleetd-prod` and `https://api.
    ```
 
    The daemon restarts; wait for `/readyz`. Never use the Clerk `tenant_id` or `user.id` here.
-5. **Create the sync key.** Run `agentsfleet api-keys create --name platform-priming --json`; it reveals the `agt_t` value once.
+5. **Create the sync key.** Run `agentsfleet api-keys create --name platform-priming --json`; it reveals the `ak_` value once.
    Store it in the concealed `api-key` field of `agentsfleet-admin` through a template file, never as a command argument.
    Use `op item get --format json`, set the field, then `op item edit --template <file>`, and delete the file.
 
 ## Sync a provider secret bag
 
 ```bash
-ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
+ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh <BAG>
+# or sync all 17 bags at once:
+ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all
 ```
 
 ```text
@@ -78,6 +80,7 @@ No value reaches process arguments or output; an HTTP 403 or 404 means the key's
 | `linear-app` | `linear-app`: `client_id`, `client_secret`, `signing_secret` | At startup / per webhook |
 | `jira-app`, `zoho-app`, `notion-mcp-app`, `sentry-mcp-app` | Same-named item: `client_id`, `client_secret` | At startup |
 | `memory-openai` | `mem0`: `openai-api-key`, stored as `api_key` | Per semantic recall / async ingest |
+| `posthog-analytics` | `posthog-{env}`: `credential`, stored as `api_key` | Once post-database at boot (degrades silently when absent) |
 | `typesafe` | `typesafe`: `credential`, stored as `api_key` | Per decision call |
 | `parallel`, `exa` | Same-named item: `credential`, stored as `api_key` | Per web search |
 | `blazeinfer`, `openrouter` | `blazeinfer` and `openrouter-api-token`: `credential`, stored as `api_key` beside `provider` | Per run on the platform default |

@@ -53,6 +53,11 @@ impl Memories {
         .await?;
         if inserted {
             self.wake_handle().notify_one();
+            if let Some(bus) = self.bus_handle() {
+                let subject = afd_bus::Subject::MemoryIngestWake;
+                let outcome = bus.publish(&subject, "").await;
+                afd_bus::observe_notification(&subject, outcome);
+            }
         }
         Ok(inserted)
     }

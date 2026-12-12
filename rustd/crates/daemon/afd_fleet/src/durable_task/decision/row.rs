@@ -47,7 +47,6 @@ pub(super) struct Call {
     pub price_snapshot: Json<FrozenQuote>,
     pub context_snapshot: Json<AssessedContext>,
     pub usage_sequence: i64,
-    pub reserved_nanos: i64,
     pub issued: bool,
     pub accounted: bool,
     pub known_usage: Option<Json<DecisionUsage>>,

@@ -9,7 +9,7 @@
 use af_wire::activity::ActivityRequest;
 use af_wire::credentials::{MintCredentialRequest, MintCredentialResponse};
 use af_wire::memory::{MemoryCaptureResponse, MemoryLoadResponse, MemoryPushRequest};
-use af_wire::protocol::{LeaseAckResponse, UsageAckResponse};
+use af_wire::protocol::{HeartbeatAckResponse, UsageAckResponse};
 use af_wire::report::{ReportRequest, ReportResponse, ReportTelemetry};
 use af_wire::runner::{AssignedPolicy, HeartbeatRequest, HeartbeatResponse, SelfResponse};
 use af_wire::tool_detail::{ToolCallRecordsRequest, ToolCallRecordsStored};
@@ -217,8 +217,8 @@ fn policy_carrying_replies() -> [(&'static str, String, Decodes); 3] {
     let heartbeat = format!(
         r#"{{"status":"ok","assigned_policy":{GROWN_POLICY},"degraded":false,"degraded_reason":null,"selftest_requested":false,"release_parked":[],"future":1}}"#
     );
-    let lease_ack = format!(
-        r#"{{"lease_expires_at":"1970-01-01T00:00:45.000Z","cancel_attempts":[],"policy":{heartbeat},"future":1}}"#
+    let heartbeat_ack = format!(
+        r#"{{"heartbeat_expires_at":"1970-01-01T00:00:45.000Z","cancel_attempts":[],"policy":{heartbeat},"future":1}}"#
     );
     let own = format!(
         r#"{{"id":"r","status":"active","host_id":"h","sandbox_tier":"firecracker","last_seen_at":"1970-01-01T00:00:00.001Z","assigned_policy":{GROWN_POLICY},"achievable":null,"degraded":false,"degraded_reason":null,"future":1}}"#
@@ -227,8 +227,8 @@ fn policy_carrying_replies() -> [(&'static str, String, Decodes); 3] {
         ("heartbeat", heartbeat, |b| {
             serde_json::from_slice::<HeartbeatResponse<'_>>(b).is_ok()
         }),
-        ("lease_ack", lease_ack, |b| {
-            serde_json::from_slice::<LeaseAckResponse<'_>>(b).is_ok()
+        ("heartbeat_ack", heartbeat_ack, |b| {
+            serde_json::from_slice::<HeartbeatAckResponse<'_>>(b).is_ok()
         }),
         ("self", own, |b| {
             serde_json::from_slice::<SelfResponse<'_>>(b).is_ok()

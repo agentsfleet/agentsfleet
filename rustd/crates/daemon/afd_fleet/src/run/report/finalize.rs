@@ -46,21 +46,12 @@ impl RunService {
                 owed,
                 notice,
                 folds,
+                has_checkpoint_head,
             } => {
-                if let Err(error) = self
-                    .biller
-                    .mark_attempt_settled(run_id, charged.as_i64() > 0)
-                    .await
-                {
-                    let reason = error.to_string();
-                    tracing::warn!(
-                        event = "billing_hold_settle_mark_failed",
-                        run_id = run_id.as_str(),
-                        reason,
-                    );
-                }
                 if let Some(plan) = durable_task_plan {
                     plan.announce().await;
+                } else if has_checkpoint_head {
+                    crate::durable_task::checkpoint::wake_maintenance(&self.runs.streams()).await;
                 }
                 let answer = notice.unwrap_or_else(|| request.response_text.as_ref());
                 let completed_at = self
@@ -125,7 +116,3 @@ impl RunService {
         .transpose()
     }
 }
-
-#[cfg(all(test, feature = "test-util"))]
-#[path = "finalize_tests.rs"]
-mod tests;

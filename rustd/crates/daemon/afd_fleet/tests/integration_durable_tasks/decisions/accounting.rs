@@ -31,13 +31,8 @@ async fn uncertain(case: &Case) {
     };
     let recorded = fixture.record(call, unknown.clone()).await;
     assert_eq!(
-        (
-            recorded.state,
-            recorded.charged_nanos,
-            recorded.usage,
-            recorded.reserved_nanos.as_str()
-        ),
-        (DecisionCallState::Unknown, None, None, "20000000")
+        (recorded.state, recorded.charged_nanos, recorded.usage),
+        (DecisionCallState::Unknown, None, None)
     );
     assert!(fixture.record(call, unknown).await.replayed);
     assert_eq!(fixture.counts().await, (1, 1, 0));
@@ -45,12 +40,8 @@ async fn uncertain(case: &Case) {
     let receipt = known(&request(&body));
     let known = fixture.record(call, receipt.clone()).await;
     assert_eq!(
-        (
-            known.state,
-            known.charged_nanos.as_deref(),
-            known.reserved_nanos.as_str()
-        ),
-        (DecisionCallState::Known, Some("3"), "0")
+        (known.state, known.charged_nanos.as_deref()),
+        (DecisionCallState::Known, Some("3"))
     );
     assert!(fixture.record(call, receipt).await.replayed);
     assert_eq!(fixture.counts().await, (1, 1, 1));

@@ -7,12 +7,10 @@
 use std::time::Duration;
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
-    ApiKeySeed, FleetSeed, SEEDED_AT, TenantSeed, TestDatabase, WorkspaceSeed, mint_id,
+    FleetSeed, SEEDED_AT, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id,
 };
 use futures_util::StreamExt as _;
 use http::{Method, StatusCode};
@@ -29,8 +27,8 @@ const QUIET: Duration = Duration::from_millis(1_500);
 /// A frame of activity, as the runner's chunk publishes it.
 const CHUNK: &str = r#"{"kind":"chunk","turn_id":"e","text":"live"}"#;
 
-/// The subject the fixture's workspace and key are created by.
-pub(crate) const SUBJECT: &str = "user_live_workspace_stream";
+/// The prefix for the subject each fixture's workspace and user are created by.
+const SUBJECT_PREFIX: &str = "user_live_workspace_stream_";
 
 pub(crate) async fn open_stream(router: &axum::Router, fixture: &Fixture) -> BodyDataStream {
     let response = send(
@@ -119,7 +117,8 @@ pub(crate) struct Fixture {
     pub(crate) tenant: Uuid7,
     pub(crate) workspace: Uuid7,
     pub(crate) fleet: Uuid7,
-    pub(crate) key: Uuid7,
+    pub(crate) user: Uuid7,
+    pub(crate) subject: String,
     pub(crate) token: String,
 }
 
@@ -136,14 +135,14 @@ impl Fixture {
             tenant: mint_id(),
             workspace: mint_id(),
             fleet: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            user: mint_id(),
+            subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
+            token: format!("ak_{token_bits}"),
             lane,
         }
     }
 
     pub(crate) async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Workspace stream")
@@ -157,11 +156,16 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("the workspace seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .at(SEEDED_AT)
-            .insert(&mut *connection)
-            .await
-            .expect("the authenticated workspace seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "workspace-stream@example.test",
+        )
+        .at(SEEDED_AT)
+        .insert(&mut *connection)
+        .await
+        .expect("the authenticated user seeds");
         FleetSeed::new(
             &self.fleet,
             &self.workspace,
@@ -232,9 +236,10 @@ impl Wall {
         fixture.seed().await;
         let fleet = Fleet::live(
             fixture.database.clone(),
-            SUBJECT,
+            &fixture.subject,
             ScopeSet::from_scopes(&Scope::ALL),
         )
+        .with_live_api_key(&fixture.token, &fixture.subject)
         .with_owned_workspace(fixture.workspace.clone())
         .with_live_bus(bus.clone());
         let ownership = fleet.ownership();

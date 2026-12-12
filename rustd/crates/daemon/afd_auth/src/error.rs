@@ -52,8 +52,6 @@ const S_AUTH_UNAVAILABLE: &str = "Authentication service unavailable";
 const S_TOKEN_EXPIRED: &str = "token expired";
 /// The tenant api-key revocation detail.
 const S_APIKEY_REVOKED: &str = "API key has been revoked";
-/// The command-line credential revocation detail.
-const S_CLI_CREDENTIAL_REVOKED: &str = "Command-line credential has been revoked";
 /// The runner plane's refusal — a DIFFERENT sentence from the tenant plane's,
 /// naming the runner token, and kept distinct because the runner client reads
 /// it.
@@ -85,13 +83,9 @@ pub enum Error {
     #[error("{S_AUTH_UNAVAILABLE}")]
     Unavailable,
 
-    /// The tenant api-key resolved to a row that is no longer active.
+    /// The tenant api-key was revoked at the identity provider.
     #[error("{S_APIKEY_REVOKED}")]
     TenantKeyRevoked,
-
-    /// The command-line credential resolved to a row with `revoked_at` set.
-    #[error("{S_CLI_CREDENTIAL_REVOKED}")]
-    CliCredentialRevoked,
 
     /// The runner plane's [`Error::InvalidOrMissingToken`].
     #[error("{S_INVALID_RUNNER_TOKEN}")]
@@ -119,7 +113,6 @@ impl Error {
             Self::TokenExpired => error_code::AUTH_TOKEN_EXPIRED,
             Self::Unavailable => error_code::AUTH_UNAVAILABLE,
             Self::TenantKeyRevoked => error_code::APIKEY_REVOKED,
-            Self::CliCredentialRevoked => error_code::AUTH_CLI_CREDENTIAL_REVOKED,
             Self::InvalidRunnerToken => error_code::RUN_INVALID_RUNNER_TOKEN,
             Self::RunnerStateBlocked => error_code::RUN_ADMIN_STATE_BLOCKED,
             Self::RunnerPaused => error_code::RUN_ADMIN_PAUSED,
@@ -139,7 +132,6 @@ impl Error {
             Self::TokenExpired => S_TOKEN_EXPIRED,
             Self::Unavailable => S_AUTH_UNAVAILABLE,
             Self::TenantKeyRevoked => S_APIKEY_REVOKED,
-            Self::CliCredentialRevoked => S_CLI_CREDENTIAL_REVOKED,
             Self::InvalidRunnerToken => S_INVALID_RUNNER_TOKEN,
             Self::RunnerStateBlocked => S_RUNNER_STATE_BLOCKED,
             Self::RunnerPaused => S_RUNNER_PAUSED,
@@ -162,12 +154,11 @@ impl Error {
     ///
     /// Totality is proven by `test_every_variant_is_listed`, which counts this
     /// against the distinct codes and details it produces.
-    pub const ALL: [Self; 8] = [
+    pub const ALL: [Self; 7] = [
         Self::InvalidOrMissingToken,
         Self::TokenExpired,
         Self::Unavailable,
         Self::TenantKeyRevoked,
-        Self::CliCredentialRevoked,
         Self::InvalidRunnerToken,
         Self::RunnerStateBlocked,
         Self::RunnerPaused,

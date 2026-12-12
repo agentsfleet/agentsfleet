@@ -157,7 +157,7 @@ async fn test_processed_run_parks_its_sandbox() {
         .filter(|(_, call)| call.verb == Verb::Heartbeat)
         .map(|(at, _)| at)
         .collect();
-    assert!(!heartbeats.is_empty(), "the run outlived a lease tick");
+    assert!(!heartbeats.is_empty(), "the run outlived a heartbeat tick");
     assert!(position(&calls, Verb::Report).is_some());
 }
 

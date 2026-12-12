@@ -177,7 +177,7 @@ async fn sixty_four_concurrent_sends_to_one_fleet_each_land_once() {
         "every send is its own event"
     );
     let (rows, sequences): (i64, i64) = sqlx::query_as(
-        "SELECT count(*), count(DISTINCT sequence) FROM exec.inbox \
+        "SELECT count(*), count(DISTINCT sequence) FROM loops.inbox \
          WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)

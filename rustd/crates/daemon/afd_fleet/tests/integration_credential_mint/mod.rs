@@ -154,8 +154,8 @@ async fn seed_run(
         .await
         .expect("the held event row must insert");
     sqlx::query(
-        "INSERT INTO exec.attempts
-           (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+        "INSERT INTO loops.runs
+           (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
             posture, provider, model, last_metered_at,
             fencing_token, run_expires_at, status, created_at, updated_at)
          SELECT $1, $3, $2, $3, $4, f.tenant_id, $5, now(),
@@ -185,7 +185,7 @@ async fn supersede(fixtures: &Fixtures, fleet: &Uuid7) {
         .await
         .expect("a pooled connection");
     sqlx::query(
-        "UPDATE exec.lanes
+        "UPDATE loops.threads
          SET fencing_token = $2, run_expires_at = now() + $3::interval, updated_at = now()
          WHERE id = $1",
     )

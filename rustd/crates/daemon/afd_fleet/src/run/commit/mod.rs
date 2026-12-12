@@ -14,7 +14,6 @@ use crate::error::{Result, query};
 use crate::run::delivery::Owing;
 use crate::run::fold::Folds;
 use crate::run::report::RunTokens;
-use crate::run::runner_runs;
 use crate::run::settle::Reported;
 use crate::run::sql::report_statement::{ReportAnswer, ReportStatement, SettledReport};
 use crate::run::store::Runs;
@@ -22,6 +21,7 @@ use crate::run::unanswered;
 use crate::run::usage::Pricing;
 use crate::run::verdict::Terminal;
 
+mod after;
 mod question;
 mod steps;
 
@@ -83,6 +83,8 @@ pub enum Committed {
         notice: Option<&'static str>,
         /// The folds this answer settled.
         folds: Folds,
+        /// Whether this turn owns a row in `runner.checkpoint_heads`.
+        has_checkpoint_head: bool,
     },
     /// This runner settled the run before; nothing was written.
     AlreadySettled,
@@ -116,22 +118,22 @@ impl Runs {
         let mut repriced: Option<Pricing> = None;
         loop {
             let pricing = repriced.as_ref().unwrap_or(report.pricing);
-            let mut lease = if autocommit {
-                steps::Lease::Autocommit(self.pool().acquire().await?)
+            let mut conn = if autocommit {
+                steps::Conn::Autocommit(self.pool().acquire().await?)
             } else {
-                steps::Lease::Tx(
+                steps::Conn::Tx(
                     sqlx::Transaction::begin(self.pool().acquire().await?, None)
                         .await
                         .map_err(query(CONTEXT_COMMIT))?,
                 )
             };
             let answer = self
-                .run_report_statement(lease.as_conn(), &report, pricing)
+                .run_report_statement(conn.as_conn(), &report, pricing)
                 .await?;
             match next_step(answer, repriced.is_some()) {
                 Step::Settle(settled) => {
-                    return match lease {
-                        steps::Lease::Tx(tx) => {
+                    return match conn {
+                        steps::Conn::Tx(tx) => {
                             Box::pin(self.settled(
                                 tx,
                                 &report,
@@ -140,13 +142,13 @@ impl Runs {
                             ))
                             .await
                         }
-                        steps::Lease::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
+                        steps::Conn::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
                     };
                 }
                 Step::AlreadySettled => return Ok(Committed::AlreadySettled),
                 Step::Reprice(held) => {
                     let posture = Pricing::posture_of(&held.posture)?;
-                    lease.release().await?;
+                    conn.release().await?;
                     repriced = Some(
                         Pricing::load(
                             self.pool(),
@@ -159,7 +161,7 @@ impl Runs {
                     );
                 }
                 Step::KnownRequestsOnly => {
-                    lease.release().await?;
+                    conn.release().await?;
                     let settlement = self
                         .record_known_requests(
                             report.runner_id,
@@ -251,25 +253,10 @@ impl Runs {
             warn_unknown_reply(report.run, settled.reply_provider.as_deref());
         }
         let mut settled = settled;
-        let mut question_raised = false;
-        // Subagents escalate `Ending::Waiting` back to their parent lane via
-        // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
-        if report.outcome.verdict.waiting()
-            && !report.run.is_subagent()
-            && let Some(closed) = settled.closed.as_mut()
-        {
-            question_raised = self
-                .raise_question(
-                    &mut transaction,
-                    report.run,
-                    report.outcome.response_text,
-                    report.now,
-                )
-                .await?;
-            if question_raised {
-                closed.pending_approvals = closed.pending_approvals.saturating_add(1);
-            }
-        }
+        let question_expires_at = self
+            .maybe_raise_question(&mut transaction, report, &mut settled)
+            .await?;
+        let question_raised = question_expires_at.is_some();
         let subagent_rollup = self
             .rollup_reported_subagent(&mut transaction, report, settled.model_nanos)
             .await?;
@@ -294,17 +281,20 @@ impl Runs {
             }
             None => None,
         };
+        if let Some(fire_at) = question_expires_at {
+            // Strict leaf lock: arm after `stage_after_run` so `loops.timers(approval_sweep)`
+            // is never held across any `loops.threads` write.
+            afd_cron::TimerStore::ensure_system_timer_on(
+                &mut transaction,
+                self.entropy(),
+                afd_cron::TimerType::ApprovalSweep,
+                fire_at,
+            )
+            .await?;
+        }
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
-        if let Some(rollup) = subagent_rollup.as_ref() {
-            self.publish_rollup_outcome(rollup).await;
-        }
-        if let Some((stop, staged)) = staged {
-            stop.confirm_after_run(self, staged).await;
-        }
-        runner_runs::reported(
-            report.runner_id,
-            succeeded || report.outcome.verdict.sleeping(),
-        );
+        self.finish_after_commit(report, question_raised, subagent_rollup.as_ref(), staged)
+            .await;
         Ok(Committed::Settled {
             accepted_park: settled.accepted_park,
             charged: settled.charged,
@@ -313,6 +303,7 @@ impl Runs {
             owed: settled.owed.map(|delivery| Owing { delivery }),
             notice,
             folds,
+            has_checkpoint_head: settled.has_checkpoint_head,
         })
     }
 }

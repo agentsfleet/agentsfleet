@@ -200,7 +200,7 @@ See [which messages can join a live run](data_flow.md#reports-and-folded-message
 | Workspace connection | Installation-to-workspace routing and the token handle |
 | Fleet trigger (`app_event` row) | The repositories and events one fleet wants |
 | Integration grant | Whether that fleet may call GitHub at all |
-| Queued turn (`exec.inbox`) | One queued turn per matching fleet per delivery |
+| Queued turn (`loops.inbox`) | One queued turn per matching fleet per delivery |
 
 When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
 The daemon checks the fleet's approved grant and requests an [installation token](runner_execution.md#credentials) limited to the approved repositories.

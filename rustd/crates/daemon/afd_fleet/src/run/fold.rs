@@ -34,7 +34,7 @@ const EVENT_FOLDS_ASSIGNED: &str = "folds_assigned";
 const EVENT_SETTLED: &str = "folds_settled";
 
 /// One assigned message, or a `fenced = true` sentinel when the caller's fence
-/// or `active_attempt_id` is stale.
+/// or `active_run_id` is stale.
 #[derive(Debug, sqlx::FromRow)]
 struct AssignedRow {
     id: Option<Uuid7>,
@@ -104,9 +104,9 @@ impl Runs {
     /// assigned for the run under `fencing_token`, oldest first.
     ///
     /// A run that is not this runner's assigns nothing; a run belonging to this
-    /// runner whose fencing token or `exec.lanes.active_attempt_id` is stale or
+    /// runner whose fencing token or `loops.threads.active_run_id` is stale or
     /// mismatched is refused with [`stale_fence`] (HTTP 409) without mutating
-    /// `exec.inbox`.
+    /// `loops.inbox`.
     ///
     /// # Errors
     /// Reports a stale fencing token (`409`) or a datastore that would not answer.

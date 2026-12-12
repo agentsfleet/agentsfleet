@@ -98,8 +98,8 @@ struct RunSeed<'a> {
 async fn seed_active_run(database: &afd_db::Db, seed: RunSeed<'_>) {
     let mut conn = database.acquire().await.expect("conn");
     sqlx::query(
-        "INSERT INTO exec.attempts \
-         (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+        "INSERT INTO loops.runs \
+         (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
           posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
           status, created_at, updated_at) \
          VALUES ($1, $3, $2, $3, $4, $5, $6, $7, 'platform', 'anthropic', 'claude-sonnet-4-6', \
@@ -194,23 +194,23 @@ async fn seed_liveness_entities(
     }
 }
 
-async fn wait_for_lease_reaper(database: &afd_db::Db) -> Timestamp {
+async fn wait_for_expiry_reaper(database: &afd_db::Db) -> Timestamp {
     for _ in 0..40 {
         let mut conn = database.acquire().await.expect("conn");
         let row: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
-            "SELECT fire_at FROM thread.timers \
-             WHERE workspace_id IS NULL AND timer_type = 'lease_reaper' \
+            "SELECT fire_at FROM loops.timers \
+             WHERE workspace_id IS NULL AND timer_type = 'expiry_reaper' \
                AND cancelled_at IS NULL AND fired_at IS NULL",
         )
         .fetch_optional(&mut *conn)
         .await
-        .expect("read lease_reaper timer");
+        .expect("read expiry_reaper timer");
         if let Some(ts) = row {
             return ts.to_jiff();
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    unreachable!("lease_reaper timer was never armed")
+    unreachable!("expiry_reaper timer was never armed")
 }
 
 async fn verify_supersede_and_drain(
@@ -252,16 +252,16 @@ async fn verify_supersede_and_drain(
     )
     .expect("superseded depart");
 
-    let supersede_fire = wait_for_lease_reaper(database).await;
+    let supersede_fire = wait_for_expiry_reaper(database).await;
     assert!(
         supersede_fire.duration_since(exp_early).abs() < jiff::SignedDuration::from_millis(50),
-        "lease_reaper armed at earliest (+3s) expiry, not +38s"
+        "expiry_reaper armed at earliest (+3s) expiry, not +38s"
     );
 
-    sqlx::query("DELETE FROM thread.timers WHERE timer_type = 'lease_reaper'")
+    sqlx::query("DELETE FROM loops.timers WHERE timer_type = 'expiry_reaper'")
         .execute(&mut *database.acquire().await.expect("conn"))
         .await
-        .expect("reset lease_reaper for drain check");
+        .expect("reset expiry_reaper for drain check");
     let drain_gateway = build_gateway(
         database.clone(),
         bus.clone(),
@@ -286,7 +286,7 @@ async fn verify_supersede_and_drain(
         .drain(tokio::time::Instant::now() + Duration::from_secs(5))
         .await
         .expect("drain completes");
-    let drain_fire = wait_for_lease_reaper(database).await;
+    let drain_fire = wait_for_expiry_reaper(database).await;
     assert!(drain_fire.duration_since(exp_early).abs() < jiff::SignedDuration::from_millis(50));
     gateway
 }
@@ -299,7 +299,7 @@ async fn verify_early_reap(
     run_late: &Uuid7,
 ) {
     sqlx::query(
-        "UPDATE exec.attempts \
+        "UPDATE loops.runs \
          SET created_at = now() - interval '5 seconds', \
              last_metered_at = now() - interval '5 seconds', \
              run_expires_at = now() - interval '1 second' \
@@ -317,12 +317,12 @@ async fn verify_early_reap(
     assert_eq!(reaped, vec![fleet_early.clone()]);
     let mut conn = database.acquire().await.expect("conn");
     let (early_status, early_billed): (String, bool) =
-        sqlx::query_as("SELECT status, billed_at IS NOT NULL FROM exec.attempts WHERE id = $1")
+        sqlx::query_as("SELECT status, billed_at IS NOT NULL FROM loops.runs WHERE id = $1")
             .bind(run_early)
             .fetch_one(&mut *conn)
             .await
             .expect("early run row");
-    let late_status: String = sqlx::query_scalar("SELECT status FROM exec.attempts WHERE id = $1")
+    let late_status: String = sqlx::query_scalar("SELECT status FROM loops.runs WHERE id = $1")
         .bind(run_late)
         .fetch_one(&mut *conn)
         .await
@@ -368,7 +368,7 @@ async fn verify_silence_wakes_parked_chat(
         .await
         .expect("backdate last_seen_at");
     sqlx::query(
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET last_runner_id = $2, fencing_token = 1, \
              run_expires_at = now() - interval '10 seconds', updated_at = now() \
          WHERE id = $1",
@@ -379,9 +379,9 @@ async fn verify_silence_wakes_parked_chat(
     .await
     .expect("seed chat lane");
     sqlx::query(
-        "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+        "INSERT INTO runner.parks (thread_id, runner_id, expires_at, created_at, updated_at) \
          VALUES ($1, $2, now() + interval '10 minutes', now(), now()) \
-         ON CONFLICT (lane_id) DO UPDATE \
+         ON CONFLICT (thread_id) DO UPDATE \
          SET runner_id = EXCLUDED.runner_id, \
              expires_at = EXCLUDED.expires_at, \
              updated_at = EXCLUDED.updated_at",

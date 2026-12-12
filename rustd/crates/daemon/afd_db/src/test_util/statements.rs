@@ -150,6 +150,11 @@ impl Window {
         }
     }
 
+    /// Reads what has run since [`Window::open`] without closing this window.
+    pub async fn snapshot(&self) -> Ran {
+        Reading::read(&self.owner).await.since(&self.opened)
+    }
+
     /// Stops counting and answers what ran since [`Window::open`].
     pub async fn close(self) -> Ran {
         Reading::read(&self.owner).await.since(&self.opened)
@@ -217,11 +222,11 @@ mod tests {
     #[test]
     fn fragment_sums_matching_statements_only() {
         let ran = Ran(vec![
-            ("SELECT x FROM exec.attempts".to_owned(), 2),
-            ("UPDATE exec.attempts SET y = $1".to_owned(), 1),
-            ("SELECT z FROM exec.inbox".to_owned(), 5),
+            ("SELECT x FROM loops.runs".to_owned(), 2),
+            ("UPDATE loops.runs SET y = $1".to_owned(), 1),
+            ("SELECT z FROM loops.inbox".to_owned(), 5),
         ]);
-        assert_eq!(ran.calls_containing("exec.attempts"), 3);
+        assert_eq!(ran.calls_containing("loops.runs"), 3);
         assert_eq!(ran.calls_containing("vault.secrets"), 0);
     }
 }

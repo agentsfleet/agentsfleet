@@ -94,7 +94,7 @@ class LauncherTests(unittest.TestCase):
             (self.bin / name).chmod(0o700)
         self.env = dict(os.environ, PATH=f"{self.bin}:{os.environ['PATH']}", TMPDIR=str(self.base), XDG_STATE_HOME=str(self.base / "state-home"),
                         FAKE_EVENTS=str(self.base / "events"), FAKE_COMMON=str(self.common), FAKE_NATIVE=str(self.native), FAKE_BOOT_FAILURE=str(self.failed), FAKE_UNBOUND=str(self.unbound),
-                        AUTH_SESSION_CODE_PEPPER="test-pepper", ENCRYPTION_MASTER_KEY="test-key",
+                        ENCRYPTION_MASTER_KEY="test-key",
                         AGENTSFLEET_RUSTD_ENV_FILE=str(self.base / "absent"))
     def tearDown(self):
         for record in (self.base / "state-home/agentsfleet").glob("dev-*/worktrees/*/daemon.pid"):
@@ -222,7 +222,7 @@ class LauncherTests(unittest.TestCase):
         self.run_dev("up")
         self.assertEqual((self.base / "events").read_text().splitlines()[-2:], ["migrate", "serve"])
     def test_missing_configuration_refuses_before_starting_a_daemon(self):
-        self.run_dev("up", env=dict(self.env, AUTH_SESSION_CODE_PEPPER=""), expected=1)
+        self.run_dev("up", env=dict(self.env, ENCRYPTION_MASTER_KEY=""), expected=1)
         self.assertFalse(list(self.shared().glob("worktrees/*/daemon.pid")))
     def test_occupied_daemon_port_refuses_before_starting_infrastructure(self):
         port = int(self.run_dev("url").stdout.strip().rsplit(":", 1)[1])

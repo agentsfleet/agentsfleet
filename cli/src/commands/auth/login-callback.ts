@@ -1,104 +1,110 @@
+// Standard RFC 8252 loopback OAuth 2.0 callback listener (`http://127.0.0.1:<port>/callback`).
+
+import { createHash, timingSafeEqual } from "node:crypto";
 import { callbackPage, PAGE_STATUS } from "./login-callback-page.ts";
 import { HTTP_METHOD } from "../../constants/http-method.ts";
-import {
-  CALLBACK_DECISION, CALLBACK_FORM_TYPE, CALLBACK_IDLE_TIMEOUT_SECONDS, CALLBACK_PATH,
-  CALLBACK_STATUS, LOOPBACK_HOST, MAX_CALLBACK_HEADER_BYTES, callbackState, parseCallbackSubmission,
-  type CallbackDecision,
-} from "./login-callback-protocol.ts";
+
+export const LOOPBACK_HOST = "127.0.0.1" as const;
+export const CALLBACK_PATH = "/callback" as const;
+export const CALLBACK_STATUS = {
+  approved: "approved",
+  denied: "denied",
+  canceled: "canceled",
+} as const;
+
+export type CallbackDecision =
+  | { readonly status: typeof CALLBACK_STATUS.approved; readonly code: string }
+  | { readonly status: typeof CALLBACK_STATUS.denied; readonly error: string }
+  | { readonly status: typeof CALLBACK_STATUS.canceled };
 
 const STAGE = { waiting: "waiting", finalizing: "finalizing", closed: "closed" } as const;
-const SHUTDOWN_TIMEOUT_MS = 1_000;
+const IDLE_TIMEOUT_SECONDS = 30;
 const REFUSAL = "This terminal cannot accept that authorization. Start a new sign-in.";
-
-interface CallbackOptions {
-  readonly sessionId: string;
-  readonly dashboardOrigin: string;
-}
 
 export class LoginCallback {
   readonly #server: Bun.Server<undefined>;
-  readonly #sessionId: string;
-  readonly #dashboardOrigin: string;
-  readonly #secretState = callbackState();
+  readonly #expectedState: string;
   readonly #decision = Promise.withResolvers<CallbackDecision>();
   readonly #response = Promise.withResolvers<Response>();
   #stage: (typeof STAGE)[keyof typeof STAGE] = STAGE.waiting;
 
-  constructor(options: CallbackOptions) {
-    const origin = new URL(options.dashboardOrigin);
-    if (origin.origin !== options.dashboardOrigin || !/^https?:$/.test(origin.protocol)) {
-      throw new Error("invalid configured dashboard origin");
-    }
-    this.#sessionId = options.sessionId;
-    this.#dashboardOrigin = origin.origin;
+  constructor(expectedState: string) {
+    this.#expectedState = expectedState;
     this.#server = Bun.serve({
-      hostname: LOOPBACK_HOST, port: 0, development: false,
-      idleTimeout: CALLBACK_IDLE_TIMEOUT_SECONDS,
+      hostname: LOOPBACK_HOST,
+      port: 0,
+      development: false,
+      idleTimeout: IDLE_TIMEOUT_SECONDS,
       fetch: (request, server) => this.#handle(request, server),
-      error: () => this.#refuse(),
     });
   }
 
-  get callbackUrl(): string { return `http://${LOOPBACK_HOST}:${this.#server.port}${CALLBACK_PATH}`; }
-  get state(): string { return this.#secretState; }
-  get waiting(): boolean { return this.#stage === STAGE.waiting; }
-  waitForDecision(): Promise<CallbackDecision> { return this.#decision.promise; }
+  get callbackUrl(): string {
+    return `http://${LOOPBACK_HOST}:${this.#server.port}${CALLBACK_PATH}`;
+  }
 
-  cancel(): boolean { return this.#endWaiting(CALLBACK_DECISION.canceled); }
+  get waiting(): boolean {
+    return this.#stage === STAGE.waiting;
+  }
+
+  waitForDecision(): Promise<CallbackDecision> {
+    return this.#decision.promise;
+  }
+
+  cancel(): boolean {
+    if (!this.waiting) return false;
+    this.#stage = STAGE.closed;
+    this.#decision.resolve({ status: CALLBACK_STATUS.canceled });
+    return true;
+  }
 
   finish(success: boolean): void {
     if (this.#stage !== STAGE.finalizing) return;
     this.#stage = STAGE.closed;
-    this.#response.resolve(callbackPage(success ? PAGE_STATUS.success : PAGE_STATUS.failed));
+    this.#response.resolve(
+      callbackPage(success ? PAGE_STATUS.success : PAGE_STATUS.failed),
+    );
   }
 
   async close(): Promise<void> {
     this.cancel();
     this.finish(false);
-    const timer = setTimeout(() => { void this.#server.stop(true); }, SHUTDOWN_TIMEOUT_MS);
-    try { await this.#server.stop(false); } finally { clearTimeout(timer); }
-  }
-
-  #endWaiting(status: typeof CALLBACK_DECISION.canceled): boolean {
-    if (!this.waiting) return false;
-    this.#stage = STAGE.closed;
-    this.#decision.resolve({ status });
-    return true;
+    await this.#server.stop(false);
   }
 
   #refuse(status = 400): Response {
-    return new Response(REFUSAL, { status, headers: { "Cache-Control": "no-store", Connection: "close" } });
+    return new Response(REFUSAL, {
+      status,
+      headers: { "Cache-Control": "no-store", Connection: "close" },
+    });
   }
 
-  #validHeaders(request: Request): boolean {
-    let bytes = 0;
-    for (const [key, value] of request.headers) bytes += Buffer.byteLength(key) + Buffer.byteLength(value);
+  #handle(request: Request, server: Bun.Server<undefined>): Response | Promise<Response> {
+    if (!this.waiting) return this.#refuse(409);
+    if (request.method !== HTTP_METHOD.get) return this.#refuse(405);
     const url = new URL(request.url);
-    const type = request.headers.get("content-type")?.split(";")[0]?.trim();
-    return bytes <= MAX_CALLBACK_HEADER_BYTES && request.method === HTTP_METHOD.post &&
-      url.pathname === CALLBACK_PATH && !url.search &&
-      request.headers.get("host") === `${LOOPBACK_HOST}:${this.#server.port}` &&
-      request.headers.get("origin") === this.#dashboardOrigin && type === CALLBACK_FORM_TYPE;
-  }
-
-  async #handle(request: Request, server: Bun.Server<undefined>): Promise<Response> {
-    if (!this.waiting) return this.#refuse(409);
-    if (!this.#validHeaders(request)) return this.#refuse();
-    const body = await this.#readBody(request);
-    if (body === null || request.signal.aborted) return this.#refuse();
-    const submitted = parseCallbackSubmission(body, this.#sessionId, this.#secretState);
-    if (!submitted) return this.#refuse();
-    if (!this.waiting) return this.#refuse(409);
-    this.#stage = submitted.status === CALLBACK_STATUS.approved ? STAGE.finalizing : STAGE.closed;
-    this.#decision.resolve(submitted);
-    if (submitted.status === CALLBACK_STATUS.denied) return callbackPage(CALLBACK_STATUS.denied);
-    // Finalization owns the reply; its HTTP calls can outlive the body idle bound.
+    if (url.pathname !== CALLBACK_PATH) return this.#refuse(404);
+    if (!stateMatches(this.#expectedState, url.searchParams.get("state"))) {
+      return this.#refuse(400);
+    }
+    const oauthError = url.searchParams.get("error");
+    if (oauthError) {
+      this.#stage = STAGE.closed;
+      this.#decision.resolve({ status: CALLBACK_STATUS.denied, error: oauthError });
+      return callbackPage(PAGE_STATUS.denied);
+    }
+    const code = url.searchParams.get("code")?.trim();
+    if (!code) return this.#refuse(400);
+    this.#stage = STAGE.finalizing;
+    this.#decision.resolve({ status: CALLBACK_STATUS.approved, code });
     server.timeout(request, 0);
     return this.#response.promise;
   }
+}
 
-  async #readBody(request: Request): Promise<string | null> {
-    try { return new TextDecoder("utf-8", { fatal: true }).decode(await request.arrayBuffer()); }
-    catch { return null; }
-  }
+function stateMatches(expected: string, actual: string | null): boolean {
+  if (actual === null) return false;
+  const a = createHash("sha256").update(expected, "utf8").digest();
+  const b = createHash("sha256").update(actual, "utf8").digest();
+  return timingSafeEqual(a, b);
 }

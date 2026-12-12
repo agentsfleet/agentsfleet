@@ -16,3 +16,6 @@
 ///
 /// `$1` fleet.
 pub const SELECT_FLEET_WITH_THREAD: &str = include_str!("select_fleet_with_thread.sql");
+
+/// Locks one fleet row `FOR KEY SHARE` before fenced child writes (`$1` fleet, `$2` workspace).
+pub const LOCK_FLEET: &str = include_str!("lock_fleet.sql");

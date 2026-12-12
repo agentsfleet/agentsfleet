@@ -14,11 +14,16 @@ const TEMP_DIR_PREFIX = "agentsfleet-cli-adversarial-";
 const WORKSPACE_NAME = "cli-adversarial";
 const CORRUPT_CREDENTIALS = "{";
 const UNREACHABLE_API_URL = "http://127.0.0.1:1";
-const WELL_SHAPED_INACTIVE_CREDENTIAL = `afc_${"a".repeat(64)}`;
 
 function encodeJwtPart(value: unknown): string {
   return Buffer.from(JSON.stringify(value)).toString("base64url");
 }
+
+const WELL_SHAPED_INACTIVE_CREDENTIAL = [
+  encodeJwtPart({ alg: "RS256" }),
+  encodeJwtPart({ sub: "user_inactive" }),
+  "inactive_sig",
+].join(".");
 
 function expiredToken(): string {
   return [

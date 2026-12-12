@@ -174,9 +174,9 @@ async fn witness(files: &Files) -> Checked<(serde_json::Value, serde_json::Value
                    ON c.id=p.checkpoint_id WHERE c.turn_id=$1)),
         (SELECT jsonb_agg(jsonb_build_array(id,run_fence,input_run_id,input_fence) ORDER BY id)
          FROM (
-             SELECT id, run_fence, input_run_id, input_fence FROM exec.inbox WHERE fleet_id=$2
+             SELECT id, run_fence, input_run_id, input_fence FROM loops.inbox WHERE fleet_id=$2
              UNION ALL
-             SELECT id, run_fence, input_run_id, input_fence FROM exec.messages WHERE fleet_id=$2
+             SELECT id, run_fence, input_run_id, input_fence FROM loops.messages WHERE fleet_id=$2
          ) t)",
     ).bind(&files.case.acquired.turn_id).bind(&files.case.acquired.fleet_id)
       .fetch_one(&mut *files.case.fixtures.database.acquire().await?).await?)

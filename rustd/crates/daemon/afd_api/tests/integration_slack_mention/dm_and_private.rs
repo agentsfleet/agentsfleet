@@ -119,3 +119,39 @@ async fn integration_slack_dm_roundtrip() {
 
     fixture.cleanup().await;
 }
+
+/// Direct message in a workspace with zero active fleets drops cleanly without
+/// attempting an ephemeral channel hint.
+#[tokio::test]
+async fn integration_slack_dm_unconfigured_skips_channel_hint() {
+    let fixture = Fixture::create().await;
+    fixture.seed().await;
+
+    let body = json!({
+        "type": "event_callback",
+        "team_id": fixture.team,
+        "event_id": "EvDirectMsgEmpty01",
+        "event": {
+            "type": "message",
+            "channel_type": "im",
+            "user": PERSON,
+            "text": "hello empty workspace",
+            "ts": MENTION_TS,
+            "channel": DM_CHANNEL
+        }
+    })
+    .to_string();
+
+    let router = fixture.router();
+    let response = deliver(&router, &body).await;
+    assert_eq!(response.status(), StatusCode::OK);
+    let doc = json_body(response).await;
+    assert_eq!(
+        doc.get("ignored").and_then(Value::as_str),
+        Some("channel_not_configured"),
+        "{doc}"
+    );
+    assert_eq!(fixture.turns().await, 0);
+
+    fixture.cleanup().await;
+}

@@ -13,6 +13,7 @@ mod objects;
 mod page;
 mod pins;
 mod plan;
+mod plan_replay;
 mod retire;
 mod row;
 pub(crate) mod sandbox;
@@ -22,7 +23,8 @@ mod transfer;
 pub(super) use commit::publish;
 pub(crate) use custody::{accept, supersede};
 pub use maintenance::CHECKPOINT_MAINTENANCE_PERIOD;
-pub(super) use maintenance::maintain;
+pub(crate) use maintenance::wake_maintenance;
+pub(super) use maintenance::{maintain, next_due_delay};
 pub(crate) use object_row::Object as StoredObject;
 pub(super) use objects::register;
 pub(super) use page::{read, write};
@@ -57,12 +59,12 @@ pub(crate) async fn lock_storage(
 /// Acquires the shared workspace checkpoint lock plus an exclusive per-lane (or
 /// per-repository) lock so different fleets commit checkpoints concurrently while
 /// still strictly serializing against workspace key rotation and orphan GC.
-pub(crate) async fn lock_lane_storage(
+pub(crate) async fn lock_thread_storage(
     connection: &mut sqlx::PgConnection,
     workspace: &Uuid7,
     scope_key: &str,
 ) -> Result<()> {
-    sqlx::query_scalar::<_, Uuid7>(include_str!("sql/lock_lane_storage.sql"))
+    sqlx::query_scalar::<_, Uuid7>(include_str!("sql/lock_thread_storage.sql"))
         .bind(workspace)
         .bind(scope_key)
         .fetch_one(connection)
@@ -71,7 +73,7 @@ pub(crate) async fn lock_lane_storage(
     Ok(())
 }
 
-/// The `thread.replay_receipts` scope of a task's checkpoint allocations: one
+/// The `loops.replay_receipts` scope of a task's checkpoint allocations: one
 /// retry key per operation for as long as the receipt stays.
 pub(super) fn receipt_scope(workspace: &Uuid7, task: &Uuid7) -> String {
     format!("{workspace}:durable_task:{task}:checkpoint")

@@ -1,4 +1,4 @@
-//! The four verbs over a tenant's own `agt_t` credentials.
+//! The four verbs over a user's provider-managed (`ak_...`) API keys.
 
 use std::borrow::Cow;
 use std::sync::Arc;
@@ -8,9 +8,8 @@ use afd_api_wire::tenant::{
     ApiKeySummary, MintApiKeyRequest, MintedApiKeyResponse, PageResponse, PatchApiKeyRequest,
     RevokedApiKeyResponse,
 };
-use afd_http::handler::parse_id;
 use afd_tenant::apikey::{
-    ApiKeySort, Deactivation, KeyName, KeyRow, Listing, MintRequest, Revealed, Revoked,
+    ApiKeySort, Deactivation, KeyId, KeyName, KeyRow, Listing, MintRequest, Revealed, Revoked,
 };
 use axum::Json;
 use axum::body::Bytes;
@@ -24,29 +23,17 @@ use crate::services::{TenantKeys as _, TenantPlane};
 
 use super::{DETAIL_MALFORMED_BODY, parameter, tenant_of};
 
-/// The scoped events each verb's failures are logged under.
 const EVENT_MINT: &str = "apikey_mint_failed";
 const EVENT_LIST: &str = "apikey_list_failed";
 const EVENT_REVOKE: &str = "apikey_revoke_failed";
 const EVENT_DELETE: &str = "apikey_delete_failed";
 const EVENT_TENANT: &str = "apikey_tenant_unresolved";
 
-/// The refusal a patch body that is not `{"active": false}` earns.
 const DETAIL_PATCH_BODY: &str = "PATCH body must be {\"active\": false}";
-
-/// The refusal a path segment that is not an identifier earns.
-const DETAIL_KEY_ID: &str = "id must be a valid UUIDv7";
-
-/// The refusal a principal with no tenant to act for earns.
-///
-/// Reached by a bootstrap credential — one that authenticates without resolving
-/// to a tenant row. It cannot manage keys because there is no tenant for the
-/// key to belong to, which is a fact about the credential rather than about the
-/// caller's capabilities.
 const DETAIL_NO_TENANT: &str =
     "Tenant context required; bootstrap principals cannot manage tenant API keys";
 
-/// `POST /v1/api-keys` — mint one, revealing it exactly once.
+/// `POST /v1/api-keys` — create an identity-provider API key, revealing it once.
 #[cfg_attr(feature = "openapi", utoipa::path(
     post,
     path = "/v1/api-keys",
@@ -54,13 +41,12 @@ const DETAIL_NO_TENANT: &str =
     operation_id = "create_api_key",
     summary = "Create an account API key",
     description = concat!(
-        "Creates an API key beginning with `agt_t` that acts as you: as owner in this ",
-        "account, and with your role in every account you joined. The key is returned ",
-        "once; save it securely. Only its hash is stored.",
+        "Creates an identity-provider API key beginning with `ak_` that acts as you. ",
+        "The key secret is returned once; save it securely. No key hashes are stored ",
+        "in the platform database.",
     ),
     request_body = MintApiKeyRequest<'_>,
-    params(
-    ),
+    params(),
     responses(
         (status = 201, description = afd_http::openapi::CREATED, body = MintedApiKeyResponse<'_>),
         (status = 400, description = afd_http::openapi::BAD_REQUEST),
@@ -78,14 +64,12 @@ pub(crate) async fn mint<D: TenantPlane>(
     let request = afd_http::handler::read_body::<MintApiKeyRequest<'_>>(&body)
         .map_err(|_unreadable| Refusal::malformed(DETAIL_MALFORMED_BODY))?;
     let name = KeyName::parse(&request.key_name).map_err(Refusal::at(EVENT_MINT))?;
+    let _tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
 
-    let tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
     let mint = MintRequest {
-        tenant: &tenant,
+        subject: person.subject(),
         name,
-        created_by: person.subject().as_str(),
     };
-
     let revealed = services
         .api_keys()
         .mint(&mint, services.now())
@@ -94,7 +78,7 @@ pub(crate) async fn mint<D: TenantPlane>(
     Ok(revealed_response(&revealed))
 }
 
-/// `GET /v1/api-keys` — the tenant's keys, as metadata.
+/// `GET /v1/api-keys` — the caller's API keys, as metadata.
 #[cfg_attr(feature = "openapi", utoipa::path(
     get,
     path = "/v1/api-keys",
@@ -102,8 +86,8 @@ pub(crate) async fn mint<D: TenantPlane>(
     operation_id = "list_api_keys",
     summary = "List account API keys",
     description = concat!(
-        "Lists your account's API key details without key hashes. Continue with ",
-        "`next_cursor`, keeping the same sort order.",
+        "Lists your API key metadata from the identity provider without secrets. ",
+        "Continue with `next_cursor`, keeping the same sort order.",
     ),
     params(
         ("starting_after" = Option<String>, Query, description = "Use the previous response's `next_cursor` unchanged, with the same sort order."),
@@ -126,12 +110,11 @@ pub(crate) async fn list<D: TenantPlane>(
     let ceiling = services.pages().list;
     let page = Page::<ApiKeySort>::parse(|name| parameter(&query, name), ceiling)
         .map_err(|refusal| afd_http::paging::refused(refusal, ceiling))?;
-
-    let tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
+    let _tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
 
     let listing = services
         .api_keys()
-        .list(&tenant, &page)
+        .list(person.subject(), &page)
         .await
         .map_err(Refusal::at(EVENT_LIST))?;
     Ok(Json(page_response(&listing, &page)).into_response())
@@ -145,12 +128,12 @@ pub(crate) async fn list<D: TenantPlane>(
     operation_id = "revoke_api_key",
     summary = "Revoke an account API key",
     description = concat!(
-        "Set `active` to false to revoke a key and set `revoked_at` and `updated_at`. ",
-        "Revoked keys cannot be reactivated; create a new key instead.",
+        "Set `active` to false to revoke the key at the identity provider and evict ",
+        "it from cache immediately. Revoked keys cannot be reactivated; create a new key instead.",
     ),
     request_body = PatchApiKeyRequest,
     params(
-        afd_http::openapi::path::Id,
+        afd_http::openapi::path::ApiKeyId,
     ),
     responses(
         (status = 200, description = afd_http::openapi::OK, body = RevokedApiKeyResponse<'_>),
@@ -168,18 +151,15 @@ pub(crate) async fn revoke<D: TenantPlane>(
     body: Bytes,
 ) -> Result<Response, Refusal> {
     let person = identity.person();
-    let key = parse_id(&key_id, DETAIL_KEY_ID)?;
+    let key = KeyId::parse(&key_id).map_err(Refusal::at(EVENT_REVOKE))?;
     let request = afd_http::handler::read_body::<PatchApiKeyRequest>(&body)
         .map_err(|_unreadable| Refusal::malformed(DETAIL_PATCH_BODY))?;
-    // The intent is PARSED, not checked: `revoke` takes a `Deactivation`, so
-    // there is no path to it that skipped this refusal.
     let intent = Deactivation::parse(request.active).map_err(Refusal::at(EVENT_REVOKE))?;
-
-    let tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
+    let _tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
 
     let revoked = services
         .api_keys()
-        .revoke(&tenant, &key, intent)
+        .revoke(person.subject(), key, intent)
         .await
         .map_err(Refusal::at(EVENT_REVOKE))?;
     Ok(Json(revoked_response(&revoked)).into_response())
@@ -193,11 +173,11 @@ pub(crate) async fn revoke<D: TenantPlane>(
     operation_id = "delete_api_key",
     summary = "Delete a revoked account API key",
     description = concat!(
-        "Deletes a revoked tenant API key. An active key returns 409 ",
-        "`UZ-APIKEY-008`. ",
+        "Deletes a revoked API key from the identity provider. An active key returns ",
+        "409 `UZ-APIKEY-008`.",
     ),
     params(
-        afd_http::openapi::path::Id,
+        afd_http::openapi::path::ApiKeyId,
     ),
     responses(
         (status = 204, description = afd_http::openapi::NO_CONTENT),
@@ -213,22 +193,17 @@ pub(crate) async fn delete<D: TenantPlane>(
     Path(key_id): Path<String>,
 ) -> Result<Response, Refusal> {
     let person = identity.person();
-    let key = parse_id(&key_id, DETAIL_KEY_ID)?;
-    let tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
+    let key = KeyId::parse(&key_id).map_err(Refusal::at(EVENT_DELETE))?;
+    let _tenant = tenant_of(&services, person, DETAIL_NO_TENANT, EVENT_TENANT).await?;
 
     services
         .api_keys()
-        .delete(&tenant, &key)
+        .delete(person.subject(), key)
         .await
         .map_err(Refusal::at(EVENT_DELETE))?;
     Ok(StatusCode::NO_CONTENT.into_response())
 }
 
-/// The mint reply, with the header that keeps it out of a cache.
-///
-/// `no-store` and not merely `no-cache`: the body carries a credential in
-/// plaintext exactly once, and an intermediary holding a copy is a copy nobody
-/// can revoke. This is the port of `hx.okSensitive`.
 fn revealed_response(revealed: &Revealed) -> Response {
     (
         StatusCode::CREATED,
@@ -246,30 +221,18 @@ fn revealed_response(revealed: &Revealed) -> Response {
         .into_response()
 }
 
-/// The revoke reply.
 fn revoked_response(revoked: &Revoked) -> RevokedApiKeyResponse<'_> {
     RevokedApiKeyResponse {
         id: Cow::Borrowed(revoked.id.as_str()),
-        // Always false, and stated rather than read back: the statement only
-        // answers `changed = TRUE` for a row it moved to inactive.
         active: false,
         revoked_at: revoked.revoked_at,
     }
 }
 
-/// One page, and the cursor that continues it.
-///
-/// A cursor is emitted only when the page is FULL — the total minus what has
-/// been seen would disagree with what the cursor can actually reach after a
-/// row is deleted mid-walk, and a client would ask for a page that comes back
-/// empty.
 fn page_response<'rows>(
     listing: &'rows Listing,
     page: &Page<ApiKeySort>,
 ) -> PageResponse<'rows, ApiKeySummary<'rows>> {
-    // `try_from` rather than a cast: a page longer than `u32` cannot happen —
-    // the limit is bounded at a hundred — and a cast would say so by silently
-    // truncating rather than by being unreachable.
     let full = u32::try_from(listing.keys.len()).is_ok_and(|count| count == page.limit);
     let next_cursor = full
         .then(|| listing.keys.last())
@@ -282,12 +245,11 @@ fn page_response<'rows>(
     }
 }
 
-/// One row as the wire shows it.
 fn summary(key: &KeyRow) -> ApiKeySummary<'_> {
     ApiKeySummary {
         id: Cow::Borrowed(&key.id),
         key_name: Cow::Borrowed(&key.name),
-        display_suffix: key.display_suffix.as_deref().map(Cow::Borrowed),
+        display_suffix: None,
         active: key.active(),
         created_at: key.created_at,
         revoked_at: key.revoked_at,

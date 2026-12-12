@@ -54,7 +54,7 @@ impl Handler for InvokeSubagent<'_> {
         that did not appear in a tool result. If a cap is reached, call manage_subagents(action: \
         \"list\") to inspect active children before retrying.";
     const EXAMPLES: &'static [&'static str] = &[
-        r#"{"type_name":"research","role":"Schema Auditor","prompt":"List every table referencing exec.lanes.","workspace":"inherit"}"#,
+        r#"{"type_name":"research","role":"Schema Auditor","prompt":"List every table referencing loops.threads.","workspace":"inherit"}"#,
         r#"{"type_name":"coder","role":"Parser Fix","prompt":"Fix the edge case in src/parser.rs and run tests.","workspace":"share"}"#,
     ];
     type Arguments = InvokeSubagentArguments;

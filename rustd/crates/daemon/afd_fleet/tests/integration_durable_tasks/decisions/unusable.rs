@@ -93,13 +93,11 @@ async fn semantic(
             written.state,
             written.disposition,
             written.charged_nanos.as_deref(),
-            written.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Known,
             DecisionRecordDisposition::Unusable,
             Some("3"),
-            "0"
         )
     );
     let repeated = fixture.record(&request.call_id, receipt).await;
@@ -134,14 +132,12 @@ async fn uncertain(
             written.disposition,
             written.charged_nanos,
             written.usage,
-            written.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Unknown,
             DecisionRecordDisposition::Unusable,
             None,
             None,
-            "20000000"
         )
     );
     assert!(fixture.record(&request.call_id, receipt).await.replayed);
@@ -160,17 +156,11 @@ async fn late_known(
     let valid = known(request);
     let late = fixture.record(&request.call_id, valid.clone()).await;
     assert_eq!(
-        (
-            late.state,
-            late.disposition,
-            late.charged_nanos.as_deref(),
-            late.reserved_nanos.as_str()
-        ),
+        (late.state, late.disposition, late.charged_nanos.as_deref(),),
         (
             DecisionCallState::Known,
             DecisionRecordDisposition::Current,
             Some("3"),
-            "0"
         )
     );
     assert!(fixture.record(&request.call_id, valid).await.replayed);

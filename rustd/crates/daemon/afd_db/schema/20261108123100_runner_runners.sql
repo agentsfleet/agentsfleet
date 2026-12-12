@@ -16,26 +16,15 @@ CREATE TABLE runner.runners (
     capability_report        JSONB,
     degraded_reason          TEXT,
     last_seen_at             TIMESTAMPTZ(3)  NOT NULL,
-    -- Automatic quarantine is independent of operator status. Capacity and
-    -- operator readers inspect reason/time; proved heartbeats own healthy_since.
-    cordon_reason            TEXT,
-    cordoned_at              TIMESTAMPTZ(3),
-    cordon_healthy_since_at      TIMESTAMPTZ(3),
-    CONSTRAINT ck_runners_cordon_pair CHECK ((cordon_reason IS NULL) = (cordoned_at IS NULL)),
-    CONSTRAINT ck_runners_cordon_health CHECK (cordon_healthy_since_at IS NULL OR cordon_reason IS NOT NULL),
-    selftest_requested_at    TIMESTAMPTZ(3),
-    selftest_completed_at    TIMESTAMPTZ(3),
-    -- NULL means no self-test yet, which is distinct from a failed one.
-    selftest_checks          JSONB,
-    selftest_sandbox_tier    TEXT,
-    selftest_network_policy  TEXT,
-    -- The host's processors, total memory and free sandbox disk, as the latest
-    -- beat that read each reported it; NULL until one does. Written by the
-    -- heartbeat (`heartbeat_with_transition_history.sql`), read by the runner
-    -- views (`runner_detail.sql`, `list_runners_*.sql`).
-    host_cpu_count           INTEGER,
-    host_memory_bytes        BIGINT,
-    host_free_disk_bytes     BIGINT,
+    -- Automatic quarantine is independent of operator status (`NULL` when uncordoned).
+    -- Holds `{"reason": "...", "cordoned_at": "...", "healthy_since_at": ...}`.
+    cordon                   JSONB,
+    -- Latest operator self-test request/verdict (`NULL` until requested or run).
+    -- Holds `{"requested_at": ..., "completed_at": ..., "checks": ..., "sandbox_tier": ..., "network_policy": ...}`.
+    selftest                 JSONB,
+    -- Latest reported host capacities (`NULL` until a beat reports them).
+    -- Holds `{"cpu_count": ..., "memory_bytes": ..., "free_disk_bytes": ...}`.
+    host_specs               JSONB,
     run_version            BIGINT  NOT NULL,
     created_at               TIMESTAMPTZ(3)  NOT NULL,
     updated_at               TIMESTAMPTZ(3)  NOT NULL,

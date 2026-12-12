@@ -37,9 +37,7 @@ describe("Credentials error path", () => {
           const c = yield* Credentials;
           yield* c.saveAccessToken({
             token: Redacted.make("tok"),
-            sessionId: "sess",
             apiUrl: "https://x",
-            credentialId: "cred-unwritable",
           });
         }),
         credentialsLayer(process.env),

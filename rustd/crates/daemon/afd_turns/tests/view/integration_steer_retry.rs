@@ -56,7 +56,7 @@ pub(crate) async fn append_with(
 pub(crate) async fn turns_for(lane: &TurnsLane, operation: &str) -> i64 {
     let key = [lane.fleet.as_str(), operation].join(KEY_SEPARATOR);
     let mut connection = lane.connection().await;
-    sqlx::query_scalar("SELECT count(*) FROM exec.inbox WHERE producer = $1 AND producer_key = $2")
+    sqlx::query_scalar("SELECT count(*) FROM loops.inbox WHERE producer = $1 AND producer_key = $2")
         .bind(PRODUCER_STEER)
         .bind(key)
         .fetch_one(&mut *connection)
@@ -67,7 +67,7 @@ pub(crate) async fn turns_for(lane: &TurnsLane, operation: &str) -> i64 {
 pub(crate) async fn queued_ids(lane: &TurnsLane) -> Vec<Uuid7> {
     let mut connection = lane.connection().await;
     sqlx::query_scalar(
-        "SELECT id FROM exec.inbox
+        "SELECT id FROM loops.inbox
          WHERE fleet_id = $1 ORDER BY created_at, sequence",
     )
     .bind(&lane.fleet)

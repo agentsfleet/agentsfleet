@@ -9,15 +9,10 @@
 //! crate to draw one. Here, minting sits with classification: the two halves of
 //! one fact, which is that a credential's class is carried by its bytes.
 //!
-//! Three credential classes are drawn this way — the runner's `agt_r`, the
-//! tenant's `agt_t`, and the command line's `afc_`. Drawing each in its own
-//! file, with its own byte count, its own hex render and its own concatenation,
-//! is three places for a digest to be taken over the wrong bytes, and the
-//! failure has no test: it stores a value no lookup will ever match, and the
-//! class it belongs to simply cannot log in.
-//!
-//! Here it is one type taking the class's marker. What varies between the three
-//! is the marker and nothing else, which is what the parameter says.
+//! Locally minted credentials (the runner's `agt_r`) are drawn here with one
+//! byte count, one hex render, and one concatenation so the digest is always
+//! taken over the exact bytes that lookups match. Account API keys (`ak_`) and
+//! CLI OIDC sessions are minted by Clerk rather than locally.
 
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::{SecretString, Zeroizing};
@@ -128,35 +123,29 @@ mod tests {
     /// formatter would still hand an attacker the search space.
     #[test]
     fn the_debug_rendering_never_carries_the_token() -> Result<(), &'static str> {
-        for kind in [
-            CredentialKind::TenantApiKey,
-            CredentialKind::CliCredential,
-            CredentialKind::RunnerToken,
-        ] {
-            let minted = Minted::draw(kind, &Entropy::new())
-                .map_err(|_drained| "the host draws entropy for a credential")?;
-            let token = minted.expose().to_owned();
-            let rendered = format!("{minted:?}");
+        let minted = Minted::draw(CredentialKind::RunnerToken, &Entropy::new())
+            .map_err(|_drained| "the host draws entropy for a credential")?;
+        let token = minted.expose().to_owned();
+        let rendered = format!("{minted:?}");
 
-            assert!(
-                !rendered.contains(&token),
-                "the whole token must not render"
-            );
-            assert!(
-                !rendered.contains(&token[..16]),
-                "nor a leading fragment of it — a truncated credential is still \
-                 a search space handed over"
-            );
-            assert!(
-                rendered.contains("redacted"),
-                "and the reader is told the value was withheld rather than absent"
-            );
-            assert_eq!(rendered, format!("Minted({} bytes, redacted)", token.len()));
-            assert_eq!(
-                minted.digest(),
-                &crate::directory::Digest::of_minted(&token)
-            );
-        }
+        assert!(
+            !rendered.contains(&token),
+            "the whole token must not render"
+        );
+        assert!(
+            !rendered.contains(&token[..16]),
+            "nor a leading fragment of it — a truncated credential is still \
+             a search space handed over"
+        );
+        assert!(
+            rendered.contains("redacted"),
+            "and the reader is told the value was withheld rather than absent"
+        );
+        assert_eq!(rendered, format!("Minted({} bytes, redacted)", token.len()));
+        assert_eq!(
+            minted.digest(),
+            &crate::directory::Digest::of_minted(&token)
+        );
         Ok(())
     }
 }

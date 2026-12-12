@@ -158,13 +158,13 @@ Use a fresh fixture installation with its own provider credentials, webhook rout
 
 A runner holds no datastore credential, so a lost host loses no stored data. Postgres keeps every turn and run.
 
-When a runner stops renewing its run, the lease ends after 38 seconds. The control plane then gives the unfinished turn to another runner and refuses the first runner's reports.
+When a runner stops renewing its run, the heartbeat ends after 45 seconds. The control plane then gives the unfinished turn to another runner and refuses the first runner's reports.
 
 An ordinary turn with no saved checkpoint starts again from its first message. A turn that already saved a checkpoint waits at its fleet's head while `[runner.recovery] resume_from_checkpoint` is `false`, the default in both hosted environments. With the setting `true`, the new runner restores the latest checkpoint, and work after that save can repeat.
 
 [Checkpoints](../../../docs/architecture/checkpoints.md#restore-on-a-replacement-runner) · [Failure recovery model](../../../docs/architecture/runner_fleet.md#failure-recovery-model)
 
-Find the lost runner's `ID` with `agentsfleet platform runners list`. By default its `CONNECTION` reads `offline` after 114 seconds without a heartbeat.
+Find the lost runner's `ID` with `agentsfleet platform runners list`. By default its `CONNECTION` reads `offline` after 135 seconds without a heartbeat.
 
 To rebuild the same host, keep its registration, because a host registers once. Prepare it as in [self-hosted enrollment](../../PRIME.md#enroll-a-runner) or [hosted runner onboarding](../runner_onboarding/001_playbook.md), then replace its token.
 
@@ -197,7 +197,7 @@ Check the replacement before it takes work. The `agentsfleet-runner probe` check
 | Database or NATS | Update the issuing service and its consumers together during maintenance. Check migration and API connectivity, then a real turn. |
 | Workspace checkpoint key | Run `agentsfleet platform checkpoint-key rotate <WORKSPACE_ID>`, which needs `platform-key:admin`. It deletes that workspace's saved checkpoints, which cannot be restored, and an interrupted run restarts from its message. |
 | Runner TLS | Install the new trust chain before changing the leaf. Reconnect and verify runner heartbeats over the private endpoint. |
-| Encryption key or device-code pepper | Retain the original encryption key for any archive that depends on it. Use a tested data migration for an encryption-key change. Changing the device-code pepper invalidates outstanding device-code attempts. |
+| Encryption key | Retain the original encryption key for any archive that depends on it. Use a tested data migration for an encryption-key change. |
 
 ## Identity recovery
 

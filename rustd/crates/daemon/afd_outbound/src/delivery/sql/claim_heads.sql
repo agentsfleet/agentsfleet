@@ -1,6 +1,6 @@
 WITH heads AS (
     SELECT o.id
-      FROM thread.deliveries o
+      FROM loops.deliveries o
       -- Only the lanes this transaction locked.
       JOIN unnest($4::text[], $5::uuid[]) AS lane (provider, workspace_id)
         ON lane.provider = o.provider AND lane.workspace_id = o.workspace_id
@@ -8,7 +8,7 @@ WITH heads AS (
        AND o.claim_expires_at <= statement_timestamp()
        AND NOT EXISTS (
            SELECT 1
-             FROM thread.deliveries e
+             FROM loops.deliveries e
             WHERE e.provider = o.provider
               AND e.workspace_id = o.workspace_id
               AND e.delivered_at IS NULL AND e.abandoned_at IS NULL
@@ -21,7 +21,7 @@ WITH heads AS (
      LIMIT $1
      FOR UPDATE OF o SKIP LOCKED
 )
-UPDATE thread.deliveries o
+UPDATE loops.deliveries o
    SET receipt          = $2,
        claim_expires_at = clock_timestamp() + $3::interval,
        updated_at       = now()

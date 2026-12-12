@@ -4,10 +4,11 @@ WITH current_state AS (
   FOR UPDATE
 ), updated AS (
   UPDATE runner.runners r
-  SET selftest_requested_at = now(), updated_at = now()
+  SET selftest = COALESCE(r.selftest, '{}'::jsonb) || jsonb_build_object('requested_at', now()::timestamptz(3)),
+      updated_at = now()
   FROM current_state c
   WHERE r.id = c.id AND c.status <> $2::text
-  RETURNING r.selftest_requested_at
+  RETURNING (r.selftest->>'requested_at')::timestamptz AS selftest_requested_at
 )
 SELECT c.status, (SELECT selftest_requested_at FROM updated) AS requested_at
 FROM current_state c

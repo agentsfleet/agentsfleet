@@ -26,7 +26,7 @@ async fn http3_is_reselected_only_when_the_http2_session_ends() {
     assert_eq!(
         owner(&scene).await,
         first,
-        "reconnecting within the recovery budget reuses the live host-connection lease"
+        "reconnecting within the recovery budget reuses the live host-connection heartbeat"
     );
     assert_eq!(
         relay.connections(),

@@ -1,7 +1,7 @@
 //! Every statement the GRANT half of this crate runs, and nothing else.
 //!
 //! Split from [`super::sql`] for the reason `afd_gate` already splits its own
-//! pair: `fleet.approval_gates` records a human answering about ONE event and
+//! pair: `fleet.approvals` records a human answering about ONE event and
 //! `connector.integration_grants` records a human answering about a fleet's
 //! relationship with a third party, once, for every event after it. Two
 //! authorities, two statement sets, so a reader looking for the grant half does

@@ -125,7 +125,6 @@ describe("--help bodies use angle-bracket metavar convention", () => {
     ["agentsfleet fleet logs --help",                 ["fleet", "logs", "--help"],                 ["--limit <n>", "--cursor <token>", "--fleet <id>"]],
     ["agentsfleet fleet turns --help",               ["fleet", "turns", "--help"],               ["--limit <n>", "--since <when>", "--actor <glob>", "--cursor <token>"]],
     ["agentsfleet fleet create --help", ["fleet", "create", "--help"], ["--name <name>", "--model <ref>"]],
-    ["agentsfleet login --help",                ["login", "--help"],                ["--token-name <label>"]],
     ["agentsfleet usage show --help",         ["usage", "show", "--help"],      ["--limit <n>", "--cursor <token>"]],
     ["agentsfleet models use --help",  ["models", "use", "--help"], ["--secret <name>", "--model <name>"]],
     ["agentsfleet mcp add --help",     ["mcp", "add", "--help"],    ["--url <url>", "--name <label>", "--auth-kind <name>", "--secret <name>", "--header <name>", "--workspace <id>"]],

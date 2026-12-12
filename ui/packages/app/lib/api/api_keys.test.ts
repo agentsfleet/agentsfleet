@@ -56,7 +56,7 @@ describe("listApiKeys", () => {
 
 describe("createApiKey / revokeApiKey / deleteApiKey", () => {
   it("POSTs the create body verbatim", async () => {
-    requestMock.mockResolvedValue({ id: "k", key_name: "ci", key: "agt_tx", created_at: "1970-01-01T00:00:00.001Z" });
+    requestMock.mockResolvedValue({ id: "k", key_name: "ci", key: "ak_x", created_at: "1970-01-01T00:00:00.001Z" });
     await createApiKey("tok", { key_name: "ci" });
     expect(requestMock).toHaveBeenCalledWith(
       "/v1/api-keys",

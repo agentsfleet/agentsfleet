@@ -1,8 +1,8 @@
-//! Per-attempt host-lease self-fence watchdog and mid-run `Up::UsageReport` streamer.
+//! Per-attempt host-heartbeat self-fence watchdog and mid-run `Up::UsageReport` streamer.
 //!
-//! Host-connection heartbeats (`Up::LeaseHeartbeat`) extend the shared lease for
-//! all active runs. This task watches that shared lease deadline (stopping the
-//! local sandbox at `lease_expires_at - EXPIRY_MARGIN` before daemon reap) and
+//! Host-connection heartbeats (`Up::Heartbeat`) extend the shared heartbeat for
+//! all active runs. This task watches that shared heartbeat deadline (stopping the
+//! local sandbox at `heartbeat_expires_at - EXPIRY_MARGIN` before daemon reap) and
 //! streams every completed model call's usage lines via `Up::UsageReport`.
 
 use std::{sync::Arc, time::Duration};
@@ -10,7 +10,7 @@ use std::{sync::Arc, time::Duration};
 use af_core::clock::Clock;
 use af_core::error_code::{self, RUN_CANCELLED};
 use af_core::id::Uuid7;
-use af_core::timing::{LEASE_SELF_FENCE_MARGIN, MAX_RUN_SECONDS};
+use af_core::timing::{HEARTBEAT_SELF_FENCE_MARGIN, MAX_RUN_SECONDS};
 use af_wire::report::FailureClass;
 use afr_agent::Meter;
 use jiff::Timestamp;
@@ -26,14 +26,14 @@ pub(crate) const EXPIRY_MARGIN: Duration = afr_tools::ENGINE_STOP_GRACE
     .saturating_add(Duration::from_secs(2));
 
 const _: () = assert!(
-    EXPIRY_MARGIN.as_nanos() == LEASE_SELF_FENCE_MARGIN.as_nanos(),
-    "runner self-fence margin must match af_core::timing::LEASE_SELF_FENCE_MARGIN"
+    EXPIRY_MARGIN.as_nanos() == HEARTBEAT_SELF_FENCE_MARGIN.as_nanos(),
+    "runner self-fence margin must match af_core::timing::HEARTBEAT_SELF_FENCE_MARGIN"
 );
 
 const _: () = assert!(
     EXPIRY_MARGIN.as_nanos() + af_core::timing::STREAM_ANSWER_TIMEOUT.as_nanos()
         < af_core::timing::RENEWAL_WINDOW.as_nanos(),
-    "recovery must leave a complete lease answer and physical cleanup window"
+    "recovery must leave a complete heartbeat answer and physical cleanup window"
 );
 
 /// Retry delay after a transient `Up::UsageReport` failure while unrecorded lines wait.
@@ -58,7 +58,7 @@ pub(crate) struct Renewal<'a> {
 }
 
 impl<'a> Renewal<'a> {
-    /// Creates the lease watchdog and usage streamer for `run_id`.
+    /// Creates the heartbeat watchdog and usage streamer for `run_id`.
     pub(crate) const fn new(
         plane: &'a ControlPlane,
         run_id: &'a Uuid7,
@@ -77,7 +77,7 @@ impl<'a> Renewal<'a> {
         }
     }
 
-    /// Watches host-lease extensions, streams model usage completions via
+    /// Watches host-heartbeat extensions, streams model usage completions via
     /// `Up::UsageReport`, and self-fences locally before daemon reap.
     pub(crate) async fn keep(self) -> FailureClass {
         let mut registration = match self
@@ -146,8 +146,8 @@ impl<'a> Renewal<'a> {
         update: crate::uplink::renewals::Renewed,
     ) -> Option<FailureClass> {
         match update {
-            crate::uplink::renewals::Renewed::LeaseExtended(lease_expires_at) => {
-                lifetime.extend(self.deadline(lease_expires_at));
+            crate::uplink::renewals::Renewed::HeartbeatExtended(heartbeat_expires_at) => {
+                lifetime.extend(self.deadline(heartbeat_expires_at));
                 let run_id = self.run_id.as_str();
                 tracing::debug!(event = EVENT_RENEWED, run_id);
                 None
@@ -216,7 +216,7 @@ impl<'a> Renewal<'a> {
         }
     }
 
-    /// When to self-fence locally for a host lease expiring at `expires_at`.
+    /// When to self-fence locally for a host heartbeat expiring at `expires_at`.
     fn deadline(&self, expires_at: Timestamp) -> Instant {
         let left = af_core::clock::elapsed(self.clock.now(), expires_at).min(LONGEST_GRANT);
         Instant::now() + left.saturating_sub(EXPIRY_MARGIN)
@@ -243,7 +243,7 @@ impl<'a> Renewal<'a> {
         {
             let (error_code, message) = (
                 &code,
-                format_args!("the host lease self-fence elapsed before a lease ack landed"),
+                format_args!("the host heartbeat self-fence elapsed before a heartbeat ack landed"),
             );
             tracing::warn!(message, error_code, run_id, event);
         };

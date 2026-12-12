@@ -248,7 +248,6 @@ impl Issuance<'_> {
             .bind(Json(parent.map_or(&prepared.context, |parent| {
                 &parent.context_snapshot.0
             })))
-            .bind(budget::CALL_NANOS)
             .bind(guard::wire(&prepared.assignment.profile.model_id)?)
             .bind(guard::wire(&prepared.assignment.revision_id)?)
             .bind(Json(attempt.request(&prepared.request)))

@@ -203,14 +203,14 @@ async fn age_source(files: &Files) -> Checked {
     let mut connection = files.case.fixtures.database.acquire().await?;
     assert_eq!(
         sqlx::query(
-            "WITH moved AS (DELETE FROM exec.inbox WHERE id=$1 RETURNING *)
-             INSERT INTO exec.messages
-               (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+            "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
+             INSERT INTO loops.messages
+               (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
                 settled_at, durable_task_id, durable_task_generation, durable_task_activity,
                 durable_task_activity_sequence, opening_counted, created_at)
-             SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+             SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                     producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                     resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
                     clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,
@@ -232,7 +232,7 @@ async fn public_source(files: &Files) -> Checked<String> {
     let mut connection = files.case.fixtures.database.acquire().await?;
     Ok(sqlx::query_scalar(
         "SELECT to_jsonb(t)::text
-         FROM exec.messages t WHERE t.id=$1 AND t.opened_at IS NOT NULL",
+         FROM loops.messages t WHERE t.id=$1 AND t.opened_at IS NOT NULL",
     )
     .bind(&files.case.acquired.turn_id)
     .fetch_one(&mut *connection)
@@ -245,7 +245,7 @@ async fn private_rows(files: &Files) -> Checked<(i64, i64, i64)> {
         "SELECT
          (SELECT count(*) FROM runner.checkpoint_heads WHERE turn_id=$1),
          (SELECT count(*) FROM runner.checkpoints WHERE turn_id=$1),
-         (SELECT count(*) FROM thread.replay_receipts WHERE scope LIKE $2)",
+         (SELECT count(*) FROM loops.replay_receipts WHERE scope LIKE $2)",
     )
     .bind(&files.case.acquired.turn_id)
     .bind(super::receipts_of(&files.case.acquired.turn_id))
@@ -281,7 +281,7 @@ async fn idle_owners(files: &Files, count: usize) -> Checked<Vec<Uuid7>> {
             .await?;
         sqlx::query(
             "INSERT INTO runner.checkpoint_heads
-               (turn_id, lane_id, workspace_id, next_checkpoint_generation, created_at, updated_at)
+               (turn_id, thread_id, workspace_id, next_checkpoint_generation, created_at, updated_at)
              VALUES ($1, $2, $3, 1, now(), now())",
         )
         .bind(&admitted.stored.id)
@@ -306,14 +306,14 @@ async fn retention_resumes_after_a_full_page_of_owners() -> Checked {
     let last = owners.iter().max().ok_or("owners")?.clone();
     let mut connection = files.case.fixtures.database.acquire().await?;
     sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id=$1 RETURNING *)
-         INSERT INTO exec.messages
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
+         INSERT INTO loops.messages
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
             settled_at, durable_task_id, durable_task_generation, durable_task_activity,
             durable_task_activity_sequence, opening_counted, created_at)
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
                 clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,

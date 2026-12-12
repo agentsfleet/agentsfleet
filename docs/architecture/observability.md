@@ -117,7 +117,7 @@ Different daemon replicas can handle requests from the same runner. Each replica
 
 A span records the time an operation took. For each matching HTTP request, `agentsfleetd` starts a new trace with an `http.server.request` span. It records the route template, method and status in `afd_api`'s `router/trace.rs`.
 
-The daemon ignores `traceparent`, so an incoming trace identifier won't lead you to this span. Look for runner heartbeats on the [runner stream](runner_protocol.md#host-connection-lease-and-streaming-usage) every 15 seconds by default.
+The daemon ignores `traceparent`, so an incoming trace identifier won't lead you to this span. Look for runner heartbeats on the [runner stream](runner_protocol.md#host-connection-heartbeat-and-streaming-usage) every 15 seconds by default.
 
 | Span | Starts | Stages or attributes |
 |---|---|---|
@@ -141,7 +141,7 @@ To trace a test that stopped mid-run, start with the turn identifier.
 
 1. Search the daemon logs for `runner_run_issued` with that `agentsfleet_turn_id`. Record the `runner_id` and `run_id` for each attempt.
 2. On the corresponding runner host, search for that `run_id`. Look for `run_completed`, `run_stopped` or `run_failed`.
-3. For `run_failed`, read `class` and `detail`. For the test command and its output, check the [turn's tool records](thread_model.md#threaditems).
+3. For `run_failed`, read `class` and `detail`. For the test command and its output, check the [turn's tool records](thread_model.md#loopsitems).
 
 If you find no assignment, check the daemon logs for `fleet_steer_failed` and `turn_wake_ring_failed`. For a delayed assignment, check `queue_wait_ms` when present. If the run received more input, compare `folds_assigned` with `folds_settled`.
 

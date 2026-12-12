@@ -205,3 +205,20 @@ fn delivered_check_handles_empty_check_empty_status_empty_workflow_and_other_eve
     let other = Delivery::read("ping", br#"{"zen":"keep it calm"}"#).expect("reads");
     assert!(other.delivered_check().is_none());
 }
+
+#[test]
+fn should_extract_issue_comment_reply_number() {
+    let body = serde_json::json!({
+        "action": "created",
+        "installation": { "id": 48_765_123 },
+        "repository": { "id": 7, "full_name": FIXTURE_REPOSITORY },
+        "issue": { "number": 42, "title": "Fix timeout" },
+        "comment": {
+            "id": 99,
+            "body": "Please investigate",
+            "user": { "login": "alice", "type": "User" }
+        }
+    });
+    let delivery = Delivery::read("issue_comment", body.to_string().as_bytes()).expect("reads");
+    assert_eq!(delivery.reply_number(), Some(42));
+}

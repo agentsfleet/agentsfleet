@@ -198,7 +198,7 @@ impl Native {
         self.send(
             StreamKind::Control,
             &json!({
-                "type":"lease_heartbeat",
+                "type":"heartbeat",
                 "request_id":3,
                 "connection_id":self.owner,
                 "host_facts":crate::wire::capable_beat(),
@@ -208,7 +208,7 @@ impl Native {
             }),
         )
         .await;
-        let beat = self.expect(StreamKind::Control, "lease_ack").await;
+        let beat = self.expect(StreamKind::Control, "heartbeat_ack").await;
         assert_eq!((*crate::wire::pointer(&beat, "/answer/status")), "ok");
     }
 

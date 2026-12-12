@@ -1,6 +1,6 @@
 //! The seam the schedules surface and timer verbs act through.
 //!
-//! Every write commits `fleet.schedules` and `thread.timers` in one PostgreSQL
+//! Every write commits `fleet.schedules` and `loops.timers` in one PostgreSQL
 //! transaction and emits a best-effort post-commit `af.timers.wake` hint on
 //! Core NATS.
 

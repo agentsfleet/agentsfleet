@@ -22,16 +22,13 @@ use afd_fleet::run::RunService;
 use afd_fleet_lifecycle::Fleets;
 use afd_http::services::{SchedulePlane, Shared};
 use afd_memory::Memories;
-use afd_tenant::apikey::ApiKeys;
-use afd_tenant::cli_credential::CliCredentials;
 use afd_tenant::models::Models;
 use afd_tenant::onboarding::Onboarding;
-use afd_tenant::session::Sessions as Logins;
 use afd_tenant::workspace::Workspaces;
 use afd_turns::view::History;
 use afd_vault::Vault as SecretVault;
 
-use crate::identity::SignupWriteback;
+use crate::identity::{ApiKeysBackend, SignupWriteback};
 
 use super::{Authenticator, ServingPlane};
 
@@ -64,14 +61,12 @@ impl Shared for ServingPlane {
 
 impl TenantPlane for ServingPlane {
     type WorkspaceDirectory = Workspaces;
-    type ApiKeys = ApiKeys;
+    type ApiKeys = ApiKeysBackend;
     type Team = afd_tenant::team::Team;
-    type CliCredentials = CliCredentials;
     type Billing = Billing;
     type Catalogue = Models;
     type TenantProviders = Providers;
     type InviteMail = afd_mail::InviteMailer;
-    type Sessions = Logins;
     type Fleets = Fleets;
     type Secrets = SecretVault;
     type Approvals = Inbox;
@@ -92,15 +87,11 @@ impl TenantPlane for ServingPlane {
     }
 
     fn api_keys(&self) -> &Self::ApiKeys {
-        &self.tenant.api_keys
+        &self.api_keys
     }
 
     fn team(&self) -> &Self::Team {
         &self.tenant.team
-    }
-
-    fn cli_credentials(&self) -> &Self::CliCredentials {
-        &self.tenant.cli_credentials
     }
 
     fn billing(&self) -> &Self::Billing {
@@ -119,8 +110,8 @@ impl TenantPlane for ServingPlane {
         &self.tenant.invite_mail
     }
 
-    fn sessions(&self) -> &Self::Sessions {
-        &self.login.logins
+    fn cli_oauth_config(&self) -> Option<&afd_api_tenant::services::CliOAuthConfig> {
+        self.login.cli_oauth.as_ref()
     }
 
     fn fleets(&self) -> &Self::Fleets {
@@ -326,5 +317,10 @@ impl afd_api_ingress::services::IngressPlane for ServingPlane {
 
     fn identity_webhook_secret(&self) -> Option<&af_crypto::secret::SecretBytes> {
         self.identity_webhook_secret.as_ref()
+    }
+
+    async fn on_user_deleted(&self, subject: &afd_auth::principal::Subject) {
+        self.capabilities.evict(subject).await;
+        self.api_keys.evict_subject(subject);
     }
 }

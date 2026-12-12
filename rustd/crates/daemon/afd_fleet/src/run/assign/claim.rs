@@ -1,4 +1,4 @@
-//! Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `exec.lanes`.
+//! Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `loops.threads`.
 
 use af_core::id::Uuid7;
 use af_observability::metrics::label::fleet::ParkedAssignment;
@@ -14,7 +14,7 @@ use crate::run::sql::{self, queue};
 use crate::run::store::Runs;
 
 impl Runs {
-    /// Claims one disjoint ready lane via `idx_lanes_ready_schedule` (`FOR NO KEY UPDATE SKIP LOCKED`)
+    /// Claims one disjoint ready lane via `idx_threads_ready_schedule` (`FOR NO KEY UPDATE SKIP LOCKED`)
     /// in a single transaction with zero candidate collisions across concurrent assigners.
     pub(super) async fn claim_ready_lane(
         &self,

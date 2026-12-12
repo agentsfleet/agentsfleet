@@ -25,7 +25,7 @@ impl Schedules {
             .await
     }
 
-    /// Updates a schedule under `guard`, resyncing `thread.timers` atomically.
+    /// Updates a schedule under `guard`, resyncing `loops.timers` atomically.
     ///
     /// # Errors
     /// Propagates datastore or identifier errors.

@@ -19,7 +19,7 @@ use afd_connector::Dashboard;
 use afd_db::Db;
 use afd_sse::Live;
 
-use crate::identity::{Capabilities, Sessions, SignupWriteback};
+use crate::identity::{ApiKeysBackend, Capabilities, Sessions, SignupWriteback};
 
 /// Everything [`ServingPlane::new`] is assembled from.
 ///
@@ -51,10 +51,12 @@ pub struct PlaneParts {
     pub kek: Arc<Kek>,
     /// Where a subject's capability claim is read from.
     pub capabilities: Capabilities,
-    /// What verifies a browser session token.
+    /// What verifies a browser session or CLI OAuth token.
     pub sessions: Sessions,
     /// What tells the provider a new account's tenant.
     pub signup_writeback: SignupWriteback,
+    /// Provider-owned API-key verification and CRUD (`ak_...`).
+    pub api_keys: ApiKeysBackend,
     /// The credential broker, built before the plane because it reads the
     /// vault, which is asynchronous where this constructor is not.
     pub broker: Arc<afd_credential::credential::Broker>,
@@ -96,25 +98,14 @@ pub struct PlaneParts {
     pub vendor_client: reqwest::Client,
 }
 
-/// What the device-flow login surface needs from configuration.
-///
-/// A struct rather than two more positional parameters on a constructor that
-/// already takes seven: a `SecretBytes` and a `String` next to each other are
-/// two arguments a caller can transpose without the compiler noticing, and the
-/// consequence would be a pepper rendered into every login URL.
+/// Public deployment origins and OAuth 2.0 CLI discovery settings.
 #[derive(Debug, Clone)]
 pub struct LoginConfig {
-    /// The key a verification code's digest is taken under.
-    pub code_pepper: SecretBytes,
-    /// Where a person goes to approve a login, and every other dashboard page.
+    /// Public OAuth 2.0 CLI login discovery payload, or `None` when `[identity] client_id` is unset.
+    pub cli_oauth: Option<afd_api_tenant::services::CliOAuthConfig>,
+    /// Where a person goes for the `agentsfleet` web facade.
     pub app_url: Dashboard,
     /// This deployment's own base URL, as a minted credential records it.
-    ///
-    /// Beside `app_url` because the two are read from configuration together
-    /// and are the same kind of fact — where a person goes, and where this
-    /// daemon answers. Never a request's `Host`: a credential and the
-    /// deployment that minted it are one fact, and a client-asserted host
-    /// would let them disagree.
     pub api_url: Box<str>,
 }
 

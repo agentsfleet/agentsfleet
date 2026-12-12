@@ -256,11 +256,11 @@ impl Fixture {
         >(
             "SELECT fleet_id, actor, kind, request_json::text, reply_provider, \
                     reply_address \
-             FROM exec.inbox WHERE producer = $1 AND producer_key = $2 \
+             FROM loops.inbox WHERE producer = $1 AND producer_key = $2 \
              UNION ALL \
              SELECT fleet_id, actor, kind, request_json::text, reply_provider, \
                     reply_address \
-             FROM exec.messages WHERE producer = $1 AND producer_key = $2",
+             FROM loops.messages WHERE producer = $1 AND producer_key = $2",
         )
         .bind(Producer::SlackMention.as_str())
         .bind(key)
@@ -283,9 +283,9 @@ impl Fixture {
     pub(super) async fn turns(&self) -> i64 {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT (SELECT COUNT(*) FROM exec.inbox \
+            "SELECT (SELECT COUNT(*) FROM loops.inbox \
                      WHERE producer = $1 AND producer_key LIKE $2 || ':%') \
-                  + (SELECT COUNT(*) FROM exec.messages \
+                  + (SELECT COUNT(*) FROM loops.messages \
                      WHERE producer = $1 AND producer_key LIKE $2 || ':%')",
         )
         .bind(Producer::SlackMention.as_str())

@@ -41,7 +41,7 @@ async fn confirming_an_absent_key_does_not_publish_or_create_work() -> Fallible 
         None
     );
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+        "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)

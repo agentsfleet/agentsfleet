@@ -140,8 +140,11 @@ repository:
   function and trigger. The only `ALTER` is a foreign key that closes a cycle, in
   the later table's file. Until the first production deploy a change to a table
   edits its file; after it, a change is a new `<UTC>_<schema>_<table>_<what>.sql`,
-  and `version_of` refuses any other name (Indy, Nov 08, 2026). Statement files
-  are `rustd/crates/**/src/**/*.sql`; the migration list is
+  and `version_of` refuses any other name (Indy, Nov 08, 2026). Every schema
+  change MUST also update and audit `docs/architecture/data_model.html` against
+  live Postgres 19 and Rust `sqlx::FromRow` structs (0 dead columns, 0 PK→FK
+  drifts, 100% `Uuid7` and `TIMESTAMPTZ(3)`) (Indy, Dec 12, 2026). Statement
+  files are `rustd/crates/**/src/**/*.sql`; the migration list is
   `rustd/crates/daemon/afd_db/src/migration.rs`; a foreign-key violation is read with
   `afd_db::constraint::violates_foreign_key`.
 - **Identifiers and secrets:** identifiers come from `af_core::id`, secret
@@ -162,8 +165,7 @@ repository:
   `af_core::error_lifts!`.
 - **OpenAPI:** `public/openapi.json` is regenerated from `rustd/` with
   `--no-banner`, never edited by hand.
-- **Auth:** `afd_auth`, `afd_credential`, `ui/packages/app/lib/auth/**` and the
-  device-session statements in `afd_tenant/src/sql/session/`.
+- **Auth:** `afd_auth`, `afd_credential`, `afd_identity` and `ui/packages/app/lib/auth/**`.
 - **Events:** test helpers come from the `afd_turns` `test-util` feature.
 
 ## Running lanes here

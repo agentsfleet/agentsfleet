@@ -121,7 +121,7 @@ async fn reconcile(transport: Transport) -> Proof {
     let [(omitted_fleet, omitted_event), (_, marked_event)] = &case.siblings;
     let omitted = case.run(omitted_event)?;
     let marked = case.run(marked_event)?;
-    sqlx::query("UPDATE exec.attempts SET cancel_requested_at=statement_timestamp() WHERE id=$1")
+    sqlx::query("UPDATE loops.runs SET cancel_requested_at=statement_timestamp() WHERE id=$1")
         .bind(&marked.id)
         .execute(&mut *case.scene.booted.database.acquire().await?)
         .await?;
@@ -205,9 +205,9 @@ async fn assert_retained_renews(native: &mut Native, run: &Uuid7, fence: u64) {
 
 async fn expire(scene: &Scenario, fleet: &Uuid7, run: &Uuid7) -> Proof {
     let mut connection = scene.booted.database.acquire().await?;
-    sqlx::query("UPDATE exec.attempts SET active_conn_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE id=$1")
+    sqlx::query("UPDATE loops.runs SET active_connection_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE id=$1")
         .bind(run).execute(&mut *connection).await?;
-    sqlx::query("UPDATE exec.lanes SET active_conn_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE fleet_id=$1")
+    sqlx::query("UPDATE loops.threads SET active_connection_id=NULL, run_expires_at=statement_timestamp()-interval '1 second' WHERE fleet_id=$1")
         .bind(fleet).execute(&mut *connection).await?;
     Ok(())
 }

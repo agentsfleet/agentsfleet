@@ -57,51 +57,6 @@
   ],
   "panels": [
     {
-      "id": 120,
-      "title": "Schedule status",
-      "type": "timeseries",
-      "description": "Schedule intent, synchronization and overdue one-shot counts; categories overlap.",
-      "datasource": {
-        "type": "prometheus",
-        "uid": "__PROMETHEUS_UID__"
-      },
-      "gridPos": {
-        "x": 0,
-        "y": 0,
-        "w": 12,
-        "h": 8
-      },
-      "targets": [
-        {
-          "refId": "A",
-          "expr": "max by (state) (agentsfleet_schedules)",
-          "legendFormat": "{{state}}",
-          "range": true,
-          "datasource": {
-            "type": "prometheus",
-            "uid": "__PROMETHEUS_UID__"
-          }
-        }
-      ],
-      "fieldConfig": {
-        "defaults": {
-          "unit": "short",
-          "noValue": "No samples"
-        },
-        "overrides": []
-      },
-      "options": {
-        "legend": {
-          "displayMode": "list",
-          "placement": "bottom"
-        },
-        "tooltip": {
-          "mode": "multi",
-          "sort": "desc"
-        }
-      }
-    },
-    {
       "id": 121,
       "title": "Trigger acceptance",
       "type": "timeseries",

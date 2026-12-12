@@ -65,8 +65,8 @@ const EVENT_SUPPRESSED: &str = "grant_request_suppressed";
 /// span the statement adds to the database clock, so the card's deadline is
 /// stamped by the same clock the sweeper later reads it against.
 ///
-/// Kept: `fleet.approval_gates.expires_at` is `NOT NULL` and read back as a timestamp.
-const GRANT_DECISION_WINDOW: Duration = DAY.saturating_mul(GRANT_DECISION_DAYS);
+/// Kept: `fleet.approvals.expires_at` is `NOT NULL` and read back as a timestamp.
+pub const GRANT_DECISION_WINDOW: Duration = DAY.saturating_mul(GRANT_DECISION_DAYS);
 
 /// The days in [`GRANT_DECISION_WINDOW`].
 const GRANT_DECISION_DAYS: u32 = 30;

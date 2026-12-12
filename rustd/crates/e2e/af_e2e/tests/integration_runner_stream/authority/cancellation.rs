@@ -48,10 +48,10 @@ async fn a_lost_cancel_refuses_its_run_and_renews_its_sibling_in_one_batch() -> 
         assert_eq!(live.event, sibling);
         lost_archive(&fixture).await?;
         assert_marked(&fixture, cancelled).await?;
-        let lease_ack = signals::lease_heartbeat(&mut native, &[cancelled, live], 4).await;
+        let heartbeat_ack = signals::heartbeat(&mut native, &[cancelled, live], 4).await;
         let cancelled_ack = signals::renew(&mut native, cancelled, 5).await;
         let live_ack = signals::renew(&mut native, live, 6).await;
-        assert_mixed(&lease_ack, &cancelled_ack, &live_ack, cancelled)?;
+        assert_mixed(&heartbeat_ack, &cancelled_ack, &live_ack, cancelled)?;
         signals::report(&fixture.scene, &mut native, cancelled, true).await?;
         signals::report(&fixture.scene, &mut native, live, false).await?;
         native.close().await;
@@ -104,7 +104,7 @@ async fn lost_archive(fixture: &Fixture) -> TestResult {
 
 async fn assert_marked(fixture: &Fixture, held: &signals::Held) -> TestResult {
     let marked: bool =
-        sqlx::query_scalar("SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id=$1")
+        sqlx::query_scalar("SELECT cancel_requested_at IS NOT NULL FROM loops.runs WHERE id=$1")
             .bind(Uuid7::parse(&held.run)?)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?;
@@ -116,21 +116,22 @@ async fn assert_marked(fixture: &Fixture, held: &signals::Held) -> TestResult {
 }
 
 fn assert_mixed(
-    lease_ack: &serde_json::Value,
+    heartbeat_ack: &serde_json::Value,
     cancelled_ack: &serde_json::Value,
     live_ack: &serde_json::Value,
     cancelled: &signals::Held,
 ) -> TestResult {
-    assert_eq!(wire::pointer(lease_ack, "/answer/status"), "ok");
-    let expires: jiff::Timestamp = wire::pointer(lease_ack, "/answer/response/lease_expires_at")
-        .as_str()
-        .ok_or("host lease deadline missing")?
-        .parse()?;
+    assert_eq!(wire::pointer(heartbeat_ack, "/answer/status"), "ok");
+    let expires: jiff::Timestamp =
+        wire::pointer(heartbeat_ack, "/answer/response/heartbeat_expires_at")
+            .as_str()
+            .ok_or("host heartbeat deadline missing")?
+            .parse()?;
     assert!(
         expires > clock::now(),
-        "the host lease deadline advances for live work"
+        "the host heartbeat deadline advances for live work"
     );
-    let cancel_attempts = wire::pointer(lease_ack, "/answer/response/cancel_attempts")
+    let cancel_attempts = wire::pointer(heartbeat_ack, "/answer/response/cancel_attempts")
         .as_array()
         .ok_or("cancel_attempts missing")?;
     assert_eq!(cancel_attempts, &[json!(cancelled.run)]);

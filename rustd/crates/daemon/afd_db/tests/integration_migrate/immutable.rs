@@ -7,20 +7,19 @@ use afd_db::test_util::mint_id;
 use super::*;
 
 /// The immutable tables: rows written once, then read or removed.
-const IMMUTABLE: [&str; 13] = [
+const IMMUTABLE: [&str; 12] = [
     "billing.usage_events",
-    "billing.usage_settlement_queue",
     "connector.oauth_nonces",
-    "exec.messages",
     "fleet.triggers",
     "identity.memberships",
     "identity.tenants",
     "identity.users",
     "identity.workspaces",
+    "loops.messages",
+    "loops.replay_receipts",
     "model.decision_revisions",
     "runner.checkpoint_object_refs",
     "runner.history",
-    "thread.replay_receipts",
 ];
 
 /// Every runtime role, none of which may update an immutable table.

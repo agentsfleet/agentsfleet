@@ -205,6 +205,7 @@ struct Lane {
 
 impl Lane {
     async fn create() -> Self {
+        af_core::test_util::trace::install_subscriber();
         let owner = TestDatabase::create().await;
         let migrator = owner.open(DbRole::Migrator, &[]).await;
         Migrator::new()

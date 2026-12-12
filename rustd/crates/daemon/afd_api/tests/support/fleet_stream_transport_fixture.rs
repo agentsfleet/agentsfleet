@@ -12,7 +12,7 @@ use futures_util::StreamExt as _;
 use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
-use super::super::{Fixture, SUBJECT};
+use super::super::Fixture;
 use crate::harness::{self, Fleet};
 
 pub(super) const DELIVERY_BUDGET: Duration = Duration::from_secs(5);
@@ -51,9 +51,10 @@ impl Watched {
             afd_bus::test_util::detached().expect("an in-process bus opens no socket");
         let router = Fleet::live(
             fixture.database.clone(),
-            SUBJECT,
+            &fixture.subject,
             ScopeSet::from_scopes(&Scope::ALL),
         )
+        .with_live_api_key(&fixture.token, &fixture.subject)
         .with_owned_workspace(fixture.workspace.clone())
         .with_stream_capacity(bus.clone(), MAX_VIEWERS)
         .router();
@@ -146,8 +147,8 @@ impl Watched {
     pub(super) async fn commit_without_publish(&self) -> String {
         let turn_id = afd_db::test_util::mint_id();
         sqlx::query(
-            "INSERT INTO exec.messages \
-            (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, \
+            "INSERT INTO loops.messages \
+            (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, \
              answer_text, token_count, wall_ms, opened_at, settled_at, created_at) \
             VALUES ($1, $1, $2, $3, 'steer:api', 'chat', $4, \
                     '{}', 'recovered answer', 7, 12, \

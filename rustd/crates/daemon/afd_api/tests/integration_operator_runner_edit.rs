@@ -12,7 +12,7 @@ use http::{Method, StatusCode};
 use serde_json::{Value, json};
 
 use crate::harness::{Fleet, json_body, send};
-use crate::integration_operator_runner::{Fixture, SUBJECT, patch, text};
+use crate::integration_operator_runner::{Fixture, patch, text};
 
 /// A policy unlike the seed's, so a label write that touched it would show.
 const POLICY: &str = r#"{"sandbox_tier":"firecracker","network_policy":"deny_all_egress","registry_allowlist":["registry.example:443"],"worker_count":3,"durable_tasks_enabled":true}"#;
@@ -39,9 +39,10 @@ async fn operator_edits_labels_through_the_runner_patch() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
     let path = format!("/v1/admin/runners/{}", fixture.runner);
 

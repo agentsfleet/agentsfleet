@@ -8,7 +8,7 @@ use http::{Method, StatusCode};
 
 use self::harness::{Fleet, json_body, send};
 
-const PLATFORM_KEY: &str = "agt_t0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const PLATFORM_KEY: &str = "ak_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OPERATOR: &str = "user_platform_admin";
 const MODEL_ID: &str = "0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d01";
 const WORKSPACE_ID: &str = "0195b4ba-8d3a-7f13-8abc-2b3e1e0e9d02";

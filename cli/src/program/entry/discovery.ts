@@ -21,7 +21,8 @@ import type { Visibility } from "../tree/visibility.ts";
 import { Console, Effect, Layer, Option, Redacted, References, Schema } from "effect";
 import { Credentials, credentialsLayer } from "../../services/credentials.ts";
 import { HttpClient, httpClientLayer } from "../../services/http-client.ts";
-import { cliConfigFromValuesLayer } from "../../services/config.ts";
+import { CliConfig, cliConfigFromValuesLayer } from "../../services/config.ts";
+import { needsTokenRefresh } from "../../commands/auth/token-refresh.ts";
 import { USERS_ME_PATH } from "../../lib/api-paths.ts";
 import { normalizeApiUrl } from "../../util/url.ts";
 import { walkCommandPath, booleanFlagNames, childrenOf } from "../tree/resolve-path.ts";
@@ -109,17 +110,21 @@ const asksForHelp = (flags: ReadonlyArray<string>): boolean =>
 // minted it, which also refuses an unbound login (no `api_url` matches).
 const eligibleToken = (
   input: DiscoveryInput,
-): Effect.Effect<Option.Option<Redacted.Redacted<string>>, never, Credentials> =>
+): Effect.Effect<Option.Option<Redacted.Redacted<string>>, never, CliConfig | Credentials> =>
   Effect.gen(function* () {
     if (input.apiKey !== null) {
       return flaggedApiUrl(input.argv) === null ? Option.some(Redacted.make(input.apiKey)) : Option.none();
     }
     const snapshot = yield* Effect.orElseSucceed((yield* Credentials).snapshot, () => null);
     if (snapshot === null || Option.isNone(snapshot.accessToken) || snapshot.apiUrl === null) return Option.none();
-    return normalizeApiUrl(snapshot.apiUrl) === input.apiUrl ? snapshot.accessToken : Option.none();
+    if (normalizeApiUrl(snapshot.apiUrl) !== input.apiUrl) return Option.none();
+    // Read-only `--help` / `--completions` must never stall on OAuth refresh or
+    // mutate `credentials.json`; an expiring token fails closed to UNKNOWN_VISIBILITY.
+    if (needsTokenRefresh(snapshot)) return Option.none();
+    return snapshot.accessToken;
   });
 
-const readScopes = (input: DiscoveryInput): Effect.Effect<Visibility, never, Credentials | HttpClient> =>
+const readScopes = (input: DiscoveryInput): Effect.Effect<Visibility, never, CliConfig | Credentials | HttpClient> =>
   Effect.gen(function* () {
     const token = yield* eligibleToken(input);
     if (Option.isNone(token)) return UNKNOWN_VISIBILITY;
@@ -133,8 +138,11 @@ const readScopes = (input: DiscoveryInput): Effect.Effect<Visibility, never, Cre
     return knownVisibility(decoded.scopes);
   }).pipe(Effect.orElseSucceed(() => UNKNOWN_VISIBILITY));
 
-const discoveryLayer = (input: DiscoveryInput): Layer.Layer<Credentials | HttpClient> =>
-  Layer.mergeAll(
+const discoveryLayer = (input: DiscoveryInput): Layer.Layer<CliConfig | Credentials | HttpClient> => {
+  const cfgLayer = cliConfigFromValuesLayer(input.config);
+  return Layer.mergeAll(
+    cfgLayer,
     credentialsLayer(input.env),
-    httpClientLayer.pipe(Layer.provide(cliConfigFromValuesLayer(input.config))),
+    httpClientLayer.pipe(Layer.provide(cfgLayer)),
   );
+};

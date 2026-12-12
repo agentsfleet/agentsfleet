@@ -5,7 +5,7 @@ use std::sync::Arc;
 use af_core::env::EnvSource;
 use afd_credential::credential::Exchanger;
 
-use super::{BootFailure, Booted, open, open_analytics, preflight};
+use super::{BootFailure, Booted, open, preflight};
 use crate::supervisor::Supervisor;
 
 /// The bound on the daemon's own storage and GitHub client.
@@ -25,8 +25,7 @@ pub async fn boot_with_connector_boundary<E: EnvSource + Sync + ?Sized>(
     let config = preflight(env)?
         .with_exchanger(exchanger)
         .with_connector_endpoint(endpoint);
-    let analytics = open_analytics(config.posthog()).await;
-    open(config, analytics, port, supervisor).await
+    open(config, port, supervisor).await
 }
 
 /// Boots the real web verbs with the supplied vendor clients.
@@ -41,15 +40,10 @@ pub async fn boot_with_web_clients<E: EnvSource + Sync + ?Sized>(
 ) -> Result<Booted, BootFailure> {
     let mut config = preflight(env)?;
     config.web_clients = Some(Box::new(clients));
-    let analytics = open_analytics(config.posthog()).await;
-    open(config, analytics, port, supervisor).await
+    open(config, port, supervisor).await
 }
 
 /// Boots minting through `exchanger`, with `github` carrying GitHub's calls.
-///
-/// `github` also carries checkpoint storage, as the client it replaces does:
-/// the lane's way to publish a task's change to a local GitHub stand-in that
-/// `github` pins `api.github.com` to.
 ///
 /// # Errors
 /// As [`super::boot_with_exchanger`]. This exists only with `test-util`.
@@ -62,6 +56,5 @@ pub async fn boot_with_github_client<E: EnvSource + Sync + ?Sized>(
 ) -> Result<Booted, BootFailure> {
     let mut config = preflight(env)?.with_exchanger(exchanger);
     config.github_client = Some(github);
-    let analytics = open_analytics(config.posthog()).await;
-    open(config, analytics, port, supervisor).await
+    open(config, port, supervisor).await
 }

@@ -76,10 +76,7 @@ async fn after_commit(
         result.replayed,
         &result.disposition,
     );
-    let (charged_nanos, reserved_nanos) = (
-        result.charged_nanos.as_deref(),
-        result.reserved_nanos.as_str(),
-    );
+    let charged_nanos = result.charged_nanos.as_deref();
     {
         let event = &"dt_decision_recorded";
         tracing::info!(
@@ -91,8 +88,7 @@ async fn after_commit(
             purpose,
             replayed,
             ?disposition,
-            charged_nanos,
-            reserved_nanos
+            charged_nanos
         );
     };
     Ok(result)
@@ -215,16 +211,5 @@ fn response(
         disposition,
         usage: call.known_usage.as_ref().map(|usage| usage.0),
         charged_nanos: call.charged_nanos.map(|charged| charged.to_string()),
-        overage_nanos: call.charged_nanos.map(|charged| {
-            charged
-                .saturating_sub(call.reserved_nanos)
-                .max(0)
-                .to_string()
-        }),
-        reserved_nanos: if call.accounted {
-            "0".to_owned()
-        } else {
-            call.reserved_nanos.to_string()
-        },
     })
 }

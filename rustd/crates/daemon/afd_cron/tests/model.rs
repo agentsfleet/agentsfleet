@@ -121,7 +121,13 @@ fn timer_types_and_cancel_conditions_cover_all_variants_and_unknowns() {
         TimerType::HeadRefreshRetry.metric_label(),
         af_observability::metrics::label::scheduler::TimerType::HeadRefreshRetry
     );
-    assert_eq!(TimerType::OneShot.system_lease_interval(), None);
-    assert_eq!(TimerType::Cron.system_lease_interval(), None);
-    assert_eq!(TimerType::HeadRefreshRetry.system_lease_interval(), None);
+    assert_eq!(TimerType::OneShot.system_recheck_interval(), None);
+    assert_eq!(TimerType::Cron.system_recheck_interval(), None);
+    assert_eq!(TimerType::ExpiryReaper.system_recheck_interval(), None);
+    assert_eq!(TimerType::ApprovalSweep.system_recheck_interval(), None);
+    assert_eq!(TimerType::HeadRefreshRetry.system_recheck_interval(), None);
+    assert_eq!(
+        TimerType::WaitRecheck.system_recheck_interval(),
+        Some(std::time::Duration::from_secs(30))
+    );
 }

@@ -24,7 +24,9 @@ fn uuid(text: &str) -> Uuid7 {
 
 fn person(claim: &str) -> Principal {
     Principal::Person(Person::new(
-        PersonCredential::CliCredential,
+        PersonCredential::SessionToken {
+            workspace_scope: None,
+        },
         uuid(ID),
         Subject::new("user_2abcdef").expect("a non-blank subject"),
         parse_claim(claim),
@@ -203,21 +205,16 @@ fn test_a_workspace_ceiling_exists_only_where_a_claim_can_carry_one() {
     );
     assert!(unconfined.workspace_scope().is_none());
 
-    for credential in [
+    let other = Person::new(
         PersonCredential::TenantApiKey,
-        PersonCredential::CliCredential,
-    ] {
-        let other = Person::new(
-            credential,
-            uuid(ID),
-            Subject::new("user_2abcdef").expect("subject"),
-            parse_claim("fleet:admin"),
-        );
-        assert!(
-            other.workspace_scope().is_none(),
-            "only a session token carries a workspace claim"
-        );
-    }
+        uuid(ID),
+        Subject::new("user_2abcdef").expect("subject"),
+        parse_claim("fleet:admin"),
+    );
+    assert!(
+        other.workspace_scope().is_none(),
+        "only a session token carries a workspace claim"
+    );
 }
 
 /// A blank subject is refused where it is built, not where it fails to resolve.
@@ -293,16 +290,18 @@ fn test_the_credential_class_is_distinguishable_after_authentication() {
         )
     };
 
-    let terminal = of(PersonCredential::CliCredential);
+    let session = of(PersonCredential::SessionToken {
+        workspace_scope: None,
+    });
     let key = of(PersonCredential::TenantApiKey);
 
     assert_eq!(
-        Principal::Person(terminal.clone()).scopes(),
+        Principal::Person(session.clone()).scopes(),
         Principal::Person(key.clone()).scopes(),
         "the same person resolves the same capabilities either way"
     );
     assert_ne!(
-        terminal.credential(),
+        session.credential(),
         key.credential(),
         "and the classes stay distinguishable regardless"
     );

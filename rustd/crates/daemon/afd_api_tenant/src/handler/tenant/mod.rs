@@ -10,7 +10,6 @@
 pub(crate) mod api_key;
 pub(crate) mod billing;
 pub(crate) mod billing_report;
-pub(crate) mod cli_credential;
 pub(crate) mod identity;
 pub(crate) mod invite;
 pub(crate) mod invite_email;
@@ -54,10 +53,6 @@ pub use self::workspace::{
     DETAIL_CREATE_BODY, DETAIL_CREATE_NO_TENANT, DETAIL_INVALID_CURSOR, DETAIL_INVALID_NAME,
     DETAIL_MALFORMED_QUERY,
 };
-// Renamed at the re-export: both families mint and both revoke, and the router
-// names them side by side. The prefix belongs to the collision, so it lives
-// here rather than in either module.
-pub(crate) use self::cli_credential::{mint as mint_cli, revoke as revoke_cli};
 pub(crate) use self::workspace::{create as create_workspace, list as list_workspaces};
 
 /// The refusal a principal with no tenant to act for earns on the reads.

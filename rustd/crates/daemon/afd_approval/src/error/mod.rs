@@ -46,7 +46,7 @@ pub(crate) enum ErrorKind {
     },
 
     /// A row came back in a shape this build cannot read.
-    #[error("fleet.approval_gates.{column} is not readable")]
+    #[error("fleet.approvals.{column} is not readable")]
     RowMalformed {
         column: &'static str,
         #[source]
@@ -79,6 +79,13 @@ pub(crate) enum ErrorKind {
         #[source]
         source: afd_turns::Error,
     },
+
+    /// The approval-sweep system timer could not be armed in the same transaction.
+    #[error("the approval-sweep timer could not be armed")]
+    Timer {
+        #[source]
+        source: afd_cron::Error,
+    },
 }
 
 impl Error {
@@ -99,6 +106,7 @@ impl Error {
             // a second sentence for one condition is the drift the shared
             // constants in `af_core::error` exist to prevent.
             ErrorKind::TurnWrite { source } => (source.code(), source.detail()),
+            ErrorKind::Timer { source } => (source.code(), source.detail()),
         }
     }
 
@@ -127,6 +135,7 @@ impl Error {
         match self.kind() {
             ErrorKind::Datastore { .. } => true,
             ErrorKind::TurnWrite { source } => source.is_datastore_unavailable(),
+            ErrorKind::Timer { source } => source.is_datastore_unavailable(),
             ErrorKind::Query { .. }
             | ErrorKind::RowMalformed { .. }
             | ErrorKind::Entropy { .. } => false,

@@ -32,10 +32,12 @@ describe("runCli({ env }) reaches the store when it diverges from the process en
     try {
       await saveCredentials(injected, {
         token: FIXTURE_CREDENTIAL,
+        refresh_token: null,
+        expires_at: null,
+        issuer: null,
+        client_id: null,
         saved_at: Date.now(),
-        session_id: "sess_divergent",
         api_url: null,
-        credential_id: null,
       });
       await saveWorkspaces(injected, {
         current_workspace_id: WS_ID,

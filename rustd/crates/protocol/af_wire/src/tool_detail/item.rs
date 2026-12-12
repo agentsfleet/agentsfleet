@@ -1,6 +1,6 @@
 //! The words an item's record carries about itself: what kind of thing the
-//! call was and how it ended. They are stored as `thread.items.kind` and
-//! `thread.items.status`, spelled by [`ItemKind::as_str`] and
+//! call was and how it ended. They are stored as `loops.items.kind` and
+//! `loops.items.status`, spelled by [`ItemKind::as_str`] and
 //! [`ItemStatus::as_str`], with no schema check.
 
 use serde::{Deserialize, Serialize};

@@ -4,7 +4,7 @@
 //! answer to the same ask, the item written with it, and the calls a dead run
 //! of the turn finished.
 //!
-//! Each names `thread.items` (`afd_db/schema/20261108125110_thread_items.sql`).
+//! Each names `loops.items` (`afd_db/schema/20261108125110_loops_items.sql`).
 
 /// Holds one effect of a turn until the transaction ends.
 ///

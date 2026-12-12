@@ -12,8 +12,6 @@
 //! two would be inventing a split the daemon does not have.
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_connector::Provider;
 use afd_db::Db;
@@ -68,12 +66,10 @@ pub(crate) struct Fixture {
     pub(crate) workspace: Uuid7,
     admin: Uuid7,
     user: Uuid7,
-    key: Uuid7,
     pub(crate) token: String,
     /// The bystander's own home account, user row and credential — see [`Self::bystander`].
     bystander_tenant: Uuid7,
     bystander_user: Uuid7,
-    bystander_key: Uuid7,
     pub(crate) bystander_token: String,
 }
 
@@ -94,13 +90,11 @@ impl Fixture {
             workspace: mint_id(),
             admin: mint_id(),
             user: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{bits}"),
+            token: format!("ak_{bits}"),
             bystander_tenant: mint_id(),
             bystander_user: mint_id(),
-            bystander_key: mint_id(),
             bystander_token: format!(
-                "agt_t{}{}",
+                "ak_{}{}",
                 mint_id().as_str().replace('-', ""),
                 mint_id().as_str().replace('-', "")
             ),
@@ -125,6 +119,8 @@ impl Fixture {
             subject,
             ScopeSet::from_scopes(&Scope::ALL),
         )
+        .with_live_api_key(&self.token, &self.subject)
+        .with_live_api_key(&self.bystander_token, &self.bystander)
         .with_owned_workspace(self.workspace.clone())
         .with_platform_admin(self.admin.clone())
         .with_live_connectors(self.database.clone(), self.bus.clone(), provider.url())
@@ -139,6 +135,7 @@ impl Fixture {
             &self.subject,
             ScopeSet::from_scopes(&Scope::ALL),
         )
+        .with_live_api_key(&self.token, &self.subject)
         .with_owned_workspace(self.workspace.clone())
         .with_platform_admin(self.admin.clone())
         .with_live_connectors(self.database.clone(), self.bus.clone(), provider.url());

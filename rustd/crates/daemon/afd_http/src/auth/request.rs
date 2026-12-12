@@ -51,29 +51,41 @@ impl<D> Clone for BearerAuthentication<D> {
     }
 }
 
+/// Extracts the `Authorization` header as UTF-8, or rejects unreadable bytes with `plane`'s refusal.
+///
+/// # Errors
+/// Returns a typed refusal carrying `plane`'s error code if the header is non-UTF-8.
+pub fn bearer_header(
+    parts: &Parts,
+    route: RouteMeta,
+    plane: Plane,
+) -> Result<Option<&str>, crate::handler::Refusal> {
+    match parts
+        .headers
+        .get(AUTHORIZATION)
+        .map(http::HeaderValue::to_str)
+        .transpose()
+    {
+        Ok(header) => Ok(header),
+        Err(source) => {
+            // The header failure is observed at the HTTP boundary; no token bytes enter the refusal.
+            tracing::debug!(event = "credential_header_unreadable", reason = %source);
+            let refusal = plane.refusal();
+            Err(reject(
+                route,
+                refusal.code(),
+                refusal.detail(),
+                "credential_refused",
+            )
+            .into())
+        }
+    }
+}
+
 impl<D: Shared> RequestAuthentication for BearerAuthentication<D> {
     async fn authenticate(&self, parts: &mut Parts, route: RouteMeta) -> AuthenticationResult {
         let plane = self.plane;
-        let header = match parts
-            .headers
-            .get(AUTHORIZATION)
-            .map(http::HeaderValue::to_str)
-            .transpose()
-        {
-            Ok(header) => header,
-            Err(source) => {
-                // The header failure is observed at the HTTP boundary; no token bytes enter the refusal.
-                tracing::debug!(event = "credential_header_unreadable", reason = %source);
-                let refusal = plane.refusal();
-                return Err(reject(
-                    route,
-                    refusal.code(),
-                    refusal.detail(),
-                    "credential_refused",
-                )
-                .into());
-            }
-        };
+        let header = bearer_header(parts, route, plane)?;
         self.services
             .authenticator()
             .authenticate(plane, header)

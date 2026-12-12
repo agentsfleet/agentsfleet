@@ -39,7 +39,7 @@ const RUNNER_TOKEN: &str = "agt_r0123456789abcdef0123456789abcdef0123456789abcde
 const UNKNOWN_TOKEN: &str = "agt_rffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffffff";
 
 /// A well-formed TENANT credential, for the boundary cases.
-const TENANT_KEY: &str = "agt_t0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const TENANT_KEY: &str = "ak_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 
 /// The runner plane's own paths.
 const SELF_PATH: &str = "/v1/runners/me";

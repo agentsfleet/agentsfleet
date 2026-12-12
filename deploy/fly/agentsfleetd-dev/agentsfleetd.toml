@@ -1,4 +1,5 @@
 # Read once at startup. Credentials arrive through the deployment secret source.
+
 [server]
 port = 3000
 api_url = "https://api-dev.agentsfleet.net"
@@ -12,20 +13,20 @@ max_sse_streams = 256
 # Raise it when slow clients on poor links are dropped while still sending a request;
 # lower it when idle or stalled connections hold sockets too long. Never cuts a live stream.
 read_timeout_seconds = 300
-
-# Performance knobs: list page sizes. Values are today's compiled defaults.
-[api]
-# Raise it when clients fetch long lists one small page after another;
-# lower it when list reads are slow.
+# List pagination defaults and ceilings.
 default_page_size = 50
-# Lower it when one large list read slows the API or the database;
-# raise it when clients need bigger pages.
 max_page_size = 100
+
+[identity]
+issuer = "https://winning-wombat-65.clerk.accounts.dev"
+audience = "https://api-dev.agentsfleet.net"
+client_id = "Ky3rjdwV1MnwI7wU"
+api = "https://api.clerk.com/v1"
 
 [database.api]
 # Raise it when requests wait for a database connection and Postgres has free slots;
 # keep the sum across every replica under Postgres max_connections.
-max_connections = 8
+max_connections = 128
 # Raise it when the first requests after a quiet spell are slow;
 # lower it when idle connections crowd Postgres.
 min_connections = 1
@@ -37,8 +38,8 @@ idle_timeout_seconds = 600
 max_lifetime_seconds = 1800
 ping_after_idle_ms = 1000
 
-# Schema changes use one session and no warm idle sessions.
-[database.migrator]
+# Schema changes use one session, no warm idle sessions, and bounded lock retries.
+[database.migration]
 max_connections = 1
 min_connections = 0
 acquire_timeout_ms = 5000
@@ -46,17 +47,44 @@ connect_timeout_ms = 10000
 idle_timeout_seconds = 600
 max_lifetime_seconds = 1800
 ping_after_idle_ms = 1000
-
-# Includes the first lock poll; only contention retries.
-[database.migration]
 lock_max_attempts = 30
 lock_retry_interval_ms = 1000
+
+[nats]
+# Raise it when agentsfleet_fleet_ready_wake_queue_events_total shows evicted wake-ups;
+# lower it to hold less in memory. Evicted work is not lost: it stays in Postgres.
+wake_queue_capacity_fleets = 128
+
+[fleet.turns]
+# Raise it when new messages are refused during a burst runners can absorb;
+# lower it to refuse sooner when runners cannot keep up.
+max_queued_turns = 100_000
+
+[fleet.durable_tasks]
+max_objective_bytes = 16_384
+max_title_bytes = 160
+max_question_text_bytes = 512
+max_authored_question_bytes = 1_024
+
+# Inline vendor sends per answer, the first included; once exhausted, the
+# delivery is abandoned.
+[outbound.retries]
+max_attempts = 3
+initial_backoff_ms = 200
+max_backoff_ms = 800
+
+# Workspace and durable-task checkpoints live in the dev R2 bucket. The
+# credential is the platform admin workspace's `cloudflare-r2` bag
+# (`playbooks/lib/platform_secret_sync.sh cloudflare-r2`).
+[checkpoint.storage]
+endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
+bucket = "agentsfleet-checkpoints-dev"
+credential_name = "cloudflare-r2"
 
 [runner.listener]
 address = "[::]:4443"
 tls_cert_file = "/etc/agentsfleet/runner-stream/server-chain.pem"
 tls_key_file = "/etc/agentsfleet/runner-stream/server.key"
-
 # UDP payload ceiling; the default fits a 1280-byte IPv6 path.
 max_udp_payload_bytes = 1232
 
@@ -69,8 +97,15 @@ max_buffered_bytes = 16_777_216
 [runner.stream.data]
 max_buffered_bytes = 67_108_864
 
+[runner.scheduling]
+# Assignments handed out at once when the bus wake link starts, drops or garbles a wake-up
+# and the daemon offers waiting work to every runner.
+max_concurrent_recovery_assignments = 8
+# Waiting turns considered per assignment pass.
+turns_per_assignment_pass = 64
+
 [runner.run]
-# Host-connection lease TTL: 15 s heartbeat plus self-fence and reconnect budget.
+# host-connection heartbeat TTL: 15 s heartbeat plus self-fence and reconnect budget.
 ttl_seconds = 45
 
 [runner.health]
@@ -84,61 +119,12 @@ max_idle_park_seconds = 600
 [runner.recovery]
 resume_from_checkpoint = false
 
-[runner.scheduling]
-# Assignments handed out at once when the bus wake link starts, drops or garbles a wake-up
-# and the daemon offers waiting work to every runner. Raise it when that catch-up is slow;
-# lower it when it loads the database.
-max_concurrent_recovery_assignments = 8
-
-# Performance knobs: how fast waiting turns reach runners. Values are today's compiled defaults.
-[runners]
-# Raise it when turns wait while runners sit idle;
-# lower it when each assignment pass makes slow database reads.
-turns_per_assignment_pass = 64
-
-[turns]
-# Raise it when new messages are refused during a burst runners can absorb;
-# lower it to refuse sooner when runners cannot keep up.
-max_queued_turns = 100_000
-
-# Inline vendor sends per answer, the first included; once exhausted, the
-# delivery is abandoned.
-[outbound.retries]
-max_attempts = 3
-initial_backoff_ms = 200
-max_backoff_ms = 800
-
-[fleet.durable_tasks]
-max_objective_bytes = 16_384
-max_title_bytes = 160
-max_question_text_bytes = 512
-max_authored_question_bytes = 1_024
-
-# Workspace and durable-task checkpoints live in the dev R2 bucket. The
-# credential is the platform admin workspace's `cloudflare-r2` bag
-# (playbooks/lib/platform_secret_sync.sh cloudflare-r2).
-[checkpoint.storage]
-endpoint = "https://01c407cca9985209ef671a75657fe62e.r2.cloudflarestorage.com"
-bucket = "agentsfleet-checkpoints-dev"
-credential_name = "cloudflare-r2"
-
-[nats]
-# Raise it when agentsfleet_fleet_ready_wake_queue_events_total shows evicted wake-ups;
-# lower it to hold less in memory. Evicted work is not lost: it stays in Postgres.
-wake_queue_capacity_fleets = 64
-
-[identity]
-audience = "https://api-dev.agentsfleet.net"
-clerk_api_base = "https://api.clerk.com/v1"
-
 [telemetry]
 log_level = "info"
 # Performance knob, today's compiled default. Raise it when runner metrics show
 # runner `_other`; lower it when the metrics backend struggles with series count.
 max_metric_series = 4_096
 otlp_endpoint = "http://otelcol-dev.internal:4318"
-
-[telemetry.otlp]
 metrics_export_interval_seconds = 60
 trace_export_interval_seconds = 5
 log_export_interval_seconds = 1

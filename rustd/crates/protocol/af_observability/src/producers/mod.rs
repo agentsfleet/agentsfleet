@@ -94,7 +94,7 @@ impl Producers {
     ) -> Result<Self> {
         Ok(Self {
             scheduler: scheduler::Handles::claim(instruments)?,
-            models: models::Handles::claim(instruments, limits.model_snapshot_max_age)?,
+            models: models::Handles::claim(instruments)?,
             database: database::Handles::claim(instruments, sources)?,
             http: http::Handles::claim(instruments, sources)?,
             fleet: fleet::Handles::claim(instruments, limits.max_runner_series)?,
@@ -109,22 +109,17 @@ impl Producers {
     }
 }
 
-/// How large the per-runner table grows and how long a catalogue snapshot
-/// publishes.
+/// How large the per-runner metric table grows.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Limits {
     /// Runners given a series of their own; see [`crate::runner::MAX_SERIES`].
     pub max_runner_series: usize,
-    /// Age past which a model catalogue snapshot publishes nothing; see
-    /// [`models::MAX_AGE`].
-    pub model_snapshot_max_age: std::time::Duration,
 }
 
 impl Default for Limits {
     fn default() -> Self {
         Self {
             max_runner_series: crate::runner::MAX_SERIES,
-            model_snapshot_max_age: models::MAX_AGE,
         }
     }
 }

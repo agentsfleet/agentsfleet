@@ -32,7 +32,7 @@ fn a_request_identifier_cannot_be_zero_or_negative() -> serde_json::Result<()> {
 }
 
 #[test]
-fn a_lease_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
+fn a_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
     let host_facts = json!({
         "capability_report": null,
         "selftest": null,
@@ -42,7 +42,7 @@ fn a_lease_heartbeat_past_max_workers_is_refused() -> serde_json::Result<()> {
     });
     for (count, allowed) in [(0, true), (RUNS_MAX, true), (RUNS_MAX + 1, false)] {
         let body = json!({
-            "type": "lease_heartbeat",
+            "type": "heartbeat",
             "request_id": 1,
             "connection_id": RUN,
             "host_facts": host_facts,
@@ -303,7 +303,7 @@ fn a_context_save_never_prints_its_checkpoint() {
 
 #[test]
 fn a_welcome_carries_the_daemons_frame_ceilings_or_implies_todays() -> serde_json::Result<()> {
-    let sized = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":15000,"lease_expires_at":"2026-11-08T10:00:45.000Z","max_message_bytes":1048576,"max_control_message_bytes":65536}"#;
+    let sized = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":15000,"heartbeat_expires_at":"2026-11-08T10:00:45.000Z","max_message_bytes":1048576,"max_control_message_bytes":65536}"#;
     let Down::Welcome {
         max_message_bytes,
         max_control_message_bytes,
@@ -316,7 +316,7 @@ fn a_welcome_carries_the_daemons_frame_ceilings_or_implies_todays() -> serde_jso
         (max_message_bytes, max_control_message_bytes),
         (1_048_576, 65_536)
     );
-    let older = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":15000,"lease_expires_at":"2026-11-08T10:00:45.000Z"}"#;
+    let older = r#"{"type":"welcome","request_id":1,"connection_id":"c","heartbeat_interval_ms":15000,"heartbeat_expires_at":"2026-11-08T10:00:45.000Z"}"#;
     let Down::Welcome {
         max_message_bytes,
         max_control_message_bytes,

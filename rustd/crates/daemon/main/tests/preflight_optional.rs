@@ -26,7 +26,6 @@ fn with_optional<'a>(optional: impl IntoIterator<Item = (&'a str, &'a str)>) -> 
             (ENCRYPTION_MASTER_KEY_KNOB, GOOD_KEK),
         ]
         .into_iter()
-        .chain(agentsfleetd::test_util::SESSION_PEPPER)
         .chain(agentsfleetd::test_util::BUS)
         .chain(agentsfleetd::test_util::runner_stream::environment())
         .chain(agentsfleetd::test_util::IDENTITY)
@@ -42,9 +41,10 @@ fn unset_optional_settings_resolve_to_documented_defaults() {
     assert_eq!(config.app_url().as_str(), "https://app.agentsfleet.net/");
     assert_eq!(config.api_url(), "https://api.agentsfleet.net");
     assert_eq!(config.sse_max_streams(), 256);
-    assert!(config.posthog().is_none());
+    assert!(config.posthog_host().is_none());
     assert!(config.platform_admin_workspace().is_none());
     assert!(config.identity().jwks_url.is_none());
+    assert!(config.identity().client_id.is_none());
     assert_eq!(
         config.slack_api_base(),
         afd_connector::slack::SLACK_API_BASE,
@@ -139,9 +139,9 @@ fn complete_optional_settings_survive_preflight() {
         (APP_URL_KNOB, "https://dashboard.example.test"),
         (API_URL_KNOB, "https://api.example.test"),
         ("SSE_MAX_STREAMS", "7"),
-        ("POSTHOG_API_KEY", "ph_fixture"),
         ("POSTHOG_HOST", "https://events.example.test"),
         (PLATFORM_ADMIN_WORKSPACE_KNOB, PLATFORM_WORKSPACE),
+        ("OIDC_CLIENT_ID", "fixture-client-id"),
         ("OIDC_JWKS_URL", "https://identity.example.test/jwks"),
     ]))
     .expect("complete optional groups are accepted");
@@ -149,15 +149,14 @@ fn complete_optional_settings_survive_preflight() {
     assert_eq!(config.app_url().as_str(), "https://dashboard.example.test/");
     assert_eq!(config.api_url(), "https://api.example.test");
     assert_eq!(config.sse_max_streams(), 7);
-    let analytics = config.posthog().expect("the analytics key enables output");
-    assert_eq!(analytics.project_key.as_ref(), "ph_fixture");
-    assert_eq!(
-        analytics.host.as_deref(),
-        Some("https://events.example.test")
-    );
+    assert_eq!(config.posthog_host(), Some("https://events.example.test"));
     assert_eq!(
         config.platform_admin_workspace().map(ToString::to_string),
         Some(PLATFORM_WORKSPACE.to_owned())
+    );
+    assert_eq!(
+        config.identity().client_id.as_deref(),
+        Some("fixture-client-id")
     );
     assert_eq!(
         config.identity().jwks_url.as_deref(),
@@ -259,28 +258,25 @@ fn an_api_url_that_cannot_form_a_callback_refuses_boot() {
 #[test]
 fn blank_optionals_read_as_unset_and_padded_ones_as_their_value() {
     let blank = preflight(&with_optional([
-        ("POSTHOG_API_KEY", "   "),
-        ("POSTHOG_HOST", "https://events.example.test"),
+        ("POSTHOG_HOST", "  "),
         ("OIDC_JWKS_URL", " "),
+        ("OIDC_CLIENT_ID", "   "),
         ("SSE_MAX_STREAMS", ""),
     ]))
     .expect("blank optionals are unset, not faults");
-    assert!(blank.posthog().is_none());
+    assert!(blank.posthog_host().is_none());
     assert!(blank.identity().jwks_url.is_none());
+    assert!(blank.identity().client_id.is_none());
     assert_eq!(blank.sse_max_streams(), 256);
 
     let padded = preflight(&with_optional([
-        ("POSTHOG_API_KEY", " ph_fixture\n"),
-        ("POSTHOG_HOST", "  "),
+        ("POSTHOG_HOST", " https://events.example.test\n"),
+        ("OIDC_CLIENT_ID", " client_123\n"),
         (APP_URL_KNOB, " https://dashboard.example.test "),
     ]))
     .expect("padded optionals are their trimmed values");
-    let analytics = padded.posthog().expect("a padded key is still a key");
-    assert_eq!(analytics.project_key.as_ref(), "ph_fixture");
-    assert_eq!(
-        analytics.host, None,
-        "a blank host keeps the client default"
-    );
+    assert_eq!(padded.posthog_host(), Some("https://events.example.test"));
+    assert_eq!(padded.identity().client_id.as_deref(), Some("client_123"));
     assert_eq!(padded.app_url().as_str(), "https://dashboard.example.test/");
 }
 
@@ -288,7 +284,8 @@ const STORAGE: &str = "R2_CHECKPOINT_STORAGE";
 const VALID: &str = r#"{"endpoint":"https://0123456789abcdef0123456789abcdef.r2.cloudflarestorage.com","bucket":"checkpoints","credential_name":"private-r2"}"#;
 
 #[test]
-fn checkpoint_storage_requires_private_r2_location_and_platform_custody() {
+fn should_degrade_checkpoint_storage_when_admin_workspace_unset() {
+    let capture = af_core::test_util::trace::Capture::install();
     let config = preflight(&with_optional([
         (STORAGE, VALID),
         (PLATFORM_ADMIN_WORKSPACE_KNOB, PLATFORM_WORKSPACE),
@@ -303,15 +300,15 @@ fn checkpoint_storage_requires_private_r2_location_and_platform_custody() {
             .checkpoint_storage()
             .is_none()
     );
-    let missing_owner = preflight(&with_optional([(STORAGE, VALID)]))
-        .expect_err("storage cannot boot without platform Secret custody");
-    assert!(missing_owner.faults().iter().any(|fault| matches!(
-        fault,
-        Fault::Invalid {
-            knob: PLATFORM_ADMIN_WORKSPACE_KNOB,
-            ..
-        }
-    )));
+    let degraded = preflight(&with_optional([(STORAGE, VALID)]))
+        .expect("storage without admin workspace degrades cleanly instead of refusing boot");
+    assert!(
+        degraded.checkpoint_storage().is_none(),
+        "checkpoint storage must degrade to None when PLATFORM_ADMIN_WORKSPACE_ID is unset"
+    );
+    assert!(capture.events().iter().any(|event| {
+        event.field("event") == Some("checkpoint_storage_degraded_without_admin_workspace")
+    }));
 }
 
 #[test]

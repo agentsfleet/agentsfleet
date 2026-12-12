@@ -167,7 +167,7 @@ impl Assigned {
         let schedule = Uuid7::parse(schedule).expect("a schedule id is a canonical UUIDv7");
         let mut connection = self.connection().await;
         sqlx::query_scalar(
-            "SELECT count(*) FROM thread.timers \
+            "SELECT count(*) FROM loops.timers \
              WHERE schedule_id = $1 AND cancelled_at IS NULL AND fired_at IS NULL",
         )
         .bind(&schedule)
@@ -237,7 +237,7 @@ impl Assigned {
     /// Moves the fleet's live sequence past this run's, as a reassignment does.
     pub(crate) async fn supersede(&self) {
         self.on_fleet(
-            "UPDATE exec.lanes SET fencing_token = fencing_token + 1 WHERE fleet_id = $1",
+            "UPDATE loops.threads SET fencing_token = fencing_token + 1 WHERE fleet_id = $1",
         )
         .await;
     }
@@ -247,8 +247,8 @@ impl Assigned {
     pub(crate) async fn run_woken_by_schedule(&self) {
         let mut connection = self.connection().await;
         sqlx::query(
-            "UPDATE exec.inbox SET actor = $2 \
-             WHERE id = (SELECT turn_id FROM exec.attempts WHERE id = $1)",
+            "UPDATE loops.inbox SET actor = $2 \
+             WHERE id = (SELECT turn_id FROM loops.runs WHERE id = $1)",
         )
         .bind(&self.run_id)
         .bind(format!(
@@ -263,9 +263,9 @@ impl Assigned {
     pub(crate) async fn admitted(&self, schedule: &str) -> i64 {
         let mut connection = self.connection().await;
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM exec.inbox \
+            "SELECT (SELECT count(*) FROM loops.inbox \
                       WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL) \
-                  + (SELECT count(*) FROM exec.messages \
+                  + (SELECT count(*) FROM loops.messages \
                       WHERE workspace_id = $1 AND actor = $2 AND producer IS NOT NULL)",
         )
         .bind(&self.scene.workspace)

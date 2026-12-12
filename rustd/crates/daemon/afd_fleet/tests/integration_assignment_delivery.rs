@@ -20,8 +20,8 @@ use crate::support::Fixtures;
 /// The turn's stamped fence and whether an assignment delivered it, its thread's
 /// token, and whether its event is open.
 const DELIVERY: &str = "SELECT a.run_fence, a.run_fence IS NOT NULL, s.fencing_token, \
-    (SELECT count(*) FROM exec.inbox e WHERE e.id = a.id AND e.opened_at IS NOT NULL) \
-    FROM exec.inbox a LEFT JOIN exec.lanes s ON s.id = a.lane_id \
+    (SELECT count(*) FROM loops.inbox e WHERE e.id = a.id AND e.opened_at IS NOT NULL) \
+    FROM loops.inbox a LEFT JOIN loops.threads s ON s.id = a.thread_id \
     WHERE a.id = $1";
 
 /// What [`DELIVERY`] answers.
@@ -82,7 +82,7 @@ async fn assignment_opens_event_and_stamps_delivery() {
     assert!(delivered, "the assignment stamped the fence");
     assert_eq!(rows, 1, "the event is open");
     assert_eq!(fence, token, "the turn carries the thread's fence");
-    let status: String = sqlx::query_scalar("SELECT status FROM exec.inbox WHERE id = $1")
+    let status: String = sqlx::query_scalar("SELECT status FROM loops.inbox WHERE id = $1")
         .bind(&turn_id)
         .fetch_one(&mut *fixtures.database.acquire().await.expect("observer"))
         .await
@@ -196,7 +196,7 @@ async fn assignment_redelivery_reports_repeat_in_one_statement() {
     );
 
     // The event finished while its turn was still unsettled.
-    sqlx::query("UPDATE exec.inbox SET status = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.inbox SET status = $2 WHERE id = $1")
         .bind(&turn_id)
         .bind(status::PROCESSED)
         .execute(&mut *fixtures.database.acquire().await.expect("observer"))
@@ -233,7 +233,7 @@ async fn assignment_counters_include_its_own_event() {
     } = seeded::<1>(&fixtures).await;
     // Three finished events; the counting trigger moves the counter to 3.
     sqlx::query(
-        "INSERT INTO exec.messages (lane_id, fleet_id, workspace_id, id, actor, kind, status, \
+        "INSERT INTO loops.messages (thread_id, fleet_id, workspace_id, id, actor, kind, status, \
          request_json, opened_at, settled_at, created_at) \
          SELECT f.id, f.id, f.workspace_id, uuidv7(), 'fixture:steer', 'chat', $2, '{}', now(), now(), \
          now() \

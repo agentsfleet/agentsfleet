@@ -113,12 +113,12 @@ async fn integration_rust_runner_status_answered_while_two_tasks_work() {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     Box::pin(drive_status_while_two_tasks_work(Box::new(engine), probe)).await;
-    assert_eq!(lease.left(), Vec::<std::path::PathBuf>::new());
-    assert_eq!(lease.monitors(), Vec::<u32>::new());
-    lease.close().expect("toolbox unmounts");
+    assert_eq!(guard.left(), Vec::<std::path::PathBuf>::new());
+    assert_eq!(guard.monitors(), Vec::<u32>::new());
+    guard.close().expect("toolbox unmounts");
 }
 
 #[cfg(target_os = "linux")]
@@ -137,7 +137,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     let KvmHost {
         engine: engine_one,
         probe: probe_one,
-        lease: lease_one,
+        guard: host_one,
     } = crate::kvm_host::boot();
     let home_one = tempfile::tempdir().expect("runner 1 home");
     let harness_one = TaskHarness::holding();
@@ -161,23 +161,23 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     runner_one.abort();
     let _aborted = runner_one.await;
     let reap = tokio::time::Instant::now() + Duration::from_secs(10);
-    while !lease_one.monitors().is_empty() && tokio::time::Instant::now() < reap {
+    while !host_one.monitors().is_empty() && tokio::time::Instant::now() < reap {
         tokio::time::sleep(POLL).await;
     }
-    lease_one.close().expect("runner 1 host lease closes");
+    host_one.close().expect("runner 1 host guard closes");
 
     tokio::time::sleep(crate::e2e_clock::RUN_TTL + Duration::from_secs(2)).await;
 
     let KvmHost {
         engine: engine_two,
         probe: probe_two,
-        lease: lease_two,
+        guard: host_two,
     } = crate::kvm_host::boot();
     let home_two = tempfile::tempdir().expect("runner 2 home");
     let harness_two = TaskHarness::holding();
     let entered_two = Arc::clone(&harness_two.task_entered);
     let live_two = Arc::clone(&harness_two.tasks_live);
-    let release_two = harness_two.release_tasks.clone();
+    let rehost_two = harness_two.release_tasks.clone();
     let shutdown_two = CancellationToken::new();
     let runner_two = spawn_supervisor(
         &scene,
@@ -193,7 +193,7 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
     wait_for_replacement_active(&scene, &durable_task_id, &replacement_id).await;
     assert!(thread_fence(&scene, &durable_task_id).await > task_fence_before);
     assert_eq!(thread_fence(&scene, &scene.fleet).await, fleet_fence_before);
-    release_two.cancel();
+    rehost_two.cancel();
     wait_for_replacement_report(&scene, &durable_task_id, &replacement_id).await;
 
     shutdown_two.cancel();
@@ -201,9 +201,9 @@ async fn integration_rust_runner_lost_runner_task_row_fails_over() {
         .await
         .expect("runner 2 joins")
         .expect("runner 2 stops cleanly");
-    assert_eq!(lease_two.left(), Vec::<std::path::PathBuf>::new());
-    assert_eq!(lease_two.monitors(), Vec::<u32>::new());
-    lease_two.close().expect("runner 2 host lease closes");
+    assert_eq!(host_two.left(), Vec::<std::path::PathBuf>::new());
+    assert_eq!(host_two.monitors(), Vec::<u32>::new());
+    host_two.close().expect("runner 2 host guard closes");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }
@@ -221,12 +221,12 @@ async fn integration_rust_runner_task_resumes_on_another_host_to_fix_its_failing
             let KvmHost {
                 engine,
                 probe,
-                lease,
+                guard,
             } = crate::kvm_host::boot();
             let release = move || {
-                assert_eq!(lease.left(), Vec::<std::path::PathBuf>::new());
-                assert_eq!(lease.monitors(), Vec::<u32>::new());
-                lease.close().expect("the host lease closes");
+                assert_eq!(guard.left(), Vec::<std::path::PathBuf>::new());
+                assert_eq!(guard.monitors(), Vec::<u32>::new());
+                guard.close().expect("the host guard closes");
             };
             (Box::new(engine), probe, Box::new(release))
         },

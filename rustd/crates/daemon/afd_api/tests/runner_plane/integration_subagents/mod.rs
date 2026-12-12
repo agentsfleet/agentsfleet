@@ -175,7 +175,7 @@ async fn verify_child_write_escalation_refused(
         code_of(denied).await,
         error_code::SUBAGENT_PRIVILEGE_DENIED.as_str()
     );
-    sqlx::query("UPDATE exec.lanes SET status = 'idle', active_attempt_id = NULL, ready_at = NULL WHERE id = $1")
+    sqlx::query("UPDATE loops.threads SET status = 'idle', active_run_id = NULL, ready_at = NULL WHERE id = $1")
         .bind(child_id)
         .execute(&mut *database.acquire().await.expect("conn"))
         .await
@@ -272,7 +272,7 @@ async fn verify_message_idempotency_wakeup_and_lists(
     assert_eq!(json_body(replay).await, first_json);
 
     let ready: bool =
-        sqlx::query_scalar("SELECT ready_at IS NOT NULL FROM exec.lanes WHERE id = $1")
+        sqlx::query_scalar("SELECT ready_at IS NOT NULL FROM loops.threads WHERE id = $1")
             .bind(child_id)
             .fetch_one(&mut *database.acquire().await.expect("conn"))
             .await
