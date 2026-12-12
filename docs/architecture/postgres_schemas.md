@@ -8,7 +8,8 @@ executable: false
 
 # Postgres schemas
 
-> Read this when you add a table or need to know which schema holds one. Parent: [`README.md`](./README.md) · Schema rules: [`.orly/standards/domains/sql.md`](../../.orly/standards/domains/sql.md).
+> A fleet has disappeared, but its charges still show up in a report. Did the purge fail?
+> Check the [deletion matrix](#deletion-matrix) or return to the [architecture index](./README.md).
 
 ## What it is
 
@@ -17,18 +18,19 @@ Each table's columns live only in its file under `rustd/crates/daemon/afd_db/sch
 
 ## Why it exists
 
-A new table needs one obvious home and one obvious shape.
-Placement, naming and deletion are decided here once, so no two features store the same fact.
+A transcript belongs to a fleet, while its charges must survive a purge.
+Before adding a table, decide who owns its rows and when to delete them.
+Check the [layout](#layout) first to see whether another table already stores the same information.
 
 ## How it behaves
 
 ### Rules
 
-The [SQL standard](../../.orly/standards/domains/sql.md) owns every schema rule, from placement (SQL-PLACE) and column names (SQL-FKNAME) to retry keys (SQL-RETRYKEY) and the deletion matrix (SQL-ERASE).
-Schema files hold no status or value literals, so a status word is a named constant in Rust.
+Follow the [SQL standard](../../.orly/standards/domains/sql.md) for placement (SQL-PLACE), foreign keys (SQL-FKNAME), retry keys (SQL-RETRYKEY) and deletion (SQL-ERASE).
+Define application values such as status names once in Rust and pass them to SQL as parameters.
 
-Constraint names follow one pattern, so a refusal is matched by name (SQL-FKSTATE).
-`<table>` is the bare table name, without its schema.
+When Postgres rejects a foreign key, match both the SQLSTATE (`23503` or `23001`) and the constraint name (SQL-FKSTATE).
+Use the table name without its schema for `<table>` below.
 
 | Object | Name | Example |
 |---|---|---|
@@ -40,26 +42,35 @@ Constraint names follow one pattern, so a refusal is matched by name (SQL-FKSTAT
 | Check | `ck_<table>_<rule>` | `ck_runners_owner` |
 | Trigger | `trg_<table>_<what>` | `trg_history_refuse_update` |
 
-Every foreign-key column gets an index unless it leads another index or unique key.
-Postgres indexes neither side of a foreign key on its own, and every `ON DELETE CASCADE` scans the child.
+When a parent row disappears, Postgres must find its children to apply `ON DELETE CASCADE`.
+The parent's unique key already has an index, but Postgres creates no matching index on the child.
+Index the child's foreign key unless an existing index or unique key starts with those columns.
 
 ### Files and migrations
 
-One file per table, its whole `CREATE`, and the single `ALTER` exception are in [the project instructions](../../.orly/LOCAL.md) and the SQL standard.
-Files apply in foreign-key order from the list in `afd_db/src/migration.rs`.
+Give each new table its own timestamped file with the full `CREATE TABLE` statement, constraints, indexes and grants.
+Register it in `afd_db/src/migration.rs` after the tables it references.
+See the [project instructions](../../.orly/LOCAL.md) for the exception when two tables need each other.
 
 Four foreign keys close a cycle, each in the later table's file.
 They run from `loops.threads` to `runner.checkpoints`, `fleet.tasks` to `runner.checkpoints`, `fleet.task_items` to `fleet.tasks`, and `model.platform_models` to `model.decision_revisions`.
 
-SQLx's `Migrator` applies the files under a bounded advisory lock and keeps checksums in the `audit` schema, so an edited applied file is refused.
+- `loops.threads.active_run_id` points to `loops.runs`.
+- `fleet.tasks.checkpoint_id` points to `runner.checkpoints`.
+- `fleet.task_items.durable_task_id` points to `fleet.tasks` within the same fleet and workspace.
+- `model.platform_models.decision_revision_id` points to `model.decision_revisions`.
+
+The migration runner waits a limited time for an advisory lock before it runs SQLx's `Migrator`.
+SQLx records checksums in `audit._sqlx_migrations` and rejects changes to files it already applied.
 
 ### Runtime SQL
 
-Every static statement is a `.sql` file beside the use case that runs it.
-A typed Rust function loads it with `include_str!` and states its parameters, authorization and locks.
+Put each static statement in a `.sql` file beside the Rust function that runs it.
+Load it with `include_str!` and document its parameters, permissions and locks.
+The code that accesses a table uses the caller's connection or transaction directly.
 
-One integration test `PREPARE`s every `.sql` file against the rebuilt schema, so a stale column fails before merge.
-A domain store takes the caller's connection or transaction; there is no generic repository trait.
+If you rename a column, the `afd_fleet` integration test `integration_statements` can find queries that still use its old name.
+It runs `PREPARE` on runtime SQL against a rebuilt schema.
 
 ### Layout
 
@@ -154,10 +165,10 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | `checkpoints` | A lane's capture plan (`runtime_env`, `manifest`, `task_state` JSONB) and recoverable generation | Bound directly via `thread_id NOT NULL` to `loops.threads` (`chat`, `task`, or `subagent`) |
 | `checkpoint_pages` | Immutable manifest pages | Owned by a checkpoint or a base |
 | `checkpoint_bases` | A verified repository base kept on its own | Outlives its first task |
-| `checkpoint_objects` | Sealed object custody for every checkpoint; each row records its cipher and nonce, never a key | Erasure records a purge |
-| `checkpoint_object_refs` | Checkpoint-to-object and base-to-object edges | Immutable; a referenced object is never collected |
-| `checkpoint_pins` | A capture's or restore's hold on one checkpoint | `ck_checkpoint_pins_shape` |
-| `checkpoint_purges` | Remote-delete custody for a removed object | No owner foreign key |
+| `checkpoint_objects` | Encryption details for each stored object, including the cipher and nonce | Keys stay outside this table. Deleting a row queues the remote object for removal. |
+| `checkpoint_object_refs` | Links from checkpoints and repository bases to stored objects | These links never change. Garbage collection skips any object with a link. |
+| `checkpoint_pins` | A temporary hold that protects a checkpoint during capture or restore | `ck_checkpoint_pins_shape` |
+| `checkpoint_purges` | Remote objects awaiting deletion | No foreign key to the former owner |
 
 `idx_runs_runner_id_unbilled` lets a runner's retirement refuse a host that still owes an unbilled runtime tail (`delete_runner_if_in_state.sql`).
 Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table holds them.
@@ -182,10 +193,11 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | `decision_revisions` | Immutable reviewed decision definitions |
 | `revision` | Singleton counter, bumped by every catalogue edit |
 | `platform_defaults` | Default model per provider, and the admin workspace holding its key |
-| `tenant_models` | A tenant's own models, each pointing at a vault key; at most one `selected` |
+| `tenant_models` | A tenant's models and their vault keys. Only one model can be `selected`. |
 
-`model_name` is the provider's name for a model and never a foreign key.
-[Models](models.md#routing-from-saved-settings) owns provider routing.
+Use the model's `id` for foreign keys.
+`model_name` is the name the provider accepts in API calls.
+See [models](models.md#routing-from-saved-settings) for how the daemon chooses a provider.
 
 ### billing
 
@@ -204,7 +216,11 @@ These tables hold tenant, workspace, fleet and attempt ids with no foreign key.
 | Table | Purpose |
 |---|---|
 | `vault.secrets` | One encrypted secret per workspace and key name |
-| `memory.entries` | A fleet's durable memory, reached only through the `memory_runtime` role |
+| `memory.entries` | Facts a fleet remembers across turns |
+| `memory.ingest_jobs` | Settled turns awaiting fact extraction, with one job per fleet and turn |
+
+Only `memory_runtime` can access the memory tables at runtime.
+The API switches to that role inside the transaction.
 
 ### Deletion matrix
 

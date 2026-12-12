@@ -8,23 +8,23 @@ executable: false
 
 # Models: which model a fleet uses, and whose key pays for it
 
-> Read this when you need to know how a fleet's model is chosen or where its provider key lives. Parent: [`README.md`](./README.md) · Charges: [billing](./billing.md) · User-facing: [docs.agentsfleet.net/fleets/model-providers](https://docs.agentsfleet.net/fleets/model-providers).
+> Read this when a fleet uses an unexpected model or you need to trace a token charge.
+> See [the index](./README.md), [billing](./billing.md) and the [provider setup guide](https://docs.agentsfleet.net/fleets/model-providers).
 
 ## What it is
 
-Every fleet stores one model reference, `fleet.fleets.model_ref`, set when the fleet is created.
-At each run the daemon resolves that reference to a catalogue row, its saved endpoint settings and one provider key.
-The reference picks one of two postures, and the posture decides who pays the provider for tokens.
+Each fleet has a model reference, `model_ref`, that determines who pays the provider for tokens.
+The daemon stores the owner's model identifier in `fleet.fleets.tenant_model_id`.
+For the platform default, the database stores `NULL` and the API returns `platform-default`.
 
 | Posture | `model_ref` names | Key comes from | Tokens billed by |
 |---|---|---|---|
 | `platform` | `platform-default` | the platform administrator's workspace vault | `agentsfleet`, at catalogue rates |
 | `self_managed` | an owner's registered model | the owner's workspace vault | your provider, directly |
 
-Both postures debit the account's wallet for run time ([billing](./billing.md#how-a-line-is-priced)).
-Different fleets in one account can use different postures.
+Fleets in one account can use different provider keys. In both cases, `agentsfleet` [charges the account for runtime](./billing.md#how-a-line-is-priced).
 
-The model tables, one row per exact `(provider, model_name)`, are listed in [Postgres schemas](./postgres_schemas.md#model).
+Each catalogue entry matches one exact `(provider, model_name)` pair. See [Postgres schemas](./postgres_schemas.md#model) for the model tables.
 
 | Question | Answer | Where |
 |---|---|---|
@@ -33,16 +33,14 @@ The model tables, one row per exact `(provider, model_name)`, are listed in [Pos
 
 ## Why it exists
 
-A team either wants `agentsfleet` to pay the model provider, or already has its own provider account and key.
-Keeping the choice on the fleet, resolved at each run, lets one account mix both.
-Routing comes from saved settings on the catalogue row, so a new endpoint is a settings change and never a deployment.
+A team can use the platform model for one fleet and its own provider account for another. The daemon looks up the fleet's model before each run. Changing a provider endpoint takes a catalogue edit without a new deployment.
 
 ## How it behaves
 
 ### Resolving a run's model
 
 ```text
-fleet.fleets.model_ref
+model_ref from fleet.fleets.tenant_model_id
         │
         ├── "platform-default" ──► model.platform_defaults ──► admin workspace vault
         │
@@ -57,46 +55,45 @@ fleet.fleets.model_ref
                                runner supervisor (outside the sandbox)
 ```
 
-`Providers::resolve_reference` in `afd_credential` loads the exact registration or platform default, its catalogue row and its vault key.
-`afd_fleet::policy` carries the result into `ExecutionPolicy`; an absent or invalid configuration refuses the run.
-The model and posture are fixed when the run is assigned, so a later change never reprices a running run.
+If a run fails before the first model call, check the model registration, catalogue entry and vault key. `Providers::resolve_reference` in `afd_credential` loads these for the owner's model or the platform default. The daemon rejects missing or invalid settings.
 
-The catalogue row's context window bounds each request; [context lifecycle](./context_lifecycle.md) owns compaction.
-Each request bounds its output by the saved maximum and the room left after the encoded input.
-Pinned input that cannot fit refuses dispatch.
+`afd_fleet::policy` puts the resolved settings into `ExecutionPolicy`. The model's context window limits how much input and output each request can hold. See [context lifecycle](./context_lifecycle.md) for how the runner shortens the history.
+
+The runner limits output to the smaller of the saved maximum and the space left after encoding the input. If even the pinned input cannot fit, the runner sends no request.
 
 ### The platform default
 
-`model.platform_defaults.platform_model_id` points at one `model.platform_models` row, with `ON DELETE RESTRICT`.
-`source_workspace_id` names the admin workspace whose vault holds the key.
-`PUT /v1/admin/platform-keys` changes the default; it is an admin write, never a deployment.
+Follow `model.platform_defaults.platform_model_id` to the active `model.platform_models` row. Postgres prevents deletion of that row with `ON DELETE RESTRICT`. The `source_workspace_id` identifies the administrator's workspace that holds the key.
+
+An administrator can change the default with `PUT /v1/admin/platform-keys` without deploying new code.
 
 ### The owner's model registry
 
-`model.tenant_models` has one row per configured model and key pair, so many rows can share one vault key.
-A row references a key by `workspace_id` and `secret_ref`; it never stores provider, endpoint or key material.
-The `selected` flag marks the account's chosen model, held to one per tenant by the deferrable `ex_tenant_models_one_selected` exclusion.
+Each row in `model.tenant_models` pairs one model with a key. Several models can use the same key. The row stores `workspace_id` and `secret_ref`, leaving the provider, endpoint and key material elsewhere.
 
-`public/openapi.json` lists the `/v1/tenants/me/models` and `/v1/tenants/me/provider` routes; reads need `secret:read` and writes need `secret:write`.
-A read never writes. An add refuses an unknown key or a duplicate pair, and the selected entry cannot be removed.
+Look for `selected` to identify the account default. The deferrable constraint `ex_tenant_models_one_selected` allows at most one selected model per tenant when the transaction commits.
 
-`PUT /v1/tenants/me/provider` locks the tenant, upserts its entry and moves `selected` in one transaction. `DELETE` on it resets the account to the platform default.
+See `public/openapi.json` for `/v1/tenants/me/models` and `/v1/tenants/me/provider`. Reads require `secret:read` and leave the registry unchanged. Writes require `secret:write`.
 
-The command line selects with `agentsfleet models use`, and `agentsfleet models current` shows the selection.
-No selected row means `platform`.
-Changing the selection rewrites no fleet; it only sets what the next create stores.
+The registry rejects unknown keys and duplicate model and key pairs. To remove a selected entry, change the default first.
+
+`PUT /v1/tenants/me/provider` locks the tenant, adds or updates the entry and moves `selected` in one transaction. `DELETE` on that route restores the platform default.
+
+Set the default for new fleets with `agentsfleet models use`. Supply `--secret <NAME>` with the saved provider secret's name. Check the result with `agentsfleet models current`.
+
+If neither the owner nor the person creating the fleet selects a model, the fleet uses the platform default. Existing fleets keep their [model reference](#changing-a-fleets-model).
 
 `GET /v1/workspaces/{workspace_id}/models` marks the workspace owner's default with `is_default`.
 The **New fleet** picker shows that model's name when it is eligible for fleet runs.
 Choosing another model on that page applies to the new fleet.
 
-Activation refuses a key with no `api_key`, and a model the catalogue lacks.
-Deleting a vault key that an entry still references is refused.
-Removing the key's workspace clears `workspace_id` and keeps the row; resolution then refuses it until the owner selects a usable model.
+If activation fails, check that the secret contains `api_key` and the catalogue includes the model. The vault rejects deletion of a key while any model entry still references it.
+
+Deleting the key's workspace clears `workspace_id` but preserves the model row. The daemon cannot use that reference until the owner selects a usable model.
 
 ### Where the provider key lives
 
-An owner's key is a vault secret under a name the owner chooses, holding JSON like this:
+The owner chooses a name for the vault secret. This example uses a fake key.
 
 ```json
 {
@@ -106,66 +103,66 @@ An owner's key is a vault secret under a name the owner chooses, holding JSON li
 }
 ```
 
-`vault.secrets` is keyed by `(workspace_id, key_name)`, and resolution reads that exact pair.
-A same-named key in another workspace can never stand in for it.
+The daemon looks up the exact `(workspace_id, key_name)` pair in `vault.secrets`. A key with the same name in a different workspace cannot replace it.
 
 | The key may be in | The key is never in |
 |---|---|
 | `vault.secrets`, as envelope ciphertext | an HTTP response a person can read |
 | `agentsfleetd` memory, as `af_crypto::secret::SecretString` | daemon, runner or request logs |
 | `ExecutionPolicy.api_key`, sent to the runner's supervisor | the sandbox or its `secrets_map` |
-| the provider request's authorization header | `thread.turns`, `billing.usage_lines` or any other saved row |
+| the provider request's authorization header | `loops.inbox`, `loops.messages`, `billing.usage_events` or any other saved row |
 
-`GET /v1/workspaces/{ws}/secrets` lists keys from non-secret `meta_*` columns and decrypts nothing.
-Each row carries a `kind`: `custom_endpoint` for provider `openai-compatible`, `provider_key` for any other provider, and `custom_secret` when there is none.
-The list type has no `api_key` field, so leaking one would fail to compile.
+`GET /v1/workspaces/{ws}/secrets` reads the public `meta_*` columns without decrypting the secrets. The list type omits `api_key`, so code that tries to set that field cannot compile.
+
+Check `kind` to identify the credential. The API returns `custom_endpoint` for `openai-compatible` and `provider_key` for other providers. A secret without a provider has kind `custom_secret`.
 
 ### Routing from saved settings
 
-`model.platform_models.inference` holds the non-secret settings: `api`, `base_url`, an optional `dialect` and `max_output_tokens`.
-A row with no settings stays visible to administrators and cannot run a fleet.
-Provider and model names identify rows; neither chooses a URL or wire format.
+If requests reach the wrong endpoint, check `model.platform_models.inference`. It stores `api`, `base_url`, an optional `dialect` and `max_output_tokens`. The provider and model names identify the row without choosing its endpoint or request format.
 
-`af_providers::settings::Configured` validates the settings and builds a `guffbolt_ai::wire::Route`.
-The route picks one of five codecs from `rig-core` 0.47.2: Chat Completions, Responses, Messages, Gemini `GenerateContent` or Ollama chat.
-The supervisor sends through a transport that follows no redirects and keeps the outbound address guards.
+Administrators can see entries with missing settings, but fleets cannot use them. `af_providers::settings::Configured` validates the settings and builds a `guffbolt_ai::wire::Route`.
 
-A key that carries a `base_url` authorizes only that endpoint.
-Every saved `base_url` must be HTTPS on a public host, Ollama included.
+The route selects a request and response format from `rig-core` 0.47.2. The five formats are Chat Completions, Responses, Messages, Gemini `GenerateContent` and Ollama chat.
+
+If the key specifies a `base_url`, the supervisor can send it only to that endpoint. Every endpoint must use HTTPS on a public host, including Ollama. The supervisor checks the destination and follows no redirects.
+
 `guffbolt_ai::log_filter` keeps request bodies, replies and provider error text out of daemon and runner logs.
 
 ### The model catalogue
 
-Platform administrators edit the catalogue through `POST`, `PATCH` and `DELETE /v1/admin/models`.
-Signed-in accounts read it through `GET /v1/models`, keyset-paged, with a `version` that moves on every change.
-The fleet's model picker lists only eligible owner entries and the enabled platform default.
+Platform administrators edit the catalogue through `POST`, `PATCH` and `DELETE /v1/admin/models`. Every edit changes `version`.
 
-The curated set lives in `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`.
-A Bun validator checks each identity, source, exact decimal rate, date range and context evidence, and refuses a zero rate without an end date.
-The [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md) reviews a diff, then applies it in one transaction.
+Signed-in accounts can read the catalogue with `GET /v1/models`. Pass `next_cursor` unchanged as `starting_after` to get the next page. Keep the same filters and page size.
 
-Native Gemini is provider `gemini`, and Gemini through OpenRouter is provider `openrouter`.
-Their keys, prices and routes stay separate, and display names never replace API identifiers.
-A context window comes from the provider's own models API, or OpenRouter's public listing, with its source and time recorded.
+A catalogue entry can be missing from the fleet's model picker. The picker lists only eligible owner entries and the enabled platform default.
 
-Prices share one table, `model.platform_model_prices`. A row with no `decision_revision_id` prices coding turns.
+Review the curated entries in `rustd/crates/protocol/af_observability/src/semconv/model-library-allowlist.json`. A Bun validator checks each identity, source, exact decimal rate, date range and evidence for the context window. A zero rate needs an end date.
 
-A row naming one prices calls under that [decision profile](durable_tasks.md#decision-profiles), and a foreign key proves the profile belongs to the same model.
-Replacing a model's coding prices deletes only coding rows, so decision prices survive a catalogue import (`afd_admin/src/sql/delete_platform_model_prices.sql`).
+Follow the [model catalogue playbook](../../playbooks/operations/model_catalogue/001_playbook.md) to review the changes and apply them in one transaction. Record the source and time for each context window using the provider's models API or OpenRouter's public listing.
+
+If two entries show the same name, compare their API identifiers. Native Gemini uses `gemini`, while Gemini through OpenRouter uses `openrouter`. They have separate keys, prices and routes.
+
+To check a price in `model.platform_model_prices`, look at `decision_revision_id`. A missing value means the price applies to coding turns. A value identifies the [decision profile](durable_tasks.md#decision-profiles) that uses the price.
+
+A foreign key ensures the profile belongs to the same model. Catalogue imports replace only coding prices, leaving decision prices intact (`afd_admin/src/sql/delete_platform_model_prices.sql`).
 
 ### Changing a fleet's model
 
-`PATCH F` with `{model_ref}`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`, changes the model and writes one `model_changed` turn.
-The command line is `agentsfleet fleet model use <fleet> <model_ref>`, and the dashboard header's model picker sends the same `PATCH`.
-An ineligible reference is refused `409 UZ-FLEET-005` and changes nothing.
+Use the model picker in the fleet's header or run `agentsfleet fleet model use <FLEET_ID> <MODEL_REF>`.
+The next run uses the new model.
+A run already in progress keeps the model and billing rules it received at assignment.
+
+The dashboard and the command both send `PATCH /v1/workspaces/{workspace_id}/fleets/{fleet_id}` with `model_ref`.
+The daemon records one `model_changed` turn when the reference changes.
+If the model is ineligible, the daemon returns `409 UZ-FLEET-005` and leaves the fleet unchanged.
 
 ## Limits
 
-- **No key test call.** Saving a key checks its shape and catalogue membership but never calls the provider. A bad key fails the first turn.
-- **No fallback.** A provider error surfaces to the person; the run never switches from your key to the platform's, which would charge without consent.
-- **Public HTTPS endpoints only.** A local or private-network endpoint is refused, Ollama included.
-- **No spend metering on your own key.** `agentsfleet` records your tokens but charges run time only; your provider's dashboard shows the token bill.
-- **Ollama has no curated tags.** Its tags and prices come from the configured server, and no published token price exists.
+- Saving a key checks its format and catalogue entry without calling the provider. An invalid credential can fail on the first turn.
+- The runner reports provider failures to the user. It cannot switch to the platform key and charge the account without consent.
+- The runner rejects local and private endpoints, including Ollama.
+- With your own key, `agentsfleet` counts tokens and charges only for runtime. Check your provider's dashboard for token charges.
+- Ollama has no curated tags or published token price. Its configured server supplies tags and prices.
 
 ## Related pages
 

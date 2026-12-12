@@ -504,11 +504,13 @@ Reduced motion retains color and focus feedback without movement.
 
 ### Page loading
 
-Use `RouteLoading` for page navigation and initial page data. It centers the page variant of the shared Spinner with the accessible name “Loading page” and visible label “Loading…”. The first application load fills the viewport.
+Use `RouteLoading` for page navigation and initial page data. Its default accessible name is “Loading page”. The first application load fills the viewport.
 
-Indy selected Signal tiles for app loading on December 8, 2026. A diagonal highlight moves across five columns and three rows from mint to violet in a 1.65-second cycle. The full-screen version pairs the tiles with the agentsfleet wordmark and a stationary label.
+For page and full-screen waits, place the 48-pixel Guffy above the `agentsfleet` wordmark. Pass a label only when the page needs to show a message. Keep that text still.
 
-Reduced motion shows the stationary grid. Forced colors use the system text color and a stationary grid.
+The mascot and wordmark are decorative. Screen readers announce the loading status once.
+
+Guffy stays still when someone requests reduced motion or uses forced colors.
 
 On sign-in and sign-up the same mark appears in the form column until Clerk is ready. A failed load offers Reload page.
 

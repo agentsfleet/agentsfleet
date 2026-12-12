@@ -18,7 +18,7 @@ describe("machine-readable website content", () => {
     for (const node of page.querySelectorAll("h1, h2, h3, main p, dt, dd, summary")) {
       if (!node.closest('[aria-hidden="true"]')) expect(text).toContain(node.textContent.trim());
     }
-    expect(text.split("## Release 0.115")[0]).toContain(`[Sign up for early access](${waitlistUrl})`);
+    expect(text.split("## Release 0.115")[0]).toContain(`[Try agentsfleet](${waitlistUrl})`);
     expect(text.split(waitlistUrl)).toHaveLength(2);
     expect(text).toContain("[Agent connection guide](https://www.agentsfleet.net/agents)");
     expect(text).toContain("## Release 0.115\n\nExample");
@@ -50,7 +50,7 @@ describe("machine-readable website content", () => {
     const text = buildLlmsText(page, root);
     expect(text).toContain("[Project repository](https://www.agentsfleet.net/source)");
     expect(text).not.toContain("/unnamed");
-    expect(text).not.toContain("Sign up for early access");
+    expect(text).not.toContain("Try agentsfleet");
   });
 
   it("includes all documented operations and makes API links absolute", () => {
@@ -59,6 +59,7 @@ describe("machine-readable website content", () => {
     const operations = page.querySelectorAll("li code");
     expect(operations).toHaveLength(5);
     for (const node of operations) expect(text).toContain(node.textContent);
+    expect(text).toContain("[Try agentsfleet](https://accounts.agentsfleet.net/waitlist)");
     expect(text).toContain("Bearer <api_key>");
     expect(text).toContain("operation_id");
     expect(text).toContain("[OpenAPI specification](https://www.agentsfleet.net/openapi.json)");

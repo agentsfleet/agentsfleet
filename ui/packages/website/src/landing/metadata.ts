@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { CREATOR_URL, GITHUB_URL, MARKETING_SITE_URL } from "../lib/site-links";
 import { faq } from "./faq";
 
@@ -24,7 +25,7 @@ export const structuredData = (signupUrl: string) => ({
       applicationCategory: "BusinessApplication",
       potentialAction: {
         "@type": "RegisterAction",
-        name: "Sign up for early access",
+        name: SIGNUP_LABEL,
         target: signupUrl,
       },
       operatingSystem: "Web",

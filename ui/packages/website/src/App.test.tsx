@@ -74,10 +74,10 @@ describe("App", { timeout: APP_TEST_TIMEOUT_MS }, () => {
     expect(cta).toHaveAttribute("href", PUBLIC_ACCESS_URL);
     expect(cta).toHaveAttribute("target", "_blank");
     expect(cta).toHaveAttribute("rel", "noopener noreferrer");
-    expect(cta.textContent).toContain("Get in touch");
+    expect(cta.textContent).toContain("Try agentsfleet");
   });
 
-  it("records signup intent when clicking Get in touch", async () => {
+  it("records signup intent when clicking Try agentsfleet", async () => {
     await renderApp();
     fireEvent.click(screen.getByTestId("header-install-cta"));
     expect(analytics.trackSignupStarted).toHaveBeenCalledWith({

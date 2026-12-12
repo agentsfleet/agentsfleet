@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "./marketing-copy";
 /** Read copy and destinations from the rendered pages so crawlers see the same claims as visitors. */
 export function buildLlmsText(page: Document, baseUrl: string): string {
   const lines: string[] = [];
@@ -14,7 +15,7 @@ export function buildLlmsText(page: Document, baseUrl: string): string {
   for (const element of content) {
     if (element.closest('[aria-hidden="true"]')) continue;
     if (element === signup && signupHref) {
-      lines.push(`[Sign up for early access](${new URL(signupHref, baseUrl).href})`, "");
+      lines.push(`[${SIGNUP_LABEL}](${new URL(signupHref, baseUrl).href})`, "");
       continue;
     }
     const prefix = HEADING_PREFIX[element.tagName] ?? "";

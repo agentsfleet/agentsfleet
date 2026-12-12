@@ -6,7 +6,7 @@ test("the homepage presents recurring work and the waitlist", async ({ page }) =
   await expect(page.locator('meta[name="description"]')).toHaveAttribute("content", /Guffy coordinates your agents/);
   const hero = page.getByRole("region", { name: "Close the tab. Stay in the loop." });
   await expect(hero).toContainText("Your autonomous software factory");
-  await expect(hero.getByRole("link", { name: "Sign up for early access" })).toBeVisible();
+  await expect(hero.getByRole("link", { name: "Try agentsfleet" })).toBeVisible();
   await expect(page.getByRole("link", { name: /terminal|example/i })).toHaveCount(0);
   const nav = page.getByRole("navigation", { name: "Main navigation" });
   await expect(nav.getByRole("link")).toHaveText(["How it works", "Security", "Use cases", "FAQ", "Docs"]);
@@ -28,7 +28,7 @@ test("the brand, public API and both machine guides resolve", async ({ page }) =
     expect(text).toContain("# agentsfleet");
     expect(text).toContain("The account owner connects apps and chooses what they can access.");
     expect(text).toContain("Your fleet can use the access you approved when you connected an app.");
-    expect(text).toContain("[Sign up for early access](https://accounts.agentsfleet.net/waitlist)");
+    expect(text).toContain("[Try agentsfleet](https://accounts.agentsfleet.net/waitlist)");
     expect(text).toContain("https://www.agentsfleet.net/agents");
     expect(text).not.toMatch(/\/examples|terminal/i);
     if (route === "/llms-full.txt") expect(text).toContain("GET /v1/workspaces/{workspace_id}/fleets/{fleet_id}/memories");

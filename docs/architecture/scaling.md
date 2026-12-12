@@ -10,9 +10,9 @@ executable: false
 
 ## What it is
 
-This page says how to size an `agentsfleet` deployment and which part binds first.
-The parts are `agentsfleetd` API replicas, Postgres, the NATS bus, and runner hosts.
-[Datastores](./datastore_scaling.md) owns what each store holds; this page owns how big each must be.
+A build waits for a worker even though several runners look idle.
+Check [which hosts can take that build](#assignment-cost) before adding another runner.
+If the build finished but its result arrived late, start with [API and database load](#what-binds-first).
 
 | Fact | Value | Source |
 |---|---|---|
@@ -24,9 +24,9 @@ The parts are `agentsfleetd` API replicas, Postgres, the NATS bus, and runner ho
 
 ## Why it exists
 
-Sizing by the wrong unit wastes money or drops work.
-Fleet count and viewer count add no bus connections, while active fleets do add Postgres work.
-This page names the unit for each part.
+A thousand viewers on one replica share a single NATS connection.
+Each live stream still uses memory and a file descriptor on that replica.
+Active fleets also add work for [Postgres](./datastore_scaling.md), even when nobody watches the build.
 
 ## How it behaves
 
@@ -36,40 +36,50 @@ The run and report path does the durable writes.
 Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`: one host `Up::Heartbeat` every 15 s updates a single `runner.connections` row, and mid-run `Up::UsageReport` frames append to `billing.usage_events` and debit `billing.wallets` atomically via `billing.usage_events_settle()`.
 Settlement prunes the finished row from `loops.inbox`, appends it to `loops.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
-Both `agentsfleetd` replicas and Postgres scale out, and the hot path is shardable per fleet.
-The symptom is a climbing run or report p99, with Postgres connections saturated or rows contended.
-The fix is more replicas and a larger Postgres.
+By default, each host sends `Up::LeaseHeartbeat` every 15 seconds.
+One heartbeat updates a single `runner.connections` row for all active runs on that host.
+Each `Up::UsageReport` adds usage events that the [billing worker](./billing.md#how-a-run-is-charged) settles in batches.
 
-Runners add compute, not control-plane throughput.
+At completion, the daemon moves the turn from `loops.inbox` to `loops.messages`.
+The same statement releases the lane and records any outbound delivery (`afd_fleet/src/run/sql/commit_report.sql`).
 
 ### Datastore limits
 
 | Limit | Value | Where |
 |---|---|---|
 | NATS nodes | Two in production, two in development, three locally | [Datastores](./datastore_scaling.md#deployment) |
-| Postgres `max_connections` | Production `[database.api] max_connections = 100` (`deploy/fly/agentsfleetd-prod/agentsfleetd.toml`); keep sum across replicas under cluster limit | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml` |
-| Postgres pool per replica | `DATABASE_POOL_SIZE`; each deployment sets its own | `afd_db/src/config/sizing.rs` |
-| Pooler | PlanetScale's PgBouncer on port 6432 for the API; the migrator stays on 5432 | `playbooks/founding/02_preflight/02_credentials.sh` |
-| Region | Production Postgres in `us-east` beside Fly `iad`; development in `aws-us-east-2` | `playbooks/operations/database_region_move/` |
+| API pool per replica | Production sets `[database.api] max_connections = 100`. The role setting overrides `DATABASE_POOL_SIZE`. | `deploy/fly/agentsfleetd-prod/agentsfleetd.toml`, [configuration precedence](./config_reference.md#precedence) |
+| Postgres server | Check the server's `max_connections` before adding replicas. Leave room for migrations, monitoring and other clients. | `afd_db/src/config/sizing.rs` |
+| Pooler | The API connects through PlanetScale's PgBouncer on port 6432. Migrations use port 5432. | `playbooks/founding/02_preflight/02_credentials.sh` |
+| Region | Production Postgres runs in `us-east` near Fly `iad`. Development uses `aws-us-east-2`. | `playbooks/operations/database_region_move/` |
 
-Every replica's pool plus the migrator must fit under `max_connections`.
-Past it, Postgres refuses with `53300`, and sqlx retries silently until the acquire timeout.
-The daemon reports that as a pool stall and answers `UZ-INTERNAL-001`; it is not an outage.
+Add up the API pool limits across replicas.
+If the total already reaches the database limit, another replica can increase connection waits.
 
-A checkout pings only a connection idle for at least `PING_AFTER_IDLE`, 1 s (`afd_db/src/pool/mod.rs`).
-`agentsfleet_db_pool_checkout_pings_total` counts those pings.
+Postgres returns `53300` when it runs out of connections.
+SQLx retries until the deadline for obtaining a connection.
+If the wait expires, the daemon reports a pool stall and returns `UZ-INTERNAL-001`.
+
+By default, the pool tests a connection before reuse if it has been idle for at least one second.
+See `PING_AFTER_IDLE` in `afd_db/src/pool/mod.rs`.
+The metric `agentsfleet_db_pool_checkout_pings_total` counts those tests.
 
 ### Connection and stream budgets
 
-Publishers, wake listeners, the outbound worker and every viewer share the replica's one NATS connection.
-The hub keeps one native subscription per subject with local readers, so a viewer costs a local receiver.
+Publishers, listeners, the outbound worker and viewers share one NATS connection per replica.
+For each subject, the first local reader opens a subscription.
+Additional viewers receive updates through the same subscription.
 
-Each SSE response holds a permit until its body drops, and waiting bodies hold no operating-system thread.
-About 300 file descriptors go to requests, Postgres and NATS, so a stock 1,024 limit leaves room for 256 streams.
-The daemon neither raises `RLIMIT_NOFILE` nor checks `SSE_MAX_STREAMS` against it.
+Each open stream holds a Server-Sent Events (SSE) permit until the response ends.
+Waiting for an update leaves the operating system thread free to handle other work.
 
-The in-flight ceiling covers API routes only, through tower's `GlobalConcurrencyLimitLayer` under `LoadShedLayer`.
-A shed request gets 429 `UZ-API-001` with `Retry-After: 1`; probe and stream routes sit outside it.
+With a limit of 1,024 file descriptors, a replica using about 300 for requests, Postgres and NATS has room for 256 streams.
+Check `RLIMIT_NOFILE` when raising `SSE_MAX_STREAMS`.
+The daemon leaves the operating system limit unchanged and never compares the two settings.
+
+API requests have a separate limit enforced by Tower's `GlobalConcurrencyLimitLayer` under `LoadShedLayer`.
+At capacity, the API returns HTTP 429 with `UZ-API-001` and `Retry-After: 1`.
+Health checks and streaming routes sit outside that limit.
 
 ### Hot-table storage and lock isolation
 
@@ -89,37 +99,39 @@ Assignment updates the claimed lane's `fencing_token` and `active_run_id`, opens
 An index in `afd_db/schema` serves each recurring read.
 The reads are ready lanes, a fleet's active attempt, a workspace's or a lane's turn page across `loops.inbox` and `loops.messages`, the fleet list, and the runner list.
 
-Fleet memory load sorts on purpose: it reads a fleet's whole memory with no `LIMIT`, where a sort beats an ordered index scan.
+The indexes in `afd_db/schema` also cover active attempts, fleet lists and runner lists.
+A page of workspace or lane history can draw on both pending turns in `loops.inbox` and finished turns in `loops.messages`.
+
+The full fleet memory query has no `LIMIT`.
+For that query, sorting all the results can cost less than scanning an index in order.
 
 ### Tuning knobs
 
-[Tuning for performance](./config_reference.md#tuning-for-performance) owns every key, its default and the cost of moving it.
-Three levers have no key: the `agentsfleetd` replica count, the runner host count, and `worker_count`, which the daemon sends over the runner link.
-Raise replicas when run or report p99 climbs or viewers keep hitting the SSE ceiling, and add hosts when more compute is needed.
+[Tuning for performance](./config_reference.md#tuning-for-performance) lists the settings, their defaults and the cost of changing them.
+Change the number of API replicas or runner hosts in the deployment.
+The daemon sends `worker_count` to each runner when it connects.
 
-The bus `publish_deadline_ms` (250) and `connect_timeout_ms` (5000) are compiled defaults in `afd_bus::nats::Tuning`; nothing sets them.
+If viewers hit the stream limit, compare the load across replicas.
+Check the busiest replica against `[server] max_sse_streams` before increasing capacity.
+
+The bus uses the compiled defaults in `afd_bus::nats::Tuning`.
+It allows 250 milliseconds for a send (`publish_deadline_ms`) and 5,000 milliseconds for a connection (`connect_timeout_ms`).
 
 ### Workers per host
 
-`worker_count` sets how many concurrent runs (chat and durable tasks) one runner host runs at once.
-It is a capacity knob, because workers share the host's CPU, memory, disk and network.
+`worker_count` limits the number of chat runs and durable tasks that one host can run at once.
+Those workers share the host's processors, memory, disk and network.
 
-It also widens the failure domain: one host loss interrupts N runs, not one.
-At the 64-worker ceiling with the 2-core sandbox default, a host under 128 cores is oversubscribed.
+Losing a host interrupts every run on it.
+At the default of two cores per sandbox, 64 busy workers share processors on any host with fewer than 128 cores.
 
 ### Sizing procedure
 
-```
-Inputs: R replicas, N runner hosts, Z fleets, S peak SSE viewers, P_conn NATS connection limit
-
-1. Bus:      R connections; assert R + reconnect headroom <= P_conn.
-             Z and S add no bus connections.
-2. Idle:     0 scheduler statements per second.
-             Measure the candidate query at fleet count Z.
-3. Hot path: peak turns per second -> size R and Postgres so run and report p99 hold.
-4. Streams:  S / R <= SSE_MAX_STREAMS, with descriptors and memory to match.
-5. Runners:  N hosts x worker_count >= peak concurrent runs.
-```
+1. Allow one NATS connection per replica and leave room for reconnects.
+2. Measure the query that selects ready lanes at the expected fleet count.
+3. Measure assignment and report p99 at peak turns per second. Check the database connection budget before adding replicas.
+4. Compare peak streams on each replica with `SSE_MAX_STREAMS`. Allow enough file descriptors and memory for those streams.
+5. Compare peak concurrent runs with the total `worker_count` on [eligible hosts](#assignment-cost).
 
 ### Anti-patterns
 
@@ -134,18 +146,23 @@ A dead host leaks no datastore or bus connection.
 Its host heartbeat lapses at `runner.connections.heartbeat_expires_at`, `TimerDispatcher` bulk-reaps its `loops.runs` on `active_connection_id`, stamps `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes so another runner re-issues each turn under a higher fence.
 [Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
 
-A new host opens its connection and advertises capacity, and existing runs keep their owners.
+The daemon records `billed_at`, clears the old assignment and sets `loops.threads.ready_at` for lanes with waiting turns.
+It wakes the scheduler so another runner can take eligible work with a higher fencing token.
+That token lets the daemon reject late updates from the old runner.
+
+A new host announces free capacity when it connects.
+Runs already in progress stay on their current hosts.
+See [runner recovery](./runner_fleet.md#failure-recovery-model) for the timing.
 
 ## Limits
 
-- No measurement exists. The rig baselines went with the `afd_bench` lane, and only `bench-http` and `bench-recovery` remain.
-- Discovery work grows with eligible active fleets; no partitioned scheduler exists.
-- Multi-region deployment is unsized.
+- The deployment has no current capacity measurements. The old `afd_bench` baselines are gone. Only `bench-http` and `bench-recovery` remain.
+- Finding eligible work takes more effort as more fleets become active. The scheduler has no partitions.
+- We have no sizing estimates for a deployment across several regions.
 
 ## Related
-
-- [Datastores](./datastore_scaling.md): where each fact lives and what a lost signal costs.
-- [Configuration reference](./config_reference.md): every knob's key and default.
-- [Data flow](./data_flow.md): the live tail and the connection topology.
-- [Runner fleet](./runner_fleet.md): enrolment, capacity and recovery.
-- [Observability](./observability.md): the metrics named here.
+- [Where data lives and how to recover missed signals](./datastore_scaling.md)
+- [Configuration keys and defaults](./config_reference.md)
+- [Live updates and connections](./data_flow.md)
+- [Runner enrolment, capacity and recovery](./runner_fleet.md)
+- [Metrics](./observability.md)

@@ -1,3 +1,4 @@
+import { linkTracking } from "../analytics/link-tracking";
 import { DisplayLG } from "@agentsfleet/design-system";
 import { PushPinIcon } from "@phosphor-icons/react/dist/ssr/PushPin";
 import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
@@ -12,13 +13,15 @@ export function Connections() {
         <UseCases />
         <div className="connection-access">
           <p>The account owner connects apps and chooses what they can access.</p>
-          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors">Connect an app</a>
+          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors"
+            {...linkTracking("connections_connectors", "connections", "connectors")}>Connect an app</a>
         </div>
         <div className="more-tools">
           <article className="memory-note" id="memory" aria-labelledby="memory-title">
             <h3 id="memory-title">Set the rules once</h3>
             <p>Pin instructions for future runs. Share notes with the agents you choose.</p>
-            <a className="guide-link" href="https://docs.agentsfleet.net/memory">Read about fleet memory</a>
+            <a className="guide-link" href="https://docs.agentsfleet.net/memory"
+              {...linkTracking("connections_memory", "connections", "memory")}>Read about fleet memory</a>
             <blockquote>
               <span><PushPinIcon weight="fill" aria-hidden="true" /> Pinned instruction</span>
               Run the smoke tests before every release.
@@ -65,7 +68,8 @@ function AgentHandoff() {
           Another agent can send a job through the workspace API and read the reply later. Your fleet uses its own
           saved instructions and approved tools.
         </p>
-        <a className="guide-link" href="/agents">
+        <a className="guide-link" href="/agents"
+            {...linkTracking("connections_agent_guide", "connections", "agent_guide")}>
           How to send work through the API
         </a>
       </div>

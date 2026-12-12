@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { linkTracking } from "../analytics/link-tracking";
 import { DOCS_URL, GITHUB_URL } from "../lib/site-links";
 
@@ -34,7 +35,7 @@ export function LandingHeader({ waitlistUrl }: { waitlistUrl: string }) {
             rel="noopener noreferrer"
             {...linkTracking("header_signup", "header", "signup")}
           >
-            Try agentsfleet
+            {SIGNUP_LABEL}
           </a>
         </div>
       </div>
@@ -54,7 +55,7 @@ function MainNavigation() {
       <a href="#works-with" {...linkTracking("header_connections", "header", "connections")}>
         Use cases
       </a>
-      <a href="#what-is-a-fleet">FAQ</a>
+      <a href="#what-is-a-fleet" {...linkTracking("header_faq", "header", "faq")}>FAQ</a>
       <a href={`${DOCS_URL}/`} {...linkTracking("header_nav_docs", "header", "docs")}>
         Docs
       </a>

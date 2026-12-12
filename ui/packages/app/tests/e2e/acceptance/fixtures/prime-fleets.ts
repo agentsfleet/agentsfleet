@@ -18,7 +18,7 @@ const FIXTURE_DIR = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "
 export const PRIME_FLEET = {
   researchChat: "research-chat",
   vaultSandbox: "vault-sandbox",
-  autonomyTasks: "autonomy-tasks",
+  releaseScout: "release-scout",
   liveConnectors: "live-connectors",
 } as const;
 export type PrimeFleetName = (typeof PRIME_FLEET)[keyof typeof PRIME_FLEET];

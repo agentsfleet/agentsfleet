@@ -41,18 +41,18 @@ describe("Spinner", () => {
     expect(getAllByRole("status")).toHaveLength(1);
     const wordmark = getByText("agentsfleet");
     expect(status.contains(wordmark)).toBe(true);
-    expect(wordmark.closest('[aria-hidden="true"]')?.querySelectorAll(".page-loading-tile")).toHaveLength(15);
+    expect(wordmark.closest('[aria-hidden="true"]')?.querySelectorAll(".guffy-loader svg")).toHaveLength(1);
     expect(getByText("Loading…").closest('[aria-hidden="true"]')).toBeNull();
   });
 
-  it("shows the decorative signal tiles above the page loading label", () => {
+  it("keeps the Guffy wordmark beside the loading status on every page", () => {
     const { getByRole, queryAllByRole } = render(<Spinner variant="page" label="Loading…" aria-label="Loading page" />);
     const status = getByRole("status", { name: "Loading page" });
-    const mark = status.querySelector(".page-loading-tiles");
-    expect(status.textContent).toBe("Loading…");
+    const mark = status.querySelector(".guffy-loader");
+    expect(status.textContent).toBe("agentsfleetLoading…");
     expect(status.classList.contains("flex-col")).toBe(true);
     expect(mark?.getAttribute("aria-hidden")).toBe("true");
-    expect(mark?.querySelectorAll(".page-loading-tile")).toHaveLength(15);
+    expect(mark?.querySelectorAll("svg")).toHaveLength(1);
     expect(queryAllByRole("status")).toHaveLength(1);
   });
 });

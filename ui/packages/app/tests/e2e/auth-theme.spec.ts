@@ -39,22 +39,23 @@ for (const route of AUTH_ROUTES) {
       await page.goto(route, { waitUntil: "domcontentloaded" });
       const loading = page.getByRole("status", { name: `Loading ${route.slice(1)}…` });
       await expect(loading).toBeVisible();
-      const tiles = loading.locator(".page-loading-tile");
-      await expect(tiles).toHaveCount(15);
-      await expect(tiles.first()).toHaveCSS("animation-name", "page-loading-scan");
+      await expect(loading.getByText("agentsfleet")).toBeVisible();
+      await expect(loading.locator(".guffy-loader svg")).toHaveCSS("animation-name", "guffy-hop");
+      await page.emulateMedia({ reducedMotion: "reduce" });
+      await expect(loading.locator(".guffy-loader svg")).toHaveCSS("animation-name", "none");
     } finally {
       release.resolve();
     }
 
     await expect(page.locator(INPUT_SELECTOR).first()).toBeVisible({ timeout: RENDER_TIMEOUT });
-    await expect(page.locator(".page-loading-tile")).toHaveCount(0);
+    await expect(page.locator(".guffy-loader")).toHaveCount(0);
   });
 
   test(`${route} renders shared fonts, solid surfaces, and visible input states`, async ({ page }) => {
     await page.goto(route);
     const input = page.locator(INPUT_SELECTOR).first();
     await expect(input).toBeVisible({ timeout: RENDER_TIMEOUT });
-    await expect(page.getByText("agentsfleet", { exact: true })).toBeVisible();
+    await expect(page.locator("main > header").getByText("agentsfleet", { exact: true })).toBeVisible();
     await expect(page.locator('.cl-rootBox img[src="/brand.svg"]')).toBeVisible();
     await page.evaluate(() => document.fonts.ready);
     const pulse = await tokenColor(page, "--pulse");

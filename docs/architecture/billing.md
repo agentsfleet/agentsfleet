@@ -8,7 +8,9 @@ executable: false
 
 # Billing: how an account pays for its fleets' runs
 
-> Read this when you need to know when an account is charged, what a charge costs, or why a turn was refused for money. Parent: [`README.md`](./README.md) · Model choice and provider keys: [models](./models.md).
+> A build can return `202 Accepted` and still fail for lack of credit.
+> [Check the turn's failure reason](#when-the-balance-runs-out) or [trace a charge](#the-usage-report).
+> See the [architecture index](./README.md) for related topics.
 
 ## What it is
 
@@ -24,10 +26,8 @@ A statement-level Postgres `AFTER INSERT` trigger (`billing.usage_events_settle(
 | When is a turn refused? | At assignment when `balance_nanos <= 0` or Postgres is unreachable (settling `balance_exhausted`), and mid-run on `Up::UsageReport` when the updated balance reaches `<= 0` via immediate `Down::Cancel` | `afd_billing::biller`, `afd_gateway` |
 | Can a balance go negative? | Yes; parallel starts or a single large model call can create a bounded soft overdraft (`debt`), which stamps `exhausted_at`, triggers `Down::Cancel`, and refuses new work until a grant repays it | `billing.usage_events_settle()` |
 | What does a new account get? | A one-time starter grant, 25 USD | `STARTER_CREDIT_NANOS` in `afd_tenant`'s signup module |
-| Is there a per-fleet budget? | No; the payer's balance is the only ceiling | `WorkKey::FleetRun` is the only kind of work |
+| Is there a per-fleet budget? | No. All fleets in the account share its balance. | `WorkKey::FleetRun` |
 | Where do prices live? | In the model catalogue, as dated tiers per model | `model.platform_model_prices` |
-
-This page quotes no dollar rates; the authenticated billing surface serves them.
 
 ## Why it exists
 
@@ -74,23 +74,24 @@ The rater loads the model's `PriceBook` and returns a `RatedLine` with the charg
 | Part | Platform model | Your own model key |
 |---|---|---|
 | Run time | `RUN_NANOS_PER_SEC` × seconds, rounded up | the same |
-| Tokens | each category at its rate per million, each rounded up on its own | nothing; you pay your provider |
+| Tokens | Each category at its rate per million, rounded up separately | You pay your provider directly. |
 | Unknown price | tokens counted in `unpriced_token_count`, never charged | not applicable |
 
-The runtime fee covers web search and page extraction for either model posture.
-Each paid vendor call's reservation adds no billing line; [runner protocol](./runner_protocol.md#run-payload-and-fenced-verbs) describes it.
+The [model settings](./models.md) determine whether the fleet uses a platform key (`platform`) or your own key (`self_managed`).
+Either way, the run time fee covers web searches and page extraction.
+The [reservation for each vendor call](./runner_protocol.md#run-payload-and-fenced-verbs) adds no separate charge.
 
-A posture is either `platform` or `self_managed`; [models](./models.md) explains which a fleet gets.
-Token categories are input, cache read, the three cache-write classes and output.
-Rounding each category up means the platform never under-bills and over-bills by at most one nano per category per line.
+The daemon prices input, cache reads, three kinds of cache writes and output separately.
+It rounds each category up, adding less than one nanodollar per category to a usage line.
+If a cache write lacks a lifetime, the daemon uses the rate for unspecified lifetimes or leaves those tokens unpriced.
 
-The price row is chosen by the request's instant and, for context tiers, by its whole prompt size.
-The daemon clamps the instant to the run's window, so a runner cannot backdate a request into a cheaper range.
-A cache write with no named lifetime bills at the tier's unspecified-lifetime rate, or stays unpriced if the tier has none.
+The daemon selects the rate in effect when the request ran.
+For models with several rates by context size, it uses the full prompt size.
+It limits the reported time to the run's duration so a runner cannot backdate a request to get a lower rate.
 
-Each daemon replica caches a price book under (posture, provider, model, catalogue version).
-A statement that prices from a cached book writes nothing if the catalogue version moved, so a stale rate never charges.
-A catalogue read that fails still charges run time and logs the tokens as unpriced (`run_tokens_unpriced`).
+Each replica caches prices by key type, provider, model and catalogue version.
+If the catalogue changes before the write, the database rejects the stale price.
+If the catalogue read fails, the daemon charges for run time and logs the tokens as unpriced (`run_tokens_unpriced`).
 
 ### Direct atomic settlement and deadlock safety
 
@@ -110,12 +111,12 @@ This lock order never deadlocks with concurrent `loops.threads`, `loops.runs`, o
 | Mid-run (`Up::UsageReport`) | Synchronous debit pushes `balance_nanos <= 0`, stamps `exhausted_at`, and the daemon immediately pushes `Down::Cancel` to the runner |
 | Later grant | The grant repays any negative debt first; blocked turns are not replayed |
 
-A payer with no wallet row is refused like an empty wallet; its lines are still logged and rolled up with nothing debited.
-`agentsfleet usage show` prints `⚠ Out of credits` with the billing page link, then the most recent charges.
+After adding credit, send the message again or repeat the event that triggered the build.
+A turn that ran out of credit has no approval card to answer, so it cannot resume that way.
 
-A balance-blocked turn is final.
-To get the missed work answered, the person sends the message again or re-triggers the source.
-A continuation follows only a card's answer, and a balance block has no card.
+`agentsfleet usage show` prints `⚠ Out of credits`, a link to the billing page and the most recent charges.
+A missing wallet blocks reservations just like an empty wallet.
+The daemon still records usage and includes it in totals, but it has no wallet to debit.
 
 ### The usage report
 
@@ -124,22 +125,31 @@ The report reads `billing.usage_daily`, maintained synchronously by `billing.usa
 
 | Table | One row per |
 |---|---|
-| `billing.usage_daily` | tenant, Coordinated Universal Time (UTC) day, fleet and model: money, token quantities, runtime, line count, and run count |
+| `billing.usage_daily` | Each tenant, day in Coordinated Universal Time (UTC), fleet and model. The row holds charges, token counts, run time, line count and run count. |
 
 An event belongs to the UTC day it was created.
 A run counts once, on the UTC day of its first `run_opened` usage event.
 The rollup has no foreign keys, so an event for a deleted fleet or payer still lands, and `billing.usage_daily` can be rebuilt from `billing.usage_events`.
 
-`public/openapi.json` lists the four `billing:read` routes: the wallet snapshot, the current report, the raw charges (`GET /v1/tenants/me/billing/charges`, served from `billing.usage_events`) and an activity's charges.
-The report is sent `private, no-store`, raw charges are newest first and keyset-paged by `(created_at, id)`, and an activity's charges always answer `410 Gone` with `UZ-REQ-003`.
+Daily totals have no foreign keys to the fleet or account.
+The worker can still add late charges after deletion and rebuild the totals from `billing.usage_events`.
+Each event keeps the fleet's name at the time of the write.
 
-The report takes `period` (`month`, `week` or `today`), `fleet_id`, `activity_type` and `through_at`.
-`activity_type` accepts only `runtime`; a `model` parameter is refused rather than ignored.
-`activity_count` is the number of runs, on the totals and on each fleet group.
+The four `billing:read` routes in `public/openapi.json` serve different purposes.
 
-Amounts cross the API as integer nanodollar strings and are never recomputed from today's rates.
-A row keeps the fleet's name as it was when written, so history survives the fleet's deletion.
-Usage on your own model key appears as run time only; your provider bills the tokens.
+- Read the wallet snapshot to check the account balance.
+- Use `GET /v1/tenants/me/billing/reports/current` for settled totals. The response uses `private, no-store`.
+- Use `GET /v1/tenants/me/billing/charges` for individual events from `billing.usage_events`. The newest entries come first, with pagination by `(created_at, id)`.
+- The retired route for an activity's charges returns `410 Gone` with `UZ-REQ-003`.
+
+For today’s totals, request `GET /v1/tenants/me/billing/reports/current?period=today`.
+The report also accepts `week` or `month` for `period`. Use `fleet_id` to select a fleet and `through_at` to choose the last UTC day to include.
+
+The API rejects `model` and `activity_type`, including `activity_type=runtime`.
+
+The report's `activity_count` counts runs across the period and for each fleet.
+The API returns the original charges as integer nanodollar strings, even if prices have since changed.
+For runs on your own key, the report shows run time charges only.
 
 ## Limits
 
@@ -151,7 +161,7 @@ Usage on your own model key appears as run time only; your provider bills the to
 ## Related pages
 
 - [Models and provider keys](./models.md)
-- [Runner protocol](./runner_protocol.md): renewal frames and run timing
-- [Postgres schemas](./postgres_schemas.md): the `billing` schema
-- [Observability](./observability.md): the cost metric families
-- [Concurrency](./concurrency.md): the API login role's statement bounds
+- [Runner messages and timing](./runner_protocol.md)
+- [Billing tables](./postgres_schemas.md#billing)
+- [Cost metrics](./observability.md)
+- [Database statement timeouts](./concurrency.md)

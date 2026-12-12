@@ -8,68 +8,91 @@ executable: false
 
 # Connectors
 
-Read this when you add a provider, or trace how a workspace connects GitHub or Slack and how a GitHub event finds its fleets.
-How a fleet asks for access and adds triggers is in [user flow](user_flow.md). Slack mentions are in [Slack mentions](slack_mentions.md).
+If GitHub shows a successful delivery but a fleet stays quiet, check the workspace connection and the fleet's trigger separately.
+For other examples, see [how fleets request access](user_flow.md) and [how Slack routes mentions](slack_mentions.md).
 
 ## What it is
 
-A connector is the sign-in plumbing between a workspace and an outside provider.
-It holds the connect, callback, status and disconnect routes, the saved credential handle and the platform's app secrets.
-An integration is what a fleet does with that credential, such as reading a repository or answering a mention.
+A connector lets a workspace sign in to an outside provider.
+It manages the routes to connect, complete sign-in, check status and disconnect.
+It also manages the saved credential reference and the platform's app secrets.
+
+An integration uses that credential to do work, such as reading a repository or answering a mention.
 
 | Question | Answer |
 |---|---|
-| Which providers exist? | Five: `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`, declared once in `afd_connector` |
-| How does a workspace connect one? | A workspace administrator selects **Connect** once; the callback saves a handle in the workspace vault |
-| Where do the platform's app secrets live? | In the `agentsfleet-admin` workspace vault, one `<provider>-app` bag per provider |
+| Which providers accept events? | `afd_connector` lists `slack`, `github`, `zoho` (Zoho Desk), `jira` and `linear`. See [hosted MCP sign-in](#hosted-mcp-sign-in) for Notion and Sentry. |
+| How does a workspace connect one? | A workspace administrator selects **Connect** once. The callback saves a credential reference in the workspace vault. |
+| Where do the platform's app secrets live? | In the `agentsfleet-admin` workspace vault, one `<provider>-app` entry per provider |
 | Which URL receives GitHub events? | `POST /v1/ingress/github`, one App for every tenant |
-| Which URL receives connector events? | `POST /v1/connectors/{slack|linear|jira|zoho}/events` ([Slack mentions](slack_mentions.md)); GitHub uses `POST /v1/ingress/github` |
-| What does a fleet need to call a provider? | An approved grant ([access](user_flow.md#access)); receiving an event needs none |
+| Which URL receives connector events? | `POST /v1/connectors/{provider}/events`. Use `slack`, `linear`, `jira` or `zoho` ([Slack mentions](slack_mentions.md)). GitHub uses `POST /v1/ingress/github`. |
+| What does a fleet need to call a provider? | An [approved grant](user_flow.md#access). A fleet can receive events without a grant. |
 
-"Slack connector is broken" and "Slack integration is broken" name different layers.
-The first is the saved credential and its routes. The second is the feature built on it.
+For example, **Connected** tells you that the workspace saved a Slack credential.
+If a fleet misses a mention, check its channel subscription too.
 
 ## Why it exists
 
-A new provider should be a data entry, never new routes or new flow code.
-So the registry is one closed Rust enum, and every handler dispatches on the provider's archetype, the shape of its sign-in flow.
-A missing match arm is a compile error, so a new provider cannot land half-wired.
+The registry lists providers in one Rust enum so a new provider can reuse existing routes and sign-in code.
+Each handler selects a sign-in flow by provider type, called an archetype.
+The compiler flags any missing match arm when you add a provider.
 
-A static vendor key, such as a Grafana or Fly token, is not a connector.
-It is a workspace secret created with `agentsfleet secrets create` and used as `${secrets.<name>.<field>}`.
-It has no browser round trip and no platform app secret to protect.
+For a static key such as a Grafana or Fly token, create a workspace secret with `agentsfleet secrets create`.
+Use `${secrets.<name>.<field>}` to reference it.
+Static keys need no browser sign-in or platform app secret.
 
 ### Remote HTTPS MCP servers
 
-A workspace can also register remote Streamable HTTP Model Context Protocol (`MCP`) servers under `connector.mcp_servers` via `/v1/workspaces/{workspace_id}/mcp-servers*` or `agentsfleet mcp add`.
-Each server carries a workspace-unique lowercase slug, a validated public `https://` endpoint URL, an `enabled` toggle, and an authentication mode (`none`, `bearer_secret`, or `header_secret` referencing a workspace vault secret by name — never storing plaintext tokens).
-When a workspace has one or more enabled `MCP` servers:
+To make remote tools available to a workspace, register a Model Context Protocol (`MCP`) server that supports Streamable HTTP.
+Use `agentsfleet mcp add` or the `/v1/workspaces/{workspace_id}/mcp-servers*` routes.
+The daemon saves the settings in `connector.mcp_servers`.
 
-- `afd_fleet::policy` includes each enabled server in `ExecutionPolicy.mcp_servers` and adds `tool_search` to the offered tool list — no per-fleet approval card is raised. Remote `MCP` hosts obey the fleet's strict 3-posture firewall and require **Allow all** (no silent `network_policy.allow` bypass).
-- At run startup, `afr_tools` connects each server on the supervisor through `guffbolt::tools::mcp::Server::http` over `Egressed::connect`, resolving `token` / `access_token` vault fields into the configured bearer or custom header.
-- Discovered tools (`mcp__<slug>__<tool>`) are held unoffered in `guffbolt::Tools::hold` behind `tool_search` so large external tool catalogs never bloat initial prompt context. Calling `tool_search` activates matching schemas on the next model step.
-- Unreachable servers degrade gracefully (`mcp_server_connect_failed` warning) without failing the run, and every `MCP` tool output is scrubbed against declared static secrets and minted run tokens before returning to the model. Unprivileged subagents (`mcp_tools: false`) strip `mcp_servers`, `tool_search`, and `mcp__*`.
+Choose a lowercase name (slug) unique in the workspace and provide a public `https://` URL.
+The daemon validates the URL.
+Use `enabled` to turn the server on or off.
+
+Choose `none` for a public server or `bearer_secret` or `header_secret` for a server that needs a credential.
+Reference a workspace vault secret by name.
+The server record never stores plaintext tokens.
+
+Remote hosts follow the same three network settings as other destinations and require **Allow all**.
+Adding a server does not add an exception to `network_policy.allow`.
+
+When you enable at least one server, the following steps apply.
+
+1. `afd_fleet::policy` adds enabled servers to `ExecutionPolicy.mcp_servers` and offers `tool_search`. The daemon opens no approval card for individual fleets.
+2. At run startup, `afr_tools` connects from the supervisor through `guffbolt::tools::mcp::Server::http` and `Egressed::connect`. The runner reads vault fields such as `token` or `access_token` to set the bearer or custom header.
+3. `guffbolt::Tools::hold` keeps discovered tools (`mcp__<slug>__<tool>`) out of the initial prompt. When the model calls `tool_search`, it gets matching tool definitions on its next step.
+4. If a server is unreachable, the runner logs `mcp_server_connect_failed` and continues the run. The runner masks declared static secrets and run tokens in each tool result before the model sees it.
+
+Subagents with `mcp_tools: false` receive no `mcp_servers`, `tool_search` or `mcp__*` tools.
 
 ## How it behaves
 
 ### The registry
 
 `afd_connector`'s `catalogue!` macro declares the `Provider` enum and `Provider::ALL`.
-Each variant carries its id and display name. The id is the route segment, the registry id and the vault-key stem.
+Each provider has an ID and display name. The same ID appears in the route, the registry and the vault key.
 
 | Archetype | Flow | Providers | Inbound events | Outbound replies |
 |---|---|---|---|---|
-| `Oauth2` | Consent, then a code exchanged for a token | `slack`, `zoho`, `jira`, `linear` | `/v1/connectors/{provider}/events` (`Mention` for Slack; `AppEvent` for Linear, Jira, Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
-| `AppInstall` | A user authorization that proves an App installation | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` (PR/issue comments with turn-marker deduplication) |
+| `Oauth2` | The user gives consent. The daemon exchanges a code for a token. | `slack`, `zoho`, `jira`, `linear` and [hosted MCP providers](#hosted-mcp-sign-in) | `/v1/connectors/{provider}/events` (`Mention` for Slack and `AppEvent` for Linear, Jira and Zoho) | `SlackPoster`, `LinearPoster`, `JiraPoster`, `ZohoPoster` in `afd_outbound` |
+| `AppInstall` | The user's authorization proves access to an App installation. | `github` | App deliveries at `/v1/ingress/github` (`pull_request`, `issue_comment`, `workflow_run`, `check_run`) | `GitHubPoster` checks for duplicate comments on pull requests and issues. |
 
-Every outbound comment carries `<!-- agentsfleet:turn:<turn_id> -->` so retries deduplicate before reposting and inbound webhooks drop self-authored echoes (`connector_self_loop_dropped`). Jira and Zoho auto-register per-workspace webhooks on Connect with signing secrets sealed in the workspace vault and cleaned up on Disconnect.
+Each outbound comment includes `<!-- agentsfleet:turn:<turn_id> -->`.
+The worker checks that marker before retrying a comment.
+Incoming webhooks use it to skip the daemon's own comments (`connector_self_loop_dropped`).
 
-`Provider::parse(segment)` reads the route segment. An unknown id answers 404 `UZ-CONN-004`.
-A known id whose `<provider>-app` bag is missing answers 503 `UZ-CONN-001`.
+For Jira and Zoho, **Connect** registers a webhook for the workspace and encrypts the signing secret in the workspace vault.
+**Disconnect** removes the webhook and secret.
 
-Unit tests pin what the compiler cannot.
-Every id parses back to its variant, no two display names match, and every OAuth provider asks for at least one scope.
-No two providers share a signed-state domain or nonce namespace.
+`Provider::parse(segment)` reads the provider ID from the route.
+An unknown ID returns 404 `UZ-CONN-004`.
+If the provider exists but the admin vault lacks its `<provider>-app` entry, the daemon returns 503 `UZ-CONN-001`.
+
+Unit tests check that each ID maps back to its provider and each display name is unique.
+Every OAuth provider must request at least one scope.
+Tests also check that each provider has a separate domain for signed state and a separate namespace for single-use values (nonces).
 
 ### Connecting a provider
 
@@ -77,28 +100,31 @@ No two providers share a signed-state domain or nonce namespace.
 2. The provider redirects the browser to `/api/connectors/{provider}/callback` on the web app.
 3. The web app posts the code to the API's `/v1/connectors/{provider}/callback`, once, and never retries a spent code.
 4. The API checks the state, the person, `connector:write` and workspace access, then exchanges the code.
-5. The provider's `complete::read` arm parses the answer. The callback saves the vault handle and any routing row in one transaction.
+5. `complete::read` parses the provider's reply. The callback saves the credential reference and any routing record in one transaction.
 
-A failure rolls back that callback and shows a recovery page with a checked workspace link.
+If a step fails, the daemon rolls back the callback.
+The app shows a recovery page with a verified link to the workspace.
 Codes, state and vendor response bodies never appear there.
 
-Jira, Linear and Zoho handles keep the refresh token and account metadata.
-The credential broker mints its own access tokens from them, so the first access token is not stored.
+For Jira, Linear and Zoho, the vault keeps the refresh token and account details.
+The credential broker uses them to request fresh access tokens, so the vault skips the first access token.
 
-`GET /v1/workspaces/{workspace_id}/connectors` lists every provider with its archetype, configured flag, connected flag and public account label.
-It returns no token and makes no provider call. "Connected" means a saved authorization, not a live token.
+`GET /v1/workspaces/{workspace_id}/connectors` lists each provider's sign-in type, configuration status, connection status and public account label.
+It returns no token and makes no provider call.
 
-**Disconnect** deletes the vault handle and routing rows in one transaction.
-A handle a model entry still names is kept, and Disconnect answers 409 `UZ-VAULT-004`.
+**Connected** confirms that the workspace saved the authorization. The token may have expired.
+
+**Disconnect** deletes the credential reference and routing records in one transaction.
+If a model still uses the credential, the daemon keeps it and returns 409 `UZ-VAULT-004`.
 
 ### Trust anchors
 
-1. **Signed state.** The `state` is keyed with the approval signing secret, checked in constant time and spent once. A forged, expired, replayed or mismatched state answers 400 `UZ-CONN-002`.
-2. **GitHub installation proof.** The callback trades the code for a user token and probes the claimed installation with it. Zero or several reachable installations answer 403 `UZ-CONN-008`.
-3. **Platform app secrets.** Each `<provider>-app` bag sits in the admin workspace vault. One app serves every tenant, so a leak would be catastrophic, and no tenant surface shows it.
-4. **Provider signatures.** GitHub App traffic is checked against `github-app.webhook_secret`, and Slack against `slack-app.signing_secret`. No inbound route falls back to a Bearer token.
-5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create GitHub events. The daemon checks the App signature and installation routing, so it cannot tell which system made the event.
-6. **The grant.** A fleet calls a provider only through an approved grant ([access](user_flow.md#access)).
+1. **Signed state.** The daemon signs `state` with the approval signing secret, checks it in constant time and accepts it once. Forged, expired, reused or mismatched values return 400 `UZ-CONN-002`.
+2. **GitHub installation proof.** The callback exchanges the code for a user token and checks which installations it can reach. If it reaches zero or several, the daemon returns 403 `UZ-CONN-008`.
+3. **Platform app secrets.** Each `<provider>-app` entry stays in the admin workspace vault. One app serves all tenants, so tenant interfaces never show these shared secrets.
+4. **Provider signatures.** The daemon checks GitHub App requests against `github-app.webhook_secret` and Slack requests against `slack-app.signing_secret`. Incoming routes never accept a Bearer token in place of a signature.
+5. **Who made a GitHub event.** Anyone who can push to a mapped repository can create events. The App signature and installation identify the destination workspace without proving which system caused the event.
+6. **The grant.** A fleet needs an [approved grant](user_flow.md#access) to call a provider.
 
 Detailed refusal codes live in [`../AUTH.md`](../AUTH.md) §"OAuth connectors".
 
@@ -120,26 +146,28 @@ The `github-app` bag in the admin vault holds the App's identity.
 | Field | Role |
 |---|---|
 | `app_id` | Public App identifier |
-| `app_slug` | Public install-page handle; `agentsfleetd` does not read it |
+| `app_slug` | Public name for the installation page. `agentsfleetd` does not read it. |
 | `client_id`, `client_secret` | Trade a one-time user authorization code for a user token |
 | `private_key_pem` | Signs App JSON Web Tokens (JWTs) for token minting |
 | `webhook_secret` | Checks inbound App deliveries |
 
-The App must already be installed on GitHub, because the daemon reads no `app_slug` to send the browser there.
-With exactly one reachable installation, Connect restores the binding. An installation bound to another workspace answers 403 and changes nothing.
+Install the App on GitHub first. The daemon does not read `app_slug` to direct you to the installation page.
 
-A successful callback writes two records on one connection:
+With exactly one reachable installation, **Connect** restores the workspace link.
+If another workspace owns the installation, the daemon returns 403 and changes nothing.
+
+A successful callback saves both records on one database connection.
 
 | Record | Holds | Used for |
 |---|---|---|
-| Workspace vault entry `github` | The installation id | Minting outbound tokens |
-| `connector.installs` row | `installation_id` to workspace, no secret | Routing inbound events |
+| Workspace vault entry `github` | The installation ID | Creating tokens for GitHub calls |
+| `connector.installs` row | The workspace for `installation_id`, with no secret | Routing incoming events |
 
-Disconnect leaves the App and its repository access installed on GitHub.
-A later Connect therefore repairs internal state after a datastore rebuild.
+**Disconnect** leaves the App and its repository permissions in place on GitHub.
+After a database rebuild, select **Connect** to restore the workspace link.
 
-An App delivery names an installation and a repository, never an `agentsfleet` workspace or fleet.
-The daemon routes it in this order:
+GitHub sends an installation ID and repository name.
+The daemon uses the installation to find the `agentsfleet` workspace, then checks which fleets subscribed to the repository.
 
 ```text
 GitHub                         agentsfleetd                              Postgres
@@ -155,11 +183,16 @@ GitHub                         agentsfleetd                              Postgre
   |<-- 202 {matched, enqueued} --|  then a best-effort wake per fleet        |
 ```
 
-The repository match ignores case. A row that names no repository receives nothing, so one App across an organisation wakes only the fleets that asked.
+The daemon ignores case when it matches repository names.
+A trigger that names no repository receives no events, even if the App covers the entire organization.
 
-Each matching fleet gets its own turn, keyed `{fleet}:github:{event_id}`. The event id is the SHA-256 of the signed body; the unsigned delivery header is only for logs.
+Each matching fleet gets a turn with the key `{fleet}:github:{event_id}`.
+The daemon hashes the signed body with SHA-256 to get the event ID.
+It uses the unsigned delivery header only for logs.
 
-A GitHub event never folds into a live run. A `synchronize` push queues behind the run and runs on its own, because only a person's message folds ([folded messages](data_flow.md#reports-and-folded-messages)).
+A GitHub event always gets a separate turn.
+For example, a `synchronize` push waits behind the current run.
+See [which messages can join a live run](data_flow.md#reports-and-folded-messages).
 
 | Layer | Owns |
 |---|---|
@@ -167,24 +200,27 @@ A GitHub event never folds into a live run. A `synchronize` push queues behind t
 | Workspace connection | Installation-to-workspace routing and the token handle |
 | Fleet trigger (`app_event` row) | The repositories and events one fleet wants |
 | Integration grant | Whether that fleet may call GitHub at all |
-| Turn row (`thread.turns`) | One queued turn per matching fleet per delivery |
+| Queued turn (`loops.inbox`) | One queued turn per matching fleet per delivery |
 
 When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
-The daemon reads the fleet's approved grant and exchanges an installation token narrowed to its repositories ([credentials](runner_execution.md#credentials)).
+The daemon checks the fleet's approved grant and requests an [installation token](runner_execution.md#credentials) limited to the approved repositories.
 
-A read grant asks for `contents` read, plus `actions`, `checks` and `pull_requests` read where the installation holds them.
-A write grant adds `contents`, `pull_requests` and `workflows` write; a task run's runner token is narrowed to read.
+A read grant requests `contents` read access.
+It also requests read access to `actions`, `checks` and `pull_requests` where the installation allows it.
+
+A write grant adds write access to `contents`, `pull_requests` and `workflows`.
+The runner still gets a read-only token for a task run.
 
 The App private key and webhook secret never enter a run, the runner, a sandbox, a log or a response.
 
 ### Webhook signing recipes
 
-A fleet's own webhook trigger names how its deliveries are signed ([triggers](user_flow.md#wakes-on)).
-The registry sources `linear` and `slack` imply their recipe and refuse a `verifier`.
+A [webhook trigger](user_flow.md#wakes-on) specifies how to check the signature on each delivery.
+The registry already defines the signature check for `linear` and `slack`, so these sources reject a custom `verifier`.
 
 | `verifier_scheme` | Reads | Needs `verifier_header` |
 |---|---|---|
-| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes: an HTTP token, 1 to 128 characters |
+| `body-hex-sha256`, `body-hex`, `body-base64-sha256` | A signature over the body, in the named header | Yes. Supply an HTTP token of 1 to 128 characters. |
 | `slack-v0` | Slack's fixed signature and timestamp headers | No, refused |
 | `svix-v1` | Svix's fixed headers | No, refused |
 
@@ -193,16 +229,15 @@ That secret is a JSON object with a `webhook_secret` string, which holds the `wh
 
 ### Bounded outbound calls
 
-Every vendor call runs under a deadline set at its call site.
-A callback exchange past its deadline, or one that cannot reach the vendor, answers 502 `UZ-CONN-003`.
+Every provider call has a deadline.
+If the callback cannot reach the provider or times out, the daemon returns 502 `UZ-CONN-003`.
 
-The token exchange and the credential mint share a 10 s deadline (`EXCHANGE_TIMEOUT`, daemon credentials module).
-Connect and Transport Layer Security (TLS) setup count against it.
+Code exchanges and requests for new credentials each have a 10-second deadline (`EXCHANGE_TIMEOUT` in the daemon credentials module).
+Connection setup and Transport Layer Security (TLS) negotiation count toward that limit.
+Separate clients keep slow sign-ins from delaying requests for credentials.
 
-The two use separate clients, so a slow connect cannot starve a mint.
-The Slack post, thread re-read and answer-check deadlines are keys under `[connectors.slack]` in the [config reference](config_reference.md#connectors).
-
-No pooled Postgres connection is held across a vendor call: credentials load under a short acquire released first.
+The daemon releases its Postgres connection after loading credentials and before calling the provider.
+Set Slack deadlines for posting, reading threads and checking earlier answers under `[connectors.slack]` in the [configuration reference](config_reference.md#connectors).
 
 ### Adding a provider
 
@@ -210,38 +245,58 @@ No pooled Postgres connection is held across a vendor call: credentials load und
 2. Add its arm to `Provider::archetype()`, as `Archetype::Oauth2(..)` or `Archetype::AppInstall(..)`, and to `state_binding()` and `event_ingress()`.
 3. Add its arm to `complete::read`, which parses the provider's answer into a saved handle.
 4. Create the `<provider>-app` bag in the admin vault.
-5. Add tests for the provider's parse and save; the generic route suites already cover the flow.
+5. Test how the provider parses and saves credentials. Existing route tests cover the shared sign-in flow.
 
-No route, OpenAPI or scope edit is needed, because the `{provider}` routes already cover the new id.
+The existing `{provider}` routes handle the new ID without changes to routes, OpenAPI or permissions.
 
 ## Limits
 
 - Disconnect removes only `agentsfleet` state. The provider's own authorization stays until someone revokes it there.
-- Connect and Disconnect take no shared lock. A race on a first Connect can leave a vault handle with no routing row; a fresh Connect repairs it.
-- GitHub routes on the repository's name, so renaming a repository drops its events (`UZ-WH-022`) until the fleet's row names the new one.
-- GitHub never redelivers a failed delivery on its own, and fails one that takes over 10 seconds. A fan-out leg that fails before its turn commits is lost unless a person selects Redeliver.
-- A redelivery answers `replayed` for fleets that already hold the turn and writes turns only for the missing ones.
-- The App route drops `deployment_status` deliveries and the repair branch's own events, so a fleet's repair never wakes an investigation of itself.
-- Zoho Desk, Jira and Linear have no inbound connector events. Linear can still sign a fleet's own webhook trigger.
-- An installation that lacks `checks` read gets a token without it, and the fleet's annotation read answers 403.
-- No daemon path answers on GitHub. The App route writes the turn with no reply destination, and Slack is the only delivery provider. The answer stays in the fleet's chat.
+- If **Connect** and **Disconnect** overlap on the first connection, the vault may save a credential without its routing record. The two actions share no lock. Select **Connect** again to repair the link.
+- GitHub routing uses repository names. After a rename, update the fleet's trigger or the daemon drops events for the new name (`UZ-WH-022`).
+- GitHub marks deliveries that take over 10 seconds as failed and never retries on its own. If a fleet misses its turn before the database saves it, select **Redeliver** on GitHub.
+- A redelivery returns `replayed` for fleets that already have a turn. Only fleets missing a turn get a new one.
+- The GitHub App ignores `deployment_status`. Events on a repair branch cannot start another investigation. Check results can still reach a waiting task.
+- Zoho Desk, Jira and Linear can send supported events to subscribed fleets. Each fleet can reply on the original ticket or issue.
+- If the installation lacks `checks` read access, the token omits it. Reading annotations then returns 403.
+- The daemon can send replies to GitHub pull requests and issue comments. A `workflow_run` event has no automatic reply destination.
 
 ## Related pages
 
-- [User flow](user_flow.md): how a fleet asks for access and adds triggers.
-- [Slack mentions](slack_mentions.md): how a mention reaches one fleet and its answer comes back.
-- [Data flow](data_flow.md): what happens to the turn an event writes.
-- [`../AUTH.md`](../AUTH.md): connector refusal codes and the sign-in surface.
-- [Runner runtime](runner_execution.md): how a minted token is used and masked in a run.
+- [User flow](user_flow.md) explains how a fleet requests access and adds triggers.
+- [Slack mentions](slack_mentions.md) follows a mention from the channel to the fleet and back.
+- [Data flow](data_flow.md) follows a turn after an event creates it.
+- [Authentication](../AUTH.md) lists connector errors and sign-in routes.
+- [Runner runtime](runner_execution.md) explains how the runner uses and masks a token.
 
 ### Workspace MCP credentials
 
-Creating or editing an authenticated binding and testing it require both `connector:write` and `secret:write`. Unauthenticated servers use `connector:write`. A custom server can reference a workspace custom secret. Platform keys, model credentials and other connector grants are ineligible. Hosted OAuth grants are bound to their provider’s registered HTTPS resource.
+To create, edit or test an authenticated connection, you need both `connector:write` and `secret:write`.
+For a server without authentication, `connector:write` is enough.
+
+A custom server can use a custom workspace secret.
+It cannot use platform keys, model credentials or other connector grants.
+Hosted OAuth grants work only with the HTTPS resource registered for that provider.
 
 ### Hosted MCP sign-in
 
-The workspace connects hosted Notion and Sentry under **Connected apps → MCP servers**. Their provider IDs are `notion-mcp` and `sentry-mcp`. Register each deployment’s OAuth client with its provider, with the callback URI `https://<dashboard-host>/api/connectors/<provider-id>/callback`, authorization-code and refresh-token grants, S256 PKCE, and the provider’s supported client-secret POST authentication. Store its `client_id` and `client_secret` in the existing admin workspace vault under `<provider-id>-app`. The catalog reports **Requires platform setup** until that bag is available.
+In **Connected apps → MCP servers**, choose Notion (`notion-mcp`) or Sentry (`sentry-mcp`).
+If the catalog shows **Requires platform setup**, configure the provider for this deployment first.
 
-Sign-in uses the connector callback’s workspace authorization, subject binding and single-use state. The daemon exchanges the code for the canonical MCP resource. One database transaction seals the grant in the workspace vault and registers the MCP server. A member enables the connection for fleets. The MCP row references the vault entry by name. Each replica locks that vault row before renewing an expired grant, rechecks the expiry under the lock, and seals the replacement access token and rotated refresh token. Disconnect removes the local grant and hosted MCP binding together.
+1. Register the deployment's OAuth client with the provider. Set the callback URI to `https://<dashboard-host>/api/connectors/<provider-id>/callback`.
+2. Enable authorization code and refresh token grants. Use Proof Key for Code Exchange (PKCE) with S256 and the provider's client-secret POST authentication.
+3. Store `client_id` and `client_secret` under `<provider-id>-app` in the admin workspace vault.
 
-A further hosted provider can use the same lifecycle by declaring its trusted authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry. The dashboard groups registered provider IDs ending in `-mcp` with the workspace MCP connections.
+The callback checks workspace access, verifies the person who started sign-in and accepts the signed state once.
+The daemon exchanges the code for access to the provider's registered MCP resource.
+One database transaction encrypts the grant in the workspace vault and registers the server.
+
+The MCP record references the vault entry by name.
+A workspace member enables the connection for fleets.
+
+Before renewing an expired grant, each replica locks the vault entry and checks the expiry again.
+If the grant still needs renewal, the replica encrypts and saves the replacement access token and rotated refresh token.
+**Disconnect** removes the local grant and hosted MCP connection together.
+
+To add another hosted provider, register its trusted authorization endpoint, token endpoint, resource URI, scopes and state domain in the connector registry.
+The dashboard groups provider IDs ending in `-mcp` with the workspace's MCP connections.

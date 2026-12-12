@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { DisplayLG } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { linkTracking } from "../analytics/link-tracking";
@@ -23,7 +24,7 @@ export default function Home({ waitlistUrl }: { waitlistUrl: string }) {
             <DisplayLG id="signup-title">Hand off your next release.</DisplayLG>
             <a className="button" href={waitlistUrl} target="_blank" rel="noopener noreferrer"
               {...linkTracking("closing_signup", "closing", "signup")}>
-              Sign up for early access <ArrowRightIcon weight="bold" aria-hidden="true" />
+              {SIGNUP_LABEL} <ArrowRightIcon weight="bold" aria-hidden="true" />
             </a>
           </div>
           <div className="guffy-signup" aria-hidden="true" />

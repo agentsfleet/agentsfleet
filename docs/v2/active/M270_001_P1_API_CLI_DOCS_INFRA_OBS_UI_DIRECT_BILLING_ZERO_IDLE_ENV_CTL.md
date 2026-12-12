@@ -136,7 +136,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `rustd/crates/runner/afr_supervisor/` | EDIT | Rename host-connection heartbeat wire/client types (`Up::Heartbeat`, `Down::HeartbeatAck`, `heartbeat_expires_at`, `HOST_HEARTBEAT_*`) per owner's Dec 12 `lease` removal ruling (§6) |
 | `rustd/crates/runner/main/src/config/tuning/mod.rs` | EDIT | Rename host-heartbeat timing references per owner's Dec 12 `lease` removal ruling (§6) |
 | `rustd/crates/runner/main/tests/recovery_process/main.rs` | EDIT | Update `afr_engine_firecracker::test_util::HostGuard` import and `.guard` access (§6) |
-| `rustd/guffbolt/src/tools/subagents/invoke.rs` | EDIT | Update example prompt from `exec.lanes` to `loops.threads` (§6) |
+| `rustd/guffbolt/` | EDIT | Update example prompt from `exec.lanes` to `loops.threads` (§6) and sync PR #910 merge |
 | `rustd/crates/e2e/af_e2e/` | EDIT | Remove `usage_settlement_queue` waits and `TrancheConfig` references (§2); update `loops.*` schema/column names (§6) |
 | `rustd/crates/daemon/afd_state/` | EDIT | Replace `identity.api_keys` and `identity.cli_credentials` credential lookups with `select_user_tenant_by_subject.sql` (Indy's Dec 12 Option A single-source Clerk auth ruling) (§4, §6) |
 | `rustd/crates/daemon/afd_tenant/` | EDIT | Delete `src/session/`, `src/sql/session/`, `src/cli_credential/`, `src/sql/apikey/`, `src/sql/cli_credential/`, and `tests/integration_device_flow*.rs`; delegate API keys to Clerk provider behind `afd_auth` facade (§4, §6) |
@@ -180,6 +180,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag and Clerk OAuth paths (§6) |
 | `playbooks/operations/database_region_move/001_playbook.md` | EDIT | Steps 4–5: PlanetScale refuses custom `--inherited-roles`, so the migrator grants `api_runtime` and the API login sets its own bounds (§6) |
 | `make/test-integration.mk` | EDIT | Pass `--all-features` to `_migrate-test-db` so `kernel-kvm` does not compile `agentsfleetd` twice under `llvm-cov` (§5) |
+| `README.md` | EDIT | Sync merge of `origin/main` PR #910 (`28bf92b257`) with 0 diff against `origin/main` |
 | `docs/` | EDIT | Update `AUTH.md`, `AUTH_DEVICE_LOGIN.md`, `development.md`, and `docs/architecture/{billing,concurrency,config_reference,data_flow,datastore_scaling,observability,postgres_schemas,scaling}.md` (§6) |
 
 ## Applicable Rules

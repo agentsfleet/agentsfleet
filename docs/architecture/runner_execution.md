@@ -8,13 +8,16 @@ executable: false
 
 # Runner runtime and sandbox
 
-> Read this when you change what a run's tools can do, how a sandbox is built, or what a sandbox can reach. Parent: [`README.md`](./README.md) · Fleet side: [`runner_fleet.md`](./runner_fleet.md).
+> Read this when a command fails, a checkout disappears or you need to check what a sandbox can reach.
+> See [the index](./README.md) and [runner fleet](./runner_fleet.md).
 
 ## What it is
 
-`agentsfleet-runner` is one binary with two entries, `run` and `probe` ([main](../../rustd/crates/runner/main/src/main.rs)). Inside each microVM runs a second binary, `agentsfleet-guest`, the guest agent ([guest](../../rustd/crates/guest/afg_entry/src/main.rs)). It ships only inside the guest's initramfs and is never installed on a host.
+The host runs [`agentsfleet-runner`](../../rustd/crates/runner/main/src/main.rs). Use `probe` to check the host and `run` to accept work.
 
-This page follows a run from the moment the daemon pushes it to the moment its report is acknowledged.
+Each sandbox runs [`agentsfleet-guest`](../../rustd/crates/guest/afg_entry/src/main.rs) inside a Firecracker virtual machine (VM). The guest agent ships only in the guest's initial filesystem (`initramfs`).
+
+For a failed build, check whether the runner rejected the assignment, failed to start the sandbox or ran a command that returned an error.
 
 | Part | What it is |
 |---|---|
@@ -28,11 +31,9 @@ This page follows a run from the moment the daemon pushes it to the moment its r
 
 ## Why it exists
 
-Fleets run tenant programs: build scripts, test suites, package installs and Python the model writes. The sandbox is the only wall between two tenants' processes on one host.
+A fleet can install packages, run build scripts and tests, or run Python that a model writes. Each sandbox has its own kernel to isolate programs from different tenants on the same host.
 
-Each sandbox is a Firecracker virtual machine (VM) with a kernel of its own.
-
-The agent loop runs outside that wall. A prompt-injected command therefore cannot read a model key, a runner token or a minted credential, because none enters a sandbox.
+The supervisor runs the agent loop outside the sandbox. It keeps model keys, runner tokens and newly issued credentials out of the guest. Even a command triggered by malicious instructions cannot read those credentials from the sandbox.
 
 ## How it behaves
 
@@ -56,62 +57,66 @@ agentsfleet-runner (one binary on a VM or a bare-metal host)
  └──────────────────────────────────────────────────────────────────────┘
 ```
 
-The guest agent is a small in-sandbox server. It spawns, writes to, reads and kills processes, and it serves the file calls the file tools use.
+The guest kernel starts `agentsfleet-guest` as its first process. This server starts and stops commands, reads their output, sends input and handles file operations.
 
-In a microVM, `agentsfleet-guest` is the guest kernel's first process and serves the agent on vsock. The runner links none of its crates: the two speak only `af_guest_wire`.
+The runner talks to the guest over a virtual socket (vsock) using `af_guest_wire`. The runner binary links no guest crates.
 
-Every tool call ends exactly once. When a run ends for any reason, the supervisor closes each open call as `interrupted` and kills every command session still open.
+Each tool call ends exactly once. When the run ends for any reason, the supervisor marks every open call `interrupted` and stops any remaining command sessions.
 
 ### One run, end to end
 
 ```text
 Down::Run
-  ├─ admit      the policy's tools and provider; an unhosted one refuses the run
-  ├─ turn       one run per fleet on this runner; a second run for it waits
+  ├─ admit      check that the runner supports the policy's tools and provider
+  ├─ turn       wait for any earlier run on the same lane to finish
   ├─ memory     the fleet's memory window, carried on the run
   ├─ admitted   size, egress and checkout plan, before any model call
   ├─ run        the agent loop in the supervisor; sandbox tool calls cross the socket
   │  └─ build   beside it: the fleet's parked sandbox, or a fresh one with repositories checked out
-  ├─ keep       a processed run's sandbox is parked; any other is killed
+  ├─ keep       park an eligible chat sandbox or stop the sandbox
   ├─ settle     tool records, then the report with memory changes and timing
   └─ release    a killed sandbox's disk, beside at most 5 s of live-activity drain
        renewal runs alongside from the start until the report is acknowledged
 ```
 
-A failed admission check ends the run as `startup_posture` before the turn starts. The checks cover an unhosted tool or provider, unreadable memory, a size past the wire's bounds, unresolvable egress and an unserved repository binding.
+For `startup_posture`, check the requested tools, provider, fleet memory and message size before looking for model output. The runner also checks whether it can resolve the allowed destinations and prepare the requested repositories. A failed check ends the run before the turn starts.
 
-The sandbox builds beside the first model call. A sandbox call waits for the build, and `run_completed` logs that wait as `sandbox_wait_ms`.
+The runner builds the sandbox while the model starts answering. A tool that needs the sandbox waits for the build.
+The `run_completed` record shows that wait as `sandbox_wait_ms`.
 
-A failed build leaves the turn going: its sandbox calls answer `sandbox_unavailable`, and nothing runs outside a sandbox instead. A build still running 20 seconds after the turn answered is stopped.
+If the build fails, the turn can continue, but sandbox tools return `sandbox_unavailable`.
+The runner never moves a command onto the host. It stops any unfinished build 20 seconds after the turn ends.
 
-The report carries the run's memory changes and timing segments. The worker keeps it in memory and retries it until acknowledgement ([runner protocol](runner_protocol.md#results-and-acknowledgements)).
+The final report includes memory changes and the time spent on each part of the run. The worker keeps the report in memory and [retries delivery](runner_protocol.md#results-and-acknowledgements) until the daemon acknowledges it or rejects it permanently.
 
-Usage rides both renewals and the report, one line per provider request, with no count cap. The daemon bills a line sent twice only once ([billing](billing.md#how-a-run-is-charged)).
+The runner sends model usage during the run and includes any unacknowledged lines in its final report.
+Each provider request has its own line, with no limit on the number of lines.
+The daemon [charges each line once](billing.md#how-a-run-is-charged), even if the runner sends it twice.
 
 ### Crates
 
-The runner's crates sit in `rustd/crates/runner/` and import nothing from `daemon/`. No runner crate links a datastore crate.
+Find runner code in `rustd/crates/runner/`. Runner crates import nothing from `daemon/` or datastore crates.
 
-The guest agent's crates sit in `rustd/crates/guest/` with the `afg_` prefix and link only `foundation/` and `protocol/` crates. A runner crate links a guest crate only in a dev table ([layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs)).
+The guest agent uses `afg_` crates in `rustd/crates/guest/`. Their external workspace dependencies come from `foundation/` and `protocol/`. The [layer rules](../../rustd/crates/e2e/af_e2e/tests/layers.rs) allow a runner crate to link a guest crate only as a development dependency.
 
 | Crate | Role |
 |---|---|
-| `guffbolt` | The agent loop as a library: model turns, tool calls, child agents. It knows no run, fleet or task |
-| `guffbolt-ai` | The model wires: Chat Completions, Responses, Messages, Gemini and Ollama |
-| `af_providers` | Runs a model wire for one run, with its error codes and logs |
-| `afr_agent` | Embeds `guffbolt` for a run: prompt, context window, checkpoints, frames and the tool router |
+| [`guffbolt`](../../rustd/guffbolt/GUIDE.md) | Runs the conversation, calls tools and manages child agents. You can use it in a separate Rust application. |
+| [`guffbolt-ai`](../../rustd/guffbolt-ai/README.md) | Sends requests and reads replies for Chat Completions, Responses, Messages, Gemini and Ollama. |
+| `af_providers` | Connects a run to the model provider, logs the calls and reports errors. |
+| `afr_agent` | Gives Guffbolt the prompt, chooses the history that fits and routes tool calls. It also manages checkpoints and activity updates. |
 | `afr_tools` | The tool catalog and the verbs that reach `agentsfleetd` |
 | `afr_supervisor` | The stream, worker pool, renewals, reports, holds, clones, host stages and checkpoint transfer. It reaches every engine through `afr_engine` and names no engine crate |
 
-Each other crate states its role in its `Cargo.toml` description. [Rust ownership](rust-ownership.md) names the crate that owns each mechanism, including the engines and the guest link.
+Check a crate's `Cargo.toml` description for its role. Use [Rust ownership](rust-ownership.md) to locate the engine and guest communication code.
 
-Model routing and saved model settings belong to [models](models.md#routing-from-saved-settings). The prompt belongs to [capabilities](capabilities.md), pinned memory to [memory](memory.md), and the context window to [context lifecycle](context_lifecycle.md).
+For model selection, see [routing and saved settings](models.md#routing-from-saved-settings). For missing instructions, check [the prompt](capabilities.md), [pinned memory](memory.md) and [the context window](context_lifecycle.md).
 
 ### Tool catalog
 
-Every run is offered every published tool that its policy selects. A run's `ExecutionPolicy.tools` lists them; a tool the catalog does not host refuses the run.
+If a tool is missing, check `ExecutionPolicy.tools`. The runner offers every published tool the policy selects. If the policy names a tool the runner lacks, the runner rejects the entire run.
 
-A call to a name outside the policy returns a tool error, and the run continues. A call the daemon refuses returns as `[kind] sentence`, so the model can correct it.
+If the model calls a tool outside the policy, the call fails and the run continues. The daemon returns a refusal as `[kind] sentence` so the model can correct its request.
 
 | Tool | Runs in | Notes |
 |---|---|---|
@@ -124,9 +129,9 @@ A call to a name outside the policy returns a tool error, and the run continues.
 | `ask_user` | Supervisor | Ends the run waiting on a question; a checkpoint is saved first |
 | `trigger_add`, `trigger_list`, `trigger_remove` | Supervisor, through fenced run verbs | Needs a connected provider and a signing secret ([wakes on](user_flow.md#wakes-on)) |
 | `task_start`, `task_input` | Supervisor, through the task binding verb | Only on a task-capable runner, and only from a person's message |
-| `propose_change` | Supervisor, inside a durable task | Publishes to the task's existing pull request; no merge, no new pull request |
+| `propose_change` | Supervisor, inside a durable task | Validates local changes and submits them for the task's existing pull request |
 | `message`, `fleet_activity`, `fleet_steer` | Supervisor, through runner verbs | Post to the turn's thread, read the workspace's fleets, or message another fleet |
-| `schedule`, `cron_*` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
+| `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Needs nothing |
 | `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `loops.threads`; depth cap 2, open cap 8, strict parent privilege intersection |
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
@@ -134,78 +139,97 @@ A call to a name outside the policy returns a tool error, and the run continues.
 | `file_read`, `file_write`, `file_edit`, `apply_patch` | Sandbox | Confined to `/workspace`; `file_edit` writes nothing when one edit fails |
 | `image` | Sandbox file read, attached to the next model turn | Source size, shown size and pixel scale are capped |
 
-The caps are the `[tools]` keys in the [configuration reference](config_reference.md#tools).
+Check `[tools]` in the [configuration reference](config_reference.md#tools) for tool limits.
 
-Successful `web_search` and `web_fetch` calls record their sources with the tool result. The dashboard can reload them from the saved turn. Source URLs omit credentials, query strings and fragments. A local read that follows a redirect can also cite the confirmed final origin. A vendor read cites the requested page.
+Successful `web_search` and `web_fetch` calls save their sources with the result. The dashboard reads those sources from the saved turn. Source URLs omit credentials, query strings and fragments.
 
-Unread command output stays in host Random-Access Memory (RAM) as a 512 KiB head and tail, keeping guest memory unbuffered. `daemon = true` suppresses stall alerts and freezes cleanly across mid-run checkpoints; turn-end stop or host migration records stopped daemons and injects a `daemon_stopped_on_migrate` notice on resume.
+After a redirect, a local read can also cite the verified final origin. A vendor read cites the requested page.
 
-A tool that changes the fleet runs only when the person's newest message asks for it. For the two task tools, the daemon also checks who sent the turn.
+If a long test log has a gap, the command may have produced output faster than the reader consumed it. The guest forwards output without buffering it. The host keeps up to 512 KiB at each end of unread output in memory and counts the omitted bytes.
 
-`git` runs hooks and aliases, so offering `git` offers what `run_command` does. The sandbox is the boundary for both.
+Setting `daemon = true` suppresses stall alerts and lets the process freeze during a mid-run checkpoint. When a turn ends or a sandbox moves to another host, the runner records which daemons stopped. On resume, check `daemon_stopped_on_migrate` for processes you need to restart.
+
+The [instructions for `trigger_add`](../../rustd/crates/runner/afr_tools/src/verbs/triggers/mod.rs) tell the model to wait for a request in the person’s latest message.
+The [daemon](../../rustd/crates/daemon/afd_api_runner/src/handler/runner/trigger.rs) checks that the runner still holds the assignment. It does not interpret the message.
+
+For `task_start` and `task_input`, the daemon also checks who sent the message.
+
+Git hooks and aliases can run arbitrary commands. Treat access to `git` like access to `run_command`. The sandbox confines both.
+
+When a repair targets an existing pull request, `propose_change` runs the supplied validation command in the sandbox.
+The runner withholds the update if the command fails, stops early or changes the proposed files.
+
+For example, a passing export test might rewrite a tracked fixture. Review the changed files and run validation again.
+If the runner already submitted the change, [check the publication result](durable_tasks.md#publishing-to-a-pull-request) before retrying.
 
 ### Sandbox engines
 
-Every runner runs one engine, Firecracker, which `agentsfleet-runner run` picks with no flag ([engine choice](../../rustd/crates/runner/main/src/engine.rs)). A host that cannot build it is refused, and no other engine starts in its place.
+`agentsfleet-runner run` defaults to Firecracker, the [only supported engine](../../rustd/crates/runner/main/src/engine.rs). If the host cannot start Firecracker, the runner exits.
 
-Firecracker's wall is a microVM with its own guest kernel, reported as `isolation` `hardware_vm`. It parks by `Stop` and offers snapshots. It enforces the memory, processor, process-count and disk caps, and the process count is the guest's tenant leaf's `pids.max`.
+Firecracker isolates each run in a microVM with its own kernel and reports `isolation` as `hardware_vm`. It supports snapshots and the `Stop` parking mode. It limits memory, processors, disk and processes, using `pids.max` in the guest's tenant control group for the process limit.
 
 #### The seam
 
-The supervisor sees an engine only through `afr_engine`'s `Engine`, `Sandbox` and `Parked` traits ([seam](../../rustd/crates/runner/afr_engine/src/engine/mod.rs)). No method has a default, so an engine that leaves a fact out does not compile.
+The supervisor calls the engine through three [traits in `afr_engine`](../../rustd/crates/runner/afr_engine/src/engine/mod.rs), `Engine`, `Sandbox` and `Parked`. Every method requires an implementation, so a missing method fails at compile time.
 
-- `capabilities()` names the engine, its isolation, its park modes, whether it offers snapshots, and how it meets each cap.
-- `grant(limits)` states what the engine will enforce before anything is built. It never grants less than asked, and it refuses a cap it has no mechanism for by name.
-- `prepare(spec)` builds a sandbox under a `Uuid7` the caller mints. A second `prepare` for a live identifier is refused naming that sandbox.
-- A build whose outcome the engine cannot tell answers `Ambiguous`. The supervisor sweeps that identifier once and never builds it again ([build](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs)).
-- `environment()` names the engine and the root: the toolbox by its SHA-256 digest. A checkpoint restore compares that digest.
-- `quiesce()` reads from the engine's own mechanism whether a non-daemon tenant process remains, and a checkpoint is captured only when it reads quiet. On Firecracker the guest agent inspects `cgroup.events` (`populated`) and `proc-*/cgroup.procs` across sub-cgroups (`ephemeral` vs `daemon`). Calling `manage_process(kill)` writes `1` to `proc-<id>/cgroup.kill` and removes the sub-cgroup once `populated 0` clears double-forked orphans ([leaf](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs)).
-- `kill()` ends the monitor and returns once it has exited, and a guest whose monitor has ended reads quiet.
+- `capabilities()` reports the engine, isolation, parking modes, snapshot support and how the engine enforces each limit.
+- `grant(limits)` checks the requested limits before the build. It names any unsupported limit and never grants fewer resources than requested.
+- `prepare(spec)` uses a `Uuid7` supplied by the caller. If that identifier already names a live sandbox, the engine rejects the build and identifies the sandbox.
+- `Ambiguous` means the engine cannot tell whether the build succeeded. The [supervisor](../../rustd/crates/runner/afr_supervisor/src/run_loop/build.rs) cleans up that identifier once and never reuses it.
+- `environment()` identifies the engine and the root filesystem. Checkpoint restore compares the toolbox's SHA-256 digest.
+- `quiesce()` checks whether any tenant processes other than daemons are still running. The runner waits for a quiet result before saving a checkpoint.
+- `kill()` waits for the monitor to exit. The engine then considers the guest quiet.
+
+On Firecracker, the guest agent checks `populated` in `cgroup.events` and reads `proc-*/cgroup.procs`. These [control groups](../../rustd/crates/guest/afg_agent/src/server/launch/tenant/mod.rs) distinguish `ephemeral` processes from `daemon` processes.
+
+`manage_process(kill)` writes `1` to `proc-<id>/cgroup.kill` to stop the whole group, including orphaned descendants. The guest removes the group only after `populated 0` confirms that no processes remain.
 
 #### Parking between runs
 
-A processed run's sandbox parks in the first mode its engine offers, and a sandbox whose engine offers none is killed ([park](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs)). A parked sandbox is its own type, `Parked`, which runs nothing until it resumes.
+After an eligible run finishes, the supervisor [parks the sandbox](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs) using the first mode the engine offers. If the engine offers none, the supervisor destroys the sandbox. A `Parked` sandbox runs nothing until it resumes.
 
-- `Stop` is Firecracker's. The guest agent freezes every tenant process and syncs, the monitor stops, and resume boots a fresh microVM on the disk that stays. The run waits `[sandbox] park_resume_timeout_seconds` (2) for its guest agent to answer, then gives the park up for a fresh sandbox.
-- `Pause` keeps memory and disk while every process stops, and no engine offers it.
+- Firecracker uses `Stop`. The guest agent freezes tenant processes and syncs the disk before the monitor stops. To resume, Firecracker boots a fresh microVM on the saved disk.
+- `Pause` would keep both memory and disk while suspending all processes. No engine currently offers it.
+
+If the saved files seem to have disappeared, check `[sandbox] park_resume_timeout_seconds`. The runner allows two seconds by default for the guest agent to answer during resume. After that, it starts a fresh sandbox.
 
 #### Egress plans
 
-The supervisor gives every sandbox a numbered egress plan: no network, an allowlist, or the public network ([plans](../../rustd/crates/runner/afr_engine/src/engine/egress/mod.rs)). Plan numbers rise across the runner process.
+The supervisor assigns each sandbox a numbered [network plan](../../rustd/crates/runner/afr_engine/src/engine/egress/mod.rs). The plan permits no network, selected destinations or the public network. Numbers increase for the lifetime of the runner process.
 
-`afr_engine::enforce` applies a plan for every engine. It refuses a plan older than the one in force, applies the new one, then reads the mechanism back until it holds the new number.
+`afr_engine::enforce` rejects older plans, applies the new one and reads back the active plan number. `prepare` waits for that number to match before allowing commands to run. Resuming a parked sandbox requires the same check.
 
-`prepare` returns only once the plan reads back in force, so no command runs before it. A parked sandbox takes its next run's plan the same way. Firecracker reads an allowlist back by dumping the kernel's address set and comparing it with the plan's.
-
-A new allowlist on a running microVM refills the tap's set, then replaces the guest's `/etc/hosts` before the plan applies ([re-plan](../../rustd/crates/runner/afr_engine_firecracker/src/engine/vm.rs)). A warm slot or a resumed microVM therefore resolves its new run's names.
+Firecracker verifies the allowlist by comparing the kernel's address set with the plan. To [change the plan](../../rustd/crates/runner/afr_engine_firecracker/src/engine/vm.rs) on a running microVM, it updates the virtual network interface's address set and replaces the guest's `/etc/hosts`. This gives a prestarted or resumed guest the new run's hostnames.
 
 #### Files in and out
 
-No engine offers a host path into its sandbox. Files cross only through the guest agent's `fs/import_stream` and `fs/export_*` methods, confined to `/workspace` under the 64 MiB frame ([tree](../../rustd/crates/protocol/af_guest_wire/src/tree/mod.rs), [pack](../../rustd/crates/protocol/af_guest_wire/src/tree/pack.rs), [stream_unpack](../../rustd/crates/protocol/af_guest_wire/src/tree/stream_unpack.rs)).
+The sandbox cannot open host paths. The guest agent transfers files only under `/workspace` using `fs/import_stream` and `fs/export_*`. The [transfer format](../../rustd/crates/protocol/af_guest_wire/src/tree/mod.rs) limits each frame to 64 MiB.
 
-An import streams directly into `/workspace` frame by frame (`Open`, `Entry`, `Chunk`, `Hole`, `Commit`, `Abort`) with zero guest archive spool, keeping peak disk at 1x the unpacked tree. Sparse holes stay unallocated, set-id bits are stripped, and read-only directory modes land deepest-first on `Commit`. Any path refusal, escaping symlink, short file, tampered bundle, or mid-stream `Abort` wipes partial writes (or wipes the target directory when `clean_target` is set). An export streams as it is packed.
+The guest [unpacks each frame](../../rustd/crates/protocol/af_guest_wire/src/tree/stream_unpack.rs) directly into `/workspace`. The stream uses `Open`, `Entry`, `Chunk`, `Hole`, `Commit` and `Abort`. Disk usage peaks at the size of the unpacked tree because the guest keeps no archive copy.
 
-On the host, each step's files wait in a stage, `<storage home>/staging/<sandbox id>-<random>/`, mode `0700` and owned by the runner ([staging](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs)). A stage is removed when its step ends, and the runner empties `staging/` at boot.
+The importer preserves sparse holes and strips set-id permission bits. On `Commit`, it applies read-only permissions to directories starting with the deepest ones. The exporter sends files as it [packs them](../../rustd/crates/protocol/af_guest_wire/src/tree/pack.rs).
 
-- Checkout fetches into the host mirror with the run's token, checks the tree out into a stage, and imports the stage.
-- Checkpoint capture exports the workspace into a stage, which the checkpoint reads ([checkpoints](checkpoints.md#when-the-runner-saves)).
-- Restore writes the checkpoint into a stage and imports it into an empty workspace.
+A rejected path, escaping symlink, short file, altered bundle or `Abort` causes the importer to remove partial writes. With `clean_target` set, it clears the entire target directory.
+
+The runner owns a [temporary directory](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs) for each transfer at `<storage home>/staging/<sandbox id>-<random>/`, with mode `0700`. It removes the directory after each step and empties `staging/` at startup.
+
+- Checkout uses the run's token to fetch into the host mirror. The supervisor checks out the files into the temporary directory and imports them into the guest.
+- [Checkpoint capture](checkpoints.md#when-the-runner-saves) exports the workspace into a temporary directory and reads the files there.
+- Restore unpacks the checkpoint into a temporary directory and imports the files into an empty workspace.
 
 #### The conformance suite
 
-`afr_engine::conformance`, behind the `test-util` feature, is one list of named trials over `&dyn Engine` ([suite](../../rustd/crates/runner/afr_engine/src/conformance/mod.rs)). `make test-kernel` holds Firecracker to it on a real Linux kernel with a usable `/dev/kvm`, then runs its own trials ([kernel lane](../development.md#runner-kernel-lane-on-debian-13)).
+Enable `test-util` to use the [`afr_engine::conformance` suite](../../rustd/crates/runner/afr_engine/src/conformance/mod.rs) against `&dyn Engine`. On Linux with a usable `/dev/kvm`, [`make test-kernel`](../development.md#runner-kernel-lane-on-debian-13) runs the suite against Firecracker and then runs Firecracker-specific tests.
 
-The trials cover the grant, command streams, file transfer, write walls, a full `/tmp` and `/dev/shm`, no network, and the verdict matrix. They also cover the planted-token search, kill, each park mode and the snapshot behaviors.
+The suite checks resource limits, command streams, file transfers, write restrictions and behavior when `/tmp` or `/dev/shm` fills up. It tests a disconnected guest and a matrix of network decisions. Other tests look for a planted token and check shutdown, parking and snapshots.
 
-A trial for a mechanism the engine does not declare asserts `Unsupported`, so the lane passes or fails and never skips. Firecracker declares snapshots and the `Stop` park, so its `Pause` trial asserts `Unsupported`. The lane prints what may differ between engines beside each run: the root image, tool versions, start time and declared park modes.
+The suite expects `Unsupported` for every feature an engine omits. For example, Firecracker supports snapshots and `Stop`, so the `Pause` test must return `Unsupported`. When comparing results, check the reported root image, tool versions, start time and parking modes.
 
 #### Firecracker
 
-`afr_engine_firecracker` builds one microVM per run through the stock jailer ([engine](../../rustd/crates/runner/afr_engine_firecracker/src/lib.rs)). Its boot admits the host only when `/dev/kvm`, the Kernel-based Virtual Machine (KVM) device, opens for reading and writing.
+The [`afr_engine_firecracker` engine](../../rustd/crates/runner/afr_engine_firecracker/src/lib.rs) builds one microVM per run using Firecracker's standard jailer. The jailer starts the monitor with one `--config-file` and no API socket. See [Sandbox lifecycle](#sandbox-lifecycle) for the [boot sequence](../../rustd/crates/runner/afr_engine_firecracker/src/engine/build.rs).
 
-Otherwise the runner exits naming `kvm` ([device check](../../rustd/crates/runner/afr_engine_firecracker/src/kvm.rs)). A host whose packet filter cannot hold a guest to its egress is refused the same way, naming `nftables` ([admission](../../rustd/crates/runner/afr_engine_firecracker/src/engine/backend.rs)).
-
-[Sandbox lifecycle](#sandbox-lifecycle) lists each boot step ([boot](../../rustd/crates/runner/afr_engine_firecracker/src/engine/build.rs)). The jailer starts Firecracker from one `--config-file`, with no API socket.
+If startup fails with [`kvm`](../../rustd/crates/runner/afr_engine_firecracker/src/kvm.rs), check read and write access to the Kernel-based Virtual Machine (KVM) device at `/dev/kvm`. An [`nftables` failure](../../rustd/crates/runner/afr_engine_firecracker/src/engine/backend.rs) means the host cannot enforce the guest's network policy. Either failure stops the runner.
 
 | Device | What it carries |
 |---|---|
@@ -215,97 +239,92 @@ Otherwise the runner exits naming `kvm` ([device check](../../rustd/crates/runne
 | `eth0` | The tap, only when the plan reaches a network |
 | vsock | Guest context identifier 3; the host's end is a Unix socket in the jail |
 
-The guest's memory is the grant rounded up to whole mebibytes. Its processors are the grant rounded up to whole virtual CPUs, at most 32 ([grant](../../rustd/crates/runner/afr_engine_firecracker/src/capabilities.rs)).
+Firecracker rounds the [memory grant](../../rustd/crates/runner/afr_engine_firecracker/src/capabilities.rs) up to whole mebibytes and the processor grant up to whole virtual CPUs. The maximum is 32 virtual CPUs.
 
-The monitor's cgroup sets `memory.high` at the guest memory plus `[firecracker] monitor_overhead_mib` (64 MiB, the spike's measured monitor overhead). Admission reserves that much per microVM. Its `memory.max` sits `[firecracker] write_cache_mib` higher (256 MiB, Indy's number).
+The monitor's Linux control group (cgroup) sets `memory.high` to guest memory plus `[firecracker] monitor_overhead_mib`. The default overhead of 64 MiB comes from measurements of the monitor. The host reserves this total for each microVM.
 
-The host caches a guest's unsaved workspace writes in that cgroup. Past `memory.high` the kernel slows the monitor and writes the pages back before `memory.max` kills it ([cgroup](../../rustd/crates/runner/afr_cgroup/src/cgroup/mod.rs)).
+The host also caches pending workspace writes in the same [cgroup](../../rustd/crates/runner/afr_cgroup/src/cgroup/mod.rs). Above `memory.high`, the kernel slows the monitor and writes cached pages to disk. The hard limit, `memory.max`, sits `[firecracker] write_cache_mib` higher, 256 MiB by default.
 
-The monitor's cgroup sets no `pids.max`. Its threads are Firecracker's own, and the process cap is the tenant's, enforced inside the guest.
+At that hard limit, the kernel can stop the monitor.
 
-The `[firecracker]` keys, with their defaults, are in the [configuration reference](config_reference.md#firecracker) ([section](../../rustd/crates/runner/main/src/config/firecracker.rs)).
+The monitor's own threads have no `pids.max` limit. The guest enforces the process limit on tenant programs.
+
+See the [configuration reference](config_reference.md#firecracker) and the [`[firecracker]` settings](../../rustd/crates/runner/main/src/config/firecracker.rs) for defaults.
 
 #### Inside a microVM
 
-The guest kernel starts `agentsfleet-guest` as its first process ([entry](../../rustd/crates/guest/afg_entry/src/lib.rs)). It refuses to start unless it is process 1 with a vsock device, naming which it is not. That way it never mounts over a host ([admission](../../rustd/crates/guest/afg_entry/src/admit.rs)).
+The guest kernel [starts `agentsfleet-guest`](../../rustd/crates/guest/afg_entry/src/lib.rs) as process 1. The agent [checks its process identifier and vsock device](../../rustd/crates/guest/afg_entry/src/admit.rs) before mounting filesystems. If either check fails, it reports which one and exits, protecting the host from accidental mounts.
 
-Its death ends the microVM, and the run resumes from its checkpoint on a fresh one. It mounts the file systems in [Sandbox filesystem](#sandbox-filesystem). It brings loopback up, so a process inside reaches its own `127.0.0.1` with or without a network device.
+If the guest agent dies, the microVM stops. See [checkpoint recovery](checkpoints.md#restore-on-a-replacement-runner) for the conditions that let another runner resume the work.
 
-It sets the guest kernel to overcommit memory always. The out-of-memory killer then ends a process asking for more than the guest holds. Its run reads `out_of_memory` instead of failing on a refused allocation.
+The guest agent mounts the file systems in [Sandbox filesystem](#sandbox-filesystem). It enables loopback so a process can reach its own `127.0.0.1` even without a network device.
 
-Then it serves the guest agent on vsock port 1024.
+The agent configures the guest kernel to allow memory allocations beyond physical capacity. If a process then uses too much memory, the kernel can stop it. Look for `out_of_memory` on the run.
 
-Every tenant process runs in the guest's tenant cgroup leaf. The leaf's `pids.max` is `[sandbox] pids_max`, passed on the guest's kernel command line as `--pids-max` ([guest entry](../../rustd/crates/guest/afg_entry/src/vm/linux.rs)).
+The agent listens on vsock port 1024. The host sends `CONNECT 1024` through the [monitor's socket](../../rustd/crates/runner/afr_engine_firecracker/src/vsock.rs) after each boot. The client reports `Interrupted` for processes on the previous connection.
 
-A fork bomb stops there with `EAGAIN`, and the guest agent, outside the leaf, still answers. When a run ends, the supervisor reads the leaf's `pids.events` `max` count through the guest agent.
+The [guest startup code](../../rustd/crates/guest/afg_entry/src/vm/linux.rs) reads `--pids-max` from the kernel command line. It applies `[sandbox] pids_max` to `pids.max` in the tenant cgroup. Every tenant process runs under that group.
 
-Above zero, the supervisor logs `sandbox_pids_limit_hit` with `refused` and `pids_max` and counts `agentsfleet_runner_sandbox_pids_limit_hits_total`, the data `pids_max` is tuned from ([park](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs)).
+If creating processes fails with `EAGAIN`, check the process limit. The guest agent runs outside the group and can still answer. At the end of the run, the supervisor [reads the `max` count](../../rustd/crates/runner/afr_supervisor/src/run_loop/park.rs) in `pids.events` through the agent.
 
-The guest agent is the VM's root service. Tenant code runs in an inner environment the guest agent builds.
+A positive count produces `sandbox_pids_limit_hit` with `refused` and `pids_max`. Check `agentsfleet_runner_sandbox_pids_limit_hits_total` before adjusting the limit.
 
-The environment has a new process namespace, a new mount namespace and a new inter-process communication (IPC) namespace. The process namespace's init reaps orphans ([inner environment](../../rustd/crates/guest/afg_entry/src/confine/inner/mod.rs)).
+The guest agent runs as root and creates an [inner environment](../../rustd/crates/guest/afg_entry/src/confine/inner/mod.rs) for tenant programs. It gives them separate process, mount and inter-process communication (IPC) namespaces. The process namespace's first process cleans up orphaned children.
 
-Each tenant process enters it as uid and gid 1000, then starts its program ([entering](../../rustd/crates/guest/afg_entry/src/confine/inner/enter.rs)). Nothing further confines it inside the guest. The guest agent stands outside the environment, and the VM is the wall around both.
+Each program [enters that environment](../../rustd/crates/guest/afg_entry/src/confine/inner/enter.rs) with user and group identifiers of 1000. The guest adds no further confinement. The VM isolates the tenant programs and the guest agent from the host.
 
-A process is born into the inner process namespace because the thread that forks it was readied first. Once the fork is done, the guest agent puts that thread back. A thread readied that way can start no thread of its own process ([entry](../../rustd/crates/guest/afg_agent/src/server/launch/inner.rs)).
+Before forking, the agent [prepares the launching thread](../../rustd/crates/guest/afg_agent/src/server/launch/inner.rs) so the child starts in the tenant process namespace. During that interval, the thread cannot create another thread in the agent process. The agent restores the launching thread after the fork.
 
-The guest agent's `renew` ends the inner environment, empties `/workspace` and builds it again while the VM runs on. Ending the namespace's init ends every process in it, so no tenant process outlives a renewal. The IPC namespace goes with its last process, so no System V object or POSIX message queue a tenant made outlives one either.
-
-The host reaches the guest agent through the monitor's socket with a `CONNECT 1024` line ([vsock](../../rustd/crates/runner/afr_engine_firecracker/src/vsock.rs)). The guest agent client dials again after every boot, and a process the old link carried reads `Interrupted`.
+On `renew`, the guest agent destroys the inner environment, empties `/workspace` and creates a new environment without rebooting the VM. Stopping the namespace's first process ends all tenant processes. The IPC namespace disappears with the last process, including its System V objects and POSIX message queues.
 
 #### The console
 
-Each microVM's serial console, `ttyS0`, carries the guest kernel's messages and the guest agent's own log lines. Firecracker writes it to its standard output.
+To diagnose a guest exit, search for `sandbox_console` with the matching `sandbox_id`. The `stream` and `line` fields identify the source and message. The guest kernel and agent write to the `ttyS0` serial console, which Firecracker sends to standard output.
 
-The engine reads that output and the monitor's standard error one line at a time. Each pipe has a task of its own, which ends when the pipe closes.
+The engine reads standard output and standard error in separate tasks so the guest can keep writing. Each task reads lines until its pipe closes. The [console reader](../../rustd/crates/runner/afr_engine_firecracker/src/console.rs) splits long lines at 64 KiB, the default Linux pipe capacity, and marks every nonfinal piece `continues`.
 
-Every line is logged as `sandbox_console` with `sandbox_id`, `stream` and `line`. A line past Linux's default pipe capacity, 64 KiB, is logged in pieces of that size, each but the last marked `continues` ([console](../../rustd/crates/runner/afr_engine_firecracker/src/console.rs)).
-
-The task reads as fast as the monitor writes, so the guest never waits on it.
-
-No tenant process writes a console line.
-
-The guest mounts the kernel's own `/dev` ([guest entry](../../rustd/crates/guest/afg_entry/src/vm/linux.rs)). It leaves `/dev/console` and `/dev/ttyS0` to user 0 alone and `/dev/kmsg` read-only to every other user. A tenant process is uid 1000, so each of the three refuses its write.
-
-A kernel message a tenant provokes, such as an out-of-memory kill, is the kernel's line.
+The [guest mounts its own `/dev`](../../rustd/crates/guest/afg_entry/src/vm/linux.rs). Only user 0 can write to `/dev/console`, `/dev/ttyS0` or `/dev/kmsg`. Tenant processes run as user 1000, so only the kernel can report events such as an out-of-memory kill on their behalf.
 
 #### Only the host reaches the guest agent
 
-- The guest agent drops a vsock peer whose context identifier is not the host's, 2, before it reads a byte.
-- The guest kernel has no vsock loopback, so no guest process can dial its own guest agent.
-- Each microVM has its own vsock device, which reaches only its own host socket, a socket inside the jail owned by that jail's user.
+- Before reading any bytes, the guest agent checks for the host's vsock context identifier, `2`. It drops all other peers.
+- The kernel disables vsock loopback, so guest processes cannot connect to their own guest agent.
+- Each microVM's vsock device connects only to its own host socket. That socket belongs to the jail's user and lives inside the jail.
 
 #### Walls between microVMs
 
-Each microVM has its own kernel. Between two microVMs on one host, these walls also hold:
+Each microVM has its own kernel. The host also separates guests by user, storage, network and memory.
 
-- Each jail has its own user and group, counted up from `[firecracker] first_jail_id`. Every jail file is mode `0600` for that user, so one monitor cannot open another jail's image, socket or chroot ([jail](../../rustd/crates/runner/afr_engine_firecracker/src/jail.rs)).
-- An exclusive `flock` on each workspace image refuses a second attach before a second monitor starts ([lock](../../rustd/crates/runner/afr_engine_firecracker/src/lock.rs)).
-- Each tap's host table admits only its plan. A public plan drops every private, link-local and carrier-grade range before its accept, so a guest cannot dial another guest's address.
-- The toolbox drive is shared read-only, and workspace drives are never shared.
-- Kernel same-page merging (KSM) stays off, so no page is merged between guests. The kernel lane fails when `/sys/kernel/mm/ksm/run` reads on.
-- A pooled microVM, once claimed, belongs to that run and never returns to the pool.
+- The host assigns each [jail](../../rustd/crates/runner/afr_engine_firecracker/src/jail.rs) its own user and group starting at `[firecracker] first_jail_id`. Files use mode `0600`. One monitor cannot open another jail's image, socket or filesystem root.
+- An exclusive [`flock`](../../rustd/crates/runner/afr_engine_firecracker/src/lock.rs) prevents a second monitor from attaching the same workspace image before startup.
+- Each virtual network interface has its own host rules. A public plan blocks private, link-local and carrier-grade ranges, including other guests' addresses.
+- Guests share the read-only toolbox drive. Each guest has a private workspace drive.
+- The host disables kernel same-page merging (KSM) to keep guests' memory pages separate. The kernel tests fail if `/sys/kernel/mm/ksm/run` shows that merging is on.
+- Once a run claims a prestarted microVM, that VM never returns to the pool.
 - Simultaneous multithreading (SMT) stays on, so two microVMs may share a physical core. [`SECURITY.md`](../../SECURITY.md) records that risk as accepted.
 
 #### Memory and disk admission, and the pool
 
-A microVM reserves its guest memory, and the host backs it only as the guest touches it. Its workspace image is sparse, and the host backs it only as the guest writes it. A Firecracker host therefore admits more guests than its memory or its disk holds at full size ([bound](../../rustd/crates/runner/afr_engine/src/engine/bound.rs)).
+If workers are free but a sandbox cannot start, look for `runner_capacity_bounded`. Its `bound_by` field identifies `memory` or `disk`. The record shows the available resources and how many guests each can support.
 
-At boot, after its sweep, the engine reads `MemAvailable` from `/proc/meminfo` and the free space of the file system holding its state directory.
+The host allocates physical memory as guests touch pages and disk space as they write to sparse images. This lets the engine [admit more guests](../../rustd/crates/runner/afr_engine/src/engine/bound.rs) than the host could hold if every guest used its full allowance.
 
-Memory admits `[firecracker] memory_overcommit` times `MemAvailable`, divided by one microVM's cgroup reservation. Disk admits `[firecracker] disk_overcommit` times the free space, divided by one sandbox's granted disk. `sandboxes_max` is the lesser of the two.
+After startup cleanup, the engine reads `MemAvailable` from `/proc/meminfo` and free space on the filesystem holding its state directory. It uses the lower of two limits for `sandboxes_max`.
 
-A build past the bound is refused naming the resource that made it, memory or disk, before any monitor starts ([admission](../../rustd/crates/runner/afr_engine_firecracker/src/admission.rs)). A `Stop` park or a destroy frees its reservation, so a parked sandbox holds none.
+- For memory, multiply `MemAvailable` by `[firecracker] memory_overcommit` and divide by one microVM's cgroup reservation.
+- For disk, multiply free space by `[firecracker] disk_overcommit` and divide by one sandbox's disk allowance.
 
-The runner offers the daemon the least of `worker_count`, `sandboxes_max` and the frame's run limit as credits ([credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs)). When the bound is the smallest, the runner logs `runner_capacity_bounded` with `bound_by`, `memory` or `disk`, and what each resource had and admits.
+The [admission check](../../rustd/crates/runner/afr_engine_firecracker/src/admission.rs) rejects a build over the limit before starting a monitor. The refusal names the limiting resource. Parking with `Stop` or destroying a sandbox releases its reservation.
 
-If guests touch more memory than the host has, the host kernel ends one monitor. The engine logs `sandbox_lost`, and that sandbox answers `lost` to every call. Its run ends as a transport loss, and the other sandboxes run on.
+The runner [prestarts microVMs](../../rustd/crates/runner/afr_engine/src/warm_slots/mod.rs) using `WarmSlots` and `[firecracker] warm_pool`. Each reserves capacity, so the heartbeat subtracts the pool from the engine's `sandboxes_max`. Only runs with no network and default limits can use these slots.
 
-A Firecracker runner keeps `[firecracker] warm_pool` microVMs booted ahead, through `WarmSlots` ([warm slots](../../rustd/crates/runner/afr_engine/src/warm_slots/mod.rs)). Each pooled microVM holds a reservation, so the heartbeat's `sandboxes_max` is the engine's bound less the pool. A slot serves only a run with no network and the default limits; every other run builds cold.
+For all other runs, the runner builds a sandbox when capacity permits. It advertises [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) for the smallest of `worker_count`, the remaining sandbox capacity and the frame's run limit.
+
+If guests exhaust host memory, the host kernel can stop a monitor. The engine logs `sandbox_lost` and returns `lost` for every call to that sandbox. Its run ends with a transport failure while the other sandboxes continue.
 
 #### Sizes
 
-Every sandbox gets the runner's `[sandbox]` values, and the wire carries no per-run size. A sandbox has no swap, and the [configuration reference](config_reference.md#sandbox) lists the memory, processor, process, disk and disk-speed defaults.
+All sandboxes use the runner's `[sandbox]` settings. Run assignments carry no size overrides, and sandboxes have no swap. Check the [configuration reference](config_reference.md#sandbox) for memory, processor, process, disk and disk-speed defaults.
 
 ### Sandbox filesystem
 
@@ -320,11 +339,11 @@ The guest agent mounts a fixed set of file systems before it serves the host ([g
 | `/run` | A private in-memory filesystem, mode `0755`: only the guest agent writes there (its hosts and resolver files) | Read-only for tenants |
 | `/etc/hosts`, `/etc/resolv.conf` | The names drive, `vdc`, under `deny_all_egress` and `allow_list_egress`; the toolbox's own under `allow_all` | Read-only |
 
-No host file reaches a microVM except through its drives. Inside the guest, file permissions alone decide where a tenant process writes. `/workspace`, `/tmp` and `/dev/shm` take its writes; the read-only toolbox and `/run` take none.
+The guest sees host files only through its drives. Inside the guest, filesystem permissions let tenant processes write to `/workspace`, `/tmp` and `/dev/shm`. Writes to the toolbox and `/run` fail.
 
 ### Network egress
 
-Each runner is assigned one of three network policies:
+If a package install or test cannot reach a service, check the runner's network policy first.
 
 | Policy | What a sandbox can reach |
 |---|---|
@@ -332,66 +351,61 @@ Each runner is assigned one of three network policies:
 | `deny_all_egress` | Nothing; the microVM gets no network device. A missing assignment gets this too |
 | `allow_list_egress` | Only the run's allowlist, through one virtual ethernet pair `afv<slot>` on `10.69.<slot>.0/30` |
 
-Under `allow_list_egress`, the runner builds one nf_tables table, `inet afegress<slot>`, in the host namespace, over netlink. Its forward chain drops port 53, accepts the allowed IPv4 set and drops the rest.
+For `allow_list_egress`, the runner uses netlink to create an nf_tables table named `inet afegress<slot>` on the host. The forwarding rules block port 53, allow the listed IPv4 addresses and drop all other traffic.
 
-A microVM reaches that pair through a tap in its own namespace, `tap0` on `172.16.0.0/30`, which has no IPv6 ([guest network](../../rustd/crates/runner/afr_firewall/src/egress/guest.rs)). The namespace's table only translates addresses, so every verdict is the host table's, which no guest reaches.
+Each microVM reaches its host link through [`tap0`](../../rustd/crates/runner/afr_firewall/src/egress/guest.rs), a virtual network interface in a separate network namespace. It uses `172.16.0.0/30` and has no IPv6 support.
 
-The table lives outside the sandbox, so the sandbox cannot flush it. Each table matches only its own link, so one sandbox's rules never touch another's traffic.
+The namespace's table only translates addresses. The host decides which traffic to allow and applies each table only to its own link. A guest cannot clear those rules or change another sandbox's traffic.
 
-The allowlist starts with the runner's `registry_allowlist`, or the default package registries when that list is empty. It adds the hosts of the fleet's approved secrets.
+The allowlist starts with the runner's `registry_allowlist`, or the default package registries when that list is empty. The runner adds hosts from the fleet's allowlist, including the hosts of approved secrets.
 
 The supervisor resolves those names to IPv4 and writes them into the sandbox's `/etc/hosts`. Its `/etc/resolv.conf` names no server, so a sandbox cannot tunnel data through Domain Name System (DNS) lookups.
 
-The run is refused when a name fails to resolve, resolves only to IPv6, or the netlink build fails. It is refused too when a secret's host resolves to a private or reserved address.
+If startup fails, check for a hostname that has no IPv4 address or a failure to create the rules through netlink. The runner also rejects a secret's host if it resolves to a private or reserved address.
 
-At boot the runner builds one table and tears it down. A host where that fails is refused naming `nftables`: the runner runs no sandbox it could not hold to its plan.
+At startup the runner creates and removes a test table. If that check fails, the runner exits with `nftables` before starting any sandbox. After a successful check, it takes the [host's network lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs) before removing tables left by a crash.
 
-The runner then takes the host's egress lock, so a second runner is refused before it removes anything ([lock](../../rustd/crates/runner/afr_firewall/src/egress/lock.rs)). It also sweeps the tables a crashed runner left.
+The lock prevents a second runner from deleting another runner's tables. Within the runner's policy, two fleet settings control HTTP tools. Both start off and only a signed-in person can change them, so an API key receives `403`.
 
-A fleet's two network toggles decide what its HTTP tools reach under that ceiling. `http_egress` is `restricted` or `public` (**Allow all**), and `package_domains` (**Packages**) adds the package registries; both start off.
+With `http_egress` set to `restricted`, check `network_policy.allow`. It includes approved web hosts, static secrets' `host` values, connected provider API hosts and enabled workspace Model Context Protocol (MCP) servers. Turning on **Packages** (`package_domains`) adds the package registries.
 
-Restricted mode admits hosts in `network_policy.allow` uniformly: approved web hosts, static secrets' `host` fields, connected provider API hosts, and (when enabled) workspace MCP server hosts, plus package registries when **Packages** is on. A fleet can ask for a new web host with `request_access {host}`. Restricted fleets cannot search or use vendor extraction.
+A restricted fleet can request another web host with `request_access {host}`. It cannot search or use an external extraction service.
 
-Public mode (**Allow all**) reaches any public HTTPS host. Both modes refuse plain HTTP, private/loopback/link-local addresses on local reads, and repeat admission at every redirect. Static secrets still travel only to their own `host` field. Search and extraction credentials belong to the daemon and are read from `PLATFORM_ADMIN_WORKSPACE_ID`.
+**Allow all** sets `http_egress` to `public` and permits public HTTPS hosts within the runner policy. Both modes reject plain HTTP and block local reads to private, loopback and link-local addresses. The runner repeats the checks at each redirect.
 
-The toggles never widen the runner's policy. Only a signed-in person changes them; an API key gets `403`.
+Static secrets go only to their own `host`. The daemon reads its search and extraction credentials from `PLATFORM_ADMIN_WORKSPACE_ID`.
 
-A write-bound GitHub run carries its event-derived repair branch (`agentsfleet-repair/<base64 of the turn ID>`) directly on `RepositoryBinding.repair_branch` so the prompt renders `## Trusted repair context` without Layer-7 HTTP origin rules. GitHub API requests are admitted uniformly by `http_egress`, `package_domains`, and `network_policy.allow`.
+For a GitHub run with write access, look for `agentsfleet-repair/<base64 of the turn ID>` in `RepositoryBinding.repair_branch`. The prompt reads this field directly for `## Trusted repair context` without special HTTP origin rules. GitHub API calls still follow `http_egress`, `package_domains` and `network_policy.allow`.
 
-`http_request` follows up to 20 redirects by default, and only for a bodyless GET ([redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs)). Each hop repeats the egress check, and a change of origin drops every credential header.
+By default, `http_request` follows up to 20 [redirects](../../rustd/crates/harness/af_egress/src/redirect/mod.rs) only for a GET without a body. A change of origin strips every supplied header, including credentials.
 
 ### Model calls
 
-`af_providers` opens each model turn through `guffbolt_ai::wire::Connected`, which streams it as a `StreamTurn` over Rig.
-Bytes leave through `HttpTransport` and the runner's pooled client. Its guard refuses a private or reserved address, and no retry repeats that ([transport](../../rustd/crates/harness/af_providers/src/transport/mod.rs)).
+`af_providers` opens each model turn through `guffbolt_ai::wire::Connected`. Rig streams the reply as a `StreamTurn`. `HttpTransport` uses the runner's [pooled client](../../rustd/crates/harness/af_providers/src/transport/mod.rs), which rejects private or reserved destinations without retrying.
 
-One reply may carry at most one runner frame, since a larger one could not reach the daemon.
+A reply must fit in one runner frame to reach the daemon. For timeouts, check the `[inference]` settings for connection time and silence between stream events in the [configuration reference](config_reference.md#inference-provider-provider_retries).
 
-The connect bound and the silence allowed between stream events are the `[inference]` keys in the [configuration reference](config_reference.md#inference-provider-provider_retries).
+`TurnControl` carries the caller's absolute deadline and cancellation signal. Neither triggers a retry. To avoid duplicate charges or text, the runner retries only before it knows the cost or displays any text.
 
-`TurnControl` carries the caller's absolute deadline and cancellation; neither starts a second attempt.
-A turn may reopen only before spend is known or text is shown, so a retry never bills or prints twice.
-When a provider response omits usage, the runner decodes its raw document for the counts alone; the failed answer stays failed.
+If a provider omits usage, the runner reads the raw response again for token counts only. A failed answer still counts as a failure.
 
 ### Credentials
 
-Model keys stay in the supervisor. The run carries them and the fleet's approved secret references; nothing is written to the runner's disk.
+The run carries model keys and references to approved fleet secrets. The supervisor keeps these in memory and writes none to disk.
 
-The supervisor fetches repositories with the run's one-hour, repository-scoped token. The fetch sends it in an in-memory header, and the clone's configuration names the plain URL ([clone](../../rustd/crates/runner/afr_supervisor/src/workspace_clone/mod.rs)).
+To [fetch a repository](../../rustd/crates/runner/afr_supervisor/src/workspace_clone/mod.rs), the supervisor sends a one-hour token for that repository in an in-memory header. The clone configuration contains only the plain URL. The supervisor sends the [checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs) from a temporary host directory through `import`, keeping the token outside the sandbox.
 
-The token stays with the host mirror. The checkout lands in a host stage and crosses into the sandbox by `import`. No byte of the imported stream carries the token ([checkout](../../rustd/crates/runner/afr_supervisor/src/run_loop/checkout.rs)).
+The supervisor resolves `${secrets.github.token}` through `POST /v1/runners/me/credentials/mint`. The daemon checks the fleet's current grants. The network guard puts the token only in `Authorization` and masks it in responses.
 
-A `${secrets.github.token}` placeholder resolves through `POST /v1/runners/me/credentials/mint`, which reads the fleet's current grants. The egress guard puts the token only into a request's `Authorization` header and masks it in the response.
+Revoking a grant blocks the next run and the next token request from using that grant. A live run keeps any token it already received.
 
-A revoked grant leaves a live run the token it already has. The next run and the next mint lack it.
-
-`message`, `cron_add`, `cron_update` and `schedule` mask minted tokens before text leaves the runner. The daemon then masks the fleet's static secrets before posting to Slack or storing a schedule.
+`message` and `schedule` mask minted tokens before text leaves the runner. The daemon then masks the fleet's static secrets before posting to Slack or storing a schedule.
 
 ### Workspace between runs
 
-A run that ends processed leaves its sandbox parked ([parks](../../rustd/crates/runner/afr_supervisor/src/parks/mod.rs)).
+A chat run that finishes with `processed` can leave a [parked sandbox](../../rustd/crates/runner/afr_supervisor/src/parks/mod.rs). To find out why a later run started fresh, compare the fleet, workspace, limits, network policy and repository binding.
 
-The park is keyed by fleet, workspace, limits, network policy and repository binding. The fleet's next run within the park window resumes it and continues with the files the last run left.
+All five must match. If the next run resumes before the parking deadline, it can use the files the previous run left.
 
 ```text
 run ends processed ──► park ──► parked (≤ 10 min, ≤ 1 per worker)
@@ -403,29 +417,27 @@ run ends processed ──► park ──► parked (≤ 10 min, ≤ 1 per worker
    fleet archived, deleted or parked elsewhere
 ```
 
-Processes do not survive a park, because the run's end closes every command session. The host never writes into a parked clone, because a tenant-written `.git` could redirect a privileged write.
+Every command session ends with the run, so processes cannot survive parking. The host never writes to a parked clone because a tenant could change `.git` to redirect a privileged write.
 
-A durable task's sandbox is never parked, because a durable task restores a fresh workspace from its own checkpoint.
+Durable tasks never park their sandboxes. To recover, they restore a fresh workspace from their own checkpoint.
 
-A turn that moves to another runner restores its files from a [checkpoint](checkpoints.md), not from a park. The daemon's park rules are in [runner fleet](runner_fleet.md#capacity-and-parked-sandboxes).
+A turn that moves to another runner also relies on a [checkpoint](checkpoints.md) for its files. See [runner fleet](runner_fleet.md#capacity-and-parked-sandboxes) for the daemon's rules for reusing sandboxes.
 
 ### Toolbox
 
-The toolbox is a Debian root file system with git, Python 3, ripgrep, jq, curl, uv, Bun and Chromium Headless Shell. Each Debian package is the newest its pinned snapshot serves. [Toolbox manifest](../../scripts/toolbox/manifest.txt)
+If a test passes locally but reports a missing command in the sandbox, check the [toolbox manifest](../../scripts/toolbox/manifest.txt). The Debian image includes Git, Python 3, ripgrep, jq, curl, uv, Bun and Chromium Headless Shell. Each package uses the latest version in its pinned Debian snapshot.
 
-Bun is its only JavaScript runtime and package manager, as `bun`, `bunx` and `node`; no Node.js is installed. Under the name `node`, Bun runs a script and answers `node -p process.version`, and it does not answer `node --version`. The toolbox holds no system package manager, Perl, Go or C compiler.
+Bun provides `bun`, `bunx` and `node`. The `node` command runs scripts and supports `node -p process.version` but cannot answer `node --version`. The toolbox omits Node.js, system package managers, Perl, Go and C compilers.
 
-`make toolbox-image` builds it with mmdebstrap from the manifest's pinned Debian snapshots. It ships as a read-only Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
+`make toolbox-image` uses mmdebstrap and the manifest's Debian snapshots to build the toolbox. It produces an Enhanced Read-Only File System (EROFS) image with LZ4HC compression.
 
-Two builds of one release record must be byte-identical. The amd64 build refuses an image above 425,000,000 bytes, the Chromium toolbox budget Indy approved on Nov 30, 2026. The kernel lane's `test_toolbox_image_fits_its_size_cap` checks the same limit.
+Two builds from the same release record must match byte for byte. The amd64 build rejects images above 425,000,000 bytes, the Chromium toolbox limit Indy approved on Nov 30, 2026. The kernel test `test_toolbox_image_fits_its_size_cap` checks the same limit.
 
-The Continuous Integration (CI) host scans the image with Syft and Grype, and a fixable Critical finding blocks signing. The tool cosign then signs the release manifest, and the runner checks that signature offline.
+The Continuous Integration (CI) host scans the image with Syft and Grype. Any fixable Critical finding blocks signing. Cosign signs the release manifest, and the runner verifies that signature offline.
 
-A host downloads the image at install, never at run time, and keeps the current and previous images. Each run holds the image it runs on.
+The host downloads the image at installation and keeps the current and previous versions. Each run holds its own reference to the image it uses.
 
-Before a host reports ready, it authenticates the manifest and opens the image once without following links. It hashes that open file and mounts the same file read-only, so a swapped path never reaches the kernel.
-
-A microVM's toolbox drive is the loop device behind that verified mount, so Firecracker never reopens the image by path either.
+Before reporting ready, the host verifies the manifest and opens the image once without following links. It hashes and mounts that same open file read-only, so replacing the path cannot change the mounted image. Firecracker uses the verified mount's loop device directly.
 
 ### Sandbox lifecycle
 
@@ -443,15 +455,17 @@ run start
   destroy: release, then the directory and its image
 ```
 
-The supervisor waits at most 10 seconds for the guest agent to answer before refusing the run. Building the engine sweeps every leftover run directory, egress table and virtual link a crashed runner left.
+At startup the engine removes run directories, network tables and virtual links left by a crashed runner. During a build, the supervisor allows 10 seconds for the guest agent to answer before declaring the sandbox unavailable.
 
-The storage home is `/var/lib/agentsfleet-runner` unless `RUNNER_STORAGE_HOME` names another root. It holds the toolbox images, per-run sandboxes, one git mirror per workspace and repository, and `staging/`.
+Check `RUNNER_STORAGE_HOME` for the storage directory, which defaults to `/var/lib/agentsfleet-runner`. It holds toolbox images, per-run sandboxes, `staging/` and one Git mirror per workspace and repository.
 
-The runner's sandbox metrics are the `agentsfleet_runner_sandbox_*` rows of [the runner census](../../rustd/crates/runner/afr_telemetry/src/families/census.tsv): start, wait and release durations, builds by outcome, parks, and process-cap hits. The `run_completed` log line carries `sandbox_wait_ms`, the wait a tool call spent on the build. It also carries `egress_ms`, `prepare_ms` and `checkout_ms`, which split one run's setup time.
+For a slow startup, compare `egress_ms`, `prepare_ms` and `checkout_ms` in `run_completed`. The `sandbox_wait_ms` field shows how long a tool waited for the build.
+
+For trends across runs, look up `agentsfleet_runner_sandbox_*` in [the runner census](../../rustd/crates/runner/afr_telemetry/src/families/census.tsv). These metrics cover startup, wait and release times, build outcomes, parking and process limits.
 
 ### What a fleet delete leaves
 
-Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.md)). These copies follow their own rules:
+Deleting a fleet stops live runs and [purges the fleet's rows](data_flow.md). Other records follow separate retention rules.
 
 | Copy | What happens |
 |---|---|
@@ -463,15 +477,15 @@ Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.
 
 ## Limits
 
-- A public fleet on a public Firecracker assignment can use `browser_open` and `browser` when the verified toolbox includes Chromium and its packaged renderer sandbox helper. Models that take images can also call `screenshot` and receive its PNG. [Tool offers](../../rustd/crates/runner/afr_agent/src/offer/mod.rs)
+- If `browser_open` and `browser` are missing, check that both the fleet and its Firecracker assignment allow public access. The verified toolbox must include Chromium and its renderer sandbox helper. Models that accept images can also [request a PNG screenshot](../../rustd/crates/runner/afr_agent/src/offer/mod.rs) with `screenshot`.
 - The conversation records tool activity and sources from successful page reads.
-- The runner starts one browser on demand and keeps its profile in guest memory. It confirms process exit before final capture. [Browser lifetime](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs)
-- The guest kernel must be built without vsock loopback; `scripts/toolbox/guest.sh` refuses a kernel configuration that has it.
-- The browser checks intercepted requests against the run's outbound policy and adds admitted names to the guest's read-only hosts map. The Firecracker wall blocks reserved addresses and matches its allowlist by IP address. [Request admission](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) · [Runner policy](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs)
-- A warm slot serves only a run with no network and the default limits.
-- No engine offers `Pause`, so a parked sandbox is always stopped and resumed on its disk.
-- An ordinary run cannot push to a repository; only a durable task's `propose_change` publishes.
-- The address set matches destinations only. The default registries share front ends with other sites, so a hard boundary needs a mirror the operator owns.
+- The runner [starts one browser](../../rustd/crates/runner/afr_supervisor/src/browser/mod.rs) on demand and keeps its profile in guest memory. It confirms that the process stopped before final capture.
+- `scripts/toolbox/guest.sh` rejects guest kernels with vsock loopback enabled.
+- The browser [checks intercepted requests](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) against the run's outbound policy and adds approved names to the guest's read-only hosts map. [Firecracker's network rules](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs) block reserved addresses and match allowed destinations by IP address.
+- A prestarted microVM accepts only runs with no network and default limits.
+- No engine offers `Pause`, so resuming a parked sandbox always boots a new guest on the saved disk.
+- The sandbox refuses `git push`. A durable task's `propose_change` can update an existing pull request. It cannot create or merge one.
+- The default registries share IP addresses with other sites. For strict isolation, use a registry mirror the operator controls.
 
 ## Related pages
 

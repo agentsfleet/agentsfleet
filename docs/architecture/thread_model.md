@@ -8,7 +8,8 @@ executable: false
 
 # Thread model
 
-Read this when you need the thread vocabulary, or the reason a thread table keeps or drops a foreign key.
+A fleet says a test failed. Which command did it run, and what did the test print?
+Find the turn in chat, then use its `turn_id` to [look up the tool call](#threaditems).
 
 ## What it is
 
@@ -65,7 +66,7 @@ The change writes it on its own transaction (`afd_turns::view::activity::record_
 Chat requests may store `images` beside `message` in `request_json`, and the retry digest includes them.
 An image sent during a live run stays queued in `loops.inbox` for its own turn, so the model receives the complete message.
 
-The columns that carry a design rule:
+To trace a retry or find the answer, follow these fields across both tables.
 
 - **Order.** `sequence` orders a lane's turns across `loops.inbox` and `loops.messages`.
 - **Retry key.** `producer`, `producer_key` and `payload_digest` are all set or all NULL; `UNIQUE (thread_id, producer, producer_key)` deduplicates matching digests and refuses mismatched `payload_digest` replays with HTTP 409.
@@ -79,7 +80,14 @@ Durable-task continuations insert into `loops.inbox` inside the same flat settle
 
 `loops.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens, and the synchronous `billing.usage_events_settle()` statement trigger updates `billing.usage_daily`, `fleet.activity_counters.budget_used_nanos`, and `billing.wallets` in the same transaction.
 
-The stored statuses are named in `af_core::turn::status`:
+The daemon can queue a durable task's next turn in the transaction that finishes the current attempt.
+It takes locks in order from `loops.threads` to `loops.inbox` to `loops.runs`.
+It uses no `SAVEPOINT` and takes no lock on `fleet.fleets`.
+
+When a turn opens, a `loops.inbox` trigger increments `fleet.activity_counters.event_count`.
+Every two seconds, `billing.settle_usage_events` updates `budget_used_nanos` and counts any remaining `attempt_opened` events.
+
+`af_core::turn::status` defines the stored statuses.
 
 | Status | Meaning |
 |---|---|
@@ -98,9 +106,30 @@ The stored statuses are named in `af_core::turn::status`:
 One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_loops_timers.sql`).
 `timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `expiry_reaper`, `approval_sweep`, `head_refresh_retry`).
 
-- **Single-fire authority.** `TimerDispatcher` claims due rows (`fire_at <= statement_timestamp()`) in batches of up to 64 with `FOR UPDATE SKIP LOCKED` on `idx_timers_due`, stamping `fired_at` (for one-shot or exhausted crons) or advancing `fire_at` to the next jittered future boundary atomically.
-- **Atomic early-cancel.** `afd_turns`'s `admit_one.sql` CTE and `Turns::stage` stamp `cancelled_at` on matching `cancel_condition = 'any'` or `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)` rows in the same PostgreSQL transaction as turn intake, preventing post-cancel fires.
-- **Transactional ownership.** Cron timers reference `fleet.schedules (id) ON DELETE CASCADE`, and task-scoped non-daemon (`daemon = false`) timers cancel automatically when their owning durable task finishes. Cluster-wide system timers deduplicate through a unique partial index on `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL`.
+`TimerDispatcher` uses `idx_timers_due` to find up to 64 timers with `fire_at <= statement_timestamp()`.
+It claims them with `FOR UPDATE SKIP LOCKED` so other workers skip those rows.
+It updates internal timers in the same transaction.
+
+For a one-shot or cron timer, the dispatcher reserves the row for 30 seconds while it queues the turn.
+If the dispatcher fails, another worker can reclaim the row when that lease expires.
+The turn's retry key prevents the second worker from creating a duplicate.
+
+After queuing the turn, the dispatcher checks that it still holds the lease.
+It sets `fired_at` for one-shot timers and schedules that have reached their final occurrence.
+Otherwise, it advances `fire_at` to the next future occurrence, including any timing offset.
+
+A new turn can cancel a timer before it fires.
+In `afd_turns`, `admit_one.sql` and `Turns::stage` set `cancelled_at` in the same transaction that accepts the turn.
+That prevents the dispatcher from firing a cancelled timer.
+
+Any sender can cancel a timer with `cancel_condition = 'any'`.
+For `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)`, only the named sender can cancel it this way.
+
+Deleting a schedule also removes its cron timers through `fleet.schedules (id) ON DELETE CASCADE`.
+Finishing a durable task cancels its timers with `daemon = false`.
+
+A unique index allows only one active system timer of each type across the cluster.
+It covers `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL`.
 
 ### loops.runs
 
@@ -118,8 +147,13 @@ One row per tool call a run made, written when the call finishes (`2026110812511
 `kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::item`).
 For an edit, `changes` holds `[{path, added, removed}]`.
 
-`fleet_id` and `turn_id` cascade from the fleet and the turn, and `run_id` is `ON DELETE SET NULL`, so an item outlives its run row.
-`fencing_token` then finds the run's head turn, and `UNIQUE (run_id, sequence)` makes a retried post write each item once.
+Each finished tool call has a `kind` of `tool_call` or `edit` and a `status` of `succeeded` or `failed` (`af_wire::tool_detail::item`).
+For an edit, `changes` holds `[{path, added, removed}]`.
+The unique key `(run_id, sequence)` prevents duplicate records when the runner retries a post.
+
+An item survives the move from `loops.inbox` to `loops.messages`.
+Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
+Deleting the lane removes its items through `lane_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_thread_items.sql)).
 
 ### loops.deliveries
 
@@ -127,8 +161,12 @@ One row per answer owed to one destination (`20261108122700_loops_deliveries.sql
 A lane is one `(provider, workspace_id)` pair, ordered by `sequence`; Slack is the only provider.
 A claim writes a fresh `receipt`, and every later write matches it, so a lapsed holder's late write changes nothing ([outbound deliveries](data_flow.md#outbound-deliveries)).
 
-`fleet_id` cascades from the fleet, and `UNIQUE (fleet_id, turn_id)` allows one delivery per turn.
-`turn_id` has no foreign key, because a Slack notice owes a delivery with no turn behind it.
+Each time a worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
+Later writes must match that receipt so a previous worker cannot change the outcome.
+
+Deleting the fleet removes its deliveries through `fleet_id`.
+`UNIQUE (fleet_id, turn_id)` allows one delivery per turn.
+`turn_id` has no foreign key because a Slack notice can need delivery without a corresponding turn.
 
 ### loops.compactions and loops.replay_receipts
 
@@ -148,7 +186,7 @@ It is append-only and has no foreign keys, so a key outlives what it created.
 
 ## Related pages
 
-- [Postgres schemas](postgres_schemas.md): every schema, the naming rules and the deletion matrix.
-- [Data flow](data_flow.md): how a turn moves from intake to answer.
-- [Datastore scaling](datastore_scaling.md): why the turn rows are the queue.
-- [Checkpoints](checkpoints.md): the checkpoint head on a turn.
+- [Schema names and what deletion removes](postgres_schemas.md)
+- [How a turn moves from intake to answer](data_flow.md)
+- [How the turn queue scales](datastore_scaling.md)
+- [Which checkpoint a turn can resume from](checkpoints.md)

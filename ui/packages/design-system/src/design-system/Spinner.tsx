@@ -7,7 +7,7 @@ export type SpinnerSize = "sm" | "md" | "lg";
 export interface SpinnerProps extends Omit<ComponentProps<"span">, "children"> {
   /** Inline mark diameter. `sm` for in-button, `lg` for standalone inline waits. */
   size?: SpinnerSize;
-  /** Page waits use signal tiles. Full-screen waits also display the wordmark. */
+  /** Page and full-screen waits pair Guffy with the wordmark. */
   variant?: "inline" | "page" | "full-screen";
   /**
    * Visible loading label. The page variant places it below the mark.
@@ -59,27 +59,29 @@ export function Spinner({
       {...rest}
     >
       {inline ? <LoadingMark className={MARK_SIZE[size]} /> :
-        <span aria-hidden="true" className="inline-flex items-center gap-md">
-          <SignalTiles />
-          {variant === "full-screen" && <span className="text-wordmark leading-none font-title text-foreground">agentsfleet</span>}
+        <span aria-hidden="true" className="inline-flex flex-col items-center gap-xl">
+          <GuffyLoader />
+          <span className="text-wordmark leading-none font-title text-foreground">agentsfleet</span>
         </span>}
       {label ? <span>{label}</span> : <span className="sr-only">{srLabel}</span>}
     </span>
   );
 }
 
-const TILE_COLUMNS = ["var(--pulse)", "var(--pulse)", "var(--success)", "var(--info)", "var(--signal-violet)"];
-
-function SignalTiles() {
-  return <span className="page-loading-tiles" aria-hidden="true">
-    {Array.from({length: 3}, (_, row) => TILE_COLUMNS.map((color, column) => {
-      const style: CSSProperties & Record<`--${string}`, string | number> = {
-        "--tile-color": color,
-        "--tile-delay": `${(row + column) * 95}ms`,
-        "--tile-rest": column === row + 1 ? 0.8 : 0.28,
-      };
-      return <span key={`${row}:${column}`} className="page-loading-tile" style={style} />;
-    }))}
+function GuffyLoader() {
+  return <span className="guffy-loader" aria-hidden="true">
+    <svg viewBox="0 0 24 24" shapeRendering="crispEdges" focusable="false">
+      <path fill="#f8a349" d="M7 20h4v2H6v-1h1zm6 0h4v1h1v1h-5z"/>
+      <path fill="#d6cbae" d="M9 4h6v1h3v2h2v3h1v7h-1v2h-2v1h-2v1H8v-1H6v-1H4v-2H3v-7h1V7h2V5h3z"/>
+      <path fill="#fff5db" d="M10 4V2h2v1h1V1h3v2h-2v1h2v1h2v2h2v9h-1v2h-2v1H7v-1H5v-2H4V7h2V5h2V4z"/>
+      <path fill="#76c79d" className="guffy-wing" d="M4 12h2v4H5v2H3v1H1v-4h1v-2h2zm14 0h2v1h2v2h1v4h-2v-1h-2v-2h-1z"/>
+      <path fill="#286354" d="M5 6h2V5h10v1h2v3h2v5h-3V8h-1V7H7v1H6v6H3V9h2z"/>
+      <path fill="#182c29" d="M8 7h8v1h2v1h1v4h-1v1h-2v1H8v-1H6v-1H5V9h1V8h2z"/>
+      <path fill="#b8f0ce" d="M2 9h2v4H2zm18 0h2v4h-2zM18 14h1v2h-4v-1h3z"/>
+      <path className="guffy-eyes" fill="#fffcef" d="M8 9h2v3H8zm6 0h2v3h-2z"/>
+      <path fill="#ffad50" d="M11 13h2v1h1v1h-1v1h-2v-1h-1v-1h1z"/>
+      <path fill="#286354" d="M11 17h2v2h-2z"/>
+    </svg><span className="guffy-shadow"></span>
   </span>;
 }
 

@@ -1,10 +1,18 @@
-export default function Fleets() {
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
+import { DEFAULT_WAITLIST_URL } from "../lib/site-links";
+
+export default function Fleets({ signup = DEFAULT_WAITLIST_URL }: { signup?: string }) {
   return (
     <>
       <header className="guide-intro">
         <h1>Connect another AI agent to your fleet</h1>
         <p className="lead">
           An agent with workspace API access can send your fleet a job and read the reply in the same conversation.
+        </p>
+        <p>
+          Need a workspace? Ask your teammate to open{" "}
+          <a href={signup} data-source="agent_guide_signup" target="_blank" rel="noopener noreferrer">{SIGNUP_LABEL}</a>{" "}
+          to request access. Once you have access, create a fleet and start with a task that needs no connected apps.
         </p>
       </header>
       <div className="guide-body">

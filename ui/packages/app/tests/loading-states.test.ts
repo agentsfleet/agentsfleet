@@ -24,8 +24,8 @@ describe("shared page loading", () => {
       host.innerHTML = renderToStaticMarkup(React.createElement(Loading));
       const status = within(host).getByRole("status", { name: "Loading page" });
       expect(within(status).getByText("Loading…")).toBeTruthy();
-      expect(status.querySelectorAll(".page-loading-tile")).toHaveLength(15);
-      expect(Boolean(within(status).queryByText("agentsfleet"))).toBe(!name.startsWith("(dashboard)"));
+      expect(status.querySelectorAll(".guffy-loader svg")).toHaveLength(1);
+      expect(within(status).getByText("agentsfleet").closest('[aria-hidden="true"]')).not.toBeNull();
       expect(host.querySelector(".animate-pulse")).toBeNull();
       expect(host.querySelector("h1")).toBeNull();
     });
@@ -42,6 +42,6 @@ describe("shared page loading", () => {
     expect(page.getByRole("heading", { name: "Connected apps" })).toBeTruthy();
     expect(page.getAllByRole("status")).toHaveLength(1);
     expect(page.getByRole("status", { name: "Loading connected apps" }).getAttribute("aria-busy")).toBe("true");
-    expect(host.querySelector(".page-loading-tile")).toBeNull();
+    expect(host.querySelector(".guffy-loader")).toBeNull();
   });
 });

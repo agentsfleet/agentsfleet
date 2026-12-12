@@ -19,6 +19,8 @@ export function footerLinkTracking(target: string) {
 }
 
 export function bindStaticFooterLinks(root: ParentNode) {
+  const signup = root.querySelector<HTMLAnchorElement>('a[data-source="agent_guide_signup"]');
+  if (signup) signup.onclick = linkTracking("agent_guide_signup", "agent_guide", "signup").onClick;
   for (const link of root.querySelectorAll<HTMLAnchorElement>("footer a[data-footer-target]")) {
     const target = link.dataset.footerTarget;
     if (target) link.onclick = footerLinkTracking(target).onClick;

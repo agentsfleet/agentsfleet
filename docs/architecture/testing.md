@@ -8,11 +8,12 @@ executable: false
 
 # Testing: which lane proves which change
 
-> Read this when you add a test, a crate or a package, or need to know which `make` target proves your change. Parent: [`README.md`](./README.md) · Test rules: [`.orly/standards/tests.md`](../../.orly/standards/tests.md).
+> Read this to choose a `make` target, investigate a failure or check that a new test actually runs.
+> See [the index](./README.md) and [test rules](../../.orly/standards/tests.md).
 
 ## What it is
 
-The repository makes four claims, and each is one `make` target.
+Choose the command that covers your change. The repository checks lint, unit tests, integration tests and version consistency separately.
 
 | Claim | Target | Needs live datastores | Continuous Integration (CI) workflow |
 |---|---|---|---|
@@ -21,13 +22,12 @@ The repository makes four claims, and each is one `make` target.
 | integration | `make test-integration` | Postgres and NATS | `test-integration-rustd.yml`, which runs it as coverage shards |
 | version | `make check-version` | no | `lint.yml` |
 
-A package-scoped runner, such as `cargo nextest run -p af_wire` or `bun run test` inside a package, proves that package and nothing more.
-It never satisfies a repository claim (TEST-LANE in the tests standard).
+Use a package command such as `cargo nextest run -p af_wire` or `bun run test` to investigate a failure.
+Then run the corresponding repository target to check the rest of the change (TEST-LANE in the tests standard).
 
 ## Why it exists
 
-Each component owns its own build graph, so one target can compose them without rebuilding another's imports.
-Splitting lanes by what they need keeps the unit claim fast and free of Docker, and puts every live-datastore test in two lanes.
+A lane is a group of checks with the same setup. Unit tests build their dependencies and run with Docker off. Integration tests share a Postgres database and a NATS message bus cluster.
 
 | Component | Lane | Build graph |
 |---|---|---|
@@ -41,24 +41,23 @@ Splitting lanes by what they need keeps the unit claim fast and free of Docker, 
 
 ### Lanes
 
-`make test-unit` runs `test-unit-rust`, then `test-unit-ts`, which runs each TypeScript package's coverage gate.
-`test-unit-rust` is three shards (`make/test-unit.mk`):
+`make test-unit` runs `test-unit-rust` and then `test-unit-ts`. The TypeScript target checks coverage for each package. The Rust target splits the crates into three groups, called shards, in `make/test-unit.mk`.
 
 | Shard | Crates |
 |---|---|
-| `test-unit-rust-runner` | the `harness/` and `runner/` layers, `guffbolt` and `guffbolt-ai` |
+| `test-unit-rust-runner` | the `harness/`, `runner/` and `guest/` layers, `guffbolt` and `guffbolt-ai` |
 | `test-unit-rust-daemon` | `agentsfleetd`'s binary crate and the `e2e/` layer |
 | `test-unit-rust-daemon-libs` | the `foundation/` and `protocol/` layers and the daemon libraries |
 
-`make test-integration` brings up Postgres and three NATS nodes (`ant`, `bee` and `elk`) with Docker compose, and resets the schemas per run (`make/test-infra.mk`).
-Every Rust test that needs a datastore is named `integration_*`, so only this lane runs it, bare or with `RUSTD_COVERAGE=1`.
-`KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
+For a test that needs Postgres or NATS, run `make test-integration`.
+Docker Compose starts Postgres and three NATS nodes (`ant`, `bee` and `elk`). The target resets the schemas before each run (`make/test-infra.mk`).
 
-The Rust lanes run through `cargo nextest`, installed with `mise use -g cargo:cargo-nextest@<version>` at the `CARGO_NEXTEST_VERSION` the `Makefile` pins.
-Each lane is a profile in `rustd/.config/nextest.toml` that selects tests by name.
-No test carries an `#[ignore]` for the datastore or host it needs.
+Name the test binary or module `integration_*` so the unit suite skips it.
+Use `KEEP_TEST_STATE=1` only while investigating a failure. Rerun with a clean database before reporting the result.
 
-Nextest runs no doctests, so each unit shard also runs `cargo test --doc` over its packages.
+Check `CARGO_NEXTEST_VERSION` in the `Makefile` before installing `cargo nextest`. Use that value for `<version>` in `mise use -g cargo:cargo-nextest@<version>`.
+
+Each profile in `rustd/.config/nextest.toml` selects tests by name. Nextest skips documentation tests, so each unit shard runs `cargo test --doc` for its packages too.
 
 | Profile | Selects | Run by |
 |---|---|---|
@@ -68,20 +67,19 @@ Nextest runs no doctests, so each unit shard also runs `cargo test --doc` over i
 | `kvm` | the suites that start a runner in a microVM | `make test-integration-kvm` |
 | `drills` | `recovery_process`, which runs the runner as a process of its own; one drill at a time | `make test-integration-kvm`, as a second invocation |
 
-The coverage shards do not run nextest: see [Coverage](#coverage).
+[Coverage](#coverage) uses Rust's built-in test runner to keep the number of coverage files manageable.
 
-`lint-rustd` runs the `scripts/rustd_coverage_test.py` self-test, `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo shear`.
-It ends with a standalone `cargo publish --dry-run` of `guffbolt-ai` and `guffbolt` (`make/quality.mk`).
-The rest of `lint-all` covers the ast-grep rules, the model allowlist, TypeScript, shell, workflows, playbooks and the deploy safety gate.
+For a Rust lint failure, check which step of `lint-rustd` failed (`make/quality.mk`). It runs the `scripts/rustd_coverage_test.py` self-test, `cargo fmt --check`, `cargo clippy --workspace --all-targets --all-features -- -D warnings` and `cargo shear`. It then runs `cargo publish --dry-run` separately for `guffbolt-ai` and `guffbolt`.
 
-`make test-kernel` proves the runner's Firecracker sandbox on a real Linux kernel, as root, on a host with a usable `/dev/kvm` and cgroup v2.
-It finishes with `test-kernel-startup`, the runner's startup under systemd, and fails rather than skips.
+`lint-all` also checks ast-grep rules, the model allowlist, TypeScript, shell, workflows, playbooks and deployment safety.
 
-The lane's host setup, a Firecracker spike and a host that already runs a runner are in [the development notes](../development.md#runner-kernel-lane-on-debian-13).
+To test Firecracker isolation, run `make test-kernel` as root on Linux with a usable `/dev/kvm` and cgroup v2. The final step, `test-kernel-startup`, starts the runner under systemd. Missing prerequisites fail the check.
+
+See [the development notes](../development.md#runner-kernel-lane-on-debian-13) for host setup, a Firecracker trial and precautions on a host that already runs a runner.
 
 `make check-version` checks that `cli/package.json` and `rustd/Cargo.toml` match `VERSION`.
 
-Rust lanes `cd` into `rustd/` so Cargo reads `rust-toolchain.toml`; from the repository root it would use whatever compiler the shell has.
+Before running Cargo commands, use `cd` to enter `rustd/` so Cargo reads `rust-toolchain.toml`. Running from the repository root can select a different compiler.
 The pre-push hook runs `lint-rustd` when a pushed path matches `*.rs` or `rustd/*` (`.githooks/pre-push`).
 
 ### Test tiers by name
@@ -92,27 +90,23 @@ The pre-push hook runs `lint-rustd` when a pushed path matches `*.rs` or `rustd/
 | any other | no | `make test-unit-rust` |
 | `*_suite.rs` | none of its own | the lane of each module it declares |
 
-The test's name decides the lane, and a test carries no `#[ignore]` for a datastore or a host.
-A test is in the integration lane when its binary name or any segment of its path starts with `integration_`.
-A live test not named that way runs in the unit lane and fails as soon as Docker is closed.
+If a unit test fails with Docker off, check the test binary and module names. Nextest selects integration tests when the binary or any segment of the test path starts with `integration_`.
 
-A suite file that mixes both tiers declares its live modules as `integration_<subject>`.
-A `src/` test that needs a datastore sits in a `mod integration_<subject>`.
+In a mixed suite, name modules that need live services `integration_<subject>`. In `src/`, put those tests in `mod integration_<subject>`. Avoid `#[ignore]` for datastore or host requirements.
 
-In a crate with `autotests = false`, a new `tests/*.rs` must be declared in that crate's `*_suite.rs`.
-An undeclared file compiles into no binary and fails nothing, and nothing but review catches it.
-Unit tests that need a private item stay in `src/` behind `#[cfg(test)]`; everything reachable through the public surface belongs in `tests/`.
+If a new test never runs, check the crate's `Cargo.toml` for `autotests = false`.
+In those crates, declare each new `tests/*.rs` file in the crate's `*_suite.rs`.
+An undeclared file can leave the suite green without compiling the test.
 
-A new test function is named as a sentence with no `test_` prefix (TNM).
-A new test in an existing file follows that file's style.
+Keep tests for private items in `src/` behind `#[cfg(test)]`. Put tests for the public API in `tests/`.
 
-A test calls the code it proves and never reads a repository file; the `tests-*-repo-read` ast-grep rules enforce this (TEST-PUBLIC).
-OpenAPI facts come from `afd_api::openapi::document()`, never from `public/openapi.json`.
+For a new file, name each test as a sentence without a `test_` prefix (TNM). In an existing file, follow its naming style.
+
+Call the code under test directly. The `tests-*-repo-read` ast-grep rules reject tests that read repository files (TEST-PUBLIC). For OpenAPI assertions, call `afd_api::openapi::document()` to get the document published as `public/openapi.json`.
 
 ### Isolation on the shared datastore
 
-The integration lane has one Postgres and one NATS cluster, and tests in one binary run in parallel.
-A concurrent sibling's rows give correct answers to the wrong question, so isolation is a rule, not file layout.
+If a test passes alone but fails in a group, check which rows it can see. Tests in the same binary run in parallel against one Postgres database and one NATS cluster. Another test can add a row to your count or claim work you meant to inspect.
 
 | Rule | When it applies | How to meet it |
 |---|---|---|
@@ -120,49 +114,45 @@ A concurrent sibling's rows give correct answers to the wrong question, so isola
 | ISO-2 | the assertion reads a deployment-wide set, such as assignment candidates | a private database, or runner labels no other test uses |
 | ISO-3 | a system-wide worker can change the premise, such as the outbound worker claiming `loops.deliveries` lanes | hold the same named lock as the worker for the whole test; `Scenario` holds the placement guard as its last field |
 
-ISO-3 costs wall time, so prefer a private database or scoped labels where a test can use one.
+Prefer a private database or unique runner labels when either isolates your test. Holding a shared lock for the whole test (ISO-3) makes other tests wait.
 
-Nextest runs every test as a process of its own, so an in-process mutex or holder count orders nothing between tests.
-A test that boots a daemon, or seeds the platform default that every provider read takes as "the newest active default", runs alone.
-So does a hundred-caller race on one row, since the API role's two-second lock timeout lets other tests' load decide it.
+Nextest starts a separate process for each test. An in-process mutex or holder count cannot coordinate those processes. Counters also restart in each process, so include a process identifier or random value in generated identifiers.
 
-`rustd/.config/nextest.toml` lists those tests in one override with `threads-required = "num-test-threads"`, and a new test of that kind joins it.
-A counter that makes an identifier unique also restarts in every process, so the identifier carries the process id or a random part.
+Run a test alone if it starts a daemon or sets the newest active platform default that every provider lookup reads. Also isolate a hundred callers racing to update one row. Other tests can push the API role past its two-second lock timeout.
+
+Add those tests to the override with `threads-required = "num-test-threads"` in `rustd/.config/nextest.toml`.
 
 ### Coverage
 
 | Language | Paths | Floor | Graded by |
 |---|---|---|---|
-| Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 98 percent project, 98 percent patch (`RUSTD_PATCH_FLOOR`) | `scripts/rustd_coverage.py`, with `RUSTD_COVERAGE_FLOOR` in `make/test-integration.mk` |
+| Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 98% overall and 98% on changed lines | `scripts/rustd_coverage.py`, using `RUSTD_COVERAGE_FLOOR` and `RUSTD_PATCH_FLOOR` in `make/test-integration.mk` |
+| Rust packages | `guffbolt` and `guffbolt-ai` | 99% for each package | `RUSTD_GUFFBOLT_FLOOR` in [`make/test-integration.mk`](../../make/test-integration.mk) |
 | TypeScript | `app`, `website`, `cli` | 100 percent, project and patch | Codecov, threshold 0 |
 
-The Rust lane measures the unit and live-datastore tiers together, in eight shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
-`e2e` skips, by test name, the `af_e2e` suites that start a runner, because the kernel job runs them.
+Rust coverage combines unit and integration tests across eight shards. The shard names are `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
 
-A runner builds each sandbox as a Firecracker microVM, so those suites run in CI's `kernel-kvm` job, under `make test-coverage-kernel-kvm`. The `kernel` job beside it runs the engine's own lane. Each job's host has root, `/dev/kvm`, the toolbox image and the guest kernel and initramfs.
+If a runner test seems missing from `e2e`, check the `kernel-kvm` job. The `e2e` shard uses test names to exclude `af_e2e` suites that start a runner. Those suites need Firecracker and run under `make test-coverage-kernel-kvm`.
 
-Each shard resets its lane, runs its crates' tests under `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`.
-The shards run under libtest, not nextest: a process per test would write a coverage profile for every test.
-CI runs them in parallel as `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`.
+The separate `kernel` job tests the sandbox engine. Both jobs need root access, `/dev/kvm`, the toolbox image, the guest kernel and its initial filesystem (`initramfs`).
 
-The `daemon` shard then runs `integration_bus_exclusive` alone, one test at a time.
-`make test-coverage-merge` merges the shards and the kernel lane's report, then grades the floor once over the union.
+CI runs the eight shards in parallel with `make test-integration RUSTD_COVERAGE=1 RUSTD_SHARD=<shard>`. Each shard resets its test environment, runs `cargo llvm-cov` and writes `rustd/lcov-<shard>.info`. Rust's built-in runner, libtest, writes one profile per test binary.
 
-A missing report, or one measured at another commit, fails the merge.
-Codecov reports the `rust-afd` flag without a status, so the floor lives in one place.
-`make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD` runs every shard in sequence locally.
+The `daemon` shard runs `integration_bus_exclusive` separately, one test at a time. To run all eight shards in sequence locally, use `make test-integration RUSTD_COVERAGE=1` without `RUSTD_SHARD`.
+
+`make test-coverage-merge` combines the eight reports with both kernel reports and checks coverage once. If the merge fails, check for a missing report or a report from another commit. Codecov displays `rust-afd` without a separate pass or fail status.
 
 ### The wire
 
-`af_wire` defines the runner protocol, and `agentsfleetd` publishes its HTTP shapes through `public/openapi.json`.
-`openapi_contract.rs`, `openapi_coverage.rs` and their siblings in `afd_api/tests/` grade that document against the routes.
-`agentsfleet-runner` speaks the same crate's types, so a shape the two sides disagree on fails to compile.
+For a runner protocol change, check the types in `af_wire`. Both `agentsfleetd` and `agentsfleet-runner` compile against these types, so incompatible uses fail at build time.
+
+For an HTTP change, check `public/openapi.json`. The tests in `afd_api/tests/` compare the daemon's OpenAPI document with its routes. Start with `openapi_contract.rs` and `openapi_coverage.rs`.
 
 ## Limits
 
-- **Nothing checks test reachability.** An undeclared file in an `autotests = false` crate is caught only in review.
-- **The floor is not 100 percent for Rust.** A genuinely untestable line moves `RUSTD_COVERAGE_FLOOR` in the same commit, with the reason.
-- **One lane needs Docker.** `make test-integration`, bare or under `RUSTD_COVERAGE=1`, cannot run without the compose stack.
+- In crates with `autotests = false`, check each new test file during review. No automated check detects files missing from the suite.
+- If coverage falls short, check which lines the tests missed. Record any missing test infrastructure in the review notes. Lowering the required percentage needs explicit approval from the repository owner.
+- `make test-integration` needs the Docker Compose stack both with and without `RUSTD_COVERAGE=1`.
 
 ## Related pages
 

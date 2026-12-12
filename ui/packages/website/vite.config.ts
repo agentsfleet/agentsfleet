@@ -33,7 +33,7 @@ const SYSTEM_THEME = `<script>
 function transformPage(html: string, signup: string): string {
   const themed = html.replace("<!--system-theme-->", () => SYSTEM_THEME);
   if (themed.includes("<!--connection-guide-->")) {
-    return themed.replace("<!--connection-guide-->", () => renderToString(createElement(Fleets)))
+    return themed.replace("<!--connection-guide-->", () => renderToString(createElement(Fleets, { signup })))
       .replace("<!--guide-footer-->", () => renderToString(createElement(GuideFooter)));
   }
   if (themed.includes("<!--application-footer-->")) {
