@@ -8,11 +8,12 @@ executable: false
 
 # Observability: where each signal goes, and what bounds it
 
-> Read this when you add a log line, span or metric, or need to know where a signal lands and what can drop it. Parent: [`README.md`](./README.md) · Product events: [product analytics](./product_analytics.md).
+> Read this when a run stalls, a chart looks wrong or you need to add a log, trace or metric.
+> See [the index](./README.md) and [product analytics](./product_analytics.md).
 
 ## What it is
 
-`agentsfleet` sends telemetry down three paths, and each serves a different reader.
+For `agentsfleet` operational issues, use Grafana to investigate failures and latency. Use PostHog to understand feature use and Postgres to verify charges.
 
 | Path | Carries | Lands in | Reader |
 |---|---|---|---|
@@ -47,13 +48,11 @@ FLY
 
 ## Why it exists
 
-Runners may sit behind network address translation or on a customer's host, so nothing can scrape them.
-Bounded per-runner facts therefore ride the verbs a runner already sends, and the daemon exports them.
-Raw runner logs stay off the daemon, because routing unbounded log bytes through it would tie its capacity to log volume.
+A customer's network can prevent the daemon from connecting directly to a runner. The runner includes a small set of measurements in the requests it already sends. The daemon exports these measurements.
 
-The daemon pushes to one endpoint, named by the standard `OTEL_EXPORTER_OTLP_*` variables.
-The collector holds the vendor credential and owns the fan-out, so changing a backend is collector configuration, never a daemon release.
-A runner holds no telemetry credential at all.
+Raw runner logs stay on the host. A noisy run therefore cannot flood the daemon with log traffic.
+
+The daemon sends telemetry to one endpoint set by `OTEL_EXPORTER_OTLP_*`. The collector holds the vendor credential and routes each signal, so changing destinations requires only a collector configuration change. Runners hold no telemetry credentials.
 
 ## How it behaves
 
@@ -72,24 +71,21 @@ A runner holds no telemetry credential at all.
 
 ### Metric families
 
-`census.tsv` declares each daemon family once: wire name, kind, number type, unit, temporality, labels, histogram bounds, series ceiling and operator guidance.
-The registry is built from that file, and `test_metric_family_registry_parity` grades the two against each other both ways.
-`every_census_family_has_a_producer` fails a family nothing produces.
+A metric family groups measurements that share a name and a set of labels. To add a daemon metric, start with one row in `census.tsv`.
 
-This page lists no census family. It covers only the per-runner and cost families, whose naming or replica behavior needs explaining.
+Specify the exported name, kind, numeric type, unit, labels and histogram boundaries. Include the measurement interval type, maximum number of time series and guidance for operators.
 
-Producer code names a family through a `Declared<Kind>` constant and claims its instrument from `Instruments` in `af_observability`.
-A claim whose kind or number type disagrees with the census is refused at boot.
-Adding a family is one census row, one `Declared` constant and one producer call.
+Create a `Declared<Kind>` constant for the metric. Use that `Declared` value to request an instrument from `Instruments` in `af_observability`, then add a call to record the measurement. If the requested kind or numeric type differs from the census, startup fails.
 
-Runtime families carry the `agentsfleet_` prefix.
-The cost families use dotted OpenTelemetry generative AI (GenAI) names, such as `gen_ai.invoke_agent.duration`, where the standard name is truthful.
-Grafana dashboards and alerts live in `playbooks/operations/observability/assets/`, applied and checked by the operator playbook.
+The code builds the metric registry from the census. `test_metric_family_registry_parity` checks for missing or extra entries. If `every_census_family_has_a_producer` fails, look for a declared metric that no code records.
+
+Runtime metrics start with `agentsfleet_`. Cost metrics use standard OpenTelemetry generative AI (GenAI) names such as `gen_ai.invoke_agent.duration` when the measurement matches the standard.
+
+Use the operator playbook to apply and check the Grafana dashboards and alerts in `playbooks/operations/observability/assets/`.
 
 ### Labels
 
-Every label value comes from a closed enum in `af_observability`'s label registry, except the open ones below.
-The closed sets, such as `agentsfleet.execution.posture`, `gen_ai.token.type` and the library read's `surface` and `stage`, are fixed at build time.
+Most labels take only the values that `af_observability` defines at build time. These include `agentsfleet.execution.posture`, `gen_ai.token.type` and the library read labels `surface` and `stage`. The following exceptions can take additional values at runtime.
 
 | Label | Allowed values | At the limit |
 |---|---|---|
@@ -97,17 +93,16 @@ The closed sets, such as `agentsfleet.execution.posture`, `gen_ai.token.type` an
 | `gen_ai.request.model` | the run's catalogue model | past the SDK's 2,000 series per stream, new values fold into `otel.metric.overflow` |
 | `gen_ai.provider.name` | canonical names plus the compiled catalogue's public providers | a private name omits the attribute and counts `agentsfleet_otel_attribute_omitted_total` |
 
-Workspace and tenant identity never reach a metric, because a per-process guard cannot cap series across replicas and restarts.
-An individual trace span can carry an identifier to help you match events.
+Keep workspace and tenant identifiers out of metrics. Each combination of labels creates a time series, and a single process cannot limit the total across replicas and restarts. Use identifiers on individual trace spans to match events.
 
 For the exact charges on a run, look up its `run_id` in [`billing.usage_events`](../../rustd/crates/daemon/afd_db/schema/20261108124600_billing_usage_events.sql).
 Sum `charged_nanos` by `workspace_id` or `model` for costs in nanodollars.
 
 ### Per-runner facts
 
-The daemon keeps four per-runner families in a fixed 4,096-slot table keyed by `runner_id`.
-Recording takes a read lock over atomic counters, and the export reads only that memory, never Postgres.
-A daemon restart zeroes the table; counter-reset handling absorbs it, and gauges recover within one heartbeat.
+The daemon keeps four metrics per runner in a table with 4,096 slots, indexed by `runner_id`. Writers hold a read lock while updating atomic counters. The exporter reads only this table in memory, avoiding a Postgres query.
+
+A daemon restart clears the table. Treat the drop as a counter reset. Gauges recover within one heartbeat.
 
 | Family | Across N daemon replicas |
 |---|---|
@@ -116,14 +111,13 @@ A daemon restart zeroes the table; counter-reset handling absorbs it, and gauges
 | `agentsfleet_runner_last_seen_seconds` | `min by (runner_id)`, exact |
 | `agentsfleet_runner_active_runs` | `sum by (runner_id)`, approximate |
 
-A runner's verbs spread across replicas, so each replica exports only its slice.
-`active_runs` is approximate because a run's grant and release can land on different replicas.
+Different daemon replicas can handle requests from the same runner. Each replica reports only the activity it saw. Treat `active_runs` as an estimate because one replica may assign a run and another may record its release.
 
 ### Traces
 
-`agentsfleetd` opens one `http.server.request` span per matched request (`afd_api`'s `router/trace.rs`), carrying the route template, method and status.
-It reads no `traceparent` header, so every request span is a new root.
-Runner heartbeats travel over the [runner stream](runner_protocol.md#host-connection-lease-and-streaming-usage) every 15 seconds by default.
+A span records the time an operation took. For each matching HTTP request, `agentsfleetd` starts a new trace with an `http.server.request` span. It records the route template, method and status in `afd_api`'s `router/trace.rs`.
+
+The daemon ignores `traceparent`, so an incoming trace identifier won't lead you to this span. Look for runner heartbeats on the [runner stream](runner_protocol.md#host-connection-lease-and-streaming-usage) every 15 seconds by default.
 
 | Span | Starts | Stages or attributes |
 |---|---|---|
@@ -133,16 +127,13 @@ Runner heartbeats travel over the [runner stream](runner_protocol.md#host-connec
 | `fleet.report` | a report arrives | `load`, `prepare`, `capture`, `commit`, `announce`, `ack` |
 | `fleet.load`, `fleet.capture` | a memory read or write | `fence`, then `memory_read` or `memory_write` |
 
-Each stage is `agentsfleet.<verb>.<stage>_ms`, the milliseconds since the previous mark (`af_observability`'s `semconv::verb`).
-A verb that reaches no stage records nothing, so an assignment pass that finds no work leaves no span.
-Spans join each other by `agentsfleet.turn.id` and `gen_ai.agent.id`, never by trace context.
+To match operations across traces, use `agentsfleet.turn.id` and `gen_ai.agent.id`. Each `agentsfleet.<verb>.<stage>_ms` value measures milliseconds since the previous step (`af_observability`'s `semconv::verb`). An assignment that finds no work reaches no step and produces no span.
 
-The runner exports four span kinds: `runner.run`, `invoke_agent`, `chat` and `execute_tool`.
-Each run is its own root trace, and `runner.run` gains each reached segment as `agentsfleet.runner.<segment>_ms`.
-A tool span names its tool from the published catalog, or `_other`, so a tool name the model invented never leaves the host.
+The runner starts a separate trace for each run. Its root span, `runner.run`, records elapsed time for each completed segment as `agentsfleet.runner.<segment>_ms`. The other span types are `invoke_agent`, `chat` and `execute_tool`.
 
-The runner keeps at most 256 spans per run and 128 per second. A run's root span is always kept (`afr_telemetry`'s `budget` module).
-A span under a dropped span is dropped too, and each one counts in `agentsfleet_runner_spans_suppressed_total`.
+Tool spans use published tool names. If a model invents a name, the runner exports `_other` to keep that name on the host.
+
+The runner keeps at most 256 spans per run and 128 per second. It always keeps the root span (`afr_telemetry`'s `budget` module). Dropping a span drops its children too, and `agentsfleet_runner_spans_suppressed_total` counts each missing span.
 
 ### The chat path's signals
 
@@ -152,50 +143,45 @@ To trace a test that stopped mid-run, start with the turn identifier.
 2. On the corresponding runner host, search for that `run_id`. Look for `run_completed`, `run_stopped` or `run_failed`.
 3. For `run_failed`, read `class` and `detail`. For the test command and its output, check the [turn's tool records](thread_model.md#threaditems).
 
-The daemon logs `fleet_steer_failed` and `turn_wake_ring_failed` for failures before assignment. The assignment includes `queue_wait_ms` when available.
-Look for `folds_assigned` and `folds_settled` if the run took more input.
+If you find no assignment, check the daemon logs for `fleet_steer_failed` and `turn_wake_ring_failed`. For a delayed assignment, check `queue_wait_ms` when present. If the run received more input, compare `folds_assigned` with `folds_settled`.
 
-The report path logs `report_settled`, `completion_published` and `memory_capture_failed`.
-A cordon logs `runner_cordoned` and `runner_cordon_lifted`.
-See `census.tsv` for metrics and [Traces](#traces) for timing.
+If the runner finished but chat shows no result, look for `report_settled`, `completion_published` and `memory_capture_failed`. For a runner that stopped taking work, check `runner_cordoned` and `runner_cordon_lifted`.
 
-`agentsfleet_fleet_delivery_stage_seconds` is the `delivery_stage` family, and its stage labels are in `af_observability`'s `metrics::label::fleet`.
+See `census.tsv` for metrics and [Traces](#traces) for timing. The `delivery_stage` family exports `agentsfleet_fleet_delivery_stage_seconds`. Find its stage labels in `af_observability`'s `metrics::label::fleet`.
 
-A trigger added or removed logs `trigger_changed` with `fleet_id`, `kind` and `by`. It records no metric, and its only span is the request span.
+Adding or removing a trigger logs `trigger_changed` with `fleet_id`, `kind` and `by`. Only the request span covers that change, and it has no dedicated metric.
 
-Inside a run, each model turn logs `model_turn_started`, `model_turn_first_text`, then `model_turn_completed` or `model_turn_failed`, with no content (`af_providers/src/turn/observer/`).
-A durable task logs `dt_transition` on each status change, `dt_decision_recorded` and `dt_decision_funding_refused` for decision calls, and `dt_effect_uncertain` when a write's outcome is unknown.
+For a slow model reply, compare `model_turn_started` and `model_turn_first_text`. Look for `model_turn_completed` or `model_turn_failed` to see how the call ended. The observer in `af_providers/src/turn/observer/` logs no content.
 
-The steer route answers `Server-Timing: auth;dur=…, upstream;dur=…`, and the browser leaves `af:send`, `af:accepted`, `af:first-frame` and `af:complete` marks.
+Follow a durable task through `dt_transition` events. Check `dt_decision_recorded` and `dt_decision_funding_refused` for decision calls. If you see `dt_effect_uncertain`, check whether the external write succeeded before retrying.
+
+For a slow browser response, check `Server-Timing: auth;dur=…, upstream;dur=…` on the steer request. Compare the browser marks `af:send`, `af:accepted`, `af:first-frame` and `af:complete`.
 
 ### Cost families
 
-The report path records four cost samples per run, after the money transaction commits (`afd_fleet/src/run/report/observations/mod.rs`).
-They are the invocation's duration, input tokens, output tokens and cache-read tokens (`af_observability`'s `producers::cost::invocation`).
-An exporter fault can therefore never block or fail a debit.
+The runner's final report includes usage the daemon has yet to acknowledge. After the billing transaction commits, `afd_fleet/src/run/report/observations/mod.rs` records four samples through `af_observability`'s `producers::cost::invocation`. An export failure cannot block a charge.
 
-The three families are `gen_ai.invoke_agent.duration`, in seconds of runner wall time, and `agentsfleet.invoke_agent.token.usage`, in tokens per invocation by `gen_ai.token.type`.
-The third, `agentsfleet.invoke_agent.cache_read.token.usage`, counts cache-read tokens, a subset of input.
+- `gen_ai.invoke_agent.duration` measures elapsed runner time in seconds.
+- `agentsfleet.invoke_agent.token.usage` records input and output tokens separately using `gen_ai.token.type`.
+- `agentsfleet.invoke_agent.cache_read.token.usage` counts input tokens read from the cache. Adding this number to the input total would count those tokens twice.
 
-The runner's final report includes any usage lines the daemon has yet to acknowledge.
-The token metrics use `agentsfleet.` names because they summarize a whole run. The duration uses the standard name.
+Both token metrics use the `agentsfleet.` prefix because they summarize a whole run. The duration metric uses the standard name.
 
 ### The runner's own telemetry
 
-`afr_telemetry` builds the runner's only export pipeline, through the shared `af_otlp` transport, when `OTEL_EXPORTER_OTLP_ENDPOINT` names a collector.
-The runner refuses any header knob or a user in the endpoint, naming the knob, because a header is how an exporter carries a credential.
-It logs `telemetry_export_started` with the knob's name, or `telemetry_export_disabled`, and never the endpoint.
+If runner measurements disappear, check the host log for `telemetry_export_started` or `telemetry_export_disabled`. When `OTEL_EXPORTER_OTLP_ENDPOINT` names a collector, `afr_telemetry` starts one exporter through `af_otlp`.
 
-Runner families cover provider turns and retries, sandbox start and release, tool calls, dropped live-tail frames, failed memory pushes and decision evaluations.
-Its losses count in `agentsfleet_runner_otlp_entries_discarded_total{signal,reason}`, so a down runner collector shows as a series.
-No tenant, fleet, run or event identifier rides a runner metric.
+The runner rejects header settings and credentials in the endpoint URL. The log names the setting and keeps the endpoint private.
 
-A followed tool `GET` logs `http_redirect_started`, then `http_redirect_completed` or `http_redirect_failed` (`af_egress`).
-The records carry hop count, status and elapsed time, never a destination path, query or body.
+Runner metrics cover provider calls and retries, sandbox startup and release, tool calls and decision evaluations. They also count dropped live activity and failed memory updates. They omit tenant, fleet, run and event identifiers.
+
+To investigate a collector outage, check `agentsfleet_runner_otlp_entries_discarded_total{signal,reason}` for lost measurements.
+
+When a tool follows a `GET` redirect, `af_egress` logs `http_redirect_started`, then `http_redirect_completed` or `http_redirect_failed`. The records include hop count, status and elapsed time. They omit destination paths, queries and bodies.
 
 ### The daemon's export path
 
-`agentsfleetd` reads four knobs at preflight, spelled as the OpenTelemetry specification spells them.
+At startup, `agentsfleetd` reads four standard OpenTelemetry environment variables.
 
 | Knob | Default | Refused |
 |---|---|---|
@@ -204,30 +190,27 @@ The records carry hop count, status and elapsed time, never a destination path, 
 | `OTEL_EXPORTER_OTLP_PROTOCOL` | `http/protobuf`; `http/json` accepted | any other, `grpc` included |
 | `OTEL_EXPORTER_OTLP_TIMEOUT` | 10,000 ms | zero or unreadable |
 
-With an endpoint, boot builds pipelines on `opentelemetry-otlp` over HTTP, posting to `{endpoint}/v1/{traces,metrics,logs}`.
-Each exporter makes one attempt, and a failed batch counts in `agentsfleet_otlp_entries_discarded_total{signal}` without blocking a request.
-The log exporter counts its failures without a warning, because a warning would become a log record fed back to the failing exporter.
+When an endpoint is set, `agentsfleetd` uses `opentelemetry-otlp` to send HTTP requests to `{endpoint}/v1/{traces,metrics,logs}`. Each exporter tries once. A failed batch increments `agentsfleet_otlp_entries_discarded_total{signal}` without blocking user requests.
 
-Metrics are cumulative and collected every 60 s (`COLLECT_INTERVAL` in `af_otlp`), because Grafana Cloud bills samples per minute.
-A restart starts a new cumulative interval, identified by the service instance.
-Shutdown flushes every provider before the process exits.
+The log exporter counts failures silently. A warning would send yet another record to the failing exporter.
 
-`logs.rs` installs the stderr subscriber before any knob is read, then bridges the same `tracing` events into OTLP.
-Stderr stays logfmt whether the exporter is present, absent or failing.
-Field rules live in [the logging standard](../../.orly/standards/domains/logging.md).
+Grafana Cloud bills samples per minute, so `af_otlp` collects cumulative metrics every 60 seconds (`COLLECT_INTERVAL`). Each restart begins a new interval under a new service instance. The daemon flushes all providers before exiting.
 
-The collector's receiver requires a credential, because the Fly private network spans the whole organisation.
-All three signals share one resource: `service.name`, `service.namespace=agentsfleet`, `service.version`, and `service.instance.id` when a trusted one exists.
+`logs.rs` starts logging to standard error before reading any settings. It also forwards the same `tracing` events to OTLP when enabled. Standard error keeps the logfmt format even if export fails.
+
+See [the logging standard](../../.orly/standards/domains/logging.md) for field rules. The collector requires a credential because the Fly private network spans the whole organization.
+
+Logs, metrics and traces share `service.name`, `service.namespace=agentsfleet` and `service.version`. They include `service.instance.id` when the daemon has a trusted identifier.
 
 ## Limits
 
-- **No service level objective is set.** No target, error budget or burn alert exists; the dashboards show plain rates.
-- **No environment label.** No series carries `deployment.environment`, so a query cannot tell development from production.
-- **Nothing watches the infrastructure.** No family measures the collector, the host or the datastore, and no `hostmetrics` receiver is configured. The only resource reading is `agentsfleet_process_resident_memory_bytes`.
-- **Collector loss is invisible.** The collector's queue is in memory, and the daemon counts an export good once the collector answers 2xx.
-- **Runner logs stay on the host.** The runner collector carries traces and metrics only; log forwarding waits on an allowlist that is not built.
-- **Runner stream measurements are daemon-side only.** The daemon records the runner stream families; the runner side does not export them yet.
-- **No route policy for spans.** Daemon span volume grows with runner count, and the batch queue drops the excess without counting.
+- Dashboards show observed rates. The service has no target, error budget or alert for consuming that budget.
+- Metrics omit `deployment.environment`, so a query cannot separate development from production by that label.
+- The only resource measurement is `agentsfleet_process_resident_memory_bytes`. No metric family covers host, collector or datastore health, and the collector has no `hostmetrics` receiver.
+- The daemon counts an HTTP 2xx response as successful delivery. It cannot detect later losses from the collector's in-memory queue.
+- Look on the host for runner logs. The runner collector carries only traces and metrics because log forwarding still needs an allowlist.
+- Only the daemon exports runner stream metrics. Check `agentsfleet_runner_stream_connect_total` for connection attempts and `agentsfleet_runner_stream_fallback_total` for switches to HTTP/2.
+- The daemon sets no per-route limits on spans. More runners create more spans, and the batch queue drops excess spans without counting them.
 
 ## Related pages
 

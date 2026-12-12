@@ -8,12 +8,15 @@ executable: false
 
 # Context lifecycle: compacting a conversation near the model's window
 
-> Read this when a fleet's run approaches the selected model's context window. Parent: [`README.md`](./README.md) · User-facing: [docs.agentsfleet.net/concepts/context-lifecycle](https://docs.agentsfleet.net/concepts/context-lifecycle).
+Why can you still see a failed test in chat when the fleet seems to have forgotten its output?
+A summary may replace the original output in the model's next request.
 
 ## What it is
 
-Compaction makes room in the model's next request by replacing older messages with a summary.
-The original messages stay in the chat.
+A model's context window limits how much it can read and write at once.
+As the conversation approaches that limit, the runner summarizes older messages to make room.
+This process, called compaction, leaves the original messages in chat.
+
 The `af_context` crate chooses which messages to include, and the runner asks the model to summarize them.
 
 | Fact | Value | Source |
@@ -25,13 +28,14 @@ The `af_context` crate chooses which messages to include, and the runner asks th
 | Saved summaries | One `thread.compactions` row per thread | `20261108123655_thread_compactions.sql` |
 | Who saves one | A fresh fleet chat's root run, through `context_save` | `afr_agent` loop context |
 
-A group is one complete exchange: an assistant message with its tool results, or one authored message.
+A group keeps an assistant message together with all its tool results.
+A single authored message also counts as one group.
 
 ## Why it exists
 
-A fleet chat can run for weeks, and no model window holds all of it.
-Cutting old messages by count loses decisions and breaks tool call and result pairs.
-The summary gives the model room to continue working with its tools.
+A fleet chat can run for weeks.
+Dropping a fixed number of old messages could lose a decision or separate the test command from its output.
+Summarizing whole groups leaves room for new tool calls.
 
 ## How it behaves
 
@@ -52,47 +56,53 @@ history + fixed prompt + pinned memory + current request
                         └──► measure again, then send
 ```
 
-The planner checks every physical request: ordinary turns, tool continuations and summary calls.
-After a summary is published, it measures the shorter request again before sending it.
+The planner checks each request before it leaves the runner.
+That includes ordinary turns, follow-ups with tool results and requests for summaries.
+After compaction, the planner measures the shorter request again.
 
 ### Producing a summary
 
-The planner reads history oldest first, in pages of 64 groups, and never splits a group.
-At the end of history, it keeps up to two recent groups verbatim and summarizes an older prefix.
-At least one group must go into the summary.
+The planner reads history from oldest to newest in pages of 64 groups.
+It selects at least one complete group for the summary and keeps up to two of the most recent groups in full.
+Only the order of messages matters here.
 
-Selection follows time order; nothing ranks messages by keyword or importance.
+If the summary request is too large, the planner halves the number of selected groups until the oldest ones fit.
+It leaves the rest intact for later compaction.
+If no complete group fits, the planner returns a window error without sending a request.
 
-If the summary request itself is too large, the planner halves the prefix until it fits.
-Groups left out stay in the original history for the next compaction.
-If no complete group fits, preparation returns a window error and sends nothing.
+The runner sends one request to the selected conversation model with tools off.
+It quotes the previous summary and the selected groups as JSON.
+The summary module in `af_context` supplies fixed instructions.
 
-The selected conversation model gets one request with tools turned off and fixed instructions from `af_context`'s summary module.
-The input quotes the previous summary and the selected groups as JSON.
-The instructions ask for the goal, constraints, decisions, completed work, remaining work and exact references, with open failures kept.
+The instructions ask for the goal, constraints, decisions, completed and remaining work, exact references and unresolved failures.
+The model must return only the expected JSON fields.
+The runner rejects incomplete or malformed replies, tool calls and responses with missing usage data.
 
-The reply must hold only the expected JSON fields and pass validation.
-A partial reply, a tool call, a malformed summary or missing usage publishes nothing.
-Validation proves shape and source identity, and a summary can still drop a relevant fact.
+Validation checks the format and which conversation the summary covers.
+It cannot tell whether the summary left out a detail like the failing test's exact output.
 
 ### Measuring tokens
 
-`guffbolt_ai::wire::input_tokens` estimates one token for every two UTF-8 bytes, rounded up (`BYTES_PER_TOKEN`).
-The estimate covers the serialized request each provider's wire sends, including tools and replay data.
-It runs locally for every provider and model: no tokenizer and no count request.
+`guffbolt_ai::wire::input_tokens` estimates one token per two UTF-8 bytes, rounding up (`BYTES_PER_TOKEN`).
+It measures the request in the format the provider receives, including tool definitions and data for replaying earlier responses.
+The runner does this locally for all models without running a tokenizer or asking the provider to count tokens.
 
-The estimate only decides fit; provider-reported usage is what the payer is charged.
-The `model_input_calibration` trace records each call's estimate beside the provider's reported input.
+The estimate helps the planner decide whether the request fits.
+The provider's reported usage determines the charge.
+The `model_input_calibration` trace records both the estimate and the input count the provider reports.
 
 ### What the model sees after compaction
 
-The summary goes in as untrusted conversation data, before the retained groups and the current request.
-The fixed prompt text, the pinned memory and the current request are never summarized.
-Image blocks in retained tool results stay; native replay recorded before the new prefix is dropped.
+The runner puts the summary before the retained groups and the current request.
+It treats the summary as untrusted conversation data.
+The fixed prompt, pinned memory and current request stay intact.
+
+Tool results that survive compaction keep their images.
+The runner drops provider-specific data for replaying responses from before the new summary.
 
 ### Where a summary is saved
 
-Only a fresh fleet chat's root run can reuse or update the thread's summary.
+Only the main run for a new fleet chat turn can reuse or update the thread's summary.
 A [durable task](./durable_tasks.md) starts with its own objective.
 When the task resumes, it reads its saved conversation and takes in new instructions accepted for that task.
 
@@ -104,16 +114,18 @@ The runner reuses the summary only if the fleet, model settings, context window 
 It skips the turns that a matching summary covers.
 If you change the model, the runner starts from the original turns.
 
-When a summary covers more complete turns, the runner calls `context_save` with the expected `resource_version`.
-The daemon saves it only if the version still matches and the run still holds the thread.
-A stale run fails with `RUN_STALE_FENCING_TOKEN`.
+When the summary covers more complete turns, the runner calls `context_save` with the `resource_version` it expects.
+The daemon checks that version and the run's fence, a token that identifies the current owner of the thread.
+A run that lost ownership gets `RUN_STALE_FENCING_TOKEN`.
 
-For other save failures, the runner logs the error and keeps later summaries in memory for this run only.
-The checkpoint store lives in `afd_turns`'s `context` module, and the row is deleted with its thread.
+If another error prevents the save, the runner logs it and keeps later summaries in memory for this run only.
+The `context` module in `afd_turns` manages the saved summary.
+Deleting the thread also deletes its summary.
 
 ### What a person sees
 
-The runner sends `context_progress` on the fleet's activity stream, with a generation and one of three states.
+The runner sends `context_progress` on the fleet's activity stream.
+Each notice includes a state and a generation number so the browser can tell which update is newer.
 
 | State | Label in the browser |
 |---|---|
@@ -121,32 +133,38 @@ The runner sends `context_progress` on the fleet's activity stream, with a gener
 | `resuming` | Context compacted · Continuing… |
 | `interrupted` | Context compaction interrupted. |
 
-The browser takes notices only for a known running message and ignores older generations.
-Reconnect, cancellation or completion clears the label, and reply text replaces it.
-Summary text never reaches the browser.
+The browser accepts notices only for a message it knows is running.
+It ignores older generations and clears the label when the connection resumes, the run ends or someone cancels it.
+Reply text replaces the label, and the summary itself stays out of the browser.
 
 ### Traces
 
-`af_context::Trace` opens a `context.compact` span around each summary and its save.
-The events are `context_compaction_started`, `context_compaction_completed` and `context_compaction_failed`; completion is recorded only after the save commits.
-They carry the operation identifier, generations, group count, reserved output, elapsed time and error code, never prompts or summary text.
+`af_context::Trace` measures each summary and its save in a `context.compact` span.
+Look for `context_compaction_started` and then `context_compaction_completed` or `context_compaction_failed`.
+The runner records completion only after the database commits the save.
+
+Events include the operation identifier, generations, group count, reserved output, elapsed time and error code.
+They omit prompts and summary text.
 
 ## Limits
 
-- Compaction spends model calls and output tokens, metered like any other call; a refused save keeps its charge.
-- The payer's balance, output limits and a person's Stop still end work.
-- If the request still exceeds the window after compaction, the runner stops before sending that request.
-- The byte estimate is not an upper bound.
-  Text that a model's vocabulary splits into more than one token per two bytes can pass its window first.
-- Saved summaries are ordinary database JSON, not encrypted per document.
-- Debug output omits summary contents, but ordinary strings holding conversation text are not wiped on release.
+- A summary uses a paid model call and output tokens.
+  The charge stands even if the daemon refuses the save.
+- The payer's balance, output limits and **Stop** can still end the work.
+- If the shortened request still exceeds the window, the runner stops before sending it.
+- The estimate can be too low.
+  Some models split the same text into more than one token per two bytes and reach their limit sooner.
+- The database stores summaries as JSON without separate encryption for each document.
+- Debug output omits the summary.
+  Releasing the strings that held the conversation does not wipe their contents from memory.
 - A summary cannot select a pull request, authorize a write or prove a remote action finished.
 - Compaction does not depend on the sandbox engine.
 
 ## Related
 
-- [`memory.md`](./memory.md): saved facts across runs, separate from summaries.
-- [`runner_execution.md`](./runner_execution.md): the chat history each run carries.
-- [`runner_fleet.md`](./runner_fleet.md): steering, and how a message folds into a live run.
-- [`durable_tasks.md`](./durable_tasks.md): how a task's run resumes from a checkpoint.
-- [`../reviews/pr784-tokenizer-evaluation.md`](../reviews/pr784-tokenizer-evaluation.md): the token-counting comparison.
+- [Architecture index](./README.md) and [context lifecycle for users](https://docs.agentsfleet.net/concepts/context-lifecycle)
+- [Facts that fleets save across runs](./memory.md)
+- [Chat history in a run](./runner_execution.md)
+- [How a new message can join a live run](./runner_fleet.md)
+- [How a durable task resumes from a checkpoint](./durable_tasks.md)
+- [Comparison of token counting methods](../reviews/pr784-tokenizer-evaluation.md)

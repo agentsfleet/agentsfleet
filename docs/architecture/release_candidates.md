@@ -8,13 +8,16 @@ executable: false
 
 # Release candidates: build once, promote the same bytes
 
-> Read this when you change a build, deploy or release workflow, or a promotion stops. Parent: [`README.md`](./README.md).
+A release tag points to a different commit than the one you tested. Can you still ship it?
+
+Start by comparing the files in both commits. The workflow checks their contents before it promotes a build.
 
 ## What it is
 
-A pull request builds the native binaries and images once. Together they form the release candidate.
+A pull request builds the native programs and images once. These files make up the release candidate.
 
-After merge, the development workflow deploys that candidate and checks it. A release tag promotes the same native outputs to production.
+After merge, the development workflow deploys and checks that candidate.
+When you tag a release, the production workflow checks the candidate again and publishes the same files.
 
 The command-line package follows a separate path.
 The release workflow builds `@agentsfleet/cli` and publishes new versions under `next`.
@@ -48,11 +51,11 @@ Promoting the same files lets you trace a production failure back to the exact b
 
 | Workflow | Job | What it does |
 |---|---|---|
-| `test.yml` | `build-daemon-musl` | calls `build-candidate.yml`; the `test` aggregate requires it |
+| `test.yml` | `build-daemon-musl` | Calls `build-candidate.yml`. The overall `test` job requires that build to pass. |
 | `build-candidate.yml` | `linux`, `macos`, `toolbox`, `guest`, `assemble` | Builds the native binaries and unsigned images, checks the files and records the source revision and checksums |
 | `deploy-dev-build.yml` | `promote`, `result` | picks the matching pull request candidate, verifies, rescans, signs and publishes its images |
 | `deploy-dev.yml` | `qualify-candidate` and the deploy jobs | deploys, runs acceptance, then records the passing results and keeps the candidate |
-| `deploy-dev-fly.yml` | deploy | deploys the immutable image digest promotion passed it |
+| `deploy-dev-fly.yml` | deploy | Deploys the exact image identified by the digest from the promotion job. |
 | `deploy-dev-metal.yml` | deploy | installs the runner binary and toolbox uploads, recording the original build revision |
 | `deploy-dev-verify.yml` | verify | requires health to report the candidate's version and build revision |
 | `release.yml` | `prepare-artifacts`, `push-ghcr` and the publish jobs | Verifies the development candidate, signatures and fresh scans, then publishes the same native outputs |
@@ -69,20 +72,27 @@ Signing loads credentials only in trusted development and checks the key matches
 
 ### Identity and credentials
 
-Pull request jobs get read-only repository permissions, no registry writes and no signing credentials.
-A candidate records the source-tree hash, the compiled commit, the version, the profile, the originating run, the platforms, file sizes and SHA-256 checksums.
+Pull request jobs can read the repository. They cannot write to the registry or use signing credentials.
 
-Promotion selects a candidate by exact source tree.
-A pull request's test merge commit can differ from the final merge commit while the tree is identical.
+The candidate records the source tree, build commit, version, build profile, workflow run and target platforms.
+It also records each file’s size and SHA-256 checksum so the next job can verify the download.
 
-The health response and runner keep the original build revision. The candidate records link that revision to the merged source tree.
+GitHub can give the test merge and the final merge different commit IDs.
+Promotion compares their source trees, which identify the files and directories in each commit.
+If the files differ, promotion stops.
+
+The health response and the runner still report the original build commit.
+Use the candidate record to trace that commit back to the merged source tree.
 
 Before tagging a release, check [`qualify-candidate`](../../.github/workflows/deploy-dev.yml).
 The runner, dashboard and service deployments must pass verification and acceptance tests.
 With `DEV_RUNNER_READY=false`, the service can deploy without a runner, but the candidate cannot qualify.
 
-A tag verifies the successful `deploy-dev.yml` run, the exact tree and version, the checksums, the embedded signing key and the signature.
-GitHub Release assets hold the native archives, the signed toolbox, the public key, both receipts, the image digest and the fresh scan.
+The release workflow checks the successful `deploy-dev.yml` run, source tree, version and file checksums.
+It also verifies the signature against the embedded key.
+
+The GitHub release includes the native archives, signed toolbox and public key.
+It also includes both receipts, the image digest and the latest scan.
 
 ### When promotion stops
 
@@ -92,14 +102,14 @@ A failed workflow or skipped required development check also blocks promotion.
 The workflow checks the source tree, version, build profile, file checksums and signature.
 A mismatch or a new fixable critical vulnerability blocks the release.
 
-1. Check the failed job and fix the cause. If the merge would change the tested source tree, update the pull request against `main` before merging.
-2. For a fresh candidate, run all of `test.yml` on the intended trusted branch or tag. Rerunning only failed jobs can leave an older build that promotion rejects.
-3. Run `deploy-dev.yml` on the same source tree. Confirm that `qualify-candidate` passed before tagging the release.
+1. Open the first failed job. If merging would change the tested files, update the pull request against `main` first.
+2. Run all of `test.yml` on the intended trusted branch or tag. Retrying only failed jobs can leave an old build in place.
+3. Run `deploy-dev.yml` on the same source tree. Wait for `qualify-candidate` to pass before tagging the release.
 
 ## Limits
 
 - **Pull requests are slower.** Optimized builds for every shipped platform take longer than a single debug build.
-- **Candidates expire.** After 90 days a candidate must be rebuilt and requalified.
+- **Candidates expire.** After 90 days, build a new candidate and run the development checks again.
 - Unit, coverage and kernel tests compile their own copies. The build-once guarantee covers the native release candidate.
 
 ## Related pages

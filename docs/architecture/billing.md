@@ -8,7 +8,9 @@ executable: false
 
 # Billing: how an account pays for its fleets' runs
 
-> Read this when you need to know when an account is charged, what a charge costs, or why a turn was refused for money. Parent: [`README.md`](./README.md) · Model choice and provider keys: [models](./models.md).
+> A build can return `202 Accepted` and still fail for lack of credit.
+> [Check the turn's failure reason](#when-the-balance-runs-out) or [trace a charge](#the-usage-report).
+> See the [architecture index](./README.md) for related topics.
 
 ## What it is
 
@@ -79,47 +81,52 @@ The API accepts a message (`202 Accepted`) before checking the wallet.
 At assignment, `TrancheBiller` checks whether a tranche or a hold can cover the platform model run.
 See [when the balance runs out](#when-the-balance-runs-out) for the failure and recovery steps.
 
-A person's **Stop** marks the attempt and tells it to end.
-It does not undo provider work already started, and the usage already spent is still logged and settled.
+When you choose **Stop**, the daemon marks the attempt and asks the runner to end it.
+The provider may already have started work.
+The daemon still records and charges for usage up to that point.
 
 ### How a line is priced
 
-`afd_billing::price::Rater` prices every line from one model's price book.
-
-The rater loads the model's `PriceBook` and returns a `RatedLine` with the charge and any unpriced tokens.
+To check a charge, find the model, request time and token counts on its usage event.
+`afd_billing::price::Rater` reads the model's `PriceBook` and returns a `RatedLine` with the charge and any tokens it couldn't price.
 
 | Part | Platform model | Your own model key |
 |---|---|---|
 | Run time | `RUN_NANOS_PER_SEC` × seconds, rounded up | the same |
-| Tokens | each category at its rate per million, each rounded up on its own | nothing; you pay your provider |
+| Tokens | Each category at its rate per million, rounded up separately | You pay your provider directly. |
 | Unknown price | tokens counted in `unpriced_token_count`, never charged | not applicable |
 
-The runtime fee covers web search and page extraction for either model posture.
-Each paid vendor call's reservation adds no billing line; [runner protocol](./runner_protocol.md#run-payload-and-fenced-verbs) describes it.
+The [model settings](./models.md) determine whether the fleet uses a platform key (`platform`) or your own key (`self_managed`).
+Either way, the run time fee covers web searches and page extraction.
+The [reservation for each vendor call](./runner_protocol.md#run-payload-and-fenced-verbs) adds no separate charge.
 
-A posture is either `platform` or `self_managed`; [models](./models.md) explains which a fleet gets.
-Token categories are input, cache read, the three cache-write classes and output.
-Rounding each category up means the platform never under-bills and over-bills by at most one nano per category per line.
+The daemon prices input, cache reads, three kinds of cache writes and output separately.
+It rounds each category up, adding less than one nanodollar per category to a usage line.
+If a cache write lacks a lifetime, the daemon uses the rate for unspecified lifetimes or leaves those tokens unpriced.
 
-The price row is chosen by the request's instant and, for context tiers, by its whole prompt size.
-The daemon clamps the instant to the run's window, so a runner cannot backdate a request into a cheaper range.
-A cache write with no named lifetime bills at the tier's unspecified-lifetime rate, or stays unpriced if the tier has none.
+The daemon selects the rate in effect when the request ran.
+For models with several rates by context size, it uses the full prompt size.
+It limits the reported time to the run's duration so a runner cannot backdate a request to get a lower rate.
 
-Each daemon replica caches a price book under (posture, provider, model, catalogue version).
-A statement that prices from a cached book writes nothing if the catalogue version moved, so a stale rate never charges.
-A catalogue read that fails still charges run time and logs the tokens as unpriced (`run_tokens_unpriced`).
+Each replica caches prices by key type, provider, model and catalogue version.
+If the catalogue changes before the write, the database rejects the stale price.
+If the catalogue read fails, the daemon charges for run time and logs the tokens as unpriced (`run_tokens_unpriced`).
 
 ### Credit tranches, per-attempt holds, and fail-closed authorization
 
-`afd_billing::biller::Biller` is the seam every spending check goes through, implemented by `TrancheBiller` and held as `Arc<dyn Biller>`.
+A replica can reserve credit for several runs at once.
+As the account's available balance falls, it reserves smaller amounts, then switches to a separate hold for each attempt.
+This prevents two concurrent builds from reserving the same remaining credit.
 
-Tiered thresholds are configured in Tom's Obvious Minimal Language (TOML) under `[billing]` using `*_nanodollars` keys ([configuration reference](./config_reference.md#billing)):
+`TrancheBiller` implements `afd_billing::biller::Biller`.
+The daemon shares it as `Arc<dyn Biller>`.
+Set the thresholds with the `*_nanodollars` keys in [`[billing]`](./config_reference.md#billing).
 
 | Available balance (`balance_nanos - reserved_nanos`) | Mechanism | Default size | Contention profile |
 |---|---|---|---|
-| ≥ $100 (`tranche_high_threshold_nanodollars`) | Per-replica `billing.credit_tranches` lease (30 s Time-to-Live (TTL)) | $5 (`tranche_high_size_nanodollars`) | Zero per-call wallet locks; one wallet update per $5 replenishment |
-| $10–$100 (`tranche_mid_threshold_nanodollars`) | Per-replica `billing.credit_tranches` lease (30 s TTL) | $1 (`tranche_mid_size_nanodollars`) | One wallet update per $1 replenishment |
-| < $10 | Per-attempt `billing.credit_holds` row | $0.25 (`credit_hold_size_nanodollars`) or remaining positive balance | Serializes on `billing.wallets.reserved_nanos` to prevent parallel overdraft |
+| At least $100 (`tranche_high_threshold_nanodollars`) | Each replica leases credit in `billing.credit_tranches` for 30 seconds by default | $5 (`tranche_high_size_nanodollars`) | One wallet update per $5 refill |
+| $10 to under $100 (`tranche_mid_threshold_nanodollars`) | Each replica leases credit in `billing.credit_tranches` for 30 seconds by default | $1 (`tranche_mid_size_nanodollars`) | One wallet update per $1 refill |
+| Under $10 | Each attempt reserves a row in `billing.credit_holds` | $0.25 (`credit_hold_size_nanodollars`), raised to the required minimum and capped by available credit | Each reservation locks the wallet and checks available credit |
 
 Postgres increases `billing.wallets.reserved_nanos` only if the available balance covers the reservation.
 If the daemon cannot reach Postgres, it refuses new reservations (`Unconfirmed`).
@@ -135,56 +142,65 @@ Settlement releases the unused credit after expiry.
 
 | Moment | What happens |
 |---|---|
-| Assignment | `TrancheBiller` cannot reserve a tranche or hold; the turn settles into `exec.messages` with `status = 'failed', failure_reason = 'balance_exhausted'`; the fleet stays `active` |
-| Mid-run (`Up::UsageReport`) | Rated spend exhausts the replica's tranche or attempt hold and no replenishment is available; the daemon immediately pushes `Down::Cancel` |
-| Async settlement | `billing.settle_usage_events` debits `balance_nanos` (going negative if a single model call exceeded remaining headroom), releases `reserved_nanos`, and sets `exhausted_at` on the first crossing |
-| Later grant | The grant repays the debt first; blocked turns are not replayed |
+| Assignment | If the reservation fails for lack of credit, the daemon records `status = 'failed'` and `failure_reason = 'balance_exhausted'` in `exec.messages`. The fleet stays `active`. |
+| During a run (`Up::UsageReport`) | If the run spends its reserved credit and cannot get more, the daemon immediately sends `Down::Cancel`. |
+| Settlement | `billing.settle_usage_events` deducts the charge and releases reserved credit. It sets `exhausted_at` when the balance first reaches zero or falls below it. |
+| Later grant | The grant pays off any debt first. Failed turns stay closed. |
 
-A payer with no wallet row is refused like an empty wallet; its lines are still logged and rolled up with nothing debited.
-`agentsfleet usage show` prints `⚠ Out of credits` with the billing page link, then the most recent charges.
+After adding credit, send the message again or repeat the event that triggered the build.
+A turn that ran out of credit has no approval card to answer, so it cannot resume that way.
 
-A balance-blocked turn is final.
-To get the missed work answered, the person sends the message again or re-triggers the source.
-A continuation follows only a card's answer, and a balance block has no card.
+`agentsfleet usage show` prints `⚠ Out of credits`, a link to the billing page and the most recent charges.
+A missing wallet blocks reservations just like an empty wallet.
+The daemon still records usage and includes it in totals, but it has no wallet to debit.
 
 ### The usage report
 
-The dashboard's billing page (`/settings/billing`) reads one report covering the account across its workspaces.
-The report reads the single rollup table `billing.usage_daily`, maintained by `billing.settle_usage_events` (counting runs via `attempt_opened` on `billing.usage_events`), never the raw ledger.
+The dashboard at `/settings/billing` shows settled charges across all workspaces in the account.
+The report reads `billing.usage_daily`, which `billing.settle_usage_events` updates in batches.
 
 | Table | One row per |
 |---|---|
-| `billing.usage_daily` | tenant, Coordinated Universal Time (UTC) day, fleet and model: money, token quantities, runtime, line count, and run count |
+| `billing.usage_daily` | Each tenant, day in Coordinated Universal Time (UTC), fleet and model. The row holds charges, token counts, run time, line count and run count. |
 
-An event belongs to the UTC day it was created.
-A run counts once, on the UTC day of its first `attempt_opened` usage event.
-The rollup has no foreign keys, so an event for a deleted fleet or payer still lands, and `billing.usage_daily` can be rebuilt from `billing.usage_events`.
+An event belongs to the UTC day the daemon created it.
+A run counts once, on the UTC day of its first `attempt_opened` event.
+A build that spans midnight can therefore add charges on two days while counting as a run on just one.
 
-`public/openapi.json` lists the four `billing:read` routes: the wallet snapshot, the current report, the raw charges (`GET /v1/tenants/me/billing/charges`, served from `billing.usage_events`) and an activity's charges.
-The report is sent `private, no-store`, raw charges are newest first and keyset-paged by `(created_at, id)`, and an activity's charges always answer `410 Gone` with `UZ-REQ-003`.
+Daily totals have no foreign keys to the fleet or account.
+The worker can still add late charges after deletion and rebuild the totals from `billing.usage_events`.
+Each event keeps the fleet's name at the time of the write.
 
-The report takes `period` (`month`, `week` or `today`), `fleet_id`, `activity_type` and `through_at`.
-`activity_type` accepts only `runtime`; a `model` parameter is refused rather than ignored.
-`activity_count` is the number of runs, on the totals and on each fleet group.
+The four `billing:read` routes in `public/openapi.json` serve different purposes.
 
-Amounts cross the API as integer nanodollar strings and are never recomputed from today's rates.
-A row keeps the fleet's name as it was when written, so history survives the fleet's deletion.
-Usage on your own model key appears as run time only; your provider bills the tokens.
+- Read the wallet snapshot to check the account balance.
+- Use `GET /v1/tenants/me/billing/reports/current` for settled totals. The response uses `private, no-store`.
+- Use `GET /v1/tenants/me/billing/charges` for individual events from `billing.usage_events`. The newest entries come first, with pagination by `(created_at, id)`.
+- The retired route for an activity's charges returns `410 Gone` with `UZ-REQ-003`.
+
+The current report accepts `period` (`month`, `week` or `today`), `fleet_id`, `activity_type` and `through_at`.
+Only `runtime` is valid for `activity_type`.
+The API rejects a `model` filter.
+
+The report's `activity_count` counts runs across the period and for each fleet.
+The API returns the original charges as integer nanodollar strings, even if prices have since changed.
+For runs on your own key, the report shows run time charges only.
 
 ## Limits
 
 - **Delayed totals.** Dashboard totals and `fleet.activity_counters` can lag behind acknowledged usage by more than one `settler_interval_ms` (2,000 milliseconds by default).
   If a charge appears only in the ledger, check `agentsfleet_billing_settler_lag_seconds` and look for `billing_settler_tick_failed`.
-- **Bounded worst-case overdraft.** Across `R` active daemon replicas, unsettled high-balance spend is bounded by `Σ leased_tranches + Σ credit_holds` plus at most one in-flight model call per active attempt; low-balance accounts (< $10) enforce per-attempt holds so concurrent starts cannot overdraw a low wallet.
-- **One fleet can drain the account.** The balance bounds the tenant, not how its fleets share it. A fleet that schedules itself or loops on tools can spend the whole balance.
-- **Database outages fail closed on new leases.** New tranche/hold reservations refuse work while Postgres is unreachable instead of issuing unbounded credits.
-- **No purchase flow.** Credits arrive only as the starter grant or a manual grant; the schema has no purchase table.
-- **Metrics.** Tranche lease/release/exhaustion outcomes increment `agentsfleet_billing_tranche_replenishments_total` and settler batch delay records `agentsfleet_billing_settler_lag_seconds` (`agentsfleet_billing_funds_check_total` is retired).
-
+- **Overdraft.** Add up the leased tranches and holds across all replicas to estimate unsettled spending.
+  Allow for one more model call already in progress per active attempt.
+- **Shared credit.** One fleet can spend the account's entire balance through scheduled runs or repeated tool calls.
+- **Database outages.** The daemon refuses new credit reservations while Postgres is unreachable.
+- **Grants.** Accounts receive starter or manual grants. The database has no purchase table.
+- **Metrics.** `agentsfleet_billing_tranche_replenishments_total` counts leases, releases and credit exhaustion, while `agentsfleet_billing_settler_lag_seconds` measures settlement delay.
+  The daemon no longer reports `agentsfleet_billing_funds_check_total`.
 ## Related pages
 
 - [Models and provider keys](./models.md)
-- [Runner protocol](./runner_protocol.md): renewal frames and run timing
-- [Postgres schemas](./postgres_schemas.md): the `billing` schema
-- [Observability](./observability.md): the cost metric families
-- [Concurrency](./concurrency.md): the API login role's statement bounds
+- [Runner messages and timing](./runner_protocol.md)
+- [Billing tables](./postgres_schemas.md#billing)
+- [Cost metrics](./observability.md)
+- [Database statement timeouts](./concurrency.md)

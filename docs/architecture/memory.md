@@ -8,14 +8,18 @@ executable: false
 
 # Memory: what a fleet remembers across runs
 
-> Read this when you ask what a fleet remembers, who can read it and when it is lost. Parent: [`README.md`](./README.md) · User-facing: [docs.agentsfleet.net/memory](https://docs.agentsfleet.net/memory).
+A fleet saved the release branch yesterday. Why does it need to look it up again?
+The database can hold more notes than a run loads, and only some categories go straight into the prompt.
 
 ## What it is
 
-Fleet memory holds notes and facts that a fleet can use across runs.
-The fleet can save notes with `memory_store`. When extraction is enabled, a background worker can also save facts from completed turns.
+Fleet memory holds notes and facts across runs.
+A fleet can save a note with `memory_store`.
+When extraction is on, a background worker can also save facts from completed turns.
 
 Postgres stores each entry's key, content and category in one `memory.entries` row.
+For example, a fleet could store `release` under the key `deploy_branch`.
+Writing `staging` under the same key replaces the earlier value.
 
 | Fact | Value | Source |
 |---|---|---|
@@ -31,9 +35,9 @@ Postgres stores each entry's key, content and category in one `memory.entries` r
 
 ## Why it exists
 
-A run is short-lived compute, and the runner keeps nothing between runs.
-A fleet still has to remember its owner, its deploy target and its standing rules.
-So memory lives behind `agentsfleetd`, and the runner loads it into each run and sends changes back.
+A different runner might handle the next deployment.
+To make the saved branch available there, `agentsfleetd` keeps the fleet's memory in Postgres.
+Each run loads a selection of entries and sends changes back to the daemon.
 
 ## How it behaves
 
@@ -43,27 +47,34 @@ Each entry belongs to one fleet in one workspace.
 Only fleets with **Read shared memories** in that workspace can read another fleet's shared entries.
 Each entry names its writer, and only the writer can replace or remove it.
 
-**Share memories** affects two kinds of entries.
+**Share memories** lets a fleet publish entries in its workspace.
 
-- **Notes** stay private unless the writer has permission to publish and sets `visibility: shared` in the `memory_store` call.
-- **Extracted facts** inherit the writer's sharing setting when the daemon queues the turn for extraction.
+- To share a note, the writer must also set `visibility: shared` in the `memory_store` call.
+  Otherwise, the note stays private.
+- Extracted facts inherit the writer's sharing setting when the daemon queues the turn for extraction.
 
-Both settings start off. A person with `fleet:write` can change them with `PATCH F/memory-access`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`.
-The corresponding columns on `fleet.fleets` are `memory_reads_workspace` and `memory_publishes_workspace`.
+Both permissions are off by default.
+A person with `fleet:write` can change them with `PATCH F/memory-access`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`.
+The `fleet.fleets` columns `memory_reads_workspace` and `memory_publishes_workspace` control reading and publishing respectively.
 
-The daemon derives `fleet_id` from the run it issued, never from the client.
-`afd_fleet`'s `RunService::load` and `RunService::capture` refuse a runner that holds no live run on that fleet.
+The daemon uses the `fleet_id` from the run it issued and ignores any fleet identifier supplied by the client.
+In `afd_fleet`, `RunService::load` and `RunService::capture` require the runner to hold a live run on that fleet.
 
 ### Isolation
 
-Memory sits in its own `memory` schema behind the `memory_runtime` Postgres role.
-The daemon's `api_runtime` role takes it with `SET LOCAL ROLE memory_runtime` inside each memory transaction, and Postgres restores the role at commit or rollback.
-The role isolates storage; workspace access and the sharing grants decide who reads what.
+Postgres limits the `memory_runtime` role to the `memory` schema.
+Within each memory transaction, the daemon switches from `api_runtime` with `SET LOCAL ROLE memory_runtime`.
+Postgres restores the original role when the transaction commits or rolls back.
 
-`fleet_id` references `fleet.fleets` with `ON DELETE CASCADE`, so deleting a fleet erases its memory.
-Postgres checks that cascade with the table owner's authority, which grants `memory_runtime` nothing on `fleet.fleets`.
+The daemon checks workspace access and sharing permissions to decide who can read individual entries.
+Deleting a fleet also deletes its memory because `fleet_id` references `fleet.fleets` with `ON DELETE CASCADE`.
+Postgres uses the table owner's authority for this deletion, so `memory_runtime` needs no access to `fleet.fleets`.
 
 ### Categories and the load window
+
+The load window is the set of entries the daemon sends to a run.
+A fleet gets 256 KiB for its own entries and a separate 64 KiB for shared entries from other fleets.
+Pinning an entry gives it priority within that limit.
 
 | Category | Loaded how | Expires |
 |---|---|---|
@@ -79,12 +90,13 @@ The daemon selects pinned entries first, then fills the remaining space with rec
 Within each group it starts with the newest entry and stops at the first one that exceeds the remaining budget.
 If the fleet has entries, the daemon loads at least one, even if that entry alone exceeds the budget.
 
-If pinned entries fill the window, older pinned notes can drop out of the prompt.
+If pinned entries fill the window, even an older pinned note may drop out of the prompt.
 Entries outside the window stay in Postgres and remain searchable.
+The `daily` name alone never makes a note expire.
 
 ### The four tools
 
-The memory tools run in the runner's supervisor, never in the sandbox.
+The runner's supervisor handles all four tools outside the sandbox.
 
 | Tool | What it does |
 |---|---|
@@ -93,8 +105,13 @@ The memory tools run in the runner's supervisor, never in the sandbox.
 | `memory_list` | Lists the loaded entries, optionally one category |
 | `memory_forget` | Hides a key for the rest of the current run only |
 
-If the local search returns fewer matches than requested, the runner can ask the daemon to search beyond the window.
+If the release branch is missing from the loaded notes, `memory_recall` can still find it.
+When local search returns fewer matches than requested, the runner can ask the daemon to search beyond the window.
 It can call `POST /v1/runners/me/runs/{run_id}/memory/recall` up to three times per run (`RECALL_MISS_CAP`).
+
+Use `memory_forget` to hide a key for this run only.
+To delete the saved entry, use **Saved memories → Forget** or `DELETE F/memories/{key}`.
+The commands `agentsfleet fleet memory list` and `agentsfleet fleet memory search` are read-only.
 
 ### How memory travels with a run
 
@@ -119,29 +136,36 @@ Chat and task runs can overlap on the same fleet.
 When a run saves notes, the daemon locks the fleet row and reads the sharing permissions.
 It skips any request to share a note if the fleet lacks permission to publish.
 
-The daemon checks the run's fencing token before and after writing the entries.
-If another run has replaced it, the transaction rolls back.
+Each run has a fencing token that proves it still owns its turn.
+The daemon checks the token before and after writing entries.
+If a replacement run has taken over, the daemon rolls back the transaction.
 
 ### What reaches the model
 
-The prompt builder groups the fleet's loaded `identity`, `rules` and `core` entries after the [fixed prompt text](./capabilities.md#the-fixed-prompt).
-It lists `semantic` facts separately under `## Relevant memory` and omits empty headings.
-The model reads other categories and other fleets' shared entries through the memory tools.
-
+After the [fixed prompt text](./capabilities.md#the-fixed-prompt) and tool guidance, the builder groups the fleet's loaded `identity`, `rules` and `core` entries.
+It lists `semantic` facts separately under `## Relevant memory` and skips empty headings.
 Pinned entries count against the model's context window.
-To delete a saved entry, use **Saved memories → Forget** or `DELETE F/memories/{key}`.
-The commands `agentsfleet fleet memory list` and `agentsfleet fleet memory search` are read-only.
+
+If the fleet saved `deploy_branch` as a `note`, the model needs a memory tool to read it.
+The same rule applies to other fleets' shared entries.
 
 ### Slack threads
 
-Memory belongs to a fleet, never to a Slack thread.
-A mention runs with its fleet's memory like any other turn, and [Slack mentions](./slack_mentions.md#how-a-mention-is-routed) owns the routing, including the channel with no subscriber.
+A Slack mention uses the receiving fleet's memory, just like any other turn.
+The Slack thread has no memory of its own.
+The [mention routing rules](./slack_mentions.md#how-a-mention-is-routed) also cover channels with no subscriber.
 
 ### Native Postgres 19 `pgvector` + `GIN` hybrid memory
 
 At run start, the daemon reads the memory window from Postgres in one query without calling a provider.
-For a wider search, `PgHybridBackend` can match words and meaning within the fleet's permitted entries.
-It combines full-text matches (`GIN` on `tsvector`) and similar vectors (`pgvector` cosine distance) using reciprocal rank fusion.
+For a wider search, `PgHybridBackend` ranks permitted entries in two ways.
+
+1. A Postgres `GIN` index on `tsvector` finds entries that match the search words.
+2. An embedding represents the meaning of a text as a list of numbers, or vector.
+   `pgvector` compares these vectors using cosine distance to find similar meanings.
+
+The backend combines the two lists using reciprocal rank fusion.
+An entry gains more points for ranking near the top of either list.
 
 The backend reads `api_key` from `memory-openai` in the platform administrator's workspace vault.
 `playbooks/lib/platform_secret_sync.sh memory-openai` updates the key without a daemon restart.
@@ -154,25 +178,30 @@ With extraction enabled, the daemon queues a turn only after it records a `proce
 `af_secrets::Scrub` removes known static workspace secrets from the request and answer before the daemon queues them in `memory.ingest_jobs`.
 The queue ignores duplicate entries for the same fleet and turn.
 
-`IngestWorker` checks `claimed_at` when it records the outcome of each job.
-By default it asks `gpt-4.1-nano` through `/chat/completions` which facts to add, update or delete.
-It calls `/embeddings` with `text-embedding-3-small` for new or changed facts.
+By default, `IngestWorker` asks `gpt-4.1-nano` through `/chat/completions` which facts to add, update or delete.
+For new or changed facts, it calls `/embeddings` with `text-embedding-3-small`.
+Before recording the outcome, the worker checks `claimed_at` to confirm it still owns the job.
 
 Deleting a fleet or workspace removes its entries and queued jobs through `ON DELETE CASCADE`.
-If deletion finishes first, the worker drops the pending insert when Postgres returns `23503`.
+If deletion finishes first, Postgres returns `23503` because the owner no longer exists.
+The worker drops the pending insert.
 
 ### Limits
 
-- A new fleet is a new `fleet_id` with empty memory; continuity needs the same fleet, or the read grant on shared memory.
-- The only scopes are fleet-private and workspace-shared; there is no account-wide memory.
-- Postgres is the only store; no vendor memory store is built.
-- After a runner crash, changes since the last successful save can be lost.
-- Shared memory lets one fleet plant a fact another trusts; the recorded writer keeps each shared entry traceable.
+- A new fleet starts with a new `fleet_id` and empty memory.
+  To reuse earlier notes, keep the same fleet or give the new fleet permission to read shared entries.
+- The fleet can keep entries private or share them within its workspace.
+  There is no account-wide memory.
+- Postgres is the only memory store.
+- A runner crash can lose changes since the last successful save.
+- Another fleet can publish a misleading fact.
+  Check the writer on a shared entry before trusting it.
 
 ## Related
 
-- [`context_lifecycle.md`](./context_lifecycle.md): conversation compaction, which is separate from memory.
-- [`thread_model.md`](./thread_model.md): the turns a chat reads back on every run.
-- [`checkpoints.md`](./checkpoints.md): how a replacement run resumes a turn.
-- [`capabilities.md`](./capabilities.md): why pinned memory is advisory, never enforcement.
-- [`runner_fleet.md`](./runner_fleet.md): the runner plane memory travels over.
+- [Architecture index](./README.md) and [memory for users](https://docs.agentsfleet.net/memory)
+- [How the runner summarizes long conversations](./context_lifecycle.md)
+- [Which turns a chat reads back](./thread_model.md)
+- [How a replacement run resumes a turn](./checkpoints.md)
+- [Why pinned memory cannot grant permissions](./capabilities.md)
+- [How the runner and daemon exchange data](./runner_fleet.md)

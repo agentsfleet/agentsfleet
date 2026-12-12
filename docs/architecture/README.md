@@ -8,40 +8,42 @@ executable: false
 
 # Architecture index
 
-Start with [a release that passes CI but fails in production](high_level.md#a-software-factory-in-practice). Follow the repair, the next push and the checks after deployment.
+A release passes its checks. Five minutes later, customers can’t export a file.
+[Follow the fleet that investigates the timeout](high_level.md#a-software-factory-in-practice) from its first patch to the next production check.
 
-> [!TIP]
-> **Using `agentsfleet`?** Start at **[docs.agentsfleet.net](https://docs.agentsfleet.net)** for login, your first fleet and runner installation. This folder explains the implementation for contributors.
+Pick a path through the code.
 
-The [product thesis](../product/thesis.md) says why the product exists, and for whom.
-Reviews and evaluations live under `docs/reviews/` and define no architecture.
+- **Building a Rust agent?** [Try Guffbolt](../../rustd/guffbolt/GUIDE.md#quick-start) with one read-only tool. Then see [how the runner uses it](runner_execution.md#crates).
+- **Following a GitHub event?** [Trace a pull request](run_flow.md) from the signed message to the reply on GitHub.
+- **Recovering a run?** [Find the last checkpoint](checkpoints.md#restore-on-a-replacement-runner) and check what work might repeat.
+
+For sign-in, your first fleet and runner setup, see [the user guides](https://docs.agentsfleet.net).
+The [product thesis](../product/thesis.md) explains who the product serves. The reviews in `docs/reviews/` record past decisions.
 
 ## Question index
 
-Each row answers one question, and no two rows share a section.
-
 | Question | Section |
 |---|---|
-| How do agents keep working after a deployment? | [Release checks and follow-up](./high_level.md#after-you-deploy) |
+| What keeps checking the release after deployment? | [Release checks and follow-up](./high_level.md#after-you-deploy) |
 | How do the pieces fit together? | [high_level.md#the-pieces](./high_level.md#the-pieces) |
 | What is a fleet made of? | [user_flow.md#what-a-fleet-is-made-of](./user_flow.md#what-a-fleet-is-made-of) |
 | How does a first message create a fleet? | [user_flow.md#starting-a-fleet](./user_flow.md#starting-a-fleet) |
 | How does a fleet get a secret or GitHub access? | [user_flow.md#access](./user_flow.md#access) |
 | What can wake a fleet? | [user_flow.md#wakes-on](./user_flow.md#wakes-on) |
 | How does a person or another fleet message a fleet? | [user_flow.md#talking-to-it](./user_flow.md#talking-to-it) |
-| How can a create retry without making a second fleet? | [data_flow.md#create-and-recovery](./data_flow.md#create-and-recovery) |
+| How can I retry a request to create a fleet without creating two? | [data_flow.md#create-and-recovery](./data_flow.md#create-and-recovery) |
 | How does a message become a turn? | [data_flow.md#intake](./data_flow.md#intake) |
-| Who fires a schedule? | [data_flow.md#schedules](./data_flow.md#schedules) |
+| What starts a scheduled run? | [data_flow.md#schedules](./data_flow.md#schedules) |
 | How is work assigned, and can two runners hold one fleet? | [data_flow.md#assignment-and-the-fence](./data_flow.md#assignment-and-the-fence) |
 | What happens to a message sent during a live run? | [data_flow.md#reports-and-folded-messages](./data_flow.md#reports-and-folded-messages) |
 | How does a viewer watch a fleet live? | [data_flow.md#watching-a-fleet](./data_flow.md#watching-a-fleet) |
 | How does one pull request review run, end to end? | [run_flow.md#3-one-run-end-to-end](./run_flow.md#3-one-run-end-to-end) |
-| What does every run's prompt carry? | [capabilities.md#the-fixed-prompt](./capabilities.md#the-fixed-prompt) |
+| What goes into the prompt for each run? | [capabilities.md#the-fixed-prompt](./capabilities.md#the-fixed-prompt) |
 | What guards every tool call? | [capabilities.md#guarantees-around-every-tool-call](./capabilities.md#guarantees-around-every-tool-call) |
 | Which tools can a run call? | [runner_execution.md#tool-catalog](./runner_execution.md#tool-catalog) |
 | Which files does a sandbox see? | [runner_execution.md#sandbox-filesystem](./runner_execution.md#sandbox-filesystem) |
 | What can a sandbox reach on the network? | [runner_execution.md#network-egress](./runner_execution.md#network-egress) |
-| Which engine builds a sandbox, and what walls one microVM off from another? | [runner_execution.md#sandbox-engines](./runner_execution.md#sandbox-engines) |
+| How does the runner isolate one sandbox from another? | [runner_execution.md#sandbox-engines](./runner_execution.md#sandbox-engines) |
 | Which memory reaches the model? | [memory.md#what-reaches-the-model](./memory.md#what-reaches-the-model) |
 | How does a long conversation stay inside the model's window? | [context_lifecycle.md#deciding-to-compact](./context_lifecycle.md#deciding-to-compact) |
 | How does a fleet keep one objective across runs? | [durable_tasks.md#how-a-task-starts](./durable_tasks.md#how-a-task-starts) |
@@ -67,15 +69,15 @@ Each row answers one question, and no two rows share a section.
 | Where is the work queue? | [datastore_scaling.md#the-hot-inbox-and-ready-lane-queue](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
 | What if a NATS signal is lost? | [datastore_scaling.md#when-a-signal-is-lost](./datastore_scaling.md#when-a-signal-is-lost) |
 | Which rows lock, and in what order? | [concurrency.md#row-lock-and-advisory-lock-order](./concurrency.md#row-lock-and-advisory-lock-order) |
-| What limits throughput first as load grows? | [scaling.md#what-binds-first](./scaling.md#what-binds-first) |
+| What slows down first as more fleets run? | [scaling.md#what-binds-first](./scaling.md#what-binds-first) |
 | Which setting tunes performance? | [config_reference.md#tuning-for-performance](./config_reference.md#tuning-for-performance) |
 | Where does a log, metric or trace go? | [observability.md#signal-routing](./observability.md#signal-routing) |
 | What may a product analytics event carry? | [product_analytics.md#rules-for-every-event](./product_analytics.md#rules-for-every-event) |
 | How does the dashboard reach the API? | [web_app.md#how-the-browser-reaches-the-api](./web_app.md#how-the-browser-reaches-the-api) |
 | How does the browser recover a lost stream or send? | [web_app.md#sending-and-reconnecting](./web_app.md#sending-and-reconnecting) |
-| Which test lane proves a change? | [testing.md#lanes](./testing.md#lanes) |
+| Which tests should I run for my change? | [testing.md#lanes](./testing.md#lanes) |
 | How is a release promoted? | [release_candidates.md#the-jobs](./release_candidates.md#the-jobs) |
-| Which crate owns a mechanism? | [rust-ownership.md#how-it-behaves](./rust-ownership.md#how-it-behaves) |
+| Which Rust crate should I change? | [rust-ownership.md#how-it-behaves](./rust-ownership.md#how-it-behaves) |
 
 ## Pages
 
@@ -115,31 +117,30 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 
 ## Glossary
 
-Each row is a one-line pointer; the linked section owns the definition.
-
 | Term | Meaning |
 |---|---|
-| **`agentsfleetd`** | The daemon (`rustd/crates/daemon/main`): it serves the API, owns Postgres and its NATS connection, and hands work to runners. [(more)](./runner_fleet.md#why-it-exists) |
-| **`agentsfleet-runner`** | The host binary (`rustd/crates/runner/main`) that runs each run with its admitted tools. [(more)](./runner_execution.md#process-model) |
-| **`agentsfleet-guest`** | The guest agent (`rustd/crates/guest/afg_entry`): each microVM's first process, serving its run's processes and files to the runner over vsock; built only into the guest's initramfs. [(more)](./runner_execution.md#inside-a-microvm) |
-| **Tenant** (`identity.tenants`) | The paying account; it owns workspaces and one wallet. [(more)](../AUTH.md#signup-what-usercreated-writes) |
+| **`agentsfleetd`** | The service that receives requests, saves work in Postgres and assigns it to runners. It uses NATS for live signals. [(more)](./runner_fleet.md#why-it-exists) |
+| **`agentsfleet-runner`** | The program on the host that runs the agent loop and enforces tool permissions. [(more)](./runner_execution.md#process-model) |
+| **`agentsfleet-guest`** | The first process in each virtual machine. It handles requests from the runner to start processes and work with files. [(more)](./runner_execution.md#inside-a-microvm) |
+| **Tenant** (`identity.tenants`) | The account that pays for work. Its workspaces share one wallet. [(more)](../AUTH.md#signup-what-usercreated-writes) |
 | **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and connector installs belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
 | **Thread** | A fleet’s conversation. Its chat has one [execution lane](./thread_model.md#execlanes-and-runnerparks). Tasks have their own lanes. |
 | **Turn** | An input that starts in [`exec.inbox`](./thread_model.md#execinbox-and-execmessages). The transcript in `exec.messages` keeps the result. |
+| **Lane** | A queue for one chat, task or child agent. Only one runner can hold its current assignment. [How lanes work](./thread_model.md#execlanes-and-runnerparks) |
 | **Fencing token** | A counter that increases each time the daemon assigns a lane. The daemon [rejects stale reports](./data_flow.md#assignment-and-the-fence). |
 | **Run** | A runner’s [attempt](./thread_model.md#execattempts) to answer a turn. Postgres records it in `exec.attempts`. |
 | **Item** (`thread.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#threaditems) |
 | **Delivery** (`thread.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
-| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
-| **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
-| **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
-| **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |
-| **Egress guard** (`af_egress`) | The supervisor's outbound check, which also puts secrets in at send time. [(more)](./runner_execution.md#credentials) |
+| **Wake** | A signal that tells the scheduler to look for work. If the signal goes missing, the queued work stays in Postgres. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
+| **Supervisor** (`afr_supervisor`) | The part of the runner that holds model keys and runs outside the sandbox. [(more)](./runner_execution.md#crates) |
+| **Sandbox** (`afr_engine`) | A small Firecracker virtual machine that isolates a run’s commands. [(more)](./runner_execution.md#sandbox-engines) |
+| **Engine** (`afr_engine_*`) | The part of the runner that builds sandboxes. `agentsfleet-runner run --engine` selects it. The runner currently supports Firecracker. [(more)](./runner_execution.md#sandbox-engines) |
+| **Egress guard** (`af_egress`) | Checks outgoing requests and inserts credentials just before sending them. [(more)](./runner_execution.md#credentials) |
 | **Grant** (`connector.integration_grants`) | One fleet's approved credential: a workspace secret or an integration. [(more)](./user_flow.md#access) |
 | **Trigger** (`fleet.triggers`) | A row that lets a webhook, a GitHub App event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |
-| **Schedule** (`fleet.schedules`) | A cron row the fleet or a person adds. [(more)](./data_flow.md#schedules) |
+| **Schedule** (`fleet.schedules`) | A saved rule for when to run. A fleet can also set a timer directly in `thread.timers`. [(more)](./data_flow.md#schedules) |
 | **Durable task** (`fleet.durable_tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
 | **Steer** | A person's or another fleet's message to a fleet. [(more)](./user_flow.md#talking-to-it) |
-| **guffbolt** (`rustd/guffbolt`) | The agent harness the runner embeds. [(more)](./runner_execution.md#crates) |
+| **guffbolt** (`rustd/guffbolt`) | The [Rust library](../../rustd/guffbolt/README.md) that runs the model and tool loop inside the [runner](./runner_execution.md#crates). |

@@ -8,7 +8,8 @@ executable: false
 
 # Thread model
 
-Read this to trace a message, find the output of a failed test or check which records survive a deletion.
+A fleet says a test failed. Which command did it run, and what did the test print?
+Find the turn in chat, then use its `turn_id` to [look up the tool call](#threaditems).
 
 ## What it is
 
@@ -22,8 +23,8 @@ The daemon keeps waiting turns in `exec.inbox` and moves completed turns into `e
 | The command that ran a test and its output | `thread.items` stores the tool call as an **item** |
 | A reply the fleet owes a chat destination | `thread.deliveries` records the **delivery** |
 
-The `thread` schema also holds `compactions`, `replay_receipts`, `timers` and `run_web_calls`.
-The `runner` schema tracks parked sandboxes in `runner.parks`.
+The `thread` schema also tracks summaries, retries, timers and web calls in `compactions`, `replay_receipts`, `timers` and `run_web_calls`.
+The `runner` schema tracks sandboxes that runners can reuse in `runner.parks`.
 See `rustd/crates/daemon/afd_db/schema/` for the full column definitions.
 
 ## Why it exists
@@ -41,25 +42,56 @@ Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schem
 
 ### exec.lanes and runner.parks
 
-One chat lane per fleet is written when the fleet is created (`20261108123200_exec_lanes.sql`), with `id = fleet_id` and `lane_type = 'chat'`.
-Each durable task attaches 1:1 onto its own lane (`id = task_id`, `lane_type = 'task'`, `fk_durable_tasks_lane`).
-Deleting the fleet cascades to every lane through `fleet_id`.
+When the daemon creates a fleet, it adds a chat lane with `id = fleet_id` and `lane_type = 'chat'` (`20261108123200_exec_lanes.sql`).
+Each durable task gets its own lane with `id = task_id` and `lane_type = 'task'` (`fk_durable_tasks_lane`).
+Deleting the fleet deletes every lane through `fleet_id`.
 
-Each lane carries `status`, `fencing_token`, `active_attempt_id`, `active_conn_id`, `head_checkpoint_id`, `ready_at`, `parent_lane_id`, `role_name`, `model_override`, and `workspace_mode`, running with `fillfactor = 70` for in-place Heap-Only Tuple (HOT) updates.
-`required_tags` stays solely on `fleet.fleets` and is joined at claim time so runner tag edits apply immediately.
+To find the current owner of a lane, check `status`, `active_attempt_id` and `active_conn_id`.
+The scheduler increases `fencing_token` each time it assigns the lane.
+This gives the new attempt a number that earlier attempts cannot reuse.
 
-`fencing_token` rises once per assignment, and every mutation from a run (report, usage report, inbox fold, and checkpoint commit) checks both `fencing_token` and `active_attempt_id` ([assignment and the fence](data_flow.md#assignment-and-the-fence)).
-The scheduler indexes ready rows through the partial index `idx_lanes_ready_schedule ON exec.lanes (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL` and claims disjoint rows across concurrent assigners with `FOR NO KEY UPDATE SKIP LOCKED`.
+The daemon checks [both the token and the attempt identifier](data_flow.md#assignment-and-the-fence) before accepting a run's writes.
+That includes reports, usage, taking more input from the inbox and saving a checkpoint.
+A late report from a previous attempt cannot overwrite the current result.
 
-Warm sandbox affinity lives in `runner.parks` (`20261108123700_runner_parks.sql`, keyed by `lane_id`, `fillfactor = 70`), keeping runner affinity decoupled from the hot lane row.
+The scheduler looks for lanes with a `ready_at` time using `idx_lanes_ready_schedule ON exec.lanes (ready_at ASC, id ASC) WHERE ready_at IS NOT NULL`.
+With `FOR NO KEY UPDATE SKIP LOCKED`, concurrent schedulers skip lanes another scheduler has claimed.
+Each claim reads `required_tags` from `fleet.fleets` so runner tag edits apply immediately.
+
+Postgres leaves space on each page with `fillfactor = 70`.
+That lets it update eligible lane rows on the same page without adding index entries, a heap-only tuple (HOT) update.
+
+`runner.parks` records where a runner can reuse a sandbox without changing the lane row.
+It uses `lane_id` as its key and also sets `fillfactor = 70` (`20261108123700_runner_parks.sql`).
 
 ### exec.subagent_roles and cross-turn subagents
 
-Reusable custom subagent roles live in `exec.subagent_roles` (`20261207140000_exec_subagent_roles.sql`), scoped by `root_lane_id` with unique `(root_lane_id, name)` (duplicate names refuse with HTTP 409 `UZ-SUBAGENT-002`). Built-in types provide `research`, `coder`, and `verifier`.
+A fleet might ask a `coder` to fix the failing test and a `verifier` to check the result.
+Those roles and `research` come built in.
+Each child lane records `parent_lane_id`, `role_name`, `model_override` and `workspace_mode`.
 
-- **Privilege intersection and caps.** Every `define_subagent` and `invoke_subagent` intersects requested tools, egress, secrets, and `model_override` against the parent's `ExecutionPolicy` (HTTP 403 `UZ-SUBAGENT-003`). Depth caps at `2` and concurrent open subagents cap at `8` (HTTP 400 `UZ-SUBAGENT-001`).
-- **Workspace isolation.** `inherit` opens a read-only clone; `share` branches onto `agentsfleet/subagent/<child_id>` and carries its diff overlay to the waking parent via runner-mediated patch merge; `branch` keeps an independent branch and checkpoint lineage.
-- **Transactional wakeup and recursive termination.** Child settlement, child `Ending::Waiting`, or child boot failure atomically inserts a fenced `subagent_msg` into the parent's `exec.inbox` while cancelling matching `thread.timers`. `manage_subagents(kill | kill_all)` runs a recursive Common Table Expression (CTE) under lane locks, cancelling descendants and emitting `Down::Cancel`. Child `billing.usage_events` roll up into the shared `TenantTranche` and owning durable task's `used_model_nanos`.
+A custom role belongs to one root lane (`root_lane_id`) in `exec.subagent_roles` (`20261207140000_exec_subagent_roles.sql`).
+The pair `(root_lane_id, name)` must be unique.
+Reusing a name under the same root returns HTTP 409 `UZ-SUBAGENT-002`.
+
+Both `define_subagent` and `invoke_subagent` check the requested tools, outbound network access, secrets and `model_override` against the parent's `ExecutionPolicy`.
+Asking for more access returns HTTP 403 `UZ-SUBAGENT-003`.
+Exceeding depth `2` or `8` open subagents at once returns HTTP 400 `UZ-SUBAGENT-001`.
+
+The workspace mode determines where the child's changes go.
+
+- `inherit` opens a read-only clone.
+- `share` creates `agentsfleet/subagent/<child_id>`.
+  When the parent wakes, the runner merges the child's changes as a patch.
+- `branch` keeps the child's branch and saved checkpoints independent.
+
+A child wakes its parent when it finishes, waits for input (`Ending::Waiting`) or fails to start.
+The daemon checks ownership and adds a `subagent_msg` to the parent's `exec.inbox`.
+It cancels matching `thread.timers` in the same transaction.
+
+`manage_subagents(kill | kill_all)` locks the lanes and uses a recursive SQL query to find and cancel descendants.
+It sends `Down::Cancel` to stop the work.
+The child's `billing.usage_events` count toward the shared `TenantTranche` and the owning durable task's `used_model_nanos`.
 
 ### exec.inbox and exec.messages
 
@@ -72,28 +104,47 @@ The daemon also broadcasts `Subject::LaneReady`.
 When the attempt finishes, one transaction moves the completed turn from `exec.inbox` to `exec.messages` (`20261108125105_exec_messages.sql`).
 The turn keeps its `id` (`turn_id`). The read API uses stable identifiers for `/turns` and `/turns/{turn_id}/items/{item_id}`.
 
-A history-only receipt, such as a model change, writes directly into `exec.messages` with no producer, so nothing runs it.
-The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
-`afd_turns::view::activity::commit` commits that transaction, then tells open tails; a refused commit announces nothing.
+A change of model needs a place in history without starting a run.
+`afd_turns::view::activity::record_on` writes a receipt directly to `exec.messages` in the transaction that changes the model.
+The receipt has no producer, the field that identifies a source of work.
+
+`afd_turns::view::activity::commit` tells connected readers about the change only after the transaction commits.
+If the commit fails, readers get no announcement.
 
 Chat requests may store `images` beside `message` in `request_json`, and the retry digest includes them.
 An image sent during a live run stays queued in `exec.inbox` for its own turn, so the model receives the complete message.
 
-The columns that carry a design rule:
+To trace a retry or find the answer, follow these fields across both tables.
 
-- **Order.** `sequence` orders a lane's turns across `exec.inbox` and `exec.messages`.
-- **Retry key.** `producer`, `producer_key` and `payload_digest` are all set or all NULL; `UNIQUE (lane_id, producer, producer_key)` deduplicates matching digests and refuses mismatched `payload_digest` replays with HTTP 409.
-- **Reply route.** `reply_provider` and `reply_address` are both set or both NULL, and intake freezes them.
-- **Attempt stamps.** `run_fence` names the assignment that took the turn as its head, and `input_run_id` and `input_fence` name the attempt that folded it in.
-- **Answer.** `tool_calls` is a summary, and `thread.items` holds the detail.
+- `sequence` orders a lane's turns.
+- `producer` and `payload_digest` appear together.
+  The digest is a fingerprint of the input.
+  A `producer_key` can identify retries from that source.
+- `UNIQUE (lane_id, producer, producer_key)` prevents a retry with the same key from creating a second turn.
+  Reusing the key with a different digest returns HTTP 409.
+- The daemon sets `reply_provider` and `reply_address` together at intake or leaves both empty.
+  The destination stays fixed.
+- `run_fence` identifies the assignment that started with this turn.
+  If an active attempt took it as extra input, `input_run_id` and `input_fence` identify that attempt.
+- `tool_calls` summarizes the work.
+  To find the test command and output, open `thread.items`.
 
-Foreign keys on `exec.inbox` and `exec.messages` reference `exec.lanes` and `identity.workspaces` with `ON DELETE CASCADE`, and `resumes_turn_id` is `ON DELETE SET NULL`.
-`head_checkpoint_id` references `runner.checkpoints` via `lane_id`.
-Durable-task continuations insert into `exec.inbox` inside the same flat settlement transaction (`exec.lanes` → `exec.inbox` → `exec.attempts`) with no `SAVEPOINT` subtransaction and without locking `fleet.fleets`.
+Deleting a lane removes its rows from both tables through `ON DELETE CASCADE`.
+`exec.messages` also references `identity.workspaces` directly.
+`resumes_turn_id` identifies the earlier turn without a foreign key.
 
-`exec.inbox` triggers count each turn in `fleet.activity_counters.event_count` when it opens, and the 2-second billing settler (`billing.settle_usage_events`) updates `budget_used_nanos` and any uncounted `attempt_opened` events asynchronously.
+For checkpoint recovery, `runner.checkpoint_heads` links `(head_checkpoint_id, turn_id)` to `runner.checkpoints`.
+Deleting a checkpoint clears that reference.
+The lane's own `head_checkpoint_id` has no foreign key.
 
-The stored statuses are named in `af_core::turn::status`:
+The daemon can queue a durable task's next turn in the transaction that finishes the current attempt.
+It takes locks in order from `exec.lanes` to `exec.inbox` to `exec.attempts`.
+It uses no `SAVEPOINT` and takes no lock on `fleet.fleets`.
+
+When a turn opens, an `exec.inbox` trigger increments `fleet.activity_counters.event_count`.
+Every two seconds, `billing.settle_usage_events` updates `budget_used_nanos` and counts any remaining `attempt_opened` events.
+
+`af_core::turn::status` defines the stored statuses.
 
 | Status | Meaning |
 |---|---|
@@ -109,22 +160,51 @@ The stored statuses are named in `af_core::turn::status`:
 
 ### thread.timers
 
-One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_thread_timers.sql`).
-`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `lease_reaper`, `approval_sweep`, `head_refresh_retry`).
+Each active timer has a row in `thread.timers` (`20261207120000_thread_timers.sql`).
+For people and agents, `timer_type` is `one_shot` or `cron`.
+Internal checks use `wait_recheck`, `lease_reaper`, `approval_sweep` or `head_refresh_retry`.
 
-- **Single-fire authority.** `TimerDispatcher` claims due rows (`fire_at <= statement_timestamp()`) in batches of up to 64 with `FOR UPDATE SKIP LOCKED` on `idx_timers_due`, stamping `fired_at` (for one-shot or exhausted crons) or advancing `fire_at` to the next jittered future boundary atomically.
-- **Atomic early-cancel.** `afd_turns`'s `admit_one.sql` CTE and `Turns::stage` stamp `cancelled_at` on matching `cancel_condition = 'any'` or `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)` rows in the same PostgreSQL transaction as turn intake, preventing post-cancel fires.
-- **Transactional ownership.** Cron timers reference `fleet.schedules (id) ON DELETE CASCADE`, and task-scoped non-daemon (`daemon = false`) timers cancel automatically when their owning durable task finishes. Cluster-wide system timers deduplicate through a unique partial index on `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL`.
+`TimerDispatcher` uses `idx_timers_due` to find up to 64 timers with `fire_at <= statement_timestamp()`.
+It claims them with `FOR UPDATE SKIP LOCKED` so other workers skip those rows.
+It updates internal timers in the same transaction.
+
+For a one-shot or cron timer, the dispatcher reserves the row for 30 seconds while it queues the turn.
+If the dispatcher fails, another worker can reclaim the row when that lease expires.
+The turn's retry key prevents the second worker from creating a duplicate.
+
+After queuing the turn, the dispatcher checks that it still holds the lease.
+It sets `fired_at` for one-shot timers and schedules that have reached their final occurrence.
+Otherwise, it advances `fire_at` to the next future occurrence, including any timing offset.
+
+A new turn can cancel a timer before it fires.
+In `afd_turns`, `admit_one.sql` and `Turns::stage` set `cancelled_at` in the same transaction that accepts the turn.
+That prevents the dispatcher from firing a cancelled timer.
+
+Any sender can cancel a timer with `cancel_condition = 'any'`.
+For `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)`, only the named sender can cancel it this way.
+
+Deleting a schedule also removes its cron timers through `fleet.schedules (id) ON DELETE CASCADE`.
+Finishing a durable task cancels its timers with `daemon = false`.
+
+A unique index allows only one active system timer of each type across the cluster.
+It covers `(timer_type) WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL`.
 
 ### exec.attempts
 
-One row per try at a lane's head turn (`20261108123210_exec_attempts.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
-An attempt copies its scope and its turn's intake time, so billing and history read without a join.
-`active_conn_id` links an active attempt to its host's `runner.connections` lease, so steady-state heartbeats update only `runner.connections.lease_expires_at` and issue zero mid-run updates on `exec.attempts`.
-`cancel_requested_at` is the durable Stop mark, and `billed_at` records bounded runtime settlement when an attempt finishes or is bulk-reaped on connection expiry.
+Each try at the first turn in a lane creates a row in `exec.attempts` (`20261108123210_exec_attempts.sql`).
+An attempt can be `active`, `reported`, `expired` or `stopped`.
+It copies the scope and intake time so billing and history can read both without joining tables.
 
-`runner_id` and `active_conn_id` are the foreign keys (`ON DELETE SET NULL`).
-A settled attempt is history that outlives its fleet, turn and task, so those ids are held without a foreign key.
+`active_conn_id` links the attempt to the host's connection lease, which expires unless the host keeps checking in.
+Each heartbeat updates only `runner.connections.lease_expires_at`.
+The attempt row stays unchanged between those updates.
+
+`cancel_requested_at` records when a person pressed **Stop**.
+`billed_at` records when the daemon billed the attempt for its bounded runtime.
+That can happen when the run finishes or when the connection expires and the daemon closes all its active attempts.
+
+Deleting the corresponding runner or connection clears `runner_id` or `active_conn_id` through `ON DELETE SET NULL`.
+A finished attempt keeps its fleet, turn and task identifiers even after deletion because those identifiers have no foreign keys.
 
 ### thread.items
 
@@ -141,32 +221,37 @@ Deleting the lane removes its items through `lane_id` ([item schema](../../rustd
 
 ### thread.deliveries
 
-One row per answer owed to one destination (`20261108122700_thread_deliveries.sql`).
-A lane is one `(provider, workspace_id)` pair, ordered by `sequence`; Slack is the only provider.
-A claim writes a fresh `receipt`, and every later write matches it, so a lapsed holder's late write changes nothing ([outbound deliveries](data_flow.md#outbound-deliveries)).
+Each `thread.deliveries` row tracks one answer that the fleet owes a destination (`20261108122700_thread_deliveries.sql`).
+The worker sends replies to Slack, GitHub, Linear, Jira and Zoho.
+It processes replies in `sequence` order within each `(provider, workspace_id)` pair.
 
-`fleet_id` cascades from the fleet, and `UNIQUE (fleet_id, turn_id)` allows one delivery per turn.
-`turn_id` has no foreign key, because a Slack notice owes a delivery with no turn behind it.
+Each time a worker claims a [delivery](data_flow.md#outbound-deliveries), it writes a fresh `receipt`.
+Later writes must match that receipt so a previous worker cannot change the outcome.
+
+Deleting the fleet removes its deliveries through `fleet_id`.
+`UNIQUE (fleet_id, turn_id)` allows one delivery per turn.
+`turn_id` has no foreign key because a Slack notice can need delivery without a corresponding turn.
 
 ### thread.compactions and thread.replay_receipts
 
-`thread.compactions` holds one fleet's private working summary, one row per thread.
-Only a context compaction writes it, fenced by the run, and it cascades from the thread.
+`thread.compactions` holds one private working summary per thread.
+Only the current run can update the summary when it shortens the conversation.
+Deleting the thread removes the summary.
 
-`thread.replay_receipts` holds every retry key, keyed `(scope, operation_id)`.
-It is append-only and has no foreign keys, so a key outlives what it created.
-`runner.history` records runner events, not conversations, so it stays in the `runner` schema.
+`thread.replay_receipts` records each retry key as `(scope, operation_id)`.
+It only accepts new rows and has no foreign keys, so each key survives deletion of the record it created.
+For events about the runner itself, check `runner.history`.
 
 ## Limits
 
-- Two turn references carry no foreign key; [Postgres schemas](postgres_schemas.md#limits) lists them.
-- `exec.attempts` names no fleet or turn by foreign key, so a fleet purge deletes its active attempts in its own statement.
-- Nothing deletes `runner.history` rows or settled runs; no retention policy exists.
-- `durable_task_activity` has no length cap in the schema.
+- [Postgres schemas](postgres_schemas.md#limits) lists turn references without foreign keys.
+- A fleet purge deletes active attempts in a separate statement because `exec.attempts` has no foreign key to a fleet or turn.
+- No retention policy removes `runner.history` rows or finished attempts.
+- The schema sets no length limit for `durable_task_activity`.
 
 ## Related pages
 
-- [Postgres schemas](postgres_schemas.md): every schema, the naming rules and the deletion matrix.
-- [Data flow](data_flow.md): how a turn moves from intake to answer.
-- [Datastore scaling](datastore_scaling.md): why the turn rows are the queue.
-- [Checkpoints](checkpoints.md): the checkpoint head on a turn.
+- [Schema names and what deletion removes](postgres_schemas.md)
+- [How a turn moves from intake to answer](data_flow.md)
+- [How the turn queue scales](datastore_scaling.md)
+- [Which checkpoint a turn can resume from](checkpoints.md)

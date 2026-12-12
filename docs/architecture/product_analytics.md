@@ -8,48 +8,51 @@ executable: false
 
 # Product analytics: the PostHog events and what they may carry
 
-> Read this when you add, rename or read a product event in the daemon, the dashboard or the marketing site. Parent: [`README.md`](./README.md) · Operations telemetry: [observability](./observability.md).
+> To count signups, first decide whether you need link clicks, form submissions or new accounts.
+> See [`README.md`](./README.md) for other services and [observability](./observability.md) for logs and metrics.
 
 ## What it is
 
-PostHog records how people use the product.
+The daemon, dashboard and marketing site send product events to one PostHog project.
 Use [observability](./observability.md) to investigate a failed run and [billing](./billing.md) to check charges in Postgres.
-Three applications send events to the same PostHog project.
 
 | Producer | Library | Captures | Declared in |
 |---|---|---|---|
-| `agentsfleetd` | `posthog-rs` | conversions that complete on the server | `af_observability`'s `product` module |
+| `agentsfleetd` | `posthog-rs` | actions that finish on the server, such as fleet creation | the `product` module in `af_observability` |
 | Dashboard, `ui/packages/app` | `posthog-js` | dashboard actions, autocapture, pageviews, `identify` and `reset` | `ui/packages/app/lib/analytics/events.ts` |
 | Marketing site, `ui/packages/website` | `posthog-js` | signup, navigation and interaction clicks | `ui/packages/website/src/analytics/posthog.ts` |
 
 ## Why it exists
 
-Browser events get blocked by ad blockers and lost when a tab closes.
-So every conversion that completes on the server, such as creating a fleet, is captured by the daemon alone.
-Dashboard events add what only the browser sees, stitched to the same person by `identify`.
+Ad blockers can stop browser events, and closing a tab can lose them.
+Only the daemon records actions that finish on the server, such as creating a fleet.
+The dashboard uses `identify` to link browser actions to the same person.
 
 ## How it behaves
 
 ### Rules for every event
 
-- **Names** are snake_case, object first, past tense, such as `api_key_minted`.
-- **Properties** include identifiers, fixed labels, counts and timings. Only `api_error` accepts a free-text error message. Keep private input, tokens, keys, conversation text, names, pinned memory, full URLs and secrets out of events.
-- **Typing.** Dashboard call sites import `EVENTS` and call `captureProductEvent`, whose event parameter is typed `EventName`, so a misspelled event fails the typecheck.
-- **Allowlist.** The dashboard's emit path also filters every payload against `EVENT_PROP_KEYS`, so a widened argument cannot add fields.
-- **Changes.** Record a change only after it succeeds. A rejected or cancelled change sends no success event.
-- **Never blocking.** A capture failure never breaks the action it records.
+- Name each event in snake_case. Put the object first and use a past-tense verb, as in `api_key_minted`.
+- Send identifiers, fixed labels, counts and timings. Only `api_error` accepts a free-text error message. Keep private input, tokens, keys, conversation text, names, pinned memory, full URLs and secrets out of events.
+- In the dashboard, import `EVENTS` and call `captureProductEvent`. Its `EventName` type catches misspelled event names during type checking.
+- The dashboard sends only properties listed in `EVENT_PROP_KEYS`, even if a caller passes extra fields.
+- Record a change only after it succeeds. A rejected or canceled change sends no success event.
+- Let the action finish even if PostHog fails to record it.
 
 ### Daemon events
 
-The client is optional: with no project key, `Analytics::silent` sends nothing.
-With a key, `posthog-rs` flushes every 100 events or 5 s, and a full 10,000-event queue drops new events with one warning.
-`capture` returns once the event is queued, so code says `submitted`, never `delivered`.
+Without a project key, the daemon uses `Analytics::silent` and sends nothing.
+With a key, `posthog-rs` sends a batch every 100 events or 5 seconds.
+When the queue reaches 10,000 events, the client logs one warning and drops new events.
+
+`capture` returns as soon as the client queues the event.
+Log the event as `submitted`. A `delivered` label would imply that PostHog confirmed receipt.
 
 | Event | Fires when | Properties |
 |---|---|---|
-| `fleet_created` | the create commits, once per fleet; a replayed create sends nothing | `fleet_id`, `origin` (`cli` for a terminal credential, `api` for an API key, `dashboard` for a browser session) |
+| `fleet_created` | The daemon saves a new fleet. Retrying the same creation sends no second event. | `fleet_id`, `origin` (`cli` for a terminal credential, `api` for an API key, `dashboard` for a browser session) |
 | `fleet_access_changed` | a grant is requested, approved, denied or revoked | `fleet_id`, `kind` (`secret` or `integration`), `change` |
-| `fleet_completed` | a run's report settles for the first time; a repeated report sends nothing | `workspace_id`, `fleet_id`, `turn_id`, `tokens`, `wall_ms`, `exit_status`, `time_to_first_token_ms`; `$insert_id` is the SHA-256 of `fleet_id`, a zero byte and `turn_id` |
+| `fleet_completed` | The daemon settles a run's first report. Repeated reports send no event. | `workspace_id`, `fleet_id`, `turn_id`, `tokens`, `wall_ms`, `exit_status`, `time_to_first_token_ms`. The daemon computes `$insert_id` as the SHA-256 hash of `fleet_id`, a zero byte and `turn_id`. |
 | `server_started`, `worker_started` | the daemon or a worker starts | `port`, or `concurrency` |
 | `startup_failed` | boot fails | `command`, `reason`, `error_code` |
 | `workspace_created` | a workspace is created | `workspace_id`, `tenant_id`, `request_id` |
@@ -66,22 +69,28 @@ For a trigger change, look for `trigger_changed` in the [operator logs](./observ
 
 ### Dashboard events
 
-`EVENTS` in `events.ts` is the list, and it grows with the dashboard; read it rather than a copy.
-It covers workspaces, API keys, models and provider keys, secrets, fleets, fleet memory, integrations, approvals and the error boundary (`dashboard_error_shown`).
-The browser adds its pathname to each event and never captures query strings or fragments.
+Check `EVENTS` in `events.ts` for the current list.
+It covers workspaces, API keys, models, provider keys, secrets, fleets, fleet memory, integrations, approvals and dashboard errors (`dashboard_error_shown`).
+The browser adds the pathname and omits query strings and fragments.
 
-`AnalyticsBootstrap` supplies the signed-in Clerk identity and the current route to `lib/analytics/posthog.ts`.
-The PostHog software development kit (SDK) loads after an idle delay, and its loaded callback sets the identity before any buffered event is released.
-Authentication routes and sensitive destinations are excluded from capture.
+`AnalyticsBootstrap` passes the signed-in Clerk identity and current route to `lib/analytics/posthog.ts`.
+The dashboard waits for idle time before loading the PostHog software development kit (SDK).
+The SDK sets the identity before sending queued events.
 
-`AnalyticsIdentityGate` records which person owns buffered events, and a different person discards the buffer.
-A `uz_analytics_identified` mark in local storage detects a previous identity after a hard navigation, and sign-out resets it.
-`setAnalyticsContext`, called from `ShellControls`, binds the active workspace with `group("workspace", …)` and sets `workspace_count` and `workspace_plan`.
+The dashboard skips sign-in routes and other sensitive pages.
+`AnalyticsIdentityGate` tracks who owns the queued events and discards them if another person signs in.
+After a full page load, the dashboard checks local storage for `uz_analytics_identified` to detect a previous identity.
+
+Signing out clears that marker.
+`ShellControls` calls `setAnalyticsContext` to group events by active workspace with `group("workspace", …)`.
+It also sets `workspace_count` and `workspace_plan`.
 
 ### Website events
 
-The site sends two explicit click events. Each names the control in `source`.
-`ui/packages/website/src/analytics/posthog.ts` declares the events, and the call sites of `linkTracking` and the `track*` helpers under `ui/packages/website/src` declare each `source`.
+The site tracks two kinds of click. Each event names the control in `source`.
+Find the event names in `ui/packages/website/src/analytics/posthog.ts`.
+
+To find a `source`, look for calls to `linkTracking` and the `track*` helpers under `ui/packages/website/src`.
 
 | Event | Fires when |
 |---|---|
@@ -92,23 +101,25 @@ All four **Try agentsfleet** links on the home page send `signup_started`.
 Group clicks by `source` to compare `header_signup`, `hero_signup`, `release_demo_signup` and `closing_signup`.
 Count each explicit click once and exclude the matching autocapture event.
 
-On `/agents`, `agent_guide_signup` records a click on the link a teammate can use to request access. It cannot tell whether an agent shared that link.
+On `/agents`, `agent_guide_signup` counts clicks on the access link for teammates.
+The event cannot tell you whether an agent shared the link.
 
-Each event carries its `source`, `surface`, a fixed `target` or `mode`, and the pathname.
-A `before_send` filter strips URL, referrer, campaign, element and person-property data after PostHog enriches the event.
-Feature-flag and remote-configuration requests are off, because they bypass that filter and can carry the first URL.
+Each event includes `source`, `surface`, a fixed `target` or `mode`, and the pathname.
+After PostHog adds properties, `before_send` removes URL, referrer, campaign, element and person data.
+The site disables feature flag and remote configuration requests because they bypass the filter and can expose the first URL.
 
-The site reads `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, mapped to the app's projects by `playbooks/founding/01_bootstrap/02_vercel_env.sh`.
-`VITE_WAITLIST_URL` overrides the waitlist, `https://accounts.agentsfleet.net/waitlist` by default.
+The site reads `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`.
+`playbooks/founding/01_bootstrap/02_vercel_env.sh` maps these values to the app's PostHog projects.
+Set `VITE_WAITLIST_URL` to change the default waitlist address, `https://accounts.agentsfleet.net/waitlist`.
 
 ## Limits
 
 - **What a click proves.** The site cannot see whether someone submits the hosted form. Use confirmed submissions from the form provider to count early-access requests. The daemon's `agentsfleet_signup_bootstrapped_total` counts new personal accounts, a separate step.
 - **One free-text property.** `api_error` carries the error's `message`, so an error sentence must never hold private input.
-- **Local storage is half the identity.** Clearing local storage while keeping cookies can leave a PostHog identity without the `uz_analytics_identified` mark.
+- **Identity after clearing storage.** Clearing local storage while keeping cookies can leave a PostHog identity without the `uz_analytics_identified` marker.
 
 ## Related pages
 
-- [Observability](./observability.md): logs, traces and metrics
-- [Web app](./web_app.md): the dashboard that sends client events
-- [Billing](./billing.md): money, which never rides an event
+- [Observability](./observability.md) covers logs, traces and metrics.
+- [Web app](./web_app.md) explains how the dashboard works.
+- [Billing](./billing.md) explains how the daemon records charges.

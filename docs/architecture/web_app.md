@@ -8,23 +8,24 @@ executable: false
 
 # Web app: how the dashboard is built
 
-> Read this when you change `ui/packages/app`: a page, a server read, the chat, or the fleet page. Parent: [`README.md`](./README.md) · Routes it calls: [API resources](./api_resources.md).
+> When you add a dashboard feature, decide where the server reads data and which parts need browser interaction.
+> Find related services in [`README.md`](./README.md) and dashboard routes in [API resources](./api_resources.md).
 
 ## What it is
 
-The dashboard is a Next.js App Router application in `ui/packages/app`.
-Its server holds every backend token; the browser holds none.
-Each fleet is one conversation, and a person's first message on **New fleet** creates the fleet.
+The dashboard uses the Next.js App Router in `ui/packages/app`.
+The server keeps backend tokens out of browser state.
+Each fleet has one conversation, which starts when you send your first message on **New fleet**.
 
 | Fact | Value | Where |
 |---|---|---|
-| Framework | Next.js App Router, React and Turbopack; `package.json` pins the versions | `package.json` |
-| Compiler | the React Compiler in annotation mode; only annotated components compile | `next.config.ts` |
-| Sign-in | Clerk; `auth()` on the server | `lib/auth/**` |
-| Backend address | `NEXT_PUBLIC_API_URL`; unset throws | `requireApiOrigin()` in `lib/api/client.ts` |
+| Framework | Next.js App Router, React and Turbopack with pinned versions | `package.json` |
+| Compiler | The React Compiler only compiles components you annotate | `next.config.ts` |
+| Sign-in | Clerk runs `auth()` on the server | `lib/auth/**` |
+| Backend address | The app throws an error if `NEXT_PUBLIC_API_URL` is missing | `requireApiOrigin()` in `lib/api/client.ts` |
 | Live chat transport | same-origin `/live/v1/workspaces/{workspaceId}/…` route handlers | `app/live/` |
 | Generic proxy | `/backend/:path*` rewrite to the API | `next.config.ts` |
-| Stream lifetime | handshake 30 s; body rotated at 240 s | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
+| Stream lifetime | Allow 30 seconds to connect. Renew the stream after 240 seconds. | `StreamLifetime` in `lib/api/stream-lifetime.ts` |
 | Chat library | `@assistant-ui/react` and `@assistant-ui/store`, pinned exactly and patched | `package.json` and the root `package.json` |
 
 ```text
@@ -41,9 +42,9 @@ Each fleet is one conversation, and a person's first message on **New fleet** cr
 
 ## Why it exists
 
-A token in browser code can be read by any script on the page.
-Keeping every backend call on the server, or behind a same-origin handler, keeps the token there too.
-Small client leaves send less JavaScript and paint the page frame before its data arrives.
+Any script on a page can read a token that the app puts in browser code.
+The dashboard makes backend calls on the server or through handlers on the dashboard's own origin.
+Keeping client components small reduces the JavaScript the browser downloads and lets the page frame appear while data loads.
 
 ## How it behaves
 
@@ -51,56 +52,66 @@ Small client leaves send less JavaScript and paint the page frame before its dat
 
 | Rule | What it means |
 |---|---|
-| The server fetches; the client reacts | Backend calls happen in a Server Component, a Server Action or an authenticated route handler, with the token from `auth()` |
-| `"use client"` marks a leaf | The directive goes on the smallest interactive unit: a button, a form, a menu |
-| A shell paints before data | `Suspense` with the shared `RouteLoading` indicator wraps data regions; header and navigation render at once |
-| Mutations feel instant | A Server Action, with `useOptimistic` where the result is known before the server confirms |
-| `useEffect` is for subscriptions | Event streams, timers and observers; never a fetch on mount |
+| Fetch data on the server | Call the backend from a Server Component, Server Action or authenticated route handler. Get the token from `auth()`. |
+| Keep `"use client"` local | Mark the smallest interactive component, such as a button, form or menu. |
+| Show navigation first | Wrap each section that loads data in `Suspense` with the shared `RouteLoading` indicator. The header and navigation appear immediately. |
+| Show predictable changes immediately | Use a Server Action. Add `useOptimistic` when you know the result before the server confirms it. |
+| Reserve `useEffect` for subscriptions | Use effects for streams, timers and observers. Avoid fetching data on mount. |
 
-Every server fetch makes one attempt and sets no deadline of its own; a caller that wants one passes its own signal.
-A failed send surfaces to the caller; [sending and reconnecting](#sending-and-reconnecting) covers the resend.
-A data region under `Suspense` never rejects, so a failed read shows a retry rather than an empty list.
+Each server fetch makes one attempt.
+Pass a signal if the caller needs a deadline.
+A failed send returns an error to the caller, who can [resend the message](#sending-and-reconnecting).
+
+Sections under `Suspense` handle read errors without rejecting the request.
+The dashboard offers a retry so you can tell a failed read from an empty list.
 
 ### How the browser reaches the API
 
-The `/live` handlers carry a fleet's messages, turns, turn streams, uploads and task reads.
-They authenticate each upstream request with the session's token, bound request bodies, and check the origin on writes.
-They are separate from the `/backend` rewrite, which cannot bypass their checks.
+The `/live` handlers serve fleet messages, turns, turn streams, uploads and task reads.
+They attach the session token to each backend request, limit request bodies and check the origin of writes.
+The separate `/backend` rewrite cannot bypass these checks.
 
-`app/cli-auth/[session_id]/page.tsx` is the one other browser transport: the command-line sign-in handoff.
-It derives an Elliptic-Curve Diffie-Hellman key in the browser, so the call cannot move to the server ([`../AUTH.md`](../AUTH.md)).
+The command-line interface (CLI) uses a separate [sign-in handoff](../AUTH.md) at `app/cli-auth/[session_id]/page.tsx`.
+That call must stay in the browser because the browser derives the Elliptic-Curve Diffie-Hellman key.
 
-Models and billing resolve from the workspace owner's account; members get the owner-facing actions they are authorized for.
-[API resources](./api_resources.md) owns each route's scope.
+The workspace owner's account supplies the models and billing details.
+Members can take only the actions their permissions allow.
+[API resources](./api_resources.md) lists the permissions for each route.
 
 ### New fleet
 
-**New fleet** (`/w/{workspaceId}/fleets/new`) renders the composer, and opening it creates nothing.
-Its suggestion buttons fill the composer with editable text from `public/fleet-starters.json`.
-The model picker loads the workspace's model choices when a person opens it.
+Opening **New fleet** (`/w/{workspaceId}/fleets/new`) shows a message box.
+Choose a suggestion from `public/fleet-starters.json` to fill the box, then edit the text before sending.
+Opening the model picker loads the workspace's model choices.
 
-On sign-in at `/`, the server selects the default workspace and reads its first fleet.
-It then redirects directly to the conversation or the new composer.
-The destination loads the workspace switcher, balance and invites, and the billing page loads the global model catalog for display labels.
+When you sign in at `/`, the server selects your default workspace and looks up its first fleet.
+The server redirects you to that conversation or to **New fleet** if the workspace has no fleets.
+
+The destination page loads the workspace switcher, balance and invitations.
+The billing page also reads the global model catalog to display model names.
 
 `/w/{workspaceId}/fleets` redirects to the first fleet, or to **New fleet** when the workspace has none.
 
-Sending calls `POST /v1/workspaces/{workspace_id}/fleets` and shows a loader until the fleet's conversation opens.
-The browser then replaces the URL with the fleet's page.
-A refused create returns the text to the composer with **Resend** and names the code, such as `UZ-FLEET-005` when no model is usable.
+Sending your first message creates the fleet.
+The app calls `POST /v1/workspaces/{workspace_id}/fleets` and shows a loading indicator until the conversation opens.
+The browser then replaces the current URL with the fleet's URL.
 
-[Data flow](./data_flow.md) owns the create transaction and its retry key.
+If creation fails, the app restores your text and shows **Resend** with the error code.
+For example, `UZ-FLEET-005` means the workspace has no usable model.
+[Data flow](./data_flow.md) explains how the server creates a fleet and handles retries.
 
 ### The fleet page
 
 The sidebar's **Your Fleets** button shows or hides the workspace's fleet list (`components/layout/SidebarFleets.tsx`, `RecentFleetList.tsx`).
 **Fleet actions** holds **Archive**, permanent **Delete** and **Saved memories**.
 
-The fleet detail supplies each initial list the viewer has permission to read.
-Schedules require `schedule:read`, triggers require `fleet:read`, grants require `grant:read`, and pinned memory has its own read.
-Turn completion or an approval can refresh the lists.
+The fleet page loads only the lists you can read.
+Schedules require `schedule:read`, triggers require `fleet:read` and grants require `grant:read`.
+The page reads pinned memory separately.
 
-Beside the chat, three short lists show rows that exist (`components/domain/fleet/FleetListSections.tsx`).
+The lists can refresh after a turn finishes or someone approves a request.
+`components/domain/fleet/FleetListSections.tsx` shows each nonempty list beside the chat.
+In the routes below, `F` stands for the [fleet's API path](./api_resources.md#what-it-is).
 
 | List | Reads | A person's action |
 |---|---|---|
@@ -108,18 +119,22 @@ Beside the chat, three short lists show rows that exist (`components/domain/flee
 | **Can access** | approved grants from `GET F/integration-grants` | **Remove** revokes the grant with `DELETE F/integration-grants/{id}` |
 | **Remembers** | pinned entries from `GET F/memories` | remove sends `DELETE F/memories/{key}` |
 
-The fleet adds its own schedules and triggers, pins its own memory and asks for its own access; the lists only show and remove.
+The fleet adds schedules and triggers, pins memories and asks for access.
+You can review or remove entries in these lists.
 
-When the fleet calls `request_access` and the request needs a person ([access](user_flow.md#access)), an access card appears in the chat with **Approve** and **Deny**.
-The workspace's connection answers the rest at once, and the approvals history names it `Workspace connection (<name>)`.
-A 403 leaves the card open with its message.
+If `request_access` needs [your decision](user_flow.md#access), the chat shows an access card with **Approve** and **Deny**.
+A 403 response leaves the card open with the error message.
+The workspace connection handles other requests immediately and appears in the approvals history as `Workspace connection (<name>)`.
 
-The chat reads the fleet's pending requests through the workspace approvals API. [Approval reader](../../ui/packages/app/components/domain/approvals/use-fleet-approval.ts)
+The [approval reader](../../ui/packages/app/components/domain/approvals/use-fleet-approval.ts) checks the workspace approvals API for pending requests.
+If the lookup fails and the app knows of no pending requests, it shows **Couldn’t check approval status**.
 
-A failed lookup with no known pending requests shows **Couldn’t check approval status**.
-The dashboard keeps the disclosure open after **Try again** and clears the notice when the API confirms an empty list. [Approval summary](../../ui/packages/app/components/domain/approvals/FleetApprovalSummary.tsx)
+Select **Try again** to repeat the lookup.
+The [approval summary](../../ui/packages/app/components/domain/approvals/FleetApprovalSummary.tsx) stays open and clears the notice when the API confirms the list is empty.
 
-The header's model picker sends one `PATCH F` with `model_ref`; the **Allow all** and **Packages** switches each send one `PATCH F` and start off.
+Changing the model in the header sends one `PATCH F` with `model_ref`.
+**Allow all** and **Packages** both start off.
+Changing either switch sends one `PATCH F`.
 
 ### The chat stream in the browser
 
@@ -131,13 +146,19 @@ FleetThread
   └─ ChatThread · ChatMessageRow · ChatComposerFrame (shared with other chats)
 ```
 
-`FleetStreams` keys every stream by account, workspace and signed-in person (`lib/streaming/fleet-stream-registry.ts`).
-Turn frames carry one zero-based sequence; a gap stops appending preview text, and the adapter repairs from the durable turns list.
-The proxies forward `Last-Event-ID` unchanged, and the daemon ignores it for turn streams.
+`FleetStreams` groups streams by account, workspace and signed-in person (`lib/streaming/fleet-stream-registry.ts`).
+Each turn's stream numbers its frames from zero.
+If a number is missing, the adapter stops adding preview text and rebuilds the reply from saved turns.
 
-React builds the stream objects without starting I/O during render; effects start them and dispose them on identity change or unmount.
-`useSyncExternalStore` reads stable, immutable snapshots, so earlier rows keep their object identity.
-Streaming updates share one animation-frame update, and unmount cancels queued work.
+The proxies forward `Last-Event-ID` unchanged.
+The daemon ignores it for turn streams.
+
+React creates stream objects during rendering without opening connections.
+Effects start the streams and close them when the identity changes or the component unmounts.
+`useSyncExternalStore` reads immutable snapshots so earlier rows keep their object identity.
+
+The browser groups streaming updates into one update per animation frame.
+Removing the component cancels any queued work.
 
 When a person's text joins a live chat run, its row reads `Added to the current run` until the run answers it.
 The label comes from `lib/streaming/fleet-stream-row.ts`.
@@ -145,9 +166,17 @@ A [durable task](./durable_tasks.md) runs separately, so a person can ask for pr
 
 Logout and identity change close the streams and clear every cached reply (`lib/streaming/fleet-stream-registry.ts`).
 
-The stream also carries five lifecycle frames — `subagent_spawned`, `subagent_messaged`, `subagent_settled`, `process_started`, and `process_exited` — keyed by `turn_id` (`lib/api/turns-types.ts`, `lib/streaming/fleet-stream-lifecycle.ts`).
-A same-origin proxy at `/live/v1/workspaces/{workspaceId}/fleets/{fleetId}/subagents` serves reconnect backfill from `GET F/subagents`, and `mergeLifecycleCards` deduplicates subagent and background process cards by `child_lane_id` and `process_id`.
-`FleetLifecycleCards` (`components/domain/activity/tools/FleetLifecycleCards.tsx`) displays concise role, workspace mode, and running/settled status while hiding internal cgroup paths and fencing tokens.
+Each activity update carries a `turn_id`.
+Subagents send `subagent_spawned`, `subagent_messaged` and `subagent_settled` updates.
+Background processes have two updates, `process_started` and `process_exited`.
+
+See `lib/api/turns-types.ts` and `lib/streaming/fleet-stream-lifecycle.ts` for the frame types.
+After a reconnect, the browser requests missed activity through `/live/v1/workspaces/{workspaceId}/fleets/{fleetId}/subagents`.
+This same-origin proxy calls `GET F/subagents`.
+
+`mergeLifecycleCards` removes duplicate cards using `child_lane_id` for subagents and `process_id` for background processes.
+`FleetLifecycleCards` (`components/domain/activity/tools/FleetLifecycleCards.tsx`) shows the role, workspace mode and whether the work has finished.
+It hides internal control group paths and fencing tokens.
 
 ### Sending and reconnecting
 
@@ -161,9 +190,9 @@ Dismissing a message leaves a record so another tab cannot bring it back.
 
 | Timer | Value | Source |
 |---|---|---|
-| Silence before a stream counts as lost, open or connecting | 45 s, three missed 15 s keep-alives | `stream-recovery-window.ts` |
-| Grace before a stable connection's loss is shown | 25 s; a connection is stable after 30 s of frames | `stream-recovery-window.ts` |
-| Fast reconnects | 5 attempts, 1 s doubling to a 15 s cap, with jitter | `fleet-stream-reconnect.ts` |
+| Silence before the browser treats an open or connecting stream as lost | 45 s, or three missed 15 s keep-alives | `stream-recovery-window.ts` |
+| Delay before showing a lost connection | 25 s for a stable connection. A connection becomes stable after 30 s of frames. | `stream-recovery-window.ts` |
+| Fast reconnects | 5 attempts. The delay starts at 1 s and doubles up to 15 s, with some random variation. | `fleet-stream-reconnect.ts` |
 | Retry after the fast attempts | every 30 s, shown as not live | `fleet-stream-reconnect.ts` |
 | Keep an unwatched stream open | 30 s after the last viewer leaves | `fleet-stream-registry.ts` |
 
@@ -185,16 +214,16 @@ If the server returns 404, 409, 412 or 428, `lib/api/tasks.ts` reports that the 
 
 ## Limits
 
-- **No shared backend-for-frontend.** Only the chat's `/live` handlers form a checked boundary; other dashboard reads go through Server Actions or the `/backend` rewrite.
-- **Rules are not yet met everywhere.** Most components still carry `"use client"`, and only `SecretsList` uses `useOptimistic`.
-- **A compromised page can still ask Clerk for a token.** Keeping tokens out of app state does not stop that. Content security policy and subresource integrity are separate protections.
-- **Browser timing stays local.** The `agentsfleet.chat.submit_to_first_visible` measure is not exported.
-- **Patched chat library.** An `@assistant-ui` upgrade must keep the Bun patches and the browser checks for folding, resizing and scrolling back through history.
+- **Different routes use different checks.** Only chat uses the checks in `/live`. Other dashboard reads use Server Actions or the `/backend` rewrite.
+- **Some components still need changes.** Most components still carry `"use client"`, and only `SecretsList` uses `useOptimistic`.
+- **A compromised page can still ask Clerk for a token.** Keeping tokens out of app state cannot prevent this. Content security policy and subresource integrity offer separate protections.
+- **Browser timing stays local.** The app keeps `agentsfleet.chat.submit_to_first_visible` in the browser.
+- **Chat uses a patched library.** When upgrading `@assistant-ui`, keep the Bun patches and browser checks for folding, resizing and scrolling through history.
 
 ## Related pages
 
-- [API resources](./api_resources.md): every route the app calls
-- [Data flow](./data_flow.md): fleet creation and the live tail
-- [Durable tasks](./durable_tasks.md): the task panel's data
-- [Product analytics](./product_analytics.md): dashboard events
-- [`../AUTH.md`](../AUTH.md): why the dashboard rides one token
+- [API resources](./api_resources.md) lists the routes the app calls.
+- [Data flow](./data_flow.md) covers fleet creation and live updates.
+- [Durable tasks](./durable_tasks.md) explains the data in the task panel.
+- [Product analytics](./product_analytics.md) lists dashboard events.
+- [`../AUTH.md`](../AUTH.md) explains why the dashboard uses one token.

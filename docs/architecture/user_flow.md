@@ -8,10 +8,12 @@ executable: false
 
 # User flow: what a fleet is and how it starts
 
-Read this for the contributor view of fleet lifecycle, grants, triggers, and fleet-to-fleet steering.
-User-facing guides live at [docs.agentsfleet.net/fleets](https://docs.agentsfleet.net/fleets) and [docs.agentsfleet.net/cli/install](https://docs.agentsfleet.net/cli/install). [Data flow](data_flow.md) owns the store mechanics, and [run flow](run_flow.md) walks one example end to end.
+You ask a fleet to watch a release. The next morning, it reports a failing check.
 
-The [fixture fleets](../../tests/fixtures/fleets/README.md) are the examples.
+Which message started the work? Why could the fleet read the repository, and who could let it push a fix?
+
+Follow the [example fleets](../../tests/fixtures/fleets/README.md) below or [trace one pull request](run_flow.md).
+To try the product, start with [your first fleet](https://docs.agentsfleet.net/fleets) or [install the command line](https://docs.agentsfleet.net/cli/install).
 
 ## What it is
 
@@ -20,7 +22,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Question | Answer |
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
-| What does it hold at birth? | A name, a model, a thread and nothing else: no credential, no trigger, no schedule |
+| What does it start with? | A name, a model and a conversation. It starts without its own grants, triggers or schedules. |
 | How does it get access? | The run inherits eligible workspace connections and static secrets. GitHub also needs a repository grant. |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
 | Who can see it? | Every member of its workspace, from the moment it exists |
@@ -30,24 +32,28 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 
 | Part | Where it lives | Who sets it |
 |---|---|---|
-| Name | `fleet.fleets.name`, unique in the workspace | The create body, else `fleet-` and the last 12 hex digits of its ID; a person can rename it |
+| Name | `fleet.fleets.name`, unique in the workspace | Choose a name or use the default, `fleet-` followed by the last 12 hex digits of the ID. You can rename it later. |
 | Model | `fleet.fleets.tenant_model_id` | The API accepts `model_ref`. A null stored ID selects the platform default ([models](models.md)) |
 | Thread | `exec.lanes` | The chat lane shares the fleet ID. Each task and each subagent that works across turns has a separate lane ([thread model](thread_model.md)) |
-| Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
+| Pinned memory | `memory.entries`, category `core` | Ask the fleet to “Always link the evidence.” It can save that instruction with `memory_store` for [later prompts](memory.md). |
 | Grants | `connector.integration_grants` | Records specific grants and revocations. A person must approve access again after a revocation ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
 | Schedules | `fleet.schedules` and `thread.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
-| Network | `fleet.fleets.http_egress` and `package_domains` | Strict 3-posture firewall (**Restrict**, **Packages**, or **Allow all**); defaults to `restricted` at birth, and only a signed-in person flips **Allow all** or **Packages** ([network egress](runner_execution.md#network-egress)) |
+| Network | `fleet.fleets.http_egress` and `package_domains` | New fleets start on **Restrict**. Only a signed-in person can enable **Allow all** or **Packages**. See [network access](runner_execution.md#network-egress). |
 
 ## Why it exists
 
-A fleet has no static manifest before it starts. Messages and pinned memory are prose and grant nothing; each run holds only the published tool catalog, workspace-consented credentials (minus per-fleet revokes), and its network posture ([capabilities](capabilities.md)).
+You can start a fleet with a message, then give it more work as you learn what it needs.
+A saved instruction like “watch this repository” can guide the next run. The runner still checks [permissions](capabilities.md) before it lets a tool act.
 
 ## How it behaves
 
 ### Starting a fleet
 
-Both the dashboard (**New fleet**, [web app](web_app.md#new-fleet)) and `agentsfleet fleet create` call `POST /v1/workspaces/{workspace_id}/fleets`; [create and recovery](data_flow.md#create-and-recovery) owns the transaction, retry key, and refusals. User-facing CLI flags and interactive steering walkthroughs live at [docs.agentsfleet.net/cli](https://docs.agentsfleet.net/cli).
+Choose [**New fleet**](web_app.md#new-fleet) or run `agentsfleet fleet create`. Both send `POST /v1/workspaces/{workspace_id}/fleets`.
+
+If the connection drops, see [how to retry without creating two fleets](data_flow.md#create-and-recovery).
+The [command-line guide](https://docs.agentsfleet.net/cli) lists the flags.
 
 ### Access
 
@@ -57,7 +63,8 @@ When the workspace has tools or secrets, the run lists their names under `## Wor
 
 A question or a pending access request can pause the run. Revoking access on one fleet leaves the others unchanged.
 
-A fleet may still call `request_access {name, scope?}` when requesting a scoped GitHub repository binding, a bare DNS hostname for web access, or reopening a revoked grant:
+For a repository, the fleet calls `request_access` with `name` and `scope`.
+For a website, it asks for a hostname with `host`. It can also ask to restore access that someone revoked.
 
 ```text
 Run                     agentsfleetd                         Person
@@ -77,42 +84,46 @@ Run                     agentsfleetd                         Person
  |<== new run resumes, holding the credential or knowing no ====|
 ```
 
-The daemon checks a request before it writes anything:
+**What the daemon checks.** The request names either a credential or a web host.
 
-- The name must be a workspace vault secret or a connected provider.
-- A `github` request must name a scope: the repositories, read or write access, and optional `base` (or per-repository `bases`).
-- A secret's `host` must be one the egress allowlist can read, because the secret is sent only there.
+- A credential must match a workspace secret or a connected provider. A secret can go only to its approved host.
+- For `github`, specify the repositories and read or write access. You can pin a base branch with `base` or set `bases` per repository.
+- For web access, supply the hostname and matching evidence. Leave out the scheme and path.
 
-A refused request returns `[kind] sentence`, and the run continues with no row and no card.
-A second request while one is pending raises no second card.
+If the daemon refuses the request, the tool receives a reason in the form `[kind] sentence`.
+The run continues. The daemon creates no card, and a repeat request for a pending grant creates no duplicate.
 
-For connected workspace integrations and stored workspace secrets on a non-fleet turn, workspace connection consent resolves the card as `Approved` automatically when no person revoked the grant.
-A wider GitHub request merges with the held grant, uniting repositories while preserving write access and each repository's pinned base.
+**Who approves.** A workspace connection can cover a stored secret or a connected service.
+That approval applies when no fleet started the turn and no person revoked the grant.
 
-For a previously revoked grant or a fleet-started turn, the grant goes `pending` and raises one approval card in the Summary.
-An open card keeps its controls in place while the fleet refreshes its approvals.
+A wider GitHub grant keeps existing write access and pinned branches when it adds repositories.
+If a fleet started the turn or someone revoked access, the daemon sets the grant to `pending`.
+A person sees one card in **Summary** with the new scope in `requested_scope`.
 
-The asked-for scope stays in `requested_scope`.
-The run ends waiting, and its turn settles `waiting`, so later messages are not held behind it.
+The card stays usable during a refresh. The turn enters `waiting`, so later messages can still run.
 
-On the API, only a signed-in person answers a pending card; an API key gets 403. The Slack callback is checked by its signature alone.
+Only a signed-in person can decide through the API. An API key receives HTTP 403.
+For Slack callbacks, the daemon verifies the signature.
 
-Approve moves `requested_scope` into `scope`. Deny sets the grant `revoked`, and a later request raises a new card that waits on a person.
+- **Approve** copies `requested_scope` into `scope`.
+- **Deny** marks the grant `revoked`. Another request will need a person’s decision.
 
-Either answer writes a new turn that resumes the waiting work ([waiting on a person](data_flow.md#waiting-on-a-person)).
+Either answer starts a [new turn](data_flow.md#waiting-on-a-person) to continue the work.
 
-`agentsfleet fleet grants revoke`, or **Remove** under **Can access**, revokes a grant.
-A live run keeps what it was issued, and the next run and the next token mint do not.
-Each request, approval, denial and revoke emits the product event `fleet_access_changed` ([product analytics](product_analytics.md)).
+**What changes after a revocation.** Use `agentsfleet fleet grants revoke` or choose **Remove** under **Can access**.
+A live run keeps credentials it already received. The next token request and the next run use the updated grant.
 
-Each run combines eligible workspace access with the fleet's approved grants ([capabilities](capabilities.md#the-runs-policy)).
-Their names fill the run's secrets map, a GitHub scope builds the repository binding, and each approved secret's host joins the network allowlist.
+The daemon records `fleet_access_changed` for each request, approval, denial and revocation. See [product analytics](product_analytics.md).
+
+The [policy for each run](capabilities.md#the-runs-policy) combines workspace access with the fleet’s grants.
+GitHub grants identify repositories. The runner gets secret names and the hosts allowed to receive each secret.
 
 ### Wakes on
 
-A fleet wakes on messages, on its triggers and on its schedules.
-A trigger is a `fleet.triggers` row the fleet adds with `trigger_add` when a person asks.
-A schedule can start a run even when the fleet has no event triggers.
+A new message can wake a fleet. A trigger tells it which outside events to watch.
+A schedule can start work even if nobody sends a message and no event arrives.
+
+The fleet uses `trigger_add` to save a rule in `fleet.triggers`. Here are three examples.
 
 | Kind | `source` | Fields | One per fleet | The turn it writes |
 |---|---|---|---|---|
@@ -123,31 +134,31 @@ A schedule can start a run even when the fleet has no event triggers.
 A webhook row's signature follows one of the [signing recipes](connectors.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
 The [`release-scout` fixture](../../tests/fixtures/fleets/release-scout.json) wakes on a schedule and a signed webhook.
 
-A run adds, lists and removes rows with `trigger_add`, `trigger_list` and `trigger_remove`.
-Each posts a fenced run verb on `/v1/runners/me/runs/{run_id}/triggers`, so a runner that lost its run writes nothing.
+The fleet uses `trigger_add`, `trigger_list` and `trigger_remove` at `/v1/runners/me/runs/{run_id}/triggers`.
+The daemon checks that the runner still holds the assignment before it allows a change.
 
-An add is refused, with `[kind] sentence` back to the model, when:
+If `trigger_add` fails, read the reason it returns to the model. Check these four conditions.
 
-- the workspace has not connected the provider, for an `app_event` or `mention` row;
-- `secret_name` names no secret in the workspace vault;
-- a webhook row's source is `approval` or `github`;
-- the fleet already holds a row of that kind and source.
+- Has the workspace connected the provider for an `app_event` or `mention`?
+- Does `secret_name` match a secret in the workspace vault?
+- Does the webhook use the reserved source `approval` or `github`?
+- Does this fleet already have a trigger with the same kind and source?
 
 A person lists rows with `agentsfleet fleet triggers list` and removes one with `agentsfleet fleet triggers delete`.
 Each add or remove writes the operator log `trigger_changed`.
 
-Each delivery route reads `fleet.triggers` with a `workspace_id` predicate, so a delivery never reaches another workspace's fleet.
-A delivery needs no grant. A grant governs only what the fleet may call.
+The daemon matches `fleet.triggers` within the destination `workspace_id`.
+A trigger can deliver an event without a grant. The fleet still needs permission to call the service.
 
 ### Talking to it
 
-A person sends a message with `agentsfleet fleet steer` or the chat composer. Each message is a turn, and the answer names a disposition:
+Use `agentsfleet fleet steer` or type in the chat. The response tells you when the fleet can read the message.
 
 | Disposition | When |
 |---|---|
-| `folded` | The fleet's run is live; the run takes the message at its next model call |
-| `started` | No run is live, so the message starts one |
-| `queued` | Work ahead of it holds the fleet's one run |
+| `folded` | The current run can read the message on its next model call. |
+| `started` | The message starts a new run. |
+| `queued` | The message must wait for earlier work. |
 
 The dashboard names every send with an `operation_id`, so **Try again** never sends twice ([web app](web_app.md)).
 When the CLI's live stream disconnects, it polls the saved turn to completion and reuses that response to show any saved task details.
@@ -155,8 +166,10 @@ When the CLI's live stream disconnects, it polls the saved turn to completion an
 A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard look the name up with `GET …/fleets?name=`, then send an ordinary message.
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).
 
-A fleet hands work to another fleet in its workspace with `fleet_steer`, and hears back the same way.
-The [`release-scout` and `research-chat`](../../tests/fixtures/fleets/README.md) fixtures are the pair for this path.
+A fleet can ask another fleet in the same workspace for help with `fleet_steer`.
+The sender gets a receipt immediately. The other fleet can send an answer back later.
+
+The [`release-scout` and `research-chat` test fleets](../../tests/fixtures/fleets/README.md) demonstrate the two messages with a simple question.
 
 ```text
 person in the release-scout chat: "Ask research-chat for today's word and tell me what it said."
@@ -170,18 +183,17 @@ research-chat   runs under its own grants; its message begins
 release-scout   wakes for a second run: "research-chat said ..."
 ```
 
-A fleet's steer lands as actor `fleet:<fleet_id>` and never folds into a live run.
-`fleet_activity()` lists every fleet with its status, so a fleet can read a digest without steering.
+The daemon records `fleet:<fleet_id>` as the sender. The message starts a separate turn.
+To check another fleet’s status without sending a message, call `fleet_activity()`.
 
 ## Limits
 
-- A name grants nothing. An unknown `@<NAME>` is refused and never falls back to the open chat's fleet.
-- A fleet starts with no credential, and a missing one is a card the fleet raises, never a refused create.
-- Nothing caps how many triggers a fleet adds, beyond one per trigger type and source and what the workspace has connected.
-- Any fleet may steer any active fleet in its workspace, as often as the payer's balance allows. Nothing lists targets, limits the chain or caps the count.
-- A steer carries text, never access. A fleet that reads untrusted text can be told to steer another fleet. Each target's own grants and the payer's balance bound the damage.
-- Fleet steering has no wait. The receiver steers back, or the sender reads `fleet_activity`.
-- A GitHub row that names no repository receives nothing, and connecting Slack creates no default fleet ([connectors](connectors.md#limits), [Slack mentions](slack_mentions.md)).
+- An unknown `@<NAME>` stops the send. The message never falls back to the open chat.
+- You can create a fleet before you grant access. The fleet can ask for the credentials later.
+- Each fleet can have one trigger per kind and source. Connected services determine which sources it can use.
+- Any fleet can message any active fleet in its workspace. There is no separate limit on the chain of messages. The shared balance limits spending.
+- A message carries text. The receiving fleet uses its own permissions, so treat instructions forwarded from outside sources with care.
+- A GitHub trigger with no repository receives nothing. [Connecting Slack](slack_mentions.md) leaves the choice of fleet to you.
 
 ## Related pages
 

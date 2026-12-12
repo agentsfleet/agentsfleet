@@ -8,13 +8,14 @@ executable: false
 
 # API resources: fleets, their access and the run verbs
 
-> Read this when you need the HTTP route that creates or changes a fleet, or the run verb a fleet's tool calls. Parent: [`README.md`](./README.md) · Wire types live in `af_wire` and `afd_api_wire`; routes in `rustd/crates/daemon/afd_http/src/route/`.
+> To choose a route, start with who sends the request. A person and a running fleet have different permissions.
+> See [`README.md`](./README.md) for related services.
 
 ## What it is
 
-Two kinds of caller change a fleet.
-A person (or their API key) uses the person routes under a workspace.
-A running fleet uses the run verbs, which its tools call through the runner and which are fenced to that one run.
+A person uses workspace routes, either directly or with an API key.
+A fleet's tools ask the runner to call routes that apply only to the current run.
+These calls are the run verbs.
 
 | Prefix | Path | Caller |
 |---|---|---|
@@ -22,31 +23,32 @@ A running fleet uses the run verbs, which its tools call through the runner and 
 | `F` | `W/fleets/{fleet_id}` | a person or an API key |
 | `L` | `/v1/runners/me/runs/{run_id}` | a runner, for one run it holds |
 
-Every identifier this system mints is a UUIDv7.
-The committed OpenAPI document, `public/openapi.json`, is generated from the code and lists every route; this page explains the fleet routes and run verbs.
+The daemon creates identifiers in UUIDv7 format.
+The repository includes `public/openapi.json`, which comes from the route definitions in code.
+That file lists all routes, including the fleet routes and run verbs below.
+
+Find request and response types in `af_wire` and `afd_api_wire`.
+The route definitions live in `rustd/crates/daemon/afd_http/src/route/`.
 
 ## Why it exists
 
-A fleet is created by its first message and grows by asking: it adds its own schedules and triggers and requests its own access.
-The person routes let a person read, steer, approve and remove; the run verbs let the fleet ask.
-Keeping both on one page shows which side may do what.
+Your first message creates a fleet.
+The fleet can add schedules and triggers and ask for access during a run.
+You can review its work, steer it, approve requests and remove access through workspace routes.
 
 ## How it behaves
 
 ### Authorization
 
-Person routes authorize through workspace membership.
-A browser session, a CLI credential and an API key reach the same workspaces with the same role.
-An API key acts as the person who created it (`docs/AUTH.md` §One person, three credentials).
+The daemon checks workspace membership on each read, write and stream reconnect.
+Your browser session, command-line interface (CLI) credential and API key have the same workspace role.
+An API key acts as its creator (see “One person, three credentials” in `docs/AUTH.md`).
 
 Fleet reads need `fleet:read`, writes need `fleet:write`, and deleting a fleet needs `fleet:admin`.
-Schedules take `schedule:read` and `schedule:write`; grants take `grant:read` and `grant:write`.
+Schedules use `schedule:read` and `schedule:write`. Grants use `grant:read` and `grant:write`.
 
-Four writes need a signed-in person, never an API key.
-They approve or deny an access card, revoke a grant, open a fleet's network, or edit a task's statements.
-An API key on one of them gets `403 UZ-AUTH-001`, and nothing changes (`afd_http/src/auth/person.rs`).
-
-Access is checked again on every read, write and stream reconnect.
+Sign in to approve or deny an access card, revoke a grant, open a fleet's network or edit a task's statements.
+If you use an API key for any of these actions, the daemon returns `403 UZ-AUTH-001` without making changes (`afd_http/src/auth/person.rs`).
 
 ### Example: creating a fleet
 
@@ -77,89 +79,105 @@ Content-Type: application/json
 }
 ```
 
-With no `name`, the name is `fleet-` and the last 12 hex digits of the fleet id.
-Sending the same body with the same `operation_id` again answers `200` with the same fleet and `"replayed": true`.
+If you omit `name`, the daemon joins `fleet-` to the last 12 hexadecimal digits of the fleet ID.
+Retry the same body with the same `operation_id` within the retry window.
+The daemon returns `200` with the original fleet and `"replayed": true`.
 
 ### Shared wire rules
 
 | Topic | Rule |
 |---|---|
-| Unknown fields | JSON requests refuse them |
-| Numbers as strings | money, message sequences, fences and event counts; spend uses `Nanos`, balances `SignedNanos` |
-| Times | RFC 3339 instants in UTC, millisecond precision |
-| Paging | `limit` and `starting_after`; default 50, at most 100; a page is `{items, total: null, next_cursor}` |
-| Versions | `GET F` returns a strong entity tag (ETag) in the `ETag` header and the `etag` field; compression may weaken the header, so clients match the body's tag |
-| Conditional writes | every `PATCH` and `DELETE F` sends the strong tag in `If-Match` |
+| Unknown fields | The daemon rejects unknown fields in JSON requests. |
+| Numbers as strings | Send money, message sequences, fences and event counts as strings. Spending uses `Nanos` and balances use `SignedNanos`. |
+| Times | Use RFC 3339 timestamps in UTC with millisecond precision. |
+| Paging | Use `limit` and `starting_after`. The default page size is 50 and the maximum is 100. Each page has the shape `{items, total: null, next_cursor}`. |
+| Versions | `GET F` returns a strong entity tag (ETag) in the `ETag` header and the `etag` field. Use the body's tag because compression can weaken the header. |
+| Conditional writes | Send the strong tag in `If-Match` for every `PATCH` and `DELETE F`. |
 | Retry keys | Put `operation_id` in the request body. `POST W/fleets` requires it. `POST F/messages` accepts it for safe retries. |
 
 For `POST W/fleets`, the daemon checks access before looking up the original request for that person and workspace.
-The [configuration](./config_reference.md) sets the retry window with `[fleet.create] replay_window_hours`, which defaults to 24 hours.
+The retry window defaults to 24 hours.
+To change it, set `[fleet.create] replay_window_hours` in the [configuration](./config_reference.md).
 
 Reusing the key with a different body returns `409 UZ-FLEET-004`.
 Retrying after someone deletes the fleet returns `410 UZ-FLEET-006` while the receipt is valid.
 
-Every message is 1 to 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`); a longer one is refused `UZ-REQ-004`.
-A body carrying one text may be up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
-A run carrying that text reaches its runner in one frame of at most 32 MiB.
+Keep each message between 1 and 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`).
+The daemon rejects longer messages with `UZ-REQ-004`.
+
+A request body containing one text can use up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
+The runner receives the run and its text in one frame of at most 32 MiB.
 
 ### Types
 
-`public/openapi.json` carries every field and enum of `Fleet`, `Grant`, `Trigger` and `Schedule`. These rules are what a schema does not say.
+`public/openapi.json` lists all fields and allowed values for `Fleet`, `Grant`, `Trigger` and `Schedule`.
 
-Both network toggles start off: `http_egress` is `restricted` and `package_domains` is `false`.
-`budget_used_nanos` is what the fleet's runs have spent, never a cap ([billing](./billing.md)).
+Both network switches start off.
+The daemon sets `http_egress` to `restricted` and `package_domains` to `false`.
+`budget_used_nanos` tracks [spending](./billing.md) across runs and sets no limit.
 
-A name is 1 to 64 bytes of lowercase ASCII letters, digits and hyphens, unique in its workspace.
-A taken name is `409 UZ-AGT-006` with nothing written.
-`GET W/fleets?name=<name>` answers that one fleet, archived included, or no item; the dashboard's and the command line's `@name` use it.
+Choose a fleet name unique in its workspace.
+Use 1 to 64 bytes of lowercase ASCII letters, digits and hyphens.
+If the name is taken, the daemon returns `409 UZ-AGT-006` without saving changes.
 
-A deny is stored as a `revoked` grant, and `scope` is set for GitHub only.
-A webhook trigger's `url` is `/v1/webhooks/{fleet_id}/{source}`.
-A schedule's `next_run_at` is set only when its `run_state` is `scheduled`.
+The dashboard and CLI use `GET W/fleets?name=<name>` to resolve `@name`.
+The search returns one matching fleet, even if archived, or an empty list.
+
+The daemon records a denied request as a `revoked` grant.
+Only GitHub grants set `scope`.
+
+Webhook triggers use `/v1/webhooks/{fleet_id}/{source}` as their `url`.
+A schedule has a `next_run_at` value only when its `run_state` is `scheduled`.
 
 ### Fleet routes
 
-`public/openapi.json` lists each route with its body, scope and failures. The rules below are what it leaves to this page.
+`public/openapi.json` lists each route's request body, required permissions and errors.
 
 `POST W/fleets` writes the fleet, its thread and its first turn in one transaction.
-With no usable model it answers `409 UZ-FLEET-005` and writes nothing.
-[Data flow](./data_flow.md) owns the create transaction and its recovery.
+If no model is available, the daemon returns `409 UZ-FLEET-005` and saves nothing.
+[Data flow](./data_flow.md) explains how to recover after an interrupted request.
 
-`POST W/approvals/{gate_id}/{decision}` takes `approve`, `deny` or `answer`; approve and deny need a person.
-`W/secrets`, `W/turns` and `W/turns/stream` also stand.
+`POST W/approvals/{gate_id}/{decision}` accepts `approve`, `deny` or `answer`.
+Only a signed-in person can approve or deny a request.
+The workspace also exposes `W/secrets`, `W/turns` and `W/turns/stream`.
 
 `PATCH F` needs `If-Match` and at least one field of `{status: "archived", name, model_ref, http_egress, package_domains}`.
 A model change writes one `model_changed` turn.
 An archived fleet refuses the edit with `409 UZ-AGT-020`.
 
-`DELETE F` removes the fleet and its history in any status, and cannot be undone.
-It needs `fleet:admin` and `If-Match`; to keep the history, set `status` to `archived` instead.
-A deleted fleet takes its turns, runs, approvals, grants, keys and memory with it.
+To keep the fleet's history, set `status` to `archived`.
+`DELETE F` permanently deletes a fleet in any state, including its turns, runs, approvals, grants, keys and memory.
+Deletion requires `fleet:admin` and `If-Match`.
 
 A person's text can join the current chat run if it belongs to the same conversation and no earlier message blocks it.
 When `POST F/messages` returns `disposition: folded`, use `folded_into_turn_id` to find the turn that will answer.
 
 A message with an image keeps its own turn.
-A durable task never folds a new chat message into its run.
-A message behind a task-bound message waits in the queue.
+New chat messages never join a durable task's run.
+If an earlier message belongs to a task, the new message waits in the queue.
 
 To retry `POST F/messages`, keep the sender, message and `operation_id` the same.
 Changing the sender or text under that key returns `409 UZ-AGT-016`.
 Omitting the key creates a new message on every request.
 
-`PATCH F/schedules/{id}` needs `If-Match`, and an `override` body is a `400`.
-`DELETE F/triggers/{id}` makes the trigger's webhook URL answer `404`.
-`DELETE F/integration-grants/{id}` needs a person, and a live run keeps what it was issued ([access](./user_flow.md#access)).
+`PATCH F/schedules/{id}` requires `If-Match` and returns `400` for an `override` body.
+After `DELETE F/triggers/{id}`, the trigger's webhook URL returns `404`.
 
-A task statement edit through `PATCH F/durable_tasks/{id}` needs a person and raises the generation by 1.
-A stale tag is `412 UZ-DT-013`.
-Task reads answer `private, no-store` for the list and `private, no-cache` with `If-None-Match` support for one task.
+`DELETE F/integration-grants/{id}` requires a signed-in person.
+A live run [keeps the access it already has](./user_flow.md#access).
+
+Only a signed-in person can edit task statements through `PATCH F/durable_tasks/{id}`.
+Each edit increases the generation by 1.
+A stale tag returns `412 UZ-DT-013`.
+
+The task list sets `private, no-store`.
+A single task sets `private, no-cache` and supports `If-None-Match`.
 
 ### Run verbs
 
-Each verb is fenced to its run and carries the run's `fencing_token`.
-A refusal returns to the model as a tool result of the form `[kind] sentence`, and the run continues.
-`public/openapi.json` lists each verb's input and refusals; the table names the tool that calls it.
+Each request carries the current run's `fencing_token` and applies only to that run.
+If the daemon refuses the request, the model receives a tool result in the form `[kind] sentence` and the run continues.
+`public/openapi.json` lists the inputs and possible refusals for each verb.
 
 | Verb | Called by |
 |---|---|
@@ -167,37 +185,40 @@ A refusal returns to the model as a tool result of the form `[kind] sentence`, a
 | `POST L/triggers`, `GET L/triggers`, `DELETE L/triggers/{id}` | `trigger_add`, `trigger_list`, `trigger_remove` |
 | `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | Managed schedules and their run history |
 | `POST L/timers`, `GET L/timers` and `DELETE L/timers/{timer_id}` | The `schedule` tool creates, lists and cancels the fleet's own timers. |
-| `POST L/messages` | `message`, a line to the held turn's thread |
-| `POST L/steers` | `fleet_steer`, work put on another fleet in the workspace; a resend answers the first turn |
-| `GET L/fleets`, `GET L/fleets/{fleet_id}/turns` | `fleet_activity`, reading other fleets |
-| `POST L/items` | none; the runner records finished calls |
+| `POST L/messages` | `message` posts a line to the current turn's thread. |
+| `POST L/steers` | `fleet_steer` sends work to another fleet in the workspace. A retry returns the original turn. |
+| `GET L/fleets`, `GET L/fleets/{fleet_id}/turns` | `fleet_activity` reads other fleets' activity. |
+| `POST L/items` | The runner records finished calls directly. |
 | `POST L/durable_tasks/bindings` | `task_start`, `task_input` |
 
-`POST L/access` ends the run waiting on a card, as a run's question does.
-The other `L/durable_tasks/*` verbs (decisions, inputs, effects and checkpoints) belong to [durable tasks](./durable_tasks.md).
-The runner's stream, renewals, folds and reports are not HTTP verbs; [runner protocol](./runner_protocol.md) owns them.
+When `POST L/access` opens an approval card, the run ends and waits for a decision, just as it would for a question.
+[Durable tasks](./durable_tasks.md) covers the other `L/durable_tasks/*` verbs for decisions, inputs, effects and checkpoints.
+The [runner protocol](./runner_protocol.md) handles streaming, renewals, folded messages and reports outside HTTP.
 
 ### Errors
 
-Every failure is `application/problem+json`: `{docs_uri, title, detail, error_code, request_id, user_message?}`.
+Every failure returns `application/problem+json` with `{docs_uri, title, detail, error_code, request_id, user_message?}`.
 A 409 adds `current_state`, and a 412 adds the current `etag`.
 An oversized body is `413 UZ-REQ-002`.
 
 Validation detail names the field and never echoes private message content.
 
-The registry in `rustd/crates/foundation/af_core/src/error_code/` owns each code, and `public/openapi.json` lists the codes each route returns.
-A missing `If-Match` is `428 UZ-FLEET-003`, a stale one `412 UZ-FLEET-002`, and a person-only write by an API key `403 UZ-AUTH-001`.
+Find the error registry in `rustd/crates/foundation/af_core/src/error_code/` and each route's error codes in `public/openapi.json`.
+
+A missing `If-Match` returns `428 UZ-FLEET-003`.
+A stale tag on a fleet edit returns `412 UZ-FLEET-002`.
+Using an API key for an action that requires a person returns `403 UZ-AUTH-001`.
 
 ## Limits
 
-- **A create key expires.** After the replay window, a repeated create makes a second fleet, so read `GET W/fleets` before resending.
-- **A revoked grant does not reach into a live run.** See [access](./user_flow.md#access) for what the run keeps.
+- **Creation keys expire.** After the retry window, resending a creation request can create another fleet. Check `GET W/fleets` first.
+- **Revocation affects future runs.** See [access](./user_flow.md#access) for what a live run keeps.
 
 ## Related pages
 
-- [User flow](./user_flow.md): what a fleet is
-- [Data flow](./data_flow.md): the create transaction and recovery
-- [Connectors](./connectors.md): grants and triggers
-- [Durable tasks](./durable_tasks.md): task verbs and reads
-- [Runner protocol](./runner_protocol.md): the runner connection
-- [`../AUTH.md`](../AUTH.md): scopes and tokens
+- [User flow](./user_flow.md) explains what a fleet does.
+- [Data flow](./data_flow.md) covers fleet creation and recovery.
+- [Connectors](./connectors.md) explains grants and triggers.
+- [Durable tasks](./durable_tasks.md) covers task verbs and reads.
+- [Runner protocol](./runner_protocol.md) describes the runner connection.
+- [`../AUTH.md`](../AUTH.md) covers scopes and tokens.

@@ -8,41 +8,42 @@ executable: false
 
 # How `agentsfleet` fits together
 
-Start here to trace a release from a failing test to the first checks in production.
-The [index](./README.md#pages) names the page that owns each topic, and [docs.agentsfleet.net/concepts](https://docs.agentsfleet.net/concepts) states the same model for a user.
+The build is green. A customer still can’t export a large file.
+Follow a fleet as it reproduces the failure, prepares a fix and checks the next release.
 
 ## What it is
 
-`agentsfleet` runs AI agents, called fleets, that wake on events and keep working after a person leaves.
-A fleet is one chat plus its memory, its approved access and its wake-ups.
-A person's first message, in the browser or the terminal, creates the fleet, its thread and its first turn.
+A [fleet](user_flow.md#what-a-fleet-is-made-of) is an agent with a name, a conversation and memory.
+Your first message creates the fleet. Its permissions decide which tools and services it can use.
 
-`agentsfleetd` serves the API, assigns work and manages storage.
-`agentsfleet-runner` runs the agent loop, calls the model and manages the sandbox.
-The browser app and the `agentsfleet` command line talk only to `agentsfleetd`.
+Close the browser and the fleet can still respond to a new commit or a timer.
+`agentsfleetd`, the service we call the daemon, saves each request and assigns work to a runner.
+
+The runner uses [Guffbolt](../../rustd/guffbolt/GUIDE.md) to ask the model what to do next.
+It checks tool requests and runs commands in an isolated sandbox.
+The dashboard and command line both talk to the daemon.
 
 | Question | Answer |
 |---|---|
-| What holds durable facts? | Postgres, every one of them |
-| What carries live signals? | Core NATS, a cluster in one region, storing nothing ([deployment](datastore_scaling.md#deployment)) |
+| Where can I find the last saved result? | Postgres stores messages, attempts, results and charges. |
+| What carries live signals? | Core NATS sends live messages within one region. It keeps no history. ([deployment](datastore_scaling.md#deployment)) |
 | What wakes a fleet? | A person's message, a schedule, a signed webhook, or a connected app event (GitHub, Slack, Linear, Jira, Zoho Desk) |
-| Can a fleet answer during a repair? | Yes. Each task has its own execution lane. The chat can run alongside it. |
-| What can a fleet touch? | The published tools, connected workspace integrations, custom static secrets, enabled remote HTTPS MCP servers (when `allow_all` is on), and its configured network posture |
+| Can a fleet answer during a repair? | Yes. The chat and the repair use separate queues called lanes. They can run at the same time. |
+| What can a fleet touch? | Its tools, approved workspace connections and secrets. The network policy limits destinations. Remote Model Context Protocol (MCP) servers require `allow_all`. |
 
 ## Why it exists
 
-Operational work outlives the prompt that started it.
-It needs durable state, evidence from real systems and a person's approval before risky steps.
+The person who reports a timeout may leave before the fix ships.
+The fleet needs a record of the failing input, the tested commit and the version that reached production.
 
-The runtime stores progress and enforces access rules. The conversation tells the fleet what to do next.
+The daemon keeps that record across runs. Your team decides who may push a patch and who can deploy it.
 
 ## How it behaves
 
 ### A software factory in practice
 
-A release is ready when the team can show that the change works. A green build alone cannot tell you whether customers can export their data.
-
-Imagine the export service times out on a file with 50,000 rows. You give a fleet this job.
+Imagine that a file with 5,000 rows exports in seconds. A file with 50,000 rows times out.
+Give the fleet a goal and a clear stopping point.
 
 > Fix the timeout. Test the same file. Show me the patch and the checks before I deploy.
 
@@ -108,32 +109,33 @@ The example above combines these capabilities with a team's own tests, release p
  +-----------------------+
 ```
 
-Threads, turns, runs, items, outbound deliveries and usage are all Postgres rows.
-Core NATS carries only signals; [datastore scaling](datastore_scaling.md#when-a-signal-is-lost) lists each subject and what its loss costs.
-Runners never reach either store; each runner host holds one stream to a replica, and work is pushed down it.
+Postgres records conversations, incoming messages, attempts, tool calls, deliveries and usage.
+Core NATS tells services when to look for new work. See [what happens if a signal goes missing](datastore_scaling.md#when-a-signal-is-lost).
+
+Each runner keeps a single connection to a daemon replica.
+The daemon sends work over that connection. The runner connects to neither Postgres nor NATS.
 
 ### The design rules
 
 - **Incoming work.** The daemon queues turns in `exec.inbox`. Each turn records its source so you can tell who asked for the work.
 - **One attempt per lane.** The [scheduler](thread_model.md#execlanes-and-runnerparks) assigns each chat, task or subagent lane to one runner at a time.
-- **Behaviour comes from words.** The prompt is fixed text, the conversation and the fleet's pinned memory.
-- **Access.** Each run uses the fleet’s current permissions and network settings. A prompt cannot grant access to a repository.
-- **Secrets stay outside the model.** The runner swaps `${secrets.NAME.FIELD}` for the value at send time, outside the sandbox.
-- **Human pauses are explicit.** `ask_user`, revoked-grant re-requests, and fleet-originated access requests raise a card in Postgres; the turn waits, and an answer resumes it.
-- **Context fits the model.** Near the model's window, compaction summarizes older history and keeps the prompt, pinned memory and tools.
+- **Instructions.** The model sees the fleet’s instructions, conversation and pinned memory.
+- **Access.** The runner enforces the fleet’s permissions and network settings. A prompt cannot grant access to a repository.
+- **Secrets.** The runner replaces `${secrets.NAME.FIELD}` with the value just before sending the request. This happens outside the sandbox.
+- **Questions and approvals.** The daemon saves a card for `ask_user` and access requests that require a decision. A reply resumes the work.
+- **Long conversations.** The runner summarizes older history as the request approaches the model’s input limit. It keeps the instructions, pinned memory and tools.
 
 ## Limits
 
-Each limit has one owner page:
-
-- Signal loss, bus gaps and the lost wake are in [datastore scaling](datastore_scaling.md#when-a-signal-is-lost).
-- A viewer that misses frames is in [watching a fleet](data_flow.md#watching-a-fleet), and a dead run holder is in [data flow's limits](data_flow.md#limits).
-- Access that a message or pinned memory cannot grant is in [user flow](user_flow.md#access).
-- Hybrid semantic (`pgvector`) and full-text (`GIN`) memory recall, plus asynchronous fact compounding, are in [memory](memory.md).
+- [What happens if the scheduler misses a signal?](datastore_scaling.md#when-a-signal-is-lost)
+- [How does the dashboard catch up after losing a connection?](data_flow.md#watching-a-fleet)
+- [What happens if a runner stops mid-task?](data_flow.md#limits)
+- [Why can’t a message grant access?](user_flow.md#access)
+- [How does a fleet find and remember useful facts?](memory.md)
 
 ## Related
 
 - [Product thesis](../product/thesis.md): who `agentsfleet` is for, why it exists and what it deliberately does not do.
 - [Fixture fleets](../../tests/fixtures/fleets/README.md): prime acceptance fleets covering the product paths.
 - [Data flow](data_flow.md): follows one turn through the stores.
-- [Architecture index](README.md#pages): which page owns each topic.
+- [Architecture index](README.md#pages): where to look next.
