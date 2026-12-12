@@ -53,7 +53,7 @@ Both the dashboard (**New fleet**, [web app](web_app.md#new-fleet)) and `agentsf
 
 Each run inherits the workspace's connected services and static secrets unless someone revoked access for that fleet. GitHub is the exception. Its grant must name the repositories and the access level.
 
-On the first turn, `## Workspace integrations` lists `connected_integrations`, `mcp_servers` and `secret_names`. The list shows names only. Secret values stay in the vault.
+When the workspace has tools or secrets, the run lists their names under `## Workspace integrations`. The section can include `connected_integrations`, `mcp_servers` and `secret_names`. Secret values never appear in this list.
 
 A question or a pending access request can pause the run. Revoking access on one fleet leaves the others unchanged.
 
