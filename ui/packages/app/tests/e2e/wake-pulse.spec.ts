@@ -43,8 +43,6 @@ test.describe("auth-shell shared identity", () => {
         .filter((el) => {
           // Allow [data-live] dots (the wake-pulse primitive).
           if (el.hasAttribute("data-live")) return false;
-          // Signal tiles use mint only while the loading status is busy.
-          if (el.matches('[role="status"][aria-busy="true"] .page-loading-tiles > .page-loading-tile')) return false;
           // Allow primary CTAs — Clerk's formButtonPrimary or design-system Button[variant=default].
           const role = el.getAttribute("role");
           if (role === "button" || el.tagName === "BUTTON") return false;

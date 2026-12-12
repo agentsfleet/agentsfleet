@@ -21,7 +21,7 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 |---|---|
 | How does a fleet start? | A person's first message creates it, in the browser or with `agentsfleet fleet create` |
 | What does it hold at birth? | A name, a model, a thread and nothing else: no credential, no trigger, no schedule |
-| How does it get access? | Connected workspace integrations and custom static vault secrets are granted automatically at run issue unless explicitly revoked on that fleet |
+| How does it get access? | The run inherits eligible workspace connections and static secrets. GitHub also needs a repository grant. |
 | What wakes it? | Messages, plus the triggers and schedules it adds when a person asks |
 | Who can see it? | Every member of its workspace, from the moment it exists |
 | What bounds its spending? | The payer's balance ([billing](billing.md)) |
@@ -31,12 +31,12 @@ A fleet is a long-lived AI agent in a workspace. A person starts it with one mes
 | Part | Where it lives | Who sets it |
 |---|---|---|
 | Name | `fleet.fleets.name`, unique in the workspace | The create body, else `fleet-` and the last 12 hex digits of its ID; a person can rename it |
-| Model | `fleet.fleets.model_ref` | The create body, else the workspace's selected model; a person changes it ([models](models.md)) |
-| Thread | `thread.threads`, whose ID is the fleet's | Written with the fleet; every message, delivery and schedule fire is a turn on it ([thread model](thread_model.md)) |
+| Model | `fleet.fleets.tenant_model_id` | The API accepts `model_ref`. A null stored ID selects the platform default ([models](models.md)) |
+| Thread | `exec.lanes` | The chat lane shares the fleet ID. Each task and each subagent that works across turns has a separate lane ([thread model](thread_model.md)) |
 | Pinned memory | `memory.entries`, category `core` | The fleet, with `memory_store`, when a person asks, as for "Always link the evidence"; every later prompt carries it ([memory](memory.md)) |
-| Grants | `connector.integration_grants` | Auto-approved on first request for connected workspace integrations and stored secrets; explicit per-fleet revoke requires human re-approval ([Access](#access)) |
+| Grants | `connector.integration_grants` | Records specific grants and revocations. A person must approve access again after a revocation ([Access](#access)) |
 | Triggers | `fleet.triggers` | The fleet, with `trigger_add`; a person can remove them (see [Wakes on](#wakes-on)) |
-| Schedules | `fleet.schedules` | The fleet, with `cron_add`, or a person ([schedules](data_flow.md#schedules)) |
+| Schedules | `fleet.schedules` and `thread.timers` | A person can create a schedule. The fleet can set its own timer with `schedule` ([schedules](data_flow.md#schedules)) |
 | Network | `fleet.fleets.http_egress` and `package_domains` | Strict 3-posture firewall (**Restrict**, **Packages**, or **Allow all**); defaults to `restricted` at birth, and only a signed-in person flips **Allow all** or **Packages** ([network egress](runner_execution.md#network-egress)) |
 
 ## Why it exists
@@ -51,9 +51,9 @@ Both the dashboard (**New fleet**, [web app](web_app.md#new-fleet)) and `agentsf
 
 ### Access
 
-Connecting an integration (`github`, `slack`, `linear`, `jira`, `zoho`) or storing a custom static vault secret in a workspace grants it automatically to every active fleet in that workspace unless an explicit `revoked` row exists for `(fleet_id, service)`.
+Each run inherits the workspace's connected services and static secrets unless someone revoked access for that fleet. GitHub is the exception. Its grant must name the repositories and the access level.
 Runs also receive read-only workspace capability names (`connected_integrations`, `mcp_servers`, `secret_names` — never secret values) in `## Workspace integrations` so a fleet sees what its workspace already has on Turn 1.
-Only `ask_user` pauses for human input; revoking a grant on one fleet blocks that fleet without affecting siblings.
+A question or a pending access request can pause the run. Revoking access on one fleet leaves the others unchanged.
 
 A fleet may still call `request_access {name, scope?}` when requesting a scoped GitHub repository binding, a bare DNS hostname for web access, or reopening a revoked grant:
 
@@ -103,13 +103,14 @@ Either answer writes a new turn that resumes the waiting work ([waiting on a per
 A live run keeps what it was issued, and the next run and the next token mint do not.
 Each request, approval, denial and revoke emits the product event `fleet_access_changed` ([product analytics](product_analytics.md)).
 
-A run's policy reads only approved grants ([capabilities](capabilities.md#the-runs-policy)).
+Each run combines eligible workspace access with the fleet's approved grants ([capabilities](capabilities.md#the-runs-policy)).
 Their names fill the run's secrets map, a GitHub scope builds the repository binding, and each approved secret's host joins the network allowlist.
 
 ### Wakes on
 
 A fleet wakes on messages, on its triggers and on its schedules.
-A trigger is a `fleet.triggers` row the fleet adds with `trigger_add` when a person asks. A fleet with none wakes only on messages.
+A trigger is a `fleet.triggers` row the fleet adds with `trigger_add` when a person asks.
+A schedule can start a run even when the fleet has no event triggers.
 
 | Kind | `source` | Fields | One per fleet | The turn it writes |
 |---|---|---|---|---|
@@ -118,7 +119,7 @@ A trigger is a `fleet.triggers` row the fleet adds with `trigger_add` when a per
 | `mention` | `slack` | `channel`, a Slack channel ID | One | Actor `slack:<team_id>:<user>` ([Slack mentions](slack_mentions.md)) |
 
 A webhook row's signature follows one of the [signing recipes](connectors.md#webhook-signing-recipes). The fleet page shows its URL to register with the sender.
-The [`autonomy-tasks` fixture](../../tests/fixtures/fleets/autonomy-tasks.json) wakes on a schedule and a signed webhook.
+The [`release-scout` fixture](../../tests/fixtures/fleets/release-scout.json) wakes on a schedule and a signed webhook.
 
 A run adds, lists and removes rows with `trigger_add`, `trigger_list` and `trigger_remove`.
 Each posts a fenced run verb on `/v1/runners/me/runs/{run_id}/triggers`, so a runner that lost its run writes nothing.
@@ -153,18 +154,18 @@ A person reaches any fleet by name, written `@<NAME>`. The CLI and dashboard loo
 In Slack, the first word after the bot names the fleet ([Slack mentions](slack_mentions.md)).
 
 A fleet hands work to another fleet in its workspace with `fleet_steer`, and hears back the same way.
-The [`autonomy-tasks` and `research-chat`](../../tests/fixtures/fleets/README.md) fixtures are the pair for this path.
+The [`release-scout` and `research-chat`](../../tests/fixtures/fleets/README.md) fixtures are the pair for this path.
 
 ```text
-person, in autonomy-tasks's chat: "Ask research-chat for today's word and tell me what it said."
+person in the release-scout chat: "Ask research-chat for today's word and tell me what it said."
 
-autonomy-tasks  fleet_activity()                              finds research-chat's ID
+release-scout   fleet_activity()                              finds research-chat's ID
                 fleet_steer(<research-chat ID>, "what is today's word?")
                 answers at once: "asked research-chat"        it does not wait
 research-chat   runs under its own grants; its message begins
-                [from fleet autonomy-tasks, fleet_id <ID>; ...]
-                fleet_steer(<autonomy-tasks ID>, "today's word is ...")
-autonomy-tasks  wakes for a second run: "research-chat said ..."
+                [from fleet release-scout, fleet_id <ID>; ...]
+                fleet_steer(<release-scout ID>, "today's word is ...")
+release-scout   wakes for a second run: "research-chat said ..."
 ```
 
 A fleet's steer lands as actor `fleet:<fleet_id>` and never folds into a live run.

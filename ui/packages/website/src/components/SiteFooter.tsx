@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { DiscordLogoIcon } from "@phosphor-icons/react/dist/ssr/DiscordLogo";
 import type { ReactNode } from "react";
 import { footerLinkTracking } from "../analytics/link-tracking";
@@ -73,7 +74,7 @@ export function SiteFooter({ waitlistUrl }: { waitlistUrl?: string }) {
       <a href="/terms" {...footerLinkTracking("terms")}>Terms</a>
       <FooterResources />
       {waitlistUrl && (
-        <a href={waitlistUrl} {...newTab} {...footerLinkTracking("signup")}>Get in touch</a>
+        <a href={waitlistUrl} {...newTab} {...footerLinkTracking("signup")}>{SIGNUP_LABEL}</a>
       )}
     </FooterFrame>
   );

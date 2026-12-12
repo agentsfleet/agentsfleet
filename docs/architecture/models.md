@@ -12,9 +12,9 @@ executable: false
 
 ## What it is
 
-Every fleet stores one model reference, `fleet.fleets.model_ref`, set when the fleet is created.
-At each run the daemon resolves that reference to a catalogue row, its saved endpoint settings and one provider key.
-The reference picks one of two postures, and the posture decides who pays the provider for tokens.
+Each fleet has a model reference, `model_ref`, that determines who pays the provider for tokens.
+The daemon stores the owner's model identifier in `fleet.fleets.tenant_model_id`.
+For the platform default, the database stores `NULL` and the API returns `platform-default`.
 
 | Posture | `model_ref` names | Key comes from | Tokens billed by |
 |---|---|---|---|
@@ -42,7 +42,7 @@ Routing comes from saved settings on the catalogue row, so a new endpoint is a s
 ### Resolving a run's model
 
 ```text
-fleet.fleets.model_ref
+model_ref from fleet.fleets.tenant_model_id
         │
         ├── "platform-default" ──► model.platform_defaults ──► admin workspace vault
         │
@@ -58,8 +58,8 @@ fleet.fleets.model_ref
 ```
 
 `Providers::resolve_reference` in `afd_credential` loads the exact registration or platform default, its catalogue row and its vault key.
-`afd_fleet::policy` carries the result into `ExecutionPolicy`; an absent or invalid configuration refuses the run.
-The model and posture are fixed when the run is assigned, so a later change never reprices a running run.
+`afd_fleet::policy` puts the result in `ExecutionPolicy`.
+The daemon refuses a run if the configuration is missing or invalid.
 
 The catalogue row's context window bounds each request; [context lifecycle](./context_lifecycle.md) owns compaction.
 Each request bounds its output by the saved maximum and the room left after the encoded input.
@@ -82,9 +82,9 @@ A read never writes. An add refuses an unknown key or a duplicate pair, and the 
 
 `PUT /v1/tenants/me/provider` locks the tenant, upserts its entry and moves `selected` in one transaction. `DELETE` on it resets the account to the platform default.
 
-The command line selects with `agentsfleet models use`, and `agentsfleet models current` shows the selection.
-No selected row means `platform`.
-Changing the selection rewrites no fleet; it only sets what the next create stores.
+Use `agentsfleet models use` to set the owner's default for new fleets and `agentsfleet models current` to check it.
+If neither the owner nor the person creating the fleet selects a model, the fleet uses the platform default.
+Existing fleets keep their [model reference](#changing-a-fleets-model).
 
 `GET /v1/workspaces/{workspace_id}/models` marks the workspace owner's default with `is_default`.
 The **New fleet** picker shows that model's name when it is eligible for fleet runs.
@@ -114,7 +114,7 @@ A same-named key in another workspace can never stand in for it.
 | `vault.secrets`, as envelope ciphertext | an HTTP response a person can read |
 | `agentsfleetd` memory, as `af_crypto::secret::SecretString` | daemon, runner or request logs |
 | `ExecutionPolicy.api_key`, sent to the runner's supervisor | the sandbox or its `secrets_map` |
-| the provider request's authorization header | `thread.turns`, `billing.usage_lines` or any other saved row |
+| the provider request's authorization header | `exec.inbox`, `exec.messages`, `billing.usage_lines` or any other saved row |
 
 `GET /v1/workspaces/{ws}/secrets` lists keys from non-secret `meta_*` columns and decrypts nothing.
 Each row carries a `kind`: `custom_endpoint` for provider `openai-compatible`, `provider_key` for any other provider, and `custom_secret` when there is none.
@@ -155,9 +155,13 @@ Replacing a model's coding prices deletes only coding rows, so decision prices s
 
 ### Changing a fleet's model
 
-`PATCH F` with `{model_ref}`, where `F` is `/v1/workspaces/{workspace_id}/fleets/{fleet_id}`, changes the model and writes one `model_changed` turn.
-The command line is `agentsfleet fleet model use <fleet> <model_ref>`, and the dashboard header's model picker sends the same `PATCH`.
-An ineligible reference is refused `409 UZ-FLEET-005` and changes nothing.
+Use the model picker in the fleet's header or run `agentsfleet fleet model use <FLEET_ID> <MODEL_REF>`.
+The next run uses the new model.
+A run already in progress keeps the model and billing rules it received at assignment.
+
+The dashboard and the command both send `PATCH /v1/workspaces/{workspace_id}/fleets/{fleet_id}` with `model_ref`.
+The daemon records one `model_changed` turn when the reference changes.
+If the model is ineligible, the daemon returns `409 UZ-FLEET-005` and leaves the fleet unchanged.
 
 ## Limits
 

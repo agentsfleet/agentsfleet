@@ -167,7 +167,7 @@ A GitHub event never folds into a live run. A `synchronize` push queues behind t
 | Workspace connection | Installation-to-workspace routing and the token handle |
 | Fleet trigger (`app_event` row) | The repositories and events one fleet wants |
 | Integration grant | Whether that fleet may call GitHub at all |
-| Turn row (`thread.turns`) | One queued turn per matching fleet per delivery |
+| Queued turn (`exec.inbox`) | One queued turn per matching fleet per delivery |
 
 When a fleet calls GitHub with `${secrets.github.token}`, the runner asks the daemon to mint a token.
 The daemon reads the fleet's approved grant and exchanges an installation token narrowed to its repositories ([credentials](runner_execution.md#credentials)).
@@ -221,10 +221,10 @@ No route, OpenAPI or scope edit is needed, because the `{provider}` routes alrea
 - GitHub routes on the repository's name, so renaming a repository drops its events (`UZ-WH-022`) until the fleet's row names the new one.
 - GitHub never redelivers a failed delivery on its own, and fails one that takes over 10 seconds. A fan-out leg that fails before its turn commits is lost unless a person selects Redeliver.
 - A redelivery answers `replayed` for fleets that already hold the turn and writes turns only for the missing ones.
-- The App route drops `deployment_status` deliveries and the repair branch's own events, so a fleet's repair never wakes an investigation of itself.
-- Zoho Desk, Jira and Linear have no inbound connector events. Linear can still sign a fleet's own webhook trigger.
+- The GitHub App ignores `deployment_status`. Events on a repair branch cannot start another investigation. Check results can still reach a waiting task.
+- Zoho Desk, Jira and Linear can send supported events to subscribed fleets. Each fleet can reply on the original ticket or issue.
 - An installation that lacks `checks` read gets a token without it, and the fleet's annotation read answers 403.
-- No daemon path answers on GitHub. The App route writes the turn with no reply destination, and Slack is the only delivery provider. The answer stays in the fleet's chat.
+- The daemon can send replies to GitHub pull requests and issue comments. A `workflow_run` event has no automatic reply destination.
 
 ## Related pages
 

@@ -13,14 +13,14 @@ This is the daemon's view. [User flow](user_flow.md) is the person's view, and [
 
 ## What it is
 
-Every input to a fleet becomes one row in `thread.turns`, the turns ledger.
-`agentsfleetd` assigns each row to a runner as a run, then records the run's report, its usage and any reply owed in one transaction.
+A message enters `exec.inbox` on the lane that will handle it. A lane is the queue for a chat, a durable task or a subagent.
+When the work settles, `agentsfleetd` moves the turn to `exec.messages` with the same ID. It records the report, usage and any reply it owes in one transaction.
 
 | Question | Answer |
 |---|---|
-| Where does every input go? | One `thread.turns` row, written by one of nine producers |
-| How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
-| How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `thread.threads` row |
+| Where do I look for a message? | Look in `exec.inbox` for pending work and `exec.messages` for history. |
+| How is a retried input kept from running twice? | The lane, producer and producer key identify a retry. If the payload matches, the caller gets the original turn. |
+| How many runs can a fleet have at once? | Each chat, task or subagent lane can have one active attempt. |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
 | What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
@@ -68,9 +68,9 @@ Scheduled crons, agent sleep timers, and liveness sweeps run through PostgreSQL 
 `afd_fleet_lifecycle`'s create writes four rows in one transaction, in this order:
 
 1. The replay receipt, keyed by `operation_id` under `<workspace>:fleet:create:<person>`. It comes first, so two callers with one key create one fleet.
-2. The `fleet.fleets` row, `active`, with its name, its resolved `model_ref` and both network toggles off.
-3. The `thread.threads` row, whose ID is the fleet's ID.
-4. Turn 1, `queued`, with actor `steer:<person>` and no reply destination.
+2. The active `fleet.fleets` row with the fleet's name and model selection. A null `tenant_model_id` uses the platform default.
+3. The chat lane in `exec.lanes`. Its ID matches the fleet ID.
+4. The first turn in `exec.inbox`, with actor `steer:<person>` and no reply destination.
 
 After the commit, the daemon publishes the thread's wake and the workspace's fleet notice.
 The answer is 201 with the fleet and `accepted: {turn_id, disposition}`.
@@ -95,15 +95,15 @@ An archived fleet takes no new run, its pending cards are cancelled and its hist
 
 ### Intake
 
-Nine producers write turns. A producer that queues work commits its row, then attempts a wake on `af.thread.<thread_id>.wake`.
+A producer commits the new turn before it signals that the lane has work. The table lists common sources of turns.
 
 | Producer | Route | Actor | Dedup key | Reply destination |
 |---|---|---|---|---|
 | `steer` (person) | `POST …/fleets/{fleet_id}/messages` | `steer:<user>` | `<fleet_id>:<operation_id>` | None |
 | `steer` (fleet) | `fleet_steer` run verb | `fleet:<sender_fleet_id>` | Target, sender turn and a digest of the text | Copied from the sender's turn |
 | `webhook` | `POST /v1/webhooks/{fleet_id}/{source}` | `webhook:<source>` | `{fleet}:{source}:{event_id}` | None |
-| `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | None |
-| `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `cron:<schedule_id>` | `{fleet}:{schedule}:{fire_count}`; a `once` schedule uses a fixed word | None |
+| `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | Repository, number and installation for `pull_request` and `issue_comment`. No automatic reply for `workflow_run`. |
+| `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `cron:<schedule_id>` | `timer:{timer_id}:{fired_count}` or `{fleet}:{schedule}:once` for a single fire | None |
 | `timer_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `timer:<timer_id>` | `timer:{timer_id}:{fired_count}` | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
@@ -128,7 +128,8 @@ The Clerk sign-up events that create tenants arrive at `POST /v1/auth/identity-e
 
 ### Schedules
 
-PostgreSQL (`thread.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with zero external scheduler dependency.
+The daemon checks `thread.timers` for work that is due. A fleet can use `schedule` to set a timer for itself. This creates a timer directly, with no `fleet.schedules` row.
+A person can also create a schedule through the API or the command line.
 `agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `thread.timers` row inside the same PostgreSQL transaction.
 
 - **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own through the runner schedule verbs (`source` `fleet`).
@@ -143,15 +144,14 @@ Every runner schedule write proves the run again, so a runner that lost its run 
 ### Assignment and the fence
 
 1. Skip a runner whose isolation check is degraded or unreadable ([assigned policy](runner_fleet.md#assigned-policy-and-capability)).
-2. Read each eligible active fleet's oldest unsettled turn through `idx_turns_thread_id_sequence_unsettled`.
-3. Order the candidates by [placement](runner_fleet.md#placement); [scaling](scaling.md#assignment-cost) sets how many a pass tries.
-4. Lock the fleet's `thread.threads` row and its oldest turn with `SKIP LOCKED`. A locked oldest turn blocks the turns behind it.
-5. In one statement, raise the thread's `fencing_token`, stamp it on the turn as `run_fence`, and open the turn (`received`). The same statement expires a lapsed prior run.
-6. Resolve the payer's balance. An empty wallet settles the turn `balance_exhausted` with no run.
-7. Build the run's policy from the fleet row and its approved grants, then insert the `thread.runs` row under the new fence.
-8. Push `Down::Run` on the runner's stream ([runner protocol](runner_protocol.md)).
+2. Use `idx_lanes_ready_schedule` to find ready lanes. Check the fleet's status, the runner's tags and the [placement rules](runner_fleet.md#placement).
+3. Claim one eligible lane with `FOR NO KEY UPDATE SKIP LOCKED`. Another runner can take a different lane while this one is busy.
+4. Open the oldest input in that lane, raise the lane's `fencing_token` and stamp the input with the new `run_fence`.
+5. Check the payer's balance. An empty wallet settles the turn as `balance_exhausted`.
+6. Build the policy for this run and record the attempt in `exec.attempts`.
+7. Send `Down::Run` over the [runner stream](runner_protocol.md).
 
-Only the assignment writes `fencing_token`, so at most one run holds each `thread.threads` row (chat or active task).
+The lane holds one active attempt at a time. A late report from an earlier attempt cannot overwrite the result.
 A runner that disappears leaves the turn unsettled. Once its run expires, the next assignment runs the turn again under a higher fence, with the same turn and billing identities.
 
 The policy is read fresh on every run, so a model change, a toggle or a grant takes effect on the next run.

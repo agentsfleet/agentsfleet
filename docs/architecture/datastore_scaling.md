@@ -63,12 +63,25 @@ The Rust client is `async-nats` 0.53.0 without default features, so its JetStrea
 
 ### The hot inbox and ready-lane queue
 
-Unsettled inputs live in `exec.inbox`, keeping the working queue tiny while settled history appends into `exec.messages`.
-Intake writes a row with `afd_turns/src/sql/admit_one.sql` without locking `fleet.fleets`, rejects mismatched `payload_digest` replays with HTTP 409, cancels matching `thread.timers`, sets `exec.lanes.ready_at` when idle (or pushes `Down::InboxReady` when active), and broadcasts `Subject::LaneReady` (`af.lane.ready`).
+If the API accepted a build but it hasn't started, find its turn in `exec.inbox`.
+Use `lane_id` to look up `exec.lanes.ready_at`.
+A timestamp means the lane is ready for assignment.
 
-The row commits before any wake is published, so a failed publish loses no accepted work.
-Every replica with matching idle runner capacity wakes on broadcast `Subject::LaneReady`, a detected bus gap, or a runner reporting free credits, and claims disjoint rows from `idx_lanes_ready_schedule` via `FOR NO KEY UPDATE SKIP LOCKED` (avoiding cross-replica drop hazards of queue groups when runner tags vary).
-No timer polls Postgres for waiting turns; a silently lost wake leaves the lane ready until the next wake or capacity update.
+Check the [bus connection](#readiness) and whether an idle runner matches the fleet's tags.
+If a signal disappears silently, the turn waits for another wake or a change in runner capacity.
+The 30-second [timer check](#timers-and-scheduled-wakes) covers `thread.timers` only.
+
+The daemon writes each new turn to `exec.inbox` without locking `fleet.fleets` (`afd_turns/src/sql/admit_one.sql`).
+The same transaction cancels matching timers and marks an idle lane ready.
+If a retry has a different `payload_digest`, the API returns HTTP 409.
+
+The daemon commits the turn before broadcasting `Subject::LaneReady` (`af.lane.ready`).
+For an active lane, the runner receives `Down::InboxReady`.
+Settlement moves the turn from `exec.inbox` to `exec.messages`.
+
+Replicas check for work after a broadcast, a detected gap or a runner reporting free capacity.
+Each replica uses `idx_lanes_ready_schedule` to find work for its runners.
+With `FOR NO KEY UPDATE SKIP LOCKED`, each replica skips lanes another replica has locked.
 
 No per-fleet cap exists.
 A deployment ceiling, `[turns] max_queued_turns` in [the configuration reference](./config_reference.md), bounds the total.
@@ -131,10 +144,10 @@ Past 4,096 such subjects, one message on `af.bus.gap` makes every reader in ever
 
 ### Readiness
 
-After boot, `/readyz` reports the bus in its `queue` field and does not fail on it (`rustd/crates/daemon/main/src/probes.rs`).
-Messages are still accepted during a bus outage, because acceptance is a Postgres commit.
+After startup, inspect the `queue` field on `/readyz` (`rustd/crates/daemon/main/src/probes.rs`).
+The daemon can return HTTP 200 with `queue` set to `false` while Postgres still accepts messages.
 
-A NATS restart loses nothing durable, because NATS stored nothing.
+Restarting NATS leaves accepted work in Postgres.
 A deployment replaces application processes, never either datastore.
 
 ## Limits

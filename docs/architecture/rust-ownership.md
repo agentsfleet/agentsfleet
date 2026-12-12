@@ -12,8 +12,8 @@ executable: false
 
 ## What it is
 
-Each mechanism below has one owner, either a well-maintained crate or one module in this workspace.
-New code calls the owner; it never writes a second copy.
+Look up the Rust crate or module that owns the behavior you want to change.
+Use the last column to find the decisions the calling code must make.
 
 | Mechanism | Owner | What stays ours |
 |---|---|---|
@@ -21,7 +21,7 @@ New code calls the owner; it never writes a second copy.
 | JSON Web Key (JWK) parsing | `jsonwebtoken::jwk::Jwk` | refusing non-RSA keys, mismatched `use`, `alg` or `key_ops`, and ambiguous key identifiers |
 | Key set freshness | `afd_identity::jwks::cache` | 6-hour freshness, 30-second refresh throttle, 15 minutes of outage grace |
 | Caches | `moka` | freshness rules and the hard stale ceiling |
-| Retries | `backon` | which errors are worth retrying |
+| Retries | `backon` schedules the next attempt | Each caller decides whether another attempt is safe |
 | Secret text | `af_crypto::secret::SecretString`, over `zeroize` | explicit exposure and redacted formatting |
 | Secret JSON | `af_crypto`'s `SecretObject` and `SecretBytes`; `serde` parses | guarding keys and string values, refresh tokens included |
 | Encrypted rows | `afd_vault::StoredEnvelope`, via SQLx `FromRow` | workspace additional authenticated data, always required |
@@ -51,14 +51,19 @@ New code calls the owner; it never writes a second copy.
 
 ## Why it exists
 
-A second copy of a mechanism drifts from the first, and the drift is usually in a security check.
-The workspace rule is to use an existing or well-maintained crate before writing a limiter, retry, cache, parser, pool or protocol piece.
-This page records where each one already lives, so a reviewer can point at it.
+Two copies of a check can drift apart. Reuse the existing implementation when you add a new caller.
+Search the workspace and maintained crates before writing a limiter, retry, cache, parser, pool or protocol.
 
 ## How it behaves
 
-A replacement that loses a refusal the current code makes is not a replacement.
-The table below lists proposals that failed that test, so they are not raised again without new evidence.
+Consider a timeout while a durable task sends a commit to GitHub. GitHub may already have updated the branch.
+[`afd_fleet` checks the branch history](../../rustd/crates/daemon/afd_fleet/src/durable_task/github/publish.rs) for a matching commit before allowing another write.
+
+If someone rewrote the branch history, the commit could be missing even after a successful write.
+The task keeps the outcome [unknown](durable_tasks.md#publishing-to-a-pull-request) until it can confirm what happened.
+
+When replacing a library, check that the replacement still rejects every input the current implementation refuses.
+The table records earlier decisions and the behavior a replacement must preserve.
 
 | Proposed replacement | Why it was refused |
 |---|---|

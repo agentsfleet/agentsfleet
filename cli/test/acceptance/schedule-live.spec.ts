@@ -10,7 +10,7 @@
  *
  * The fleet is research-chat: it adds no
  * schedule of its own, so every row here is one this file wrote. A schedule a
- * fleet adds for itself is prime-autonomy-tasks-live.spec.ts's to prove.
+ * fleet adds for itself is prime-release-scout-live.spec.ts's to prove.
  *
  * # Where the scheduler comes from
  *

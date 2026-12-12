@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import { DisplayXL } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
@@ -8,6 +9,7 @@ import { linkTracking } from "../analytics/link-tracking";
 import { Agent, TEAM } from "./Guffy";
 
 export function Hero({ waitlistUrl, replay }: { waitlistUrl: string; replay: () => void }) {
+  const demo = linkTracking("hero_demo", "hero", "release_demo");
   return (
     <section className="wrap hero" aria-labelledby="title">
       <div className="pitch">
@@ -17,9 +19,9 @@ export function Hero({ waitlistUrl, replay }: { waitlistUrl: string; replay: () 
         <div className="hero-actions">
           <a className="button" href={waitlistUrl} target="_blank" rel="noopener noreferrer"
             {...linkTracking("hero_signup", "hero", "signup")}>
-            Sign up for early access <ArrowRightIcon aria-hidden="true" weight="bold" />
+            {SIGNUP_LABEL} <ArrowRightIcon aria-hidden="true" weight="bold" />
           </a>
-          <a className="watch" href="#how-it-works" onClick={replay}>
+          <a className="watch" href="#how-it-works" data-source={demo["data-source"]} onClick={() => { demo.onClick(); replay(); }}>
             <PlayIcon weight="fill" aria-hidden="true" /> See the team work
           </a>
         </div>

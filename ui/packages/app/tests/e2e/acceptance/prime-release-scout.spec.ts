@@ -1,7 +1,7 @@
 /**
- * prime-autonomy-tasks.spec.ts — cron, signed webhook, fleet-to-fleet, and durable tasks (with GitHub + Slack).
+ * prime-release-scout.spec.ts — cron, signed webhook, fleet-to-fleet, and durable tasks (with GitHub + Slack).
  *
- * Covers the six proofs of `tests/fixtures/fleets/autonomy-tasks.json`:
+ * Covers the six proofs of `tests/fixtures/fleets/release-scout.json`:
  * scheduled cron wake + subsequent human chat, signed webhook delivery/replay/forged
  * refusal, steering `research-chat` with fleet sender identity, durable task
  * authoring and completion checks, and plain-chat isolation + connected GitHub/Slack
@@ -28,7 +28,7 @@ import { probeMessage, probeReply, tokenMessage } from "./fixtures/probe";
 import { getDefaultWorkspaceId } from "./fixtures/seed";
 import { purgeFixtureFleet } from "./fixtures/teardown";
 
-const fixture = primeFleet(PRIME_FLEET.autonomyTasks);
+const fixture = primeFleet(PRIME_FLEET.releaseScout);
 const peer = primeFleet(PRIME_FLEET.researchChat);
 const proof = proofs(fixture, 6);
 const schedule = wake(fixture, "schedule");
@@ -115,17 +115,27 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     await signInAs(page, PRIME_PERSON);
     const token = uniqueTag();
     const wakeMessage = tokenMessage(entry(fixture, fixture.remembers, 0, "memory"), token);
-    const args = {cron: schedule.cron, timezone: "UTC", message: wakeMessage};
+    // The fleet tool returns a timer. A user-created schedule has its own API row and actor.
+    const args = {cron_expression: schedule.cron, timezone: "UTC", prompt: wakeMessage, max_iterations: 1};
     const asked = await say(page, workspaceId, primed().id,
-      `${entry(fixture, fixture.follow_ups, 0, "cron follow-up")} Call cron_add once with exact arguments:\n${JSON.stringify(args)}`);
+      `${entry(fixture, fixture.follow_ups, 0, "cron follow-up")} Call schedule once with exact arguments:\n${JSON.stringify(args)}`);
     assertPassed(classifyTerminalTurn(asked));
-    expect(toolsCalled(asked)).toContain("cron_add");
+    expect(callTo(asked, "schedule")).toMatchObject(args);
+    const fired = await settledTurn(workspaceId, primed().id, (turn) => turn.actor.startsWith("timer:") && messageOf(turn) === wakeMessage, 360_000);
+    if (fired === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: "fleet timer did not fire"});
+    assertPassed(classifyTerminalTurn(fired));
+    expect(fired.response_text).toContain(probeReply(token));
+
+    const scheduleToken = uniqueTag();
+    await clientFor(PRIME_PERSON).post(`${fleetPath()}/schedules`, {
+      cron: schedule.cron, timezone: "UTC", message: tokenMessage(entry(fixture, fixture.remembers, 0, "memory"), scheduleToken),
+    });
     const scheduled = await pollFor(async () => (await schedules()).find((row) => row.run_state === SCHEDULE_RUN_STATE.scheduled) ?? null, SYNC_TIMEOUT_MS);
     expect(scheduled?.cron).toBe(schedule.cron);
     const woken = await settledTurn(workspaceId, primed().id, (turn) => turn.actor === `cron:${scheduled?.schedule_id}`, 360_000);
     if (woken === null) failWith({kind: VERDICT_KIND.environment, leg: JOURNEY_LEG.run, detail: `scheduler held ${scheduled?.schedule_id} with no wake`});
     assertPassed(classifyTerminalTurn(woken));
-    expect(woken.response_text).toContain(probeReply(token));
+    expect(woken.response_text).toContain(probeReply(scheduleToken));
     await page.goto(workspaceHref(workspaceId, `fleets/${primed().id}`));
     await expect(page.getByLabel("Fleet chat").getByText("Woke up on schedule").first()).toBeVisible({timeout: RENDER_TIMEOUT_MS});
   });
@@ -182,7 +192,7 @@ test.describe.serial(`prime fleet ${fixture.name}`, {tag: POST_DEPLOY_TAG}, () =
     expect(callTo(asked, "fleet_steer")).toMatchObject({fleet_id: directed.id});
     const steered = await settledTurn(workspaceId, directed.id,
       (turn) => turn.actor === `fleet:${primed().id}` && SteerBody.parse(JSON.parse(turn.request_json)).sender_turn_id === asked.turn_id, RUN_TIMEOUT_MS);
-    if (steered === null) throw new Error("peer fleet received no turn from autonomy-tasks");
+    if (steered === null) throw new Error("peer fleet received no turn from release-scout");
     assertPassed(classifyTerminalTurn(steered));
     expect(steered.response_text).toContain(peerWord);
     const reported = await pollFor(async () => (await threadOf(workspaceId, primed().id))

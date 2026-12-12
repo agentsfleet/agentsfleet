@@ -135,7 +135,7 @@ it("hands a failed production check back to Build and Test and waits for deploym
   expect(demo.getByRole("status")).toHaveTextContent("Checking exports");
   await advance();
   expect(demo.getByText("Still healthy after 5 min.")).toBeVisible();
-  expect(demo.getByRole("link", { name: "Sign up for early access" })).toHaveAttribute("href", PUBLIC_ACCESS_URL);
+  expect(demo.getByRole("link", { name: "Try agentsfleet" })).toHaveAttribute("href", PUBLIC_ACCESS_URL);
   fireEvent.click(demo.getByRole("button", { name: "Replay" }));
   expect(demo.getByText("Preparing 0.115")).toBeVisible();
   expect(demo.queryByText("Still healthy after 5 min.")).toBeNull();

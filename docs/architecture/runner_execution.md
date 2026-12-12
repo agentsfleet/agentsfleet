@@ -12,7 +12,9 @@ executable: false
 
 ## What it is
 
-`agentsfleet-runner` is one binary with two entries, `run` and `probe` ([main](../../rustd/crates/runner/main/src/main.rs)). Inside each microVM runs a second binary, `agentsfleet-guest`, the guest agent ([guest](../../rustd/crates/guest/afg_entry/src/main.rs)). It ships only inside the guest's initramfs and is never installed on a host.
+The host runs [`agentsfleet-runner`](../../rustd/crates/runner/main/src/main.rs). Use `probe` to check the host and `run` to accept work.
+
+Each sandbox runs [`agentsfleet-guest`](../../rustd/crates/guest/afg_entry/src/main.rs) inside a Firecracker virtual machine (VM). The guest agent ships only in the guest's initial filesystem (`initramfs`).
 
 This page follows a run from the moment the daemon pushes it to the moment its report is acknowledged.
 
@@ -30,7 +32,7 @@ This page follows a run from the moment the daemon pushes it to the moment its r
 
 Fleets run tenant programs: build scripts, test suites, package installs and Python the model writes. The sandbox is the only wall between two tenants' processes on one host.
 
-Each sandbox is a Firecracker virtual machine (VM) with a kernel of its own.
+Each sandbox has its own kernel.
 
 The agent loop runs outside that wall. A prompt-injected command therefore cannot read a model key, a runner token or a minted credential, because none enters a sandbox.
 
@@ -66,13 +68,13 @@ Every tool call ends exactly once. When a run ends for any reason, the superviso
 
 ```text
 Down::Run
-  ├─ admit      the policy's tools and provider; an unhosted one refuses the run
-  ├─ turn       one run per fleet on this runner; a second run for it waits
+  ├─ admit      check that the runner supports the policy's tools and provider
+  ├─ turn       wait for any earlier run on the same lane to finish
   ├─ memory     the fleet's memory window, carried on the run
   ├─ admitted   size, egress and checkout plan, before any model call
   ├─ run        the agent loop in the supervisor; sandbox tool calls cross the socket
   │  └─ build   beside it: the fleet's parked sandbox, or a fresh one with repositories checked out
-  ├─ keep       a processed run's sandbox is parked; any other is killed
+  ├─ keep       park an eligible chat sandbox or stop the sandbox
   ├─ settle     tool records, then the report with memory changes and timing
   └─ release    a killed sandbox's disk, beside at most 5 s of live-activity drain
        renewal runs alongside from the start until the report is acknowledged
@@ -80,13 +82,17 @@ Down::Run
 
 A failed admission check ends the run as `startup_posture` before the turn starts. The checks cover an unhosted tool or provider, unreadable memory, a size past the wire's bounds, unresolvable egress and an unserved repository binding.
 
-The sandbox builds beside the first model call. A sandbox call waits for the build, and `run_completed` logs that wait as `sandbox_wait_ms`.
+The runner builds the sandbox while the model starts answering. A tool that needs the sandbox waits for the build.
+The `run_completed` record shows that wait as `sandbox_wait_ms`.
 
-A failed build leaves the turn going: its sandbox calls answer `sandbox_unavailable`, and nothing runs outside a sandbox instead. A build still running 20 seconds after the turn answered is stopped.
+If the build fails, the turn can continue, but sandbox tools return `sandbox_unavailable`.
+The runner never moves a command onto the host. It stops any unfinished build 20 seconds after the turn ends.
 
 The report carries the run's memory changes and timing segments. The worker keeps it in memory and retries it until acknowledgement ([runner protocol](runner_protocol.md#results-and-acknowledgements)).
 
-Usage rides both renewals and the report, one line per provider request, with no count cap. The daemon bills a line sent twice only once ([billing](billing.md#how-a-run-is-charged)).
+The runner sends model usage during the run and includes any unacknowledged lines in its final report.
+Each provider request has its own line, with no limit on the number of lines.
+The daemon [charges each line once](billing.md#how-a-run-is-charged), even if the runner sends it twice.
 
 ### Crates
 
@@ -124,9 +130,9 @@ A call to a name outside the policy returns a tool error, and the run continues.
 | `ask_user` | Supervisor | Ends the run waiting on a question; a checkpoint is saved first |
 | `trigger_add`, `trigger_list`, `trigger_remove` | Supervisor, through fenced run verbs | Needs a connected provider and a signing secret ([wakes on](user_flow.md#wakes-on)) |
 | `task_start`, `task_input` | Supervisor, through the task binding verb | Only on a task-capable runner, and only from a person's message |
-| `propose_change` | Supervisor, inside a durable task | Publishes to the task's existing pull request; no merge, no new pull request |
+| `propose_change` | Supervisor, inside a durable task | Validates local changes and submits them for the task's existing pull request |
 | `message`, `fleet_activity`, `fleet_steer` | Supervisor, through runner verbs | Post to the turn's thread, read the workspace's fleets, or message another fleet |
-| `schedule`, `cron_*` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
+| `schedule` | Supervisor, through runner verbs | Schedules are daemon rows, and the runner owns no timer ([schedules](data_flow.md#schedules)) |
 | `update_plan` | Supervisor | Needs nothing |
 | `define_subagent`, `invoke_subagent`, `send_message`, `manage_subagents` | Supervisor, through fenced daemon verbs | Cross-turn subagents on `exec.lanes`; depth cap 2, open cap 8, strict parent privilege intersection |
 | `run_command`, `manage_process` | Sandbox | Per-process sub-cgroups `/sys/fs/cgroup/tenant/proc-<id>` with `cgroup.kill`; fast commands return inline, slow commands auto-background and push `ProcessEvent` |
@@ -144,9 +150,15 @@ A tool that changes the fleet runs only when the person's newest message asks fo
 
 `git` runs hooks and aliases, so offering `git` offers what `run_command` does. The sandbox is the boundary for both.
 
+When a repair targets an existing pull request, `propose_change` runs the supplied validation command in the sandbox.
+The runner withholds the update if the command fails, stops early or changes the proposed files.
+
+For example, a passing export test might rewrite a tracked fixture. Review the changed files and run validation again.
+If the runner already submitted the change, [check the publication result](durable_tasks.md#publishing-to-a-pull-request) before retrying.
+
 ### Sandbox engines
 
-Every runner runs one engine, Firecracker, which `agentsfleet-runner run` picks with no flag ([engine choice](../../rustd/crates/runner/main/src/engine.rs)). A host that cannot build it is refused, and no other engine starts in its place.
+`agentsfleet-runner run` defaults to Firecracker, the [only supported engine](../../rustd/crates/runner/main/src/engine.rs). If the host cannot start Firecracker, the runner exits.
 
 Firecracker's wall is a microVM with its own guest kernel, reported as `isolation` `hardware_vm`. It parks by `Stop` and offers snapshots. It enforces the memory, processor, process-count and disk caps, and the process count is the guest's tenant leaf's `pids.max`.
 
@@ -229,7 +241,9 @@ The `[firecracker]` keys, with their defaults, are in the [configuration referen
 
 The guest kernel starts `agentsfleet-guest` as its first process ([entry](../../rustd/crates/guest/afg_entry/src/lib.rs)). It refuses to start unless it is process 1 with a vsock device, naming which it is not. That way it never mounts over a host ([admission](../../rustd/crates/guest/afg_entry/src/admit.rs)).
 
-Its death ends the microVM, and the run resumes from its checkpoint on a fresh one. It mounts the file systems in [Sandbox filesystem](#sandbox-filesystem). It brings loopback up, so a process inside reaches its own `127.0.0.1` with or without a network device.
+If the guest agent dies, the microVM stops. See [checkpoint recovery](checkpoints.md#restore-on-a-replacement-runner) for the conditions that let another runner resume the work.
+
+The guest agent mounts the file systems in [Sandbox filesystem](#sandbox-filesystem). It enables loopback so a process can reach its own `127.0.0.1` even without a network device.
 
 It sets the guest kernel to overcommit memory always. The out-of-memory killer then ends a process asking for more than the guest holds. Its run reads `out_of_memory` instead of failing on a refused allocation.
 
@@ -385,7 +399,7 @@ A `${secrets.github.token}` placeholder resolves through `POST /v1/runners/me/cr
 
 A revoked grant leaves a live run the token it already has. The next run and the next mint lack it.
 
-`message`, `cron_add`, `cron_update` and `schedule` mask minted tokens before text leaves the runner. The daemon then masks the fleet's static secrets before posting to Slack or storing a schedule.
+`message` and `schedule` mask minted tokens before text leaves the runner. The daemon then masks the fleet's static secrets before posting to Slack or storing a schedule.
 
 ### Workspace between runs
 
@@ -470,7 +484,7 @@ Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.
 - The browser checks intercepted requests against the run's outbound policy and adds admitted names to the guest's read-only hosts map. The Firecracker wall blocks reserved addresses and matches its allowlist by IP address. [Request admission](../../rustd/crates/runner/afr_supervisor/src/browser/session/network.rs) · [Runner policy](../../rustd/crates/runner/afr_supervisor/src/egress/mod.rs)
 - A warm slot serves only a run with no network and the default limits.
 - No engine offers `Pause`, so a parked sandbox is always stopped and resumed on its disk.
-- An ordinary run cannot push to a repository; only a durable task's `propose_change` publishes.
+- The sandbox refuses `git push`. A durable task's `propose_change` can update an existing pull request. It cannot create or merge a pull request.
 - The address set matches destinations only. The default registries share front ends with other sites, so a hard boundary needs a mirror the operator owns.
 
 ## Related pages

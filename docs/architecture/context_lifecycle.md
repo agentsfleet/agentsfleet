@@ -12,9 +12,9 @@ executable: false
 
 ## What it is
 
-Compaction replaces the older part of a long conversation with a model-written summary, so the same run keeps going.
-The runner does it before a model request would overflow the model's context window, the most input the model accepts.
-The `af_context` crate plans it; the runner makes the model call; the daemon only stores the result.
+Compaction makes room in the model's next request by replacing older messages with a summary.
+The original messages stay in the chat.
+The `af_context` crate chooses which messages to include, and the runner asks the model to summarize them.
 
 | Fact | Value | Source |
 |---|---|---|
@@ -23,7 +23,7 @@ The `af_context` crate plans it; the runner makes the model call; the daemon onl
 | Recent groups kept verbatim | Up to 2 | `af_context::plan` |
 | Summary output | At most 2,048 tokens; at most 32,768 bytes after validation | `af_context::summary` |
 | Saved summaries | One `thread.compactions` row per thread | `20261108123655_thread_compactions.sql` |
-| Who saves one | A fleet chat's root run, through the `context_load` and `context_save` stream verbs | `afr_agent` loop context |
+| Who saves one | A fresh fleet chat's root run, through `context_save` | `afr_agent` loop context |
 
 A group is one complete exchange: an assistant message with its tool results, or one authored message.
 
@@ -31,7 +31,7 @@ A group is one complete exchange: an assistant message with its tool results, or
 
 A fleet chat can run for weeks, and no model window holds all of it.
 Cutting old messages by count loses decisions and breaks tool call and result pairs.
-A checked summary keeps the goal, the decisions and the open work, and the run continues with its tools.
+The summary gives the model room to continue working with its tools.
 
 ## How it behaves
 
@@ -92,19 +92,23 @@ Image blocks in retained tool results stay; native replay recorded before the ne
 
 ### Where a summary is saved
 
-A fresh chat run and a fresh task run load the thread's row with `context_load` before their first model call.
-Each skips the turns that row covers.
-A task's run then sends its objective, the person's own words, as its message.
+Only a fresh fleet chat's root run can reuse or update the thread's summary.
+A [durable task](./durable_tasks.md) starts with its own objective.
+When the task resumes, it reads its saved conversation and takes in new instructions accepted for that task.
 
-Only a fleet chat's root run saves: a `chat` turn not bound to a durable task or a recovery.
-Each later compaction that covers earlier turns whole saves the next row with `context_save`.
+The daemon includes the result of its summary lookup in the chat assignment.
+If the lookup fails, the runner tries again with `context_load`.
+If the read fails, the runner keeps new summaries in memory for this run only.
 
-Every other run keeps its summary in its own memory and stores none.
-A loaded row is used only when its fleet, model and prompt identity match, so a model change starts from the turns.
-A failed load keeps the run's summaries in memory and saves nothing.
+The runner reuses the summary only if the fleet, model settings, context window and fixed prompt match.
+It skips the turns that a matching summary covers.
+If you change the model, the runner starts from the original turns.
 
-The save is a compare-and-swap on the row's `resource_version`, written only while the run holds the fleet's thread at its fence.
-A superseded run's save is refused with `RUN_STALE_FENCING_TOKEN`, which fails that run; any other failed save is logged.
+When a summary covers more complete turns, the runner calls `context_save` with the expected `resource_version`.
+The daemon saves it only if the version still matches and the run still holds the thread.
+A stale run fails with `RUN_STALE_FENCING_TOKEN`.
+
+For other save failures, the runner logs the error and keeps later summaries in memory for this run only.
 The checkpoint store lives in `afd_turns`'s `context` module, and the row is deleted with its thread.
 
 ### What a person sees
@@ -131,7 +135,7 @@ They carry the operation identifier, generations, group count, reserved output, 
 
 - Compaction spends model calls and output tokens, metered like any other call; a refused save keeps its charge.
 - The payer's balance, output limits and a person's Stop still end work.
-- A request that cannot fit even after compaction fails before any provider call.
+- If the request still exceeds the window after compaction, the runner stops before sending that request.
 - The byte estimate is not an upper bound.
   Text that a model's vocabulary splits into more than one token per two bytes can pass its window first.
 - Saved summaries are ordinary database JSON, not encrypted per document.

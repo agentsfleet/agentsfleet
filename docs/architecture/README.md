@@ -1,15 +1,14 @@
 ---
 type: reference
 audience: contributor
-verified: 2026-11-27
-product_version: 0.90.0
+verified: 2026-12-12
+product_version: 0.110.0
 executable: false
 ---
 
 # Architecture index
 
-Read this when you have a question about how `agentsfleet` is built and need the one page that answers it.
-Each page owns one topic, and every other page links to it. Find your question below, open that one section, and stop there.
+Start with [a release that passes CI but fails in production](high_level.md#a-software-factory-in-practice). Follow the repair, the next push and the checks after deployment.
 
 > [!TIP]
 > **Using `agentsfleet`?** Start at **[docs.agentsfleet.net](https://docs.agentsfleet.net)** for login, your first fleet and runner installation. This folder explains the implementation for contributors.
@@ -23,6 +22,7 @@ Each row answers one question, and no two rows share a section.
 
 | Question | Section |
 |---|---|
+| How do agents keep working after a deployment? | [Release checks and follow-up](./high_level.md#after-you-deploy) |
 | How do the pieces fit together? | [high_level.md#the-pieces](./high_level.md#the-pieces) |
 | What is a fleet made of? | [user_flow.md#what-a-fleet-is-made-of](./user_flow.md#what-a-fleet-is-made-of) |
 | How does a first message create a fleet? | [user_flow.md#starting-a-fleet](./user_flow.md#starting-a-fleet) |
@@ -58,15 +58,15 @@ Each row answers one question, and no two rows share a section.
 | Who may call a route? | [api_resources.md#authorization](./api_resources.md#authorization) |
 | How does a runner register? | [runner_fleet.md#registering-a-runner](./runner_fleet.md#registering-a-runner) |
 | What happens when a runner dies mid-turn? | [runner_fleet.md#failure-recovery-model](./runner_fleet.md#failure-recovery-model) |
-| How does a long run keep its lease? | [runner_protocol.md#run-lease-and-renewal](./runner_protocol.md#run-lease-and-renewal) |
+| How does a long run keep its lease? | [runner_protocol.md#host-connection-lease-and-streaming-usage](./runner_protocol.md#host-connection-lease-and-streaming-usage) |
 | What crosses the runner stream? | [runner_protocol.md#four-streams-on-one-connection](./runner_protocol.md#four-streams-on-one-connection) |
 | How does a run resume on a replacement runner? | [checkpoints.md#restore-on-a-replacement-runner](./checkpoints.md#restore-on-a-replacement-runner) |
 | What does each thread table hold? | [thread_model.md#how-it-behaves](./thread_model.md#how-it-behaves) |
 | Which schema holds which table? | [postgres_schemas.md#layout](./postgres_schemas.md#layout) |
 | What does deleting a fleet remove? | [postgres_schemas.md#deletion-matrix](./postgres_schemas.md#deletion-matrix) |
-| Where is the work queue? | [datastore_scaling.md#the-turns-ledger-is-the-queue](./datastore_scaling.md#the-turns-ledger-is-the-queue) |
+| Where is the work queue? | [datastore_scaling.md#the-hot-inbox-and-ready-lane-queue](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
 | What if a NATS signal is lost? | [datastore_scaling.md#when-a-signal-is-lost](./datastore_scaling.md#when-a-signal-is-lost) |
-| Which rows lock, and in what order? | [concurrency.md#row-lock-order](./concurrency.md#row-lock-order) |
+| Which rows lock, and in what order? | [concurrency.md#row-lock-and-advisory-lock-order](./concurrency.md#row-lock-and-advisory-lock-order) |
 | What limits throughput first as load grows? | [scaling.md#what-binds-first](./scaling.md#what-binds-first) |
 | Which setting tunes performance? | [config_reference.md#tuning-for-performance](./config_reference.md#tuning-for-performance) |
 | Where does a log, metric or trace go? | [observability.md#signal-routing](./observability.md#signal-routing) |
@@ -126,13 +126,13 @@ Each row is a one-line pointer; the linked section owns the definition.
 | **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and connector installs belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
-| **Thread** (`thread.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#threadthreads) |
-| **Turn** (`thread.turns`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#threadturns) |
-| **Fencing token** | The thread's counter an assignment raises; a report with an older one is refused. [(more)](./data_flow.md#assignment-and-the-fence) |
-| **Run** (`thread.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#threadruns) |
+| **Thread** | A fleet’s conversation. Its chat has one [execution lane](./thread_model.md#execlanes-and-runnerparks). Tasks have their own lanes. |
+| **Turn** | An input that starts in [`exec.inbox`](./thread_model.md#execinbox-and-execmessages). The transcript in `exec.messages` keeps the result. |
+| **Fencing token** | A counter that increases each time the daemon assigns a lane. The daemon [rejects stale reports](./data_flow.md#assignment-and-the-fence). |
+| **Run** | A runner’s [attempt](./thread_model.md#execattempts) to answer a turn. Postgres records it in `exec.attempts`. |
 | **Item** (`thread.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#threaditems) |
 | **Delivery** (`thread.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
-| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-turns-ledger-is-the-queue) |
+| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
 | **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
 | **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
 | **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |

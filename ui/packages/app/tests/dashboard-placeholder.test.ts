@@ -100,7 +100,7 @@ describe("dashboard route boundaries", () => {
     );
     expect(m).not.toContain("<h1");
     expect(m).toContain('aria-label="Loading page"');
-    expect(m).toContain("page-loading-tile");
+    expect(m).toContain("guffy-loader");
     expect(m).not.toContain("No activity yet"); // data not yet resolved
   });
 

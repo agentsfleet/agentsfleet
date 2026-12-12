@@ -12,9 +12,9 @@ executable: false
 
 ## What it is
 
-PostHog holds product events: what people do and which steps they finish.
-It is separate from the OpenTelemetry Protocol (OTLP) logs, traces and metrics, and from the money in Postgres.
-Three producers write into one PostHog project.
+PostHog records how people use the product.
+Use [observability](./observability.md) to investigate a failed run and [billing](./billing.md) to check charges in Postgres.
+Three applications send events to the same PostHog project.
 
 | Producer | Library | Captures | Declared in |
 |---|---|---|---|
@@ -33,10 +33,10 @@ Dashboard events add what only the browser sees, stitched to the same person by 
 ### Rules for every event
 
 - **Names** are snake_case, object first, past tense, such as `api_key_minted`.
-- **Properties** are identifiers, fixed words and enum values only. Never send a token, a key, message text, a name, pinned memory, a URL or a secret.
+- **Properties** include identifiers, fixed labels, counts and timings. Only `api_error` accepts a free-text error message. Keep private input, tokens, keys, conversation text, names, pinned memory, full URLs and secrets out of events.
 - **Typing.** Dashboard call sites import `EVENTS` and call `captureProductEvent`, whose event parameter is typed `EventName`, so a misspelled event fails the typecheck.
 - **Allowlist.** The dashboard's emit path also filters every payload against `EVENT_PROP_KEYS`, so a widened argument cannot add fields.
-- **Success only.** Mutation events fire after success; a validation failure or an aborted action sends nothing.
+- **Changes.** Record a change only after it succeeds. A rejected or cancelled change sends no success event.
 - **Never blocking.** A capture failure never breaks the action it records.
 
 ### Daemon events
@@ -57,9 +57,12 @@ With a key, `posthog-rs` flushes every 100 events or 5 s, and a full 10,000-even
 | `api_error` | a request fails | `error_code`, `message`, `workspace_id`, `request_id` |
 | `invite_email_sent`, `invite_email_failed`, `invite_email_unconfigured` | an invite email is sent, fails, or has no mail service | `tenant_id`, `invite_id`, `attempt` |
 
-The daemon reports each event after the commit that made it true, attributed to the person's identity-provider subject.
-Scheduler mechanics, logs, spans, heartbeats, renewals and activity frames never become product events.
-A trigger added or removed is the operator log line `trigger_changed`, not a product event ([observability](./observability.md#the-chat-paths-signals)).
+The daemon attributes `fleet_completed` to the workspace and sends it even when the run failed.
+Read `exit_status` for the run's outcome.
+For work that spans several runs, check the [task's state](./durable_tasks.md) to see whether the fleet finished.
+
+Scheduler activity, logs, spans, heartbeats, renewals and activity frames stay out of PostHog.
+For a trigger change, look for `trigger_changed` in the [operator logs](./observability.md#the-chat-paths-signals).
 
 ### Dashboard events
 
@@ -82,20 +85,24 @@ The site sends two explicit click events. Each names the control in `source`.
 
 | Event | Fires when |
 |---|---|
-| `signup_started` | A click on a waitlist link. Each placement has its own source. |
+| `signup_started` | A click on a waitlist link. |
 | `navigation_clicked` | A click on a tracked navigation link. |
+
+All four **Try agentsfleet** links on the home page send `signup_started`.
+Group clicks by `source` to compare `header_signup`, `hero_signup`, `release_demo_signup` and `closing_signup`.
+On `/agents`, `agent_guide_signup` records a click on the link a teammate can use to get a workspace. It cannot tell whether an agent shared that link.
+Count each explicit click once and exclude the matching autocapture event.
 
 Each event carries its `source`, `surface`, a fixed `target` or `mode`, and the pathname.
 A `before_send` filter strips URL, referrer, campaign, element and person-property data after PostHog enriches the event.
 Feature-flag and remote-configuration requests are off, because they bypass that filter and can carry the first URL.
 
-Count a button by filtering its explicit event on `source`; never add the autocapture count for the same click.
 The site reads `VITE_POSTHOG_KEY` and `VITE_POSTHOG_HOST`, mapped to the app's projects by `playbooks/founding/01_bootstrap/02_vercel_env.sh`.
 `VITE_WAITLIST_URL` overrides the waitlist, `https://accounts.agentsfleet.net/waitlist` by default.
 
 ## Limits
 
-- **No signup-completion event.** Signup finishes on the app's origin under Clerk, and the site's local-storage-only analytics cannot cross subdomains.
+- **What a click proves.** The site cannot see whether someone submits the hosted form. Use confirmed submissions from the form provider to count early-access requests. The daemon's `agentsfleet_signup_bootstrapped_total` counts new personal accounts, a separate step.
 - **One free-text property.** `api_error` carries the error's `message`, so an error sentence must never hold private input.
 - **Local storage is half the identity.** Clearing local storage while keeping cookies can leave a PostHog identity without the `uz_analytics_identified` mark.
 

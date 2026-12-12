@@ -35,7 +35,7 @@ describe("Public access destinations in the local website", () => {
     const router = createMemoryRouter([{ path: "*", element: createElement(App) }], { initialEntries: [path] });
     render(createElement(RouterProvider, { router }));
     await screen.findByRole("main", {}, { timeout: 10_000 });
-    for (const link of screen.getAllByRole("link", { name: /^Get in touch/i })) {
+    for (const link of screen.getAllByRole("link", { name: /^Try agentsfleet/i })) {
       expect(link).toHaveAttribute("href", WAITLIST);
       expect(link).toHaveAttribute("target", "_blank");
       expect(link).toHaveAttribute("rel", "noopener noreferrer");

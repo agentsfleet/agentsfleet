@@ -21,7 +21,7 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
 | How it gets work | The daemon pushes runs over one stream ([runner protocol](runner_protocol.md)) |
 | Where its policy comes from | The daemon's runner row, sent on every heartbeat reply |
 | What stops a stale runner | A fencing token that rises with every assignment |
-| What happens when it dies | Its lease expires and another runner takes the turn |
+| What happens when it dies | Its connection lease expires. The daemon can assign eligible work to another runner |
 
 ```text
 +- PLATFORM ------------------+          +- HOST: bare metal or a VM ------------+
@@ -33,7 +33,9 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
    Postgres . NATS . vault  (never reachable from a host)
 ```
 
-A fleet is an agent with its own thread, memory and access, such as `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md). One live run per fleet holds its thread at a time.
+A fleet has its own conversation, memory and access. See `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md).
+
+Each [execution lane](thread_model.md#execlanes-and-runnerparks) has at most one active attempt. A fleet can answer a chat message while a durable task runs in its own lane.
 
 ## Why it exists
 
@@ -41,7 +43,7 @@ Fleets run tenant programs, so the platform must run them on hosts it may not fu
 
 Runners are replaceable. Correctness never waits on one runner being alive; any eligible runner can take the next turn.
 
-Two independent layers guard the runner tables (`runner.runners`, `thread.runs`, `thread.threads`):
+Two independent layers protect `runner.runners`, `runner.connections`, `exec.attempts` and `exec.lanes`.
 
 | Layer | Mechanism | Answers |
 |---|---|---|
@@ -102,7 +104,7 @@ Every heartbeat carries a capability report that names what builds the host's sa
 | Field | Values |
 |---|---|
 | `kvm` | `usable`, `denied` or `absent`: whether `/dev/kvm` opens for reading and writing |
-| `sandboxes_max` | How many sandboxes the host's memory holds at once; absent when the engine reserves no memory per sandbox |
+| `sandboxes_max` | How many sandboxes the host can offer after accounting for memory, disk and any prestarted sandboxes |
 | `durable_tasks_v1` | `true` when the build supports fenced task work and workspace handoff; omitted when false |
 | `build_id` | The 64-character source digest compiled into the runner; absent for an unbound build |
 
@@ -147,9 +149,11 @@ A runner's status is four separate facts, kept in typed columns and an event log
 
 A fresh token stores `last_seen_at = 0`, so a runner that never connected reads `registered`, not `online`. A failed authentication matches no row and is not a runner state.
 
-A connection that ends with no successor arms one visit at its last beat plus the offline window, 114 seconds by default. The visit writes `runner_offline` and cordons an `active` host for missed heartbeats ([silence](../../rustd/crates/daemon/afd_runner/src/silence.rs)).
+When a connection ends without a replacement, the daemon [checks for silence](../../rustd/crates/daemon/afd_runner/src/silence.rs) 135 seconds after the last heartbeat by default.
+If the runner remains silent, the daemon records `runner_offline` and cordons an `active` host.
 
-The cordon lifts after 30 seconds of continuous healthy heartbeats, and the daemon writes `runner_uncordoned`. A gap of two heartbeat intervals restarts that count. Lifting never clears an operator's cordon, drain or revocation.
+Development and production lift this automatic cordon after 30 seconds of healthy heartbeats and record `runner_uncordoned`.
+A gap of two heartbeat intervals restarts the count. An operator's cordon, drain or revocation stays in effect.
 
 An operator lifts a cordon with `agentsfleet platform runners uncordon <RUNNER_ID>`, and a drain with `undrain <RUNNER_ID>`.
 Each returns the runner to `active` only from its own state, and writes `runner_uncordoned` or `runner_undrained`.
@@ -171,11 +175,14 @@ agentsfleet platform runners show <RUNNER_ID>
 
 An assignment locks the runner row, counts live runs, and inserts the run in that transaction. A parked sandbox takes no worker, so the issue admits the free workers the runner's credits offer. The daemon owns `worker_count`, from 1 to 64 (`af_core::limits::MAX_WORKERS`).
 
-A runner's credits are the least of `worker_count`, its engine's `sandboxes_max` and the frame's run limit ([credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs)). A Firecracker host thus stops taking runs at its memory bound, even with workers free.
+The runner sets its [credits](../../rustd/crates/runner/afr_supervisor/src/downlink/running.rs) to the lowest of `worker_count`, `sandboxes_max` and the frame's run limit.
+Memory or disk limits can stop new assignments even when workers are free.
 
 Lowering the count below current occupancy stops new assignments and refuses renewals until occupancy fits. [Concurrency](concurrency.md) owns the lock order.
 
-A run that ends processed leaves its sandbox parked for the same fleet's next run ([parked sandboxes](runner_execution.md#workspace-between-runs)). The report's acceptance narrows the park to `[runner.sandboxes] max_idle_park_seconds`, 600 seconds by default.
+A successful chat run can leave a [parked sandbox](runner_execution.md#workspace-between-runs) for the fleet's next run.
+Once the daemon accepts the report, `[runner.sandboxes] max_idle_park_seconds` limits the wait to 600 seconds by default.
+Durable tasks restore their own workspaces from checkpoints.
 
 Every heartbeat lists the fleets the runner still keeps parked. Other runners skip a fleet parked by an active, non-degraded runner seen within the offline window.
 
@@ -183,20 +190,21 @@ The keeper reuses its park only when the fleet's last run ran there, the park is
 
 ### Placement
 
-An ordinary pass reads one head turn per eligible fleet and orders the fleets in four steps:
+The daemon [chooses a ready lane](../../rustd/crates/daemon/afd_fleet/src/run/sql/run/claim_ready_lane.sql) and takes its oldest waiting turn.
+An ordinary pass ranks eligible chat lanes first. Within each group, it applies these preferences in order.
 
-1. Fleets this runner keeps parked.
-2. The fleet a wake hint names.
-3. Fleets whose last run was on this runner.
-4. The head that has waited longest while its thread was free, with the turn id breaking ties.
+1. A chat lane with a sandbox parked on this runner.
+2. The lane named by the wake notification.
+3. A lane whose last run used this runner.
+4. The earliest `ready_at`, with the lane identifier breaking ties.
 
-That wait is the later of the head's queued time and its thread's last release. A head a pass freed without a run, after a fault or a refusal, so waits behind turns queued before that release. Runners that read the same order skip each other's locked rows at the assignment.
+Concurrent assignments skip rows another assignment has locked. If the daemon finds no ready lane, it also [checks for expired work](../../rustd/crates/daemon/afd_fleet/src/run/sql/run/select_ledger_candidates.sql).
 
 A recovery pass ignores locality and takes the oldest eligible head first ([recovery after a lost wake](#recovery-after-a-lost-wake)).
 
 A fleet's `required_tags` must be a subset of the runner's labels. Tenant ownership, cordon state and capacity are checked again under the host lock.
 
-The `thread.turns` ledger owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-turns-ledger-is-the-queue)).
+[Postgres keeps the waiting turns](datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) in `exec.inbox`. Losing a wake notification can delay assignment, but the turn stays in the queue.
 
 ### Failure recovery model
 
@@ -204,18 +212,19 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 
 | Failure | Recovery | Guard |
 |---|---|---|
-| Runner dies mid-run | A later assignment takes the unsettled turn after the 38-second lease expires | The turn's fence rises; the old runner cannot write |
+| Runner dies mid-run | The host lease expires 45 seconds after its last renewal by default. Another runner can take eligible work before the host appears offline. | The new assignment raises the lane's fencing token and blocks writes from the old runner |
 | A turn's runs keep lapsing | After `[turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
 | Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
 | The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
-| Report fails before commit | The runner retries the report | No charge or settlement without the report transaction |
+| Report fails before commit | The runner retries the report | The daemon retains any model usage it already acknowledged |
 | Report answer lost | The runner retries and gets the stored outcome | A repeated report adds no usage |
 | Sandbox build fails | The turn keeps going; sandbox calls answer `sandbox_unavailable` | Nothing runs outside a sandbox |
 | Admission check fails | The run reports `fleet_error` as `startup_posture` before the turn runs | Egress and checkout plans are checked first |
 
 The three-run cap counts every run a turn was issued, whatever ended it. A durable task's turn is exempt, because the payer's balance bounds it.
 
-The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#run-lease-and-renewal) owns the lease timing.
+If a chat turn has a committed [checkpoint](checkpoints.md), the daemon waits to reassign it while `resume_from_checkpoint` is off.
+See the [runner protocol](runner_protocol.md#host-connection-lease-and-streaming-usage) for lease timing.
 
 ### Recovery after a lost wake
 
@@ -257,7 +266,7 @@ The dashboard's **Runs** tab shows one row per run; its **Activity** tab shows l
   Existing work can stop, so neither is a graceful finish; revocation refuses as `UZ-RUN-009` and the runner stops.
 - Nothing moves a `draining` runner to `drained`, and no operator action reaches `drained`.
 - The capability report is the host's own claim. A compromised host can lie, so placement trust stays operator-assigned.
-- Nothing deletes finished runs or runner events, and nothing moves an expired run out of `active` until its fleet's next assignment.
+- The daemon retains finished runs and runner events. When a connection expires, it marks the affected active attempts as `expired`.
 - No policy decides where work goes when every runner is down. The work waits in Postgres until capacity returns.
 
 ## Related pages

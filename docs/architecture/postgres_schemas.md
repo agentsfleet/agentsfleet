@@ -110,13 +110,17 @@ A domain store takes the caller's connection or transaction; there is no generic
 |---|---|---|
 | `fleets` | The agent a workspace talks to: name, `model_ref`, `http_egress`, `package_domains` | `UNIQUE (workspace_id, name)`; `status` is `active` or `archived`; no instructions column |
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
-| `schedules` | Cron or one-shot runs, synced to the external scheduler | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
+| `schedules` | Recurring or one-time schedules and their time zones | `source` is `api` for a person's schedule and `fleet` for a fleet-owned schedule. The `schedule` tool creates timers directly. |
 | `approval_gates` | A card waiting for a person: a run's question or a fleet's access request | No `DELETE` grant; goes only with its fleet |
 | `activity_counters` | Dashboard totals for event counts and budget spend | `exec.inbox` triggers count opened turns; `billing.settle_usage_events` batches `budget_used_nanos` and uncounted `attempt_opened` events asynchronously |
 | `durable_tasks` | One durable objective, its limits, lifecycle and one exact-head wait | Attached 1:1 to an `exec.lanes` row (`id = lane_id`, `fk_durable_tasks_lane`, `lane_type = 'task'`); `checkpoint_id` points at its recovery generation |
 | `durable_task_items` | Immutable interpretation receipts, each with one reply receipt | Survive turn cleanup |
 | `durable_task_inputs` | Accepted task input and its consumption order, with one apply receipt | Immutable; unique per task and item, and per task and sequence |
 | `durable_task_effects` | A publication's authority, acknowledgement, confirmed commit and private target | Only the acknowledgement and target may change; a purge clears the target |
+
+To investigate a missed build, match `fleet.schedules.id` to `thread.timers.schedule_id`.
+Check the active timer's next firing time (`fire_at`) and how often it has fired (`fired_count`).
+See [timers and scheduled wakes](./datastore_scaling.md#timers-and-scheduled-wakes) for how the daemon runs the schedule.
 
 `triggers` is a table, because a run adds and removes one row at a time and ingress finds rows by workspace, trigger type and source.
 A durable task's accepted plan is its source turn's `plan` column (`exec.inbox` / `exec.messages`), and its retry keys live in `thread.replay_receipts`.
@@ -157,6 +161,7 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | `decision_calls` | A decision call's identity, frozen prices, reservation and usage | Survives deletion of its attempt and turn |
 | `decision_payloads` | Private evidence and answers for a call | Fleet deletion removes them; accounting stays |
 | `checkpoints` | A lane's capture plan and recoverable generation | Bound directly via `lane_id NOT NULL` to `exec.lanes` (`chat`, `task`, or `subagent`) |
+| `checkpoint_heads` | Latest recovery point for a turn | Look up `turn_id`. When present, `head_checkpoint_id` points to the saved checkpoint. |
 | `checkpoint_pages` | Immutable manifest pages | Owned by a checkpoint or a base |
 | `checkpoint_bases` | A verified repository base kept on its own | Outlives its first task |
 | `checkpoint_objects` | Sealed object custody for every checkpoint; each row records its cipher and nonce, never a key | Erasure records a purge |
@@ -196,15 +201,15 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | Table | Purpose | Notes |
 |---|---|---|
 | `wallets` | The tenant's balance and reserved headroom (`balance_nanos`, `reserved_nanos`) | `balance_nanos` goes negative while the tenant owes; available balance is `balance_nanos - reserved_nanos` |
-| `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (work_type, work_id, kind, seq)`; carries `attempt_opened` |
+| `usage_events` | Immutable usage records for model calls, decisions and run time | `UNIQUE (run_id, kind, seq)` prevents duplicate charges. `attempt_opened` marks the start of an attempt. |
 | `usage_settlement_queue` | Unsettled event pointers (`event_id` FK to `usage_events`) | Claimed with `FOR UPDATE SKIP LOCKED` and deleted by `billing.settle_usage_events` |
 | `credit_tranches` | Per-replica leased spending tranches (30 s TTL) | Reserved against `wallets.reserved_nanos`; reclaimed on expiry or depletion |
 | `credit_holds` | Per-attempt low-balance holds (< $10 accounts) | Reserved against `wallets.reserved_nanos`; released after attempt events settle |
 | `usage_daily` | Usage and run counts per tenant, day, fleet and model | Upserted in batches by `billing.settle_usage_events`; rebuildable from `usage_events` |
 
-Money outlives every deletion.
-These tables hold tenant, workspace, fleet and attempt ids with no foreign key (except `usage_settlement_queue.event_id`).
-[Billing](billing.md) owns the tranche, hold, and asynchronous settlement write path.
+Usage events and daily totals survive account deletion.
+Deleting the account removes its wallet, credit tranches and holds.
+See [billing](billing.md) for how the daemon records and settles charges.
 
 ### vault and memory
 

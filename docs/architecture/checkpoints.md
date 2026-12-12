@@ -12,7 +12,11 @@ executable: false
 
 ## What it is
 
-A checkpoint is a saved copy of a run's progress. A replacement runner restores the latest complete checkpoint when the first runner dies mid-turn.
+A checkpoint saves a run's progress so a replacement runner can pick up where the last save finished.
+
+Development and production save checkpoints with `resume_from_checkpoint` off.
+While it stays off, the daemon skips interrupted chat turns that have a committed checkpoint.
+[Durable tasks](durable_tasks.md#recovery-after-worker-loss) restore the latest compatible checkpoint in a fresh sandbox.
 
 | Question | Answer |
 |---|---|
@@ -26,15 +30,17 @@ A checkpoint is a saved copy of a run's progress. A replacement runner restores 
 
 ## Why it exists
 
-A runner can vanish at any moment, and another runner then takes the turn ([failure recovery](runner_fleet.md#failure-recovery-model)). Without a checkpoint, the replacement starts the turn again from its first message.
+A runner can disappear while a test is running. If the turn has no checkpoint, [the next runner](runner_fleet.md#failure-recovery-model) starts from the original message.
 
-A checkpoint limits the repeat to the work done since the last save. Encryption and daemon-held storage credentials keep tenant files safe if a runner host or the bucket leaks.
+With recovery enabled, the replacement restores the latest complete checkpoint.
+Work since that save can repeat. Check the [publication result](durable_tasks.md#publishing-to-a-pull-request) before retrying a change to a pull request.
 
 ## How it behaves
 
 ### When the runner saves
 
-The agent saves at a safe boundary: after a completed model turn and its input reconciliation, before the next model call. Busy child agents, open command sessions, unfinished file work or live tenant processes defer the save.
+The agent saves after completing a model turn and processing new input, before the next model call.
+Busy child agents, open command sessions, unfinished file work or active non-daemon processes can delay a save.
 
 A file save needs a verified toolbox and a free transfer slot on the runner. An optional save skips a busy slot and keeps the previous checkpoint.
 
@@ -159,13 +165,15 @@ The store lives in the supervisor. No key, nonce or link reaches the guest acros
 
 ### Restore on a replacement runner
 
+For a chat turn with recovery enabled, the daemon and replacement runner follow these steps.
+
 ```text
-runner A dies          its renewals stop
-lease deadline passes  the turn becomes assignable
-runner B assigned      the turn's fence rises from N to N+1; B starts renewing
-B restores             the exact checkpoint, checked against turn, generation, root, toolbox and sandbox
-B adopts               the folded messages the checkpoint covers, under fence N+1
-B runs                 the first resumed model call; one fenced settlement at the end
+runner A dies          its host connection stops sending heartbeats
+lease deadline passes  the turn becomes eligible for reassignment
+runner B assigned      the lane's fencing token rises from N to N+1
+B restores             the checkpoint after checking the turn, generation, root, toolbox and sandbox
+B adopts               the messages the checkpoint already covers, under token N+1
+B runs                 the first resumed model call, then reports the outcome when the run ends
 ```
 
 | Head on the turn | What the replacement does |
@@ -179,9 +187,11 @@ A required file restore waits for a transfer slot while renewal continues. The s
 
 It then imports the stage through the guest agent into the sandbox's workspace, which must be empty ([staging](../../rustd/crates/runner/afr_supervisor/src/staging/mod.rs)). Firecracker offers no host path into a microVM, so capture and restore both cross through the agent.
 
-Frames from the dead run carry the old fence and cannot change the new attempt. With resume off, a turn holding a committed checkpoint waits at its fleet's head after its run expires; saving still happens.
+The daemon rejects updates from runner A because its fencing token is stale.
+Runner B's opening note lists the calls that runner A finished.
 
-Work after the last save can repeat, external effects included. A retried `message` or schedule call lands once, because each names its call and the daemon stores the first answer. A replacement run's opening note lists the calls the dead run finished.
+External actions after the last save can repeat.
+For a retried `message` or schedule call, the daemon recognizes the call and returns the first answer.
 
 ### Object storage and encryption
 
@@ -270,7 +280,7 @@ Remote object reads and writes run outside the database transaction. The daemon 
 
 ## Limits
 
-- Resume is off in both deployments, though both set `[checkpoint.storage]` to their own R2 bucket, so file checkpoints save ([prod](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml), [dev](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml)).
+- [Production](../../deploy/fly/agentsfleetd-prod/agentsfleetd.toml) and [development](../../deploy/fly/agentsfleetd-dev/agentsfleetd.toml) each set `[checkpoint.storage]` to their own R2 bucket. They can save files while chat recovery is off.
 - Without `[checkpoint.storage]`, the daemon refuses file checkpoints; history-only checkpoints still save.
 - A replacement runner restores through the host stage, as above, not through `Snapshots::restore`: no chunk store reads a daemon checkpoint back yet.
 - Checkpoint maintenance runs in the daemon's `checkpoint_maintenance` worker every five minutes, the time a claimed bucket delete stays claimed ([worker](../../rustd/crates/daemon/main/src/checkpoint_maintenance.rs)). It removes expired and superseded generations, keeping every ancestor a remaining delta names. It then erases each object no remaining generation, base or pin names once it is `orphan_after_minutes` old, and deletes it from the bucket.

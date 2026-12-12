@@ -19,10 +19,10 @@ It asks for read access to that repository, subscribes to its pull request event
 
 | Part | Value in the fixture |
 |---|---|
-| First message | "You watch one GitHub repository. Use the workspace's connected GitHub integration, add a GitHub trigger for pull_request and issue_comment events on the repository named in this message, and reply with the PR number when woken." |
+| First message | Subscribe to `pull_request` and `issue_comment` for the chosen repository. Reply on GitHub with the pull request number. |
 | Access | Connected workspace `github` integration auto-approved via connection consent when the fleet requests its repository scope |
 | Trigger it adds | Kind `app_event`, source `github`, events `pull_request` and `issue_comment` |
-| What it pins | "Say the pull request's number when one wakes you." |
+| What it pins | Reply where the request came from and avoid responding to the fleet’s own replies. |
 | What a run proves | Connected workspace GitHub access works without human approval ceremony, one wake per opened PR, and a reply naming the PR's number posted back onto the pull request |
 
 The workspace has already connected GitHub, and the platform's GitHub App is installed on the repository ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
@@ -98,7 +98,7 @@ GitHub                  agentsfleetd                          agentsfleet-runner
   |                        |                                       | the PR's number
   |                        |<-- report ----------------------------|
   |                        | settle processed, answer saved,       |
-  |                        | thread released; no delivery owed     |
+  |                        | reply queued for GitHub               |
 ```
 
 The assignment reads the fleet row and its approved grant, then builds the run's policy ([assignment](data_flow.md#assignment-and-the-fence)).
@@ -149,7 +149,7 @@ If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Can
 
 ### 6. The next push
 
-A push to the PR sends a `synchronize` event. Its body differs, so its digest and turn key differ, and it writes a new turn.
+When someone pushes to an open PR, GitHub sends a `pull_request` event with action `synchronize`. The event creates a separate turn.
 
 | If the fleet's run is | The new turn |
 |---|---|
@@ -171,7 +171,7 @@ An event-triggered run like this one carries none.
 
 ## Limits
 
-- No daemon path answers on GitHub. The App route writes the turn with no reply destination, and only Slack posters exist, so the answer stays in the fleet's chat.
+- A `workflow_run` event has no automatic reply destination. Pull requests and issue comments can receive a reply on GitHub.
 - No egress rule admits a review or a comment, even with a write grant.
 - GitHub never redelivers a failed event on its own. An event lost before its turn commits wakes nothing ([connectors](connectors.md#limits)).
 - Renaming the repository stops routing until the fleet's row names the new name.

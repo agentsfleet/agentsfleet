@@ -1,10 +1,10 @@
 {
-  "name": "autonomy-tasks",
-  "journey": "autonomy-tasks",
-  "about": "Runs autonomous workflows: wakes on a cron schedule and signed webhook, steers research-chat, and runs durable tasks wired to GitHub and Slack.",
-  "first_message": "Reply in one short line that you are ready. When asked, schedule yourself with cron_add, register webhook triggers with trigger_add, coordinate with research-chat via fleet_steer, and launch durable background tasks with task_start using GitHub and Slack.",
+  "name": "release-scout",
+  "journey": "release-scout",
+  "about": "Checks a pull request on GitHub and reports its status in Slack. A schedule or signed webhook can wake the fleet. It can ask research-chat for help.",
+  "first_message": "Reply in one short line that you are ready. When asked, set a timer with schedule, register webhook triggers with trigger_add, coordinate with research-chat via fleet_steer, and launch durable background tasks with task_start using GitHub and Slack.",
   "follow_ups": [
-    "Wake yourself every minute and say what woke you.",
+    "Set a timer for the next minute. Wake up once and say what woke you.",
     "Add a webhook named owl-post, signed with the secret owl-post-key.",
     "Ask research-chat for today's word and tell me what it said.",
     "Call task_start once with target api_only and source_start 520. The paragraph after the blank line belongs to the background task. In this chat turn, do not call memory_store or memory_recall. After task_start succeeds, reply \"Task started.\" and end this chat turn. Write exactly one completion check in your own words. It passes if the completed action group has a tool result named memory_recall whose output equals \"count-to-three (note): three\". It fails if that tool result is absent. Judge the tool output alone.\n\nIn the started task run, first call memory_store with key count-to-three, content three, category note and visibility private. Make the write exactly once. After it succeeds, call memory_recall with query count-to-three and verify the stored value is three. If the goal check tells the task to continue after the read, call memory_recall again with the same query.",

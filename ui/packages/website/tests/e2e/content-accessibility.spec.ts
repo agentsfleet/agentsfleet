@@ -29,7 +29,7 @@ test("the waitlist link and illustrated handoff fit at 320px with doubled text",
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#other-agents");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await expect(page.getByRole("link", { name: "Sign up for early access" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Try agentsfleet" }).first()).toBeVisible();
   await expect(page.locator(".exchange")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
   await page.getByRole("button", { name: /enlarge.*triage an issue/i }).click();

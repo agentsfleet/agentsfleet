@@ -1,22 +1,29 @@
-import { CheckCircleIcon } from "@phosphor-icons/react/ssr";
 import { BrandMark, PageTitle } from "@agentsfleet/design-system";
-
-const STEPS = ["Describe the result you need", "Review the setup and access", "Follow the work and review the results"] as const;
+import Image from "next/image";
 
 export default function AuthLayout({ children }: { children: React.ReactNode }) {
-  return <main className="ph-no-capture ph-no-record app-surface flex min-h-dvh flex-col bg-background" data-surface="auth">
-    <div className="flex items-center gap-sm px-xl py-lg sm:px-3xl">
-      <BrandMark className="size-6" /><span className="font-medium tracking-tight">agentsfleet</span>
-    </div>
-    <div className="mx-auto grid w-full max-w-content flex-1 items-center gap-3xl px-lg py-2xl lg:grid-cols-2 lg:gap-5xl lg:px-3xl">
-      <div className="content-entrance hidden space-y-2xl lg:block">
-        <div className="inline-flex rounded-lg border border-border bg-card p-xl"><BrandMark className="size-14 text-pulse" /></div>
-        <div className="max-w-narrow space-y-lg"><PageTitle>Put your agents to work.</PageTitle>
-          <p className="text-body-lg text-muted-foreground">Give your fleet a task, connect the tools it needs, and keep the work and results in one place.</p></div>
-        <div className="space-y-lg">{STEPS.map((step) => <div key={step} className="flex items-center gap-md text-body-sm text-muted-foreground"><CheckCircleIcon size={16} className="shrink-0 text-pulse" aria-hidden="true" />{step}</div>)}</div>
-        <p className="text-label text-muted-foreground">Your tools. Your models. Your direction.</p>
+  return (
+    <main className="ph-no-capture ph-no-record app-surface flex min-h-dvh flex-col bg-background" data-surface="auth">
+      <div className="flex items-center gap-sm px-xl py-lg sm:px-3xl">
+        <BrandMark className="size-6" /><span className="font-medium tracking-tight">agentsfleet</span>
       </div>
-      <div className="flex min-w-0 flex-col items-center justify-center gap-xl">{children}<p className="text-center text-label text-muted-foreground">From a task in mind to work you can review.</p></div>
-    </div>
-  </main>;
+      <div className="mx-auto grid w-full max-w-content flex-1 content-center items-center gap-xl px-lg pb-3xl lg:grid-cols-2 lg:gap-5xl lg:px-3xl">
+        <div className="flex flex-col items-center text-center">
+          <div className="relative isolate flex w-full max-w-narrow justify-center">
+            <div aria-hidden="true" className="absolute top-1/4 -z-10 hidden h-1/2 w-full -rotate-12 rounded-full border border-dashed border-pulse/50 lg:block">
+              <BrandMark className="absolute left-0 top-1/4 size-5 rounded-full bg-background text-pulse" />
+              <BrandMark className="absolute bottom-1/4 right-0 size-3 rounded-full bg-background text-pulse" />
+            </div>
+            <Image src="/guffy.webp" alt="Guffy, the agentsfleet mascot" width={340} height={340}
+              unoptimized loading="eager" className="size-24 lg:size-auto lg:w-3/4" />
+          </div>
+          <div className="hidden max-w-narrow space-y-md lg:block">
+            <PageTitle>Give Guffy a job.</PageTitle>
+            <p className="text-body-lg text-muted-foreground">Ask your fleet to check exports every five minutes after you deploy. Come back here for the results.</p>
+          </div>
+        </div>
+        <div className="flex min-w-0 flex-col items-center justify-center">{children}</div>
+      </div>
+    </main>
+  );
 }

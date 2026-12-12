@@ -89,26 +89,35 @@ A run whose payload would exceed the frame is never sent. The daemon fails its t
 
 ### Opening and protocol version
 
-The runner opens with `Hello`, optionally carrying its prior `connection_id` (when reconnecting within the 7-second `STREAM_RECOVERY_BUDGET`), naming the attempts it still holds and its idle worker count.
-The daemon answers with `Welcome`, the active `connection_id`, initial host `lease_expires_at`, and the runner's assigned policy.
+The runner sends `Hello` with its active attempts and free worker count. During a brief reconnect, it includes the prior `connection_id`.
+
+The daemon proposes a connection identifier in `Prepared`. The runner replies with `Confirm`.
+Once the daemon records ownership, `Welcome` carries the confirmed `connection_id`, `lease_expires_at`, heartbeat interval and frame limits.
 
 The protocol has one version, `af_wire::protocol::VERSION`, today `agentsfleet.runner.v11`. A runner naming any other version is refused at hello with `UZ-RUN-023` and gets no run.
 
 ### Host-connection lease and streaming usage
 
-Liveness is tracked at the host-connection level (`runner.connections`), never per attempt.
-One periodic `Up::LeaseHeartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.lease_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `exec.attempts` or `exec.lanes`.
-The daemon replies with `Down::LeaseAck { lease_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
+One lease covers every active attempt on a runner connection.
+The runner sends `Up::LeaseHeartbeat` with its `connection_id`, `host_facts`, `active_attempts`, `parked` sandboxes and `closing` flag.
 
-Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
-When a new message arrives on an active lane's `exec.inbox`, the daemon pushes `Down::InboxReady { lane_id }` so the runner folds the input at its next safe boundary.
-When a task saves a repository base, the daemon pushes `Down::BaseReady` to each runner with a live task run in that workspace, so a capture waiting on that base plans again at once ([checkpoints](checkpoints.md)).
+The daemon extends `runner.connections.lease_expires_at` in one write. Renewal leaves `exec.attempts` and `exec.lanes` unchanged.
+The `Down::LeaseAck` reply carries the new deadline, current policy and `cancel_attempts` list.
+
+After a model call, the runner sends `Up::UsageReport` with the `attempt_id`, `fencing_token`, `seq` and unacknowledged usage `lines`.
+The daemon replies with `Down::UsageAck`. Its `recorded_through` field identifies the last request the daemon has saved.
+
+When a new message reaches an active lane's `exec.inbox`, the daemon sends `Down::InboxReady` with the `lane_id`.
+The runner can include that input at its next safe stopping point.
+
+When a task saves a repository base, the daemon sends `Down::BaseReady` to runners with active tasks in that workspace.
+A runner waiting for that base can [retry its save plan](checkpoints.md) immediately.
 
 | Timing | Value | Meaning |
 |---|---|---|
 | Host heartbeat cadence | 15 seconds by default (`[runner.health] heartbeat_interval_seconds`) | Sends `Up::LeaseHeartbeat` renewing the single `runner.connections` lease; each answer has a 5-second deadline |
 | Host lease Time-to-Live (TTL) | 45 seconds by default (`[runner.run] ttl_seconds`) | Covers heartbeat cadence (15 s), answer (5 s), reconnect budget (7 s), and renewal slack (`15 s < 45 s - 9 s`) |
-| Self-fence margin | 9 seconds (`LEASE_SELF_FENCE_MARGIN`) | The runner stops all local sandboxes before `lease_expires_at - 9 s`, ahead of daemon reap |
+| Self-fence margin | 9 seconds (`LEASE_SELF_FENCE_MARGIN`) | The runner begins shutdown of local sandboxes at `lease_expires_at - 9 s` if renewal fails |
 | Silence | Two heartbeat intervals (30 s) | Closes the connection |
 | Offline | 135 seconds (3 × `ttl_seconds`) | Three host leases of silence; the host reads `offline` |
 | Reconnect budget | 7 seconds (`STREAM_RECOVERY_BUDGET`) | HTTP/3 setup 2 seconds, HTTP/2 setup 2 seconds, opening and rebuild 3 seconds |
@@ -116,20 +125,21 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to each
 
 [The run clock](../../rustd/crates/daemon/afd_runner/src/timing/mod.rs) and [the shared spans](../../rustd/crates/foundation/af_core/src/timing/mod.rs) assert these relationships at compile time.
 
-Per-run renewals, `FUNDS_CHECK_TICKS`, and `[runners] fallback_renewals_in_flight` are retired.
-Credit enforcement runs through pre-authorized `reserved_nanos` credit tranches and per-attempt holds ([billing](./billing.md)); mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
+The daemon [reserves credit](./billing.md) in advance through `reserved_nanos` and per-attempt holds.
+If a usage report exhausts the available credit, the daemon sends `Down::Cancel`.
 
-A durable task's run is never permitted past its task deadline; `Down::LeaseAck.cancel_attempts` cancels expired tasks promptly.
+If a host dies silently, `TimerDispatcher` marks the connection's active attempts as expired in `exec.attempts` when the lease ends.
+It records runtime charges up to the lease deadline and stamps `billed_at`.
 
-The runner self-fences all local sandboxes nine seconds before its last confirmed `lease_expires_at`. That leaves time to stop sandboxes and reap their processes before another host can claim the lane.
-If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `exec.attempts` row bound to the expired `active_conn_id`, writes bounded runtime events stamped with `billed_at`, sets `ready_at` on the affected `exec.lanes`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
+It then sets `ready_at` on affected lanes with waiting work and wakes the scheduler. See `agentsfleet_connection_reaps_total` for the count.
 
 ### Reconnect, ownership and drain
 
-On a transient network blip within `STREAM_RECOVERY_BUDGET` (7 seconds), the runner reconnects presenting its existing `connection_id` in `Hello`.
-The daemon reuses that `runner.connections` row in place so live attempts retain their `active_conn_id` without false reap.
+If the connection drops, the runner has seven seconds (`STREAM_RECOVERY_BUDGET`) to reconnect with its existing `connection_id`.
+When the daemon accepts that identifier, the active attempts keep their `active_conn_id` and continue.
 
-A clean restart (empty `connection_id`) or a newer process using the same runner token opens a fresh `runner.connections` row, immediately supersedes and bulk-reaps the prior connection's attempts, and closes the displaced socket with `UZ-RUN-021`.
+A clean restart omits `connection_id`.
+When a new connection replaces the old one, the daemon expires the previous connection's attempts and closes its socket with `UZ-RUN-021`.
 
 Archive and delete save the cancellation before sending it. `Down::LeaseAck.cancel_attempts` and reconnect carry that saved decision if an immediate `Down::Cancel` frame is lost. Revoking or rotating a token fences new grants before the old socket notices.
 
@@ -173,19 +183,20 @@ A temporary extract failure permits one credential-free local read only when its
 | Code | Cause | Next action |
 |---|---|---|
 | [UZ-RUN-001](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-001) | Missing, changed or invalid runner token | Set the runner's current token; re-register if needed |
-| [UZ-RUN-009](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-009) | Operator state blocks access | Check cordon, drain or revocation |
+| [UZ-RUN-009](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-009) | An operator revoked or deleted the runner | Register the host again to return it to service |
 | [UZ-RUN-021](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-021) | A newer connection owns the runner | Stop the duplicate process; run one process per token |
 | [UZ-RUN-022](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-022) | The fleet was archived or deleted | Stop the run and report its final result |
 | [UZ-RUN-023](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-023) | Runner and daemon speak different protocol versions | Deploy the runner and daemon from one release |
 | [UZ-RUN-024](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-024) | The stream ended or stopped answering | None; the runner reconnects. If it repeats, check UDP and TCP reach to the stream URL |
-| [UZ-RUN-032](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-032) | A run's payload exceeds the frame | None; the turn fails at assignment and is not retried |
+| [UZ-RUN-032](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-032) | A run's payload exceeds the frame | The daemon fails the turn at assignment without retrying |
+| [UZ-RUN-035](https://docs.agentsfleet.net/api-reference/error-codes#UZ-RUN-035) | An operator cordoned or drained the runner | The runner keeps reconnecting. An operator can [lift the cordon or drain](runner_fleet.md#runner-state). |
 
 Connection signals, such as `agentsfleet_runner_stream_connect_total` and the fallback counter, are listed in [observability](observability.md). Logs never carry tokens, private keys, payloads or tenant text.
 
 ## Limits
 
 - The runner keeps no report spool. A process that dies before an acknowledgement can lose that report and its usage.
-- Repeated outages can outlast the 7-second reconnect budget. The run then stops at its confirmed deadline, and another runner may take the turn.
+- If the outage lasts beyond the reconnect budget, the runner stops its sandboxes before the confirmed lease expires. Another runner can then take eligible work.
 - Cordon and drain refuse the runner's authentication, renewals included ([runner fleet](runner_fleet.md#limits)).
 - Repository tests prove the protocol, not the deployed Fly route. After a deploy, the development runner gate checks private DNS, both transports and a recent heartbeat.
 

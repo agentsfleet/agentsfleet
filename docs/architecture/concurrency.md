@@ -10,9 +10,9 @@ executable: false
 
 ## What it is
 
-This page lists every long-lived task, cross-task channel and lock in `agentsfleetd` and `agentsfleet-runner`.
-It also gives the five rules that bind them, the shutdown order, and the row-lock order of daemon SQL statements.
-Read it before adding a task, a channel or a lock.
+Read this before adding a task, channel or lock to `agentsfleetd` or `agentsfleet-runner`.
+The tables identify who starts each task, which data it shares and how it stops.
+Use the [lock order](#row-lock-and-advisory-lock-order) to check changes to concurrent database writes.
 
 Both binaries are Rust on tokio, an asynchronous runtime.
 [Data flow](./data_flow.md) owns channel and NATS subject names; this page owns who owns them and how they stop.
@@ -80,12 +80,13 @@ No runner crate links a datastore crate ([runner crates](./runner_execution.md#c
 |---|---|---|---|
 | Native connection | `afr_supervisor::run` | Four streams and request correlation, behind bounded channels and permits | Stays up while accepted workers settle; then joined |
 | Heartbeat policy | `afr_supervisor::run` | The current assignment, in a `watch` channel | Halt, then joined |
-| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each owns its run and sandbox (C5); one coordinator task tracks busy fleets | New runs stop; accepted work gets 30 s, cleanup 5 s, then abort and join |
+| Workers (N) | `worker_pool::serve`, one `JoinSet` | Each worker owns its run and sandbox (C5). One coordinator tracks busy lanes. | During normal shutdown, workers have 35 seconds to finish accepted work and 5 seconds for cleanup. The runner then cancels and joins remaining workers. |
 | Park keeper | `Parks::start` | Parked sandboxes kept for a fleet's next run, owned by the task | `parks.shutdown()` after the join destroys every park |
 | Warm-slot keeper | `afr_engine`'s `WarmSlots::start`, on a Firecracker runner | The microVMs booted ahead of their runs, owned by the task; a run claims one over a channel | `WarmSlots::shutdown` stops refilling, waits for starts in flight and destroys every unclaimed slot |
 | Guest agent link, one per sandbox | `afr_guest_client`'s client, over a socket pair or vsock | One sandbox's guest agent connection; it dials again when a call finds the link closed | Ends with its sandbox |
 
-Workers keep unacknowledged reports in memory; no report is written to disk.
+Workers keep unacknowledged reports in memory. If the runner process exits first, it can lose those reports.
+See [results and acknowledgements](runner_protocol.md#results-and-acknowledgements) for retries.
 
 ### Channels
 
@@ -144,15 +145,15 @@ Tests use handshakes, not sleeps; `#[tokio::test(start_paused)]` makes the join 
 
 ### Row-lock and advisory-lock order
 
-Each write takes its row locks and advisory locks in one canonical order, so concurrent writers queue instead of deadlocking.
-Lane operations lock `exec.lanes` → `exec.inbox` → `exec.attempts` (never locking `fleet.fleets` on hot intake or durable-task continuations).
+Use the same lock order for operations that touch the same rows. Check the table for the locks each operation takes.
+Message intake and durable-task continuations leave `fleet.fleets` unlocked.
 
 | Operation | Locks, in order | Statement |
 |---|---|---|
 | Message intake | `exec.lanes` (`NO KEY UPDATE`), `exec.inbox` insert, `thread.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
 | Lane claim | `exec.lanes` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_lanes_ready_schedule`), `exec.inbox`, `exec.attempts` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
 | Host-lease heartbeat | Single `runner.connections` row (`lease_expires_at` update; zero `exec.attempts` updates) | `afd_runner`'s `connections/` |
-| Host-lease bulk reap | Expired `runner.connections`, `exec.attempts` on `active_conn_id`, `exec.lanes` (`ready_at`) | `afd_runner`'s `connections/` |
+| Host lease expiry | `runner.connections`, then `exec.lanes`, then active `exec.attempts`. The daemon skips locked rows. | [`reap_expired.sql`](../../rustd/crates/daemon/afd_runner/src/connections/reap_expired.sql) |
 | Stop | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`; then `exec.inbox`, `exec.attempts`, the turn's gate | `afd_turns`'s `view/stop/` |
 | Fold retry | `exec.lanes` `NO KEY UPDATE`, `exec.attempts` `FOR SHARE`, folded `exec.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
 | Gate answer | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`, gate, `exec.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
@@ -170,7 +171,9 @@ Lane operations lock `exec.lanes` → `exec.inbox` → `exec.attempts` (never lo
 Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `exec.lanes`.
 Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
 
-Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`) so settlement and continuation insert into `exec.inbox` commit in one flat transaction with zero `SAVEPOINT` subtransactions and without locking `fleet.fleets`.
+When a durable task needs another turn, the daemon records the result and queues that turn in one transaction.
+The new `exec.inbox` entry bypasses `max_queued_turns`, as in `stage_without_fleet_lock`.
+The transaction requires no `SAVEPOINT`.
 
 Every item insert and schedule insert checks its foreign key with `FOR KEY SHARE` on the fleet row.
 Only `FOR UPDATE` blocks that, so memory capture takes `FOR NO KEY UPDATE`.

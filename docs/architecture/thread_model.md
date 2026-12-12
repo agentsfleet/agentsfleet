@@ -8,23 +8,32 @@ executable: false
 
 # Thread model
 
-Read this when you need the thread vocabulary, or the reason a thread table keeps or drops a foreign key.
+Read this to trace a message, find the output of a failed test or check which records survive a deletion.
 
 ## What it is
 
-A conversation or task executes on an **execution lane** (`exec.lanes`), and each input on it is a **turn** staged in the hot queue (`exec.inbox`) and archived on settlement into the append-only transcript (`exec.messages`).
-Each try at answering a turn is an **attempt** (`exec.attempts`), and each tool call an attempt makes is an **item** (`thread.items`).
-Each answer owed to a chat destination is a **delivery** (`thread.deliveries`).
+A **lane** is a queue of work for a conversation, durable task or subagent. Each input is a **turn**.
+The daemon keeps waiting turns in `exec.inbox` and moves completed turns into `exec.messages`.
 
-Execution tables live in the `exec` Postgres schema, while conversation artifacts (`items`, `deliveries`, `compactions`, `replay_receipts`, `timers`, `run_web_calls`) stay in the `thread` schema and runner liveness (`connections`, `parks`) lives in the `runner` schema.
-This page holds their vocabulary and their key design.
-Every column is declared in its file under `rustd/crates/daemon/afd_db/schema/`, so this page names only the columns that carry a design rule.
+| What to look for | Where to look |
+|---|---|
+| Which runner holds the work | `exec.lanes` tracks the active attempt. `runner.connections` holds the host lease. |
+| Each try at answering a turn | `exec.attempts` records one **attempt** per run |
+| The command that ran a test and its output | `thread.items` stores the tool call as an **item** |
+| A reply the fleet owes a chat destination | `thread.deliveries` records the **delivery** |
+
+The `thread` schema also holds `compactions`, `replay_receipts`, `timers` and `run_web_calls`.
+The `runner` schema tracks parked sandboxes in `runner.parks`.
+See `rustd/crates/daemon/afd_db/schema/` for the full column definitions.
 
 ## Why it exists
 
-One fleet owns a chat lane (`lane_type = 'chat'`), optional durable-task lanes (`lane_type = 'task'`), and cross-turn subagent lanes (`lane_type = 'subagent'`), all sharing one unified scheduler and fencing model.
-Each `exec.lanes` row serializes its lane, holding at most one active attempt at once (`active_attempt_id`) and advertising work readiness through a nullable `ready_at` timestamp.
-Separating the hot queue (`exec.inbox`, pruned on settlement) from the append-only cold transcript (`exec.messages`) keeps scheduling index scans compact while preserving accepted work across process or bus loss.
+Every fleet has one chat lane (`chat`). Durable tasks (`task`) and subagents that work across turns (`subagent`) each get their own lane.
+That lets a fleet answer questions while a task repairs a failing test.
+
+The scheduler allows one active attempt per lane, tracked by `active_attempt_id`.
+An idle lane with waiting work sets `ready_at`.
+Moving settled turns to `exec.messages` keeps the scheduling index small and preserves the conversation across restarts.
 
 Naming, timestamp and identifier rules live in [Postgres schemas](postgres_schemas.md) and the SQL standard.
 
@@ -54,9 +63,14 @@ Reusable custom subagent roles live in `exec.subagent_roles` (`20261207140000_ex
 
 ### exec.inbox and exec.messages
 
-Incoming messages are admitted into the hot queue `exec.inbox` (`20261108125100_exec_inbox.sql`) without locking `fleet.fleets`.
-Intake sets `ready_at` on an idle lane (or emits `Down::InboxReady` to an already running attempt), cancels matching `thread.timers` in the same transaction, and broadcasts `Subject::LaneReady`.
-When an attempt settles a turn, the commit deletes the settled row from `exec.inbox` and appends the immutable completed record into `exec.messages` (`20261108125105_exec_messages.sql`), preserving `id` (`turn_id`) and keyset pagination for `/turns` and `/turns/{turn_id}/items/{item_id}` via read adapters.
+The daemon adds new messages to `exec.inbox` (`20261108125100_exec_inbox.sql`) without locking `fleet.fleets`.
+It cancels matching `thread.timers` in the same transaction.
+
+An idle lane gets a `ready_at` time. An active attempt receives `Down::InboxReady`.
+The daemon also broadcasts `Subject::LaneReady`.
+
+When the attempt finishes, one transaction moves the completed turn from `exec.inbox` to `exec.messages` (`20261108125105_exec_messages.sql`).
+The turn keeps its `id` (`turn_id`). The read API uses stable identifiers for `/turns` and `/turns/{turn_id}/items/{item_id}`.
 
 A history-only receipt, such as a model change, writes directly into `exec.messages` with no producer, so nothing runs it.
 The change writes it on its own transaction (`afd_turns::view::activity::record_on`).
@@ -114,12 +128,16 @@ A settled attempt is history that outlives its fleet, turn and task, so those id
 
 ### thread.items
 
-One row per tool call a run made, written when the call finishes (`20261108125110_thread_items.sql`).
-`kind` is `tool_call` or `edit`, and `status` is `succeeded` or `failed` (`af_wire::tool_detail::item`).
-For an edit, `changes` holds `[{path, added, removed}]`.
+To investigate a failed test, find the `thread.items` rows for its `turn_id`.
+Check `arguments` and `output` for the command and result. Use `run_id` and `sequence` to follow calls in order within one attempt.
 
-`fleet_id` and `turn_id` cascade from the fleet and the turn, and `run_id` is `ON DELETE SET NULL`, so an item outlives its run row.
-`fencing_token` then finds the run's head turn, and `UNIQUE (run_id, sequence)` makes a retried post write each item once.
+Each finished tool call has a `kind` of `tool_call` or `edit` and a `status` of `succeeded` or `failed` (`af_wire::tool_detail::item`).
+For an edit, `changes` holds `[{path, added, removed}]`.
+The unique key `(run_id, sequence)` prevents duplicate records when the runner retries a post.
+
+An item survives the move from `exec.inbox` to `exec.messages`.
+Deleting an attempt clears `run_id`, and `fencing_token` still identifies the assignment within the lane.
+Deleting the lane removes its items through `lane_id` ([item schema](../../rustd/crates/daemon/afd_db/schema/20261108125110_thread_items.sql)).
 
 ### thread.deliveries
 

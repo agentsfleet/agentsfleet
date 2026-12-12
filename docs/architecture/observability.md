@@ -98,8 +98,10 @@ The closed sets, such as `agentsfleet.execution.posture`, `gen_ai.token.type` an
 | `gen_ai.provider.name` | canonical names plus the compiled catalogue's public providers | a private name omits the attribute and counts `agentsfleet_otel_attribute_omitted_total` |
 
 Workspace and tenant identity never reach a metric, because a per-process guard cannot cap series across replicas and restarts.
-Exact per-workspace or per-model cost is a query against `billing.usage_lines`.
-Correlation identifiers may ride a span, because a span is one bounded record that ends.
+An individual trace span can carry an identifier to help you match events.
+
+For the exact charges on a run, look up its `run_id` in [`billing.usage_events`](../../rustd/crates/daemon/afd_db/schema/20261108124600_billing_usage_events.sql).
+Sum `charged_nanos` by `workspace_id` or `model` for costs in nanodollars.
 
 ### Per-runner facts
 
@@ -121,7 +123,7 @@ A runner's verbs spread across replicas, so each replica exports only its slice.
 
 `agentsfleetd` opens one `http.server.request` span per matched request (`afd_api`'s `router/trace.rs`), carrying the route template, method and status.
 It reads no `traceparent` header, so every request span is a new root.
-It has no sampler, so every runner heartbeat, one every 10 s per runner, is a span.
+Runner heartbeats travel over the [runner stream](runner_protocol.md#host-connection-lease-and-streaming-usage) every 15 seconds by default.
 
 | Span | Starts | Stages or attributes |
 |---|---|---|
@@ -144,9 +146,18 @@ A span under a dropped span is dropped too, and each one counts in `agentsfleet_
 
 ### The chat path's signals
 
-A chat message leaves its metrics in `census.tsv` and its spans in [Traces](#traces). The log events name each step: `fleet_steer_failed`, `turn_wake_ring_failed`, `runner_run_issued` with `queue_wait_ms`, `folds_assigned` and `folds_settled`.
+To trace a test that stopped mid-run, start with the turn identifier.
 
-A run then logs `run_completed` or `run_failed` with every segment. The report logs `report_settled`, `completion_published` and `memory_capture_failed`, and a cordon logs `runner_cordoned` and `runner_cordon_lifted`.
+1. Search the daemon logs for `runner_run_issued` with that `agentsfleet_turn_id`. Record the `runner_id` and `run_id` for each attempt.
+2. On the corresponding runner host, search for that `run_id`. Look for `run_completed`, `run_stopped` or `run_failed`.
+3. For `run_failed`, read `class` and `detail`. For the test command and its output, check the [turn's tool records](thread_model.md#threaditems).
+
+The daemon logs `fleet_steer_failed` and `turn_wake_ring_failed` for failures before assignment. The assignment includes `queue_wait_ms` when available.
+Look for `folds_assigned` and `folds_settled` if the run took more input.
+
+The report path logs `report_settled`, `completion_published` and `memory_capture_failed`.
+A cordon logs `runner_cordoned` and `runner_cordon_lifted`.
+See `census.tsv` for metrics and [Traces](#traces) for timing.
 
 `agentsfleet_fleet_delivery_stage_seconds` is the `delivery_stage` family, and its stage labels are in `af_observability`'s `metrics::label::fleet`.
 
@@ -166,8 +177,8 @@ An exporter fault can therefore never block or fail a debit.
 The three families are `gen_ai.invoke_agent.duration`, in seconds of runner wall time, and `agentsfleet.invoke_agent.token.usage`, in tokens per invocation by `gen_ai.token.type`.
 The third, `agentsfleet.invoke_agent.cache_read.token.usage`, counts cache-read tokens, a subset of input.
 
-A `ReportRequest` counts tokens cumulatively over a whole agent run, not one provider call.
-The token families therefore carry our `agentsfleet.` names, and only the duration wears the standard's own.
+The runner's final report includes any usage lines the daemon has yet to acknowledge.
+The token metrics use `agentsfleet.` names because they summarize a whole run. The duration uses the standard name.
 
 ### The runner's own telemetry
 

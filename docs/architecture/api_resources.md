@@ -90,11 +90,13 @@ Sending the same body with the same `operation_id` again answers `200` with the 
 | Paging | `limit` and `starting_after`; default 50, at most 100; a page is `{items, total: null, next_cursor}` |
 | Versions | `GET F` returns a strong entity tag (ETag) in the `ETag` header and the `etag` field; compression may weaken the header, so clients match the body's tag |
 | Conditional writes | every `PATCH` and `DELETE F` sends the strong tag in `If-Match` |
-| Retry keys | `POST W/fleets` and `POST F/messages` take the key only as the body's `operation_id` |
+| Retry keys | Put `operation_id` in the request body. `POST W/fleets` requires it. `POST F/messages` accepts it for safe retries. |
 
-A create's receipt is scoped to the workspace and the person, and authorization runs before replay.
-The same key with another body is `409 UZ-FLEET-004`, and a repeat after that fleet was deleted is `410 UZ-FLEET-006`.
-The receipt holds for `[fleet.create] replay_window_hours`, 24 hours by default ([configuration](./config_reference.md)).
+For `POST W/fleets`, the daemon checks access before looking up the original request for that person and workspace.
+The [configuration](./config_reference.md) sets the retry window with `[fleet.create] replay_window_hours`, which defaults to 24 hours.
+
+Reusing the key with a different body returns `409 UZ-FLEET-004`.
+Retrying after someone deletes the fleet returns `410 UZ-FLEET-006` while the receipt is valid.
 
 Every message is 1 to 1,048,576 characters (`af_validate::TEXT_MAX_CHARS`); a longer one is refused `UZ-REQ-004`.
 A body carrying one text may be up to `TEXT_BODY_BYTES_MAX` bytes (`afd_http/src/handler/setup_input.rs`).
@@ -134,9 +136,16 @@ An archived fleet refuses the edit with `409 UZ-AGT-020`.
 It needs `fleet:admin` and `If-Match`; to keep the history, set `status` to `archived` instead.
 A deleted fleet takes its turns, runs, approvals, grants, keys and memory with it.
 
-A message sent while the fleet's run is live folds into that run (`disposition: folded`), and the run's answer is its reply.
-A message behind a task-bound message queues instead.
-`POST F/messages` deduplicates on its key; omitting the key creates new work on every request.
+A person's text can join the current chat run if it belongs to the same conversation and no earlier message blocks it.
+When `POST F/messages` returns `disposition: folded`, use `folded_into_turn_id` to find the turn that will answer.
+
+A message with an image keeps its own turn.
+A durable task never folds a new chat message into its run.
+A message behind a task-bound message waits in the queue.
+
+To retry `POST F/messages`, keep the sender, message and `operation_id` the same.
+Changing the sender or text under that key returns `409 UZ-AGT-016`.
+Omitting the key creates a new message on every request.
 
 `PATCH F/schedules/{id}` needs `If-Match`, and an `override` body is a `400`.
 `DELETE F/triggers/{id}` makes the trigger's webhook URL answer `404`.
@@ -156,7 +165,7 @@ A refusal returns to the model as a tool result of the form `[kind] sentence`, a
 |---|---|
 | `POST L/access` | `request_access` |
 | `POST L/triggers`, `GET L/triggers`, `DELETE L/triggers/{id}` | `trigger_add`, `trigger_list`, `trigger_remove` |
-| `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | the schedule tools, such as `cron_add` |
+| `L/schedules`, `L/schedules/{id}` and `L/schedules/{id}/runs` | the schedule API. The fleet’s `schedule` tool manages timers separately. |
 | `POST L/messages` | `message`, a line to the held turn's thread |
 | `POST L/steers` | `fleet_steer`, work put on another fleet in the workspace; a resend answers the first turn |
 | `GET L/fleets`, `GET L/fleets/{fleet_id}/turns` | `fleet_activity`, reading other fleets |

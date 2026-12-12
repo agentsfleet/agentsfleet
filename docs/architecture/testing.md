@@ -12,7 +12,7 @@ executable: false
 
 ## What it is
 
-The repository makes four claims, and each is one `make` target.
+Choose the command that covers your change. The repository checks lint, unit tests, integration tests and version consistency separately.
 
 | Claim | Target | Needs live datastores | Continuous Integration (CI) workflow |
 |---|---|---|---|
@@ -21,13 +21,13 @@ The repository makes four claims, and each is one `make` target.
 | integration | `make test-integration` | Postgres and NATS | `test-integration-rustd.yml`, which runs it as coverage shards |
 | version | `make check-version` | no | `lint.yml` |
 
-A package-scoped runner, such as `cargo nextest run -p af_wire` or `bun run test` inside a package, proves that package and nothing more.
-It never satisfies a repository claim (TEST-LANE in the tests standard).
+Use a package command such as `cargo nextest run -p af_wire` or `bun run test` to investigate a failure.
+Then run the corresponding repository target to check the rest of the change (TEST-LANE in the tests standard).
 
 ## Why it exists
 
-Each component owns its own build graph, so one target can compose them without rebuilding another's imports.
-Splitting lanes by what they need keeps the unit claim fast and free of Docker, and puts every live-datastore test in two lanes.
+Each component builds its own dependencies. You can run unit tests with Docker off.
+Integration tests that need Postgres or the message bus run against a shared cluster.
 
 | Component | Lane | Build graph |
 |---|---|---|
@@ -46,13 +46,15 @@ Splitting lanes by what they need keeps the unit claim fast and free of Docker, 
 
 | Shard | Crates |
 |---|---|
-| `test-unit-rust-runner` | the `harness/` and `runner/` layers, `guffbolt` and `guffbolt-ai` |
+| `test-unit-rust-runner` | the `harness/`, `runner/` and `guest/` layers, `guffbolt` and `guffbolt-ai` |
 | `test-unit-rust-daemon` | `agentsfleetd`'s binary crate and the `e2e/` layer |
 | `test-unit-rust-daemon-libs` | the `foundation/` and `protocol/` layers and the daemon libraries |
 
-`make test-integration` brings up Postgres and three NATS nodes (`ant`, `bee` and `elk`) with Docker compose, and resets the schemas per run (`make/test-infra.mk`).
-Every Rust test that needs a datastore is named `integration_*`, so only this lane runs it, bare or with `RUSTD_COVERAGE=1`.
-`KEEP_TEST_STATE=1` skips the reset for the inner loop; CI never sets it.
+For a test that needs Postgres or NATS, run `make test-integration`.
+Docker Compose starts Postgres and three NATS nodes (`ant`, `bee` and `elk`). The target resets the schemas before each run (`make/test-infra.mk`).
+
+Name the test binary or module `integration_*` so the unit suite skips it.
+Use `KEEP_TEST_STATE=1` only while investigating a failure. Rerun with a clean database before reporting the result.
 
 The Rust lanes run through `cargo nextest`, installed with `mise use -g cargo:cargo-nextest@<version>` at the `CARGO_NEXTEST_VERSION` the `Makefile` pins.
 Each lane is a profile in `rustd/.config/nextest.toml` that selects tests by name.
@@ -99,8 +101,9 @@ A live test not named that way runs in the unit lane and fails as soon as Docker
 A suite file that mixes both tiers declares its live modules as `integration_<subject>`.
 A `src/` test that needs a datastore sits in a `mod integration_<subject>`.
 
-In a crate with `autotests = false`, a new `tests/*.rs` must be declared in that crate's `*_suite.rs`.
-An undeclared file compiles into no binary and fails nothing, and nothing but review catches it.
+If a new test never runs, check the crate's `Cargo.toml` for `autotests = false`.
+In those crates, declare each new `tests/*.rs` file in the crate's `*_suite.rs`.
+An undeclared file can leave the suite green without compiling the test.
 Unit tests that need a private item stay in `src/` behind `#[cfg(test)]`; everything reachable through the public surface belongs in `tests/`.
 
 A new test function is named as a sentence with no `test_` prefix (TNM).
@@ -133,7 +136,8 @@ A counter that makes an identifier unique also restarts in every process, so the
 
 | Language | Paths | Floor | Graded by |
 |---|---|---|---|
-| Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 98 percent project, 98 percent patch (`RUSTD_PATCH_FLOOR`) | `scripts/rustd_coverage.py`, with `RUSTD_COVERAGE_FLOOR` in `make/test-integration.mk` |
+| Rust | `rustd/crates/`, `rustd/guffbolt/`, `rustd/guffbolt-ai/` | 98% overall and 98% on changed lines | `scripts/rustd_coverage.py`, using `RUSTD_COVERAGE_FLOOR` and `RUSTD_PATCH_FLOOR` in `make/test-integration.mk` |
+| Rust packages | `guffbolt` and `guffbolt-ai` | 99% for each package | `RUSTD_GUFFBOLT_FLOOR` in [`make/test-integration.mk`](../../make/test-integration.mk) |
 | TypeScript | `app`, `website`, `cli` | 100 percent, project and patch | Codecov, threshold 0 |
 
 The Rust lane measures the unit and live-datastore tiers together, in eight shards: `foundation`, `harness`, `runner`, `daemon-api`, `daemon-fleet`, `daemon`, `e2e` and `guffbolt`.
@@ -161,7 +165,7 @@ Codecov reports the `rust-afd` flag without a status, so the floor lives in one 
 ## Limits
 
 - **Nothing checks test reachability.** An undeclared file in an `autotests = false` crate is caught only in review.
-- **The floor is not 100 percent for Rust.** A genuinely untestable line moves `RUSTD_COVERAGE_FLOOR` in the same commit, with the reason.
+- If coverage falls short, check which lines the tests missed. Record any missing test infrastructure in the review notes. Lowering the required percentage needs explicit approval from the repository owner.
 - **One lane needs Docker.** `make test-integration`, bare or under `RUSTD_COVERAGE=1`, cannot run without the compose stack.
 
 ## Related pages

@@ -1,3 +1,4 @@
+import { SIGNUP_LABEL } from "../lib/marketing-copy";
 import type { ReactNode } from "react";
 import { Button, DisplayLG } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
@@ -101,7 +102,7 @@ function Conversation({ player, waitlistUrl }: { player: Playback; waitlistUrl: 
       </div>
       <a className="demo-signup" href={waitlistUrl} target="_blank" rel="noopener noreferrer"
         {...linkTracking("release_demo_signup", "release_demo", "signup")}>
-        Sign up for early access <ArrowRightIcon aria-hidden="true" />
+        {SIGNUP_LABEL} <ArrowRightIcon aria-hidden="true" />
       </a>
     </div>
   );

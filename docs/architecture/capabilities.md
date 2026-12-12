@@ -27,7 +27,7 @@ The hard layer is the run's policy, which the runner's supervisor enforces outsi
 
 A model can misread its prompt, or a hostile web page can talk it into something.
 The soft layer is where a fleet learns what to do.
-The hard layer contains the damage when it does the wrong thing, so only a person's approval adds a credential.
+The runner enforces the fleet's access policy. Instructions in a prompt cannot grant access.
 
 ## How it behaves
 
@@ -55,27 +55,27 @@ A fleet has no written job description beyond this text and its conversation.
 It travels in the run payload, and the runner's supervisor refuses any tool call outside it.
 The fleet's two network toggles set its policy inside the runner's posture: `allow_all`, `deny_all_egress` or `allow_list_egress`.
 
-Every run is offered every published tool and the seven child-agent tools ([tool catalog](./runner_execution.md#tool-catalog)).
-`notify`, `git` and `message` fail until a person approves their credential.
-`task_start` and `task_input` appear only when the runner is task-capable and the run carries a decision profile ([durable tasks](./durable_tasks.md#how-a-task-starts)).
+A fleet gets the published tools and four subagent tools ([tool catalog](./runner_execution.md#tool-catalog)).
+A tool that needs a credential can use it only when the run's policy includes it.
+`task_start`, `task_input` and `task_control` appear only when the runner is task-capable and the run carries a decision profile ([durable tasks](./durable_tasks.md#how-a-task-starts)).
 
 Placeholders such as `${secrets.NAME.host}` resolve at send time in `af_egress`.
 They resolve in two places only: the `Authorization` header's value and the URL's whole host.
 
 ### Tools that change the fleet
 
-Six tool calls change the fleet itself: `memory_store` under `core`, `cron_add`, `trigger_add`, `request_access`, `task_start` and `task_input`.
-Each tool's description tells the model to call it only when the person's newest message asks.
+A fleet can save instructions with `memory_store`, set a timer with `schedule`, add a trigger with `trigger_add` or ask for access with `request_access`.
+It can also start a durable task, send it new input or pause it. These actions still depend on the run's policy.
 A refused call returns to the model as `[kind] sentence`, and the model may correct it in the same run.
 
 ### A trigger's `kind` and a turn's `event_type`
 
-These are two fields on two tables, and some values overlap.
+A trigger describes what can wake the fleet. The turn records what actually happened.
 
 | Field | Where it lives | Values | What it tags |
 |---|---|---|---|
 | `kind` | `fleet.triggers.trigger_type`, one row per trigger | `webhook`, `app_event`, `mention` | How the fleet gets woken, as added with `trigger_add` |
-| `event_type` | `thread.turns.kind`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
+| `event_type` | `kind` in `exec.inbox` or `exec.messages`, named `event_type` on the wire (`TurnKind` in `af_wire`) | `chat`, `webhook`, `cron`, `continuation` | What one turn is |
 
 A fleet needs no trigger to receive a `chat` turn, and no trigger row holds a schedule; a schedule's fire arrives as `cron`.
 A person's answer to a question or an access card writes a `continuation` turn, whatever woke the original one.
@@ -84,13 +84,13 @@ A person's answer to a question or an access card writes a `continuation` turn, 
 
 The daemon and the runner's supervisor enforce these outside the model:
 
-- A run holds workspace-consented credentials for connected integrations and stored secrets (minus explicit per-fleet revokes). A stored secret goes only to its own `host` ([access](user_flow.md#access)).
+- A run inherits eligible workspace connections and static secrets unless revoked for that fleet. GitHub needs a repository grant. A stored secret goes only to its own `host` ([access](user_flow.md#access)).
 - Network egress uses a strict 3-posture firewall: **Restrict** (no public internet), **Packages** (public package/source/container registries only), or **Allow all** (public internet + enabled remote HTTPS MCP servers). Remote MCP endpoints require **Allow all** and never auto-widen a restricted fleet. No fleet's network exceeds the runner's assigned posture ([network egress](runner_execution.md#network-egress)).
 - Vault rows are encrypted per row, and a mintable integration stores a handle, never a token ([connectors](connectors.md#connecting-a-provider)).
-- The platform never logs raw secret bytes, echoes a secret into the fleet's context or saves one in `thread.turns`.
+- The platform never logs raw secret bytes, echoes a secret into the fleet's context or saves one in a turn.
 - The GitHub App private key never leaves the daemon; the run envelope, the `secrets_map` and the runner never carry it ([GitHub App](connectors.md#github-app-from-install-to-a-routed-event)).
 - A provider key goes from the vault to the policy to the supervisor to HTTPS, never to a user-facing surface ([models](models.md#where-the-provider-key-lives)).
-- A turn is refused `balance_exhausted` when the payer's balance is empty or no wallet row exists ([the funds check](billing.md#the-funds-check)).
+- A turn is refused `balance_exhausted` when the payer's balance is empty or no wallet row exists ([the funds check](billing.md#credit-tranches-per-attempt-holds-and-fail-closed-authorization)).
 - A question or an access request ends the run waiting, and the answer writes a continuation turn ([waiting on a person](data_flow.md#waiting-on-a-person)).
 
 The fence and the queue are in [data flow](data_flow.md#assignment-and-the-fence), signed ingress in [connectors](connectors.md#webhook-signing-recipes) and compaction in [context lifecycle](context_lifecycle.md).

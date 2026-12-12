@@ -139,8 +139,10 @@ React builds the stream objects without starting I/O during render; effects star
 `useSyncExternalStore` reads stable, immutable snapshots, so earlier rows keep their object identity.
 Streaming updates share one animation-frame update, and unmount cancels queued work.
 
-A message sent while the fleet's run is live folds into that run.
-Its row reads `Added to the current run` until the run answers it (`lib/streaming/fleet-stream-row.ts`).
+When a person's text joins a live chat run, its row reads `Added to the current run` until the run answers it.
+The label comes from `lib/streaming/fleet-stream-row.ts`.
+A [durable task](./durable_tasks.md) runs separately, so a person can ask for progress while the task continues.
+
 Logout and identity change close the streams and clear every cached reply (`lib/streaming/fleet-stream-registry.ts`).
 
 The stream also carries five lifecycle frames — `subagent_spawned`, `subagent_messaged`, `subagent_settled`, `process_started`, and `process_exited` — keyed by `turn_id` (`lib/api/turns-types.ts`, `lib/streaming/fleet-stream-lifecycle.ts`).
@@ -149,12 +151,13 @@ A same-origin proxy at `/live/v1/workspaces/{workspaceId}/fleets/{fleetId}/subag
 
 ### Sending and reconnecting
 
-Each send enters a ledger from the moment Send is pressed until the daemon's `202` is reconciled, one entry per operation ID (`lib/streaming/pending-sends.ts`).
-Resend posts the same operation ID, so the daemon answers the first turn instead of running a second.
-The ledger is keyed by signed-in person, workspace and fleet, mirrored to `localStorage` for reloads and other tabs, and expires after a day.
+When you press **Send**, the browser tracks the message by its operation identifier until it confirms the daemon's `202` response.
+If the response gets lost, **Resend** uses the same identifier.
+The daemon returns the original turn if it already accepted the message.
 
-A dismissed send leaves a tombstone, so a tab that missed the dismissal cannot write it back.
-The next person on a shared browser never sees the last person's ledger.
+`lib/streaming/pending-sends.ts` keeps pending messages in `localStorage` for up to a day across tabs and reloads.
+It separates messages by person, workspace and fleet.
+Dismissing a message leaves a record so another tab cannot bring it back.
 
 | Timer | Value | Source |
 |---|---|---|
@@ -168,13 +171,17 @@ Returning to the tab or coming back online retries at once.
 
 ### Tasks in the chat
 
-`FleetThread` renders `DurableTaskPanel` (`components/domain/tasks/TaskPanel.tsx`) above the composer.
-It loads the fleet's unfinished tasks; expanding a row loads that task's completion statements.
-The fleet stream's `durable_task_changed` hints, its first hello and gap recovery each invalidate the task reads.
+`FleetThread` shows unfinished tasks above the composer in `DurableTaskPanel` (`components/domain/tasks/TaskPanel.tsx`).
+Select a task to read its completion statements.
+The panel refreshes when the stream opens, recovers from a gap or sends `durable_task_changed`.
 
-A person edits a task's statements in that detail, sending one `PATCH F/durable_tasks/{id}` with `expected_generation`.
-A 404, 409, 412 or 428 answer reports the task as changed, so a second editor's change is never overwritten silently (`lib/api/tasks.ts`).
-[Durable tasks](./durable_tasks.md) owns what the statements mean.
+Select **Pause** on a task to stop its active run and keep saved progress.
+For a paused or blocked task, select **Resume** to queue another attempt or **Cancel** to end the task permanently.
+`components/domain/tasks/TaskControls.tsx` hides these controls for completed and cancelled tasks.
+
+Editing a statement sends one `PATCH F/durable_tasks/{id}` with `expected_generation` and the `If-Match` header.
+If the server returns 404, 409, 412 or 428, `lib/api/tasks.ts` reports that the task changed and preserves the other editor's work.
+[Durable tasks](./durable_tasks.md) explains how the daemon checks for completion.
 
 ## Limits
 

@@ -57,7 +57,8 @@ describe("CliAuthPage — load states", () => {
     await renderPage();
     const status = screen.getByRole("status", { name: "Loading page" });
     expect(status.textContent).toBe("agentsfleetLoading…");
-    expect(status.querySelectorAll(".page-loading-tile")).toHaveLength(15);
+    expect(status.querySelectorAll(".guffy-loader svg")).toHaveLength(1);
+    expect(status.textContent).toContain("agentsfleet");
     expect(screen.queryByRole("button", { name: "Authorize" })).toBeNull();
   });
 

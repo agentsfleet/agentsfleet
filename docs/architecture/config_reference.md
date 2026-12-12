@@ -16,8 +16,8 @@ Each binary reads one TOML file, and every key in it is optional.
 
 | Binary | File named by | Parser |
 |---|---|---|
-| `agentsfleetd` | `--config FILE` or `AGENTSFLEET_CONFIG_FILE` | `rustd/crates/daemon/main/src/config/` (`settings.rs`, `tuning.rs`, `mod.rs`) |
-| `agentsfleet-runner` | `AGENTSFLEET_RUNNER_CONFIG_FILE` | `rustd/crates/runner/main/src/config/` (`mod.rs`, `tuning.rs`) |
+| `agentsfleetd` | `--config FILE` or `AGENTSFLEET_CONFIG_FILE` | `rustd/crates/daemon/main/src/config/` (`settings/mod.rs`, `tuning/mod.rs`, `mod.rs`) |
+| `agentsfleet-runner` | `AGENTSFLEET_RUNNER_CONFIG_FILE` | `rustd/crates/runner/main/src/config/` (`mod.rs`, `tuning/mod.rs`) |
 
 Each default below is the value in code today.
 The Fly files in `deploy/fly/` and `deploy/baremetal/agentsfleet-runner.toml` carry the tuning keys with comments.
@@ -105,12 +105,13 @@ Sizes use mebibytes (MiB) and kibibytes (KiB). A count, size or timeout refuses 
 
 #### `[database]`
 
-These are defaults for both roles. The environment and the role sections can win over them; see Precedence.
+These defaults apply to both database roles.
+See [Precedence](#precedence) for overrides from environment variables and role settings.
 
 | Key | Default | Change it when… |
 |---|---|---|
 | `max_connections` | 20 | Requests wait for connections and Postgres has free slots |
-| `min_connections` | unset: a quarter of `max_connections` | The first requests after idle are slow |
+| `min_connections` | One quarter of `max_connections`, rounded down to at least 1 | The first requests after idle are slow. The shared setting must be positive. |
 | `acquire_timeout_seconds` | 5 | Load spikes fail with `UZ-INTERNAL-001` |
 | `connect_timeout_seconds` | 10 | Startup fails to reach a slow or distant Postgres |
 | `idle_timeout_minutes` | 10 | Idle connections crowd Postgres, or reconnects are frequent |
@@ -123,12 +124,12 @@ Each key overrides `[database]` and the environment for that role only.
 | Key | Default | Change it when… |
 |---|---|---|
 | `max_connections` | from `[database]` | One role needs its own pool size |
-| `min_connections` | from `[database]` | One role needs its own warm floor; the migrator ships with 0 |
+| `min_connections` | from `[database]` | Set to 0 to let this role close every idle connection. Production uses 0 for the migrator. |
 | `acquire_timeout_ms` | from `[database]` | One role should wait longer or shorter for a connection |
 | `connect_timeout_ms` | from `[database]` | One role reaches Postgres over a slower path |
 | `idle_timeout_seconds` | from `[database]` | One role holds idle connections too long |
 | `max_lifetime_seconds` | from `[database]` | One role should pick up a failover sooner |
-| `ping_after_idle_ms` | 1,000 | Connections that sat idle fail on first use |
+| `ping_after_idle_ms` | 1,000 | Idle connections fail on first use. Set to 0 to test a connection every time the pool lends it out. |
 
 #### `[database.migration]`
 
@@ -384,6 +385,9 @@ The endpoint takes no IP address, credentials, path, query or fragment. Before t
 
 ### `agentsfleet-runner` keys
 
+The runner reads `[durable_tasks.checkpoints.build_cache]` from its own configuration file.
+If a resumed build recompiles dependencies, check `enabled`, `directories`, `max_bytes` and `max_entries` on the runner that saved the checkpoint.
+
 #### `[inference]`, `[provider]`, `[provider_retries]`
 
 | Key | Default | Change it when… |
@@ -481,10 +485,11 @@ The runner starts each sandbox's guest agent with these sizes and holds its own 
 
 | Binary | Refused | Why |
 |---|---|---|
-| both | an unknown key or section, including the retired `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]` and `[setup]` daemon sections | a typo must not pass as a default |
-| both | a count, size or timeout of `0` | zero disables the limit it names |
-| both | a default above its ceiling: page sizes, wake queue sizes, `min_connections` above `max_connections` | the default could never be served |
-| both | `small_model_max_tokens` at or above `large_model_min_tokens` | the model classes would overlap |
+| both | an unknown key or section | a typo could silently select the wrong default |
+| daemon | retired sections `[maintenance]`, `[inference]`, `[authoring.turn]`, `[fleets]` and `[setup]` | `[inference]` belongs in the runner file |
+| both | a count, size or timeout of `0` unless the setting allows it | zero has a specific meaning for role settings such as `min_connections` and `ping_after_idle_ms` |
+| daemon | a page or wake queue default above its maximum, or `min_connections` above `max_connections` | the daemon could never meet the default |
+| daemon | `small_model_max_tokens` at or above `large_model_min_tokens` | the model classes would overlap |
 | both | a URL that is not absolute HTTP or HTTPS, or that embeds a user or password | credentials never ride a URL |
 | daemon | `max_in_flight_requests` or `max_sse_streams` over 65,536; `max_concurrent_recovery_assignments` over 64 | bounds on one process |
 | daemon | `drain_timeout_seconds` under 6; `background_task_join_timeout_seconds` under 9 | shutdown needs time to finish in-flight work |

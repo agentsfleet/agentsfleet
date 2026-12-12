@@ -23,9 +23,9 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 | Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
-| Runs per fleet at once | One chat run beside one active run per durable task; each owns a `thread.threads` row | [`data_flow.md`](./data_flow.md) |
+| Runs per fleet at once | Chat and tasks can run together. Each lane has at most one active attempt. | [Execution lanes](./thread_model.md#execlanes-and-runnerparks) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
-| Example fleet | [`autonomy-tasks`](../../tests/fixtures/fleets/autonomy-tasks.json) | prime fixture set |
+| Example fleet | [`release-scout`](../../tests/fixtures/fleets/release-scout.json) | prime fixture set |
 
 ```text
 Fleet: Linkwarden repair
@@ -135,16 +135,16 @@ Waiting frees the task's row; the fleet chat row stays free throughout so status
 A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the head and check runs read when it was armed.
 Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
 
-If every one had already finished, the task continues at once.
-Otherwise the task wakes on the next check that finishes on that head.
-The daemon reads the head again after the arming commit, so a check that finished meanwhile wakes it too.
+If all checks have finished, the task continues immediately.
+A failing check wakes a waiting task. A passing check leaves it waiting while other tracked checks still run.
+A completion event without individual check details can wake the task directly.
 
-A `task_input` from a person cancels the wait and queues the next attempt.
+The daemon checks the head again after saving the wait. It also rechecks GitHub every 30 seconds.
+If the pull request closes or its head changes, the daemon clears the wait.
 
-So does a finished `workflow_run` or `check_run`, whatever its conclusion.
-It must arrive through the GitHub App ingress on the exact head the wait names, in the task's repository and installation.
+A person can send `task_input` to cancel the wait and queue the next attempt.
 
-A result on any other head wakes nothing.
+GitHub events must match the installation, repository and commit that the task is watching.
 A redelivered body wakes the task once, keyed by its replay digest (`afd_fleet/src/durable_task/waits/wake.rs`).
 
 Each attempt holds the grants approved for the fleet when that run is issued.
@@ -196,7 +196,7 @@ An operator selects one per runner with `decision_model_id` on the runner's assi
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
-        ─► heartbeat ─► run issue freezes the profile in thread.runs.decision_snapshot
+        ─► heartbeat ─► run issue freezes the profile in exec.attempts.decision_snapshot
         ─► each goal call uses that snapshot
 ```
 
@@ -324,7 +324,7 @@ No unfinished-task cap, per-message action cap, read-batch cap or completion-sta
 
 What is not built:
 
-- The only timer pass for tasks is checkpoint maintenance ([checkpoints](checkpoints.md#limits)): nothing reclaims abandoned input claims or reconciles unknown effects.
+- The daemon rechecks GitHub waits and maintains [checkpoints](checkpoints.md#limits). These timers cannot recover abandoned input claims or confirm unknown external effects.
 - A task is never too old to assign; it ends only when it is done, cancelled or its payer runs dry.
 - A message cannot name a task directly; only the fleet's model links it with `task_input`.
 

@@ -148,10 +148,10 @@ describe("AccountSetup", () => {
   it("shows the standard page mark while provisioning and removes it on timeout", async () => {
     render(<AccountSetup />);
     const status = screen.getByRole("status");
-    expect(status.querySelector('.page-loading-tiles[aria-hidden="true"]')?.querySelectorAll(".page-loading-tile")).toHaveLength(15);
+    expect(status.querySelector('.guffy-loader[aria-hidden="true"] svg')).not.toBeNull();
     expect(screen.getAllByRole("status")).toHaveLength(1);
 
     await tick(ACCOUNT_SETUP_GIVE_UP_MS);
-    expect(screen.getByRole("status").querySelector(".page-loading-tile")).toBeNull();
+    expect(screen.getByRole("status").querySelector(".guffy-loader")).toBeNull();
   });
 });
