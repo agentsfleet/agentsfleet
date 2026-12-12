@@ -1,7 +1,7 @@
 // Branch coverage for `loginEffect` on the OAuth 2.0 PKCE + RFC 8628 surface.
 
 import { describe, expect, test } from "bun:test";
-import { Effect, Layer, Option, Redacted } from "effect";
+import { Effect, Exit, Layer, Option, Redacted } from "effect";
 import { loginEffect } from "../src/commands/auth/login.ts";
 import { rollbackOnIdentityFailure } from "../src/commands/auth/login-identity-rollback.ts";
 import { AUTH_CLI_CONFIG_PATH, TENANT_WORKSPACES_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
@@ -264,6 +264,7 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
 
   const okLoginHttp = Layer.succeed(HttpClient, {
     request: <T>(input: HttpRequestInput): Effect.Effect<T, NetworkError | ServerError> => {
+      const pathname = input.path.split("?")[0] ?? input.path;
       const responses: Record<string, unknown> = {
         [AUTH_CLI_CONFIG_PATH]: { issuer: OAUTH_ISSUER, client_id: OAUTH_CLIENT_ID, app_url: OAUTH_APP_URL },
         [USERS_ME_PATH]: {
@@ -275,21 +276,22 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
           credential: "session",
           scopes: [],
         },
-        [TENANT_WORKSPACES_PATH]: { items: [] },
+        [TENANT_WORKSPACES_PATH]: { tenant_id: "ten_1", items: [], total: null, next_cursor: null },
       };
-      return input.path in responses
-        ? Effect.succeed(responses[input.path] as T)
+      return pathname in responses
+        ? Effect.succeed(responses[pathname] as T)
         : Effect.die(`unexpected ${input.path}`);
     },
   });
 
   test("loginEffect acquires withRefreshLock around saveAccessToken", async () => {
     const events: string[] = [];
+    const rec = makeRec();
     const exit = await Effect.runPromiseExit(
       loginEffect({ ...DEFAULT_FLAGS, noOpen: true, force: true }).pipe(
         Effect.provide(okLoginHttp),
         Effect.provide(inputAlwaysEmpty),
-        Effect.provide(outputLayer(makeRec())),
+        Effect.provide(outputLayer(rec)),
         Effect.provide(lockedCredsLayer(events)),
         Effect.provide(Layer.succeed(Browser, { open: () => Effect.succeed(false) })),
         Effect.provide(workspacesLayer),
@@ -299,7 +301,8 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
         Effect.provide(stdinTty),
       ) as Effect.Effect<void, CliError, never>,
     );
-    expect(failureValue(exit)).toBeNull();
+    expect(Exit.isSuccess(exit)).toBe(true);
+    expect(rec.stderr).toEqual([]);
     expect(events).toEqual(["lock:enter", "save", "lock:exit"]);
   });
 
@@ -314,7 +317,13 @@ describe("loginEffect & rollbackOnIdentityFailure — refresh lock serialization
         }),
       ).pipe(Effect.provide(lockedCredsLayer(events))),
     );
-    expect(failureValue(exit)).toBeInstanceOf(MeValidationError);
+    const err = failureValue(exit);
+    expect(err).toBeInstanceOf(MeValidationError);
+    if (err instanceof MeValidationError) {
+      expect(err.detail).toBe("credential saved but failed validation");
+      expect(err.suggestion).toBe("try `agentsfleet login` again");
+      expect(err.requestId).toBeNull();
+    }
     expect(events).toEqual(["lock:enter", "clear", "lock:exit"]);
   });
 });

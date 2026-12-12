@@ -1,5 +1,7 @@
 //! Refresh races, repeated outages, and revocation through the public resolver.
 
+use std::sync::atomic::Ordering;
+
 use afd_auth::capability::CapabilitySource;
 use afd_auth::error::Unavailable;
 use afd_auth::principal::Subject;
@@ -140,29 +142,14 @@ async fn evict_clears_fresh_and_stale_and_blocks_inflight_repopulation()
     // Eviction while a provider claim is in flight rejects pre-eviction scopes for both
     // the initiator (T1) and a post-eviction coalesced waiter (T2), retrying post-eviction.
     resolver.source().answer(Ok(CLAIM.to_owned()));
-    let before = resolver
-        .source()
-        .calls
-        .load(std::sync::atomic::Ordering::SeqCst);
+    let before = resolver.source().calls.load(Ordering::SeqCst);
     let t1 = spawn_parked(&resolver, &who).await?;
-    assert_eq!(
-        resolver
-            .source()
-            .calls
-            .load(std::sync::atomic::Ordering::SeqCst),
-        before + 1
-    );
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), before + 1);
     resolver.evict(&who).await;
 
     // T2 arrives after eviction completes and deterministically coalesces onto T1.
     let t2 = spawn_parked(&resolver, &who).await?;
-    assert_eq!(
-        resolver
-            .source()
-            .calls
-            .load(std::sync::atomic::Ordering::SeqCst),
-        before + 1
-    );
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), before + 1);
 
     resolver
         .source()
@@ -185,25 +172,13 @@ async fn repeated_evictions_during_retries_fail_closed_unavailable()
     let who = subject();
     let task = spawn_parked(&resolver, &who).await?;
     resolver.source().entered.acquire().await?.forget();
-    assert_eq!(
-        resolver
-            .source()
-            .calls
-            .load(std::sync::atomic::Ordering::SeqCst),
-        1
-    );
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 1);
 
     // First eviction forces retry #2; wait deterministically for attempt #2 to enter claim().
     resolver.evict(&who).await;
     resolver.source().release.add_permits(1);
     resolver.source().entered.acquire().await?.forget();
-    assert_eq!(
-        resolver
-            .source()
-            .calls
-            .load(std::sync::atomic::Ordering::SeqCst),
-        2
-    );
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 2);
 
     // Second eviction exhausts the bounded retry loop and fails closed.
     resolver.evict(&who).await;
@@ -222,12 +197,26 @@ async fn evicting_another_subject_does_not_disrupt_inflight_refresh()
     resolver.evict(&other).await;
     resolver.source().release.add_permits(1);
     assert_eq!(task.await.ok(), Some(Ok(parse_claim(CLAIM))));
-    assert_eq!(
-        resolver
-            .source()
-            .calls
-            .load(std::sync::atomic::Ordering::SeqCst),
-        1
-    );
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 1);
+    Ok(())
+}
+
+#[tokio::test]
+async fn post_eviction_resolve_retains_full_fresh_and_stale_windows()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (resolver, clock) = resolver();
+    let who = subject();
+    resolver.evict(&who).await;
+
+    // Resolve near the original ceiling, then advance past it: the fresh entry
+    // and its stale fallback remain valid for their own windows.
+    clock.advance(DEFAULT_STALE_CEILING.saturating_sub(DEFAULT_TTL));
+    resolver.source().release.add_permits(1);
+    assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
+
+    clock.advance(DEFAULT_TTL + ONE_MS);
+    resolver.source().answer(Err(ClaimUnavailable::Unreachable));
+    resolver.source().release.add_permits(1);
+    assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
     Ok(())
 }

@@ -9,9 +9,9 @@
 -- `af_wire::tool_detail::{ItemKind, ItemStatus}` spell; `tool` names the tool called, NULL for
 -- an item that called none; `changes` holds an edit's `[{path, added, removed}]`, NULL for any
 -- other item. `kind`, `tool`, `status` and `changes` are read by the item detail
--- (`afd_turns/src/view/history/select_tool_call.sql`). `effect_key` is the digest of an
--- effect's turn, tool and call as every run of the turn would ask it, NULL for an item no
--- effect wrote: a replacement run asking a call a dead run landed finds its answer. `answer`
+-- (`afd_turns/src/view/history/select_tool_call.sql`). `idempotency_key` is the digest of a
+-- call's turn, tool, and arguments as every run of the turn would ask it, NULL for an item no
+-- idempotent call wrote: a replacement run asking a call a dead run landed finds its answer. `answer`
 -- is the body that effect answered, NULL for an item no effect wrote: a retry and a
 -- replacement replay it, and the run's record post, which rewrites `output`, never touches it.
 CREATE TABLE loops.items (
@@ -32,7 +32,7 @@ CREATE TABLE loops.items (
     output_line_count    BIGINT  NOT NULL,
     truncated            BOOLEAN NOT NULL,
     changes              JSONB,
-    effect_key           TEXT,
+    idempotency_key      TEXT,
     answer               TEXT,
     sources              JSONB,
     created_at           TIMESTAMPTZ(3)  NOT NULL,
@@ -54,6 +54,6 @@ CREATE INDEX idx_items_thread_id ON loops.items (thread_id);
 CREATE INDEX idx_items_turn_id ON loops.items (turn_id);
 
 -- A replacement run finds what a dead run of the turn asked the same way.
-CREATE INDEX idx_items_effect_key ON loops.items (effect_key) WHERE effect_key IS NOT NULL;
+CREATE INDEX idx_items_idempotency_key ON loops.items (idempotency_key) WHERE idempotency_key IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON loops.items TO api_runtime;

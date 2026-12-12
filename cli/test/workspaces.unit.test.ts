@@ -11,6 +11,7 @@ import { describe, test, expect } from "bun:test";
 import fs from "node:fs/promises";
 import path from "node:path";
 import { Cause, Effect, Exit, Option } from "effect";
+import { STATE_FILE_WORKSPACES } from "../src/lib/state.ts";
 import {
   Workspaces,
   workspacesLayer,
@@ -108,7 +109,7 @@ describe("workspacesLayer — load (disk)", () => {
 
   test("malformed JSON shapes in workspaces.json fall back cleanly without crashing", async () => {
     await withFreshStateDir(async (dir) => {
-      const target = path.join(dir, "workspaces.json");
+      const target = path.join(dir, STATE_FILE_WORKSPACES);
       await fs.writeFile(target, "null\n");
       expect(await runLoad(dir)).toEqual({
         tenant_id: null,
