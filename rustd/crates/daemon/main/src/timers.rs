@@ -61,12 +61,7 @@ impl DaemonTimerHandler {
             }
             Err(error) => {
                 had_error = true;
-                let Logged { error_code, reason } = error.logged();
-                tracing::warn!(
-                    event = "timer_connection_expiry_reaper_failed",
-                    error_code,
-                    reason
-                );
+                warn_timer_err("timer_connection_expiry_reaper_failed", &error);
             }
         }
         match self.runs.reap_expired_runs().await {
@@ -78,8 +73,7 @@ impl DaemonTimerHandler {
             }
             Err(error) => {
                 had_error = true;
-                let Logged { error_code, reason } = error.logged();
-                tracing::warn!(event = "timer_expiry_reaper_failed", error_code, reason);
+                warn_timer_err("timer_expiry_reaper_failed", &error);
             }
         }
         if wake_gateway {
@@ -98,8 +92,7 @@ impl DaemonTimerHandler {
         let mut had_error = false;
         if let Err(error) = self.approvals.sweep_expired().await {
             had_error = true;
-            let Logged { error_code, reason } = error.logged();
-            tracing::warn!(event = "timer_approval_sweep_failed", error_code, reason);
+            warn_timer_err("timer_approval_sweep_failed", &error);
         }
         let now = af_core::clock::now();
         match self.approvals.next_expiring_gate().await {
@@ -218,8 +211,7 @@ impl TimerHandler for DaemonTimerHandler {
             TimerType::WaitRecheck => match self.durable_tasks.recheck_wait(timer).await {
                 Ok(outcome) => Ok(outcome),
                 Err(error) => {
-                    let Logged { error_code, reason } = error.logged();
-                    tracing::warn!(event = "timer_wait_recheck_failed", error_code, reason);
+                    warn_timer_err("timer_wait_recheck_failed", &error);
                     Ok(TimerOutcome::Fired)
                 }
             },
@@ -276,16 +268,6 @@ async fn arm_initial_system_timers(
         ExpiryProbe::Next(next_expiry) => next_expiry,
         ExpiryProbe::Failed => Some(retry_at),
     };
-    if let Some(target) = expiry_target {
-        arm_or_retry_at_boot(
-            supervisor,
-            store,
-            TimerType::ExpiryReaper,
-            target,
-            "cron:timers:boot-expiry-reaper",
-        )
-        .await;
-    }
     let approval_target = match plane.approvals().next_expiring_gate().await {
         Ok(next_expiry) => next_expiry,
         Err(error) => {
@@ -293,41 +275,70 @@ async fn arm_initial_system_timers(
             Some(retry_at)
         }
     };
-    if let Some(target) = approval_target {
-        arm_or_retry_at_boot(
-            supervisor,
-            store,
+    let boot_arms = [
+        (
+            TimerType::ExpiryReaper,
+            expiry_target,
+            "cron:timers:boot-expiry-reaper",
+        ),
+        (
             TimerType::ApprovalSweep,
-            target,
+            approval_target,
             "cron:timers:boot-approval-sweep",
-        )
-        .await;
+        ),
+    ];
+    for (timer_type, target, task_name) in boot_arms {
+        if let Some(at) = target {
+            arm_or_retry_at_boot(supervisor, store, timer_type, at, task_name).await;
+        }
     }
 }
 
 async fn arm_or_retry_at_boot(
     supervisor: &mut Supervisor,
     store: &TimerStore,
-    timer_type: TimerType,
+    kind: TimerType,
     target: jiff::Timestamp,
     task_name: &'static str,
 ) {
-    if let Err(error) = store.ensure_system_timer(timer_type, target).await {
-        warn_timer_err("timer_boot_arm_failed", &error);
-        let retry_store = store.clone();
-        supervisor.spawn(task_name, async move |token| {
-            loop {
-                tokio::select! {
-                    () = token.cancelled() => return,
-                    () = tokio::time::sleep(SYSTEM_RETRY_BACKOFF) => {}
+    let Err(error) = store.ensure_system_timer(kind, target).await else {
+        return;
+    };
+    let timer_type = kind.as_str();
+    let Logged { error_code, reason } = error.logged();
+    tracing::warn!(
+        event = "timer_boot_arm_failed",
+        timer_type,
+        error_code,
+        reason
+    );
+    let retry_store = store.clone();
+    supervisor.spawn(task_name, async move |token| {
+        let mut attempt: u64 = 0;
+        loop {
+            tokio::select! {
+                () = token.cancelled() => return,
+                () = tokio::time::sleep(SYSTEM_RETRY_BACKOFF) => {}
+            }
+            attempt = attempt.saturating_add(1);
+            match retry_store.ensure_system_timer(kind, target).await {
+                Ok(()) => {
+                    tracing::info!(event = "timer_boot_arm_recovered", timer_type, attempt);
+                    return;
                 }
-                match retry_store.ensure_system_timer(timer_type, target).await {
-                    Ok(()) => return,
-                    Err(err) => warn_timer_err("timer_boot_arm_retry_failed", &err),
+                Err(err) => {
+                    let Logged { error_code, reason } = err.logged();
+                    tracing::warn!(
+                        event = "timer_boot_arm_retry_failed",
+                        timer_type,
+                        attempt,
+                        error_code,
+                        reason
+                    );
                 }
             }
-        });
-    }
+        }
+    });
 }
 
 #[cfg(test)]

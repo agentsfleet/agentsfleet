@@ -109,7 +109,7 @@ impl Creations {
     }
 }
 
-fn validate_patch_input(patch: &PatchFleetRequest) -> Result<()> {
+fn validate_patch_input(patch: &garde::Valid<PatchFleetRequest>) -> Result<()> {
     if patch.status.is_none()
         && patch.name.is_none()
         && patch.model_ref.is_none()

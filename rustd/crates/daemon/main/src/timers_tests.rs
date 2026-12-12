@@ -180,3 +180,54 @@ fn min_optional_timestamp_picks_earliest_present_instant() {
     assert_eq!(min_optional_timestamp(None, Some(early)), Some(early));
     assert_eq!(min_optional_timestamp(None, None), None);
 }
+
+#[tokio::test(start_paused = true)]
+async fn boot_arm_retry_logs_attempt_and_stops_cleanly_on_shutdown() {
+    let capture = Capture::install();
+    let store = afd_cron::TimerStore::new(
+        afd_db::test_util::unreachable_db(),
+        afd_bus::test_util::unreachable(),
+        Entropy::new(),
+    );
+    let mut supervisor = crate::supervisor::Supervisor::new();
+    let target = clock::after(clock::now(), super::SYSTEM_RETRY_BACKOFF);
+    super::arm_or_retry_at_boot(
+        &mut supervisor,
+        &store,
+        TimerType::ExpiryReaper,
+        target,
+        "cron:timers:boot-expiry-reaper",
+    )
+    .await;
+
+    // Poll the spawned retry task so it registers its sleep before advancing paused time.
+    tokio::task::yield_now().await;
+    tokio::time::advance(super::SYSTEM_RETRY_BACKOFF).await;
+    for _ in 0..64 {
+        if capture
+            .events()
+            .iter()
+            .any(|ev| ev.field("event") == Some("timer_boot_arm_retry_failed"))
+        {
+            break;
+        }
+        tokio::task::yield_now().await;
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    let report = supervisor.shutdown().await;
+    assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
+    assert_eq!(report.joined, vec!["cron:timers:boot-expiry-reaper"]);
+
+    let events = capture.events();
+    let initial = events
+        .iter()
+        .find(|ev| ev.field("event") == Some("timer_boot_arm_failed"))
+        .expect("initial boot arm failure must be logged");
+    assert_eq!(initial.field("timer_type"), Some("expiry_reaper"));
+    let retry = events
+        .iter()
+        .find(|ev| ev.field("event") == Some("timer_boot_arm_retry_failed"))
+        .expect("retry failure must be logged after SYSTEM_RETRY_BACKOFF");
+    assert_eq!(retry.field("timer_type"), Some("expiry_reaper"));
+    assert_eq!(retry.field("attempt"), Some("1"));
+}
