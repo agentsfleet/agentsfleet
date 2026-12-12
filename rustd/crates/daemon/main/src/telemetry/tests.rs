@@ -28,7 +28,7 @@ use af_otlp::{OTEL_ENDPOINT_KNOB, OTEL_HEADERS_KNOB, OTEL_PROTOCOL_KNOB, OTEL_TI
 const UNREACHABLE: &str = "http://127.0.0.1:1";
 
 /// Everything preflight requires before it will answer at all.
-fn required() -> [(&'static str, &'static str); 9] {
+fn required() -> [(&'static str, &'static str); 8] {
     [
         (
             "DATABASE_URL_API",
@@ -38,10 +38,6 @@ fn required() -> [(&'static str, &'static str); 9] {
         (
             "ENCRYPTION_MASTER_KEY",
             "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef",
-        ),
-        (
-            "AUTH_SESSION_CODE_PEPPER",
-            "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
         ),
         ("OIDC_ISSUER", "https://identity.fixture.test"),
         ("OIDC_AUDIENCE", "agentsfleetd-lane"),
@@ -87,7 +83,6 @@ async fn boot_supervises_the_export_under_its_inventoried_name() {
         attach_exports(&config).expect("the endpoint builds a transport"),
         &mut supervisor,
         &GaugeSources::silent(),
-        &afd_db::test_util::unreachable_db(),
     )
     .expect("an endpoint the exporter can parse builds a transport");
 
@@ -118,7 +113,6 @@ async fn no_endpoint_supervises_nothing_and_is_not_a_failure() {
         attach_exports(&config).expect("the endpoint builds a transport"),
         &mut supervisor,
         &GaugeSources::silent(),
-        &afd_db::test_util::unreachable_db(),
     )
     .expect("a deployment that exports nothing still boots");
 
@@ -145,7 +139,6 @@ async fn the_json_protocol_builds_a_transport() {
         attach_exports(&config).expect("the endpoint builds a transport"),
         &mut supervisor,
         &GaugeSources::silent(),
-        &afd_db::test_util::unreachable_db(),
     )
     .expect("http/json is one of the two encodings this build carries");
     let _report = supervisor.shutdown().await;

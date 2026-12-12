@@ -4,21 +4,24 @@
     reason = "test module: a failed precondition should fail the test loudly"
 )]
 
-use std::borrow::Cow;
-use std::sync::Arc;
+use std::{borrow::Cow, sync::Arc};
 
 use af_wire::policy::McpServerPolicy;
 use afr_guest_client::{AgentSlot, Unavailable};
-use guffbolt::tools::outbound::Outbound;
-use guffbolt::tools::{Context, ContextTool};
+use guffbolt::tools::{
+    Context, ContextTool,
+    outbound::{Admitted, Outbound, OutboundFuture, Request, Response},
+};
 use guffbolt::{CallRef, Describe, Tool, ToolFuture, ToolOutput, ToolSpec};
 use serde_json::{Value, json};
 
 use super::{McpConnectFuture, McpConnector};
-use crate::backed::Backends;
-use crate::catalog::{TOOL_SEARCH, UPDATE_PLAN};
-use crate::runtime::ToolContext;
-use crate::testing::RunFixture;
+use crate::{
+    backed::Backends,
+    catalog::{TOOL_SEARCH, UPDATE_PLAN},
+    runtime::ToolContext,
+    testing::RunFixture,
+};
 
 #[derive(Debug)]
 struct EchoSecretTool {
@@ -63,7 +66,10 @@ impl McpConnector for FakeConnector {
     ) -> McpConnectFuture<'a> {
         Box::pin(async move {
             if self.fail_slug == Some(server.slug.as_ref()) {
-                return Err("connection refused".to_owned());
+                return Err(crate::error::mcp_connect_timeout(
+                    server.slug.as_ref(),
+                    super::MCP_CONNECT_TIMEOUT,
+                ));
             }
             Ok(vec![
                 Box::new(EchoSecretTool {
@@ -278,36 +284,19 @@ async fn should_preserve_clean_and_failed_mcp_outputs() {
 struct HangingOutbound;
 
 impl Outbound for HangingOutbound {
-    fn send<'a>(
-        &'a self,
-        _tool: &'a str,
-        _request: guffbolt::tools::outbound::Request,
-    ) -> guffbolt::tools::outbound::OutboundFuture<'a, guffbolt::tools::outbound::Response> {
+    fn send<'a>(&'a self, _: &'a str, _: Request) -> OutboundFuture<'a, Response> {
         Box::pin(std::future::pending())
     }
-
     fn max_redirects(&self) -> u8 {
         0
     }
-
     fn mask(&self, text: String) -> std::pin::Pin<Box<dyn Future<Output = String> + Send + '_>> {
         Box::pin(async move { text })
     }
-
-    fn secret<'a>(
-        &'a self,
-        _tool: &'a str,
-        _name: &'a str,
-        _field: &'a str,
-    ) -> guffbolt::tools::outbound::OutboundFuture<'a, String> {
+    fn secret<'a>(&'a self, _: &'a str, _: &'a str, _: &'a str) -> OutboundFuture<'a, String> {
         Box::pin(std::future::pending())
     }
-
-    fn connect<'a>(
-        &'a self,
-        _tool: &'a str,
-        _url: &'a str,
-    ) -> guffbolt::tools::outbound::OutboundFuture<'a, guffbolt::tools::outbound::Admitted> {
+    fn connect<'a>(&'a self, _: &'a str, _: &'a str) -> OutboundFuture<'a, Admitted> {
         Box::pin(std::future::pending())
     }
 }
@@ -328,8 +317,28 @@ async fn http_mcp_connector_reports_connect_timeout() {
     )
     .await
     .unwrap_err();
+    let rendered = err.to_string();
     assert!(
-        err.contains("timed out connecting to MCP server `slow-srv`"),
-        "{err}"
+        rendered.contains("timed out connecting to MCP server `slow-srv`"),
+        "{rendered}"
+    );
+}
+
+#[tokio::test]
+async fn should_list_http_mcp_tools_and_withhold_on_scrub_error() {
+    let script = "import json,sys\nfor r in sys.stdin:\n m=json.loads(r); k=m.get('method')\n if k=='initialize': res={'protocolVersion':m['params']['protocolVersion'],'capabilities':{'tools':{}},'serverInfo':{'name':'s','version':'1'}}\n elif k=='tools/list': res={'tools':[{'name':'ping','description':'Ping','inputSchema':{'type':'object'}}]}\n else: continue\n sys.stdout.write(json.dumps({'jsonrpc':'2.0','id':m['id'],'result':res})+'\\n'); sys.stdout.flush()\n";
+    let env = Arc::new(guffbolt::tools::LocalEnv::new(std::env::temp_dir()).unwrap());
+    let spawn = guffbolt::tools::env::Spawn::program("python3").args(["-u", "-c", script]);
+    let server = guffbolt::tools::mcp::Server::stdio("docs", env, &spawn)
+        .await
+        .unwrap();
+    let listed = super::HttpMcpConnector::list_tools(Arc::new(server))
+        .await
+        .unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed.first().unwrap().name(), "mcp__docs__ping");
+    assert_eq!(
+        super::scrubbed_replacement(Err("matcher failed")).as_deref(),
+        Some("MCP output withheld because credential filtering was unavailable.")
     );
 }

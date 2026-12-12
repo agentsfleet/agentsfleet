@@ -47,18 +47,18 @@ pub(crate) const RETENTION: std::time::Duration = af_core::timing::DAY.saturatin
 pub(crate) const ORPHAN: std::time::Duration = std::time::Duration::from_hours(1);
 const READY_GENERATIONS: i64 = 2;
 
-/// The `thread.replay_receipts` scope of a turn's checkpoint allocations: one
+/// The `loops.replay_receipts` scope of a turn's checkpoint allocations: one
 /// retry key per operation for the turn's life, shared by its replacement runs.
 pub(crate) fn receipt_scope(workspace: &Uuid7, turn: &Uuid7) -> String {
     format!("{workspace}:turn:{turn}:checkpoint")
 }
 
-/// Keeps one `thread.replay_receipts` key: `$1` scope, `$2` operation, `$3`
+/// Keeps one `loops.replay_receipts` key: `$1` scope, `$2` operation, `$3`
 /// request digest, `$4` what the first request made. A durable task's
 /// adoption keeps its retry key through the same statement.
 pub(crate) const RECEIPT_INSERT: &str = include_str!("sql/operation_insert.sql");
 
-/// Reads one `thread.replay_receipts` key into a [`Receipt`]: `$1` scope,
+/// Reads one `loops.replay_receipts` key into a [`Receipt`]: `$1` scope,
 /// `$2` operation.
 pub(crate) const RECEIPT_REPLAY: &str = include_str!("sql/operation_replay.sql");
 

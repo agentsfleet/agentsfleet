@@ -104,7 +104,7 @@ pub async fn balance<'e>(executor: impl sqlx::PgExecutor<'e>, tenant: &Uuid7) ->
         .map_err(query(CONTEXT_BALANCE))?;
     let wallet = wallet.ok_or_else(billing_wallet_missing)?;
     Ok(Balance {
-        balance: wallet.available(),
+        balance: wallet.balance,
         exhausted_at: wallet.exhausted_at,
     })
 }

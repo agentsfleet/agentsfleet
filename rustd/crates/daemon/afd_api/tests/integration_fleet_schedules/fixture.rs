@@ -2,13 +2,9 @@
 //! straight into the migrated schema and torn down by deleting the tenant.
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{
-    ApiKeySeed, FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id,
-};
+use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 
 use super::NIGHTLY;
 
@@ -20,7 +16,6 @@ pub(super) struct Fixture {
     pub(super) workspace: Uuid7,
     pub(super) fleet: Uuid7,
     user: Uuid7,
-    key: Uuid7,
     pub(super) token: String,
 }
 
@@ -35,8 +30,7 @@ impl Fixture {
             workspace: mint_id(),
             fleet: mint_id(),
             user: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            token: format!("ak_{token_bits}"),
             lane,
         }
     }
@@ -54,7 +48,6 @@ impl Fixture {
     }
 
     pub(super) async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Fleet schedules")
@@ -75,10 +68,6 @@ impl Fixture {
         .insert(&mut *connection)
         .await
         .expect("its person seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("its API key seeds");
 
         FleetSeed::new(
             &self.fleet,
@@ -114,7 +103,7 @@ impl Fixture {
             .await
             .expect("a seeded schedule row");
             sqlx::query(
-                "INSERT INTO thread.timers \
+                "INSERT INTO loops.timers \
                    (id, workspace_id, fleet_id, thread_id, schedule_id, timer_type, prompt, \
                     fire_at, cancel_condition, cron_expression, timezone, exact_timing, \
                     fired_count, daemon, created_at, updated_at) \

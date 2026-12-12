@@ -15,7 +15,7 @@
 use af_core::error_code::{Coded as _, Logged};
 use af_core::id::Uuid7;
 use afd_billing::Nanos;
-use afd_billing::biller::{Account, Funds};
+use afd_billing::biller::{Account, Ask, Funds, WorkKey};
 use afd_billing::rates::{Estimate, Posture};
 
 use crate::error::{Result, renewal_no_credits};
@@ -37,7 +37,6 @@ impl RunService {
         run: &Renewing,
         run_key: &Uuid7,
         run_id: &str,
-        spent: Nanos,
         estimate: core::result::Result<Estimate, std::sync::Arc<crate::Error>>,
     ) -> Result<()> {
         if Posture::parse(&run.posture) == Some(Posture::SelfManaged) {
@@ -54,9 +53,14 @@ impl RunService {
             tenant: run.tenant_id.clone(),
             workspace: run.workspace_id.clone(),
         };
+        let required = Nanos::from_i64(estimate.floor().as_i64().max(1));
         let funds = self
             .biller
-            .deduct(&payer, Some(run_key), spent, estimate.floor())
+            .check(&Ask {
+                work: WorkKey::FleetRun(run_key.clone()),
+                payer,
+                next: required,
+            })
             .await;
 
         match funds {
@@ -142,7 +146,7 @@ mod tests {
             run_fence: 1,
             live_fence: 1,
             live_attempt_id: None,
-            lease_live: true,
+            heartbeat_live: true,
             is_durable_task: false,
             host_connection_id: None,
             catalogue_version: None,
@@ -204,13 +208,7 @@ mod tests {
         let floor = afd_billing::rates::Estimate::Priced(afd_billing::Nanos::from_i64(1));
 
         let admitted = crate::run::test_dead::plane()
-            .funds_cover_at(
-                &run,
-                &run.fleet_id,
-                "run-fixture",
-                afd_billing::Nanos::ZERO,
-                Ok(floor),
-            )
+            .funds_cover_at(&run, &run.fleet_id, "run-fixture", Ok(floor))
             .await;
 
         assert!(admitted.is_ok(), "{:?}", admitted.err());

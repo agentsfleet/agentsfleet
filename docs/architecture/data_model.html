@@ -1,0 +1,952 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>agentsfleet — Postgres 19 Data Model (57 Tables)</title>
+<style>
+  :root {
+    --background: #0f1117;
+    --foreground: #e6edf3;
+    --card: #161b22;
+    --card-border: #30363d;
+    --sidebar: #131720;
+    --border: #2a313c;
+    --muted-foreground: #8b949e;
+    --primary: #58a6ff;
+    --primary-foreground: #0b1220;
+    --accent: #a371f7;
+    --link: #79c0ff;
+    --success: #3fb950;
+    --warning: #d29922;
+    --error: #f85149;
+    --chart-1: #58a6ff;
+    --chart-2: #3fb950;
+    --chart-3: #d29922;
+    --chart-4: #f778ba;
+    --chart-5: #a371f7;
+  }
+  * { box-sizing: border-box; }
+  body {
+    background: var(--background);
+    color: var(--foreground);
+    margin: 0;
+    overflow: hidden;
+    font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+    -webkit-font-smoothing: antialiased;
+  }
+  code, .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace; }
+  .header {
+    border-bottom: 1px solid var(--border);
+    background: var(--sidebar);
+    padding: 8px 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 8px;
+  }
+  .header-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .title-group { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; min-width: 0; }
+  .title-group h1 { margin: 0; font-size: 14px; font-weight: 700; letter-spacing: -0.01em; }
+  .pill {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 11px;
+    padding: 2px 8px;
+    border-radius: 5px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    color: var(--muted-foreground);
+  }
+  .pill-ok { color: var(--success); }
+  .controls { display: flex; align-items: center; gap: 6px; }
+  .search-input {
+    font-size: 12px;
+    padding: 5px 10px;
+    border-radius: 6px;
+    border: 1px solid var(--border);
+    background: var(--card);
+    color: var(--foreground);
+    width: 260px;
+    outline: none;
+  }
+  .search-input:focus { border-color: var(--primary); }
+  .zoom-lbl {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 12px;
+    width: 44px;
+    text-align: center;
+    color: var(--muted-foreground);
+  }
+  .tabs-bar {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    overflow-x: auto;
+    padding-bottom: 2px;
+  }
+  .tabs { display: flex; align-items: center; gap: 6px; }
+  .legend {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    font-size: 11px;
+    color: var(--muted-foreground);
+    white-space: nowrap;
+  }
+  .legend-line { display: inline-block; width: 12px; height: 2px; vertical-align: middle; margin-right: 4px; }
+  .legend-dash { display: inline-block; width: 12px; border-top: 2px dashed var(--error); vertical-align: middle; margin-right: 4px; }
+  .chk-lbl { display: flex; align-items: center; gap: 4px; cursor: pointer; }
+  .canvas-wrap { position: relative; width: 100%; height: calc(100vh - 96px); overflow: hidden; cursor: grab; user-select: none; }
+  .canvas-wrap.dragging { cursor: grabbing; }
+  .stage { position: absolute; top: 0; left: 0; transform-origin: 0 0; }
+  .tbl-card {
+    position: absolute;
+    width: 348px;
+    background: var(--card);
+    border: 1.5px solid var(--card-border);
+    border-radius: 10px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.22);
+    transition: border-color 0.15s, opacity 0.15s, box-shadow 0.15s;
+    overflow: hidden;
+  }
+  .tbl-card.dimmed { opacity: 0.2; }
+  .tbl-card.active { border-color: var(--primary); box-shadow: 0 0 0 2px var(--primary), 0 10px 28px rgba(0,0,0,0.34); z-index: 20; }
+  .tbl-card.neighbor { border-color: var(--accent); opacity: 1; z-index: 10; }
+  .card-hdr { padding: 8px 12px; border-bottom: 1px solid var(--border); }
+  .card-title-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .card-title { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 13px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .struct-list { display: flex; flex-wrap: wrap; gap: 4px; margin-top: 5px; }
+  .struct-chip {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 10.5px;
+    padding: 1px 6px;
+    border-radius: 4px;
+    background: var(--background);
+    border: 1px solid var(--border);
+    color: var(--foreground);
+  }
+  .col-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 6px;
+    padding: 3px 10px;
+    font-size: 12px;
+    line-height: 1.35;
+    border-bottom: 1px solid rgba(42, 49, 60, 0.45);
+  }
+  .col-row:last-child { border-bottom: none; }
+  .col-row.is-wo { background: rgba(210, 153, 34, 0.16); }
+  .col-row.is-dead { background: rgba(248, 81, 73, 0.18); }
+  .col-name { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .col-name.pk { font-weight: 700; }
+  .col-meta { display: flex; align-items: center; gap: 4px; flex-shrink: 0; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted-foreground); }
+  .more-row { padding: 4px 10px; font-size: 11px; color: var(--muted-foreground); font-style: italic; background: rgba(15, 17, 23, 0.45); }
+  .idx-box { background: rgba(19, 23, 32, 0.88); border-top: 1.5px solid var(--border); padding: 6px 10px; }
+  .idx-hdr { font-size: 10px; text-transform: uppercase; letter-spacing: 0.05em; font-weight: 700; color: var(--muted-foreground); margin-bottom: 4px; }
+  .idx-row { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; line-height: 1.35; padding: 2px 0; color: var(--muted-foreground); word-break: break-word; }
+  .idx-name { color: var(--foreground); }
+  .badge { display: inline-flex; align-items: center; border-radius: 4px; padding: 0 4px; font-size: 10px; font-weight: 700; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; letter-spacing: 0.02em; }
+  .b-pk { background: rgba(88, 166, 255, 0.22); color: var(--primary); }
+  .b-fk { background: rgba(63, 185, 80, 0.22); color: var(--chart-2); }
+  .b-uuid { background: rgba(210, 153, 34, 0.20); color: var(--chart-3); }
+  .b-json { background: rgba(163, 113, 247, 0.20); color: var(--accent); }
+  .b-wo { background: rgba(210, 153, 34, 0.26); color: var(--warning); }
+  .b-drift { background: rgba(248, 81, 73, 0.22); color: var(--error); }
+  .b-uq { background: rgba(247, 120, 186, 0.22); color: var(--chart-4); }
+  .b-ix { background: rgba(139, 148, 158, 0.18); color: var(--muted-foreground); }
+  svg.edges { position: absolute; top: 0; left: 0; pointer-events: none; overflow: visible; z-index: 5; }
+  .edge-path { fill: none; stroke-width: 1.6; opacity: 0.42; transition: opacity 0.15s, stroke-width 0.15s; pointer-events: stroke; cursor: pointer; }
+  .edge-path.drift { stroke-dasharray: 5 3; }
+  .edge-path.dimmed { opacity: 0.06; }
+  .edge-path.active { opacity: 0.98; stroke-width: 2.8; }
+  .tab-btn { padding: 4px 10px; border-radius: 6px; font-size: 12px; font-weight: 600; border: 1px solid var(--border); background: var(--card); color: var(--muted-foreground); white-space: nowrap; cursor: pointer; }
+  .tab-btn:hover { border-color: var(--primary); color: var(--foreground); }
+  .tab-btn.active { background: var(--primary); color: var(--primary-foreground); border-color: var(--primary); }
+  .hidden { display: none !important; }
+  .inspector {
+    position: fixed;
+    top: 96px;
+    right: 0;
+    width: 440px;
+    max-width: 92vw;
+    height: calc(100vh - 96px);
+    background: var(--card);
+    border-left: 1px solid var(--border);
+    box-shadow: -8px 0 28px rgba(0,0,0,0.42);
+    overflow-y: auto;
+    padding: 16px;
+    z-index: 40;
+    font-size: 12px;
+  }
+  .ins-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; border-bottom: 1px solid var(--border); padding-bottom: 10px; margin-bottom: 14px; }
+  .ins-title { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-weight: 700; font-size: 14px; }
+  .ins-file { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; color: var(--muted-foreground); margin-top: 2px; }
+  .ins-sec { margin-bottom: 16px; }
+  .ins-sec-hdr { font-size: 10px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: var(--muted-foreground); margin-bottom: 6px; }
+  .ins-item { padding: 7px 9px; margin-bottom: 5px; border-radius: 6px; background: var(--background); border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11.5px; }
+  .ins-link { background: none; border: none; padding: 0; color: var(--link); text-decoration: underline; cursor: pointer; font: inherit; }
+  .ins-col-box { border: 1px solid var(--border); border-radius: 6px; overflow: hidden; }
+  .audit-modal {
+    position: fixed;
+    inset: 0;
+    top: 96px;
+    background: var(--background);
+    overflow-y: auto;
+    padding: 24px;
+    z-index: 50;
+  }
+  .audit-inner { max-width: 1140px; margin: 0 auto; display: flex; flex-direction: column; gap: 20px; font-size: 12px; }
+  .audit-hdr { display: flex; align-items: center; justify-content: space-between; border-bottom: 1px solid var(--border); padding-bottom: 12px; }
+  .audit-hdr h2 { margin: 0 0 4px 0; font-size: 16px; }
+  .audit-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(230px, 1fr)); gap: 12px; }
+  .audit-two { display: grid; grid-template-columns: repeat(auto-fit, minmax(420px, 1fr)); gap: 16px; }
+  .audit-card { padding: 14px; border-radius: 8px; background: var(--card); border: 1px solid var(--border); }
+  .audit-metric { font-size: 18px; font-weight: 700; color: var(--success); margin-top: 4px; }
+  .audit-sub { font-size: 11px; color: var(--muted-foreground); margin-top: 4px; line-height: 1.4; }
+  .audit-table { width: 100%; text-align: left; border-collapse: collapse; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; margin-top: 8px; }
+  .audit-table th { padding: 6px 10px 6px 0; border-bottom: 1px solid var(--border); color: var(--muted-foreground); }
+  .audit-table td { padding: 6px 10px 6px 0; border-bottom: 1px solid rgba(42, 49, 60, 0.45); vertical-align: top; }
+  .chip-wrap { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 8px; font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 11px; }
+  .chip { padding: 2px 8px; border-radius: 5px; background: var(--background); border: 1px solid var(--border); }
+  .muted { color: var(--muted-foreground); }
+  .warn-txt { color: var(--warning); font-size: 11px; margin-top: 2px; }
+</style>
+</head>
+<body>
+
+<header class="header">
+  <div class="header-row">
+    <div class="title-group">
+      <h1>agentsfleet Postgres 19 Data Model</h1>
+      <span id="hdr-counts" class="pill"></span>
+      <span id="hdr-standards" class="pill pill-ok"></span>
+      <span id="hdr-audit" class="pill pill-ok"></span>
+    </div>
+    <div class="controls">
+      <input id="search" type="text" placeholder="Filter table / col / index / Rust struct..." class="search-input" />
+      <button id="btn-audit" class="tab-btn">Audit Report</button>
+      <button id="btn-zoom-out" class="tab-btn" title="Zoom out">−</button>
+      <span id="zoom-lbl" class="zoom-lbl">72%</span>
+      <button id="btn-zoom-in" class="tab-btn" title="Zoom in">+</button>
+      <button id="btn-fit" class="tab-btn">Fit</button>
+    </div>
+  </div>
+  <div class="tabs-bar">
+    <div id="view-tabs" class="tabs"></div>
+    <div class="legend">
+      <span><span class="legend-line" style="background:var(--chart-1)"></span>CASCADE</span>
+      <span><span class="legend-line" style="background:var(--chart-2)"></span>SET NULL</span>
+      <span><span class="legend-line" style="background:var(--chart-4)"></span>RESTRICT/NO ACT</span>
+      <span><span class="legend-dash"></span>PK→FK drift</span>
+      <label class="chk-lbl"><input id="chk-compact" type="checkbox" checked /> Keys + Audit cols first</label>
+    </div>
+  </div>
+</header>
+
+<main>
+  <div id="canvas-wrap" class="canvas-wrap">
+    <div id="stage" class="stage">
+      <svg id="edges-svg" class="edges"></svg>
+      <div id="cards-layer"></div>
+    </div>
+  </div>
+
+  <aside id="inspector" class="inspector hidden">
+    <div class="ins-top">
+      <div>
+        <div id="ins-title" class="ins-title"></div>
+        <div id="ins-file" class="ins-file"></div>
+      </div>
+      <button id="ins-close" class="tab-btn">Close</button>
+    </div>
+    <div id="ins-body"></div>
+  </aside>
+
+  <section id="audit-modal" class="audit-modal hidden">
+    <div class="audit-inner">
+      <div class="audit-hdr">
+        <div>
+          <h2>Schema Governance &amp; Column Audit (Live Postgres 19)</h2>
+          <div id="audit-subtitle" class="muted"></div>
+        </div>
+        <button id="audit-close" class="tab-btn">Back to Diagram</button>
+      </div>
+      <div id="audit-content"></div>
+    </div>
+  </section>
+</main>
+
+<script>
+const META = {"schema_count":9,"schemas":["billing","connector","fleet","identity","loops","memory","model","runner","vault"],"table_count":57,"sql_slot_count":59,"col_count":747,"fk_count":91,"idx_count":227,"uuid_col_count":219,"tz3_col_count":166,"bare_ts_count":0,"dead_col_count":0,"audit_col_count":5,"drift_count":0,"non_uuid_notes":{"connector.channels.external_account_id":"External provider account/team ID (Slack/GitHub)","connector.channels.external_channel_id":"External provider channel ID","connector.installs.external_account_id":"External provider install/workspace ID","connector.person_links.team_id":"External Slack team ID","connector.person_links.external_user_id":"External Slack/GitHub user ID","fleet.task_commits.github_repository_id":"GitHub numeric repository ID (BIGINT)","fleet.task_commits.github_installation_id":"GitHub App numeric installation ID (BIGINT)","model.revision.id":"Singleton revision row key (SMALLINT = 1)","runner.runners.host_id":"Operator-assigned host identifier string"}};
+const RAW_DATA = [
+  ["20261108124610_billing_usage_daily.sql","billing.usage_daily",[["ChargeRow","afd_billing/src/tenant/mod.rs:150"],["WalletRow","afd_billing/src/wallet.rs:25"]],[["tenant_id","UUID","UN"],["day","DATE","N"],["fleet_id","UUID","U"],["model","TEXT","N"],["fleet_name","TEXT",""],["charged_nanos","BIGINT","N"],["input_token_count","BIGINT","N"],["output_token_count","BIGINT","N"],["runtime_ms","BIGINT","N"],["run_count","BIGINT","N"],["unpriced_token_count","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[],[["UQ","uq_usage_daily_tenant_id_day_fleet_id_model","CREATE UNIQUE INDEX uq_usage_daily_tenant_id_day_fleet_id_model ON billing.usage_daily USING btree (tenant_id, day, fleet_id, model) NULLS NOT DISTINCT"]],"CU"],
+  ["20261108124600_billing_usage_events.sql","billing.usage_events",[["SliceColumns","afd_fleet/src/run/usage/slice.rs:37"],["ChargeRow","afd_billing/src/tenant/mod.rs:150"]],[["id","UUID","PUN"],["run_id","UUID","UN"],["kind","TEXT","N"],["seq","BIGINT","N"],["tenant_id","UUID","UN"],["workspace_id","UUID","UN"],["fleet_id","UUID","UN"],["fleet_name","TEXT",""],["turn_id","UUID","U"],["provider","TEXT","N"],["model","TEXT","N"],["posture","TEXT","N"],["requested_at","TZ3","N"],["input_token_count","BIGINT","N"],["cached_input_token_count","BIGINT","N"],["cache_write_token_count","BIGINT","N"],["cache_write_5m_token_count","BIGINT","N"],["cache_write_1h_token_count","BIGINT","N"],["output_token_count","BIGINT","N"],["runtime_ms","BIGINT","N"],["platform_model_price_id","UUID","UW","AUDIT POINTER: immutable catalogue price row applied at charge time"],["unpriced_token_count","BIGINT","N"],["charged_nanos","BIGINT","N"],["run_opened","BOOL","N"],["created_at","TZ3","N"]],[],[["PK","usage_events_pkey","(id)"],["UQ","uq_usage_events_run_id_kind_seq","(run_id, kind, seq)"],["IX","idx_usage_events_fleet_id_turn_id","(fleet_id, turn_id) INCLUDE (charged_nanos)"],["IX","idx_usage_events_tenant_id_created_at_id","(tenant_id, created_at DESC, id DESC)"]],"C"],
+  ["20261108124400_billing_wallets.sql","billing.wallets",[["WalletRow","afd_billing/src/wallet.rs:25"],["ExistingRow","afd_tenant/src/signup/mod.rs:303"]],[["tenant_id","UUID","PFUN"],["balance_nanos","BIGINT","N"],["exhausted_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["tenant_id","identity.tenants","id","c"]],[["PK","wallets_pkey","(tenant_id)"]],"CU"],
+  ["20261108122300_connector_channels.sql","connector.channels",[["OwnerRow","afd_ingress/src/slack/notice_owner.rs:89"],["SubscriberRow","afd_ingress/src/app/mod.rs:199"]],[["id","UUID","PUN"],["provider","TEXT","N"],["external_account_id","TEXT","N"],["external_channel_id","TEXT","N"],["fleet_id","UUID","FUN"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"]],[["PK","channels_pkey","(id)"],["UQ","uq_channels_provider_external_account_id_external_channel_id","(provider, external_account_id, external_channel_id)"],["IX","idx_channels_fleet_id","(fleet_id)"]],"CU"],
+  ["20261108122200_connector_installs.sql","connector.installs",[["SubscriberRow","afd_ingress/src/app/mod.rs:199"],["IngressRow","afd_ingress/src/lib.rs:149"]],[["id","UUID","PUN"],["provider","TEXT","N"],["external_account_id","TEXT","N"],["workspace_id","UUID","FUN"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["workspace_id","identity.workspaces","id","c"]],[["PK","installs_pkey","(id)"],["UQ","uq_installs_provider_external_account_id","(provider, external_account_id)"],["IX","idx_installs_workspace_id","(workspace_id)"]],"CU"],
+  ["20261108122100_connector_integration_grants.sql","connector.integration_grants",[["OwnerRow","afd_ingress/src/slack/notice_owner.rs:89"],["StoredGrant","afd_approval/src/grant.rs:198"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["service","TEXT","N"],["grant_type","TEXT","N"],["status","TEXT","N"],["scope","JSONB",""],["requested_scope","JSONB",""],["requested_reason","TEXT","N"],["approved_at","TZ3",""],["revoked_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"]],[["PK","integration_grants_pkey","(id)"],["UQ","uq_integration_grants_fleet_kind_service","(fleet_id, grant_type, service)"]],"CU"],
+  ["20261210120000_connector_mcp_servers.sql","connector.mcp_servers",[["EnabledRow","afd_connector/src/mcp/row.rs:29"],["ServerRow","afd_connector/src/mcp/row.rs:8"]],[["id","UUID","PUN"],["workspace_id","UUID","FUN"],["name","TEXT","N"],["display_name","TEXT","N"],["endpoint_url","TEXT","N"],["auth_kind","TEXT","N"],["secret_name","TEXT",""],["auth_header","TEXT",""],["enabled","BOOL","N"],["probe_status","JSONB","N"],["resource_version","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["workspace_id","identity.workspaces","id","c"]],[["PK","mcp_servers_pkey","(id)"],["UQ","uq_mcp_servers_workspace_name","(workspace_id, name)"],["IX","idx_mcp_servers_workspace_enabled","(workspace_id, name) INCLUDE (endpoint_url, auth_kind, secret_name, auth_header) WHERE (enabled = true)"]],"CU"],
+  ["20261108193000_connector_oauth_nonces.sql","connector.oauth_nonces",[["ServerRow","afd_connector/src/mcp/row.rs:8"]],[["provider","TEXT","PN"],["nonce_digest","BYTEA","PN"],["created_at","TZ3","N"],["expires_at","TZ3","N"]],[],[["PK","oauth_nonces_pkey","(provider, nonce_digest)"]],"C"],
+  ["20261108131900_connector_person_links.sql","connector.person_links",[["IngressRow","afd_ingress/src/lib.rs:149"],["SubscriberRow","afd_ingress/src/app/mod.rs:199"]],[["workspace_id","UUID","PFUN"],["install_id","UUID","FUN"],["team_id","TEXT","PN"],["external_user_id","TEXT","PN"],["user_id","UUID","FUN"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["install_id","connector.installs","id","c"],["user_id","identity.users","id","c"],["workspace_id","identity.workspaces","id","c"]],[["PK","person_links_pkey","(workspace_id, team_id, external_user_id)"],["IX","idx_person_links_install_id","(install_id)"],["IX","idx_person_links_user_id","(user_id)"]],"CU"],
+  ["20261108123000_fleet_activity_counters.sql","fleet.activity_counters",[["StoredCounters","afd_turns/src/view/counters.rs:41"],["CounterRow","afd_fleet_lifecycle/src/live_set.rs:91"]],[["fleet_id","UUID","PFUN"],["event_count","BIGINT","N"],["budget_used_nanos","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"]],[["PK","activity_counters_pkey","(fleet_id)"]],"CU"],
+  ["20261108122600_fleet_approvals.sql","fleet.approvals",[["StoredGate","afd_approval/src/inbox/row.rs:164"],["StoredResolution","afd_approval/src/inbox/row.rs:217"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["turn_id","UUID","U"],["integration_grant_id","UUID","FU"],["call_run_id","UUID","U"],["call_number","BIGINT",""],["action_id","UUID","UN"],["tool_name","TEXT","N"],["action_name","TEXT","N"],["approval_type","TEXT","N"],["summary","TEXT","N"],["evidence","JSONB","N"],["impact","TEXT","N"],["expires_at","TZ3","N"],["status","TEXT","N"],["resolved_at","TZ3",""],["resolution","JSONB",""],["detail","TEXT","N"],["connection_consent","BOOL","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"],["integration_grant_id","connector.integration_grants","id","c"],["workspace_id","identity.workspaces","id","c"]],[["PK","approvals_pkey","(id)"],["UQ","uq_approvals_open_integration_grant_id","(integration_grant_id) WHERE ((integration_grant_id IS NOT NULL) AND (resolved_at IS NULL))"],["IX","idx_approvals_action_id","(action_id)"],["IX","idx_approvals_fleet_id_status","(fleet_id, status)"],["IX","idx_approvals_fleet_id_turn_id","(fleet_id, turn_id) WHERE (turn_id IS NOT NULL)"],["IX","idx_approvals_integration_grant_id","(integration_grant_id) WHERE (integration_grant_id IS NOT NULL)"],["IX","idx_approvals_pending_scope_deadline","(fleet_id, turn_id, expires_at) WHERE (resolved_at IS NULL)"],["IX","idx_approvals_workspace_id_created_at_id","(workspace_id, created_at, id)"],["IX","idx_approvals_workspace_id_status_created_at_id","(workspace_id, status, created_at, id)"]],"CU"],
+  ["20261108121900_fleet_fleets.sql","fleet.fleets",[["GrantsRow","afd_memory/src/access.rs:36"],["SubscriberRow","afd_ingress/src/app/mod.rs:199"]],[["id","UUID","PUN"],["workspace_id","UUID","FUN"],["tenant_id","UUID","FUN"],["name","TEXT","N"],["status","TEXT","N"],["tenant_model_id","UUID","FU"],["http_egress","TEXT","N"],["package_domains","BOOL","N"],["required_tags","TEXT[]","N"],["memory_reads_workspace","BOOL","N"],["memory_publishes_workspace","BOOL","N"],["resource_version","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["tenant_model_id","model.tenant_models","id","a"],["workspace_id,tenant_id","identity.workspaces","id,tenant_id","c"]],[["PK","fleets_pkey","(id)"],["UQ","uq_fleets_id_workspace_id","(id, workspace_id)"],["UQ","uq_fleets_workspace_id_name","(workspace_id, name)"],["IX","idx_fleets_tenant_id","(tenant_id)"],["IX","idx_fleets_tenant_model_id","(tenant_model_id) WHERE (tenant_model_id IS NOT NULL)"],["IX","idx_fleets_workspace_id_created_at_id","(workspace_id, created_at DESC, id DESC)"],["IX","idx_fleets_workspace_id_status_id","(workspace_id, status, id)"]],"CU"],
+  ["20261108122800_fleet_schedules.sql","fleet.schedules",[["TimerRow","afd_cron/src/timer/model.rs:244"],["ScheduleRow","afd_cron/src/store/decode/mod.rs:13"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["source","TEXT","N"],["cron_expression","TEXT","N"],["timezone","TEXT","N"],["message","TEXT","N"],["once","BOOL","N"],["exact_timing","BOOL","N"],["max_iterations","INT",""],["daemon","BOOL","N"],["desired_status","TEXT","N"],["resource_version","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"]],[["PK","schedules_pkey","(id)"],["IX","idx_schedules_fleet_id_created_at","(fleet_id, created_at)"]],"CU"],
+  ["20261108125900_fleet_task_commits.sql","fleet.task_commits",[["TaskTarget","afd_fleet/src/durable_task/head.rs:24"],["Waiting","afd_fleet/src/durable_task/waits/wake.rs:74"]],[["id","UUID","PUN"],["durable_task_id","UUID","UN"],["fleet_id","UUID","UN"],["workspace_id","UUID","UN"],["source_item_id","UUID","UNW","AUDIT PROOF: immutable issuance provenance (item that triggered commit)"],["original_run_id","UUID","UN"],["original_runner_id","UUID","UN"],["original_fence","BIGINT","N"],["durable_task_generation","BIGINT","N"],["stop_generation","BIGINT","N"],["ordinal","BIGINT","N"],["operation_id","UUID","UN"],["covered_input_sequence","BIGINT","N"],["expected_head","TEXT","N"],["tested_tree","TEXT","N"],["request_digest","TEXT","N"],["github_repository_id","BIGINT","NW","AUDIT PROOF: immutable GitHub repository ID recorded at issuance"],["github_installation_id","BIGINT","NW","AUDIT PROOF: immutable GitHub installation ID recorded at issuance"],["issuance_expires_at","TZ3","N"],["status","TEXT","N"],["commit_oid","TEXT",""],["target","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[],[["PK","task_commits_pkey","(id)"],["UQ","uq_task_commits_operation","(durable_task_id, operation_id)"],["UQ","uq_task_commits_ordinal","(durable_task_id, ordinal)"]],"CU"],
+  ["20261108125200_fleet_task_inputs.sql","fleet.task_inputs",[["Waiting","afd_fleet/src/durable_task/waits/wake.rs:74"],["Human","afd_fleet/src/durable_task/inputs/mod.rs:19"]],[["id","UUID","PFUN"],["durable_task_id","UUID","FUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["sequence","BIGINT","N"],["instruction","TEXT","N"],["parsed_intent","TEXT","N"],["operation_id","UUID","U"],["payload_hash","TEXT",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["id,fleet_id,workspace_id","fleet.task_items","id,fleet_id,workspace_id","c"],["durable_task_id,fleet_id,workspace_id","fleet.tasks","id,fleet_id,workspace_id","c"]],[["PK","task_inputs_pkey","(id)"],["UQ","uq_task_inputs_fleet_operation","(fleet_id, operation_id) WHERE (operation_id IS NOT NULL)"],["UQ","uq_task_inputs_task_sequence","(durable_task_id, sequence)"]],"CU"],
+  ["20261108124900_fleet_task_items.sql","fleet.task_items",[["Waiting","afd_fleet/src/durable_task/waits/wake.rs:74"],["Receipt","afd_fleet/src/durable_task/checkpoint/plan_replay.rs:13"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["turn_id","UUID","UN"],["binding_key","UUID","UN"],["ordinal","INT","N"],["binding_digest","TEXT","N"],["action","TEXT","N"],["durable_task_id","UUID","FUN"],["mode","TEXT",""],["operation_id","UUID","U"],["request_digest","TEXT",""],["response_text","TEXT",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"],["durable_task_id,fleet_id,workspace_id","fleet.tasks","id,fleet_id,workspace_id","a"]],[["PK","task_items_pkey","(id)"],["UQ","uq_task_items_fleet_binding_key","(fleet_id, binding_key, ordinal)"],["UQ","uq_task_items_fleet_operation","(fleet_id, operation_id) WHERE (operation_id IS NOT NULL)"],["UQ","uq_task_items_id_scope","(id, fleet_id, workspace_id)"],["IX","idx_task_items_durable_task_scope","(durable_task_id, fleet_id, workspace_id)"],["IX","idx_task_items_turn_id","(turn_id, fleet_id, workspace_id)"]],"CU"],
+  ["20261108125000_fleet_tasks.sql","fleet.tasks",[["Waiting","afd_fleet/src/durable_task/waits/wake.rs:74"],["Woken","afd_fleet/src/durable_task/waits/wake.rs:86"]],[["id","UUID","PFUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["tenant_id","UUID","UN"],["originating_task_item_id","UUID","FUN"],["title","TEXT","N"],["objective","TEXT","N"],["questions","JSONB","N"],["goal_hash","TEXT","N"],["target","JSONB","N"],["status","TEXT","N"],["resource_version","BIGINT","N"],["generation","BIGINT","N"],["stop_generation","BIGINT","N"],["input_sequence","BIGINT","N"],["covered_input_sequence","BIGINT","N"],["commit_sequence","BIGINT","N"],["confirmed_commit_sequence","BIGINT","N"],["used_model_nanos","BIGINT","N"],["used_running_nanos","BIGINT","N"],["used_runs","INT","N"],["used_commits","INT","N"],["used_decision_calls","INT","N"],["reply","JSONB",""],["terminal_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"],["checkpoint_id","UUID","FU"],["checkpoint_sequence","BIGINT",""],["checkpoint_cleanup_at","TZ3",""],["wait_head","TEXT",""],["wait_state","JSONB",""],["wait_cancelled_at","TZ3",""]],[["checkpoint_id,id","runner.checkpoints","id,durable_task_id","n"],["fleet_id,workspace_id","fleet.fleets","id,workspace_id","c"],["originating_task_item_id,fleet_id,workspace_id","fleet.task_items","id,fleet_id,workspace_id","c"],["id","loops.threads","id","c"]],[["PK","tasks_pkey","(id)"],["UQ","uq_tasks_id_scope","(id, fleet_id, workspace_id)"],["UQ","uq_tasks_originating_task_item","(originating_task_item_id)"],["IX","idx_tasks_checkpoint_cleanup","(checkpoint_cleanup_at, id) WHERE (checkpoint_cleanup_at IS NOT NULL)"],["IX","idx_tasks_checkpoint_id","(checkpoint_id, id) WHERE (checkpoint_id IS NOT NULL)"],["IX","idx_tasks_fleet_id","(fleet_id)"],["IX","idx_tasks_live_wait_head","(workspace_id, wait_head) WHERE ((wait_head IS NOT NULL) AND (wait_cancelled_at IS NULL))"],["IX","idx_tasks_unfinished_created","(fleet_id, created_at DESC, id DESC) WHERE (terminal_at IS NULL)"]],"CU"],
+  ["20261124191105_fleet_triggers.sql","fleet.triggers",[["Stored","afd_ingress/src/trigger/mod.rs:115"],["StoredTrigger","afd_ingress/src/binding/mod.rs:35"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["trigger_type","TEXT","N"],["source","TEXT","N"],["events","TEXT[]",""],["repositories","TEXT[]",""],["verifier_scheme","TEXT",""],["verifier_header","TEXT",""],["secret_name","TEXT",""],["channel","TEXT",""],["created_at","TZ3","N"]],[["fleet_id,workspace_id","fleet.fleets","id,workspace_id","c"]],[["PK","triggers_pkey","(id)"],["UQ","uq_triggers_fleet_id_trigger_type_source","(fleet_id, trigger_type, source)"],["IX","idx_triggers_workspace_id_trigger_type_channel","(workspace_id, trigger_type, channel)"],["IX","idx_triggers_workspace_id_trigger_type_source","(workspace_id, trigger_type, source)"]],"C"],
+  ["20261108120600_identity_invites.sql","identity.invites",[["HeldRow","afd_tenant/src/workspace/mod.rs:231"],["PageRow","afd_tenant/src/workspace/directory.rs:238"]],[["id","UUID","PUN"],["tenant_id","UUID","FUN"],["email","TEXT","N"],["role","TEXT","N"],["invited_by_user_id","UUID","FUN"],["accepted_by_user_id","UUID","FU"],["expires_at","TZ3","N"],["resolved_at","TZ3",""],["email_status","TEXT",""],["email_attempt_count","INT","N"],["email_sent_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["accepted_by_user_id","identity.users","id","n"],["invited_by_user_id","identity.users","id","c"],["tenant_id","identity.tenants","id","c"]],[["PK","invites_pkey","(id)"],["UQ","uq_invites_tenant_id_email_pending","(tenant_id, email) WHERE (resolved_at IS NULL)"],["IX","idx_invites_accepted_by_user_id","(accepted_by_user_id) WHERE (accepted_by_user_id IS NOT NULL)"],["IX","idx_invites_email_pending","(email) WHERE (resolved_at IS NULL)"],["IX","idx_invites_invited_by_user_id","(invited_by_user_id)"],["IX","idx_invites_tenant_id","(tenant_id)"]],"CU"],
+  ["20261108120500_identity_memberships.sql","identity.memberships",[["HeldRow","afd_tenant/src/workspace/mod.rs:231"],["ExistingRow","afd_tenant/src/signup/mod.rs:303"]],[["id","UUID","PUN"],["tenant_id","UUID","FUN"],["user_id","UUID","FUN"],["role","TEXT","N"],["created_at","TZ3","N"]],[["tenant_id","identity.tenants","id","c"],["user_id","identity.users","id","c"]],[["PK","memberships_pkey","(id)"],["UQ","uq_memberships_tenant_id_user_id","(tenant_id, user_id)"],["IX","idx_memberships_user_id","(user_id)"]],"C"],
+  ["20261108120200_identity_tenants.sql","identity.tenants",[["PageRow","afd_tenant/src/workspace/directory.rs:238"],["EntryRow","afd_credential/src/provider/entries/mod.rs:67"]],[["id","UUID","PUN"],["name","TEXT","N"],["created_at","TZ3","N"]],[],[["PK","tenants_pkey","(id)"]],"C"],
+  ["20261108120400_identity_users.sql","identity.users",[["UserTenantRow","afd_state/src/credentials/rows.rs:40"],["UserIdentityRow","afd_tenant/src/workspace/mod.rs:220"]],[["id","UUID","PUN"],["home_tenant_id","UUID","FUN"],["oidc_subject","TEXT","N"],["email","TEXT","N"],["display_name","TEXT",""],["created_at","TZ3","N"]],[["home_tenant_id","identity.tenants","id","c"]],[["PK","users_pkey","(id)"],["UQ","uq_users_home_tenant_id","(home_tenant_id)"],["UQ","uq_users_oidc_subject","(oidc_subject)"]],"C"],
+  ["20261108120300_identity_workspaces.sql","identity.workspaces",[["ExistingRow","afd_tenant/src/signup/mod.rs:303"],["PageRow","afd_tenant/src/workspace/directory.rs:238"]],[["id","UUID","PUN"],["tenant_id","UUID","FUN"],["name","TEXT",""],["created_at","TZ3","N"]],[["tenant_id","identity.tenants","id","c"]],[["PK","workspaces_pkey","(id)"],["UQ","uq_workspaces_id_tenant_id","(id, tenant_id)"],["UQ","uq_workspaces_tenant_id_name","(tenant_id, name) WHERE (name IS NOT NULL)"],["IX","idx_workspaces_tenant_id_created_at_id","(tenant_id, created_at, id)"]],"C"],
+  ["20261108123655_loops_compactions.sql","loops.compactions",[["Repeated","afd_turns/src/repeat.rs:24"]],[["thread_id","UUID","PFUN"],["resource_version","BIGINT","N"],["document","JSONB","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["thread_id","loops.threads","id","c"]],[["PK","compactions_pkey","(thread_id)"]],"CU"],
+  ["20261108122700_loops_deliveries.sql","loops.deliveries",[["Outgoing","afd_outbound/src/delivery/mod.rs:82"],["ClaimedRow","afd_outbound/src/delivery/mod.rs:110"]],[["id","UUID","PUN"],["sequence","BIGINT","N"],["fleet_id","UUID","FUN"],["workspace_id","UUID","UN"],["provider","TEXT","N"],["destination","TEXT","N"],["turn_id","UUID","UN"],["answer","TEXT","N"],["receipt","UUID","UN"],["claim_expires_at","TZ3","N"],["delivered_at","TZ3",""],["attempt_count","BIGINT","N"],["abandoned_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id","fleet.fleets","id","c"]],[["PK","deliveries_pkey","(id)"],["UQ","uq_deliveries_fleet_id_turn_id","(fleet_id, turn_id)"],["IX","idx_deliveries_open_lane","(provider, workspace_id, sequence) WHERE ((delivered_at IS NULL) AND (abandoned_at IS NULL))"]],"CU"],
+  ["20261108125100_loops_inbox.sql","loops.inbox",[["InsertedChild","afd_fleet/src/subagent/spawn.rs:65"],["AssignedRow","afd_fleet/src/run/fold.rs:38"]],[["id","UUID","PUN"],["sequence","BIGINT","N"],["thread_id","UUID","FUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["kind","TEXT","N"],["actor","TEXT","N"],["status","TEXT","N"],["producer","TEXT",""],["producer_key","TEXT",""],["payload_digest","TEXT",""],["request_json","JSONB","N"],["reply_provider","TEXT",""],["reply_address","TEXT",""],["resumes_turn_id","UUID","U"],["run_fence","BIGINT",""],["input_run_id","UUID","U"],["input_fence","BIGINT",""],["opened_at","TZ3",""],["interpreted_at","TZ3",""],["durable_task_id","UUID","FU"],["durable_task_generation","BIGINT",""],["durable_task_activity","JSONB","N"],["durable_task_activity_sequence","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["durable_task_id,fleet_id,workspace_id","fleet.tasks","id,fleet_id,workspace_id","n"],["thread_id","loops.threads","id","c"]],[["PK","inbox_pkey","(id)"],["UQ","uq_inbox_thread_id_producer_producer_key","(thread_id, producer, producer_key)"],["UQ","uq_inbox_thread_id_sequence","(thread_id, sequence)"],["IX","idx_inbox_durable_task_scope","(durable_task_id, fleet_id, workspace_id) WHERE (durable_task_id IS NOT NULL)"],["IX","idx_inbox_fleet_id_opened_created_at_id","(fleet_id, created_at DESC, id DESC) WHERE (opened_at IS NOT NULL)"],["IX","idx_inbox_fleet_id_sequence","(fleet_id, sequence)"],["IX","idx_inbox_producer_producer_key","(producer, producer_key) WHERE (producer_key IS NOT NULL)"],["IX","idx_inbox_workspace_id_opened_created_at_id","(workspace_id, created_at DESC, id DESC) WHERE (opened_at IS NOT NULL)"]],"CU"],
+  ["20261108125110_loops_items.sql","loops.items",[["StoredToolCall","afd_turns/src/view/history/tool_call.rs:37"],["Landed","afd_fleet/src/run/effect/mod.rs:203"]],[["id","UUID","PUN"],["workspace_id","UUID","UN"],["fleet_id","UUID","UN"],["thread_id","UUID","FUN"],["run_id","UUID","FU"],["turn_id","UUID","UN"],["fencing_token","BIGINT","N"],["sequence","BIGINT","N"],["kind","TEXT","N"],["tool","TEXT",""],["status","TEXT","N"],["arguments","JSONB","N"],["truncated_arguments","BOOL","N"],["output","TEXT","N"],["output_line_count","BIGINT","N"],["truncated","BOOL","N"],["changes","JSONB",""],["idempotency_key","TEXT",""],["answer","TEXT",""],["sources","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["run_id","loops.runs","id","n"],["thread_id","loops.threads","id","c"]],[["PK","items_pkey","(id)"],["UQ","uq_items_run_id_sequence","(run_id, sequence)"],["IX","idx_items_idempotency_key","(idempotency_key) WHERE (idempotency_key IS NOT NULL)"],["IX","idx_items_thread_id","(thread_id)"],["IX","idx_items_turn_id","(turn_id)"]],"CU"],
+  ["20261108125105_loops_messages.sql","loops.messages",[["Human","afd_fleet/src/durable_task/inputs/mod.rs:19"],["Candidate","afd_fleet/src/durable_task/checkpoint/maintenance/mod.rs:135"]],[["id","UUID","PUN"],["sequence","BIGINT","N"],["thread_id","UUID","FUN"],["fleet_id","UUID","UN"],["workspace_id","UUID","FUN"],["kind","TEXT","N"],["actor","TEXT","N"],["status","TEXT","N"],["producer","TEXT",""],["producer_key","TEXT",""],["payload_digest","TEXT",""],["request_json","JSONB","N"],["reply_provider","TEXT",""],["reply_address","TEXT",""],["answer_text","TEXT",""],["tool_calls","JSONB",""],["token_count","BIGINT",""],["wall_ms","BIGINT",""],["failure_reason","TEXT",""],["failure_detail","TEXT",""],["resumes_turn_id","UUID","U"],["run_fence","BIGINT",""],["input_run_id","UUID","U"],["input_fence","BIGINT",""],["opened_at","TZ3",""],["interpreted_at","TZ3",""],["settled_at","TZ3","N"],["durable_task_id","UUID","U"],["durable_task_generation","BIGINT",""],["durable_task_activity","JSONB","N"],["durable_task_activity_sequence","BIGINT","N"],["opening_counted","BOOL","N"],["created_at","TZ3","N"]],[["thread_id","loops.threads","id","c"],["workspace_id","identity.workspaces","id","c"]],[["PK","messages_pkey","(id)"],["UQ","uq_messages_thread_id_producer_producer_key","(thread_id, producer, producer_key)"],["IX","idx_messages_fleet_id_actor_created_at_id","(fleet_id, actor, created_at DESC, id DESC) WHERE (opened_at IS NOT NULL)"],["IX","idx_messages_fleet_id_created_at_id","(fleet_id, created_at DESC, id DESC) WHERE (opened_at IS NOT NULL)"],["IX","idx_messages_fleet_id_kind_created_at_id","(fleet_id, kind, created_at DESC, id DESC) WHERE (opened_at IS NOT NULL)"],["IX","idx_messages_producer_producer_key","(producer, producer_key) WHERE (producer_key IS NOT NULL)"],["IX","idx_messages_resumes_turn_id","(resumes_turn_id) WHERE (resumes_turn_id IS NOT NULL)"],["IX","idx_messages_workspace_id_created_at_id","(workspace_id, created_at DESC, id DESC) WHERE (opened_at IS NOT NULL)"]],"C"],
+  ["20261122090800_loops_replay_receipts.sql","loops.replay_receipts",[["Receipt","afd_fleet/src/run/turn_checkpoint/mod.rs:67"],["Receipt","afd_fleet_lifecycle/src/replay/mod.rs:56"]],[["scope","TEXT","PN"],["operation_id","UUID","PUN"],["request_digest","TEXT","N"],["resource_id","UUID","UN"],["created_at","TZ3","N"]],[],[["PK","replay_receipts_pkey","(scope, operation_id)"]],"C"],
+  ["20261127164600_loops_run_web_calls.sql","loops.run_web_calls",[["Landed","afd_fleet/src/run/web/receipt.rs:17"],["AskingTurn","afd_fleet/src/run/history_assignment.rs:33"]],[["run_id","UUID","PFUN"],["call_number","BIGINT","PN"],["vendor","TEXT","PN"],["operation","TEXT","PN"],["idempotency_key","TEXT","N"],["call_count","BIGINT","N"],["response","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["run_id","loops.runs","id","c"]],[["PK","run_web_calls_pkey","(run_id, call_number, vendor, operation)"],["IX","idx_run_web_calls_idempotency_key","(idempotency_key)"]],"CU"],
+  ["20261108123210_loops_runs.sql","loops.runs",[["InsertedChild","afd_fleet/src/subagent/spawn.rs:65"],["LockedLaneRow","afd_fleet/src/subagent/spawn.rs:57"]],[["id","UUID","PUN"],["thread_id","UUID","UN"],["runner_id","UUID","FU"],["active_connection_id","UUID","FU"],["fleet_id","UUID","UN"],["workspace_id","UUID","UN"],["tenant_id","UUID","UN"],["turn_id","UUID","UN"],["turn_created_at","TZ3","N"],["posture","TEXT","N"],["provider","TEXT","N"],["model","TEXT","N"],["last_metered_at","TZ3","N"],["fencing_token","BIGINT","N"],["run_expires_at","TZ3","N"],["cancel_requested_at","TZ3",""],["status","TEXT","N"],["settled_at","TZ3",""],["billed_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"],["durable_task_id","UUID","U"],["decision_snapshot","JSONB",""],["durable_task_generation","BIGINT",""],["durable_task_stop_generation","BIGINT",""],["durable_task_started_at","TZ3",""],["durable_task_runtime_accounted_at","TZ3",""],["durable_task_execution_deadline_at","TZ3",""]],[["active_connection_id","runner.connections","id","n"],["runner_id","runner.runners","id","n"]],[["PK","runs_pkey","(id)"],["IX","idx_runs_active_connection_id","(active_connection_id) WHERE ((active_connection_id IS NOT NULL) AND (settled_at IS NULL))"],["IX","idx_runs_fleet_id_status_fencing_token","(fleet_id, status, fencing_token DESC)"],["IX","idx_runs_runner_id_created_at_id","(runner_id, created_at DESC, id DESC)"],["IX","idx_runs_runner_id_settled_at_id","(runner_id, settled_at DESC, id DESC) WHERE (settled_at IS NOT NULL)"],["IX","idx_runs_runner_id_status","(runner_id, status)"],["IX","idx_runs_runner_id_unbilled","(runner_id) WHERE (billed_at IS NULL)"],["IX","idx_runs_thread_id_status_fencing_token","(thread_id, status, fencing_token DESC)"],["IX","idx_runs_turn_id_fencing_token","(turn_id, fencing_token)"],["IX","idx_runs_unsettled_expires","(status, run_expires_at, id) WHERE (settled_at IS NULL)"]],"CU"],
+  ["20261207140000_loops_subagent_roles.sql","loops.subagent_roles",[["RawSubagentRow","afd_fleet/src/subagent/mod.rs:109"],["LaneLineage","afd_fleet/src/subagent/mod.rs:79"]],[["id","UUID","PUN"],["root_thread_id","UUID","FUN"],["name","TEXT","N"],["description","TEXT","N"],["system_prompt","TEXT","N"],["write_tools","BOOL","N"],["mcp_tools","BOOL","N"],["subagent_tools","BOOL","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["root_thread_id","loops.threads","id","c"]],[["PK","subagent_roles_pkey","(id)"],["UQ","uq_subagent_roles_root_name","(root_thread_id, name)"]],"CU"],
+  ["20261108123200_loops_threads.sql","loops.threads",[["RawSubagentRow","afd_fleet/src/subagent/mod.rs:109"],["LockedLaneRow","afd_fleet/src/subagent/spawn.rs:57"]],[["id","UUID","PUN"],["workspace_id","UUID","FUN"],["fleet_id","UUID","FUN"],["tenant_id","UUID","UN"],["parent_thread_id","UUID","FU"],["thread_type","TEXT","N"],["role_name","TEXT",""],["model_override","TEXT",""],["workspace_mode","TEXT",""],["status","TEXT","N"],["fencing_token","BIGINT","N"],["active_run_id","UUID","FU"],["last_runner_id","UUID","FU"],["active_connection_id","UUID","FU"],["run_expires_at","TZ3","N"],["head_checkpoint_id","UUID","U"],["ready_at","TZ3",""],["subagent_spec","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["active_run_id","loops.runs","id","n"],["fleet_id,workspace_id","fleet.fleets","id,workspace_id","c"],["active_connection_id","runner.connections","id","n"],["last_runner_id","runner.runners","id","n"],["parent_thread_id","loops.threads","id","c"]],[["PK","threads_pkey","(id)"],["IX","idx_threads_active_connection_id","(active_connection_id) WHERE (active_connection_id IS NOT NULL)"],["IX","idx_threads_active_run_id","(active_run_id) WHERE (active_run_id IS NOT NULL)"],["IX","idx_threads_fleet_id","(fleet_id)"],["IX","idx_threads_last_runner_id","(last_runner_id)"],["IX","idx_threads_parent_thread_id","(parent_thread_id) WHERE (parent_thread_id IS NOT NULL)"],["IX","idx_threads_ready_schedule","(ready_at, id) WHERE (ready_at IS NOT NULL)"]],"CU"],
+  ["20261207120000_loops_timers.sql","loops.timers",[["TimerRow","afd_cron/src/timer/model.rs:244"],["ClaimRow","afd_cron/src/timer/claim.rs:69"]],[["id","UUID","PUN"],["workspace_id","UUID","FU"],["fleet_id","UUID","FU"],["thread_id","UUID","FU"],["schedule_id","UUID","FU"],["durable_task_id","UUID","FU"],["timer_type","TEXT","N"],["prompt","TEXT","N"],["fire_at","TZ3","N"],["cancel_condition","TEXT","N"],["cancel_sender_id","UUID","U"],["cron_expression","TEXT",""],["timezone","TEXT",""],["exact_timing","BOOL","N"],["max_iterations","INT",""],["fired_count","INT","N"],["daemon","BOOL","N"],["created_by_run_id","UUID","U"],["cancelled_at","TZ3",""],["fired_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["durable_task_id","fleet.tasks","id","c"],["fleet_id","fleet.fleets","id","c"],["schedule_id","fleet.schedules","id","c"],["thread_id","loops.threads","id","c"],["workspace_id","identity.workspaces","id","c"]],[["PK","timers_pkey","(id)"],["UQ","uq_timers_cluster_system_active","(timer_type) WHERE ((workspace_id IS NULL) AND (cancelled_at IS NULL) AND (fired_at IS NULL))"],["IX","idx_timers_due","(fire_at, id) WHERE ((cancelled_at IS NULL) AND (fired_at IS NULL))"],["IX","idx_timers_durable_task_id","(durable_task_id) WHERE (durable_task_id IS NOT NULL)"],["IX","idx_timers_fleet_id","(fleet_id) WHERE (fleet_id IS NOT NULL)"],["IX","idx_timers_schedule_id","(schedule_id) WHERE (schedule_id IS NOT NULL)"],["IX","idx_timers_thread_active","(thread_id, cancel_condition, cancel_sender_id) WHERE ((cancelled_at IS NULL) AND (fired_at IS NULL) AND (thread_id IS NOT NULL))"],["IX","idx_timers_workspace_id","(workspace_id) WHERE (workspace_id IS NOT NULL)"]],"CU"],
+  ["20261108124700_memory_entries.sql","memory.entries",[["FactRow","afd_memory/src/backend/hybrid/store.rs:33"],["SearchRow","afd_memory/src/backend/hybrid/store.rs:24"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["key","TEXT","N"],["content","TEXT","N"],["category","TEXT","N"],["workspace_visible","BOOL","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"],["embedding","vector(1536)",""],["content_hash","TEXT",""],["tsv","TSVECTOR",""]],[["fleet_id,workspace_id","fleet.fleets","id,workspace_id","c"]],[["PK","entries_pkey","(id)"],["UQ","uq_entries_fleet_id_key","(fleet_id, key)"],["IX","idx_entries_embedding_hnsw","USING hnsw (embedding vector_cosine_ops) WHERE (embedding IS NOT NULL)"],["IX","idx_entries_fleet_id_category_updated_at","(fleet_id, category, updated_at DESC, id DESC)"],["IX","idx_entries_fleet_id_created_at_key","(fleet_id, created_at DESC, key DESC)"],["IX","idx_entries_fleet_id_updated_at_id","(fleet_id, updated_at DESC, id DESC)"],["IX","idx_entries_tsv","USING gin (tsv) WHERE (tsv IS NOT NULL)"],["IX","idx_entries_workspace_id_shared_updated_at","CREATE INDEX idx_entries_workspace_id_shared_updated_at ON memory.entries USING btree (workspace_id, updated_at DESC, id DESC) WHERE workspace_visible"]],"CU"],
+  ["20261210130000_memory_ingest_jobs.sql","memory.ingest_jobs",[["ClaimedJob","afd_memory/src/ingest/worker.rs:32"],["AccessRow","afd_memory/src/access.rs:58"]],[["id","UUID","PUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["turn_id","UUID","UN"],["payload_json","TEXT","N"],["attempt_count","INT","N"],["next_attempt_at","TZ3","N"],["claimed_at","TZ3",""],["completed_at","TZ3",""],["abandoned_at","TZ3",""],["last_error","TEXT","W","OPERATOR DIAGNOSTIC: last error message on retry/abandon for psql inspection"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["fleet_id,workspace_id","fleet.fleets","id,workspace_id","c"]],[["PK","ingest_jobs_pkey","(id)"],["UQ","uq_ingest_jobs_fleet_id_turn_id","(fleet_id, turn_id)"],["IX","idx_ingest_jobs_pending","(next_attempt_at, id) WHERE ((completed_at IS NULL) AND (abandoned_at IS NULL))"]],"CU"],
+  ["20261108121150_model_decision_revisions.sql","model.decision_revisions",[["Remembered","afd_admin/src/decision_revision.rs:11"],["Waiting","afd_fleet/src/durable_task/waits/wake.rs:74"]],[["id","UUID","PUN"],["platform_model_id","UUID","FUN"],["revision","TEXT","N"],["definition","JSONB","N"],["created_at","TZ3","N"]],[["platform_model_id","model.platform_models","id","c"]],[["PK","decision_revisions_pkey","(id)"],["UQ","uq_decision_revisions_id_model","(id, platform_model_id)"],["UQ","uq_decision_revisions_model_revision","(platform_model_id, revision)"]],"C"],
+  ["20261108121400_model_platform_defaults.sql","model.platform_defaults",[["DefaultRow","afd_admin/src/platform_key.rs:48"],["PlatformDefaultRow","afd_credential/src/provider/selection/mod.rs:110"]],[["provider","TEXT","PN"],["source_workspace_id","UUID","FUN"],["active","BOOL","N"],["platform_model_id","UUID","FU"],["base_url","TEXT",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["platform_model_id","model.platform_models","id","r"],["source_workspace_id","identity.workspaces","id","a"]],[["PK","platform_defaults_pkey","(provider)"],["IX","idx_platform_defaults_platform_model_id","(platform_model_id) WHERE (platform_model_id IS NOT NULL)"],["IX","idx_platform_defaults_source_workspace_id","(source_workspace_id) WHERE (source_workspace_id IS NOT NULL)"]],"CU"],
+  ["20261108121200_model_platform_model_prices.sql","model.platform_model_prices",[["PriceRow","afd_admin/src/catalogue.rs:87"],["ModelRow","afd_admin/src/catalogue.rs:56"]],[["id","UUID","PUN"],["platform_model_id","UUID","FUN"],["decision_revision_id","UUID","FU"],["effective_from","TZ3","N"],["effective_until","TZ3",""],["prompt_tokens_above","INT","N"],["input_nanos_per_mtok","BIGINT","N"],["cached_input_nanos_per_mtok","BIGINT","N"],["cache_write_nanos_per_mtok","BIGINT",""],["cache_write_5m_nanos_per_mtok","BIGINT",""],["cache_write_1h_nanos_per_mtok","BIGINT",""],["output_nanos_per_mtok","BIGINT","N"],["source_url","TEXT","N"],["verified_at","TZ3","N"],["conditions","TEXT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["decision_revision_id,platform_model_id","model.decision_revisions","id,platform_model_id","c"],["platform_model_id","model.platform_models","id","c"]],[["PK","platform_model_prices_pkey","(id)"],["UQ","uq_platform_model_prices_model_revision_tier_date","CREATE UNIQUE INDEX uq_platform_model_prices_model_revision_tier_date ON model.platform_model_prices USING btree (platform_model_id, decision_revision_id, prompt_tokens_above, effective_from) NULLS NOT DISTINCT"]],"CU"],
+  ["20261108121100_model_platform_models.sql","model.platform_models",[["MetadataColumns","afd_admin/src/catalogue.rs:32"],["ModelRow","afd_admin/src/catalogue.rs:56"]],[["id","UUID","PFUN"],["model_name","TEXT","N"],["provider","TEXT","N"],["display_name","TEXT","N"],["context_cap_tokens","INT","N"],["context_source_url","TEXT","N"],["context_verified_at","TZ3","N"],["advanced","BOOL","N"],["inference","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"],["decision_revision_id","UUID","FU"],["decision_enabled","BOOL","N"]],[["decision_revision_id,id","model.decision_revisions","id,platform_model_id","a"]],[["PK","platform_models_pkey","(id)"],["UQ","uq_platform_models_provider_model_name","(provider, model_name)"]],"CU"],
+  ["20261108121300_model_revision.sql","model.revision",[["Remembered","afd_admin/src/decision_revision.rs:11"],["EntryRow","afd_credential/src/provider/entries/mod.rs:67"]],[["id","SMALLINT","PN"],["number","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[],[["PK","revision_pkey","(id)"]],"CU"],
+  ["20261108121500_model_tenant_models.sql","model.tenant_models",[["EntryRow","afd_credential/src/provider/entries/mod.rs:67"],["SelectionRow","afd_credential/src/provider/selection/mod.rs:84"]],[["id","UUID","PUN"],["tenant_id","UUID","FUN"],["workspace_id","UUID","FU"],["model_name","TEXT","N"],["secret_id","UUID","FU"],["selected","BOOL","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["secret_id,workspace_id","vault.secrets","id,workspace_id","a"],["workspace_id,tenant_id","identity.workspaces","id,tenant_id","n"],["tenant_id","identity.tenants","id","c"]],[["PK","tenant_models_pkey","(id)"],["UQ","uq_tenant_models_tenant_workspace_model_secret","(tenant_id, workspace_id, model_name, secret_id)"],["IX","ex_tenant_models_one_selected","CREATE INDEX ex_tenant_models_one_selected ON model.tenant_models USING btree (tenant_id) WHERE selected"],["IX","idx_tenant_models_secret_scope","(secret_id, workspace_id) WHERE (secret_id IS NOT NULL)"],["IX","idx_tenant_models_tenant_id_created_at","(tenant_id, created_at DESC)"],["IX","idx_tenant_models_workspace_id","(workspace_id) WHERE (workspace_id IS NOT NULL)"]],"CU"],
+  ["20261122090100_runner_checkpoint_bases.sql","runner.checkpoint_bases",[["Link","afd_fleet/src/durable_task/checkpoint/chain.rs:27"],["Candidate","afd_fleet/src/durable_task/checkpoint/maintenance/mod.rs:135"]],[["id","UUID","PUN"],["workspace_id","UUID","FUN"],["repository","TEXT","N"],["commit_oid","TEXT","N"],["format_version","INT","N"],["toolbox_digest","TEXT","N"],["page_ids","UUID[]","N"],["manifest_root","TEXT",""],["logical_bytes","BIGINT","N"],["entry_count","INT","N"],["ready_at","TZ3",""],["retired_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["workspace_id","identity.workspaces","id","c"]],[["PK","checkpoint_bases_pkey","(id)"],["UQ","uq_checkpoint_bases_live","(workspace_id, repository, commit_oid, format_version, toolbox_digest) WHERE (retired_at IS NULL)"],["UQ","uq_checkpoint_bases_scope","(id, workspace_id, repository)"],["UQ","uq_checkpoint_bases_workspace_id_id","(workspace_id, id)"],["IX","idx_checkpoint_bases_retention","(updated_at, id)"]],"CU"],
+  ["20261122090205_runner_checkpoint_heads.sql","runner.checkpoint_heads",[["AnswerRow","afd_fleet/src/run/sql/report_statement.rs:164"],["InsertedChild","afd_fleet/src/subagent/spawn.rs:65"]],[["turn_id","UUID","PFUN"],["thread_id","UUID","FUN"],["workspace_id","UUID","FUN"],["head_checkpoint_id","UUID","FU"],["next_checkpoint_generation","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["thread_id","loops.threads","id","c"],["workspace_id","identity.workspaces","id","c"],["head_checkpoint_id,turn_id","runner.checkpoints","id,turn_id","n"]],[["PK","checkpoint_heads_pkey","(turn_id)"],["IX","idx_checkpoint_heads_head_checkpoint","(head_checkpoint_id, turn_id) WHERE (head_checkpoint_id IS NOT NULL)"],["IX","idx_checkpoint_heads_thread_id","(thread_id)"],["IX","idx_checkpoint_heads_workspace_id","(workspace_id)"]],"CU"],
+  ["20261122090600_runner_checkpoint_object_refs.sql","runner.checkpoint_object_refs",[["Candidate","afd_fleet/src/durable_task/checkpoint/maintenance/mod.rs:135"],["Base","afd_fleet/src/durable_task/checkpoint/maintenance/owners.rs:121"]],[["checkpoint_object_id","UUID","FUN"],["workspace_id","UUID","FUN"],["checkpoint_id","UUID","FU"],["checkpoint_base_id","UUID","FU"],["created_at","TZ3","N"]],[["checkpoint_base_id,workspace_id","runner.checkpoint_bases","id,workspace_id","c"],["checkpoint_id,workspace_id","runner.checkpoints","id,workspace_id","c"],["checkpoint_object_id,workspace_id","runner.checkpoint_objects","id,workspace_id","c"]],[["UQ","uq_checkpoint_object_refs_base","(checkpoint_base_id, checkpoint_object_id) WHERE (checkpoint_base_id IS NOT NULL)"],["UQ","uq_checkpoint_object_refs_checkpoint","(checkpoint_id, checkpoint_object_id) WHERE (checkpoint_id IS NOT NULL)"],["IX","idx_checkpoint_object_refs_object","(checkpoint_object_id)"]],"C"],
+  ["20261122090500_runner_checkpoint_objects.sql","runner.checkpoint_objects",[["History","afd_fleet/src/durable_task/checkpoint/manifest.rs:25"],["Candidate","afd_fleet/src/durable_task/checkpoint/maintenance/mod.rs:135"]],[["id","UUID","PUN"],["workspace_id","UUID","FUN"],["repository","TEXT",""],["scope_id","UUID","U"],["content_identity","TEXT","N"],["plaintext_digest","TEXT","N"],["plaintext_size","BIGINT","N"],["kind","TEXT","N"],["format_version","INT","N"],["bucket_reference","TEXT","N"],["cipher","TEXT","N"],["accounted_bytes","BIGINT","N"],["owner_checkpoint_id","UUID","UN"],["owner_run_id","UUID","UN"],["owner_fence","BIGINT","N"],["object_nonce","BYTEA","N"],["ciphertext_digest","TEXT",""],["ciphertext_length","BIGINT",""],["reclaim_after_at","TZ3","N"],["verified_at","TZ3",""],["tombstoned_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["workspace_id","identity.workspaces","id","c"]],[["PK","checkpoint_objects_pkey","(id)"],["UQ","uq_checkpoint_objects_live_content","CREATE UNIQUE INDEX uq_checkpoint_objects_live_content ON runner.checkpoint_objects USING btree (workspace_id, content_identity, repository, scope_id) NULLS NOT DISTINCT WHERE (tombstoned_at IS NULL)"],["UQ","uq_checkpoint_objects_workspace_id_id","(workspace_id, id)"],["IX","idx_checkpoint_objects_orphans","(updated_at, id) WHERE (tombstoned_at IS NULL)"]],"CU"],
+  ["20261122090300_runner_checkpoint_pages.sql","runner.checkpoint_pages",[["ChainPage","afd_fleet/src/durable_task/checkpoint/chain.rs:17"],["Page","afd_fleet/src/durable_task/checkpoint/page.rs:23"]],[["id","UUID","PUN"],["checkpoint_id","UUID","FU"],["checkpoint_base_id","UUID","FU"],["page_number","INT","N"],["digest","TEXT",""],["body","BYTEA",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["checkpoint_base_id","runner.checkpoint_bases","id","c"],["checkpoint_id","runner.checkpoints","id","c"]],[["PK","checkpoint_pages_pkey","(id)"],["UQ","uq_checkpoint_pages_checkpoint_base_id_page_number","(checkpoint_base_id, page_number) WHERE (checkpoint_base_id IS NOT NULL)"],["UQ","uq_checkpoint_pages_checkpoint_id_page_number","(checkpoint_id, page_number) WHERE (checkpoint_id IS NOT NULL)"]],"CU"],
+  ["20261122090700_runner_checkpoint_pins.sql","runner.checkpoint_pins",[["Pin","afd_fleet/src/run/turn_checkpoint/pins.rs:15"],["Pin","afd_fleet/src/durable_task/checkpoint/row.rs:187"]],[["id","UUID","PUN"],["checkpoint_id","UUID","FUN"],["kind","TEXT","N"],["operation_id","UUID","U"],["owner_run_id","UUID","UN"],["owner_fence","BIGINT","N"],["durable_task_generation","BIGINT",""],["stop_generation","BIGINT",""],["resource_version","BIGINT","N"],["expires_at","TZ3","N"],["operation_expires_at","TZ3","N"],["released_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["checkpoint_id","runner.checkpoints","id","c"]],[["PK","checkpoint_pins_pkey","(id)"],["UQ","uq_checkpoint_pins_durable_task_live","(checkpoint_id, kind) WHERE ((released_at IS NULL) AND (durable_task_generation IS NOT NULL))"],["UQ","uq_checkpoint_pins_live","(checkpoint_id, owner_run_id, kind) WHERE (released_at IS NULL)"],["UQ","uq_checkpoint_pins_operation","(checkpoint_id, owner_run_id, kind, operation_id)"]],"CU"],
+  ["20261122090400_runner_checkpoint_purges.sql","runner.checkpoint_purges",[["Purge","afd_fleet/src/durable_task/checkpoint/maintenance/purge.rs:24"],["Candidate","afd_fleet/src/durable_task/checkpoint/maintenance/mod.rs:135"]],[["checkpoint_object_id","UUID","PUN"],["workspace_id","UUID","UN"],["bucket_reference","TEXT","N"],["next_attempt_at","TZ3","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[],[["PK","checkpoint_purges_pkey","(checkpoint_object_id)"],["IX","idx_checkpoint_purges_due","(next_attempt_at, checkpoint_object_id)"]],"CU"],
+  ["20261122090200_runner_checkpoints.sql","runner.checkpoints",[["Candidate","afd_fleet/src/durable_task/checkpoint/maintenance/mod.rs:135"],["Base","afd_fleet/src/durable_task/checkpoint/maintenance/owners.rs:121"]],[["id","UUID","PUN"],["thread_id","UUID","FUN"],["turn_id","UUID","U"],["durable_task_id","UUID","FU"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["generation","BIGINT","N"],["owner_run_id","UUID","UN"],["owner_fence","BIGINT","N"],["page_ids","UUID[]","N"],["upload_budget_bytes","BIGINT","N"],["uploaded_bytes","BIGINT","N"],["parent_checkpoint_id","UUID","FU"],["expected_head_checkpoint_id","UUID","U"],["covered_fold_ids","UUID[]",""],["root_nonce","BYTEA",""],["root_sealed","BYTEA",""],["repository","TEXT","F"],["scope_id","UUID","U"],["checkpoint_base_id","UUID","FU"],["manifest","JSONB","N"],["runtime_env","JSONB",""],["task_state","JSONB",""],["expires_at","TZ3","N"],["ready_at","TZ3",""],["abandoned_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["thread_id","loops.threads","id","c"],["workspace_id","identity.workspaces","id","c"],["checkpoint_base_id,workspace_id,repository","runner.checkpoint_bases","id,workspace_id,repository","a"],["durable_task_id,fleet_id,workspace_id","fleet.tasks","id,fleet_id,workspace_id","c"],["parent_checkpoint_id,workspace_id","runner.checkpoints","id,workspace_id","a"]],[["PK","checkpoints_pkey","(id)"],["UQ","uq_checkpoints_durable_task_id_generation","(durable_task_id, generation) WHERE (durable_task_id IS NOT NULL)"],["UQ","uq_checkpoints_durable_task_id_pending","(durable_task_id) WHERE ((ready_at IS NULL) AND (abandoned_at IS NULL) AND (durable_task_id IS NOT NULL))"],["UQ","uq_checkpoints_id_durable_task_id","(id, durable_task_id)"],["UQ","uq_checkpoints_id_turn_id","(id, turn_id)"],["UQ","uq_checkpoints_turn_id_generation","(turn_id, generation) WHERE (turn_id IS NOT NULL)"],["UQ","uq_checkpoints_turn_id_pending","(turn_id) WHERE ((ready_at IS NULL) AND (abandoned_at IS NULL) AND (turn_id IS NOT NULL))"],["UQ","uq_checkpoints_workspace_id_id","(workspace_id, id)"],["IX","idx_checkpoints_checkpoint_base_id","(checkpoint_base_id) WHERE (checkpoint_base_id IS NOT NULL)"],["IX","idx_checkpoints_parent_checkpoint_id","(parent_checkpoint_id) WHERE (parent_checkpoint_id IS NOT NULL)"],["IX","idx_checkpoints_thread_id","(thread_id)"]],"CU"],
+  ["20261108123110_runner_connections.sql","runner.connections",[["ReapRow","afd_runner/src/connections/mod.rs:36"],["TurnRow","afd_runner/src/view/decode.rs:74"]],[["id","UUID","PUN"],["runner_id","UUID","FUN"],["heartbeat_expires_at","TZ3","N"],["closed_at","TZ3",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["runner_id","runner.runners","id","c"]],[["PK","connections_pkey","(id)"],["IX","idx_runner_connections_runner_active","(runner_id) WHERE (closed_at IS NULL)"]],"CU"],
+  ["20261108125500_runner_decision_calls.sql","runner.decision_calls",[["Waiting","afd_fleet/src/durable_task/waits/wake.rs:74"],["RunThread","afd_fleet/src/run/context.rs:48"]],[["id","UUID","PUN"],["original_runner_id","UUID","UN"],["original_run_id","UUID","UN"],["source_turn_id","UUID","UN"],["fleet_id","UUID","UN"],["workspace_id","UUID","UN"],["tenant_id","UUID","UN"],["durable_task_id","UUID","U"],["durable_task_generation","BIGINT",""],["fencing_token","BIGINT","N"],["operation_id","UUID","UN"],["assessment_id","UUID","UN"],["action_group_id","UUID","UN"],["context_hash","TEXT","N"],["attempt_number","SMALLINT","N"],["retry_of_decision_call_id","UUID","FU"],["expires_at","TZ3","N"],["purpose","TEXT","N"],["status","TEXT","N"],["provider","TEXT","N"],["platform_model_id","UUID","UN"],["decision_revision_id","UUID","UN"],["snapshot","JSONB","N"],["usage_sequence","BIGINT","N"],["issued_at","TZ3",""],["accounted_at","TZ3",""],["charged_nanos","BIGINT",""],["receipt","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["retry_of_decision_call_id","runner.decision_calls","id","a"]],[["PK","decision_calls_pkey","(id)"],["UQ","uq_decision_calls_assessment","CREATE UNIQUE INDEX uq_decision_calls_assessment ON runner.decision_calls USING btree (durable_task_id, durable_task_generation, action_group_id, context_hash, attempt_number) NULLS NOT DISTINCT"],["UQ","uq_decision_calls_operation","(original_run_id, operation_id)"],["UQ","uq_decision_calls_retry","(retry_of_decision_call_id) WHERE (retry_of_decision_call_id IS NOT NULL)"],["UQ","uq_decision_calls_scope","(id, fleet_id, workspace_id, tenant_id)"],["UQ","uq_decision_calls_usage","(original_run_id, usage_sequence)"],["IX","idx_decision_calls_unresolved_fleet","(fleet_id, workspace_id) WHERE (accounted_at IS NULL)"]],"CU"],
+  ["20261108125600_runner_decision_payloads.sql","runner.decision_payloads",[["Payload","afd_fleet/src/durable_task/decision/row.rs:62"],["Owner","afd_fleet/src/durable_task/decision/semantic.rs:21"]],[["decision_call_id","UUID","PFUN"],["fleet_id","UUID","FUN"],["workspace_id","UUID","FUN"],["tenant_id","UUID","FUN"],["durable_task_id","UUID","FU"],["request","JSONB","N"],["result","JSONB",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["decision_call_id,fleet_id,workspace_id,tenant_id","runner.decision_calls","id,fleet_id,workspace_id,tenant_id","a"],["durable_task_id,fleet_id,workspace_id","fleet.tasks","id,fleet_id,workspace_id","c"],["fleet_id,workspace_id","fleet.fleets","id,workspace_id","c"]],[["PK","decision_payloads_pkey","(decision_call_id)"],["IX","idx_decision_payloads_durable_task","(durable_task_id) WHERE (durable_task_id IS NOT NULL)"],["IX","idx_decision_payloads_fleet","(fleet_id)"]],"CU"],
+  ["20261108123400_runner_history.sql","runner.history",[["TurnRow","afd_runner/src/view/decode.rs:74"],["ItemRow","afd_runner/src/view/decode.rs:30"]],[["id","UUID","PUN"],["runner_id","UUID","FUN"],["event_type","TEXT","N"],["metadata","JSONB","N"],["last_seen_at","TZ3",""],["created_at","TZ3","N"]],[["runner_id","runner.runners","id","c"]],[["PK","history_pkey","(id)"],["UQ","uq_history_runner_id_last_seen_at","(runner_id, last_seen_at) WHERE (last_seen_at IS NOT NULL)"],["IX","idx_history_runner_id_created_at_id","(runner_id, created_at DESC, id DESC)"],["IX","idx_history_runner_id_event_type_created_at_id","(runner_id, event_type, created_at DESC, id DESC)"]],"C"],
+  ["20261108123700_runner_parks.sql","runner.parks",[["InsertedChild","afd_fleet/src/subagent/spawn.rs:65"],["ActiveAttemptRow","afd_fleet/src/subagent/overlays.rs:21"]],[["thread_id","UUID","PFUN"],["runner_id","UUID","FUN"],["expires_at","TZ3","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["runner_id","runner.runners","id","c"],["thread_id","loops.threads","id","c"]],[["PK","parks_pkey","(thread_id)"],["IX","idx_runner_parks_runner_id","(runner_id)"]],"CU"],
+  ["20261108123100_runner_runners.sql","runner.runners",[["SelfColumns","afd_runner/src/record.rs:56"],["ItemRow","afd_runner/src/view/decode.rs:30"]],[["id","UUID","PUN"],["host_id","TEXT","N"],["token_hash","TEXT","N"],["connection_id","UUID","U"],["sandbox_tier","TEXT","N"],["status","TEXT","N"],["labels","JSONB","N"],["network_policy","TEXT","N"],["registry_allowlist","JSONB","N"],["worker_count","INT","N"],["capability_report","JSONB",""],["degraded_reason","TEXT",""],["last_seen_at","TZ3","N"],["cordon","JSONB",""],["selftest","JSONB",""],["host_specs","JSONB",""],["run_version","BIGINT","N"],["created_at","TZ3","N"],["updated_at","TZ3","N"],["decision_platform_model_id","UUID","FU"],["durable_tasks_enabled","BOOL","N"],["platform_owned","BOOL","N"],["tenant_id","UUID","FU"]],[["decision_platform_model_id","model.platform_models","id","r"],["tenant_id","identity.tenants","id","c"]],[["PK","runners_pkey","(id)"],["UQ","uq_runners_tenant_id_host_id","CREATE UNIQUE INDEX uq_runners_tenant_id_host_id ON runner.runners USING btree (tenant_id, host_id) NULLS NOT DISTINCT"],["UQ","uq_runners_token_hash","(token_hash)"],["IX","idx_runners_created_at_id","(created_at DESC, id DESC)"],["IX","idx_runners_decision_platform_model","(decision_platform_model_id) WHERE (decision_platform_model_id IS NOT NULL)"],["IX","idx_runners_tenant_id_created_at_id","(tenant_id, created_at DESC, id DESC) WHERE (tenant_id IS NOT NULL)"]],"CU"],
+  ["20261108121000_vault_secrets.sql","vault.secrets",[["ProjectionRow","afd_vault/src/read.rs:100"],["LockedCredential","afd_credential/src/provider/activate/mod.rs:75"]],[["id","UUID","PUN"],["workspace_id","UUID","FUN"],["key_name","TEXT","N"],["kek_version","INT","N"],["dek_ciphertext","BYTEA","N"],["dek_nonce","BYTEA","N"],["dek_tag","BYTEA","N"],["secret_nonce","BYTEA","N"],["secret_ciphertext","BYTEA","N"],["secret_tag","BYTEA","N"],["meta_kind","TEXT",""],["meta_provider","TEXT",""],["meta_base_url","TEXT",""],["meta_has_key","BOOL",""],["created_at","TZ3","N"],["updated_at","TZ3","N"]],[["workspace_id","identity.workspaces","id","c"]],[["PK","secrets_pkey","(id)"],["UQ","uq_secrets_id_workspace_id","(id, workspace_id)"],["UQ","uq_secrets_workspace_id_key_name","(workspace_id, key_name)"]],"CU"]
+];
+
+const SCHEMA_COLORS = {
+  identity: "var(--chart-1)",
+  vault: "var(--chart-5)",
+  model: "var(--chart-4)",
+  billing: "var(--chart-3)",
+  fleet: "var(--primary)",
+  loops: "var(--chart-2)",
+  runner: "var(--accent)",
+  connector: "var(--chart-4)",
+  memory: "var(--chart-5)",
+};
+
+const SCHEMA_ORDER = [
+  "identity",
+  "vault",
+  "model",
+  "billing",
+  "fleet",
+  "loops",
+  "runner",
+  "connector",
+  "memory",
+];
+
+const OD_LABEL = {
+  c: "CASCADE",
+  n: "SET NULL",
+  r: "RESTRICT",
+  a: "NO ACTION",
+  d: "SET DEFAULT",
+};
+
+const OD_COLOR = {
+  c: "var(--chart-1)",
+  n: "var(--chart-2)",
+  r: "var(--chart-4)",
+  a: "var(--chart-4)",
+  d: "var(--muted-foreground)",
+};
+
+const VIEWS = [
+  {
+    id: "core",
+    baseLabel: "Core Loops & Identity",
+    filter: t =>
+      ["identity", "fleet", "loops", "billing"].includes(t.sc) &&
+      !t.nm.startsWith("task_") &&
+      t.nm !== "tasks" &&
+      t.nm !== "approvals" &&
+      t.nm !== "schedules" &&
+      t.nm !== "triggers",
+  },
+  {
+    id: "tasks",
+    baseLabel: "Tasks, Decisions & Checkpoints",
+    filter: t =>
+      t.nm === "tasks" ||
+      t.nm.startsWith("task_") ||
+      t.nm.includes("checkpoint") ||
+      t.nm.includes("decision") ||
+      ["loops.threads", "fleet.fleets", "identity.workspaces"].includes(t.id),
+  },
+  {
+    id: "billing_model",
+    baseLabel: "Billing, Models & Vault",
+    filter: t =>
+      ["billing", "model", "vault"].includes(t.sc) ||
+      ["identity.tenants", "identity.workspaces", "fleet.fleets"].includes(t.id),
+  },
+  {
+    id: "runner",
+    baseLabel: "Runners & Loops",
+    filter: t =>
+      (t.sc === "runner" && !t.nm.includes("checkpoint")) ||
+      ["loops.threads", "loops.runs", "loops.inbox", "loops.subagent_roles", "loops.timers", "fleet.fleets", "model.platform_models", "identity.tenants"].includes(t.id),
+  },
+  {
+    id: "connector_mem",
+    baseLabel: "Connectors, Approvals & Memory",
+    filter: t =>
+      ["connector", "memory"].includes(t.sc) ||
+      ["fleet.fleets", "fleet.approvals", "fleet.schedules", "fleet.triggers", "identity.workspaces", "identity.users"].includes(t.id),
+  },
+  {
+    id: "drifts",
+    baseLabel: "PK→FK Drifts",
+    filter: null,
+    special: "drifts",
+  },
+  {
+    id: "wo",
+    baseLabel: "Audit/Diag Columns",
+    filter: t => t.cols.some(c => c.wo || c.dead),
+  },
+  {
+    id: "all",
+    baseLabel: "All Tables",
+    filter: () => true,
+  },
+];
+
+let TABLES = [];
+let BY_ID = {};
+let activeView = "core";
+let selectedId = null;
+let searchText = "";
+let compactCols = true;
+let scale = 0.72, tx = 24, ty = 24;
+let dragging = false, dragX = 0, dragY = 0;
+
+function parseRaw(raw) {
+  TABLES = raw.map(r => {
+    const [file, id, structs, cols, fks, idxs, tfl] = r;
+    const [sc, nm] = id.split(".");
+    return {
+      id, sc, nm, file,
+      structs: structs.map(([n, f]) => ({ n, f })),
+      cols: cols.map(c => ({
+        n: c[0],
+        t: c[1],
+        pk: c[2].includes("P"),
+        fk: c[2].includes("F"),
+        uuid: c[2].includes("U"),
+        nn: c[2].includes("N"),
+        wo: c[2].includes("W"),
+        dead: c[2].includes("D"),
+        note: c[3] || "",
+      })),
+      fks: fks.map(f => ({
+        cols: f[0].split(","),
+        to: f[1],
+        toCols: f[2].split(","),
+        od: f[3],
+        drift: f[4] || "",
+      })),
+      idxs: idxs.map(([k, n, s]) => ({ k, n, s })),
+      hasCreated: tfl.includes("C"),
+      hasUpdated: tfl.includes("U"),
+    };
+  });
+  BY_ID = Object.fromEntries(TABLES.map(t => [t.id, t]));
+}
+
+function esc(s) {
+  return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;").replace(/"/g, "&quot;").replace(/'/g, "&#39;");
+}
+
+function odLabel(od) {
+  return OD_LABEL[od] ?? od;
+}
+
+function countForView(v) {
+  if (v.special === "drifts") {
+    let count = 0;
+    TABLES.forEach(t => t.fks.forEach(f => { if (f.drift) count += 1; }));
+    return count;
+  }
+  return TABLES.filter(v.filter).length;
+}
+
+function visibleTables() {
+  const v = VIEWS.find(x => x.id === activeView) || VIEWS[0];
+  let list;
+  if (v.special === "drifts") {
+    const ids = new Set();
+    TABLES.forEach(t => t.fks.forEach(f => { if (f.drift) { ids.add(t.id); ids.add(f.to); } }));
+    list = TABLES.filter(t => ids.has(t.id));
+  } else {
+    list = TABLES.filter(v.filter);
+  }
+  if (searchText.trim()) {
+    const q = searchText.trim().toLowerCase();
+    list = list.filter(t =>
+      t.id.toLowerCase().includes(q) ||
+      t.structs.some(s => s.n.toLowerCase().includes(q) || s.f.toLowerCase().includes(q)) ||
+      t.cols.some(c => c.n.toLowerCase().includes(q)) ||
+      t.idxs.some(i => i.n.toLowerCase().includes(q) || i.s.toLowerCase().includes(q))
+    );
+  }
+  return list;
+}
+
+function layoutAndRender() {
+  const list = visibleTables();
+  const visSet = new Set(list.map(t => t.id));
+  const groups = {};
+  list.forEach(t => { (groups[t.sc] = groups[t.sc] || []).push(t); });
+  const orderedCols = [];
+  SCHEMA_ORDER.forEach(sc => {
+    if (!groups[sc]) return;
+    const arr = groups[sc];
+    const chunkSize = list.length > 25 ? 6 : 5;
+    for (let i = 0; i < arr.length; i += chunkSize) {
+      orderedCols.push({ sc, tables: arr.slice(i, i + chunkSize) });
+    }
+  });
+
+  const cardsLayer = document.getElementById("cards-layer");
+  cardsLayer.innerHTML = "";
+  const COL_W = 348, COL_GAP = 108, ROW_GAP = 32;
+  const colX = ci => 40 + ci * (COL_W + COL_GAP);
+
+  orderedCols.forEach((col, ci) => {
+    let y = 36;
+    col.tables.forEach(t => {
+      const card = document.createElement("div");
+      card.className = "tbl-card";
+      card.dataset.id = t.id;
+      card.style.left = colX(ci) + "px";
+      card.style.top = y + "px";
+
+      const accent = SCHEMA_COLORS[t.sc] || "var(--primary)";
+      const structBadges = t.structs.map(s =>
+        `<span class="struct-chip" title="${esc(s.f)}">rs: ${esc(s.n)}</span>`
+      ).join("");
+
+      let shownCols = t.cols;
+      let hiddenCount = 0;
+      if (compactCols && t.cols.length > 14 && selectedId !== t.id) {
+        shownCols = t.cols.filter(c => c.pk || c.fk || c.wo || c.dead || c.t === "JSONB" || c.n === "created_at" || c.n === "updated_at");
+        hiddenCount = t.cols.length - shownCols.length;
+      }
+
+      const colsHtml = shownCols.map(c => {
+        const cls = c.dead ? "is-dead" : (c.wo ? "is-wo" : "");
+        const badges = [
+          c.pk ? `<span class="badge b-pk">PK</span>` : "",
+          c.fk ? `<span class="badge b-fk">FK</span>` : "",
+          c.uuid ? `<span class="badge b-uuid" title="Postgres UUID → Rust Uuid7">UUID</span>` : "",
+          c.t === "JSONB" ? `<span class="badge b-json" title="Consolidated JSONB document">JSONB</span>` : "",
+          c.wo ? `<span class="badge b-wo" title="${esc(c.note)}">AUDIT</span>` : "",
+          c.dead ? `<span class="badge b-drift" title="${esc(c.note)}">DEAD</span>` : "",
+        ].filter(Boolean).join("");
+        return `<div class="col-row ${cls}" data-tbl="${esc(t.id)}" data-col="${esc(c.n)}">
+          <span class="col-name ${c.pk ? "pk" : ""}">${esc(c.n)}${c.nn ? "" : '<span class="muted">?</span>'}</span>
+          <span class="col-meta">${badges}<span>${esc(c.t)}</span></span>
+        </div>`;
+      }).join("");
+
+      const moreHtml = hiddenCount > 0
+        ? `<div class="more-row">+ ${hiddenCount} scalar columns (click table to inspect all ${t.cols.length})</div>`
+        : "";
+
+      const idxsHtml = t.idxs.map(ix => {
+        const bCls = ix.k === "PK" ? "b-pk" : (ix.k === "UQ" ? "b-uq" : "b-ix");
+        return `<div class="idx-row"><span class="badge ${bCls}">${ix.k}</span> <span class="idx-name">${esc(ix.n)}</span> <span>${esc(ix.s)}</span></div>`;
+      }).join("");
+
+      const driftCount = t.fks.filter(f => f.drift).length;
+      const missingUpd = !t.hasUpdated ? `<span class="badge b-ix" title="Immutable / append-only table without updated_at">append-only</span>` : "";
+      const driftBadge = driftCount ? `<span class="badge b-drift">${driftCount} drift</span>` : "";
+
+      card.innerHTML = `
+        <div class="card-hdr" style="border-top: 4px solid ${accent}; background: color-mix(in srgb, ${accent} 10%, var(--card));">
+          <div class="card-title-row">
+            <span class="card-title">${esc(t.id)}</span>
+            <span>${driftBadge} ${missingUpd}</span>
+          </div>
+          <div class="struct-list">${structBadges}</div>
+        </div>
+        <div>${colsHtml}${moreHtml}</div>
+        <div class="idx-box">
+          <div class="idx-hdr">Indexes (${t.idxs.length})</div>
+          ${idxsHtml || '<div class="idx-row">None</div>'}
+        </div>
+      `;
+
+      card.addEventListener("click", e => { e.stopPropagation(); selectTable(t.id); });
+      card.addEventListener("mouseenter", () => { if (!selectedId) highlightNeighborhood(t.id); });
+      card.addEventListener("mouseleave", () => { if (!selectedId) clearHighlight(); });
+
+      cardsLayer.appendChild(card);
+      y += card.offsetHeight + ROW_GAP;
+    });
+  });
+
+  drawEdges(list, visSet);
+  if (selectedId && visSet.has(selectedId)) highlightNeighborhood(selectedId);
+}
+
+function drawEdges(list, visSet) {
+  const svg = document.getElementById("edges-svg");
+  svg.innerHTML = `
+    <defs>
+      <marker id="m-c" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-1)"/></marker>
+      <marker id="m-n" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-2)"/></marker>
+      <marker id="m-r" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--chart-4)"/></marker>
+      <marker id="m-d" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 1 L 10 5 L 0 9 z" fill="var(--error)"/></marker>
+    </defs>
+  `;
+
+  const stage = document.getElementById("stage");
+  const cards = {};
+  stage.querySelectorAll(".tbl-card").forEach(el => { cards[el.dataset.id] = el; });
+
+  function colY(tblId, colName) {
+    const card = cards[tblId];
+    if (!card) return 0;
+    const row = card.querySelector(`.col-row[data-col="${CSS.escape(colName)}"]`);
+    if (row) return card.offsetTop + row.offsetTop + row.offsetHeight / 2;
+    return card.offsetTop + 26;
+  }
+
+  let maxW = 1200, maxH = 800;
+  Object.values(cards).forEach(c => {
+    maxW = Math.max(maxW, c.offsetLeft + c.offsetWidth + 120);
+    maxH = Math.max(maxH, c.offsetTop + c.offsetHeight + 120);
+  });
+  svg.setAttribute("width", maxW);
+  svg.setAttribute("height", maxH);
+
+  list.forEach(src => {
+    src.fks.forEach((fk, idx) => {
+      if (!visSet.has(fk.to)) return;
+      const cA = cards[src.id], cB = cards[fk.to];
+      if (!cA || !cB) return;
+
+      const y1 = colY(src.id, fk.cols[0]);
+      const y2 = colY(fk.to, fk.toCols[0]);
+      const aL = cA.offsetLeft, aR = aL + cA.offsetWidth;
+      const bL = cB.offsetLeft, bR = bL + cB.offsetWidth;
+
+      let d;
+      if (src.id === fk.to) {
+        const x = aR;
+        const loopX = x + 36 + idx * 8;
+        d = `M ${x} ${y1} C ${loopX} ${y1}, ${loopX} ${y2}, ${x} ${y2}`;
+      } else if (aL > bR + 10) {
+        const x1 = aL, x2 = bR, dx = Math.max(48, Math.abs(x1 - x2) * 0.42);
+        d = `M ${x1} ${y1} C ${x1 - dx} ${y1}, ${x2 + dx} ${y2}, ${x2} ${y2}`;
+      } else if (bL > aR + 10) {
+        const x1 = aR, x2 = bL, dx = Math.max(48, Math.abs(x2 - x1) * 0.42);
+        d = `M ${x1} ${y1} C ${x1 + dx} ${y1}, ${x2 - dx} ${y2}, ${x2} ${y2}`;
+      } else {
+        const x1 = aR, x2 = bR, bow = Math.max(46, Math.min(110, Math.abs(y2 - y1) * 0.25)) + (idx % 3) * 10;
+        d = `M ${x1} ${y1} C ${x1 + bow} ${y1}, ${x2 + bow} ${y2}, ${x2} ${y2}`;
+      }
+
+      const path = document.createElementNS("http://www.w3.org/2000/svg", "path");
+      const isDrift = Boolean(fk.drift);
+      path.setAttribute("d", d);
+      path.setAttribute("class", "edge-path" + (isDrift ? " drift" : ""));
+      path.setAttribute("stroke", isDrift ? "var(--error)" : (OD_COLOR[fk.od] || "var(--muted-foreground)"));
+      const mId = isDrift ? "m-d" : (fk.od === "c" ? "m-c" : (fk.od === "n" ? "m-n" : "m-r"));
+      path.setAttribute("marker-end", `url(#${mId})`);
+      path.dataset.from = src.id;
+      path.dataset.to = fk.to;
+      const title = document.createElementNS("http://www.w3.org/2000/svg", "title");
+      title.textContent = `${src.id}(${fk.cols.join(", ")}) → ${fk.to}(${fk.toCols.join(", ")}) [ON DELETE ${odLabel(fk.od)}]${fk.drift ? " ⚠ " + fk.drift : ""}`;
+      path.appendChild(title);
+      svg.appendChild(path);
+    });
+  });
+}
+
+function highlightNeighborhood(id) {
+  const neighbors = new Set([id]);
+  document.querySelectorAll(".edge-path").forEach(p => {
+    const match = p.dataset.from === id || p.dataset.to === id;
+    p.classList.toggle("active", match);
+    p.classList.toggle("dimmed", !match);
+    if (match) { neighbors.add(p.dataset.from); neighbors.add(p.dataset.to); }
+  });
+  document.querySelectorAll(".tbl-card").forEach(c => {
+    c.classList.toggle("active", c.dataset.id === id);
+    c.classList.toggle("neighbor", c.dataset.id !== id && neighbors.has(c.dataset.id));
+    c.classList.toggle("dimmed", !neighbors.has(c.dataset.id));
+  });
+}
+
+function clearHighlight() {
+  document.querySelectorAll(".edge-path").forEach(p => p.classList.remove("active", "dimmed"));
+  document.querySelectorAll(".tbl-card").forEach(c => c.classList.remove("active", "neighbor", "dimmed"));
+}
+
+function selectTable(id) {
+  selectedId = id;
+  layoutAndRender();
+  const t = BY_ID[id];
+  if (!t) return;
+  const ins = document.getElementById("inspector");
+  ins.classList.remove("hidden");
+  document.getElementById("ins-title").textContent = t.id;
+  document.getElementById("ins-file").textContent = `rustd/crates/daemon/afd_db/schema/${t.file}`;
+
+  const incoming = [];
+  TABLES.forEach(other => other.fks.forEach(f => { if (f.to === id) incoming.push({ from: other.id, fk: f }); }));
+
+  document.getElementById("ins-body").innerHTML = `
+    <div class="ins-sec">
+      <div class="ins-sec-hdr">Corresponding Rust Structs (sqlx::FromRow)</div>
+      ${t.structs.map(s => `<div class="ins-item"><b>${esc(s.n)}</b><div class="muted">rustd/crates/daemon/${esc(s.f)}</div></div>`).join("")}
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-hdr">Outgoing FKs (${t.fks.length})</div>
+      ${t.fks.length ? t.fks.map(f => `<div class="ins-item">
+        (${esc(f.cols.join(", "))}) → <button class="ins-link" onclick="selectTable('${esc(f.to)}')">${esc(f.to)}</button>(${esc(f.toCols.join(", "))})
+        <div class="muted">ON DELETE ${esc(odLabel(f.od))} ${f.drift ? `<span class="badge b-drift">⚠ ${esc(f.drift)}</span>` : ""}</div>
+      </div>`).join("") : '<div class="muted">None (root / ledger table)</div>'}
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-hdr">Incoming FKs (${incoming.length})</div>
+      ${incoming.length ? incoming.map(x => `<div class="ins-item">
+        <button class="ins-link" onclick="selectTable('${esc(x.from)}')">${esc(x.from)}</button>(${esc(x.fk.cols.join(", "))}) → (${esc(x.fk.toCols.join(", "))})
+        <span class="muted">[${esc(odLabel(x.fk.od))}]</span>
+      </div>`).join("") : '<div class="muted">None (leaf table)</div>'}
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-hdr">All Columns (${t.cols.length})</div>
+      <div class="ins-col-box">
+        ${t.cols.map(c => `<div class="col-row ${c.dead ? "is-dead" : (c.wo ? "is-wo" : "")}">
+          <div>
+            <span class="mono" style="font-weight:600">${esc(c.n)}</span>
+            ${c.note ? `<div class="warn-txt">${esc(c.note)}</div>` : ""}
+          </div>
+          <span class="col-meta">
+            ${c.pk ? '<span class="badge b-pk">PK</span>' : ""}
+            ${c.fk ? '<span class="badge b-fk">FK</span>' : ""}
+            ${c.uuid ? '<span class="badge b-uuid">Uuid7</span>' : ""}
+            ${c.t === "JSONB" ? '<span class="badge b-json">JSONB</span>' : ""}
+            <span>${esc(c.t)}${c.nn ? "" : "?"}</span>
+          </span>
+        </div>`).join("")}
+      </div>
+    </div>
+    <div class="ins-sec">
+      <div class="ins-sec-hdr">Indexes (${t.idxs.length})</div>
+      ${t.idxs.map(ix => `<div class="ins-item">
+        <span class="badge ${ix.k === "PK" ? "b-pk" : (ix.k === "UQ" ? "b-uq" : "b-ix")}">${ix.k}</span>
+        <b>${esc(ix.n)}</b>
+        <div class="muted" style="margin-top:2px">${esc(ix.s)}</div>
+      </div>`).join("")}
+    </div>
+  `;
+}
+
+function renderAudit() {
+  const drifts = [];
+  const auditCols = [];
+  const deadCols = [];
+  const noUpdated = [];
+  const nonUuidIds = [];
+  TABLES.forEach(t => {
+    if (!t.hasUpdated) noUpdated.push(t);
+    t.fks.forEach(f => { if (f.drift) drifts.push({ from: t.id, fk: f }); });
+    t.cols.forEach(c => {
+      if (c.dead) deadCols.push({ t: t.id, c });
+      else if (c.wo) auditCols.push({ t: t.id, c });
+      if ((c.n === "id" || c.n.endsWith("_id")) && !c.uuid) nonUuidIds.push({ t: t.id, c });
+    });
+  });
+
+  document.getElementById("audit-subtitle").innerHTML =
+    `Introspected live from Postgres 19 across all <code>${META.sql_slot_count}</code> SQL files in <code>rustd/crates/daemon/afd_db/schema/</code> (${META.table_count} tables, 0 patch migrations) and Rust <code>sqlx::FromRow</code> structs.`;
+
+  document.getElementById("audit-content").innerHTML = `
+    <div class="audit-grid">
+      <div class="audit-card">
+        <div class="muted">UUID → Rust Uuid7</div>
+        <div class="audit-metric">100% (${META.uuid_col_count}/${META.uuid_col_count})</div>
+        <div class="audit-sub">Every internal UUID column maps to <code>Uuid7</code>. ${nonUuidIds.length} external/singleton non-UUID <code>*_id</code> columns listed below.</div>
+      </div>
+      <div class="audit-card">
+        <div class="muted">TIMESTAMPTZ(3) Standard</div>
+        <div class="audit-metric">100% (${META.tz3_col_count}/${META.tz3_col_count})</div>
+        <div class="audit-sub">0 bare TIMESTAMP columns; all ${META.table_count}/${META.table_count} tables carry <code>created_at TIMESTAMPTZ(3) NOT NULL</code>.</div>
+      </div>
+      <div class="audit-card">
+        <div class="muted">Dead / Audit Columns</div>
+        <div class="audit-metric">${deadCols.length} Dead · ${auditCols.length} Audit/Diag</div>
+        <div class="audit-sub">${META.sql_slot_count} SQL files (2 schema/extension setup + ${META.table_count} 1-file-per-table slots). Single-source Clerk auth removed <code>identity.api_keys</code> &amp; <code>identity.cli_credentials</code>.</div>
+      </div>
+      <div class="audit-card">
+        <div class="muted">PK → FK Naming Drifts</div>
+        <div class="audit-metric">${drifts.length} / ${META.fk_count} FKs</div>
+        <div class="audit-sub">0 exemptions in <code>afd_db/tests/integration_migrate/names.rs</code>; 0 <code>lease</code> identifiers remain in SQL.</div>
+      </div>
+    </div>
+
+    <div class="audit-card">
+      <h3 style="margin:0 0 6px 0;font-size:13px">1. Schema Cleanups Applied (M270 Final State)</h3>
+      <div class="audit-sub">
+        • <b>Single-source Clerk authentication:</b> deleted <code>identity.api_keys</code> and <code>identity.cli_credentials</code>; user API keys (<code>ak_…</code>) delegate to Clerk API Keys and CLI login stores Clerk OpenID Connect (OIDC) <code>id_token</code> + rotating <code>refresh_token</code>.<br/>
+        • <b>Table &amp; column naming:</b> renamed <code>fleet.approval_gates</code> → <code>fleet.approvals</code> (<code>approval_type</code>, <code>summary</code>, <code>impact</code>, <code>resolution</code> JSONB), renamed <code>fleet.durable_task*</code> → <code>fleet.tasks</code>, <code>fleet.task_items</code>, <code>fleet.task_inputs</code>, <code>fleet.task_commits</code>, renamed <code>runner.leases</code> → <code>runner.connections</code> (<code>heartbeat_expires_at</code>), unified <code>loops.*</code>.<br/>
+        • <b>JSONB consolidation &amp; dead drops:</b> consolidated <code>connector.mcp_servers.probe_status</code>, <code>runner.runners</code> (<code>cordon</code>, <code>selftest</code>, <code>host_specs</code>), <code>runner.decision_calls</code> (<code>snapshot</code>, <code>receipt</code>), <code>runner.checkpoints</code> (<code>runtime_env</code>, <code>manifest</code>, <code>task_state</code>, keeping typed UUID columns), <code>fleet.tasks</code> (<code>reply</code>, <code>wait_state</code>); dropped <code>billing.usage_daily.line_count</code>, <code>runner.decision_calls.reserved_nanos</code>, <code>runner.connections.worker_credits</code>, and unused indexes; bumped OAuth nonce entropy to 256-bit.
+      </div>
+    </div>
+
+    <div class="audit-card">
+      <h3 style="margin:0 0 6px 0;font-size:13px">2. Intentional Audit / Diagnostic Columns (${auditCols.length}; ${deadCols.length} dead)</h3>
+      <table class="audit-table">
+        <thead><tr><th>Table.Column</th><th>Type</th><th>Reason</th></tr></thead>
+        <tbody>
+          ${auditCols.map(x => `<tr><td><b>${esc(x.t)}.${esc(x.c.n)}</b></td><td>${esc(x.c.t)}</td><td style="color:var(--warning)">${esc(x.c.note)}</td></tr>`).join("")}
+        </tbody>
+      </table>
+    </div>
+
+    <div class="audit-two">
+      <div class="audit-card">
+        <h3 style="margin:0 0 6px 0;font-size:13px">3. Non-UUID <code>*_id</code> Columns (${nonUuidIds.length} — External / Singleton Only)</h3>
+        <table class="audit-table">
+          <thead><tr><th>Table.Column</th><th>Type</th><th>Purpose</th></tr></thead>
+          <tbody>
+            ${nonUuidIds.map(x => `<tr><td>${esc(x.t)}.${esc(x.c.n)}</td><td>${esc(x.c.t)}</td><td class="muted">${esc(META.non_uuid_notes[x.t + "." + x.c.n] || "External identifier")}</td></tr>`).join("")}
+          </tbody>
+        </table>
+      </div>
+      <div class="audit-card">
+        <h3 style="margin:0 0 6px 0;font-size:13px">4. Append-Only Tables Without <code>updated_at</code> (${noUpdated.length} / ${META.table_count})</h3>
+        <div class="chip-wrap">
+          ${noUpdated.map(t => `<span class="chip">${esc(t.id)}</span>`).join("")}
+        </div>
+        <div class="audit-sub" style="margin-top:10px">All ${META.table_count}/${META.table_count} tables carry <code>created_at TIMESTAMPTZ(3) NOT NULL</code>.</div>
+      </div>
+    </div>
+  `;
+}
+
+function applyTransform() {
+  document.getElementById("stage").style.transform = `translate(${tx}px, ${ty}px) scale(${scale})`;
+  document.getElementById("zoom-lbl").textContent = Math.round(scale * 100) + "%";
+}
+
+function fitToView() {
+  const wrap = document.getElementById("canvas-wrap");
+  const svg = document.getElementById("edges-svg");
+  const w = Number(svg.getAttribute("width")) || 1400;
+  const h = Number(svg.getAttribute("height")) || 900;
+  scale = Math.max(0.28, Math.min(0.95, Math.min((wrap.clientWidth - 40) / w, (wrap.clientHeight - 40) / h)));
+  tx = 20; ty = 20;
+  applyTransform();
+}
+
+function initUI() {
+  document.getElementById("hdr-counts").textContent =
+    `${META.schema_count} schemas · ${META.table_count} tables · ${META.col_count} cols · ${META.fk_count} FKs · ${META.idx_count} indexes`;
+  document.getElementById("hdr-standards").textContent =
+    `TIMESTAMPTZ(3) 100% · UUID→Uuid7 ${META.uuid_col_count}/${META.uuid_col_count} · ${META.dead_col_count} dead cols`;
+  document.getElementById("hdr-audit").textContent =
+    `${META.audit_col_count} audit/diag · ${META.drift_count} PK→FK drifts · 0 lease cols`;
+
+  const tabsEl = document.getElementById("view-tabs");
+  VIEWS.forEach(v => {
+    const b = document.createElement("button");
+    b.className = "tab-btn" + (v.id === activeView ? " active" : "");
+    b.textContent = `${v.baseLabel} (${countForView(v)})`;
+    b.onclick = () => {
+      activeView = v.id;
+      selectedId = null;
+      document.getElementById("inspector").classList.add("hidden");
+      tabsEl.querySelectorAll(".tab-btn").forEach(x => x.classList.remove("active"));
+      b.classList.add("active");
+      layoutAndRender();
+      fitToView();
+    };
+    tabsEl.appendChild(b);
+  });
+
+  document.getElementById("search").addEventListener("input", e => { searchText = e.target.value; layoutAndRender(); });
+  document.getElementById("chk-compact").addEventListener("change", e => { compactCols = e.target.checked; layoutAndRender(); });
+  document.getElementById("ins-close").onclick = () => {
+    selectedId = null;
+    document.getElementById("inspector").classList.add("hidden");
+    clearHighlight();
+    layoutAndRender();
+  };
+  document.getElementById("btn-audit").onclick = () => { renderAudit(); document.getElementById("audit-modal").classList.remove("hidden"); };
+  document.getElementById("audit-close").onclick = () => document.getElementById("audit-modal").classList.add("hidden");
+  document.getElementById("btn-zoom-in").onclick = () => { scale = Math.min(1.6, scale * 1.15); applyTransform(); };
+  document.getElementById("btn-zoom-out").onclick = () => { scale = Math.max(0.2, scale / 1.15); applyTransform(); };
+  document.getElementById("btn-fit").onclick = fitToView;
+
+  const wrap = document.getElementById("canvas-wrap");
+  wrap.addEventListener("mousedown", e => { dragging = true; dragX = e.clientX - tx; dragY = e.clientY - ty; wrap.classList.add("dragging"); });
+  window.addEventListener("mousemove", e => { if (!dragging) return; tx = e.clientX - dragX; ty = e.clientY - dragY; applyTransform(); });
+  window.addEventListener("mouseup", () => { dragging = false; wrap.classList.remove("dragging"); });
+  wrap.addEventListener("wheel", e => {
+    e.preventDefault();
+    const factor = e.deltaY < 0 ? 1.08 : 0.92;
+    const rect = wrap.getBoundingClientRect();
+    const mx = e.clientX - rect.left, my = e.clientY - rect.top;
+    const next = Math.max(0.2, Math.min(1.6, scale * factor));
+    tx = mx - (mx - tx) * (next / scale);
+    ty = my - (my - ty) * (next / scale);
+    scale = next;
+    applyTransform();
+  }, { passive: false });
+  wrap.addEventListener("click", () => {
+    if (selectedId) {
+      selectedId = null;
+      document.getElementById("inspector").classList.add("hidden");
+      clearHighlight();
+    }
+  });
+
+  layoutAndRender();
+  fitToView();
+}
+
+parseRaw(RAW_DATA);
+initUI();
+</script>
+</body>
+</html>

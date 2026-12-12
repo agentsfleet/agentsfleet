@@ -6,7 +6,7 @@ use std::time::Duration;
 
 use af_core::error_code::{Coded as _, Logged};
 use af_observability::producers::scheduler as metrics;
-use afd_bus::Subscription;
+use afd_bus::{Handle, Subject, Subscription};
 use afd_db::Db;
 use tokio_util::sync::CancellationToken;
 
@@ -15,8 +15,10 @@ use super::handler::{TimerHandler, TimerOutcome};
 use super::model::{ClaimedTimer, TimerType};
 use crate::error::Result;
 
-/// Upper bound on adaptive sleep between PostgreSQL `MIN(fire_at)` polls.
-pub const DEFAULT_MAX_POLL: Duration = Duration::from_secs(30);
+/// Retry delay used ONLY when Postgres returns an error; never used while idle.
+const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
+/// Floor delay when a pass claims zero rows while a due row is locked by a peer replica.
+const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
 
 /// Coalescing window applied to bursty `af.timers.wake` hints.
 pub const DEFAULT_WAKE_DEBOUNCE: Duration = Duration::from_millis(100);
@@ -31,26 +33,26 @@ const EVENT_WAKE_CLOSED: &str = "timer_wake_closed";
 pub struct TimerDispatcher {
     database: Db,
     handler: Arc<dyn TimerHandler>,
-    max_poll: Duration,
+    bus: Option<Handle>,
     wake_debounce: Duration,
 }
 
 impl TimerDispatcher {
-    /// Builds a dispatcher with the default 30-second poll ceiling and 100ms wake debounce.
+    /// Builds a zero-idle-poll dispatcher with the default 100ms wake debounce.
     #[must_use]
     pub fn new(database: Db, handler: Arc<dyn TimerHandler>) -> Self {
         Self {
             database,
             handler,
-            max_poll: DEFAULT_MAX_POLL,
+            bus: None,
             wake_debounce: DEFAULT_WAKE_DEBOUNCE,
         }
     }
 
-    /// Overrides the maximum poll ceiling (used by tests to verify fallback polling quickly).
+    /// Attaches the NATS bus handle so failed-claim releases wake another replica immediately.
     #[must_use]
-    pub const fn with_max_poll(mut self, max_poll: Duration) -> Self {
-        self.max_poll = max_poll;
+    pub fn with_bus(mut self, bus: Handle) -> Self {
+        self.bus = Some(bus);
         self
     }
 
@@ -77,26 +79,29 @@ impl TimerDispatcher {
         Ok(count)
     }
 
-    /// Runs the adaptive claim/sleep loop until `token` is cancelled.
+    /// Runs the zero-idle-poll claim/sleep loop until `token` is cancelled.
     pub async fn run(self, mut wake: Option<Subscription>, token: CancellationToken) {
         let full_batch = usize::try_from(CLAIM_BATCH_LIMIT).unwrap_or(64);
         while !token.is_cancelled() {
-            match self.claim_and_dispatch_once().await {
+            let next_due = match self.claim_and_dispatch_once().await {
                 Ok(claimed) if claimed >= full_batch => continue,
-                Ok(_) => {}
-                Err(failure) => log_error(EVENT_CLAIM_FAILED, &failure),
-            }
-            let delay = match claim::next_due_delay(&self.database, self.max_poll).await {
-                Ok(delay) => delay,
-                Err(failure) => {
-                    log_error(EVENT_NEXT_DUE_FAILED, &failure);
-                    self.max_poll
-                }
+                Ok(claimed) => match claim::next_due_delay(&self.database).await {
+                    Ok(delay) => delay.map(|d| {
+                        let bounded = if claimed == 0 {
+                            d.max(CONTENDED_RETRY_FLOOR)
+                        } else {
+                            d
+                        };
+                        tokio::time::Instant::now() + bounded
+                    }),
+                    Err(failure) => Some(retry_on_error(EVENT_NEXT_DUE_FAILED, &failure)),
+                },
+                Err(failure) => Some(retry_on_error(EVENT_CLAIM_FAILED, &failure)),
             };
             tokio::select! {
                 biased;
                 () = token.cancelled() => break,
-                () = tokio::time::sleep(delay) => {}
+                () = afd_bus::sleep_until_some(next_due) => {}
                 () = pinged(&mut wake) => {
                     debounce(&mut wake, self.wake_debounce, &token).await;
                 }
@@ -111,7 +116,7 @@ impl TimerDispatcher {
             TimerType::OneShot => self.handler.handle_one_shot(timer).await,
             TimerType::Cron => self.handler.handle_cron(timer).await,
             TimerType::WaitRecheck
-            | TimerType::LeaseReaper
+            | TimerType::ExpiryReaper
             | TimerType::ApprovalSweep
             | TimerType::HeadRefreshRetry => self.handler.handle_system(timer).await,
         };
@@ -120,6 +125,12 @@ impl TimerDispatcher {
                 if outcome == TimerOutcome::CancelledRace {
                     if let Err(failure) =
                         claim::mark_cancelled_race(&self.database, &timer.id).await
+                    {
+                        log_error(EVENT_DISPATCH_FAILED, &failure);
+                    }
+                } else if let TimerOutcome::RescheduleAt(next_at) = outcome {
+                    if let Err(failure) =
+                        claim::reschedule_system_claim(&self.database, pending, next_at).await
                     {
                         log_error(EVENT_DISPATCH_FAILED, &failure);
                     }
@@ -141,9 +152,16 @@ impl TimerDispatcher {
                 let timer_type = timer.timer_type.as_str();
                 let event = EVENT_DISPATCH_FAILED;
                 tracing::warn!(timer_id, timer_type, error_code, reason, event);
-                if let Err(release_err) = claim::release_failed_claim(&self.database, pending).await
-                {
-                    log_error(EVENT_DISPATCH_FAILED, &release_err);
+                match claim::release_failed_claim(&self.database, pending).await {
+                    Ok(true) => {
+                        if let Some(bus) = &self.bus {
+                            let subject = Subject::TimersWake;
+                            let outcome = bus.publish(&subject, "").await;
+                            afd_bus::observe_notification(&subject, outcome);
+                        }
+                    }
+                    Ok(false) => {}
+                    Err(release_err) => log_error(EVENT_DISPATCH_FAILED, &release_err),
                 }
             }
         }
@@ -188,6 +206,11 @@ async fn pinged(wake: &mut Option<Subscription>) {
         tracing::warn!(error_code, reason, event);
         *wake = None;
     }
+}
+
+fn retry_on_error(event: &'static str, failure: &crate::Error) -> tokio::time::Instant {
+    log_error(event, failure);
+    tokio::time::Instant::now() + DB_ERROR_RETRY
 }
 
 fn log_error(event: &'static str, failure: &crate::Error) {

@@ -2,7 +2,7 @@
 //! grant half's statements live in [`super::grant_sql`].
 //!
 //! A gate is PENDING while `resolved_at` is NULL — the schema's one marker
-//! (`afd_db/schema/20261108122600_fleet_approval_gates.sql`). Every statement that answers a
+//! (`afd_db/schema/20261108122600_fleet_approvals.sql`). Every statement that answers a
 //! gate is guarded on it, stamps it with `now()`, and counts what still waits
 //! by it, so the `status` word and the marker cannot disagree about which rows
 //! are open.
@@ -34,7 +34,7 @@
 /// skip every sibling of the cursor row.
 ///
 /// It compares `g.id`, not `g.id::text`: a cast is not an indexable
-/// expression, and the seek rides `idx_approval_gates_workspace_id_created_at_id`.
+/// expression, and the seek rides `idx_approvals_workspace_id_created_at_id`.
 /// `$6` and `$7` bind as NULL when there is no cursor, which both casts accept;
 /// the `$5 = false` arm is what actually excludes them.
 ///
@@ -59,7 +59,7 @@
 /// # The status filter is the stored word
 ///
 /// `($2 = '' OR g.status = $2)` names the column and nothing derived from it, so
-/// a status page seeks `idx_approval_gates_workspace_id_status_created_at_id`
+/// a status page seeks `idx_approvals_workspace_id_status_created_at_id`
 /// instead of reading the workspace's history for the few rows that match.
 /// That holds only for a plan made with the filter's values, which is why
 /// `Inbox::page` sends this statement unprepared.
@@ -133,3 +133,6 @@ pub(crate) const SELECT_GATE_BY_ACTION: &str = include_str!("select_gate_by_acti
 
 /// Expires a bounded batch of overdue unanswered gates (`M266_001` §4).
 pub(crate) const SWEEP_EXPIRED_GATES: &str = include_str!("sweep_expired_gates.sql");
+
+/// Earliest `expires_at` among unanswered approval gates (`None` when none pending).
+pub(crate) const NEXT_EXPIRING_GATE: &str = include_str!("next_expiring_gate.sql");

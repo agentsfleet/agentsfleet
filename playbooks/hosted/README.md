@@ -66,22 +66,23 @@ Setup is complete when step 09 and its operational gates pass.
 
 ## Prime a clean database
 
-Run these in order after migrations finish, with `ENV`, `VAULT` and `AGENTSFLEET_API_URL` set for the environment.
-Every value comes from 1Password at runtime; nothing is pasted.
+Use the `setup-environment` skill (`.agents/skills/setup-environment/SKILL.md`) or run these steps in order after migrations finish, with `ENV`, `VAULT` and `AGENTSFLEET_API_URL` set for the environment.
+Every value comes from 1Password at runtime through `playbooks/lib/platform_secret_sync.sh`; nothing is pasted.
 
-1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled.
+1. [Deploy](../founding/04_deploy_dev/001_playbook.md) with the runner disabled (`DEV_RUNNER_READY=false`).
    Proof: `/readyz` succeeds.
-2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): account, platform scopes, `agentsfleet login`, workspace pointer, API key.
+2. [Bootstrap the administrator](../operations/admin_bootstrap/001_playbook.md): enable Clerk **Configure → API Keys** and `offline_access`, set up the admin account (or resend `user.created`), and grant platform scopes. Run `agentsfleet login --force`, save `platform_admin_workspace_id` in 1Password and Fly, and mint the Clerk `ak_` `platform-priming` key into `agentsfleet-admin/api-key`.
    Proof: `agentsfleet whoami` lists the platform scopes.
-3. Sync every bag in the [bag table](../operations/admin_bootstrap/001_playbook.md#sync-a-provider-secret-bag).
-   Proof: each sync prints `✓ <bag> created`.
-4. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
-5. Store the provider secret and [select the default](../operations/model_catalogue/001_playbook.md#activate-a-primed-model).
+3. [Seed the model catalogue](../operations/model_catalogue/001_playbook.md).
+4. Sync all 17 admin workspace vault bags in one command:
+   `ENV="$ENV" ALLOW_VAULT_READS=1 ALLOW_PLATFORM_SECRET_WRITES=1 ./playbooks/lib/platform_secret_sync.sh all`.
+   Proof: all 17 bags print `✓ <BAG> created` (or `replaced`).
+5. Select the platform default model (`agentsfleet platform models default use --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$AF_ADMIN_WORKSPACE_ID"`).
    Proof: `agentsfleet platform models default list` shows the selected model.
 6. [Seed the decision model](../operations/model_catalogue/001_playbook.md#seed-the-decision-model).
    Proof: `agentsfleet platform models list` shows `typesafe`.
 7. [Enroll the runner](../operations/runner_onboarding/001_playbook.md) with the decision model.
-8. Redeploy; the restart also loads the startup-read bags.
+8. Flip `DEV_RUNNER_READY=true` (for dev) and redeploy; the restart also loads the startup-read bags (`github-app`, `posthog-analytics`, etc.).
    Proof: `agentsfleet platform runners list` shows the runner online.
 9. Connect Slack and GitHub for the fixture person, once per wipe: the [fixture connections](#restore-the-fixture-connections) below.
    Proof: the dashboard's **Connected apps** page reads **Connected** for both, and the acceptance lanes rerun green.

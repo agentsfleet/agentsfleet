@@ -86,6 +86,44 @@ async fn a_first_request_writes_a_pending_grant_and_one_card_on_its_turn() {
     assert_eq!(card.status, card_status::PENDING);
 }
 
+/// Raising a grant card atomically arms `approval_sweep` in the same
+/// transaction (`ISO-2` private database so no sibling row can satisfy it).
+#[tokio::test]
+async fn raising_a_grant_card_atomically_arms_approval_sweep() {
+    let lane = Lane::private().await;
+    let turn = lane.asking_turn().await;
+    let before: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM loops.timers WHERE workspace_id IS NULL \
+         AND timer_type = 'approval_sweep' AND cancelled_at IS NULL AND fired_at IS NULL",
+    )
+    .fetch_one(&mut *lane.pool.acquire().await.expect("a connection"))
+    .await
+    .expect("count before");
+    assert_eq!(before, 0, "private database starts with no armed sweep");
+
+    let outcome = ask(&lane, SENTRY, GrantKind::Secret, None, &turn).await;
+    let Requested::Raised { gate, .. } = outcome else {
+        unreachable!("first grant ask must raise a card: {outcome:?}");
+    };
+    let (card_expires, timer_fire_at): (jiff_sqlx::Timestamp, Option<jiff_sqlx::Timestamp>) =
+        sqlx::query_as(
+            "SELECT g.expires_at, \
+                    (SELECT fire_at FROM loops.timers WHERE workspace_id IS NULL \
+                      AND timer_type = 'approval_sweep' AND cancelled_at IS NULL AND fired_at IS NULL) \
+               FROM fleet.approvals g WHERE g.id = $1",
+        )
+        .bind(&gate)
+        .fetch_one(&mut *lane.pool.acquire().await.expect("a connection"))
+        .await
+        .expect("reading card and armed sweep");
+    assert_eq!(
+        timer_fire_at.map(jiff_sqlx::Timestamp::to_jiff),
+        Some(card_expires.to_jiff()),
+        "raising a grant card must atomically arm approval_sweep at card.expires_at"
+    );
+    lane.cleanup().await;
+}
+
 /// A second request while a card is open raises none beside it, and names the
 /// open card.
 #[tokio::test]

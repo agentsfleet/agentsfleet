@@ -1,56 +1,56 @@
--- Stop: ends one turn of a fleet's lane in one statement. Unsettled rows in `exec.inbox`
--- are atomically moved into `exec.messages` with cancelled status, their live attempt is
+-- Stop: ends one turn of a fleet's lane in one statement. Unsettled rows in `loops.inbox`
+-- are atomically moved into `loops.messages` with cancelled status, their live attempt is
 -- marked for cancellation, and open approvals close with them. Already settled rows in
--- `exec.messages` are reported without mutation.
+-- `loops.messages` are reported without mutation.
 --
 -- $1 workspace · $2 fleet · $3 turn · $4 cancelled status · $5 active attempt status ·
 -- $6 closed approval status · $7 resolver · $8 detail
 WITH target_row AS MATERIALIZED (
   SELECT row_id FROM (
-    SELECT t.lane_id AS row_id FROM exec.inbox t
+    SELECT t.thread_id AS row_id FROM loops.inbox t
     WHERE t.id = $3 AND t.fleet_id = $2 AND t.workspace_id = $1
     UNION ALL
-    SELECT m.lane_id AS row_id FROM exec.messages m
+    SELECT m.thread_id AS row_id FROM loops.messages m
     WHERE m.id = $3 AND m.fleet_id = $2 AND m.workspace_id = $1
   ) found
   LIMIT 1
 ), lane AS MATERIALIZED (
-  SELECT s.id FROM exec.lanes s
+  SELECT s.id FROM loops.threads s
   JOIN target_row tr ON s.id = tr.row_id
   FOR NO KEY UPDATE OF s
 ), inbox_target AS MATERIALIZED (
-  SELECT t.id, t.lane_id, t.sequence, t.status, FALSE AS settled, t.run_fence,
+  SELECT t.id, t.thread_id, t.sequence, t.status, FALSE AS settled, t.run_fence,
          t.input_run_id, t.input_fence
-  FROM exec.inbox t
+  FROM loops.inbox t
   CROSS JOIN (SELECT count(*) FROM lane) held
   WHERE t.id = $3 AND t.fleet_id = $2 AND t.workspace_id = $1
   FOR UPDATE OF t
 ), target AS MATERIALIZED (
   SELECT * FROM inbox_target
   UNION ALL
-  SELECT m.id, m.lane_id, m.sequence, m.status, TRUE AS settled, m.run_fence,
+  SELECT m.id, m.thread_id, m.sequence, m.status, TRUE AS settled, m.run_fence,
          m.input_run_id, m.input_fence
-  FROM exec.messages m
+  FROM loops.messages m
   CROSS JOIN (SELECT count(*) FROM lane) held
   WHERE m.id = $3 AND m.fleet_id = $2 AND m.workspace_id = $1
     AND NOT EXISTS (SELECT 1 FROM inbox_target)
 ), run AS MATERIALIZED (
   SELECT r.id, r.runner_id, r.turn_id, r.fencing_token
   FROM target t
-  JOIN exec.attempts r ON r.fleet_id = $2
+  JOIN loops.runs r ON r.fleet_id = $2
   WHERE NOT t.settled AND r.status = $5
     AND ((r.turn_id = t.id AND r.fencing_token = COALESCE(t.run_fence, r.fencing_token))
          OR (r.id = t.input_run_id AND r.fencing_token = t.input_fence))
   FOR NO KEY UPDATE OF r
 ), marked AS (
-  UPDATE exec.attempts r
+  UPDATE loops.runs r
   SET cancel_requested_at = COALESCE(r.cancel_requested_at, clock_timestamp()),
       updated_at = now()
   FROM run
   WHERE r.id = run.id
   RETURNING r.id, r.runner_id
 ), cancelled_inbox AS (
-  DELETE FROM exec.inbox t
+  DELETE FROM loops.inbox t
   USING target
   WHERE t.fleet_id = $2 AND NOT target.settled
     AND (t.id = target.id OR EXISTS (
@@ -59,13 +59,13 @@ WITH target_row AS MATERIALIZED (
          OR (t.input_run_id = run.id AND t.input_fence = run.fencing_token)))
   RETURNING t.*
 ), archived AS (
-  INSERT INTO exec.messages
-    (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+  INSERT INTO loops.messages
+    (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
      producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
      resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
      settled_at, durable_task_id, durable_task_generation, durable_task_activity,
      durable_task_activity_sequence, opening_counted, created_at)
-  SELECT c.id, c.sequence, c.lane_id, c.fleet_id, c.workspace_id, c.kind, c.actor, $4,
+  SELECT c.id, c.sequence, c.thread_id, c.fleet_id, c.workspace_id, c.kind, c.actor, $4,
          c.producer, c.producer_key, c.payload_digest, c.request_json, c.reply_provider, c.reply_address,
          c.resumes_turn_id, c.run_fence, c.input_run_id, c.input_fence,
          COALESCE(c.opened_at, now()), c.interpreted_at, clock_timestamp(),
@@ -74,19 +74,20 @@ WITH target_row AS MATERIALIZED (
   FROM cancelled_inbox c
   RETURNING id
 ), refreshed_lanes AS (
-  UPDATE exec.lanes l
-  SET ready_at = CASE WHEN l.active_attempt_id IS NULL
-                           AND l.active_conn_id IS NULL
+  UPDATE loops.threads l
+  SET ready_at = CASE WHEN l.active_run_id IS NULL
+                           AND l.active_connection_id IS NULL
                            AND l.run_expires_at <= clock_timestamp()
-                      THEN (SELECT MIN(i.created_at) FROM exec.inbox i
-                             WHERE i.lane_id = l.id AND i.id NOT IN (SELECT id FROM cancelled_inbox))
+                      THEN (SELECT MIN(i.created_at) FROM loops.inbox i
+                             WHERE i.thread_id = l.id AND i.id NOT IN (SELECT id FROM cancelled_inbox))
                       ELSE l.ready_at END,
       updated_at = now()
-  WHERE l.id IN (SELECT DISTINCT lane_id FROM cancelled_inbox)
+  WHERE l.id IN (SELECT DISTINCT thread_id FROM cancelled_inbox)
 ), closed AS (
-  UPDATE fleet.approval_gates g
-  SET status = $6, resolved_at = clock_timestamp(), resolved_by = $7, detail = $8,
-      updated_at = now()
+  UPDATE fleet.approvals g
+  SET status = $6, resolved_at = clock_timestamp(),
+      resolution = jsonb_build_object('by', $7::text, 'by_name', NULL),
+      detail = $8, updated_at = now()
   FROM archived c
   WHERE g.fleet_id = $2 AND g.turn_id = c.id AND g.resolved_at IS NULL
   RETURNING g.id

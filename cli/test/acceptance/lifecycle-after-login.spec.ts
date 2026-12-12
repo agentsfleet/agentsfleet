@@ -37,13 +37,12 @@ import {
 } from "./global-setup.ts";
 import { attachJwt } from "./fixtures/clerk-admin.ts";
 import { completeCliAuthHandoff } from "./fixtures/browser.ts";
-import { CLI_CREDENTIAL_PATTERN } from "../../src/constants/cli-credential.ts";
+import { OIDC_TOKEN_PATTERN } from "../../src/constants/cli-credential.ts";
 
 const target = process.env.AGENTSFLEET_ACCEPTANCE_TARGET ?? "";
 const isLive = target.startsWith("https://");
 
-const CODE_PROMPT_RE = /verification code/i;
-const COMPARISON_CODE_RE = /Check code: ([A-F0-9]{4}-[A-F0-9]{4})/;
+const USER_CODE_RE = /Enter code:\s*([A-Z0-9-]+)/;
 const CREDENTIALS_MODE = 0o600;
 const HANDSHAKE_TIMEOUT_MS = 60_000;
 const AUTH_SOURCE_FILE = "file" as const;
@@ -52,17 +51,6 @@ function parseLoginUrl(output: string): string {
   const loginUrl = extractLoginUrl(output);
   if (!loginUrl) throw new Error(`could not find login_url in CLI output: ${output.slice(0, 400)}`);
   return loginUrl;
-}
-
-function rewriteHost(loginUrl: string, dashboardBase: string): string {
-  // The CLI's login_url is the dashboard-host shape already, but when the
-  // acceptance dashboard override points elsewhere (e.g. localhost:3000) we
-  // swap host while preserving path + query (which carries session_id).
-  const src = new URL(loginUrl);
-  const dst = new URL(dashboardBase);
-  src.protocol = dst.protocol;
-  src.host = dst.host;
-  return src.toString();
 }
 
 if (!isLive) {
@@ -120,38 +108,28 @@ if (!isLive) {
       await fs.rm(stateDir, { recursive: true, force: true });
     });
 
-    // The default path must finish without terminal input; --no-open keeps
-    // its explicit manual-code fallback. Both persist the same credential type.
+    // Default login uses OAuth 2.0 PKCE loopback; --no-open uses RFC 8628 Device Grant.
     describe("handshake", () => {
       it.each(["automatic", "manual"] as const)("%s browser authorization → credentials.json 0600", async mode => {
         const manual = mode === "manual";
-        // No --no-input: the pty makes stdin a terminal, so the device flow
-        // runs the interactive verification prompt instead of fast-failing.
         const cli = PtyProcess.spawnFleetctl(["login", ...(manual ? ["--no-open"] : [])], { env: baseEnv });
         try {
           const announced = await cli.waitForLine((line) => extractLoginUrl(line) !== null, HANDSHAKE_TIMEOUT_MS);
-          const handoffUrl = rewriteHost(parseLoginUrl(announced), dashboardUrl);
-          const comparison = manual ? undefined : (await cli.waitForLine(line => COMPARISON_CODE_RE.test(line), HANDSHAKE_TIMEOUT_MS))
-            .match(COMPARISON_CODE_RE)?.[1];
-          if (!manual) assert.ok(comparison, "automatic login must display a comparison code");
+          const handoffUrl = parseLoginUrl(announced);
+          const userCode = manual
+            ? (await cli.waitForLine((line) => USER_CODE_RE.test(line), HANDSHAKE_TIMEOUT_MS)).match(USER_CODE_RE)?.[1]
+            : undefined;
+          if (manual) assert.ok(userCode, "device flow must display a user code");
           const videoPath = manual ? undefined : process.env.AGENTSFLEET_ACCEPTANCE_VIDEO_PATH;
 
-          const code = await completeCliAuthHandoff({
+          await completeCliAuthHandoff({
             loginUrl: handoffUrl,
+            dashboardOrigin: dashboardUrl,
             clerkUserId,
             timeoutMs: HANDSHAKE_TIMEOUT_MS,
-            ...(comparison === undefined ? {} : {comparisonCode: comparison}),
-            ...(videoPath === undefined ? {} : {videoPath}),
+            ...(userCode === undefined ? {} : { userCode }),
+            ...(videoPath === undefined ? {} : { videoPath }),
           });
-
-          if (manual) {
-            assert.ok(code !== null, "manual authorization must return a verification code");
-            await cli.waitForLine((line) => CODE_PROMPT_RE.test(line), HANDSHAKE_TIMEOUT_MS);
-            cli.writeLine(code);
-          } else {
-            assert.equal(code, null, "automatic authorization must finish through the local callback");
-            assert.doesNotMatch(cli.output, CODE_PROMPT_RE, "automatic login must never ask for a verification code");
-          }
 
           const exitCode = await cli.exited;
           assert.equal(exitCode, 0, `login exited ${exitCode}; output=${cli.output}`);
@@ -164,7 +142,7 @@ if (!isLive) {
 
         const creds = JSON.parse(await fs.readFile(credentialsPath, "utf8")) as { token: string };
         assert.equal(typeof creds.token, "string");
-        assert.match(creds.token, CLI_CREDENTIAL_PATTERN, "persisted token is not a CLI credential");
+        assert.match(creds.token, OIDC_TOKEN_PATTERN, "persisted token is not an OIDC JWT");
 
         const authStatus = await spawn(["whoami", "--json"]);
         assert.equal(authStatus.code, 0,

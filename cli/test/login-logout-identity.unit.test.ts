@@ -97,10 +97,12 @@ const credentialsLayer = (rec: IdentityRecorder): Layer.Layer<Credentials> => {
     getAccessToken: Effect.sync(() => state.token),
     snapshot: Effect.sync(() => ({
       accessToken: state.token,
+      refreshToken: Option.none(),
+      expiresAt: null,
+      issuer: null,
+      clientId: null,
       savedAt: state.savedAt,
-      sessionId: state.sessionId,
       apiUrl: null,
-      credentialId: null,
     })),
     saveAccessToken: (input) =>
       Effect.sync(() => {
@@ -206,14 +208,10 @@ describe("captureLoginCompleted", () => {
   });
 });
 
-const stubHttpLayer = (
-  onDelete: () => Effect.Effect<unknown, never>,
-): Layer.Layer<HttpClient> =>
+const stubHttpLayer = (): Layer.Layer<HttpClient> =>
   Layer.succeed(HttpClient, {
     request: (input) =>
-      input.method === "DELETE" && input.path === "/v1/auth/sessions"
-        ? (onDelete() as Effect.Effect<never, never>)
-        : Effect.die(`unexpected ${input.method ?? "GET"} ${input.path}`),
+      Effect.die(`unexpected ${input.method ?? "GET"} ${input.path}`),
   });
 
 describe("logoutEffect", () => {
@@ -235,7 +233,7 @@ describe("logoutEffect", () => {
         Effect.provide(configLayer),
         Effect.provide(credentialsLayer(rec)),
         Effect.provide(outputLayer(rec)),
-        Effect.provide(stubHttpLayer(() => Effect.succeed({ aborted_count: 0 }))),
+        Effect.provide(stubHttpLayer()),
         Effect.provide(telemetryRuntime),
       ),
     );

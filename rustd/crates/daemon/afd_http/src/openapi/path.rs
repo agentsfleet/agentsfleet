@@ -95,12 +95,12 @@ pub struct WorkspaceMcpServer {
     pub server_id: String,
 }
 
-/// One login session.
+/// An opaque provider-issued API key identifier (for example `ak_...`).
 #[derive(Debug, IntoParams)]
 #[into_params(parameter_in = Path)]
-pub struct Session {
-    /// Login session identifier (version 7 universally unique identifier, or UUID).
-    pub session_id: String,
+pub struct ApiKeyId {
+    /// Opaque provider API key identifier (such as `ak_...`).
+    pub id: String,
 }
 
 /// One invite into an account.

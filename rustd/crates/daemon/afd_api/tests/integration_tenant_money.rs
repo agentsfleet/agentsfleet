@@ -8,18 +8,16 @@
 use crate::harness;
 use af_core::id::Uuid7;
 
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, ModelSeed, TenantSeed, TestDatabase, WalletSeed, mint_id};
+use afd_db::test_util::{ModelSeed, TenantSeed, TestDatabase, UserSeed, WalletSeed, mint_id};
 use http::{Method, StatusCode, header};
 use serde_json::Value;
 
 use self::harness::{Fleet, exchange, items, json_body, send, send_with_headers};
 
-const SUBJECT: &str = "user_live_money_catalogue";
+const SUBJECT_PREFIX: &str = "user_live_money_catalogue_";
 const BALANCE: i64 = 42_000;
 /// What the fixture's two seeded charge rows cost, 7 nanos each: writing a
 /// line debits its payer's wallet, so the balance reads this much less.
@@ -52,9 +50,10 @@ async fn catalogue_and_billing_reads_page_real_rows() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
 
     exercise_catalogue(&router, &fixture).await;
@@ -204,7 +203,8 @@ struct Fixture {
     /// may not, so they never borrow the API login's grants.
     migrator: Db,
     tenant: Uuid7,
-    key: Uuid7,
+    user: Uuid7,
+    subject: String,
     token: String,
     provider: String,
     model_rows: [Uuid7; 2],
@@ -220,9 +220,10 @@ impl Fixture {
             database: lane.open(DbRole::Api, &[]).await,
             migrator: lane.open(DbRole::Migrator, &[]).await,
             provider: format!("live{}", tenant.as_str().replace('-', "")),
+            subject: format!("{SUBJECT_PREFIX}{tenant}"),
             tenant,
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            user: mint_id(),
+            token: format!("ak_{token_bits}"),
             model_rows: [mint_id(), mint_id()],
             ledger_rows: [mint_id(), mint_id()],
             lane,
@@ -230,17 +231,21 @@ impl Fixture {
     }
 
     async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.migrator.acquire().await.expect("a seeding connection");
         TenantSeed::new(&self.tenant)
             .name("Money lifecycle")
             .insert(&mut *connection)
             .await
             .expect("the authenticated tenant seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .insert(&mut *connection)
-            .await
-            .expect("its API key seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "money-lifecycle@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its user seeds");
         WalletSeed::new(&self.tenant, BALANCE)
             .insert(&mut *connection)
             .await
@@ -280,10 +285,6 @@ impl Fixture {
             .await
             .expect("the charge row seeds");
         }
-        drop(connection);
-        afd_billing::settler::settle_all(&self.database, af_core::clock::now())
-            .await
-            .expect("seeded charge rows settle");
     }
 
     async fn remove_wallet(&self) {

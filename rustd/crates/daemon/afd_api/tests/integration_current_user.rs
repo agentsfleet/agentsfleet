@@ -37,12 +37,10 @@ use crate::harness;
 
 use af_core::id::Uuid7;
 use af_core::test_util::trace::Capture;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
+use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -65,7 +63,7 @@ const TENANT_NAME: &str = "Current user live";
 /// See [`EMAIL`].
 const DISPLAY_NAME: &str = "Ada Fixture";
 
-/// The class an `agt_t` credential resolves to, as `af_wire` spells it.
+/// The class an `ak_` credential resolves to, as `af_wire` spells it.
 const TENANT_API_KEY: &str = "tenant_api_key";
 
 #[tokio::test]
@@ -78,6 +76,7 @@ async fn the_identity_read_answers_the_rows_behind_the_credential() {
         &fixture.subject,
         ScopeSet::from_scopes(&[Scope::FleetRead]),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
 
@@ -168,7 +167,6 @@ struct Fixture {
     workspace: Uuid7,
     subject: String,
     user: Uuid7,
-    key: Uuid7,
     token: String,
 }
 
@@ -183,15 +181,13 @@ impl Fixture {
             workspace: mint_id(),
             subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
             user: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{first}{second}"),
+            token: format!("ak_{first}{second}"),
             lane,
         }
     }
 
-    /// The tenant, workspace, person and credential the read joins over.
+    /// The tenant, workspace and person the read joins over.
     async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the fixture token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name(TENANT_NAME)
@@ -208,10 +204,6 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("its person seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), &self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("their credential seeds");
     }
 
     /// Returns the person to having never set a display name.
@@ -238,7 +230,6 @@ impl Fixture {
     async fn cleanup(self) {
         let mut connection = self.database.acquire().await.expect("an API connection");
         for statement in [
-            "DELETE FROM identity.api_keys WHERE tenant_id = $1",
             "DELETE FROM identity.users WHERE home_tenant_id = $1",
             "DELETE FROM identity.workspaces WHERE tenant_id = $1",
             "DELETE FROM identity.tenants WHERE id = $1",

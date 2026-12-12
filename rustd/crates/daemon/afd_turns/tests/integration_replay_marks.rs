@@ -185,7 +185,7 @@ async fn a_retry_republishes_a_lost_notification_for_the_same_turn() {
         "the retry publishes again"
     );
     let rows: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+        "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&fleet.fleet)
     .fetch_one(&mut *fleet.database.acquire().await.expect("a pooled connection"))

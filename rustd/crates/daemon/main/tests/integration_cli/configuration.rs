@@ -77,8 +77,8 @@ async fn a_selected_file_bounds_migration_lock_contention() {
     let mut file = tempfile::NamedTempFile::new().expect("application file");
     writeln!(
         file,
-        "[database.migrator]\nmax_connections = 1\nmin_connections = 0\n\
-         [database.migration]\nlock_max_attempts = 1\nlock_retry_interval_ms = 1"
+        "[database.migration]\nmax_connections = 1\nmin_connections = 0\n\
+         lock_max_attempts = 1\nlock_retry_interval_ms = 1"
     )
     .expect("short contention budget");
     let env = lane.env(&[(

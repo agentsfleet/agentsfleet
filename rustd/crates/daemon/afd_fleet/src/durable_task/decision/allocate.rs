@@ -175,19 +175,13 @@ impl Reservation<'_> {
 }
 
 impl Reservation<'_> {
-    /// The checks that can refuse for money: the budget, the goal's limits, an earlier
-    /// overage and the run's priced headroom.
+    /// The checks that can refuse for money: the target binding and the run's
+    /// priced coding headroom against the wallet balance.
     async fn money(&self, connection: &mut PgConnection, prepared: &Prepared) -> Result<Coverage> {
         if self.tasks.dependencies.admin_workspace.is_none() {
             return Err(DurableTaskRefusal::DecisionUnavailable.into());
         }
-        budget::check_on(
-            connection,
-            &prepared.current,
-            &prepared.context,
-            prepared.task.as_ref().map(|task| &task.snapshot),
-        )
-        .await?;
+        budget::check(prepared.task.as_ref().map(|task| &task.snapshot))?;
         fund::proposed(connection, self.run).await
     }
 

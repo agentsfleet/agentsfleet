@@ -1,5 +1,5 @@
 //! Edge-case integration tests for runner reconnect supersede reaping,
-//! malformed lease heartbeat validation, and departure reaper failure logging.
+//! malformed heartbeat validation, and departure reaper failure logging.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -107,8 +107,8 @@ async fn seed_active_attempt_on_conn(
         .await
         .expect("fleet");
     sqlx::query(
-        "INSERT INTO exec.lanes \
-         (id, workspace_id, fleet_id, tenant_id, lane_type, status, fencing_token, \
+        "INSERT INTO loops.threads \
+         (id, workspace_id, fleet_id, tenant_id, thread_type, status, fencing_token, \
           run_expires_at, created_at, updated_at) \
          VALUES ($1, $2, $1, $3, 'chat', 'idle', 0, '-infinity'::timestamptz, $4, $4) \
          ON CONFLICT (id) DO NOTHING",
@@ -121,8 +121,8 @@ async fn seed_active_attempt_on_conn(
     .await
     .expect("seed lane");
     sqlx::query(
-        "INSERT INTO exec.attempts \
-         (id, lane_id, runner_id, active_conn_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+        "INSERT INTO loops.runs \
+         (id, thread_id, runner_id, active_connection_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
           posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
           status, created_at, updated_at) \
          VALUES ($1, $3, $2, $9, $3, $4, $5, $6, $7, 'platform', 'openai', 'gpt-4o-mini', \
@@ -141,7 +141,7 @@ async fn seed_active_attempt_on_conn(
     .await
     .expect("seed active attempt");
     sqlx::query(
-        "UPDATE exec.lanes SET status = 'running', active_attempt_id = $2, active_conn_id = $3, fencing_token = 1 \
+        "UPDATE loops.threads SET status = 'running', active_run_id = $2, active_connection_id = $3, fencing_token = 1 \
          WHERE id = $1",
     )
     .bind(&fleet)
@@ -235,7 +235,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
 ) {
     // Mismatched connection_id and malformed active_attempts UUID are rejected (`heartbeat.rs:28,36`).
     let wrong_raw = json!({
-        "type": "lease_heartbeat",
+        "type": "heartbeat",
         "request_id": 10,
         "connection_id": mint_id().as_str(),
         "host_facts": afd_runner::NO_REPORT,
@@ -266,7 +266,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
     .await
     .expect("conn3 id");
     let bad_raw = json!({
-        "type": "lease_heartbeat",
+        "type": "heartbeat",
         "request_id": 11,
         "connection_id": conn3_id.as_str(),
         "host_facts": afd_runner::NO_REPORT,
@@ -283,7 +283,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
     conn2.close().await;
     conn3.close().await;
 
-    // Departure on unreachable DB logs `gateway_lease_reaper_arm_failed` (`departure/mod.rs:112`).
+    // Departure on unreachable DB logs `gateway_expiry_reaper_arm_failed` (`departure/mod.rs:112`).
     let dead_gw = build_gateway(
         afd_db::test_util::unreachable_db(),
         afd_bus::test_util::unreachable(),

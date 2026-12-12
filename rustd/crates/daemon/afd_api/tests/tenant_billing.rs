@@ -35,12 +35,11 @@ const CHARGES: &str = "/v1/tenants/me/billing/charges";
 /// A tenant api-key, shaped as the authenticator classifies one — the marker
 /// plus sixty-four lower-case hex.
 pub(super) const TENANT_KEY: &str =
-    "agt_tfeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+    "ak_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
 
-/// An `afc_` credential — the same hex under the terminal's marker, so the
-/// only axis between the two fixtures is credential class.
-pub(super) const TERMINAL: &str =
-    "afc_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+/// A CLI OIDC `id_token` — so the only axis between the two fixtures is
+/// credential class.
+pub(super) const TERMINAL: &str = "eyJhbGciOiJSUzI1NiJ9.cli.sig";
 
 /// The subject the fixture credentials resolve to.
 pub(super) const SUBJECT: &str = "user_2billing";

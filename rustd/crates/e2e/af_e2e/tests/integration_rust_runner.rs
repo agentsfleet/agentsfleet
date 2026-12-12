@@ -27,7 +27,7 @@ const SETTLE_POLL: std::time::Duration = std::time::Duration::from_millis(250);
 
 /// The newest run the fleet was issued, by status.
 const LATEST_RUN_STATUS: &str =
-    "SELECT status FROM exec.attempts WHERE fleet_id = $1 ORDER BY created_at DESC LIMIT 1";
+    "SELECT status FROM loops.runs WHERE fleet_id = $1 ORDER BY created_at DESC LIMIT 1";
 
 /// The content one fleet memory key holds.
 const REMEMBERED_CONTENT: &str =
@@ -58,7 +58,7 @@ async fn test_rust_runner_run_roundtrip() {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
@@ -78,16 +78,16 @@ async fn test_rust_runner_run_roundtrip() {
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
     assert_eq!(
-        lease.left(),
+        guard.left(),
         Vec::<std::path::PathBuf>::new(),
         "no sandbox outlives its run"
     );
     assert_eq!(
-        lease.monitors(),
+        guard.monitors(),
         Vec::<u32>::new(),
         "no microVM outlives its run"
     );
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     drop(tail);
     supervisor.shutdown().await;
     // Retired like every other scenario's fleet: left `active` with its run,

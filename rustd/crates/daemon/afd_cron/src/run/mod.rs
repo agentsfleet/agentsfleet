@@ -40,7 +40,7 @@ fn past_midnight(cron: &str, words: String) -> String {
 }
 
 /// Next fire instant for an active schedule: prefers the authoritative active
-/// `thread.timers.fire_at` when present, falling back to cron evaluation for
+/// `loops.timers.fire_at` when present, falling back to cron evaluation for
 /// recurring schedules if constructed directly in memory.
 fn next_match(schedule: &Schedule, now: Timestamp) -> Option<Timestamp> {
     if let Some(at) = schedule.next_fire_at {

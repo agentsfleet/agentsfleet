@@ -20,7 +20,7 @@ SELECT t.fleet_id, t.id AS turn_id, t.workspace_id,
          WHERE charge.turn_id = t.id
            AND charge.fleet_id = t.fleet_id) AS cost_nanos,
        t.durable_task_id,
-       (SELECT dt.title FROM fleet.durable_tasks dt
+       (SELECT dt.title FROM fleet.tasks dt
          WHERE dt.id = t.durable_task_id) AS durable_task_title";
 
 /// The bodies the detail and thread reads append after the row.

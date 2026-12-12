@@ -8,19 +8,17 @@
 use crate::harness;
 use af_core::id::Uuid7;
 
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, FleetSeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
+use afd_db::test_util::{FleetSeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use http::{Method, StatusCode};
 use serde_json::Value;
 use sqlx::Acquire as _;
 
 use self::harness::{Fleet, items, json_body, send};
 
-pub(crate) const SUBJECT: &str = "user_live_memory_operator";
+const SUBJECT_PREFIX: &str = "user_live_memory_operator_";
 const FIRST_KEY: &str = "deployment-style";
 const SECOND_KEY: &str = "review-style";
 
@@ -30,9 +28,10 @@ async fn fleet_memories_page_search_and_forget_real_rows() {
     fixture.seed().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
     let collection = fixture.collection();
@@ -145,7 +144,8 @@ pub(crate) struct Fixture {
     tenant: Uuid7,
     pub(crate) workspace: Uuid7,
     pub(crate) fleet: Uuid7,
-    key: Uuid7,
+    user: Uuid7,
+    pub(crate) subject: String,
     pub(crate) token: String,
     entries: [Uuid7; 2],
 }
@@ -159,8 +159,9 @@ impl Fixture {
             tenant: mint_id(),
             workspace: mint_id(),
             fleet: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            user: mint_id(),
+            subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
+            token: format!("ak_{token_bits}"),
             entries: [mint_id(), mint_id()],
             lane,
         }
@@ -180,10 +181,9 @@ impl Fixture {
         self.seed_entries(&mut connection).await;
     }
 
-    /// The tenant, its workspace and API key, and the fleet the entries belong
+    /// The tenant, its workspace and user, and the fleet the entries belong
     /// to — everything the request authenticates and resolves through.
     async fn seed_owner(&self, connection: &mut sqlx::PgConnection) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         TenantSeed::new(&self.tenant)
             .name("Memory operator")
             .insert(&mut *connection)
@@ -194,10 +194,15 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("its workspace seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .insert(&mut *connection)
-            .await
-            .expect("its API key seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "memory-operator@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("its user seeds");
         FleetSeed::new(
             &self.fleet,
             &self.workspace,

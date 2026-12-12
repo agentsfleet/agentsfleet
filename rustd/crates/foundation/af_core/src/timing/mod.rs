@@ -19,20 +19,20 @@ use std::time::Duration;
 
 /// The renewal slack preserved by the run and connection-recovery relationship.
 ///
-/// Strictly below a daemon's host lease lifetime (`afd_runner`'s `timing`) so a lease
+/// Strictly below a daemon's host heartbeat lifetime (`afd_runner`'s `timing`) so a heartbeat
 /// heartbeat that fails transiently still has room to retry before the deadline.
-/// Kept: without it a live runner's host lease lapses and its work is reaped.
+/// Kept: without it a live runner's host heartbeat lapses and its work is reaped.
 pub const RENEWAL_WINDOW: Duration = Duration::from_secs(15);
 
-/// Steady-state cadence of a runner's host-connection lease heartbeat.
-pub const HOST_LEASE_INTERVAL: Duration = Duration::from_secs(15);
+/// Steady-state cadence of a runner's host-connection heartbeat.
+pub const HOST_HEARTBEAT_INTERVAL: Duration = Duration::from_secs(15);
 
-/// Lifetime granted to an active host connection on opening and on each lease heartbeat.
-pub const HOST_LEASE_TTL: Duration = Duration::from_secs(45);
+/// Lifetime granted to an active host connection on opening and on each heartbeat.
+pub const HOST_HEARTBEAT_TTL: Duration = Duration::from_secs(45);
 
-/// Safety margin before `lease_expires_at` by which a runner must self-fence all local sandboxes
+/// Safety margin before `heartbeat_expires_at` by which a runner must self-fence all local sandboxes
 /// so physical teardown finishes before the daemon bulk-reaps the expired connection.
-pub const LEASE_SELF_FENCE_MARGIN: Duration = Duration::from_secs(9);
+pub const HEARTBEAT_SELF_FENCE_MARGIN: Duration = Duration::from_secs(9);
 
 /// Maximum time to answer an application request or finish a partial stream frame.
 pub const STREAM_ANSWER_TIMEOUT: Duration = Duration::from_secs(5);
@@ -52,7 +52,7 @@ pub const STREAM_HTTP2_CONNECT_TIMEOUT: Duration = Duration::from_secs(2);
 /// never says hello would hold it forever.
 pub const STREAM_OPEN_TIMEOUT: Duration = Duration::from_secs(3);
 /// Complete carrier setup, ownership confirmation and database rebuild budget.
-/// Kept: a stuck attempt is abandoned so a fresh one fits inside a held run's lease.
+/// Kept: a stuck attempt is abandoned so a fresh one fits inside a held run's heartbeat.
 pub const STREAM_RECOVERY_BUDGET: Duration = Duration::from_secs(7);
 
 /// Longest run lifetime a deployment may configure: one hour per grant.
@@ -83,19 +83,19 @@ const _: () = assert!(
     "a retry round, one answer bound after a refused one, must land inside the renewal window"
 );
 const _: () = assert!(
-    HOST_LEASE_INTERVAL.as_nanos()
-        < HOST_LEASE_TTL
-            .saturating_sub(LEASE_SELF_FENCE_MARGIN)
+    HOST_HEARTBEAT_INTERVAL.as_nanos()
+        < HOST_HEARTBEAT_TTL
+            .saturating_sub(HEARTBEAT_SELF_FENCE_MARGIN)
             .as_nanos(),
-    "the host lease heartbeat cadence must stay strictly below the runner self-fence window"
+    "the host heartbeat cadence must stay strictly below the runner self-fence window"
 );
 const _: () = assert!(
-    HOST_LEASE_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
+    HOST_HEARTBEAT_INTERVAL.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
         < STREAM_IDLE_TIMEOUT.as_nanos(),
-    "a host lease heartbeat and its acknowledgement must land before the transport idles out"
+    "a host heartbeat and its acknowledgement must land before the transport idles out"
 );
 const _: () = assert!(
-    LEASE_SELF_FENCE_MARGIN.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
+    HEARTBEAT_SELF_FENCE_MARGIN.as_nanos() + STREAM_ANSWER_TIMEOUT.as_nanos()
         < RENEWAL_WINDOW.as_nanos(),
     "the self-fence margin plus one answer bound must fit inside the renewal window"
 );

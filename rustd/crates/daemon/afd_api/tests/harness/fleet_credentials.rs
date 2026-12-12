@@ -56,4 +56,9 @@ impl Fleet {
         self.identity_webhook_secret = Some(SecretBytes::new(secret.as_bytes().to_vec()));
         self
     }
+
+    /// Returns a handle to subjects evicted via `on_user_deleted`.
+    pub(crate) fn evicted_subjects(&self) -> Arc<std::sync::Mutex<Vec<String>>> {
+        Arc::clone(&self.evicted_subjects)
+    }
 }

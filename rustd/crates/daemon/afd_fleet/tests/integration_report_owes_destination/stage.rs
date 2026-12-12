@@ -41,7 +41,7 @@ pub(crate) async fn deliveries(fixtures: &Fixtures, fleet: &Uuid7) -> Vec<Delive
         .await
         .expect("a pooled connection");
     sqlx::query(
-        "SELECT provider, destination, turn_id, answer FROM thread.deliveries \
+        "SELECT provider, destination, turn_id, answer FROM loops.deliveries \
          WHERE fleet_id = $1 ORDER BY created_at, sequence",
     )
     .bind(fleet)
@@ -154,7 +154,7 @@ impl Stage {
             .await
             .expect("a pooled connection");
         sqlx::query_scalar(
-            "SELECT receipt FROM thread.deliveries
+            "SELECT receipt FROM loops.deliveries
           WHERE fleet_id = $1 AND turn_id = $2",
         )
         .bind(&self.fleet)

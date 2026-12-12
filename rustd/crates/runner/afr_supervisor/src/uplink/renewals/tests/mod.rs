@@ -62,7 +62,7 @@ async fn recovery_shares_confirmed_deadlines_and_retires_them_before_final_deliv
 }
 
 #[tokio::test(start_paused = true)]
-async fn host_lease_extension_broadcasts_to_all_registered_runs() -> crate::Result<()> {
+async fn host_heartbeat_extension_broadcasts_to_all_registered_runs() -> crate::Result<()> {
     let registry = Arc::new(Renewals::default());
     let deadline = Instant::now() + Duration::from_secs(36);
     let mut registrations = Vec::new();
@@ -71,9 +71,9 @@ async fn host_lease_extension_broadcasts_to_all_registered_runs() -> crate::Resu
         registrations.push(registry.register(&id, deadline)?);
     }
     let extended = Timestamp::constant(60, 0);
-    registry.extend_host_lease(extended);
+    registry.extend_host_heartbeat(extended);
     for registration in &registrations {
-        let Some(Renewed::LeaseExtended(seen)) = *registration.updates.borrow() else {
+        let Some(Renewed::HeartbeatExtended(seen)) = *registration.updates.borrow() else {
             return Err(crate::error::ErrorKind::StreamProtocol.into());
         };
         assert_eq!(seen, extended);

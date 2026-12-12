@@ -97,12 +97,12 @@ fn report<'a>(fixture: &'a Fixture, task: &str, call: &str) -> ReportRequest<'a>
 async fn settled(fixture: &Fixture, task: &str) -> (String, String) {
     let mut connection = fixture.database.acquire().await.expect("a connection");
     let task = af_core::id::Uuid7::parse(task).expect("the bound task's id is canonical");
-    let state = sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
+    let state = sqlx::query_scalar("SELECT status FROM fleet.tasks WHERE id = $1")
         .bind(&task)
         .fetch_one(&mut *connection)
         .await
         .expect("the task");
-    let answer = sqlx::query_scalar("SELECT answer_text FROM exec.messages WHERE id = $1")
+    let answer = sqlx::query_scalar("SELECT answer_text FROM loops.messages WHERE id = $1")
         .bind(&fixture.run.source)
         .fetch_one(&mut *connection)
         .await

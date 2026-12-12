@@ -41,7 +41,7 @@ async fn a_control_proceeds_while_a_turn_insert_holds_the_threads_key_share() {
             .await
             .expect("a connection");
         let mut admitting = holder.begin().await.expect("the admission's transaction");
-        sqlx::query("SELECT fleet_id FROM exec.lanes WHERE fleet_id = $1 FOR KEY SHARE")
+        sqlx::query("SELECT fleet_id FROM loops.threads WHERE fleet_id = $1 FOR KEY SHARE")
             .bind(&case.held.fleet)
             .execute(&mut *admitting)
             .await
@@ -77,7 +77,7 @@ async fn control(case: &Case) {
         .durable_task_id
         .as_ref()
         .expect("accepted new-work item owns a task");
-    sqlx::query("UPDATE fleet.durable_tasks SET used_model_nanos=50000,used_running_nanos=5000000000,used_decision_calls=2 WHERE id=$1")
+    sqlx::query("UPDATE fleet.tasks SET used_model_nanos=50000,used_running_nanos=5000000000,used_decision_calls=2 WHERE id=$1")
         .bind(task).execute(&mut *case.held.fixtures.database.acquire().await.expect("usage connection"))
         .await.expect("earlier measured work");
     let initial = tasks

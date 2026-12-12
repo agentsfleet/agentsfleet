@@ -37,8 +37,8 @@ pub(crate) struct Connected {
     pub(crate) connection: Connection,
     /// Authoritative host-connection identifier confirmed in welcome.
     pub(crate) connection_id: af_core::id::Uuid7,
-    /// Initial host-connection lease deadline confirmed in welcome.
-    pub(crate) lease_expires_at: jiff::Timestamp,
+    /// Initial host-connection heartbeat deadline confirmed in welcome.
+    pub(crate) heartbeat_expires_at: jiff::Timestamp,
     /// The frame ceilings the daemon's welcome announced.
     pub(crate) ceilings: Ceilings,
     /// The heartbeat interval the daemon's welcome announced: the period of the runner's
@@ -74,11 +74,11 @@ impl Opening<'_> {
         match result {
             Ok((
                 (control, work, reports, progress),
-                (connection_id, lease_expires_at, ceilings, interval),
+                (connection_id, heartbeat_expires_at, ceilings, interval),
             )) => Ok(Connected {
                 connection,
                 connection_id,
-                lease_expires_at,
+                heartbeat_expires_at,
                 ceilings,
                 interval,
                 control,
@@ -124,7 +124,7 @@ impl Opening<'_> {
         (af_core::id::Uuid7, jiff::Timestamp, Ceilings, Duration),
     )> {
         let mut control = self.hello(connection, resume).await?;
-        let (owner, lease_expires_at, ceilings, interval) =
+        let (owner, heartbeat_expires_at, ceilings, interval) =
             self.confirm(&mut control, resume).await?;
         control.reader.limit(ceilings.of(StreamKind::Control));
         let mut secondary = async |kind| {
@@ -137,7 +137,7 @@ impl Opening<'_> {
         let progress = secondary(StreamKind::Progress).await?;
         Ok((
             (control, work, reports, progress),
-            (owner, lease_expires_at, ceilings, interval),
+            (owner, heartbeat_expires_at, ceilings, interval),
         ))
     }
 
@@ -243,7 +243,7 @@ impl Opening<'_> {
             request_id,
             connection_id,
             heartbeat_interval_ms,
-            lease_expires_at,
+            heartbeat_expires_at,
             max_message_bytes,
             max_control_message_bytes,
         } = frame.decode::<Down<'_>>()?
@@ -257,7 +257,7 @@ impl Opening<'_> {
         *resume = Resume::Confirmed(proposed.clone());
         Ok((
             proposed,
-            lease_expires_at,
+            heartbeat_expires_at,
             Ceilings::announced(max_message_bytes, max_control_message_bytes),
             Duration::from_millis(u64::from(heartbeat_interval_ms)).max(MIN_HEARTBEAT_INTERVAL),
         ))

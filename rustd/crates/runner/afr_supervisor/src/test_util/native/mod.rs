@@ -280,7 +280,7 @@ where
         if let Some(response) = reply::answer(&self.healthy, message) {
             send(writer, &response, budget, kind, stop).await?;
         }
-        if matches!(message, Up::LeaseHeartbeat { .. } | Up::UsageReport { .. }) {
+        if matches!(message, Up::Heartbeat { .. } | Up::UsageReport { .. }) {
             let cancelled = self.cancellation.lock().take();
             if let Some(run) = cancelled {
                 let response = serde_json::json!({"type":"cancel", "run_id":run,

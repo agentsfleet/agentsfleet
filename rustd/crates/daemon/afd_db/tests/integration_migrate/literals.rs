@@ -10,12 +10,11 @@ use super::*;
 
 /// The schemas whose objects are held to the rule. `audit` holds only sqlx's
 /// own ledger, which is not ours to shape.
-const PRODUCT_SCHEMAS: [&str; 10] = [
+const PRODUCT_SCHEMAS: [&str; 9] = [
     "identity",
     "fleet",
     "runner",
-    "thread",
-    "exec",
+    "loops",
     "connector",
     "model",
     "billing",
@@ -50,7 +49,7 @@ SELECT 'function ' || p.proname, p.prosrc
 const STRUCTURAL: [&str; 1] = ["INSERT"];
 
 /// The approval-gate guard's refusal. No caller matches on it.
-const GATE_REFUSAL: &str = "approval_gates resolved row is immutable";
+const GATE_REFUSAL: &str = "approvals resolved row is immutable";
 
 /// The runner ownership guard's refusal. No caller matches on it.
 const RUNNER_OWNER_REFUSAL: &str = "runner ownership is fixed at registration";

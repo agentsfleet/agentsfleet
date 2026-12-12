@@ -3,7 +3,8 @@
 //! Split from the parent for length; the fixtures every class shares stay
 //! there.
 
-use afd_auth::credential::{CLI_CREDENTIAL_PREFIX, Presented};
+use af_wire::paths::RUNNER_TOKEN_PREFIX;
+use afd_auth::credential::Presented;
 use afd_auth::directory::Digest;
 
 use super::{BODY, present};
@@ -16,11 +17,11 @@ use super::{BODY, present};
 /// struct that transitively holds one is how it gets there.
 #[test]
 fn test_a_presented_credential_never_renders_its_value() {
-    let presented = present(&format!("{CLI_CREDENTIAL_PREFIX}{BODY}"));
+    let presented = present(&format!("{RUNNER_TOKEN_PREFIX}{BODY}"));
     let rendered = format!("{presented:?}");
     assert!(!rendered.contains(BODY), "{rendered}");
     assert!(rendered.contains("redacted"), "{rendered}");
-    assert_eq!(presented.len(), CLI_CREDENTIAL_PREFIX.len() + BODY.len());
+    assert_eq!(presented.len(), RUNNER_TOKEN_PREFIX.len() + BODY.len());
     assert!(!presented.is_empty());
     // pin test: literal is the contract
     assert_eq!(

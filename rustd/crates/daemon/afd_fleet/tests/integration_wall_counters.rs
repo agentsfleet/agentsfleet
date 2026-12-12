@@ -182,9 +182,9 @@ async fn a_parked_event_moves_no_budget() {
 
     let status: String = sqlx::query(
         "SELECT status FROM ( \
-           SELECT status, created_at FROM exec.inbox WHERE fleet_id = $1 AND opened_at IS NOT NULL \
+           SELECT status, created_at FROM loops.inbox WHERE fleet_id = $1 AND opened_at IS NOT NULL \
            UNION ALL \
-           SELECT status, created_at FROM exec.messages WHERE fleet_id = $1 AND opened_at IS NOT NULL \
+           SELECT status, created_at FROM loops.messages WHERE fleet_id = $1 AND opened_at IS NOT NULL \
          ) t ORDER BY created_at DESC LIMIT 1",
     )
     .bind(&fleet)

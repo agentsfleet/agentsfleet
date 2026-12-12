@@ -17,7 +17,7 @@ mod native_opening;
 use afd_sse::KIND_ACCESS_REVOKED;
 use axum::body::BodyDataStream;
 
-use self::fixture::{Fixture, SUBJECT, Wall, data_of, next_chunk, stream_ends};
+use self::fixture::{Fixture, Wall, data_of, next_chunk, stream_ends};
 
 /// More frames than the bus's per-reader buffer (4,096) holds, so a body
 /// nobody reads falls behind and the fan-in reports the gap.

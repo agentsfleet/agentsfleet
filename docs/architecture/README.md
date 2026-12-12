@@ -60,11 +60,12 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | Who may call a route? | [api_resources.md#authorization](./api_resources.md#authorization) |
 | How does a runner register? | [runner_fleet.md#registering-a-runner](./runner_fleet.md#registering-a-runner) |
 | What happens when a runner dies mid-turn? | [runner_fleet.md#failure-recovery-model](./runner_fleet.md#failure-recovery-model) |
-| How does a long run keep its lease? | [runner_protocol.md#host-connection-lease-and-streaming-usage](./runner_protocol.md#host-connection-lease-and-streaming-usage) |
+| How does a long run keep its heartbeat? | [runner_protocol.md#host-connection-heartbeat-and-streaming-usage](./runner_protocol.md#host-connection-heartbeat-and-streaming-usage) |
 | What crosses the runner stream? | [runner_protocol.md#four-streams-on-one-connection](./runner_protocol.md#four-streams-on-one-connection) |
 | How does a run resume on a replacement runner? | [checkpoints.md#restore-on-a-replacement-runner](./checkpoints.md#restore-on-a-replacement-runner) |
 | What does each thread table hold? | [thread_model.md#how-it-behaves](./thread_model.md#how-it-behaves) |
 | Which schema holds which table? | [postgres_schemas.md#layout](./postgres_schemas.md#layout) |
+| Where is the live Entity-Relationship diagram and schema audit? | [data_model.html](./data_model.html) |
 | What does deleting a fleet remove? | [postgres_schemas.md#deletion-matrix](./postgres_schemas.md#deletion-matrix) |
 | Where is the work queue? | [datastore_scaling.md#the-hot-inbox-and-ready-lane-queue](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
 | What if a NATS signal is lost? | [datastore_scaling.md#when-a-signal-is-lost](./datastore_scaling.md#when-a-signal-is-lost) |
@@ -97,11 +98,12 @@ The [product thesis](../product/thesis.md) explains who the product serves. The 
 | [`billing.md`](./billing.md) | Charges, the funds check and the usage report |
 | [`api_resources.md`](./api_resources.md) | Fleet routes, access and run verbs |
 | [`runner_fleet.md`](./runner_fleet.md) | Registering runners, their state, placement and recovery |
-| [`runner_protocol.md`](./runner_protocol.md) | The runner stream, leases and refusals |
+| [`runner_protocol.md`](./runner_protocol.md) | The runner stream, heartbeats and refusals |
 | [`runner_execution.md`](./runner_execution.md) | The runner runtime, tools, sandbox engines and egress |
 | [`checkpoints.md`](./checkpoints.md) | Saving and restoring a run |
 | [`thread_model.md`](./thread_model.md) | The thread tables |
 | [`postgres_schemas.md`](./postgres_schemas.md) | Schemas, rules and deletion |
+| [`data_model.html`](./data_model.html) | Live-introspected Entity-Relationship diagram, Rust `FromRow` mappings, and schema audit |
 | [`datastore_scaling.md`](./datastore_scaling.md) | Postgres facts and NATS signals |
 | [`concurrency.md`](./concurrency.md) | Tasks, channels, locks and shutdown |
 | [`scaling.md`](./scaling.md) | Limits, budgets, measurements and sizing |
@@ -126,21 +128,20 @@ Authentication, tokens and scopes live in [`../AUTH.md`](../AUTH.md).
 | **Workspace** (`identity.workspaces`) | The space inside a tenant that fleets, secrets and connector installs belong to. [(more)](../AUTH.md#who-opens-a-workspace) |
 | **Fleet** (`fleet.fleets`) | A long-lived agent in one workspace with a name, a model and one thread. [(more)](./user_flow.md#what-a-fleet-is-made-of) |
 | **Pinned memory** | A fleet's `core` memory entries, carried in every run's prompt. [(more)](./memory.md#categories-and-the-load-window) |
-| **Thread** | A fleet’s conversation. Its chat has one [execution lane](./thread_model.md#execlanes-and-runnerparks). Tasks have their own lanes. |
-| **Turn** | An input that starts in [`exec.inbox`](./thread_model.md#execinbox-and-execmessages). The transcript in `exec.messages` keeps the result. |
-| **Lane** | A queue for one chat, task or child agent. Only one runner can hold its current assignment. [How lanes work](./thread_model.md#execlanes-and-runnerparks) |
-| **Fencing token** | A counter that increases each time the daemon assigns a lane. The daemon [rejects stale reports](./data_flow.md#assignment-and-the-fence). |
-| **Run** | A runner’s [attempt](./thread_model.md#execattempts) to answer a turn. Postgres records it in `exec.attempts`. |
-| **Item** (`thread.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#threaditems) |
-| **Delivery** (`thread.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
-| **Wake** | A signal that tells the scheduler to look for work. If the signal goes missing, the queued work stays in Postgres. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
-| **Supervisor** (`afr_supervisor`) | The part of the runner that holds model keys and runs outside the sandbox. [(more)](./runner_execution.md#crates) |
-| **Sandbox** (`afr_engine`) | A small Firecracker virtual machine that isolates a run’s commands. [(more)](./runner_execution.md#sandbox-engines) |
-| **Engine** (`afr_engine_*`) | The part of the runner that builds sandboxes. `agentsfleet-runner run --engine` selects it. The runner currently supports Firecracker. [(more)](./runner_execution.md#sandbox-engines) |
-| **Egress guard** (`af_egress`) | Checks outgoing requests and inserts credentials just before sending them. [(more)](./runner_execution.md#credentials) |
+| **Thread** (`loops.threads`) | One fleet's conversation, keyed by the fleet's ID; it holds the fence. [(more)](./thread_model.md#loopsthreads-and-runnerparks) |
+| **Turn** (`loops.inbox` / `loops.messages`) | One input on a thread and its answer, unique per producer and key. [(more)](./thread_model.md#loopsinbox-and-loopsmessages) |
+| **Fencing token** | The thread's counter an assignment raises; a report with an older one is refused. [(more)](./data_flow.md#assignment-and-the-fence) |
+| **Run** (`loops.runs`) | One runner's time-limited right to run one turn. [(more)](./thread_model.md#loopsruns) |
+| **Item** (`loops.items`) | One tool call a run made, with its arguments and output. [(more)](./thread_model.md#loopsitems) |
+| **Delivery** (`loops.deliveries`) | An answer the fleet owes to a destination such as a Slack thread. [(more)](./data_flow.md#outbound-deliveries) |
+| **Wake** | A NATS hint that starts an assignment pass; losing one costs latency, never work. [(more)](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) |
+| **Supervisor** (`afr_supervisor`) | The trusted half of the runner, outside every sandbox; it holds model keys. [(more)](./runner_execution.md#crates) |
+| **Sandbox** (`afr_engine`) | The confined environment where one run's tool calls run: a Firecracker microVM. [(more)](./runner_execution.md#sandbox-engines) |
+| **Engine** (`afr_engine_*`) | What builds a runner's sandboxes, `agentsfleet-runner run --engine` names it; Firecracker is the only one. [(more)](./runner_execution.md#sandbox-engines) |
+| **Egress guard** (`af_egress`) | The supervisor's outbound check, which also puts secrets in at send time. [(more)](./runner_execution.md#credentials) |
 | **Grant** (`connector.integration_grants`) | One fleet's approved credential: a workspace secret or an integration. [(more)](./user_flow.md#access) |
 | **Trigger** (`fleet.triggers`) | A row that lets a webhook, a GitHub App event or a Slack mention wake a fleet. [(more)](./user_flow.md#wakes-on) |
-| **Schedule** (`fleet.schedules`) | A saved rule for when to run. A fleet can also set a timer directly in `thread.timers`. [(more)](./data_flow.md#schedules) |
-| **Durable task** (`fleet.durable_tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
+| **Schedule** (`fleet.schedules`) | A cron row the fleet or a person adds. [(more)](./data_flow.md#schedules) |
+| **Durable task** (`fleet.tasks`) | One bounded objective a fleet works on across runs. [(more)](./durable_tasks.md#what-it-is) |
 | **Steer** | A person's or another fleet's message to a fleet. [(more)](./user_flow.md#talking-to-it) |
 | **guffbolt** (`rustd/guffbolt`) | The [Rust library](../../rustd/guffbolt/README.md) that runs the model and tool loop inside the [runner](./runner_execution.md#crates). |

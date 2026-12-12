@@ -12,10 +12,10 @@ pub(super) struct Snapshot {
 
 pub(super) async fn snapshot(scene: &Scenario) -> Snapshot {
     let (run, expires_at, owner): (Uuid7, jiff_sqlx::Timestamp, Uuid7) = sqlx::query_as(
-        "SELECT l.id, COALESCE(c.lease_expires_at, l.run_expires_at), r.connection_id \
-         FROM exec.attempts l \
+        "SELECT l.id, COALESCE(c.heartbeat_expires_at, l.run_expires_at), r.connection_id \
+         FROM loops.runs l \
          JOIN runner.runners r ON r.id = l.runner_id \
-         LEFT JOIN runner.connections c ON c.id = l.active_conn_id \
+         LEFT JOIN runner.connections c ON c.id = l.active_connection_id \
          WHERE l.turn_id = $1 AND l.runner_id = $2 \
          ORDER BY l.created_at DESC LIMIT 1",
     )
@@ -32,7 +32,7 @@ pub(super) async fn snapshot(scene: &Scenario) -> Snapshot {
 }
 
 pub(super) async fn reported(scene: &Scenario, run: &Uuid7) -> bool {
-    sqlx::query_scalar("SELECT status=$2 FROM exec.attempts WHERE id=$1")
+    sqlx::query_scalar("SELECT status=$2 FROM loops.runs WHERE id=$1")
         .bind(run)
         .bind(afd_state::sql::RUN_STATUS_REPORTED)
         .fetch_one(
@@ -83,7 +83,7 @@ pub(super) async fn wait_renewed_before(
         }
     })
     .await
-    .expect("a reconnected native transport renews the host lease before original expiry")
+    .expect("a reconnected native transport renews the host heartbeat before original expiry")
 }
 
 pub(super) async fn process_survives_deadline(pid: u32, deadline: jiff::Timestamp) {
@@ -97,7 +97,7 @@ pub(super) async fn process_survives_deadline(pid: u32, deadline: jiff::Timestam
 }
 
 pub(super) async fn assert_settled_once(scene: &Scenario) {
-    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
+    let count: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE turn_id=$1")
         .bind(&scene.turn_id)
         .fetch_one(
             &mut *scene

@@ -22,27 +22,29 @@ The daemon, `agentsfleetd`, assigns each turn to a host process called `agentsfl
 | How it gets work | The daemon pushes runs over one stream ([runner protocol](runner_protocol.md)) |
 | Where its policy comes from | The daemon's runner row, sent on every heartbeat reply |
 | What stops a stale runner | A fencing token that rises with every assignment |
-| What happens when it dies | Its connection lease expires. The daemon can assign eligible work to another runner |
+| What happens when it dies | Its heartbeat expires and another runner takes the turn |
 
 ```text
-+- PLATFORM ------------------+          +- HOST: bare metal or a VM ------------+
-| agentsfleetd                |  native  | agentsfleet-runner                    |
-|  owns Postgres, NATS, vault |<-------->|  supervisor: stream, agent loop       |
-|  assignment, fences, leases |  stream  |  one sandbox per run for tool calls   |
-+-------------+---------------+   agt_r  +---------------------------------------+
++- PLATFORM ----------------------+          +- HOST: bare metal or a VM ------------+
+| agentsfleetd                    |  native  | agentsfleet-runner                    |
+|  owns Postgres, NATS, vault     |<-------->|  supervisor: stream, agent loop       |
+|  assignment, fences, heartbeats |  stream  |  one sandbox per run for tool calls   |
++-------------+-------------------+   agt_r  +---------------------------------------+
               |
    Postgres . NATS . vault  (never reachable from a host)
 ```
 
 A fleet has its own conversation, memory and access. See `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md).
 
-A [lane](thread_model.md#execlanes-and-runnerparks) holds work that must run in order. Each lane allows one active attempt at a time. A fleet can answer a chat message while a durable task runs in a separate lane.
+A [lane](thread_model.md#loopsthreads-and-runnerparks) holds work that must run in order. Each lane allows one active attempt at a time. A fleet can answer a chat message while a durable task runs in a separate lane.
 
 ## Why it exists
 
 Runners host code from different tenants. The platform keeps datastore credentials off those hosts, so a compromised runner cannot connect directly to Postgres, NATS or the vault.
 
-If a runner fails, another eligible runner can take the next turn. The daemon controls access to `runner.runners`, `runner.connections`, `exec.attempts` and `exec.lanes` at two levels.
+Runners are replaceable. Correctness never waits on one runner being alive; any eligible runner can take the next turn.
+
+Two independent layers guard the runner tables (`runner.runners`, `loops.runs`, `loops.threads`):
 
 | Layer | Mechanism | Answers |
 |---|---|---|
@@ -130,7 +132,7 @@ An `active` runner can still be offline or in quarantine. Check operator intent,
 | Fact | Where it lives | Values |
 |---|---|---|
 | Operator intent | `runner.runners.status` | `active`, `cordoned`, `draining`, `drained`, `revoked` |
-| Automatic quarantine | `cordon_reason`, `cordoned_at`, `cordon_healthy_since_at` | `missed_heartbeats` |
+| Automatic quarantine | `runner.runners.cordon` JSONB (`reason`, `cordoned_at`, `healthy_since_at`) | `missed_heartbeats` |
 | Liveness | Derived on read from `last_seen_at` and live runs | `registered`, `online`, `busy`, `offline` |
 | History | `runner.history`, append-only | `runner_registered`, `runner_online`, `run_acquired`, `run_released`, `runner_revoked` and more |
 
@@ -189,7 +191,7 @@ During [recovery](#recovery-after-a-lost-wake), the daemon takes the oldest elig
 
 For a skipped fleet, check that the runner's labels include every `required_tags` entry. Under the host lock, the daemon rechecks tenant ownership, cordon state and capacity.
 
-[Postgres keeps the waiting turns](datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) in `exec.inbox`. Losing a wake notification can delay assignment, but the turn stays in the queue.
+The `loops.inbox` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-hot-inbox-and-ready-lane-queue)).
 
 ### Failure recovery model
 
@@ -197,8 +199,8 @@ Each assignment increases the lane's fencing token, a number that identifies the
 
 | Failure | Recovery | Guard |
 |---|---|---|
-| Runner dies mid-run | The host lease expires 45 seconds after its last renewal by default. Another runner can take eligible work before the host appears offline. | The new assignment raises the lane's fencing token and blocks writes from the old runner |
-| A turn's runs keep lapsing | After `[turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
+| Runner dies mid-run | A later assignment takes the unsettled turn after the 45-second heartbeat TTL expires | The turn's fence rises; the old runner cannot write |
+| A turn's runs keep lapsing | After `[fleet.turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
 | Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
 | The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
 | Report fails before commit | The runner retries the report | The daemon retains any model usage it already acknowledged |
@@ -208,8 +210,7 @@ Each assignment increases the lane's fencing token, a number that identifies the
 
 Every attempt counts toward the default three-run limit, regardless of how it ended. Durable tasks can retry while the payer has credit.
 
-If a chat turn has a committed [checkpoint](checkpoints.md), the daemon waits to reassign it while `resume_from_checkpoint` is off.
-See the [runner protocol](runner_protocol.md#host-connection-lease-and-streaming-usage) for lease timing.
+The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#host-connection-heartbeat-and-streaming-usage) owns the heartbeat timing.
 
 ### Recovery after a lost wake
 
@@ -253,7 +254,7 @@ In the dashboard, **Runs** shows one row per run. **Activity** shows lifecycle e
 
 ## Related pages
 
-- [Runner protocol](runner_protocol.md): the stream, leases and refusals
+- [Runner protocol](runner_protocol.md): the stream, heartbeats and refusals
 - [Runner runtime](runner_execution.md): the supervisor, sandbox, network and credentials
 - [Checkpoints](checkpoints.md): what a replacement runner restores
 - [Data flow](data_flow.md): one turn end to end, live activity, steer, archive and delete

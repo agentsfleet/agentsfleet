@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use af_core::timing::{
-    DAY, LEASE_SELF_FENCE_MARGIN, MAX_RUN_SECONDS, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT,
+    DAY, HEARTBEAT_SELF_FENCE_MARGIN, MAX_RUN_SECONDS, RENEWAL_WINDOW, STREAM_ANSWER_TIMEOUT,
     STREAM_IDLE_TIMEOUT, STREAM_RECOVERY_BUDGET,
 };
 use garde::Validate;
@@ -39,7 +39,7 @@ pub struct RunSettings {
     #[garde(range(min = MIN_RUN_SECONDS, max = MAX_RUN_SECONDS))]
     pub ttl_seconds: u64,
     /// The daemon advertises this cadence and uses it for connection silence. The
-    /// host lease heartbeat rides it, so it stays strictly below the self-fence window,
+    /// host heartbeat rides it, so it stays strictly below the self-fence window,
     /// the expiry margin, and the transport idle timeout.
     #[garde(range(min = MIN_HEARTBEAT_SECONDS, max = self.heartbeat_ceiling()))]
     pub heartbeat_interval_seconds: u64,
@@ -68,7 +68,7 @@ impl RunSettings {
             .min(self.ttl_seconds.saturating_sub(RENEWAL_MARGIN_SECONDS))
             .min(
                 self.ttl_seconds
-                    .saturating_sub(LEASE_SELF_FENCE_MARGIN.as_secs() + 1),
+                    .saturating_sub(HEARTBEAT_SELF_FENCE_MARGIN.as_secs() + 1),
             )
     }
 }
@@ -171,7 +171,7 @@ mod tests {
         settings.validate().map_err(|report| report.to_string())
     }
 
-    /// A heartbeat the host lease clock cannot carry is refused at boot by name:
+    /// A heartbeat the host heartbeat clock cannot carry is refused at boot by name:
     /// past the expiry margin or past the transport's idle bound.
     #[test]
     fn a_heartbeat_the_run_clock_cannot_carry_is_refused_at_boot() {

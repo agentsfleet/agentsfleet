@@ -50,7 +50,7 @@ async fn a_question_takes_an_answer_that_stands_and_an_archived_fleet_takes_none
     let card = fixture.seed_gate("integration_grant", 4).await;
     let runless = fixture.seed_gate("tool", 5).await;
     let gate_id = |gate: &str| af_core::id::Uuid7::parse(gate).expect("a seeded gate id");
-    sqlx::query("UPDATE fleet.approval_gates SET turn_id = NULL WHERE id IN ($1, $2)")
+    sqlx::query("UPDATE fleet.approvals SET turn_id = NULL WHERE id IN ($1, $2)")
         .bind(gate_id(&card))
         .bind(gate_id(&runless))
         .execute(&mut *fixture.database.acquire().await.expect("an API connection"))
@@ -75,7 +75,7 @@ async fn a_question_takes_an_answer_that_stands_and_an_archived_fleet_takes_none
     }
     for gate in [&card, &runless] {
         let pending: String =
-            sqlx::query_scalar("SELECT status FROM fleet.approval_gates WHERE id = $1")
+            sqlx::query_scalar("SELECT status FROM fleet.approvals WHERE id = $1")
                 .bind(gate_id(gate))
                 .fetch_one(&mut *fixture.database.acquire().await.expect("an API connection"))
                 .await
@@ -123,12 +123,11 @@ async fn a_question_takes_an_answer_that_stands_and_an_archived_fleet_takes_none
         code(&archived),
         Some(error_code::AGENTSFLEET_ARCHIVED.as_str())
     );
-    let pending: String =
-        sqlx::query_scalar("SELECT status FROM fleet.approval_gates WHERE id = $1")
-            .bind(&fixture.gate)
-            .fetch_one(&mut *fixture.database.acquire().await.expect("an API connection"))
-            .await
-            .expect("the tool gate reads back");
+    let pending: String = sqlx::query_scalar("SELECT status FROM fleet.approvals WHERE id = $1")
+        .bind(&fixture.gate)
+        .fetch_one(&mut *fixture.database.acquire().await.expect("an API connection"))
+        .await
+        .expect("the tool gate reads back");
     assert_eq!(
         pending, "pending",
         "an archived fleet's gate is left unanswered"

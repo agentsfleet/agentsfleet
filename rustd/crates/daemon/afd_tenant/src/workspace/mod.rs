@@ -175,6 +175,57 @@ impl Workspaces {
             .map_err(error::query("resolve subject tenant"))?;
         Ok(tenant)
     }
+
+    /// Reads the profile row for an authenticated provider `subject`.
+    ///
+    /// # Errors
+    /// [`Error`](crate::Error) with `AUTH_FORBIDDEN` when no `identity.users`
+    /// row matches `subject`, or a datastore error when Postgres cannot answer.
+    pub async fn user_of(&self, subject: &str) -> Result<UserIdentity> {
+        let mut connection = self.database.acquire().await?;
+        let row: UserIdentityRow = sqlx::query_as(sql::SELECT_USER_IDENTITY_BY_SUBJECT)
+            .bind(subject)
+            .bind(Role::Owner.wire())
+            .fetch_optional(connection.as_mut())
+            .await
+            .map_err(error::query("resolve user identity"))?
+            .ok_or_else(error::unknown_subject)?;
+        Ok(UserIdentity {
+            id: row.id,
+            tenant: row.tenant_id,
+            email: row.email,
+            display_name: row.display_name,
+            tenant_name: row.tenant_name,
+            owns_home_tenant: row.owns_home_tenant,
+        })
+    }
+}
+
+/// The person a proven subject names (`GET /v1/users/me`).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserIdentity {
+    /// `identity.users.id`.
+    pub id: Uuid7,
+    /// Home tenant identifier.
+    pub tenant: Uuid7,
+    /// Account email address.
+    pub email: String,
+    /// Optional display name.
+    pub display_name: Option<String>,
+    /// Home tenant display name.
+    pub tenant_name: String,
+    /// Whether this user holds an `owner` membership on their home tenant.
+    pub owns_home_tenant: bool,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct UserIdentityRow {
+    id: Uuid7,
+    tenant_id: Uuid7,
+    email: String,
+    display_name: Option<String>,
+    tenant_name: String,
+    owns_home_tenant: bool,
 }
 
 /// The tenant, person id, and role an access row names.

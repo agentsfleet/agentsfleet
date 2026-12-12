@@ -149,7 +149,7 @@ async fn test_chat_streams_before_sandbox_ready() {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
@@ -179,7 +179,7 @@ async fn test_chat_streams_before_sandbox_ready() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     drop(tail);
     supervisor.shutdown().await;
     scene.cleanup().await;

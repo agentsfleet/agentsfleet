@@ -129,29 +129,47 @@ pub(super) async fn admit<D: IngressPlane>(
     .await
 }
 
-/// Sends a best-effort Slack ephemeral hint naming active workspace fleets when
-/// someone mentions the bot in an unconfigured channel (`M269_002` §3).
-async fn send_unconfigured_hint<D: IngressPlane>(
-    services: &D,
-    workspace: &Uuid7,
-    identity: &BotIdentity,
-    asked: &Asked,
-) {
-    let Ok(active) = services.ingress().workspace_active_fleets(workspace).await else {
-        return;
+/// Formats the ephemeral hint for an unconfigured channel, degrading to `None`
+/// on database errors (logged once) or when the workspace has no active fleets.
+fn format_unconfigured_hint<E: af_core::error_code::Coded>(
+    active: Result<Vec<afd_ingress::slack::Subscriber>, E>,
+) -> Option<String> {
+    let active = match active {
+        Ok(active) => active,
+        Err(error) => {
+            let af_core::error_code::Logged { error_code, reason } = error.logged();
+            let event = "slack_unconfigured_hint_lookup_failed";
+            tracing::warn!(event, error_code, reason);
+            return None;
+        }
     };
     if active.is_empty() {
-        return;
+        return None;
     }
     let names = active
         .iter()
         .map(|fleet| fleet.name.as_str())
         .collect::<Vec<_>>()
         .join(", ");
-    let hint = format!(
+    Some(format!(
         "No fleet is subscribed to this channel yet. Active fleets in this workspace: {names}. \
          Subscribe one to this channel or send me a direct message."
-    );
+    ))
+}
+
+/// Sends a best-effort Slack ephemeral hint naming active workspace fleets when
+/// someone mentions the bot in an unconfigured channel.
+async fn send_unconfigured_hint<D: IngressPlane>(
+    services: &D,
+    workspace: &Uuid7,
+    identity: &BotIdentity,
+    asked: &Asked,
+) {
+    let Some(hint) =
+        format_unconfigured_hint(services.ingress().workspace_active_fleets(workspace).await)
+    else {
+        return;
+    };
     services
         .connectors()
         .post_slack_ephemeral(&identity.token, asked.channel.as_str(), &asked.user, &hint)

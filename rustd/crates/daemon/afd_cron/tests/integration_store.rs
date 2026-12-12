@@ -26,7 +26,7 @@ async fn create_persists_schedule_and_active_timer_atomically() {
 
     let mut conn = lane.connection().await;
     let timer_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.timers \
+        "SELECT count(*) FROM loops.timers \
          WHERE schedule_id = $1 AND timer_type = 'cron' \
            AND cancelled_at IS NULL AND fired_at IS NULL",
     )

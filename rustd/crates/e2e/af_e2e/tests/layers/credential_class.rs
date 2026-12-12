@@ -160,9 +160,9 @@ fn only_the_named_sites_branch_on_the_credential_class() {
 fn a_new_credential_class_branch_is_named() {
     let branch = "fn f(c: &X) { match c { PersonCredential::TenantApiKey => {} _ => {} } }";
     let tested =
-        "fn f() {}\n#[cfg(test)]\nmod tests { const C: X = PersonCredential::CliCredential; }";
+        "fn f() {}\n#[cfg(test)]\nmod tests { const C: X = PersonCredential::CliSession; }";
     let early = "#[cfg(test)]\nmod tests;\nfn f(c: &X) -> bool { matches!(c, PersonCredential::TenantApiKey) }";
-    let imported = "use afd_auth::principal::PersonCredential::{CliCredential, TenantApiKey};";
+    let imported = "use afd_auth::principal::PersonCredential::{CliSession, TenantApiKey};";
     let named = "use afd_auth::principal::PersonCredential;\nfn f(_: &PersonCredential) {}";
     let files = [
         ("crates/daemon/afd_x/src/access.rs", branch),
@@ -186,10 +186,9 @@ fn a_new_credential_class_branch_is_named() {
 
 #[test]
 fn test_only_items_are_skipped_and_unreadable_source_is_named() {
-    let test_fn =
-        "#[cfg(test)]\nfn t(c: &X) -> bool { matches!(c, PersonCredential::CliCredential) }";
-    let test_impl = "#[cfg(test)]\nimpl X { const C: Y = PersonCredential::CliCredential; }";
-    let test_use = "#[cfg(test)]\nuse afd_auth::principal::PersonCredential::CliCredential;";
+    let test_fn = "#[cfg(test)]\nfn t(c: &X) -> bool { matches!(c, PersonCredential::CliSession) }";
+    let test_impl = "#[cfg(test)]\nimpl X { const C: Y = PersonCredential::CliSession; }";
+    let test_use = "#[cfg(test)]\nuse afd_auth::principal::PersonCredential::CliSession;";
     let branch = "fn f(c: &X) { match c { PersonCredential::TenantApiKey => {} _ => {} } }";
     let files = [
         ("crates/daemon/afd_x/src/test_fn.rs", test_fn),

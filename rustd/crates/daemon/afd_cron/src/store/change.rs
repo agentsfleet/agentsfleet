@@ -9,7 +9,7 @@ use super::{CONTEXT_WRITE, Change, Refused, Schedules};
 use crate::{Result, Schedule, error, sql};
 
 impl Schedules {
-    /// Applies `change` to `schedule` within `workspace` and resyncs `thread.timers`
+    /// Applies `change` to `schedule` within `workspace` and resyncs `loops.timers`
     /// in the same PostgreSQL transaction.
     ///
     /// # Errors
@@ -28,7 +28,7 @@ impl Schedules {
         Ok(result.ok().flatten())
     }
 
-    /// Deletes `schedule` directly from `fleet.schedules` (cascading `thread.timers`)
+    /// Deletes `schedule` directly from `fleet.schedules` (cascading `loops.timers`)
     /// within `workspace`, returning `true` when a row was removed.
     ///
     /// # Errors
@@ -97,6 +97,10 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        let event = "schedule_mutated";
+        let action = "updated";
+        let schedule_state = updated.desired_status.as_str();
+        tracing::info!(event, action, schedule_state);
         Ok(Ok(Some(updated)))
     }
 
@@ -140,6 +144,10 @@ impl Schedules {
         .record_on(&mut tx, &owner_workspace)
         .await?;
         self.commit_activity(tx, announcement).await?;
+        let event = "schedule_mutated";
+        let action = "deleted";
+        let schedule_state = deleted.desired_status.as_str();
+        tracing::info!(event, action, schedule_state);
         Ok(Ok(true))
     }
 }

@@ -41,6 +41,10 @@ pub struct VerifiedClaims {
     /// none. Left unparsed so [`crate::scope::parse_claim`] stays the single
     /// place a claim becomes a capability set.
     pub scope_claim: Option<Box<str>>,
+    /// True when the token is a CLI OAuth 2.0 `id_token` (`aud == client_id`),
+    /// whose tenant and live scopes resolve from `identity.users` and the
+    /// capability provider rather than embedded session claims.
+    pub is_cli_oauth: bool,
 }
 
 /// Why a token was not accepted.
@@ -133,7 +137,8 @@ impl VerifyError {
 /// key set lives in `afd_identity`, so this crate stays free of an HTTP client
 /// and its branches stay provable with fixtures.
 pub trait TokenVerifier: Send + Sync + std::fmt::Debug {
-    /// Verifies the token and returns what it claimed.
+    /// Verifies the token (browser session JWT or CLI OAuth `id_token`) and
+    /// returns what it claimed.
     ///
     /// # Errors
     /// [`VerifyError`] describing either the token or the key set.
@@ -172,8 +177,9 @@ impl<V: TokenVerifier> TokenVerifier for std::sync::Arc<V> {
 /// the answer is the type's whole body.
 ///
 /// It is also what makes credential routing's second half structural rather than
-/// procedural: with no verifier configured, an `agt_t` or `afc_` credential is
-/// still resolved, because those classes never consult a verifier at all.
+/// procedural: with no OIDC verifier configured, an `ak_` API key or `agt_r`
+/// runner credential is still resolved, because those classes never consult the
+/// JWKS verifier at all.
 #[derive(Debug, Clone, Copy, Default)]
 pub struct NoVerifier;
 

@@ -199,8 +199,8 @@ async fn test_calls_of_turns_batches_in_order_and_respects_byte_budget() {
         (&third, 3, 2, "newest-2"),
     ] {
         sqlx::query(
-            "INSERT INTO thread.items \
-             (id, lane_id, fleet_id, workspace_id, turn_id, fencing_token, sequence, kind, tool, status, \
+            "INSERT INTO loops.items \
+             (id, thread_id, fleet_id, workspace_id, turn_id, fencing_token, sequence, kind, tool, status, \
               arguments, truncated_arguments, output, output_line_count, truncated, created_at, updated_at) \
              VALUES ($1, $2, $2, $3, $4, $5, $6, 'tool_call', 'shell', 'succeeded', \
                      '{}'::jsonb, false, $7, 1, false, now(), now())",

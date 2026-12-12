@@ -8,7 +8,7 @@ use http::{Method, StatusCode};
 
 use self::harness::{Fleet, json_body, send};
 
-const TENANT_KEY: &str = "agt_t0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
+const TENANT_KEY: &str = "ak_0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
 const OPERATOR: &str = "user_operator_surface";
 const RUNNER: &str = "019329c5-0000-7000-8000-0000000000a1";
 

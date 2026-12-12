@@ -1,4 +1,4 @@
-//! Persisting reusable custom subagent roles in `exec.subagent_roles`.
+//! Persisting reusable custom subagent roles in `loops.subagent_roles`.
 
 use af_core::id::Uuid7;
 use afd_db::Precondition as _;
@@ -72,24 +72,37 @@ impl Runs {
         }
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_DEFINE))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        let Some(lineage): Option<LaneLineage> = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
             .bind(&standing.lane_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(query(CONTEXT_DEFINE))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
+        else {
+            if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
+                return Err(stale_fence());
+            }
+            return Err(SubagentRefusal::LaneNotFound.into());
+        };
+        // Lock `fleet.fleets -> loops.threads` before `guard.holds` (`loops.runs FOR SHARE`)
+        // to preserve the global lock DAG against fleet delete/archive.
+        let root_ids = [lineage.root_thread_id.clone()];
+        sqlx::query(sql::LOCK_LANES)
+            .bind(&root_ids[..])
+            .bind(&standing.fleet_id)
+            .bind(&standing.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_DEFINE))?;
+        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
+            return Err(stale_fence());
+        }
         let parent_caps =
             ParentCapabilities::from_spec(lineage.subagent_spec.as_ref().map(|json| &json.0));
         parent_caps.ensure_allows(role.write_tools, role.mcp_tools, role.subagent_tools)?;
 
         let inserted = sqlx::query_scalar::<_, Uuid7>(sql::INSERT_ROLE)
             .bind(role.role_id)
-            .bind(&standing.workspace_id)
-            .bind(&standing.fleet_id)
-            .bind(&lineage.root_lane_id)
+            .bind(&lineage.root_thread_id)
             .bind(name)
             .bind(role.description.trim())
             .bind(role.system_prompt.trim())

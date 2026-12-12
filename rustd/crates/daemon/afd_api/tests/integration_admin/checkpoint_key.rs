@@ -81,6 +81,7 @@ async fn a_workspace_gone_after_the_ownership_check_is_answered_as_unreachable()
         SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, SUBJECT)
     .with_owned_workspace(ghost.clone())
     .router();
 
@@ -109,7 +110,8 @@ async fn exercise(fixture: &Fixture) {
         fixture.database.clone(),
         SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
-    );
+    )
+    .with_live_api_key(&fixture.token, SUBJECT);
     let keys = afd_api_operator::OperatorPlane::checkpoint_keys(&operator).clone();
     let operator = operator.with_live_ownership().router();
     let path = rotate_path(&fixture.workspace);
@@ -165,6 +167,7 @@ async fn refusals(
         SUBJECT,
         ScopeSet::from_scopes(&[Scope::SecretWrite, Scope::FleetAdmin, Scope::WorkspaceAdmin]),
     )
+    .with_live_api_key(&fixture.token, SUBJECT)
     .with_live_ownership()
     .router();
     let refused = send(&tenant, Method::POST, &path, token, "").await;

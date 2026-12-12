@@ -19,12 +19,11 @@ use super::*;
 const INSUFFICIENT_PRIVILEGE: &str = "42501";
 
 /// The schemas the product's tables live in.
-const PRODUCT_SCHEMAS: [&str; 10] = [
+const PRODUCT_SCHEMAS: [&str; 9] = [
     "identity",
     "fleet",
     "runner",
-    "thread",
-    "exec",
+    "loops",
     "connector",
     "model",
     "billing",
@@ -65,18 +64,15 @@ const READ_BUMP: &[Verb] = &[Verb::Select, Verb::Update];
 /// Every product table, the role that reaches it, and what that role may do, as
 /// the slots grant it. No row grants `TRUNCATE`. `connector.channels` grants
 /// UPDATE on its rebind columns only, which a whole-row probe does not reach;
-/// so do `fleet.durable_task_items` and `fleet.durable_task_inputs` on their
-/// receipt columns and `fleet.durable_task_effects` on its acknowledgement and
+/// so do `fleet.task_items` and `fleet.task_inputs` on their
+/// receipt columns and `fleet.task_commits` on its acknowledgement and
 /// private target.
-const GRANTS: [(&str, &str, &[Verb]); 63] = [
+const GRANTS: [(&str, &str, &[Verb]); 57] = [
     ("identity.tenants", "api_runtime", WRITE_ONCE),
     ("identity.workspaces", "api_runtime", WRITE_ONCE),
     ("identity.users", "api_runtime", WRITE_ONCE),
     ("identity.memberships", "api_runtime", WRITE_ONCE),
     ("identity.invites", "api_runtime", READ_WRITE),
-    ("identity.api_keys", "api_runtime", READ_WRITE),
-    ("identity.cli_credentials", "api_runtime", READ_WRITE),
-    ("identity.device_sessions", "api_runtime", READ_WRITE),
     ("vault.secrets", "api_runtime", READ_WRITE),
     ("model.platform_models", "api_runtime", READ_WRITE),
     ("model.platform_model_prices", "api_runtime", READ_WRITE),
@@ -85,35 +81,35 @@ const GRANTS: [(&str, &str, &[Verb]); 63] = [
     ("model.platform_defaults", "api_runtime", READ_WRITE),
     ("model.tenant_models", "api_runtime", READ_WRITE),
     ("fleet.fleets", "api_runtime", READ_WRITE),
-    ("fleet.durable_task_items", "api_runtime", WRITE_ONCE),
-    ("fleet.durable_tasks", "api_runtime", READ_WRITE),
-    ("fleet.durable_task_inputs", "api_runtime", WRITE_ONCE),
-    ("fleet.durable_task_effects", "api_runtime", APPEND_ONLY),
+    ("fleet.task_items", "api_runtime", WRITE_ONCE),
+    ("fleet.tasks", "api_runtime", READ_WRITE),
+    ("fleet.task_inputs", "api_runtime", WRITE_ONCE),
+    ("fleet.task_commits", "api_runtime", APPEND_ONLY),
     ("connector.integration_grants", "api_runtime", KEPT),
     ("connector.installs", "api_runtime", READ_WRITE),
     ("connector.person_links", "api_runtime", READ_WRITE),
     ("connector.oauth_nonces", "api_runtime", WRITE_ONCE),
     ("connector.channels", "api_runtime", APPEND_ONLY),
     ("connector.mcp_servers", "api_runtime", READ_WRITE),
-    ("exec.lanes", "api_runtime", READ_WRITE),
-    ("exec.subagent_roles", "api_runtime", READ_WRITE),
-    ("exec.attempts", "api_runtime", READ_WRITE),
-    ("exec.inbox", "api_runtime", READ_WRITE),
-    ("exec.messages", "api_runtime", APPEND_ONLY),
-    ("thread.items", "api_runtime", READ_WRITE),
-    ("fleet.approval_gates", "api_runtime", KEPT),
-    ("thread.deliveries", "api_runtime", KEPT),
+    ("loops.threads", "api_runtime", READ_WRITE),
+    ("loops.subagent_roles", "api_runtime", READ_WRITE),
+    ("loops.runs", "api_runtime", READ_WRITE),
+    ("loops.inbox", "api_runtime", READ_WRITE),
+    ("loops.messages", "api_runtime", APPEND_ONLY),
+    ("loops.items", "api_runtime", READ_WRITE),
+    ("fleet.approvals", "api_runtime", KEPT),
+    ("loops.deliveries", "api_runtime", KEPT),
     ("fleet.schedules", "api_runtime", READ_WRITE),
     ("fleet.triggers", "api_runtime", WRITE_ONCE),
     ("fleet.activity_counters", "api_runtime", READ_ONLY),
     ("runner.runners", "api_runtime", READ_WRITE),
     ("runner.connections", "api_runtime", READ_WRITE),
     ("runner.parks", "api_runtime", READ_WRITE),
-    ("thread.run_web_calls", "api_runtime", KEPT),
+    ("loops.run_web_calls", "api_runtime", KEPT),
     ("runner.decision_calls", "api_runtime", KEPT),
     ("runner.decision_payloads", "api_runtime", READ_WRITE),
-    ("thread.timers", "api_runtime", READ_WRITE),
-    ("thread.compactions", "api_runtime", READ_WRITE),
+    ("loops.timers", "api_runtime", READ_WRITE),
+    ("loops.compactions", "api_runtime", READ_WRITE),
     ("runner.history", "api_runtime", APPEND_ONLY),
     ("runner.checkpoint_bases", "api_runtime", READ_WRITE),
     ("runner.checkpoints", "api_runtime", READ_WRITE),
@@ -123,12 +119,9 @@ const GRANTS: [(&str, &str, &[Verb]); 63] = [
     ("runner.checkpoint_objects", "api_runtime", READ_WRITE),
     ("runner.checkpoint_object_refs", "api_runtime", WRITE_ONCE),
     ("runner.checkpoint_pins", "api_runtime", READ_WRITE),
-    ("thread.replay_receipts", "api_runtime", WRITE_ONCE),
+    ("loops.replay_receipts", "api_runtime", WRITE_ONCE),
     ("billing.wallets", "api_runtime", READ_WRITE),
     ("billing.usage_events", "api_runtime", APPEND_ONLY),
-    ("billing.usage_settlement_queue", "api_runtime", WRITE_ONCE),
-    ("billing.credit_tranches", "api_runtime", READ_WRITE),
-    ("billing.credit_holds", "api_runtime", READ_WRITE),
     ("billing.usage_daily", "api_runtime", KEPT),
     ("memory.entries", "memory_runtime", READ_WRITE),
     ("memory.ingest_jobs", "memory_runtime", READ_WRITE),
@@ -234,13 +227,16 @@ async fn assert_money_is_integral(connection: &mut PgConnection) {
     for expected in [
         "billing.usage_events.charged_nanos",
         "billing.wallets.balance_nanos",
-        "billing.wallets.reserved_nanos",
     ] {
         assert!(
             names.contains(expected),
             "{expected} missing from {names:?}"
         );
     }
+    assert!(
+        !names.contains("billing.wallets.reserved_nanos"),
+        "reserved_nanos must not exist on billing.wallets"
+    );
     for (name, data_type) in &nanos {
         assert_eq!(data_type, "bigint", "{name} stores money as {data_type}");
     }
@@ -310,4 +306,31 @@ async fn execute(connection: &mut PgConnection, statement: String) {
         .execute(&mut *connection)
         .await;
     assert!(outcome.is_ok(), "`{statement}`: {:?}", outcome.err());
+}
+
+#[tokio::test(flavor = "multi_thread")]
+async fn integration_migrate_schema_excludes_tranches_and_holds() {
+    let (database, db) = migrated().await;
+    let mut connection = db.acquire().await.unwrap();
+    let billing_tables: Vec<String> = sqlx::query_scalar(
+        "SELECT table_schema || '.' || table_name \
+           FROM information_schema.tables \
+          WHERE table_type = 'BASE TABLE' AND table_schema = 'billing' \
+          ORDER BY 1",
+    )
+    .fetch_all(&mut *connection)
+    .await
+    .unwrap();
+    assert_eq!(
+        billing_tables,
+        vec![
+            "billing.usage_daily",
+            "billing.usage_events",
+            "billing.wallets"
+        ],
+        "billing schema must contain only wallets, usage_events, and usage_daily"
+    );
+    drop(connection);
+    db.close().await;
+    database.cleanup().await;
 }

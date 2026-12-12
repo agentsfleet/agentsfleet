@@ -87,7 +87,7 @@ async fn connect_github(held: &Assigned) {
 async fn rows(held: &Assigned) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM connector.integration_grants WHERE fleet_id = $1), \
-         (SELECT count(*) FROM fleet.approval_gates WHERE fleet_id = $1 AND gate_type = $2)",
+         (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2)",
     )
     .bind(&held.scene.fleet)
     .bind(KIND_INTEGRATION_GRANT)

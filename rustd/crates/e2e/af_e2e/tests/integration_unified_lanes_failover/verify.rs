@@ -9,8 +9,6 @@ use serde_json::Value;
 use crate::e2e::Scenario;
 
 const STREAM_TIMEOUT: Duration = Duration::from_secs(10);
-const SETTLE_TIMEOUT: Duration = Duration::from_secs(10);
-const POLL_STEP: Duration = Duration::from_millis(100);
 
 /// Incremental reader over a live tenant HTTP SSE response body.
 pub(super) struct SseReader {
@@ -73,29 +71,6 @@ impl SseReader {
     }
 }
 
-pub(super) async fn wait_for_billing_settlement(scene: &Scenario) {
-    tokio::time::timeout(SETTLE_TIMEOUT, async {
-        loop {
-            let pending: i64 = sqlx::query_scalar(
-                "SELECT count(*) \
-                 FROM billing.usage_settlement_queue q \
-                 JOIN billing.usage_events e ON e.id = q.event_id \
-                 WHERE e.tenant_id = $1",
-            )
-            .bind(&scene.tenant)
-            .fetch_one(&mut *scene.booted.database.acquire().await.expect("db"))
-            .await
-            .expect("count pending settlement queue");
-            if pending == 0 {
-                return;
-            }
-            tokio::time::sleep(POLL_STEP).await;
-        }
-    })
-    .await
-    .expect("2-second async billing settler drains queue");
-}
-
 pub(super) async fn assert_turns_and_charges_http_parity(
     client: &reqwest::Client,
     scene: &Scenario,
@@ -148,8 +123,8 @@ async fn assert_turns_http(
 
     let mut conn = scene.booted.database.acquire().await.expect("db");
     let (inbox_left, archived): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE id IN ($1, $2)), \
-                (SELECT count(*) FROM exec.messages WHERE id IN ($1, $2))",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE id IN ($1, $2)), \
+                (SELECT count(*) FROM loops.messages WHERE id IN ($1, $2))",
     )
     .bind(&scene.turn_id)
     .bind(task_turn_id)
@@ -158,9 +133,12 @@ async fn assert_turns_http(
     .expect("check inbox vs messages");
     assert_eq!(
         inbox_left, 0,
-        "settled turns must be pruned from exec.inbox"
+        "settled turns must be pruned from loops.inbox"
     );
-    assert_eq!(archived, 2, "settled turns must archive into exec.messages");
+    assert_eq!(
+        archived, 2,
+        "settled turns must archive into loops.messages"
+    );
 }
 
 async fn assert_charges_and_ledger_reconciliation(

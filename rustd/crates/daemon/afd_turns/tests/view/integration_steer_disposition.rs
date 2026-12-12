@@ -37,8 +37,8 @@ const POLICY: RunnerPolicy<'static> = RunnerPolicy {
 };
 
 const INSERT_RUN: &str = "\
-INSERT INTO exec.attempts
-  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO loops.runs
+  (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token, run_expires_at, status,
    created_at, updated_at)
 VALUES ($1, $3, $2, $3, $4, $5, $6, now(),
@@ -46,11 +46,11 @@ VALUES ($1, $3, $2, $3, $4, $5, $6, now(),
 
 /// Opens a waiting turn as the assignment does when a run takes it.
 const OPEN_TURN: &str =
-    "UPDATE exec.inbox SET opened_at = now(), status = $2, updated_at = now() WHERE id = $1";
+    "UPDATE loops.inbox SET opened_at = now(), status = $2, updated_at = now() WHERE id = $1";
 
 const UPDATE_LANE: &str = "\
-UPDATE exec.lanes
-SET last_runner_id = $2, active_attempt_id = $3, status = $4,
+UPDATE loops.threads
+SET last_runner_id = $2, active_run_id = $3, status = $4,
     fencing_token = 1, run_expires_at = now() + interval '1 hour',
     ready_at = NULL, updated_at = now()
 WHERE id = $1";
@@ -122,7 +122,7 @@ async fn go_live(lane: &TurnsLane, head: &str) -> Outcome {
 /// so a send behind it must wait for it.
 async fn bar(lane: &TurnsLane, turn: &str) -> Outcome {
     let turn = Uuid7::parse(turn)?;
-    sqlx::query("UPDATE exec.inbox SET actor = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.inbox SET actor = $2 WHERE id = $1")
         .bind(&turn)
         .bind(afd_turns::view::activity::ACTOR_ACTIVITY)
         .execute(&mut *lane.connection().await)
@@ -227,8 +227,8 @@ async fn a_send_whose_placement_cannot_be_read_stands_as_queued() -> Outcome {
     let steer = Steer::new(lane.turns_waiting_at_most(SHORT_LOCK_WAIT).await);
     let mut owner = lane.owner().await;
     let mut holder = sqlx::Connection::begin(&mut owner).await?;
-    // The placement read joins `exec.attempts`; the send itself never touches it.
-    sqlx::query("LOCK TABLE exec.attempts IN ACCESS EXCLUSIVE MODE")
+    // The placement read joins `loops.runs`; the send itself never touches it.
+    sqlx::query("LOCK TABLE loops.runs IN ACCESS EXCLUSIVE MODE")
         .execute(&mut *holder)
         .await?;
 

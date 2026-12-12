@@ -34,10 +34,10 @@ use http::{Method, StatusCode};
 use self::harness::{FOREIGN_WORKSPACE, Fleet, OWNED_WORKSPACE, concrete_path, exchange};
 
 /// A tenant api-key holding every scope.
-const CAPABLE: &str = "agt_t0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a";
+const CAPABLE: &str = "ak_0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a0a";
 
 /// A tenant api-key holding none.
-const BARE: &str = "agt_t0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
+const BARE: &str = "ak_0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b0b";
 
 /// The body every probe carries: refusals answer before any extractor reads it.
 const BODY: &str = "{}";
@@ -154,10 +154,8 @@ async fn every_workspace_route_refuses_a_foreign_workspace() {
 /// caller, after authentication and ownership have both passed.
 #[tokio::test]
 async fn every_undeclared_method_on_a_bearer_route_answers_method_not_allowed() {
-    // Two identities can share a template and differ by method, and by guard:
-    // `POST /v1/auth/sessions` is open while `DELETE` on it is bearer. A path
-    // serves the union of every identity's verbs; only paths a bearer identity
-    // shares are probed.
+    // A path serves the union of every identity's verbs; only paths a bearer
+    // identity shares are probed.
     let mut served: BTreeMap<&'static str, BTreeSet<Verb>> = BTreeMap::new();
     for route in Route::all() {
         served

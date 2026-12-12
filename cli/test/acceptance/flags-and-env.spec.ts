@@ -118,7 +118,7 @@ describe("non-TTY login fast-fails", () => {
   // non-interactive contract (no token + non-TTY → token-only), it aborts
   // before the browser device flow — never opening a browser and never
   // writing a partial credentials.json. The device-flow + SIGINT-abort
-  // mechanics are unit-covered (login-device-flow / login-effect); driving
+  // mechanics are unit-covered (login-oauth / login-effect); driving
   // the device flow through a spawned binary would need a PTY harness.
   let stateDir: StubbedStateDir | null = null;
 
@@ -177,7 +177,7 @@ describe("--api / AGENTSFLEET_API_URL precedence", () => {
   // Synthetic identity served only by the local HTTP fixture; no live account is used.
   const identity = {user_id: "0193c5e1-0000-7000-8000-00000000abcd",
     tenant_id: "0193c5e0-0000-7000-8000-000000001234", email: "routing@example.test",
-    display_name: null, tenant_name: "Routing probe", credential: "cli_credential", scopes: []};
+    display_name: null, tenant_name: "Routing probe", credential: "session_token", scopes: []};
   const requests: Array<{url: string; authorization: string}> = [];
   const server = http.createServer((request, response) => {
     requests.push({url: request.url ?? "", authorization: request.headers.authorization ?? ""});

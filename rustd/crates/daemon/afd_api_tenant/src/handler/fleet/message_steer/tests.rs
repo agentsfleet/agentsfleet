@@ -53,7 +53,7 @@ fn a_steer_is_attributed_to_a_person_only_when_one_sent_it() {
         workspace_scope: None,
     });
     assert_eq!(actor_for(&session), human);
-    assert_eq!(actor_for(&person(PersonCredential::CliCredential)), human);
+    assert_eq!(actor_for(&person(PersonCredential::CliSession)), human);
     assert_eq!(
         actor_for(&person(PersonCredential::TenantApiKey)),
         afd_turns::view::ACTOR_MACHINE

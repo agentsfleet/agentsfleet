@@ -26,9 +26,9 @@ const NO_EVIDENCE: &str = "{}";
 /// A question reaches nothing beyond the person asked.
 const NO_BLAST_RADIUS: &str = "";
 
-/// The deadline a question's card shows: `fleet.approval_gates.expires_at`
-/// is `NOT NULL`, and nothing enforces it, so the gate stays answerable until
-/// it is answered. The hour the gate policy defaulted to before it was removed.
+/// How long a question gate stands before `ApprovalSweep` expires it:
+/// added to `clock_timestamp()` in `INSERT_GATE` so the deadline and the
+/// sweep timer share the database clock.
 const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
 
 /// Whether a turn already holds a grant card, answered or not: its run asked
@@ -39,14 +39,16 @@ const GRANT_CARD_ON_TURN: &str = include_str!("grant_card_on_turn.sql");
 
 impl Runs {
     /// Raise `question` as a pending gate on `run`'s turn, unless the turn's
-    /// run already asked for access. Answers whether a gate was raised.
+    /// run already asked for access. Returns the database-stamped `expires_at`
+    /// when a gate was raised so the caller can arm `ApprovalSweep` as the
+    /// transaction's final leaf lock before commit.
     pub(super) async fn raise_question(
         &self,
         connection: &mut PgConnection,
         run: &Reported,
         question: &str,
         now: Timestamp,
-    ) -> Result<bool> {
+    ) -> Result<Option<Timestamp>> {
         let asked_for_access: bool = sqlx::query_scalar(GRANT_CARD_ON_TURN)
             .bind(&run.fleet_id)
             .bind(&run.turn_id)
@@ -55,11 +57,11 @@ impl Runs {
             .await
             .map_err(query(CONTEXT_QUESTION))?;
         if asked_for_access {
-            return Ok(false);
+            return Ok(None);
         }
         let gate_id: Uuid7 = self.entropy().uuid7(now)?;
         let action_id: Uuid7 = self.entropy().uuid7(now)?;
-        sqlx::query_scalar::<_, i64>(crate::gate::sql::INSERT_GATE)
+        let expires_at: jiff_sqlx::Timestamp = sqlx::query_scalar(crate::gate::sql::INSERT_GATE)
             .bind(&gate_id)
             .bind(&run.fleet_id)
             .bind(&run.workspace_id)
@@ -76,6 +78,6 @@ impl Runs {
             .fetch_one(connection)
             .await
             .map_err(query(CONTEXT_QUESTION))?;
-        Ok(true)
+        Ok(Some(expires_at.to_jiff()))
     }
 }

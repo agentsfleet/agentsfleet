@@ -1,6 +1,6 @@
 //! A departed connection requests a pass at the earliest lapse of the runs it
-//! held, keeps lease reaping active across runner reconnect supersedes, and
-//! hands off a durable `lease_reaper` timer on replica drain (`M266_001` §4).
+//! held, keeps heartbeat reaping active across runner reconnect supersedes, and
+//! hands off a durable `expiry_reaper` timer on replica drain.
 
 use std::{sync::Arc, time::Duration};
 
@@ -195,7 +195,7 @@ async fn a_connection_closed_by_a_drain_hands_off_without_blocking_shutdown() ->
 
     handle.drain.cancel();
     depart(&gateway, &handle, &cache);
-    // Handoff task runs a bounded DB upsert for `lease_reaper` (fails fast on unreachable DB)
+    // Handoff task runs a bounded DB upsert for `expiry_reaper` (fails fast on unreachable DB)
     // and never lingers waiting 30s on local sleep.
     gateway
         .drain(tokio::time::Instant::now() + Duration::from_secs(5))
@@ -229,7 +229,7 @@ async fn a_replica_drain_ends_a_waiting_pass_without_waiting_for_it() -> TestRes
     advance(Duration::from_secs(600)).await;
     assert!(
         !requested(&mut generations)?,
-        "the durable lease_reaper timer owns the pass across drain"
+        "the durable expiry_reaper timer owns the pass across drain"
     );
     Ok(())
 }

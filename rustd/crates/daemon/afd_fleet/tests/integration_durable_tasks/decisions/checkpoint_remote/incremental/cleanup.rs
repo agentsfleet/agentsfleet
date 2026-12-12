@@ -69,7 +69,7 @@ async fn age(case: &Case, task: &DecisionDurableTaskVersion, orphan: &Capture) {
     sqlx::query("UPDATE runner.checkpoint_objects SET updated_at=now()-interval '2 hours',reclaim_after_at=now()-interval '2 hours' WHERE id=$1")
         .bind(id(&orphan.object.object_id)).execute(&mut *connection).await.expect("orphan object age");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET checkpoint_cleanup_at=now()-interval '2 hours' WHERE id=$1",
+        "UPDATE fleet.tasks SET checkpoint_cleanup_at=now()-interval '2 hours' WHERE id=$1",
     )
     .bind(id(&task.durable_task_id))
     .execute(&mut *connection)

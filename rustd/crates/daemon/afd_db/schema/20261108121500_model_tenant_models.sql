@@ -36,8 +36,8 @@ CREATE INDEX idx_tenant_models_workspace_id
     ON model.tenant_models (workspace_id) WHERE workspace_id IS NOT NULL;
 
 -- Backs `fk_tenant_models_secret` checks on `DELETE FROM vault.secrets` without scanning the table.
-CREATE INDEX idx_tenant_models_secret_id
-    ON model.tenant_models (secret_id) WHERE secret_id IS NOT NULL;
+CREATE INDEX idx_tenant_models_secret_scope
+    ON model.tenant_models (secret_id, workspace_id) WHERE secret_id IS NOT NULL;
 
 -- When workspace deletion fires `ON DELETE SET NULL (workspace_id)`, clear `secret_id` in the
 -- same row rewrite so both columns become NULL together before `fk_tenant_models_secret` checks

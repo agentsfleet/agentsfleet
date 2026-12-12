@@ -4,7 +4,7 @@
 //! the one table pairing each with its code and sentence — while this holds the
 //! ways to produce one.
 
-use super::{ClaimUnavailable, Error, ErrorKind, MetadataUnwritten};
+use super::{ApiKeyStoreError, ClaimUnavailable, Error, ErrorKind, MetadataUnwritten};
 
 // Every lift is a `From`, so `?` does the conversion at the call site and no
 // `map_err` appears on a path that adds nothing (`RUST_ERROR_STANDARD` rule 2).
@@ -13,6 +13,7 @@ use super::{ClaimUnavailable, Error, ErrorKind, MetadataUnwritten};
 af_core::error_lifts!(Error, ErrorKind:
     ClaimUnavailable => Claim,
     MetadataUnwritten => Metadata,
+    ApiKeyStoreError => ApiKeyStore,
 );
 
 /// Refuses a deployment whose identity-provider secret is blank.
@@ -53,6 +54,23 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         (
             "metadata unknown subject",
             MetadataUnwritten::UnknownSubject.into(),
+        ),
+        (
+            "api key store duplicate name",
+            ApiKeyStoreError::DuplicateName.into(),
+        ),
+        ("api key store not found", ApiKeyStoreError::NotFound.into()),
+        (
+            "api key store already revoked",
+            ApiKeyStoreError::AlreadyRevoked.into(),
+        ),
+        (
+            "api key store still active",
+            ApiKeyStoreError::StillActive.into(),
+        ),
+        (
+            "api key store unavailable",
+            ApiKeyStoreError::Unavailable.into(),
         ),
     ]
 }

@@ -11,7 +11,7 @@ use super::fixture::{balance, ledger};
 const SELECT_USAGE_DAILY: &str = "\
 SELECT day::text AS day, fleet_id, model, charged_nanos,
        input_token_count AS input_tokens, output_token_count AS output_tokens, runtime_ms,
-       line_count, run_count, unpriced_token_count AS unpriced_tokens
+       run_count, unpriced_token_count AS unpriced_tokens
   FROM billing.usage_daily WHERE tenant_id = $1
  ORDER BY day, fleet_id NULLS FIRST, model";
 
@@ -25,7 +25,7 @@ WITH opening AS (
 SELECT (u.created_at AT TIME ZONE 'UTC')::date::text AS day, u.fleet_id, u.model,
        SUM(u.charged_nanos)::bigint AS charged_nanos, SUM(u.input_token_count)::bigint AS input_tokens,
        SUM(u.output_token_count)::bigint AS output_tokens, SUM(u.runtime_ms)::bigint AS runtime_ms,
-       COUNT(*)::bigint AS line_count, COUNT(o.id)::bigint AS run_count,
+       COUNT(o.id)::bigint AS run_count,
        SUM(u.unpriced_token_count)::bigint AS unpriced_tokens
   FROM billing.usage_events u
   LEFT JOIN opening o ON o.id = u.id
@@ -63,7 +63,6 @@ pub(super) struct DailyRow {
     pub(super) input_tokens: i64,
     pub(super) output_tokens: i64,
     pub(super) runtime_ms: i64,
-    pub(super) line_count: i64,
     pub(super) run_count: i64,
     pub(super) unpriced_tokens: i64,
 }

@@ -59,7 +59,8 @@ Linked worktrees share that directory; Git metadata supplies the clone identity,
 The saved Compose snapshot and port settings remain available after a checkout disappears.
 
 Load the trusted machine environment using the existing `AGENTSFLEET_RUSTD_ENV_FILE` setting.
-It must supply `AUTH_SESSION_CODE_PEPPER` and `ENCRYPTION_MASTER_KEY`.
+It must supply `ENCRYPTION_MASTER_KEY` and `CLERK_SECRET_KEY`.
+
 Docker, Cargo, Python 3, `lsof` and the native C compiler must be available.
 Linux also requires `ip` from iproute2.
 
@@ -79,7 +80,7 @@ With healthy shared services, repeating it rebuilds and restarts only this daemo
 The default `FOLLOW_LOGS=1` follows the daemon log after startup.
 
 The launcher reuses existing `DATABASE_URL_API`, `DATABASE_URL_MIGRATOR`, `NATS_URL` and `API_URL` settings with local addresses.
-Schedules run natively inside PostgreSQL (`thread.timers`) with zero external scheduler container.
+Schedules run natively inside PostgreSQL (`loops.timers`) with zero external scheduler container.
 
 `API_URL` uses the default network interface's IPv4 address and this worktree's port so native clients reach the same origin.
 

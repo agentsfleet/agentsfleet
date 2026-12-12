@@ -13,7 +13,7 @@
 //! # Schedules and timers cascade in PostgreSQL
 //!
 //! Native PostgreSQL schedules (`fleet.schedules`) and their active timers
-//! (`thread.timers`) cascade from the fleet row inside the same transaction,
+//! (`loops.timers`) cascade from the fleet row inside the same transaction,
 //! with no external scheduler round-trips.
 //!
 //! # What goes, and what stays
@@ -39,7 +39,7 @@
 //! outlives the fleet still naming which fleet it paid for, beside the
 //! `fleet_name` captured when the money moved. Erasing one would falsify the
 //! reconciliation between the charges and the wallet. A create's retry key in
-//! `thread.replay_receipts` survives too, for the rest of its 24-hour
+//! `loops.replay_receipts` survives too, for the rest of its 24-hour
 //! window: it carries no foreign key, so a late retry finds its resource gone
 //! rather than creating it again (slot 1980).
 //!
@@ -51,6 +51,7 @@ use crate::sql;
 
 /// The contexts a failed statement on this path reports under.
 const CONTEXT_PARENT: &str = "purge fleet row";
+const CONTEXT_THREADS: &str = "lock fleet threads for purge";
 const CONTEXT_RUNS: &str = "purge fleet live runs";
 
 /// Deletes `fleet`'s live runs, then its row, inside the caller's
@@ -68,6 +69,11 @@ pub async fn delete_locked(
     workspace: &Uuid7,
     fleet: &Uuid7,
 ) -> Result<()> {
+    sqlx::query(sql::LOCK_FLEET_THREADS)
+        .bind(fleet)
+        .execute(&mut *connection)
+        .await
+        .map_err(error::query(CONTEXT_THREADS))?;
     sqlx::query(sql::DELETE_ACTIVE_RUNS)
         .bind(fleet)
         .bind(RUN_STATUS_ACTIVE)

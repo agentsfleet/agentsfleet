@@ -38,7 +38,7 @@ pub struct DeliveredMessage {
     pub direction: SubagentMessageDirection,
     /// Whether an idle target lane was immediately marked ready.
     pub woke: bool,
-    /// Count of armed `thread.timers` rows cancelled early by this delivery.
+    /// Count of armed `loops.timers` rows cancelled early by this delivery.
     pub cancelled_timers: i64,
 }
 
@@ -47,7 +47,7 @@ struct ResolvedRecipient {
     status: String,
     role_name: Option<String>,
     workspace_mode: Option<String>,
-    root_lane_id: Uuid7,
+    root_thread_id: Uuid7,
     sender_is_ancestor: bool,
     recipient_is_ancestor: bool,
 }
@@ -77,30 +77,9 @@ impl Runs {
     ) -> Result<DeliveredMessage> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_MESSAGE))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_MESSAGE))? {
-            return Err(stale_fence());
-        }
-        let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_MESSAGE))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        let recipient: ResolvedRecipient = sqlx::query_as(sql::RESOLVE_RECIPIENT)
-            .bind(request.recipient_lane_id)
-            .bind(&standing.fleet_id)
-            .bind(&standing.workspace_id)
-            .bind(&standing.lane_id)
-            .fetch_optional(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_MESSAGE))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
-        if recipient.root_lane_id != sender_lineage.root_lane_id {
-            return Err(SubagentRefusal::LaneNotFound.into());
-        }
-        if recipient.status == af_core::lane::status::CANCELLED {
-            return Err(SubagentRefusal::LaneCancelled.into());
-        }
+        let (sender_lineage, recipient) =
+            resolve_and_lock_message_lanes(&mut tx, standing, request.recipient_lane_id, guard)
+                .await?;
         let direction = if recipient.sender_is_ancestor {
             SubagentMessageDirection::ParentToChild
         } else if recipient.recipient_is_ancestor {
@@ -109,37 +88,15 @@ impl Runs {
             SubagentMessageDirection::Peer
         };
         let message_id = self.entropy().uuid7(now)?;
-        let actor = format!("subagent:{}", standing.lane_id);
-        let payload = serde_json::json!({
-            "message": request.message,
-            "sender_lane_id": standing.lane_id.as_str(),
-            "sender_role": sender_lineage.role_name.as_deref().unwrap_or("parent"),
-            "direction": direction.as_str(),
-        });
-        let delivery: DeliveryRow = sqlx::query_as(sql::DELIVER_MESSAGE)
-            .bind(request.recipient_lane_id)
-            .bind(&standing.fleet_id)
-            .bind(&standing.workspace_id)
-            .bind(&message_id)
-            .bind(TurnKind::SubagentMsg.as_str())
-            .bind(&actor)
-            .bind(af_core::turn::status::RECEIVED)
-            .bind(sqlx::types::Json(&payload))
-            .bind(af_core::lane::status::CANCELLED)
-            .bind(af_core::timer::cancel_condition::ANY)
-            .bind(af_core::timer::cancel_condition::SENDER)
-            .bind(&standing.lane_id)
-            .bind(af_core::lane::status::IDLE)
-            .bind(afd_turns::Producer::SubagentMessage.as_str())
-            .fetch_one(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_MESSAGE))?;
-        if !delivery.found {
-            return Err(SubagentRefusal::LaneNotFound.into());
-        }
-        if !delivery.delivered {
-            return Err(SubagentRefusal::LaneCancelled.into());
-        }
+        let delivery = execute_message_delivery(
+            &mut tx,
+            standing,
+            request,
+            &sender_lineage,
+            direction,
+            &message_id,
+        )
+        .await?;
         tx.commit().await.map_err(query(CONTEXT_MESSAGE))?;
 
         producers::fleet::subagent::messaged(direction);
@@ -198,4 +155,94 @@ impl Runs {
         )
         .await;
     }
+}
+
+/// Locks the recipient (and sender) `loops.threads` rows in ascending `id` order
+/// BEFORE checking `WriteFence` (`loops.runs FOR SHARE`) to preserve the global
+/// `loops.threads -> loops.runs` lock DAG.
+async fn resolve_and_lock_message_lanes(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    standing: &Standing,
+    recipient_lane_id: &Uuid7,
+    guard: &WriteFence,
+) -> Result<(LaneLineage, ResolvedRecipient)> {
+    let lock_ids = if recipient_lane_id == &standing.lane_id {
+        vec![standing.lane_id.clone()]
+    } else {
+        vec![standing.lane_id.clone(), recipient_lane_id.clone()]
+    };
+    sqlx::query(sql::LOCK_LANES)
+        .bind(&lock_ids)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .execute(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?;
+    if !guard.holds(tx).await.map_err(query(CONTEXT_MESSAGE))? {
+        return Err(stale_fence());
+    }
+    let sender_lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        .bind(&standing.lane_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?
+        .ok_or(SubagentRefusal::LaneNotFound)?;
+    let recipient: ResolvedRecipient = sqlx::query_as(sql::RESOLVE_RECIPIENT)
+        .bind(recipient_lane_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .bind(&standing.lane_id)
+        .fetch_optional(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?
+        .ok_or(SubagentRefusal::LaneNotFound)?;
+    if recipient.root_thread_id != sender_lineage.root_thread_id {
+        return Err(SubagentRefusal::LaneNotFound.into());
+    }
+    if recipient.status == af_core::lane::status::CANCELLED {
+        return Err(SubagentRefusal::LaneCancelled.into());
+    }
+    Ok((sender_lineage, recipient))
+}
+
+async fn execute_message_delivery(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    standing: &Standing,
+    request: SendSubagentMessage<'_>,
+    sender_lineage: &LaneLineage,
+    direction: SubagentMessageDirection,
+    message_id: &Uuid7,
+) -> Result<DeliveryRow> {
+    let actor = format!("subagent:{}", standing.lane_id);
+    let payload = serde_json::json!({
+        "message": request.message,
+        "sender_lane_id": standing.lane_id.as_str(),
+        "sender_role": sender_lineage.role_name.as_deref().unwrap_or("parent"),
+        "direction": direction.as_str(),
+    });
+    let delivery: DeliveryRow = sqlx::query_as(sql::DELIVER_MESSAGE)
+        .bind(request.recipient_lane_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
+        .bind(message_id)
+        .bind(TurnKind::SubagentMsg.as_str())
+        .bind(&actor)
+        .bind(af_core::turn::status::RECEIVED)
+        .bind(sqlx::types::Json(&payload))
+        .bind(af_core::lane::status::CANCELLED)
+        .bind(af_core::timer::cancel_condition::ANY)
+        .bind(af_core::timer::cancel_condition::SENDER)
+        .bind(&standing.lane_id)
+        .bind(af_core::lane::status::IDLE)
+        .bind(afd_turns::Producer::SubagentMessage.as_str())
+        .fetch_one(&mut **tx)
+        .await
+        .map_err(query(CONTEXT_MESSAGE))?;
+    if !delivery.found {
+        return Err(SubagentRefusal::LaneNotFound.into());
+    }
+    if !delivery.delivered {
+        return Err(SubagentRefusal::LaneCancelled.into());
+    }
+    Ok(delivery)
 }

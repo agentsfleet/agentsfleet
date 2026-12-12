@@ -26,7 +26,7 @@ async fn a_refused_notification_is_logged_and_leaves_one_queued_row() -> Fallibl
         "notification failure",
     );
     let queued: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+        "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)
@@ -69,7 +69,7 @@ async fn an_invalid_fleet_scope_records_nothing_and_sends_no_notification() -> F
     assert!(!refused.is_over_capacity());
     assert_eq!(rings.taken().await?, Vec::<String>::new());
     let count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+        "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *lane.database.acquire().await?)

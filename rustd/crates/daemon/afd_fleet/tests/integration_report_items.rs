@@ -33,7 +33,7 @@ fn post(fence: u64, turn: &str, calls: &[u64]) -> String {
 /// The held turn's items, as `(fence, sequence)`, in order.
 async fn items(held: &Held) -> Vec<(i64, i64)> {
     sqlx::query_as(
-        "SELECT fencing_token, sequence FROM thread.items WHERE turn_id = $1 \
+        "SELECT fencing_token, sequence FROM loops.items WHERE turn_id = $1 \
          ORDER BY fencing_token, sequence",
     )
     .bind(&held.turn_id)
@@ -144,7 +144,7 @@ struct Item {
 /// Every item the held fleet keeps, in order.
 async fn stored(held: &Held) -> Vec<Item> {
     sqlx::query_as(
-        "SELECT run_id, turn_id, sequence, kind, tool, status, changes FROM thread.items \
+        "SELECT run_id, turn_id, sequence, kind, tool, status, changes FROM loops.items \
          WHERE fleet_id = $1 ORDER BY run_id, sequence",
     )
     .bind(&held.fleet)

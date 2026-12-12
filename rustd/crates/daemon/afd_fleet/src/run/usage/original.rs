@@ -34,7 +34,7 @@ impl Pricing {
 
 impl crate::run::Runs {
     /// Financial acknowledgement for a report or mid-run usage frame without
-    /// advancing runtime or modifying `thread.runs`.
+    /// advancing runtime or modifying `loops.runs`.
     ///
     /// Under the run's own row lock, `FOR NO KEY UPDATE`, and no host lock.
     /// The lines are model lines numbered by the runner, so there is no
@@ -89,12 +89,18 @@ impl crate::run::Runs {
         let settlement = pricing
             .original_requests(&mut tx, run, runner, requests)
             .await?;
+        let subagent_task_id = if let Some(lane_id) = subagent_lane_id {
+            self.lock_subagent_root_durable_task(&mut tx, lane_id)
+                .await?
+        } else {
+            None
+        };
         let (task_running, spent) =
             super::log_measured(&mut tx, self.entropy(), now, settlement.as_ref()).await?;
-        if let Some(lane_id) = subagent_lane_id
+        if let Some(task_id) = subagent_task_id
             && spent.as_i64() > 0
         {
-            self.rollup_subagent_midrun_usage_on(&mut tx, lane_id, spent)
+            self.rollup_durable_task_nanos(&mut tx, &task_id, spent)
                 .await?;
         }
         let max_seq: Option<i64> = sqlx::query_scalar(sql::renew::SELECT_RECORDED_THROUGH)

@@ -1,6 +1,11 @@
 -- Reachable only through role `memory_runtime`, which api_runtime must SET ROLE into.
 -- `workspace_id` copies the fleet's workspace, written once with the entry, because
 -- memory_runtime has no grant on `fleet.fleets`.
+-- `public`, named: a bare CREATE EXTENSION lands in the first schema of the
+-- migrator's search_path, and `memory_runtime` resolves `<=>` only through `memory, public`.
+CREATE EXTENSION IF NOT EXISTS vector WITH SCHEMA public;
+GRANT USAGE ON SCHEMA public TO memory_runtime;
+
 CREATE TABLE memory.entries (
     id                 UUID PRIMARY KEY,
     fleet_id           UUID    NOT NULL,
@@ -11,9 +16,11 @@ CREATE TABLE memory.entries (
     workspace_visible  BOOLEAN NOT NULL,
     created_at         TIMESTAMPTZ(3)  NOT NULL,
     updated_at         TIMESTAMPTZ(3)  NOT NULL,
+    embedding          public.vector(1536),
+    content_hash       TEXT,
+    tsv                TSVECTOR,
     -- Composite FK proves `workspace_id` matches the fleet's workspace and cascades workspace
-    -- deletes through `fleet.fleets` using `uq_entries_fleet_id_key` instead of scanning
-    -- `memory.entries` without a full `workspace_id` index (`M265_002` NEW-1).
+    -- deletes through `fleet.fleets` using `uq_entries_fleet_id_key`.
     CONSTRAINT fk_entries_fleet_workspace
         FOREIGN KEY (fleet_id, workspace_id)
         REFERENCES fleet.fleets (id, workspace_id) ON DELETE CASCADE,
@@ -21,16 +28,17 @@ CREATE TABLE memory.entries (
 );
 
 CREATE INDEX idx_entries_fleet_id_category_updated_at
-    ON memory.entries (fleet_id, category, updated_at);
-
+    ON memory.entries (fleet_id, category, updated_at DESC, id DESC);
 CREATE INDEX idx_entries_fleet_id_created_at_key
     ON memory.entries (fleet_id, created_at DESC, key DESC);
-
 CREATE INDEX idx_entries_fleet_id_updated_at_id
     ON memory.entries (fleet_id, updated_at DESC, id DESC);
-
 CREATE INDEX idx_entries_workspace_id_shared_updated_at
     ON memory.entries (workspace_id, updated_at DESC, id DESC) WHERE workspace_visible;
+CREATE INDEX idx_entries_embedding_hnsw
+    ON memory.entries USING hnsw (embedding public.vector_cosine_ops) WHERE embedding IS NOT NULL;
+CREATE INDEX idx_entries_tsv
+    ON memory.entries USING gin (tsv) WHERE tsv IS NOT NULL;
 
 GRANT SELECT, INSERT, UPDATE, DELETE ON memory.entries TO memory_runtime;
 

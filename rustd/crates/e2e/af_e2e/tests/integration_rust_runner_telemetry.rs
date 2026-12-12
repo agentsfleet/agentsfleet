@@ -142,7 +142,7 @@ async fn test_e2e_runner_run_trace_reaches_a_collector() {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let serving = runner(
         &scene,
@@ -168,7 +168,7 @@ async fn test_e2e_runner_run_trace_reaches_a_collector() {
     });
 
     stop_recording(&scene, shutdown, thread, telemetry).await;
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     assert_run_trace(&received, scene.turn_id.as_str());
     supervisor.shutdown().await;
     scene.cleanup().await;

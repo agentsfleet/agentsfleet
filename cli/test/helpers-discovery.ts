@@ -7,13 +7,12 @@ import { chmod } from "node:fs/promises";
 import path from "node:path";
 
 import { runCli } from "../src/cli.ts";
-import { CLI_CREDENTIAL_PREFIX } from "../src/constants/cli-credential.ts";
 import { DEFAULT_API_URL } from "../src/util/url.ts";
-import { bufferStream, cliEnv, withFreshStateDir } from "./helpers-cli-state.ts";
+import { FIXTURE_CREDENTIAL, bufferStream, cliEnv, withFreshStateDir } from "./helpers-cli-state.ts";
 
 export const USERS_ME = "/v1/users/me";
-export const ENV_KEY = "agt_t_discovery";
-export const STORED_TOKEN = `${CLI_CREDENTIAL_PREFIX}${"a".repeat(64)}`;
+export const ENV_KEY = "ak_discovery_fixture";
+export const STORED_TOKEN = FIXTURE_CREDENTIAL;
 export const EXIT_OK = 0;
 export const EXIT_USAGE = 4;
 export const EXIT_SERVER = 3;
@@ -56,7 +55,15 @@ const bearerOf = (init?: RequestInit): string | null => {
 };
 
 const storedLogin = (apiUrl: string | null): string =>
-  JSON.stringify({ token: STORED_TOKEN, saved_at: Date.now(), session_id: null, api_url: apiUrl, credential_id: "cred-1" });
+  JSON.stringify({
+    token: STORED_TOKEN,
+    refresh_token: null,
+    expires_at: null,
+    issuer: null,
+    client_id: null,
+    saved_at: Date.now(),
+    api_url: apiUrl,
+  });
 
 // Root reads a mode-000 file anyway, so an unreadable-file case cannot be
 // staged as root.

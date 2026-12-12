@@ -38,11 +38,7 @@ fn environment_over(database: &str, bus: &str, endpoint: &str) -> MapEnv {
         ("NATS_URL", bus.to_owned()),
         (
             "ENCRYPTION_MASTER_KEY",
-            agentsfleetd::test_util::SESSION_PEPPER
-                .first()
-                .expect("fixture pepper")
-                .1
-                .to_owned(),
+            "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef".to_owned(),
         ),
         ("OTEL_EXPORTER_OTLP_ENDPOINT", endpoint.to_owned()),
         ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json".to_owned()),
@@ -51,9 +47,8 @@ fn environment_over(database: &str, bus: &str, endpoint: &str) -> MapEnv {
     ]
     .into_iter()
     .chain(
-        agentsfleetd::test_util::SESSION_PEPPER
+        agentsfleetd::test_util::IDENTITY
             .into_iter()
-            .chain(agentsfleetd::test_util::IDENTITY)
             .chain(agentsfleetd::test_util::runner_stream::environment())
             .map(|(name, value)| (name, value.to_owned())),
     )
@@ -124,13 +119,18 @@ async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
         // resident reading by design (`the_resident_reading_is_a_measurement_or_nothing`),
         // so the wait asks for one only where one can exist.
         let mut resident = !cfg!(target_os = "linux");
-        let mut catalogue = false;
-        let mut schedules = false;
-        while !(resident && catalogue && schedules) {
+        let mut pools = false;
+        while !(resident && pools) {
             let (signal, body) = received.recv().await.expect("collector remains live");
             if signal == "metrics" {
                 for metric in metrics(&body) {
-                    if metric["name"] == "agentsfleet_process_resident_memory_bytes" {
+                    let name = metric["name"].as_str().unwrap_or_default();
+                    assert!(
+                        !name.starts_with("agentsfleet_model_")
+                            && name != concat!("agentsfleet_", "schedules"),
+                        "retired DB-polled metric must not be exported: {name}"
+                    );
+                    if name == "agentsfleet_process_resident_memory_bytes" {
                         resident |= metric
                             .pointer("/gauge/dataPoints")
                             .and_then(Value::as_array)
@@ -143,14 +143,13 @@ async fn live_samples(received: &mut mpsc::UnboundedReceiver<Delivery>) {
                                     .is_some_and(|value| value > 0)
                             });
                     }
-                    catalogue |= metric["name"] == "agentsfleet_model_catalog_snapshot_age_seconds";
-                    schedules |= metric["name"] == "agentsfleet_schedules";
+                    pools |= name == "agentsfleet_db_pool_connections";
                 }
             }
         }
     })
     .await
-    .expect("sampler publishes real memory, catalogue and schedule readings");
+    .expect("sampler publishes in-process memory and pool readings without DB polling");
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]

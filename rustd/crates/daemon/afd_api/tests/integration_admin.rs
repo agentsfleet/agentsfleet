@@ -45,6 +45,7 @@ async fn exercise_admin(fixture: &Fixture) {
         SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, SUBJECT)
     .router();
     exercise_models(&router, &fixture.token).await;
     decision_models::lifecycle(&router, fixture).await;

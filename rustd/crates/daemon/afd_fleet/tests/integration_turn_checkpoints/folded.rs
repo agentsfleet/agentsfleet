@@ -64,7 +64,7 @@ async fn reader_expiry_during_a_fold_lock_wait_rolls_back_every_adopted_assignme
     ).bind(Uuid7::parse(&reference.pin_id.0)?).fetch_one(&mut *connection).await?;
     let mut held = connection.begin().await?;
     let controller: i32 =
-        sqlx::query_scalar("SELECT pg_backend_pid() FROM exec.inbox WHERE id=$1 FOR UPDATE")
+        sqlx::query_scalar("SELECT pg_backend_pid() FROM loops.inbox WHERE id=$1 FOR UPDATE")
             .bind(Uuid7::parse(&fold.turn_id.0)?)
             .fetch_one(&mut *held)
             .await?;
@@ -277,9 +277,9 @@ struct Assignment {
 async fn assignment(files: &Files, fold: &FoldRef) -> Checked<Assignment> {
     let mut connection = files.case.fixtures.database.acquire().await?;
     Ok(sqlx::query_as(
-        "SELECT input_run_id AS owner, input_fence AS fence, false AS settled FROM exec.inbox WHERE id=$1
+        "SELECT input_run_id AS owner, input_fence AS fence, false AS settled FROM loops.inbox WHERE id=$1
          UNION ALL
-         SELECT input_run_id AS owner, input_fence AS fence, true AS settled FROM exec.messages WHERE id=$1",
+         SELECT input_run_id AS owner, input_fence AS fence, true AS settled FROM loops.messages WHERE id=$1",
     )
         .bind(Uuid7::parse(&fold.turn_id.0)?).fetch_one(&mut *connection).await?)
 }

@@ -154,7 +154,7 @@ async fn settle_chat_report_turn(case: &super::super::fixture::Case, report_turn
 async fn integration_a_slack_task_owes_one_delivery_per_report() {
     exercise(async |case| {
         let pool = &case.held.fixtures.database;
-        sqlx::query("UPDATE exec.inbox SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
+        sqlx::query("UPDATE loops.inbox SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
             .bind(&case.held.turn_id)
             .bind(SLACK_ADDRESS)
             .execute(&mut *pool.acquire().await.expect("db"))
@@ -164,7 +164,7 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         let task = accepted(&fixture).await;
         let task_id = id(&task.durable_task_id);
         let cont_reply: (Option<String>, Option<String>) = sqlx::query_as(
-            "SELECT reply_provider, reply_address FROM exec.inbox WHERE durable_task_id = $1 AND producer = $2",
+            "SELECT reply_provider, reply_address FROM loops.inbox WHERE durable_task_id = $1 AND producer = $2",
         )
         .bind(&task_id)
         .bind(Producer::DurableTaskContinuation.as_str())
@@ -172,7 +172,7 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         .await
         .expect("continuation");
         assert_eq!(cont_reply, (None, None));
-        sqlx::query("UPDATE exec.inbox SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
+        sqlx::query("UPDATE loops.inbox SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
             .bind(&case.held.turn_id)
             .execute(&mut *pool.acquire().await.expect("db"))
             .await
@@ -185,13 +185,13 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         )
         .await;
 
-        let before: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.deliveries WHERE fleet_id = $1")
+        let before: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.deliveries WHERE fleet_id = $1")
             .bind(&case.scope.fleet_id)
             .fetch_one(&mut *pool.acquire().await.expect("db"))
             .await
             .expect("count");
         assert_eq!(before, 0, "continuation owes zero deliveries");
-        sqlx::query("UPDATE exec.lanes SET run_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1")
+        sqlx::query("UPDATE loops.threads SET run_expires_at = clock_timestamp() - interval '1 second' WHERE id = $1")
             .bind(&case.scope.fleet_id)
             .execute(&mut *pool.acquire().await.expect("db"))
             .await
@@ -208,7 +208,7 @@ async fn integration_a_slack_task_owes_one_delivery_per_report() {
         settle_chat_report_turn(case, &first_report.0).await;
 
         let deliveries: Vec<(Uuid7, String, String)> = sqlx::query_as(
-            "SELECT turn_id, provider, destination FROM thread.deliveries WHERE fleet_id = $1",
+            "SELECT turn_id, provider, destination FROM loops.deliveries WHERE fleet_id = $1",
         )
         .bind(&case.scope.fleet_id)
         .fetch_all(&mut *pool.acquire().await.expect("db"))
@@ -228,12 +228,12 @@ async fn integration_task_question_keeps_its_original_card_and_delivers_once_wit
     exercise(async |case| {
         let pool = &case.held.fixtures.database;
         let mut db = pool.acquire().await.expect("database");
-        sqlx::query("UPDATE exec.inbox SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
+        sqlx::query("UPDATE loops.inbox SET reply_provider = 'slack', reply_address = $2 WHERE id = $1")
             .bind(&case.held.turn_id).bind(SLACK_ADDRESS).execute(&mut *db).await.expect("set origin thread");
         let task = start_one_task(case, "slack-question").await;
         case.attach(&task).await;
         // A continuation has no outbound destination. The bound task retained the source's.
-        sqlx::query("UPDATE exec.inbox SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
+        sqlx::query("UPDATE loops.inbox SET reply_provider = NULL, reply_address = NULL WHERE id = $1")
             .bind(&case.held.turn_id).execute(&mut *db).await.expect("continuation has no destination");
 
         // A human message beside this notification must remain eligible to run or fold.
@@ -252,18 +252,18 @@ async fn integration_task_question_keeps_its_original_card_and_delivers_once_wit
         let reports = report_turns_for(case, &task).await;
         let [report] = <&[_; 1]>::try_from(reports.as_slice()).expect("one report for the task generation");
         let state: (String, bool, bool) = sqlx::query_as(
-            "SELECT status, settled_at IS NOT NULL, opened_at IS NULL FROM exec.messages WHERE id=$1",
+            "SELECT status, settled_at IS NOT NULL, opened_at IS NULL FROM loops.messages WHERE id=$1",
         ).bind(&report.0).fetch_one(&mut *db).await.expect("read notification");
         assert_eq!(state, ("processed".into(), true, true));
         let cards: Vec<(Uuid7, String)> = sqlx::query_as(
-            "SELECT turn_id, proposed_action FROM fleet.approval_gates WHERE fleet_id=$1 AND gate_type='question' AND status='pending'",
+            "SELECT turn_id, summary FROM fleet.approvals WHERE fleet_id=$1 AND approval_type='question' AND status='pending'",
         ).bind(&case.scope.fleet_id).fetch_all(&mut *db).await.expect("read answerable cards");
         assert_eq!(cards, vec![(case.held.turn_id.clone(), waiting.response_text.to_string())]);
         let deliveries: Vec<(Uuid7, String, String)> = sqlx::query_as(
-            "SELECT turn_id, destination, answer FROM thread.deliveries WHERE fleet_id=$1",
+            "SELECT turn_id, destination, answer FROM loops.deliveries WHERE fleet_id=$1",
         ).bind(&case.scope.fleet_id).fetch_all(&mut *db).await.expect("read outbound");
         assert_eq!(deliveries, vec![(report.0.clone(), SLACK_ADDRESS.into(), waiting.response_text.to_string())]);
-        let queued: bool = sqlx::query_scalar("SELECT input_run_id IS NULL FROM exec.inbox WHERE id=$1")
+        let queued: bool = sqlx::query_scalar("SELECT input_run_id IS NULL FROM loops.inbox WHERE id=$1")
             .bind(&person.stored.id).fetch_one(&mut *db).await.expect("read user steer");
         assert!(queued);
     }).await;

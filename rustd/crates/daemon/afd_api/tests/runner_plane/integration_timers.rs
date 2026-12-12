@@ -28,7 +28,7 @@ use serde_json::{Value, json};
 use crate::harness::{self, Fleet, code_of, json_body, send};
 
 async fn count_timers(database: &afd_db::Db, fleet: &Uuid7) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE fleet_id = $1")
+    sqlx::query_scalar("SELECT count(*) FROM loops.timers WHERE fleet_id = $1")
         .bind(fleet)
         .fetch_one(&mut *database.acquire().await.expect("pooled connection"))
         .await
@@ -256,7 +256,7 @@ async fn verify_archived_fleet_timer_dispatch(
         .await
         .expect("archive fleet");
     sqlx::query(
-        "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '2 seconds' WHERE id = $1",
+        "UPDATE loops.timers SET fire_at = statement_timestamp() - interval '2 seconds' WHERE id = $1",
     )
     .bind(item_1)
     .execute(&mut *conn)
@@ -276,7 +276,7 @@ async fn verify_archived_fleet_timer_dispatch(
     );
 
     let was_cancelled: bool =
-        sqlx::query_scalar("SELECT cancelled_at IS NOT NULL FROM thread.timers WHERE id = $1")
+        sqlx::query_scalar("SELECT cancelled_at IS NOT NULL FROM loops.timers WHERE id = $1")
             .bind(item_1)
             .fetch_one(&mut *database.acquire().await.expect("pooled connection"))
             .await

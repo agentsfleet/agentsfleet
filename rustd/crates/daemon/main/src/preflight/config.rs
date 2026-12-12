@@ -7,7 +7,7 @@
 //! on — nothing downstream re-validates, and nothing downstream can.
 
 use af_core::id::Uuid7;
-use af_crypto::secret::{Kek, SecretBytes};
+use af_crypto::secret::Kek;
 use afd_connector::Dashboard;
 use afd_db::PoolConfig;
 use afd_identity::ProviderSecret;
@@ -23,6 +23,8 @@ pub struct IdentityConfig {
     pub issuer: Box<str>,
     /// The required `aud` claim.
     pub audience: Box<str>,
+    /// Public OAuth 2.0 client identifier for CLI login (`[identity] client_id`).
+    pub client_id: Option<Box<str>>,
     /// An explicit key-set endpoint, when the derived one is not wanted.
     pub jwks_url: Option<Box<str>>,
     /// The provider API base a capability claim is read from.
@@ -40,7 +42,6 @@ pub struct BootConfig {
     pub(super) api_pool: PoolConfig,
     pub(super) bus: afd_bus::nats::Config,
     pub(super) kek: Kek,
-    pub(super) session_code_pepper: SecretBytes,
     pub(super) app_url: Dashboard,
     pub(super) api_url: Box<str>,
     pub(super) identity: IdentityConfig,
@@ -53,7 +54,7 @@ pub struct BootConfig {
     pub(super) runner_wake: afd_bus::wake::Wake,
     pub(super) frame_memory: af_stream::MemoryLimits,
     pub(super) runner_listener: super::runner_listener::RunnerListenerConfig,
-    pub(super) posthog: Option<PostHogConfig>,
+    pub(super) posthog_host: Option<Box<str>>,
     pub(super) otlp: Option<af_otlp::OtlpConfig>,
     /// A test boot's stand-in for the vendors' token endpoints.
     #[cfg(feature = "test-util")]
@@ -68,19 +69,6 @@ pub struct BootConfig {
     /// local GitHub stand-in; never an environment option.
     #[cfg(feature = "test-util")]
     pub(crate) github_client: Option<reqwest::Client>,
-}
-
-/// Where product events go, when this deployment sends any.
-///
-/// A value of this type means a project key was present. The host stays an
-/// `Option` inside it because the client's own default is the right answer for
-/// every deployment that does not self-host.
-#[derive(Debug, Clone)]
-pub struct PostHogConfig {
-    /// The project token events are captured against.
-    pub project_key: Box<str>,
-    /// The ingestion host, when this deployment names one.
-    pub host: Option<Box<str>>,
 }
 
 impl BootConfig {
@@ -128,10 +116,10 @@ impl BootConfig {
         self.sse_max_streams
     }
 
-    /// Where this deployment's product events go, when it sends any.
+    /// Optional `PostHog` ingestion host when the `posthog-analytics` admin vault bag is present.
     #[must_use]
-    pub const fn posthog(&self) -> Option<&PostHogConfig> {
-        self.posthog.as_ref()
+    pub fn posthog_host(&self) -> Option<&str> {
+        self.posthog_host.as_deref()
     }
 
     /// Where this deployment's telemetry goes, when it exports any.
@@ -148,18 +136,6 @@ impl BootConfig {
     #[must_use]
     pub const fn kek(&self) -> &Kek {
         &self.kek
-    }
-
-    /// The key a device-flow verification code's digest is taken under.
-    ///
-    /// Held as the raw configured BYTES rather than as a decoded key, and that
-    /// is a wire-format fact rather than an oversight: the HMAC is keyed with
-    /// the sixty-four hexadecimal characters as text, and every digest stored in
-    /// `identity.device_sessions` was taken that way. Decoding here would change
-    /// every digest and silently invalidate every pending session.
-    #[must_use]
-    pub const fn session_code_pepper(&self) -> &SecretBytes {
-        &self.session_code_pepper
     }
 
     /// Where a person goes: the dashboard a login approval, a connector

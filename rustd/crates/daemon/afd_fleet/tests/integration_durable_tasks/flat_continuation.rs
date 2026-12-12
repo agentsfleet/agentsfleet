@@ -23,13 +23,14 @@ async fn seed_ready_task_checkpoint(case: &Case, task_id: &Uuid7) -> Uuid7 {
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     sqlx::query(
         "INSERT INTO runner.checkpoints \
-            (id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, \
-             owner_fence, format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, \
-             uploaded_bytes, logical_bytes, entry_count, manifest_root, durable_task_generation, \
-             stop_generation, mode, repository, covered_input_sequence, effect_watermark, \
-             expires_at, ready_at, created_at, updated_at) \
-         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
-             0, 0, 'root', 1, 0, 'overlay', '', 0, 0, clock_timestamp() + interval '1 hour', \
+            (id, thread_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, \
+             owner_fence, page_ids, upload_budget_bytes, uploaded_bytes, repository, \
+             manifest, runtime_env, task_state, expires_at, ready_at, created_at, updated_at) \
+         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, ARRAY[$7::uuid], 1024, 0, '', \
+             jsonb_build_object('format_version', 1, 'cipher', 'aes-256-gcm', 'logical_bytes', 0, 'entry_count', 0, 'manifest_root', 'root'), \
+             jsonb_build_object('toolbox_digest', 'tb'), \
+             jsonb_build_object('durable_task_generation', 1, 'stop_generation', 0, 'mode', 'overlay', 'covered_input_sequence', 0, 'effect_watermark', 0), \
+             clock_timestamp() + interval '1 hour', \
              clock_timestamp(), now(), now())",
     )
     .bind(&cp)
@@ -42,14 +43,12 @@ async fn seed_ready_task_checkpoint(case: &Case, task_id: &Uuid7) -> Uuid7 {
     .execute(&mut *db)
     .await
     .expect("seed ready checkpoint");
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1",
-    )
-    .bind(task_id)
-    .bind(&cp)
-    .execute(&mut *db)
-    .await
-    .expect("attach checkpoint");
+    sqlx::query("UPDATE fleet.tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1")
+        .bind(task_id)
+        .bind(&cp)
+        .execute(&mut *db)
+        .await
+        .expect("attach checkpoint");
     cp
 }
 
@@ -58,10 +57,10 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
     let (attempt_xmin, task_xmin, inbox_xmin, ready_set): (String, String, String, bool) =
         sqlx::query_as(
             "SELECT a.xmin::text, t.xmin::text, i.xmin::text, l.ready_at IS NOT NULL \
-             FROM exec.attempts a \
-             JOIN fleet.durable_tasks t ON t.id = $2 \
-             JOIN exec.lanes l ON l.id = $2 \
-             JOIN exec.inbox i ON i.lane_id = $2 \
+             FROM loops.runs a \
+             JOIN fleet.tasks t ON t.id = $2 \
+             JOIN loops.threads l ON l.id = $2 \
+             JOIN loops.inbox i ON i.thread_id = $2 \
                AND i.durable_task_id = $2 \
                AND i.durable_task_generation = 2 \
              WHERE a.id = $1",
@@ -84,21 +83,21 @@ async fn assert_flat_tx_and_ready_lane(case: &Case, task_id: &Uuid7) {
         "continuation insert must share the top-level xid (zero SAVEPOINT subtransactions)"
     );
     let (has_lane_fk, has_xor_check, lane_not_null): (bool, bool, bool) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_durable_tasks_lane'), \
+        "SELECT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'fk_tasks_thread'), \
                 EXISTS (SELECT 1 FROM pg_constraint \
                          WHERE conrelid = 'runner.checkpoints'::regclass \
                            AND contype = 'c' \
                            AND pg_get_constraintdef(oid) LIKE '%turn_id%' \
                            AND pg_get_constraintdef(oid) LIKE '%durable_task_id%'), \
                 (SELECT attnotnull FROM pg_attribute \
-                  WHERE attrelid = 'runner.checkpoints'::regclass AND attname = 'lane_id')",
+                  WHERE attrelid = 'runner.checkpoints'::regclass AND attname = 'thread_id')",
     )
     .fetch_one(&mut *db)
     .await
     .expect("inspect schema constraints");
     assert!(
         has_lane_fk,
-        "fleet.durable_tasks must bind 1:1 FK onto exec.lanes"
+        "fleet.tasks must bind 1:1 FK onto loops.threads"
     );
     assert!(
         !has_xor_check,

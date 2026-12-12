@@ -44,7 +44,7 @@ This profile has one database host. Record the owner and backup storage before a
    Save the signing secret with the backend key from that same Clerk project.
 2. Copy [deployment.env.example](../deploy/self-host/deployment.env.example) and [dashboard.env.example](../deploy/self-host/dashboard.env.example) into a private configuration directory. Use the [key inventory](./PRIME.md#where-the-keys-come-from).
 
-   Generate independent hex values with `openssl rand -hex 32` for both database passwords, the NATS password, the device-code pepper and the encryption master key. Place the fields directly into the corresponding credential store or owner-only files. Leave `PLATFORM_ADMIN_WORKSPACE_ID` empty until the signed signup.
+   Generate independent hex values with `openssl rand -hex 32` for both database passwords, the NATS password, and the encryption master key. Place the fields directly into the corresponding credential store or owner-only files. Leave `PLATFORM_ADMIN_WORKSPACE_ID` empty until the signed signup.
 3. Issue a TLS leaf certificate with the private runner DNS name in its subject alternative names. Put its chain and private key in `RUNNER_TLS_DIR` as `cert.pem` and `key.pem`. The daemon image runs as UID 65532.
 
    Grant that UID read access to the mounted directory and leaf files, with `0400` permissions on the key. Keep the CA certificate available for the runner. Restrict TCP and UDP port 4443 on the private listener IP to runner hosts.

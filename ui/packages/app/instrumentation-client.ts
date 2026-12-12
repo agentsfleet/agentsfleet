@@ -1,8 +1,6 @@
 import { initAnalytics, trackAppEvent } from "./lib/analytics/posthog";
-import { captureBrowserLoginFragment } from "./lib/auth/cli-loopback-store";
 import { isSensitiveAuthUrl, onAuthenticationRoute } from "./lib/analytics/auth-privacy";
 
-captureBrowserLoginFragment();
 try {
   if (!onAuthenticationRoute()) void initAnalytics(() => undefined);
 

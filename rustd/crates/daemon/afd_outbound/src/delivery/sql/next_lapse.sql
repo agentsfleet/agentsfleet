@@ -10,7 +10,7 @@
 -- that claim saw lapsed, and is left out, so a row that waits behind another in its lane
 -- never wakes the worker again.
 SELECT CEIL(EXTRACT(EPOCH FROM (min(claim_expires_at) - statement_timestamp())) * 1000)::bigint
-  FROM thread.deliveries
+  FROM loops.deliveries
  WHERE delivered_at IS NULL AND abandoned_at IS NULL
    AND claim_expires_at > statement_timestamp() - $2::interval
    AND id <> ALL($1::uuid[])

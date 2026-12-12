@@ -3,10 +3,8 @@
 
 use std::sync::Arc;
 
-use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
 use afd_db::Db;
-use afd_tenant::session::Sessions as Logins;
 use afd_turns::Turns;
 
 use super::config::LoginConfig;
@@ -63,28 +61,18 @@ pub(super) fn outbound(database: &Db, kek: &Arc<Kek>, parts: OutboundParts) -> O
     }
 }
 
-/// The device-flow login surface and the two deployment urls beside it.
+/// Public CLI OAuth discovery payload and deployment origins.
 #[derive(Debug)]
 pub(super) struct Login {
-    pub(super) logins: Logins,
+    pub(super) cli_oauth: Option<afd_api_tenant::services::CliOAuthConfig>,
     pub(super) app_url: afd_connector::Dashboard,
     pub(super) api_url: Box<str>,
 }
 
-/// Builds the login surface over its own session store.
-pub(super) fn login(
-    login: LoginConfig,
-    database: &Db,
-    auth: &crate::config::tuning::AuthTuning,
-) -> Login {
-    let logins = Logins::new(
-        afd_tenant::session::DeviceSessions::new(database.clone()).with_policy(auth.sessions()),
-        login.code_pepper,
-        Entropy::new(),
-        login.app_url.as_str(),
-    );
+/// Builds the deployment origin and CLI OAuth discovery surface.
+pub(super) fn login(login: LoginConfig) -> Login {
     Login {
-        logins,
+        cli_oauth: login.cli_oauth,
         app_url: login.app_url,
         api_url: login.api_url,
     }

@@ -160,7 +160,7 @@ pub(crate) async fn wait_turn_status(scene: &Scenario, turn_id: &Uuid7, expected
 
 async fn active_runs_for_fleet(scene: &Scenario) -> i64 {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
-    sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE fleet_id = $1 AND status = $2")
+    sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE fleet_id = $1 AND status = $2")
         .bind(&scene.fleet)
         .bind(RUN_STATUS_ACTIVE)
         .fetch_one(&mut *conn)
@@ -173,7 +173,7 @@ async fn timer_state(scene: &Scenario) -> (String, bool, bool, i32) {
     let row = sqlx::query(
         "SELECT timer_type, fired_at IS NOT NULL AS fired, cancelled_at IS NOT NULL AS cancelled, \
                 fired_count \
-           FROM thread.timers \
+           FROM loops.timers \
           WHERE fleet_id = $1 \
           ORDER BY created_at DESC \
           LIMIT 1",
@@ -196,7 +196,7 @@ pub(crate) async fn wait_follow_up_turn(scene: &Scenario) -> (Uuid7, String) {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let row = sqlx::query(
             "SELECT id, status, COALESCE(answer_text, '') AS answer \
-               FROM exec.messages \
+               FROM loops.messages \
               WHERE fleet_id = $1 AND id <> $2 AND producer = $3 \
               ORDER BY created_at DESC \
               LIMIT 1",

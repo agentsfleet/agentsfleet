@@ -218,11 +218,14 @@ async fn integration_e2e_packed_cas_streaming_restore_and_moved_head() {
     run_streaming_restore(&scene, &task, &admin, &repl_token, &repo, &github, &s3).await;
     run_moved_head_recovery(&scene, &task, &admin, &repl_token, &repo, &github, &s3).await;
 
+    // Stop supervised background workers before manual GC so the live
+    // wake-driven checkpoint_maintenance task does not collect the cancelled
+    // task generations ahead of `run_batch_gc`'s deterministic pass.
+    supervisor.shutdown().await;
     control_task(&scene, &task, &admin, &s3, DurableTaskControl::Cancel).await;
     run_batch_gc(&scene, &task, &admin, &s3).await;
 
     github.finish().await;
     s3.finish().await;
-    supervisor.shutdown().await;
     scene.cleanup().await;
 }

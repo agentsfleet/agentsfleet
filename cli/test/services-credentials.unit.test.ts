@@ -1,23 +1,26 @@
-// Credentials service tests — exercise getAccessToken / getSavedAt /
-// getSessionId / getApiUrl / saveAccessToken / clearAccessToken
-// against a tempdir-backed state store. AGENTSFLEET_STATE_DIR is set per
-// test so concurrent runs don't share files.
+// Credentials service tests — exercise getAccessToken / snapshot /
+// saveAccessToken / clearAccessToken against a tempdir-backed state store.
 
 import { describe, expect, test } from "bun:test";
-import { mkdirSync } from "node:fs";
+import { chmodSync, mkdirSync, readdirSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
 import { Cause, Effect, Exit, Option, Redacted } from "effect";
+import { STATE_DIR_ENV } from "../src/constants/env.ts";
 import { Credentials, credentialsLayer } from "../src/services/credentials.ts";
 import { UnexpectedError } from "../src/errors/index.ts";
-import { useFreshStateDir } from "./helpers-cli-state.ts";
 import {
-  CLI_CREDENTIAL_BODY_LEN,
-  CLI_CREDENTIAL_PREFIX,
-} from "../src/constants/cli-credential.ts";
+  STATE_FILE_CREDENTIALS_LOCK,
+  acquireCredentialsLock,
+  saveCredentials,
+  emptyCredentials,
+} from "../src/lib/state.ts";
+import { discoverVisibility } from "../src/program/entry/discovery.ts";
+import { buildCommandTree } from "../src/program/tree/index.ts";
+import { UNKNOWN_VISIBILITY } from "../src/program/tree/visibility.ts";
+import { FIXTURE_CREDENTIAL, useFreshStateDir } from "./helpers-cli-state.ts";
 
-// A value the load check accepts, so the roundtrip proves storage rather
-// than tripping the shape refusal.
-const ROUNDTRIP_CREDENTIAL = `${CLI_CREDENTIAL_PREFIX}${"d".repeat(CLI_CREDENTIAL_BODY_LEN)}`;
+const ROUNDTRIP_TOKEN = FIXTURE_CREDENTIAL;
+const ROUNDTRIP_REFRESH = "rt_roundtrip_fixture";
 
 const stateDir = useFreshStateDir();
 
@@ -35,45 +38,45 @@ describe("Credentials service", () => {
     );
     expect(Option.isNone(result)).toBe(true);
   });
-  test("saveAccessToken then getAccessToken roundtrips a Redacted token", async () => {
+
+  test("saveAccessToken then getAccessToken roundtrips a Redacted OIDC token", async () => {
     const result = await provideEffect(
       Effect.gen(function* () {
         const c = yield* Credentials;
         yield* c.saveAccessToken({
-          token: Redacted.make(ROUNDTRIP_CREDENTIAL),
-          sessionId: "sess-1",
+          token: Redacted.make(ROUNDTRIP_TOKEN),
+          refreshToken: Redacted.make(ROUNDTRIP_REFRESH),
+          expiresAt: 1_900_000_000_000,
+          issuer: "https://clerk.test.local",
+          clientId: "cli_123",
           apiUrl: "https://api.test.local",
-          credentialId: "cred-roundtrip",
         });
         return yield* c.getAccessToken;
       }),
     );
     expect(Option.isSome(result)).toBe(true);
     if (Option.isSome(result)) {
-      expect(Redacted.value(result.value)).toBe(ROUNDTRIP_CREDENTIAL);
+      expect(Redacted.value(result.value)).toBe(ROUNDTRIP_TOKEN);
     }
   });
-  // An unbound record still LOADS here: this module answers "is the token
-  // well-shaped", not "may it be dialled at this target". The deployment
-  // question belongs to program/auth-guard.ts, which sees the invocation.
-  // Pinned so the two never quietly merge.
+
   test("an unbound record still loads — binding is the guard's question", async () => {
     const snap = await provideEffect(
       Effect.gen(function* () {
         const c = yield* Credentials;
         yield* c.saveAccessToken({
-          token: Redacted.make(ROUNDTRIP_CREDENTIAL),
-          sessionId: "sess-unbound",
-          apiUrl: undefined, // the pre-binding record shape
-          credentialId: "cred-unbound",
+          token: Redacted.make(ROUNDTRIP_TOKEN),
+          refreshToken: Redacted.make(ROUNDTRIP_REFRESH),
+          issuer: "https://clerk.test.local",
+          clientId: "cli_123",
+          apiUrl: undefined,
         });
         return yield* c.snapshot;
       }),
     );
     expect(Option.isSome(snap.accessToken)).toBe(true);
     expect(snap.apiUrl).toBeNull();
-    // The record still names a row worth revoking, so `logout` can end it.
-    expect(snap.credentialId).toBe("cred-unbound");
+    expect(Option.isSome(snap.refreshToken)).toBe(true);
   });
 
   test("snapshot returns every persisted field from one read", async () => {
@@ -81,66 +84,65 @@ describe("Credentials service", () => {
       Effect.gen(function* () {
         const c = yield* Credentials;
         yield* c.saveAccessToken({
-          token: Redacted.make(ROUNDTRIP_CREDENTIAL),
-          sessionId: "sess-1",
+          token: Redacted.make(ROUNDTRIP_TOKEN),
+          refreshToken: Redacted.make(ROUNDTRIP_REFRESH),
+          expiresAt: 1_900_000_000_000,
+          issuer: "https://clerk.test.local",
+          clientId: "cli_123",
           apiUrl: "https://api.test.local",
-          credentialId: "cred-row-1",
         });
         return yield* c.snapshot;
       }),
     );
     expect(typeof snap.savedAt).toBe("number");
-    expect(snap.sessionId).toBe("sess-1");
-    expect(snap.credentialId).toBe("cred-row-1");
+    expect(snap.expiresAt).toBe(1_900_000_000_000);
+    expect(snap.issuer).toBe("https://clerk.test.local");
+    expect(snap.clientId).toBe("cli_123");
     expect(Option.isSome(snap.accessToken)).toBe(true);
+    expect(Option.isSome(snap.refreshToken)).toBe(true);
     if (Option.isSome(snap.accessToken)) {
-      expect(Redacted.value(snap.accessToken.value)).toBe(
-        ROUNDTRIP_CREDENTIAL,
-      );
+      expect(Redacted.value(snap.accessToken.value)).toBe(ROUNDTRIP_TOKEN);
     }
   });
-  test("clearAccessToken clears token + sessionId", async () => {
-    const { tokenAfter, sessionAfter } = await provideEffect(
-      Effect.gen(function* () {
-        const c = yield* Credentials;
-        yield* c.saveAccessToken({
-          token: Redacted.make("tok-2"),
-          sessionId: "sess-2",
-          apiUrl: "https://x",
-          credentialId: "cred-2",
-        });
-        yield* c.clearAccessToken;
-        const snap = yield* c.snapshot;
-        return {
-          tokenAfter: snap.accessToken,
-          sessionAfter: snap.sessionId,
-        };
-      }),
-    );
-    expect(Option.isNone(tokenAfter)).toBe(true);
-    expect(sessionAfter).toBeNull();
-  });
-  test("saveAccessToken accepts apiUrl undefined", async () => {
+
+  test("clearAccessToken clears token, refresh token, and OIDC metadata", async () => {
     const snap = await provideEffect(
       Effect.gen(function* () {
         const c = yield* Credentials;
         yield* c.saveAccessToken({
-          token: Redacted.make("tok-3"),
-          sessionId: null,
+          token: Redacted.make(ROUNDTRIP_TOKEN),
+          refreshToken: Redacted.make(ROUNDTRIP_REFRESH),
+          expiresAt: 1_900_000_000_000,
+          issuer: "https://clerk.test.local",
+          clientId: "cli_123",
+          apiUrl: "https://x",
+        });
+        yield* c.clearAccessToken;
+        return yield* c.snapshot;
+      }),
+    );
+    expect(Option.isNone(snap.accessToken)).toBe(true);
+    expect(Option.isNone(snap.refreshToken)).toBe(true);
+    expect(snap.expiresAt).toBeNull();
+    expect(snap.issuer).toBeNull();
+    expect(snap.clientId).toBeNull();
+  });
+
+  test("malformed non-JWT token in credentials.json is rejected on load", async () => {
+    const snap = await provideEffect(
+      Effect.gen(function* () {
+        const c = yield* Credentials;
+        yield* c.saveAccessToken({
+          token: Redacted.make("not-a-jwt"),
           apiUrl: undefined,
-          credentialId: "cred-3",
         });
         return yield* c.snapshot;
       }),
     );
-    expect(snap.sessionId).toBeNull();
-    expect(snap.credentialId).toBe("cred-3");
+    expect(Option.isNone(snap.accessToken)).toBe(true);
+    expect(Option.isNone(snap.refreshToken)).toBe(true);
   });
-  // Deterministic load-error path: a directory where credentials.json is
-  // expected makes readFile throw EISDIR (non-ENOENT, non-SyntaxError),
-  // propagating through to the `unexpected("load")` inner closure
-  // (credentials.ts:38-43) on every uid — unlike chmod, which root/CI can
-  // still read past.
+
   test("getAccessToken surfaces UnexpectedError when credentials.json is a directory", async () => {
     mkdirSync(join(stateDir(), "credentials.json"));
     const exit = await Effect.runPromiseExit(
@@ -160,5 +162,154 @@ describe("Credentials service", () => {
       expect(ue.detail).toMatch(/credentials load failed/);
       expect(ue.suggestion).toMatch(/permissions/);
     }
+  });
+
+  test("snapshot rejects non-object JSON, non-finite expires_at, and unsafe cleartext issuer", async () => {
+    const file = join(stateDir(), "credentials.json");
+    writeFileSync(file, "null");
+    const nullSnap = await provideEffect(Effect.flatMap(Credentials, (c) => c.snapshot));
+    expect(Option.isNone(nullSnap.accessToken)).toBe(true);
+    expect(nullSnap.issuer).toBeNull();
+
+    writeFileSync(
+      file,
+      JSON.stringify({
+        token: ROUNDTRIP_TOKEN,
+        refresh_token: ROUNDTRIP_REFRESH,
+        expires_at: "not-a-number",
+        issuer: "http://evil.example.test",
+        client_id: "cli_123",
+        saved_at: "bad",
+        api_url: 42,
+      }),
+      { mode: 0o644 },
+    );
+    chmodSync(file, 0o644);
+    const snap = await provideEffect(Effect.flatMap(Credentials, (c) => c.snapshot));
+    expect(snap.expiresAt).toBeNull();
+    expect(snap.issuer).toBeNull();
+    expect(snap.savedAt).toBeNull();
+    expect(snap.apiUrl).toBeNull();
+
+    // Atomic rewrite tightens looser 0o644 permissions back to 0o600.
+    await saveCredentials(process.env, { ...emptyCredentials(), token: ROUNDTRIP_TOKEN });
+    expect(statSync(file).mode & 0o777).toBe(0o600);
+  });
+
+  test("writeJson cleans up temp file when target path is a directory", async () => {
+    mkdirSync(join(stateDir(), "credentials.json"));
+    let caught: unknown;
+    try {
+      await saveCredentials(process.env, emptyCredentials());
+    } catch (err) {
+      caught = err;
+    }
+    const code = typeof caught === "object" && caught !== null && "code" in caught ? caught.code : undefined;
+    expect(["EISDIR", "ENOTEMPTY", "EPERM"]).toContain(String(code));
+    expect(readdirSync(stateDir())).toEqual(["credentials.json"]);
+  });
+
+  test("acquireCredentialsLock serializes, times out, recovers stale locks, and runs withRefreshLock", async () => {
+    const lockPath = join(stateDir(), STATE_FILE_CREDENTIALS_LOCK);
+    const release = await acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 200 });
+    await expect(
+      acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 15, staleMs: 60_000 }),
+    ).rejects.toThrow(/timed out/);
+    await release();
+    // Double release exercises ignoreFsError when already unlinked.
+    await release();
+
+    // Stale lock is broken and re-acquired.
+    writeFileSync(lockPath, "");
+    const past = new Date(Date.now() - 60_000);
+    utimesSync(lockPath, past, past);
+    const releaseStale = await acquireCredentialsLock(process.env, {
+      retryDelayMs: 5,
+      timeoutMs: 200,
+      staleMs: 1000,
+    });
+    await releaseStale();
+
+    const out = await provideEffect(
+      Effect.flatMap(Credentials, (c) => c.withRefreshLock!(Effect.succeed("ok"))),
+    );
+    expect(out).toBe("ok");
+  });
+
+  test("acquireCredentialsLock fails fast on stale directory and non-EEXIST open errors", async () => {
+    const lockPath = join(stateDir(), STATE_FILE_CREDENTIALS_LOCK);
+    const past = new Date(Date.now() - 60_000);
+    mkdirSync(lockPath);
+    utimesSync(lockPath, past, past);
+    let staleDirErr: unknown;
+    try {
+      await acquireCredentialsLock(process.env, { retryDelayMs: 5, timeoutMs: 2000, staleMs: 1000 });
+    } catch (err) {
+      staleDirErr = err;
+    }
+    const staleCode =
+      typeof staleDirErr === "object" && staleDirErr !== null && "code" in staleDirErr
+        ? staleDirErr.code
+        : undefined;
+    expect(["EISDIR", "EPERM"]).toContain(String(staleCode));
+
+    const roDir = join(stateDir(), "ro-state");
+    mkdirSync(roDir, { mode: 0o500 });
+    chmodSync(roDir, 0o500);
+    try {
+      let openErr: unknown;
+      try {
+        await acquireCredentialsLock(
+          { ...process.env, [STATE_DIR_ENV]: roDir },
+          { retryDelayMs: 5, timeoutMs: 2000, staleMs: 60_000 },
+        );
+      } catch (err) {
+        openErr = err;
+      }
+      const openCode =
+        typeof openErr === "object" && openErr !== null && "code" in openErr
+          ? openErr.code
+          : undefined;
+      expect(openCode).toBe("EACCES");
+    } finally {
+      chmodSync(roDir, 0o700);
+    }
+  });
+
+  test("discoverVisibility skips OIDC refresh for expiring tokens and returns UNKNOWN_VISIBILITY", async () => {
+    await provideEffect(
+      Effect.flatMap(Credentials, (c) =>
+        c.saveAccessToken({
+          token: Redacted.make(ROUNDTRIP_TOKEN),
+          refreshToken: Redacted.make(ROUNDTRIP_REFRESH),
+          expiresAt: Date.now() - 10_000,
+          issuer: "https://clerk.test.local",
+          clientId: "cli_123",
+          apiUrl: "https://api.test.local",
+        }),
+      ),
+    );
+    let fetchCalls = 0;
+    const vis = await Effect.runPromise(
+      discoverVisibility({
+        argv: ["--help"],
+        tree: buildCommandTree(),
+        apiUrl: "https://api.test.local",
+        apiKey: null,
+        config: {
+          apiUrl: "https://api.test.local",
+          fetchImpl: async () => {
+            fetchCalls += 1;
+            return new Response("{}", { status: 200 });
+          },
+        },
+        env: process.env,
+        stdout: { isTTY: false, write: () => true },
+        stderr: { isTTY: false, write: () => true },
+        logLevel: undefined,
+      }),
+    );
+    expect(vis).toEqual(UNKNOWN_VISIBILITY);
+    expect(fetchCalls).toBe(0);
   });
 });

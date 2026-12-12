@@ -116,7 +116,7 @@ fn valid(input: DurableTaskBindingsInput) -> garde::Valid<DurableTaskBindingsInp
 }
 
 async fn assert_target(case: &Case, task: &Uuid7) {
-    let target: Value = sqlx::query_scalar("SELECT target FROM fleet.durable_tasks WHERE id=$1")
+    let target: Value = sqlx::query_scalar("SELECT target FROM fleet.tasks WHERE id=$1")
         .bind(task)
         .fetch_one(
             &mut *case

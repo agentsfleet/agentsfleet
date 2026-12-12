@@ -222,14 +222,14 @@ async fn maintenance_never_collects_an_ancestor_a_newer_delta_names() -> Checked
 async fn settle(files: &Files) -> Checked {
     let mut connection = files.case.fixtures.database.acquire().await?;
     sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id=$1 RETURNING *)
-         INSERT INTO exec.messages
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id=$1 RETURNING *)
+         INSERT INTO loops.messages
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
             settled_at, durable_task_id, durable_task_generation, durable_task_activity,
             durable_task_activity_sequence, opening_counted, created_at)
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status,
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status,
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address,
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at,
                 clock_timestamp()-interval '8 days', durable_task_id, durable_task_generation,

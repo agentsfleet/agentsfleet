@@ -71,13 +71,11 @@ async fn late(fixture: &Decisions<'_>, task: &DecisionDurableTaskVersion, balanc
             written.state,
             written.disposition,
             written.charged_nanos.as_deref(),
-            written.reserved_nanos.as_str()
         ),
         (
             DecisionCallState::Known,
             DecisionRecordDisposition::Stale,
             Some("3"),
-            "0"
         )
     );
     let mut expected = paused;
@@ -89,7 +87,7 @@ async fn late(fixture: &Decisions<'_>, task: &DecisionDurableTaskVersion, balanc
     assert_eq!(fixture.goal_snapshot(task).await, expected);
     assert_eq!(fixture.wallet().await, balance - 3);
     assert_eq!(fixture.counts().await, (1, 1, 1));
-    let generation: (i64, String) = sqlx::query_as("SELECT durable_task_generation,context_snapshot #>> '{execution,generation}' FROM runner.decision_calls WHERE id=$1")
+    let generation: (i64, String) = sqlx::query_as("SELECT durable_task_generation,snapshot #>> '{context,execution,generation}' FROM runner.decision_calls WHERE id=$1")
         .bind(id(&request.call_id)).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("original generation observer")).await.expect("native generation binding");
     assert_eq!(generation, (1, "1".to_owned()));
 }
@@ -170,9 +168,9 @@ async fn wrong_source(
 
 async fn turn(fixture: &Decisions<'_>, source: &Uuid7) -> Value {
     sqlx::query_scalar(
-        "SELECT to_jsonb(a) FROM exec.inbox a WHERE id=$1 \
+        "SELECT to_jsonb(a) FROM loops.inbox a WHERE id=$1 \
          UNION ALL \
-         SELECT to_jsonb(a) FROM exec.messages a WHERE id=$1",
+         SELECT to_jsonb(a) FROM loops.messages a WHERE id=$1",
     )
     .bind(source)
     .fetch_one(

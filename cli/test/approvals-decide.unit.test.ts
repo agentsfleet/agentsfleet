@@ -39,8 +39,8 @@ const layers = (captured: Captured, answer: Response) => Layer.mergeAll(
     telemetryPosthogKey: "", telemetryPosthogHost: API_URL,
   }),
   Layer.succeed(Credentials, {
-    getAccessToken: Effect.succeed(Option.some(Redacted.make("agt_t_machine"))),
-    snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+    getAccessToken: Effect.succeed(Option.some(Redacted.make("ak_machine"))),
+    snapshot: Effect.succeed({ accessToken: Option.some(Redacted.make("ak_machine")), refreshToken: Option.none(), expiresAt: null, issuer: null, clientId: null, savedAt: null, apiUrl: null }),
     saveAccessToken: () => Effect.void,
     clearAccessToken: Effect.void,
   }),

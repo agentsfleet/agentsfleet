@@ -12,9 +12,9 @@ use crate::run::turn::{Delivery, Received};
 /// The turn row whose lane and fence the transaction just won.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct HeadTurn {
-    lane_id: Uuid7,
-    lane_type: String,
-    parent_lane_id: Option<Uuid7>,
+    thread_id: Uuid7,
+    thread_type: String,
+    parent_thread_id: Option<Uuid7>,
     role_name: Option<String>,
     model_override: Option<String>,
     workspace_mode: Option<String>,
@@ -134,9 +134,9 @@ impl HeadTurn {
         };
         Acquired {
             predecessor_run_id: self.predecessor_run_id,
-            lane_id: self.lane_id,
-            lane_type: self.lane_type,
-            parent_lane_id: self.parent_lane_id,
+            lane_id: self.thread_id,
+            lane_type: self.thread_type,
+            parent_lane_id: self.parent_thread_id,
             role_name: self.role_name,
             model_override: self.model_override,
             workspace_mode: self.workspace_mode,

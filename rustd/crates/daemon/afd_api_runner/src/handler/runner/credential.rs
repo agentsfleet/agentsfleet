@@ -54,7 +54,7 @@ const STATE_SUPERSEDED: &str = "superseded";
     operation_id = "runner_mint_credential",
     summary = "Create a tool credential",
     description = concat!(
-        "Creates a tool credential limited to the runner's current work assignment and lease ",
+        "Creates a tool credential limited to the runner's current work assignment and heartbeat ",
         "fence. A superseded fence returns 409 `UZ-RUN-005` with `superseded`. A removed or ",
         "revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`.",
     ),

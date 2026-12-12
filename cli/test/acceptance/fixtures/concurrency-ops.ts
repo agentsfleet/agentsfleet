@@ -39,10 +39,12 @@ export const CONCURRENCY_WIDTH = 8;
 
 export interface CredentialsRecord {
   readonly token: string;
+  readonly refresh_token: string | null;
+  readonly expires_at: number | null;
+  readonly issuer: string | null;
+  readonly client_id: string | null;
   readonly saved_at: number;
-  readonly session_id: string | null;
   readonly api_url: string | null;
-  readonly credential_id?: string | null;
 }
 
 export function credentialsPathFor(stateDir: string): string {

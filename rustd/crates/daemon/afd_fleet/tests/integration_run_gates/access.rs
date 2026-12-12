@@ -148,20 +148,20 @@ async fn delivered(fixtures: &Fixtures, ready: &Ready) -> Value {
 async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
     let mut connection = fixtures.database.acquire().await.expect("a connection");
     for statement in [
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
                 durable_task_generation, durable_task_activity, durable_task_activity_sequence, \
                 (opened_at IS NOT NULL), created_at FROM moved",
-        "UPDATE exec.attempts SET status = 'expired' WHERE turn_id = $1 AND status = 'active'",
+        "UPDATE loops.runs SET status = 'expired' WHERE turn_id = $1 AND status = 'active'",
     ] {
         sqlx::query(statement)
             .bind(&ready.turn_id)
@@ -170,10 +170,10 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
             .expect("the first run ends");
     }
     sqlx::query(
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
-             active_attempt_id = NULL, active_conn_id = NULL, status = 'idle', \
-             ready_at = (SELECT MIN(created_at) FROM exec.inbox WHERE lane_id = exec.lanes.id) \
+             active_run_id = NULL, active_connection_id = NULL, status = 'idle', \
+             ready_at = (SELECT MIN(created_at) FROM loops.inbox WHERE thread_id = loops.threads.id) \
          WHERE fleet_id = $1",
     )
     .bind(&ready.fleet)
@@ -186,7 +186,7 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
 pub(super) async fn rows(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM connector.integration_grants WHERE fleet_id = $1), \
-         (SELECT count(*) FROM fleet.approval_gates WHERE fleet_id = $1 AND gate_type = $2)",
+         (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2)",
     )
     .bind(fleet)
     .bind(KIND_INTEGRATION_GRANT)
@@ -198,7 +198,7 @@ pub(super) async fn rows(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, i64) {
 /// A person's answer to the card `gate`.
 pub(super) async fn answer(fixtures: &Fixtures, fleet: &Uuid7, gate: &Uuid7, decision: Decision) {
     let action: String =
-        sqlx::query_scalar("SELECT action_id::text FROM fleet.approval_gates WHERE id = $1")
+        sqlx::query_scalar("SELECT action_id::text FROM fleet.approvals WHERE id = $1")
             .bind(gate)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
             .await
@@ -276,7 +276,7 @@ async fn a_request_access_raises_one_card_and_waits() {
         ("secret".to_owned(), "pending".to_owned())
     );
     let turn: Option<Uuid7> =
-        sqlx::query_scalar("SELECT turn_id FROM fleet.approval_gates WHERE id = $1")
+        sqlx::query_scalar("SELECT turn_id FROM fleet.approvals WHERE id = $1")
             .bind(&gate)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
             .await
@@ -290,8 +290,8 @@ async fn a_request_access_raises_one_card_and_waits() {
     let settled = live.report_waiting(&fixtures).await;
     assert!(matches!(settled, Committed::Settled { .. }), "{settled:?}");
     let (status, questions): (String, i64) = sqlx::query_as(
-        "SELECT status, (SELECT count(*) FROM fleet.approval_gates \
-           WHERE turn_id = $1 AND gate_type = $2) FROM exec.messages WHERE id = $1",
+        "SELECT status, (SELECT count(*) FROM fleet.approvals \
+           WHERE turn_id = $1 AND approval_type = $2) FROM loops.messages WHERE id = $1",
     )
     .bind(&live.ready.turn_id)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)
@@ -350,13 +350,14 @@ async fn an_approved_request_resumes_the_turn_with_the_secret() {
     let gate = raised(&fixtures, &live).await;
 
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Approved).await;
-    let answers: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND producer = $2")
-            .bind(&live.ready.fleet)
-            .bind(Producer::QuestionAnswer.as_str())
-            .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
-            .await
-            .expect("answer turns");
+    let answers: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND producer = $2",
+    )
+    .bind(&live.ready.fleet)
+    .bind(Producer::QuestionAnswer.as_str())
+    .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
+    .await
+    .expect("answer turns");
     let resumed = live
         .next(&fixtures)
         .await

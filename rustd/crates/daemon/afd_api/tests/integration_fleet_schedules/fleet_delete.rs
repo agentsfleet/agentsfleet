@@ -24,6 +24,7 @@ fn router(fixture: &Fixture, subject: &str) -> axum::Router {
             Scope::ScheduleWrite,
         ]),
     )
+    .with_live_api_key(&fixture.token, subject)
     .with_owned_workspace(fixture.workspace.clone())
     .router()
 }
@@ -118,7 +119,7 @@ async fn a_fleet_delete_cascades_native_schedules_and_timers() {
             .await
             .expect("count schedules");
     let timers_left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE fleet_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.timers WHERE fleet_id = $1")
             .bind(&fixture.fleet)
             .fetch_one(&mut *conn)
             .await

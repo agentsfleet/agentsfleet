@@ -4,5 +4,5 @@
 --
 -- $1 run · $2 runner
 SELECT l.fleet_id, l.fencing_token, l.status, l.durable_task_id IS NOT NULL AS durable_task
-  FROM exec.attempts l
+  FROM loops.runs l
  WHERE l.id = $1 AND l.runner_id = $2

@@ -71,7 +71,7 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
         .await
         .expect("a connection");
     let seq_95: i64 = sqlx::query_scalar(
-        "SELECT sequence FROM exec.messages \
+        "SELECT sequence FROM loops.messages \
          WHERE fleet_id = $1 AND request_json->>'message' = 'turn-95'",
     )
     .bind(chat.fleet())
@@ -82,7 +82,7 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
     let mut checkpoint = matching_checkpoint(&chat, &probe, covered);
     let saved_at = jiff_sqlx::Timestamp::from(chat.fixtures.after(SLICE));
     sqlx::query(
-        "INSERT INTO thread.compactions \
+        "INSERT INTO loops.compactions \
             (thread_id, resource_version, document, created_at, updated_at) \
          VALUES ($1, 1, $2, $3, $3)",
     )
@@ -122,7 +122,7 @@ async fn integration_chat_history_skips_turns_covered_by_compaction() {
 
     // A mismatched model digest falls back past `covered_through` to the full history window.
     checkpoint.identity.model = "0".repeat(64);
-    sqlx::query("UPDATE thread.compactions SET document = $2 WHERE thread_id = $1")
+    sqlx::query("UPDATE loops.compactions SET document = $2 WHERE thread_id = $1")
         .bind(chat.fleet())
         .bind(sqlx::types::Json(&checkpoint))
         .execute(&mut *connection)

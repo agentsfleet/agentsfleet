@@ -31,9 +31,9 @@ use crate::sql;
 
 /// Bytes of entropy behind a nonce, rendered as twice as many hex characters.
 ///
-/// Sixteen is the width a value that must not be guessed inside a ten-minute
-/// window needs, with room to spare.
-const NONCE_BYTES: usize = 16;
+/// Thirty-two bytes (256 bits) provides full 128-bit post-quantum preimage security
+/// under Grover's algorithm for the SHA-256 digest stored in `connector.oauth_nonces`.
+const NONCE_BYTES: usize = 32;
 
 const CONTEXT_REMEMBER: &str = "remember a connect nonce";
 const CONTEXT_SPEND: &str = "spend a connect nonce";

@@ -44,7 +44,7 @@ pub(crate) const DELETE_FLEET: &str =
     "DELETE FROM fleet.fleets WHERE id = $1 AND workspace_id = $2 RETURNING id";
 
 /// A queued fleet turn a run is answering, as admission leaves it.
-const QUEUED_TURN: &str = "INSERT INTO exec.inbox (id,lane_id,fleet_id,workspace_id,producer,producer_key,\
+const QUEUED_TURN: &str = "INSERT INTO loops.inbox (id,thread_id,fleet_id,workspace_id,producer,producer_key,\
 payload_digest,actor,kind,status,request_json,created_at,updated_at) VALUES \
 ($1,$2,$2,$3,'steer',$1,'fixture','steer:fixture','chat','queued','{}',now(),now())";
 
@@ -110,7 +110,7 @@ impl Lane {
 
     /// Points `action`'s gate at `turn`.
     pub(crate) async fn gate_turn(&self, action: &Uuid7, turn: Option<&Uuid7>) {
-        sqlx::query("UPDATE fleet.approval_gates SET turn_id = $2 WHERE action_id = $1")
+        sqlx::query("UPDATE fleet.approvals SET turn_id = $2 WHERE action_id = $1")
             .bind(action)
             .bind(turn)
             .execute(&mut *self.connection().await)
@@ -121,7 +121,7 @@ impl Lane {
     /// Moves `action`'s deadline to `ago` before the database's clock.
     pub(crate) async fn lapse_by(&self, action: &Uuid7, ago: Duration) {
         sqlx::query(
-            "UPDATE fleet.approval_gates SET expires_at = now() - $2::interval \
+            "UPDATE fleet.approvals SET expires_at = now() - $2::interval \
              WHERE action_id = $1",
         )
         .bind(action)
@@ -172,9 +172,9 @@ impl Lane {
     ) {
         let turn = self.asking_turn().await;
         sqlx::query(
-            "INSERT INTO fleet.approval_gates
+            "INSERT INTO fleet.approvals
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-                gate_type, proposed_action, evidence, blast_radius, expires_at,
+                approval_type, summary, evidence, impact, expires_at,
                 status, detail, connection_consent, created_at, updated_at, turn_id)
              VALUES ($1, $2, $3, $4, 'fixture', 'fixture',
                      $5, 'use the workspace secret fixture', '{}'::jsonb, '',

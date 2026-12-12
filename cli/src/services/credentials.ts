@@ -1,46 +1,43 @@
-// Credentials service. Tokens are wrapped in `Redacted` so they
-// flow through Effects without leaking into stringification, log
-// output, or accidental console.error. Reveal at the
-// authorization-header build site only.
+// Credentials service. Tokens and refresh tokens are wrapped in `Redacted` so
+// they flow through Effects without leaking into stringification, log output,
+// or accidental console.error. Reveal at the wire build site only.
 //
-// Backed by the on-disk credentials.json store in lib/state.ts;
-// the schema (token / saved_at / session_id / api_url) is
-// preserved so existing user sessions survive the migration.
+// Backed by the on-disk `credentials.json` store in `lib/state.ts` (mode 0o600),
+// storing standard Clerk OIDC `id_token` + rotating `refresh_token` metadata.
 
 import { Effect, Layer, Option, Redacted, Context } from "effect";
+import { isSafeEndpointUrl } from "../commands/auth/login-oauth.ts";
+import { isRecord } from "../lib/guards.ts";
 import {
   STATE_STORE_SUGGESTION,
+  acquireCredentialsLock,
   loadCredentials as loadCredsRaw,
   saveCredentials as saveCredsRaw,
   clearCredentials as clearCredsRaw,
   type Credentials as CredentialsRecord,
 } from "../lib/state.ts";
-import { CLI_CREDENTIAL_PATTERN } from "../constants/cli-credential.ts";
+import { OIDC_TOKEN_PATTERN } from "../constants/cli-credential.ts";
 import { UnexpectedError } from "../errors/index.ts";
 
 export interface SaveAccessTokenInput {
   readonly token: Redacted.Redacted<string>;
-  readonly sessionId: string | null;
+  readonly refreshToken?: Redacted.Redacted<string> | null;
+  readonly expiresAt?: number | null;
+  readonly issuer?: string | null;
+  readonly clientId?: string | null;
   readonly apiUrl: string | undefined;
-  // Identifier of the minted credential, so `logout` can revoke it by name.
-  readonly credentialId: string;
-  readonly machineName?: string;
 }
 
-// Every persisted field of the record, materialized from ONE disk read. The
-// single-field accessors each re-read credentials.json, so a command that
-// needs several fields pays several reads — and worse, reads that can span a
-// concurrent write. `credentialId` is the server-side identifier of the
-// stored credential (null when nothing is stored), kept in the same snapshot
-// as the token so logout can never revoke an id from a different record than
-// the token it just used.
+// Every persisted field of the record, materialized from ONE disk read so
+// refresh and logout always see a consistent snapshot.
 export interface CredentialsSnapshot {
   readonly accessToken: Option.Option<Redacted.Redacted<string>>;
+  readonly refreshToken: Option.Option<Redacted.Redacted<string>>;
+  readonly expiresAt: number | null;
+  readonly issuer: string | null;
+  readonly clientId: string | null;
   readonly savedAt: number | null;
-  readonly sessionId: string | null;
   readonly apiUrl: string | null;
-  readonly credentialId: string | null;
-  readonly machineName?: string;
 }
 
 export interface CredentialsShape {
@@ -48,6 +45,9 @@ export interface CredentialsShape {
   readonly snapshot: Effect.Effect<CredentialsSnapshot, UnexpectedError>;
   readonly saveAccessToken: (input: SaveAccessTokenInput) => Effect.Effect<void, UnexpectedError>;
   readonly clearAccessToken: Effect.Effect<void, UnexpectedError>;
+  readonly withRefreshLock?: <A, E, R>(
+    effect: Effect.Effect<A, E, R>,
+  ) => Effect.Effect<A, E | UnexpectedError, R>;
 }
 
 export type Credentials = CredentialsShape;
@@ -55,79 +55,105 @@ export const Credentials = Context.Service<Credentials>(
   "agentsfleet/auth/Credentials",
 );
 
-const unexpected = (op: string) =>
-  (cause: unknown): UnexpectedError =>
-    new UnexpectedError({
-      detail: `credentials ${op} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
-      suggestion: STATE_STORE_SUGGESTION,
-    });
+export const runWithRefreshLock = <A, E, R>(
+  credentials: CredentialsShape,
+  effect: Effect.Effect<A, E, R>,
+): Effect.Effect<A, E | UnexpectedError, R> =>
+  credentials.withRefreshLock ? credentials.withRefreshLock(effect) : effect;
 
-const loadRecord = (
-  env: NodeJS.ProcessEnv,
-): Effect.Effect<CredentialsRecord, UnexpectedError> =>
-  Effect.tryPromise({ try: () => loadCredsRaw(env), catch: unexpected("load") });
-
-// Refused on load, not merely on save. A session token written into this
-// field by a regression is dropped at read and never carried on a request —
-// the check has to live on the read path to catch a value some other code
-// path already wrote.
-//
-// The value is matched against the minted credential's full declared shape,
-// mirroring `accepts_shape` in rustd/crates/daemon/afd_auth/src/authenticate.rs, so a
-// truncated paste fails here rather than at the server.
-const isPersistable = (token: string): boolean => CLI_CREDENTIAL_PATTERN.test(token);
-
-// The token gate shared by the single accessor and the snapshot: only a
-// well-shaped credential is ever surfaced as usable material. Whether that
-// credential may be dialled at the resolved target is a separate question,
-// owned by `program/auth-guard.ts` — this module knows the record, not the
-// invocation that is about to use it.
-const tokenOf = (
-  rec: CredentialsRecord,
-): Option.Option<Redacted.Redacted<string>> =>
-  rec.token && isPersistable(rec.token)
-    ? Option.some(Redacted.make(rec.token))
-    : Option.none<Redacted.Redacted<string>>();
-
-const makeLive = (env: NodeJS.ProcessEnv): CredentialsShape => ({
-  getAccessToken: loadRecord(env).pipe(Effect.map(tokenOf)),
-  // `credential_id` deliberately skips the shape check: an identifier is not
-  // credential material, and a record whose token is unusable still names a
-  // row worth revoking.
-  snapshot: loadRecord(env).pipe(
-    Effect.map((rec) => ({
-      accessToken: tokenOf(rec),
-      savedAt: rec.saved_at ?? null,
-      sessionId: rec.session_id ?? null,
-      apiUrl: rec.api_url ?? null,
-      credentialId: rec.credential_id ?? null,
-      ...(typeof rec.machine_name === "string" && rec.machine_name ? {machineName: rec.machine_name} : {}),
-    })),
-  ),
-  saveAccessToken: (input) =>
-    Effect.tryPromise({
-      try: () =>
-        saveCredsRaw(env, {
-          token: Redacted.value(input.token),
-          saved_at: Date.now(),
-          session_id: input.sessionId,
-          api_url: input.apiUrl ?? null,
-          credential_id: input.credentialId,
-          ...(input.machineName === undefined ? {} : {machine_name: input.machineName}),
-        }),
-      catch: unexpected("save"),
-    }),
-  clearAccessToken: Effect.tryPromise({
-    try: () => clearCredsRaw(env),
-    catch: unexpected("clear"),
-  }),
-});
-
-// A factory, not a module-level Layer: the environment is the composition
-// root's to supply (runCli resolves `io.env ?? process.env` once), and a
-// module-level layer would have to read the process environment here —
-// exactly the scattered read the state layer no longer performs.
 export const credentialsLayer = (
   env: NodeJS.ProcessEnv,
 ): Layer.Layer<Credentials> =>
   Layer.succeed(Credentials, Credentials.of(makeLive(env)));
+
+function unexpected(op: string): (cause: unknown) => UnexpectedError {
+  return (cause: unknown): UnexpectedError =>
+    new UnexpectedError({
+      detail: `credentials ${op} failed: ${cause instanceof Error ? cause.message : String(cause)}`,
+      suggestion: STATE_STORE_SUGGESTION,
+    });
+}
+
+function loadRecord(
+  env: NodeJS.ProcessEnv,
+): Effect.Effect<CredentialsRecord, UnexpectedError> {
+  return Effect.tryPromise({ try: () => loadCredsRaw(env), catch: unexpected("load") });
+}
+
+// Refused on load: only a well-formed compact JWS (`header.payload.signature`)
+// is surfaced as usable OIDC session material.
+function isPersistable(token: string): boolean {
+  return OIDC_TOKEN_PATTERN.test(token);
+}
+
+function tokenOf(rec: unknown): Option.Option<Redacted.Redacted<string>> {
+  return isRecord(rec) && typeof rec["token"] === "string" && isPersistable(rec["token"])
+    ? Option.some(Redacted.make(rec["token"]))
+    : Option.none<Redacted.Redacted<string>>();
+}
+
+function refreshOf(rec: unknown): Option.Option<Redacted.Redacted<string>> {
+  return isRecord(rec) && typeof rec["refresh_token"] === "string" && rec["refresh_token"].length > 0
+    ? Option.some(Redacted.make(rec["refresh_token"]))
+    : Option.none<Redacted.Redacted<string>>();
+}
+
+function parseSnapshot(raw: unknown): CredentialsSnapshot {
+  const rec = isRecord(raw) ? raw : {};
+  return {
+    accessToken: tokenOf(rec),
+    refreshToken: refreshOf(rec),
+    expiresAt:
+      typeof rec["expires_at"] === "number" && Number.isFinite(rec["expires_at"])
+        ? rec["expires_at"]
+        : null,
+    issuer:
+      typeof rec["issuer"] === "string" && isSafeEndpointUrl(rec["issuer"])
+        ? rec["issuer"]
+        : null,
+    clientId:
+      typeof rec["client_id"] === "string" && rec["client_id"].length > 0
+        ? rec["client_id"]
+        : null,
+    savedAt:
+      typeof rec["saved_at"] === "number" && Number.isFinite(rec["saved_at"])
+        ? rec["saved_at"]
+        : null,
+    apiUrl:
+      typeof rec["api_url"] === "string" && rec["api_url"].length > 0 ? rec["api_url"] : null,
+  };
+}
+
+function makeLive(env: NodeJS.ProcessEnv): CredentialsShape {
+  return {
+    getAccessToken: loadRecord(env).pipe(Effect.map(tokenOf)),
+    snapshot: loadRecord(env).pipe(Effect.map(parseSnapshot)),
+    saveAccessToken: (input) =>
+      Effect.tryPromise({
+        try: () =>
+          saveCredsRaw(env, {
+            token: Redacted.value(input.token),
+            refresh_token: input.refreshToken ? Redacted.value(input.refreshToken) : null,
+            expires_at: input.expiresAt ?? null,
+            issuer: input.issuer ?? null,
+            client_id: input.clientId ?? null,
+            saved_at: Date.now(),
+            api_url: input.apiUrl ?? null,
+          }),
+        catch: unexpected("save"),
+      }),
+    clearAccessToken: Effect.tryPromise({
+      try: () => clearCredsRaw(env),
+      catch: unexpected("clear"),
+    }),
+    withRefreshLock: <A, E, R>(effect: Effect.Effect<A, E, R>) =>
+      Effect.acquireUseRelease(
+        Effect.tryPromise({
+          try: () => acquireCredentialsLock(env),
+          catch: unexpected("lock"),
+        }),
+        () => effect,
+        (release) => Effect.promise(release),
+      ),
+  };
+}

@@ -63,12 +63,12 @@ pub enum Up<'a> {
         #[garde(skip)]
         observed_assignments: u64,
     },
-    /// Host-connection lease renewal, capability/self-test facts, active attempts, and parks.
-    LeaseHeartbeat {
+    /// host-connection heartbeat renewal, capability/self-test facts, active attempts, and parks.
+    Heartbeat {
         /// Session-local correlation identifier.
         #[garde(skip)]
         request_id: NonZeroU64,
-        /// Active host connection identifier whose lease this heartbeat extends.
+        /// Active host connection identifier whose heartbeat this heartbeat extends.
         #[serde(borrow)]
         #[garde(length(bytes, min = 36, max = 36))]
         connection_id: Cow<'a, str>,
@@ -202,7 +202,7 @@ impl Up<'_> {
             Self::Hello { .. }
             | Self::Confirm { .. }
             | Self::Ready { .. }
-            | Self::LeaseHeartbeat { .. }
+            | Self::Heartbeat { .. }
             | Self::Ping { .. }
             | Self::UsageReport { .. } => StreamKind::Control,
         }
@@ -214,7 +214,7 @@ impl Up<'_> {
         match self {
             Self::Hello { request_id, .. }
             | Self::Confirm { request_id, .. }
-            | Self::LeaseHeartbeat { request_id, .. }
+            | Self::Heartbeat { request_id, .. }
             | Self::Ping { request_id }
             | Self::UsageReport { request_id, .. }
             | Self::Report { request_id, .. }

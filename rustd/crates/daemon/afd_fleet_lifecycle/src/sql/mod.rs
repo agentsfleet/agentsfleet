@@ -64,6 +64,13 @@ pub(crate) const SELECT_FLEET_STATUS: &str = include_str!("select_fleet_status.s
 /// the exception: [`DELETE_ACTIVE_RUNS`] runs first, and settled ones stay.
 pub(crate) const DELETE_FLEET: &str = include_str!("delete_fleet.sql");
 
+/// Locks every thread owned by `fleet` in ascending primary-key order before
+/// touching `loops.runs`, keeping deletion aligned with the global
+/// `fleet.fleets -> loops.threads -> loops.runs` lock DAG.
+///
+/// `$1` fleet.
+pub(crate) const LOCK_FLEET_THREADS: &str = include_str!("lock_fleet_threads.sql");
+
 /// Deletes one fleet's live runs inside its purge.
 ///
 /// `$1` fleet · `$2` the live run status. `thread.runs` holds no foreign key

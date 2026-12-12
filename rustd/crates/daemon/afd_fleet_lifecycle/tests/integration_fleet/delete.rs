@@ -36,7 +36,7 @@ async fn schedule_and_timer_on(f: &Fixture, fleet: &Uuid7) {
     .await
     .expect("a schedule row seeds");
     sqlx::query(
-        "INSERT INTO thread.timers \
+        "INSERT INTO loops.timers \
            (id, workspace_id, fleet_id, thread_id, schedule_id, timer_type, prompt, \
             fire_at, cancel_condition, cron_expression, timezone, exact_timing, \
             fired_count, daemon, created_at, updated_at) \
@@ -122,7 +122,7 @@ async fn a_delete_of_a_fleet_holding_a_schedule_cascades_schedules_and_timers() 
             .await
             .expect("count schedules");
     let timers_left: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE fleet_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.timers WHERE fleet_id = $1")
             .bind(&fleet.id)
             .fetch_one(&mut *connection)
             .await

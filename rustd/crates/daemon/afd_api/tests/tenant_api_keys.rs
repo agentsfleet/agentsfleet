@@ -1,27 +1,24 @@
-//! The tenant API-key routes through the real router and production store.
-//!
-//! The fixture deliberately has no Postgres behind it. A request that reaches
-//! the store therefore answers its real unavailable error, which distinguishes
-//! a valid request from one rejected by authentication, scope, path, paging or
-//! body parsing without introducing a second implementation of the key store.
+//! The tenant API-key routes through the real router and provider seam.
 #![cfg(feature = "test-util")]
 
 use crate::harness;
 use crate::harness::detail_of;
 
 use afd_auth::scope::{Scope, ScopeSet};
+use afd_tenant::error::{DETAIL_APIKEY_ID, DETAIL_PROVIDER_UNAVAILABLE};
 use http::{Method, StatusCode};
 
 use self::harness::Fleet;
 
 const KEYS: &str = "/v1/api-keys";
-const KEY: &str = "/v1/api-keys/0195b4ba-8d3a-7f13-8abc-2b3e1e0f7042";
-const BAD_KEY: &str = "/v1/api-keys/not-an-id";
-const CREDENTIAL: &str = "agt_t42abcdef42abcdef42abcdef42abcdef42abcdef42abcdef42abcdef42abcdef";
+const KEY: &str = "/v1/api-keys/ak_0195b4ba_8d3a_7f13";
+const BAD_KEY: &str = "/v1/api-keys/bad.key.id";
+const CREDENTIAL: &str = "ak_42abcdef42abcdef42abcdef42abcdef42abcdef42abcdef42abcdef42abcdef";
 const SUBJECT: &str = "user_2apikeys";
 const READ: ScopeSet = ScopeSet::from_scopes(&[Scope::ApikeyRead]);
 const WRITE: ScopeSet = ScopeSet::from_scopes(&[Scope::ApikeyWrite]);
 const ADMIN: ScopeSet = ScopeSet::from_scopes(&[Scope::ApikeyAdmin]);
+
 async fn send(
     scopes: ScopeSet,
     method: Method,
@@ -39,17 +36,17 @@ async fn assert_store_reached(response: axum::response::Response, case: &str) {
     assert_eq!(
         response.status(),
         StatusCode::SERVICE_UNAVAILABLE,
-        "{case}: the production store is the first unavailable dependency"
+        "{case}: the API-key provider seam is the first unavailable dependency"
     );
     assert_eq!(
         detail_of(response).await,
-        af_core::error::DETAIL_DATABASE_UNAVAILABLE,
-        "{case}: the refusal belongs to the store"
+        DETAIL_PROVIDER_UNAVAILABLE,
+        "{case}: the refusal belongs to the identity provider"
     );
 }
 
 #[tokio::test]
-async fn valid_requests_reach_the_production_store() {
+async fn valid_requests_reach_the_provider_store() {
     let cases = [
         (READ, Method::GET, KEYS, "", "list"),
         (
@@ -91,7 +88,7 @@ async fn revoke_requires_an_identifier_and_the_one_supported_intent() {
     )
     .await;
     assert_eq!(bad_id.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(detail_of(bad_id).await, "id must be a valid UUIDv7");
+    assert_eq!(detail_of(bad_id).await, DETAIL_APIKEY_ID);
 
     for body in ["{not json", r"{}"] {
         let response = send(WRITE, Method::PATCH, KEY, Some(CREDENTIAL), body).await;
@@ -112,7 +109,7 @@ async fn revoke_requires_an_identifier_and_the_one_supported_intent() {
 async fn delete_rejects_an_invalid_identifier_before_tenant_lookup() {
     let response = send(ADMIN, Method::DELETE, BAD_KEY, Some(CREDENTIAL), "").await;
     assert_eq!(response.status(), StatusCode::BAD_REQUEST);
-    assert_eq!(detail_of(response).await, "id must be a valid UUIDv7");
+    assert_eq!(detail_of(response).await, DETAIL_APIKEY_ID);
 }
 
 #[tokio::test]

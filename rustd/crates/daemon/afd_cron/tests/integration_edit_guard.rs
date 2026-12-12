@@ -1,5 +1,5 @@
 //! Conditional (`If-Match`) schedule edits guard against stale/missing tags,
-//! empty patches, and foreign workspaces while resyncing `thread.timers`.
+//! empty patches, and foreign workspaces while resyncing `loops.timers`.
 #![expect(
     clippy::expect_used,
     reason = "test target: unmet preconditions fail loudly"
@@ -77,7 +77,7 @@ async fn conditional_edit_rejects_missing_or_stale_tag_and_empty_patch() {
 }
 
 #[tokio::test]
-async fn conditional_edit_rearms_one_off_timer_in_thread_timers() {
+async fn conditional_edit_rearms_one_off_timer_in_loops_timers() {
     let lane = CronLane::open().await;
     let fleet = lane.fleet_id();
     let created = lane
@@ -114,7 +114,7 @@ async fn conditional_edit_rearms_one_off_timer_in_thread_timers() {
 
     let mut conn = lane.connection().await;
     let active_timers: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.timers \
+        "SELECT count(*) FROM loops.timers \
          WHERE schedule_id = $1 AND cancelled_at IS NULL AND fired_at IS NULL",
     )
     .bind(&edited.schedule_id)

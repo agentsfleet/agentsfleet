@@ -24,7 +24,7 @@ use serde_json::{Value, json};
 use self::harness::{Fleet, OWNED_WORKSPACE};
 
 /// A tenant api-key, shaped as the authenticator classifies one.
-const TENANT_KEY: &str = "agt_t5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e";
+const TENANT_KEY: &str = "ak_5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e5c4ed01e";
 
 /// The subject the fixture credential resolves to.
 const SUBJECT: &str = "user_2schedules_input";

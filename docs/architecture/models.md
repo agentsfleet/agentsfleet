@@ -110,7 +110,7 @@ The daemon looks up the exact `(workspace_id, key_name)` pair in `vault.secrets`
 | `vault.secrets`, as envelope ciphertext | an HTTP response a person can read |
 | `agentsfleetd` memory, as `af_crypto::secret::SecretString` | daemon, runner or request logs |
 | `ExecutionPolicy.api_key`, sent to the runner's supervisor | the sandbox or its `secrets_map` |
-| the provider request's authorization header | `exec.inbox`, `exec.messages`, `billing.usage_lines` or any other saved row |
+| the provider request's authorization header | `loops.inbox`, `loops.messages`, `billing.usage_events` or any other saved row |
 
 `GET /v1/workspaces/{ws}/secrets` reads the public `meta_*` columns without decrypting the secrets. The list type omits `api_key`, so code that tries to set that field cannot compile.
 

@@ -105,7 +105,7 @@ async fn run(scene: &Scenario, upstream: &Upstream, turn: &Uuid7) -> Vec<Asked> 
 /// The fleet thread's stored summary: what its watermark covers through.
 async fn covered_through(scene: &Scenario) -> Option<u64> {
     let document: Option<Value> =
-        sqlx::query_scalar("SELECT document FROM thread.compactions WHERE thread_id = $1")
+        sqlx::query_scalar("SELECT document FROM loops.compactions WHERE thread_id = $1")
             .bind(&scene.fleet)
             .fetch_optional(&mut *connection(scene).await)
             .await
@@ -117,10 +117,10 @@ async fn covered_through(scene: &Scenario) -> Option<u64> {
 /// summary covering through it replaced.
 async fn covered_messages(scene: &Scenario, sequence: u64) -> Vec<String> {
     sqlx::query_scalar(
-        "SELECT request_json->>'message' FROM exec.inbox \
+        "SELECT request_json->>'message' FROM loops.inbox \
           WHERE fleet_id = $1 AND sequence <= $2 AND request_json ? 'message' \
          UNION ALL \
-         SELECT request_json->>'message' FROM exec.messages \
+         SELECT request_json->>'message' FROM loops.messages \
           WHERE fleet_id = $1 AND sequence <= $2 AND request_json ? 'message'",
     )
     .bind(&scene.fleet)

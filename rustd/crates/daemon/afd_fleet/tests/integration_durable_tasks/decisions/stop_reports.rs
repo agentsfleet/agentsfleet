@@ -32,10 +32,10 @@ pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow
     let prefix = format!("{}:%", task.as_str());
     sqlx::query_as(
         "SELECT id, producer_key, reply_provider, reply_address FROM ( \
-             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.inbox \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.inbox \
              WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
              UNION ALL \
-             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.messages \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.messages \
              WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
          ) t ORDER BY sequence",
     )
@@ -188,13 +188,11 @@ async fn verify_heavy_metering_stops_nothing(case: &Case) {
         .fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET used_running_nanos = 3600000000000000 WHERE id = $1",
-    )
-    .bind(&task_id)
-    .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
-    .await
-    .expect("a thousand running hours");
+    sqlx::query("UPDATE fleet.tasks SET used_running_nanos = 3600000000000000 WHERE id = $1")
+        .bind(&task_id)
+        .execute(&mut *case.held.fixtures.database.acquire().await.expect("db"))
+        .await
+        .expect("a thousand running hours");
     let at = af_core::clock::after(case.held.now, std::time::Duration::from_secs(5));
     let lines = [RequestUsage {
         seq: 1,
@@ -264,13 +262,15 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     sqlx::query(
         "INSERT INTO runner.checkpoints \
-            (id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
-             format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
-             logical_bytes, entry_count, manifest_root, durable_task_generation, stop_generation, \
-             mode, repository, covered_input_sequence, effect_watermark, expires_at, ready_at, \
+            (id, thread_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+             page_ids, upload_budget_bytes, uploaded_bytes, repository, \
+             manifest, runtime_env, task_state, expires_at, ready_at, \
              created_at, updated_at) \
-         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, 1, 'aes-256-gcm', 'tb', ARRAY[$7::uuid], 1024, 0, \
-             0, 0, 'root', 1, 0, 'overlay', '', 0, 0, clock_timestamp() + interval '1 hour', \
+         VALUES ($1, $4, $4, $3, $2, 1, $5, $6, ARRAY[$7::uuid], 1024, 0, '', \
+             jsonb_build_object('format_version', 1, 'cipher', 'aes-256-gcm', 'logical_bytes', 0, 'entry_count', 0, 'manifest_root', 'root'), \
+             jsonb_build_object('toolbox_digest', 'tb'), \
+             jsonb_build_object('durable_task_generation', 1, 'stop_generation', 0, 'mode', 'overlay', 'covered_input_sequence', 0, 'effect_watermark', 0), \
+             clock_timestamp() + interval '1 hour', \
              clock_timestamp(), now(), now())",
     )
     .bind(&cp)
@@ -283,14 +283,12 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     .execute(&mut *db)
     .await
     .expect("seed ready checkpoint");
-    sqlx::query(
-        "UPDATE fleet.durable_tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1",
-    )
-    .bind(&task_id)
-    .bind(&cp)
-    .execute(&mut *db)
-    .await
-    .expect("attach checkpoint");
+    sqlx::query("UPDATE fleet.tasks SET checkpoint_id = $2, checkpoint_sequence = 1 WHERE id = $1")
+        .bind(&task_id)
+        .bind(&cp)
+        .execute(&mut *db)
+        .await
+        .expect("attach checkpoint");
     drop(db);
     let req = request(
         case,

@@ -7,7 +7,7 @@ use crate::support;
 use af_core::id::Uuid7;
 use af_wire::runner::{NetworkPolicy, SandboxTier};
 use afd_api_wire::admin::RunnerAdminAction;
-use afd_auth::credential::{CredentialKind, Presented};
+use afd_auth::credential::Presented;
 use afd_auth::directory::{CredentialDirectory as _, Digest};
 use afd_state::Credentials;
 
@@ -45,7 +45,10 @@ async fn test_runner_selftest_request_distinguishes_missing_and_revoked() {
     );
     assert_eq!(
         fixtures
-            .instant(Row::Runner(&enrolled.runner_id), "selftest_requested_at")
+            .instant(
+                Row::Runner(&enrolled.runner_id),
+                "(selftest->>'requested_at')::timestamptz",
+            )
             .await,
         Some(requested.requested_at()),
         "the answer reports the instant the row stores"
@@ -99,7 +102,7 @@ async fn test_runner_rotation_takeover() {
     let directory = Credentials::new(fixtures.database.clone());
     assert!(
         directory
-            .resolve(CredentialKind::RunnerToken, &old_digest)
+            .resolve_runner(&old_digest)
             .await
             .expect("the directory answers")
             .is_some()
@@ -121,7 +124,7 @@ async fn test_runner_rotation_takeover() {
 
     assert!(
         directory
-            .resolve(CredentialKind::RunnerToken, &old_digest)
+            .resolve_runner(&old_digest)
             .await
             .expect("the old lookup answers")
             .is_none(),
@@ -129,7 +132,7 @@ async fn test_runner_rotation_takeover() {
     );
     assert!(
         directory
-            .resolve(CredentialKind::RunnerToken, &new_digest)
+            .resolve_runner(&new_digest)
             .await
             .expect("the new lookup answers")
             .is_some(),

@@ -18,32 +18,20 @@
 use std::sync::Arc;
 
 use af_core::id::Uuid7;
-use af_crypto::entropy::Entropy;
 use af_crypto::secret::SecretBytes;
 use af_observability::Analytics;
 use afd_api::router::{Dependencies, ReadyInputs};
-use afd_approval::IntegrationGrants;
-use afd_billing::Accounts;
-use afd_credential::provider::Providers;
-use afd_fleet::run::history::Conversations;
-use afd_fleet::run::{RunService, Runs};
+use afd_fleet::run::RunService;
 use afd_http::auth::Planes;
-use afd_memory::Memories;
 use afd_runner::Runners;
 use afd_sse::Live;
 use afd_state::Credentials;
-use afd_turns::Turns;
-use afd_vault::Vault;
 
-use crate::identity::{Capabilities, Sessions, SignupWriteback};
+use crate::identity::{ApiKeysBackend, Capabilities, Sessions, SignupWriteback};
 use crate::probes::LiveDependencies;
 
 /// The authenticator this daemon serves both planes through.
-///
-/// Spelled once, because the three parameters appear in the state type, in the
-/// associated type, and at construction — and a reader should have to reconcile
-/// them in one place rather than three.
-pub type Authenticator = Planes<Credentials, Capabilities, Sessions>;
+pub type Authenticator = Planes<Credentials, Capabilities, Sessions, ApiKeysBackend>;
 
 /// Everything one request is served through, in production.
 ///
@@ -59,6 +47,8 @@ pub struct ServingPlane {
     login: surfaces::Login,
     probes: LiveDependencies,
     signup_writeback: SignupWriteback,
+    capabilities: Capabilities,
+    api_keys: ApiKeysBackend,
     authenticator: Authenticator,
     runners: Runners,
     runs: RunService,
@@ -71,7 +61,7 @@ pub struct ServingPlane {
     platform_admin_workspace: Option<Uuid7>,
     live: Live,
     analytics: Analytics,
-    /// The page sizes every list route is bounded by (`[api]`).
+    /// The page sizes every list route is bounded by (`[server]`).
     pages: afd_http::paging::Pages,
 }
 
@@ -88,19 +78,19 @@ impl ServingPlane {
         &self.tasks
     }
 
-    /// The run service shared by the runner plane and the lease reaper timer.
+    /// The run service shared by the runner plane and the expiry reaper timer.
     #[must_use]
     pub const fn runs(&self) -> &RunService {
         &self.runs
     }
 
-    /// The credit-tranche biller drained on daemon shutdown.
+    /// The ledger biller enforcing start-gate balance checks.
     #[must_use]
     pub fn biller(&self) -> Arc<dyn afd_billing::biller::Biller> {
         Arc::clone(&self.runs.biller)
     }
 
-    /// The runner registry shared by the runner plane and host-connection lease reaper.
+    /// The runner registry shared by the runner plane and host-connection heartbeat reaper.
     #[must_use]
     pub const fn runners(&self) -> &Runners {
         &self.runners
@@ -177,19 +167,8 @@ impl ServingPlane {
     pub fn new(parts: PlaneParts) -> Self {
         let common = construction::Common::new(&parts);
         let tuning = parts.runtime.operations.tuning.clone();
-        let schedule_caps = parts.runtime.operations.schedule_caps;
-        let database = parts.database;
-        let kek = parts.kek;
-        let admin = stores::admin(&database);
-        let activity_streams = parts.bus.clone();
-        let tenant = stores::tenant(
-            &database,
-            &kek,
-            &common.providers,
-            &common.turns.notices(),
-            crate::config::tuning::seconds(tuning.mail.send_timeout_seconds),
-        );
-        let activity = stores::activity(&database, &kek, &common.turns);
+        let (database, kek) = (parts.database, parts.kek);
+        let (tenant, admin, activity) = build_stores(&database, &kek, &common, &tuning);
         let durable_task_turns = common.turns.clone();
         let memory_client = parts.vendor_client.clone();
         let outbound = surfaces::outbound(
@@ -198,47 +177,52 @@ impl ServingPlane {
             surfaces::OutboundParts {
                 platform_admin: parts.platform_admin_workspace.clone(),
                 bus: parts.bus.clone(),
-                schedule_caps,
+                schedule_caps: parts.runtime.operations.schedule_caps,
                 turns: common.turns,
                 vendor_client: parts.vendor_client,
                 slack_api_base: parts.slack_api_base,
                 tuning: tuning.clone(),
             },
         );
-        let native = construction::NativeInputs {
-            mcp: outbound.connectors.mcp(),
-            runtime: parts.runtime,
-            database: &database,
+        let native = build_native(
+            &database,
             kek,
-            providers: common.providers,
-            bus: parts.bus.clone(),
-            broker: parts.broker,
-            biller: common.biller,
-            wake: parts.runner_wake,
-            turns: durable_task_turns,
-            admin_workspace: parts.platform_admin_workspace.clone(),
-            storage_config: parts.checkpoint_storage,
-            client: common.github_client,
+            (common.providers, common.biller, common.github_client),
+            outbound.connectors.mcp(),
+            parts.runtime,
+            parts.bus.clone(),
+            parts.broker,
+            parts.runner_wake,
+            durable_task_turns,
+            parts.platform_admin_workspace.clone(),
+            parts.checkpoint_storage,
             memory_client,
-            stream_limit: parts.live.stream_limit().clone(),
-            frame_memory: parts.frame_memory,
-            analytics: parts.analytics.clone(),
-        }
-        .build();
+            parts.live.stream_limit().clone(),
+            parts.frame_memory,
+            parts.analytics.clone(),
+        );
+        let runner_commands = parts.bus.clone();
         Self {
             creations: common.creations,
             tenant,
             admin,
             activity,
             outbound,
-            login: surfaces::login(parts.login, &database, &tuning.auth),
+            login: surfaces::login(parts.login),
             probes: LiveDependencies::new(database.clone(), parts.bus),
             signup_writeback: parts.signup_writeback,
             subagents: afd_fleet::subagent::SubagentReads::new(database.clone()),
-            authenticator: authenticator(database, parts.capabilities, parts.sessions),
+            capabilities: parts.capabilities.clone(),
+            api_keys: parts.api_keys.clone(),
+            authenticator: authenticator(
+                database,
+                parts.capabilities,
+                parts.sessions,
+                parts.api_keys,
+            ),
             runners: native.runners,
             runner_streams: native.streams,
-            runner_commands: activity_streams,
+            runner_commands,
             runs: native.runs,
             tasks: native.tasks,
             identity_webhook_secret: parts.identity_webhook_secret,
@@ -250,67 +234,92 @@ impl ServingPlane {
     }
 }
 
+fn build_stores(
+    database: &afd_db::Db,
+    kek: &Arc<af_crypto::secret::Kek>,
+    common: &construction::Common,
+    tuning: &crate::config::tuning::Tuning,
+) -> (stores::Tenant, stores::Admin, stores::Activity) {
+    (
+        stores::tenant(
+            database,
+            kek,
+            &common.providers,
+            &common.turns.notices(),
+            crate::config::tuning::seconds(tuning.mail.send_timeout_seconds),
+        ),
+        stores::admin(database),
+        stores::activity(database, kek, &common.turns),
+    )
+}
+
+#[expect(
+    clippy::too_many_arguments,
+    reason = "forwarding owned PlaneParts slices into NativeInputs keeps ServingPlane::new readable"
+)]
+fn build_native(
+    database: &afd_db::Db,
+    kek: Arc<af_crypto::secret::Kek>,
+    shared: (
+        afd_credential::provider::Providers,
+        Arc<dyn afd_billing::biller::Biller>,
+        reqwest::Client,
+    ),
+    mcp: afd_connector::mcp::McpServers,
+    runtime: crate::preflight::RuntimeSettings,
+    bus: afd_bus::Handle,
+    broker: Arc<afd_credential::credential::Broker>,
+    wake: afd_bus::wake::Wake,
+    turns: afd_turns::Turns,
+    admin_workspace: Option<Uuid7>,
+    storage_config: Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
+    memory_client: reqwest::Client,
+    stream_limit: afd_sse::StreamLimit,
+    frame_memory: af_stream::MemoryLimits,
+    analytics: Analytics,
+) -> construction::Native {
+    let (providers, biller, client) = shared;
+    construction::NativeInputs {
+        mcp,
+        runtime,
+        database,
+        kek,
+        providers,
+        bus,
+        broker,
+        biller,
+        wake,
+        turns,
+        admin_workspace,
+        storage_config,
+        client,
+        memory_client,
+        stream_limit,
+        frame_memory,
+        analytics,
+    }
+    .build()
+}
+
 fn authenticator(
     database: afd_db::Db,
     capabilities: Capabilities,
     sessions: Sessions,
+    api_keys: ApiKeysBackend,
 ) -> Authenticator {
-    Planes::new(Credentials::new(database), capabilities, sessions)
+    Planes::with_api_keys(Credentials::new(database), capabilities, sessions, api_keys)
 }
 
 mod config;
 mod construction;
 mod memory_key;
 mod platform;
+mod run_plane;
 mod services;
 mod stores;
 mod surfaces;
 
 pub use self::config::{LoginConfig, PlaneParts};
-
-/// The plane every runner verb acts through: runs, gates, grants, wallets,
-/// memory, provider keys, the chat thread and declared credentials.
-///
-/// Takes the pool and the key by value, so [`ServingPlane::new`]
-/// builds it after every other group has cloned what it needs.
-fn run_plane(
-    database: afd_db::Db,
-    Sealing { kek, cipher }: Sealing,
-    providers: Providers,
-    bus: afd_bus::Handle,
-    broker: Arc<afd_credential::credential::Broker>,
-    biller: Arc<dyn afd_billing::biller::Biller>,
-    notices: afd_turns::view::activity::Notices,
-) -> RunService {
-    let vault = Vault::new(database.clone(), kek, Entropy::new());
-    // Built once: every checkpoint path shares these keys, and this is where a
-    // deployment that seals nothing says so.
-    let keys = afd_fleet::durable_task::storage::CheckpointKeys::new(
-        database.clone(),
-        vault.clone(),
-        cipher,
-    );
-    RunService {
-        durable_task_reports: None,
-        turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(keys),
-        runs: Runs::new(database.clone(), bus, Entropy::new()),
-        // The same surface the activity group's `grants` holds, over the same table.
-        grants: IntegrationGrants::new(database.clone(), Entropy::new()),
-        accounts: Accounts::new(database.clone()),
-        biller,
-        memories: Memories::new(database.clone(), Entropy::new()).with_activity_notices(notices),
-        providers,
-        thread: Arc::new(Conversations::new(database)),
-        vault,
-        broker,
-    }
-}
-
-/// What seals stored state: the vault's master key and checkpoint cipher.
-struct Sealing {
-    kek: Arc<af_crypto::secret::Kek>,
-    cipher: af_wire::durable_task::CheckpointCipher,
-}
 
 impl Dependencies for ServingPlane {
     fn probe(&self) -> impl Future<Output = ReadyInputs> + Send {
@@ -322,33 +331,6 @@ impl Dependencies for ServingPlane {
 pub type Shared = Arc<ServingPlane>;
 
 #[cfg(test)]
+mod evict_tests;
+#[cfg(test)]
 mod tests;
-
-/// One native task owner attaches reporting to the existing run plane.
-fn durable_task_plane(
-    runs: &mut RunService,
-    turns: Turns,
-    admin_workspace: Option<Uuid7>,
-    storage_config: Option<garde::Valid<afd_fleet::durable_task::storage::CheckpointStorageConfig>>,
-    client: reqwest::Client,
-    policy: afd_fleet::durable_task::policy::DurableTaskPolicy,
-) -> afd_fleet::durable_task::DurableTasks {
-    use afd_fleet::durable_task::{
-        DurableTaskDependencies, DurableTasks, Github, storage::R2CheckpointStore,
-    };
-    let keys = runs.turn_checkpoints.keys().clone();
-    let storage = storage_config
-        .zip(admin_workspace.clone())
-        .map(|(cfg, admin)| R2CheckpointStore::new(cfg, admin, keys, client.clone()));
-    runs.turn_checkpoints = runs.turn_checkpoints.clone().with_storage(storage.clone());
-    let deps = DurableTaskDependencies {
-        policy,
-        admin_workspace,
-        storage,
-        github: Some(Github::new(runs.clone(), client)),
-        ..DurableTaskDependencies::from(&*runs)
-    };
-    let tasks = DurableTasks::new(runs.runs.clone(), turns, deps);
-    runs.durable_task_reports = Some(Arc::new(tasks.clone()));
-    tasks
-}

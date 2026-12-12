@@ -77,19 +77,19 @@ async fn dispatch_one_logs_claim_finalization_failures_across_all_outcomes() {
         (
             0_u8,
             ClaimCompletion::StampFired {
-                leased_fire_at: now,
+                claimed_fire_at: now,
             },
         ),
         (
             1,
             ClaimCompletion::StampFired {
-                leased_fire_at: now,
+                claimed_fire_at: now,
             },
         ),
         (
             2,
             ClaimCompletion::StampFired {
-                leased_fire_at: now,
+                claimed_fire_at: now,
             },
         ),
         (2, ClaimCompletion::AlreadyFinalized),

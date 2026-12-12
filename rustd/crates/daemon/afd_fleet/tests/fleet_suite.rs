@@ -164,5 +164,7 @@ mod verdict_matrix;
 #[path = "integration_run_issue_capacity.rs"]
 mod integration_run_issue_capacity;
 
+#[path = "integration_checkpoint_maintenance_wake.rs"]
+mod integration_checkpoint_maintenance_wake;
 #[path = "integration_memory_capture_race.rs"]
 mod integration_memory_capture_race;

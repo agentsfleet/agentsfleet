@@ -69,7 +69,7 @@ async fn a_heavily_used_year_old_task_still_reserves_its_goal_decision() {
         let task = fixture.bind_goal().await;
         write(
             case,
-            "UPDATE fleet.durable_tasks SET used_decision_calls = 10000, \
+            "UPDATE fleet.tasks SET used_decision_calls = 10000, \
              used_running_nanos = 3600000000000000, created_at = created_at - interval '365 days' \
              WHERE fleet_id=$1",
         )

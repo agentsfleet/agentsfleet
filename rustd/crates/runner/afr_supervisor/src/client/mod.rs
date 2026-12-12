@@ -25,8 +25,8 @@ use crate::error::{self, Result};
 
 mod context;
 mod durable_task;
+mod heartbeat;
 mod http;
-mod lease;
 mod run_verbs;
 pub(crate) mod stream;
 mod turn_checkpoint;

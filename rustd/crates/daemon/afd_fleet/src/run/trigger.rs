@@ -77,6 +77,12 @@ impl RunService {
         self.connected(&mut connection, standing, &checked, request)
             .await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
+        sqlx::query(crate::run::sql::fleet::LOCK_FLEET)
+            .bind(&standing.fleet_id)
+            .bind(&standing.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT))?;
         if !guard.holds(&mut tx).await.map_err(query(CONTEXT))? {
             return Err(stale_fence());
         }
@@ -137,6 +143,12 @@ impl RunService {
     ) -> Result<bool> {
         let mut connection = self.runs.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT))?;
+        sqlx::query(crate::run::sql::fleet::LOCK_FLEET)
+            .bind(&standing.fleet_id)
+            .bind(&standing.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT))?;
         if !guard.holds(&mut tx).await.map_err(query(CONTEXT))? {
             return Err(stale_fence());
         }

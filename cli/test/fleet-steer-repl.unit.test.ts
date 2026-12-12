@@ -72,7 +72,7 @@ const testLayer = (
     }),
     Layer.succeed(Credentials, {
       getAccessToken: Effect.sync(() => Option.some(Redacted.make(TOKEN))),
-      snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+      snapshot: Effect.sync(() => ({ accessToken: Option.some(Redacted.make(TOKEN)), refreshToken: Option.none(), expiresAt: null, issuer: null, clientId: null, savedAt: null, apiUrl: null })),
       saveAccessToken: () => Effect.void,
       clearAccessToken: Effect.void,
     }),

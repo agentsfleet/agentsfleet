@@ -117,9 +117,9 @@ The turn stores `slack` as the provider and `{team_id, channel_id, thread_ts}` a
 `thread_ts` identifies the original thread or the mention itself if it started the thread.
 If the run asks a question or requests access, the resumed turn keeps that address.
 
-When the run reports, the daemon saves one `thread.deliveries` row for that address in the same transaction.
-The [outbound worker](data_flow.md#outbound-deliveries) calls `chat.postMessage` with a 5-second deadline.
-If the run fails without an answer or the daemon rejects the turn before it starts, the worker sends one fixed notice.
+When the run reports, the report transaction writes one `loops.deliveries` row for that destination.
+The outbound worker posts it with `chat.postMessage`, under a 5 s deadline ([outbound deliveries](data_flow.md#outbound-deliveries)).
+A failed run with no answer, or a turn refused before it ran, owes the thread one fixed notice instead.
 
 A run can post interim lines before its answer through `POST /v1/runners/me/runs/{run_id}/messages`.
 The run uses the call number to recognize retries of the same line.

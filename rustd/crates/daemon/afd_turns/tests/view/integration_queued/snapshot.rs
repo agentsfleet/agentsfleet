@@ -7,9 +7,9 @@ use sqlx::PgConnection;
 const READ_CALLS: &str = "SELECT COALESCE(sum(calls),0)::bigint FROM pg_stat_statements \
     WHERE dbid=(SELECT oid FROM pg_database WHERE datname=current_database()) \
       AND userid=(SELECT oid FROM pg_roles WHERE rolname='agentsfleet_api') \
-      AND query ILIKE '%exec.messages%'";
+      AND query ILIKE '%loops.messages%'";
 /// An assignment's delivered state: the turn stamped with a fence and its event opened, in place.
-const DELIVER: &str = "UPDATE exec.inbox \
+const DELIVER: &str = "UPDATE loops.inbox \
     SET status=$2, opened_at=now(), run_fence=1, updated_at=now() WHERE id=$1";
 
 // Value: protects=one snapshot per page; fails_when=history assembles two reads;
@@ -36,7 +36,7 @@ async fn thread_pages_use_one_statement_snapshot_before_and_after_delivery() {
         .await
         .expect("one queued head");
     let (workspace, fleet, event): (Uuid7, Uuid7, Uuid7) =
-        sqlx::query_as("SELECT workspace_id,fleet_id,id FROM exec.inbox")
+        sqlx::query_as("SELECT workspace_id,fleet_id,id FROM loops.inbox")
             .fetch_one(&mut *owner)
             .await
             .expect("queued identity");

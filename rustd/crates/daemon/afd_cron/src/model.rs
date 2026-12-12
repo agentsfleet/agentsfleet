@@ -1,5 +1,5 @@
 //! What a schedule IS: two closed vocabularies (`Source`, `DesiredStatus`) and
-//! one row whose active clock state lives in `thread.timers` (`SQL-ONEFACT`).
+//! one row whose active clock state lives in `loops.timers` (`SQL-ONEFACT`).
 
 use std::borrow::Cow;
 
@@ -42,9 +42,9 @@ impl Source {
 /// What the operator wants this schedule to be doing.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum DesiredStatus {
-    /// Should fire on its expression via its active `thread.timers` row.
+    /// Should fire on its expression via its active `loops.timers` row.
     Active,
-    /// Should exist and not fire (zero active `thread.timers` rows).
+    /// Should exist and not fire (zero active `loops.timers` rows).
     Paused,
 }
 
@@ -80,7 +80,7 @@ impl DesiredStatus {
     }
 }
 
-/// One stored schedule intent, joined with its active `thread.timers.fire_at`.
+/// One stored schedule intent, joined with its active `loops.timers.fire_at`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Schedule {
     /// This schedule's own identity.
@@ -111,7 +111,7 @@ pub struct Schedule {
     pub created_at: Timestamp,
     /// When it was last changed, on the database's clock.
     pub updated_at: Timestamp,
-    /// Active `thread.timers.fire_at` when armed (`SQL-ONEFACT`).
+    /// Active `loops.timers.fire_at` when armed (`SQL-ONEFACT`).
     pub next_fire_at: Option<Timestamp>,
 }
 

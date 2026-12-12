@@ -18,7 +18,7 @@ use crate::{rows::Row, seed::seeded_parts, support::Fixtures};
 
 const ORDER: &str = "SELECT assigned.sequence < delayed.sequence \
     AND delayed.created_at < assigned.created_at \
-    FROM exec.inbox assigned, exec.inbox delayed \
+    FROM loops.inbox assigned, loops.inbox delayed \
     WHERE assigned.id=$1 AND delayed.id=$2";
 
 // Value: protects=unfinished work survives an older transaction committing later;
@@ -226,14 +226,14 @@ async fn end_run(fixtures: &Fixtures, fleet: &Uuid7, turn: &Uuid7) {
         .await
         .expect("runtime connection");
     sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
@@ -244,7 +244,7 @@ async fn end_run(fixtures: &Fixtures, fleet: &Uuid7, turn: &Uuid7) {
     .execute(&mut *connection)
     .await
     .expect("the turn settles");
-    sqlx::query("UPDATE exec.attempts SET status = $2 WHERE turn_id = $1 AND status = $3")
+    sqlx::query("UPDATE loops.runs SET status = $2 WHERE turn_id = $1 AND status = $3")
         .bind(turn)
         .bind(afd_state::sql::RUN_STATUS_EXPIRED)
         .bind(afd_state::sql::RUN_STATUS_ACTIVE)
@@ -252,10 +252,10 @@ async fn end_run(fixtures: &Fixtures, fleet: &Uuid7, turn: &Uuid7) {
         .await
         .expect("the run ends");
     sqlx::query(
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
-             active_attempt_id = NULL, active_conn_id = NULL, status = 'idle', \
-             ready_at = (SELECT MIN(created_at) FROM exec.inbox WHERE lane_id = exec.lanes.id) \
+             active_run_id = NULL, active_connection_id = NULL, status = 'idle', \
+             ready_at = (SELECT MIN(created_at) FROM loops.inbox WHERE thread_id = loops.threads.id) \
          WHERE fleet_id = $1",
     )
     .bind(fleet)
@@ -335,7 +335,7 @@ async fn a_send_queued_behind_the_fleet_lock_takes_the_later_sequence() {
         .expect("the waiting send's task")
         .expect("the waiting send admits");
     let later: bool = sqlx::query_scalar(
-        "SELECT w.sequence > s.sequence FROM exec.inbox w, exec.inbox s \
+        "SELECT w.sequence > s.sequence FROM loops.inbox w, loops.inbox s \
          WHERE w.id = $1 AND s.id = $2",
     )
     .bind(&behind.stored.id)

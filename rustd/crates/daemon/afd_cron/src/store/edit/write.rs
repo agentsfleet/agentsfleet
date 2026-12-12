@@ -1,4 +1,4 @@
-//! Conditional (`If-Match`) edit updating `fleet.schedules` and `thread.timers` atomically.
+//! Conditional (`If-Match`) edit updating `fleet.schedules` and `loops.timers` atomically.
 
 use super::{EditRequest, input, sql};
 use crate::store::history::{Fact, Receipt};
@@ -9,7 +9,7 @@ use jiff::Timestamp;
 const CONTEXT: &str = "conditionally edit a schedule";
 
 impl Schedules {
-    /// Replaces schedule intent and resyncs its `thread.timers` row on one transaction.
+    /// Replaces schedule intent and resyncs its `loops.timers` row on one transaction.
     ///
     /// # Errors
     /// Refuses hidden resources, stale/missing tags, empty patches, and invalid fields.
@@ -49,6 +49,10 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        let event = "schedule_mutated";
+        let action = "updated";
+        let schedule_state = edited.desired_status.as_str();
+        tracing::info!(event, action, schedule_state);
         Ok(edited)
     }
 }

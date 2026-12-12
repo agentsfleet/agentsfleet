@@ -8,7 +8,7 @@
 use af_core::env::MapEnv;
 use afd_identity::Transport;
 
-use super::{Fault, IDENTITY_HTTP_PROXY_URL_KNOB, read};
+use super::{Fault, IDENTITY_HTTP_PROXY_URL_KNOB, identity};
 
 #[test]
 fn an_unset_or_blank_proxy_keeps_identity_direct_despite_ambient_proxies() {
@@ -18,7 +18,7 @@ fn an_unset_or_blank_proxy_keeps_identity_direct_despite_ambient_proxies() {
             pairs.push((IDENTITY_HTTP_PROXY_URL_KNOB, value));
         }
         let mut faults = Vec::new();
-        let route = read::identity_transport(&MapEnv::from_pairs(pairs), &mut faults);
+        let route = identity::identity_transport(&MapEnv::from_pairs(pairs), &mut faults);
         assert!(matches!(route, Some(Transport::Direct)));
         assert_eq!(faults, []);
     }
@@ -29,7 +29,7 @@ fn only_an_explicit_http_proxy_selects_the_trusted_route() {
     for url in [" http://proxy:8080 \n", "https://proxy.example.test:8443"] {
         let mut faults = Vec::new();
         let env = MapEnv::from_pairs([(IDENTITY_HTTP_PROXY_URL_KNOB, url)]);
-        let route = read::identity_transport(&env, &mut faults);
+        let route = identity::identity_transport(&env, &mut faults);
         assert!(matches!(route, Some(Transport::TrustedProxy(_))));
         assert_eq!(faults, []);
     }
@@ -47,7 +47,7 @@ fn an_invalid_explicit_proxy_refuses_configuration_without_direct_fallback() {
     ] {
         let mut faults = Vec::new();
         let env = MapEnv::from_pairs([(IDENTITY_HTTP_PROXY_URL_KNOB, raw)]);
-        assert!(read::identity_transport(&env, &mut faults).is_none());
+        assert!(identity::identity_transport(&env, &mut faults).is_none());
         assert!(matches!(
             faults.as_slice(),
             [Fault::Invalid {
@@ -66,7 +66,7 @@ fn debug_output_never_exposes_proxy_credentials_or_destination() {
         IDENTITY_HTTP_PROXY_URL_KNOB,
         "http://proxy-user:fixture-only@private-proxy.example.test:8080",
     )]);
-    let route = read::identity_transport(&env, &mut faults);
+    let route = identity::identity_transport(&env, &mut faults);
     assert!(matches!(route, Some(Transport::TrustedProxy(_))));
     assert_eq!(format!("{route:?}"), "Some(TrustedProxy([REDACTED]))");
     assert_eq!(format!("{:?}", Transport::default()), "Direct");

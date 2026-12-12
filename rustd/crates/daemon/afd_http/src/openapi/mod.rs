@@ -177,8 +177,6 @@ pub mod tag {
     pub const INVITES: &str = "Invites";
     /// The people who belong to an account.
     pub const MEMBERS: &str = "Members";
-    /// Command-line credentials.
-    pub const CLI_CREDENTIALS: &str = "CLI Credentials";
     /// Signed inbound deliveries.
     pub const WEBHOOKS: &str = "Webhooks";
     /// The approval inbox.

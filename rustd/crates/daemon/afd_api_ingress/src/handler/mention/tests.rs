@@ -5,8 +5,8 @@ use af_crypto::secret::SecretString;
 use afd_connector::grant::BotIdentity;
 
 use super::{
-    Asked, Parsed, REASON_BOT_MESSAGE, REASON_BOT_USER_UNKNOWN, REASON_UNREADABLE, parse,
-    spoken_by_us, unserialisable, without_bot_mention,
+    Asked, Parsed, REASON_BOT_MESSAGE, REASON_BOT_USER_UNKNOWN, REASON_UNREADABLE,
+    format_unconfigured_hint, parse, spoken_by_us, unserialisable, without_bot_mention,
 };
 use crate::handler::webhook::REASON_UNSUPPORTED_EVENT;
 
@@ -239,4 +239,46 @@ fn an_unserialisable_body_is_this_daemons_own_500() {
         unserialisable().status(),
         http::StatusCode::INTERNAL_SERVER_ERROR
     );
+}
+
+#[test]
+fn should_drop_cleanly_when_active_fleets_query_fails() {
+    #[derive(Debug)]
+    struct StubErr;
+
+    impl std::fmt::Display for StubErr {
+        fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+            f.write_str("db unavailable")
+        }
+    }
+
+    impl std::error::Error for StubErr {}
+
+    impl af_core::error_code::Coded for StubErr {
+        fn code(&self) -> af_core::error_code::ErrorCode {
+            af_core::error_code::INTERNAL_DB_UNAVAILABLE
+        }
+
+        fn told(&self) -> String {
+            self.to_string()
+        }
+    }
+
+    let capture = af_core::test_util::trace::Capture::install();
+    assert_eq!(format_unconfigured_hint(Err(StubErr)), None);
+    assert!(
+        capture
+            .events()
+            .iter()
+            .any(|event| event.field("event") == Some("slack_unconfigured_hint_lookup_failed"))
+    );
+    assert_eq!(format_unconfigured_hint::<StubErr>(Ok(Vec::new())), None);
+    let hint = format_unconfigured_hint::<StubErr>(Ok(vec![afd_ingress::slack::Subscriber {
+        fleet: workspace(),
+        name: "ops-helper".to_owned(),
+        runnable: true,
+        addressed_only: false,
+    }]))
+    .unwrap_or_default();
+    assert!(hint.contains("ops-helper"), "{hint}");
 }

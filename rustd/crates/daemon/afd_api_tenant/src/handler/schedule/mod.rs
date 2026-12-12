@@ -1,6 +1,6 @@
 //! `/v1/workspaces/{id}/fleets/{fleet_id}/schedules` — native PostgreSQL schedules.
 //!
-//! Every write commits `fleet.schedules` and `thread.timers` in one transaction
+//! Every write commits `fleet.schedules` and `loops.timers` in one transaction
 //! and emits a best-effort post-commit `af.timers.wake` hint on Core NATS.
 
 pub(crate) mod read;

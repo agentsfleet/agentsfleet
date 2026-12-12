@@ -35,7 +35,7 @@ async fn a_machine_started_run_reads_no_current_message() {
             Some(GOALS.join("; ").as_str())
         );
 
-        let moved = sqlx::query("UPDATE exec.inbox SET actor=$2 WHERE id=$1")
+        let moved = sqlx::query("UPDATE loops.inbox SET actor=$2 WHERE id=$1")
             .bind(&case.held.turn_id)
             .bind(afd_turns::view::ACTOR_MACHINE)
             .execute(

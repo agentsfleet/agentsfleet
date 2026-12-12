@@ -17,7 +17,7 @@ fn control_path(fixture: &Fixture, durable_task_id: &str) -> String {
 /// Stored status for `durable_task_id`.
 async fn status_of(fixture: &Fixture, durable_task_id: &str) -> String {
     let id = Uuid7::parse(durable_task_id).expect("task id");
-    sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id = $1")
+    sqlx::query_scalar("SELECT status FROM fleet.tasks WHERE id = $1")
         .bind(&id)
         .fetch_one(&mut *fixture.database.acquire().await.expect("a connection"))
         .await
@@ -120,7 +120,7 @@ async fn integration_the_fleet_pauses_resumes_and_cancels_a_task() {
     // A `done` task -> UZ-DT-002.
     let done = start_task(&fixture, "finished-task").await;
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET status = 'done', terminal_at = clock_timestamp() \
+        "UPDATE fleet.tasks SET status = 'done', terminal_at = clock_timestamp() \
          WHERE id = $1",
     )
     .bind(Uuid7::parse(&done.task).expect("done task id"))
@@ -162,8 +162,8 @@ async fn integration_a_task_input_over_the_frame_is_refused() {
     let fixture = Fixture::create().await;
     let bound = start_task(&fixture, "lint-fixer").await;
     let before: (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM fleet.durable_task_items WHERE fleet_id = $1), \
-                (SELECT count(*) FROM fleet.durable_task_inputs WHERE fleet_id = $1)",
+        "SELECT (SELECT count(*) FROM fleet.task_items WHERE fleet_id = $1), \
+                (SELECT count(*) FROM fleet.task_inputs WHERE fleet_id = $1)",
     )
     .bind(&fixture.owner.fleet)
     .fetch_one(&mut *fixture.database.acquire().await.expect("a connection"))
@@ -191,8 +191,8 @@ async fn integration_a_task_input_over_the_frame_is_refused() {
     assert_eq!(response.status(), StatusCode::PAYLOAD_TOO_LARGE);
 
     let after: (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM fleet.durable_task_items WHERE fleet_id = $1), \
-                (SELECT count(*) FROM fleet.durable_task_inputs WHERE fleet_id = $1)",
+        "SELECT (SELECT count(*) FROM fleet.task_items WHERE fleet_id = $1), \
+                (SELECT count(*) FROM fleet.task_inputs WHERE fleet_id = $1)",
     )
     .bind(&fixture.owner.fleet)
     .fetch_one(&mut *fixture.database.acquire().await.expect("a connection"))
@@ -244,7 +244,7 @@ async fn integration_scripted_routing_lands_each_call_on_its_task() {
     assert_eq!(status_of(&fixture, &tests.task).await, "paused");
 
     let inputs: Vec<(Uuid7, String)> = sqlx::query_as(
-        "SELECT durable_task_id, accepted_text FROM fleet.durable_task_inputs \
+        "SELECT durable_task_id, instruction FROM fleet.task_inputs \
          WHERE fleet_id = $1 ORDER BY created_at, id",
     )
     .bind(&fixture.owner.fleet)

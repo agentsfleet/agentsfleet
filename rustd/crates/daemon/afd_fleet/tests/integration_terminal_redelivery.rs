@@ -35,17 +35,16 @@ async fn test_completed_event_redelivery_does_not_execute() {
     assert!(answer.is_none(), "{answer:?}");
     let mut connection = run.fixtures.database.acquire().await.expect("database");
     let settled: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id = $1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id = $1)")
             .bind(&run.turn_id)
             .fetch_one(&mut *connection)
             .await
             .expect("queue state");
-    let attempts: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE fleet_id = $1")
-            .bind(&run.fleet)
-            .fetch_one(&mut *connection)
-            .await
-            .expect("run count");
+    let attempts: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE fleet_id = $1")
+        .bind(&run.fleet)
+        .fetch_one(&mut *connection)
+        .await
+        .expect("run count");
     assert!(settled, "the terminal turn leaves the queue");
     assert_eq!(attempts, 1, "no second execution");
     drop(connection);
@@ -82,9 +81,9 @@ async fn terminal_redelivery_cannot_settle_after_its_assignment_is_superseded() 
     );
     // A rival supersedes that assignment between the assignment and its settlement.
     sqlx::query(
-        "WITH thread AS (UPDATE exec.lanes SET fencing_token = fencing_token + 1 \
+        "WITH thread AS (UPDATE loops.threads SET fencing_token = fencing_token + 1 \
          WHERE fleet_id = $1 RETURNING fencing_token) \
-         UPDATE exec.inbox SET run_fence = (SELECT fencing_token FROM thread) WHERE id = $2",
+         UPDATE loops.inbox SET run_fence = (SELECT fencing_token FROM thread) WHERE id = $2",
     )
     .bind(&run.fleet)
     .bind(&run.turn_id)
@@ -116,11 +115,11 @@ async fn terminal_redelivery_cannot_settle_after_its_assignment_is_superseded() 
 
 async fn assert_superseded_assignment_retained(run: &Held, fence: i64) {
     let state: (bool, Option<i64>, i64, i64) = sqlx::query_as(
-        "SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id=$1),a.run_fence,s.fencing_token, \
-         (SELECT count(*) FROM exec.attempts WHERE fleet_id=a.fleet_id) \
-         FROM (SELECT id, lane_id, fleet_id, run_fence FROM exec.inbox \
-               UNION ALL SELECT id, lane_id, fleet_id, run_fence FROM exec.messages) a \
-         JOIN exec.lanes s ON s.id=a.lane_id \
+        "SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id=$1),a.run_fence,s.fencing_token, \
+         (SELECT count(*) FROM loops.runs WHERE fleet_id=a.fleet_id) \
+         FROM (SELECT id, thread_id, fleet_id, run_fence FROM loops.inbox \
+               UNION ALL SELECT id, thread_id, fleet_id, run_fence FROM loops.messages) a \
+         JOIN loops.threads s ON s.id=a.thread_id \
          WHERE a.id=$1 AND s.last_runner_id=$2",
     )
     .bind(&run.turn_id)

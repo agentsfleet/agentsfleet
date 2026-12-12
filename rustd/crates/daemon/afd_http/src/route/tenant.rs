@@ -41,14 +41,10 @@ pub enum TenantRoute {
     ModelEntries,
     /// One registry entry.
     ModelEntry,
-    /// Tenant api-keys (`agt_t`).
+    /// Account API keys (`ak_...`, managed by the identity provider).
     ApiKeys,
-    /// One api-key.
+    /// One API key.
     ApiKey,
-    /// Command-line credentials (`afc_`).
-    CliCredentials,
-    /// One command-line credential.
-    CliCredential,
     /// The calling person's own identity.
     CurrentUser,
     /// Invites into the caller's own account.
@@ -82,8 +78,6 @@ impl TenantRoute {
         Self::ModelEntry,
         Self::ApiKeys,
         Self::ApiKey,
-        Self::CliCredentials,
-        Self::CliCredential,
         Self::CurrentUser,
         Self::Invites,
         Self::Invite,
@@ -113,11 +107,8 @@ impl TenantRoute {
             | Self::CurrentUser
             | Self::Members
             | Self::InvitesForMe => &[Verb::Get],
-            Self::CreateWorkspace
-            | Self::CliCredentials
-            | Self::InviteEmail
-            | Self::InviteAcceptance => &[Verb::Post],
-            Self::CliCredential | Self::Invite | Self::Member => &[Verb::Delete],
+            Self::CreateWorkspace | Self::InviteEmail | Self::InviteAcceptance => &[Verb::Post],
+            Self::Invite | Self::Member => &[Verb::Delete],
             Self::ApiKeys | Self::ModelEntries | Self::Invites => &[Verb::Get, Verb::Post],
             Self::ApiKey | Self::ModelEntry => &[Verb::Patch, Verb::Delete],
             Self::Provider => &[Verb::Get, Verb::Put, Verb::Delete],
@@ -128,11 +119,11 @@ impl TenantRoute {
     /// MODEL ones because both reference vault material: what they expose is a
     /// credential, whatever the row is called.
     ///
-    /// Command-line credentials carry no capability and none could — a tenant
-    /// key already holds every scope this family might name, so the refusal
-    /// that matters is on principal mode and lives beside the ownership check.
-    /// The identity read carries none for a different reason, recorded on its
-    /// own arm: there is no capability a person can be short for their own name.
+    /// API-key lifecycle routes require `Guard::Person` (checked on principal
+    /// mode) so an API key cannot mint or revoke sibling keys; each user manages
+    /// their own Clerk API keys under their live account scopes. The identity
+    /// read (`CurrentUser`) carries no required scope because there is no
+    /// capability a person can be short for reading their own profile.
     #[must_use]
     pub const fn meta(self) -> RouteMeta {
         let (template, scopes) = match self {
@@ -163,16 +154,6 @@ impl TenantRoute {
             Self::ModelEntry => ("/v1/tenants/me/models/{id}", Scopes::Always(SECRET_WRITE)),
             Self::ApiKeys => ("/v1/api-keys", Scopes::rw(APIKEY_READ, APIKEY_WRITE)),
             Self::ApiKey => ("/v1/api-keys/{id}", Scopes::wa(APIKEY_WRITE, APIKEY_ADMIN)),
-            Self::CliCredentials => ("/v1/cli-credentials", Scopes::Always(NONE)),
-            Self::CliCredential => ("/v1/cli-credentials/{id}", Scopes::Always(NONE)),
-            // No scope, for the reason the two rows above carry none and one
-            // more besides: a capability answers "may you do this KIND of
-            // thing", and reading your own name is not a kind of thing anybody
-            // can be short the capability for. A requirement here would also
-            // make this route useless as a login probe, which is what the
-            // command-line client uses it for — a person holding no
-            // `billing:read` was being told their credential was rejected,
-            // because the probe before this route existed needed one.
             Self::CurrentUser => ("/v1/users/me", Scopes::Always(NONE)),
             Self::Invites => ("/v1/tenants/me/invites", Scopes::Always(WORKSPACE_ADMIN)),
             Self::Invite => (

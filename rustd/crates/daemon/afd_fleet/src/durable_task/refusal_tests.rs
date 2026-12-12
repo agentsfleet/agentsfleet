@@ -32,11 +32,6 @@ fn every_refusal_answers_its_fixed_code_and_sentence() {
             "a checkpoint storage ceiling or task counter is exhausted",
         ),
         (
-            DurableTaskRefusal::DecisionOverage,
-            "UZ-DT-005",
-            "a decision cost exceeded its reservation; related paid work is blocked",
-        ),
-        (
             DurableTaskRefusal::DecisionUnavailable,
             "UZ-DT-006",
             "the fleet cannot currently obtain a funded reviewed decision",

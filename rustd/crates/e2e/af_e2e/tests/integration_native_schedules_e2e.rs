@@ -92,10 +92,10 @@ async fn wait_turn_by_producer(
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let row = sqlx::query(
             "SELECT id, status, answer FROM ( \
-               SELECT id, status, ''::text AS answer, created_at FROM exec.inbox \
+               SELECT id, status, ''::text AS answer, created_at FROM loops.inbox \
                 WHERE fleet_id = $1 AND producer = $2 \
                UNION ALL \
-               SELECT id, status, COALESCE(answer_text, '') AS answer, created_at FROM exec.messages \
+               SELECT id, status, COALESCE(answer_text, '') AS answer, created_at FROM loops.messages \
                 WHERE fleet_id = $1 AND producer = $2 \
              ) t ORDER BY created_at DESC LIMIT 1",
         )
@@ -122,7 +122,7 @@ async fn wait_for_armed_timer(scene: &Scenario, prompt: &str) -> Uuid7 {
     while tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let row: Option<Uuid7> = sqlx::query_scalar(
-            "SELECT id FROM thread.timers \
+            "SELECT id FROM loops.timers \
               WHERE fleet_id = $1 AND prompt = $2 \
                 AND cancelled_at IS NULL AND fired_at IS NULL \
               ORDER BY created_at DESC LIMIT 1",
@@ -143,7 +143,7 @@ async fn wait_for_armed_timer(scene: &Scenario, prompt: &str) -> Uuid7 {
 async fn nudge_schedule_timer_due(scene: &Scenario, schedule_id: &Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     sqlx::query(
-        "UPDATE thread.timers SET fire_at = $1 \
+        "UPDATE loops.timers SET fire_at = $1 \
           WHERE schedule_id = $2 AND cancelled_at IS NULL AND fired_at IS NULL",
     )
     .bind(clock::before(clock::now(), Duration::from_secs(1)).to_sqlx())
@@ -220,7 +220,7 @@ async fn assert_cancelled_timer_never_fires(scene: &Scenario, timer_id: &Uuid7) 
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     let (cancelled, fired, fired_count): (bool, bool, i32) = sqlx::query_as(
         "SELECT cancelled_at IS NOT NULL, fired_at IS NOT NULL, fired_count \
-           FROM thread.timers WHERE id = $1",
+           FROM loops.timers WHERE id = $1",
     )
     .bind(timer_id)
     .fetch_one(&mut *conn)
@@ -314,7 +314,7 @@ async fn verify_cron_rescheduled(scene: &Scenario, schedule_uuid: &Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     let (fired_count, still_recurring): (i32, bool) = sqlx::query_as(
         "SELECT fired_count, fired_at IS NULL AND cancelled_at IS NULL AND fire_at > now() \
-           FROM thread.timers WHERE schedule_id = $1",
+           FROM loops.timers WHERE schedule_id = $1",
     )
     .bind(schedule_uuid)
     .fetch_one(&mut *conn)
@@ -353,7 +353,7 @@ async fn delete_schedule_and_assert_cascade(
     assert_eq!(deleted.get("deleted").and_then(Value::as_bool), Some(true));
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     let remaining: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE schedule_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.timers WHERE schedule_id = $1")
             .bind(schedule_uuid)
             .fetch_one(&mut *conn)
             .await

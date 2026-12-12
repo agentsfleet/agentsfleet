@@ -183,7 +183,7 @@ async fn assert_run_renews(scene: &Scenario, run_id: &str, fence: u64) {
     assert_eq!(
         field(&beat, "degraded"),
         &json!(false),
-        "the host-connection lease heartbeat stays live while the run is active"
+        "the host-connection heartbeat stays live while the run is active"
     );
 }
 

@@ -11,7 +11,7 @@ use std::time::Duration;
 use af_core::clock::{FixedClock, after, before};
 use af_core::error_code;
 use af_core::id::Uuid7;
-use af_core::timing::{HOST_LEASE_TTL, LEASE_SELF_FENCE_MARGIN};
+use af_core::timing::{HEARTBEAT_SELF_FENCE_MARGIN, HOST_HEARTBEAT_TTL};
 use af_wire::protocol::UsageAckResponse;
 use af_wire::report::FailureClass;
 use afr_agent::Meter;
@@ -44,14 +44,14 @@ async fn test_runner_self_fences_and_rejects_protocol_mismatch() {
     let (plane, _calls) = plane(|_call| Answer::Stall);
     let run = Uuid7::parse(RUN_ID).unwrap();
     let clock = clock();
-    let lease_expires_at = after(Timestamp::UNIX_EPOCH, HOST_LEASE_TTL);
+    let heartbeat_expires_at = after(Timestamp::UNIX_EPOCH, HOST_HEARTBEAT_TTL);
     let started = Instant::now();
 
     let class = Renewal::new(
         &plane,
         &run,
         FENCING,
-        lease_expires_at,
+        heartbeat_expires_at,
         &clock,
         &Arc::new(Meter::default()),
     )
@@ -59,15 +59,15 @@ async fn test_runner_self_fences_and_rejects_protocol_mismatch() {
     .await;
 
     assert_eq!(class, FailureClass::RenewalTerminate);
-    let expected_fence = HOST_LEASE_TTL.saturating_sub(LEASE_SELF_FENCE_MARGIN);
+    let expected_fence = HOST_HEARTBEAT_TTL.saturating_sub(HEARTBEAT_SELF_FENCE_MARGIN);
     assert_eq!(
         started.elapsed(),
         expected_fence,
-        "runner must self-fence at lease_expires_at - 9s before daemon reap"
+        "runner must self-fence at heartbeat_expires_at - 9s before daemon reap"
     );
     assert!(
-        started.elapsed() < HOST_LEASE_TTL,
-        "local self-fence must precede daemon lease expiry"
+        started.elapsed() < HOST_HEARTBEAT_TTL,
+        "local self-fence must precede daemon heartbeat expiry"
     );
 
     let mismatch_body = br#"{"error_code":"UZ-RUN-023","detail":"unsupported protocol version"}"#;
@@ -84,7 +84,7 @@ async fn test_runner_self_fences_and_rejects_protocol_mismatch() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn host_lease_extension_advances_deadline_and_lapsed_lease_ends_immediately() {
+async fn host_heartbeat_extension_advances_deadline_and_lapsed_connection_ends_immediately() {
     let (plane, _calls) = plane(|_call| Answer::Stall);
     let run = Uuid7::parse(RUN_ID).unwrap();
     let clock = clock();
@@ -96,7 +96,7 @@ async fn host_lease_extension_advances_deadline_and_lapsed_lease_ends_immediatel
     let keeping = Renewal::new(&plane, &run, FENCING, first_grant, &clock, &meter).keep();
     let extend = async {
         tokio::time::sleep(Duration::from_secs(15)).await;
-        plane.stream.renewing.extend_host_lease(extended_grant);
+        plane.stream.renewing.extend_host_heartbeat(extended_grant);
     };
     let (class, ()) = tokio::join!(keeping, extend);
 
@@ -104,7 +104,7 @@ async fn host_lease_extension_advances_deadline_and_lapsed_lease_ends_immediatel
     assert_eq!(
         started.elapsed(),
         Duration::from_secs(15) + budget(extended_grant),
-        "extension pushed self-fence deadline from initial lease to extended lease"
+        "extension pushed self-fence deadline from initial heartbeat to extended heartbeat"
     );
 
     let (lapsed_plane, _calls) = crate::test_support::plane(|_call| Answer::Stall);
@@ -238,7 +238,7 @@ async fn reconnect_uses_the_live_fleet_deadline_and_recovers_freely_after_expiry
 }
 
 #[tokio::test(start_paused = true)]
-async fn lease_refusal_for_cancel_marks_stop_and_other_reasons_do_not() {
+async fn heartbeat_refusal_for_cancel_marks_stop_and_other_reasons_do_not() {
     let (cancel_plane, _calls) = plane(|_call| Answer::Stall);
     let run = Uuid7::parse(RUN_ID).unwrap();
     let registration = cancel_plane
@@ -303,7 +303,8 @@ async fn a_second_renewal_for_a_run_already_renewing_ends_at_once() {
 }
 
 #[tokio::test(start_paused = true)]
-async fn lease_extension_during_in_flight_usage_report_keeps_run_alive_and_none_ack_backs_off() {
+async fn heartbeat_extension_during_in_flight_usage_report_keeps_run_alive_and_none_ack_backs_off()
+{
     let seen = Arc::new(AtomicUsize::new(0));
     let seen_calls = Arc::clone(&seen);
     let (plane, _calls) = plane(move |_call| {
@@ -328,21 +329,21 @@ async fn lease_extension_during_in_flight_usage_report_keeps_run_alive_and_none_
     let keeping = Renewal::new(&plane, &run, FENCING, first_grant, &clock, &meter).keep();
     let extend = async {
         // First call returns recorded_through: None and backs off for USAGE_RETRY_BACKOFF;
-        // second call stalls while the lease extension arrives mid-flight.
+        // second call stalls while the heartbeat extension arrives mid-flight.
         tokio::time::sleep(USAGE_RETRY_BACKOFF + Duration::from_secs(1)).await;
         assert_eq!(
             seen.load(Ordering::SeqCst),
             2,
             "non-advancing ack must back off rather than spin"
         );
-        plane.stream.renewing.extend_host_lease(extended_grant);
+        plane.stream.renewing.extend_host_heartbeat(extended_grant);
     };
     let (class, ()) = tokio::join!(keeping, extend);
 
     assert_eq!(class, FailureClass::RenewalTerminate);
     assert!(
         started.elapsed() > budget(first_grant),
-        "mid-flight lease extension must advance deadline past initial grant: {:?}",
+        "mid-flight heartbeat extension must advance deadline past initial grant: {:?}",
         started.elapsed()
     );
 }

@@ -1,6 +1,6 @@
 //! Create, update, and delete native PostgreSQL schedules.
 //!
-//! Every write updates `fleet.schedules` and its active `thread.timers` row in
+//! Every write updates `fleet.schedules` and its active `loops.timers` row in
 //! one PostgreSQL transaction. Validation runs before any write so an invalid
 //! expression leaves no row behind.
 

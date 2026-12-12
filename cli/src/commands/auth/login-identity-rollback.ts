@@ -2,12 +2,12 @@
  * login-identity-rollback.ts — what a failed post-mint identity read costs.
  *
  * Split from `login.ts`, which keeps its orchestrator linear under the 350-line
- * cap the way `login-helpers.ts` and `login-exchange.ts` already do. The policy
+ * cap the way `login-helpers.ts` already does. The policy
  * here is the whole content of the file, so it lives where it can be read whole.
  */
 
 import { Effect } from "effect";
-import { Credentials } from "../../services/credentials.ts";
+import { Credentials, runWithRefreshLock } from "../../services/credentials.ts";
 import {
   CLI_ERROR_TAG,
   MeValidationError,
@@ -35,7 +35,7 @@ export const rollbackOnIdentityFailure = Effect.fnUntraced(function* (
   err: ServerError | NetworkError | UnexpectedError,
 ) {
   const credentials = yield* Credentials;
-  yield* credentials.clearAccessToken.pipe(Effect.ignore);
+  yield* runWithRefreshLock(credentials, credentials.clearAccessToken).pipe(Effect.ignore);
   return yield* Effect.fail(
     new MeValidationError({
       detail: CREDENTIAL_UNCONFIRMED,

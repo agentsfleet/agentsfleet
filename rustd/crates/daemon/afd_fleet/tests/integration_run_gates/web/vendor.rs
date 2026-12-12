@@ -135,8 +135,15 @@ async fn receive(
         .acquire()
         .await
         .expect("a fresh vendor observation connection");
-    let count:Option<i64>=sqlx::query_scalar("SELECT call_count FROM thread.run_web_calls WHERE run_id=$1 AND vendor=$2 AND operation=$3")
-        .bind(&script.run).bind(&name).bind(&operation).fetch_optional(&mut *connection).await.expect("observe committed reservation");
+    let count: Option<i64> = sqlx::query_scalar(
+        "SELECT call_count FROM loops.run_web_calls WHERE run_id=$1 AND vendor=$2 AND operation=$3",
+    )
+    .bind(&script.run)
+    .bind(&name)
+    .bind(&operation)
+    .fetch_optional(&mut *connection)
+    .await
+    .expect("observe committed reservation");
     let right_key = headers.get("x-api-key").and_then(|h| h.to_str().ok())
         == Some(key(&script.run, &name).as_str());
     script.seen.lock().expect("observations").push(Seen {
@@ -160,7 +167,7 @@ async fn receive(
             .expect("restrict live fleet");
     }
     if reply.move_fence {
-        sqlx::query("UPDATE exec.lanes SET fencing_token=fencing_token+1 WHERE fleet_id=$1")
+        sqlx::query("UPDATE loops.threads SET fencing_token=fencing_token+1 WHERE fleet_id=$1")
             .bind(&script.fleet)
             .execute(&mut *connection)
             .await

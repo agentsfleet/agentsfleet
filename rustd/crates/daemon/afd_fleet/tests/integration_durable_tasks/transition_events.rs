@@ -115,7 +115,7 @@ async fn integration_a_task_with_an_unread_input_at_settle_becomes_ready() {
         let (task, _) = admitted(case).await;
         let durable_task_id = id(&task.durable_task_id);
         case.attach(&durable_task_id).await;
-        let pending = sqlx::query("UPDATE fleet.durable_tasks SET input_sequence=1 WHERE id=$1")
+        let pending = sqlx::query("UPDATE fleet.tasks SET input_sequence=1 WHERE id=$1")
             .bind(&durable_task_id)
             .execute(
                 &mut *case
@@ -172,7 +172,7 @@ async fn integration_a_task_with_an_unread_input_at_settle_becomes_ready() {
         assert_eq!(event.field("reason"), Some("unread_input"));
         assert!(case.held.fixtures.turn_settled(&case.held.turn_id).await);
         let continuations: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM exec.inbox WHERE durable_task_id = $1 AND durable_task_generation = 2",
+            "SELECT count(*) FROM loops.inbox WHERE durable_task_id = $1 AND durable_task_generation = 2",
         )
         .bind(&durable_task_id)
         .fetch_one(
@@ -226,20 +226,19 @@ async fn a_report_claiming_a_cursor_the_durable_task_never_reached_is_unverified
                 )
                 .await
                 .expect("the financial report settles");
-            let stored: String =
-                sqlx::query_scalar("SELECT status FROM fleet.durable_tasks WHERE id=$1")
-                    .bind(&durable_task_id)
-                    .fetch_one(
-                        &mut *case
-                            .held
-                            .fixtures
-                            .database
-                            .acquire()
-                            .await
-                            .expect("task observer"),
-                    )
-                    .await
-                    .expect("stored task");
+            let stored: String = sqlx::query_scalar("SELECT status FROM fleet.tasks WHERE id=$1")
+                .bind(&durable_task_id)
+                .fetch_one(
+                    &mut *case
+                        .held
+                        .fixtures
+                        .database
+                        .acquire()
+                        .await
+                        .expect("task observer"),
+                )
+                .await
+                .expect("stored task");
             assert_eq!(
                 stored, "blocked",
                 "claimed input {covered_input_sequence}, watermark {effect_watermark}"

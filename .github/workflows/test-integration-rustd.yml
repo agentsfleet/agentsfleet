@@ -163,6 +163,51 @@ jobs:
         # a diagnostic that fails exactly when it is needed.
         run: docker compose logs --tail 200 postgres ant bee elk
 
+  # Prepares the shared kernel-lane assets once before the two KVM jobs fan out:
+  # the toolbox EROFS image, the pinned Linux kernel + Firecracker set, and the
+  # static `agentsfleet-guest` binary. Previously both `kernel` and `kernel-kvm`
+  # rebuilt all three concurrently on every miss and collided saving the same
+  # cache keys.
+  kernel-prepare:
+    name: coverage (kernel-prepare)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install the toolbox builder
+        run: bash .github/actions/build-toolbox/install-tools.sh
+      - name: Restore or build the toolbox image once
+        uses: ./.github/actions/kernel-toolbox
+      - name: Restore or build the pinned guest files once
+        uses: ./.github/actions/guest-set
+      - name: Cache the static guest agent build
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            .cargo-cache/registry
+            .cargo-cache/git
+            rustd/target
+          key: cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
+          restore-keys: |
+            cargo-dist-guest-amd64-
+      - name: Compile the static guest agent once
+        env:
+          CANDIDATE_PACKAGE: afg_entry
+          CANDIDATE_BINARY: agentsfleet-guest
+          CANDIDATE_FILENAME: agentsfleet-guest-linux-amd64
+          CANDIDATE_ARCH: amd64
+        run: |
+          sudo mkdir -p dist
+          sudo chown "$(id -u):$(id -g)" dist
+          make candidate-native-linux
+      - name: Upload the guest agent binary for the kernel matrix
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: kernel-guest-binary
+          path: dist/candidate/bin/agentsfleet-guest-linux-amd64
+          if-no-files-found: error
+          retention-days: 1
+
   # The kernel lane, as root on the hosted runner, prepared as a runner host
   # is. It boots Firecracker microVMs, so it needs the runner's KVM device,
   # which root opens as it is. It is the only run that reaches the Linux-only
@@ -177,6 +222,7 @@ jobs:
   #               carries their datastores, bun and R2 bucket as a shard does
   # Each fails, never skips, when the kernel lacks a mechanism.
   kernel:
+    needs: kernel-prepare
     name: coverage (${{ matrix.part.report }})
     runs-on: ubuntu-24.04
     strategy:
@@ -194,25 +240,33 @@ jobs:
       CARGO_INCREMENTAL: '0'
       CARGO_PROFILE_DEV_DEBUG: '0'
       CARGO_PROFILE_TEST_DEBUG: '0'
-    # A cold instrumented build, the toolbox's mmdebstrap, the lane, then the
-    # runner suites against live datastores.
+      CARGO_BUILD_JOBS: '4'
+    # Covers a cold instrumented build plus the kernel lane / KVM runner suites.
     timeout-minutes: 75
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Show the pinned toolchain
         run: rustup show && cargo --version
         working-directory: rustd
-      # Restore only. warm-cache.yml saves this key from main, so pull requests read
-      # a complete registry rather than writing their own.
+      # Dependency builds, one key per kernel half (mirroring the coverage shards
+      # above): keeps third-party instrumented crates warm across pushes while
+      # `cargo llvm-cov clean --workspace` clears workspace crates before running.
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: rustd -> target
+          shared-key: rustd-coverage-${{ matrix.part.report }}
+          save-if: true
+      # Restore only. warm-cache.yml saves this key from main, shared with every
+      # coverage shard so the registry is stored once in the 10 GiB cache budget.
       - name: Cache cargo registry
         uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry
             ~/.cargo/git
-          key: cargo-kernel-v1-${{ runner.os }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
+          key: cargo-integration-v3-${{ runner.os }}-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml') }}
           restore-keys: |
-            cargo-kernel-v1-${{ runner.os }}-
+            cargo-integration-v3-${{ runner.os }}-
       # cargo-nextest runs the tests, under the instrument; its version matches
       # CARGO_NEXTEST_VERSION in the Makefile.
       - uses: taiki-e/install-action@073e1fd0bc889c9aee68dbaaa927cde1b5653a83 # v2.90.11
@@ -220,10 +274,9 @@ jobs:
           tool: cargo-llvm-cov,cargo-nextest@0.9.152
       - name: Install the toolbox builder
         run: bash .github/actions/build-toolbox/install-tools.sh
-      # Restored from the cache warm-cache.yml saves on main, or built once and
-      # saved, so most runs never download from snapshot.debian.org. Rebuilding
-      # it on every run is what failed this job. A dispatched qualification run
-      # names its own candidate image below, and that later value wins.
+      # Restored from the cache kernel-prepare (or warm-cache.yml) already saved.
+      # A dispatched qualification run names its own candidate image below, and
+      # that later value wins.
       - name: Restore or build the toolbox image
         id: toolbox
         uses: ./.github/actions/kernel-toolbox
@@ -250,21 +303,14 @@ jobs:
           test -c /dev/net/tun
       # The lane boots real microVMs: the hosted runner opens /dev/kvm to root
       # and the kvm group only, and the guest boots the static guest agent,
-      # agentsfleet-guest, built from this commit, around which the initramfs
-      # is made.
+      # agentsfleet-guest, built once in kernel-prepare, around which the
+      # initramfs is assembled.
       - uses: ./.github/actions/enable-kvm
-      - name: Compile the static guest agent the guest boots
-        env:
-          CANDIDATE_PACKAGE: afg_entry
-          CANDIDATE_BINARY: agentsfleet-guest
-          CANDIDATE_FILENAME: agentsfleet-guest-linux-amd64
-          CANDIDATE_ARCH: amd64
-        # The toolbox step builds under dist/ as root; the compile writes
-        # dist/candidate as the runner user.
-        run: |
-          sudo mkdir -p dist
-          sudo chown "$(id -u):$(id -g)" dist
-          make candidate-native-linux
+      - name: Download the static guest agent binary
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: kernel-guest-binary
+          path: dist/candidate/bin
       - name: Build and install the guest set
         id: guest
         uses: ./.github/actions/guest-set
@@ -323,7 +369,11 @@ jobs:
       - name: Measure this half of the kernel lane
         env:
           TARGET: ${{ matrix.part.target }}
-        run: make "$TARGET"
+        run: |
+          # Root-executed test binaries write .profraw under rustd/target; restore
+          # runner ownership on exit so rust-cache can prune and save cleanly.
+          trap 'sudo chown -R "$(id -u):$(id -g)" rustd/target 2>/dev/null || true' EXIT
+          make "$TARGET"
       - name: Show datastore logs when the kernel job fails
         if: failure() && matrix.part.datastores
         run: docker compose logs --tail 200 postgres ant bee elk

@@ -8,12 +8,10 @@
 use crate::harness;
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
+use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use http::{Method, StatusCode};
 use serde_json::Value;
 
@@ -33,6 +31,7 @@ async fn secrets_and_onboarding_round_trip_through_http() {
         SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, SUBJECT)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
     let workspace = format!("/v1/workspaces/{}", fixture.workspace.as_str());
@@ -86,6 +85,7 @@ async fn the_checkpoint_secret_is_listed_and_refuses_a_tenant_write() {
         KEY_SUBJECT,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, KEY_SUBJECT)
     .with_owned_workspace(fixture.workspace.clone());
     let keys = afd_api_operator::OperatorPlane::checkpoint_keys(&fleet).clone();
     let router = fleet.router();
@@ -228,7 +228,6 @@ struct Fixture {
     tenant: Uuid7,
     workspace: Uuid7,
     user: Uuid7,
-    key: Uuid7,
     token: String,
     /// Who the fixture signs in as; unique per test, as the shared lane's
     /// person rows are.
@@ -249,8 +248,7 @@ impl Fixture {
             tenant: mint_id(),
             workspace: mint_id(),
             user: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            token: format!("ak_{token_bits}"),
             subject,
             email,
             lane,
@@ -258,7 +256,6 @@ impl Fixture {
     }
 
     async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Secrets live")
@@ -274,10 +271,6 @@ impl Fixture {
             .insert(&mut *connection)
             .await
             .expect("its person seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("its API key seeds");
     }
 
     async fn cleanup(self) {

@@ -8,10 +8,10 @@ import {
   withFreshStateDir,
   cliEnv } from "./helpers-cli-state.ts";
 
-const SESSION_ID = "sess_test_url_resolution";
 const API_URL_DEV = "https://api-dev.agentsfleet.net";
-const DASHBOARD_URL_DEV = "https://app-dev.agentsfleet.net";
-const DASHBOARD_URL_OVERRIDE = "https://dashboard.override.test";
+const APP_URL_DEV = "https://app-dev.agentsfleet.net";
+const OAUTH_ISSUER = "https://clerk.test.local";
+const OAUTH_CLIENT_ID = "cli_client_fixture";
 
 interface RecordedCall { url: string; method: string }
 interface FetchRecorder {
@@ -37,35 +37,50 @@ const asFetchOverride = (
 // resolve, which would fast-fail before any fetch.
 const ttyStdin = { isTTY: true } as unknown as NodeJS.ReadableStream;
 
-function makeFetchRecorder(recorderOptions: { loginUrl?: string } = {}): FetchRecorder {
+function makeFetchRecorder(recorderOptions: { appUrl?: string } = {}): FetchRecorder {
   const calls: RecordedCall[] = [];
   const fetchImpl = async (
     url: string,
     options?: { method?: string },
   ): Promise<ResponseLike> => {
     calls.push({ url, method: options?.method ?? "GET" });
-    if (calls.length === 1) {
-      const body: { session_id: string; login_url?: string } = {
-        session_id: SESSION_ID,
-      };
-      if (recorderOptions.loginUrl !== undefined) body.login_url = recorderOptions.loginUrl;
+    if (url.endsWith("/v1/auth/cli-config")) {
       return {
         ok: true,
-        status: 201,
-        text: async () => JSON.stringify(body),
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            issuer: OAUTH_ISSUER,
+            client_id: OAUTH_CLIENT_ID,
+            app_url: recorderOptions.appUrl ?? APP_URL_DEV,
+          }),
+      };
+    }
+    if (url.endsWith("/oauth/device_authorization")) {
+      return {
+        ok: true,
+        status: 200,
+        text: async () =>
+          JSON.stringify({
+            device_code: "dev_code_resolution",
+            user_code: "ABCD-EFGH",
+            verification_uri: `${recorderOptions.appUrl ?? APP_URL_DEV}/oauth/device`,
+            expires_in: 60,
+            interval: 1,
+          }),
       };
     }
     return {
-      ok: true,
-      status: 200,
-      text: async () => JSON.stringify({ status: "expired" }),
+      ok: false,
+      status: 400,
+      text: async () => JSON.stringify({ error: "access_denied" }),
     };
   };
   return { calls, fetchImpl };
 }
 
 describe("api url resolution drives every fetch from runCli", () => {
-  test("dispatches the auth-session POST to the production default when no env or flag is set", async () => {
+  test("dispatches the cli-config GET to the production default when no env or flag is set", async () => {
     await withFreshStateDir(async () => {
       const out = bufferStream();
       const err = bufferStream();
@@ -74,11 +89,9 @@ describe("api url resolution drives every fetch from runCli", () => {
         ["login", "--no-open", "--no-input"],
         { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv(), fetchImpl: asFetchOverride(fetchImpl) },
       );
-      // --no-input aborts at the verify prompt → exit 130, but only AFTER
-      // createSession's POST has gone out to the resolved base URL (no poll).
-      expect(code).toBe(130);
+      expect(code).toBe(1);
       expect(calls.length).toBeGreaterThan(0);
-      expect(calls[0]).toEqual({ url: "https://api.agentsfleet.net/v1/auth/sessions", method: "POST" });
+      expect(calls[0]).toEqual({ url: "https://api.agentsfleet.net/v1/auth/cli-config", method: "GET" });
     });
   });
 
@@ -91,8 +104,8 @@ describe("api url resolution drives every fetch from runCli", () => {
         ["--api=http://localhost:4100", "login", "--no-open", "--no-input"],
         { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv(), fetchImpl: asFetchOverride(fetchImpl) },
       );
-      expect(code).toBe(130);
-      expect(calls[0]).toEqual({ url: "http://localhost:4100/v1/auth/sessions", method: "POST" });
+      expect(code).toBe(1);
+      expect(calls[0]).toEqual({ url: "http://localhost:4100/v1/auth/cli-config", method: "GET" });
     });
   });
 
@@ -111,8 +124,8 @@ describe("api url resolution drives every fetch from runCli", () => {
           fetchImpl: asFetchOverride(fetchImpl),
         },
       );
-      expect(code).toBe(130);
-      expect(calls[0]).toEqual({ url: "http://localhost:3000/v1/auth/sessions", method: "POST" });
+      expect(code).toBe(1);
+      expect(calls[0]).toEqual({ url: "http://localhost:3000/v1/auth/cli-config", method: "GET" });
     });
   });
 
@@ -134,17 +147,18 @@ describe("api url resolution drives every fetch from runCli", () => {
           fetchImpl: asFetchOverride(fetchImpl),
         },
       );
-      expect(code).toBe(130);
-      expect(calls[0]).toEqual({ url: `${API_URL_DEV}/v1/auth/sessions`, method: "POST" });
-      expect(out.read()).toContain(`${DASHBOARD_URL_DEV}/cli-auth/${SESSION_ID}`);
+      expect(code).toBe(1);
+      expect(calls[0]).toEqual({ url: `${API_URL_DEV}/v1/auth/cli-config`, method: "GET" });
+      expect(out.read()).toContain(`${APP_URL_DEV}/oauth/device?user_code=ABCD-EFGH`);
     });
   });
 
-  test("honors AGENTSFLEET_DASHBOARD_URL over the dashboard derived from --api", async () => {
+  test("renders the API-provided app_url for device verification", async () => {
     await withFreshStateDir(async () => {
       const out = bufferStream();
       const err = bufferStream();
-      const { calls, fetchImpl } = makeFetchRecorder();
+      const apiOwnedAppUrl = "https://app.api-owned.test";
+      const { calls, fetchImpl } = makeFetchRecorder({ appUrl: apiOwnedAppUrl });
       const code = await runCli(
         [
           "--api", API_URL_DEV,
@@ -154,40 +168,13 @@ describe("api url resolution drives every fetch from runCli", () => {
           stdout: out.stream,
           stderr: err.stream,
           stdin: ttyStdin,
-          env: cliEnv({ AGENTSFLEET_DASHBOARD_URL: `${DASHBOARD_URL_OVERRIDE}/` }),
+          env: cliEnv(),
           fetchImpl: asFetchOverride(fetchImpl),
         },
       );
-      expect(code).toBe(130);
-      expect(calls[0]).toEqual({ url: `${API_URL_DEV}/v1/auth/sessions`, method: "POST" });
-      expect(out.read()).toContain(`${DASHBOARD_URL_OVERRIDE}/cli-auth/${SESSION_ID}`);
-    });
-  });
-
-  test("uses the API-provided login_url when auth session creation returns one", async () => {
-    await withFreshStateDir(async () => {
-      const out = bufferStream();
-      const err = bufferStream();
-      const apiOwnedLoginUrl = `https://api-owned-login.test/cli-auth/${SESSION_ID}`;
-      const { calls, fetchImpl } = makeFetchRecorder({ loginUrl: apiOwnedLoginUrl });
-      const code = await runCli(
-        [
-          "--api", API_URL_DEV,
-          "login", "--no-open", "--no-input",
-        ],
-        {
-          stdout: out.stream,
-          stderr: err.stream,
-          stdin: ttyStdin,
-          env: cliEnv({ AGENTSFLEET_DASHBOARD_URL: `${DASHBOARD_URL_OVERRIDE}/` }),
-          fetchImpl: asFetchOverride(fetchImpl),
-        },
-      );
-      const rendered = out.read();
-      expect(code).toBe(130);
-      expect(calls[0]).toEqual({ url: `${API_URL_DEV}/v1/auth/sessions`, method: "POST" });
-      expect(rendered).toContain(apiOwnedLoginUrl);
-      expect(rendered).not.toContain(`${DASHBOARD_URL_OVERRIDE}/cli-auth/${SESSION_ID}`);
+      expect(code).toBe(1);
+      expect(calls[0]).toEqual({ url: `${API_URL_DEV}/v1/auth/cli-config`, method: "GET" });
+      expect(out.read()).toContain(`${apiOwnedAppUrl}/oauth/device?user_code=ABCD-EFGH`);
     });
   });
 
@@ -249,10 +236,12 @@ describe("api url resolution drives every fetch from runCli", () => {
         await withFreshStateDir(async () => {
           await saveCredentials(process.env, {
             token: FIXTURE_CREDENTIAL,
+            refresh_token: null,
+            expires_at: null,
+            issuer: null,
+            client_id: null,
             saved_at: Date.now(),
-            session_id: "sess_matrix",
             api_url: c.set.creds === 1 ? CREDS : null,
-            credential_id: null,
           });
           const env: NodeJS.ProcessEnv = cliEnv();
           if (c.set.zenv === 1) env.AGENTSFLEET_API_URL = ZENV;
@@ -292,8 +281,8 @@ describe("api url resolution drives every fetch from runCli", () => {
         ],
         { stdout: out.stream, stderr: err.stream, stdin: ttyStdin, env: cliEnv(), fetchImpl: asFetchOverride(fetchImpl) },
       );
-      expect(code).toBe(130);
-      expect(calls[0]?.url).toBe("https://api.agentsfleet.net/v1/auth/sessions");
+      expect(code).toBe(1);
+      expect(calls[0]?.url).toBe("https://api.agentsfleet.net/v1/auth/cli-config");
     });
   });
 });

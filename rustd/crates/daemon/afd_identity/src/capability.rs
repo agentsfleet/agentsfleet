@@ -13,8 +13,11 @@
 //! serving an answer always checks when the provider actually confirmed it.
 
 use crate::error::{ClaimUnavailable, Result};
+use moka::notification::RemovalCause;
 use moka::ops::compute::Op;
+use moka::policy::EvictionPolicy;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 use af_core::clock::{Clock, after};
@@ -58,11 +61,19 @@ pub trait ClaimSource: Send + Sync + std::fmt::Debug + 'static {
     ) -> impl Future<Output = Result<String, ClaimUnavailable>> + Send;
 }
 
-/// One cached answer.
+/// One cached answer, tagged with the invalidation epoch read before the fetch.
 #[derive(Debug, Clone, Copy)]
 struct Cached {
     scopes: ScopeSet,
     fetched_at: Timestamp,
+    epoch: u64,
+}
+
+/// Internal fetch refusal separating provider failures from concurrent eviction.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum FetchError {
+    Source(ClaimUnavailable),
+    Evicted,
 }
 
 /// Live capabilities, cached against the provider.
@@ -72,6 +83,9 @@ pub struct ProviderCapabilities<S> {
     clock: Arc<dyn Clock>,
     cache: moka::future::Cache<Box<str>, Cached>,
     stale: moka::future::Cache<Box<str>, Cached>,
+    evictions: moka::future::Cache<Box<str>, u64>,
+    next_epoch: Arc<AtomicU64>,
+    eviction_floor: Arc<AtomicU64>,
     ttl: Duration,
     ceiling: Duration,
 }
@@ -90,6 +104,9 @@ impl<S> Clone for ProviderCapabilities<S> {
             clock: Arc::clone(&self.clock),
             cache: self.cache.clone(),
             stale: self.stale.clone(),
+            evictions: self.evictions.clone(),
+            next_epoch: Arc::clone(&self.next_epoch),
+            eviction_floor: Arc::clone(&self.eviction_floor),
             ttl: self.ttl,
             ceiling: self.ceiling,
         }
@@ -118,11 +135,25 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
                 .time_to_live(ceiling)
                 .build()
         };
+        let eviction_floor = Arc::new(AtomicU64::new(0));
+        let floor_sink = Arc::clone(&eviction_floor);
+        let evictions = moka::future::Cache::builder()
+            .max_capacity(MAX_CACHED_SUBJECTS)
+            .eviction_policy(EvictionPolicy::lru())
+            .eviction_listener(move |_key: Arc<Box<str>>, seq: u64, cause| {
+                if cause == RemovalCause::Size {
+                    floor_sink.fetch_max(seq, Ordering::SeqCst);
+                }
+            })
+            .build();
         Self {
             source: Arc::new(source),
             clock,
             cache: cache(),
             stale: cache(),
+            evictions,
+            next_epoch: Arc::new(AtomicU64::new(0)),
+            eviction_floor,
             ttl,
             ceiling,
         }
@@ -134,68 +165,131 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         &self.source
     }
 
-    /// Resolves `subject`, asking the provider only when it must.
-    async fn resolve(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
+    /// Immediately removes fresh and stale capability entries for `subject`.
+    pub async fn evict(&self, subject: &Subject) {
         let key: Box<str> = subject.as_str().into();
-        let held = self.cache.get(&key).await;
-
-        if let Some(entry) = held
-            && self.within(entry, self.ttl)
-        {
-            return Ok(entry.scopes);
-        }
-
-        self.cache
+        let mark = self.next_epoch.fetch_add(1, Ordering::SeqCst) + 1;
+        self.evictions
             .entry(key.clone())
             .and_compute_with(async move |entry| {
-                if entry.is_some_and(|entry| !self.within(*entry.value(), self.ttl)) {
+                let next = entry.map_or(mark, |held| (*held.value()).max(mark));
+                Op::Put(next)
+            })
+            .await;
+        Self::remove_older(&self.cache, &key, mark).await;
+        Self::remove_older(&self.stale, &key, mark).await;
+    }
+
+    async fn effective_evict_seq(&self, key: &str) -> u64 {
+        self.evictions
+            .get(key)
+            .await
+            .unwrap_or(0)
+            .max(self.eviction_floor.load(Ordering::SeqCst))
+    }
+
+    async fn remove_older(cache: &moka::future::Cache<Box<str>, Cached>, key: &str, min_seq: u64) {
+        cache
+            .entry(key.into())
+            .and_compute_with(async move |entry| {
+                if entry.is_some_and(|held| held.value().epoch < min_seq) {
                     Op::Remove
                 } else {
                     Op::Nop
                 }
             })
             .await;
-
-        let fetched = self
-            .cache
-            .try_get_with(key.clone(), self.fetch(subject, key.as_ref()))
-            .await;
-
-        match fetched {
-            Ok(entry) => Ok(entry.scopes),
-            Err(err) if *err == ClaimUnavailable::UnknownSubject => {
-                // Deliberately not cached: a deletion is permanent and needs no
-                // cache, while a transient miss must not blank a live operator
-                // for a whole freshness window.
-                let subject = subject.as_str().to_owned();
-                {
-                    let (event, message) = (
-                        &"scopes_subject_unknown_to_provider",
-                        format_args!("resolving to no capabilities"),
-                    );
-                    tracing::warn!(message, subject, event);
-                };
-                Ok(ScopeSet::EMPTY)
-            }
-            Err(_unreachable) => self.serve_stale_or_refuse(subject, self.stale.get(&key).await),
-        }
     }
 
-    async fn fetch(&self, subject: &Subject, key: &str) -> Result<Cached, ClaimUnavailable> {
+    /// Resolves `subject`, asking the provider only when it must.
+    async fn resolve(&self, subject: &Subject) -> Result<ScopeSet, Unavailable> {
+        let key: Box<str> = subject.as_str().into();
+        // At most two attempts: if a concurrent `evict` invalidates a coalesced
+        // fetch, retry once against the provider (never falling back to stale).
+        for _ in 0..2 {
+            let evict_seq = self.effective_evict_seq(&key).await;
+            if let Some(entry) = self.cache.get(&key).await
+                && entry.epoch >= evict_seq
+                && self.within(entry, self.ttl)
+            {
+                return Ok(entry.scopes);
+            }
+
+            self.cache
+                .entry(key.clone())
+                .and_compute_with(async move |entry| {
+                    let expired = entry.is_some_and(|held| {
+                        let value = *held.value();
+                        value.epoch < evict_seq || !self.within(value, self.ttl)
+                    });
+                    if expired { Op::Remove } else { Op::Nop }
+                })
+                .await;
+
+            let fetched = self
+                .cache
+                .try_get_with(key.clone(), self.fetch(subject, key.as_ref()))
+                .await;
+
+            match fetched {
+                Ok(entry) => {
+                    let after_seq = self.effective_evict_seq(&key).await;
+                    if entry.epoch >= after_seq {
+                        return Ok(entry.scopes);
+                    }
+                    Self::remove_older(&self.cache, &key, after_seq).await;
+                    Self::remove_older(&self.stale, &key, after_seq).await;
+                }
+                Err(err) => match *err {
+                    FetchError::Source(ClaimUnavailable::UnknownSubject) => {
+                        let (event, message) = (
+                            &"scopes_subject_unknown_to_provider",
+                            format_args!("resolving to no capabilities"),
+                        );
+                        tracing::warn!(message, event);
+                        return Ok(ScopeSet::EMPTY);
+                    }
+                    FetchError::Source(ClaimUnavailable::Unreachable) => {
+                        let floor = self.effective_evict_seq(&key).await;
+                        return self.serve_stale_or_refuse(
+                            subject,
+                            self.stale.get(&key).await,
+                            floor,
+                        );
+                    }
+                    FetchError::Evicted => {}
+                },
+            }
+        }
+        tracing::warn!(event = "scopes_eviction_retry_exhausted");
+        Err(Unavailable)
+    }
+
+    async fn fetch(&self, subject: &Subject, key: &str) -> Result<Cached, FetchError> {
+        let start_seq = self.next_epoch.load(Ordering::SeqCst);
         match self.source.claim(subject).await {
             Ok(claim) => {
+                if start_seq < self.effective_evict_seq(key).await {
+                    return Err(FetchError::Evicted);
+                }
                 let entry = Cached {
                     scopes: parse_claim(&claim),
                     fetched_at: self.clock.now(),
+                    epoch: start_seq,
                 };
                 self.stale.insert(key.into(), entry).await;
+                let after_seq = self.effective_evict_seq(key).await;
+                if start_seq < after_seq {
+                    Self::remove_older(&self.stale, key, after_seq).await;
+                    return Err(FetchError::Evicted);
+                }
                 Ok(entry)
             }
             Err(ClaimUnavailable::UnknownSubject) => {
                 self.stale.invalidate(key).await;
-                Err(ClaimUnavailable::UnknownSubject)
+                Err(FetchError::Source(ClaimUnavailable::UnknownSubject))
             }
-            Err(error) => Err(error),
+            Err(error) => Err(FetchError::Source(error)),
         }
     }
 
@@ -204,8 +298,11 @@ impl<S: ClaimSource> ProviderCapabilities<S> {
         &self,
         subject: &Subject,
         held: Option<Cached>,
+        min_epoch: u64,
     ) -> Result<ScopeSet, Unavailable> {
-        let Some(entry) = held.filter(|entry| self.within(*entry, self.ceiling)) else {
+        let Some(entry) =
+            held.filter(|entry| entry.epoch >= min_epoch && self.within(*entry, self.ceiling))
+        else {
             let subject = subject.as_str().to_owned();
             {
                 let (event, message) = (

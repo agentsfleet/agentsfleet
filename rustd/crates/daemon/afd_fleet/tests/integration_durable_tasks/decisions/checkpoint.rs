@@ -43,7 +43,7 @@ async fn capture(case: &Case) {
         .expect("base allocation");
     let base = complete(&tasks, case, &task, &base).await;
     let head = "2".repeat(40);
-    sqlx::query("UPDATE fleet.durable_tasks SET target = jsonb_set(target, ARRAY['head'], to_jsonb($2::text)), updated_at = now() WHERE id = $1")
+    sqlx::query("UPDATE fleet.tasks SET target = jsonb_set(target, ARRAY['head'], to_jsonb($2::text)), updated_at = now() WHERE id = $1")
         .bind(&durable_task_id).bind(&head)
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("publication observer"))
         .await.expect("simulate the already confirmed publication head");
@@ -195,7 +195,7 @@ async fn report_head(
         .acquire()
         .await
         .expect("report observer");
-    let state: (String, String) = sqlx::query_as("SELECT c.commit_oid, b.commit_oid FROM runner.checkpoints c JOIN runner.checkpoint_bases b ON b.id = c.checkpoint_base_id WHERE c.id = $1")
+    let state: (String, String) = sqlx::query_as("SELECT c.task_state->>'commit_oid', b.commit_oid FROM runner.checkpoints c JOIN runner.checkpoint_bases b ON b.id = c.checkpoint_base_id WHERE c.id = $1")
         .bind(&checkpoint_id).fetch_one(&mut *connection).await.expect("separate saved heads");
     assert_eq!(state, (head.to_owned(), "0".repeat(40)));
     for (candidate, expected) in [(head, true), ("0".repeat(40).as_str(), false)] {

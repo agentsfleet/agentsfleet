@@ -17,8 +17,6 @@ pub struct Totals {
     pub output_tokens: i64,
     /// Recorded runtime in milliseconds.
     pub runtime_ms: i64,
-    /// Number of individually settled usage lines.
-    pub line_count: i64,
     /// Runs counted on their first runtime slice's day. Present on the period
     /// totals and each fleet group; absent on model and daily groups, since one
     /// run spans several models and days.

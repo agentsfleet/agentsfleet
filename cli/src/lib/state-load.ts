@@ -1,5 +1,5 @@
 // The entry point's one state read. A missing or empty state file already
-// reads as signed-out inside the store (readJson folds ENOENT and parse
+// reads as signed-out inside the store (readJsonRecord folds ENOENT and parse
 // failures into the fallback), so anything that rejects here is a REAL
 // failure — EACCES, EIO, a directory where a file should be. Folding those
 // into "signed out" silently is what sends someone to re-authenticate

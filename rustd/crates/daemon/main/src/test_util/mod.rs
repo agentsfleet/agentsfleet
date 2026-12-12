@@ -4,27 +4,6 @@
 //! A `test-util` module (M-TEST-UTIL) rather than a `tests/support` file each
 //! suite includes by path, so the two crates share one copy.
 
-use crate::preflight::SESSION_CODE_PEPPER_KNOB;
-
-/// The device-flow pepper, well-formed and never used as a key here.
-///
-/// Required at boot for the reason the master key is: without it the login
-/// surface would store an unpeppered verification-code digest, so a queue
-/// somebody can read becomes a queue somebody can log in from. Every suite that
-/// expects a boot to SUCCEED, or that means to fault one specific OTHER knob,
-/// has to supply it — so it is shaped as a chainable pair-array like
-/// [`IDENTITY`] and chained the same way.
-///
-/// Not a credential: sixty-four hexadecimal characters that never leave these
-/// test binaries. Preflight only asks that the knob carry something, since the
-/// value is an HMAC key and its shape is the operator's business rather than
-/// this daemon's. The knob NAME is borrowed from the library instead of
-/// respelled, so the string exists once in the tree (RULE UFS).
-pub const SESSION_PEPPER: [(&str, &str); 1] = [(
-    SESSION_CODE_PEPPER_KNOB,
-    "fedcba9876543210fedcba9876543210fedcba9876543210fedcba9876543210",
-)];
-
 /// The event bus seed, well-formed and never dialled by a preflight-only test.
 pub const BUS: [(&str, &str); 1] = [(afd_bus::nats::URL_ENV, "nats://127.0.0.1:4222")];
 
@@ -57,9 +36,10 @@ pub const IDENTITY: [(&str, &str); 4] = [
 /// negative case green on their machine and nowhere else. `OIDC_JWKS_URL` is
 /// here and absent from [`IDENTITY`] on purpose — it is optional, derived from
 /// the issuer, and still has to be cleared.
-pub const IDENTITY_KNOBS: [&str; 5] = [
+pub const IDENTITY_KNOBS: [&str; 6] = [
     "OIDC_ISSUER",
     "OIDC_AUDIENCE",
+    "OIDC_CLIENT_ID",
     "OIDC_JWKS_URL",
     "CLERK_API_BASE",
     "CLERK_SECRET_KEY",

@@ -65,7 +65,7 @@ async fn a_replacement_runner_reuses_the_receipt_and_repeats_no_effect() -> Chec
 async fn timers_armed(scene: &crate::e2e::Scenario) -> Checked<i64> {
     let mut connection = scene.booted.database.acquire().await?;
     let armed = sqlx::query_scalar(
-        "SELECT count(*) FROM thread.timers \
+        "SELECT count(*) FROM loops.timers \
           WHERE fleet_id = $1 AND cancelled_at IS NULL AND fired_at IS NULL",
     )
     .bind(&scene.fleet)

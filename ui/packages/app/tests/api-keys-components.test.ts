@@ -253,7 +253,7 @@ describe("ApiKeyList component", () => {
     );
     createApiKeyActionMock.mockResolvedValue({
       ok: true,
-      data: { id: "k", key_name: "ci-runner", key: "agt_tnew", created_at: "1970-01-01T00:00:00.001Z" },
+      data: { id: "k", key_name: "ci-runner", key: "ak_new", created_at: "1970-01-01T00:00:00.001Z" },
     });
         // The dialog submit is just "Create"; the trigger keeps the noun.
     await user.click(screen.getByRole("button", { name: /create API key/i }));

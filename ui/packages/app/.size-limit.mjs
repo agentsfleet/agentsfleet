@@ -16,7 +16,7 @@ const STATIC_CHUNK_PREFIX = "static/chunks/";
 const DASHBOARD_LAYOUT_SUFFIX = "/app/(dashboard)/layout";
 const AUTH_APP_PATH = "/(auth)/";
 const CONNECTOR_COMPLETION_APP_PATH = "/connectors/complete/page";
-const CLI_AUTH_APP_PATH = "/cli-auth/";
+const OAUTH_APP_PATH = "/oauth/";
 const DASHBOARD_APP_PATH = "/(dashboard)/";
 const DASHBOARD_ENTRY_APP_PATH = "/(entry)/";
 const PAGE_APP_PATH_SUFFIX = "/page";
@@ -32,36 +32,31 @@ const SERVER_ONLY_MODULE_MARKERS = [
 ];
 const BUDGETS = {
   auth: "217 KiB",
-  cliAuth: "240 KiB",
-  // Raised from 250 KiB when the tooltip provider moved into
-  // `(dashboard)/layout.tsx`. That hoist puts the Radix tooltip runtime
-  // (popper + floating-ui) into the chunk EVERY dashboard route loads, worth
-  // ~18.6 KiB gzipped, where previously only routes rendering a tooltip paid
-  // for it. Measured: 252.04 KiB before, 271.66 KiB after. Bought deliberately
-  // — eight islands each carried their own provider, and an island that forgot
-  // one took its whole page down, because Radix's tooltip Root throws without
-  // provider context rather than degrading. Headroom here is ~4.8 KiB, the same
-  // margin the 250 KiB budget carried; treat a further rise as a real decision,
-  // not a formality.
-  // Indy approved 288 KiB on Nov 13, 2026 after the refresh measured
-  // 292.30 kB gzip. Route-owned increments are measured separately below.
+  oauth: "240 KiB",
+  // Indy approved 288 KiB on Nov 13, 2026 (292.30 kB measured) after hoisting
+  // the Radix TooltipProvider into `(dashboard)/layout.tsx`.
   dashboardShared: "288 KiB",
   routeIncremental: "100 KiB",
 };
 const ROUTE_CLASS = {
   auth: "auth",
-  cliAuth: "cli_auth",
+  oauth: "oauth",
   dashboard: "dashboard",
   dashboardEntry: "dashboard_entry",
 };
+// Indy approved per-route total budgets for `/(entry)/*` on Dec 12, 2026:
+// `/` renders outside `(dashboard)/layout.tsx`, so total caps avoid cross-layout
+// chunk-hash drift while tightening both ceilings (286.17 KiB / 231.27 KiB measured).
+const ENTRY_ROUTE_LIMITS = new Map([
+  ["/", "293 KiB"],
+  ["/w/[workspaceId]/fleets", "240 KiB"],
+]);
 // Production gzip increments, with a small allowance for chunk emission changes.
 // The 100 KiB dashboard ceiling still guards newly introduced routes.
 const DASHBOARD_ROUTE_LIMITS = new Map([
-  ["/", "25 KiB"],
   ["/settings/billing", "36 KiB"],
   ["/settings/members", "23 KiB"],
   ["/settings/security", "42 KiB"],
-  ["/w/[workspaceId]/fleets", "6.5 KiB"],
   ["/w/[workspaceId]/fleets/[id]", "98 KiB"],
   ["/w/[workspaceId]/fleets/new", "1 KiB"],
   ["/w/[workspaceId]/integrations", "12.5 KiB"],
@@ -133,7 +128,7 @@ function equalSets(left, right) {
 function routeClass(appPath) {
   if (appPath.startsWith(AUTH_APP_PATH)) return ROUTE_CLASS.auth;
   if (appPath === CONNECTOR_COMPLETION_APP_PATH) return ROUTE_CLASS.auth;
-  if (appPath.startsWith(CLI_AUTH_APP_PATH)) return ROUTE_CLASS.cliAuth;
+  if (appPath.startsWith(OAUTH_APP_PATH)) return ROUTE_CLASS.oauth;
   if (appPath.startsWith(DASHBOARD_ENTRY_APP_PATH)) return ROUTE_CLASS.dashboardEntry;
   if (appPath.startsWith(DASHBOARD_APP_PATH)) return ROUTE_CLASS.dashboard;
   return null;
@@ -297,6 +292,19 @@ async function assertFilesExist(checks) {
   );
 }
 
+function totalBudgetFor(route) {
+  const limit =
+    route.classification === ROUTE_CLASS.dashboardEntry
+      ? ENTRY_ROUTE_LIMITS.get(route.route)
+      : route.classification === ROUTE_CLASS.auth
+        ? BUDGETS.auth
+        : route.classification === ROUTE_CLASS.oauth
+          ? BUDGETS.oauth
+          : undefined;
+  if (!limit) fail(`${route.route} has no configured total size budget`);
+  return limit;
+}
+
 async function createConfig() {
   const [buildManifest, appPathRoutes, serverAppPaths] = await Promise.all([
     readJson(resolve(BUILD_ROOT, BUILD_MANIFEST_FILE)),
@@ -304,40 +312,23 @@ async function createConfig() {
     readJson(resolve(BUILD_ROOT, SERVER_APP_PATHS_MANIFEST_FILE)),
   ]);
   assertSameAppPaths(appPathRoutes, serverAppPaths);
-  const frameworkFiles = requiredChunks(
-    buildManifest.rootMainFiles,
-    "framework runtime",
-  );
+  const frameworkFiles = requiredChunks(buildManifest.rootMainFiles, "framework runtime");
   const routes = await discoverRoutes(appPathRoutes);
-  const dashboardRoutes = routes.filter(
-    ({ classification }) => classification === ROUTE_CLASS.dashboard,
-  );
-  const sharedFiles = union(
-    frameworkFiles,
-    intersection(dashboardRoutes.map(({ files }) => files)),
-  );
+  const dashboardRoutes = routes.filter(({ classification }) => classification === ROUTE_CLASS.dashboard);
+  const sharedFiles = union(frameworkFiles, intersection(dashboardRoutes.map(({ files }) => files)));
   const sharedSet = new Set(sharedFiles);
   const checks = [
     sizeCheck("framework runtime", frameworkFiles),
     sizeCheck("authenticated dashboard shared", sharedFiles, BUDGETS.dashboardShared),
   ];
   for (const route of routes) {
-    // Redirect pages share the dashboard incremental budget, including the onboarding shell.
-    if (route.classification === ROUTE_CLASS.dashboard || route.classification === ROUTE_CLASS.dashboardEntry) {
-      const files = union(frameworkFiles, route.files).filter(
-        (file) => !sharedSet.has(file),
-      );
+    if (route.classification === ROUTE_CLASS.dashboard) {
+      const files = union(frameworkFiles, route.files).filter((file) => !sharedSet.has(file));
       checks.push(
         sizeCheck(`${route.route} incremental`, files, DASHBOARD_ROUTE_LIMITS.get(route.route) ?? BUDGETS.routeIncremental),
       );
     } else {
-      const limit =
-        route.classification === ROUTE_CLASS.auth
-          ? BUDGETS.auth
-          : BUDGETS.cliAuth;
-      checks.push(
-        sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), limit),
-      );
+      checks.push(sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), totalBudgetFor(route)));
     }
   }
   const activeChecks = checks.filter(Boolean);

@@ -116,18 +116,6 @@ impl Models {
         self.read(None, None).await.map(|(rows, _)| rows)
     }
 
-    /// Reads at most `limit` catalogue entries and reports a clipped snapshot.
-    ///
-    /// # Errors
-    /// As [`Self::list`].
-    pub async fn bounded(&self, limit: u32) -> Result<(Vec<Model>, bool)> {
-        let mut rows = self.read(Some(i64::from(limit) + 1), None).await?.0;
-        let kept = usize::try_from(limit).unwrap_or(usize::MAX);
-        let clipped = rows.len() > kept;
-        rows.truncate(kept);
-        Ok((rows, clipped))
-    }
-
     /// Files a model and advances the catalogue version atomically.
     ///
     /// `now` mints the row's `UUIDv7`; the row's stamps are the database's.
@@ -178,6 +166,11 @@ impl Models {
         )
         .await?;
         transaction.commit().await.map_err(query(CONTEXT_CREATE))?;
+        let event = "model_catalogue_mutated";
+        let action = "created";
+        let provider = input.provider.as_str();
+        let model = input.model_name.as_str();
+        tracing::info!(event, action, provider, model);
         Ok(CreateModel::Created(Box::new(Model {
             id,
             provider: input.provider,
@@ -233,6 +226,10 @@ impl Models {
         )
         .await?;
         transaction.commit().await.map_err(query(CONTEXT_UPDATE))?;
+        let event = "model_catalogue_mutated";
+        let action = "updated";
+        let model_id = id.as_str();
+        tracing::info!(event, action, model_id);
         Ok(true)
     }
 
@@ -259,6 +256,10 @@ impl Models {
             return Ok(DeleteModel::NotFound);
         }
         transaction.commit().await.map_err(query(CONTEXT_DELETE))?;
+        let event = "model_catalogue_mutated";
+        let action = "deleted";
+        let model_id = id.as_str();
+        tracing::info!(event, action, model_id);
         Ok(DeleteModel::Deleted)
     }
 }

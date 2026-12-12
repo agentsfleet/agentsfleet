@@ -16,13 +16,13 @@ Find the question, jump to the one §-section that answers it, and do not read t
 |---|---|
 | Which validator handles my route's credential? | §Auth model in one screen |
 | What scope does a route require? | `afd_http`'s route table (declaration) + §"Scope catalogue" (meaning) |
-| Where do a principal's scopes come from, per credential? | §"Scope catalogue" → §"CLI credential: resolved, not granted" |
+| Where do a principal's scopes come from, per credential? | §"Scope catalogue" → §"CLI and API key credentials: resolved from Clerk" |
 | Why does CLI help hide `platform` from me? | §"CLI help: scoped advertising, not authorization" |
-| How does `agentsfleet login` work, and its threat model? | §"Flow 1: CLI device flow (`agentsfleet login`)" + [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) |
+| How does `agentsfleet login` work, and its threat model? | §"Flow 1: CLI OAuth 2.0 flow (`agentsfleet login`)" + [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) |
 | Why does the dashboard send Bearer, never the cookie? | §"Flow 2: UI (browser dashboard)" → §"Where the cookie lives" |
 | Why does the dashboard carry one token and not two? | §Why the dashboard rides one token |
 | How is the SSE stream authenticated? | §"SSE stream: Next Route Handler injects Bearer" |
-| How is an `agt_t` tenant key checked? | §"Flow 3: Tenant API key (service-to-service)" |
+| How is an `ak_` Clerk user API key checked? | §"Flow 3: Tenant API key (service-to-service)" |
 | What can a runner token reach — and never reach? | §"Runner token (`agt_r`): the machine principal" → §"Least privilege" |
 | Who can mint Token B, and where do secrets live? | §"Security model: who can mint Token B and where the secrets live" |
 | Where may `CLERK_SECRET_KEY` be *sent*? | §"Where the secret is sent: `CLERK_API_BASE`" |
@@ -54,16 +54,15 @@ Find the question, jump to the one §-section that answers it, and do not read t
             │   ┌─────────────┐  ┌─────────────┐  ┌─────────────┐          │
             │   │   FLOW 1    │  │   FLOW 2    │  │   FLOW 3    │          │
             │   │             │  │             │  │             │          │
-            │   │ agentsfleet │  │  Dashboard  │  │ Tenant API  │          │
-            │   │ login       │  │  sign-in    │  │ key agt_t…  │          │
+            │   │ agentsfleet │  │  Dashboard  │  │ Clerk API   │          │
+            │   │ login       │  │  sign-in    │  │ key ak_…    │          │
             │   │             │  │             │  │             │          │
-            │   │ browser     │  │ Clerk       │  │ static hash │          │
-            │   │ approval    │  │ __session   │  │ in DB       │          │
-            │   │ 5-min       │  │ cookie →    │  │             │          │
-            │   │ HANDSHAKE   │  │ getToken    │  │ long-lived  │          │
-            │   │   ↓ mints   │  │ ()          │  │ revocable   │          │
-            │   │ afc_… cred  │  │ ~60s, auto- │  │             │          │
-            │   │ NO EXPIRY   │  │ refreshed   │  │             │          │
+            │   │ PKCE / RFC  │  │ Clerk       │  │ Clerk-owned │          │
+            │   │ 8628 OAuth  │  │ __session   │  │ user key    │          │
+            │   │   ↓ stores  │  │ cookie →    │  │             │          │
+            │   │ OIDC id_tok │  │ getToken()  │  │ long-lived  │          │
+            │   │ + rotating  │  │ ~60s, auto- │  │ revocable   │          │
+            │   │ refresh_tok │  │ refreshed   │  │ in Clerk    │          │
             │   └──────┬──────┘  └──────┬──────┘  └──────┬──────┘          │
             │          │                │                │                 │
             │          └────────────────┴────────────────┘                 │
@@ -73,21 +72,20 @@ Find the question, jump to the one §-section that answers it, and do not read t
             │                           │                                  │
             │                           ▼                                  │
             │        afd_auth::Registry — routes by prefix:                │
-            │          afc_*  → DB lookup + live scope resolve  (a person) │
-            │          agt_t* → DB lookup + creator's scopes  (its creator)│
-            │          agt_r* → runner plane only               (a machine)│
-            │          else   → Clerk JWKS verify               (dashboard)│
+            │          ak_*   → Clerk API key verify (cached) + scopes     │
+            │          agt_r* → runner.runners lookup          (a machine) │
+            │          else   → Clerk JWKS verify (dashboard or CLI OIDC)  │
             │                                                              │
             └──────────────────────────────────────────────────────────────┘
 ```
 
 | When to use which | Flow 1 | Flow 2 | Flow 3 |
 |---|---|---|---|
-| Human present at the keyboard? | ✅ required (5-min interactive flow) | ✅ required | ❌ |
-| Long-lived credential? | ✅ the `afc_` credential has no expiry — it ends by explicit revoke (M160_002 §3 wires `logout` to it) | ❌ minted per request | ✅ until explicitly revoked |
-| Provisioned via | `agentsfleet login` | Clerk sign-in form | dashboard "Create API Key" surface |
-| Right answer for | a developer on a workstation; Cursor/Claude Code running locally with the developer present | someone using `app.agentsfleet.net` in a browser | n8n / Zapier / cron jobs / CI runners / Kubernetes / scheduled background work |
-| Wrong answer for | unattended CI / cron / K8s / hosted-fleet platforms — see [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Human-led-only invariant* | none — this is the only browser path | interactive humans (`agt_t` long-lived keys carry too much standing privilege for a workstation) |
+| Human present at the keyboard? | ✅ required (interactive OAuth flow) | ✅ required | ❌ |
+| Long-lived credential? | ✅ rotating OAuth `refresh_token` (`offline_access`) refreshes short-lived OIDC `id_token`; revoked on `logout` | ❌ minted per request | ✅ until revoked or user deleted in Clerk |
+| Provisioned via | `agentsfleet login` | Clerk sign-in form | dashboard "Create API Key" or `agentsfleet api-keys create` |
+| Right answer for | a developer on a workstation; local agent tools with the developer present | someone using `app.agentsfleet.net` in a browser | n8n / Zapier / cron jobs / CI runners / Kubernetes / scheduled background work |
+| Wrong answer for | unattended CI / cron / K8s / hosted-fleet platforms — see [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) | none — this is the only browser path | interactive humans (`ak_` long-lived keys carry standing privilege for unattended automation) |
 
 A fourth surface, **inbound webhooks**, does not use Bearer at all (HMAC-signed by the provider). See §"Manual fleet-webhook auth (separate surface)".
 
@@ -101,30 +99,31 @@ Same-origin policy means it only attaches on requests back to the dashboard, nev
 
 Every route declares a guard in `afd_http`'s route table (`Guard`, `rustd/crates/daemon/afd_http/src/route/mod.rs`). A `Guard::Bearer` or `Guard::RunnerBearer` route passes through one layer, `prove` (`rustd/crates/daemon/afd_http/src/auth/guard.rs`).
 
-The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_header`, which parses the Bearer value and calls `authenticate`, `rustd/crates/daemon/afd_auth/src/authenticate.rs`). The registry reads the credential's prefix (`CredentialKind::of`) and picks one of two paths:
+The layer hands the header to the plane's `afd_auth::Registry` (`authenticate_header`, which parses the Bearer value and calls `authenticate`, `rustd/crates/daemon/afd_auth/src/authenticate.rs`). The registry reads the credential's prefix (`CredentialKind::of`) and picks one of three paths:
 
-- `agt_t`, `afc_`, `agt_r` → a **stored credential**: SHA-256 digest, one row lookup, a revocation check.
-- anything else → a **session token**. It is verified against the identity provider's cached JSON Web Key Set (JWKS), checking the RS256 signature, `iss`, `aud` and `exp`. The `scopes` claim is read off the token.
+- `ak_` → a **Clerk user-scoped API key** verified through `ApiKeyVerifier` (`ClerkApiKeys` in `afd_identity`, `moka` cache keyed by key SHA-256). The registry resolves `subject` to `identity.users.home_tenant_id` and live Clerk `public_metadata.scopes`.
+- `agt_r` → a **runner credential**: SHA-256 digest lookup against `runner.runners` on `Plane::Runner` only.
+- anything else → a **signed-in OIDC session token** (dashboard JWT with `aud == audience` or CLI OAuth 2.0 `id_token` with `aud == client_id`). The daemon verifies it against the cached JSON Web Key Set (JWKS).
 
-Every path ends in one `Principal` (`rustd/crates/daemon/afd_auth/src/principal.rs`): a `Person` for the three human credentials, a `Runner` for `agt_r`. Most handlers take a `PersonIdentity` and never learn which credential class was used.
+Every path ends in one `Principal` (`rustd/crates/daemon/afd_auth/src/principal.rs`): a `Person` for signed-in sessions and API keys, or a `Runner` for `agt_r`. Most handlers take a `PersonIdentity` and never learn which credential class was used.
 
-The few that must narrow by class take `DashboardIdentity`, `FreshSession` or `HumanIdentity` instead (`rustd/crates/daemon/afd_http/src/auth/person.rs`). Minting a CLI credential, for one, takes `FreshSession`, a browser session alone.
+The few that require a signed-in human take `SignedInPerson` (`SignedInClass` in `rustd/crates/daemon/afd_http/src/auth/person.rs`), which refuses API keys with `403`.
 
 ---
 
 ## Auth model in one screen
 
-Five principal surfaces, one wire shape (`Authorization: Bearer …`), and a prefix that routes to the right validator.
+Four principal surfaces, one wire shape (`Authorization: Bearer …`), and a prefix that routes to the right validator.
 
 | Principal | Credential | Issuer | Validation | Route guard → path |
 |---|---|---|---|---|
-| Human at a terminal (CLI) | `afc_<hex>` CLI credential | backend (`POST /v1/cli-credentials`, paid for with a Clerk api-template JWT) | SHA-256 hash lookup + revocation check; scopes resolved live from Clerk on `oidc_subject` | `Guard::Bearer` → stored credential |
-| Human in a browser (dashboard) | Clerk session token | Clerk | JWKS verify + `aud` | `Guard::Bearer` → session token |
-| Service / automation | `agt_t<hex>` tenant api key | backend | SHA-256 hash lookup; scopes resolved live from Clerk for the key's creator (`created_by`) | `Guard::Bearer` → stored credential |
+| Human at a terminal (CLI) | Clerk OIDC `id_token` + rotating `refresh_token` | Clerk OAuth 2.0 (`PKCE` / `RFC 8628`, `aud == client_id`) | JWKS verify + `identity.users` lookup + live Clerk scopes on `oidc_subject` | `Guard::Bearer` → session token |
+| Human in a browser (dashboard) | Clerk session token | Clerk (`aud == audience`) | JWKS verify + `aud` | `Guard::Bearer` → session token |
+| Service / automation | `ak_…` user API key | Clerk (`POST /v1/api-keys` proxies to Clerk API Keys with `subject = oidc_subject`) | Clerk verify (`moka` cached 60 s) + `identity.users` lookup + live Clerk scopes | `Guard::Bearer` → API key verifier |
 | Host runner (machine) | `agt_r<hex>` runner token | backend (`POST /v1/admin/runners`, or `POST /v1/tenants/me/runners` for a tenant's own host) | SHA-256 hash lookup in `runner.runners` | `Guard::RunnerBearer` on `/v1/runners/me/*` |
 | Inbound webhook (provider) | HMAC signature (no Bearer) | provider | per-provider HMAC | `Guard::WebhookSignature` / `WebhookHmac` / `Svix` / `PayloadSigned` → verified in the handler |
 
-The prefix decides the path before anything is looked up, so `agt_t` and `afc_` never reach the session-token verifier. Each group of routes is a `Plane` (`rustd/crates/daemon/afd_auth/src/plane.rs`): `Plane::Tenant` accepts the session token, `agt_t` and `afc_`; `Plane::Runner` accepts only `agt_r`. A class the plane does not accept is refused before any datastore read, so runner tokens cannot satisfy tenant routes and the reverse.
+The prefix decides the path before anything is looked up, so `ak_` and `agt_r` never reach the JWKS verifier. Each group of routes is a `Plane` (`rustd/crates/daemon/afd_auth/src/plane.rs`): `Plane::Tenant` accepts signed-in OIDC tokens and `ak_` API keys; `Plane::Runner` accepts only `agt_r`. A class the plane does not accept is refused before any datastore read, so runner tokens cannot satisfy tenant routes and the reverse.
 
 Authorization is **scope-based** (M104_001). Every capability is an explicit `resource:action` scope carried on the verified token's `scopes` claim and surfaced as `principal.scopes` (a bitset). Two independent axes decide a request:
 
@@ -188,13 +187,13 @@ Capabilities reach a principal as an explicit `scopes` claim. The identity provi
 
 **Neither is checked at a gate**, since gates take `Scope` values. All other capability sets are set **manually** at the identity provider.
 
-**Two sources resolve rather than grant**. The CLI credential (`afc_`, Flow 1) and the tenant api-key (`agt_t`, Flow 3, since M160_002 §6) carry no code-side grant. Each proves *identity* only.
+**Capabilities resolve from Clerk, never stored in Postgres**. Both the CLI OIDC `id_token` (Flow 1) and the Clerk user API key (`ak_`, Flow 3) carry no code-side grant and no database credential row.
 
-Capabilities are fetched from the identity provider per request. They are keyed on the owning user's `oidc_subject` for `afc_` and on the creator's subject in `created_by` for `agt_t`. Both go through one shared resolver and one cache, and the claim is parsed by the same `parse_claim` the session-token path uses.
+Each proves *identity* only. Capabilities resolve live from Clerk on `oidc_subject` through one shared resolver and cache, parsed by the same `parse_claim` used by browser sessions.
 
-A key is exactly as capable as the person who minted it. Narrowing that person at the provider narrows every key they created on the next request past the cache window. No deploy or backfill is needed.
+A key is exactly as capable as the person who minted it. Narrowing or deleting that person in Clerk narrows or blocks every terminal and API key they hold within the 60-second cache window. No deploy or backfill is needed.
 
-See §"CLI credential: resolved, not granted" below for the resolver's failure modes; the `agt_t` path shares all of them.
+See §"CLI and API key credentials: resolved from Clerk" below for the resolver's failure modes.
 
 **Code-side scope sets** — two remain, for opposite reasons:
 
@@ -217,63 +216,27 @@ The gate is scoped to the person. Keeping an automation out of the approval surf
 | tenant that runs its own hosts (granted per account) | `runner:tenant` |
 | read-only collaborator | `fleet:read`, `schedule:read`, `grant:read`, `connector:read`, `billing:read`, `approval:read` |
 
-### CLI credential: resolved, not granted
+### CLI and API key credentials: resolved from Clerk
 
-> **Status: live, revocation included (M160_002 §3 and §4, done).** `POST /v1/cli-credentials` and `DELETE /v1/cli-credentials/{id}` are routed (`rustd/crates/daemon/afd_http/src/route/tenant.rs`).
-
-> A mint revokes the same machine's live credential in the same transaction. A partial unique index on `(user_id, machine_name)` keeps one live credential per machine (`rustd/crates/daemon/afd_tenant/src/cli_credential/mod.rs`). `agentsfleet logout` revokes the credential server-side (`cli/src/commands/auth/logout.ts`).
-
-> The command-line interface stores the API URL it logged into beside the credential. It refuses to guess a deployment for it (`guardCommand`, `cli/src/program/auth-guard.ts`). No Clerk JWT reaches disk.
-
-The `afc_` credential minted by `agentsfleet login` proves identity and resolves capability, the model the `agt_t` key now shares. Its authenticate path is:
+Both CLI OAuth `id_token` sessions (Flow 1) and user-scoped Clerk `ak_` API keys (Flow 3) delegate storage and revocation to Clerk. Both `identity.api_keys` and `identity.cli_credentials` are deleted, so Postgres stores zero hashes or session rows for people.
 
 ```
-Bearer afc_… → SHA-256 → identity.cli_credentials row (JOIN identity.users)
-             → tenant_id, oidc_subject, revoked_at
-             → revoked?  → UZ-AUTH-023
-             → scope resolver, keyed on oidc_subject (cached 60 s)
-             → parse_claim(claim)           ← same parser the session-token path uses
-             → Principal::Person{ CliCredential, scopes }
-             → require_scope                ← same gate, same route table
+Bearer ak_…   → Clerk /v1/api_keys/verify (moka cached 60 s by SHA-256(key),
+                invalidated immediately on revoke/delete)
+              → subject (user_xxx) → identity.users.home_tenant_id
+              → live Clerk public_metadata.scopes (cached 60 s)
+              → Principal::Person { TenantApiKey, scopes }
+
+Bearer <JWT>  → JWKS verify (aud == audience OR aud == client_id)
+              → if CLI id_token: identity.users.home_tenant_id + live Clerk scopes
+              → Principal::Person { SessionToken, scopes }
 ```
 
-**How `agt_t` relates (M160_002 §6).** A tenant key now takes the same path, keyed on the creator's subject in `created_by`. That reverses an earlier position on this page which held the two apart so a key would outlive the admin who minted it. Indy's Aug 13, 2026 decision superseded that position: one authority, the key follows its person.
+Deleting or narrowing a person in Clerk immediately invalidates their OIDC refresh tokens and rejects their `ak_` API keys. Active terminals pick up the change within 60 seconds.
 
-The consequence is deliberate and fail-closed. Erase a key's creator at the provider and the key resolves to no capability on its next uncached request. It authenticates and is refused at every gate, exactly as a deleted person's terminal credential is.
+**Failure modes.** Fresh capability and verified-key answers serve from in-memory `moka` caches for 60 seconds without calling Clerk again. Revoking or deleting an API key through `/v1/api-keys/{id}` invalidates its cache entry immediately.
 
-A key that must survive personnel change belongs to a person-shaped service identity at the provider. It does not belong in a carve-out in code.
-
-**What a fixed grant would have cost.** Start from what a normal account holds. A self-serve signup is written the full `TENANT_OWNER_GRANT` set at `user.created` (the ingress plane's `identity_route.rs`). So the ordinary command-line user is a tenant admin in the terminal for the same reason they are one in the dashboard: Clerk says so. A narrower person is not what signup produces. They exist only where an operator hand-wrote a smaller set onto `public_metadata.scopes` (see *Manually-provisioned scope sets*).
-
-That is exactly who a code-applied grant would have harmed. A grant authored in code is keyed by *credential source*, not by person. So a CLI entry would have had to name one fixed set for every terminal, and only the tenant sets were sensible candidates.
-
-A hand-narrowed collaborator would then have been widened back to that set on their next `login`, silently, by the credential change alone. Resolving the claim avoids authoring a grant at all: the terminal cannot disagree with the dashboard. Narrowing someone in Clerk reaches every terminal they hold within the cache window, instead of requiring a hunt for credentials to revoke.
-
-**Why the claim is not stored on the row**. Snapshotting it at mint would make `identity.cli_credentials` a second store of a fact Clerk owns. It would also freeze at issuance.
-
-A Postgres projection fed by `user.updated` webhooks would add backfill, ordering, and reconciliation to operate. The resolver holds an in-memory TTL cache instead, a latency optimisation with no durable copy. Nothing needs reconciling, and staleness self-heals toward Clerk within the TTL.
-
-**Failure modes.** A fresh answer is served for 60 seconds without asking Clerk again. With Clerk unreachable, the last confirmed answer is served for up to 15 minutes (`DEFAULT_TTL`, `DEFAULT_STALE_CEILING`, `rustd/crates/daemon/afd_identity/src/capability.rs`).
-
-Past that, or with nothing cached, the answer is `503 UZ-AUTH-004`. A key-set fetch failure gives the same answer on the session-token path. With no claim set up for the subject, the result is an empty set and the request fails closed.
-
-**Subject unknown to Clerk (404): empty set, and deliberately not cached**. This cannot arise at login. The device flow needs a live Clerk user to approve in the browser, so an unknown subject never reaches a mint.
-
-It arises *after* one, and only because the credential is durable: the row outlives the person. **This 404 branch is currently the only thing closing that window, and that is a known gap**. Account teardown on `user.deleted` is not ported.
-
-The Rust handler answers every event type other than `user.created` with `200 {"ignored":"<event type>"}` (`identity_route.rs`). A destructive delete does not belong in the milestone that opens accounts. The gap is visible in the answer rather than hidden behind a 404.
-
-Until teardown lands there is no `DELETE FROM identity.users`, so `20261108120800_identity_cli_credentials.sql`'s `ON DELETE CASCADE` never fires and the credential row outlives the person indefinitely. The same branch also covers the cases a teardown webhook would miss anyway:
-
-- a wiped Clerk development instance replays no per-user events
-- a delivery can be lost or rejected
-- a database restored from a backup predating the deletion resurrects the row
-
-In each case a live credential names someone Clerk no longer knows. It resolves to no capabilities, and every gate refuses it by scope. `UZ-AUTH-004` was the alternative and is wrong here: it tells a terminal to retry a credential that will never work again.
-
-The result is not cached. A deletion is permanent and needs no cache, while a transient 404 must not blank a live operator for a whole freshness window.
-
-**Known gap.** Flow 1's credential is durable and shareable (accepted, see the M160 spec), so a shared credential carries the *sharer's* current scopes. Narrowing the sharer narrows every terminal holding it, which is the intended direction, but there is no per-credential ceiling below the person's own grant. Adding one is a row column and an intersection at `parse_claim`, not a redesign.
+When Clerk is unreachable, capability reads serve the last confirmed answer up to 15 minutes (`DEFAULT_TTL`, `DEFAULT_STALE_CEILING`, `rustd/crates/daemon/afd_identity/src/capability.rs`). Past that window, or with nothing cached, the answer is `503 UZ-AUTH-004`. An unknown Clerk subject (`404`) resolves to an empty scope set and is never cached.
 
 **Development setup**. To list runners and shared models with `agentsfleet platform`, grant the development user only the required read scopes. Set this Clerk public metadata:
 
@@ -483,12 +446,10 @@ open. The dashboard's stream proxy turns a 403 `UZ-AUTH-001` at open into
 the same `access_revoked` frame, so a member removed while a tab slept stops
 too.
 
-### One person, three credentials
+### One person, two credential classes
 
 **The rule.** Who the person is decides what they reach and what they may do.
-Reach, scopes and role are the same for a browser session, a CLI credential
-(`afc_`) and an API key (`agt_t`). How the person signed in decides three
-things only:
+Reach, scopes and role are the same for a signed-in OIDC session (dashboard or CLI) and a Clerk user API key (`ak_`). How the person signed in decides three things only:
 
 1. **A narrowing the credential carries.** A session can be scoped to one
    workspace (`workspace_scope`). It is then refused every other workspace,
@@ -497,24 +458,20 @@ things only:
    `rustd/crates/daemon/afd_http/src/auth/person.rs`.
 3. **The label on a record**, so a reader can tell which credential acted.
 
-| Policy | Guards | Session | CLI credential | API key | Why |
-|---|---|---|---|---|---|
-| `AnyClass` | every person route the four below do not guard | yes | yes | yes | the rule itself |
-| `FreshSessionClass` | mint a CLI credential | yes | no | no | a credential that mints another renews itself forever; a browser sign-in is the step a stolen credential cannot replay |
-| `DashboardClass` | approve a device login | yes | no | no | a stolen key must not approve its own logins |
-| `HumanClass` | revoke a CLI credential | yes | yes | no | a terminal ends its own access without a browser; a script's key must not manage a person's terminal access |
-| `SignedInClass` | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
+| Policy | Guards | Signed-in session (dashboard / CLI) | API key (`ak_`) | Why |
+|---|---|---|---|---|
+| `AnyClass` | every person route `SignedInClass` does not guard | yes | yes | the rule itself |
+| `SignedInClass` | approve or deny an access card, revoke a grant, open a fleet's network, edit a task's statements | yes | no | the fleet asks and a person answers; a key a fleet's tools could be handed must never approve what the fleet asked for |
 
 `every_policy_admits_exactly_the_documented_classes`
 (`rustd/crates/daemon/afd_api/tests/person_policy.rs`) pins this table.
 
-**The labels.** A fleet's origin is `dashboard` for a session, `cli` for a CLI
-credential and `api` for an API key
+**The labels.** A fleet's origin is `dashboard` for a signed-in session and `api` for an API key
 (`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/native/create.rs`). A
 steering message records its author's credential
 (`rustd/crates/daemon/afd_api_tenant/src/handler/fleet/message_steer/mod.rs`),
-and `GET /v1/users/me` reports the caller's
-(`rustd/crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs`).
+and `GET /v1/users/me` reports the caller's (`session_token` or `tenant_api_key`,
+`rustd/crates/daemon/afd_api_tenant/src/handler/tenant/identity.rs`).
 
 **Nothing else branches on the class.** Only `afd_auth`, the policies and the
 three label sites name a `PersonCredential` variant.
@@ -624,7 +581,7 @@ Default login opens the browser on the terminal's computer. The person compares 
 After approval, a bound local callback supplies the verification secret and the CLI completes the encrypted exchange.
 
 Explicit `--no-open`, or configured no-open, retains manual six-digit code entry for a browser on another computer.
-Both modes produce the durable `afc_` credential described in [CLI credential resolution](#cli-credential-resolved-not-granted).
+Both modes store the Clerk OIDC `id_token` and rotating `refresh_token` described in [CLI and API key credentials](#cli-and-api-key-credentials-resolved-from-clerk).
 Unattended callers use `AGENTSFLEET_API_KEY`; login still requires an interactive terminal and browser approval.
 
 [Device-login security](./AUTH_DEVICE_LOGIN.md) owns the sequence, local binding, browser storage, cancellation boundary, replacement limits and threat model.
@@ -777,60 +734,46 @@ The browser never holds the bearer in this flow. It only ever exists between Nex
 
 Static, long-lived, with no expiry: a key lives until it is revoked. Provisioned in the dashboard, used directly by external services (n8n, Zapier, custom scripts, customer fleets).
 
-### Shape: tenant API key
+### Shape: Clerk user API key (`ak_`)
 
 ```
-Provisioning (one-time, via dashboard)            Usage (every subsequent call)
-──────────────────────────────────────            ─────────────────────────────
-Operator                                          External service (n8n/Zapier/…)
-   │                                                │
-   │ click "Create API key"                         │ Authorization: Bearer agt_t<hex>
-   ▼                                                ▼
-Dashboard ─► POST /v1/api-keys ─► Rust backend    Rust backend
-              Authorization:        │                 │
-              Bearer <session token>│                 │ afd_auth::Registry:
-              (Flow 2 mint)         │                 │ detects "agt_t" prefix
-                                    │                 │ → stored-credential path
-                                    │                 │ → SHA-256 digest lookup in DB
-                                    │                 │ → creator's scopes from Clerk
-                                    │                 ▼
-                                    │             Principal::Person{ TenantApiKey,
-                                    │                                subject, scopes }
+Provisioning (one-time, via dashboard or CLI)      Usage (every subsequent call)
+─────────────────────────────────────────────      ─────────────────────────────
+Operator                                           External service (n8n/Zapier/…)
+   │                                                 │
+   │ click "Create API key"                          │ Authorization: Bearer ak_…
+   ▼                                                 ▼
+Dashboard ─► POST /v1/api-keys ─► Rust backend     Rust backend
+              Authorization:        │                  │ afd_auth::Registry:
+              Bearer <session>      │                  │ detects "ak_" prefix
+                                    │                  │ → ApiKeyVerifier (Clerk API Keys,
+                                    │                  │   moka 60 s cache by SHA-256(key))
+                                    │                  │ → identity.users + live Clerk scopes
+                                    │                  ▼
+                                    │              Principal::Person{ TenantApiKey,
+                                    │                                 subject, scopes }
                                     ▼
-                            identity.api_keys row
-                            { key_hash: sha256(agt_t<hex>),
-                              tenant_id, key_name, created_by, … }
-                            (raw agt_t<hex> shown to
-                             operator ONCE — never stored)
+                            Clerk Backend API
+                            POST /v1/api_keys { type: "api_key",
+                              subject: oidc_subject, name }
+                            (raw ak_… shown ONCE — zero rows in Postgres)
 ```
 
-A tenant API key carries the standing privilege of the person who created it. Anyone holding the raw `agt_t<hex>` value acts as that person until the key is revoked.
+A user API key carries the standing privilege of the person who created it. Anyone holding the raw `ak_…` value acts as that person until the key is revoked or the user is deleted in Clerk.
 
-In the account the key was minted in, they act as owner. In every account the person has joined, they act with the person's role there (§One person, three credentials).
+In the account the key was minted in, they act as owner. In every account the person has joined, they act with the person's role there (§One person, two credential classes).
 
 Treat it as a credential equivalent to a database password.
 
-Only the creator's account lists and revokes a key (`/v1/api-keys`). The owner of an account the creator joined cannot see the key.
+Only the creator's account lists, revokes, and deletes their keys (`/v1/api-keys`), proxied to Clerk API Keys behind the provider-agnostic `afd_auth` facade. The owner of an account the creator joined cannot see the key.
 
 A steer the key sends there is recorded as `machine`. That owner's lever is removing the member, which ends the key's reach on its next request.
 
 Rotate on suspected exposure, and prefer an interactive credential (Flow 1 or Flow 2) wherever a human is actually present.
 
-**Resolved (M160_002 §6): a key's power comes from Clerk, keyed on its creator**. `identity.api_keys` still has no scopes column and never will. The row-column alternative was rejected as a second store of a fact Clerk owns.
+`ak_` verification delegates to Clerk (`POST {CLERK_API_BASE}/api_keys/verify`). The `moka` cache holds only positive `VerifiedApiKey` verdicts for 60 seconds, keyed by the raw key's SHA-256 digest. It never stores raw secrets or revoked verdicts.
 
-§"CLI credential: resolved, not granted" gives the same reasoning for `identity.cli_credentials`. The tenant-api-key class resolves the claim Clerk holds for the subject in `created_by`, through the same resolver and cache as `afc_`. So narrowing a person narrows every key they minted, with no deploy.
-
-Two keys in one tenant now differ exactly when their creators do. Minting a read-only key means minting it as a read-only person.
-
-**Still open: a ceiling below the person**. Inheritance is exact, so a key cannot be narrower than its creator without a narrower creator. A per-key ceiling (a key that holds a subset of a wide person's grant) is the remaining design question.
-
-Its sibling for `afc_` is the *Known gap* under §"CLI credential: resolved, not granted". If either lands, both should, and by the same mechanism.
-
-`agt_t` authentication is one read-only lookup (`SELECT_TENANT_API_KEY`, `rustd/crates/daemon/afd_state/src/sql/mod.rs`). Nothing is written on the request path. Authentication compares only the SHA-256 digest.
-
-New keys also store the final four characters in `display_suffix`, public recognition metadata returned by the key list. Historical rows return null; the digest cannot recover their suffix. No last-used timestamp is recorded.
-
-The raw key is returned once at creation and never saved. The minted value lives in a `SecretString`, wiped once the response that revealed it is written (`Minted`, `rustd/crates/daemon/afd_auth/src/minted.rs`). Runner tokens and command-line credentials are minted by the same type.
+Revoking or deleting a key through `PATCH/DELETE /v1/api-keys/{id}` or receiving `user.deleted` evicts the local replica's cache immediately. Cached entries on sibling replicas expire within the 60-second TTL. Clerk list metadata returns `display_suffix: null` because Clerk does not retain raw key suffixes.
 
 ### Provisioning
 
@@ -839,11 +782,13 @@ sequenceDiagram
     actor Operator
     participant Browser
     participant API as agentsfleetd
+    participant Clerk as Clerk Backend API
 
     Operator->>Browser: dashboard → "Create API key"
-    Browser->>API: Server Action → POST /v1/api-keys<br/>Authorization: Bearer <session token> (minted server-side)
-    Note over API: Guard::Bearer validates the session token,<br/>handler mints agt_t<random>,<br/>stores SHA-256 hash in DB,<br/>returns plaintext ONCE
-    API-->>Browser: 201 { key: "agt_t..." }
+    Browser->>API: Server Action → POST /v1/api-keys<br/>Authorization: Bearer <session token>
+    API->>Clerk: POST /v1/api_keys { subject: oidc_subject, name }
+    Clerk-->>API: 200 { id, secret: "ak_..." }
+    API-->>Browser: 201 { id, key: "ak_..." }
     Browser-->>Operator: shown once (copy now)
 ```
 
@@ -853,15 +798,15 @@ sequenceDiagram
 sequenceDiagram
     participant Service as External service<br/>(n8n / customer script / fleet)
     participant API as agentsfleetd
+    participant Clerk as Clerk Backend API
 
-    Service->>API: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages<br/>Authorization: Bearer agt_t<key>
-    Note over API: Registry::authenticate:<br/>agt_t prefix → digest lookup in identity.api_keys<br/>→ creator's scopes from Clerk (cached)<br/>→ Principal::Person{ TenantApiKey }<br/>→ require_scope (fleet:write)
+    Service->>API: POST /v1/workspaces/{workspace_id}/fleets/{fleet_id}/messages<br/>Authorization: Bearer ak_...
+    Note over API: Registry::authenticate:<br/>ak_ prefix → moka cache (60 s) or Clerk POST /v1/api_keys/verify
+    API->>Clerk: (on cache miss) POST /v1/api_keys/verify
+    Clerk-->>API: { subject: user_xxx, revoked: false }
+    Note over API: identity.users lookup + live Clerk scopes (cached 60 s)<br/>→ Principal::Person{ TenantApiKey } → require_scope
     API-->>Service: 2xx
 ```
-
-API key **authentication** never touches Clerk. The raw key lives only in the backend DB, hashed at rest, and arrives via the same `Authorization: Bearer …` header that JWTs use. The `agt_t` prefix sends it down the stored-credential path instead of the key-set verify path.
-
-The key's **capabilities** do touch Clerk (resolved above). After the lookup succeeds, the registry resolves the creator's claim through the shared scope resolver and its cache.
 
 ---
 
@@ -876,7 +821,7 @@ The CLI authenticates with the operator's existing credential and saves the runn
 
 Registration is the trust decision. A runner that joins the shared fleet receives every tenant's inline `secrets_map` through the runs placed on it. So the endpoint that mints an `agt_r` (`POST /v1/admin/runners`) requires the `runner:register` scope.
 
-That scope is a discrete capability held only by platform operators, revocable independently of `runner:read` and `runner:write`. A caller without it, session token or `agt_t` key alike (a key holds exactly its creator's scopes), is refused `403 UZ-AUTH-022`. An empty scope set fails closed.
+That scope is a discrete capability held only by platform operators, revocable independently of `runner:read` and `runner:write`. A caller without it, session token or `ak_` key alike (a key holds exactly its creator's scopes), is refused `403 UZ-AUTH-022`. An empty scope set fails closed.
 
 There is no open registration token.
 
@@ -1027,7 +972,7 @@ An entry also ends with the price window it matched, never lives past five minut
 
 Eviction runs when the replica serves chats, so that bound holds while it does. An idle replica keeps an expired entry until its next chat.
 
-The delivered key is the same envelope as `secrets_map`, never the `secrets_map` object itself, never the `thread.runs` row.
+The delivered key is the same envelope as `secrets_map`, never the `secrets_map` object itself, never the `loops.runs` row.
 
 A runner receives the billed provider key only because work was placed on it. Inside `agentsfleetd` the key is a `SecretString`, wiped on drop (`rustd/crates/daemon/afd_credential/src/provider/resolved.rs`). The serialized run body is outside that guarantee.
 
@@ -1109,20 +1054,19 @@ flowchart TD
     Req["HTTP request on a Guard::Bearer route"] --> H{"parse<br/>Authorization: Bearer X"}
     H -- "missing or blank" --> R401["401 UZ-AUTH-002"]
     H -- "X starts with agt_r" --> R401
-    H -- "X starts with agt_t or afc_" --> KP["stored-credential path"]
-    H -- "anything else" --> JP["session-token path"]
+    H -- "X starts with ak_" --> KP["Clerk API key verifier (moka 60 s)"]
+    H -- "anything else" --> JP["JWKS session/CLI OIDC path"]
 
-    KP --> KDB["DB lookup<br/>(SHA-256 digest)"]
-    KDB -- "miss" --> R401
-    KDB -- "revoked" --> RREV["401 UZ-APIKEY-004 / UZ-AUTH-023"]
-    KDB -- "hit" --> CAP["scopes from Clerk<br/>(cached 60 s)"]
-    CAP --> Princ["Principal::Person"]
+    KP -- "invalid / unknown" --> R401
+    KP -- "revoked" --> RREV["401 UZ-APIKEY-004"]
+    KP -- "ok (subject)" --> CAP["identity.users + live Clerk scopes (60 s)"]
+    CAP --> Princ["Principal::Person (TenantApiKey)"]
 
-    JP --> JJ["JWKS verify<br/>(cached 6h, refresh on kid miss)"]
+    JP --> JJ["JWKS verify<br/>(cached 6h, aud == audience or client_id)"]
     JJ -- "expired" --> R401E["401 UZ-AUTH-003"]
     JJ -- "bad sig / wrong aud / wrong iss" --> R401
     JJ -- "key set unavailable" --> R503["503 UZ-AUTH-004"]
-    JJ -- "ok" --> Princ2["Principal::Person<br/>scopes read off the token"]
+    JJ -- "ok" --> Princ2["Principal::Person (SessionToken)"]
 
     Princ --> Gate["require_scope"]
     Princ2 --> Gate
@@ -1202,7 +1146,7 @@ Three paths mint a token `agentsfleetd` accepts, with different authorization su
 
 | Mint path | Caller | Authorization | Used by |
 |---|---|---|---|
-| Browser Frontend API (FAPI) | React in `app.agentsfleet.net` | the signed-in person's `__session` cookie | the command-line approval page, which mints its own session token (`getToken()`, for the `/backend/` approve call) and the api-template token it encrypts for the terminal (`getToken({ template: "api" })`), in `ui/packages/app/app/cli-auth/[session_id]/page.tsx` |
+| Clerk OAuth 2.0 public client (`PKCE` / `RFC 8628`) | `agentsfleet` CLI + `/oauth/{consent,device}` facade | User consent in Clerk + PKCE verifier or device code | Standard OAuth 2.0 `id_token` (`aud == [identity] client_id`) + rotating `refresh_token`, accepted directly on tenant routes via JWKS |
 | Server-side Clerk SDK | Next.js Route Handlers, Server Actions, React Server Components | Request cookie + `CLERK_SECRET_KEY` | `credential()` → `getToken()`: every dashboard read, write and stream |
 | Backend admin API | Trusted servers / Continuous Integration (CI) | `CLERK_SECRET_KEY` only | e2e fixture mint, admin tooling |
 
@@ -1243,7 +1187,7 @@ Rotation does NOT invalidate existing user JWTs (Clerk signs those with its own 
 3. Redeploy consumers in this order.
    - **Vercel** first. Next.js Server Actions, Route Handlers and React Server Components call `getToken()` server-side.
    - **Fly** second. `agentsfleetd` presents the secret on two live backend paths.
-     - Scope resolution (`rustd/crates/daemon/afd_identity/src/provider.rs`), on every `afc_` or `agt_t` request that misses the scope cache.
+     - Scope resolution and API key verification (`rustd/crates/daemon/afd_identity/src/`), on every CLI OIDC or `ak_` request that misses the 60 s cache.
      - The signup metadata merge (`rustd/crates/daemon/afd_api_ingress/src/handler/webhook/identity_route.rs`).
    - **Continuous Integration** needs no redeploy. Workflows read `clerk-{dev,prod}/secret-key` from 1Password at job time. The Fly deploy workflows are what write the new key into Fly.
 4. Revoke the old key in Clerk dashboard once all consumers report green.
@@ -1261,36 +1205,25 @@ Every named credential / token / identifier in the auth surface, with sensitivit
 | Item | Class | Lifetime | Acceptable surfaces | Forbidden surfaces |
 |---|---|---|---|---|
 | `__session` cookie (Token A) | secret | session-bound (Clerk-managed) | dashboard origin (`app.agentsfleet.net`) only | any other origin · server logs · client logs · URLs |
-| Clerk-signed JWT (Token B, `api` template) | secret | ~60s (current template setting) | `Authorization: Bearer …` header on `/v1/*` calls; the CLI's single mint call | logs · query strings · client-side storage beyond the React closure that minted it · **disk — no exception since M160_002, which spends this token on a mint instead of persisting it** |
-| `afc_*` CLI credential (Flow 1) | secret | until revoked — no expiry | `Authorization: Bearer …` header on `/v1/*` calls; the CLI's `credentials.json` (mode 0o600) | logs · query strings · process lists · shell history · client-side storage · screenshots · any disk location other than that file |
-| `agt_t*` tenant API key | secret | until explicitly revoked | `Authorization: Bearer …` header on `/v1/*` calls; vault items; operator's password manager | logs · process lists · shell history · client-side storage · disk except a secrets manager · screenshots |
+| Clerk OAuth 2.0 `id_token` + rotating `refresh_token` (Flow 1) | secret | short-lived `id_token`, silently rotated via `refresh_token` | `Authorization: Bearer …` header on `/v1/*` calls; the CLI's `credentials.json` (mode 0o600) | logs · query strings · process lists · shell history · client-side storage · screenshots · any disk location other than that file |
+| `ak_*` Clerk user API key | secret | until explicitly revoked or user deleted in Clerk | `Authorization: Bearer …` header on `/v1/*` calls; vault items; operator's password manager | logs · process lists · shell history · client-side storage · disk except a secrets manager · screenshots |
 | `CLERK_SECRET_KEY` | secret (catastrophic) | until rotated | Vercel runtime env · Fly runtime env · `~/Projects/agentsfleet/.env` (gitignored, operator laptop only) · CI runners (loaded from 1Password per job) · 1Password vaults | client bundle (a rename to `NEXT_PUBLIC_*` would be a P0 incident) · logs · error bodies |
-| `session_id` and `verification_code` (device flow, M74_002) | secret ephemeral capabilities | 5 min (or terminal state) | see [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Log and audit redaction — `session_id` is sensitive" | see [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Log and audit redaction — `session_id` is sensitive" |
-| `AUTH_SESSION_CODE_PEPPER` | secret (catastrophic if disclosed) | until rotated | 1Password (item path in [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Deployment requirements") · agentsfleetd process memory after Vault load · `~/.config/agentsfleet/agentsfleetd.env.local` (mode 0600, operator laptop only — see the note below) | disk anywhere but that one file, and in particular any path inside a repository checkout · logs · metrics · client bundles · environment-variable dumps · `op://` URI logged in any audit trail |
 | Fleet-trigger webhook secrets (per-provider HMAC keys) | secret | until rotated | vault items (`<source>` in workspace vault, field `webhook_secret`) · the signature check in `agentsfleetd` (`afd_api_ingress`) | logs · error bodies · diagnostic bundles · operator screenshots |
 | Connector per-install handle (`<provider>` in the **workspace** vault, M106/M108) — Slack: `{integration, bot_token (xoxb-…), …}`; GitHub: `{integration, installation_id}`; refresh connectors (Zoho/Jira/Linear): `{integration, refresh_token, connected_at_ms, label, …}`. (Datadog/Grafana/Fly are not connectors and write no per-install handle — their vendor keys are plain workspace secrets instead, governed by the standard workspace-vault write/read boundary above, not this connector-specific row.) | secret | until reconnected / revoked | workspace vault · agentsfleetd process memory (`afd_connector`'s `bot_token` for the outbound poster, `afd_vault`'s `Vault::load` for every handle read, the installation-token + oauth2-refresh broker mints) · outbound HTTPS `Authorization: Bearer` to the provider | logs · error bodies · client bundles · telemetry · the connector status + catalog reads (return only `{status}` or `{configured, connected, label}`, with an optional public label and no key material) |
 | Platform connector-app secret bag (admin-workspace `<provider>-app`, e.g. `slack-app` → `{client_id, client_secret, signing_secret}` and `github-app` → `{app_id, app_slug, private_key_pem, webhook_secret, client_id, client_secret}`) | secret except public identifiers (`app_id`, `app_slug`, `client_id`); catastrophic secrets are shared across every tenant | until rotated | admin-workspace vault (the workspace `PLATFORM_ADMIN_WORKSPACE_ID` names) · agentsfleetd process memory (connector exchange, token mint, inbound App-signature verify) | logs · error bodies · client bundles · any per-tenant surface · metrics labels |
 | Connector OAuth `state` (signed, single-use, M106) | sensitive ephemeral capability | one callback round-trip (consumed on use) | the provider authorize URL · the callback query string it returns on | server-side persistence · reuse after consume · auth logs |
-| Language Model (LLM) provider `api_key` (platform OR self-managed, M80_009) | secret | per-run ephemeral (resolved at run, held as `SecretString` and wiped on drop) | vault items (`model.platform_defaults` pointer / tenant `secret_ref`) · `agentsfleetd` process memory (`Providers::resolve_reference`) · inline on the run `ExecutionPolicy.api_key` over TLS to a *placed* trusted-fleet runner · the runner supervisor's in-process provider client (`rustd/crates/harness/af_providers/src/connect/mod.rs`, driven by the agent loop in `rustd/crates/runner/afr_agent`) + outbound HTTPS to the provider in its authorization header | logs · activity/progress frames · the `thread.runs` row · `secrets_map` · telemetry · error bodies · `doctor --json` · any user-facing surface |
+| Language Model (LLM) provider `api_key` (platform OR self-managed, M80_009) | secret | per-run ephemeral (resolved at run, held as `SecretString` and wiped on drop) | vault items (`model.platform_defaults` pointer / tenant `secret_ref`) · `agentsfleetd` process memory (`Providers::resolve_reference`) · inline on the run `ExecutionPolicy.api_key` over TLS to a *placed* trusted-fleet runner · the runner supervisor's in-process provider client (`rustd/crates/harness/af_providers/src/connect/mod.rs`, driven by the agent loop in `rustd/crates/runner/afr_agent`) + outbound HTTPS to the provider in its authorization header | logs · activity/progress frames · the `loops.runs` row · `secrets_map` · telemetry · error bodies · `doctor --json` · any user-facing surface |
 | `clerk-{dev,prod}` publishable key (`pk_test_…`/`pk_live_…`) | non-credential identifier | until Clerk instance is rotated | client bundle (intentionally shipped via `NEXT_PUBLIC_…`) | (none — this is the "non-secret" one) |
 
-### The one place a pepper touches disk, and why
-
-In production `AUTH_SESSION_CODE_PEPPER` is loaded from Vault into `agentsfleetd`
-process memory and never written anywhere. That is unchanged.
+### Local machine secret file
 
 For local development, `make up` starts a native `agentsfleetd` process.
-The launcher loads the machine-owned file named by `AGENTSFLEET_RUSTD_ENV_FILE`
-before starting the daemon. The single permitted secret file is
-`~/.config/agentsfleet/agentsfleetd.env.local` at mode 0600; every worktree reads
-that same file, without a worktree symlink. With `AGENTSFLEET_RUSTD_ENV_FILE`
-unset, the launcher falls back to `.env.agentsfleetd.local` at the checkout root
-(`scripts/local-dev.sh`), so keep the variable set.
+The launcher loads `AGENTSFLEET_RUSTD_ENV_FILE` before starting the daemon (`~/.config/agentsfleet/agentsfleetd.env.local`, mode 0600). Every worktree reads that shared file without a symlink.
+
+With `AGENTSFLEET_RUSTD_ENV_FILE` unset, the launcher falls back to `.env.agentsfleetd.local` at the checkout root (`scripts/local-dev.sh`), so keep the variable set.
 
 A **real secret file** inside a checkout multiplies credential copies and
-violates this rule. The `.env.*` ignore pattern is only a backstop: the secret
-stays under `~/.config/agentsfleet/` and enters the native daemon's environment
-through the launcher. Restart each daemon after rotating the shared file.
+violates this rule. Restart each daemon after rotating the shared file.
 
 ---
 
@@ -1322,24 +1255,9 @@ match the environment's `OIDC_AUDIENCE` value.
 The backend's `require_scope` checks each `agentsfleet platform` request against the scopes declared in `afd_http`'s route table.
 CLI credentials resolve the operator's current scopes from Clerk, as described above; signing in grants no additional permissions.
 
-**One api-template mint survives**, at
-`ui/packages/app/app/cli-auth/[session_id]/page.tsx`. The customized session
-token cannot replace it:
+**Zero browser-minted API-template tokens survive.** Command-line login uses Clerk's public OAuth 2.0 Application (`PKCE` `S256` loopback or `RFC 8628` Device Grant) on `app.agentsfleet.net/oauth/{consent,device}`. The CLI saves Clerk's OIDC `id_token` (`aud == [identity] client_id`) and rotating `refresh_token` (`offline_access`) in mode-`0600` `credentials.json` ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md)).
 
-| Why the session token cannot serve the command-line flow |
-|---|
-| The command-line interface has no `__session` cookie and no Clerk refresh path. It needs a token the dashboard can mint server-side at the moment the human approves. |
-| Session tokens are refresh-coupled to the browser session. The handoff completes in a separate process that the browser knows nothing about. |
-| The api template was built for this: a configurable lifetime, no session-introspection coupling, and a stable shape across sign-outs. |
-
-Since M160_002 the command-line interface spends that JWT on one call, which
-exchanges it for an `afc_` credential the backend can revoke
-([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) §"Sequence — one-time login").
-
-The browser authorizes the approval request through `/backend/` with its
-customized session token. The API-template token appears only inside the
-encrypted handoff payload: it lacks the session ID required by Clerk middleware.
-A redirected approval response never counts as confirmed approval.
+Every CLI request sends that `id_token` as Bearer, and the daemon resolves live Clerk scopes on `oidc_subject`. No custom browser cryptography or `getToken({ template: "api" })` exists anywhere in `ui/packages/app`.
 
 **Reversing the claim customization.** In the Clerk dashboard, open **Sessions →
 Customize session token** and reset to default. The next minted token has no
@@ -1361,13 +1279,11 @@ Each of these is a real concern, named here so future fleets and security-review
 | # | Concern | Owning future work |
 |---|---|---|
 | 1 | **Autonomous fleet identity** — persistent keypair, signed challenges, scoped credentials, server-side fleet inventory, revocation for non-human callers. | Fleet Identity spec, not yet authored (no milestone yet). |
-| 2 | **Browser-session revocation from a terminal** — `agentsfleet logout` revokes the terminal's `afc_` credential server-side and aborts pending login sessions (M160_002 §3, done; `cli/src/commands/auth/logout.ts`). It deliberately leaves Clerk browser sessions alone. Revoking those would need a Clerk admin-API call (not free, rate-limited). | Separate Clerk-revocation spec, not yet authored (no milestone yet). |
-| 3 | **Active key-substitution man-in-the-middle (MITM)** on the device flow. Described with its planned closure in [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threats this flow does NOT close* row 6. | **v2.1** (to be authored). |
-| 4 | **Verification-code entropy uplift** — 6 digits → 8 alphanumeric characters in a segmented format (e.g. `X4K9-TQ`). Hygiene, not correctness: the 5-attempt cap and 5-minute time-to-live already bound brute force ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Cryptographic primitives (pinned)*). | Future follow-up spec (no milestone yet). |
-| 5 | **Dashboard-JS-compromise hardening** — Sub-Resource Integrity (SRI) on the dashboard bundle, Content Security Policy (CSP) hardening, dependency-supply-chain pinning. Addresses [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threats this flow does NOT close* row 1. | Future spec (no milestone yet). |
-| 6 | **API-minted access tokens** instead of a persisted Clerk JWT — **delivered by M160_002**, except two parts. The dashboard still brokers a Clerk JWT for the handoff rather than the API minting directly from the approval. And there are no *per-install* scopes: the credential resolves the person's own scopes with no ceiling below them (§CLI credential: resolved, not granted, *Known gap*). | Per-install scope ceilings: future spec (no milestone yet) — a row column plus an intersection at `parse_claim`. |
-| 7 | **Pub/sub for sub-second session-state push** — *obsolete.* Would have replaced the 1-5s CLI poll with a pub/sub channel per session, but M74_003 dropped CLI polling entirely (the CLI prompts for the code immediately), so no CLI-side poll remains to optimize. | Closed — superseded by the M74_003 poll removal. |
-| 8 | **Hardware-backed CLI key storage** (TPM / Secure Enclave / WebAuthn / passkey) — closes [`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threats this flow does NOT close* row 2 (malware on the CLI host). | Future spec (no milestone yet). |
+| 2 | **Browser-session revocation from a terminal** — `agentsfleet logout` revokes the terminal's OAuth `refresh_token` at Clerk `/oauth/revoke` and clears local `credentials.json` (`cli/src/commands/auth/logout.ts`). It deliberately leaves Clerk browser sessions alone. Revoking those would need a Clerk admin-API call (not free, rate-limited). | Separate Clerk-revocation spec, not yet authored (no milestone yet). |
+| 3 | **Device-flow social engineering / phishing** — standard RFC 8628 user-code verification requires the user to confirm the code at `app.agentsfleet.net/oauth/device` ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threat model*). | Mitigated by origin-bound facade and Clerk consent confirmation. |
+| 4 | **Dashboard-JS-compromise hardening** — Sub-Resource Integrity (SRI) on the dashboard bundle, Content Security Policy (CSP) hardening, dependency-supply-chain pinning ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threat model*). | Future spec (no milestone yet). |
+| 5 | **Per-install scope ceilings** — CLI OIDC sessions and Clerk user API keys currently resolve the person's full live Clerk `public_metadata.scopes` with no narrower per-machine ceiling. | Future spec (no milestone yet). |
+| 6 | **Hardware-backed CLI token storage** (TPM / Secure Enclave / OS keychain) — strengthens protection against malware reading mode-`0600` `credentials.json` ([`AUTH_DEVICE_LOGIN.md`](./AUTH_DEVICE_LOGIN.md) *Threat model*). | Future spec (no milestone yet). |
 
 ---
 
@@ -1567,7 +1483,7 @@ Order is load-bearing:
    Only `pull_request` and `workflow_run` bodies are read past that envelope, so a malformed one answers `UZ-WH-002`. Any other kind is classified as unsupported. The delivery header is diagnostic only.
 4. Resolve `(provider=github, external_account_id=installation.id) → workspace_id` through `connector.installs`. An unknown installation is acknowledged and dropped without revealing whether another workspace owns it.
 5. Select only active fleets in that workspace with an approved GitHub integration grant and a matching GitHub trigger. The trigger's explicit `repositories` must contain `repository.full_name`, and its `events` must admit the incoming event. Missing `repositories` means no App delivery; it remains valid for the manual fleet-addressed route.
-6. Hash the authenticated request body and write one queued turn per fleet in `thread.turns`, keyed by fleet and body digest. The ledger's unique `(producer, producer_key)` index turns a redelivery into a no-op (`rustd/crates/daemon/afd_ingress/src/deliver.rs`). The committed turn stays queued until a run takes it; wake notifications are best effort ([turn flow](architecture/data_flow.md)).
+6. Hash the authenticated request body and write one queued turn per fleet in `loops.inbox`, keyed by fleet and body digest. The ledger's unique `(producer, producer_key)` index turns a redelivery into a no-op (`rustd/crates/daemon/afd_ingress/src/deliver.rs`). The committed turn stays queued until a run takes it; wake notifications are best effort ([turn flow](architecture/data_flow.md)).
 
    Changing the unsigned delivery header cannot bypass replay protection. Every matching fleet gets a turn.
 

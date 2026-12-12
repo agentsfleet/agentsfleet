@@ -1,9 +1,8 @@
-# The api-template token is a dashboard credential; one page mints it, for the
-# CLI handoff, and nothing else in the app may.
+# The api-template token is a retired browser credential; nothing in the app may mint it.
 id: app-api-template
 language: Tsx
 severity: error
-message: only ui/packages/app/app/cli-auth/[session_id]/page.tsx mints the api-template token
+message: no code in ui/packages/app may mint the retired api-template token
 files:
   - ui/packages/app/**/*.ts
   - ui/packages/app/**/*.tsx
@@ -12,7 +11,6 @@ ignores:
   - "**/*.test.*"
   - "**/*.spec.*"
   - "**/*_test.*"
-  - ui/packages/app/app/cli-auth/\[session_id\]/page.tsx
 rule:
   kind: pair
   all:

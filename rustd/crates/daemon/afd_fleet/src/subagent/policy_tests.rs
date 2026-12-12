@@ -198,10 +198,10 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     };
     let lineage = LaneLineage {
         id: id(1),
-        root_lane_id: id(2),
+        root_thread_id: id(2),
         root_lane_type: "chat".to_owned(),
         depth: 1,
-        parent_lane_id: Some(id(2)),
+        parent_thread_id: Some(id(2)),
         fleet_id: id(3),
         workspace_id: id(4),
         role_name: None,
@@ -213,7 +213,7 @@ fn refusal_variants_lineage_row_fallbacks_and_head_refresh_delay_cap() {
     let now = clock::now();
     let row = RawSubagentRow {
         id: id(5),
-        parent_lane_id: None,
+        parent_thread_id: None,
         role_name: None,
         model_override: None,
         workspace_mode: None,

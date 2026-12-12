@@ -1,5 +1,5 @@
-//! Schedule inventory and completed decisions.
-use crate::metrics::family::{CounterKind, Declared, GaugeKind, HistogramKind};
+//! Schedule completed decisions and PostgreSQL timer dispatch metrics.
+use crate::metrics::family::{CounterKind, Declared, HistogramKind};
 /// Durably admitted fires, with replay distinct from new work.
 pub const FIRES: Declared<CounterKind> = Declared::new("agentsfleet_schedule_fires_total");
 /// Verified callbacks, including skipped and interrupted requests.
@@ -12,8 +12,6 @@ pub const DISPATCH_LAG: Declared<HistogramKind> =
     Declared::new("agentsfleet_schedule_dispatch_lag_seconds");
 /// Reconciliation outcomes, including expired one-shots.
 pub const SYNCS: Declared<CounterKind> = Declared::new("agentsfleet_schedule_syncs_total");
-/// Current intent, sync and overdue-one-shot counts.
-pub const SCHEDULES: Declared<GaugeKind> = Declared::new("agentsfleet_schedules");
 /// PostgreSQL timers resolved by the dispatcher.
 pub const TIMERS_FIRED: Declared<CounterKind> = Declared::new("agentsfleet_timers_fired_total");
 /// Elapsed seconds between a timer's `fire_at` and its dispatcher claim.

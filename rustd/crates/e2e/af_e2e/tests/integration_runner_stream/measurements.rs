@@ -126,7 +126,7 @@ async fn report(fixture: &Fixture, native: &mut Native, held: &Held) -> Result<(
         Some(&json!({"status":"ok","response":{"ok":true}}))
     );
     let settled: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id=$1 AND fleet_id=$2)",
+        "SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id=$1 AND fleet_id=$2)",
     )
     .bind(&fixture.scene.turn_id)
     .bind(&fixture.scene.fleet)
@@ -212,8 +212,8 @@ async fn attempted(fixture: &Fixture, before: i64) -> Result<()> {
 async fn census(fixture: &Fixture) -> Result<(i64, i64)> {
     Ok(sqlx::query_as(
         "SELECT \
-        (SELECT count(*) FROM exec.attempts WHERE runner_id=$1), \
-        (SELECT count(*) FROM exec.inbox WHERE id=$2 AND fleet_id=$3)",
+        (SELECT count(*) FROM loops.runs WHERE runner_id=$1), \
+        (SELECT count(*) FROM loops.inbox WHERE id=$2 AND fleet_id=$3)",
     )
     .bind(&fixture.scene.runner_id)
     .bind(&fixture.scene.turn_id)

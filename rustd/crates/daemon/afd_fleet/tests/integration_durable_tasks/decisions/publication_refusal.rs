@@ -57,7 +57,7 @@ async fn assert_refusal(tasks: &DurableTasks, case: &Case, input: DurableTaskEff
     assert!(receipt.commit.is_none());
     assert_eq!(receipt.ordinal, 1);
     conflict(tasks, case, input).await;
-    let counts: (i64, i32) = sqlx::query_as("SELECT (SELECT count(*) FROM fleet.durable_task_effects WHERE durable_task_id=t.id), used_publications FROM fleet.durable_tasks t WHERE id=$1")
+    let counts: (i64, i32) = sqlx::query_as("SELECT (SELECT count(*) FROM fleet.task_commits WHERE durable_task_id=t.id), used_commits FROM fleet.tasks t WHERE id=$1")
         .bind(id(&valid.durable_task.durable_task_id)).fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("observer")).await.expect("publication counters");
     assert_eq!(counts, (1, 0));
 }
@@ -113,7 +113,7 @@ pub(super) async fn prepared(
         .expect("accepted publication fixture");
     let durable_task_id = id(&task.durable_task_id);
     let (source, sequence): (Uuid7, i64) = sqlx::query_as(
-        "SELECT originating_durable_task_item_id,input_sequence FROM fleet.durable_tasks WHERE id=$1",
+        "SELECT originating_task_item_id,input_sequence FROM fleet.tasks WHERE id=$1",
     )
     .bind(&durable_task_id)
     .fetch_one(&mut *connection)

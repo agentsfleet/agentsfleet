@@ -1,7 +1,7 @@
 //! One workspace storage lock and bounded set operations arbitrate upload owners.
 
 use super::{
-    guard, lock_lane_storage,
+    guard, lock_thread_storage,
     object_row::Object,
     row::{Pin, Plan},
     tier_bytes::Budget,
@@ -184,7 +184,7 @@ async fn allocate(
     plan: &Plan,
     input: &CheckpointObjectsInput,
 ) -> Result<std::result::Result<(WorkspaceKey, Vec<String>, Vec<Object>), Option<Oversize>>> {
-    lock_lane_storage(connection, &plan.workspace_id, &plan.lock_scope_key()).await?;
+    lock_thread_storage(connection, &plan.workspace_id, &plan.lock_scope_key()).await?;
     let key = storage
         .keys()
         .for_save(connection, &plan.workspace_id)

@@ -25,10 +25,10 @@ async fn reassign(case: &Case, statement: &'static str, value: &str) {
 }
 
 /// Names another revision in the assignment.
-const REVISION: &str = "UPDATE exec.attempts SET decision_snapshot = \
+const REVISION: &str = "UPDATE loops.runs SET decision_snapshot = \
     jsonb_set(decision_snapshot, '{revision_id}', to_jsonb($2::text)) WHERE id=$1";
 /// Keeps the revision and narrows the profile's input bound by `$2` bytes.
-const INPUT_BYTES: &str = "UPDATE exec.attempts SET decision_snapshot = \
+const INPUT_BYTES: &str = "UPDATE loops.runs SET decision_snapshot = \
     jsonb_set(decision_snapshot, '{profile,input_max_bytes}', \
     to_jsonb((decision_snapshot #>> '{profile,input_max_bytes}')::bigint - ($2::text)::bigint)) \
     WHERE id=$1";

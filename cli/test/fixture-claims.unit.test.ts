@@ -6,8 +6,12 @@
 import { describe, test, expect } from "bun:test";
 
 import { runCli } from "../src/cli.ts";
-import { validateRequiredId } from "../src/lib/id.ts";
-import { INVALID_ID_SAMPLES, REQUIRES_IDENTIFIER } from "./acceptance/fixtures/command-matrix.ts";
+import { validateRequiredApiKeyId, validateRequiredId } from "../src/lib/id.ts";
+import {
+  INVALID_API_KEY_ID_SAMPLES,
+  INVALID_ID_SAMPLES,
+  REQUIRES_IDENTIFIER,
+} from "./acceptance/fixtures/command-matrix.ts";
 import { bufferStream, cliEnv } from "./helpers-cli-state.ts";
 import { authedScope, withMockApi } from "./helpers-fleet-install.ts";
 
@@ -29,13 +33,16 @@ const refuseOffline = (argv: readonly string[]) =>
   );
 
 describe("every identifier-taking verb refuses a malformed id before any request", () => {
-  const cases = REQUIRES_IDENTIFIER.flatMap((row) =>
-    INVALID_ID_SAMPLES.map((sample) => ({ label: `${row.args.join(" ")} "${sample}"`, row, sample })),
-  );
+  const cases = REQUIRES_IDENTIFIER.flatMap((row) => {
+    const samples = row.idKind === "api_key" ? INVALID_API_KEY_ID_SAMPLES : INVALID_ID_SAMPLES;
+    return samples.map((sample) => ({ label: `${row.args.join(" ")} "${sample}"`, row, sample }));
+  });
 
   test.each(cases)("$label is refused without a request", async ({ row, sample }) => {
     const result = await refuseOffline([...row.args, sample]);
-    const refusal = validateRequiredId(sample, row.argName);
+    const refusal = row.idKind === "api_key"
+      ? validateRequiredApiKeyId(sample, row.argName)
+      : validateRequiredId(sample, row.argName);
     if (refusal.ok) throw new Error(`sample ${sample} passes the id validator`);
 
     expect(result.code).not.toBe(EXIT_OK);

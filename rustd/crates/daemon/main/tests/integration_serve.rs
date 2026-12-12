@@ -61,11 +61,6 @@ fn lane_environment_on(nats: &str) -> MapEnv {
             ("ENCRYPTION_MASTER_KEY", GOOD_KEK),
         ]
         .into_iter()
-        // The provider and the login pepper are required at boot. This lane
-        // boots for real, so it must supply both — each is resolved rather
-        // than used, so well-formed is enough and nothing here reaches the
-        // issuer or takes a digest.
-        .chain(agentsfleetd::test_util::SESSION_PEPPER)
         .chain(agentsfleetd::test_util::runner_stream::environment())
         .chain(agentsfleetd::test_util::IDENTITY),
     )
@@ -155,7 +150,6 @@ fn assert_supervises_every_task(supervisor: &Supervisor) {
             agentsfleetd::inventory::BUS_SHUTDOWN,
             agentsfleetd::inventory::OUTBOUND_WORKER,
             agentsfleetd::inventory::TIMER_DISPATCHER,
-            agentsfleetd::inventory::BILLING_SETTLER,
             agentsfleetd::inventory::CHECKPOINT_MAINTENANCE,
             agentsfleetd::inventory::MEMORY_INGEST,
             "runner_stream_scheduler",
@@ -251,4 +245,21 @@ async fn boot_names_nats_url_when_the_bus_is_unreachable() {
         chain.contains("NATS_URL"),
         "the refusal names NATS_URL: {chain}"
     );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_serve_reports_startup_failure_when_port_is_occupied() {
+    install_subscriber();
+    let occupied = tokio::net::TcpListener::bind((std::net::Ipv6Addr::UNSPECIFIED, 0))
+        .await
+        .expect("occupy dual-stack port");
+    let port = occupied.local_addr().expect("local addr").port();
+    let env = lane_environment();
+    let mut supervisor = Supervisor::new();
+    let Err(failure) = boot(&env, port, &mut supervisor).await else {
+        panic!("booting onto an already-bound port must fail");
+    };
+    assert_eq!(failure.phase(), "listen");
+    assert!(supervisor.shutdown().await.is_clean());
+    drop(occupied);
 }

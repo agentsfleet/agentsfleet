@@ -52,7 +52,7 @@ async fn ended(crew: &Crew, turn: &Uuid7) -> Option<Failure> {
         .await
         .expect("a connection");
     let row: Option<Failure> = sqlx::query_as(
-        "SELECT status, failure_reason, failure_detail FROM exec.messages WHERE id = $1",
+        "SELECT status, failure_reason, failure_detail FROM loops.messages WHERE id = $1",
     )
     .bind(turn)
     .fetch_optional(&mut *connection)
@@ -92,7 +92,7 @@ async fn a_run_too_large_for_its_frame_fails_with_its_code() {
     // Only the words grow, so the body keeps the steer's shape; built in
     // Postgres, so the test never holds a second 32 MiB copy.
     sqlx::query(
-        "UPDATE exec.inbox \
+        "UPDATE loops.inbox \
          SET request_json = jsonb_set(request_json, ARRAY['message'], to_jsonb(repeat($2, $3))) \
          WHERE id = $1",
     )
@@ -130,7 +130,7 @@ async fn a_run_too_large_for_its_frame_fails_with_its_code() {
     assert!(detail.starts_with("[UZ-RUN-032] "), "{detail}");
 
     let runs: Vec<i64> =
-        sqlx::query_scalar("SELECT fencing_token FROM exec.attempts WHERE turn_id = $1")
+        sqlx::query_scalar("SELECT fencing_token FROM loops.runs WHERE turn_id = $1")
             .bind(&turn)
             .fetch_all(
                 &mut *crew

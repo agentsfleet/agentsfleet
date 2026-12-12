@@ -10,7 +10,7 @@ use af_wire::redact::{RUNNER_TOKEN_FIELD, redacted};
 
 use crate::admin::RunnerTokenRotatedResponse;
 use crate::secret::{ReplaceSecretRequest, StoreSecretRequest};
-use crate::tenant::{MintedApiKeyResponse, MintedCliCredentialResponse};
+use crate::tenant::MintedApiKeyResponse;
 
 /// The field every row's identifier renders under.
 const ID_FIELD: &str = "id";
@@ -44,17 +44,6 @@ impl Debug for MintedApiKeyResponse<'_> {
             // Revealed once; the daemon keeps only its digest.
             .field("key", &redacted(&self.key))
             .field("created_at", &self.created_at)
-            .finish()
-    }
-}
-
-impl Debug for MintedCliCredentialResponse<'_> {
-    fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        f.debug_struct("MintedCliCredentialResponse")
-            .field(ID_FIELD, &self.id)
-            .field("credential", &redacted(&self.credential))
-            .field("machine_name", &self.machine_name)
-            .field("deployment", &self.deployment)
             .finish()
     }
 }

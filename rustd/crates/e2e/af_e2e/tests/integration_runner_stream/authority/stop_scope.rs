@@ -8,7 +8,7 @@ use af_crypto::entropy::Entropy;
 use af_stream::Transport;
 use af_wire::protocol::StreamKind;
 use afd_auth::{credential::CredentialKind, minted::Minted};
-use afd_db::test_util::{ApiKeySeed, TenantSeed, UserSeed, WorkspaceSeed, mint_id};
+use afd_db::test_util::{TenantSeed, UserSeed, WorkspaceSeed, mint_id};
 
 // Value: protects=a queued turn Stop cancels is never assigned;
 // fails_when=the assignment still takes a cancelled turn;
@@ -40,7 +40,7 @@ async fn stopping_a_queued_turn_cancels_it_without_a_run() -> TestResult {
             "a cancelled turn was assigned"
         );
     }
-    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
+    let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE turn_id=$1")
         .bind(&turn)
         .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
         .await?;
@@ -148,7 +148,7 @@ async fn a_member_of_another_workspace_cannot_stop_a_turn() -> TestResult {
     );
     let (status, marked): (String, bool) = sqlx::query_as(
         "SELECT t.status, r.cancel_requested_at IS NOT NULL \
-         FROM exec.inbox t JOIN exec.attempts r ON r.turn_id = t.id WHERE t.id=$1",
+         FROM loops.inbox t JOIN loops.runs r ON r.turn_id = t.id WHERE t.id=$1",
     )
     .bind(&held.event)
     .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
@@ -170,9 +170,9 @@ async fn a_member_of_another_workspace_cannot_stop_a_turn() -> TestResult {
 /// The turn's stored answer and status.
 async fn answer(fixture: &Fixture, turn: &Uuid7) -> TestResult<(String, Option<String>)> {
     Ok(sqlx::query_as(
-        "SELECT status, NULL::text AS answer_text FROM exec.inbox WHERE id=$1 \
+        "SELECT status, NULL::text AS answer_text FROM loops.inbox WHERE id=$1 \
          UNION ALL \
-         SELECT status, answer_text FROM exec.messages WHERE id=$1",
+         SELECT status, answer_text FROM loops.messages WHERE id=$1",
     )
     .bind(turn)
     .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
@@ -184,7 +184,6 @@ struct Stranger {
     tenant: Uuid7,
     workspace: Uuid7,
     user: Uuid7,
-    key: Uuid7,
     token: Minted,
     http: reqwest::Client,
 }
@@ -195,7 +194,6 @@ impl Stranger {
             tenant: mint_id(),
             workspace: mint_id(),
             user: mint_id(),
-            key: mint_id(),
             token: Minted::draw(CredentialKind::TenantApiKey, &Entropy::new())?,
             http: afd_identity::direct(std::time::Duration::from_secs(5)).build()?,
         };
@@ -215,15 +213,10 @@ impl Stranger {
         )
         .insert(&mut *connection)
         .await?;
-        ApiKeySeed::new(
-            &stranger.key,
-            &stranger.tenant,
-            stranger.token.digest().as_str(),
+        crate::e2e_seed_keys::register_clerk_api_key(
+            stranger.token.expose(),
             stranger.user.as_str(),
-        )
-        .name("Other workspace review")
-        .insert(&mut *connection)
-        .await?;
+        );
         Ok(stranger)
     }
 
@@ -246,7 +239,6 @@ impl Stranger {
     async fn remove(self, fixture: &Fixture) -> TestResult {
         let mut connection = fixture.scene.booted.database.acquire().await?;
         for (statement, id) in [
-            ("DELETE FROM identity.api_keys WHERE id=$1", &self.key),
             ("DELETE FROM identity.users WHERE id=$1", &self.user),
             (
                 "DELETE FROM identity.workspaces WHERE id=$1",

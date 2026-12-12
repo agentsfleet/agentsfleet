@@ -1,3 +1,4 @@
+/// <reference types="bun" />
 import { fileURLToPath } from "node:url";
 
 // The profiling renderer exposes actualDuration in an otherwise production build.

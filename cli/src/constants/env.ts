@@ -15,7 +15,7 @@
 // flag wins and this is the fallback.
 export const API_URL_ENV = "AGENTSFLEET_API_URL" as const;
 
-// The service-auth env var. A machine principal (an `agt_t…` tenant API key)
+// The service-auth env var. A machine principal (an `ak_…` tenant API key)
 // exported here authenticates the CLI without a browser login, and — by the
 // env-wins precedence in `resolveToken` — takes priority over a stored login
 // JWT. This is the only env-sourced bearer the CLI reads; the unprefixed

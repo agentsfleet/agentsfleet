@@ -14,11 +14,11 @@ CREATE TABLE runner.decision_payloads (
         FOREIGN KEY (decision_call_id, fleet_id, workspace_id, tenant_id)
         REFERENCES runner.decision_calls (id, fleet_id, workspace_id, tenant_id),
     CONSTRAINT fk_decision_payloads_fleet_scope
-        FOREIGN KEY (fleet_id, workspace_id, tenant_id)
-        REFERENCES fleet.fleets (id, workspace_id, tenant_id) ON DELETE CASCADE,
+        FOREIGN KEY (fleet_id, workspace_id)
+        REFERENCES fleet.fleets (id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT fk_decision_payloads_durable_task_scope
         FOREIGN KEY (durable_task_id, fleet_id, workspace_id)
-        REFERENCES fleet.durable_tasks (id, fleet_id, workspace_id) ON DELETE CASCADE
+        REFERENCES fleet.tasks (id, fleet_id, workspace_id) ON DELETE CASCADE
 );
 
 CREATE INDEX idx_decision_payloads_fleet ON runner.decision_payloads (fleet_id);

@@ -26,7 +26,7 @@ use self::harness::Fleet;
 const PROVIDER: &str = "/v1/tenants/me/provider";
 
 /// A tenant api-key, shaped as the authenticator classifies one.
-const TENANT_KEY: &str = "agt_tfeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
+const TENANT_KEY: &str = "ak_feedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedfacefeedface";
 
 /// The subject the fixture credential resolves to.
 const SUBJECT: &str = "user_2provider";

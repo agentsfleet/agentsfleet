@@ -10,7 +10,7 @@ use af_core::id::Uuid7;
 impl Lane {
     /// The status column of one gate, by action.
     pub(crate) async fn status_of(&self, action: &Uuid7) -> String {
-        sqlx::query_scalar("SELECT status FROM fleet.approval_gates WHERE action_id = $1")
+        sqlx::query_scalar("SELECT status FROM fleet.approvals WHERE action_id = $1")
             .bind(action)
             .fetch_one(&mut *self.connection().await)
             .await
@@ -21,7 +21,7 @@ impl Lane {
     pub(crate) async fn gate_column(&self, action: &Uuid7, column: &str) -> String {
         // The column name is a literal from this suite, never input.
         let statement = sqlx::AssertSqlSafe(format!(
-            "SELECT {column}::text FROM fleet.approval_gates WHERE action_id = $1"
+            "SELECT {column}::text FROM fleet.approvals WHERE action_id = $1"
         ));
         sqlx::query_scalar(statement)
             .bind(action)
@@ -33,8 +33,8 @@ impl Lane {
     /// How many events this lane's fleet holds.
     pub(crate) async fn event_count(&self) -> i64 {
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND opened_at IS NOT NULL) \
-                  + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND opened_at IS NOT NULL)",
+            "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND opened_at IS NOT NULL) \
+                  + (SELECT count(*) FROM loops.messages WHERE fleet_id = $1 AND opened_at IS NOT NULL)",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *self.connection().await)
@@ -65,15 +65,15 @@ impl Lane {
                 | "settled_at"
         ) {
             sqlx::AssertSqlSafe(format!(
-                "SELECT {column}::text FROM exec.messages \
+                "SELECT {column}::text FROM loops.messages \
                  WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
             ))
         } else {
             sqlx::AssertSqlSafe(format!(
-                "SELECT {column}::text FROM exec.inbox \
+                "SELECT {column}::text FROM loops.inbox \
                  WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL \
                  UNION ALL \
-                 SELECT {column}::text FROM exec.messages \
+                 SELECT {column}::text FROM loops.messages \
                  WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL"
             ))
         };
@@ -89,8 +89,8 @@ impl Lane {
     /// How many turns `producer` keyed on `action`.
     pub(crate) async fn continuations(&self, producer: afd_turns::Producer, action: &Uuid7) -> i64 {
         sqlx::query_scalar::<_, i64>(
-            "SELECT (SELECT count(*) FROM exec.inbox WHERE producer = $1 AND producer_key = $2) \
-                  + (SELECT count(*) FROM exec.messages WHERE producer = $1 AND producer_key = $2)",
+            "SELECT (SELECT count(*) FROM loops.inbox WHERE producer = $1 AND producer_key = $2) \
+                  + (SELECT count(*) FROM loops.messages WHERE producer = $1 AND producer_key = $2)",
         )
         .bind(producer.as_str())
         .bind(action.as_str())
@@ -104,7 +104,7 @@ impl Lane {
     pub(crate) async fn continuation_is_unsettled(&self, action: &Uuid7) -> bool {
         let mut connection = self.connection().await;
         sqlx::query_scalar::<_, bool>(
-            "SELECT EXISTS (SELECT 1 FROM exec.inbox \
+            "SELECT EXISTS (SELECT 1 FROM loops.inbox \
              WHERE producer = $1 AND producer_key = $2)",
         )
         .bind(afd_turns::Producer::QuestionAnswer.as_str())

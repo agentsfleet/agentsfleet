@@ -35,6 +35,7 @@ nextest-version = "0.9.152"
 # One slot: the tests in it run one at a time even when the lane has threads.
 cluster = { max-threads = 1 }
 host-egress = { max-threads = 1 }
+memory-ingest = { max-threads = 1 }
 
 # Every profile inherits these. No retries and no timeouts beyond nextest's
 # defaults: a flaky test is fixed at its race, never rerun.
@@ -67,19 +68,27 @@ failure-output = "immediate-final"
 filter = '''
 (package(af_e2e) & not binary(layers))
 | (package(agentsfleetd) & (binary(/^integration_/) | test(/(^|::)integration_/)))
-| binary_id(afd_billing::integration_credit_tranches)
+| binary_id(afd_billing::integration_direct_billing)
 | binary_id(afd_credential::integration_rotation)
-| binary_id(afd_cron::integration_health)
 | binary_id(afd_cron::integration_timers)
 | binary_id(afd_cron::integration_timer_edges)
+| binary_id(afd_cron::integration_timer_wake)
 | binary_id(afd_gateway::integration_skip_locked_lanes)
 | test(/^integration_(admin|platform_default)::/)
 | test(/^integration_run_gates::/)
 | test(/^integration_ledger_queue::(contention|lost_rings|ordering)::/)
 | test(/^integration_durable_tasks::(task_runs|decisions::run_recovery)::/)
 | test(/^integration_steer_races::/)
+| test(/^integration_subagents::/)
 '''
 threads-required = "num-test-threads"
+
+# `integration_hybrid*` tests drain the shared `memory.ingest_jobs` queue on the
+# shared test database; serialize them across nextest processes so concurrent
+# workers cannot steal each other's queued turns.
+[[profile.default.overrides]]
+filter = 'test(/^integration_hybrid(_edges)?::/)'
+test-group = 'memory-ingest'
 
 [profile.unit]
 default-filter = 'not (binary(/^integration_/) | test(/(^|::)integration_/))'

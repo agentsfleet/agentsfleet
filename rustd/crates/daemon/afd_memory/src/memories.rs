@@ -51,6 +51,7 @@ struct Inner {
     backend: Option<Arc<dyn MemoryBackend>>,
     recall_timeout: Duration,
     ingest_wake: Arc<Notify>,
+    bus: Option<afd_bus::Handle>,
 }
 
 /// What one capture wrote, and what it declined to.
@@ -88,6 +89,7 @@ impl Memories {
                 backend: None,
                 recall_timeout: DEFAULT_RECALL_TIMEOUT,
                 ingest_wake: Arc::new(Notify::new()),
+                bus: None,
             }),
         }
     }
@@ -107,12 +109,35 @@ impl Memories {
                 backend: Some(backend),
                 recall_timeout,
                 ingest_wake: Arc::clone(&prev.ingest_wake),
+                bus: prev.bus.clone(),
+            }),
+        }
+    }
+
+    /// Attaches the NATS bus handle for cross-replica `af.memory.ingest.wake` hints.
+    #[must_use]
+    pub fn with_bus(self, bus: afd_bus::Handle) -> Self {
+        let prev = &self.inner;
+        Self {
+            activity_streams: self.activity_streams,
+            inner: Arc::new(Inner {
+                directory: prev.directory.clone(),
+                store: prev.store.clone(),
+                entropy: prev.entropy.clone(),
+                backend: prev.backend.clone(),
+                recall_timeout: prev.recall_timeout,
+                ingest_wake: Arc::clone(&prev.ingest_wake),
+                bus: Some(bus),
             }),
         }
     }
 
     pub(crate) fn wake_handle(&self) -> Arc<Notify> {
         Arc::clone(&self.inner.ingest_wake)
+    }
+
+    pub(crate) fn bus_handle(&self) -> Option<&afd_bus::Handle> {
+        self.inner.bus.as_ref()
     }
 
     pub(crate) fn backend_handle(&self) -> Option<Arc<dyn MemoryBackend>> {
@@ -315,13 +340,9 @@ impl Memories {
         }
         let (workspace_id, fleet_id) = (workspace.as_str(), fleet.as_str());
         let MemoryAccess { read, publish } = access;
-        {
-            let (event, message) = (
-                &EVENT_ACCESS_CHANGED,
-                format_args!("a fleet's shared-memory grants changed"),
-            );
-            tracing::info!(message, workspace_id, fleet_id, read, publish, event);
-        };
+        let event = EVENT_ACCESS_CHANGED;
+        let message = "a fleet's shared-memory grants changed";
+        tracing::debug!(message, workspace_id, fleet_id, read, publish, event);
         Ok(access)
     }
 }

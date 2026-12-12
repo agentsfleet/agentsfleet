@@ -4,7 +4,7 @@
 --
 -- $1 fleet · $2 workspace · $3 target JSON · $4 terminal statuses
 SELECT id, generation
-FROM fleet.durable_tasks
+FROM fleet.tasks
 WHERE fleet_id = $1
   AND workspace_id = $2
   AND target = $3::jsonb

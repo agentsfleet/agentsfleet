@@ -43,8 +43,8 @@ async fn connection(case: &Case) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
 /// The continuation turn `task` holds.
 async fn continuation(case: &Case, task: &Uuid7) -> Uuid7 {
     sqlx::query_scalar(
-        "SELECT id FROM exec.inbox WHERE durable_task_id = $1 \
-         UNION ALL SELECT id FROM exec.messages WHERE durable_task_id = $1",
+        "SELECT id FROM loops.inbox WHERE durable_task_id = $1 \
+         UNION ALL SELECT id FROM loops.messages WHERE durable_task_id = $1",
     )
     .bind(task)
     .fetch_one(&mut *connection(case).await)
@@ -90,7 +90,7 @@ async fn saved_summary(case: &Case) {
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO thread.compactions (thread_id, resource_version, document, created_at, \
+        "INSERT INTO loops.compactions (thread_id, resource_version, document, created_at, \
          updated_at) VALUES ($1, 1, $2::jsonb, clock_timestamp(), clock_timestamp())",
     )
     .bind(fleet)
@@ -200,14 +200,14 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
         let turn = continuation(case, &task).await;
         let mut connection = connection(case).await;
         sqlx::query(
-            "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-             INSERT INTO exec.messages \
-               (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+             INSERT INTO loops.messages \
+               (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
                 answer_text, resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, \
                 interpreted_at, settled_at, durable_task_id, durable_task_generation, \
                 durable_task_activity, durable_task_activity_sequence, opening_counted, created_at) \
-             SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, $2, \
+             SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, $2, \
                     producer, producer_key, payload_digest, request_json, reply_provider, \
                     reply_address, $3, resumes_turn_id, run_fence, input_run_id, input_fence, \
                     created_at, interpreted_at, clock_timestamp(), durable_task_id, \
@@ -223,7 +223,7 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
         .expect("the task's turn finishes");
         for (sequence, tool) in [(1_i64, "shell"), (2, "file_edit")] {
             sqlx::query(
-                "INSERT INTO thread.items (id, lane_id, workspace_id, fleet_id, turn_id, fencing_token, \
+                "INSERT INTO loops.items (id, thread_id, workspace_id, fleet_id, turn_id, fencing_token, \
                  sequence, kind, tool, status, arguments, truncated_arguments, output, \
                  output_line_count, truncated, created_at, updated_at) VALUES ($1, $3, $2, $3, $4, \
                  $5, $6, $7, $8, $9, '{}'::jsonb, false, 'ok', 1, false, clock_timestamp(), \
@@ -270,8 +270,8 @@ async fn integration_a_chat_run_reads_a_task_turn_as_that_tasks() {
 
 // Value: protects=a task's run cannot overwrite the fleet chat's compacted
 // summary through ContextSave; fails_when=save_context ignores durable_task
-// and commits generation 2 over thread.compactions; why_new=§1 guarded
-// load_context for task runs without guarding save_context; seam=RunService
+// and commits generation 2 over loops.compactions; why_new=load_context
+// was guarded for task runs without guarding save_context; seam=RunService
 // context save over live Postgres.
 #[tokio::test]
 async fn integration_a_task_run_cannot_save_over_the_fleet_chat_summary() {
@@ -338,7 +338,7 @@ async fn integration_a_task_run_cannot_save_over_the_fleet_chat_summary() {
         assert_eq!(refused.code(), error_code::RUN_STALE_FENCING_TOKEN);
         let (version, goal): (i64, String) = sqlx::query_as(
             "SELECT resource_version, document->'summary'->>'goal' \
-             FROM thread.compactions WHERE thread_id = $1",
+             FROM loops.compactions WHERE thread_id = $1",
         )
         .bind(&case.scope.fleet_id)
         .fetch_one(&mut *connection(case).await)

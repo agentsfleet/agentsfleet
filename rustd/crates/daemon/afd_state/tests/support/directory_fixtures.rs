@@ -190,58 +190,6 @@ impl Fixtures {
         id.to_owned()
     }
 
-    /// Inserts a tenant api-key, revoked unless `active`.
-    ///
-    /// Revocation is `revoked_at` being set; the key's name is its digest, which
-    /// is unique per test and so never trips `uq_api_keys_tenant_id_name`.
-    pub(crate) async fn api_key(
-        &self,
-        tenant: &Uuid7,
-        digest: &Digest,
-        subject: &str,
-        active: bool,
-    ) {
-        let revoked_at = if active { "NULL" } else { "now()" };
-        let mut connection = self.connection().await;
-        sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO identity.api_keys \
-                 (id, tenant_id, name, key_hash, created_by_subject, \
-                  revoked_at, created_at, updated_at) \
-                 VALUES ($4, $1, $2, $2, $3, {revoked_at}, now(), now())"
-        )))
-        .bind(tenant)
-        .bind(digest.as_str())
-        .bind(subject)
-        .bind(identifier(minted_seed()))
-        .execute(&mut *connection)
-        .await
-        .expect("the api key row must insert");
-    }
-
-    /// Inserts a command-line credential for `user`.
-    pub(crate) async fn cli_credential(
-        &self,
-        user: &Uuid7,
-        _tenant: &Uuid7,
-        digest: &Digest,
-        revoked: bool,
-    ) {
-        let revoked_at = if revoked { "now()" } else { "NULL" };
-        let mut connection = self.connection().await;
-        sqlx::query(AssertSqlSafe(format!(
-            "INSERT INTO identity.cli_credentials \
-                 (id, user_id, machine_name, credential_hash, \
-                  revoked_at, created_at, updated_at) \
-                 VALUES ($3, $1, 'fixture', $2, {revoked_at}, now(), now())"
-        )))
-        .bind(user)
-        .bind(digest.as_str())
-        .bind(identifier(minted_seed()))
-        .execute(&mut *connection)
-        .await
-        .expect("the credential row must insert");
-    }
-
     /// Inserts a runner holding `status`, its token stored as `digest`.
     ///
     /// Written here rather than through `afd_db`'s `RunnerSeed`, whose token

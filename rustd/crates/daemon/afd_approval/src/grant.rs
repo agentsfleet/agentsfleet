@@ -9,7 +9,7 @@
 //! blind to, and answers them.
 //!
 //! That is the split [`crate::Inbox`] already makes over
-//! `fleet.approval_gates`, and it is the same split for the same reason.
+//! `fleet.approvals`, and it is the same split for the same reason.
 //! What the two sides share is one column's vocabulary, in
 //! [`afd_api_wire::grant::status`], and nothing else — a second spelling of
 //! `revoked` in either crate is a row one plane writes that the other stops

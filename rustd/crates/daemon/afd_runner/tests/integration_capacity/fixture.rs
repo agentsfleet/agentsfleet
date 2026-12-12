@@ -123,7 +123,7 @@ impl Fixture {
         .await
         .expect("seed a fleet distinct from the live run");
         sqlx::query(
-            "UPDATE exec.lanes \
+            "UPDATE loops.threads \
              SET last_runner_id = $2, fencing_token = 1, \
                  run_expires_at = clock_timestamp(), updated_at = now() \
              WHERE id = $1",
@@ -134,9 +134,9 @@ impl Fixture {
         .await
         .expect("seed this fleet's lane");
         sqlx::query(
-            "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+            "INSERT INTO runner.parks (thread_id, runner_id, expires_at, created_at, updated_at) \
              VALUES ($1, $2, $3, now(), now()) \
-             ON CONFLICT (lane_id) DO UPDATE SET runner_id = EXCLUDED.runner_id, \
+             ON CONFLICT (thread_id) DO UPDATE SET runner_id = EXCLUDED.runner_id, \
                expires_at = EXCLUDED.expires_at, updated_at = now()",
         )
         .bind(&fleet)
@@ -168,7 +168,7 @@ impl Fixture {
         let millis = i64::try_from(after.as_millis()).expect("a test interval fits");
         let mut connection = self.owner.acquire().await.expect("run update connection");
         sqlx::query(
-            "UPDATE exec.attempts \
+            "UPDATE loops.runs \
              SET run_expires_at = clock_timestamp() + $2 * interval '1 millisecond' \
              WHERE runner_id = $1",
         )

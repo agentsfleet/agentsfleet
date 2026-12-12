@@ -1,4 +1,4 @@
-const AUTH_ROUTE = /(?:^|\/)(?:cli-auth|sign-in|sign-up)(?:\/|[?#]|$)/;
+const AUTH_ROUTE = /(?:^|\/)(?:oauth|sign-in|sign-up)(?:\/|[?#]|$)/;
 // A URL nested in a redirect parameter arrives encoded once per hop; two
 // passes reach the sign-in and CLI login links, which nest one level deep.
 const MAX_DECODE_PASSES = 2;

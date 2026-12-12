@@ -11,5 +11,5 @@ EXCEPTION WHEN query_canceled THEN
     RETURN true;
 END;
 $$ LANGUAGE plpgsql;
-ALTER TABLE fleet.durable_tasks ENABLE ROW LEVEL SECURITY;
-CREATE POLICY stalled_read ON fleet.durable_tasks USING (fleet.stall_durable_task_read());
+ALTER TABLE fleet.tasks ENABLE ROW LEVEL SECURITY;
+CREATE POLICY stalled_read ON fleet.tasks USING (fleet.stall_durable_task_read());

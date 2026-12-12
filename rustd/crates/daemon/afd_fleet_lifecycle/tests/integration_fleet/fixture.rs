@@ -108,10 +108,10 @@ impl Fixture {
     pub(super) async fn counts(&self) -> (i64, i64, i64) {
         sqlx::query_as(
             "SELECT (SELECT count(*) FROM fleet.fleets WHERE workspace_id=$1), \
-             (SELECT count(*) FROM exec.lanes t JOIN fleet.fleets f ON f.id=t.fleet_id \
+             (SELECT count(*) FROM loops.threads t JOIN fleet.fleets f ON f.id=t.fleet_id \
                WHERE f.workspace_id=$1), \
-             ((SELECT count(*) FROM exec.inbox WHERE workspace_id=$1) \
-              + (SELECT count(*) FROM exec.messages WHERE workspace_id=$1))",
+             ((SELECT count(*) FROM loops.inbox WHERE workspace_id=$1) \
+              + (SELECT count(*) FROM loops.messages WHERE workspace_id=$1))",
         )
         .bind(&self.workspace)
         .fetch_one(&mut *self.connection().await)
@@ -123,9 +123,9 @@ impl Fixture {
     pub(super) async fn turns(&self, fleet: &Uuid7) -> Vec<(String, String)> {
         sqlx::query_as(
             "SELECT actor, status FROM ( \
-                 SELECT actor, status, sequence FROM exec.inbox WHERE fleet_id=$1 \
+                 SELECT actor, status, sequence FROM loops.inbox WHERE fleet_id=$1 \
                  UNION ALL \
-                 SELECT actor, status, sequence FROM exec.messages WHERE fleet_id=$1 \
+                 SELECT actor, status, sequence FROM loops.messages WHERE fleet_id=$1 \
              ) t ORDER BY sequence",
         )
         .bind(fleet)
@@ -156,7 +156,7 @@ impl Fixture {
 
     fn arm_cleanup(&mut self) {
         self.cleanup.record_text(
-            "DELETE FROM thread.replay_receipts WHERE scope LIKE $1",
+            "DELETE FROM loops.replay_receipts WHERE scope LIKE $1",
             &format!("{}:%", self.workspace),
         );
         self.cleanup

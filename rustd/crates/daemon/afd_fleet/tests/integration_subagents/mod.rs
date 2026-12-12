@@ -208,14 +208,14 @@ async fn race_parent_and_child_a_settle(
 
     let mut conn = fixtures.database.acquire().await.expect("conn");
     let timer_cancelled: bool =
-        sqlx::query_scalar("SELECT cancelled_at IS NOT NULL FROM thread.timers WHERE id = $1")
+        sqlx::query_scalar("SELECT cancelled_at IS NOT NULL FROM loops.timers WHERE id = $1")
             .bind(timer_id)
             .fetch_one(&mut *conn)
             .await
             .expect("timer cancelled");
     assert!(timer_cancelled, "child A settle must cancel parent timer");
     let overlay_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE lane_id = $1 AND request_json ? 'share_overlay'",
+        "SELECT count(*) FROM loops.inbox WHERE thread_id = $1 AND request_json ? 'share_overlay'",
     )
     .bind(&tree.fleet)
     .fetch_one(&mut *conn)
@@ -261,7 +261,7 @@ async fn verify_waiting_escalation_and_boot_failure(
         .await
         .expect("child B waiting settles");
     let gate_count: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM fleet.approval_gates WHERE fleet_id = $1 AND gate_type = $2",
+        "SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND approval_type = $2",
     )
     .bind(&tree.fleet)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)

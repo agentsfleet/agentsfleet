@@ -78,38 +78,7 @@ impl super::DurableTasks {
             .begin()
             .await
             .map_err(crate::error::query("begin fixture task attach"))?;
-        sqlx::query(
-            "INSERT INTO exec.lanes \
-                (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
-                 fencing_token, active_attempt_id, last_runner_id, active_conn_id, \
-                 run_expires_at, created_at, updated_at) \
-             SELECT $2, l.workspace_id, l.fleet_id, l.tenant_id, l.fleet_id, $3, $4, \
-                    l.fencing_token, l.id, l.runner_id, l.active_conn_id, \
-                    l.run_expires_at, now(), now() \
-             FROM exec.attempts l WHERE l.id = $1 \
-             ON CONFLICT (id) DO UPDATE SET last_runner_id = EXCLUDED.last_runner_id, \
-                active_attempt_id = EXCLUDED.active_attempt_id, \
-                active_conn_id = EXCLUDED.active_conn_id, \
-                status = EXCLUDED.status, \
-                fencing_token = EXCLUDED.fencing_token, run_expires_at = EXCLUDED.run_expires_at, \
-                ready_at = NULL, updated_at = now()",
-        )
-        .bind(run)
-        .bind(task)
-        .bind(af_core::lane::lane_type::TASK)
-        .bind(af_core::lane::status::RUNNING)
-        .execute(&mut *tx)
-        .await
-        .map_err(crate::error::query("seed fixture task lane row"))?;
-        let (fleet_id, workspace_id): (Uuid7, Uuid7) = sqlx::query_as(
-            "UPDATE exec.attempts SET lane_id = $2, durable_task_id = $2 WHERE id = $1 \
-             RETURNING fleet_id, workspace_id",
-        )
-        .bind(run)
-        .bind(task)
-        .fetch_one(&mut *tx)
-        .await
-        .map_err(crate::error::query("bind fixture run to task"))?;
+        let (fleet_id, workspace_id) = bind_fixture_run_lane(&mut tx, run, task).await?;
         let generation = i64::try_from(generation).unwrap_or(i64::MAX);
         let deadline: Option<jiff_sqlx::Timestamp> =
             sqlx::query_scalar(include_str!("sql/issue_run.sql"))
@@ -136,4 +105,43 @@ impl super::DurableTasks {
             Ok(false)
         }
     }
+}
+
+async fn bind_fixture_run_lane(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run: &Uuid7,
+    task: &Uuid7,
+) -> crate::Result<(Uuid7, Uuid7)> {
+    sqlx::query(
+        "INSERT INTO loops.threads \
+            (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
+             fencing_token, active_run_id, last_runner_id, active_connection_id, \
+             run_expires_at, created_at, updated_at) \
+         SELECT $2, l.workspace_id, l.fleet_id, l.tenant_id, NULL, $3, $4, \
+                l.fencing_token, l.id, l.runner_id, l.active_connection_id, \
+                l.run_expires_at, now(), now() \
+         FROM loops.runs l WHERE l.id = $1 \
+         ON CONFLICT (id) DO UPDATE SET last_runner_id = EXCLUDED.last_runner_id, \
+            active_run_id = EXCLUDED.active_run_id, \
+            active_connection_id = EXCLUDED.active_connection_id, \
+            status = EXCLUDED.status, \
+            fencing_token = EXCLUDED.fencing_token, run_expires_at = EXCLUDED.run_expires_at, \
+            ready_at = NULL, updated_at = now()",
+    )
+    .bind(run)
+    .bind(task)
+    .bind(af_core::lane::lane_type::TASK)
+    .bind(af_core::lane::status::RUNNING)
+    .execute(&mut **tx)
+    .await
+    .map_err(crate::error::query("seed fixture task lane row"))?;
+    sqlx::query_as(
+        "UPDATE loops.runs SET thread_id = $2, durable_task_id = $2 WHERE id = $1 \
+         RETURNING fleet_id, workspace_id",
+    )
+    .bind(run)
+    .bind(task)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(crate::error::query("bind fixture run to task"))
 }

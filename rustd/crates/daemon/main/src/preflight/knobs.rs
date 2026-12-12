@@ -13,6 +13,10 @@ pub const OIDC_ISSUER_KNOB: &str = "OIDC_ISSUER";
 /// The audience this daemon accepts, checked strictly.
 pub const OIDC_AUDIENCE_KNOB: &str = "OIDC_AUDIENCE";
 
+/// Public OAuth 2.0 `client_id` for CLI login OIDC `id_token` verification
+/// (`[identity] client_id`).
+pub const OIDC_CLIENT_ID_KNOB: &str = "OIDC_CLIENT_ID";
+
 /// An explicit key-set endpoint, overriding the one derived from the issuer.
 pub const OIDC_JWKS_URL_KNOB: &str = "OIDC_JWKS_URL";
 
@@ -35,13 +39,6 @@ pub(super) const WHY_IDENTITY_PROXY: &str =
 /// as ordinary vault rows in ONE workspace, so this knob names which. Optional:
 /// a deployment that has connected no third party mints nothing.
 pub const PLATFORM_ADMIN_WORKSPACE_KNOB: &str = "PLATFORM_ADMIN_WORKSPACE_ID";
-
-/// The key a device-flow verification code's digest is taken under.
-///
-/// Required, not optional, and it is the one login knob that is: without it the
-/// daemon would store an unpeppered digest, and a queue somebody can read would
-/// become a queue somebody can log in from.
-pub const SESSION_CODE_PEPPER_KNOB: &str = "AUTH_SESSION_CODE_PEPPER";
 
 /// Which Slack API the answer and interim posts go to.
 ///
@@ -95,13 +92,8 @@ pub(super) const API_URL_DEFAULT: &str = "https://api.agentsfleet.net";
 pub(super) const WHY_API_URL: &str = "an absolute http(s) URL with no query or fragment; \
      webhook callbacks and minted credentials record it as this deployment's origin";
 
-/// The `PostHog` project this deployment reports product events to.
-///
-/// `POSTHOG_API_KEY`. Unset is most deployments — every developer's, every
-/// test — and it means the daemon reports nothing rather than refusing to boot.
-pub(super) const POSTHOG_KEY_KNOB: &str = "POSTHOG_API_KEY";
-
-/// Where those events are ingested.
+/// Where `PostHog` product events are ingested when the `posthog-analytics` admin
+/// vault bag holds an `api_key`.
 ///
 /// `POSTHOG_HOST`. Unset leaves the `posthog` client on its own default
 /// ingestion host. A knob rather than a constant because a self-hosted `PostHog`
@@ -131,9 +123,6 @@ pub(super) const WHY_NATS: &str =
 
 /// Why the daemon needs the master key.
 pub(super) const WHY_KEK: &str = "64 hex characters; every stored credential is sealed under it";
-
-/// Why the login pepper is required.
-pub(super) const WHY_SESSION_PEPPER: &str = "the key a device-flow verification code's digest is taken under; without it a readable queue is a usable login";
 
 /// Why an identity provider needs an issuer once any of its knobs is set.
 pub(super) const WHY_ISSUER: &str =

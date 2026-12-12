@@ -2,7 +2,7 @@
 -- $1 runner
 SELECT DISTINCT s.fleet_id
 FROM runner.parks p
-JOIN exec.lanes s ON s.id = p.lane_id
+JOIN loops.threads s ON s.id = p.thread_id
 WHERE p.runner_id = $1
   AND p.expires_at > statement_timestamp()
 ORDER BY s.fleet_id

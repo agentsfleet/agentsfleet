@@ -17,10 +17,10 @@ If the build finished but its result arrived late, start with [API and database 
 | Fact | Value | Source |
 |---|---|---|
 | Bus connections | One NATS connection per replica, bound by the machine's file descriptors | `afd_bus::nats::connect` |
-| Idle scheduler statements | No polling for waiting turns. `TimerDispatcher` sleeps at most 30 seconds between checks of `thread.timers`. | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
-| Per-replica ceilings | Each replica limits active Server-Sent Events (SSE) streams and simultaneous API requests. It rejects new work above each limit. | [Tuning for performance](./config_reference.md#tuning-for-performance) |
-| Workers per runner host | 1 by default, at most 64 | `worker_count` and `MAX_WORKERS` in `af_core/src/limits.rs` |
-| Where to look first | API load, Postgres connection waits and locks during run assignment and reporting | [What binds first](#what-binds-first) |
+| Idle scheduler statements | None: every background task (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`) sleeps on NATS wake + exact next-due deadline (0 idle SQL queries/min) | `afd_gateway/src/scheduler/mod.rs`, `afd_cron/src/timer/dispatcher.rs` |
+| Per-replica ceilings | Server-Sent Events (SSE) streams and API requests in flight; each refuses past its ceiling | [Tuning for performance](./config_reference.md#tuning-for-performance) |
+| Workers per runner host | 1 by default, at most 64 | `worker_count`; `MAX_WORKERS` in `af_core/src/limits.rs` |
+| What binds first | API replicas and Postgres writes on the run and report path | [What binds first](#what-binds-first) |
 
 ## Why it exists
 
@@ -32,16 +32,10 @@ Active fleets also add work for [Postgres](./datastore_scaling.md), even when no
 
 ### What binds first
 
-When the 99th percentile (p99) for run assignment or reporting rises, check how long requests wait for Postgres connections and row locks.
-Before adding API replicas, check the [connection budget](#datastore-limits).
-If builds wait to start, check whether [eligible runners](#assignment-cost) have idle workers.
+The run and report path does the durable writes.
+Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`. One `Up::Heartbeat` every 15 seconds updates `runner.connections`, while `Up::UsageReport` appends `billing.usage_events` and debits `billing.wallets` via `billing.usage_events_settle()`.
 
-By default, each host sends `Up::LeaseHeartbeat` every 15 seconds.
-One heartbeat updates a single `runner.connections` row for all active runs on that host.
-Each `Up::UsageReport` adds usage events that the [billing worker](./billing.md#how-a-run-is-charged) settles in batches.
-
-At completion, the daemon moves the turn from `exec.inbox` to `exec.messages`.
-The same statement releases the lane and records any outbound delivery (`afd_fleet/src/run/sql/commit_report.sql`).
+Settlement prunes the finished row from `loops.inbox`, appends it to `loops.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
 ### Datastore limits
 
@@ -83,41 +77,28 @@ Health checks and streaming routes sit outside that limit.
 
 ### Hot-table storage and lock isolation
 
-Postgres uses `fillfactor` to set the percentage of each page that inserts can fill.
-The remaining space lets rows grow during updates.
+Hot mutable tables (`loops.threads`, `loops.inbox`, `runner.parks`, `fleet.tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, `fleet.activity_counters`) use `fillfactor = 70`. `runner.connections` uses `fillfactor = 50` so 15-second host heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn.
 
-| Fill factor | Tables |
-|---|---|
-| 50% | `runner.connections` for host heartbeats |
-| 70% | `exec.lanes`, `exec.inbox`, `runner.parks`, `fleet.durable_tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, `fleet.activity_counters` |
+Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so updates never contend with heartbeats. `billing.wallets` updates strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
 
-Host capacity checks take a `FOR KEY SHARE` lock on `runner.runners` (`afd_runner/src/capacity/sql/share_host.sql`).
-Credit reservations and [billing settlement](./billing.md#how-a-run-is-charged) lock the account's wallet.
+Per-lane checkpoint commits take a shared workspace lock plus an exclusive lane or repository lock (`identity.lock_thread_storage`). Parallel fleets in one workspace commit concurrently, while key rotation and orphan Garbage Collection (GC) serialize through `identity.lock_workspace_storage`.
 
-Fleets can save checkpoints at the same time in one workspace.
-`identity.lock_lane_storage` takes a shared workspace lock and an exclusive lock for one lane or repository.
-Key rotation and cleanup of orphaned objects use `identity.lock_workspace_storage` to wait for all active saves to finish.
-
-`RunCache` tracks each run separately.
-At capacity, it drops expired entries before refusing a new run.
-
-The [wake queue](./config_reference.md#nats) holds 1,024 fleets by default, and the NATS subscription capacity defaults to 4,096 messages.
+`RunCache` partitions misses per run so tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries. `[nats] default_wake_queue_size` defaults to `1,024` (broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts.
 
 ### Assignment cost
 
-An idle worker can take a build only if its host matches the fleet's `required_tags`.
-A durable task also needs a host that supports durable tasks.
-Check the other eligibility rules in `afd_fleet/src/run/sql/run/claim_ready_lane.sql`.
+Assignment claims ready lanes from `loops.threads` via `idx_threads_ready_schedule` (`WHERE ready_at IS NOT NULL`) joined to `fleet.fleets` for `required_tags`. Replicas lock disjoint candidates with `FOR NO KEY UPDATE SKIP LOCKED` (`afd_fleet/src/run/sql/run/claim_ready_lane.sql`).
+An empty ready set returns immediately with no full-fleet scan.
 
-The [scheduler](./datastore_scaling.md#the-hot-inbox-and-ready-lane-queue) uses `idx_lanes_ready_schedule` to find ready lanes without scanning every fleet.
-It skips lanes another replica has locked.
+Because broadcast `Subject::LaneReady` wakes every replica with eligible runner capacity and `SKIP LOCKED` distributes rows without rollback, tagged lanes are never dropped by mismatched replicas.
 
-Before sending `Down::Run`, the daemon records which worker owns the work.
-It updates the lane's `fencing_token` and `active_attempt_id`, then creates an `exec.attempts` row for the host's `active_conn_id`.
-The transaction commits before the runner receives the assignment.
+Assignment updates the claimed lane's `fencing_token` and `active_run_id`, opens an `loops.runs` row bound to the host's `active_connection_id`, and commits before pushing `Down::Run`.
+
+An index in `afd_db/schema` serves each recurring read.
+Those reads cover ready lanes, a fleet's active attempt, turn pages across `loops.inbox` and `loops.messages`, fleet lists, and runner lists.
 
 The indexes in `afd_db/schema` also cover active attempts, fleet lists and runner lists.
-A page of workspace or lane history can draw on both pending turns in `exec.inbox` and finished turns in `exec.messages`.
+A page of workspace or lane history can draw on both pending turns in `loops.inbox` and finished turns in `loops.messages`.
 
 The full fleet memory query has no `LIMIT`.
 For that query, sorting all the results can cost less than scanning an index in order.
@@ -152,20 +133,19 @@ At the default of two cores per sandbox, 64 busy workers share processors on any
 
 ### Anti-patterns
 
-1. **Adding runners to fix slow reporting.** Check API load, database connection waits and row locks first.
-2. **Ignoring queue age.** A fixed ordering can leave an eligible fleet waiting indefinitely. [Placement](./runner_fleet.md#placement) accounts for how long work has waited.
-3. **Raising `publish_deadline_ms` during an outage.** A longer wait holds up the caller. A [gap signal](./datastore_scaling.md#when-a-signal-is-lost) tells readers to reload from Postgres.
-4. **Relying on a sampled backlog.** Count rows in `exec.inbox` for the current number of unsettled turns.
+1. **Adding runners to fix run or report latency.** Scale replicas and Postgres.
+2. **Ordering candidates by a fixed key that ignores queue age.** Such an order can starve eligible fleets; [placement](./runner_fleet.md#placement) ages each head.
+3. **Raising `publish_deadline_ms` to ride out an outage.** The gap marker recovers the frame; a longer wait buys nothing.
+4. **Reading the backlog from a gauge.** Count rows in `loops.inbox` in Postgres.
 
 ### Runner host loss and add
 
-If a host stops responding, look up `runner.connections.lease_expires_at`.
-The host has no direct connection to Postgres or NATS.
-When its lease expires, `TimerDispatcher` finds the affected attempts by `active_conn_id`.
+A dead host leaks no datastore or bus connection.
+When `runner.connections.heartbeat_expires_at` lapses, `TimerDispatcher` bulk-reaps the host's `loops.runs` on `active_connection_id` and stamps `billed_at`.
 
-The daemon records `billed_at`, clears the old assignment and sets `exec.lanes.ready_at` for lanes with waiting turns.
-It wakes the scheduler so another runner can take eligible work with a higher fencing token.
-That token lets the daemon reject late updates from the old runner.
+`TimerDispatcher` sets `ready_at` on affected `loops.threads` with waiting turns and broadcasts wakes so another runner takes over under a higher fence.
+That higher fencing token lets the daemon reject late updates from the old runner.
+[Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
 
 A new host announces free capacity when it connects.
 Runs already in progress stay on their current hosts.

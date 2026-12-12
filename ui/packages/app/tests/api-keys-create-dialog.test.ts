@@ -45,7 +45,7 @@ describe("CreateApiKeyDialog component", () => {
   it("lets Done discard a confirmed key before transition bookkeeping finishes", async () => {
     const concurrentAction = Promise.withResolvers<void>();
     createApiKeyActionMock.mockResolvedValue({ok: true,
-      data: {id: "k", key_name: "automation", key: "agt_tdeadbeef", created_at: "1970-01-01T00:00:00.001Z"}});
+      data: {id: "k", key_name: "automation", key: "ak_deadbeef", created_at: "1970-01-01T00:00:00.001Z"}});
     const {user, onCreated} = await openDialog();
     // React groups concurrent async Actions; the key response can arrive first.
     React.startTransition(() => concurrentAction.promise);
@@ -115,23 +115,23 @@ describe("CreateApiKeyDialog component", () => {
   it("happy path: reveals the raw key exactly once, then discards it on close", async () => {
     createApiKeyActionMock.mockResolvedValue({
       ok: true,
-      data: { id: "k", key_name: "ci-runner", key: "agt_tdeadbeef", created_at: "1970-01-01T00:00:00.001Z" },
+      data: { id: "k", key_name: "ci-runner", key: "ak_deadbeef", created_at: "1970-01-01T00:00:00.001Z" },
     });
     const { user, onCreated } = await openDialog();
     await user.type(screen.getByLabelText(/^name$/i), "ci-runner");
     await user.click(submitButton());
 
     const field = await screen.findByLabelText(/API key value/i);
-    expect((field as HTMLInputElement).value).toBe("agt_tdeadbeef");
+    expect((field as HTMLInputElement).value).toBe("ak_deadbeef");
 
     await user.click(screen.getByRole("button", { name: /done/i }));
-    await waitFor(() => expect(screen.queryByDisplayValue("agt_tdeadbeef")).toBeNull());
+    await waitFor(() => expect(screen.queryByDisplayValue("ak_deadbeef")).toBeNull());
     expect(onCreated).toHaveBeenCalled();
 
     expect(captureProductEventMock).toHaveBeenCalledTimes(1);
     expect(captureProductEventMock).toHaveBeenCalledWith(EVENTS.api_key_minted, { api_key_id: "k" });
     // The one-time raw key must never reach analytics.
-    expect(JSON.stringify(captureProductEventMock.mock.calls)).not.toContain("agt_tdeadbeef");
+    expect(JSON.stringify(captureProductEventMock.mock.calls)).not.toContain("ak_deadbeef");
   });
 
   it("name collision keeps the dialog open and reveals no key", async () => {
@@ -155,7 +155,7 @@ describe("CreateApiKeyDialog component", () => {
   async function reachReveal(user: ReturnType<typeof userEvent.setup>) {
     createApiKeyActionMock.mockResolvedValue({
       ok: true,
-      data: { id: "k", key_name: "ci-runner", key: "agt_tdeadbeef", created_at: "1970-01-01T00:00:00.001Z" },
+      data: { id: "k", key_name: "ci-runner", key: "ak_deadbeef", created_at: "1970-01-01T00:00:00.001Z" },
     });
     await user.type(screen.getByLabelText(/^name$/i), "ci-runner");
     await user.click(submitButton());
@@ -167,7 +167,7 @@ describe("CreateApiKeyDialog component", () => {
     const { user } = await openDialog();
     await reachReveal(user);
     await user.click(screen.getByRole("button", { name: /copy api key/i }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("agt_tdeadbeef"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("ak_deadbeef"));
     // The "Copied" label flips after the async clipboard write resolves + a
     // re-render; await it rather than racing a synchronous getByRole — this is
     // what flaked under full-suite load.
@@ -184,7 +184,7 @@ describe("CreateApiKeyDialog component", () => {
     const { user } = await openDialog();
     await reachReveal(user);
     await user.click(screen.getByRole("button", { name: /copy api key/i }));
-    await waitFor(() => expect(writeText).toHaveBeenCalledWith("agt_tdeadbeef"));
+    await waitFor(() => expect(writeText).toHaveBeenCalledWith("ak_deadbeef"));
     expect(screen.queryByRole("button", { name: /^copied$/i })).toBeNull();
     expect(await screen.findByText(/Copy failed — select the key above/i)).toBeTruthy();
     await waitFor(
@@ -192,7 +192,7 @@ describe("CreateApiKeyDialog component", () => {
       { timeout: 4_000 },
     );
     // The reveal stays intact so the user can still grab the value manually.
-    expect((screen.getByLabelText(/API key value/i) as HTMLInputElement).value).toBe("agt_tdeadbeef");
+    expect((screen.getByLabelText(/API key value/i) as HTMLInputElement).value).toBe("ak_deadbeef");
   });
 
   it("selects the whole key value on focus so it can be copied manually", async () => {

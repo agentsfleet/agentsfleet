@@ -50,9 +50,6 @@ fn parses_but_dead_with(extra: &[(&'static str, &'static str)]) -> MapEnv {
         ]
         .into_iter()
         .chain(extra.iter().copied())
-        // Required at boot, and — like everything else in this fixture —
-        // resolved rather than used.
-        .chain(agentsfleetd::test_util::SESSION_PEPPER)
         .chain(agentsfleetd::test_util::BUS)
         .chain(agentsfleetd::test_util::runner_stream::environment())
         // The provider is required at boot, and — like the datastores above —

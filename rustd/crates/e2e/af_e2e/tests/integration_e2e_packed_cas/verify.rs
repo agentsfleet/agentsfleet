@@ -34,7 +34,7 @@ pub(super) async fn wait_for_blocked_generation(
     while !ready && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         ready = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM fleet.durable_tasks \
+            "SELECT EXISTS (SELECT 1 FROM fleet.tasks \
               WHERE id = $1 AND status = $2 AND used_runs = $3 AND checkpoint_id IS NOT NULL)",
         )
         .bind(task)
@@ -65,7 +65,7 @@ async fn wait_for_chat_inbox_empty(scene: &Scenario, task: &Uuid7, github: &Gith
     while !empty && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         empty = sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM exec.inbox \
+            "SELECT NOT EXISTS (SELECT 1 FROM loops.inbox \
               WHERE fleet_id = $1 AND durable_task_id IS NULL)",
         )
         .bind(&scene.fleet)
@@ -93,14 +93,14 @@ async fn task_diagnostics(scene: &Scenario, task: &Uuid7, github: &GithubServer)
         "SELECT jsonb_pretty(jsonb_build_object( \
          'task', (SELECT jsonb_build_object('status', status, 'generation', generation, \
                   'checkpoint_id', checkpoint_id, 'head', target->>'head', \
-                  'used_runs', used_runs) FROM fleet.durable_tasks WHERE id = $1), \
+                  'used_runs', used_runs) FROM fleet.tasks WHERE id = $1), \
          'runs', (SELECT jsonb_agg(jsonb_build_object('id', id, 'runner_id', runner_id, \
                   'status', status, 'generation', durable_task_generation) ORDER BY created_at) \
-                  FROM exec.attempts WHERE durable_task_id = $1), \
+                  FROM loops.runs WHERE durable_task_id = $1), \
          'messages', (SELECT jsonb_agg(jsonb_build_object('actor', actor, 'status', status, \
                       'failure_reason', failure_reason, 'failure_detail', failure_detail, \
                       'answer_text', answer_text) ORDER BY sequence) \
-                      FROM exec.messages WHERE durable_task_id = $1 OR actor = $2)))",
+                      FROM loops.messages WHERE durable_task_id = $1 OR actor = $2)))",
     )
     .bind(task)
     .bind(format!("durable_task_report:{task}"))
@@ -132,7 +132,7 @@ async fn load_effective_v2_files(
 ) -> BTreeMap<String, (CheckpointTier, CheckpointContent)> {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     let chain: Vec<(Uuid7, i32, String)> = sqlx::query_as(
-        "SELECT id, format_version, cipher \
+        "SELECT id, (manifest->>'format_version')::integer, manifest->>'cipher' \
            FROM runner.checkpoints \
           WHERE durable_task_id = $1 AND ready_at IS NOT NULL \
           ORDER BY generation ASC",

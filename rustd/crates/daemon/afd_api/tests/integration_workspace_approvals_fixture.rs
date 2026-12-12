@@ -10,13 +10,10 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_db::Db;
 use afd_db::config::DbRole;
 use afd_db::test_util::{
-    ApiKeySeed, FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed,
-    WorkspaceSeed, mint_id,
+    FleetSeed, SEEDED_TURN, TenantSeed, TestDatabase, TurnSeed, UserSeed, WorkspaceSeed, mint_id,
 };
 
 use afd_auth::scope::{Scope, ScopeSet};
@@ -41,7 +38,6 @@ pub(crate) struct Fixture {
     pub(crate) workspace: Uuid7,
     pub(crate) fleet: Uuid7,
     user: Uuid7,
-    key: Uuid7,
     pub(crate) gate: Uuid7,
     pub(crate) action: Uuid7,
     event: Uuid7,
@@ -65,11 +61,10 @@ impl Fixture {
             workspace: mint_id(),
             fleet: mint_id(),
             user: mint_id(),
-            key: mint_id(),
             gate: mint_id(),
             action: mint_id(),
             event: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            token: format!("ak_{token_bits}"),
             subject,
             lane,
         }
@@ -81,6 +76,7 @@ impl Fixture {
     pub(crate) async fn signed_in(&self) -> axum::Router {
         let scopes = ScopeSet::from_scopes(&Scope::ALL);
         Fleet::live(self.database.clone(), self.subject, scopes)
+            .with_live_api_key(&self.token, self.subject)
             .with_owned_workspace(self.workspace.clone())
             .with_dashboard_holding(self.subject, scopes)
             .with_approval_queue(self.database.clone(), harness::bus().await)
@@ -88,7 +84,6 @@ impl Fixture {
     }
 
     pub(crate) async fn seed(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Approval live")
@@ -109,10 +104,6 @@ impl Fixture {
         .insert(&mut *connection)
         .await
         .expect("its person seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), self.subject)
-            .insert(&mut *connection)
-            .await
-            .expect("its API key seeds");
         FleetSeed::new(
             &self.fleet,
             &self.workspace,
@@ -129,12 +120,12 @@ impl Fixture {
             .await
             .expect("the gated turn seeds");
         sqlx::query(
-            "INSERT INTO fleet.approval_gates \
-               (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
-                proposed_action, evidence, blast_radius, expires_at, resolved_by, status, \
+            "INSERT INTO fleet.approvals \
+               (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
+                summary, evidence, impact, expires_at, status, \
                 detail, connection_consent, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'git', 'push', 'tool', \
-                     'open a pull request', '{}', 'one repository', $6::timestamptz, '', \
+                     'open a pull request', '{}', 'one repository', $6::timestamptz, \
                      'pending', '', false, '1970-01-01T00:00:00.001Z', \
                      '1970-01-01T00:00:00.001Z', $5)",
         )
@@ -178,12 +169,12 @@ impl Fixture {
             .await
             .expect("the gated turn seeds");
         sqlx::query(
-            "INSERT INTO fleet.approval_gates \
-               (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
-                proposed_action, evidence, blast_radius, expires_at, resolved_by, status, \
+            "INSERT INTO fleet.approvals \
+               (id, fleet_id, workspace_id, action_id, tool_name, action_name, approval_type, \
+                summary, evidence, impact, expires_at, status, \
                 detail, connection_consent, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'stripe', 'charge', $7, \
-                     'refund a customer', '{}', 'one account', $6::timestamptz, '', \
+                     'refund a customer', '{}', 'one account', $6::timestamptz, \
                      'pending', '', false, to_timestamp($8::bigint / 1000.0), \
                      to_timestamp($8::bigint / 1000.0), $5)",
         )

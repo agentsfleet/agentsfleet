@@ -12,13 +12,13 @@ const BILLING_RUNTIME_MS = 1_000;
 /** Totals for the period or a fleet: the groups the server counts activities in. */
 export function billingTotals(overrides: Partial<BillingCountedTotals> = {}): BillingCountedTotals {
   return { charged_nanos: BILLING_CHARGE_NANOS, input_tokens: 40, output_tokens: 10, runtime_ms: BILLING_RUNTIME_MS,
-    line_count: 1, activity_count: 1, unpriced_tokens: 0, ...overrides };
+    activity_count: 1, unpriced_tokens: 0, ...overrides };
 }
 
 /** Totals for a day or a model, which the server serves without an activity count. */
 export function billingRowTotals(overrides: Partial<BillingTotals> = {}): BillingTotals {
   return { charged_nanos: BILLING_CHARGE_NANOS, input_tokens: 40, output_tokens: 10, runtime_ms: BILLING_RUNTIME_MS,
-    line_count: 1, unpriced_tokens: 0, ...overrides };
+    unpriced_tokens: 0, ...overrides };
 }
 
 export function billingReport(overrides: Partial<BillingReport> = {}): BillingReport {
@@ -32,7 +32,7 @@ export function billingReport(overrides: Partial<BillingReport> = {}): BillingRe
   const count = (end - start) / dayMs + 1;
   return { period: BILLING_PERIOD_MONTH, from_at: from, through_at: through,
     totals, daily: Array.from({length: count}, (_, index) => ({day: new Date(start + index * dayMs).toISOString().slice(0, 10),
-      totals: index === count - 1 ? row : billingRowTotals({charged_nanos: "0", input_tokens: 0, output_tokens: 0, runtime_ms: 0, line_count: 0})})),
+      totals: index === count - 1 ? row : billingRowTotals({charged_nanos: "0", input_tokens: 0, output_tokens: 0, runtime_ms: 0})})),
     spending: { by_fleet: [{ key: BILLING_FLEET, label: "Payment alerts", models: [BILLING_MODEL], totals }],
       by_model: [{ key: BILLING_MODEL, label: null, totals: row }] },
     filters: { fleets: [{ id: BILLING_FLEET, name: "Payment alerts" }] }, ...overrides };

@@ -37,6 +37,7 @@
 )]
 #![deny(clippy::self_named_module_files)]
 
+pub mod api_keys;
 pub mod capability;
 mod capped;
 pub mod direct;
@@ -48,6 +49,7 @@ pub mod provider;
 pub mod transport;
 mod users;
 
+pub use crate::api_keys::{ApiKeyStoreError, ClerkApiKeys, CreatedProviderApiKey, ProviderApiKey};
 pub use crate::capability::ProviderCapabilities;
 pub use crate::direct::direct;
 pub use crate::error::{ClaimUnavailable, Error, MetadataUnwritten, Result};

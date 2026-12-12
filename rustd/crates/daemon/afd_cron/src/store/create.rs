@@ -1,5 +1,5 @@
 //! Atomic schedule creation: locks fleet writer turn, enforces caps, writes
-//! `fleet.schedules` + `thread.timers` in one transaction, then wakes NATS.
+//! `fleet.schedules` + `loops.timers` in one transaction, then wakes NATS.
 
 use af_core::id::Uuid7;
 use afd_api_wire::activity::ScheduleChange;
@@ -82,6 +82,10 @@ impl Schedules {
         .await?;
         self.commit_activity(tx, announcement).await?;
         self.notify_timer_wake().await;
+        let event = "schedule_mutated";
+        let action = "created";
+        let schedule_state = created.desired_status.as_str();
+        tracing::info!(event, action, schedule_state);
         Ok(Ok(created))
     }
 }

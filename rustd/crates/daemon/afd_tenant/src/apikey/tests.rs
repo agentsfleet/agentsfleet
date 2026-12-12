@@ -3,97 +3,135 @@
     clippy::panic,
     reason = "a test asserts by panicking; the manifest's restriction set is for the daemon"
 )]
-use af_core::paging::{Boundary as _, Cursor, SortOrder as _};
+use af_core::paging::{Boundary as _, Cursor, Page, SortOrder as _};
+use af_crypto::secret::SecretString;
+use jiff::Timestamp;
 
-use super::{ApiKeySort, KeyRow};
+use super::{ApiKeySort, KeyRow, Listing, Revealed};
 
-/// When the boundary row was minted.
-const MINTED: jiff::Timestamp = jiff::Timestamp::constant(1_724_800_000, 0);
+const MINTED: Timestamp = Timestamp::constant(1_724_800_000, 0);
 
-/// A row at the end of a page, with a name and an instant that differ.
-fn boundary_row() -> KeyRow {
+fn row(id: &str, name: &str, secs_offset: i64) -> KeyRow {
     KeyRow {
-        id: "0195b4ba-8d3a-7f13-8abc-2b3e1e0f7031".to_owned(),
-        name: "zeta-deploy".to_owned(),
-        display_suffix: None,
-        created_at: MINTED,
+        id: id.to_owned(),
+        name: name.to_owned(),
+        created_at: Timestamp::constant(1_724_800_000 + secs_offset, 0),
         revoked_at: None,
     }
 }
 
-/// Every ordering emits the form its own seek can resume from.
-///
-/// The regression this pins: the rendering used to live in a private
-/// handler helper that emitted the timestamp form unconditionally, so a
-/// `key_name` walk handed back a cursor the paging layer refuses on the
-/// next request — page two never arrived, and nothing failed loudly because
-/// the refusal reads as a client sending something malformed.
 #[test]
 fn a_cursor_carries_the_boundary_its_own_sort_seeks_on() {
-    let row = boundary_row();
+    let sample = row("ak_01", "zeta-deploy", 0);
     for sort in [
         ApiKeySort::CreatedAscending,
         ApiKeySort::CreatedDescending,
         ApiKeySort::NameAscending,
         ApiKeySort::NameDescending,
     ] {
-        assert_eq!(
-            row.cursor(sort).kind(),
-            sort.boundary(),
-            "{sort:?} orders by one column and its cursor must name that column"
-        );
+        assert_eq!(sample.cursor(sort).kind(), sort.boundary());
     }
 }
 
-/// A name-ordered cursor survives the round trip a second request makes.
-///
-/// Rendering the right FORM is only half of it: the value has to come back
-/// intact, because the seek compares it against `key_name` directly. A name
-/// is caller-supplied text, so the encoding is what has to hold.
 #[test]
 fn a_name_cursor_round_trips_through_the_wire() {
-    let row = boundary_row();
-    let rendered = row.cursor(ApiKeySort::NameAscending).to_string();
-    let parsed = Cursor::parse(&rendered).expect("a cursor this daemon issued must parse");
+    let sample = row("ak_01", "zeta-deploy", 0);
+    let rendered = sample.cursor(ApiKeySort::NameAscending).to_string();
+    let parsed = Cursor::parse(&rendered).expect("issued cursor parses");
 
     match parsed {
         Cursor::Text { value, id } => {
-            assert_eq!(value, row.name, "the boundary name must survive the trip");
-            assert_eq!(id, row.id, "and the tiebreak id with it");
+            assert_eq!(value, sample.name);
+            assert_eq!(id, sample.id);
         }
-        Cursor::Timestamp { .. } => {
-            panic!("a name walk must not resume from an instant")
-        }
+        Cursor::Timestamp { .. } => panic!("name walk must emit text cursor"),
     }
 }
 
-/// A row whose columns are not this daemon's shape stays a query fault.
-///
-/// The reader decodes by name, so a renamed or retyped column surfaces
-/// here rather than as a wrong value further in — which is the whole point
-/// of routing it through `error::query` with a context instead of letting a
-/// bare `sqlx::Error` reach a caller that cannot say which read produced it.
 #[test]
-fn an_unreadable_api_key_row_keeps_its_context_and_cause() {
-    use std::error::Error as _;
+fn paginate_walks_all_four_sorts_with_stable_total_and_refuses_bad_cursors() {
+    let rows = vec![
+        row("ak_1", "charlie", 10),
+        row("ak_2", "alpha", 20),
+        row("ak_3", "bravo", 30),
+    ];
 
-    let failure = super::row_unreadable(sqlx::Error::PoolClosed);
+    for (sort, expected_ids) in [
+        (ApiKeySort::CreatedAscending, ["ak_1", "ak_2", "ak_3"]),
+        (ApiKeySort::CreatedDescending, ["ak_3", "ak_2", "ak_1"]),
+        (ApiKeySort::NameAscending, ["ak_2", "ak_3", "ak_1"]),
+        (ApiKeySort::NameDescending, ["ak_1", "ak_3", "ak_2"]),
+    ] {
+        let p1 = Listing::paginate(
+            rows.clone(),
+            &Page {
+                limit: 2,
+                sort,
+                cursor: None,
+            },
+        )
+        .expect("page 1");
+        assert_eq!(p1.total, 3);
+        let cursor = p1.keys.last().expect("page 1 non-empty").cursor(sort);
+        let p2 = Listing::paginate(
+            rows.clone(),
+            &Page {
+                limit: 2,
+                sort,
+                cursor: Some(cursor),
+            },
+        )
+        .expect("page 2");
+        assert_eq!(p2.total, 3);
+        let walked: Vec<&str> = p1
+            .keys
+            .iter()
+            .chain(p2.keys.iter())
+            .map(|r| r.id.as_str())
+            .collect();
+        assert_eq!(walked, expected_ids, "{sort:?}");
+    }
 
-    assert!(failure.source().is_some(), "the sqlx cause survives");
-    assert_ne!(failure.to_string(), "");
-    assert_ne!(failure.code().as_str(), "");
+    let forged = Page {
+        limit: 10,
+        sort: ApiKeySort::CreatedDescending,
+        cursor: Some(Cursor::Timestamp {
+            at: MINTED,
+            id: "../escape".to_owned(),
+        }),
+    };
+    let _forged_err =
+        Listing::paginate(rows.clone(), &forged).expect_err("forged cursor id must fail");
+
+    let mismatched = Page {
+        limit: 10,
+        sort: ApiKeySort::CreatedDescending,
+        cursor: Some(Cursor::Text {
+            value: "alpha".to_owned(),
+            id: "ak_1".to_owned(),
+        }),
+    };
+    let _mismatch_err =
+        Listing::paginate(rows, &mismatched).expect_err("mismatched cursor kind must fail");
 }
 
-/// A key authenticates until it is revoked, and the revocation stamp is the
-/// only fact that says so.
 #[test]
-fn a_key_is_active_until_its_revocation_is_stamped() {
-    let live = boundary_row();
+fn a_key_is_active_until_revoked_and_revealed_redacts_debug() {
+    let live = row("ak_1", "live", 0);
     let revoked = KeyRow {
         revoked_at: Some(MINTED),
-        ..boundary_row()
+        ..live.clone()
     };
-
     assert!(live.active());
     assert!(!revoked.active());
+
+    let revealed = Revealed {
+        id: "ak_1".to_owned(),
+        name: "ci".to_owned(),
+        credential: SecretString::new("ak_super_secret_value".to_owned()),
+        created_at: MINTED,
+    };
+    let debug = format!("{revealed:?}");
+    assert!(!debug.contains("ak_super_secret_value"));
+    assert!(debug.contains("<redacted>"));
 }

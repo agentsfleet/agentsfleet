@@ -15,7 +15,10 @@ pub(crate) use auth::AuthTuning;
 pub(crate) use connectors::{
     CredentialsTuning, GithubTuning, MailTuning, SchedulesTuning, SlackTuning,
 };
-pub(crate) use runtime::{ApiTuning, BillingTuning, ContextTuning, RunnersTuning, TurnsTuning};
+pub(crate) use runtime::{
+    ApiTuning, BillingTuning, CONTROL_MESSAGE_MIB_MAX, ContextTuning, MESSAGE_MIB_MAX,
+    RunnersTuning, TurnsTuning,
+};
 pub(crate) use tasks::{DurableTasksTuning, FleetCreateTuning};
 
 const MILLISECOND: Duration = Duration::from_millis(1);
@@ -97,7 +100,6 @@ impl From<&super::settings::Server> for ServerTimes {
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct MetricTuning {
     pub max_metric_series: usize,
-    pub metric_max_age: Duration,
 }
 
 impl Default for MetricTuning {
@@ -110,7 +112,6 @@ impl From<&super::settings::Telemetry> for MetricTuning {
     fn from(telemetry: &super::settings::Telemetry) -> Self {
         Self {
             max_metric_series: telemetry.max_metric_series,
-            metric_max_age: super::settings::secs(telemetry.metric_max_age_seconds),
         }
     }
 }
@@ -119,9 +120,9 @@ impl From<&super::settings::ConfigToml> for Tuning {
     fn from(settings: &super::settings::ConfigToml) -> Self {
         Self {
             server: ServerTimes::from(&settings.server),
-            api: settings.api,
-            runners: settings.runners,
-            turns: settings.turns,
+            api: ApiTuning::from(&settings.server),
+            runners: RunnersTuning::from(&settings.runner),
+            turns: settings.fleet.turns,
             context: settings.context,
             billing: settings.billing,
             tasks: settings.durable_tasks.clone(),
@@ -202,11 +203,10 @@ impl Tuning {
 }
 
 impl Tuning {
-    /// The per-runner metric table's size and the catalogue snapshot's age.
+    /// The per-runner metric table's size.
     pub(crate) const fn metric_limits(&self) -> af_observability::producers::Limits {
         af_observability::producers::Limits {
             max_runner_series: self.metrics.max_metric_series,
-            model_snapshot_max_age: self.metrics.metric_max_age,
         }
     }
 }

@@ -1,4 +1,4 @@
-UPDATE fleet.durable_tasks
+UPDATE fleet.tasks
 SET used_decision_calls = used_decision_calls + $6::boolean::integer,
     -- Exact charges remain in the financial header/ledger. Saturation prevents
     -- an over-limit late charge from losing accounting to an aggregate overflow.

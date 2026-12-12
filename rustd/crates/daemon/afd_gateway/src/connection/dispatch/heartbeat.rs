@@ -1,4 +1,4 @@
-//! A host-connection lease heartbeat extends the single `runner.connections`
+//! A host-connection heartbeat extends the single `runner.connections`
 //! deadline, reconciles parked sandboxes, and returns any cancelled attempts.
 
 use std::borrow::Cow;
@@ -6,7 +6,7 @@ use std::num::NonZeroU64;
 
 use af_core::id::Uuid7;
 use af_wire::{
-    protocol::{Answer, LeaseAckResponse},
+    protocol::{Answer, HeartbeatAckResponse},
     runner::{HeartbeatRequest, ParkedFleets},
 };
 use afd_runner::heartbeat::parked;
@@ -15,7 +15,7 @@ use super::super::{ConnectionServices, Message, context::answer, opening::allowe
 use crate::{Operation, Result, error::ErrorKind};
 
 impl ConnectionServices {
-    pub(in super::super) async fn lease_heartbeat(
+    pub(in super::super) async fn heartbeat(
         &self,
         request_id: NonZeroU64,
         connection_id: &str,
@@ -34,7 +34,6 @@ impl ConnectionServices {
             .iter()
             .map(|id| Uuid7::parse(id.as_ref()))
             .collect::<af_core::error::Result<Vec<_>>>()?;
-        let credits = i32::try_from(self.handle.snapshot.lock().credits).unwrap_or(i32::MAX);
         self.handle.liveness.received();
         let result = self
             .operation(Operation::Heartbeat, async {
@@ -43,12 +42,11 @@ impl ConnectionServices {
                         .inner
                         .dependencies
                         .runners
-                        .renew_lease(
+                        .renew_connection(
                             &self.authority,
                             &host_facts,
                             Some(&parked),
                             &attempts,
-                            Some(credits),
                             self.gateway.inner.dependencies.wall_clock.now(),
                         )
                         .await?,
@@ -58,25 +56,25 @@ impl ConnectionServices {
         match result {
             Ok(beat) => {
                 self.handle.snapshot.lock().parked = listed;
-                let lease_expires_at = beat.lease_expires_at.unwrap_or_else(|| {
+                let heartbeat_expires_at = beat.heartbeat_expires_at.unwrap_or_else(|| {
                     af_core::clock::after(
                         self.gateway.inner.dependencies.wall_clock.now(),
-                        af_core::timing::HOST_LEASE_TTL,
+                        af_core::timing::HOST_HEARTBEAT_TTL,
                     )
                 });
-                *self.handle.lease_expires_at.lock() = Some(lease_expires_at);
-                self.cache.extend_all(lease_expires_at);
+                *self.handle.heartbeat_expires_at.lock() = Some(heartbeat_expires_at);
+                self.cache.extend_all(heartbeat_expires_at);
                 self.apply_policy(&beat);
                 let cancel_attempts = beat
                     .cancel_attempts
                     .iter()
                     .map(|id| Cow::Borrowed(id.as_str()))
                     .collect();
-                self.send(&Message::LeaseAck {
+                self.send(&Message::HeartbeatAck {
                     request_id,
                     answer: Answer::Ok {
-                        response: LeaseAckResponse {
-                            lease_expires_at,
+                        response: HeartbeatAckResponse {
+                            heartbeat_expires_at,
                             cancel_attempts,
                             policy: Self::policy(&beat)?,
                         },
@@ -87,7 +85,7 @@ impl ConnectionServices {
             Err(error) => {
                 let terminal = !error.retryable();
                 let code = error.code().as_str();
-                self.send(&Message::LeaseAck {
+                self.send(&Message::HeartbeatAck {
                     request_id,
                     answer: answer(Err(error)),
                 })

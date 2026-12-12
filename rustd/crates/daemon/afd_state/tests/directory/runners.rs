@@ -1,21 +1,10 @@
 //! A runner token resolves to a machine, live only while active.
-//!
-//! The runner class of the credential directory: the reconciled verdict rides
-//! the lookup, every status but `active` bars the runner plane, and a row this
-//! port cannot read answers unavailable rather than unknown — a runner counts
-//! an unknown token toward its self-termination ceiling.
-//!
-//! Named `integration_*` so `make test-unit` compiles and lints these without
-//! needing a datastore, and `make test-integration` is the only lane that
-//! executes them.
 #![expect(
     clippy::expect_used,
-    clippy::panic,
     reason = "test target: an unmet precondition should fail the test loudly"
 )]
 
-use afd_auth::credential::CredentialKind;
-use afd_auth::directory::{CredentialDirectory, CredentialRecord, Liveness};
+use afd_auth::directory::{CredentialDirectory, Liveness, RunnerRecord};
 use afd_state::Credentials;
 use afd_state::sql::RUNNER_STATUS_ACTIVE as ACTIVE;
 
@@ -30,28 +19,14 @@ async fn test_a_runner_token_resolves_to_a_machine() {
     fixtures.runner(&id, &digest, ACTIVE, true).await;
 
     let found = Credentials::new(fixtures.database().clone())
-        .resolve(CredentialKind::RunnerToken, &digest)
+        .resolve_runner(&digest)
         .await
-        .expect("a reachable datastore answers");
+        .expect("a reachable datastore answers")
+        .expect("the runner was seeded and must resolve");
 
-    match found.expect("the runner was seeded and must resolve") {
-        CredentialRecord::Machine {
-            runner,
-            degraded,
-            live,
-        } => {
-            assert_eq!(runner.as_str(), id);
-            assert!(
-                degraded,
-                "the reconciliation verdict rides the same read, so the run \
-                 gate never re-reads this row"
-            );
-            assert_eq!(live, Liveness::Live);
-        }
-        record @ CredentialRecord::Person { .. } => {
-            panic!("a runner token holds no tenant authority, got {record:?}")
-        }
-    }
+    assert_eq!(found.runner.as_str(), id.as_str());
+    assert!(found.degraded);
+    assert_eq!(found.live, Liveness::Live);
 
     fixtures.cleanup().await;
 }
@@ -72,15 +47,12 @@ async fn test_only_an_active_runner_is_live_and_a_cordon_or_drain_pauses() {
             .await;
 
         let found = Credentials::new(fixtures.database().clone())
-            .resolve(CredentialKind::RunnerToken, &digest)
+            .resolve_runner(&digest)
             .await
             .expect("a reachable datastore answers");
 
         assert!(
-            matches!(
-                found,
-                Some(CredentialRecord::Machine { live, .. }) if live == expected
-            ),
+            matches!(found, Some(RunnerRecord { live, .. }) if live == expected),
             "a {state} runner must be {expected:?}, got {found:?}"
         );
     }
@@ -105,18 +77,17 @@ async fn test_a_malformed_runner_identifier_is_unavailable() {
         rewrite_runner_id(&fixtures, original, malformed).await;
 
         let error = directory
-            .resolve(CredentialKind::RunnerToken, &digest)
+            .resolve_runner(&digest)
             .await
             .expect_err("the typed decoder refuses the malformed identifier");
         assert_eq!(error, afd_auth::error::Unavailable);
 
         rewrite_runner_id(&fixtures, malformed, original).await;
-        let answer = directory
-            .resolve(CredentialKind::RunnerToken, &digest)
-            .await;
-        assert!(
-            matches!(answer, Ok(Some(CredentialRecord::Machine { runner, .. })) if runner == id)
-        );
+        let answer = directory.resolve_runner(&digest).await;
+        assert!(matches!(
+            answer,
+            Ok(Some(RunnerRecord { runner, .. })) if runner == id
+        ));
     }
 
     fixtures.cleanup().await;

@@ -31,7 +31,7 @@ const NOTE: &str = "looks right";
 /// When `action`'s gate was resolved, straight from the table.
 async fn resolved_at(lane: &Lane, action: &Uuid7) -> Option<Timestamp> {
     sqlx::query_scalar::<_, Option<jiff_sqlx::Timestamp>>(
-        "SELECT resolved_at FROM fleet.approval_gates WHERE action_id = $1",
+        "SELECT resolved_at FROM fleet.approvals WHERE action_id = $1",
     )
     .bind(action)
     .fetch_one(&mut *lane.pool.acquire().await.expect("the lane must answer"))
@@ -102,8 +102,8 @@ async fn a_resolved_gate_refuses_an_unguarded_rewrite() {
 
     // The statement a buggy resolver would run: no `resolved_at IS NULL`.
     let rewrite = sqlx::query(
-        "UPDATE fleet.approval_gates
-            SET status = $2, resolved_by = $3, resolved_at = now(), updated_at = now()
+        "UPDATE fleet.approvals
+            SET status = $2, resolution = jsonb_build_object('by', $3, 'by_name', NULL), resolved_at = now(), updated_at = now()
           WHERE action_id = $1",
     )
     .bind(&action)
@@ -127,8 +127,8 @@ async fn an_archived_gate_owes_its_run_nothing() {
     let lane = Lane::isolated().await;
     let action = lane.seed_gate(Window::Open).await;
     sqlx::query(
-        "UPDATE fleet.approval_gates
-            SET status = $2, resolved_by = $3, resolved_at = now(), updated_at = now()
+        "UPDATE fleet.approvals
+            SET status = $2, resolution = jsonb_build_object('by', $3, 'by_name', NULL), resolved_at = now(), updated_at = now()
           WHERE action_id = $1 AND resolved_at IS NULL",
     )
     .bind(&action)

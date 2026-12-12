@@ -80,7 +80,7 @@ describe("instrumentation-client", () => {
     });
   });
 
-  it.each(["/cli-auth/session", "/sign-in", "/sign-up/continue"])("keeps startup and runtime failures private on %s", async (path) => {
+  it.each(["/oauth/consent", "/oauth/device", "/sign-in", "/sign-up/continue"])("keeps startup and runtime failures private on %s", async (path) => {
     window.location.pathname = path;
     const mod = await import("../instrumentation-client");
     expect(initAnalytics).not.toHaveBeenCalled();
@@ -97,7 +97,7 @@ describe("instrumentation-client", () => {
   it("rechecks the current route for existing listeners after dashboard-to-auth navigation", async () => {
     await import("../instrumentation-client");
     expect(initAnalytics.mock.calls[0]![0]()).toBeUndefined();
-    window.location.pathname = "/cli-auth/session";
+    window.location.pathname = "/oauth/consent";
     const listeners = (window as typeof window & { __listeners: Map<string, EventListener> }).__listeners;
     listeners.get("error")?.({ message: "private callback details" } as unknown as Event);
     listeners.get("unhandledrejection")?.({ reason: "private rejection details" } as unknown as Event);
@@ -109,7 +109,7 @@ describe("instrumentation-client", () => {
     });
   });
 
-  it.each(["/cli-auth/session?flow=loopback#state=private", "/sign-in", "%2Fsign-up%2Fcontinue"])("does not forward an auth destination from the dashboard: %s", async (target) => {
+  it.each(["/oauth/consent?client_id=test&state=private", "/oauth/device?user_code=ABCD-EFGH", "/sign-in", "%2Fsign-up%2Fcontinue"])("does not forward an auth destination from the dashboard: %s", async (target) => {
     const mod = await import("../instrumentation-client");
     mod.onRouterTransitionStart(target, "push");
     expect(trackAppEvent).not.toHaveBeenCalled();

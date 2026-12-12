@@ -47,7 +47,7 @@ async fn an_unknown_connector_is_abandoned_unaddressable() {
     let event = ledger.owe(&lane, "nowhere").await;
     crate::sql(
         &ledger.database,
-        "UPDATE thread.deliveries SET provider = 'retired' WHERE turn_id = $1",
+        "UPDATE loops.deliveries SET provider = 'retired' WHERE turn_id = $1",
         &[&event],
     )
     .await;

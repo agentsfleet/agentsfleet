@@ -1,6 +1,6 @@
-//! Callback attempts, durable fires, and missing snapshots remain distinct.
+//! Callback attempts, durable fires, and timer resolutions on a real SDK reader.
 use af_observability::metrics::label::scheduler::{
-    FireOutcome, ScheduleState, SyncOutcome, TimerOutcome, TimerType,
+    FireOutcome, SyncOutcome, TimerOutcome, TimerType,
 };
 use af_observability::producers::{http, scheduler};
 use af_observability::test_util::Capture;
@@ -88,18 +88,6 @@ fn assert_timer_and_http_observations(captured: &Capture) {
     assert_eq!(
         captured.histogram_sum("agentsfleet_schedule_dispatch_lag_seconds", &[]),
         0.0
-    );
-    scheduler::counts(Some([0, 1, 2, 3, 4, 5, 6]));
-    for (value, state) in ScheduleState::ALL.iter().enumerate() {
-        assert_eq!(
-            captured.gauge("agentsfleet_schedules", &[("state", state.as_str())]),
-            Some(value as u64)
-        );
-    }
-    scheduler::counts(None);
-    assert_eq!(
-        captured.gauge("agentsfleet_schedules", &[("state", "active")]),
-        None
     );
     for (method, status) in [
         ("GET", 100),

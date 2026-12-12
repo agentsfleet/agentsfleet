@@ -1,5 +1,5 @@
-//! Cross-turn asynchronous subagents backed by `exec.lanes`, `exec.inbox`, and
-//! `exec.subagent_roles`.
+//! Cross-turn asynchronous subagents backed by `loops.threads`, `loops.inbox`, and
+//! `loops.subagent_roles`.
 
 mod define;
 mod kill;
@@ -38,8 +38,8 @@ pub const MAX_LIST_SUBAGENTS: i64 = 256;
 /// Maximum pending `share` overlays attached to one parent wakeup payload.
 pub const MAX_SHARE_OVERLAYS: i64 = 32;
 
-/// Immutable spawn-time subagent specification persisted in `exec.lanes.subagent_spec`.
-/// Contains only fields absent from `exec.lanes` columns (`SQL-ONEFACT`).
+/// Immutable spawn-time subagent specification persisted in `loops.threads.subagent_spec`.
+/// Contains only fields absent from `loops.threads` columns (`SQL-ONEFACT`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct SubagentSpec {
     /// Built-in (`research`, `coder`, `verifier`) or custom role name.
@@ -75,14 +75,14 @@ pub struct CancelTarget {
     pub run_id: Uuid7,
 }
 
-/// One lane's lineage resolved by walking `exec.lanes.parent_lane_id` to its root.
+/// One thread's lineage resolved by walking `loops.threads.parent_thread_id` to its root.
 #[derive(Debug, Clone, sqlx::FromRow)]
 pub(crate) struct LaneLineage {
     pub(crate) id: Uuid7,
-    pub(crate) root_lane_id: Uuid7,
+    pub(crate) root_thread_id: Uuid7,
     pub(crate) root_lane_type: String,
     pub(crate) depth: i16,
-    pub(crate) parent_lane_id: Option<Uuid7>,
+    pub(crate) parent_thread_id: Option<Uuid7>,
     pub(crate) fleet_id: Uuid7,
     pub(crate) workspace_id: Uuid7,
     pub(crate) role_name: Option<String>,
@@ -101,7 +101,7 @@ impl LaneLineage {
         {
             return Some(task_id.clone());
         }
-        (self.root_lane_type == af_core::lane::lane_type::TASK).then(|| self.root_lane_id.clone())
+        (self.root_lane_type == af_core::lane::lane_type::TASK).then(|| self.root_thread_id.clone())
     }
 }
 
@@ -109,7 +109,7 @@ impl LaneLineage {
 #[derive(Debug, sqlx::FromRow)]
 pub(crate) struct RawSubagentRow {
     pub(crate) id: Uuid7,
-    pub(crate) parent_lane_id: Option<Uuid7>,
+    pub(crate) parent_thread_id: Option<Uuid7>,
     pub(crate) role_name: Option<String>,
     pub(crate) model_override: Option<String>,
     pub(crate) workspace_mode: Option<String>,
@@ -134,7 +134,7 @@ impl RawSubagentRow {
         let conversation_id = self.id;
         SubagentRow {
             parent_lane_id: self
-                .parent_lane_id
+                .parent_thread_id
                 .unwrap_or_else(|| conversation_id.clone()),
             conversation_id,
             role: self.role_name.unwrap_or_else(|| type_name.clone()),

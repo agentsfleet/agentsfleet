@@ -1,6 +1,6 @@
 //! A connection proves its credential and ownership again at every grant boundary.
 
-mod lease;
+mod heartbeat;
 mod sql;
 
 use std::fmt;
@@ -69,14 +69,14 @@ pub struct Prepared {
     digest: Digest,
 }
 
-/// Confirmed connection authority together with its initial host lease expiry and any
+/// Confirmed connection authority together with its initial host heartbeat expiry and any
 /// prior connections closed by a clean restart.
 #[derive(Debug, Clone)]
 pub struct Confirmed {
     /// Committed database-backed owner proof.
     pub authority: Authority,
-    /// Authoritative initial host-connection lease deadline.
-    pub lease_expires_at: Timestamp,
+    /// Authoritative initial host-connection heartbeat deadline.
+    pub heartbeat_expires_at: Timestamp,
     /// Whether this opening reused the runner's open `runner.connections` row in place.
     pub reused: bool,
     /// Earlier open connections closed by this opening whose active attempts must be reaped.
@@ -280,7 +280,7 @@ impl Runners {
     /// # Errors
     /// Preserves database failures; durable refusals remain classified decisions.
     pub async fn confirm_connection(&self, prepared: Prepared) -> Result<Decision<Authority>> {
-        Ok(match self.confirm_lease(prepared, 0).await? {
+        Ok(match self.confirm_heartbeat(prepared).await? {
             Decision::Allowed(confirmed) => Decision::Allowed(confirmed.authority),
             Decision::Refused(refusal) => Decision::Refused(refusal),
         })

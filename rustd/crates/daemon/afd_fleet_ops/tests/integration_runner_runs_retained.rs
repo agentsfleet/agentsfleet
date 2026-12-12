@@ -31,8 +31,8 @@ WITH runner AS (
     VALUES ($4, $7, $8, 'firecracker', 'active', '[]'::jsonb, 'deny_all_egress',
             '[]'::jsonb, 1, 0, true, now(), now(), now(), true)
 ), event AS (
-    INSERT INTO exec.messages
-      (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
+    INSERT INTO loops.messages
+      (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, wall_ms,
        failure_reason, failure_detail, opened_at, settled_at, created_at)
     VALUES ($3, $3, $2, $6, 'user:a', 'chat', 'processed', '{}'::jsonb, 900,
             NULL, NULL, now(), now(), now())
@@ -47,8 +47,8 @@ WITH runner AS (
             'anthropic', 'model-a', 'platform', now(), 10, 2, 0, 0, 0, 3, 0, NULL, 15, 0,
             now())
 )
-INSERT INTO exec.attempts
-  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO loops.runs
+  (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token, run_expires_at, status,
    created_at, updated_at)
 VALUES ($5, $3, $4, $3, $2, $1, $6, now(), 'platform',

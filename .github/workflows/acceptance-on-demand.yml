@@ -112,9 +112,8 @@ jobs:
             .cargo-cache/registry
             .cargo-cache/git
             rustd/target
-          key: cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}-${{ github.sha }}
+          key: cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}
           restore-keys: |
-            cargo-dist-guest-amd64-${{ hashFiles('rustd/Cargo.lock', 'rustd/rust-toolchain.toml', 'playbooks/operations/ci_rust_images/versions.env') }}-
             cargo-dist-guest-amd64-
 
       - name: Compile the static guest agent the guest boots
@@ -143,8 +142,6 @@ jobs:
           CLERK_SECRET_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/secret-key
           CLERK_PUBLISHABLE_KEY: op://${{ vars.VAULT_DEV }}/clerk-dev/publishable-key
           CLERK_WEBHOOK_SECRET: op://${{ vars.VAULT_DEV }}/clerk-dev/webhook-secret
-          OIDC_ISSUER: op://${{ vars.VAULT_DEV }}/clerk-dev/issuer
-          AUTH_SESSION_CODE_PEPPER: op://${{ vars.VAULT_DEV }}/auth-session-code-pepper/credential
           ANTHROPIC_API_KEY: op://${{ vars.VAULT_DEV }}/agentsfleet-anthropic-api-token/credential
           # The task goal check's decision model (deploy/local/bootstrap.ts).
           TYPESAFE_API_KEY: op://${{ vars.VAULT_DEV }}/typesafe/credential

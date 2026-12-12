@@ -1,7 +1,7 @@
 //! A fleet's run arms and cancels its own schedule through the unified
 //! `schedule` tool: the Rust runner's real loop, `guffbolt`'s `schedule` built
 //! over the run's timer verbs, against the daemon's `/timers` route and live
-//! PostgreSQL `thread.timers`.
+//! PostgreSQL `loops.timers`.
 //!
 //! Named `integration_*` like the rest of the live-service suite. The runner
 //! builds its sandboxes in Firecracker microVMs, so it runs on a KVM host: the
@@ -41,7 +41,7 @@ fn adding(cron: &str) -> Vec<guffbolt::Chunk> {
 async fn timers_held(scene: &crate::e2e::Scenario) -> i64 {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     sqlx::query_scalar(
-        "SELECT count(*) FROM thread.timers \
+        "SELECT count(*) FROM loops.timers \
           WHERE fleet_id = $1 AND cancelled_at IS NULL AND fired_at IS NULL",
     )
     .bind(&scene.fleet)

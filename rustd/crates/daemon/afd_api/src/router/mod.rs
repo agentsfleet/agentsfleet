@@ -230,11 +230,6 @@ fn layered<D: Serving>(
     meta: RouteMeta,
     dependencies: &Arc<D>,
 ) -> MethodRouter<Arc<D>> {
-    // Innermost, so it runs LAST of the three and closest to the handler. That
-    // ordering is the whole cost argument: ownership is the only one of the
-    // three that reaches a datastore, and a caller who is over the ceiling or
-    // short a capability must be refused before this daemon runs a statement
-    // for them.
     let owned = if meta.ownership.is_checked() {
         let owner = Owner::new(Arc::clone(dependencies), meta);
         handler.layer(from_fn_with_state(owner, own::<D>))

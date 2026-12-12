@@ -85,8 +85,8 @@ async fn an_unreadable_redelivery_preserves_an_existing_terminal_ending() {
         before
     );
     let rows: i64 = sqlx::query_scalar(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE id=$1 AND opened_at IS NOT NULL) \
-              + (SELECT count(*) FROM exec.messages WHERE id=$1 AND opened_at IS NOT NULL)",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE id=$1 AND opened_at IS NOT NULL) \
+              + (SELECT count(*) FROM loops.messages WHERE id=$1 AND opened_at IS NOT NULL)",
     )
     .bind(&seeded.turn_id)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("observer"))
@@ -109,7 +109,7 @@ async fn should_answer_no_work_when_an_unreadable_fleets_refusal_cannot_be_recor
     // The assignment opened the event; the gate ending that would close it is refused.
     // Only a status change: the turn's other writes, settling it among them, are
     // not the narrative.
-    sqlx::raw_sql("CREATE FUNCTION fleet.refuse_narrative() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected narrative failure'; END $$; CREATE TRIGGER refuse_narrative BEFORE INSERT ON exec.messages FOR EACH ROW EXECUTE FUNCTION fleet.refuse_narrative()")
+    sqlx::raw_sql("CREATE FUNCTION fleet.refuse_narrative() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'injected narrative failure'; END $$; CREATE TRIGGER refuse_narrative BEFORE INSERT ON loops.messages FOR EACH ROW EXECUTE FUNCTION fleet.refuse_narrative()")
         .execute(&mut *connection).await.expect("inject narrative failure");
     drop(connection);
     let log = Capture::install();

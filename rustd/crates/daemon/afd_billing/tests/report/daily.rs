@@ -98,12 +98,11 @@ fn days(report: &Report) -> impl Iterator<Item = &Aggregate> {
 
 fn assert_additive_totals(report: &Report) {
     let total = fixture::summary(report);
-    let quantities: [fn(&Aggregate) -> i64; 6] = [
+    let quantities: [fn(&Aggregate) -> i64; 5] = [
         |row| row.charged_nanos,
         |row| row.input_tokens,
         |row| row.output_tokens,
         |row| row.runtime_ms,
-        |row| row.line_count,
         |row| row.unpriced_tokens,
     ];
     for quantity in quantities {

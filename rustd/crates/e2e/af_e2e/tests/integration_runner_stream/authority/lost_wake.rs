@@ -70,7 +70,7 @@ async fn admit(fixture: &Fixture, bus: &Handle, message: &str) -> TestResult<Uui
 
 async fn runs_for(fixture: &Fixture, turn: &Uuid7) -> TestResult<i64> {
     Ok(
-        sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE turn_id=$1")
             .bind(turn)
             .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
             .await?,

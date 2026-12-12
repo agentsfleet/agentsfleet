@@ -1,6 +1,7 @@
 //! Construction groups retain each shared owner while the serving plane is assembled.
 
-use super::{PlaneParts, Sealing, durable_task_plane, run_plane};
+use super::PlaneParts;
+use super::run_plane::{Sealing, durable_task_plane, run_plane};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;
@@ -46,8 +47,7 @@ impl Common {
                 deployment_backlog: tuning.turns.max_queued_turns,
             })
             .with_notice_fanout(tuning.server.max_live_activity_notices);
-        let biller =
-            crate::billing::biller(parts.database.clone(), tuning.billing.tranche_config());
+        let biller = crate::billing::biller(parts.database.clone());
         let creations = afd_fleet_lifecycle::Creations::new(
             parts.database.clone(),
             Entropy::new(),
@@ -202,8 +202,8 @@ const fn mib_bytes(mib: u32) -> u32 {
     mib.saturating_mul(1024 * 1024)
 }
 
-/// The run plane's settings from the deployment file's `[runners]`,
-/// `[turns]`, `[billing]` and `[durable_tasks]` sections.
+/// The run plane's settings from the deployment file's `[runner.*]`,
+/// `[fleet.turns]`, `[billing]` and `[durable_tasks]` sections.
 fn run_limits(tuning: &crate::config::tuning::Tuning) -> afd_fleet::run::RunLimits {
     let minutes = |value: u32| std::time::Duration::from_secs(u64::from(value) * 60);
     let days = |value: u32| af_core::timing::DAY.saturating_mul(value);
@@ -252,7 +252,7 @@ const fn tool_windows(
     }
 }
 
-/// The page sizes from the deployment file's `[api]`.
+/// The page sizes from the deployment file's `[server]`.
 pub(super) const fn pages(api: &crate::config::tuning::ApiTuning) -> afd_http::paging::Pages {
     afd_http::paging::Pages {
         list: af_validate::Ceiling::new(api.max_page_size, api.default_page_size),

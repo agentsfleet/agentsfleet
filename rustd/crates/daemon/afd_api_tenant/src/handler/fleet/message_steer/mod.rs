@@ -273,7 +273,7 @@ fn refuse_steer(error: afd_turns::view::Error) -> Refusal {
 
 /// The actor this credential records, decided by its CLASS.
 ///
-/// Never by whether a subject is present. An `agt_t` api-key resolves to the
+/// Never by whether a subject is present. An `ak_` API key resolves to the
 /// capabilities of the person who minted it and carries their subject, so a
 /// presence test would record every machine-driven wake as that human — worse
 /// than recording nobody, because it lets an actor-shaped assertion certify "a
@@ -284,7 +284,7 @@ fn actor_for(person: &afd_auth::principal::Person) -> String {
         // A terminal credential and a browser session both name their human:
         // the whole point of a user-scoped credential is that a steer from a
         // terminal is attributable to one.
-        PersonCredential::SessionToken { .. } | PersonCredential::CliCredential => {
+        PersonCredential::SessionToken { .. } | PersonCredential::CliSession => {
             afd_turns::view::steer_actor(person.subject().as_str())
         }
         PersonCredential::TenantApiKey => afd_turns::view::ACTOR_MACHINE.to_owned(),

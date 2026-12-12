@@ -25,8 +25,8 @@ const KIB: usize = 1024;
 const MIB_USIZE: usize = KIB * KIB;
 
 /// The longest timeout a command may run under: tokio's timer holds no longer
-/// a sleep than `2^31 - 1` milliseconds. The run's lease does not bound it,
-/// because the supervisor renews the lease while a tool call runs.
+/// a sleep than `2^31 - 1` milliseconds. The run's heartbeat does not bound it,
+/// because the supervisor renews the heartbeat while a tool call runs.
 const SHELL_TIMEOUT_SECONDS_MAX: u64 = guffbolt::tools::process::oneshot::TIMEOUT_MAX.as_secs();
 
 /// Room is never made from the most recently used shell processes, so a cap

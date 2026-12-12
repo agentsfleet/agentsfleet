@@ -56,6 +56,7 @@ async fn a_schedule_override_is_refused() {
         SUBJECT_OVERRIDE,
         ScopeSet::from_scopes(&[Scope::ScheduleRead, Scope::ScheduleWrite]),
     )
+    .with_live_api_key(&fixture.token, SUBJECT_OVERRIDE)
     .with_owned_workspace(fixture.workspace.clone())
     .router();
     let (status, created) = create_with(

@@ -250,21 +250,20 @@ async fn ownership(case: &Case) {
 /// A binding leaves the calling run unbound, so it carries no task deadline,
 /// on its reply or its row.
 async fn stored_deadline(case: &Case, reply: &DurableTaskBindings) {
-    let stored: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
-        "SELECT durable_task_execution_deadline_at FROM exec.attempts WHERE id=$1",
-    )
-    .bind(case.run().run_id)
-    .fetch_one(
-        &mut *case
-            .held
-            .fixtures
-            .database
-            .acquire()
+    let stored: Option<jiff_sqlx::Timestamp> =
+        sqlx::query_scalar("SELECT durable_task_execution_deadline_at FROM loops.runs WHERE id=$1")
+            .bind(case.run().run_id)
+            .fetch_one(
+                &mut *case
+                    .held
+                    .fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("deadline connection"),
+            )
             .await
-            .expect("deadline connection"),
-    )
-    .await
-    .expect("the run row");
+            .expect("the run row");
     assert_eq!(stored, None);
     assert_eq!(reply.execution_deadline, None);
 }

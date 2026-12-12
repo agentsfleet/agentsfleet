@@ -34,14 +34,14 @@ async fn alter(case: &Case, statement: &'static str, id: &Uuid7) {
 async fn finish_head(case: &Case, head: &Uuid7) {
     alter(
         case,
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
@@ -52,16 +52,16 @@ async fn finish_head(case: &Case, head: &Uuid7) {
     .await;
     alter(
         case,
-        "UPDATE exec.attempts SET status = 'expired' WHERE fleet_id = $1 AND status = 'active'",
+        "UPDATE loops.runs SET status = 'expired' WHERE fleet_id = $1 AND status = 'active'",
         &case.held.fleet,
     )
     .await;
     alter(
         case,
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
-             active_attempt_id = NULL, active_conn_id = NULL, status = 'idle', \
-             ready_at = (SELECT MIN(created_at) FROM exec.inbox WHERE lane_id = exec.lanes.id) \
+             active_run_id = NULL, active_connection_id = NULL, status = 'idle', \
+             ready_at = (SELECT MIN(created_at) FROM loops.inbox WHERE thread_id = loops.threads.id) \
          WHERE fleet_id = $1",
         &case.held.fleet,
     )
@@ -140,7 +140,7 @@ async fn a_task_continuation_runs_with_tools() {
         let run_id = run.get("run_id").and_then(Value::as_str);
         let run_id = Uuid7::parse(run_id.expect("the run's id")).expect("an issued run id");
         let held: Option<Uuid7> =
-            sqlx::query_scalar("SELECT durable_task_id FROM exec.attempts WHERE id = $1")
+            sqlx::query_scalar("SELECT durable_task_id FROM loops.runs WHERE id = $1")
                 .bind(&run_id)
                 .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
                 .await
@@ -172,15 +172,15 @@ async fn a_plain_message_makes_no_decision_call() {
         let task = started(case).await;
         alter(
             case,
-            "WITH moved AS (DELETE FROM exec.inbox WHERE durable_task_id = $1 RETURNING *) \
-             INSERT INTO exec.messages \
-               (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+            "WITH moved AS (DELETE FROM loops.inbox WHERE durable_task_id = $1 RETURNING *) \
+             INSERT INTO loops.messages \
+               (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 opened_at, interpreted_at, settled_at, durable_task_id, \
                 durable_task_generation, durable_task_activity, durable_task_activity_sequence, \
                 opening_counted, created_at) \
-             SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+             SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                     producer, producer_key, payload_digest, request_json, reply_provider, \
                     reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                     opened_at, interpreted_at, clock_timestamp(), durable_task_id, \
@@ -192,7 +192,7 @@ async fn a_plain_message_makes_no_decision_call() {
         .await;
         alter(
             case,
-            "UPDATE fleet.durable_tasks SET status = 'waiting' WHERE id = $1",
+            "UPDATE fleet.tasks SET status = 'waiting' WHERE id = $1",
             &task,
         )
         .await;

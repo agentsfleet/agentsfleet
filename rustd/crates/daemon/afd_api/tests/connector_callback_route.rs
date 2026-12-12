@@ -37,7 +37,7 @@ use http::{Method, StatusCode};
 use serde_json::Value;
 
 /// A person holding the connector-write scope `Complete` demands.
-const TENANT_KEY: &str = "agt_tdecafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbad";
+const TENANT_KEY: &str = "ak_decafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbaddecafbad";
 
 /// The subject that key authenticates as.
 const SUBJECT: &str = "user_connecting";

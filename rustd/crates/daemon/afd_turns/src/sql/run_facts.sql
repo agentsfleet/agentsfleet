@@ -9,11 +9,11 @@ WITH message AS MATERIALIZED (
     SELECT fleet_id, sequence, has_images
     FROM (
         SELECT a.fleet_id, a.sequence, a.request_json ? 'images' AS has_images
-        FROM exec.inbox a
+        FROM loops.inbox a
         WHERE a.id = $2 AND a.fleet_id = $1
         UNION ALL
         SELECT m.fleet_id, m.sequence, m.request_json ? 'images' AS has_images
-        FROM exec.messages m
+        FROM loops.messages m
         WHERE m.id = $2 AND m.fleet_id = $1
     ) found
     LIMIT 1
@@ -23,33 +23,33 @@ WITH message AS MATERIALIZED (
            head.reply_provider IS NULL AND head.reply_address IS NULL AS unaddressed,
            l.turn_id AS run_turn_id
     FROM message m
-    JOIN exec.lanes s ON s.id = m.fleet_id
-    JOIN exec.attempts l
-      ON l.lane_id = s.id AND l.durable_task_id IS NULL
+    JOIN loops.threads s ON s.id = m.fleet_id
+    JOIN loops.runs l
+      ON l.thread_id = s.id AND l.durable_task_id IS NULL
      AND l.runner_id = s.last_runner_id
      AND l.fencing_token = s.fencing_token AND l.status = $3
     JOIN (
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer FROM exec.inbox
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer FROM loops.inbox
         UNION ALL
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer FROM exec.messages
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer FROM loops.messages
     ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL
-    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
-    WHERE ((s.active_conn_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
-           OR (s.active_conn_id IS NULL AND s.run_expires_at > statement_timestamp()))
+    LEFT JOIN runner.connections c ON c.id = s.active_connection_id
+    WHERE ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
+           OR (s.active_connection_id IS NULL AND s.run_expires_at > statement_timestamp()))
 )
 SELECT r.run_turn_id,
        COALESCE(r.durable_task, false) AS run_durable_task,
        COALESCE(r.unaddressed AND NOT m.has_images, false) AS same_conversation,
        CASE WHEN r.run_turn_id IS NULL THEN EXISTS (
-                SELECT 1 FROM exec.inbox a
-                WHERE a.lane_id = m.fleet_id
+                SELECT 1 FROM loops.inbox a
+                WHERE a.thread_id = m.fleet_id
                   AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
                   AND a.sequence < m.sequence)
             ELSE EXISTS (
                 SELECT 1 FROM (
                     SELECT a.durable_task_id, a.producer, a.actor, a.request_json ? 'images' AS has_images
-                    FROM exec.inbox a
-                    WHERE a.lane_id = m.fleet_id
+                    FROM loops.inbox a
+                    WHERE a.thread_id = m.fleet_id
                       AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
                       AND a.reply_provider IS NULL AND a.reply_address IS NULL
                       AND a.sequence > r.head_sequence AND a.sequence < m.sequence

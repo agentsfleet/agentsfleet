@@ -16,31 +16,31 @@ pub const HEAD_REFRESH_MAX_BACKOFF: Duration = Duration::from_secs(60);
 /// Maximum head-refresh attempts before marking a durable task `blocked`.
 pub const HEAD_REFRESH_MAX_RETRIES: u32 = 5;
 
-/// Tracked active run lease inside [`FakeLivenessMonitor`].
+/// Tracked active run deadline inside [`FakeLivenessMonitor`].
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct LeaseRecord {
-    /// Run holding the lease.
+pub struct RunLivenessRecord {
+    /// Run holding the heartbeat.
     pub run_id: Uuid7,
     /// Runner currently executing the run.
     pub runner_id: Uuid7,
     /// Fleet owning the thread.
     pub fleet_id: Uuid7,
-    /// Expiry timestamp of the lease.
+    /// Expiry timestamp of the heartbeat.
     pub expires_at: Timestamp,
-    /// Whether the lease has already been reaped.
+    /// Whether the heartbeat has already been reaped.
     pub reaped: bool,
 }
 
 /// Event emitted by [`FakeLivenessMonitor`] operations.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum LivenessEvent {
-    /// A lapsed run lease was reaped.
-    LeaseReaped {
+    /// A lapsed run deadline was reaped.
+    RunReaped {
         /// Reaped run identifier.
         run_id: Uuid7,
         /// Fleet owning the reaped run.
         fleet_id: Uuid7,
-        /// Timestamp when the lease was reaped.
+        /// Timestamp when the heartbeat was reaped.
         at: Timestamp,
     },
     /// A parked or offline fleet was woken immediately.
@@ -72,7 +72,7 @@ pub enum RetryDecision {
 #[derive(Debug, Clone)]
 pub struct FakeLivenessMonitor {
     clock: FakeClock,
-    leases: BTreeMap<Uuid7, LeaseRecord>,
+    heartbeats: BTreeMap<Uuid7, RunLivenessRecord>,
     reaper_armed: bool,
     events: Vec<LivenessEvent>,
 }
@@ -83,23 +83,23 @@ impl FakeLivenessMonitor {
     pub const fn new(clock: FakeClock) -> Self {
         Self {
             clock,
-            leases: BTreeMap::new(),
+            heartbeats: BTreeMap::new(),
             reaper_armed: false,
             events: Vec::new(),
         }
     }
 
-    /// Registers an active run lease and ensures the reaper stays armed.
-    pub fn register_lease(
+    /// Registers an active run deadline and ensures the reaper stays armed.
+    pub fn register_run(
         &mut self,
         run_id: Uuid7,
         runner_id: Uuid7,
         fleet_id: Uuid7,
         expires_at: Timestamp,
     ) {
-        self.leases.insert(
+        self.heartbeats.insert(
             run_id.clone(),
-            LeaseRecord {
+            RunLivenessRecord {
                 run_id,
                 runner_id,
                 fleet_id,
@@ -110,17 +110,17 @@ impl FakeLivenessMonitor {
         self.reaper_armed = true;
     }
 
-    /// Returns `MIN(run_expires_at)` across all active (unreaped) leases.
+    /// Returns `MIN(run_expires_at)` across all active (unreaped) heartbeats.
     #[must_use]
     pub fn earliest_expiry(&self) -> Option<Timestamp> {
-        self.leases
+        self.heartbeats
             .values()
-            .filter(|lease| !lease.reaped)
-            .map(|lease| lease.expires_at)
+            .filter(|heartbeat| !heartbeat.reaped)
+            .map(|heartbeat| heartbeat.expires_at)
             .min()
     }
 
-    /// Whether the lease reaper remains active across supersede and drain transitions.
+    /// Whether the expiry reaper remains active across supersede and drain transitions.
     #[must_use]
     pub const fn reaper_armed(&self) -> bool {
         self.reaper_armed
@@ -129,9 +129,9 @@ impl FakeLivenessMonitor {
     /// Simulates a runner reconnect supersede: keeps reaper armed when live runs exist.
     pub fn supersede_runner(&mut self, runner_id: &Uuid7) {
         if self
-            .leases
+            .heartbeats
             .values()
-            .any(|lease| !lease.reaped && lease.runner_id == *runner_id)
+            .any(|heartbeat| !heartbeat.reaped && heartbeat.runner_id == *runner_id)
         {
             self.reaper_armed = true;
         }
@@ -139,7 +139,7 @@ impl FakeLivenessMonitor {
 
     /// Simulates a draining replica handing off live runs: keeps reaper armed.
     pub fn drain_replica(&mut self) {
-        if self.leases.values().any(|lease| !lease.reaped) {
+        if self.heartbeats.values().any(|heartbeat| !heartbeat.reaped) {
             self.reaper_armed = true;
         }
     }
@@ -155,25 +155,25 @@ impl FakeLivenessMonitor {
         }
     }
 
-    /// Reaps every active lease with `expires_at <= clock.now()`.
+    /// Reaps every active heartbeat with `expires_at <= clock.now()`.
     pub fn reap_due(&mut self) -> Vec<Uuid7> {
         if !self.reaper_armed {
             return Vec::new();
         }
         let now = self.clock.now();
         let mut reaped = Vec::new();
-        for lease in self.leases.values_mut() {
-            if !lease.reaped && lease.expires_at <= now {
-                lease.reaped = true;
-                reaped.push(lease.run_id.clone());
-                self.events.push(LivenessEvent::LeaseReaped {
-                    run_id: lease.run_id.clone(),
-                    fleet_id: lease.fleet_id.clone(),
+        for heartbeat in self.heartbeats.values_mut() {
+            if !heartbeat.reaped && heartbeat.expires_at <= now {
+                heartbeat.reaped = true;
+                reaped.push(heartbeat.run_id.clone());
+                self.events.push(LivenessEvent::RunReaped {
+                    run_id: heartbeat.run_id.clone(),
+                    fleet_id: heartbeat.fleet_id.clone(),
                     at: now,
                 });
             }
         }
-        self.reaper_armed = self.leases.values().any(|lease| !lease.reaped);
+        self.reaper_armed = self.heartbeats.values().any(|heartbeat| !heartbeat.reaped);
         reaped
     }
 

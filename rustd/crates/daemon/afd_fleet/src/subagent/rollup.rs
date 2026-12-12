@@ -17,7 +17,7 @@ use super::{CancelTarget, LaneLineage, SubagentRefusal, sql};
 
 const CONTEXT_ROLLUP: &str = "subagent settle rollup";
 
-/// Notice written into the parent lane's `exec.inbox` when a child settles,
+/// Notice written into the parent lane's `loops.inbox` when a child settles,
 /// escalates a question (`Ending::Waiting`), or fails to boot.
 #[derive(Debug, Clone)]
 pub struct SettleNotice<'a> {
@@ -70,7 +70,7 @@ struct DeliveryRow {
 
 impl Runs {
     /// Atomically delivers a settled/waiting/failed child's `subagent_msg` into
-    /// its parent's `exec.inbox` (cancelling matching `thread.timers` and waking
+    /// its parent's `loops.inbox` (cancelling matching `loops.timers` and waking
     /// an idle parent under `FOR NO KEY UPDATE`) and rolls `model_nanos` into
     /// any owning root durable task.
     ///
@@ -103,7 +103,7 @@ impl Runs {
         }
 
         // Deliver `subagent_msg` to direct parent lane (cancelling matching timers).
-        let Some(parent_lane_id) = lineage.parent_lane_id else {
+        let Some(parent_lane_id) = lineage.parent_thread_id else {
             return Ok(outcome);
         };
         let msg_id = self.entropy().uuid7(notice.now)?;
@@ -197,6 +197,24 @@ impl Runs {
     ) -> Result<RollupOutcome> {
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_ROLLUP))?;
+        // Pre-lock parent and child in ascending `id` order before mutating child then parent.
+        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+            .bind(failure.child_lane_id)
+            .fetch_optional(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_ROLLUP))?
+            .ok_or(SubagentRefusal::LaneNotFound)?;
+        let mut lock_ids = vec![failure.child_lane_id.clone()];
+        if let Some(parent_id) = lineage.parent_thread_id {
+            lock_ids.push(parent_id);
+        }
+        sqlx::query(sql::LOCK_LANES)
+            .bind(&lock_ids)
+            .bind(&lineage.fleet_id)
+            .bind(&lineage.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_ROLLUP))?;
         let updated = sqlx::query(sql::MARK_LANE_FAILED)
             .bind(failure.child_lane_id)
             .bind(af_core::lane::status::FAILED)
@@ -238,28 +256,30 @@ impl Runs {
         }
     }
 
-    /// Rolls mid-run subagent `model_nanos` into the owning durable task's usage (if any)
-    /// inside the caller's open usage-recording transaction so usage lines and task rollup
-    /// commit atomically.
+    /// Resolves and pre-locks a child subagent's owning root durable task
+    /// (`FOR UPDATE`) before `billing.usage_events` writes fire `billing.wallets`,
+    /// preserving strict global DAG lock ordering.
     ///
     /// # Errors
     /// Reports datastore failures.
-    pub(crate) async fn rollup_subagent_midrun_usage_on(
+    pub(crate) async fn lock_subagent_root_durable_task(
         &self,
         connection: &mut PgConnection,
         child_lane_id: &Uuid7,
-        model_nanos: Nanos,
-    ) -> Result<()> {
+    ) -> Result<Option<Uuid7>> {
         let task_id = sqlx::query_as::<_, LaneLineage>(sql::LOAD_LANE_LINEAGE)
             .bind(child_lane_id)
             .fetch_optional(&mut *connection)
             .await
             .map_err(query(CONTEXT_ROLLUP))?
             .and_then(|lineage| lineage.root_durable_task_id());
-        if let Some(task_id) = task_id {
-            self.rollup_durable_task_nanos(connection, &task_id, model_nanos)
-                .await?;
+        if let Some(ref task_id) = task_id {
+            sqlx::query_scalar::<_, Uuid7>(sql::LOCK_DURABLE_TASK)
+                .bind(task_id)
+                .fetch_optional(&mut *connection)
+                .await
+                .map_err(query(CONTEXT_ROLLUP))?;
         }
-        Ok(())
+        Ok(task_id)
     }
 }

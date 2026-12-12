@@ -126,12 +126,12 @@ async fn observe(fixture: &Fixture, task: &Uuid7) -> Observed {
     let mut connection = fixture.database.acquire().await.expect("observer");
     let (state, generation, wait_live, continuations) = sqlx::query_as(
         "SELECT t.status, t.generation, \
-                (t.wait_sequence IS NOT NULL AND t.wait_cancelled_at IS NULL), \
-                ((SELECT count(*) FROM exec.inbox a WHERE a.durable_task_id = t.id \
+                (t.wait_head IS NOT NULL AND t.wait_cancelled_at IS NULL), \
+                ((SELECT count(*) FROM loops.inbox a WHERE a.durable_task_id = t.id \
                     AND a.producer = $2 AND a.durable_task_generation = t.generation) \
-                 + (SELECT count(*) FROM exec.messages a WHERE a.durable_task_id = t.id \
+                 + (SELECT count(*) FROM loops.messages a WHERE a.durable_task_id = t.id \
                     AND a.producer = $2 AND a.durable_task_generation = t.generation)) \
-         FROM fleet.durable_tasks t WHERE t.id = $1",
+         FROM fleet.tasks t WHERE t.id = $1",
     )
     .bind(task)
     .bind(CONTINUATION)
@@ -151,7 +151,8 @@ async fn observe(fixture: &Fixture, task: &Uuid7) -> Observed {
 async fn wait_again(fixture: &Fixture, task: &Uuid7) {
     let mut connection = fixture.database.acquire().await.expect("re-arm connection");
     sqlx::query(
-        "UPDATE fleet.durable_tasks SET status = $2, wait_sequence = wait_sequence + 1, \
+        "UPDATE fleet.tasks SET status = $2, \
+         wait_state = jsonb_set(wait_state, '{sequence}', to_jsonb(COALESCE((wait_state->>'sequence')::bigint, 0) + 1)), \
          wait_cancelled_at = NULL WHERE id = $1",
     )
     .bind(task)

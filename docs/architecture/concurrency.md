@@ -49,26 +49,22 @@ Use `std::sync::Mutex` for a short map update that completes before the task wai
 
 ### Daemon tasks
 
-For work that lasts as long as the daemon, use `Supervisor::spawn`.
-The supervisor gives each task a cancellation token and keeps a handle so it can wait for the task to finish.
-`test_boot_to_ready_on_compose` compares the running tasks with `BACKGROUND_TASKS` in `daemon/main/src/inventory.rs`.
+`Supervisor::spawn` in the daemon binary gives each process-lifetime task a cancellation token and keeps its handle.
+`test_boot_to_ready_on_compose` compares a booted daemon's task inventory against `BACKGROUND_TASKS` (`daemon/main/src/inventory.rs`).
 
-Workers wait for sockets, runner connections or bus signals to announce new work.
-The scheduler never polls for waiting turns.
-Separate timers drive scheduled work, billing and checkpoint cleanup.
+The daemon runs no idle polling loops. Long-lived workers wait on a socket, a NATS wake signal, an exact next-due deadline (`cron:timers`, `memory:ingest`, `checkpoint_maintenance`, `connector:outbound`), a runner connection, or cancellation.
 
 | Task | Spawned by | Shared state and its guard | Stop path |
 |---|---|---|---|
 | `accept_loop` | `serve::listen` | Each connection gets a clone of the router. The task owns the listener. | `select!` lets cancellation interrupt `accept()` so the supervisor can join the task. |
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
-| `connector:outbound` | `outbound::spawn` | The next reply in each lane of `thread.deliveries`. A per-lane advisory lock, `SKIP LOCKED` and a token protect the claim. | `select!` waits for cancellation, a ping or a finished lane. The worker finishes active lanes before it exits. |
-| `cron:timers` | `timers::spawn`, after `connector:outbound` | Claims due rows from `thread.timers` with `FOR UPDATE SKIP LOCKED`. Handles one-time timers, recurring schedules and expired host leases. | Waits for cancellation, `af.timers.wake` or the next `MIN(fire_at)` deadline, at most 30 seconds away. The supervisor joins the task. |
-| `billing_settler` | `billing::spawn`, after `cron:timers` | `billing.usage_settlement_queue`, `billing.credit_tranches`, `billing.credit_holds` and the replica's cache of reserved credit | `select!` waits for cancellation or `settler_interval_ms` (2 seconds by default). On cancellation, the worker releases unused credit and processes pending rows. |
-| NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | One subscription for all local readers of that subject | The pump stops when its last reader leaves. `Bus::shutdown` joins each pump. |
-| NATS gap watcher | `afd_bus::nats::connect` | Client events and a record of subjects that need a gap notification after a failed publish. A mutex protects that record. | `Bus::shutdown` joins the watcher before the client drains. |
-| `checkpoint_maintenance` | `serve::start_workers`, after `billing_settler` | Runs every five minutes and repeats immediately while it finds objects to remove. It uses `identity.lock_workspace_storage` to lock the workspace during garbage collection. | `select!` lets cancellation interrupt cleanup. Postgres rolls back the transaction. |
-| `memory:ingest` | `serve::start_workers`, after `checkpoint_maintenance` | Claims settled turns in `memory.ingest_jobs` with `FOR UPDATE SKIP LOCKED`. It stores facts in `memory.entries` for vector and full-text search. | `select!` waits for cancellation or `ingest_wake`. The worker stops between jobs and the supervisor joins it. |
+| `connector:outbound` | `outbound::spawn` | Lane heads of `loops.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
+| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
+| NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
+| NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
+| `checkpoint_maintenance` | `serve::start_workers`, after `cron:timers` | Wakes on `af.checkpoint.maintenance.wake` or exact next-due deadline (indefinite when empty); acquires `storage.session()` lazily only after claiming non-empty purges; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
+| `memory:ingest` | `serve::start_workers`, after `checkpoint_maintenance` | Claims queued settled turns from `memory.ingest_jobs` (`FOR UPDATE SKIP LOCKED`) on `af.memory.ingest.wake` + local `Notify` + exact `MIN(next_due)` (indefinite when empty), extracting facts into `memory.entries` using Postgres hybrid search (`pgvector` + full-text) | `select!` on the token, NATS wake/gap, local notify, and exact next-due deadline; stops between jobs and joins |
 | `bus_shutdown` | The supervisor | The NATS adapter | Calls `Bus::shutdown` on cancellation |
 | Runner wake listener | `Wake::listen`, from the gateway scheduler | Broadcast `Subject::LaneReady` (`af.lane.ready`) subscription and bounded wake queue (`default_wake_queue_size`, 1,024) | The stop token, or a closed subscription, after which the scheduler resubscribes |
 | `runner_stream_scheduler` | `serve::runner_stream::spawn` | The connection registry and the API's Postgres pool | The supervisor cancels a child token and joins the scheduler. |
@@ -131,7 +127,7 @@ The runner uses `CALL_TIMEOUT` in `afr_supervisor` for daemon calls.
 `af_egress` sets outbound network timeouts, and `af_providers` sets model client timeouts.
 
 If a runner disconnects mid-build, the daemon checks the earliest outstanding run or connection deadline.
-It schedules recovery locally and records a `lease_reaper` timer in Postgres (`afd_gateway/src/connection/departure/mod.rs`).
+It schedules recovery locally and records an `expiry_reaper` timer in Postgres (`afd_gateway/src/connection/departure/mod.rs`).
 When a replica shuts down, it leaves that timer for another replica.
 
 A replacement connection cancels the need to mark the host offline, but abandoned runs can still expire.
@@ -161,36 +157,33 @@ Tests coordinate through explicit signals and use `#[tokio::test(start_paused)]`
 
 ### Row-lock and advisory-lock order
 
-Use the same lock order for operations that touch the same rows. Check the table for the locks each operation takes.
-Message intake and durable-task continuations leave `fleet.fleets` unlocked.
+Each write takes its row locks and advisory locks in one canonical order, so concurrent writers queue instead of deadlocking.
+Lane operations lock `loops.threads` → `loops.inbox` → `loops.runs` (never locking `fleet.fleets` on hot intake or durable-task continuations).
 
 | Operation | Locks, in order | Statement |
 |---|---|---|
-| Message intake | Advisory lock for the lane, then an `exec.inbox` insert. A new turn can mark `exec.lanes` ready and cancel matching `thread.timers`. The fleet row stays unlocked. | `afd_turns`'s `sql/admit_one.sql` |
-| Lane claim | `exec.lanes` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_lanes_ready_schedule`), `exec.inbox`, `exec.attempts` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
-| Host-lease heartbeat | Updates `lease_expires_at` and `worker_credits` on one `runner.connections` row. The heartbeat leaves `exec.attempts` untouched. | `afd_runner`'s `connections/` |
-| Host lease expiry | `runner.connections`, then `exec.lanes`, then active `exec.attempts`. The daemon skips locked rows. | [`reap_expired.sql`](../../rustd/crates/daemon/afd_runner/src/connections/reap_expired.sql) |
-| Stop | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`, then `exec.inbox`, `exec.attempts` and the turn's gate | `afd_turns`'s `view/stop/` |
-| Fold retry | `exec.lanes` `NO KEY UPDATE`, `exec.attempts` `FOR SHARE`, folded `exec.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
-| Gate answer | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`, gate, `exec.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
+| Message intake | `loops.threads` (`NO KEY UPDATE`), `loops.inbox` insert, `loops.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
+| Lane claim | `loops.threads` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_threads_ready_schedule`), `loops.inbox`, `loops.runs` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
+| Host-heartbeat | Single `runner.connections` row (`heartbeat_expires_at` update; zero `loops.runs` updates) | `afd_runner`'s `connections/` |
+| Host-heartbeat bulk reap | Expired `runner.connections`, `loops.runs` on `active_connection_id`, `loops.threads` (`ready_at`) | `afd_runner`'s `connections/` |
+| Stop | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`; then `loops.inbox`, `loops.runs`, the turn's gate | `afd_turns`'s `view/stop/` |
+| Fold retry | `loops.threads` `NO KEY UPDATE`, `loops.runs` `FOR SHARE`, folded `loops.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
+| Gate answer | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`, gate, `loops.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
 | Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_fleet_lifecycle`'s `creation/sql/lock.sql` |
-| Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `exec.lanes` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
-| Report & task continuation | `exec.lanes` → `exec.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `exec.attempts` → append `exec.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
-| Async billing settle | `billing.usage_settlement_queue` (`SKIP LOCKED`), `billing.usage_daily`, `billing.credit_tranches` (`SKIP LOCKED`), `billing.credit_holds` (`SKIP LOCKED`), `billing.wallets` (`FOR NO KEY UPDATE` in `tenant_id` order), `fleet.activity_counters` | `billing.settle_usage_events()` |
-| Checkpoint commit (normal) | `identity.lock_lane_storage(workspace_id, scope_key)` takes a shared workspace lock `(workspace_id, 1)` and an exclusive lane or repository lock `(scope_key, 2)`. | `afd_db/schema/20261108120300_identity_workspaces.sql` |
-| Checkpoint key rotation or garbage collection | `identity.lock_workspace_storage(workspace_id)` takes an exclusive workspace lock `(workspace_id, 1)`. | `afd_db/schema/20261108120300_identity_workspaces.sql` |
-| Decision reservation | Workspace, fleet `KEY SHARE`, then `exec.lanes`, `exec.attempts`, `fleet.durable_tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
+| Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `loops.threads` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
+| Report & task continuation | `loops.threads` (self + parent in `ORDER BY id`) → `loops.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `loops.runs` → append `loops.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
+| Direct billing settle | `billing.usage_daily`, `UPDATE`-first `fleet.activity_counters` (zero `fleet.fleets` lock), leaf `billing.wallets` (`ORDER BY tenant_id`) | `billing.usage_events_settle()` trigger |
+| Checkpoint commit (normal) | Advisory `identity.lock_thread_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
+| Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
+| Decision reservation | Workspace, fleet `KEY SHARE`, then `loops.threads`, `loops.runs`, `fleet.tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
 | Memory capture, grant change | Fleet `FOR NO KEY UPDATE` | `afd_fleet`'s `run/fence/lock_memory_fleet.sql`, `afd_memory`'s `lock_capture.sql`, `lock_access.sql` |
 | Schedule create or edit | Fleet `KEY SHARE`, then an advisory lock on `uuid_hash(fleet_id)` | `afd_cron`'s `lock_fleet.sql`, `lock_fleet_in_workspace.sql` |
 | Retire a revoked runner | Locks the runner row. Foreign keys remove its connections and parks and clear the runner ID on its attempts. | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
-Deleting a fleet locks its row with `FOR UPDATE` before the deletion reaches `exec.lanes`.
-Stopping a run or answering an approval must also lock the fleet before the lane.
-Reversing that order risks a deadlock with deletion (see `afd_approval`'s `integration_resolve_behind_stop.rs`).
+Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
+Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
 
-When a durable task needs another turn, the daemon records the result and queues that turn in one transaction.
-The new `exec.inbox` entry bypasses `max_queued_turns`, as in `stage_without_fleet_lock`.
-The transaction requires no `SAVEPOINT`.
+Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`). Settlement and continuation insert into `loops.inbox` commit in one flat transaction with no `SAVEPOINT` and without locking `fleet.fleets`.
 
 When a tool posts an item or creates a schedule, Postgres checks its fleet reference with `FOR KEY SHARE`.
 Only `FOR UPDATE` blocks that check, so memory capture uses `FOR NO KEY UPDATE`.

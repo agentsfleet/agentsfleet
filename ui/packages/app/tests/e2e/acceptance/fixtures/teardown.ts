@@ -142,7 +142,7 @@ export const CLI_KEY_PREFIX = "acc-cli-key-";
  * Revoke and delete every API key this suite left behind.
  *
  * Unlike a leaked fleet, a leaked key is not inert: it is a
- * live `agt_t` tenant credential sitting in the account until somebody notices.
+ * live `ak_` tenant credential sitting in the account until somebody notices.
  * Even cleanup in a `finally` block cannot cover the run being killed — a cancelled
  * workflow, a runner reclaimed mid-test, an `--exit-on-first-failure`. That gap
  * is the whole reason this exists.

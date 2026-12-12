@@ -64,7 +64,7 @@ impl Held {
 
     /// Whether `item` is stored, read on a connection of its own.
     pub(crate) async fn item_kept(&self, item: &Uuid7) -> bool {
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM thread.items WHERE id = $1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.items WHERE id = $1)")
             .bind(item)
             .fetch_one(&mut *self.fixtures.database.acquire().await.expect("observer"))
             .await

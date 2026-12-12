@@ -143,10 +143,10 @@ impl<'a, E: EnvSource + ?Sized> Config<'a, E> {
         let migrator_pool = afd_db::config::PoolSettings::resolve_with(
             environment,
             afd_db::config::DbRole::Migrator,
-            settings.database.migrator,
+            settings.database.migration.pool_overrides(),
             &pool_defaults,
         )
-        .map_err(|error| budget_invalid("database.migrator", &error))?;
+        .map_err(|error| budget_invalid("database.migration", &error))?;
         let runtime = crate::preflight::runtime::configured(
             &source,
             policies::read(settings)?,

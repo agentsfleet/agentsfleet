@@ -25,7 +25,7 @@ const EVENT_FENCED: &str = "run_verb_fenced";
 pub struct Standing {
     /// The run itself.
     pub run_id: Uuid7,
-    /// The `exec.lanes` row this run executes (`fleet_id` for chat, `durable_task_id`
+    /// The `loops.threads` row this run executes (`fleet_id` for chat, `durable_task_id`
     /// for tasks, or child lane `UUIDv7` for cross-turn subagents).
     pub lane_id: Uuid7,
     /// The fleet it runs.
@@ -47,7 +47,8 @@ pub struct Standing {
 /// is applied: what the standing proof and the tool-call records both read.
 #[derive(Debug, Clone, PartialEq, Eq, sqlx::FromRow)]
 pub(crate) struct LiveRun {
-    /// The lane executing this run.
+    /// The thread executing this run.
+    #[sqlx(rename = "thread_id")]
     pub(crate) lane_id: Uuid7,
     /// The fleet the run runs.
     pub(crate) fleet_id: Uuid7,

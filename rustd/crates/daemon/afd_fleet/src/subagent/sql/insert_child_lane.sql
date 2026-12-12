@@ -1,8 +1,8 @@
--- Opens a child `exec.lanes` row and queues its initial prompt in `exec.inbox`
+-- Opens a child `loops.threads` row and queues its initial prompt in `loops.inbox`
 -- atomically under the caller's locked root and parent lanes.
 WITH inserted_lane AS (
-    INSERT INTO exec.lanes
-        (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type,
+    INSERT INTO loops.threads
+        (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type,
          role_name, model_override, workspace_mode, status, fencing_token,
          run_expires_at, head_checkpoint_id, ready_at, subagent_spec,
          created_at, updated_at)
@@ -12,8 +12,8 @@ WITH inserted_lane AS (
             now(), now())
     RETURNING id
 ), inserted_inbox AS (
-    INSERT INTO exec.inbox
-        (id, lane_id, fleet_id, workspace_id, kind, actor, status,
+    INSERT INTO loops.inbox
+        (id, thread_id, fleet_id, workspace_id, kind, actor, status,
          producer, payload_digest, request_json, created_at, updated_at)
     SELECT $13::uuid, il.id, $3::uuid, $2::uuid, $14::text, $15::text, $16::text,
            $18::text, encode(sha256(convert_to($17::jsonb::text, 'UTF8')), 'hex'),
@@ -21,6 +21,6 @@ WITH inserted_lane AS (
       FROM inserted_lane il
     RETURNING id
 )
-SELECT il.id AS lane_id, ii.id AS turn_id
+SELECT il.id AS thread_id, ii.id AS turn_id
   FROM inserted_lane il
   CROSS JOIN inserted_inbox ii

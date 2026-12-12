@@ -20,7 +20,7 @@
 //!
 //! # Why the refusal differs by plane
 //!
-//! An `agt_t` presented to the runner plane answers `UZ-RUN-001`, not
+//! An `ak_` API key presented to the runner plane answers `UZ-RUN-001`, not
 //! `UZ-AUTH-002`. That is not cosmetic: the runner client classifies its own
 //! plane's codes, and a tenant-plane code arriving there is a category error
 //! it has no branch for.
@@ -70,7 +70,6 @@ impl Plane {
             Self::Tenant => &[
                 CredentialKind::OidcSessionToken,
                 CredentialKind::TenantApiKey,
-                CredentialKind::CliCredential,
             ],
             Self::Runner => &[CredentialKind::RunnerToken],
         }

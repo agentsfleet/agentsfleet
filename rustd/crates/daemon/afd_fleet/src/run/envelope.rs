@@ -32,7 +32,7 @@ impl Kind {
 pub struct Acquired {
     /// Previous issued attempt, for diagnostics; recovery uses stable event/task identity.
     pub predecessor_run_id: Option<Uuid7>,
-    /// The `exec.lanes` row this assignment holds (`fleet_id` for chat, `durable_task_id`
+    /// The `loops.threads` row this assignment holds (`fleet_id` for chat, `durable_task_id`
     /// for tasks, or minted `UUIDv7` for cross-turn subagents).
     pub lane_id: Uuid7,
     /// The lane category (`chat`, `task`, `subagent`).
@@ -94,7 +94,7 @@ pub struct Acquired {
 }
 
 impl Acquired {
-    /// The `exec.lanes` row id this assignment holds: chat lane (`fleet_id`),
+    /// The `loops.threads` row id this assignment holds: chat lane (`fleet_id`),
     /// task lane (`durable_task_id`), or subagent lane (`lane_id`).
     #[must_use]
     pub fn thread_row_id(&self) -> &Uuid7 {

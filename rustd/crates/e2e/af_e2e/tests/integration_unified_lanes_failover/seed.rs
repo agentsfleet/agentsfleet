@@ -1,4 +1,4 @@
-//! Database seeding and lease-reap helpers for the unified lanes E2E failover test.
+//! Database seeding and heartbeat-reap helpers for the unified lanes E2E failover test.
 #![expect(
     clippy::expect_used,
     reason = "integration test helpers fail loudly on setup errors"
@@ -22,7 +22,7 @@ pub(super) async fn seed_durable_task_lane(scene: &Scenario) -> (Uuid7, Uuid7) {
     let mut conn = scene.booted.database.acquire().await.expect("db");
     let mut tx = sqlx::Acquire::begin(&mut *conn).await.expect("begin tx");
     sqlx::query(
-        "INSERT INTO fleet.durable_task_items \
+        "INSERT INTO fleet.task_items \
          (id, fleet_id, workspace_id, turn_id, binding_key, ordinal, binding_digest, action, \
           durable_task_id, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $1, 0, repeat('a', 64), 'new_work', $5, now(), now())",
@@ -36,10 +36,10 @@ pub(super) async fn seed_durable_task_lane(scene: &Scenario) -> (Uuid7, Uuid7) {
     .await
     .expect("seed task item");
     sqlx::query(
-        "INSERT INTO exec.lanes \
-         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+        "INSERT INTO loops.threads \
+         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
           fencing_token, run_expires_at, ready_at, created_at, updated_at) \
-         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now())",
+         VALUES ($1, $3, $2, $4, NULL, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now())",
     )
     .bind(&durable_task_id)
     .bind(&scene.fleet)
@@ -49,12 +49,12 @@ pub(super) async fn seed_durable_task_lane(scene: &Scenario) -> (Uuid7, Uuid7) {
     .await
     .expect("seed task lane");
     sqlx::query(
-        "INSERT INTO fleet.durable_tasks \
-         (id, fleet_id, workspace_id, tenant_id, originating_durable_task_item_id, title, \
-          objective, questions, goal_digest, target, status, resource_version, generation, \
-          stop_generation, input_sequence, covered_input_sequence, effect_cursor, \
-          confirmed_effect_watermark, used_model_nanos, used_running_nanos, used_runs, \
-          used_publications, used_decision_calls, created_at, updated_at) \
+        "INSERT INTO fleet.tasks \
+         (id, fleet_id, workspace_id, tenant_id, originating_task_item_id, title, \
+          objective, questions, goal_hash, target, status, resource_version, generation, \
+          stop_generation, input_sequence, covered_input_sequence, commit_sequence, \
+          confirmed_commit_sequence, used_model_nanos, used_running_nanos, used_runs, \
+          used_commits, used_decision_calls, created_at, updated_at) \
          VALUES ($1, $2, $3, $4, $5, 'failover-task', 'verify task lane', '[]'::jsonb, \
                  repeat('b', 64), '{\"kind\":\"api_only\"}'::jsonb, 'ready', 1, 1, 0, 0, 0, 0, 0, \
                  0, 0, 0, 0, 0, \
@@ -88,8 +88,8 @@ async fn insert_task_inbox(
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO exec.inbox \
-         (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, \
+        "INSERT INTO loops.inbox \
+         (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, \
           kind, status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
          VALUES ($1, $7, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', 'queued', $6::jsonb, $7, 1, now(), now())",
     )
@@ -111,20 +111,20 @@ pub(super) async fn expire_and_wait_for_reap(scene: &Scenario, killed: &child::K
     let run_id = Uuid7::parse(&killed.run_id).expect("run_id");
     let mut db = scene.booted.database.acquire().await.expect("db");
     sqlx::query(
-        "UPDATE runner.connections SET lease_expires_at = clock_timestamp() - interval '1 second' \
+        "UPDATE runner.connections SET heartbeat_expires_at = clock_timestamp() - interval '1 second' \
          WHERE id = $1",
     )
     .bind(&conn_id)
     .execute(&mut *db)
     .await
-    .expect("expire runner 1 connection lease");
+    .expect("expire runner 1 connection heartbeat");
     sqlx::query(
-        "UPDATE thread.timers SET fire_at = clock_timestamp() - interval '1 second' \
-         WHERE timer_type = 'lease_reaper' AND fired_at IS NULL AND cancelled_at IS NULL",
+        "UPDATE loops.timers SET fire_at = clock_timestamp() - interval '1 second' \
+         WHERE timer_type = 'expiry_reaper' AND fired_at IS NULL AND cancelled_at IS NULL",
     )
     .execute(&mut *db)
     .await
-    .expect("advance lease_reaper timer");
+    .expect("advance expiry_reaper timer");
     drop(db);
     scene
         .booted
@@ -135,7 +135,7 @@ pub(super) async fn expire_and_wait_for_reap(scene: &Scenario, killed: &child::K
     tokio::time::timeout(REAP_TIMEOUT, async {
         loop {
             let reaped: (String, bool) = sqlx::query_as(
-                "SELECT status, billed_at IS NOT NULL FROM exec.attempts WHERE id = $1",
+                "SELECT status, billed_at IS NOT NULL FROM loops.runs WHERE id = $1",
             )
             .bind(&run_id)
             .fetch_one(&mut *scene.booted.database.acquire().await.expect("db"))

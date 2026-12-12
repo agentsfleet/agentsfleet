@@ -18,6 +18,7 @@ pub(super) struct RequestRow {
     pub(super) asked: bool,
     pub(super) raised: Option<Uuid7>,
     pub(super) action: Option<Uuid7>,
+    pub(super) raised_expires_at: Option<jiff_sqlx::Timestamp>,
     pub(super) open: Option<Uuid7>,
     pub(super) open_action: Option<Uuid7>,
     pub(super) resolved_gate: Option<Uuid7>,
@@ -114,6 +115,19 @@ impl IntegrationGrants {
             .fetch_one(&mut *connection)
             .await
             .map_err(error::query(CONTEXT_REQUEST))?;
-        Ok(asked.outcome())
+        let raised_expires_at = asked.raised_expires_at.map(jiff_sqlx::Timestamp::to_jiff);
+        let outcome = asked.outcome();
+        if let (Requested::Raised { .. }, Some(fire_at)) = (&outcome, raised_expires_at) {
+            // Arm the sweep timer inside the same transaction as the raised
+            // card so a post-commit DB hiccup can never orphan an expiry.
+            afd_cron::TimerStore::ensure_system_timer_on(
+                connection,
+                self.entropy(),
+                afd_cron::TimerType::ApprovalSweep,
+                fire_at,
+            )
+            .await?;
+        }
+        Ok(outcome)
     }
 }

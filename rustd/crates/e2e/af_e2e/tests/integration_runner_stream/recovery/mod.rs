@@ -54,7 +54,7 @@ async fn renewed_before_expiry(carrier: Transport) {
     assert!(interrupted.elapsed() < CUT + budget);
     assert_eq!(
         renewed.owner, before.owner,
-        "reconnecting before lease expiry reuses the host connection lease in place"
+        "reconnecting before heartbeat expiry reuses the host connection heartbeat in place"
     );
     assert!(proxy.connections(carrier) > before_connections);
     assert_eq!(renewed.run, before.run);
@@ -110,7 +110,7 @@ async fn bounded(carrier: Transport) {
     );
     assert_eq!(
         recovered.owner, before.owner,
-        "reconnecting before lease expiry reuses the host connection lease in place"
+        "reconnecting before heartbeat expiry reuses the host connection heartbeat in place"
     );
     assert_eq!(recovered.run, before.run);
     assert_eq!(worker.executions(), 1);

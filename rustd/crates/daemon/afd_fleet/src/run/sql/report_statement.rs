@@ -172,6 +172,7 @@ struct AnswerRow {
     catalogue_version: i64,
     fence_holds: Option<bool>,
     has_durable_task: Option<bool>,
+    has_checkpoint_head: Option<bool>,
     reply_provider: Option<String>,
     owed_id: Option<Uuid7>,
     resolved_tool_calls: Option<String>,
@@ -205,6 +206,8 @@ pub(crate) struct SettledReport {
     /// Whether the run runs a durable task, whose usage and settlement
     /// follow in the same transaction.
     pub(crate) has_durable_task: bool,
+    /// Whether this turn owns a row in `runner.checkpoint_heads`.
+    pub(crate) has_checkpoint_head: bool,
     pub(crate) closed: Option<Closed>,
     pub(crate) owed: Option<Uuid7>,
     pub(crate) reply_provider: Option<String>,
@@ -237,6 +240,7 @@ impl ReportAnswer {
         Ok(Self::Settled(Box::new(SettledReport {
             accepted_park: answer.accepted_park.map(Into::into),
             has_durable_task: answer.has_durable_task.unwrap_or(false),
+            has_checkpoint_head: answer.has_checkpoint_head.unwrap_or(false),
             closed,
             owed: answer.owed_id,
             reply_provider: answer.reply_provider,

@@ -1,1 +1,1 @@
-SELECT target FROM fleet.durable_tasks WHERE id = $1
+SELECT target FROM fleet.tasks WHERE id = $1

@@ -5,8 +5,8 @@
 )]
 
 use af_core::id::Uuid7;
-use afd_auth::credential::{CredentialKind, Presented};
-use afd_auth::directory::{CredentialRecord, Liveness};
+use afd_auth::credential::Presented;
+use afd_auth::directory::{Liveness, RunnerRecord};
 use afd_auth::mock::MockDirectory;
 use axum::Router;
 use axum::body::Body;
@@ -52,10 +52,9 @@ pub(crate) fn runner_id() -> Uuid7 {
 /// wants the mutation and not the handle, and saying so once here keeps a
 /// discarded return value out of every test that does it.
 pub(crate) fn file_runner(directory: &MockDirectory, token: &str, runner: &Uuid7, live: Liveness) {
-    let _filed = directory.clone().with(
-        CredentialKind::RunnerToken,
+    let _filed = directory.clone().with_runner(
         &presented(token),
-        CredentialRecord::Machine {
+        RunnerRecord {
             runner: runner.clone(),
             degraded: false,
             live,

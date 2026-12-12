@@ -7,7 +7,7 @@
 #![deny(unused_crate_dependencies)]
 #![deny(clippy::self_named_module_files)]
 
-use afd_http::{auth, client, request_id, route};
+use afd_http::{auth, request_id, route};
 
 pub mod services;
 
@@ -33,14 +33,10 @@ fn reading<D: TenantPlane>(router: MethodRouter<Arc<D>>, max: usize) -> MethodRo
     router.layer(DefaultBodyLimit::max(max))
 }
 
-/// Selects the device-flow handler for an authentication route.
+/// Selects the tenant-owned handler for an authentication route.
 pub fn auth_handler_for<D: TenantPlane>(verb: AuthRoute) -> Option<MethodRouter<Arc<D>>> {
     match verb {
-        AuthRoute::CreateSession => Some(post(handler::auth::open::<D>)),
-        AuthRoute::PollSession => Some(get(handler::auth::poll::<D>)),
-        AuthRoute::ApproveSession => Some(patch(handler::auth::approve::<D>)),
-        AuthRoute::VerifySession => Some(post(handler::auth::verify::<D>)),
-        AuthRoute::DeleteOwnSessions => Some(delete(handler::auth::delete_all::<D>)),
+        AuthRoute::CliConfig => Some(get(handler::auth::cli_config::<D>)),
         AuthRoute::IdentityEventClerk => None,
     }
 }
@@ -50,7 +46,6 @@ pub fn tenant_handler_for<D: TenantPlane>(verb: TenantRoute) -> Option<MethodRou
     match verb {
         TenantRoute::ApiKeys => Some(get(tenant::list::<D>).post(tenant::mint::<D>)),
         TenantRoute::ApiKey => Some(patch(tenant::revoke::<D>).delete(tenant::delete::<D>)),
-        TenantRoute::CliCredentials => Some(post(tenant::mint_cli::<D>)),
         TenantRoute::CurrentUser => Some(get(tenant::current_user::<D>)),
         TenantRoute::Invites => {
             Some(get(tenant::invite::list::<D>).post(tenant::invite::create::<D>))
@@ -61,7 +56,6 @@ pub fn tenant_handler_for<D: TenantPlane>(verb: TenantRoute) -> Option<MethodRou
         TenantRoute::Member => Some(delete(tenant::member::remove::<D>)),
         TenantRoute::InvitesForMe => Some(get(tenant::invite::waiting::<D>)),
         TenantRoute::InviteAcceptance => Some(post(tenant::invite::accept::<D>)),
-        TenantRoute::CliCredential => Some(delete(tenant::revoke_cli::<D>)),
         TenantRoute::Billing => Some(get(tenant::billing_snapshot::<D>)),
         TenantRoute::BillingCharges => Some(get(tenant::billing_charges::<D>)),
         TenantRoute::BillingReport => Some(get(tenant::billing_report::report::<D>)),

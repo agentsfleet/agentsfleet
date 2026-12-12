@@ -37,7 +37,7 @@ async fn refused(
 
 /// The task's bound target, as stored.
 async fn target(case: &Case, task: &str) -> Value {
-    sqlx::query_scalar("SELECT target FROM fleet.durable_tasks WHERE id=$1")
+    sqlx::query_scalar("SELECT target FROM fleet.tasks WHERE id=$1")
         .bind(id(task))
         .fetch_one(
             &mut *case
@@ -53,7 +53,7 @@ async fn target(case: &Case, task: &str) -> Value {
 }
 
 async fn set_target(case: &Case, task: &str, target: &Value) {
-    sqlx::query("UPDATE fleet.durable_tasks SET target=$2 WHERE id=$1")
+    sqlx::query("UPDATE fleet.tasks SET target=$2 WHERE id=$1")
         .bind(id(task))
         .bind(Json(target))
         .execute(&mut *case.held.fixtures.database.acquire().await.expect("writer"))
@@ -63,7 +63,7 @@ async fn set_target(case: &Case, task: &str, target: &Value) {
 
 /// The task's effect rows and its spent publications.
 async fn spent(case: &Case, task: &str) -> (i64, i32) {
-    sqlx::query_as("SELECT (SELECT count(*) FROM fleet.durable_task_effects WHERE durable_task_id=t.id), used_publications FROM fleet.durable_tasks t WHERE id=$1")
+    sqlx::query_as("SELECT (SELECT count(*) FROM fleet.task_commits WHERE durable_task_id=t.id), used_commits FROM fleet.tasks t WHERE id=$1")
         .bind(id(task))
         .fetch_one(&mut *case.held.fixtures.database.acquire().await.expect("observer"))
         .await

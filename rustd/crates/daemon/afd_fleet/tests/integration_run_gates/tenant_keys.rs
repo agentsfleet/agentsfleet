@@ -104,10 +104,10 @@ fn api_key(payload: &serde_json::Value) -> Option<&str> {
         .and_then(serde_json::Value::as_str)
 }
 
-const THREADS_OF_RUNNER: &str = "SELECT count(*) FROM exec.lanes WHERE last_runner_id = $1";
+const THREADS_OF_RUNNER: &str = "SELECT count(*) FROM loops.threads WHERE last_runner_id = $1";
 
 async fn runner_runs(fixtures: &Fixtures, runner: &Uuid7) -> Vec<String> {
-    sqlx::query_scalar("SELECT posture FROM exec.attempts WHERE runner_id = $1")
+    sqlx::query_scalar("SELECT posture FROM loops.runs WHERE runner_id = $1")
         .bind(runner)
         .fetch_all(&mut *fixtures.database.acquire().await.expect("a connection"))
         .await

@@ -8,15 +8,15 @@
  * without editing any shared fixture.
  *
  * On-disk schema note: the credentials.json record uses snake_case keys
- * (`token` / `saved_at` / `session_id` / `api_url`) — see
- * `src/lib/state.ts` + `src/services/credentials.ts`. The record type below
- * mirrors that wire shape exactly; using a camelCase key here would always
- * read `undefined` and make assertions pass for the wrong reason.
+ * (`token` / `refresh_token` / `expires_at` / `issuer` / `client_id` /
+ * `saved_at` / `api_url`) — see `src/lib/state.ts` + `src/services/credentials.ts`.
+ * The record type below mirrors that wire shape exactly; using a camelCase key
+ * here would always read `undefined` and make assertions pass for the wrong reason.
  */
 
 import fs from "node:fs/promises";
 
-import { CLI_CREDENTIAL_PATTERN } from "../../../src/constants/cli-credential.ts";
+import { OIDC_TOKEN_PATTERN } from "../../../src/constants/cli-credential.ts";
 
 // `credentials.json` is the on-disk auth record `Credentials.saveAccessToken`
 // writes; the device-flow + direct-token + piped-stdin paths all funnel
@@ -33,8 +33,11 @@ export const CREDENTIALS_MODE = 0o600;
 // The post-logout assertion therefore checks token-emptiness, not absence.
 export interface CredentialsRecord {
   readonly token: string | null;
+  readonly refresh_token?: string | null;
+  readonly expires_at?: number | null;
+  readonly issuer?: string | null;
+  readonly client_id?: string | null;
   readonly saved_at?: number | null;
-  readonly session_id?: string | null;
   readonly api_url?: string | null;
 }
 
@@ -71,7 +74,7 @@ export async function credentialHasToken(credentialsPath: string): Promise<boole
   return typeof record?.token === "string" && record.token.length > 0;
 }
 
-// Asserts the on-disk credential carries the durable CLI shape and 0600 mode.
+// Asserts the on-disk credential carries a compact OIDC JWS and 0600 mode.
 // Throws (not returns) on any violation so callers can `await` it directly
 // inside a test body. Returns the parsed token for follow-on assertions.
 export async function assertPersistedCredential(
@@ -88,8 +91,8 @@ export async function assertPersistedCredential(
   if (!record || typeof record.token !== "string") {
     throw new Error(`credentials.json missing a string token: ${JSON.stringify(record)}`);
   }
-  if (!CLI_CREDENTIAL_PATTERN.test(record.token)) {
-    throw new Error("persisted token is not a CLI credential");
+  if (!OIDC_TOKEN_PATTERN.test(record.token)) {
+    throw new Error("persisted token is not an OIDC JWT");
   }
   return record.token;
 }

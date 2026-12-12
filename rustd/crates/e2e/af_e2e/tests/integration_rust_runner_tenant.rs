@@ -32,7 +32,7 @@ const TENANT_SECRET_ROW: &str = "INSERT INTO vault.secrets \
      secret_ciphertext, secret_tag, kek_version, meta_provider, meta_has_key, created_at, updated_at) \
     VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, true, now(), now())";
 
-const RUN_OF_EVENT: &str = "SELECT runner_id, posture FROM exec.attempts WHERE turn_id = $1";
+const RUN_OF_EVENT: &str = "SELECT runner_id, posture FROM loops.runs WHERE turn_id = $1";
 
 /// Registers the tenant's own model with a sealed key and moves the scenario's
 /// fleet onto it.
@@ -123,7 +123,7 @@ async fn tenant_runner_completes_a_tenant_model_chat() {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
@@ -147,7 +147,7 @@ async fn tenant_runner_completes_a_tenant_model_chat() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }

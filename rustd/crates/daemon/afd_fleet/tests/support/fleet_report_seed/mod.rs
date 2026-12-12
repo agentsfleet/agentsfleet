@@ -160,12 +160,12 @@ impl Held {
         ) = sqlx::query_as(
             "SELECT l.created_at, l.turn_created_at,
                     l.status = $3 AND l.run_expires_at > statement_timestamp()
-                        AND EXISTS (SELECT 1 FROM exec.lanes s
-                                    WHERE s.id = l.lane_id
+                        AND EXISTS (SELECT 1 FROM loops.threads s
+                                    WHERE s.id = l.thread_id
                                       AND s.last_runner_id = l.runner_id
                                       AND s.fencing_token = l.fencing_token
                                       AND s.run_expires_at > statement_timestamp())
-             FROM exec.attempts l WHERE l.id = $1 AND l.runner_id = $2",
+             FROM loops.runs l WHERE l.id = $1 AND l.runner_id = $2",
         )
         .bind(&self.issued.run_id)
         .bind(&self.runner)

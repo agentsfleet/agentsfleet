@@ -176,6 +176,12 @@ impl Turns {
         let mut transaction = sqlx::Transaction::begin(self.database.acquire().await?, None)
             .await
             .map_err(query(CONTEXT_GUARDED))?;
+        sqlx::query(crate::sql::LOCK_CHAT_SCOPE)
+            .bind(turn.fleet)
+            .bind(turn.workspace)
+            .execute(&mut *transaction)
+            .await
+            .map_err(query(CONTEXT_GUARDED))?;
         if !guard
             .holds(&mut transaction)
             .await

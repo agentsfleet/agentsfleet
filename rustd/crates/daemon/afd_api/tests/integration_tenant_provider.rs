@@ -32,12 +32,10 @@
 use crate::harness;
 
 use af_core::id::Uuid7;
-use afd_auth::credential::Presented;
-use afd_auth::directory::Digest;
 use afd_auth::scope::{Scope, ScopeSet};
 use afd_db::Db;
 use afd_db::config::DbRole;
-use afd_db::test_util::{ApiKeySeed, TenantSeed, TestDatabase, WorkspaceSeed, mint_id};
+use afd_db::test_util::{TenantSeed, TestDatabase, UserSeed, WorkspaceSeed, mint_id};
 use afd_vault::{SecretBody, SecretName};
 use http::{Method, StatusCode};
 use serde_json::Value;
@@ -47,8 +45,8 @@ use self::harness::{Fleet, json_body, send};
 /// The route both acts below drive.
 const PROVIDER: &str = "/v1/tenants/me/provider";
 
-/// The subject every fixture credential authenticates as.
-const SUBJECT: &str = "user_live_tenant_provider";
+/// Prefix for the unique subject every fixture user authenticates as.
+const SUBJECT_PREFIX: &str = "user_live_tenant_provider_";
 
 /// The vault key holding a named provider that smuggled an endpoint in.
 const SMUGGLED_ENDPOINT: &str = "a-named-provider-with-a-url";
@@ -94,9 +92,10 @@ async fn an_endpoint_refusal_reaches_the_client_as_the_guard_classified_it() {
     fixture.seal_credentials().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
 
     a_named_provider_may_not_carry_an_endpoint(&router, &fixture).await;
@@ -161,9 +160,10 @@ async fn a_tenant_without_its_bootstrap_workspace_is_refused_by_name() {
     fixture.seed_without_workspace().await;
     let router = Fleet::live(
         fixture.database.clone(),
-        SUBJECT,
+        &fixture.subject,
         ScopeSet::from_scopes(&Scope::ALL),
     )
+    .with_live_api_key(&fixture.token, &fixture.subject)
     .router();
 
     let response = fixture.activate(&router, SMUGGLED_ENDPOINT).await;
@@ -184,13 +184,14 @@ async fn a_tenant_without_its_bootstrap_workspace_is_refused_by_name() {
     fixture.cleanup();
 }
 
-/// A tenant, the credential it authenticates with, and its workspace.
+/// A tenant, the person and API key it authenticates with, and its workspace.
 struct Fixture {
     lane: TestDatabase,
     database: Db,
     tenant: Uuid7,
     workspace: Uuid7,
-    key: Uuid7,
+    user: Uuid7,
+    subject: String,
     token: String,
 }
 
@@ -202,8 +203,9 @@ impl Fixture {
             database: lane.open(DbRole::Api, &[]).await,
             tenant: mint_id(),
             workspace: mint_id(),
-            key: mint_id(),
-            token: format!("agt_t{token_bits}"),
+            user: mint_id(),
+            subject: format!("{SUBJECT_PREFIX}{}", mint_id()),
+            token: format!("ak_{token_bits}"),
             lane,
         }
     }
@@ -239,22 +241,24 @@ impl Fixture {
         self.seed_tenant().await;
     }
 
-    /// The half both seeds share: a tenant and the key that authenticates as it.
-    ///
-    /// No `identity.users` row: `SELECT_TENANT_API_KEY` reads `created_by_subject` off the
-    /// key itself, so the subject needs no person to join to.
+    /// The half both seeds share: a tenant and its person whose Clerk API key
+    /// authenticates requests against it.
     async fn seed_tenant(&self) {
-        let digest = Digest::of(&Presented::new(&self.token).expect("the token is valid"));
         let mut connection = self.database.acquire().await.expect("an API connection");
         TenantSeed::new(&self.tenant)
             .name("Live tenant provider")
             .insert(&mut *connection)
             .await
             .expect("the authenticated tenant seeds");
-        ApiKeySeed::new(&self.key, &self.tenant, digest.as_str(), SUBJECT)
-            .insert(&mut *connection)
-            .await
-            .expect("the key that authenticates as it seeds");
+        UserSeed::new(
+            &self.user,
+            &self.tenant,
+            &self.subject,
+            "tenant-provider@example.test",
+        )
+        .insert(&mut *connection)
+        .await
+        .expect("the user that authenticates as it seeds");
     }
 
     /// Both credentials, sealed through the harness vault.

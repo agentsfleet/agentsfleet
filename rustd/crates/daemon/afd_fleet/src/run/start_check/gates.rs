@@ -7,8 +7,9 @@
 use af_core::error_code;
 use af_core::id::Uuid7;
 
-use afd_billing::biller::{Account, Biller, Funds, ReserveAsk, WorkKey};
-use afd_billing::rates::Estimate;
+use afd_billing::Nanos;
+use afd_billing::biller::{Account, Ask, Biller, Funds, WorkKey};
+use afd_billing::rates::{Estimate, Posture};
 
 use crate::run::start_check::fault::BALANCE;
 use crate::run::start_check::{Declined, Refusal, Request};
@@ -40,22 +41,24 @@ pub(super) async fn balance<F: error_code::Coded + Sync>(
     attempt_id: &Uuid7,
     tenant_id: &Uuid7,
 ) -> Option<Declined> {
+    if request.posture == Posture::SelfManaged {
+        return None;
+    }
     let estimate = match estimate {
         Ok(estimate) => estimate,
         Err(fault) => return BALANCE.absorb(fault),
     };
-    let floor = estimate.floor();
+    let floor = Nanos::from_i64(estimate.floor().as_i64().max(1));
     let payer = Account {
         tenant: tenant_id.clone(),
         workspace: request.workspace_id.clone(),
     };
-    let ask = ReserveAsk {
+    let ask = Ask {
         work: WorkKey::FleetRun(attempt_id.clone()),
         payer,
-        floor,
-        posture: request.posture,
+        next: floor,
     };
-    match biller.reserve(&ask).await {
+    match biller.check(&ask).await {
         Ok(Funds::Covered | Funds::Unconfirmed) => return None,
         Ok(Funds::Short { .. }) => {}
         Err(fault) if fault.is_wallet_missing() => return Some(exhausted()),

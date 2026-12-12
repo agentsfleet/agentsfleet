@@ -4,8 +4,8 @@ WITH fleet AS (
     RETURNING id, workspace_id, tenant_id, created_at
 )
 -- Every inbox/message turn names its lane, so a fleet's chat lane is written with it.
-INSERT INTO exec.lanes
-    (id, workspace_id, fleet_id, tenant_id, lane_type, status, fencing_token,
+INSERT INTO loops.threads
+    (id, workspace_id, fleet_id, tenant_id, thread_type, status, fencing_token,
      run_expires_at, created_at, updated_at)
 SELECT id, workspace_id, id, tenant_id, $15, $16, 0,
        clock_timestamp() - interval '1 millisecond', created_at, created_at

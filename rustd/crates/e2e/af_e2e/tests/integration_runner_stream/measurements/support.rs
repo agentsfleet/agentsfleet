@@ -45,7 +45,7 @@ pub(super) async fn healthy(native: &mut Native, request_id: u64) {
         .send(
             StreamKind::Control,
             &json!({
-                "type":"lease_heartbeat",
+                "type":"heartbeat",
                 "request_id":request_id,
                 "connection_id":native.owner,
                 "host_facts":wire::capable_beat(),
@@ -55,7 +55,7 @@ pub(super) async fn healthy(native: &mut Native, request_id: u64) {
             }),
         )
         .await;
-    let response = native.expect(StreamKind::Control, "lease_ack").await;
+    let response = native.expect(StreamKind::Control, "heartbeat_ack").await;
     assert_eq!(response.get("request_id"), Some(&json!(request_id)));
     assert_eq!(response.pointer("/answer/status"), Some(&json!("ok")));
     assert_eq!(
@@ -77,12 +77,13 @@ pub(super) async fn assign(scene: &Scenario, native: &mut Native) -> Result<Held
 // afd_state/src/sql/select_runner_token.sql; other owner checks read by runner id.
 const TOKEN: &str = "%SELECT id AS runner, status, degraded_reason IS NOT NULL AS degraded%FROM runner.runners%WHERE token_hash =%";
 // afd_fleet/src/run/sql/select_run_target.sql; a native cache hit avoids this join.
-const TARGET: &str = "%SELECT l.fleet_id, l.turn_id, l.created_at, l.turn_created_at,%FROM exec.attempts l%WHERE l.id =%";
+const TARGET: &str = "%SELECT l.fleet_id, l.turn_id, l.created_at, l.turn_created_at,%FROM loops.runs l%WHERE l.id =%";
 // afd_runner/src/capacity/sql/lock_host.sql; Ready must reach this durable guard.
-const HOST: &str = "%SELECT worker_count, status, cordon_reason, degraded_reason IS NOT NULL AS degraded, run_version,%FROM runner.runners%WHERE id =%FOR UPDATE%";
+// `pg_stat_statements` normalizes the `'reason'` JSON key literal to a bind placeholder.
+const HOST: &str = "%SELECT worker_count, status, cordon->>% AS cordon_reason, degraded_reason IS NOT NULL AS degraded, run_version,%FROM runner.runners%WHERE id =%FOR UPDATE%";
 // afd_fleet/src/run/sql/select_run_for_report.sql; a session that kept
 // the assignment's facts reports without it.
-const REPORTED: &str = "%SELECT l.fleet_id, l.workspace_id,%l.tenant_id, l.turn_id, e.actor, l.posture%FROM exec.attempts l%WHERE l.id = $1 AND l.runner_id = $2%";
+const REPORTED: &str = "%SELECT l.fleet_id, l.workspace_id,%l.tenant_id, l.turn_id, e.actor, l.posture%FROM loops.runs l%WHERE l.id = $1 AND l.runner_id = $2%";
 const COUNTS: &str = "SELECT \
     COALESCE(sum(calls) FILTER (WHERE query LIKE $1), 0)::bigint, \
     COALESCE(sum(calls) FILTER (WHERE query LIKE $2), 0)::bigint, \

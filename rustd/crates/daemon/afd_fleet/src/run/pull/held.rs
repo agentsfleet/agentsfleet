@@ -34,7 +34,6 @@ struct Held {
     fence: Fence,
     turn_id: Uuid7,
     attempt_id: Uuid7,
-    hold_reserved: bool,
 }
 
 impl Held {
@@ -62,13 +61,12 @@ impl RunService {
         F: for<'a> FnMut(RunPayload<'a>, AssignedRun) -> T + Send,
     {
         let attempt_id = self.runs.entropy().uuid7(now)?;
-        let mut held = Held {
+        let held = Held {
             lane_id: acquired.lane_id.clone(),
             fleet_id: acquired.fleet_id.clone(),
             fence: acquired.fence,
             turn_id: acquired.turn_id.clone(),
             attempt_id,
-            hold_reserved: false,
         };
         clock.identify(held.turn_id.as_str(), held.fleet_id.as_str());
         let checked = self
@@ -77,7 +75,6 @@ impl RunService {
         clock.mark(AssignStage::Admit);
         let pass = match checked.map(Step::proceed) {
             Ok(Ok(checked)) => {
-                held.hold_reserved = true;
                 let delivered = {
                     let mut timed = |run: RunPayload<'_>, assigned: AssignedRun| {
                         clock.mark(AssignStage::Issue);
@@ -108,7 +105,7 @@ impl RunService {
                 // The turn is still its fleet's head, and nothing else owes it
                 // a pass: once freed, it is the next pass's hint. A full census
                 // while the runner still offers a worker is a disagreement its
-                // old runs' leases settle; a refused issue spends no credit, so
+                // old runs' heartbeats settle; a refused issue spends no credit, so
                 // a ring would hand this runner the same pass again.
                 let disputed = matches!(refused, Refused::CensusFull(_)) && self.runs.credits() > 0;
                 if self.let_go(&held).await && !disputed {
@@ -126,19 +123,6 @@ impl RunService {
     /// Frees the assignment through the one best-effort release every
     /// run-less ending shares, and answers whether it did.
     async fn let_go(&self, held: &Held) -> bool {
-        if held.hold_reserved
-            && let Err(error) = self
-                .biller
-                .mark_attempt_settled(&held.attempt_id, false)
-                .await
-        {
-            let reason = error.to_string();
-            tracing::warn!(
-                event = "billing_hold_release_failed",
-                attempt_id = held.attempt_id.as_str(),
-                reason
-            );
-        }
         self.runs.let_go(held.thread_row_id(), held.fence).await
     }
 }

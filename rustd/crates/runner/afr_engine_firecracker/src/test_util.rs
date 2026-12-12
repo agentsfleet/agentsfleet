@@ -46,7 +46,7 @@ pub struct KvmHost {
     /// What the boot measured of the host, as a heartbeat reports it.
     pub probe: HostProbe,
     /// Closes the host once the engine and its sandboxes are gone.
-    pub lease: Lease,
+    pub guard: HostGuard,
 }
 
 /// The state and the toolbox mount behind a [`KvmHost`]'s engine.
@@ -56,16 +56,16 @@ pub struct KvmHost {
 /// unmounted, and the boot's cgroup and state removed, so no suite leaves a
 /// cgroup at the host's root.
 ///
-/// [`close`]: Lease::close
+/// [`close`]: HostGuard::close
 #[derive(Debug)]
-pub struct Lease {
+pub struct HostGuard {
     /// Taken by the first release: the boot's own, once it has booted.
     resources: Option<Box<dyn Resources>>,
     cgroup: PathBuf,
     state: tempfile::TempDir,
 }
 
-impl Lease {
+impl HostGuard {
     /// What still stands of the engine's sandboxes: each sandbox directory in
     /// the state directory, as the engine's sweep names one, and each cgroup
     /// leaf under the boot's cgroup. Empty once every run's sandbox is gone.
@@ -136,7 +136,7 @@ impl Lease {
     }
 }
 
-impl Drop for Lease {
+impl Drop for HostGuard {
     fn drop(&mut self) {
         drop(self.release());
     }
@@ -188,12 +188,12 @@ pub fn boot_host() -> Result<KvmHost, String> {
         .map_err(|error| format!("{STATE_PARENT}: {error}"))?;
     let cgroup = delegate(state.path()).map_err(|error| format!("cgroup delegation: {error}"))?;
     // Held from here, so a boot refused below still removes the cgroup.
-    let mut lease = Lease {
+    let mut guard = HostGuard {
         resources: None,
         cgroup: cgroup.clone(),
         state,
     };
-    let state = lease.state.path();
+    let state = guard.state.path();
     let signer = EcdsaP256Signer::generate();
     let release = Release::signed_by(&signer.public_key_der(), env!("CARGO_PKG_VERSION"));
     let home = ToolboxHome::open(state.join("toolbox"))
@@ -210,11 +210,11 @@ pub fn boot_host() -> Result<KvmHost, String> {
         tuning,
     };
     let booted = boot(backend, &paths).map_err(|error| format!("boot: {error}"))?;
-    lease.resources = Some(booted.started.resources);
+    guard.resources = Some(booted.started.resources);
     Ok(KvmHost {
         engine: booted.started.engine,
         probe: booted.probe,
-        lease,
+        guard,
     })
 }
 

@@ -1,6 +1,6 @@
 -- Seek through `runner.checkpoint_heads` before examining any owner's generations or pins.
 WITH page AS MATERIALIZED (
-    SELECT turn_id, lane_id AS fleet_id, workspace_id
+    SELECT turn_id, thread_id AS fleet_id, workspace_id
     FROM runner.checkpoint_heads
     WHERE turn_id > COALESCE($3::uuid, UUID '00000000-0000-0000-0000-000000000000')
     ORDER BY turn_id LIMIT $2
@@ -24,5 +24,5 @@ SELECT h.turn_id, h.fleet_id, h.workspace_id,
                        AND pin.expires_at > statement_timestamp()
                        AND pin.operation_expires_at > statement_timestamp())),
            false) AS due
-FROM page h LEFT JOIN exec.messages a ON a.id = h.turn_id
+FROM page h LEFT JOIN loops.messages a ON a.id = h.turn_id
 ORDER BY h.turn_id

@@ -13,7 +13,7 @@ use af_core::timing::STREAM_ANSWER_TIMEOUT;
 use af_wire::policy::ExecutionPolicy;
 use afr_agent::scripted::{ScriptedEngine, Step};
 use afr_agent::{AgentEngine, AgentRun, Needs, RunOutput};
-use afr_engine_firecracker::test_util::{KvmHost, Lease};
+use afr_engine_firecracker::test_util::{HostGuard, KvmHost};
 use afr_guest_client::AgentSource;
 use afr_tools::ENGINE_STOP_GRACE;
 use guffbolt::Usage;
@@ -40,7 +40,7 @@ const POLL: Duration = Duration::from_millis(10);
 pub(super) struct Runner {
     observed: Arc<Observed>,
     _home: tempfile::TempDir,
-    lease: Lease,
+    guard: HostGuard,
     stop: CancellationToken,
     task: AbortOnDropHandle<afr_supervisor::Result<()>>,
 }
@@ -54,7 +54,7 @@ impl Runner {
         let KvmHost {
             engine,
             probe,
-            lease,
+            guard,
         } = crate::kvm_host::boot();
         let observed = Arc::new(Observed::default());
         let agent = Watched {
@@ -77,7 +77,7 @@ impl Runner {
         Self {
             observed,
             _home: home,
-            lease,
+            guard,
             stop,
             task: AbortOnDropHandle::new(task),
         }
@@ -94,7 +94,7 @@ impl Runner {
         .await
         .expect("the real tool process starts")
         .expect("the observer stays");
-        let monitors = self.lease.monitors();
+        let monitors = self.guard.monitors();
         assert_eq!(monitors.len(), 1, "one microVM runs the tool: {monitors:?}");
         monitors
             .into_iter()
@@ -123,16 +123,16 @@ impl Runner {
         .expect("runner task joins")
         .expect("runner shutdown succeeds");
         assert_eq!(
-            self.lease.left(),
+            self.guard.left(),
             Vec::<std::path::PathBuf>::new(),
             "no sandbox outlives the runner"
         );
         assert_eq!(
-            self.lease.monitors(),
+            self.guard.monitors(),
             Vec::<u32>::new(),
             "no microVM outlives the runner"
         );
-        self.lease.close().expect("the toolbox unmounts");
+        self.guard.close().expect("the toolbox unmounts");
     }
 }
 

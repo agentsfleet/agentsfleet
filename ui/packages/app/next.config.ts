@@ -12,9 +12,12 @@ const nextConfig: NextConfig = {
   // Compiled into Next's routes manifest; changing the serving shell cannot restamp a build.
   headers: async () => [
     ...(buildId ? [{ source: "/:path*", headers: [{ key: "x-agentsfleet-build", value: buildId }] }] : []),
-    { source: "/cli-auth/:session_id", headers: [
-      { key: "Referrer-Policy", value: "origin" },
+    { source: "/oauth/:path*", headers: [
+      { key: "Referrer-Policy", value: "no-referrer" },
       { key: "Cache-Control", value: "no-store" },
+      { key: "X-Frame-Options", value: "DENY" },
+      { key: "Content-Security-Policy", value: "frame-ancestors 'none'" },
+      { key: "X-Content-Type-Options", value: "nosniff" },
     ] },
   ],
   // Turbopack is the default bundler in Next.js 16.1.

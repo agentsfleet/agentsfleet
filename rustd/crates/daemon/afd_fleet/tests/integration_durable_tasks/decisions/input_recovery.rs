@@ -75,7 +75,7 @@ async fn human_input_pages_keep_complete_fifo_messages_without_assigning_or_cons
         assert!(later.sequence > item.sequence);
         assert!(next.next_cursor.is_none());
         let count: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM exec.inbox WHERE id IN ($1,$2) AND input_run_id IS NULL",
+            "SELECT count(*) FROM loops.inbox WHERE id IN ($1,$2) AND input_run_id IS NULL",
         )
         .bind(first)
         .bind(second)
@@ -113,7 +113,7 @@ async fn malformed_input_cursor_refuses_without_assigning_a_human_source() {
             assert_eq!(error.code(), error_code::INVALID_REQUEST);
         }
         let unassigned: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM exec.inbox WHERE id=$1 AND input_run_id IS NULL)",
+            "SELECT EXISTS (SELECT 1 FROM loops.inbox WHERE id=$1 AND input_run_id IS NULL)",
         )
         .bind(source)
         .fetch_one(

@@ -32,6 +32,8 @@ pub(crate) struct Claims {
     pub(crate) sub: Option<String>,
     pub(crate) iss: Option<String>,
     pub(crate) aud: Option<serde_json::Value>,
+    /// Authorized party (OIDC Core §3.1.3.7), required when `aud` has multiple entries.
+    pub(crate) azp: Option<String>,
     pub(crate) exp: Option<i64>,
     /// The "not before" instant, checked when the issuer sends one.
     ///
@@ -175,5 +177,10 @@ impl Claims {
                 .any(|item| item.as_str().is_some_and(|value| value == wanted)),
             _ => false,
         }
+    }
+
+    /// Whether `aud` is an array carrying more than one audience value.
+    pub(crate) fn has_multiple_audiences(&self) -> bool {
+        matches!(&self.aud, Some(serde_json::Value::Array(many)) if many.len() > 1)
     }
 }

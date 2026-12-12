@@ -1,4 +1,4 @@
-UPDATE exec.inbox
+UPDATE loops.inbox
 SET input_run_id = $2, input_fence = $3, updated_at = now()
 WHERE id = ANY($1::uuid[]) AND fleet_id = $4 AND workspace_id = $5
   AND durable_task_id IS NULL AND durable_task_generation IS NULL

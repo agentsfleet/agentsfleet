@@ -23,12 +23,14 @@ pub(super) fn read<E: EnvSource + ?Sized>(
             why: "requires a private R2 account or Tigris HTTPS endpoint, bucket and existing credential_name"
                 .to_owned(),
         });
+        return None;
     }
     if admin.is_none() {
-        faults.push(Fault::Invalid {
-            knob: PLATFORM_ADMIN_WORKSPACE_KNOB,
-            why: "checkpoint storage requires the platform Secrets workspace".to_owned(),
-        });
+        let event = "checkpoint_storage_degraded_without_admin_workspace";
+        let knob = PLATFORM_ADMIN_WORKSPACE_KNOB;
+        let error_code = af_core::error_code::STARTUP_ENV_CHECK.as_str();
+        tracing::warn!(event, knob, error_code);
+        return None;
     }
     parsed
 }

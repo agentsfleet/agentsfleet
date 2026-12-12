@@ -146,7 +146,15 @@ export async function writeCliState(
   await fs.writeFile(
     path.join(stateDir, "credentials.json"),
     JSON.stringify(
-      { token, api_url: apiUrl, saved_at: Date.now(), session_id: null },
+      {
+        token,
+        refresh_token: null,
+        expires_at: null,
+        issuer: null,
+        client_id: null,
+        api_url: apiUrl,
+        saved_at: Date.now(),
+      },
       null,
       2,
     ),
