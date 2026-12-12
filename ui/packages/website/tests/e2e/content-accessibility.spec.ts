@@ -77,6 +77,24 @@ test("the release example can play with reduced motion", async ({ page }) => {
   await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
 });
 
+test("late artwork cannot start a second flight after Watch takes over", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  const sheets = Promise.withResolvers<void>();
+  await page.route(/\/(guffy-flight|agent-watch-motion)\.webp$/, async route => {
+    await sheets.promise;
+    await route.continue();
+  });
+  await page.goto("/", { waitUntil: "domcontentloaded" });
+  const flight = page.locator(".flight");
+  await flight.evaluate(node => node.getAnimations({ subtree: true }).forEach(animation => animation.finish()));
+  sheets.resolve();
+  await expect(page.locator(".release")).toHaveClass(/guffy-flight/);
+  await expect(page.locator(".release")).toHaveClass(/agent-watch-motion/);
+  await expect(flight.locator(".watching")).toHaveCSS("opacity", "1");
+  await expect(flight.locator(".bird img")).toHaveCSS("opacity", "1");
+  expect(await flight.evaluate(node => node.getAnimations({ subtree: true }).every(a => a.playState === "finished"))).toBe(true);
+});
+
 test("the mascot and the release routes animate, pause and resume with the example", async ({ page }) => {
   await page.emulateMedia({ reducedMotion: "no-preference" });
   await page.goto("/");
@@ -96,6 +114,9 @@ test("the mascot and the release routes animate, pause and resume with the examp
   await expect(routes).toBeVisible();
   await demo.getByRole("button", { name: "Pause" }).click();
   const bird = demo.locator(".work-scene");
+  expect(await bird.evaluate(node => node.getAnimations().some(animation =>
+    animation instanceof CSSAnimation && animation.animationName === "glide" && animation.playState === "paused"
+  ))).toBe(true);
   const sprite = bird.locator(".bot-icon");
   const motion = () => sprite.evaluate(node => {
     const style = getComputedStyle(node, "::after");

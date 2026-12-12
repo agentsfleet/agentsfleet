@@ -251,6 +251,8 @@
     animation: flap 2.15s steps(8) 2;
     opacity: 0;
   }
+  /* Start every track together. Swap in each sheet at its current frame. */
+  .wing-ready .bird { --wings: 1; }
   .bird::after { animation: wing-beats var(--flight-time) steps(8); }
   .bird img { animation: hide-pose var(--flight-time) steps(1); }
   .flight-status .pushed { animation: show-push var(--flight-time) ease; }
@@ -258,7 +260,7 @@
   .flight .squad .desk-bot { animation: acknowledge .68s var(--cue) ease-in-out; }
   .flight .squad .role-build { --cue: 1.18s; }
   .flight .squad .role-watch { --cue: 2.96s; }
-  .flight .squad .desk-bot::after { animation-duration: 1.18s; animation-delay: calc(var(--cue) - .33s); }
+  .flight .squad .desk-bot::after { animation: look 1.18s calc(var(--cue) - .33s) steps(8); }
   /* Keep the completed animations available for a tap or keyboard replay. */
   .flight::after, .flight .bird, .flight .bird::after, .flight .bird img,
   .flight .flight-path path, .flight .squad .desk-bot, .flight .squad .desk-bot::after,
@@ -277,11 +279,11 @@
   95% { transform: translateY(.75%); }
 }
 @keyframes wing-beats {
-  0%, 13%, 26%, 46%, 60%, 82%, 99% { background-position-x: 0%; opacity: 1; }
-  6%, 36%, 71% { background-position-x: 100%; opacity: 1; }
+  0%, 13%, 26%, 46%, 60%, 82%, 99% { background-position-x: 0%; opacity: var(--wings, 0); }
+  6%, 36%, 71% { background-position-x: 100%; opacity: var(--wings, 0); }
   100% { opacity: 0; }
 }
-@keyframes hide-pose { 0%, 99% { opacity: 0; } 100% { opacity: 1; } }
+@keyframes hide-pose { 0%, 99% { opacity: calc(1 - var(--wings, 0)); } 100% { opacity: 1; } }
 @keyframes ground-shadow {
   0%, 100% { transform: none; }
   17%, 87% { transform: scale(.82); opacity: .55; }
@@ -473,6 +475,11 @@
   [data-stage] .scene-status[data-state="working"] .scene-dot { animation: test-signal .6s ease-in-out infinite alternate; }
   .task-window[data-stage][data-playing="false"] *, .task-window[data-playing="false"] .work-scene .bot-icon::after { animation-play-state: paused; }
   .task-window[data-stage="done"] .demo-chat [data-pending="false"] { animation: none; }
+}
+@keyframes glide {
+  0%, 100% { transform: none; }
+  30% { transform: translateY(-4%) rotate(-3deg); }
+  67% { transform: translateY(2%); }
 }
 @keyframes reply-in { from { opacity: 0; transform: translateY(4px); } }
 @keyframes test-signal { to { opacity: .45; transform: scale(.68); } }
@@ -1046,15 +1053,14 @@ h3 { font-size: 1.2rem; letter-spacing: -.035em; font-weight: 750; }
 .agent-team li[data-state="busy"]::before { border-color:var(--mint); background:#5baf8c;box-shadow:0 0 16px #93f7c558,0 4px 0 #235840; }
 .agent-team li[data-state="alert"]::before { border-color:#ffb179; background:#a15229;box-shadow:0 0 16px #ffb17945,0 4px 0 #542d13; }
 .agent-team li[data-state="alert"] span {color:#ffd0a7;background:#532e20;}
-:root:not(.wing-ready) .bird img { animation: none; opacity:1 }
-:root:not(.wing-ready) .bird::after, :root:not(.wing-ready) .task-window .work-scene .bot-icon::after {display:none}
+:root:not(.wing-ready) .task-window .work-scene .bot-icon::after {display:none}
 :root:not(.wing-ready) .task-window .work-scene .bot-icon {background-image:var(--guffy)}
 .task-window:is([data-stage="decision"],[data-stage="done"]) .work-scene .bot-icon {background-image:var(--guffy)}
 .task-window:is([data-stage="decision"],[data-stage="done"]) .work-scene .bot-icon::after {display:none}
 .task-window:is([data-stage="decision"],[data-stage="done"]) .demo-chat [data-pending="false"] { animation:none; }
 .task-window:not([data-stage]) .work-scene .bot-icon {background-image:var(--guffy)}
 @media screen and (prefers-reduced-motion:no-preference) {
- :where(.bot-0 .role-build,.bot-1 .role-test,.bot-2 .role-watch).desk-bot::after {animation:look 1.82s steps(8); }
+ :where(.bot-0 .role-build,.bot-1 .role-test,.bot-2 .role-watch).desk-bot::after { --frames: var(--motion); --frame-size: 900% 100%; animation:look 1.82s steps(8); }
  .chat-reply .desk-bot::after {animation:none!important}
  .agent-team li:not([data-state="busy"]) .desk-bot::after {animation:none!important}
  .task-window .agent-team li[data-state="busy"] .desk-bot::after {animation-iteration-count:infinite;animation-duration:1.15s}
@@ -1067,8 +1073,8 @@ h3 { font-size: 1.2rem; letter-spacing: -.035em; font-weight: 750; }
 }
 @keyframes travel { from { stroke-dashoffset:12; } to { stroke-dashoffset:-102; } }
 @keyframes look {
-  0%,18%,95%,100% { background: var(--motion) 0 center/900% 100% no-repeat; }
-  54% { background: var(--motion) 100% center/900% 100% no-repeat; }
+  0%,18%,95%,100% { background: var(--frames, var(--still)) 0 center/var(--frame-size, contain) no-repeat; }
+  54% { background: var(--frames, var(--still)) 100% center/var(--frame-size, contain) no-repeat; }
 }
 @keyframes working { to { transform:translateY(-7%); } }
 @media (min-width:48.01rem) and (max-width:65rem) {
