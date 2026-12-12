@@ -1566,7 +1566,8 @@ h3 { font-size: 1.2rem; letter-spacing: -.035em; font-weight: 750; }
     ['again',    'Checking exports',    1650, '+Pushed',     '+CI passed', '*Checking']
   ]
   document.querySelector('.flight-replay').addEventListener('click', event => {
-    const flight = event.currentTarget.parentElement
+    const flight = event.currentTarget.closest('.flight')
+    if (!flight?.getAnimations) return
     for (const animation of flight.getAnimations({subtree: true})) {
       animation.currentTime = 0
       animation.play()

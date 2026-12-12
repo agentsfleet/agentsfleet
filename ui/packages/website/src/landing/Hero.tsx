@@ -1,5 +1,5 @@
 import { SIGNUP_LABEL } from "../lib/marketing-copy";
-import { DisplayXL } from "@agentsfleet/design-system";
+import { Button, DisplayXL } from "@agentsfleet/design-system";
 import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
 import { CheckIcon } from "@phosphor-icons/react/dist/ssr/Check";
 import { PlayIcon } from "@phosphor-icons/react/dist/ssr/Play";
@@ -47,9 +47,10 @@ function Flight() {
       <div className="squad" aria-hidden="true">
         {HERO_TEAM.map(role => <Agent key={role} role={role} />)}
       </div>
-      <button type="button" className="flight-replay" aria-label="Replay Guffy’s flight" title="Replay Guffy’s flight"
+      <Button variant="ghost" type="button" className="flight-replay" aria-label="Replay Guffy’s flight" title="Replay Guffy’s flight"
         onClick={event => {
-          const flight = event.currentTarget.parentElement!;
+          const flight = event.currentTarget.closest(".flight");
+          if (!flight?.getAnimations) return;
           for (const animation of flight.getAnimations({ subtree: true })) {
             animation.currentTime = 0;
             animation.play();

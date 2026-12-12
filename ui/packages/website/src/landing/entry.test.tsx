@@ -184,11 +184,15 @@ it("only swaps artwork for animation sheets that actually loaded", async () => {
   expect(release).toHaveClass("guffy-flight");
   expect(release).not.toHaveClass("agent-watch-motion");
 
-  const flight = container.querySelector(".flight")!;
+  const replay = within(container).getByRole("button", { name: "Replay Guffy’s flight" });
+  const hero = within(container).getByRole("region", { name: /Close the tab/ });
+  const scene = within(hero).getByRole("figure");
+  Object.defineProperty(scene, "getAnimations", { value: undefined, configurable: true });
+  fireEvent.click(replay);
   const animations = [{ currentTime: 4800, play: vi.fn() }, { currentTime: 1180, play: vi.fn() }];
   const getAnimations = vi.fn(() => animations);
-  Object.defineProperty(flight, "getAnimations", { value: getAnimations });
-  fireEvent.click(within(container).getByRole("button", { name: "Replay Guffy’s flight" }));
+  Object.defineProperty(scene, "getAnimations", { value: getAnimations });
+  fireEvent.click(replay);
   expect(getAnimations).toHaveBeenCalledWith({ subtree: true });
   for (const animation of animations) {
     expect(animation.currentTime).toBe(0);
