@@ -53,8 +53,8 @@ async fn an_ask_user_ending_writes_a_question_gate() {
             .as_deref(),
         Some(af_core::turn::status::WAITING)
     );
-    let gates: Vec<(String, String, String)> = sqlx::query_as(
-        "SELECT approval_type, status, summary FROM fleet.approvals \
+    let gates: Vec<(String, String, String, jiff_sqlx::Timestamp)> = sqlx::query_as(
+        "SELECT approval_type, status, summary, expires_at FROM fleet.approvals \
          WHERE fleet_id = $1 AND turn_id = $2",
     )
     .bind(&held.fleet)
@@ -62,13 +62,34 @@ async fn an_ask_user_ending_writes_a_question_gate() {
     .fetch_all(&mut *held.fixtures.database.acquire().await.expect("database"))
     .await
     .expect("the gates read");
+    assert_eq!(gates.len(), 1, "{gates:?}");
+    let (approval_type, status, summary, expires_at) = gates.first().expect("one question gate");
     assert_eq!(
-        gates,
-        vec![(
-            afd_api_wire::approval::GATE_TYPE_QUESTION.to_owned(),
-            afd_api_wire::approval::status::PENDING.to_owned(),
-            QUESTION.to_owned(),
-        )]
+        (approval_type.as_str(), status.as_str(), summary.as_str()),
+        (
+            afd_api_wire::approval::GATE_TYPE_QUESTION,
+            afd_api_wire::approval::status::PENDING,
+            QUESTION,
+        )
+    );
+    let timer_fire_at: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
+        "SELECT fire_at FROM loops.timers \
+          WHERE workspace_id IS NULL \
+            AND timer_type = 'approval_sweep' \
+            AND cancelled_at IS NULL \
+            AND fired_at IS NULL \
+          LIMIT 1",
+    )
+    .fetch_optional(&mut *held.fixtures.database.acquire().await.expect("database"))
+    .await
+    .expect("reading armed approval_sweep timer");
+    let fire_at = timer_fire_at
+        .expect("raising a question gate must atomically arm an active approval_sweep timer");
+    assert!(
+        fire_at.to_jiff() <= expires_at.to_jiff(),
+        "approval_sweep fire_at ({}) must be on or before question expires_at ({})",
+        fire_at.to_jiff(),
+        expires_at.to_jiff(),
     );
 
     held.fixtures.cleanup().await;

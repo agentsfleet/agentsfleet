@@ -46,6 +46,9 @@ const BUDGETS = {
   // Indy approved 288 KiB on Nov 13, 2026 after the refresh measured
   // 292.30 kB gzip. Route-owned increments are measured separately below.
   dashboardShared: "288 KiB",
+  // `/(entry)/*` routes render outside `(dashboard)/layout.tsx`; total cap
+  // avoids cross-layout chunk-hash drift and beats the old 313 KiB sum (286.17 KiB measured).
+  dashboardEntry: "298 KiB",
   routeIncremental: "100 KiB",
 };
 const ROUTE_CLASS = {
@@ -57,11 +60,9 @@ const ROUTE_CLASS = {
 // Production gzip increments, with a small allowance for chunk emission changes.
 // The 100 KiB dashboard ceiling still guards newly introduced routes.
 const DASHBOARD_ROUTE_LIMITS = new Map([
-  ["/", "25 KiB"],
   ["/settings/billing", "36 KiB"],
   ["/settings/members", "23 KiB"],
   ["/settings/security", "42 KiB"],
-  ["/w/[workspaceId]/fleets", "6.5 KiB"],
   ["/w/[workspaceId]/fleets/[id]", "98 KiB"],
   ["/w/[workspaceId]/fleets/new", "1 KiB"],
   ["/w/[workspaceId]/integrations", "12.5 KiB"],
@@ -322,8 +323,7 @@ async function createConfig() {
     sizeCheck("authenticated dashboard shared", sharedFiles, BUDGETS.dashboardShared),
   ];
   for (const route of routes) {
-    // Redirect pages share the dashboard incremental budget, including the onboarding shell.
-    if (route.classification === ROUTE_CLASS.dashboard || route.classification === ROUTE_CLASS.dashboardEntry) {
+    if (route.classification === ROUTE_CLASS.dashboard) {
       const files = union(frameworkFiles, route.files).filter(
         (file) => !sharedSet.has(file),
       );
@@ -332,9 +332,9 @@ async function createConfig() {
       );
     } else {
       const limit =
-        route.classification === ROUTE_CLASS.auth
-          ? BUDGETS.auth
-          : BUDGETS.oauth;
+        route.classification === ROUTE_CLASS.dashboardEntry
+          ? BUDGETS.dashboardEntry
+          : BUDGETS[route.classification];
       checks.push(
         sizeCheck(`${route.route} total`, union(frameworkFiles, route.files), limit),
       );

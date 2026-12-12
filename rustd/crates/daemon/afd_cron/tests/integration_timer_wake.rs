@@ -21,6 +21,11 @@ use tokio_util::sync::CancellationToken;
 
 const SEEDED_AT: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
+/// `TimerDispatcher` and `next_due_delay` read the shared `loops.timers` table
+/// cluster-wide, so tests inside this binary must not interleave schedule
+/// inserts with idle-table assertions.
+static WAKE_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
+
 struct WakeFixture {
     handle: TestDatabase,
     database: Db,
@@ -120,6 +125,7 @@ impl afd_cron::TimerHandler for RecordingHandler {
 
 #[tokio::test]
 async fn integration_schedule_mutations_emit_tracing_events() {
+    let _serial = WAKE_SERIAL.lock().await;
     let capture = af_core::test_util::trace::Capture::install();
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
@@ -167,6 +173,7 @@ async fn integration_schedule_mutations_emit_tracing_events() {
 /// wakes the zero-idle-poll dispatcher in < 200ms without a 30s cap and returns to idle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_cron_timers_every_writer_wakes_immediately() {
+    let _serial = WAKE_SERIAL.lock().await;
     let fixture = WakeFixture::seed().await;
     let bus = afd_bus::test_util::lane().await.expect("lane bus");
     let wake = bus
@@ -207,6 +214,15 @@ async fn integration_cron_timers_every_writer_wakes_immediately() {
 }
 
 async fn assert_idle_after_settle(database: &Db, message: &str) {
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while afd_cron::timer::claim::next_due_delay(database)
+        .await
+        .expect("next_due_delay")
+        .is_some()
+    {
+        assert!(Instant::now() < deadline, "{message}");
+        tokio::time::sleep(Duration::from_millis(20)).await;
+    }
     tokio::time::sleep(Duration::from_millis(80)).await;
     assert_eq!(
         afd_cron::timer::claim::next_due_delay(database)

@@ -60,7 +60,7 @@ WITH requested AS MATERIALIZED (
   FROM reopened
   WHERE NOT EXISTS (SELECT 1 FROM open_card)
   ON CONFLICT (integration_grant_id) WHERE integration_grant_id IS NOT NULL AND resolved_at IS NULL DO NOTHING
-  RETURNING id, action_id
+  RETURNING id, action_id, expires_at
 ), resolved_this_turn AS (
   SELECT g.id, g.action_id
   FROM fleet.approvals g
@@ -82,6 +82,7 @@ SELECT r.id AS grant_id,
        EXISTS (SELECT 1 FROM asked) AS asked,
        (SELECT id FROM raised) AS raised,
        (SELECT action_id FROM raised) AS action,
+       (SELECT expires_at FROM raised) AS raised_expires_at,
        (SELECT id FROM open_card) AS open,
        (SELECT action_id FROM open_card WHERE retry_connection_consent) AS open_action,
        (SELECT id FROM resolved_this_turn) AS resolved_gate,

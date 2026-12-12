@@ -84,6 +84,29 @@ async fn a_first_request_writes_a_pending_grant_and_one_card_on_its_turn() {
         })
     );
     assert_eq!(card.status, card_status::PENDING);
+    let (card_expires, timer_fire_at): (jiff_sqlx::Timestamp, Option<jiff_sqlx::Timestamp>) =
+        sqlx::query_as(
+            "SELECT g.expires_at, \
+                    (SELECT fire_at FROM loops.timers \
+                      WHERE workspace_id IS NULL \
+                        AND timer_type = 'approval_sweep' \
+                        AND cancelled_at IS NULL \
+                        AND fired_at IS NULL \
+                      LIMIT 1) \
+               FROM fleet.approvals g WHERE g.id = $1",
+        )
+        .bind(&card.gate)
+        .fetch_one(&mut *lane.pool.acquire().await.expect("a connection"))
+        .await
+        .expect("reading raised card and armed approval_sweep timer");
+    let fire_at = timer_fire_at
+        .expect("raising a grant card must atomically arm an active approval_sweep timer");
+    assert!(
+        fire_at.to_jiff() <= card_expires.to_jiff(),
+        "approval_sweep fire_at ({}) must be on or before card expires_at ({})",
+        fire_at.to_jiff(),
+        card_expires.to_jiff(),
+    );
 }
 
 /// A second request while a card is open raises none beside it, and names the

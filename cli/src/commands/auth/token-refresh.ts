@@ -5,6 +5,7 @@
 import type { AuthError, UnexpectedError } from "../../errors/index.ts";
 import { Effect, Option, Redacted } from "effect";
 import { TOKEN_REFRESH_SKEW_MS } from "../../constants/cli-credential.ts";
+import { extractDistinctIdFromToken } from "../../program/auth-token.ts";
 import { CliConfig } from "../../services/config.ts";
 import {
   Credentials,
@@ -20,6 +21,23 @@ export const needsTokenRefresh = (stored: CredentialsSnapshot, nowMs: number = D
   stored.issuer !== null &&
   stored.clientId !== null;
 
+const isSameSession = (
+  original: CredentialsSnapshot,
+  current: Redacted.Redacted<string>,
+  latest: CredentialsSnapshot,
+  latestToken: Redacted.Redacted<string>,
+): boolean => {
+  const originalSub = extractDistinctIdFromToken(Redacted.value(current));
+  const latestSub = extractDistinctIdFromToken(Redacted.value(latestToken));
+  return (
+    latest.apiUrl === original.apiUrl &&
+    latest.issuer === original.issuer &&
+    latest.clientId === original.clientId &&
+    originalSub !== null &&
+    latestSub === originalSub
+  );
+};
+
 export const refreshStoredTokenIfNeeded = (
   stored: CredentialsSnapshot,
   current: Redacted.Redacted<string>,
@@ -27,10 +45,13 @@ export const refreshStoredTokenIfNeeded = (
   Effect.gen(function* () {
     if (!needsTokenRefresh(stored)) return current;
     const credentials = yield* Credentials;
-    return yield* runWithRefreshLock(credentials, performRefresh());
+    return yield* runWithRefreshLock(credentials, performRefresh(stored, current));
   });
 
-const performRefresh = (): Effect.Effect<
+const performRefresh = (
+  original: CredentialsSnapshot,
+  current: Redacted.Redacted<string>,
+): Effect.Effect<
   Redacted.Redacted<string>,
   AuthError | UnexpectedError,
   CliConfig | Credentials
@@ -39,12 +60,18 @@ const performRefresh = (): Effect.Effect<
     const config = yield* CliConfig;
     const credentials = yield* Credentials;
     // Re-read credentials inside the exclusive lock: if a sibling CLI process
-    // already rotated the single-use refresh_token while we waited, reuse its
-    // fresh id_token; if a concurrent logout cleared the file, fail closed.
+    // already rotated the single-use refresh_token for this exact deployment
+    // and user, reuse its fresh id_token; if a concurrent logout cleared the
+    // file or switched deployments/accounts, fail closed.
     const latest = yield* credentials.snapshot;
     if (Option.isNone(latest.accessToken)) {
       return yield* Effect.fail(
         oauthAuthError("session was cleared while refreshing credentials"),
+      );
+    }
+    if (!isSameSession(original, current, latest, latest.accessToken.value)) {
+      return yield* Effect.fail(
+        oauthAuthError("saved credentials changed while refreshing — retry the command"),
       );
     }
     if (!needsTokenRefresh(latest)) return latest.accessToken.value;

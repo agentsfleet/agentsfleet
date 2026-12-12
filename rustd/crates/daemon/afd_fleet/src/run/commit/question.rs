@@ -29,7 +29,7 @@ const NO_BLAST_RADIUS: &str = "";
 /// The deadline a question's card shows: `fleet.approvals.expires_at`
 /// is `NOT NULL`, and nothing enforces it, so the gate stays answerable until
 /// it is answered. The hour the gate policy defaulted to before it was removed.
-pub(super) const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
+const QUESTION_DEADLINE: Duration = Duration::from_hours(1);
 
 /// Whether a turn already holds a grant card, answered or not: its run asked
 /// for access, so the turn needs no question card beside it.
@@ -59,7 +59,7 @@ impl Runs {
         }
         let gate_id: Uuid7 = self.entropy().uuid7(now)?;
         let action_id: Uuid7 = self.entropy().uuid7(now)?;
-        sqlx::query_scalar::<_, i64>(crate::gate::sql::INSERT_GATE)
+        let expires_at: jiff_sqlx::Timestamp = sqlx::query_scalar(crate::gate::sql::INSERT_GATE)
             .bind(&gate_id)
             .bind(&run.fleet_id)
             .bind(&run.workspace_id)
@@ -73,9 +73,18 @@ impl Runs {
             .bind(QUESTION_DEADLINE)
             .bind(GateStatus::Pending.as_str())
             .bind(&run.turn_id)
-            .fetch_one(connection)
+            .fetch_one(&mut *connection)
             .await
             .map_err(query(CONTEXT_QUESTION))?;
+        // Arm the sweep timer inside the report's own transaction so a
+        // post-commit datastore failure can never orphan this gate's deadline.
+        afd_cron::TimerStore::ensure_system_timer_on(
+            connection,
+            self.entropy(),
+            afd_cron::TimerType::ApprovalSweep,
+            expires_at.to_jiff(),
+        )
+        .await?;
         Ok(true)
     }
 }

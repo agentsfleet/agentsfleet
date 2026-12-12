@@ -5,7 +5,7 @@ use crate::run::runner_runs;
 use crate::run::sql::report_statement::SettledReport;
 use crate::run::store::Runs;
 
-use super::{TerminalReport, question};
+use super::TerminalReport;
 
 impl Runs {
     pub(super) async fn maybe_raise_question(
@@ -47,10 +47,7 @@ impl Runs {
         )>,
     ) {
         if question_raised {
-            let fire_at = af_core::clock::after(report.now, question::QUESTION_DEADLINE);
-            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
-                .await;
+            afd_cron::TimerStore::publish_wake(&self.streams()).await;
         }
         if let Some(rollup) = subagent_rollup {
             self.publish_rollup_outcome(rollup).await;

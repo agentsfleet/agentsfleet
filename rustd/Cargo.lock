@@ -686,6 +686,7 @@ dependencies = [
  "af_wire",
  "afd_api_wire",
  "afd_bus",
+ "afd_cron",
  "afd_db",
  "afd_state",
  "afd_turns",

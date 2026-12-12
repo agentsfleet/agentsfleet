@@ -15,6 +15,7 @@ af_core::error_lifts!(Error, ErrorKind:
     afd_db::Error => Datastore,
     af_crypto::error::Error => Entropy,
     afd_turns::Error => TurnWrite,
+    afd_cron::Error => Timer,
 );
 
 /// Reports a statement that would not run, naming what it was doing.
@@ -59,6 +60,11 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         .find(|(label, _error)| *label == "datastore")
         .expect("the ledger declares an unavailable kind")
         .1;
+    let timer = afd_cron::error::one_of_each_kind()
+        .into_iter()
+        .find(|(label, _error)| *label == "datastore")
+        .expect("the timer store declares an unavailable kind")
+        .1;
 
     vec![
         (
@@ -72,5 +78,6 @@ pub fn one_of_each_kind() -> Vec<(&'static str, Error)> {
         ),
         ("entropy", ErrorKind::Entropy { source: entropy }.into()),
         ("turn write", ErrorKind::TurnWrite { source: turn }.into()),
+        ("timer", ErrorKind::Timer { source: timer }.into()),
     ]
 }
