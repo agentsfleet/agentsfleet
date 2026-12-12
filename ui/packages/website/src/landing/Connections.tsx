@@ -1,4 +1,6 @@
 import { DisplayLG } from "@agentsfleet/design-system";
+import { PushPinIcon } from "@phosphor-icons/react/dist/ssr/PushPin";
+import { RobotIcon } from "@phosphor-icons/react/dist/ssr/Robot";
 import { Guffy } from "./Guffy";
 import { UseCases } from "./UseCases";
 
@@ -7,48 +9,23 @@ export function Connections() {
     <section id="works-with" className="section workflows" aria-labelledby="connections-title">
       <div className="wrap">
         <DisplayLG id="connections-title">What would you hand off?</DisplayLG>
-        <div className="workflow-grid">
-          <article className="workflow-card">
-            <div className="workflow-picture build">
-              <div className="workflow-app"><img src="/illustrations/github-black.svg" width="21" height="21" alt="" /> GitHub</div>
-              <span className="workflow-event">Build fails</span>
-              <span className="workflow-route" aria-hidden="true"><Guffy /></span>
-              <strong className="workflow-result"><span className="passed" aria-hidden="true">✓</span> Tested fix</strong>
-            </div>
-            <h3>Repair a build</h3>
-          </article>
-
-          <article className="workflow-card">
-            <div className="workflow-picture issue">
-              <div className="workflow-app"><img src="/illustrations/linear.svg" width="21" height="21" alt="" /> Linear</div>
-              <span className="workflow-event">New bug report</span>
-              <span className="workflow-route" aria-hidden="true"><Guffy /></span>
-              <strong className="workflow-result">Priority and likely cause</strong>
-            </div>
-            <h3>Triage new bugs</h3>
-          </article>
-
-          <article className="workflow-card">
-            <div className="workflow-picture chat">
-              <div className="workflow-app"><img src="/illustrations/slack.png" width="21" height="21" alt="" /> Slack</div>
-              <span className="workflow-event">“How do I deploy?”</span>
-              <span className="workflow-route" aria-hidden="true"><Guffy /></span>
-              <strong className="workflow-result">Runbook in the thread</strong>
-            </div>
-            <h3>Answer team questions</h3>
-          </article>
-        </div>
-        <details className="more-examples">
-          <summary>More examples and screenshots</summary>
-          <UseCases />
-        </details>
+        <UseCases />
         <div className="connection-access">
           <p>The account owner connects apps and chooses what they can access.</p>
-          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors">
-            Connect an app
-          </a>
+          <a className="guide-link" href="https://docs.agentsfleet.net/fleets/connectors">Connect an app</a>
         </div>
-        <AgentHandoff />
+        <div className="more-tools">
+          <article className="memory-note" id="memory" aria-labelledby="memory-title">
+            <h3 id="memory-title">Set the rules once</h3>
+            <p>Pin instructions for future runs. Share notes with the agents you choose.</p>
+            <a className="guide-link" href="https://docs.agentsfleet.net/memory">Read about fleet memory</a>
+            <blockquote>
+              <span><PushPinIcon weight="fill" aria-hidden="true" /> Pinned instruction</span>
+              Run the smoke tests before every release.
+            </blockquote>
+          </article>
+          <AgentHandoff />
+        </div>
       </div>
     </section>
   );
@@ -62,7 +39,7 @@ function AgentHandoff() {
         <figcaption id="exchange-title" className="sr-only">
           A job and its reply through the workspace API
         </figcaption>
-        <HandoffActor label="Other agent" />
+        <div className="exchange-actor"><RobotIcon aria-hidden="true" /><span>Other agent</span></div>
         <ol className="exchange-trips">
           <li className="outbound">
             <span>Send a job</span>
@@ -81,7 +58,7 @@ function AgentHandoff() {
             <span className="sr-only"> from the fleet when it is ready.</span>
           </li>
         </ol>
-        <HandoffActor label="Your fleet" />
+        <div className="exchange-actor"><Guffy /><span>Your fleet</span></div>
       </figure>
       <div className="exchange-copy">
         <p>
@@ -93,14 +70,5 @@ function AgentHandoff() {
         </a>
       </div>
     </article>
-  );
-}
-
-function HandoffActor({ label }: { label: string }) {
-  return (
-    <div className="exchange-actor">
-      <Guffy />
-      <span>{label}</span>
-    </div>
   );
 }

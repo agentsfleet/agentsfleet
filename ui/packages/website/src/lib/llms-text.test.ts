@@ -16,12 +16,16 @@ describe("machine-readable website content", () => {
     const page = parsePage(renderToStaticMarkup(createElement(Home, { waitlistUrl })));
     const text = buildLlmsText(page, root);
     for (const node of page.querySelectorAll("h1, h2, h3, main p, dt, dd, summary")) {
-      expect(text).toContain(node.textContent);
+      if (!node.closest('[aria-hidden="true"]')) expect(text).toContain(node.textContent.trim());
     }
-    expect(text).toContain(`[Try agentsfleet →](${waitlistUrl})`);
+    expect(text.split("## Release 0.115")[0]).toContain(`[Sign up for early access](${waitlistUrl})`);
+    expect(text.split(waitlistUrl)).toHaveLength(2);
     expect(text).toContain("[Agent connection guide](https://www.agentsfleet.net/agents)");
     expect(text).toContain("## Release 0.115\n\nExample");
-    expect(text).toContain("## Workspace questions\n\n### Who can see my fleet?");
+    expect(text).toContain("## Frequently asked questions\n\n### What is a fleet?");
+    expect(text).toContain("Restrict — Approved hosts only.");
+    expect(text).toContain("Allow all — Allows public HTTPS");
+    expect(text).not.toContain("5 min later");
     const jobs = Array.from(page.querySelectorAll(".job-panel"));
     expect(jobs).toHaveLength(5);
     for (const job of jobs) {
@@ -46,6 +50,7 @@ describe("machine-readable website content", () => {
     const text = buildLlmsText(page, root);
     expect(text).toContain("[Project repository](https://www.agentsfleet.net/source)");
     expect(text).not.toContain("/unnamed");
+    expect(text).not.toContain("Sign up for early access");
   });
 
   it("includes all documented operations and makes API links absolute", () => {

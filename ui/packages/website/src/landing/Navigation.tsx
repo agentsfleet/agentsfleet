@@ -54,6 +54,7 @@ function MainNavigation() {
       <a href="#works-with" {...linkTracking("header_connections", "header", "connections")}>
         Use cases
       </a>
+      <a href="#what-is-a-fleet">FAQ</a>
       <a href={`${DOCS_URL}/`} {...linkTracking("header_nav_docs", "header", "docs")}>
         Docs
       </a>

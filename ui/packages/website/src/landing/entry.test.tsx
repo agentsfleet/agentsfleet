@@ -9,7 +9,7 @@ import Home from "../pages/Home";
 vi.mock("react-dom/client", { spy: true });
 vi.mock("../analytics/posthog", { spy: true });
 
-type Visibility = Pick<IntersectionObserverEntry, "intersectionRatio">;
+type Visibility = Pick<IntersectionObserverEntry, "intersectionRatio"> & Partial<Pick<IntersectionObserverEntry, "target" | "isIntersecting">>;
 
 class PictureObserver {
   static active?: PictureObserver;
@@ -56,38 +56,6 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-it("starts when the first message is fully visible, then supports pause and replay", async () => {
-  const container = await hydrateLanding();
-  const demo = within(container);
-  const observer = PictureObserver.active!;
-  expect(observer.observe).toHaveBeenCalledWith(container.querySelector(".chat-question"));
-  act(() => observer.notify([{ intersectionRatio: 0.8 }]));
-  expect(demo.getByRole("button", { name: "Play" })).toBeVisible();
-  act(() => observer.notify([{ intersectionRatio: 1 }]));
-  fireEvent.click(demo.getByRole("button", { name: "Pause" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(1500); });
-  expect(demo.getByText("Preparing 0.115")).toBeVisible();
-  fireEvent.click(demo.getByRole("button", { name: "Resume" }));
-
-  for (const duration of [950, 1150, 1900, 1600, 1000, 1700, 1550, 1450, 2100]) {
-    await act(async () => { await vi.advanceTimersByTimeAsync(duration); });
-  }
-  expect(demo.getByText("Production healthy · 0.115")).toBeVisible();
-  expect(demo.getByRole("link", { name: "Sign up for early access" })).toHaveAttribute("href", PUBLIC_ACCESS_URL);
-  fireEvent.click(demo.getByRole("button", { name: "Replay" }));
-  expect(demo.getByText("Preparing 0.115")).toBeVisible();
-  unmountLanding();
-  expect(observer.disconnect).toHaveBeenCalled();
-});
-
-it("keeps manual playback running if the visibility observer fires later", async () => {
-  const container = await hydrateLanding();
-  fireEvent.click(within(container).getByRole("link", { name: "Watch Guffy work" }));
-  await act(async () => { await vi.advanceTimersByTimeAsync(950); });
-  act(() => PictureObserver.active!.notify([{ intersectionRatio: 1 }]));
-  expect(within(container).getByText("Running release checks")).toBeVisible();
-});
-
 it.each(["reduced motion", "no observer"])("keeps manual playback available with %s", async condition => {
   if (condition === "no observer") {
     Reflect.deleteProperty(window, "IntersectionObserver");
@@ -95,7 +63,124 @@ it.each(["reduced motion", "no observer"])("keeps manual playback available with
     vi.spyOn(window, "matchMedia").mockReturnValue({ ...window.matchMedia(""), matches: true });
   }
   const container = await hydrateLanding();
-  expect(PictureObserver.active).toBeUndefined();
+  if (condition === "no observer") expect(PictureObserver.active).toBeUndefined();
+  else act(() => PictureObserver.active!.notify([{ intersectionRatio: 1 }]));
   fireEvent.click(within(container).getByRole("button", { name: "Play" }));
   expect(within(container).getByText("Preparing 0.115")).toBeVisible();
+});
+
+async function advance() {
+  await act(async () => { await vi.advanceTimersToNextTimerAsync(); });
+}
+
+it("starts in view and resumes with only the unplayed part of the frame left", async () => {
+  const container = await hydrateLanding();
+  const demo = within(within(container).getByRole("region", { name: "Release 0.115" }));
+  const observer = PictureObserver.active!;
+  expect(observer.observe).toHaveBeenCalledWith(container.querySelector(".chat-question"));
+  act(() => observer.notify([{ intersectionRatio: 0.8 }]));
+  expect(demo.getByRole("button", { name: "Play" })).toBeVisible();
+  act(() => observer.notify([{ intersectionRatio: 1 }]));
+  act(() => vi.advanceTimersByTime(900));
+  fireEvent.click(demo.getByRole("button", { name: "Pause" }));
+  act(() => vi.advanceTimersByTime(1500));
+  expect(demo.getByText("Preparing 0.115")).toBeVisible();
+  fireEvent.click(demo.getByRole("button", { name: "Resume" }));
+  act(() => vi.advanceTimersByTime(300));
+  expect(demo.getByRole("status")).toHaveTextContent("Checking the build");
+  act(() => observer.notify([{ target: container.querySelector(".task-window")!, isIntersecting: true, intersectionRatio: 1 }]));
+  expect(demo.getByRole("button", { name: "Pause" })).toBeVisible();
+  act(() => observer.notify([{ target: container.querySelector(".task-window")!, isIntersecting: false, intersectionRatio: 0 }]));
+  expect(demo.getByRole("button", { name: "Resume" })).toBeVisible();
+  unmountLanding();
+  expect(observer.disconnect).toHaveBeenCalled();
+});
+
+it("hands a failed production check back to Build and Test and waits for deployment", async () => {
+  const container = await hydrateLanding();
+  const demo = within(within(container).getByRole("region", { name: "Release 0.115" }));
+  const agents = within(demo.getByRole("list", { name: "Agents coordinated by Guffy" }));
+  expect(agents.getAllByRole("listitem")).toHaveLength(3);
+  fireEvent.click(demo.getByRole("button", { name: "Play" }));
+  for (const status of [
+    "Checking the build", "Expected 0.115", "Rebuilding 0.115", "Fix pushed to GitHub",
+    "Ready to deploy", "You deploy 0.115", "Checking production", "Exports healthy",
+    "5 min later", "Export timed out", "Preparing a patch",
+  ]) {
+    await advance();
+    expect(demo.getByRole("status")).toHaveTextContent(status);
+    expect(demo.queryByRole("button", { name: /Deploy patch/ })).toBeNull();
+  }
+  expect(agents.getByText("Batching")).toBeVisible();
+  expect(agents.getByText("Replaying")).toBeVisible();
+  expect(agents.getByText("Timeout")).toBeVisible();
+  await advance();
+  await advance();
+  await advance();
+  act(() => vi.advanceTimersByTime(120_000));
+  expect(demo.getByRole("status")).toHaveTextContent("Ready for your approval");
+  expect(agents.getByText("CI passed")).toBeVisible();
+  fireEvent.click(demo.getByRole("button", { name: /Deploy patch in demo/ }));
+  expect(demo.getByText("You deployed the patch.")).toBeVisible();
+  const check = demo.getByRole("button", { name: "Check again" });
+  expect(check).toHaveAttribute("aria-disabled", "true");
+  fireEvent.click(check);
+  expect(demo.getByRole("status")).toHaveTextContent("Checking production");
+  await advance();
+  expect(demo.getByRole("status")).toHaveTextContent("Exports recovered");
+  await advance();
+  expect(demo.getByRole("status")).toHaveTextContent("Next check in 5 min");
+  expect(agents.getByText("Healthy")).toBeVisible();
+  fireEvent.click(check);
+  expect(demo.getByRole("status")).toHaveTextContent("Checking exports");
+  await advance();
+  expect(demo.getByText("Still healthy after 5 min.")).toBeVisible();
+  expect(demo.getByRole("link", { name: "Sign up for early access" })).toHaveAttribute("href", PUBLIC_ACCESS_URL);
+  fireEvent.click(demo.getByRole("button", { name: "Replay" }));
+  expect(demo.getByText("Preparing 0.115")).toBeVisible();
+  expect(demo.queryByText("Still healthy after 5 min.")).toBeNull();
+});
+
+it("pauses on tab switches and motion preference changes without restarting autoplay", async () => {
+  const listeners = new EventTarget();
+  const motion = { ...window.matchMedia(""), matches: false,
+    addEventListener: listeners.addEventListener.bind(listeners),
+    removeEventListener: listeners.removeEventListener.bind(listeners) };
+  vi.spyOn(window, "matchMedia").mockReturnValue(motion);
+  const container = await hydrateLanding();
+  const page = within(container);
+  fireEvent.click(page.getByRole("link", { name: "See the team work" }));
+  act(() => vi.advanceTimersByTime(1200));
+  act(() => PictureObserver.active!.notify([{ intersectionRatio: 1 }]));
+  expect(page.getByText("Checking the build")).toBeVisible();
+  const hidden = vi.spyOn(document, "hidden", "get");
+  hidden.mockReturnValue(false);
+  fireEvent(document, new Event("visibilitychange"));
+  hidden.mockReturnValue(true);
+  fireEvent(document, new Event("visibilitychange"));
+  fireEvent.click(page.getByRole("button", { name: "Resume" }));
+  act(() => { listeners.dispatchEvent(new Event("change")); });
+  expect(page.getByRole("button", { name: "Pause" })).toBeVisible();
+  motion.matches = true;
+  act(() => { listeners.dispatchEvent(new Event("change")); });
+  expect(page.getByRole("button", { name: "Resume" })).toBeVisible();
+});
+
+it("only swaps artwork for animation sheets that actually loaded", async () => {
+  const images: HTMLImageElement[] = [];
+  vi.stubGlobal("Image", class {
+    constructor() {
+      const image = document.createElement("img");
+      images.push(image);
+      return image;
+    }
+  });
+  const container = await hydrateLanding();
+  const release = container.querySelector(".release");
+  expect(release).not.toHaveClass("guffy-flight");
+  images.reverse();
+  fireEvent.load(images.find(img => img.src.endsWith("guffy-flight.webp"))!);
+  fireEvent.error(images.find(img => img.src.endsWith("agent-watch-motion.webp"))!);
+  expect(release).toHaveClass("guffy-flight");
+  expect(release).not.toHaveClass("agent-watch-motion");
 });

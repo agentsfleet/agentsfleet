@@ -41,7 +41,7 @@ function transformPage(html: string, signup: string): string {
   }
   if (!themed.includes("<!--landing-page-->")) return themed;
   const page = renderToString(createElement(Home, { waitlistUrl: signup }));
-  const schema = JSON.stringify(structuredData).replaceAll("<", "\\u003c");
+  const schema = JSON.stringify(structuredData(signup)).replaceAll("<", "\\u003c");
   return themed.replace("<!--landing-page-->", () => page)
     .replace("<!--landing-schema-->", () => `<script type="application/ld+json">${schema}</script>`);
 }

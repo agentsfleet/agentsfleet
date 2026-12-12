@@ -29,10 +29,9 @@ test("the waitlist link and illustrated handoff fit at 320px with doubled text",
   await page.emulateMedia({ reducedMotion: "reduce" });
   await page.goto("/#other-agents");
   await page.evaluate(() => { document.documentElement.style.fontSize = "200%"; });
-  await expect(page.getByRole("link", { name: "Start your first agent" }).first()).toBeVisible();
+  await expect(page.getByRole("link", { name: "Sign up for early access" }).first()).toBeVisible();
   await expect(page.locator(".exchange")).toBeVisible();
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth)).toBe(true);
-  await page.getByText("More examples and screenshots", { exact: true }).click();
   await page.getByRole("button", { name: /enlarge.*triage an issue/i }).click();
   await expect(page.getByRole("dialog", { name: /Triage an issue.*Task setup in agentsfleet/ })).toBeVisible();
   expect((await new AxeBuilder({ page }).analyze()).violations).toEqual([]);
@@ -66,7 +65,36 @@ test("the release example can play with reduced motion", async ({ page }) => {
   await demo.getByRole("button", { name: "Play" }).click();
   await expect(demo.getByRole("button", { name: "Pause" })).toBeVisible();
   await expect(demo.locator(".work-scene")).toHaveCSS("animation-name", "none");
+  await expect(page.locator(".flight .bird")).toHaveCSS("animation-name", "none");
   await expect(page.getByRole("heading", { level: 1 })).toHaveCSS("animation-name", "none");
+});
+
+test("the mascot and the release routes animate, pause and resume with the example", async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: "no-preference" });
+  await page.goto("/");
+  const demo = page.getByRole("region", { name: "Release 0.115" });
+  await expect(page.getByRole("img", { name: /Guffy, the bird in the headset/ })).toBeInViewport();
+  await page.getByRole("link", { name: "See the team work" }).click();
+  const routes = demo.locator('.routes [data-state="busy"] .signal').first();
+  await expect(routes).toBeVisible();
+  await demo.getByRole("button", { name: "Pause" }).click();
+  const bird = demo.locator(".work-scene");
+  const sprite = bird.locator(".bot-icon");
+  const motion = () => sprite.evaluate(node => {
+    const style = getComputedStyle(node, "::after");
+    return [style.animationIterationCount, style.animationPlayState, style.opacity];
+  });
+  await expect.poll(motion).toEqual(["infinite", "paused", "1"]);
+  await expect(routes).toHaveCSS("fill", "none");
+  for (const element of [bird, routes]) {
+    await expect(element).not.toHaveCSS("animation-name", "none");
+    await expect(element).toHaveCSS("animation-play-state", "paused");
+  }
+  await demo.getByRole("button", { name: "Resume" }).click();
+  await expect.poll(motion).toEqual(["infinite", "running", "1"]);
+  for (const element of [bird, routes]) await expect(element).toHaveCSS("animation-play-state", "running");
+  await expect(demo.locator(".task-window")).toHaveAttribute("data-stage", "ci", { timeout: 12_000 });
+  await expect.poll(motion).toEqual(["infinite", "running", "1"]);
 });
 
 const jobs = [
@@ -128,7 +156,6 @@ test.describe("Product screenshots and use cases without JavaScript", () => {
     test(`at ${width}px, five selectable jobs have matching inputs, results and keyboard-accessible screenshots`, async ({ page }) => {
       await page.setViewportSize({ width, height: 900 });
       await page.goto("/#works-with");
-      await page.getByText("More examples and screenshots", { exact: true }).click();
       const board = page.locator(".job-gallery");
       const choices = board.getByRole("group", { name: "Choose a job for your fleet" });
       await expect(choices.getByRole("radio")).toHaveCount(jobs.length);
@@ -150,9 +177,6 @@ test.describe("Product screenshots and use cases without JavaScript", () => {
       await expect(choices.getByRole("radio", { name: jobs[0][0] })).toBeChecked();
       await choices.locator("label").last().click();
       await expect(choices.getByRole("radio", { name: "Answer in Slack" })).toBeChecked();
-      const examples = page.getByText("More examples and screenshots", { exact: true });
-      await examples.click();
-      await expect(board).toBeHidden();
       await page.emulateMedia({ media: "print" });
       await expect(board.getByRole("article")).toHaveCount(jobs.length);
     });

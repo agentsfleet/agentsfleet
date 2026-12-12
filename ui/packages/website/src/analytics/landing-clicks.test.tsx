@@ -63,10 +63,10 @@ describe("website click attribution", () => {
     fireEvent.click(footer.getByRole("link", { name }));
     await expectEvent(NAVIGATION, { ...props, surface: "footer" });
   });
-  it("tracks Start your first agent from the homepage hero", async () => {
+  it("tracks Sign up for early access from the homepage hero", async () => {
     renderLanding();
-    const hero = within(screen.getByRole("region", { name: "Hand off a task. Come back to results." }));
-    fireEvent.click(hero.getByRole("link", { name: "Start your first agent" }));
+    const hero = within(screen.getByRole("region", { name: "Close the tab. Stay in the loop." }));
+    fireEvent.click(hero.getByRole("link", { name: "Sign up for early access" }));
     await expectEvent(SIGNUP, { source: "hero_signup", surface: "hero", mode: "humans" });
   });
 

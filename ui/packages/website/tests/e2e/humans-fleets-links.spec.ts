@@ -11,7 +11,7 @@ test("the homepage links people to the waitlist, open source and real product se
   await expect(page).toHaveURL(/\/#how-it-works$/);
   await expect(page.getByRole("heading", { name: "Release 0.115" })).toBeInViewport();
   await expect(nav.getByRole("link", { name: "Docs" })).toHaveAttribute("href", "https://docs.agentsfleet.net/");
-  const contacts = page.getByRole("link", { name: /^(Start your first agent|Try agentsfleet|Sign up for early access)$/ });
+  const contacts = page.getByRole("link", { name: /^(Try agentsfleet|Sign up for early access)$/ });
   await expect(contacts).toHaveCount(4);
   for (const link of await contacts.all()) await expect(link).toHaveAttribute("href", WAITLIST);
   await expect(page.getByRole("link", { name: "Open source on GitHub" })).toHaveAttribute("href", REPO);

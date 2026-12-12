@@ -6,7 +6,7 @@ The shared identity is owned by [`BrandMark.tsx`](../ui/packages/design-system/s
 
 ## Mascot
 
-Guffy is the ivory desk bird with mint wings, a dark visor, and an orange beak. Use this character on the website, in the docs, and in the agentsfleet and guffbolt READMEs. [Mascot artwork](../rustd/guffbolt/assets/guffy.webp)
+Guffy is an ivory bird with mint wings, a dark visor, an orange beak, and a headset. Use the square, transparent image on the website, in the docs, and in both project READMEs. [Mascot artwork](../rustd/guffbolt/assets/guffy.webp)
 
 The name plays on *guff*, meaning empty talk. The original guffbolt README introduced Guffy as the mascot who “talks a lot of guff and fixes what it just broke.”
 

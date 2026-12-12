@@ -1,126 +1,51 @@
-import { Button, DisplayLG, DisplayXL } from "@agentsfleet/design-system";
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import type { ReactNode } from "react";
+import { Button, DisplayLG } from "@agentsfleet/design-system";
+import { ArrowRightIcon } from "@phosphor-icons/react/dist/ssr/ArrowRight";
+import { GitBranchIcon } from "@phosphor-icons/react/dist/ssr/GitBranch";
+import { UserIcon } from "@phosphor-icons/react/dist/ssr/User";
+import { useId, useSyncExternalStore } from "react";
 import { linkTracking } from "../analytics/link-tracking";
-import { Guffy } from "./Guffy";
+import { Agent, Guffy, TEAM, useMotionSheets } from "./Guffy";
+import { Hero } from "./Hero";
+import { DECISION, DONE, LATER, SCENES } from "./release-story";
+import { usePlayback } from "./usePlayback";
 
-const scenes = [
-  { name: "goal", label: "Preparing 0.115", tone: "idle", duration: 950 },
-  { name: "checking", label: "Running release checks", tone: "working", duration: 1150 },
-  { name: "failure", label: "CLI reports 0.114", tone: "fail", duration: 1900 },
-  { name: "retry", label: "Rebuilding the CLI", tone: "working", duration: 1600 },
-  { name: "push", label: "Fix pushed to the release PR", tone: "idle", duration: 1000 },
-  { name: "watch", label: "Watching CI checks", tone: "working", duration: 1700 },
-  { name: "ci", label: "CI passed", tone: "pass", duration: 1550 },
-  { name: "deploy", label: "You deploy 0.115", tone: "idle", duration: 1450 },
-  { name: "production", label: "Guffy delegates production checks", tone: "working", duration: 2100 },
-  { name: "done", label: "Production healthy · 0.115", tone: "pass", duration: 0 },
-] as const;
+type Playback = ReturnType<typeof usePlayback>;
+type Speaker = "Guffy" | "You" | typeof TEAM[number];
 
-const RESULT = scenes.length - 1;
 const subscribeToHydration = () => () => {};
+const ROUTES = [
+  "M240 1 V6 Q240 22 224 22 H97 Q79 22 79 38 V56",
+  "M240 1 V56",
+  "M240 1 V6 Q240 22 256 22 H383 Q401 22 401 38 V56",
+];
 
 export function ReleaseDemo({ waitlistUrl }: { waitlistUrl: string }) {
-  const [stage, setStage] = useState<number | null>(null);
-  const [playing, setPlaying] = useState(false);
+  const player = usePlayback();
+  const { step, panel, playing, replay, control, togglePlayback } = player;
   const interactive = useSyncExternalStore(subscribeToHydration, () => true, () => false);
-  const started = useRef(false);
-  const firstMessage = useRef<HTMLDivElement>(null);
-  const scene = scenes[stage ?? 2];
-  const finished = stage === RESULT;
-  const showResult = stage === null || finished;
-
-  function replay() {
-    started.current = true;
-    setStage(0);
-    setPlaying(true);
-  }
-
-  useEffect(() => {
-    const target = firstMessage.current;
-    if (!("IntersectionObserver" in window) || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const observer = new IntersectionObserver(([entry]) => {
-      if (entry.intersectionRatio < 1) return;
-      observer.disconnect();
-      if (!started.current) replay();
-    }, { threshold: 1 });
-    observer.observe(target!);
-    return () => observer.disconnect();
-  }, []);
-
-  useEffect(() => {
-    if (!playing || stage === null || stage === RESULT) return;
-    const timer = window.setTimeout(() => setStage(stage + 1), scenes[stage].duration);
-    return () => window.clearTimeout(timer);
-  }, [playing, stage]);
-
-  function togglePlayback() {
-    if (stage === null || finished) replay();
-    else setPlaying(!playing);
-  }
+  const story = useId();
+  const heading = useId();
+  const motion = useMotionSheets();
 
   return (
-    <div className="opening">
-      <section className="wrap hero" aria-labelledby="title">
-        <DisplayXL id="title">Hand off a task. <br /><em>Come back to results.</em></DisplayXL>
-        <p id="who-its-for">AI agents for engineering teams. Work continues after you close the chat.</p>
-        <div className="hero-actions">
-          <a className="button" href={waitlistUrl} target="_blank" rel="noopener noreferrer"
-            {...linkTracking("hero_signup", "hero", "signup")}>
-            Start your first agent <span aria-hidden="true">→</span>
-          </a>
-          <a className="text-link" href="#how-it-works" onClick={replay}>Watch Guffy work <span aria-hidden="true">↓</span></a>
-        </div>
-      </section>
-
-      <section className="wrap" id="how-it-works" aria-labelledby="demo-heading">
-        <div className="task-window" data-stage={stage === null ? undefined : scene.name} data-playing={playing && !finished}>
+    <div className={motion}>
+      <Hero waitlistUrl={waitlistUrl} replay={replay} />
+      <section className="wrap" id="how-it-works" aria-labelledby={heading}>
+        <div ref={panel} className="task-window" data-stage={step === null ? undefined : SCENES[step].name} data-playing={playing}>
           <header className="window-head">
-            <div className="window-title">
-              <DisplayLG id="demo-heading">Release 0.115</DisplayLG>
-              <p>Example</p>
-            </div>
+            <GitBranchIcon aria-hidden="true" />
+            <DisplayLG id={heading}>Release 0.115</DisplayLG>
+            <p>Example</p>
             {interactive && (
-              <Button variant="outline" className="demo-control" type="button" onClick={togglePlayback} aria-controls="release-story">
-                {finished ? "Replay" : stage === null ? "Play" : playing ? "Pause" : "Resume"}
+              <Button variant="outline" className="demo-control" type="button" onClick={togglePlayback} aria-controls={story}>
+                {control}
               </Button>
             )}
           </header>
-          <div className="window-grid" id="release-story">
-            <figure className="task-art">
-              <img className="work-scene" src="/illustrations/guffy-release.webp" width="1536" height="1024"
-                alt="Guffy replaces a failed module at a miniature software release station." fetchPriority="high" />
-              <div className="finish-scene" aria-hidden="true"><div className="guffy-result" /></div>
-              <figcaption className="scene-status" data-state={scene.tone}>
-                <span className="scene-dot" aria-hidden="true" />
-                <span>{scene.label}</span>
-              </figcaption>
-            </figure>
-
-            <div className="demo-chat" aria-label="Example conversation">
-              <div className="chat-question" ref={firstMessage}>
-                <span className="goal-person" aria-hidden="true"><span className="person-icon" /></span>
-                <div><strong>You</strong><p>Get 0.115 ready. Push the fix and watch the rollout.</p></div>
-              </div>
-              <div className="chat-thread" role="log" aria-label="Guffy’s replies">
-                {(stage === null || stage >= 2) && <Reply>The CLI still reports 0.114. I’ll update the version and rebuild.</Reply>}
-                {(stage === null || stage >= 6) && <Reply>Fix pushed. CI passed. Ready for you to deploy.</Reply>}
-                {(stage === null || stage >= 8) && (
-                  <ul className="agent-team" aria-label="Checks delegated by Guffy">
-                    <li><Guffy /><strong>Logs agent</strong><span>{showResult ? "Clear" : "Checking"}</span></li>
-                    <li><Guffy /><strong>Health agent</strong><span>{showResult ? "Passed" : "Checking"}</span></li>
-                  </ul>
-                )}
-                {showResult && (
-                  <>
-                    <Reply>Production is healthy. Both agents checked 0.115 after your deploy.</Reply>
-                    <a className="demo-signup text-link" href={waitlistUrl} target="_blank" rel="noopener noreferrer"
-                      {...linkTracking("release_demo_signup", "release_demo", "signup")}>
-                      Sign up for early access <span aria-hidden="true">→</span>
-                    </a>
-                  </>
-                )}
-              </div>
-            </div>
+          <div className="window-grid" id={story}>
+            <Conversation player={player} waitlistUrl={waitlistUrl} />
+            <Station step={step ?? DONE} />
           </div>
         </div>
       </section>
@@ -128,11 +53,106 @@ export function ReleaseDemo({ waitlistUrl }: { waitlistUrl: string }) {
   );
 }
 
-function Reply({ children }: { children: string }) {
+function Reply({ speaker, pending = false, children }: { speaker: Speaker; pending?: boolean; children: ReactNode }) {
   return (
-    <div className="chat-reply">
-      <Guffy />
-      <div><strong>Guffy</strong><p>{children}</p></div>
+    <div className={speaker === "You" ? "chat-deploy" : "chat-reply"} data-pending={pending}>
+      {speaker === "You" ? <UserIcon aria-hidden="true" /> : speaker === "Guffy" ? <Guffy /> : <Agent role={speaker} />}
+      <div><strong>{speaker}</strong>{children}</div>
     </div>
+  );
+}
+
+function Conversation({ player, waitlistUrl }: { player: Playback; waitlistUrl: string }) {
+  const { firstMessage, step } = player;
+  const index = step ?? DONE;
+  return (
+    <div className="demo-chat">
+      <div className="chat-question" ref={firstMessage}>
+        <UserIcon aria-hidden="true" />
+        <div><strong>You</strong><p>Get 0.115 ready. Watch exports after I deploy.</p></div>
+      </div>
+      <div className="chat-thread" role="log" aria-label="Release example">
+        <div className="act still" aria-hidden={step !== null}>
+          <Reply speaker="Guffy"><p>Fix pushed. CI passed. You deployed 0.115.</p></Reply>
+          <Reply speaker="Watch"><p>The first check passed. Five minutes later, large exports timed out.</p></Reply>
+          <Reply speaker="Guffy"><p>Build pushed a patch. Test verified it. You deployed. Watch confirmed recovery and scheduled the next check.</p></Reply>
+        </div>
+        <div className="act first" aria-hidden={index >= LATER}>
+          <Reply speaker="Guffy" pending={index < 2}>
+            <p>The CLI still says 0.114. Build, update it and push the fix.</p>
+            <code className="version-change" data-pending={index < 3}>
+              <del>− 0.114</del><ins>+ 0.115</ins>
+            </code>
+            <p data-pending={index < 5}>Fix pushed. CI passed. Ready to deploy.</p>
+          </Reply>
+          <Reply speaker="You" pending={index < 6}><p>Deployed 0.115.</p></Reply>
+          <Reply speaker="Guffy" pending={index < 7}>
+            <p>Watch, check exports every five minutes.</p>
+            <p data-pending={index < 8}>First check passed. I’ll keep watching.</p>
+          </Reply>
+        </div>
+        <div className="act second" aria-hidden={step === null || index < LATER}>
+          <p className="jump">5 min later</p>
+          <Reply speaker="Watch" pending={index < 10}><p>Large exports are timing out.</p></Reply>
+          <Reply speaker="Guffy" pending={index < 11}><p>Build, split the export into batches. Test, retry the same file.</p></Reply>
+          <Reply speaker="Test" pending={index < 13}><p>Patch pushed. 50,000 rows in 4.2s. CI passed.</p></Reply>
+          <Decision player={player} />
+        </div>
+      </div>
+      <a className="demo-signup" href={waitlistUrl} target="_blank" rel="noopener noreferrer"
+        {...linkTracking("release_demo_signup", "release_demo", "signup")}>
+        Sign up for early access <ArrowRightIcon aria-hidden="true" />
+      </a>
+    </div>
+  );
+}
+
+function Decision({ player }: { player: Playback }) {
+  const { step, checks, approveOrCheck } = player;
+  const canDeploy = step === DECISION;
+  const canCheck = step === DONE;
+  const checking = step !== null && step > DECISION;
+  const recovery = checks ? "Still healthy after " + checks * 5 + " min." : "Exports healthy again.";
+  return (
+    <div className="choice">
+      {checking && (
+        <span className="outcome">
+          {step === DECISION + 1 ? "You deployed the patch." : step > DONE ? "Watch is checking exports…" : recovery}
+        </span>
+      )}
+      {(canDeploy || checking) && (
+        <Button type="button" className="deploy" aria-disabled={!canDeploy && !canCheck}
+          onClick={canDeploy || canCheck ? approveOrCheck : undefined}>
+          {canDeploy ? <>Deploy patch in demo <span aria-hidden="true">→</span></> : "Check again"}
+        </Button>
+      )}
+    </div>
+  );
+}
+
+function Station({ step }: { step: number }) {
+  const scene = SCENES[step];
+  return (
+    <figure className="task-art">
+      <figcaption className="scene-status" data-state={scene.tone}>
+        <span className="scene-dot" aria-hidden="true" />
+        <output>{scene.label}</output>
+      </figcaption>
+      <div className="work-scene" aria-hidden="true"><Guffy /><div className="lead-tag">Guffy</div></div>
+      <svg fill="none" viewBox="0 0 480 58" preserveAspectRatio="none" className="routes" aria-hidden="true">
+        {ROUTES.map((d, i) => (
+          <g key={d} data-state={scene.agents[i].state}>
+            <path d={d} /><path className="signal" pathLength="100" d={d} />
+          </g>
+        ))}
+      </svg>
+      <ul className="agent-team" aria-label="Agents coordinated by Guffy">
+        {TEAM.map((role, i) => (
+          <li key={role} data-state={scene.agents[i].state}>
+            <Agent role={role} /><strong>{role}</strong><span>{scene.agents[i].text}</span>
+          </li>
+        ))}
+      </ul>
+    </figure>
   );
 }
