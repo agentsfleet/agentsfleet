@@ -39,6 +39,7 @@ runs:
         OUTPUT_DIR: ${{ inputs.output-dir }}
       run: |
         set -euo pipefail
+        mkdir -p "$OUTPUT_DIR"
         sudo make --no-print-directory toolbox-image TOOLBOX_DIR="$PWD/$OUTPUT_DIR"
         sudo chown -R "$(id -u):$(id -g)" "$OUTPUT_DIR"
 
