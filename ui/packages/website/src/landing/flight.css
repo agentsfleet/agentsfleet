@@ -192,10 +192,6 @@
 @keyframes working {
   to { transform: translateY(-7%); }
 }
-@media (max-width: 22.9rem) {
-  .primary-nav { gap: 0 .1rem; }
-  .primary-nav a { font-size: .735rem; min-width: 2.75rem; }
-}
 @media (min-width: 51.01rem) and (max-width: 60rem) {
   .hero-actions { flex-direction: column; align-items: flex-start; gap: .3rem; }
   .assurance { margin-top: .1rem; }
