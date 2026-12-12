@@ -45,25 +45,11 @@ async fn seed_pending_purge(owner: &afd_db::Db) {
     .expect("seed pending purge");
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle() {
-    let lane = TestDatabase::create().await;
-    let owner = lane.open(DbRole::Migrator, &[]).await;
-    afd_db::migrate::Migrator::new()
-        .run(&owner)
-        .await
-        .expect("migrate isolated db");
-    let db = lane.open(DbRole::Api, &[]).await;
-    let bus = afd_bus::test_util::lane().await.expect("lane bus");
-    let mut wake_sub = bus
-        .subscribe(&Subject::CheckpointMaintenanceWake)
-        .await
-        .expect("subscribe checkpoint maintenance wake");
-
+fn build_tasks_with_missing_bag(db: &afd_db::Db, bus: &afd_bus::Handle) -> DurableTasks {
     // Storage config points to an absent admin workspace vault bag: if `purge::run`
     // eagerly opened `storage.session()` while idle, `maintain_checkpoints` would fail.
     let kek = Arc::new(Kek::from_bytes([0x55; 32]));
-    let vault = Vault::new(db.clone(), kek, Entropy::new());
+    let vault = Vault::new(db.clone(), Arc::clone(&kek), Entropy::new());
     let keys = CheckpointKeys::new(
         db.clone(),
         vault,
@@ -81,27 +67,26 @@ async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle(
         .build()
         .expect("http client");
     let storage = R2CheckpointStore::new(config, mint_id(), keys, client);
-
-    let runs = Runs::new(db.clone(), bus.clone(), Entropy::new());
-    let turns = Turns::new(db.clone(), bus.clone(), Entropy::new());
-    let tasks = DurableTasks::new(
-        runs,
-        turns,
+    DurableTasks::new(
+        Runs::new(db.clone(), bus.clone(), Entropy::new()),
+        Turns::new(db.clone(), bus.clone(), Entropy::new()),
         DurableTaskDependencies {
             policy: afd_fleet::durable_task::policy::DurableTaskPolicy::default(),
             admin_workspace: None,
             biller: Arc::new(afd_billing::ledger::LedgerBiller::new(db.clone())),
-            providers: afd_credential::provider::Providers::new(
-                db.clone(),
-                Arc::new(Kek::from_bytes([0x55; 32])),
-                Entropy::new(),
-            ),
+            providers: afd_credential::provider::Providers::new(db.clone(), kek, Entropy::new()),
             github: None,
             storage: Some(storage),
         },
-    );
+    )
+}
 
-    // Idle pass must succeed with ZERO vault reads (lazy `storage.session()`).
+async fn assert_idle_and_orphan_wake(
+    tasks: &DurableTasks,
+    owner: &afd_db::Db,
+    bus: &afd_bus::Handle,
+    wake_sub: &mut afd_bus::Subscription,
+) {
     let mut cursor = CheckpointMaintenanceCursor::default();
     let pass = tasks
         .maintain_checkpoints(&mut cursor)
@@ -115,12 +100,11 @@ async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle(
         tasks
             .next_checkpoint_maintenance_delay()
             .await
-            .expect("idle next_due_delay"),
-        None,
-        "empty checkpoint tables must sleep indefinitely"
+            .expect("idle delay"),
+        None
     );
 
-    seed_pending_purge(&owner).await;
+    seed_pending_purge(owner).await;
     let next_due = tasks
         .next_checkpoint_maintenance_delay()
         .await
@@ -128,7 +112,7 @@ async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle(
         .expect("pending purge must produce exact deadline");
     assert!(
         next_due > Duration::from_secs(1) && next_due <= Duration::from_secs(12),
-        "expected ~10s delay, got {next_due:?}"
+        "{next_due:?}"
     );
 
     bus.publish(&Subject::CheckpointMaintenanceWake, "")
@@ -139,7 +123,24 @@ async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle(
         .expect("wake received promptly")
         .expect("bus alive");
     assert!(matches!(received, afd_bus::Received::Message(_)));
+}
 
+#[tokio::test(flavor = "multi_thread", worker_threads = 2)]
+async fn integration_checkpoint_maintenance_wakes_on_orphan_and_skips_when_idle() {
+    let lane = TestDatabase::create().await;
+    let owner = lane.open(DbRole::Migrator, &[]).await;
+    afd_db::migrate::Migrator::new()
+        .run(&owner)
+        .await
+        .expect("migrate isolated db");
+    let db = lane.open(DbRole::Api, &[]).await;
+    let bus = afd_bus::test_util::lane().await.expect("lane bus");
+    let mut wake_sub = bus
+        .subscribe(&Subject::CheckpointMaintenanceWake)
+        .await
+        .expect("subscribe checkpoint maintenance wake");
+    let tasks = build_tasks_with_missing_bag(&db, &bus);
+    assert_idle_and_orphan_wake(&tasks, &owner, &bus, &mut wake_sub).await;
     db.close().await;
     owner.close().await;
     lane.cleanup().await;

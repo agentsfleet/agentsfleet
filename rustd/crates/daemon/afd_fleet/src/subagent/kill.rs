@@ -234,6 +234,38 @@ async fn finalize_kill(
     mut tx: sqlx::Transaction<'_, sqlx::Postgres>,
     killed: Vec<KilledRow>,
 ) -> Result<KillOutcome> {
+    let (lane_set, cancel_targets, orphaned_checkpoints, settled_tails) =
+        collect_killed_rows(standing, killed);
+    if !orphaned_checkpoints.is_empty() {
+        sqlx::query(sql::GC_SUBAGENT_CHECKPOINTS)
+            .bind(&orphaned_checkpoints)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_KILL))?;
+    }
+    tx.commit().await.map_err(query(CONTEXT_KILL))?;
+    notify_after_kill(
+        runs,
+        !orphaned_checkpoints.is_empty(),
+        &cancel_targets,
+        &settled_tails,
+    )
+    .await;
+    Ok(KillOutcome {
+        cancelled_ids: lane_set.into_iter().collect(),
+        cancel_targets,
+    })
+}
+
+fn collect_killed_rows(
+    standing: &Standing,
+    killed: Vec<KilledRow>,
+) -> (
+    BTreeSet<Uuid7>,
+    Vec<CancelTarget>,
+    Vec<Uuid7>,
+    Vec<super::SettleTail>,
+) {
     let mut lane_set = BTreeSet::new();
     let mut cancel_targets = Vec::new();
     let mut orphaned_checkpoints = Vec::new();
@@ -259,25 +291,12 @@ async fn finalize_kill(
             orphaned_checkpoints.push(ckpt_id);
         }
     }
-    if !orphaned_checkpoints.is_empty() {
-        sqlx::query(sql::GC_SUBAGENT_CHECKPOINTS)
-            .bind(&orphaned_checkpoints)
-            .execute(&mut *tx)
-            .await
-            .map_err(query(CONTEXT_KILL))?;
-    }
-    tx.commit().await.map_err(query(CONTEXT_KILL))?;
-    notify_after_kill(
-        runs,
-        !orphaned_checkpoints.is_empty(),
-        &cancel_targets,
-        &settled_tails,
-    )
-    .await;
-    Ok(KillOutcome {
-        cancelled_ids: lane_set.into_iter().collect(),
+    (
+        lane_set,
         cancel_targets,
-    })
+        orphaned_checkpoints,
+        settled_tails,
+    )
 }
 
 async fn notify_after_kill(

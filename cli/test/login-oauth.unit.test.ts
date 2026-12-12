@@ -17,7 +17,7 @@ import {
   pollDeviceToken,
 } from "../src/commands/auth/login-oauth-device.ts";
 import { AUTH_CLI_CONFIG_PATH, CLI_CREDENTIALS_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
-import { AuthError, SessionAbortedError, type CliError } from "../src/errors/index.ts";
+import { AuthError, SessionAbortedError } from "../src/errors/index.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
 import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
@@ -150,17 +150,21 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
       loginEffect({ noOpen: false, noInput: false, force: true, tokenName: undefined }).pipe(
-        Effect.provide(http),
-        Effect.provide(inputAlwaysEmpty),
-        Effect.provide(outputLayer(rec)),
-        Effect.provide(creds),
-        Effect.provide(browser),
-        Effect.provide(workspacesLayer),
-        Effect.provide(analyticsLayer),
-        Effect.provide(makeConfig({ noOpen: false, fetchImpl: oauthFetch })),
-        Effect.provide(telemetryLayer),
-        Effect.provide(stdinTty),
-      ) as Effect.Effect<void, CliError, never>,
+        Effect.provide(
+          Layer.mergeAll(
+            http,
+            inputAlwaysEmpty,
+            outputLayer(rec),
+            creds,
+            browser,
+            workspacesLayer,
+            analyticsLayer,
+            makeConfig({ noOpen: false, fetchImpl: oauthFetch }),
+            telemetryLayer,
+            stdinTty,
+          ),
+        ),
+      ),
     );
     if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
     expect(callbackResponse).not.toBeNull();
@@ -283,17 +287,21 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     });
     const exit = await Effect.runPromiseExit(
       loginEffect({ noOpen: true, noInput: false, force: true, tokenName: undefined }).pipe(
-        Effect.provide(jsonOut),
-        Effect.provide(http),
-        Effect.provide(creds),
-        Effect.provide(workspacesLayer),
-        Effect.provide(inputAlwaysEmpty),
-        Effect.provide(Layer.succeed(Browser, { open: () => Effect.succeed(false) })),
-        Effect.provide(analyticsLayer),
-        Effect.provide(makeConfig({ noOpen: true, jsonMode: true, fetchImpl })),
-        Effect.provide(telemetryLayer),
-        Effect.provide(stdinTty),
-      ) as Effect.Effect<void, CliError, never>,
+        Effect.provide(
+          Layer.mergeAll(
+            jsonOut,
+            http,
+            creds,
+            workspacesLayer,
+            inputAlwaysEmpty,
+            Layer.succeed(Browser, { open: () => Effect.succeed(false) }),
+            analyticsLayer,
+            makeConfig({ noOpen: true, jsonMode: true, fetchImpl }),
+            telemetryLayer,
+            stdinTty,
+          ),
+        ),
+      ),
     );
     if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
     expect(rec.stderr.some((l) => l.includes("JSON-9999"))).toBe(true);

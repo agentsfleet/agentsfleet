@@ -2,8 +2,8 @@
 
 | Question | Answer |
 |---|---|
-| Browser on the terminal's computer? | Default `agentsfleet login` runs standard OAuth 2.0 Proof Key for Code Exchange (`PKCE`, `S256`, RFC 7636) with a loopback `127.0.0.1:<port>/callback` listener (RFC 8252). |
-| Browser on another computer (SSH / headless)? | `agentsfleet login --no-open` runs standard OAuth 2.0 Device Authorization Grant (RFC 8628), displaying `<app_url>/oauth/device` and the one-time `user_code`. |
+| Browser on the terminal's computer? | Default `agentsfleet login` runs standard OAuth 2.0 Proof Key for Code Exchange (`PKCE`, `S256`, RFC 7636) with a loopback `127.0.0.1:<PORT>/callback` listener (RFC 8252; `<PORT>` is the OS-assigned ephemeral loopback port). |
+| Browser on another computer (SSH / headless)? | `agentsfleet login --no-open` runs standard OAuth 2.0 Device Authorization Grant (RFC 8628), displaying `<APP_URL>/oauth/device` (`<APP_URL>` from `GET /v1/auth/cli-config`) and the one-time `user_code`. |
 | Where does the user sign in and consent? | 100% on the `agentsfleet` web facade (`https://app.agentsfleet.net/sign-in`, `/oauth/consent`, and `/oauth/device`) via `@clerk/nextjs`'s `useOAuthConsent` and `useOAuthDeviceVerification` hooks — zero Clerk Account Portal redirects. |
 | What gets saved? | Only the durable `afc_` credential minted at `POST /v1/cli-credentials` in `credentials.json` (`0600`); Clerk's OAuth `id_token` is never saved to disk. |
 | What scopes does the terminal get? | Strictly the user's own live Clerk `public_metadata.scopes` resolved on `oidc_subject`. OAuth login proves identity only and never widens capabilities. |
@@ -12,14 +12,15 @@ This page owns CLI login transport and threat boundaries. [Authentication](./AUT
 
 ## Architecture (zero custom cryptography, zero Postgres session rows)
 
-1. **Discovery (`GET /v1/auth/cli-config`)** — returns public `{ issuer, client_id, app_url }` from `agentsfleetd.toml` (`[identity] issuer`, `[identity] client_id`, `[server] app_url`). Runs zero database queries and fails closed with `503` if `[identity] client_id` is unset.
-2. **Default interactive browser flow (`PKCE` `S256` + RFC 8252 loopback)** — the CLI generates a 32-byte random `code_verifier`, computes `code_challenge = base64url(SHA-256(code_verifier))`, generates a 32-byte random `state`, binds `http://127.0.0.1:<ephemeral>/callback`, and opens `<issuer>/oauth/authorize`.
-   - Clerk redirects unauthenticated users to `<app_url>/sign-in` and signed-in users to `<app_url>/oauth/consent`.
-   - Clicking **Allow** submits the consent form; Clerk redirects to `http://127.0.0.1:<port>/callback?code=...&state=...`.
-   - The loopback listener verifies `state` in constant time (`timingSafeEqual`), refusing mismatches with HTTP `400`, and exchanges `code` + `code_verifier` at `POST <issuer>/oauth/token` for an OIDC `id_token`.
-3. **Headless / remote terminal flow (`--no-open`, RFC 8628 Device Grant)** — the CLI calls `POST <issuer>/oauth/device_authorization`, prints `<app_url>/oauth/device?user_code=XXXX-YYYY`, and polls `POST <issuer>/oauth/token` (`grant_type=urn:ietf:params:oauth:grant-type:device_code`) respecting `authorization_pending`, `slow_down`, `access_denied`, and `expired_token`.
-4. **Durable credential exchange (`POST /v1/cli-credentials`)** — the CLI sends `Authorization: Bearer <id_token>` to `POST /v1/cli-credentials`.
-   - `CliCredentialMintAuthentication` (mounted **ONLY** on `POST /v1/cli-credentials`, never on any other route) verifies the RS256 signature, `iss == [identity] issuer`, `aud == [identity] client_id`, and `exp` via `afd_identity::JwksVerifier`, then resolves the caller's live Clerk `public_metadata.scopes` on `oidc_subject` (refusing deleted or zero-scope accounts with `403`).
+1. **Discovery (`GET /v1/auth/cli-config`)** — returns public `{ issuer, client_id, app_url }` from `agentsfleetd.toml` (`[identity] issuer`, `[identity] client_id`, `[server] app_url`), supplying `<ISSUER>` and `<APP_URL>` below. Runs zero database queries and fails closed with `503` if `[identity] client_id` is unset.
+2. **Default interactive browser flow (`PKCE` `S256` + RFC 8252 loopback)** — the CLI generates a 32-byte random `code_verifier`, computes `code_challenge = base64url(SHA-256(code_verifier))`, generates a 32-byte random `state`, binds `http://127.0.0.1:<EPHEMERAL_PORT>/callback` (OS-assigned loopback port), and opens `<ISSUER>/oauth/authorize`.
+   - Clerk redirects unauthenticated users to `<APP_URL>/sign-in` and signed-in users to `<APP_URL>/oauth/consent`.
+   - Clicking **Allow** submits the consent form; Clerk redirects to `http://127.0.0.1:<PORT>/callback?code=...&state=...`.
+   - The loopback listener verifies `state` in constant time (`timingSafeEqual`), refusing mismatches with HTTP `400`, and exchanges `code` + `code_verifier` at `POST <ISSUER>/oauth/token` for an OIDC `id_token`.
+3. **Headless / remote terminal flow (`--no-open`, RFC 8628 Device Grant)** — the CLI calls `POST <ISSUER>/oauth/device_authorization`, prints `<APP_URL>/oauth/device?user_code=XXXX-YYYY`, and polls `POST <ISSUER>/oauth/token` (`grant_type=urn:ietf:params:oauth:grant-type:device_code`) respecting `authorization_pending`, `slow_down`, `access_denied`, and `expired_token`.
+4. **Durable credential exchange (`POST /v1/cli-credentials`)** — the CLI sends `Authorization: Bearer <ID_TOKEN>` (returned by `<ISSUER>/oauth/token`) to `POST /v1/cli-credentials`.
+   - `CliCredentialMintAuthentication` mounts **ONLY** on `POST /v1/cli-credentials`. It verifies the RS256 signature, `iss == [identity] issuer`, `aud == [identity] client_id`, and `exp` via `afd_identity::JwksVerifier`.
+   - It then resolves live Clerk `public_metadata.scopes` on `oidc_subject`, refusing deleted or zero-scope accounts with `403`.
    - `agentsfleetd` mints a durable `afc_` credential (storing only its SHA-256 digest in `identity.cli_credentials`), revoking any prior credential for the same `(user_id, machine_name)`.
    - The CLI saves `afc_` into `credentials.json` (`0600`), verifies it with `GET /v1/users/me` (rolling back on failure), and loads the local workspace list.
 
@@ -41,4 +42,4 @@ This page owns CLI login transport and threat boundaries. [Authentication](./AUT
 ## Operator configuration
 
 - `agentsfleetd.toml` declares public `[identity] issuer` and `[identity] client_id`.
-- Clerk Dashboard **Configure → Paths** configures **OAuth consent** (`<app_url>/oauth/consent`) and **Device verification** (`<app_url>/oauth/device`) so users stay 100% on the `agentsfleet` facade.
+- Clerk Dashboard **Configure → Paths** configures **OAuth consent** (`<APP_URL>/oauth/consent`) and **Device verification** (`<APP_URL>/oauth/device`) so users stay 100% on the `agentsfleet` facade.

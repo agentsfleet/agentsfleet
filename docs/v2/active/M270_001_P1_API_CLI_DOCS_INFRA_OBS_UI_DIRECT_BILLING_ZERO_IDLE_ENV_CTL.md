@@ -156,6 +156,7 @@ Operations & workflows (§5 — simplified per owner ruling Dec 12, 2026):
 | `playbooks/operations/observability/assets/` | EDIT | Remove the 5 database-polled panels from `dashboard-models.json` and `dashboard-scheduler.json` (§3) |
 | `playbooks/founding/01_bootstrap/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` setup instructions (§4) |
 | `playbooks/founding/02_preflight/001_playbook.md` | EDIT | Remove retired `auth-session-code-pepper` preflight docs (§4) |
+| `playbooks/founding/02_preflight/02_credentials.sh` | EDIT | Remove retired `auth-session-code-pepper` vault checks (§4) |
 | `playbooks/operations/admin_bootstrap/001_playbook.md` | EDIT | Document `posthog-analytics` bag and Clerk OAuth paths (§6) |
 | `playbooks/operations/database_region_move/001_playbook.md` | EDIT | Steps 4–5: PlanetScale refuses custom `--inherited-roles`, so the migrator grants `api_runtime` and the API login sets its own bounds (§6) |
 | `make/test-integration.mk` | EDIT | Pass `--all-features` to `_migrate-test-db` so `kernel-kvm` does not compile `agentsfleetd` twice under `llvm-cov` (§5) |
@@ -249,8 +250,8 @@ Regenerate `public/openapi.json`, update architecture docs, `docs/AUTH.md`, `doc
 ## Interfaces
 
 - **`afd_billing::biller::Biller`**: `check(&self, ask: &Ask) -> Result<Funds>` and `balance(&self, payer: &Account) -> Result<Balance>` only.
-- **HTTP routes**: delete `/v1/auth/sessions`, `/v1/auth/sessions/{id}`, `/v1/auth/sessions/{id}/approve`, `/v1/auth/sessions/{id}/verify`; add `GET /v1/auth/cli-config` (`Guard::Open`) returning `{ "issuer": "...", "client_id": "...", "app_url": "..." }`; `POST /v1/cli-credentials` accepts Clerk dashboard session JWT (`aud == audience`) OR Clerk OAuth `id_token` (`aud == client_id`).
-- **`agentsfleetd.toml` `[identity]`**: adds `issuer = "..."` and `client_id = "..."`.
+- **HTTP routes**: delete all 5 custom session routes (`POST /v1/auth/sessions`, `DELETE /v1/auth/sessions`, `GET /v1/auth/sessions/{session_id}`, `PATCH /v1/auth/sessions/{session_id}/approve`, `POST /v1/auth/sessions/{session_id}/verify`); add `GET /v1/auth/cli-config` (`Guard::Open`) returning `{ "issuer": "...", "client_id": "...", "app_url": "..." }`; `POST /v1/cli-credentials` accepts Clerk dashboard session JWT (`aud == audience`) OR Clerk OAuth `id_token` (`aud == client_id`).
+- **`agentsfleetd.toml` schema consolidation**: folds `[api]` into `[server]`, `[turns]` into `[fleet.turns]`, `[runners]` into `[runner.scheduling]`, `[telemetry.otlp]` into `[telemetry]`, and consolidates `[database.migration]` and `[identity]` (`issuer`, `client_id`, `api`, `audience`).
 - **UI routes**: `/oauth/consent` and `/oauth/device` under `ui/packages/app/app/` (replaces `/cli-auth`).
 - **NATS subjects**: adds `MemoryIngestWake` (`af.memory.ingest.wake`) and `CheckpointMaintenanceWake` (`af.checkpoint.maintenance.wake`); **zero** NATS subjects in observability.
 - **Admin vault bag `posthog-analytics`**: `{"api_key": "..."}`.

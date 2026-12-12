@@ -28,7 +28,7 @@ const EVENT_MCP_CALL: &str = "mcp_tool_call";
 
 /// Result future returned by [`McpConnector::connect`].
 pub type McpConnectFuture<'a> =
-    Pin<Box<dyn Future<Output = Result<Vec<Box<ContextTool<'static>>>, String>> + Send + 'a>>;
+    Pin<Box<dyn Future<Output = crate::Result<Vec<Box<ContextTool<'static>>>>> + Send + 'a>>;
 
 /// Connector seam for initializing one remote MCP server and discovering its tools.
 ///
@@ -55,7 +55,7 @@ impl HttpMcpConnector {
         server: &McpServerPolicy<'_>,
         outbound: &dyn Outbound,
         timeout: Duration,
-    ) -> Result<Vec<Box<ContextTool<'static>>>, String> {
+    ) -> crate::Result<Vec<Box<ContextTool<'static>>>> {
         let fut = async {
             let connected =
                 Server::http(server.slug.as_ref(), server.endpoint_url.as_ref(), outbound).await?;
@@ -63,12 +63,12 @@ impl HttpMcpConnector {
         };
         tokio::time::timeout(timeout, fut).await.map_or_else(
             |_elapsed| {
-                Err(format!(
-                    "timed out connecting to MCP server `{}` after {timeout:?}",
-                    server.slug
+                Err(crate::error::mcp_connect_timeout(
+                    server.slug.as_ref(),
+                    timeout,
                 ))
             },
-            |res| res.map_err(|err| err.to_string()),
+            |res| res.map_err(crate::Error::from),
         )
     }
 

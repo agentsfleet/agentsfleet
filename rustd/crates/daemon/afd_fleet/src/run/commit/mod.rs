@@ -253,25 +253,9 @@ impl Runs {
             warn_unknown_reply(report.run, settled.reply_provider.as_deref());
         }
         let mut settled = settled;
-        let mut question_raised = false;
-        // Subagents escalate `Ending::Waiting` back to their parent lane via
-        // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
-        if report.outcome.verdict.waiting()
-            && !report.run.is_subagent()
-            && let Some(closed) = settled.closed.as_mut()
-        {
-            question_raised = self
-                .raise_question(
-                    &mut transaction,
-                    report.run,
-                    report.outcome.response_text,
-                    report.now,
-                )
-                .await?;
-            if question_raised {
-                closed.pending_approvals = closed.pending_approvals.saturating_add(1);
-            }
-        }
+        let question_raised = self
+            .maybe_raise_question(&mut transaction, report, &mut settled)
+            .await?;
         let subagent_rollup = self
             .rollup_reported_subagent(&mut transaction, report, settled.model_nanos)
             .await?;
@@ -297,22 +281,8 @@ impl Runs {
             None => None,
         };
         transaction.commit().await.map_err(query(CONTEXT_COMMIT))?;
-        if question_raised {
-            let fire_at = af_core::clock::after(report.now, question::QUESTION_DEADLINE);
-            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
-                .await;
-        }
-        if let Some(rollup) = subagent_rollup.as_ref() {
-            self.publish_rollup_outcome(rollup).await;
-        }
-        if let Some((stop, staged)) = staged {
-            stop.confirm_after_run(self, staged).await;
-        }
-        runner_runs::reported(
-            report.runner_id,
-            succeeded || report.outcome.verdict.sleeping(),
-        );
+        self.finish_after_commit(report, question_raised, subagent_rollup.as_ref(), staged)
+            .await;
         Ok(Committed::Settled {
             accepted_park: settled.accepted_park,
             charged: settled.charged,
@@ -323,5 +293,61 @@ impl Runs {
             folds,
             has_checkpoint_head: settled.has_checkpoint_head,
         })
+    }
+
+    async fn maybe_raise_question(
+        &self,
+        transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        report: &TerminalReport<'_>,
+        settled: &mut SettledReport,
+    ) -> Result<bool> {
+        // Subagents escalate `Ending::Waiting` back to their parent lane via
+        // `subagent_msg` instead of raising a human `QUESTION_PENDING` gate.
+        if !report.outcome.verdict.waiting() || report.run.is_subagent() {
+            return Ok(false);
+        }
+        let Some(closed) = settled.closed.as_mut() else {
+            return Ok(false);
+        };
+        let raised = self
+            .raise_question(
+                transaction,
+                report.run,
+                report.outcome.response_text,
+                report.now,
+            )
+            .await?;
+        if raised {
+            closed.pending_approvals = closed.pending_approvals.saturating_add(1);
+        }
+        Ok(raised)
+    }
+
+    async fn finish_after_commit(
+        &self,
+        report: &TerminalReport<'_>,
+        question_raised: bool,
+        subagent_rollup: Option<&crate::subagent::RollupOutcome>,
+        staged: Option<(
+            crate::durable_task::stop_report::StopReport,
+            crate::durable_task::stop_report::StagedReport,
+        )>,
+    ) {
+        if question_raised {
+            let fire_at = af_core::clock::after(report.now, question::QUESTION_DEADLINE);
+            afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
+                .arm_system_timer(afd_cron::TimerType::ApprovalSweep, fire_at)
+                .await;
+        }
+        if let Some(rollup) = subagent_rollup {
+            self.publish_rollup_outcome(rollup).await;
+        }
+        if let Some((stop, staged)) = staged {
+            stop.confirm_after_run(self, staged).await;
+        }
+        runner_runs::reported(
+            report.runner_id,
+            report.outcome.verdict.succeeded() || report.outcome.verdict.sleeping(),
+        );
     }
 }

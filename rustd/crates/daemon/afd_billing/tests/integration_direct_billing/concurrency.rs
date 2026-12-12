@@ -61,7 +61,16 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
     let doomed_fleet = fixture.add_fleet("doomed-fleet").await;
     let biller = Arc::new(LedgerBiller::new(fixture.pool.clone()));
     let now = Timestamp::now();
+    warm_single_line(&fixture, now).await;
 
+    let (expected_spend, latencies) =
+        run_concurrent_wave(&fixture, &biller, &doomed_fleet, now).await;
+    report_latencies(latencies);
+    assert_conservation(&fixture, &biller, expected_spend).await;
+    fixture.close().await;
+}
+
+async fn warm_single_line(fixture: &Fixture, now: Timestamp) {
     let warmup = settlement(
         &fixture.tenant,
         &fixture.workspace,
@@ -77,7 +86,14 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
     )
     .await
     .expect("warmup line");
+}
 
+async fn run_concurrent_wave(
+    fixture: &Fixture,
+    biller: &Arc<LedgerBiller>,
+    doomed_fleet: &Uuid7,
+    now: Timestamp,
+) -> (i64, Vec<Duration>) {
     let barrier = Arc::new(Barrier::new(WORKERS + 1));
     let mut handles = Vec::with_capacity(WORKERS);
     let mut expected_spend: i64 = 1;
@@ -91,7 +107,7 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
         };
         handles.push(spawn_concurrent_worker(
             fixture.pool.clone(),
-            Arc::clone(&biller),
+            Arc::clone(biller),
             Arc::clone(&barrier),
             fixture.payer(),
             target_fleet,
@@ -99,31 +115,44 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
             now,
         ));
     }
-
-    let delete_pool = fixture.pool.clone();
-    let delete_fleet = doomed_fleet.clone();
-    let delete_barrier = Arc::clone(&barrier);
-    let deleter = tokio::spawn(async move {
-        delete_barrier.wait().await;
-        let mut conn = delete_pool.acquire().await.expect("delete conn");
-        sqlx::query("DELETE FROM fleet.fleets WHERE id = $1")
-            .bind(&delete_fleet)
-            .execute(&mut *conn)
-            .await
-            .expect("concurrent fleet delete must not deadlock");
-    });
-
-    let mut latencies: Vec<Duration> = Vec::with_capacity(WORKERS);
+    let deleter = spawn_fleet_deleter(fixture.pool.clone(), doomed_fleet.clone(), barrier);
+    let mut latencies = Vec::with_capacity(WORKERS);
     for handle in handles {
         latencies.push(handle.await.expect("worker panicked"));
     }
     deleter.await.expect("deleter panicked");
+    (expected_spend, latencies)
+}
+
+fn spawn_fleet_deleter(
+    pool: Db,
+    fleet: Uuid7,
+    barrier: Arc<Barrier>,
+) -> tokio::task::JoinHandle<()> {
+    tokio::spawn(async move {
+        barrier.wait().await;
+        let mut conn = pool.acquire().await.expect("delete conn");
+        sqlx::query("DELETE FROM fleet.fleets WHERE id = $1")
+            .bind(&fleet)
+            .execute(&mut *conn)
+            .await
+            .expect("concurrent fleet delete must not deadlock");
+    })
+}
+
+#[expect(
+    clippy::print_stderr,
+    reason = "reports measured Postgres 19 p50/p95/p99 latency for verification logs"
+)]
+fn report_latencies(mut latencies: Vec<Duration>) {
     latencies.sort_unstable();
     let p50 = latencies[WORKERS / 2].as_secs_f64() * 1000.0;
     let p95 = latencies[(WORKERS * 95) / 100].as_secs_f64() * 1000.0;
     let p99 = latencies[(WORKERS * 99) / 100].as_secs_f64() * 1000.0;
     eprintln!("direct_billing_50_concurrent_latency_ms: p50={p50:.2} p95={p95:.2} p99={p99:.2}");
+}
 
+async fn assert_conservation(fixture: &Fixture, biller: &LedgerBiller, expected_spend: i64) {
     let final_balance = biller
         .balance(&fixture.payer())
         .await
@@ -143,5 +172,4 @@ async fn integration_direct_billing_50_concurrent_deductions_and_deadlock_safety
     .expect("read usage_daily");
     assert_eq!(daily_spend, expected_spend);
     assert_eq!(daily_lines, i64::try_from(WORKERS + 1).expect("count"));
-    fixture.close().await;
 }

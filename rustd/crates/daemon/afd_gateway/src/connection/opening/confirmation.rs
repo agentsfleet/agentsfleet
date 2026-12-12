@@ -34,38 +34,13 @@ impl ConnectionOpening {
         )
         .await?;
         if !confirmed.superseded_connections.is_empty() {
-            let reaped = within(
+            reap_superseded(
+                &self.gateway,
                 &self.context.native.stop,
                 self.deadline,
-                Operation::Opening,
-                async {
-                    Ok(self
-                        .gateway
-                        .inner
-                        .dependencies
-                        .runners
-                        .reap_superseded_connections(
-                            &confirmed.superseded_connections,
-                            afd_billing::RUN_NANOS_PER_SEC,
-                        )
-                        .await?)
-                },
+                &confirmed.superseded_connections,
             )
             .await?;
-            for fleet_id in &reaped.fleets {
-                let subject = afd_bus::Subject::LaneReady;
-                let result = self
-                    .gateway
-                    .inner
-                    .dependencies
-                    .bus
-                    .publish(&subject, fleet_id.as_str())
-                    .await;
-                afd_bus::observe_notification(&subject, result);
-            }
-            if !reaped.fleets.is_empty() {
-                self.gateway.inner.dependencies.wake.recheck();
-            }
         }
         let authority = confirmed.authority;
         let lease_expires_at = confirmed.lease_expires_at;
@@ -166,4 +141,35 @@ async fn arm_lease_reaper(gateway: &crate::Gateway, lease_expires_at: jiff::Time
     )
     .arm_system_timer(afd_cron::TimerType::LeaseReaper, lease_expires_at)
     .await;
+}
+
+async fn reap_superseded(
+    gateway: &crate::Gateway,
+    stop: &tokio_util::sync::CancellationToken,
+    deadline: tokio::time::Instant,
+    superseded: &[af_core::id::Uuid7],
+) -> Result<()> {
+    let reaped = within(stop, deadline, Operation::Opening, async {
+        Ok(gateway
+            .inner
+            .dependencies
+            .runners
+            .reap_superseded_connections(superseded, afd_billing::RUN_NANOS_PER_SEC)
+            .await?)
+    })
+    .await?;
+    for fleet_id in &reaped.fleets {
+        let subject = afd_bus::Subject::LaneReady;
+        let result = gateway
+            .inner
+            .dependencies
+            .bus
+            .publish(&subject, fleet_id.as_str())
+            .await;
+        afd_bus::observe_notification(&subject, result);
+    }
+    if !reaped.fleets.is_empty() {
+        gateway.inner.dependencies.wake.recheck();
+    }
+    Ok(())
 }

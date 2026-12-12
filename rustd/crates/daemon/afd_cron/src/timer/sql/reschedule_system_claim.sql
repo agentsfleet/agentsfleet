@@ -4,7 +4,7 @@
 UPDATE thread.timers
 SET fire_at = LEAST(CASE WHEN fire_at = $4 THEN $2 ELSE fire_at END, $2),
     fired_count = $3,
-    updated_at = statement_timestamp()
+    updated_at = now()
 WHERE id = $1
   AND cancelled_at IS NULL
   AND fired_at IS NULL

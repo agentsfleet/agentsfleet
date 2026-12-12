@@ -118,7 +118,7 @@ describe("non-TTY login fast-fails", () => {
   // non-interactive contract (no token + non-TTY → token-only), it aborts
   // before the browser device flow — never opening a browser and never
   // writing a partial credentials.json. The device-flow + SIGINT-abort
-  // mechanics are unit-covered (login-device-flow / login-effect); driving
+  // mechanics are unit-covered (login-oauth / login-effect); driving
   // the device flow through a spawned binary would need a PTY harness.
   let stateDir: StubbedStateDir | null = null;
 

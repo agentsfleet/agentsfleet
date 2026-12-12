@@ -8,6 +8,7 @@ mod bindings;
 pub(crate) mod checkpoint;
 mod continuation;
 mod control;
+mod control_ops;
 mod decision;
 mod dependencies;
 mod effects;

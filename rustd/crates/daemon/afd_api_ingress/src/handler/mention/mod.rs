@@ -158,7 +158,7 @@ fn format_unconfigured_hint<E: af_core::error_code::Coded>(
 }
 
 /// Sends a best-effort Slack ephemeral hint naming active workspace fleets when
-/// someone mentions the bot in an unconfigured channel (`M269_002` §3).
+/// someone mentions the bot in an unconfigured channel.
 async fn send_unconfigured_hint<D: IngressPlane>(
     services: &D,
     workspace: &Uuid7,

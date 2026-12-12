@@ -1,7 +1,5 @@
--- Usage and run counts per tenant, UTC day, fleet and model: the report's single rollup,
--- rebuildable from `billing.usage_events`. Keyed by its natural key because every write is an
--- upsert. No foreign keys: money outlives deletion. `fleet_name` keeps the latest non-NULL name
--- carried by a usage event for the key. A run counts once via `attempt_opened`.
+-- Daily usage rollup per tenant, UTC day, fleet, and model, rebuildable from `billing.usage_events`.
+-- No foreign keys: money outlives deletion. `run_count` counts once via `attempt_opened`.
 CREATE TABLE billing.usage_daily (
     tenant_id             UUID   NOT NULL,
     day                   DATE   NOT NULL,
@@ -25,12 +23,9 @@ CREATE TABLE billing.usage_daily (
             AND unpriced_token_count >= 0)
 ) WITH (fillfactor = 70);
 
--- One statement trigger settles every derived billing table in strict DAG lock order:
--- 1. `billing.usage_daily` (no FKs; `run_count` via `attempt_opened`, non-NULL `fleet_name` kept),
--- 2. `fleet.activity_counters` (`UPDATE`-first via `fleet.apply_activity_counter_deltas`),
--- 3. `billing.wallets` (leaf lock in `tenant_id` order last, out-degree 0, then debited).
--- Rows rejected by `uq_usage_events_run_id_kind_seq` (`ON CONFLICT DO NOTHING`) are omitted from
--- `inserted`, so replayed frames never double-count or double-debit.
+-- Statement trigger settling derived billing tables in strict DAG lock order:
+-- 1) `billing.usage_daily` -> 2) `fleet.activity_counters` -> 3) leaf `billing.wallets` (`ORDER BY tenant_id`).
+-- Duplicate frames rejected by `ON CONFLICT DO NOTHING` are absent from `inserted`.
 CREATE FUNCTION billing.usage_events_settle() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER
     SET search_path TO pg_catalog, fleet, billing
@@ -43,19 +38,13 @@ DECLARE
     v_budget_deltas BIGINT[];
     v_updated_ats   TIMESTAMPTZ(3)[];
 BEGIN
-    IF NOT EXISTS (SELECT 1 FROM inserted) THEN
-        RETURN NULL;
-    END IF;
-
+    IF NOT EXISTS (SELECT 1 FROM inserted) THEN RETURN NULL; END IF;
     INSERT INTO billing.usage_daily AS d
         (tenant_id, day, fleet_id, model, fleet_name, charged_nanos, input_token_count,
-         output_token_count, runtime_ms, line_count, run_count, unpriced_token_count,
-         created_at, updated_at)
-    SELECT e.tenant_id, e.created_at::date, e.fleet_id, e.model,
-           max(e.fleet_name), sum(e.charged_nanos), sum(e.input_token_count),
-           sum(e.output_token_count), sum(e.runtime_ms), count(*),
-           count(*) FILTER (WHERE e.attempt_opened),
-           sum(e.unpriced_token_count), v_now, v_now
+         output_token_count, runtime_ms, line_count, run_count, unpriced_token_count, created_at, updated_at)
+    SELECT e.tenant_id, e.created_at::date, e.fleet_id, e.model, max(e.fleet_name), sum(e.charged_nanos),
+           sum(e.input_token_count), sum(e.output_token_count), sum(e.runtime_ms), count(*),
+           count(*) FILTER (WHERE e.attempt_opened), sum(e.unpriced_token_count), v_now, v_now
       FROM inserted e
      GROUP BY e.tenant_id, e.created_at::date, e.fleet_id, e.model
      ORDER BY e.tenant_id, e.created_at::date, e.fleet_id, e.model
@@ -69,58 +58,34 @@ BEGIN
         unpriced_token_count = d.unpriced_token_count + EXCLUDED.unpriced_token_count,
         fleet_name = COALESCE(EXCLUDED.fleet_name, d.fleet_name),
         updated_at = EXCLUDED.updated_at;
-
     WITH fleet_grouped AS (
-        SELECT e.fleet_id,
-               sum(e.charged_nanos)::bigint AS nanos,
-               max(e.created_at) AS latest
-          FROM inserted e
-         GROUP BY e.fleet_id
+        SELECT e.fleet_id, sum(e.charged_nanos)::bigint AS nanos, max(e.created_at) AS latest
+          FROM inserted e GROUP BY e.fleet_id
     )
-    SELECT array_agg(fg.fleet_id ORDER BY fg.fleet_id),
-           array_agg(0::bigint ORDER BY fg.fleet_id),
-           array_agg(fg.nanos ORDER BY fg.fleet_id),
-           array_agg(fg.latest ORDER BY fg.fleet_id)
+    SELECT array_agg(fg.fleet_id ORDER BY fg.fleet_id), array_agg(0::bigint ORDER BY fg.fleet_id),
+           array_agg(fg.nanos ORDER BY fg.fleet_id), array_agg(fg.latest ORDER BY fg.fleet_id)
       INTO v_fleet_ids, v_event_deltas, v_budget_deltas, v_updated_ats
       FROM fleet_grouped fg;
-
     IF v_fleet_ids IS NOT NULL THEN
-        PERFORM fleet.apply_activity_counter_deltas(
-            v_fleet_ids, v_event_deltas, v_budget_deltas, v_updated_ats
-        );
+        PERFORM fleet.apply_activity_counter_deltas(v_fleet_ids, v_event_deltas, v_budget_deltas, v_updated_ats);
     END IF;
-
-    PERFORM 1
-      FROM billing.wallets w
+    PERFORM 1 FROM billing.wallets w
      WHERE w.tenant_id IN (SELECT e.tenant_id FROM inserted e WHERE e.charged_nanos > 0)
-     ORDER BY w.tenant_id
-     FOR NO KEY UPDATE OF w;
-
+     ORDER BY w.tenant_id FOR NO KEY UPDATE OF w;
     v_now := clock_timestamp();
-
     UPDATE billing.wallets w
        SET balance_nanos = w.balance_nanos - spent.nanos,
-           exhausted_at = CASE
-               WHEN w.balance_nanos - spent.nanos <= 0 THEN COALESCE(w.exhausted_at, v_now)
-               ELSE NULL
-           END,
+           exhausted_at = CASE WHEN w.balance_nanos - spent.nanos <= 0 THEN COALESCE(w.exhausted_at, v_now) ELSE NULL END,
            updated_at = v_now
-      FROM (
-          SELECT e.tenant_id, sum(e.charged_nanos)::bigint AS nanos
-            FROM inserted e
-           WHERE e.charged_nanos > 0
-           GROUP BY e.tenant_id
-      ) spent
+      FROM (SELECT e.tenant_id, sum(e.charged_nanos)::bigint AS nanos
+              FROM inserted e WHERE e.charged_nanos > 0 GROUP BY e.tenant_id) spent
      WHERE w.tenant_id = spent.tenant_id;
-
     RETURN NULL;
 END;
 $$;
 
 REVOKE ALL ON FUNCTION billing.usage_events_settle() FROM PUBLIC;
-
 CREATE TRIGGER trg_usage_events_settle
     AFTER INSERT ON billing.usage_events REFERENCING NEW TABLE AS inserted
     FOR EACH STATEMENT EXECUTE FUNCTION billing.usage_events_settle();
-
 GRANT SELECT, INSERT, UPDATE ON billing.usage_daily TO api_runtime;

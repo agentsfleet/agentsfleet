@@ -66,7 +66,10 @@ impl McpConnector for FakeConnector {
     ) -> McpConnectFuture<'a> {
         Box::pin(async move {
             if self.fail_slug == Some(server.slug.as_ref()) {
-                return Err("connection refused".to_owned());
+                return Err(crate::error::mcp_connect_timeout(
+                    server.slug.as_ref(),
+                    super::MCP_CONNECT_TIMEOUT,
+                ));
             }
             Ok(vec![
                 Box::new(EchoSecretTool {
@@ -314,9 +317,10 @@ async fn http_mcp_connector_reports_connect_timeout() {
     )
     .await
     .unwrap_err();
+    let rendered = err.to_string();
     assert!(
-        err.contains("timed out connecting to MCP server `slow-srv`"),
-        "{err}"
+        rendered.contains("timed out connecting to MCP server `slow-srv`"),
+        "{rendered}"
     );
 }
 

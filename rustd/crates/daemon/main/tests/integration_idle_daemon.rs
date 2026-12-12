@@ -81,18 +81,12 @@ async fn mock_otlp_collector() -> (String, tokio::task::JoinHandle<()>) {
     (endpoint, handle)
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_idle_daemon_zero_background_queries() {
-    install_subscriber();
-    let (database, owner) = counted_database().await;
-    let (otlp_endpoint, collector) = mock_otlp_collector().await;
-    let nats = afd_bus::test_util::lane_url().expect("lane NATS URL");
-    let api_url = database.api_url();
+fn idle_daemon_env(api_url: &str, nats: &str, otlp_endpoint: &str) -> MapEnv {
     let pairs: Vec<_> = [
-        ("DATABASE_URL_API", api_url.as_str()),
-        ("NATS_URL", nats.as_str()),
+        ("DATABASE_URL_API", api_url),
+        ("NATS_URL", nats),
         ("ENCRYPTION_MASTER_KEY", GOOD_KEK),
-        ("OTEL_EXPORTER_OTLP_ENDPOINT", otlp_endpoint.as_str()),
+        ("OTEL_EXPORTER_OTLP_ENDPOINT", otlp_endpoint),
         ("OTEL_EXPORTER_OTLP_PROTOCOL", "http/json"),
         ("OTEL_EXPORTER_OTLP_TIMEOUT", "1000"),
     ]
@@ -100,31 +94,10 @@ async fn integration_idle_daemon_zero_background_queries() {
     .chain(agentsfleetd::test_util::IDENTITY)
     .chain(agentsfleetd::test_util::runner_stream::environment())
     .collect();
-    let env = MapEnv::from_pairs(pairs);
+    MapEnv::from_pairs(pairs)
+}
 
-    let mut supervisor = Supervisor::new();
-    let booted = boot(&env, 0, &mut supervisor)
-        .await
-        .expect("idle daemon boots on counted Postgres 19");
-
-    // Also run `memory:ingest` on the same API-role pool so ALL idle background workers
-    // are active simultaneously during the 10-second zero-query window.
-    let memory_db = database.open(DbRole::Api, &[]).await;
-    let memory_wake = booted
-        .bus
-        .subscribe(&afd_bus::Subject::MemoryIngestWake)
-        .await
-        .expect("subscribe memory ingest wake");
-    let ingest_worker = IngestWorker::new(
-        memory_db.clone(),
-        Arc::new(NoopBackend),
-        Arc::new(Notify::new()),
-    );
-    supervisor.spawn(MEMORY_INGEST, move |token| {
-        ingest_worker.run_with_wake(Some(memory_wake), token)
-    });
-
-    let inventory = supervisor.inventory();
+fn assert_supervised_inventory(inventory: &[&str]) {
     assert!(
         inventory.iter().all(|name| !name.starts_with("billing")),
         "no background billing settler task may remain in BACKGROUND_TASKS: {inventory:?}"
@@ -141,10 +114,38 @@ async fn integration_idle_daemon_zero_background_queries() {
             "expected {required} in supervised inventory: {inventory:?}"
         );
     }
+}
 
-    // Let boot-time initial scans settle into their idle `select!` loops.
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_idle_daemon_zero_background_queries() {
+    install_subscriber();
+    let (database, owner) = counted_database().await;
+    let (otlp_endpoint, collector) = mock_otlp_collector().await;
+    let nats = afd_bus::test_util::lane_url().expect("lane NATS URL");
+    let api_url = database.api_url();
+    let env = idle_daemon_env(&api_url, &nats, &otlp_endpoint);
+
+    let mut supervisor = Supervisor::new();
+    let booted = boot(&env, 0, &mut supervisor)
+        .await
+        .expect("idle daemon boots on counted Postgres 19");
+    let memory_db = database.open(DbRole::Api, &[]).await;
+    let memory_wake = booted
+        .bus
+        .subscribe(&afd_bus::Subject::MemoryIngestWake)
+        .await
+        .expect("subscribe memory ingest wake");
+    let ingest_worker = IngestWorker::new(
+        memory_db.clone(),
+        Arc::new(NoopBackend),
+        Arc::new(Notify::new()),
+    );
+    supervisor.spawn(MEMORY_INGEST, move |token| {
+        ingest_worker.run_with_wake(Some(memory_wake), token)
+    });
+    assert_supervised_inventory(&supervisor.inventory());
+
     tokio::time::sleep(Duration::from_millis(1500)).await;
-
     let window = Window::open(&owner).await;
     tokio::time::sleep(Duration::from_secs(10)).await;
     let ran = window.close().await;
@@ -156,11 +157,10 @@ async fn integration_idle_daemon_zero_background_queries() {
     drop(booted);
     owner.close().await;
     database.cleanup().await;
-
     assert_eq!(
         ran.total(),
         0,
-        "idle daemon executed {} SQL statements over 10s: {:?}",
+        "idle daemon executed {} SQL: {:?}",
         ran.total(),
         ran.statements()
     );

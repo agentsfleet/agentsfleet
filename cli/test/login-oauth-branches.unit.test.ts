@@ -47,11 +47,8 @@ describe("login-idempotency interactive branches", () => {
     const input = Layer.succeed(Input, { readLine: () => Effect.succeed(answer) });
     return Effect.runPromiseExit(
       idempotencyCheck({ force: false, noInput }).pipe(
-        Effect.provide(creds),
-        Effect.provide(input),
-        Effect.provide(outputLayer(rec)),
-        Effect.provide(makeConfig()),
-      ) as Effect.Effect<void, CliError, never>,
+        Effect.provide(Layer.mergeAll(creds, input, outputLayer(rec), makeConfig())),
+      ),
     ).then((exit) => ({ exit, rec }));
   };
 
@@ -178,10 +175,8 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
           throw new Error("EADDRINUSE");
         },
       ).pipe(
-        Effect.provide(browserClosed),
-        Effect.provide(makeConfig({ noOpen: false })),
-        Effect.provide(outputLayer(rec)),
-      ) as Effect.Effect<string, CliError, never>,
+        Effect.provide(Layer.mergeAll(browserClosed, makeConfig({ noOpen: false }), outputLayer(rec))),
+      ),
     );
     expect(errOf(listenerFail)).toBeInstanceOf(SessionAbortedError);
 
@@ -194,10 +189,8 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
           throw new Error("tty fail");
         },
       ).pipe(
-        Effect.provide(browserClosed),
-        Effect.provide(makeConfig({ noOpen: false })),
-        Effect.provide(outputLayer(rec)),
-      ) as Effect.Effect<string, CliError, never>,
+        Effect.provide(Layer.mergeAll(browserClosed, makeConfig({ noOpen: false }), outputLayer(rec))),
+      ),
     );
     expect(errOf(controlsFail)).toBeInstanceOf(SessionAbortedError);
 
@@ -219,10 +212,10 @@ describe("TerminalLoginControls and browserLogin error branches", () => {
           return capturedCb;
         },
       ).pipe(
-        Effect.provide(cancelBrowser),
-        Effect.provide(makeConfig({ noOpen: false })),
-        Effect.provide(outputLayer(cancelRec)),
-      ) as Effect.Effect<string, CliError, never>,
+        Effect.provide(
+          Layer.mergeAll(cancelBrowser, makeConfig({ noOpen: false }), outputLayer(cancelRec)),
+        ),
+      ),
     );
     expect(errOf(cancelExit)).toBeInstanceOf(InterruptedError);
     expect(cancelRec.stdout.some((l) => l.includes("Browser not opened"))).toBe(true);

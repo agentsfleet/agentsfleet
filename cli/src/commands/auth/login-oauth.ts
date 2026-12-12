@@ -5,30 +5,16 @@
 // (`S256`) and Clerk's standard `/oauth/{authorize,token}` endpoints, exchanging
 // the resulting OIDC `id_token` at `POST /v1/cli-credentials`.
 
+import type { FetchImpl } from "../../lib/http.ts";
+import type { NetworkError, ServerError } from "../../errors/index.ts";
+
 import { createHash, randomBytes } from "node:crypto";
 import { Effect } from "effect";
-import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { HTTP_METHOD } from "../../constants/http-method.ts";
-import { HttpClient } from "../../services/http-client.ts";
-import {
-  AuthError,
-  type NetworkError,
-  type ServerError,
-} from "../../errors/index.ts";
+import { AuthError } from "../../errors/index.ts";
+import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
-import type { FetchImpl } from "../../lib/http.ts";
-
-export const OAUTH_SCOPE = "openid profile email" as const;
-export const RETRY_LOGIN = "retry `agentsfleet login`";
-const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
-const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
-const ERR_OAUTH_EXCHANGE = "UZ-AUTH-025" as const;
-
-export const oauthAuthError = (
-  detail: string,
-  code: string = ERR_OAUTH_EXCHANGE,
-): InstanceType<typeof AuthError> =>
-  new AuthError({ detail, suggestion: RETRY_LOGIN, code });
+import { HttpClient } from "../../services/http-client.ts";
 
 export interface CliOAuthConfig {
   readonly issuer: string;
@@ -42,8 +28,17 @@ export interface PkcePair {
   readonly state: string;
 }
 
-const base64Url = (bytes: Uint8Array): string =>
-  Buffer.from(bytes).toString("base64url");
+export const OAUTH_SCOPE = "openid profile email" as const;
+export const RETRY_LOGIN = "retry `agentsfleet login`";
+const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
+const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
+const ERR_OAUTH_EXCHANGE = "UZ-AUTH-025" as const;
+
+export const oauthAuthError = (
+  detail: string,
+  code: string = ERR_OAUTH_EXCHANGE,
+): InstanceType<typeof AuthError> =>
+  new AuthError({ detail, suggestion: RETRY_LOGIN, code });
 
 export const pkceChallenge = (verifier: string): string =>
   createHash("sha256").update(verifier, "ascii").digest("base64url");
@@ -58,20 +53,6 @@ export const generatePkcePair = (): PkcePair => {
 };
 
 export const trimSlash = (url: string): string => url.replace(/\/+$/, "");
-
-const isLoopbackHost = (hostname: string): boolean =>
-  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
-
-const isSafeEndpointUrl = (raw: string): boolean => {
-  try {
-    const parsed = new URL(raw);
-    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
-    if (parsed.protocol === "https:") return true;
-    return parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
-  } catch {
-    return false;
-  }
-};
 
 export const decodeCliOAuthConfig = (raw: unknown): CliOAuthConfig | null => {
   if (!isRecord(raw)) return null;
@@ -198,3 +179,20 @@ export const exchangeAuthCode = (
       );
     }),
   );
+
+const base64Url = (bytes: Uint8Array): string =>
+  Buffer.from(bytes).toString("base64url");
+
+const isLoopbackHost = (hostname: string): boolean =>
+  hostname === "localhost" || hostname === "127.0.0.1" || hostname === "[::1]";
+
+const isSafeEndpointUrl = (raw: string): boolean => {
+  try {
+    const parsed = new URL(raw);
+    if (parsed.username || parsed.password || parsed.search || parsed.hash) return false;
+    if (parsed.protocol === "https:") return true;
+    return parsed.protocol === "http:" && isLoopbackHost(parsed.hostname);
+  } catch {
+    return false;
+  }
+};

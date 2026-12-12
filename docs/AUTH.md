@@ -118,7 +118,7 @@ Five principal surfaces, one wire shape (`Authorization: Bearer …`), and a pre
 
 | Principal | Credential | Issuer | Validation | Route guard → path |
 |---|---|---|---|---|
-| Human at a terminal (CLI) | `afc_<hex>` CLI credential | backend (`POST /v1/cli-credentials`, exchanged from a Clerk OAuth 2.0 `id_token` with `aud == client_id`) | SHA-256 hash lookup + revocation check; scopes resolved live from Clerk on `oidc_subject` | `Guard::Bearer` → stored credential |
+| Human at a terminal (CLI) | `afc_<HEX>` CLI credential | backend (`POST /v1/cli-credentials`, exchanged from a Clerk OAuth 2.0 `id_token` with `aud == client_id`) | SHA-256 hash lookup + revocation check; scopes resolved live from Clerk on `oidc_subject` | `Guard::Bearer` → stored credential |
 | Human in a browser (dashboard) | Clerk session token | Clerk | JWKS verify + `aud` | `Guard::Bearer` → session token |
 | Service / automation | `agt_t<hex>` tenant api key | backend | SHA-256 hash lookup; scopes resolved live from Clerk for the key's creator (`created_by`) | `Guard::Bearer` → stored credential |
 | Host runner (machine) | `agt_r<hex>` runner token | backend (`POST /v1/admin/runners`, or `POST /v1/tenants/me/runners` for a tenant's own host) | SHA-256 hash lookup in `runner.runners` | `Guard::RunnerBearer` on `/v1/runners/me/*` |

@@ -133,22 +133,6 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
     let valid_oauth = sign_jwt(&json!({
         "iss": provider_base, "aud": CLIENT_ID, "sub": LIVE_SUBJECT, "exp": future_exp,
     }));
-    let wrong_aud = sign_jwt(&json!({
-        "iss": provider_base, "aud": "wrong_client_id", "sub": LIVE_SUBJECT, "exp": future_exp,
-    }));
-    let multi_aud_no_azp = sign_jwt(&json!({
-        "iss": provider_base, "aud": [CLIENT_ID, "other_aud"], "sub": LIVE_SUBJECT, "exp": future_exp,
-    }));
-    let expired_oauth = sign_jwt(&json!({
-        "iss": provider_base, "aud": CLIENT_ID, "sub": LIVE_SUBJECT, "exp": past_exp,
-    }));
-    let deleted_oauth = sign_jwt(&json!({
-        "iss": provider_base, "aud": CLIENT_ID, "sub": DELETED_SUBJECT, "exp": future_exp,
-    }));
-    let unprovisioned_oauth = sign_jwt(&json!({
-        "iss": provider_base, "aud": CLIENT_ID, "sub": UNPROVISIONED_SUBJECT, "exp": future_exp,
-    }));
-
     let other = client
         .get(format!("{base}/v1/users/me"))
         .bearer_auth(&valid_oauth)
@@ -156,48 +140,44 @@ async fn assert_oauth_rejections(client: &reqwest::Client, base: &str, provider_
         .await
         .expect("GET /v1/users/me");
     assert_eq!(other.status(), StatusCode::UNAUTHORIZED);
-    assert_eq!(
-        post_cli_credential(client, base, &wrong_aud).await.status(),
-        StatusCode::UNAUTHORIZED
-    );
-    assert_eq!(
-        post_cli_credential(client, base, &multi_aud_no_azp)
-            .await
-            .status(),
-        StatusCode::UNAUTHORIZED
-    );
-    let expired_resp = post_cli_credential(client, base, &expired_oauth).await;
+
+    for (claims, expected) in [
+        (
+            json!({"iss": provider_base, "aud": "wrong_client_id", "sub": LIVE_SUBJECT, "exp": future_exp}),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            json!({"iss": provider_base, "aud": [CLIENT_ID, "other_aud"], "sub": LIVE_SUBJECT, "exp": future_exp}),
+            StatusCode::UNAUTHORIZED,
+        ),
+        (
+            json!({"iss": provider_base, "aud": CLIENT_ID, "sub": DELETED_SUBJECT, "exp": future_exp}),
+            StatusCode::FORBIDDEN,
+        ),
+        (
+            json!({"iss": provider_base, "aud": CLIENT_ID, "sub": UNPROVISIONED_SUBJECT, "exp": future_exp}),
+            StatusCode::FORBIDDEN,
+        ),
+    ] {
+        let token = sign_jwt(&claims);
+        assert_eq!(
+            post_cli_credential(client, base, &token).await.status(),
+            expected
+        );
+    }
+    let expired = sign_jwt(&json!({
+        "iss": provider_base, "aud": CLIENT_ID, "sub": LIVE_SUBJECT, "exp": past_exp,
+    }));
+    let expired_resp = post_cli_credential(client, base, &expired).await;
     assert_eq!(expired_resp.status(), StatusCode::UNAUTHORIZED);
-    let expired_body: Value = expired_resp.json().await.expect("expired json");
+    let body: Value = expired_resp.json().await.expect("expired json");
     assert_eq!(
-        expired_body.get("error_code").and_then(Value::as_str),
+        body.get("error_code").and_then(Value::as_str),
         Some("UZ-AUTH-003")
-    );
-    assert_eq!(
-        post_cli_credential(client, base, &deleted_oauth)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN
-    );
-    assert_eq!(
-        post_cli_credential(client, base, &unprovisioned_oauth)
-            .await
-            .status(),
-        StatusCode::FORBIDDEN
     );
 }
 
-#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scopes() {
-    install_subscriber();
-    let (provider_base, provider_task) = mock_identity_provider().await;
-    let lane = TestDatabase::create().await;
-    let owner = lane.open(DbRole::Migrator, &[]).await;
-    afd_db::migrate::Migrator::new()
-        .run(&owner)
-        .await
-        .expect("migrate isolated db");
-
+async fn seed_oauth_users(owner: &afd_db::Db) {
     let (tenant_id, deleted_tenant_id, live_user_id, deleted_user_id) =
         (mint_id(), mint_id(), mint_id(), mint_id());
     let mut conn = owner.acquire().await.expect("owner conn");
@@ -222,7 +202,56 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
     .insert(&mut *conn)
     .await
     .expect("seed deleted user");
-    drop(conn);
+}
+
+async fn assert_minted_scopes(client: &reqwest::Client, base: &str, provider_base: &str) {
+    let valid_oauth = sign_jwt(&json!({
+        "iss": provider_base,
+        "aud": CLIENT_ID,
+        "sub": LIVE_SUBJECT,
+        "exp": af_core::clock::now().as_second() + 300,
+    }));
+    let mint_resp = post_cli_credential(client, base, &valid_oauth).await;
+    assert_eq!(mint_resp.status(), StatusCode::CREATED);
+    let minted: Value = mint_resp.json().await.expect("minted json");
+    let afc = minted
+        .get("credential")
+        .and_then(Value::as_str)
+        .expect("credential string");
+    assert!(afc.starts_with("afc_"), "expected afc_ token, got {afc}");
+
+    let allowed = client
+        .get(format!("{base}/v1/api-keys"))
+        .bearer_auth(afc)
+        .send()
+        .await
+        .expect("allowed apikey:read");
+    assert_eq!(allowed.status(), StatusCode::OK);
+    let forbidden = client
+        .post(format!("{base}/v1/workspaces"))
+        .bearer_auth(afc)
+        .json(&json!({ "name": "should-be-refused" }))
+        .send()
+        .await
+        .expect("forbidden workspace:admin");
+    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    assert_eq!(
+        post_cli_credential(client, base, afc).await.status(),
+        StatusCode::FORBIDDEN
+    );
+}
+
+#[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scopes() {
+    install_subscriber();
+    let (provider_base, provider_task) = mock_identity_provider().await;
+    let lane = TestDatabase::create().await;
+    let owner = lane.open(DbRole::Migrator, &[]).await;
+    afd_db::migrate::Migrator::new()
+        .run(&owner)
+        .await
+        .expect("migrate isolated db");
+    seed_oauth_users(&owner).await;
 
     let api_url = lane.api_url();
     let nats = afd_bus::test_util::lane_url().expect("lane NATS URL");
@@ -248,41 +277,7 @@ async fn integration_cli_credentials_mints_from_oauth_id_token_and_enforces_scop
     let client = direct_client();
     let base = format!("http://{}", booted.address);
     assert_oauth_rejections(&client, &base, &provider_base).await;
-
-    let valid_oauth = sign_jwt(&json!({
-        "iss": provider_base,
-        "aud": CLIENT_ID,
-        "sub": LIVE_SUBJECT,
-        "exp": af_core::clock::now().as_second() + 300,
-    }));
-    let mint_resp = post_cli_credential(&client, &base, &valid_oauth).await;
-    assert_eq!(mint_resp.status(), StatusCode::CREATED);
-    let minted: Value = mint_resp.json().await.expect("minted json");
-    let afc = minted
-        .get("credential")
-        .and_then(Value::as_str)
-        .expect("credential string");
-    assert!(afc.starts_with("afc_"), "expected afc_ token, got {afc}");
-
-    let allowed = client
-        .get(format!("{base}/v1/api-keys"))
-        .bearer_auth(afc)
-        .send()
-        .await
-        .expect("allowed apikey:read");
-    assert_eq!(allowed.status(), StatusCode::OK);
-    let forbidden = client
-        .post(format!("{base}/v1/workspaces"))
-        .bearer_auth(afc)
-        .json(&json!({ "name": "should-be-refused" }))
-        .send()
-        .await
-        .expect("forbidden workspace:admin");
-    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
-    assert_eq!(
-        post_cli_credential(&client, &base, afc).await.status(),
-        StatusCode::FORBIDDEN
-    );
+    assert_minted_scopes(&client, &base, &provider_base).await;
 
     assert!(supervisor.shutdown().await.is_clean());
     provider_task.abort();

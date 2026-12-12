@@ -79,32 +79,7 @@ impl RunService {
         let standing = self
             .standing(runner_id, run_id, request.fencing_token)
             .await?;
-        let (name, asked, fleet_origin) = match (&request.host, &request.name) {
-            (Some(host), None) => (
-                host.as_str(),
-                Asked {
-                    kind: GrantKind::Host,
-                    scope: None,
-                    connected: false,
-                },
-                false,
-            ),
-            (None, Some(name)) => {
-                // One connection serves every read before the ask: the vault,
-                // the installation, the approved scope and the origin turn. The
-                // name and scope are judged first, so their refusal outranks an
-                // origin-turn datastore error.
-                let mut connection = self.runs.pool().acquire().await?;
-                let asked = self
-                    .asked(&mut connection, &standing, name, request.scope.as_ref())
-                    .await?;
-                let fleet_origin = self
-                    .fleet_origin_for_consent(&mut connection, &standing)
-                    .await?;
-                (name.as_ref(), asked, fleet_origin)
-            }
-            _ => return Err(rejected("provide one credential name or one host")),
-        };
+        let (name, asked, fleet_origin) = self.resolve_access_target(&standing, request).await?;
         let connection_consent =
             asked.connected && self.runs.approvals().is_some() && !fleet_origin;
         let requested = self
@@ -139,6 +114,37 @@ impl RunService {
             kind: asked.kind,
             approved_by_connection,
         })
+    }
+
+    async fn resolve_access_target<'a>(
+        &self,
+        standing: &Standing,
+        request: &'a AccessRequest<'a>,
+    ) -> Result<(&'a str, Asked, bool)> {
+        match (&request.host, &request.name) {
+            (Some(host), None) => Ok((
+                host.as_str(),
+                Asked {
+                    kind: GrantKind::Host,
+                    scope: None,
+                    connected: false,
+                },
+                false,
+            )),
+            (None, Some(name)) => {
+                // One connection serves every read before the ask so name/scope
+                // refusals outrank an origin-turn datastore error.
+                let mut connection = self.runs.pool().acquire().await?;
+                let asked = self
+                    .asked(&mut connection, standing, name, request.scope.as_ref())
+                    .await?;
+                let fleet_origin = self
+                    .fleet_origin_for_consent(&mut connection, standing)
+                    .await?;
+                Ok((name.as_ref(), asked, fleet_origin))
+            }
+            _ => Err(rejected("provide one credential name or one host")),
+        }
     }
 
     async fn arm_approval_sweep(&self, now: Timestamp) {

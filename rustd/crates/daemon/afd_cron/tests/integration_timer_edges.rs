@@ -221,6 +221,63 @@ async fn verify_schedule_store_edges(database: &afd_db::Db, cleanup: &mut OwnedR
     assert!(created.next_fire_at.is_none());
 }
 
+async fn insert_past_timer(
+    store: &TimerStore,
+    id: &Uuid7,
+    timer_type: TimerType,
+    prompt: &str,
+    cron_expression: Option<&str>,
+    max_iterations: Option<u32>,
+) {
+    let _ = store
+        .create(NewTimer {
+            id: Some(id),
+            workspace_id: None,
+            fleet_id: None,
+            thread_id: None,
+            schedule_id: None,
+            durable_task_id: None,
+            timer_type,
+            prompt,
+            fire_at: clock::before(clock::now(), Duration::from_secs(5)),
+            cancel_condition: CancelCondition::Never,
+            cancel_sender_id: None,
+            cron_expression,
+            timezone: cron_expression.map(|_| "UTC"),
+            exact_timing: true,
+            max_iterations,
+            daemon: false,
+            created_by_run_id: None,
+        })
+        .await
+        .expect("insert due timer");
+}
+
+async fn seed_failing_and_exhausted_timers(timer_store: &TimerStore, cleanup: &mut OwnedRows) {
+    let failing_id = mint_id();
+    let exhausted_id = mint_id();
+    cleanup.record("DELETE FROM thread.timers WHERE id = $1", &failing_id);
+    cleanup.record("DELETE FROM thread.timers WHERE id = $1", &exhausted_id);
+    insert_past_timer(
+        timer_store,
+        &failing_id,
+        TimerType::OneShot,
+        "fail me",
+        None,
+        None,
+    )
+    .await;
+    insert_past_timer(
+        timer_store,
+        &exhausted_id,
+        TimerType::Cron,
+        "exhaust once",
+        Some("*/5 * * * *"),
+        Some(1),
+    )
+    .await;
+}
+
 #[tokio::test]
 async fn integration_cron_store_accessors_handler_edges_and_dispatcher_errors() {
     let _capture = Capture::install();
@@ -233,58 +290,7 @@ async fn integration_cron_store_accessors_handler_edges_and_dispatcher_errors() 
     verify_schedule_store_edges(&database, &mut cleanup).await;
 
     let timer_store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());
-    let failing_timer_id = mint_id();
-    let exhausted_cron_id = mint_id();
-    cleanup.record("DELETE FROM thread.timers WHERE id = $1", &failing_timer_id);
-    cleanup.record(
-        "DELETE FROM thread.timers WHERE id = $1",
-        &exhausted_cron_id,
-    );
-    let _ = timer_store
-        .create(NewTimer {
-            id: Some(&failing_timer_id),
-            workspace_id: None,
-            fleet_id: None,
-            thread_id: None,
-            schedule_id: None,
-            durable_task_id: None,
-            timer_type: TimerType::OneShot,
-            prompt: "fail me",
-            fire_at: clock::before(clock::now(), Duration::from_secs(5)),
-            cancel_condition: CancelCondition::Never,
-            cancel_sender_id: None,
-            cron_expression: None,
-            timezone: None,
-            exact_timing: true,
-            max_iterations: None,
-            daemon: false,
-            created_by_run_id: None,
-        })
-        .await
-        .expect("insert due timer");
-    // Bounded cron with max_iterations = 1 triggers `timer.exhausted` arm (`dispatcher.rs:131`).
-    let _ = timer_store
-        .create(NewTimer {
-            id: Some(&exhausted_cron_id),
-            workspace_id: None,
-            fleet_id: None,
-            thread_id: None,
-            schedule_id: None,
-            durable_task_id: None,
-            timer_type: TimerType::Cron,
-            prompt: "exhaust once",
-            fire_at: clock::before(clock::now(), Duration::from_secs(5)),
-            cancel_condition: CancelCondition::Never,
-            cancel_sender_id: None,
-            cron_expression: Some("*/5 * * * *"),
-            timezone: Some("UTC"),
-            exact_timing: true,
-            max_iterations: Some(1),
-            daemon: false,
-            created_by_run_id: None,
-        })
-        .await
-        .expect("insert exhausted cron");
+    seed_failing_and_exhausted_timers(&timer_store, &mut cleanup).await;
 
     let dispatcher = TimerDispatcher::new(database.clone(), Arc::new(FailingHandler))
         .with_bus(bus.clone())

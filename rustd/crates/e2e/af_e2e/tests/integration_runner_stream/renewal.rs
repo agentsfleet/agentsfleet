@@ -188,7 +188,7 @@ async fn mid_run_usage_exhaustion_pushes_immediate_cancel() {
     for transport in [Transport::H2, Transport::H3] {
         let mut supervisor = Supervisor::new();
         let scene = scenario(&mut supervisor).await;
-        // Set a low-balance wallet so no tranche is leased and mid-run exhaustion triggers cleanly.
+        // Set a low-balance wallet so mid-run exhaustion triggers cleanly.
         sqlx::query("UPDATE billing.wallets SET balance_nanos = 50000000 WHERE tenant_id = $1")
             .bind(&scene.tenant)
             .execute(&mut *scene.booted.database.acquire().await.expect("wallet"))

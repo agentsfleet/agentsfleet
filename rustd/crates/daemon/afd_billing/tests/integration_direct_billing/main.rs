@@ -220,26 +220,9 @@ async fn integration_replayed_usage_events_never_double_deduct() {
             rated_line(2, 5_000, now),
         ],
     );
-
-    let first = log_lines(
-        &mut *fixture.pool.acquire().await.expect("first"),
-        &Entropy::new(),
-        now,
-        &batch,
-    )
-    .await
-    .expect("first insert");
-    let replay = log_lines(
-        &mut *fixture.pool.acquire().await.expect("replay"),
-        &Entropy::new(),
-        now,
-        &batch,
-    )
-    .await
-    .expect("replay insert");
-
-    assert_eq!(first.as_i64(), 35_000);
-    assert_eq!(replay.as_i64(), 0, "replayed lines must charge 0");
+    let first = log_batch(&fixture, now, &batch).await;
+    let replay = log_batch(&fixture, now, &batch).await;
+    assert_eq!((first, replay), (35_000, 0));
     assert_eq!(
         biller
             .balance(&fixture.payer())
@@ -249,15 +232,7 @@ async fn integration_replayed_usage_events_never_double_deduct() {
             .as_i64(),
         65_000
     );
-    let (daily_spend, daily_lines): (i64, i64) = sqlx::query_as(
-        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint, COALESCE(SUM(line_count), 0)::bigint \
-           FROM billing.usage_daily WHERE tenant_id = $1",
-    )
-    .bind(&fixture.tenant)
-    .fetch_one(&mut *fixture.pool.acquire().await.expect("daily"))
-    .await
-    .expect("read usage_daily");
-    assert_eq!((daily_spend, daily_lines), (35_000, 3));
+    assert_eq!(read_daily_totals(&fixture).await, (35_000, 3));
     fixture.close().await;
 }
 
@@ -269,7 +244,6 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
     let biller = LedgerBiller::new(fixture.pool.clone());
     let payer = fixture.payer();
     let now = Timestamp::now();
-
     for _ in 0..3 {
         assert_eq!(
             biller.check(&ask(&payer, 1)).await.expect("start"),
@@ -284,16 +258,8 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
             &mint_id(),
             vec![rated_line(0, 200_000_000, now)],
         );
-        log_lines(
-            &mut *fixture.pool.acquire().await.expect("settle"),
-            &Entropy::new(),
-            now,
-            &s,
-        )
-        .await
-        .expect("settle");
+        log_batch(&fixture, now, &s).await;
     }
-
     let bal = biller
         .balance(&payer)
         .await
@@ -301,21 +267,48 @@ async fn integration_midrun_soft_overdraft_cancels_and_refuses_next_start() {
     assert_eq!(bal.balance.as_i64(), -100_000_000);
     assert!(bal.exhausted_at.is_some());
     assert!(matches!(
-        biller.check(&ask(&payer, 1)).await.expect("mid-run check"),
+        biller.check(&ask(&payer, 1)).await.expect("mid-run"),
         Funds::Short { .. }
     ));
-
-    sqlx::query(
-        "UPDATE billing.wallets SET balance_nanos = balance_nanos + 150000000, exhausted_at = NULL \
-          WHERE tenant_id = $1",
-    )
-    .bind(&fixture.tenant)
-    .execute(&mut *fixture.pool.acquire().await.expect("topup"))
-    .await
-    .expect("top up");
+    top_up_wallet(&fixture, 150_000_000).await;
     assert_eq!(
         biller.check(&ask(&payer, 1)).await.expect("after topup"),
         Funds::Covered
     );
     fixture.close().await;
+}
+
+async fn log_batch(fixture: &Fixture, now: Timestamp, batch: &Settlement) -> i64 {
+    log_lines(
+        &mut *fixture.pool.acquire().await.expect("pool conn"),
+        &Entropy::new(),
+        now,
+        batch,
+    )
+    .await
+    .expect("log usage batch")
+    .as_i64()
+}
+
+async fn read_daily_totals(fixture: &Fixture) -> (i64, i64) {
+    sqlx::query_as(
+        "SELECT COALESCE(SUM(charged_nanos), 0)::bigint, COALESCE(SUM(line_count), 0)::bigint \
+           FROM billing.usage_daily WHERE tenant_id = $1",
+    )
+    .bind(&fixture.tenant)
+    .fetch_one(&mut *fixture.pool.acquire().await.expect("daily"))
+    .await
+    .expect("read usage_daily")
+}
+
+async fn top_up_wallet(fixture: &Fixture, nanos: i64) {
+    sqlx::query(
+        "UPDATE billing.wallets SET balance_nanos = balance_nanos + $2, exhausted_at = NULL \
+          WHERE tenant_id = $1",
+    )
+    .bind(&fixture.tenant)
+    .bind(nanos)
+    .execute(&mut *fixture.pool.acquire().await.expect("topup"))
+    .await
+    .expect("top up");
 }

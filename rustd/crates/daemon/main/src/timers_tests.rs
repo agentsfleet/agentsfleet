@@ -21,20 +21,18 @@ use afd_turns::Turns;
 
 use super::DaemonTimerHandler;
 
-fn offline_handler() -> DaemonTimerHandler {
-    let database = afd_db::test_util::unreachable_db();
-    let bus = afd_bus::test_util::unreachable();
+fn offline_run_service(database: &afd_db::Db, runs: &Runs) -> RunService {
     let key = Arc::new(Kek::from_bytes([0x44; 32]));
     let vendors = afd_identity::direct(af_core::timing::STREAM_ANSWER_TIMEOUT)
         .build()
         .expect("vendor client");
-    let runs = Runs::new(database.clone(), bus.clone(), Entropy::new());
-    let run_service = RunService {
+    let vault = afd_vault::Vault::new(database.clone(), Arc::clone(&key), Entropy::new());
+    RunService {
         durable_task_reports: None,
         turn_checkpoints: afd_fleet::run::turn_checkpoint::TurnCheckpoints::new(
             afd_fleet::durable_task::storage::CheckpointKeys::new(
                 database.clone(),
-                afd_vault::Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
+                vault.clone(),
                 af_wire::durable_task::CheckpointCipher::default(),
             ),
         ),
@@ -42,12 +40,8 @@ fn offline_handler() -> DaemonTimerHandler {
         accounts: afd_billing::Accounts::new(database.clone()),
         biller: Arc::new(afd_billing::ledger::LedgerBiller::new(database.clone())),
         memories: afd_memory::Memories::new(database.clone(), Entropy::new()),
-        providers: afd_credential::provider::Providers::new(
-            database.clone(),
-            Arc::clone(&key),
-            Entropy::new(),
-        ),
-        vault: afd_vault::Vault::new(database.clone(), Arc::clone(&key), Entropy::new()),
+        providers: afd_credential::provider::Providers::new(database.clone(), key, Entropy::new()),
+        vault,
         broker: Arc::new(Broker::new(
             Arc::new(afd_credential::secrets::Registry::default()),
             Arc::new(Vendors::new(Platform::empty(), vendors)),
@@ -56,7 +50,14 @@ fn offline_handler() -> DaemonTimerHandler {
         thread: Arc::new(afd_fleet::run::history::Conversations::new(
             database.clone(),
         )),
-    };
+    }
+}
+
+fn offline_handler() -> DaemonTimerHandler {
+    let database = afd_db::test_util::unreachable_db();
+    let bus = afd_bus::test_util::unreachable();
+    let runs = Runs::new(database.clone(), bus.clone(), Entropy::new());
+    let run_service = offline_run_service(&database, &runs);
     let turns = Turns::new(database.clone(), bus.clone(), Entropy::new());
     let durable_tasks = DurableTasks::new(
         runs.clone(),

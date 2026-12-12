@@ -13,6 +13,7 @@ mod objects;
 mod page;
 mod pins;
 mod plan;
+mod plan_replay;
 mod retire;
 mod row;
 pub(crate) mod sandbox;

@@ -1,4 +1,10 @@
 //! Public OAuth 2.0 discovery for `agentsfleet login`.
+//!
+//! `GET /v1/auth/cli-config` is `Guard::Open` (no caller proof required) because
+//! it serves only non-secret public discovery parameters (`issuer`, `client_id`,
+//! `app_url`) from `agentsfleetd.toml` with zero database reads. Caller
+//! authentication happens subsequently via Clerk OAuth 2.0 (PKCE / RFC 8628) and
+//! `POST /v1/cli-credentials`.
 
 use std::borrow::Cow;
 use std::sync::Arc;

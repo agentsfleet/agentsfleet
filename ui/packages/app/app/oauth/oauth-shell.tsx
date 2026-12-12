@@ -16,7 +16,7 @@ export interface OAuthScopeItem {
 
 export function OAuthShell({ children }: { readonly children: ReactNode }) {
   return (
-    <main className="ph-no-capture ph-no-record min-h-screen flex items-center justify-center bg-background p-6">
+    <main className="ph-no-capture ph-no-record min-h-screen flex items-center justify-center bg-background p-2xl">
       <div className="w-full max-w-md">{children}</div>
     </main>
   );
@@ -24,7 +24,7 @@ export function OAuthShell({ children }: { readonly children: ReactNode }) {
 
 export function OAuthBrandHeader() {
   return (
-    <div className="flex items-center justify-center gap-sm text-lg font-medium">
+    <div className="flex items-center justify-center gap-sm text-body-lg font-medium">
       <BrandMark className="size-7" />
       <span>agentsfleet</span>
     </div>

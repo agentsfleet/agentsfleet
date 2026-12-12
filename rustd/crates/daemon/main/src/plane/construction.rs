@@ -1,6 +1,7 @@
 //! Construction groups retain each shared owner while the serving plane is assembled.
 
-use super::{PlaneParts, Sealing, durable_task_plane, run_plane};
+use super::PlaneParts;
+use super::run_plane::{Sealing, durable_task_plane, run_plane};
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
 use af_crypto::secret::Kek;

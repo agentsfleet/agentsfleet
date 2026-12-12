@@ -46,33 +46,55 @@ pub(in crate::durable_task) async fn publish(
         transaction::recycle(connection);
         return Ok(response);
     }
-    // The run and plan are already proved and locked by this transaction: reuse both.
-    let owned = execution::on_current(&mut tx, current, &input.durable_task).await?;
-    let (owned, plan, pin) = guard::with_execution_plan(
-        &mut tx,
-        run,
-        owned,
-        previous,
-        &durable_task_guard::id(&input.pin_id, "pin_id")?,
-        CheckpointTransferPurpose::Upload,
-    )
-    .await?;
-    let plan = mark_ready(
-        &mut tx,
-        &owned,
-        plan,
-        &pin,
-        input,
-        tasks.times().build_cache,
-    )
-    .await?;
-    let response = plan.wire(&pin, false)?;
-    let told = resumed(&mut tx, &owned, &plan).await?;
-    let waiting = base_waiters(&mut tx, &plan).await?;
+    let (owned, plan, response, told, waiting) =
+        finalize_plan(tasks, &mut tx, run, current, previous, input).await?;
     tx.commit()
         .await
         .map_err(query("commit saved generation and durable references"))?;
     transaction::recycle(connection);
+    notify_published(tasks, &owned, &plan, told, waiting).await?;
+    Ok(response)
+}
+
+async fn finalize_plan(
+    tasks: &DurableTasks,
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    run: DurableTaskRun<'_>,
+    current: durable_task_guard::RunRow,
+    previous: Plan,
+    input: &garde::Valid<CheckpointCommitInput>,
+) -> Result<(
+    execution::Owned,
+    Plan,
+    CheckpointPlan,
+    Announcement,
+    Vec<Uuid7>,
+)> {
+    let owned = execution::on_current(tx, current, &input.durable_task).await?;
+    let pin_id = durable_task_guard::id(&input.pin_id, "pin_id")?;
+    let (owned, plan, pin) = guard::with_execution_plan(
+        tx,
+        run,
+        owned,
+        previous,
+        &pin_id,
+        CheckpointTransferPurpose::Upload,
+    )
+    .await?;
+    let plan = mark_ready(tx, &owned, plan, &pin, input, tasks.times().build_cache).await?;
+    let response = plan.wire(&pin, false)?;
+    let told = resumed(tx, &owned, &plan).await?;
+    let waiting = base_waiters(tx, &plan).await?;
+    Ok((owned, plan, response, told, waiting))
+}
+
+async fn notify_published(
+    tasks: &DurableTasks,
+    owned: &execution::Owned,
+    plan: &Plan,
+    told: Announcement,
+    waiting: Vec<Uuid7>,
+) -> Result<()> {
     told.announce_on(&tasks.runs.streams()).await;
     super::wake_maintenance(&tasks.runs.streams()).await;
     wake(tasks, waiting).await;
@@ -82,7 +104,7 @@ pub(in crate::durable_task) async fn publish(
             .publish_changed(&owned.scope, &plan.durable_task_id, version)
             .await;
     }
-    Ok(response)
+    Ok(())
 }
 
 /// A generation already published answers a replay of its own commit, and

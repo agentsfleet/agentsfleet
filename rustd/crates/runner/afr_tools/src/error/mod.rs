@@ -12,6 +12,8 @@
 //! cannot run, the way the rest of the runner reuses codes
 //! (`docs/RUST_ERROR_STANDARD.md`). The log line's `event` says which refusal.
 
+use std::time::Duration;
+
 use af_core::error_code::{self, ErrorCode};
 
 af_core::error_shell!(
@@ -47,6 +49,29 @@ pub(crate) enum ErrorKind {
         /// The second.
         second: String,
     },
+
+    /// Connecting to a workspace MCP server exceeded its startup deadline.
+    #[error("timed out connecting to MCP server `{slug}` after {timeout:?}")]
+    McpConnectTimeout {
+        /// Configured MCP server slug.
+        slug: String,
+        /// Applied startup deadline.
+        timeout: Duration,
+    },
+
+    /// Connecting to or discovering tools from a workspace MCP server failed.
+    #[error("failed connecting to MCP server: {source}")]
+    McpConnect {
+        /// Underlying MCP client error.
+        #[source]
+        source: guffbolt::tools::mcp::McpError,
+    },
+}
+
+impl From<guffbolt::tools::mcp::McpError> for Error {
+    fn from(source: guffbolt::tools::mcp::McpError) -> Self {
+        Self::from(ErrorKind::McpConnect { source })
+    }
 }
 
 /// The one alias every signature in this crate spells.
@@ -60,6 +85,9 @@ impl Error {
             ErrorKind::Unhosted { .. }
             | ErrorKind::InvalidRepository { .. }
             | ErrorKind::SharedDirectory { .. } => error_code::AGENTSFLEET_INVALID_CONFIG,
+            ErrorKind::McpConnectTimeout { .. } | ErrorKind::McpConnect { .. } => {
+                error_code::INTERNAL_OPERATION_FAILED
+            }
         }
     }
 
@@ -68,7 +96,10 @@ impl Error {
     pub fn unhosted_tool(&self) -> Option<&str> {
         match self.kind() {
             ErrorKind::Unhosted { name } => Some(name),
-            ErrorKind::InvalidRepository { .. } | ErrorKind::SharedDirectory { .. } => None,
+            ErrorKind::InvalidRepository { .. }
+            | ErrorKind::SharedDirectory { .. }
+            | ErrorKind::McpConnectTimeout { .. }
+            | ErrorKind::McpConnect { .. } => None,
         }
     }
 }
@@ -93,6 +124,14 @@ pub(crate) fn shared_directory(first: &str, second: &str) -> Error {
 pub(crate) fn unhosted(name: &str) -> Error {
     Error::from(ErrorKind::Unhosted {
         name: name.to_owned(),
+    })
+}
+
+/// Connecting to MCP server `slug` exceeded `timeout`.
+pub(crate) fn mcp_connect_timeout(slug: &str, timeout: Duration) -> Error {
+    Error::from(ErrorKind::McpConnectTimeout {
+        slug: slug.to_owned(),
+        timeout,
     })
 }
 

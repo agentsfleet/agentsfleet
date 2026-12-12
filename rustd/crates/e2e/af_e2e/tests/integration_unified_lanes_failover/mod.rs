@@ -1,7 +1,7 @@
 //! Live end-to-end proof across PostgreSQL 18, NATS, daemon, and two runners:
 //! chat + durable-task lanes, real `SIGKILL` host-lease failover, stale late
 //! report 409 rejection, incremental SSE parity, tenant HTTP `/turns` +
-//! `/charges` parity, and exact credit-tranche billing settlement.
+//! `/charges` parity, and direct atomic billing settlement.
 #![expect(
     clippy::expect_used,
     clippy::panic,
@@ -41,7 +41,7 @@ struct AssignedPair {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing() {
+async fn integration_e2e_unified_lanes_host_lease_failover_and_billing() {
     let mut supervisor = Supervisor::new();
     let provider = provider_granting("fleet:read fleet:write billing:read").await;
     let scene = scenario_with_provider(&mut supervisor, Some(&provider)).await;
@@ -74,7 +74,7 @@ async fn integration_e2e_unified_lanes_host_lease_failover_and_tranche_billing()
     finish_both_lanes(&mut runner2, &scene, &pair, &task_turn_id).await;
     runner2.close().await;
 
-    // 7. Verify incremental SSE frames + terminal event, async settler drain, and HTTP parity.
+    // 7. Verify incremental SSE frames + terminal event, direct billing settlement, and HTTP parity.
     sse.wait_for_text(RUNNER2_CHUNK).await;
     sse.wait_for_text(CHAT_ANSWER).await;
     verify::assert_turns_and_charges_http_parity(

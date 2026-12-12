@@ -31,8 +31,14 @@ Writes stay stopped from step 3 to step 8.
    pscale role create <DB> <BRANCH> api
    ```
 
+   ```text
+   Role <varies> was successfully created.
+   Username: <API_LOGIN>.<BRANCH>
+   Password: <varies>
+   ```
+
    As the migrator on port `5432`, create `api_runtime` with the roles migration's own statement, then grant it.
-   `<API_LOGIN>` is the username `pscale role create` printed, without its `.<branch>` suffix.
+   `<API_LOGIN>` is the username `pscale role create` printed, without its `.<BRANCH>` suffix.
 
    ```sql
    DO $$ BEGIN CREATE ROLE api_runtime NOLOGIN;

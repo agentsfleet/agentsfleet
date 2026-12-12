@@ -3,7 +3,7 @@
 -- the caller-bound retry backoff (`$4` seconds) so persistent failures cannot spin at 0ms.
 UPDATE thread.timers
 SET fire_at = clock_timestamp() + make_interval(secs => $4),
-    updated_at = clock_timestamp()
+    updated_at = now()
 WHERE id = $1
   AND cancelled_at IS NULL
   AND fired_at IS NULL
