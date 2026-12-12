@@ -20,17 +20,17 @@ const CONTEXT_NEXT_DUE: &str = "read next due timer";
 const CONTEXT_CANCEL_RACE: &str = "mark timer cancelled race";
 
 /// Persists final `fired_at` or next recurring `fire_at` once handler delivery
-/// succeeds, guarded by the claimed `(leased_fire_at, prior_count)` state.
+/// succeeds, guarded by the claimed `(claimed_fire_at, prior_count)` state.
 pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Result<()> {
     let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
     match pending.completion {
         ClaimCompletion::AlreadyFinalized => Ok(()),
-        ClaimCompletion::StampFired { leased_fire_at } => {
+        ClaimCompletion::StampFired { claimed_fire_at } => {
             let mut conn = database.acquire().await?;
             sqlx::query(queries::STAMP_FIRED)
                 .bind(&pending.timer.id)
                 .bind(next_count)
-                .bind(leased_fire_at.to_sqlx())
+                .bind(claimed_fire_at.to_sqlx())
                 .bind(pending.prior_count)
                 .execute(&mut *conn)
                 .await
@@ -38,7 +38,7 @@ pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Res
             Ok(())
         }
         ClaimCompletion::Reschedule {
-            leased_fire_at,
+            claimed_fire_at,
             next_at,
         } => {
             let mut conn = database.acquire().await?;
@@ -46,7 +46,7 @@ pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Res
                 .bind(&pending.timer.id)
                 .bind(next_at.to_sqlx())
                 .bind(next_count)
-                .bind(leased_fire_at.to_sqlx())
+                .bind(claimed_fire_at.to_sqlx())
                 .bind(pending.prior_count)
                 .execute(&mut *conn)
                 .await
@@ -56,14 +56,14 @@ pub(super) async fn complete_claim(database: &Db, pending: &PendingClaim) -> Res
     }
 }
 
-/// Re-arms a leased system timer at `next_at` (preserving any earlier concurrent
+/// Re-arms a claimed system timer at `next_at` (preserving any earlier concurrent
 /// wake written during handler execution) so it stays live with `fired_at IS NULL`.
 pub(super) async fn reschedule_system_claim(
     database: &Db,
     pending: &PendingClaim,
     next_at: jiff::Timestamp,
 ) -> Result<()> {
-    let Some(leased_fire_at) = pending.completion.leased_fire_at() else {
+    let Some(claimed_fire_at) = pending.completion.claimed_fire_at() else {
         return Ok(());
     };
     let next_count = i32::try_from(pending.timer.fired_count).unwrap_or(i32::MAX);
@@ -72,7 +72,7 @@ pub(super) async fn reschedule_system_claim(
         .bind(&pending.timer.id)
         .bind(next_at.to_sqlx())
         .bind(next_count)
-        .bind(leased_fire_at.to_sqlx())
+        .bind(claimed_fire_at.to_sqlx())
         .bind(pending.prior_count)
         .execute(&mut *conn)
         .await
@@ -80,14 +80,14 @@ pub(super) async fn reschedule_system_claim(
     Ok(())
 }
 
-/// Releases a leased claim on handler error only while `(leased_fire_at, prior_count)` matches.
-/// Returns `true` if a leased row was actually released back to pending state.
+/// Releases a claimed hold on handler error only while `(claimed_fire_at, prior_count)` matches.
+/// Returns `true` if a claimed row was actually released back to pending state.
 pub(super) async fn release_failed_claim(database: &Db, pending: &PendingClaim) -> Result<bool> {
-    if let Some(leased_fire_at) = pending.completion.leased_fire_at() {
+    if let Some(claimed_fire_at) = pending.completion.claimed_fire_at() {
         let mut conn = database.acquire().await?;
         let updated = sqlx::query(queries::RELEASE_CLAIMED)
             .bind(&pending.timer.id)
-            .bind(leased_fire_at.to_sqlx())
+            .bind(claimed_fire_at.to_sqlx())
             .bind(pending.prior_count)
             .bind(RELEASE_RETRY_BACKOFF.as_secs_f64())
             .execute(&mut *conn)

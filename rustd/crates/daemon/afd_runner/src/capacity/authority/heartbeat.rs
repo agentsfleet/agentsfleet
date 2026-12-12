@@ -1,4 +1,4 @@
-//! Host-connection lease confirmation, extension, and active-attempt cancellation lookup.
+//! host-connection heartbeat confirmation, extension, and active-attempt cancellation lookup.
 
 use af_core::id::Uuid7;
 use jiff::Timestamp;
@@ -13,17 +13,17 @@ struct AcquiredRow {
     active: bool,
     status: String,
     owned: bool,
-    lease_expires_at: Option<jiff_sqlx::Timestamp>,
+    heartbeat_expires_at: Option<jiff_sqlx::Timestamp>,
     superseded_connections: Vec<Uuid7>,
 }
 
 impl Runners {
-    /// Commit a prepared host connection, returning its initial lease deadline and any
+    /// Commit a prepared host connection, returning its initial heartbeat deadline and any
     /// superseded connections closed by a clean restart.
     ///
     /// # Errors
     /// Preserves database failures; durable refusals remain classified decisions.
-    pub async fn confirm_lease(
+    pub async fn confirm_heartbeat(
         &self,
         prepared: Prepared,
         worker_credits: i32,
@@ -52,8 +52,8 @@ impl Runners {
                 };
                 match checked.decision() {
                     Decision::Allowed(()) => {
-                        let Some(lease_expires_at) =
-                            row.lease_expires_at.map(jiff_sqlx::Timestamp::to_jiff)
+                        let Some(heartbeat_expires_at) =
+                            row.heartbeat_expires_at.map(jiff_sqlx::Timestamp::to_jiff)
                         else {
                             return Ok(Decision::Refused(Refusal::Superseded));
                         };
@@ -63,7 +63,7 @@ impl Runners {
                                 connection: prepared.connection,
                                 digest: prepared.digest,
                             },
-                            lease_expires_at,
+                            heartbeat_expires_at,
                             reused: prepared.reused,
                             superseded_connections: row.superseded_connections,
                         })
@@ -74,18 +74,18 @@ impl Runners {
         })
     }
 
-    /// Extends one active host connection's `lease_expires_at` in place without mutating
+    /// Extends one active host connection's `heartbeat_expires_at` in place without mutating
     /// attempt or lane rows. Returns `None` if the connection was closed or superseded.
     ///
     /// # Errors
     /// Propagates database failures.
-    pub(crate) async fn extend_connection_lease(
+    pub(crate) async fn extend_connection_heartbeat(
         &self,
         connection: &mut PgConnection,
         authority: &Authority,
         worker_credits: Option<i32>,
     ) -> Result<Option<Timestamp>> {
-        let expiry: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(sql::EXTEND_LEASE)
+        let expiry: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(sql::EXTEND_HEARTBEAT)
             .bind(authority.connection())
             .bind(authority.runner())
             .bind(self.clock().ttl())

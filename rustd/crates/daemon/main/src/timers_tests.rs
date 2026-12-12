@@ -114,7 +114,7 @@ fn system_timer(timer_type: TimerType) -> ClaimedTimer {
 async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_timers() {
     let _capture = Capture::install();
     let handler = offline_handler();
-    for kind in [TimerType::LeaseReaper, TimerType::ApprovalSweep] {
+    for kind in [TimerType::ExpiryReaper, TimerType::ApprovalSweep] {
         let outcome = handler
             .handle_system(&system_timer(kind))
             .await

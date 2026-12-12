@@ -146,7 +146,7 @@ mod tests {
             run_fence: 1,
             live_fence: 1,
             live_attempt_id: None,
-            lease_live: true,
+            heartbeat_live: true,
             is_durable_task: false,
             host_connection_id: None,
             catalogue_version: None,

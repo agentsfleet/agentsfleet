@@ -87,7 +87,7 @@ pub struct RunRow<'a> {
     pub held_until: Timestamp,
     /// The durable task the head turn belongs to, bound onto the run from its insert.
     pub durable_task_id: Option<&'a Uuid7>,
-    /// The host connection owning this run's lease, when issued over a live runner stream.
+    /// The host connection owning this run's heartbeat, when issued over a live runner stream.
     pub active_connection_id: Option<&'a Uuid7>,
     /// The `loops.threads` row id this attempt runs (`fleet_id`, `durable_task_id`, or subagent lane).
     pub lane_id: &'a Uuid7,

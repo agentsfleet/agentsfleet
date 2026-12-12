@@ -58,7 +58,7 @@ Each row answers one question, and no two rows share a section.
 | Who may call a route? | [api_resources.md#authorization](./api_resources.md#authorization) |
 | How does a runner register? | [runner_fleet.md#registering-a-runner](./runner_fleet.md#registering-a-runner) |
 | What happens when a runner dies mid-turn? | [runner_fleet.md#failure-recovery-model](./runner_fleet.md#failure-recovery-model) |
-| How does a long run keep its lease? | [runner_protocol.md#run-lease-and-renewal](./runner_protocol.md#run-lease-and-renewal) |
+| How does a long run keep its heartbeat? | [runner_protocol.md#run-heartbeat-and-renewal](./runner_protocol.md#run-heartbeat-and-renewal) |
 | What crosses the runner stream? | [runner_protocol.md#four-streams-on-one-connection](./runner_protocol.md#four-streams-on-one-connection) |
 | How does a run resume on a replacement runner? | [checkpoints.md#restore-on-a-replacement-runner](./checkpoints.md#restore-on-a-replacement-runner) |
 | What does each thread table hold? | [thread_model.md#how-it-behaves](./thread_model.md#how-it-behaves) |
@@ -95,7 +95,7 @@ Each row answers one question, and no two rows share a section.
 | [`billing.md`](./billing.md) | Charges, the funds check and the usage report |
 | [`api_resources.md`](./api_resources.md) | Fleet routes, access and run verbs |
 | [`runner_fleet.md`](./runner_fleet.md) | Registering runners, their state, placement and recovery |
-| [`runner_protocol.md`](./runner_protocol.md) | The runner stream, leases and refusals |
+| [`runner_protocol.md`](./runner_protocol.md) | The runner stream, heartbeats and refusals |
 | [`runner_execution.md`](./runner_execution.md) | The runner runtime, tools, sandbox engines and egress |
 | [`checkpoints.md`](./checkpoints.md) | Saving and restoring a run |
 | [`thread_model.md`](./thread_model.md) | The thread tables |

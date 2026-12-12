@@ -158,7 +158,7 @@ Use a fresh fixture installation with its own provider credentials, webhook rout
 
 A runner holds no datastore credential, so a lost host loses no stored data. Postgres keeps every turn and run.
 
-When a runner stops renewing its run, the lease ends after 38 seconds. The control plane then gives the unfinished turn to another runner and refuses the first runner's reports.
+When a runner stops renewing its run, the heartbeat ends after 38 seconds. The control plane then gives the unfinished turn to another runner and refuses the first runner's reports.
 
 An ordinary turn with no saved checkpoint starts again from its first message. A turn that already saved a checkpoint waits at its fleet's head while `[runner.recovery] resume_from_checkpoint` is `false`, the default in both hosted environments. With the setting `true`, the new runner restores the latest checkpoint, and work after that save can repeat.
 

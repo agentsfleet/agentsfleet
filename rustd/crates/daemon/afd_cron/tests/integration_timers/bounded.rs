@@ -70,7 +70,11 @@ async fn verify_bounded_cron_exhaustion(
         dispatcher.claim_and_dispatch_once().await.expect("fire 3"),
         0
     );
-    assert_eq!(fixture.turn_count().await, 2, "must never fire a third turn");
+    assert_eq!(
+        fixture.turn_count().await,
+        2,
+        "must never fire a third turn"
+    );
     let (fired_at, fired_count) = read_timer_fired(&fixture.database, &bounded.id).await;
     assert!(fired_at.is_some(), "exhausted cron stamps fired_at");
     assert_eq!(fired_count, 2);

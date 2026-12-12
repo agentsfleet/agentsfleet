@@ -57,17 +57,13 @@ pub(super) async fn renew(native: &mut Native, held: &Held, request_id: u64) -> 
     ack
 }
 
-pub(super) async fn lease_heartbeat(
-    native: &mut Native,
-    active: &[&Held],
-    request_id: u64,
-) -> Value {
+pub(super) async fn heartbeat(native: &mut Native, active: &[&Held], request_id: u64) -> Value {
     let attempts: Vec<&str> = active.iter().map(|held| held.run.as_str()).collect();
     native
         .send(
             StreamKind::Control,
             &json!({
-                "type":"lease_heartbeat",
+                "type":"heartbeat",
                 "request_id":request_id,
                 "connection_id":native.owner,
                 "host_facts":wire::capable_beat(),
@@ -77,7 +73,7 @@ pub(super) async fn lease_heartbeat(
             }),
         )
         .await;
-    let ack = native.expect(StreamKind::Control, "lease_ack").await;
+    let ack = native.expect(StreamKind::Control, "heartbeat_ack").await;
     assert_eq!(wire::pointer(&ack, "/request_id"), request_id);
     ack
 }

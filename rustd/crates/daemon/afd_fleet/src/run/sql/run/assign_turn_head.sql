@@ -26,7 +26,7 @@ WITH fleet AS MATERIALIZED (
          CASE WHEN $15::uuid IS NULL THEN $22 ELSE $23 END,
          $24, $2, 1,
          COALESCE(
-           (SELECT c.lease_expires_at FROM runner.connections c
+           (SELECT c.heartbeat_expires_at FROM runner.connections c
              WHERE c.id = $21::uuid AND c.closed_at IS NULL),
            instant.checked_at + $3::interval
          ),
@@ -36,7 +36,7 @@ WITH fleet AS MATERIALIZED (
   WHERE EXISTS (SELECT 1 FROM runner.runners host WHERE host.id = $2 AND host.cordon_reason IS NULL)
     AND ($21::uuid IS NULL OR EXISTS (
           SELECT 1 FROM runner.connections c
-          WHERE c.id = $21::uuid AND c.closed_at IS NULL AND c.lease_expires_at > instant.checked_at
+          WHERE c.id = $21::uuid AND c.closed_at IS NULL AND c.heartbeat_expires_at > instant.checked_at
         ))
     AND ($15::uuid IS NULL
          OR EXISTS (
@@ -61,8 +61,8 @@ WITH fleet AS MATERIALIZED (
     WHERE (CASE
              WHEN s.active_connection_id IS NULL THEN s.run_expires_at
              ELSE COALESCE(
-               (SELECT CASE WHEN c.closed_at IS NULL THEN c.lease_expires_at
-                            ELSE LEAST(c.closed_at, c.lease_expires_at) END
+               (SELECT CASE WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+                            ELSE LEAST(c.closed_at, c.heartbeat_expires_at) END
                   FROM runner.connections c WHERE c.id = s.active_connection_id),
                s.run_expires_at
              )
@@ -142,13 +142,13 @@ WITH fleet AS MATERIALIZED (
              CASE
                WHEN l.active_connection_id IS NULL THEN l.run_expires_at
                WHEN c.closed_at IS NULL THEN LEAST(
-                   c.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                   c.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
                )
                ELSE LEAST(
                    c.closed_at,
-                   c.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                   c.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
                )
              END
            )

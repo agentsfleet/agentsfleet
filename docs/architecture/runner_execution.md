@@ -476,7 +476,7 @@ Deleting a fleet stops its live runs and purges its rows ([data flow](data_flow.
 ## Related pages
 
 - [Runner fleet](runner_fleet.md): registration, policy, tiers and failure recovery
-- [Runner protocol](runner_protocol.md): the stream, leases and report delivery
+- [Runner protocol](runner_protocol.md): the stream, heartbeats and report delivery
 - [Checkpoints](checkpoints.md): what a replacement runner restores
 - [Access](user_flow.md#access): where a grant and its secret hosts come from
 - [Configuration reference](config_reference.md): runner keys such as `[sandbox]`, `[tools]` and `[egress]`

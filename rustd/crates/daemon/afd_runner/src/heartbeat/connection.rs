@@ -1,4 +1,4 @@
-//! Connected host-connection lease heartbeats and ownership rechecks.
+//! Connected host-connection heartbeat heartbeats and ownership rechecks.
 
 use af_core::id::Uuid7;
 use af_wire::runner::{HeartbeatRequest, ParkedFleets};
@@ -13,12 +13,12 @@ use crate::reconcile::reconcile;
 use crate::store::Runners;
 
 impl Runners {
-    /// Record liveness and extend the host-connection lease in one HOT update on
+    /// Record liveness and extend the host-connection heartbeat in one HOT update on
     /// `runner.connections`, without mutating attempt or lane rows.
     ///
     /// # Errors
     /// Preserves database failures; changed credentials and owners are explicit refusals.
-    pub async fn renew_lease(
+    pub async fn renew_connection(
         &self,
         authority: &Authority,
         beat: &HeartbeatRequest<'_>,
@@ -39,8 +39,8 @@ impl Runners {
             Decision::Allowed(recorded) => recorded,
             Decision::Refused(refusal) => return Ok(Decision::Refused(refusal)),
         };
-        let Some(lease_expires_at) = self
-            .extend_connection_lease(&mut connection, authority, worker_credits)
+        let Some(heartbeat_expires_at) = self
+            .extend_connection_heartbeat(&mut connection, authority, worker_credits)
             .await?
         else {
             return Ok(Decision::Refused(Refusal::Superseded));
@@ -48,7 +48,7 @@ impl Runners {
         let cancel_attempts = self
             .cancelled_attempts(&mut connection, authority.runner(), active_attempts)
             .await?;
-        recorded.lease_expires_at = Some(lease_expires_at);
+        recorded.heartbeat_expires_at = Some(heartbeat_expires_at);
         recorded.cancel_attempts = cancel_attempts;
         Ok(Decision::Allowed(recorded))
     }
@@ -64,7 +64,7 @@ impl Runners {
         parked: Option<&Valid<ParkedFleets<'_>>>,
         now: Timestamp,
     ) -> Result<Decision<Beat>> {
-        self.renew_lease(authority, beat, parked, &[], None, now)
+        self.renew_connection(authority, beat, parked, &[], None, now)
             .await
     }
 
@@ -94,7 +94,7 @@ impl Runners {
             selftest_requested: row.selftest_requested,
             release_parked: Vec::new(),
             recovered: false,
-            lease_expires_at: None,
+            heartbeat_expires_at: None,
             cancel_attempts: Vec::new(),
         }))
     }

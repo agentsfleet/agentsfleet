@@ -10,7 +10,7 @@ WITH instant AS MATERIALIZED (
           LEFT JOIN runner.connections c ON c.id = l.active_connection_id
           WHERE l.runner_id = $2 AND l.status = $11
             AND ((l.active_connection_id IS NOT NULL AND c.closed_at IS NULL
-                  AND c.lease_expires_at > i.checked_at
+                  AND c.heartbeat_expires_at > i.checked_at
                   AND (l.durable_task_execution_deadline_at IS NULL
                        OR l.durable_task_execution_deadline_at > i.checked_at))
                  OR (l.active_connection_id IS NULL AND l.run_expires_at > i.checked_at)))
@@ -23,8 +23,8 @@ WITH instant AS MATERIALIZED (
     AND (CASE
            WHEN s.active_connection_id IS NULL THEN s.run_expires_at
            ELSE COALESCE(
-             (SELECT CASE WHEN c.closed_at IS NULL THEN c.lease_expires_at
-                          ELSE LEAST(c.closed_at, c.lease_expires_at) END
+             (SELECT CASE WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+                          ELSE LEAST(c.closed_at, c.heartbeat_expires_at) END
                 FROM runner.connections c WHERE c.id = s.active_connection_id),
              s.run_expires_at
            )

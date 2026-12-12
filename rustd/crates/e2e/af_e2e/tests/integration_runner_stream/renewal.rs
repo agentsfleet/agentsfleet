@@ -21,7 +21,7 @@ async fn native_renewal_keeps_usage_acknowledgements_and_independent_refusals() 
         let (run, fence) =
             wire::run_and_fence(assignment.pointer("/run").expect("native response field"));
         let report = wire::report_body(&run, &scene.turn_id, fence);
-        mixed_usage_and_lease(&mut native, &run, fence, &report).await;
+        mixed_usage_and_heartbeat(&mut native, &run, fence, &report).await;
         empty_folds(&mut native, &run, fence).await;
         cancellation(&scene, &mut native, &run, fence).await;
         final_report(&scene, &mut native, &report).await;
@@ -31,7 +31,7 @@ async fn native_renewal_keeps_usage_acknowledgements_and_independent_refusals() 
     }
 }
 
-async fn mixed_usage_and_lease(
+async fn mixed_usage_and_heartbeat(
     native: &mut Native,
     run: &str,
     fence: u64,
@@ -85,7 +85,7 @@ async fn mixed_usage_and_lease(
         .send(
             StreamKind::Control,
             &json!({
-                "type":"lease_heartbeat",
+                "type":"heartbeat",
                 "request_id":42,
                 "connection_id":native.owner,
                 "host_facts":wire::capable_beat(),
@@ -95,9 +95,9 @@ async fn mixed_usage_and_lease(
             }),
         )
         .await;
-    let lease_ack = native.expect(StreamKind::Control, "lease_ack").await;
-    assert_eq!((*wire::pointer(&lease_ack, "/answer/status")), "ok");
-    assert!((*wire::pointer(&lease_ack, "/answer/response/lease_expires_at")).is_string());
+    let heartbeat_ack = native.expect(StreamKind::Control, "heartbeat_ack").await;
+    assert_eq!((*wire::pointer(&heartbeat_ack, "/answer/status")), "ok");
+    assert!((*wire::pointer(&heartbeat_ack, "/answer/response/heartbeat_expires_at")).is_string());
 }
 
 async fn empty_folds(native: &mut Native, run: &str, fence: u64) {

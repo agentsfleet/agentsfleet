@@ -8,11 +8,11 @@ executable: false
 
 # Runner stream protocol
 
-> Read this when you change what the runner and `agentsfleetd` send on the stream, or debug a lease, a reconnect or a refused run. Parent: [`README.md`](./README.md) · Runner side: [`runner_fleet.md`](./runner_fleet.md).
+> Read this when you change what the runner and `agentsfleetd` send on the stream, or debug a heartbeat, a reconnect or a refused run. Parent: [`README.md`](./README.md) · Runner side: [`runner_fleet.md`](./runner_fleet.md).
 
 ## What it is
 
-Each runner opens one outbound connection to `agentsfleetd`. It carries work, cancellation, lease renewals, progress and results for every run on that host.
+Each runner opens one outbound connection to `agentsfleetd`. It carries work, cancellation, heartbeat renewals, progress and results for every run on that host.
 
 The runner prefers HTTP/3 and falls back to HTTP/2. The daemon never dials the runner, so the runner needs no inbound listener.
 
@@ -74,7 +74,7 @@ The connection authenticates once on the control stream. Three more streams then
 
 | Stream | Carries |
 |---|---|
-| `control` | Hello, credits, host-lease heartbeats (`Up::LeaseHeartbeat` / `Down::LeaseAck`), mid-run usage (`Up::UsageReport` / `Down::UsageAck`), inbox nudges (`Down::InboxReady`), saved-base nudges (`Down::BaseReady`), cancellation and drain |
+| `control` | Hello, credits, host-heartbeat heartbeats (`Up::Heartbeat` / `Down::HeartbeatAck`), mid-run usage (`Up::UsageReport` / `Down::UsageAck`), inbox nudges (`Down::InboxReady`), saved-base nudges (`Down::BaseReady`), cancellation and drain |
 | `work` | Runs (`Down::Run`), folded input, and a chat run's context load and save |
 | `reports` | Run completion and its acknowledgement |
 | `activity` | Live progress frames, with no acknowledgement |
@@ -90,15 +90,15 @@ A run whose payload would exceed the frame is never sent. The daemon fails its t
 ### Opening and protocol version
 
 The runner opens with `Hello`, optionally carrying its prior `connection_id` (when reconnecting within the 7-second `STREAM_RECOVERY_BUDGET`), naming the attempts it still holds and its idle worker count.
-The daemon answers with `Welcome`, the active `connection_id`, initial host `lease_expires_at`, and the runner's assigned policy.
+The daemon answers with `Welcome`, the active `connection_id`, initial host `heartbeat_expires_at`, and the runner's assigned policy.
 
 The protocol has one version, `af_wire::protocol::VERSION`, today `agentsfleet.runner.v11`. A runner naming any other version is refused at hello with `UZ-RUN-023` and gets no run.
 
-### Host-connection lease and streaming usage
+### host-connection heartbeat and streaming usage
 
 Liveness is tracked at the host-connection level (`runner.connections`), never per attempt.
-One periodic `Up::LeaseHeartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.lease_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `loops.runs` or `loops.threads`.
-The daemon replies with `Down::LeaseAck { lease_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
+One periodic `Up::Heartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.heartbeat_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `loops.runs` or `loops.threads`.
+The daemon replies with `Down::HeartbeatAck { heartbeat_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
 
 Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
 When a new message arrives on an active thread's `loops.inbox`, the daemon pushes `Down::InboxReady { lane_id }` so the runner folds the input at its next safe boundary.
@@ -106,11 +106,11 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to each
 
 | Timing | Value | Meaning |
 |---|---|---|
-| Host heartbeat cadence | 15 seconds by default (`[runner.health] heartbeat_interval_seconds`) | Sends `Up::LeaseHeartbeat` renewing the single `runner.connections` lease; each answer has a 5-second deadline |
-| Host lease Time-to-Live (TTL) | 45 seconds by default (`[runner.run] ttl_seconds`) | Covers heartbeat cadence (15 s), answer (5 s), reconnect budget (7 s), and renewal slack (`15 s < 45 s - 9 s`) |
-| Self-fence margin | 9 seconds (`LEASE_SELF_FENCE_MARGIN`) | The runner stops all local sandboxes before `lease_expires_at - 9 s`, ahead of daemon reap |
+| Host heartbeat cadence | 15 seconds by default (`[runner.health] heartbeat_interval_seconds`) | Sends `Up::Heartbeat` renewing the single `runner.connections` heartbeat; each answer has a 5-second deadline |
+| host heartbeat Time-to-Live (TTL) | 45 seconds by default (`[runner.run] ttl_seconds`) | Covers heartbeat cadence (15 s), answer (5 s), reconnect budget (7 s), and renewal slack (`15 s < 45 s - 9 s`) |
+| Self-fence margin | 9 seconds (`HEARTBEAT_SELF_FENCE_MARGIN`) | The runner stops all local sandboxes before `heartbeat_expires_at - 9 s`, ahead of daemon reap |
 | Silence | Two heartbeat intervals (30 s) | Closes the connection |
-| Offline | 135 seconds (3 × `ttl_seconds`) | Three host leases of silence; the host reads `offline` |
+| Offline | 135 seconds (3 × `ttl_seconds`) | Three host heartbeats of silence; the host reads `offline` |
 | Reconnect budget | 7 seconds (`STREAM_RECOVERY_BUDGET`) | HTTP/3 setup 2 seconds, HTTP/2 setup 2 seconds, opening and rebuild 3 seconds |
 | Reconnect delay | Jittered exponential backoff, capped at 30 seconds | The first answered request resets it |
 
@@ -119,9 +119,9 @@ When a task saves a repository base, the daemon pushes `Down::BaseReady` to each
 Per-run renewals, `FUNDS_CHECK_TICKS`, and `[runners] fallback_renewals_in_flight` are retired.
 Credit enforcement runs through fail-closed `LedgerBiller` balance checks (`balance_nanos > 0`) at start and synchronous `billing.usage_events_settle()` debiting ([billing](./billing.md)); mid-run exhaustion on `Up::UsageReport` triggers immediate `Down::Cancel`.
 
-A durable task's run is never permitted past its task deadline; `Down::LeaseAck.cancel_attempts` cancels expired tasks promptly.
+A durable task's run is never permitted past its task deadline; `Down::HeartbeatAck.cancel_attempts` cancels expired tasks promptly.
 
-The runner self-fences all local sandboxes nine seconds before its last confirmed `lease_expires_at`. That leaves time to stop sandboxes and reap their processes before another host can claim the lane.
+The runner self-fences all local sandboxes nine seconds before its last confirmed `heartbeat_expires_at`. That leaves time to stop sandboxes and reap their processes before another host can claim the lane.
 If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `loops.runs` row bound to the expired `active_connection_id`, writes bounded runtime events stamped with `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
 
 ### Reconnect, ownership and drain
@@ -131,7 +131,7 @@ The daemon reuses that `runner.connections` row in place so live attempts retain
 
 A clean restart (empty `connection_id`) or a newer process using the same runner token opens a fresh `runner.connections` row, immediately supersedes and bulk-reaps the prior connection's attempts, and closes the displaced socket with `UZ-RUN-021`.
 
-Archive and delete save the cancellation before sending it. `Down::LeaseAck.cancel_attempts` and reconnect carry that saved decision if an immediate `Down::Cancel` frame is lost. Revoking or rotating a token fences new grants before the old socket notices.
+Archive and delete save the cancellation before sending it. `Down::HeartbeatAck.cancel_attempts` and reconnect carry that saved decision if an immediate `Down::Cancel` frame is lost. Revoking or rotating a token fences new grants before the old socket notices.
 
 During a daemon drain, the daemon stops assigning runs and answers accepted requests. It then sends `go_away` and closes. The runner reconnects with its `connection_id` and pending results still in memory.
 

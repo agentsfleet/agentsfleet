@@ -30,7 +30,7 @@ pub(super) struct RunRow {
     pub live_attempt_id: Option<Uuid7>,
     pub run_active: bool,
     pub runner_matches: bool,
-    pub lease_and_person_ok: bool,
+    pub heartbeat_and_person_ok: bool,
     pub fleet_status: String,
     pub fleet_name: String,
     pub decision_snapshot: Option<sqlx::types::Json<af_wire::decision::DecisionAssignment>>,
@@ -108,7 +108,7 @@ async fn locked_run(
     {
         return Err(stale_fence());
     }
-    if !row.run_active || !row.runner_matches || !row.lease_and_person_ok {
+    if !row.run_active || !row.runner_matches || !row.heartbeat_and_person_ok {
         return Err(run_not_found());
     }
     Ok(row)

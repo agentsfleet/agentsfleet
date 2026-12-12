@@ -68,7 +68,7 @@ A domain store takes the caller's connection or transaction; there is no generic
 | `identity` | Accounts, people, membership, credentials |
 | `fleet` | Fleets, their triggers, schedules, approval cards and durable tasks |
 | `loops` | Execution threads (`threads`), hot turn queue (`inbox`), append-only transcript (`messages`), run records (`runs`), tool items (`items`), outbound deliveries (`deliveries`), compactions (`compactions`), retry receipts (`replay_receipts`), timers (`timers`), web call receipts (`run_web_calls`), and subagent roles (`subagent_roles`) |
-| `runner` | Enrolled hosts, host-connection leases (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
+| `runner` | Enrolled hosts, host-connection heartbeats (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `connector` | Outside accounts, channel bindings, fleet-to-service grants |
 | `model` | Model catalogue, prices, platform defaults, tenant models |
 | `billing` | The wallet and every charge against it |
@@ -137,7 +137,7 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 ### runner
 
 ```
- runners ◀── connections (host lease, fillfactor = 50), parks (lane affinity, fillfactor = 70), history
+ runners ◀── connections (host heartbeat, fillfactor = 50), parks (lane affinity, fillfactor = 70), history
  runners ◀── loops.runs;  connections ◀── loops.runs (active_connection_id)
  runners ──▶ identity.tenants (NULL for a platform runner)
  checkpoints ──▶ loops.threads (thread_id NOT NULL);  checkpoints ──▶ checkpoint_bases
@@ -149,7 +149,7 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | Table | Purpose | Notes |
 |---|---|---|
 | `runners` | An enrolled host: policy, health, self-test, the facts its latest beats read, and owner | `ck_runners_owner`: `tenant_id` is set exactly when `platform_owned` is false; `uq_runners_tenant_id_host_id` registers a host once per owner |
-| `connections` | Active host-connection lease (`lease_expires_at`, `worker_credits`, `closed_at`) | `fillfactor = 50`; one row renewed every 15 s covers all attempts on that host |
+| `connections` | Active host-connection heartbeat (`heartbeat_expires_at`, `worker_credits`, `closed_at`) | `fillfactor = 50`; one row renewed every 15 s covers all attempts on that host |
 | `parks` | Sticky warm sandbox affinity per lane (`thread_id`, `runner_id`, `expires_at`) | `fillfactor = 70`; keeps runner affinity off `loops.threads` |
 | `history` | Append-only runner events | One row per offline episode, keyed by the heartbeat it observed |
 | `decision_calls` | A decision call's identity, frozen prices, reservation and usage | Survives deletion of its attempt and turn |

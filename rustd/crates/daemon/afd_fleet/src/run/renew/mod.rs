@@ -1,6 +1,6 @@
 //! Mid-run usage accounting (`Up::UsageReport`).
 //!
-//! Liveness belongs to the runner's single host-connection lease
+//! Liveness belongs to the runner's single host-connection heartbeat
 //! (`runner.connections`), so active runs issue zero mid-run `UPDATE`s to
 //! `thread.runs` or `thread.threads`. Instead, runners stream each completed
 //! model request through [`RunService::record_usage_report`], which validates
@@ -49,8 +49,8 @@ pub struct Renewing {
     pub live_fence: i64,
     /// Currently active attempt recorded on the owning lane row.
     pub live_attempt_id: Option<Uuid7>,
-    /// Whether the run's effective host-connection or run lease is still live.
-    pub lease_live: bool,
+    /// Whether the run's effective host-connection or run deadline is still live.
+    pub heartbeat_live: bool,
     /// Whether this run owns a durable task.
     pub is_durable_task: bool,
     /// Current authoritative connection owner recorded on `runner.runners`.
@@ -120,7 +120,7 @@ struct RunForRenew {
     run_fence: i64,
     live_fence: i64,
     live_attempt_id: Option<Uuid7>,
-    lease_live: bool,
+    heartbeat_live: bool,
     is_durable_task: bool,
     host_connection_id: Option<Uuid7>,
     catalogue_version: Option<i64>,
@@ -142,7 +142,7 @@ impl From<RunForRenew> for Renewing {
             run_fence: row.run_fence,
             live_fence: row.live_fence,
             live_attempt_id: row.live_attempt_id,
-            lease_live: row.lease_live,
+            heartbeat_live: row.heartbeat_live,
             is_durable_task: row.is_durable_task,
             host_connection_id: row.host_connection_id,
             catalogue_version: row.catalogue_version,
@@ -207,7 +207,7 @@ impl RunService {
             .runs
             .active_connection()
             .is_none_or(|conn| run.host_connection_id.as_ref() == Some(conn));
-        if run.status != sql::RUN_STATUS_ACTIVE || !run.lease_live || !connection_ok {
+        if run.status != sql::RUN_STATUS_ACTIVE || !run.heartbeat_live || !connection_ok {
             return Err(run_lost());
         }
         let estimate = match &cached {

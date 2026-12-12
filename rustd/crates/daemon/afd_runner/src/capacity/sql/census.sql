@@ -7,7 +7,7 @@ SELECT instant.checked_at,
           LEFT JOIN runner.connections c ON c.id = l.active_connection_id
          WHERE l.runner_id = $1 AND l.status = $2
            AND (
-             (l.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > instant.checked_at)
+             (l.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > instant.checked_at)
              OR (l.active_connection_id IS NULL AND l.run_expires_at > instant.checked_at)
            )) AS occupied,
        (SELECT count(*) FROM runner.parks p

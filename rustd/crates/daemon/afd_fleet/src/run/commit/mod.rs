@@ -118,22 +118,22 @@ impl Runs {
         let mut repriced: Option<Pricing> = None;
         loop {
             let pricing = repriced.as_ref().unwrap_or(report.pricing);
-            let mut lease = if autocommit {
-                steps::Lease::Autocommit(self.pool().acquire().await?)
+            let mut heartbeat = if autocommit {
+                steps::Conn::Autocommit(self.pool().acquire().await?)
             } else {
-                steps::Lease::Tx(
+                steps::Conn::Tx(
                     sqlx::Transaction::begin(self.pool().acquire().await?, None)
                         .await
                         .map_err(query(CONTEXT_COMMIT))?,
                 )
             };
             let answer = self
-                .run_report_statement(lease.as_conn(), &report, pricing)
+                .run_report_statement(heartbeat.as_conn(), &report, pricing)
                 .await?;
             match next_step(answer, repriced.is_some()) {
                 Step::Settle(settled) => {
-                    return match lease {
-                        steps::Lease::Tx(tx) => {
+                    return match heartbeat {
+                        steps::Conn::Tx(tx) => {
                             Box::pin(self.settled(
                                 tx,
                                 &report,
@@ -142,13 +142,13 @@ impl Runs {
                             ))
                             .await
                         }
-                        steps::Lease::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
+                        steps::Conn::Autocommit(_) => Ok(steps::finish_plain(&report, *settled)),
                     };
                 }
                 Step::AlreadySettled => return Ok(Committed::AlreadySettled),
                 Step::Reprice(held) => {
                     let posture = Pricing::posture_of(&held.posture)?;
-                    lease.release().await?;
+                    heartbeat.release().await?;
                     repriced = Some(
                         Pricing::load(
                             self.pool(),
@@ -161,7 +161,7 @@ impl Runs {
                     );
                 }
                 Step::KnownRequestsOnly => {
-                    lease.release().await?;
+                    heartbeat.release().await?;
                     let settlement = self
                         .record_known_requests(
                             report.runner_id,

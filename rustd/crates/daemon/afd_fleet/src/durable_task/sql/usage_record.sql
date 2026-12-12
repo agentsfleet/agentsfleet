@@ -4,13 +4,13 @@ WITH locked AS MATERIALIZED (
            CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN LEAST(
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
              ELSE LEAST(
                  c.closed_at,
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
            END AS run_expires_at,
            t.id AS task_id, t.used_model_nanos, t.used_running_nanos

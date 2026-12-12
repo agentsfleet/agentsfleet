@@ -53,7 +53,7 @@ assign (LedgerBiller start gate) ──► Up::UsageReport (per model call) ─�
 ```
 
 The runner reports one line per provider request over the runner stream via `Up::UsageReport { attempt_id, fencing_token, seq, lines }` (`af_wire::usage::RequestUsage`) and receives `Down::UsageAck { attempt_id, recorded_through }`.
-The daemon measures run time itself on report or host-connection reap (bounded by the connection lease deadline and stamped with `billed_at`).
+The daemon measures run time itself on report or host-connection reap (bounded by the connection heartbeat deadline and stamped with `billed_at`).
 
 Each event carries a kind (`af_wire::usage::LineKind`): `model`, `runtime` or `decision`.
 The unique key `(run_id, kind, seq)` on `billing.usage_events` combined with `ON CONFLICT DO NOTHING` and Postgres's `REFERENCING NEW TABLE AS inserted` transition table guarantees idempotency: replayed `Up::UsageReport` or report frames omit conflicting rows from `inserted` and never double-deduct `billing.wallets` or double-count `billing.usage_daily`.

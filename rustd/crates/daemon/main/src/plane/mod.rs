@@ -80,7 +80,7 @@ impl ServingPlane {
         &self.tasks
     }
 
-    /// The run service shared by the runner plane and the lease reaper timer.
+    /// The run service shared by the runner plane and the expiry reaper timer.
     #[must_use]
     pub const fn runs(&self) -> &RunService {
         &self.runs
@@ -92,7 +92,7 @@ impl ServingPlane {
         Arc::clone(&self.runs.biller)
     }
 
-    /// The runner registry shared by the runner plane and host-connection lease reaper.
+    /// The runner registry shared by the runner plane and host-connection heartbeat reaper.
     #[must_use]
     pub const fn runners(&self) -> &Runners {
         &self.runners

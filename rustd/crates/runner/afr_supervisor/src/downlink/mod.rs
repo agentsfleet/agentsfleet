@@ -226,7 +226,7 @@ impl Downlink {
         });
         self.handle
             .renewing
-            .extend_host_lease(connected.lease_expires_at);
+            .extend_host_heartbeat(connected.heartbeat_expires_at);
         let (frames_tx, mut frames) = mpsc::channel(16);
         let (control_tx, mut control_frames) = mpsc::channel(16);
         let mut workers = JoinSet::new();

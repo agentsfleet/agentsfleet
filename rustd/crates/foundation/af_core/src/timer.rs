@@ -12,8 +12,8 @@ pub mod timer_type {
     pub const CRON: &str = "cron";
     /// Out-of-transaction durable-task external wait recheck.
     pub const WAIT_RECHECK: &str = "wait_recheck";
-    /// Multi-replica runner lease expiry reaper.
-    pub const LEASE_REAPER: &str = "lease_reaper";
+    /// Multi-replica runner heartbeat expiry reaper.
+    pub const EXPIRY_REAPER: &str = "expiry_reaper";
     /// Periodic expired approval-gate sweeper.
     pub const APPROVAL_SWEEP: &str = "approval_sweep";
     /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.

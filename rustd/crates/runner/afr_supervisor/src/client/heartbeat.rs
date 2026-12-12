@@ -1,11 +1,11 @@
-//! Host-connection lease heartbeat and mid-run usage report stream commands.
+//! host-connection heartbeat heartbeat and mid-run usage report stream commands.
 
 use std::num::NonZeroU64;
 
 use af_core::id::Uuid7;
 use af_stream::OwnedFrame;
 use af_wire::{
-    protocol::{LeaseAckResponse, Up, UsageAckResponse},
+    protocol::{HeartbeatAckResponse, Up, UsageAckResponse},
     runner::{HeartbeatRequest, ParkedFleets},
     usage::RequestLines,
 };
@@ -16,25 +16,25 @@ use super::{
 };
 use crate::{Result, downlink::pending::Expected, uplink::StreamHandle};
 
-/// The owned payload decoded from `Down::LeaseAck`.
-pub(crate) struct LeaseAckOutcome {
-    pub(crate) lease_expires_at: jiff::Timestamp,
+/// The owned payload decoded from `Down::HeartbeatAck`.
+pub(crate) struct HeartbeatAckOutcome {
+    pub(crate) heartbeat_expires_at: jiff::Timestamp,
     pub(crate) cancel_attempts: Vec<Uuid7>,
     pub(crate) policy: Body,
 }
 
 impl StreamHandle {
-    pub(crate) async fn lease_heartbeat(
+    pub(crate) async fn heartbeat(
         &self,
         request: &HeartbeatRequest<'_>,
-    ) -> Result<LeaseAckOutcome> {
+    ) -> Result<HeartbeatAckOutcome> {
         let connection_id = self.connection_id()?;
         let active_attempts = self.running.snapshot();
         let parked = request.parked.clone();
         let closing = request.closing;
         let mut host_facts = request.clone();
         host_facts.parked = ParkedFleets::default();
-        self.compute(LeaseHeartbeat {
+        self.compute(Heartbeat {
             connection_id,
             host_facts,
             active_attempts,
@@ -46,11 +46,11 @@ impl StreamHandle {
 }
 
 impl ControlPlane {
-    pub(crate) async fn lease_heartbeat(
+    pub(crate) async fn connection_heartbeat(
         &self,
         request: &HeartbeatRequest<'_>,
-    ) -> Result<LeaseAckOutcome> {
-        self.stream.lease_heartbeat(request).await
+    ) -> Result<HeartbeatAckOutcome> {
+        self.stream.heartbeat(request).await
     }
 
     pub(crate) async fn usage_report(
@@ -72,11 +72,11 @@ impl ControlPlane {
 
     #[cfg(any(test, feature = "test-util"))]
     pub(crate) async fn heartbeat(&self, request: &HeartbeatRequest<'_>) -> Result<Body> {
-        Ok(self.lease_heartbeat(request).await?.policy)
+        Ok(self.connection_heartbeat(request).await?.policy)
     }
 }
 
-struct LeaseHeartbeat<'a> {
+struct Heartbeat<'a> {
     connection_id: Uuid7,
     host_facts: HeartbeatRequest<'a>,
     active_attempts: Vec<Uuid7>,
@@ -84,14 +84,14 @@ struct LeaseHeartbeat<'a> {
     closing: bool,
 }
 
-impl Command for LeaseHeartbeat<'_> {
+impl Command for Heartbeat<'_> {
     const VERB: Option<Verb> = Some(Verb::Heartbeat);
-    type Output = LeaseAckOutcome;
+    type Output = HeartbeatAckOutcome;
     fn expected(&self) -> Expected {
-        Expected::LeaseAck
+        Expected::HeartbeatAck
     }
     fn outgoing(&self, request_id: NonZeroU64) -> Up<'_> {
-        Up::LeaseHeartbeat {
+        Up::Heartbeat {
             request_id,
             connection_id: self.connection_id.as_str().into(),
             host_facts: self.host_facts.clone(),
@@ -104,8 +104,8 @@ impl Command for LeaseHeartbeat<'_> {
             closing: self.closing,
         }
     }
-    fn decode(reply: &OwnedFrame) -> Result<LeaseAckOutcome> {
-        let Answered { answer } = reply.decode::<Answered<'_, LeaseAckResponse<'_>>>()?;
+    fn decode(reply: &OwnedFrame) -> Result<HeartbeatAckOutcome> {
+        let Answered { answer } = reply.decode::<Answered<'_, HeartbeatAckResponse<'_>>>()?;
         let ack = Outcome::try_from(answer)?.accepted()?;
         let cancel_attempts = ack
             .cancel_attempts
@@ -113,8 +113,8 @@ impl Command for LeaseHeartbeat<'_> {
             .map(|id| Uuid7::parse(id.as_ref()))
             .collect::<af_core::error::Result<Vec<_>>>()?;
         let policy = Body::encoded(Verb::Heartbeat, &ack.policy)?;
-        Ok(LeaseAckOutcome {
-            lease_expires_at: ack.lease_expires_at,
+        Ok(HeartbeatAckOutcome {
+            heartbeat_expires_at: ack.heartbeat_expires_at,
             cancel_attempts,
             policy,
         })

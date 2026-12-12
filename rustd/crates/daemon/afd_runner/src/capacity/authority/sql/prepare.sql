@@ -8,7 +8,7 @@ SELECT r.connection_id,
            $4::uuid IS NOT NULL
            AND r.connection_id = $4::uuid
            AND c.closed_at IS NULL
-           AND c.lease_expires_at > clock_timestamp(),
+           AND c.heartbeat_expires_at > clock_timestamp(),
            false
        ) AS can_reuse_connection
 FROM runner.runners r

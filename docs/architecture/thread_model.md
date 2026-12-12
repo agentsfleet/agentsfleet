@@ -96,7 +96,7 @@ The stored statuses are named in `af_core::turn::status`:
 ### loops.timers
 
 One row per armed timer, recurring cron, or internal liveness sweep (`20261207120000_loops_timers.sql`).
-`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `lease_reaper`, `approval_sweep`, `head_refresh_retry`).
+`timer_type` distinguishes user/agent timers (`one_shot`, `cron`) from internal system timers (`wait_recheck`, `expiry_reaper`, `approval_sweep`, `head_refresh_retry`).
 
 - **Single-fire authority.** `TimerDispatcher` claims due rows (`fire_at <= statement_timestamp()`) in batches of up to 64 with `FOR UPDATE SKIP LOCKED` on `idx_timers_due`, stamping `fired_at` (for one-shot or exhausted crons) or advancing `fire_at` to the next jittered future boundary atomically.
 - **Atomic early-cancel.** `afd_turns`'s `admit_one.sql` CTE and `Turns::stage` stamp `cancelled_at` on matching `cancel_condition = 'any'` or `(cancel_condition = 'sender' AND cancel_sender_id = $sender_id)` rows in the same PostgreSQL transaction as turn intake, preventing post-cancel fires.
@@ -106,7 +106,7 @@ One row per armed timer, recurring cron, or internal liveness sweep (`2026120712
 
 One row per try at a thread's head turn (`20261108123210_loops_runs.sql`), with statuses `active`, `reported`, `expired` and `stopped`.
 An attempt copies its scope and its turn's intake time, so billing and history read without a join.
-`active_connection_id` links an active attempt to its host's `runner.connections` lease, so steady-state heartbeats update only `runner.connections.lease_expires_at` and issue zero mid-run updates on `loops.runs`.
+`active_connection_id` links an active attempt to its host's `runner.connections` heartbeat, so steady-state heartbeats update only `runner.connections.heartbeat_expires_at` and issue zero mid-run updates on `loops.runs`.
 `cancel_requested_at` is the durable Stop mark, and `billed_at` records bounded runtime settlement when an attempt finishes or is bulk-reaped on connection expiry.
 
 `runner_id` and `active_connection_id` are the foreign keys (`ON DELETE SET NULL`).

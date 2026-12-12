@@ -3222,7 +3222,7 @@
           "Runners"
         ],
         "summary": "Create a tool credential",
-        "description": "Creates a tool credential limited to the runner's current work assignment and lease fence. A superseded fence returns 409 `UZ-RUN-005` with `superseded`. A removed or revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`.",
+        "description": "Creates a tool credential limited to the runner's current work assignment and heartbeat fence. A superseded fence returns 409 `UZ-RUN-005` with `superseded`. A removed or revoked GitHub App returns 409 `UZ-GH-001` with `reconnect_required`.",
         "operationId": "runner_mint_credential",
         "requestBody": {
           "content": {
@@ -27446,7 +27446,7 @@
           "fencing_token": {
             "type": "integer",
             "format": "int64",
-            "description": "Current lease fence proving the run still owns its fleet thread.",
+            "description": "Current run fence proving the run still owns its fleet thread.",
             "minimum": 0
           },
           "integration": {
@@ -31960,7 +31960,7 @@
             "items": {
               "$ref": "#/components/schemas/EarlierCall"
             },
-            "description": "Every tool call the turn's run made, in the order it made them, as\n`thread.items` keeps them; empty for a turn that called none. A task's\nturn carries none, since its calls are the task's own work."
+            "description": "Every tool call the turn's run made, in the order it made them, as\n`loops.items` keeps them; empty for a turn that called none. A task's\nturn carries none, since its calls are the task's own work."
           },
           "event_type": {
             "oneOf": [

@@ -105,7 +105,7 @@ max_concurrent_recovery_assignments = 8
 turns_per_assignment_pass = 64
 
 [runner.run]
-# Host-connection lease TTL: 15 s heartbeat plus self-fence and reconnect budget.
+# host-connection heartbeat TTL: 15 s heartbeat plus self-fence and reconnect budget.
 ttl_seconds = 45
 
 [runner.health]

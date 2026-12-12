@@ -92,7 +92,7 @@ async fn replay(
     assert_eq!(
         reads::owner(scene).await,
         before,
-        "reconnecting before lease expiry reuses the host connection lease"
+        "reconnecting before heartbeat expiry reuses the host connection heartbeat"
     );
     acknowledged(&meters).await;
     stop.cancel();

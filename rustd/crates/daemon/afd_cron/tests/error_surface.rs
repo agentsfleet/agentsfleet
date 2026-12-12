@@ -77,7 +77,7 @@ async fn arm_system_timer_logs_and_survives_unreachable_database() {
         af_crypto::entropy::Entropy::new(),
     );
     store
-        .arm_system_timer(afd_cron::TimerType::LeaseReaper, af_core::clock::now())
+        .arm_system_timer(afd_cron::TimerType::ExpiryReaper, af_core::clock::now())
         .await;
     assert!(
         capture

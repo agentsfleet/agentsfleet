@@ -1,4 +1,4 @@
-//! Shared fixture for host-connection lease integration proofs.
+//! Shared fixture for host-connection heartbeat integration proofs.
 
 use std::borrow::Cow;
 
@@ -15,7 +15,7 @@ use afd_runner::Runners;
 
 pub(super) const TEST_RUN_NANOS_PER_SEC: i64 = 10_000;
 
-pub(super) struct LeaseFixture {
+pub(super) struct HeartbeatFixture {
     pub(super) lane: TestDatabase,
     pub(super) db: Db,
     pub(super) cleanup: OwnedRows,
@@ -26,14 +26,14 @@ pub(super) struct LeaseFixture {
     pub(super) digest: Digest,
 }
 
-impl LeaseFixture {
+impl HeartbeatFixture {
     pub(super) async fn create(worker_count: u32) -> Self {
         let lane = TestDatabase::shared();
         let db = lane.open(DbRole::Api, &[]).await;
         let mut cleanup = OwnedRows::new(&lane);
         let tenant = mint_id();
         let workspace = mint_id();
-        let tag = format!("host-lease-{}", mint_id());
+        let tag = format!("host-heartbeat-{}", mint_id());
         let now = clock::now();
         cleanup.record("DELETE FROM identity.tenants WHERE id = $1", &tenant);
         cleanup.record_text("DELETE FROM runner.runners WHERE labels ? $1::text", &tag);
@@ -103,7 +103,7 @@ impl LeaseFixture {
                 &self.tenant,
                 afd_state::sql::FLEET_STATUS_ACTIVE,
             )
-            .name(&format!("lease-fleet-{fleet}"))
+            .name(&format!("heartbeat-fleet-{fleet}"))
             .at(now)
             .insert(&mut *conn)
             .await

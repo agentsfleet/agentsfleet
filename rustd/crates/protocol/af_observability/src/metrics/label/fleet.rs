@@ -292,7 +292,7 @@ closed_set! {
 closed_set! {
     /// Why a host connection was bulk-reaped.
     ConnectionReapOutcome {
-        /// The host connection lease lapsed past `lease_expires_at`.
+        /// The host connection heartbeat lapsed past `heartbeat_expires_at`.
         Expired => "expired",
         /// A clean runner restart superseded an earlier connection.
         Superseded => "superseded"

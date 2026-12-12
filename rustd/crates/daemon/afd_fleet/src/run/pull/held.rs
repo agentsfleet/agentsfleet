@@ -105,7 +105,7 @@ impl RunService {
                 // The turn is still its fleet's head, and nothing else owes it
                 // a pass: once freed, it is the next pass's hint. A full census
                 // while the runner still offers a worker is a disagreement its
-                // old runs' leases settle; a refused issue spends no credit, so
+                // old runs' heartbeats settle; a refused issue spends no credit, so
                 // a ring would hand this runner the same pass again.
                 let disputed = matches!(refused, Refused::CensusFull(_)) && self.runs.credits() > 0;
                 if self.let_go(&held).await && !disputed {

@@ -112,8 +112,8 @@ async fn authorize_scope<'a>(
                 .map_err(query(CONTEXT))?
                 .ok_or_else(run_not_found)?;
             let scope = DurableTaskScope {
-                fleet_id,
                 workspace_id,
+                fleet_id,
             };
             // Lock workspace -> fleet -> all fleet threads in canonical `id` order
             // before `guard::run` locks the caller's run, serializing cross-task

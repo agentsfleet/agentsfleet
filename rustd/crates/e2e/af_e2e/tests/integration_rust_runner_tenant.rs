@@ -123,7 +123,7 @@ async fn tenant_runner_completes_a_tenant_model_chat() {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let runner = tokio::spawn(rust_runner(
         &scene,
@@ -147,7 +147,7 @@ async fn tenant_runner_completes_a_tenant_model_chat() {
         .await
         .expect("the runner task joins")
         .expect("the runner stops cleanly on shutdown");
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }

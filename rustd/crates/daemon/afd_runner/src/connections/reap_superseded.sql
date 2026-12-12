@@ -8,7 +8,7 @@ WITH instant AS MATERIALIZED (
     SET closed_at = COALESCE(c.closed_at, (SELECT checked_at FROM instant)),
         updated_at = (SELECT checked_at FROM instant)
     WHERE c.id = ANY($7::uuid[])
-    RETURNING c.id, c.runner_id, LEAST(c.lease_expires_at, (SELECT checked_at FROM instant)) AS bound_at
+    RETURNING c.id, c.runner_id, LEAST(c.heartbeat_expires_at, (SELECT checked_at FROM instant)) AS bound_at
 ), locked_lanes AS MATERIALIZED (
     SELECT s.id
     FROM loops.threads s

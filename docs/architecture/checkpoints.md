@@ -161,7 +161,7 @@ The store lives in the supervisor. No key, nonce or link reaches the guest acros
 
 ```text
 runner A dies          its renewals stop
-lease deadline passes  the turn becomes assignable
+heartbeat deadline passes  the turn becomes assignable
 runner B assigned      the turn's fence rises from N to N+1; B starts renewing
 B restores             the exact checkpoint, checked against turn, generation, root, toolbox and sandbox
 B adopts               the folded messages the checkpoint covers, under fence N+1

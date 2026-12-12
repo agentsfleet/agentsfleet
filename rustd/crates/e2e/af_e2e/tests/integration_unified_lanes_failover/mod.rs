@@ -1,5 +1,5 @@
 //! Live end-to-end proof across PostgreSQL 18, NATS, daemon, and two runners:
-//! chat + durable-task lanes, real `SIGKILL` host-lease failover, stale late
+//! chat + durable-task lanes, real `SIGKILL` host-heartbeat failover, stale late
 //! report 409 rejection, incremental SSE parity, tenant HTTP `/turns` +
 //! `/charges` parity, and direct atomic billing settlement.
 #![expect(
@@ -41,7 +41,7 @@ struct AssignedPair {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
-async fn integration_e2e_unified_lanes_host_lease_failover_and_billing() {
+async fn integration_e2e_unified_lanes_host_heartbeat_failover_and_billing() {
     let mut supervisor = Supervisor::new();
     let provider = provider_granting("fleet:read fleet:write billing:read").await;
     let scene = scenario_with_provider(&mut supervisor, Some(&provider)).await;
@@ -61,7 +61,7 @@ async fn integration_e2e_unified_lanes_host_lease_failover_and_billing() {
     let (durable_task_id, task_turn_id) = seed::seed_durable_task_lane(&scene).await;
     let mut runner2 = connect_runner_two(&scene, &runner2_token).await;
 
-    // 3. Expire Runner 1's dead connection lease and let TimerDispatcher bulk-reap Attempt 1.
+    // 3. Expire Runner 1's dead connection heartbeat and let TimerDispatcher bulk-reap Attempt 1.
     seed::expire_and_wait_for_reap(&scene, &killed).await;
 
     // 4. Runner 2 claims BOTH the reassigned chat lane (fence > killed.fence) and the task lane.
@@ -123,7 +123,7 @@ async fn connect_runner_two(scene: &Scenario, token: &str) -> Native {
         .send(
             StreamKind::Control,
             &json!({
-                "type": "lease_heartbeat",
+                "type": "heartbeat",
                 "request_id": 3,
                 "connection_id": native.owner,
                 "host_facts": facts,
@@ -133,7 +133,7 @@ async fn connect_runner_two(scene: &Scenario, token: &str) -> Native {
             }),
         )
         .await;
-    let ack = native.expect(StreamKind::Control, "lease_ack").await;
+    let ack = native.expect(StreamKind::Control, "heartbeat_ack").await;
     assert_eq!(*wire::pointer(&ack, "/answer/status"), "ok");
     native
         .send(

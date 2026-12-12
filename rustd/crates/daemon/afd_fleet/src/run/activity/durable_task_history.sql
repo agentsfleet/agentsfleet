@@ -9,7 +9,7 @@ WITH target AS MATERIALIZED (
     JOIN target t ON s.id = t.row_id
     LEFT JOIN runner.connections c ON c.id = s.active_connection_id
     WHERE s.last_runner_id = $5 AND s.fencing_token = $6
-      AND ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
+      AND ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
            OR (s.active_connection_id IS NULL AND s.run_expires_at > statement_timestamp()))
     FOR NO KEY UPDATE OF s SKIP LOCKED
 ), run AS MATERIALIZED (
@@ -21,13 +21,13 @@ WITH target AS MATERIALIZED (
       AND (CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN LEAST(
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
              ELSE LEAST(
                  c.closed_at,
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
            END) > statement_timestamp()
     FOR UPDATE OF l SKIP LOCKED

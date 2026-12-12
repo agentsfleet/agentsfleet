@@ -7,7 +7,7 @@ WITH live AS MATERIALIZED (
     FROM loops.threads s
     LEFT JOIN runner.connections c ON c.id = s.active_connection_id
     WHERE s.id IN (SELECT DISTINCT u.thread_id FROM loops.inbox u)
-      AND ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
+      AND ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
            OR (s.active_connection_id IS NULL AND s.run_expires_at > statement_timestamp()))
 ), probe AS MATERIALIZED (
     SELECT EXISTS (

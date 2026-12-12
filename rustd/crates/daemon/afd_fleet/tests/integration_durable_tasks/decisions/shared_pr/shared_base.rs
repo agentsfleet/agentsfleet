@@ -153,7 +153,7 @@ async fn lapsed_saver(case: &Case) {
     fixture.model.finish().await.expect("fixture cleanup");
 }
 
-/// A's run loses its lease with the base unsaved: B's plan retires that base
+/// A's run loses its heartbeat with the base unsaved: B's plan retires that base
 /// at once, inside A's transfer window, and allocates its own.
 #[tokio::test]
 async fn integration_a_base_whose_saver_died_holds_no_other_task() {

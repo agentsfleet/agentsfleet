@@ -18,7 +18,7 @@ use crate::{Result, error::ErrorKind};
 /// A caller accepts exactly one response variant and, where present, one run.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub(crate) enum Expected {
-    LeaseAck,
+    HeartbeatAck,
     /// The answer to the test-only `Ping`: the runner sends no ping in production.
     #[cfg(test)]
     Pong,
@@ -158,7 +158,7 @@ impl Expected {
                         af_wire::protocol::Answer::Refused { .. } => true,
                     }
             }
-            (Self::LeaseAck, Down::LeaseAck { .. }) => true,
+            (Self::HeartbeatAck, Down::HeartbeatAck { .. }) => true,
             #[cfg(test)]
             (Self::Pong, Down::Pong { .. }) => true,
             (Self::UsageAck(expected), Down::UsageAck { attempt_id, .. }) => {

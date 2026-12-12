@@ -11,19 +11,19 @@ WHERE e.id = $1 AND e.status = $3
         AND (CASE
                WHEN l.active_connection_id IS NULL THEN l.run_expires_at
                WHEN lc.closed_at IS NULL THEN LEAST(
-                   lc.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+                   lc.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, lc.heartbeat_expires_at)
                )
                ELSE LEAST(
                    lc.closed_at,
-                   lc.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+                   lc.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, lc.heartbeat_expires_at)
                )
              END) > clock_timestamp()
         AND (CASE
                WHEN h.active_connection_id IS NULL THEN h.run_expires_at
-               WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
-               ELSE LEAST(tc.closed_at, tc.lease_expires_at)
+               WHEN tc.closed_at IS NULL THEN tc.heartbeat_expires_at
+               ELSE LEAST(tc.closed_at, tc.heartbeat_expires_at)
              END) > clock_timestamp()
         AND h.last_runner_id = l.runner_id AND h.fencing_token = e.original_fence
         AND t.generation = e.durable_task_generation AND t.stop_generation = e.stop_generation

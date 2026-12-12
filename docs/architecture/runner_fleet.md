@@ -21,13 +21,13 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
 | How it gets work | The daemon pushes runs over one stream ([runner protocol](runner_protocol.md)) |
 | Where its policy comes from | The daemon's runner row, sent on every heartbeat reply |
 | What stops a stale runner | A fencing token that rises with every assignment |
-| What happens when it dies | Its lease expires and another runner takes the turn |
+| What happens when it dies | Its heartbeat expires and another runner takes the turn |
 
 ```text
 +- PLATFORM ------------------+          +- HOST: bare metal or a VM ------------+
 | agentsfleetd                |  native  | agentsfleet-runner                    |
 |  owns Postgres, NATS, vault |<-------->|  supervisor: stream, agent loop       |
-|  assignment, fences, leases |  stream  |  one sandbox per run for tool calls   |
+|  assignment, fences, heartbeats |  stream  |  one sandbox per run for tool calls   |
 +-------------+---------------+   agt_r  +---------------------------------------+
               |
    Postgres . NATS . vault  (never reachable from a host)
@@ -204,7 +204,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 
 | Failure | Recovery | Guard |
 |---|---|---|
-| Runner dies mid-run | A later assignment takes the unsettled turn after the 38-second lease expires | The turn's fence rises; the old runner cannot write |
+| Runner dies mid-run | A later assignment takes the unsettled turn after the 38-second heartbeat expires | The turn's fence rises; the old runner cannot write |
 | A turn's runs keep lapsing | After `[fleet.turns] max_runs_per_turn` runs, three by default, the next assignment ends the turn as `fleet_error` with `run_expired` | The same transaction settles the turn, so the fleet's next turn can run |
 | Wake notification lost | [The turn waits for the next event](datastore_scaling.md#when-a-signal-is-lost) | The turn is already committed in Postgres |
 | The issue refuses an assigned run for a full host, a lapsed assignment or a moved placement choice | The release rings the fleet's wake, so the turn is the next pass's hint | `run_assignment_lost` names the guard as `reason`, with the host's census on a refused insert |
@@ -215,7 +215,7 @@ Every run carries a monotonic fencing token. A report from an older fence is ref
 
 The three-run cap counts every run a turn was issued, whatever ended it. A durable task's turn is exempt, because the payer's balance bounds it.
 
-The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#run-lease-and-renewal) owns the lease timing.
+The replacement restores the turn's latest checkpoint when resume is on ([checkpoints](checkpoints.md)). The [runner protocol](runner_protocol.md#run-heartbeat-and-renewal) owns the heartbeat timing.
 
 ### Recovery after a lost wake
 
@@ -262,7 +262,7 @@ The dashboard's **Runs** tab shows one row per run; its **Activity** tab shows l
 
 ## Related pages
 
-- [Runner protocol](runner_protocol.md): the stream, leases and refusals
+- [Runner protocol](runner_protocol.md): the stream, heartbeats and refusals
 - [Runner runtime](runner_execution.md): the supervisor, sandbox, network and credentials
 - [Checkpoints](checkpoints.md): what a replacement runner restores
 - [Data flow](data_flow.md): one turn end to end, live activity, steer, archive and delete

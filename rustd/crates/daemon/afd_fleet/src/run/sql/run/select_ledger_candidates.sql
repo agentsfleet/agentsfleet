@@ -34,8 +34,8 @@ WITH instant AS MATERIALIZED (
     AND EXISTS (SELECT 1 FROM loops.inbox u WHERE u.thread_id = l.id)
     AND ((CASE
             WHEN l.active_connection_id IS NULL THEN l.run_expires_at
-            WHEN c.closed_at IS NULL THEN c.lease_expires_at
-            ELSE LEAST(c.closed_at, c.lease_expires_at)
+            WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+            ELSE LEAST(c.closed_at, c.heartbeat_expires_at)
           END) < instant.read_at)
     AND (l.id <> l.fleet_id
          OR pk.thread_id IS NULL

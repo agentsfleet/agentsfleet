@@ -26,7 +26,7 @@ const DEFAULT_INGEST_TIMEOUT: Duration = Duration::from_secs(15);
 const DB_ERROR_RETRY: Duration = Duration::from_secs(5);
 /// Minimum sleep floor when a zero-progress pass still sees a locked due row.
 const CONTENDED_RETRY_FLOOR: Duration = Duration::from_millis(200);
-const CLAIM_LEASE: Duration = Duration::from_secs(60);
+const CLAIM_HOLD: Duration = Duration::from_secs(60);
 const BASE_BACKOFF_SECS: u64 = 2;
 
 #[derive(Debug, sqlx::FromRow)]
@@ -43,7 +43,7 @@ struct ClaimedJob {
 ///
 /// Mirrors `afd_outbound::worker`: zero timed polling when idle — sleeps indefinitely
 /// until a local `Notify`, a cross-replica `af.memory.ingest.wake` (or bus gap), or
-/// the single earliest `next_attempt_at` / lease-expiry instant read from Postgres.
+/// the single earliest `next_attempt_at` / heartbeat-expiry instant read from Postgres.
 #[derive(Debug)]
 pub struct IngestWorker {
     database: Db,
@@ -103,7 +103,7 @@ impl IngestWorker {
         }
     }
 
-    /// Reads the exact duration until the earliest pending backoff or lease-expiry deadline,
+    /// Reads the exact duration until the earliest pending backoff or heartbeat-expiry deadline,
     /// or `None` when no unfinished jobs exist.
     async fn next_due_delay(&self, now: Timestamp) -> Result<Option<Duration>> {
         let mut connection = self.database.acquire().await?;
@@ -116,7 +116,7 @@ impl IngestWorker {
             .await
             .map_err(error::query("read next due memory ingest job"))?;
         let delay_secs: Option<f64> = sqlx::query_scalar(sql::NEXT_DUE)
-            .bind(CLAIM_LEASE.as_secs_f64())
+            .bind(CLAIM_HOLD.as_secs_f64())
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
             .fetch_one(&mut *tx)
             .await
@@ -134,8 +134,8 @@ impl IngestWorker {
     }
 
     /// Claims up to one batch of due jobs one at a time so each job runs under
-    /// a fresh lease with NO database connection held, and fences completion
-    /// against the exact `claimed_at` lease timestamp.
+    /// a fresh heartbeat with NO database connection held, and fences completion
+    /// against the exact `claimed_at` heartbeat timestamp.
     ///
     /// # Errors
     /// Reports a datastore failure while claiming or recording job status.
@@ -155,7 +155,7 @@ impl IngestWorker {
     }
 
     async fn claim_one(&self, now: Timestamp) -> Result<Option<ClaimedJob>> {
-        let lease_cutoff = af_core::clock::before(now, CLAIM_LEASE);
+        let claim_cutoff = af_core::clock::before(now, CLAIM_HOLD);
         let mut connection = self.database.acquire().await?;
         let mut tx = connection
             .begin()
@@ -167,7 +167,7 @@ impl IngestWorker {
             .map_err(error::query("claim memory ingest jobs"))?;
         let job = sqlx::query_as::<_, ClaimedJob>(sql::CLAIM)
             .bind(jiff_sqlx::ToSqlx::to_sqlx(now))
-            .bind(jiff_sqlx::ToSqlx::to_sqlx(lease_cutoff))
+            .bind(jiff_sqlx::ToSqlx::to_sqlx(claim_cutoff))
             .bind(1_i64)
             .fetch_optional(&mut *tx)
             .await

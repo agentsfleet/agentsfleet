@@ -132,7 +132,7 @@ async fn verify_store_and_handler_edges(database: &afd_db::Db, bus: &afd_bus::Ha
             .expect("missing sched"),
         TimerOutcome::CancelledRace
     );
-    let sys = claimed_timer(None, None, None, TimerType::LeaseReaper);
+    let sys = claimed_timer(None, None, None, TimerType::ExpiryReaper);
     assert_eq!(
         handler.handle_system(&sys).await.expect("system"),
         TimerOutcome::Fired

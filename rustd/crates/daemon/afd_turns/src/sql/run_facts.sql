@@ -34,7 +34,7 @@ WITH message AS MATERIALIZED (
         SELECT id, fleet_id, sequence, reply_provider, reply_address, producer FROM loops.messages
     ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL
     LEFT JOIN runner.connections c ON c.id = s.active_connection_id
-    WHERE ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.lease_expires_at > statement_timestamp())
+    WHERE ((s.active_connection_id IS NOT NULL AND c.closed_at IS NULL AND c.heartbeat_expires_at > statement_timestamp())
            OR (s.active_connection_id IS NULL AND s.run_expires_at > statement_timestamp()))
 )
 SELECT r.run_turn_id,

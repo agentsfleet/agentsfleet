@@ -1,5 +1,5 @@
 //! Edge-case integration tests for runner reconnect supersede reaping,
-//! malformed lease heartbeat validation, and departure reaper failure logging.
+//! malformed heartbeat validation, and departure reaper failure logging.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -235,7 +235,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
 ) {
     // Mismatched connection_id and malformed active_attempts UUID are rejected (`heartbeat.rs:28,36`).
     let wrong_raw = json!({
-        "type": "lease_heartbeat",
+        "type": "heartbeat",
         "request_id": 10,
         "connection_id": mint_id().as_str(),
         "host_facts": afd_runner::NO_REPORT,
@@ -266,7 +266,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
     .await
     .expect("conn3 id");
     let bad_raw = json!({
-        "type": "lease_heartbeat",
+        "type": "heartbeat",
         "request_id": 11,
         "connection_id": conn3_id.as_str(),
         "host_facts": afd_runner::NO_REPORT,
@@ -283,7 +283,7 @@ async fn verify_bad_heartbeats_and_dead_departure(
     conn2.close().await;
     conn3.close().await;
 
-    // Departure on unreachable DB logs `gateway_lease_reaper_arm_failed` (`departure/mod.rs:112`).
+    // Departure on unreachable DB logs `gateway_expiry_reaper_arm_failed` (`departure/mod.rs:112`).
     let dead_gw = build_gateway(
         afd_db::test_util::unreachable_db(),
         afd_bus::test_util::unreachable(),

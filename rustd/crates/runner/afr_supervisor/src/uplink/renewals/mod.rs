@@ -1,10 +1,10 @@
-//! Host lease clock and per-run lease registry.
+//! host heartbeat clock and per-run deadline registry.
 //!
-//! One 15-second host heartbeat (`Up::LeaseHeartbeat`) extends the shared
-//! `runner.connections` lease for every active attempt on this runner; per-run
-//! renewal batches are retired. When `Down::LeaseAck` advances the host lease,
-//! every registered attempt receives the new deadline; when `Down::LeaseAck`
-//! stalls, each attempt self-fences before `lease_expires_at - 9s`.
+//! One 15-second host heartbeat (`Up::Heartbeat`) extends the shared
+//! `runner.connections` heartbeat for every active attempt on this runner; per-run
+//! renewal batches are retired. When `Down::HeartbeatAck` advances the host heartbeat,
+//! every registered attempt receives the new deadline; when `Down::HeartbeatAck`
+//! stalls, each attempt self-fences before `heartbeat_expires_at - 9s`.
 
 use std::sync::Arc;
 use std::time::Duration;
@@ -25,7 +25,7 @@ use crate::{Result, error::ErrorKind};
 
 #[derive(Clone, Copy, Debug)]
 pub(crate) enum Renewed {
-    LeaseExtended(Timestamp),
+    HeartbeatExtended(Timestamp),
     Refused(ErrorCode),
 }
 
@@ -37,8 +37,8 @@ struct Run {
 pub(crate) struct Renewals {
     runs: DashMap<Uuid7, Arc<Run>>,
     slots: Arc<Semaphore>,
-    /// Most recent host-connection lease deadline confirmed by `Down::Welcome` or `Down::LeaseAck`.
-    host_lease: Mutex<Option<Timestamp>>,
+    /// Most recent host-connection heartbeat deadline confirmed by `Down::Welcome` or `Down::HeartbeatAck`.
+    host_heartbeat: Mutex<Option<Timestamp>>,
     /// Each round's wake for the host heartbeat loop.
     beat: Notify,
 }
@@ -48,7 +48,7 @@ impl Default for Renewals {
         Self {
             runs: DashMap::new(),
             slots: Arc::new(Semaphore::new(RUNS_MAX)),
-            host_lease: Mutex::new(None),
+            host_heartbeat: Mutex::new(None),
             beat: Notify::new(),
         }
     }
@@ -68,11 +68,11 @@ impl Renewals {
         run: &Uuid7,
         deadline: Instant,
     ) -> Result<Registration> {
-        let host_lease = self.host_lease.lock();
-        let initial = host_lease.map(Renewed::LeaseExtended);
+        let host_heartbeat = self.host_heartbeat.lock();
+        let initial = host_heartbeat.map(Renewed::HeartbeatExtended);
         let (updates, watching) = watch::channel(initial);
         let lifetime = self.insert(run, deadline, updates)?;
-        drop(host_lease);
+        drop(host_heartbeat);
         Ok(Registration {
             lifetime,
             updates: watching,
@@ -106,13 +106,13 @@ impl Renewals {
         })
     }
 
-    /// Broadcasts a confirmed host-connection lease extension to every active run.
-    pub(crate) fn extend_host_lease(&self, lease_expires_at: Timestamp) {
-        let mut current = self.host_lease.lock();
-        if current.is_some_and(|existing| existing >= lease_expires_at) {
+    /// Broadcasts a confirmed host-connection heartbeat extension to every active run.
+    pub(crate) fn extend_host_heartbeat(&self, heartbeat_expires_at: Timestamp) {
+        let mut current = self.host_heartbeat.lock();
+        if current.is_some_and(|existing| existing >= heartbeat_expires_at) {
             return;
         }
-        *current = Some(lease_expires_at);
+        *current = Some(heartbeat_expires_at);
         let targets: Vec<Arc<Run>> = self
             .runs
             .iter()
@@ -121,7 +121,7 @@ impl Renewals {
         drop(current);
         for run in targets {
             run.updates
-                .send_replace(Some(Renewed::LeaseExtended(lease_expires_at)));
+                .send_replace(Some(Renewed::HeartbeatExtended(heartbeat_expires_at)));
         }
     }
 
@@ -157,7 +157,7 @@ impl Renewals {
         self.runs.iter().map(|entry| entry.key().clone()).collect()
     }
 
-    /// Drives the host-connection lease heartbeat cadence advertised by `Down::Welcome`.
+    /// Drives the host-connection heartbeat heartbeat cadence advertised by `Down::Welcome`.
     /// A new or reconnected session triggers an immediate beat and then wakes the
     /// heartbeat loop every `session.interval` (default 15 seconds).
     pub(crate) async fn run(&self, handle: &StreamHandle, stop: CancellationToken) -> Result<()> {

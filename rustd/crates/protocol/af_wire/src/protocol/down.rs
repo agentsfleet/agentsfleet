@@ -33,13 +33,13 @@ pub enum Answer<'a, T> {
     },
 }
 
-/// Authoritative host-connection lease reply carrying the extended deadline,
+/// Authoritative host-connection heartbeat reply carrying the extended deadline,
 /// cancelled attempts, and current host policy.
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct LeaseAckResponse<'a> {
-    /// New host-connection lease deadline on the daemon clock.
+pub struct HeartbeatAckResponse<'a> {
+    /// New host-connection heartbeat deadline on the daemon clock.
     #[serde(with = "crate::instant")]
-    pub lease_expires_at: jiff::Timestamp,
+    pub heartbeat_expires_at: jiff::Timestamp,
     /// Active attempts the daemon has cancelled or superseded on this host.
     #[serde(default, borrow)]
     pub cancel_attempts: Vec<Cow<'a, str>>,
@@ -78,11 +78,11 @@ pub enum Down<'a> {
         /// Authoritative connection owner for secondary-kind binding.
         #[serde(borrow)]
         connection_id: Cow<'a, str>,
-        /// Interval the runner must use for host lease heartbeats.
+        /// Interval the runner must use for host heartbeat heartbeats.
         heartbeat_interval_ms: u32,
-        /// Authoritative initial host-connection lease deadline.
+        /// Authoritative initial host-connection heartbeat deadline.
         #[serde(with = "crate::instant")]
-        lease_expires_at: jiff::Timestamp,
+        heartbeat_expires_at: jiff::Timestamp,
         /// Largest frame on the work, reports and progress streams.
         ///
         /// Absent from a daemon that predates it; a runner then keeps
@@ -106,13 +106,13 @@ pub enum Down<'a> {
         #[serde(borrow)]
         run: TaggedRun<'a>,
     },
-    /// Host lease acknowledgement with updated deadline, cancelled attempts, and policy.
-    LeaseAck {
-        /// Identifier of the lease heartbeat request.
+    /// host heartbeat acknowledgement with updated deadline, cancelled attempts, and policy.
+    HeartbeatAck {
+        /// Identifier of the heartbeat request.
         request_id: NonZeroU64,
-        /// Extended host lease + policy response, or classified refusal.
+        /// Extended host heartbeat + policy response, or classified refusal.
         #[serde(borrow)]
-        answer: Answer<'a, LeaseAckResponse<'a>>,
+        answer: Answer<'a, HeartbeatAckResponse<'a>>,
     },
     /// Application responsiveness acknowledgement.
     Pong {
@@ -229,7 +229,7 @@ impl Down<'_> {
             Self::Welcome { .. }
             | Self::Prepared { .. }
             | Self::Policy { .. }
-            | Self::LeaseAck { .. }
+            | Self::HeartbeatAck { .. }
             | Self::Pong { .. }
             | Self::UsageAck { .. }
             | Self::InboxReady { .. }
@@ -245,7 +245,7 @@ impl Down<'_> {
         match self {
             Self::Welcome { request_id, .. }
             | Self::Prepared { request_id, .. }
-            | Self::LeaseAck { request_id, .. }
+            | Self::HeartbeatAck { request_id, .. }
             | Self::Pong { request_id }
             | Self::UsageAck { request_id, .. }
             | Self::ReportAck { request_id, .. }

@@ -251,7 +251,11 @@ async fn run_concurrent_replays(
             total_charged += charged;
         }
     }
-    (winners, total_charged, peak_in_flight.load(Ordering::Acquire))
+    (
+        winners,
+        total_charged,
+        peak_in_flight.load(Ordering::Acquire),
+    )
 }
 
 /// 100 concurrent replayed `Up::UsageReport` or `commit_report` batches sharing
@@ -275,7 +279,8 @@ async fn integration_replayed_usage_events_never_double_deduct() {
     );
     assert_eq!(read_daily_totals(&fixture).await, (35_000, 3));
     Arc::try_unwrap(fixture)
-        .unwrap_or_else(|_| panic!("all contenders joined"))
+        .ok()
+        .expect("all contenders joined")
         .close()
         .await;
 }

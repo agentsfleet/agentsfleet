@@ -228,13 +228,13 @@ fn test_workspace_create_is_tenant_scoped_not_workspace_scoped() {
 
 /// The surface speaks in turns, items and runs.
 ///
-/// A run's tool calls are items, a runner works a run rather than a lease, a
+/// A run's tool calls are items, a runner works a run rather than a heartbeat, a
 /// turn is stopped by its own `PATCH`, and a fleet's history is its turns. So
 /// no inventory path, and no template the daemon tables, names a retired
 /// segment, and `/events` survives only as the vendor webhook's ingress.
 #[test]
 fn the_route_inventory_names_turns_items_and_runs() {
-    const RETIRED: [&str; 3] = ["/tool-calls", "/leases", "/cancellations"];
+    const RETIRED: [&str; 3] = ["/tool-calls", "/heartbeats", "/cancellations"];
     const VENDOR_EVENTS: &str = "/v1/connectors/{provider}/events";
     let paths = INVENTORY
         .iter()

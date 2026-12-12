@@ -194,23 +194,23 @@ async fn seed_liveness_entities(
     }
 }
 
-async fn wait_for_lease_reaper(database: &afd_db::Db) -> Timestamp {
+async fn wait_for_expiry_reaper(database: &afd_db::Db) -> Timestamp {
     for _ in 0..40 {
         let mut conn = database.acquire().await.expect("conn");
         let row: Option<jiff_sqlx::Timestamp> = sqlx::query_scalar(
             "SELECT fire_at FROM loops.timers \
-             WHERE workspace_id IS NULL AND timer_type = 'lease_reaper' \
+             WHERE workspace_id IS NULL AND timer_type = 'expiry_reaper' \
                AND cancelled_at IS NULL AND fired_at IS NULL",
         )
         .fetch_optional(&mut *conn)
         .await
-        .expect("read lease_reaper timer");
+        .expect("read expiry_reaper timer");
         if let Some(ts) = row {
             return ts.to_jiff();
         }
         tokio::time::sleep(Duration::from_millis(25)).await;
     }
-    unreachable!("lease_reaper timer was never armed")
+    unreachable!("expiry_reaper timer was never armed")
 }
 
 async fn verify_supersede_and_drain(
@@ -252,16 +252,16 @@ async fn verify_supersede_and_drain(
     )
     .expect("superseded depart");
 
-    let supersede_fire = wait_for_lease_reaper(database).await;
+    let supersede_fire = wait_for_expiry_reaper(database).await;
     assert!(
         supersede_fire.duration_since(exp_early).abs() < jiff::SignedDuration::from_millis(50),
-        "lease_reaper armed at earliest (+3s) expiry, not +38s"
+        "expiry_reaper armed at earliest (+3s) expiry, not +38s"
     );
 
-    sqlx::query("DELETE FROM loops.timers WHERE timer_type = 'lease_reaper'")
+    sqlx::query("DELETE FROM loops.timers WHERE timer_type = 'expiry_reaper'")
         .execute(&mut *database.acquire().await.expect("conn"))
         .await
-        .expect("reset lease_reaper for drain check");
+        .expect("reset expiry_reaper for drain check");
     let drain_gateway = build_gateway(
         database.clone(),
         bus.clone(),
@@ -286,7 +286,7 @@ async fn verify_supersede_and_drain(
         .drain(tokio::time::Instant::now() + Duration::from_secs(5))
         .await
         .expect("drain completes");
-    let drain_fire = wait_for_lease_reaper(database).await;
+    let drain_fire = wait_for_expiry_reaper(database).await;
     assert!(drain_fire.duration_since(exp_early).abs() < jiff::SignedDuration::from_millis(50));
     gateway
 }

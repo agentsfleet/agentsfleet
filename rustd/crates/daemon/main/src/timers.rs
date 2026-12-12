@@ -43,7 +43,7 @@ struct DaemonTimerHandler {
 }
 
 impl DaemonTimerHandler {
-    async fn handle_lease_reaper(&self) -> TimerOutcome {
+    async fn handle_expiry_reaper(&self) -> TimerOutcome {
         let mut wake_gateway = false;
         let mut had_error = false;
         match self
@@ -61,7 +61,7 @@ impl DaemonTimerHandler {
                 had_error = true;
                 let Logged { error_code, reason } = error.logged();
                 tracing::warn!(
-                    event = "timer_connection_lease_reaper_failed",
+                    event = "timer_connection_expiry_reaper_failed",
                     error_code,
                     reason
                 );
@@ -77,14 +77,14 @@ impl DaemonTimerHandler {
             Err(error) => {
                 had_error = true;
                 let Logged { error_code, reason } = error.logged();
-                tracing::warn!(event = "timer_lease_reaper_failed", error_code, reason);
+                tracing::warn!(event = "timer_expiry_reaper_failed", error_code, reason);
             }
         }
         if wake_gateway {
             self.gateway.recheck();
         }
         let now = af_core::clock::now();
-        match earliest_lease_expiry(&self.runners, &self.runs).await {
+        match earliest_connection_expiry(&self.runners, &self.runs).await {
             Ok(next_expiry) => next_system_outcome(now, next_expiry, had_error),
             Err(()) => TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF)),
         }
@@ -144,7 +144,7 @@ fn min_optional_timestamp(
     }
 }
 
-async fn earliest_lease_expiry(
+async fn earliest_connection_expiry(
     runners: &Runners,
     runs: &Runs,
 ) -> Result<Option<jiff::Timestamp>, ()> {
@@ -171,7 +171,7 @@ impl TimerHandler for DaemonTimerHandler {
 
     async fn handle_system(&self, timer: &ClaimedTimer) -> afd_cron::Result<TimerOutcome> {
         match timer.timer_type {
-            TimerType::LeaseReaper => Ok(self.handle_lease_reaper().await),
+            TimerType::ExpiryReaper => Ok(self.handle_expiry_reaper().await),
             TimerType::ApprovalSweep => Ok(self.handle_approval_sweep().await),
             TimerType::WaitRecheck => match self.durable_tasks.recheck_wait(timer).await {
                 Ok(outcome) => Ok(outcome),
@@ -204,7 +204,7 @@ impl TimerHandler for DaemonTimerHandler {
 }
 
 /// Starts [`TimerDispatcher`] under `supervisor`, subscribed to `af.timers.wake`,
-/// and arms on-demand system timers only when live leases or pending gates exist.
+/// and arms on-demand system timers only when live heartbeats or pending gates exist.
 ///
 /// # Errors
 /// Fails boot if the NATS wake subscription cannot open.
@@ -216,10 +216,11 @@ pub(crate) async fn spawn(
 ) -> afd_bus::Result<()> {
     let wake = bus.subscribe(&afd_bus::Subject::TimersWake).await?;
     let store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());
-    if let Ok(Some(next_expiry)) = earliest_lease_expiry(plane.runners(), &plane.runs().runs).await
+    if let Ok(Some(next_expiry)) =
+        earliest_connection_expiry(plane.runners(), &plane.runs().runs).await
     {
         store
-            .arm_system_timer(TimerType::LeaseReaper, next_expiry)
+            .arm_system_timer(TimerType::ExpiryReaper, next_expiry)
             .await;
     }
     match plane.approvals().next_expiring_gate().await {

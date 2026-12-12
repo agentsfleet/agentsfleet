@@ -233,7 +233,7 @@ pub fn depart_with_runs(
     let handle = ConnectionHandle {
         runner,
         connection_id,
-        lease_expires_at: parking_lot::Mutex::new(None),
+        heartbeat_expires_at: parking_lot::Mutex::new(None),
         stop: CancellationToken::new(),
         drain: CancellationToken::new(),
         liveness: Liveness::default(),
@@ -322,7 +322,7 @@ fn handle(
     Arc::new(ConnectionHandle {
         runner: authority.runner().clone(),
         connection_id: authority.connection().clone(),
-        lease_expires_at: parking_lot::Mutex::new(None),
+        heartbeat_expires_at: parking_lot::Mutex::new(None),
         stop,
         drain: CancellationToken::new(),
         liveness: Liveness::default(),

@@ -1,17 +1,17 @@
 -- Bulk-reaps up to 64 expired open `runner.connections` rows and all of their active runs
--- in one transaction, meters tail runtime up to `LEAST(checked_at, lease_expires_at)`, stamps
+-- in one transaction, meters tail runtime up to `LEAST(checked_at, heartbeat_expires_at)`, stamps
 -- `billed_at`, and clears `active_connection_id` on owning threads so work is immediately reassignable.
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
 -- $5 runtime line kind · $6 max runtime ms
 WITH instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at
 ), expired_conns AS MATERIALIZED (
-    SELECT c.id, c.runner_id, c.lease_expires_at
+    SELECT c.id, c.runner_id, c.heartbeat_expires_at
     FROM runner.connections c
     CROSS JOIN instant i
     WHERE c.closed_at IS NULL
-      AND c.lease_expires_at <= i.checked_at
-    ORDER BY c.lease_expires_at ASC, c.id ASC
+      AND c.heartbeat_expires_at <= i.checked_at
+    ORDER BY c.heartbeat_expires_at ASC, c.id ASC
     LIMIT 64
     FOR UPDATE OF c SKIP LOCKED
 ), closed_conns AS (
@@ -20,7 +20,7 @@ WITH instant AS MATERIALIZED (
         updated_at = (SELECT checked_at FROM instant)
     FROM expired_conns e
     WHERE c.id = e.id AND c.closed_at IS NULL
-    RETURNING c.id, c.runner_id, e.lease_expires_at
+    RETURNING c.id, c.runner_id, e.heartbeat_expires_at
 ), locked_lanes AS MATERIALIZED (
     SELECT s.id
     FROM loops.threads s
@@ -36,7 +36,7 @@ WITH instant AS MATERIALIZED (
 ), due_runs AS MATERIALIZED (
     SELECT l.id, l.thread_id, l.runner_id, l.active_connection_id, l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id,
            l.posture, l.provider, l.model, l.created_at, l.last_metered_at,
-           GREATEST(l.last_metered_at, LEAST((SELECT checked_at FROM instant), c.lease_expires_at)) AS metered_until
+           GREATEST(l.last_metered_at, LEAST((SELECT checked_at FROM instant), c.heartbeat_expires_at)) AS metered_until
     FROM loops.runs l
     JOIN closed_conns c ON c.id = l.active_connection_id
     JOIN locked_lanes ll ON ll.id = l.thread_id

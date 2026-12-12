@@ -163,7 +163,7 @@ async fn integration_schedule_mutations_emit_tracing_events() {
     fixture.cleanup().await;
 }
 
-/// Every timer writer (`OneShot`, on-demand `LeaseReaper`, on-demand `ApprovalSweep`)
+/// Every timer writer (`OneShot`, on-demand `ExpiryReaper`, on-demand `ApprovalSweep`)
 /// wakes the zero-idle-poll dispatcher in < 200ms without a 30s cap and returns to idle.
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
 async fn integration_cron_timers_every_writer_wakes_immediately() {
@@ -187,7 +187,7 @@ async fn integration_cron_timers_every_writer_wakes_immediately() {
 
     let store = TimerStore::new(fixture.database.clone(), bus.clone(), Entropy::new());
     arm_immediate_oneshot(&store, &fixture, &fired_types).await;
-    for kind in [TimerType::LeaseReaper, TimerType::ApprovalSweep] {
+    for kind in [TimerType::ExpiryReaper, TimerType::ApprovalSweep] {
         let started = Instant::now();
         store
             .ensure_system_timer(kind, af_core::clock::now())
@@ -198,7 +198,7 @@ async fn integration_cron_timers_every_writer_wakes_immediately() {
 
     assert_idle_after_settle(
         &fixture.database,
-        "on-demand LeaseReaper and ApprovalSweep must not self-reschedule into an idle loop",
+        "on-demand ExpiryReaper and ApprovalSweep must not self-reschedule into an idle loop",
     )
     .await;
     token.cancel();

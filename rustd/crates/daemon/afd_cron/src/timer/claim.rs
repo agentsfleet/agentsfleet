@@ -17,12 +17,12 @@ use crate::model::DEFAULT_TIMEZONE;
 /// Maximum due timers claimed in one short PostgreSQL transaction.
 pub const CLAIM_BATCH_LIMIT: i64 = 64;
 
-/// Lease window held on `loops.timers.fire_at` while a claimed turn-admitting
+/// claim window held on `loops.timers.fire_at` while a claimed turn-admitting
 /// timer (`one_shot` or `cron`) executes its handler before committing
 /// `fired_at` or its next cron fire instant. If the replica crashes mid-dispatch,
-/// another replica reclaims the row after this lease expires and turn admission
+/// another replica reclaims the row after this heartbeat expires and turn admission
 /// deduplicates on `timer:{id}:{fired_count}`.
-const DISPATCH_CLAIM_LEASE: Duration = Duration::from_secs(30);
+const DISPATCH_CLAIM_HOLD: Duration = Duration::from_secs(30);
 
 const CONTEXT_CLAIM: &str = "claim due timers";
 
@@ -31,29 +31,30 @@ pub(super) use super::claim_completion::{
 };
 pub use super::claim_completion::{mark_cancelled_race, next_due_delay};
 
-/// Post-handler persistence action for a leased timer claim, carrying the exact
-/// `fire_at` stored when the lease was acquired so stale replicas cannot
-/// overwrite newer progress or rewind `fired_count` after lease expiry.
+/// Post-handler persistence action for a claimed timer claim, carrying the exact
+/// `fire_at` stored when the heartbeat was acquired so stale replicas cannot
+/// overwrite newer progress or rewind `fired_count` after heartbeat expiry.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ClaimCompletion {
     /// Already finalized during the claim transaction (periodic system timers).
     AlreadyFinalized,
-    /// Mark terminally fired once handler admission succeeds if the lease still matches.
-    StampFired { leased_fire_at: jiff::Timestamp },
-    /// Advance `fire_at` and `fired_count` once handler admission succeeds if the lease still matches.
+    /// Mark terminally fired once handler admission succeeds if the heartbeat still matches.
+    StampFired { claimed_fire_at: jiff::Timestamp },
+    /// Advance `fire_at` and `fired_count` once handler admission succeeds if the heartbeat still matches.
     Reschedule {
-        leased_fire_at: jiff::Timestamp,
+        claimed_fire_at: jiff::Timestamp,
         next_at: jiff::Timestamp,
     },
 }
 
 impl ClaimCompletion {
-    pub(super) const fn leased_fire_at(self) -> Option<jiff::Timestamp> {
+    pub(super) const fn claimed_fire_at(self) -> Option<jiff::Timestamp> {
         match self {
             Self::AlreadyFinalized => None,
-            Self::StampFired { leased_fire_at } | Self::Reschedule { leased_fire_at, .. } => {
-                Some(leased_fire_at)
-            }
+            Self::StampFired { claimed_fire_at }
+            | Self::Reschedule {
+                claimed_fire_at, ..
+            } => Some(claimed_fire_at),
         }
     }
 }
@@ -97,7 +98,7 @@ pub async fn claim_batch(database: &Db) -> Result<Vec<ClaimedTimer>> {
 }
 
 /// Claims up to [`CLAIM_BATCH_LIMIT`] due rows for [`super::TimerDispatcher`],
-/// holding a recoverable lease on `one_shot` and `cron` rows so `fired_at` /
+/// holding a recoverable heartbeat on `one_shot` and `cron` rows so `fired_at` /
 /// next-schedule persistence happens only after turn admission succeeds.
 pub(super) async fn claim_pending_batch(database: &Db) -> Result<Vec<PendingClaim>> {
     let mut conn = database.acquire().await?;
@@ -132,7 +133,7 @@ async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Resul
         .transpose()?;
     let claimed_at = row.claimed_at.to_jiff();
     let (exhausted, completion) =
-        lease_or_advance(tx, &row, timer_type, next_count, max_iterations, claimed_at).await?;
+        claim_or_advance(tx, &row, timer_type, next_count, max_iterations, claimed_at).await?;
 
     Ok(PendingClaim {
         timer: ClaimedTimer {
@@ -157,7 +158,7 @@ async fn advance_row(tx: &mut Transaction<'_, Postgres>, row: ClaimRow) -> Resul
     })
 }
 
-async fn lease_or_advance(
+async fn claim_or_advance(
     tx: &mut Transaction<'_, Postgres>,
     row: &ClaimRow,
     timer_type: TimerType,
@@ -166,27 +167,27 @@ async fn lease_or_advance(
     claimed_at: jiff::Timestamp,
 ) -> Result<(bool, ClaimCompletion)> {
     let next_count_i32 = i32::try_from(next_count).unwrap_or(i32::MAX);
-    let lease_until = claimed_at
+    let hold_until = claimed_at
         .checked_add(
-            SignedDuration::try_from(DISPATCH_CLAIM_LEASE).unwrap_or(SignedDuration::from_secs(30)),
+            SignedDuration::try_from(DISPATCH_CLAIM_HOLD).unwrap_or(SignedDuration::from_secs(30)),
         )
         .unwrap_or(claimed_at);
 
     match timer_type {
         TimerType::OneShot
-        | TimerType::LeaseReaper
+        | TimerType::ExpiryReaper
         | TimerType::ApprovalSweep
         | TimerType::HeadRefreshRetry => {
-            let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
-            Ok((false, ClaimCompletion::StampFired { leased_fire_at }))
+            let claimed_fire_at = reschedule(tx, row, hold_until, row.fired_count).await?;
+            Ok((false, ClaimCompletion::StampFired { claimed_fire_at }))
         }
         TimerType::Cron => {
             let (exhausted, next_at) = next_cron_state(row, next_count, max_iterations, claimed_at);
-            let leased_fire_at = reschedule(tx, row, lease_until, row.fired_count).await?;
+            let claimed_fire_at = reschedule(tx, row, hold_until, row.fired_count).await?;
             let completion =
-                next_at.map_or(ClaimCompletion::StampFired { leased_fire_at }, |next_at| {
+                next_at.map_or(ClaimCompletion::StampFired { claimed_fire_at }, |next_at| {
                     ClaimCompletion::Reschedule {
-                        leased_fire_at,
+                        claimed_fire_at,
                         next_at,
                     }
                 });
@@ -194,7 +195,7 @@ async fn lease_or_advance(
         }
         TimerType::WaitRecheck => {
             let interval = TimerType::WaitRecheck
-                .system_lease_interval()
+                .system_recheck_interval()
                 .unwrap_or(Duration::from_secs(30));
             let signed =
                 SignedDuration::try_from(interval).unwrap_or(SignedDuration::from_secs(30));

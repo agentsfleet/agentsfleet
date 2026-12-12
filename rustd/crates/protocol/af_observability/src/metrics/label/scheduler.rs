@@ -43,8 +43,8 @@ closed_set! {
         Cron => "cron",
         /// Out-of-transaction durable-task external wait recheck.
         WaitRecheck => "wait_recheck",
-        /// Multi-replica runner lease expiry reaper.
-        LeaseReaper => "lease_reaper",
+        /// Multi-replica runner heartbeat expiry reaper.
+        ExpiryReaper => "expiry_reaper",
         /// Periodic expired approval-gate sweeper.
         ApprovalSweep => "approval_sweep",
         /// Exponential backoff retry after transient `HeadRefresh::Unavailable`.

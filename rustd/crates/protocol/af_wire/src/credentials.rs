@@ -13,7 +13,7 @@ pub struct MintCredentialRequest<'a> {
     /// Current work assignment authorizing this credential request.
     #[serde(borrow)]
     pub run_id: Cow<'a, str>,
-    /// Current lease fence proving the run still owns its fleet thread.
+    /// Current run fence proving the run still owns its fleet thread.
     pub fencing_token: u64,
     /// Connected integration that needs a credential.
     #[serde(borrow)]

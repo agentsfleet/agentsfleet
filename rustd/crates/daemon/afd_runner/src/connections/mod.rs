@@ -1,4 +1,4 @@
-//! Host-connection lease reaping: bulk-expiring attempts on lapsed or superseded
+//! host-connection heartbeat reaping: bulk-expiring attempts on lapsed or superseded
 //! `runner.connections` rows in one transaction with runtime billing and wake emission.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -102,7 +102,7 @@ impl Runners {
         Ok(observe_reap(rows, ConnectionReapOutcome::Superseded))
     }
 
-    /// Earliest `lease_expires_at` across open host connections, if any exist.
+    /// Earliest `heartbeat_expires_at` across open host connections, if any exist.
     ///
     /// # Errors
     /// Propagates database failures.

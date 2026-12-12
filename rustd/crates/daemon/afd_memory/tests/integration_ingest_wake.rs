@@ -1,5 +1,5 @@
 //! Zero-idle-poll `memory:ingest` cross-replica NATS wake (< 200ms), exact
-//! backoff retry, 60s lease expiry reclaim, and `Received::Gap` recovery.
+//! backoff retry, 60s heartbeat expiry reclaim, and `Received::Gap` recovery.
 #![expect(
     clippy::expect_used,
     reason = "integration suite fails loudly on unmet preconditions"
@@ -133,12 +133,12 @@ fn scrubbed_turn(turn_id: Uuid7, text: &str) -> ScrubbedTurn {
     ScrubbedTurn::scrub(turn_id, &scrub, text.to_owned(), "noted".to_owned(), false)
 }
 
-async fn seed_crashed_lease(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, turn: &Uuid7) {
+async fn seed_crashed_claim(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, turn: &Uuid7) {
     let payload = format!(
-        r#"{{"turn_id":"{}","user_message":"reclaim crashed lease","assistant_message":"ok","shared":false}}"#,
+        r#"{{"turn_id":"{}","user_message":"reclaim crashed heartbeat","assistant_message":"ok","shared":false}}"#,
         turn.as_str()
     );
-    let mut conn = db.acquire().await.expect("lease conn");
+    let mut conn = db.acquire().await.expect("heartbeat conn");
     sqlx::query("SET ROLE memory_runtime")
         .execute(&mut *conn)
         .await
@@ -157,7 +157,7 @@ async fn seed_crashed_lease(db: &afd_db::Db, workspace: &Uuid7, fleet: &Uuid7, t
     .bind(&payload)
     .execute(&mut *conn)
     .await
-    .expect("seed crashed lease");
+    .expect("seed crashed heartbeat");
     sqlx::query("RESET ROLE")
         .execute(&mut *conn)
         .await
@@ -235,17 +235,17 @@ async fn assert_backoff_retry(
     assert_eq!(backend.count_turn(&turn_retry).await, 1);
 }
 
-async fn assert_lease_reclaim(
+async fn assert_claim_reclaim(
     fixture: &IsolatedFixture,
     bus: &afd_bus::Handle,
     backend: &ScriptedBackend,
 ) {
-    let turn_lease = mint_id();
-    seed_crashed_lease(
+    let turn_reclaim = mint_id();
+    seed_crashed_claim(
         &fixture.database,
         &fixture.workspace_id,
         &fixture.fleet_id,
-        &turn_lease,
+        &turn_reclaim,
     )
     .await;
     bus.publish(&Subject::MemoryIngestWake, "")
@@ -253,21 +253,21 @@ async fn assert_lease_reclaim(
         .expect("publish wake");
     wait_for_turn_count(
         backend,
-        &turn_lease,
+        &turn_reclaim,
         Duration::from_secs(3),
-        "lease not reclaimed",
+        "heartbeat not reclaimed",
     )
     .await;
     tokio::time::sleep(Duration::from_millis(150)).await;
     assert_eq!(
-        backend.count_turn(&turn_lease).await,
+        backend.count_turn(&turn_reclaim).await,
         1,
         "reclaimed exactly once"
     );
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 2)]
-async fn integration_memory_ingest_nats_wake_backoff_and_lease_reclaim() {
+async fn integration_memory_ingest_nats_wake_backoff_and_claim_reclaim() {
     let fixture = IsolatedFixture::create().await;
     let namespace = format!("memwake-{}", mint_id().as_str().replace('-', ""));
     let bus = afd_bus::test_util::lane_in(&namespace)
@@ -291,7 +291,7 @@ async fn integration_memory_ingest_nats_wake_backoff_and_lease_reclaim() {
 
     assert_fast_wake(&replica_a, &fixture, &backend).await;
     assert_backoff_retry(&replica_a, &fixture, &backend).await;
-    assert_lease_reclaim(&fixture, &bus, &backend).await;
+    assert_claim_reclaim(&fixture, &bus, &backend).await;
 
     token.cancel();
     task.await.expect("worker stops cleanly");

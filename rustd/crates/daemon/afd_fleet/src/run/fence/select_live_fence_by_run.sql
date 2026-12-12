@@ -8,13 +8,13 @@ WHERE l.id = $1 AND l.runner_id = $2
   AND (CASE
          WHEN l.active_connection_id IS NULL THEN l.run_expires_at
          WHEN c.closed_at IS NULL THEN LEAST(
-             c.lease_expires_at,
-             COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             c.heartbeat_expires_at,
+             COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
          )
          ELSE LEAST(
              c.closed_at,
-             c.lease_expires_at,
-             COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+             c.heartbeat_expires_at,
+             COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
          )
        END) > statement_timestamp()
 LIMIT 1

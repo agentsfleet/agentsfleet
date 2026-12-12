@@ -19,7 +19,7 @@ Core NATS, a message bus with JetStream, its key-value store and its object stor
 | A message accepted, in order | `loops.inbox` (pruned on settle into `loops.messages`) | The runner's pending input, re-read on `Down::InboxReady` or before each model call |
 | A run assigned, and its fence | `loops.threads`, `loops.runs`, `runner.parks` | The runner connection, rebuilt from Postgres on reconnect |
 | A message folded into a live run | `loops.inbox.input_run_id`, `input_fence` | None |
-| A host-connection lease deadline | `runner.connections.lease_expires_at` | None |
+| A host-connection heartbeat deadline | `runner.connections.heartbeat_expires_at` | None |
 | Scheduled crons, agent sleep timers, and liveness sweeps | `loops.timers` | None; `af.timers.wake` only nudges `TimerDispatcher` early |
 | Usage and money | Strictly append-only `billing.usage_events`, `billing.usage_daily`, `billing.wallets` | Settled synchronously by `billing.usage_events_settle()` trigger |
 | An outbound reply owed | `loops.deliveries` | None; a NATS ping only wakes a worker |
@@ -80,7 +80,7 @@ Replicas can overshoot it between samples.
 ### Timers and scheduled wakes
 
 `loops.timers` stores one-shot agent timers, native recurring crons and system sweeps inside Postgres, with no external scheduler service.
-The system sweeps are `wait_recheck`, `lease_reaper`, `approval_sweep` and `head_refresh_retry`.
+The system sweeps are `wait_recheck`, `expiry_reaper`, `approval_sweep` and `head_refresh_retry`.
 
 `TimerDispatcher` (`afd_cron/src/timer/dispatcher.rs`) reads `MIN(fire_at)` over active rows and sleeps until the exact earliest due instant — or indefinitely when no timer is active (0 idle SQL queries).
 
@@ -114,7 +114,7 @@ Each subject has a Postgres backstop, or none is needed.
 | `af.runner.<id>.cmd` | A cancel or folded input arrives late | The cancel mark on the run, and pending input read before each model call |
 | `af.delivery.wake` | A reply waits for the next ping, a gap or a worker start | The row stays in `loops.deliveries` |
 | `af.timers.wake` | A newly inserted timer waits until the next wake, gap, or earlier timer deadline | Every writer publishes `af.timers.wake`; NATS reconnect delivers `Received::Gap` |
-| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s leases wake at exact `MIN(next_due)` |
+| `af.memory.ingest.wake` | An enqueued memory ingest job waits until the next wake or gap | Row stays in `memory.ingest_jobs`; backoff retries and 60 s heartbeats wake at exact `MIN(next_due)` |
 | `af.checkpoint.maintenance.wake` | An orphan checkpoint purge waits until the next wake, gap, or due deadline | Row stays in `runner.checkpoint_purges`; wakes at exact `MIN(next_due)` |
 | `af.tenant.<id>.members`, `af.workspace.<id>.fleets` | An open stream keeps a stale viewer or fleet set | A gap makes every stream re-read; each booting daemon publishes one |
 

@@ -18,19 +18,19 @@ SELECT EXISTS (
       AND (CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN lc.closed_at IS NULL THEN LEAST(
-                 lc.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+                 lc.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, lc.heartbeat_expires_at)
              )
              ELSE LEAST(
                  lc.closed_at,
-                 lc.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+                 lc.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, lc.heartbeat_expires_at)
              )
            END) > i.checked_at
       AND t.last_runner_id = $2 AND t.fencing_token = $5
       AND (CASE
              WHEN t.active_connection_id IS NULL THEN t.run_expires_at
-             WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
-             ELSE LEAST(tc.closed_at, tc.lease_expires_at)
+             WHEN tc.closed_at IS NULL THEN tc.heartbeat_expires_at
+             ELSE LEAST(tc.closed_at, tc.heartbeat_expires_at)
            END) > i.checked_at
 )

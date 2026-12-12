@@ -44,7 +44,7 @@ async fn exercise(posture: Posture) {
     let KvmHost {
         engine,
         probe,
-        lease,
+        guard,
     } = crate::kvm_host::boot();
     let stop = CancellationToken::new();
     let running = tokio::spawn(runner(
@@ -68,7 +68,7 @@ async fn exercise(posture: Posture) {
     assert_thread(&scene, posture).await;
     stop.cancel();
     running.await.expect("runner joins").expect("runner stops");
-    lease.close().expect("the toolbox unmounts");
+    guard.close().expect("the toolbox unmounts");
     supervisor.shutdown().await;
     scene.cleanup().await;
 }

@@ -27,8 +27,8 @@ WITH scope AS MATERIALIZED (
 ), locked_lane AS MATERIALIZED (
   SELECT s.id, s.fleet_id, s.thread_type, s.fencing_token, s.active_run_id,
          CASE WHEN s.active_connection_id IS NULL THEN s.run_expires_at
-              WHEN c.closed_at IS NULL THEN c.lease_expires_at
-              ELSE LEAST(c.closed_at, c.lease_expires_at) END AS thread_expires_at,
+              WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+              ELSE LEAST(c.closed_at, c.heartbeat_expires_at) END AS thread_expires_at,
          h.id IS NOT NULL AS park_authorized
   FROM locked_lanes s JOIN loops.runs l ON s.id = l.thread_id
   LEFT JOIN runner.connections c ON c.id = s.active_connection_id
@@ -38,8 +38,8 @@ WITH scope AS MATERIALIZED (
   SELECT l.id, l.thread_id, l.fleet_id, l.workspace_id, l.tenant_id, l.turn_id, l.fencing_token,
          l.created_at,
          CASE WHEN l.active_connection_id IS NULL THEN l.run_expires_at
-              WHEN c.closed_at IS NULL THEN LEAST(c.lease_expires_at, COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at))
-              ELSE LEAST(c.closed_at, c.lease_expires_at, COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)) END AS run_expires_at,
+              WHEN c.closed_at IS NULL THEN LEAST(c.heartbeat_expires_at, COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at))
+              ELSE LEAST(c.closed_at, c.heartbeat_expires_at, COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)) END AS run_expires_at,
          l.last_metered_at, l.posture, l.provider, l.model, l.durable_task_id, a.thread_type,
          a.fencing_token AS live_fence, a.active_run_id AS live_attempt_id,
          a.thread_expires_at, a.park_authorized

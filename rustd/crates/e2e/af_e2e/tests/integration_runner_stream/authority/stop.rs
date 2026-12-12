@@ -70,9 +70,9 @@ async fn a_stop_whose_hint_was_lost_ends_at_the_next_renewal() -> TestResult {
         1,
         "the Cancel hint was lost"
     );
-    let lease_ack = signals::lease_heartbeat(&mut native, &[&held], 4).await;
+    let heartbeat_ack = signals::heartbeat(&mut native, &[&held], 4).await;
     assert_eq!(
-        wire::pointer(&lease_ack, "/answer/response/cancel_attempts"),
+        wire::pointer(&heartbeat_ack, "/answer/response/cancel_attempts"),
         &json!([held.run])
     );
     let answer = signals::renew(&mut native, &held, 5).await;

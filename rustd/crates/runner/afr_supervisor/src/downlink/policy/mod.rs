@@ -117,11 +117,11 @@ impl<'a> Heartbeat<'a> {
             closing: self.closed,
             host,
         };
-        let ack = self.plane.lease_heartbeat(&request).await?;
+        let ack = self.plane.connection_heartbeat(&request).await?;
         self.plane
             .stream
             .renewing
-            .extend_host_lease(ack.lease_expires_at);
+            .extend_host_heartbeat(ack.heartbeat_expires_at);
         for attempt_id in &ack.cancel_attempts {
             self.plane.stream.running.cancel(attempt_id, true);
             self.plane

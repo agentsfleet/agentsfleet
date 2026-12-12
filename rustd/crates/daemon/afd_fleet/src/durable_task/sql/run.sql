@@ -16,8 +16,8 @@ WITH scope AS MATERIALIZED (
     SELECT s.id, s.fencing_token,
            CASE
              WHEN s.active_connection_id IS NULL THEN s.run_expires_at
-             WHEN c.closed_at IS NULL THEN c.lease_expires_at
-             ELSE LEAST(c.closed_at, c.lease_expires_at)
+             WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+             ELSE LEAST(c.closed_at, c.heartbeat_expires_at)
            END AS run_expires_at,
            s.last_runner_id, s.active_run_id AS live_attempt_id
     FROM loops.threads s
@@ -39,13 +39,13 @@ WITH scope AS MATERIALIZED (
            CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN LEAST(
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
              ELSE LEAST(
                  c.closed_at,
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
            END AS run_expires_at,
            t.run_expires_at AS thread_expires_at
@@ -68,7 +68,7 @@ SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
         AND held.thread_expires_at > instant.checked_at
         AND (held.durable_task_id IS NULL
              OR fleet.durable_task_person_allowed(held.durable_task_id, $5, $6, $7, $8)))
-           AS lease_and_person_ok,
+           AS heartbeat_and_person_ok,
        held.fleet_status, held.fleet_name,
        held.decision_snapshot, held.capable, instant.checked_at,
        held.run_expires_at, held.thread_expires_at

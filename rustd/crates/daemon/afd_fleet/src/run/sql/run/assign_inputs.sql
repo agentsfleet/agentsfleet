@@ -19,8 +19,8 @@ WITH attempt_lane AS MATERIALIZED (
     SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.active_run_id,
            CASE
              WHEN s.active_connection_id IS NULL THEN s.run_expires_at
-             WHEN c.closed_at IS NULL THEN c.lease_expires_at
-             ELSE LEAST(c.closed_at, c.lease_expires_at)
+             WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+             ELSE LEAST(c.closed_at, c.heartbeat_expires_at)
            END AS run_expires_at
     FROM loops.threads s
     JOIN attempt_lane al ON al.thread_id = s.id
@@ -38,8 +38,8 @@ WITH attempt_lane AS MATERIALIZED (
            head.reply_provider, head.reply_address,
            CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
-             WHEN c.closed_at IS NULL THEN c.lease_expires_at
-             ELSE LEAST(c.closed_at, c.lease_expires_at)
+             WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+             ELSE LEAST(c.closed_at, c.heartbeat_expires_at)
            END AS run_expires_at,
            s.run_expires_at AS thread_expires_at
     FROM loops.runs l

@@ -55,7 +55,7 @@ The daemon runs no idle polling loops; long-lived workers wait on a socket, a NA
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
 | `connector:outbound` | `outbound::spawn` | Lane heads of `loops.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
-| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand lease reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
+| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand heartbeat reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
 | `checkpoint_maintenance` | `serve::start_workers`, after `cron:timers` | Wakes on `af.checkpoint.maintenance.wake` or exact next-due deadline (indefinite when empty); acquires `storage.session()` lazily only after claiming non-empty purges; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
@@ -150,8 +150,8 @@ Lane operations lock `loops.threads` → `loops.inbox` → `loops.runs` (never l
 |---|---|---|
 | Message intake | `loops.threads` (`NO KEY UPDATE`), `loops.inbox` insert, `loops.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
 | Lane claim | `loops.threads` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_threads_ready_schedule`), `loops.inbox`, `loops.runs` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
-| Host-lease heartbeat | Single `runner.connections` row (`lease_expires_at` update; zero `loops.runs` updates) | `afd_runner`'s `connections/` |
-| Host-lease bulk reap | Expired `runner.connections`, `loops.runs` on `active_connection_id`, `loops.threads` (`ready_at`) | `afd_runner`'s `connections/` |
+| Host-heartbeat | Single `runner.connections` row (`heartbeat_expires_at` update; zero `loops.runs` updates) | `afd_runner`'s `connections/` |
+| Host-heartbeat bulk reap | Expired `runner.connections`, `loops.runs` on `active_connection_id`, `loops.threads` (`ready_at`) | `afd_runner`'s `connections/` |
 | Stop | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`; then `loops.inbox`, `loops.runs`, the turn's gate | `afd_turns`'s `view/stop/` |
 | Fold retry | `loops.threads` `NO KEY UPDATE`, `loops.runs` `FOR SHARE`, folded `loops.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
 | Gate answer | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`, gate, `loops.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |

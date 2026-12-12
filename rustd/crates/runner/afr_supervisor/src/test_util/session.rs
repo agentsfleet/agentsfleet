@@ -131,7 +131,7 @@ impl Session {
             .await
     }
 
-    /// Keep a real run meter streaming usage and watching host-lease expiry until cancellation.
+    /// Keep a real run meter streaming usage and watching host-heartbeat expiry until cancellation.
     pub async fn keep_usage(
         &self,
         run: &Uuid7,

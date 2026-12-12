@@ -197,7 +197,7 @@ impl Runs {
     ) {
         if has_task || self.active_connection().is_none() {
             afd_cron::TimerStore::new(self.pool().clone(), self.streams(), self.entropy().clone())
-                .arm_system_timer(afd_cron::TimerType::LeaseReaper, expires_at)
+                .arm_system_timer(afd_cron::TimerType::ExpiryReaper, expires_at)
                 .await;
         }
         runner_runs::acquired(runner_id);

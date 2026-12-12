@@ -242,7 +242,7 @@ Frames that arrive before the answer names the turn wait in a small buffer, then
 
 - Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` sleeps until the exact `MIN(fire_at)` of active `loops.timers` rows (or indefinitely when empty) with zero idle polling, relying on `af.timers.wake` and `afd_bus` gap recovery for newly armed timers.
 - A fleet runs one chat turn at a time. A locked or long-running oldest turn holds chat turns behind it (durable tasks run on their own thread rows).
-- A dead runner's turn waits until its earliest run lease (`MIN(run_expires_at)`) expires, enforced by the `lease_reaper` timer across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
+- A dead runner's turn waits until its earliest run deadline (`MIN(run_expires_at)`) expires, enforced by the `expiry_reaper` timer across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
 - Deliveries are at least once, so a person can see an answer twice. An abandoned delivery is never retried.
 - The live view is best effort. Settled turn rows are the record, and token chunks are not saved.
 

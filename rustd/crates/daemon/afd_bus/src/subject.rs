@@ -23,7 +23,7 @@ pub enum Subject {
     /// should check due timers instead of waiting for its next deadline.
     TimersWake,
     /// A settled turn was enqueued in `memory.ingest_jobs`; `memory:ingest`
-    /// workers should claim now instead of sleeping until a backoff/lease deadline.
+    /// workers should claim now instead of sleeping until a backoff/heartbeat deadline.
     MemoryIngestWake,
     /// Checkpoint state changed (delete, abandon, retire, key rotation, fleet purge);
     /// `checkpoint_maintenance` should run a pass instead of sleeping.

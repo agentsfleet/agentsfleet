@@ -5,7 +5,7 @@ use af_observability::test_util::Capture as MetricsCapture;
 use afd_runner::capacity::authority::Decision;
 use jiff::Timestamp;
 
-use super::fixture::{LeaseFixture, TEST_RUN_NANOS_PER_SEC};
+use super::fixture::{HeartbeatFixture, TEST_RUN_NANOS_PER_SEC};
 use super::open_connection;
 
 #[tokio::test]
@@ -15,7 +15,7 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
         "agentsfleet_connection_reaps_total",
         &[("outcome", "expired"), ("attempts_bucket", "2_8")],
     );
-    let fixture = LeaseFixture::create(8).await;
+    let fixture = HeartbeatFixture::create(8).await;
     let initial = open_connection(&fixture, None, 8).await;
     let conn_id = initial.authority.connection().clone();
     let attempts = fixture.seed_attempts(&conn_id, 8, 12).await;
@@ -39,7 +39,7 @@ async fn integration_reconnect_preserves_attempts_and_expiry_bulk_reaps() {
 }
 
 async fn verify_transient_reconnect_reuses_connection(
-    fixture: &LeaseFixture,
+    fixture: &HeartbeatFixture,
     conn_id: &Uuid7,
     attempt_ids: &[Uuid7],
 ) {
@@ -59,13 +59,13 @@ async fn verify_transient_reconnect_reuses_connection(
     };
     assert!(
         reconnected_prep.is_reused(),
-        "reconnect within lease window must reuse runner.connections in place"
+        "reconnect within claim window must reuse runner.connections in place"
     );
     assert_eq!(reconnected_prep.connection(), conn_id);
 
     let Decision::Allowed(reconnected) = fixture
         .runners
-        .confirm_lease(reconnected_prep, 0)
+        .confirm_heartbeat(reconnected_prep, 0)
         .await
         .expect("confirm transient reconnect")
     else {
@@ -90,20 +90,20 @@ async fn verify_transient_reconnect_reuses_connection(
 }
 
 async fn verify_expiry_bulk_reaps(
-    fixture: &LeaseFixture,
+    fixture: &HeartbeatFixture,
     conn_id: &Uuid7,
     attempt_ids: &[Uuid7],
     fleet_ids: &[Uuid7],
 ) {
     sqlx::query(
         "UPDATE runner.connections \
-         SET lease_expires_at = clock_timestamp() - interval '1 second' \
+         SET heartbeat_expires_at = clock_timestamp() - interval '1 second' \
          WHERE id = $1",
     )
     .bind(conn_id)
     .execute(&mut *fixture.db.acquire().await.expect("pooled conn"))
     .await
-    .expect("expire host lease");
+    .expect("expire host heartbeat");
 
     let summary = fixture
         .runners
@@ -143,7 +143,7 @@ async fn verify_expiry_bulk_reaps(
     assert!(closed_at.is_some());
 }
 
-async fn verify_clean_restart_supersedes(fixture: &LeaseFixture) {
+async fn verify_clean_restart_supersedes(fixture: &HeartbeatFixture) {
     let fresh_conn = open_connection(fixture, None, 4).await;
     assert!(!fresh_conn.reused);
     let superseded_attempts = fixture

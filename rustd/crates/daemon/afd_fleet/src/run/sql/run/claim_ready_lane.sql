@@ -24,15 +24,15 @@ WITH instant AS MATERIALIZED (
   WHERE id = $1 AND cordon_reason IS NULL
 ), conn_ok AS MATERIALIZED (
   SELECT COALESCE(
-           (SELECT c.lease_expires_at FROM runner.connections c
-             WHERE c.id = $19::uuid AND c.closed_at IS NULL AND c.lease_expires_at > i.checked_at),
+           (SELECT c.heartbeat_expires_at FROM runner.connections c
+             WHERE c.id = $19::uuid AND c.closed_at IS NULL AND c.heartbeat_expires_at > i.checked_at),
            i.checked_at + $3::interval
-         ) AS lease_until
+         ) AS hold_until
   FROM instant i
   WHERE $19::uuid IS NULL
      OR EXISTS (
        SELECT 1 FROM runner.connections c
-       WHERE c.id = $19::uuid AND c.closed_at IS NULL AND c.lease_expires_at > i.checked_at
+       WHERE c.id = $19::uuid AND c.closed_at IS NULL AND c.heartbeat_expires_at > i.checked_at
      )
 ), claimed_lane AS MATERIALIZED (
   SELECT l.id, l.fleet_id, l.workspace_id, l.tenant_id, l.thread_type,
@@ -109,7 +109,7 @@ WITH instant AS MATERIALIZED (
   UPDATE loops.threads s
   SET last_runner_id = $1,
       fencing_token = s.fencing_token + 1,
-      run_expires_at = (SELECT lease_until FROM conn_ok),
+      run_expires_at = (SELECT hold_until FROM conn_ok),
       active_connection_id = $19::uuid,
       status = $24,
       ready_at = NULL,
@@ -150,13 +150,13 @@ WITH instant AS MATERIALIZED (
              CASE
                WHEN l.active_connection_id IS NULL THEN l.run_expires_at
                WHEN c.closed_at IS NULL THEN LEAST(
-                   c.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                   c.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
                )
                ELSE LEAST(
                    c.closed_at,
-                   c.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                   c.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
                )
              END
            )

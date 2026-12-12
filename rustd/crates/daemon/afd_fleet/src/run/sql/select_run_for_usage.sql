@@ -14,15 +14,15 @@ SELECT l.thread_id, COALESCE(s.thread_type, '') AS thread_type,
                   COALESCE(s.run_expires_at, l.run_expires_at)
               )
               WHEN c.closed_at IS NULL THEN LEAST(
-                  c.lease_expires_at,
-                  COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                  c.heartbeat_expires_at,
+                  COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
               )
               ELSE LEAST(
                   c.closed_at,
-                  c.lease_expires_at,
-                  COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                  c.heartbeat_expires_at,
+                  COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
               )
-            END > clock_timestamp()) AS lease_live,
+            END > clock_timestamp()) AS heartbeat_live,
        (SELECT rev.number FROM model.revision rev WHERE rev.id = 1) AS catalogue_version
 FROM loops.runs l
 JOIN runner.runners r ON r.id = l.runner_id

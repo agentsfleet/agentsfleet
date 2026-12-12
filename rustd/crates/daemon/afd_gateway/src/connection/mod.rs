@@ -119,7 +119,7 @@ pub(crate) struct ConnectionHandle {
     pub(crate) rechecks: Notify,
     pub(crate) commands: mpsc::Sender<afd_bus::Command>,
     pub(crate) cache: Arc<cache::RunCache>,
-    pub(crate) lease_expires_at: Mutex<Option<jiff::Timestamp>>,
+    pub(crate) heartbeat_expires_at: Mutex<Option<jiff::Timestamp>>,
     pub(crate) fold_waits: Mutex<HashSet<Uuid7>>,
     pub(crate) fold_wake: Notify,
 }
@@ -208,7 +208,7 @@ struct ConfirmedConnection {
     runner: Runner,
     hello: Hello,
     authority: Authority,
-    lease_expires_at: jiff::Timestamp,
+    heartbeat_expires_at: jiff::Timestamp,
     cache: Arc<cache::RunCache>,
     attachments: mpsc::Receiver<StreamAttachment>,
     io: StreamIo,
@@ -286,7 +286,7 @@ impl ConnectionHandle {
             rechecks: Notify::new(),
             commands,
             cache: Arc::new(cache::RunCache::default()),
-            lease_expires_at: Mutex::new(None),
+            heartbeat_expires_at: Mutex::new(None),
             fold_waits: Mutex::new(HashSet::new()),
             fold_wake: Notify::new(),
         });

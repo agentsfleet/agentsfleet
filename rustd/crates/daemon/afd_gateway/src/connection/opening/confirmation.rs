@@ -27,7 +27,7 @@ impl ConnectionOpening {
                         .inner
                         .dependencies
                         .runners
-                        .confirm_lease(self.prepared, credits)
+                        .confirm_heartbeat(self.prepared, credits)
                         .await?,
                 )
             },
@@ -43,8 +43,8 @@ impl ConnectionOpening {
             .await?;
         }
         let authority = confirmed.authority;
-        let lease_expires_at = confirmed.lease_expires_at;
-        arm_lease_reaper(&self.gateway, lease_expires_at).await;
+        let heartbeat_expires_at = confirmed.heartbeat_expires_at;
+        arm_expiry_reaper(&self.gateway, heartbeat_expires_at).await;
         let cache = within(
             &self.context.native.stop,
             self.deadline,
@@ -67,7 +67,7 @@ impl ConnectionOpening {
             runner: self.runner,
             hello: self.hello,
             authority,
-            lease_expires_at,
+            heartbeat_expires_at,
             cache: std::sync::Arc::new(cache),
             attachments: receiver,
             io: self.io,
@@ -132,14 +132,14 @@ impl ConnectionOpening {
     }
 }
 
-/// Arms the on-demand cluster `lease_reaper` timer at this connection's exact expiry.
-async fn arm_lease_reaper(gateway: &crate::Gateway, lease_expires_at: jiff::Timestamp) {
+/// Arms the on-demand cluster `expiry_reaper` timer at this connection's exact expiry.
+async fn arm_expiry_reaper(gateway: &crate::Gateway, heartbeat_expires_at: jiff::Timestamp) {
     afd_cron::TimerStore::new(
         gateway.inner.dependencies.database.clone(),
         gateway.inner.dependencies.bus.clone(),
         af_crypto::entropy::Entropy::new(),
     )
-    .arm_system_timer(afd_cron::TimerType::LeaseReaper, lease_expires_at)
+    .arm_system_timer(afd_cron::TimerType::ExpiryReaper, heartbeat_expires_at)
     .await;
 }
 

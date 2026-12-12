@@ -100,7 +100,7 @@ async fn test_tool_call_details_refused_for_a_run_not_held() {
                WHERE id = '{run_id}'::uuid AND fleet_id = $1 AND turn_id = $2 \
                RETURNING active_connection_id \
              ) \
-             UPDATE runner.connections SET lease_expires_at = to_timestamp(0) \
+             UPDATE runner.connections SET heartbeat_expires_at = to_timestamp(0) \
              WHERE id IN (SELECT active_connection_id FROM expired WHERE active_connection_id IS NOT NULL)"
         ),
     )

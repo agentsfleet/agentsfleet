@@ -128,7 +128,7 @@ impl afd_cron::TimerHandler for StaleTakeoverHandler {
             .bind(&timer.id)
             .execute(&mut *self.database.acquire().await.expect("db conn"))
             .await
-            .expect("expire lease for takeover");
+            .expect("expire heartbeat for takeover");
             assert_eq!(
                 self.takeover_dispatcher
                     .claim_and_dispatch_once()

@@ -95,12 +95,12 @@ pub(super) async fn apply_notice(
 
 /// Connection mode for a report attempt: autocommit for plain chat reports,
 /// explicit transaction when follow-up statements share the commit.
-pub(super) enum Lease {
+pub(super) enum Conn {
     Autocommit(sqlx::pool::PoolConnection<sqlx::Postgres>),
     Tx(sqlx::Transaction<'static, sqlx::Postgres>),
 }
 
-impl Lease {
+impl Conn {
     pub(super) fn as_conn(&mut self) -> &mut PgConnection {
         match self {
             Self::Autocommit(conn) => conn,

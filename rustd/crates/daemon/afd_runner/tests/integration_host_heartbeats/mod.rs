@@ -1,4 +1,4 @@
-//! Host-connection lease renewals, transient reconnect reuse, and bulk reaping proofs.
+//! host-connection heartbeat renewals, transient reconnect reuse, and bulk reaping proofs.
 #![cfg(feature = "test-util")]
 #![expect(
     clippy::expect_used,
@@ -18,11 +18,11 @@ use af_wire::{
 };
 use afd_runner::{NO_REPORT, capacity::authority::Decision};
 
-use self::fixture::LeaseFixture;
+use self::fixture::HeartbeatFixture;
 
 #[tokio::test]
-async fn integration_host_connection_lease_renews_in_one_update_and_streams_usage() {
-    let fixture = LeaseFixture::create(16).await;
+async fn integration_host_connection_heartbeat_renews_in_one_update_and_streams_usage() {
+    let fixture = HeartbeatFixture::create(16).await;
     let confirmed = open_connection(&fixture, None, 16).await;
     let attempts = fixture
         .seed_attempts(confirmed.authority.connection(), 16, 1)
@@ -37,7 +37,7 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
     let after_attempts = snapshot_attempts(&fixture, &attempt_ids).await;
     assert_eq!(
         before_attempts, after_attempts,
-        "host lease heartbeats must issue zero updates on active attempt rows"
+        "host heartbeat heartbeats must issue zero updates on active attempt rows"
     );
 
     let (fleet_0, run_0) = attempts.first().expect("16 attempts").clone();
@@ -46,7 +46,7 @@ async fn integration_host_connection_lease_renews_in_one_update_and_streams_usag
 }
 
 async fn open_connection(
-    fixture: &LeaseFixture,
+    fixture: &HeartbeatFixture,
     previous: Option<&Uuid7>,
     credits: i32,
 ) -> afd_runner::capacity::authority::Confirmed {
@@ -66,7 +66,7 @@ async fn open_connection(
     };
     let Decision::Allowed(confirmed) = fixture
         .runners
-        .confirm_lease(prepared, credits)
+        .confirm_heartbeat(prepared, credits)
         .await
         .expect("confirm connection")
     else {
@@ -76,7 +76,7 @@ async fn open_connection(
 }
 
 async fn snapshot_attempts(
-    fixture: &LeaseFixture,
+    fixture: &HeartbeatFixture,
     attempt_ids: &[Uuid7],
 ) -> Vec<(Uuid7, String, jiff_sqlx::Timestamp)> {
     sqlx::query_as(
@@ -89,16 +89,16 @@ async fn snapshot_attempts(
 }
 
 async fn verify_three_heartbeats(
-    fixture: &LeaseFixture,
+    fixture: &HeartbeatFixture,
     confirmed: &afd_runner::capacity::authority::Confirmed,
     attempt_ids: &[Uuid7],
 ) {
-    let mut prev_expiry = confirmed.lease_expires_at;
+    let mut prev_expiry = confirmed.heartbeat_expires_at;
     for beat_idx in 0..3 {
         tokio::time::sleep(Duration::from_millis(20)).await;
         let Decision::Allowed(beat) = fixture
             .runners
-            .renew_lease(
+            .renew_connection(
                 &confirmed.authority,
                 &NO_REPORT,
                 None,
@@ -107,14 +107,16 @@ async fn verify_three_heartbeats(
                 clock::now(),
             )
             .await
-            .expect("renew host lease")
+            .expect("renew host heartbeat")
         else {
             panic!("heartbeat {beat_idx} must succeed");
         };
-        let next_expiry = beat.lease_expires_at.expect("lease_expires_at returned");
+        let next_expiry = beat
+            .heartbeat_expires_at
+            .expect("heartbeat_expires_at returned");
         assert!(
             next_expiry > prev_expiry,
-            "beat {beat_idx} must advance runner.connections.lease_expires_at"
+            "beat {beat_idx} must advance runner.connections.heartbeat_expires_at"
         );
         assert!(
             beat.cancel_attempts.is_empty(),
@@ -124,7 +126,11 @@ async fn verify_three_heartbeats(
     }
 }
 
-async fn verify_idempotent_usage_stream(fixture: &LeaseFixture, fleet_0: &Uuid7, run_0: &Uuid7) {
+async fn verify_idempotent_usage_stream(
+    fixture: &HeartbeatFixture,
+    fleet_0: &Uuid7,
+    run_0: &Uuid7,
+) {
     for (req_id, seq, input_tokens) in [(10u64, 0u32, 120u32), (11, 1, 240), (12, 1, 240)] {
         let up = Up::UsageReport {
             request_id: std::num::NonZeroU64::new(req_id).expect("nonzero"),
@@ -186,7 +192,7 @@ async fn verify_idempotent_usage_stream(fixture: &LeaseFixture, fleet_0: &Uuid7,
 }
 
 async fn insert_usage_event(
-    fixture: &LeaseFixture,
+    fixture: &HeartbeatFixture,
     fleet_0: &Uuid7,
     run_0: &Uuid7,
     line: &RequestUsage,
@@ -198,7 +204,7 @@ async fn insert_usage_event(
           cached_input_token_count, cache_write_token_count, cache_write_5m_token_count, \
           cache_write_1h_token_count, output_token_count, runtime_ms, \
           platform_model_price_id, unpriced_token_count, charged_nanos, created_at) \
-         VALUES (uuidv7(), $1, 'model', $2, $3, $4, $5, 'lease-fleet-0', NULL, \
+         VALUES (uuidv7(), $1, 'model', $2, $3, $4, $5, 'heartbeat-fleet-0', NULL, \
                  'openai', 'gpt-4o-mini', 'platform', now(), $6, 0, 0, 0, 0, $7, 0, \
                  NULL, 0, 1000, now()) \
          ON CONFLICT (run_id, kind, seq) DO NOTHING",

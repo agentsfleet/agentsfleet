@@ -1,4 +1,4 @@
-//! Database seeding and lease-reap helpers for the unified lanes E2E failover test.
+//! Database seeding and heartbeat-reap helpers for the unified lanes E2E failover test.
 #![expect(
     clippy::expect_used,
     reason = "integration test helpers fail loudly on setup errors"
@@ -111,20 +111,20 @@ pub(super) async fn expire_and_wait_for_reap(scene: &Scenario, killed: &child::K
     let run_id = Uuid7::parse(&killed.run_id).expect("run_id");
     let mut db = scene.booted.database.acquire().await.expect("db");
     sqlx::query(
-        "UPDATE runner.connections SET lease_expires_at = clock_timestamp() - interval '1 second' \
+        "UPDATE runner.connections SET heartbeat_expires_at = clock_timestamp() - interval '1 second' \
          WHERE id = $1",
     )
     .bind(&conn_id)
     .execute(&mut *db)
     .await
-    .expect("expire runner 1 connection lease");
+    .expect("expire runner 1 connection heartbeat");
     sqlx::query(
         "UPDATE loops.timers SET fire_at = clock_timestamp() - interval '1 second' \
-         WHERE timer_type = 'lease_reaper' AND fired_at IS NULL AND cancelled_at IS NULL",
+         WHERE timer_type = 'expiry_reaper' AND fired_at IS NULL AND cancelled_at IS NULL",
     )
     .execute(&mut *db)
     .await
-    .expect("advance lease_reaper timer");
+    .expect("advance expiry_reaper timer");
     drop(db);
     scene
         .booted

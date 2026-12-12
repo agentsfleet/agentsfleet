@@ -33,7 +33,7 @@ This page names the unit for each part.
 ### What binds first
 
 The run and report path does the durable writes.
-Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`: one host `Up::LeaseHeartbeat` every 15 s updates a single `runner.connections` row, and mid-run `Up::UsageReport` frames append to `billing.usage_events` and debit `billing.wallets` atomically via `billing.usage_events_settle()`.
+Steady-state active runs issue zero mid-run updates to `loops.runs` or `loops.threads`: one host `Up::Heartbeat` every 15 s updates a single `runner.connections` row, and mid-run `Up::UsageReport` frames append to `billing.usage_events` and debit `billing.wallets` atomically via `billing.usage_events_settle()`.
 Settlement prunes the finished row from `loops.inbox`, appends it to `loops.messages`, releases the lane, and records any outbound delivery in one statement (`afd_fleet/src/run/sql/commit_report.sql`).
 
 Both `agentsfleetd` replicas and Postgres scale out, and the hot path is shardable per fleet.
@@ -73,8 +73,8 @@ A shed request gets 429 `UZ-API-001` with `Retry-After: 1`; probe and stream rou
 
 ### Hot-table storage and lock isolation
 
-Hot mutable tables (`loops.threads`, `loops.inbox`, `runner.parks`, `fleet.durable_tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, and `fleet.activity_counters`) run with `fillfactor = 70`, and `runner.connections` runs with `fillfactor = 50` so 15-second host-lease heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn or page splits under 5,000+ concurrent runs.
-Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so host updates never contend with lease heartbeats, and `billing.wallets` is updated strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
+Hot mutable tables (`loops.threads`, `loops.inbox`, `runner.parks`, `fleet.durable_tasks`, `runner.runners`, `billing.wallets`, `billing.usage_daily`, and `fleet.activity_counters`) run with `fillfactor = 70`, and `runner.connections` runs with `fillfactor = 50` so 15-second host-heartbeat heartbeats stay in-place Heap-Only Tuple (HOT) updates without index churn or page splits under 5,000+ concurrent runs.
+Host-capacity updates (`afd_runner::capacity` `share_host.sql`) acquire `FOR KEY SHARE` on `runner.runners` so host updates never contend with heartbeat heartbeats, and `billing.wallets` is updated strictly as a leaf lock in `tenant_id` order inside `billing.usage_events_settle()`.
 Normal per-lane checkpoint commits take a shared workspace advisory lock plus an exclusive per-lane (or per-repository) advisory lock (`identity.lock_thread_storage`), allowing parallel fleets in one workspace to checkpoint concurrently while workspace key rotation and orphan Garbage Collection (GC) serialize strictly via `identity.lock_workspace_storage`.
 `RunCache` partitions misses per run so durable tasks with `reported: None` route to `Answer::PerRun` without evicting sibling chat entries, and `[nats] default_wake_queue_size` defaults to `1,024` (NATS broadcast capacity `4,096`) to absorb 1,000-fleet wake bursts without evictions.
 
@@ -131,7 +131,7 @@ Inputs: R replicas, N runner hosts, Z fleets, S peak SSE viewers, P_conn NATS co
 ### Runner host loss and add
 
 A dead host leaks no datastore or bus connection.
-Its host lease lapses at `runner.connections.lease_expires_at`, `TimerDispatcher` bulk-reaps its `loops.runs` on `active_connection_id`, stamps `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes so another runner re-issues each turn under a higher fence.
+Its host heartbeat lapses at `runner.connections.heartbeat_expires_at`, `TimerDispatcher` bulk-reaps its `loops.runs` on `active_connection_id`, stamps `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes so another runner re-issues each turn under a higher fence.
 [Runner fleet](./runner_fleet.md#failure-recovery-model) owns the departure timers and the recovery path.
 
 A new host opens its connection and advertises capacity, and existing runs keep their owners.

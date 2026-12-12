@@ -46,7 +46,7 @@ pub(crate) struct Rig {
     /// What each fake run's sandbox source lent it, read by [`Rig::lent`];
     /// empty for an engine that is not the fake agent.
     lent: mpsc::UnboundedReceiver<Option<Unavailable>>,
-    /// Drives host lease heartbeats for active runs inside the test rig.
+    /// Drives host heartbeat heartbeats for active runs inside the test rig.
     #[expect(dead_code, reason = "aborts rig heartbeat loop on drop")]
     heartbeat: tokio_util::task::AbortOnDropHandle<()>,
 }
@@ -326,9 +326,11 @@ fn spawn_rig_heartbeat(
             if active.is_empty() {
                 continue;
             }
-            match stream.lease_heartbeat(&request).await {
+            match stream.heartbeat(&request).await {
                 Ok(ack) => {
-                    stream.renewing.extend_host_lease(ack.lease_expires_at);
+                    stream
+                        .renewing
+                        .extend_host_heartbeat(ack.heartbeat_expires_at);
                     for id in &ack.cancel_attempts {
                         stream.renewing.refuse(id, af_core::error_code::RUN_LOST);
                     }

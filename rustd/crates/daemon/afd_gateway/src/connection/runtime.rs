@@ -97,7 +97,7 @@ impl ConfirmedConnection {
             rechecks: Notify::new(),
             commands,
             cache: Arc::clone(&self.cache),
-            lease_expires_at: parking_lot::Mutex::new(Some(self.lease_expires_at)),
+            heartbeat_expires_at: parking_lot::Mutex::new(Some(self.heartbeat_expires_at)),
             fold_waits: parking_lot::Mutex::default(),
             fold_wake: Notify::new(),
             snapshot: parking_lot::Mutex::new(SchedulingState {
@@ -122,7 +122,7 @@ impl ConfirmedConnection {
             heartbeat_interval_ms: opening::interval_millis(
                 &self.gateway.inner.dependencies.runners,
             )?,
-            lease_expires_at: self.lease_expires_at,
+            heartbeat_expires_at: self.heartbeat_expires_at,
             max_message_bytes: self.gateway.inner.dependencies.frames.message_bytes,
             max_control_message_bytes: self.gateway.inner.dependencies.frames.control_message_bytes,
         };

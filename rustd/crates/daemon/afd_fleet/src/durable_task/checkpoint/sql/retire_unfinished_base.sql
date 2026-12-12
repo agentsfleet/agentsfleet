@@ -13,17 +13,17 @@ WHERE b.workspace_id = $1 AND b.repository = $2 AND b.ready_at IS NULL AND b.ret
         AND (CASE
                WHEN l.active_connection_id IS NULL THEN l.run_expires_at
                WHEN lc.closed_at IS NULL THEN LEAST(
-                   lc.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+                   lc.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, lc.heartbeat_expires_at)
                )
                ELSE LEAST(
                    lc.closed_at,
-                   lc.lease_expires_at,
-                   COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
+                   lc.heartbeat_expires_at,
+                   COALESCE(l.durable_task_execution_deadline_at, lc.heartbeat_expires_at)
                )
              END) > clock_timestamp()
         AND (CASE
                WHEN s.active_connection_id IS NULL THEN s.run_expires_at
-               WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
-               ELSE LEAST(tc.closed_at, tc.lease_expires_at)
+               WHEN tc.closed_at IS NULL THEN tc.heartbeat_expires_at
+               ELSE LEAST(tc.closed_at, tc.heartbeat_expires_at)
              END) > clock_timestamp())

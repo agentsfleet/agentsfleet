@@ -116,7 +116,7 @@ impl TimerDispatcher {
             TimerType::OneShot => self.handler.handle_one_shot(timer).await,
             TimerType::Cron => self.handler.handle_cron(timer).await,
             TimerType::WaitRecheck
-            | TimerType::LeaseReaper
+            | TimerType::ExpiryReaper
             | TimerType::ApprovalSweep
             | TimerType::HeadRefreshRetry => self.handler.handle_system(timer).await,
         };

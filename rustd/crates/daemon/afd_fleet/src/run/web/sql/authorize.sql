@@ -11,8 +11,8 @@ WITH locked_fleet AS MATERIALIZED (
     SELECT t.id, t.last_runner_id, t.fencing_token,
            CASE
              WHEN t.active_connection_id IS NULL THEN t.run_expires_at
-             WHEN c.closed_at IS NULL THEN c.lease_expires_at
-             ELSE LEAST(c.closed_at, c.lease_expires_at)
+             WHEN c.closed_at IS NULL THEN c.heartbeat_expires_at
+             ELSE LEAST(c.closed_at, c.heartbeat_expires_at)
            END AS run_expires_at
     FROM loops.threads t
     JOIN loops.runs r ON t.id = r.thread_id
@@ -26,13 +26,13 @@ WITH locked_fleet AS MATERIALIZED (
            CASE
              WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN LEAST(
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
              ELSE LEAST(
                  c.closed_at,
-                 c.lease_expires_at,
-                 COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
+                 c.heartbeat_expires_at,
+                 COALESCE(l.durable_task_execution_deadline_at, c.heartbeat_expires_at)
              )
            END AS run_expires_at,
            e.actor,
