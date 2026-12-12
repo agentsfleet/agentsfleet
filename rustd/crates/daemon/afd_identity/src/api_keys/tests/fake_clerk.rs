@@ -34,9 +34,7 @@ pub(super) async fn spawn_fake_clerk(
         while let Ok((mut stream, _)) = listener.accept().await {
             let st = Arc::clone(&state);
             tokio::spawn(async move {
-                let mut buf = vec![0u8; 16384];
-                let n = stream.read(&mut buf).await.unwrap_or(0);
-                let req = String::from_utf8_lossy(buf.get(..n).unwrap_or_default());
+                let req = read_http_request(&mut stream).await;
                 let (method, path, body) = parse_http(&req);
                 if method == "POST" && path == "/v1/api_keys/verify" {
                     let gate = st.verify_gate.lock().expect("lock").take();
@@ -51,11 +49,38 @@ pub(super) async fn spawn_fake_clerk(
                      Content-Length: {}\r\nConnection: close\r\n\r\n{json_body}",
                     json_body.len()
                 );
-                let _write_res = stream.write_all(resp.as_bytes()).await;
+                drop(stream.write_all(resp.as_bytes()).await);
+                drop(stream.shutdown().await);
             });
         }
     });
     (format!("http://{addr}/v1"), handle)
+}
+
+async fn read_http_request(stream: &mut tokio::net::TcpStream) -> String {
+    let mut head = Vec::new();
+    let mut byte = [0_u8; 1];
+    while head.len() < 8192 && stream.read_exact(&mut byte).await.is_ok() {
+        head.push(byte[0]);
+        if head.ends_with(b"\r\n\r\n") {
+            break;
+        }
+    }
+    let head_str = String::from_utf8_lossy(&head);
+    let content_len = head_str
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0)
+        .min(65_536);
+    let mut body = vec![0_u8; content_len];
+    if content_len > 0 {
+        drop(stream.read_exact(&mut body).await);
+    }
+    format!("{head_str}{}", String::from_utf8_lossy(&body))
 }
 
 fn parse_http(req: &str) -> (&str, &str, &str) {
@@ -113,27 +138,25 @@ fn handle_item(state: &FakeClerkState, method: &str, rest: &str) -> (u16, String
     }
 }
 
-fn query_usize(path: &str, key: &str, default: usize) -> usize {
-    let needle = format!("{key}=");
-    path.split(&needle)
-        .nth(1)
-        .and_then(|s| s.split('&').next())
-        .and_then(|s| s.parse().ok())
-        .unwrap_or(default)
-}
-
 fn handle_list(state: &FakeClerkState, path: &str) -> (u16, String) {
-    let subject = path
-        .split("subject=")
-        .nth(1)
-        .and_then(|s| s.split('&').next())
-        .unwrap_or("");
-    let offset = query_usize(path, "offset", 0);
-    let limit = query_usize(path, "limit", 100);
+    let parsed = reqwest::Url::parse(&format!("http://localhost{path}")).ok();
+    let mut subject = String::new();
+    let mut offset = 0usize;
+    let mut limit = 100usize;
+    if let Some(url) = parsed {
+        for (k, v) in url.query_pairs() {
+            match k.as_ref() {
+                "subject" => subject = v.into_owned(),
+                "offset" => offset = v.parse().unwrap_or(0),
+                "limit" => limit = v.parse().unwrap_or(100),
+                _ => {}
+            }
+        }
+    }
     let keys = state.keys.lock().expect("lock");
     let mut list: Vec<Value> = keys
         .values()
-        .filter(|v| v.get("subject").and_then(Value::as_str) == Some(subject))
+        .filter(|v| v.get("subject").and_then(Value::as_str) == Some(subject.as_str()))
         .cloned()
         .collect();
     list.sort_by(|a, b| {

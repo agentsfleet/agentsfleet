@@ -61,7 +61,21 @@ async fn read_head(stream: &mut tokio::net::TcpStream) -> String {
             break;
         }
     }
-    String::from_utf8_lossy(&buf).into_owned()
+    let head = String::from_utf8_lossy(&buf).into_owned();
+    let content_len = head
+        .lines()
+        .find_map(|line| {
+            let (name, value) = line.split_once(':')?;
+            name.eq_ignore_ascii_case("content-length")
+                .then(|| value.trim().parse::<usize>().ok())?
+        })
+        .unwrap_or(0)
+        .min(65_536);
+    if content_len > 0 {
+        let mut discard = vec![0_u8; content_len];
+        drop(stream.read_exact(&mut discard).await);
+    }
+    head
 }
 
 fn route_stub(state: &IdentityStubState, subject: &str, method: &str, path: &str) -> (u16, String) {

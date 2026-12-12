@@ -267,10 +267,10 @@ mod integration_timers {
 
     #[tokio::test]
     async fn earliest_connection_expiry_fails_when_runs_probe_fails() {
-        let capture = Capture::install();
         let database = afd_db::test_util::TestDatabase::shared()
             .open(afd_db::DbRole::Api, &[])
             .await;
+        let capture = Capture::install();
         let healthy_runners = Runners::new(database.clone(), Entropy::new());
         let offline_runs = Runs::new(
             afd_db::test_util::unreachable_db(),
@@ -324,13 +324,12 @@ mod integration_timers {
             Arc::new(CountingSystemHandler(Arc::clone(&seen))),
         )
         .claim_and_dispatch_once()
-        .await
-        .expect("claim armed approval_sweep timer");
+        .await;
         database.close().await;
         handle.cleanup().await;
 
         assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
-        assert_eq!(claimed, 1);
+        assert_eq!(claimed.expect("claim armed approval_sweep timer"), 1);
         assert_eq!(seen.load(Ordering::SeqCst), 1);
         let recovered = capture.only("timer_boot_arm_recovered");
         assert_eq!(recovered.field("timer_type"), Some("approval_sweep"));

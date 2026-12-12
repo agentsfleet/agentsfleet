@@ -61,7 +61,6 @@ async fn user_deleted_evicts_both_configured_caches() {
     stub_task.abort();
 }
 
-#[cfg(feature = "test-util")]
 #[tokio::test]
 async fn timers_spawn_retries_boot_arms_when_db_is_offline() {
     let plane = plane();
@@ -75,7 +74,15 @@ async fn timers_spawn_retries_boot_arms_when_db_is_offline() {
     )
     .await
     .expect("spawn timers with offline db");
-    let report = supervisor.shutdown().await;
+    let mut report = supervisor.shutdown().await;
     assert!(report.is_clean(), "expected clean shutdown, got {report:?}");
-    assert_eq!(report.joined.len(), 3);
+    report.joined.sort_unstable();
+    assert_eq!(
+        report.joined,
+        vec![
+            "cron:timers",
+            "cron:timers:boot-approval-sweep",
+            "cron:timers:boot-expiry-reaper",
+        ]
+    );
 }
