@@ -56,8 +56,9 @@ test("the populated navigation lists fleet chats and keeps credits in the footer
   await expect(nav.getByRole("button", {name: /Credits.*\$5\.00/})).toHaveCSS("border-top-width", "0px");
   await expect(page.getByRole("link", {name: /tightening review/i})).toHaveCount(0);
   await expect(page.getByRole("button", {name: "Model proposal"})).toHaveCount(0);
-  expect(await page.locator(".review-links button[data-view]").evaluateAll(buttons =>
-    buttons.slice(0, 3).map(button => button.textContent))).toEqual(["App loading", "New fleet", "Conversation"]);
+  const firstTabs = ["App loading", "Sign in", "Sign up", "New fleet", "Conversation"];
+  const tabs = await page.locator(".review-links button[data-view]").allTextContents();
+  expect(tabs.slice(0, firstTabs.length)).toEqual(firstTabs);
   const geometry = await nav.evaluate(rail => {
     const {right, bottom} = rail.getBoundingClientRect();
     const footer = rail.querySelector(".rail-bottom")!.getBoundingClientRect();
