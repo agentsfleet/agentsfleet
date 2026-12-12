@@ -57,6 +57,16 @@ pub(crate) fn subject() -> Subject {
 }
 
 pub(crate) fn resolver() -> (ProviderCapabilities<ClaimProvider>, Arc<FixedClock>) {
+    resolver_with_windows(
+        afd_identity::capability::DEFAULT_TTL,
+        afd_identity::capability::DEFAULT_STALE_CEILING,
+    )
+}
+
+pub(crate) fn resolver_with_windows(
+    ttl: std::time::Duration,
+    ceiling: std::time::Duration,
+) -> (ProviderCapabilities<ClaimProvider>, Arc<FixedClock>) {
     let clock = Arc::new(FixedClock::at(super::CLOCK_ORIGIN));
     let source = ClaimProvider {
         answer: Mutex::new(Ok(CLAIM.to_owned())),
@@ -65,7 +75,12 @@ pub(crate) fn resolver() -> (ProviderCapabilities<ClaimProvider>, Arc<FixedClock
         release: Semaphore::new(0),
     };
     (
-        ProviderCapabilities::new(source, Arc::clone(&clock) as Arc<dyn Clock>),
+        ProviderCapabilities::with_windows(
+            source,
+            Arc::clone(&clock) as Arc<dyn Clock>,
+            ttl,
+            ceiling,
+        ),
         clock,
     )
 }

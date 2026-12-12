@@ -7,11 +7,13 @@ use afd_auth::error::Unavailable;
 use afd_auth::principal::Subject;
 use afd_auth::scope::{ScopeSet, parse_claim};
 use afd_identity::ProviderCapabilities;
-use afd_identity::capability::{DEFAULT_STALE_CEILING, DEFAULT_TTL};
+use afd_identity::capability::{DEFAULT_STALE_CEILING, DEFAULT_TTL, MAX_CACHED_SUBJECTS};
 use afd_identity::error::ClaimUnavailable;
 
 use crate::support::ONE_MS;
-use crate::support::capability::{CLAIM, ClaimProvider, resolver, subject, warm, wave};
+use crate::support::capability::{
+    CLAIM, ClaimProvider, resolver, resolver_with_windows, subject, warm, wave,
+};
 
 #[tokio::test]
 async fn concurrent_cold_requests_share_one_provider_answer() {
@@ -204,19 +206,53 @@ async fn evicting_another_subject_does_not_disrupt_inflight_refresh()
 #[tokio::test]
 async fn post_eviction_resolve_retains_full_fresh_and_stale_windows()
 -> Result<(), Box<dyn std::error::Error>> {
-    let (resolver, clock) = resolver();
+    let ttl = std::time::Duration::from_millis(50);
+    let ceiling = std::time::Duration::from_millis(200);
+    let (resolver, clock) = resolver_with_windows(ttl, ceiling);
     let who = subject();
     resolver.evict(&who).await;
 
-    // Resolve near the original ceiling, then advance past it: the fresh entry
-    // and its stale fallback remain valid for their own windows.
-    clock.advance(DEFAULT_STALE_CEILING.saturating_sub(DEFAULT_TTL));
+    // Sleep past half the real wall-clock ceiling before resolving, then verify
+    // both a fresh hit (0 extra provider calls) and a stale fallback past the
+    // original 200ms eviction wall-clock window.
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    clock.advance(std::time::Duration::from_millis(120));
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
+    assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 1);
 
-    clock.advance(DEFAULT_TTL + ONE_MS);
+    tokio::time::sleep(std::time::Duration::from_millis(120)).await;
+    clock.advance(ttl + ONE_MS);
     resolver.source().answer(Err(ClaimUnavailable::Unreachable));
     resolver.source().release.add_permits(1);
     assert_eq!(resolver.capabilities(&who).await, Ok(parse_claim(CLAIM)));
+    Ok(())
+}
+
+#[tokio::test]
+async fn eviction_table_overflow_advances_floor_and_blocks_pre_eviction_fetch()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (resolver, _) = resolver();
+    let who = subject();
+    let inflight = spawn_parked(&resolver, &who).await?;
+    resolver.source().entered.acquire().await?.forget();
+
+    // Evict `who`, then evict more than MAX_CACHED_SUBJECTS distinct subjects so
+    // Moka drops `who` from the LRU `evictions` map under `RemovalCause::Size`
+    // and advances `eviction_floor`.
+    resolver.evict(&who).await;
+    for idx in 0..(MAX_CACHED_SUBJECTS + 256) {
+        let filler = Subject::new(&format!("user_overflow_{idx}"))?;
+        resolver.evict(&filler).await;
+    }
+
+    // Release the pre-eviction fetch and the retry; the retry sees UnknownSubject.
+    resolver
+        .source()
+        .answer(Err(ClaimUnavailable::UnknownSubject));
+    resolver.source().release.add_permits(2);
+    assert_eq!(inflight.await.ok(), Some(Ok(ScopeSet::EMPTY)));
+    assert_eq!(resolver.source().calls.load(Ordering::SeqCst), 2);
     Ok(())
 }
