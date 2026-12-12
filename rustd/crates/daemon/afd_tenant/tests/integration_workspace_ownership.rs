@@ -147,6 +147,23 @@ async fn verify_session_authority(workspaces: &Workspaces, fixture: &Fixture) {
 }
 
 async fn verify_platform_override(workspaces: &Workspaces, fixture: &Fixture) {
+    let stale = person(
+        PersonCredential::SessionToken {
+            workspace_scope: None,
+        },
+        &fixture.own_tenant,
+        UNKNOWN_SUBJECT,
+        ScopeSet::from_scopes(&[Scope::WorkspaceAny]),
+    );
+    assert_eq!(
+        workspaces
+            .authorize(&stale, &fixture.other_workspace)
+            .await
+            .expect("the authorization query answers"),
+        None,
+        "a deleted operator cannot cross into another account"
+    );
+
     let operator = person(
         PersonCredential::SessionToken {
             workspace_scope: None,

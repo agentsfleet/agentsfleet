@@ -231,8 +231,7 @@ impl Error {
             | ErrorKind::EmailInvalid
             | ErrorKind::CursorInvalid => error_code::INVALID_REQUEST,
             ErrorKind::WorkspaceNameExists => error_code::WORKSPACE_NAME_EXISTS,
-            // A 401 and not a 403: the session's tenant is GONE, so the
-            // credential itself is stale and re-authenticating is the remedy.
+            // The browser must end a session that outlived its user or tenant.
             ErrorKind::WorkspaceTenantVanished => error_code::AUTH_UNAUTHORIZED,
             // The library family's own transient code, not INTERNAL-001: the
             // catalogue read has carried `UZ-LIBRARY-006` since it shipped,

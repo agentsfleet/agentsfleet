@@ -105,7 +105,7 @@ pub(crate) enum ErrorKind {
     #[error("this tenant already holds a workspace under that name")]
     WorkspaceNameExists,
 
-    #[error("the session's tenant claim names no tenant row")]
+    #[error("the session no longer resolves to a local account")]
     WorkspaceTenantVanished,
 
     #[error("no invite that can still be accepted carries that id")]

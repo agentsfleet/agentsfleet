@@ -67,6 +67,41 @@ async fn past_heartbeats(body: &mut BodyDataStream) -> String {
     event
 }
 
+/// The browser keeps presenting the same verified session after local deletion.
+#[tokio::test]
+async fn a_deleted_account_cannot_list_workspaces_with_its_old_session() {
+    let members = Members::create().await;
+    let who = &members.stranger;
+    let router = members.router(who, owner_scopes());
+    let (status, list) = get(&router, LIST, who).await;
+    assert_eq!(status, StatusCode::OK, "{list}");
+    assert!(item(&list, who).is_some());
+
+    // Revoking access alone must not end a valid browser session.
+    let mut connection = members.database.acquire().await.expect("an API connection");
+    sqlx::query("DELETE FROM identity.memberships WHERE user_id = $1")
+        .bind(&who.user)
+        .execute(&mut *connection)
+        .await
+        .expect("membership removed");
+    drop(connection);
+    let (status, denied) = get(&router, LIST, who).await;
+    assert_eq!(status, StatusCode::FORBIDDEN, "{denied}");
+    assert_eq!(
+        harness::error_code(&denied),
+        Some(error_code::AUTH_FORBIDDEN.as_str())
+    );
+
+    afd_tenant::test_util::delete_accounts(&members.database, &[&who.tenant]).await;
+    let (status, refused) = get(&router, LIST, who).await;
+    members.cleanup().await;
+    assert_eq!(status, StatusCode::UNAUTHORIZED, "{refused}");
+    assert_eq!(
+        harness::error_code(&refused),
+        Some(error_code::AUTH_UNAUTHORIZED.as_str())
+    );
+}
+
 /// Bob opens, lists, streams and steers John's workspace, and
 /// the list names the account it is in and Bob's role there.
 #[tokio::test]

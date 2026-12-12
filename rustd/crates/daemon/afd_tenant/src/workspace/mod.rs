@@ -26,7 +26,7 @@ pub mod name;
 
 use af_core::id::Uuid7;
 use af_crypto::entropy::Entropy;
-use afd_auth::principal::{Person, Principal};
+use afd_auth::principal::{Person, PersonCredential, Principal};
 use afd_auth::scope::Scope;
 use afd_db::Db;
 
@@ -91,7 +91,7 @@ impl Workspaces {
         if let Some(access) = self.membership(person, workspace).await? {
             return Ok(Some(access));
         }
-        self.cross_tenant_override(principal, workspace).await
+        self.cross_tenant_override(person, workspace).await
     }
 
     /// The caller's grant from inside the owning account, when they hold a
@@ -128,15 +128,20 @@ impl Workspaces {
     /// caller knows the method and an open stream re-asks this on every beat.
     async fn cross_tenant_override(
         &self,
-        principal: &Principal,
+        person: &Person,
         workspace: &Uuid7,
     ) -> Result<Option<Access>> {
-        if !principal.scopes().contains(Scope::WorkspaceAny) {
+        if !person.scopes().contains(Scope::WorkspaceAny) {
             return Ok(None);
         }
         let mut connection = self.database.acquire().await?;
+        // A Clerk session can outlive its local user. Operator API keys
+        // use their own credential directory and need no browser identity.
+        let session_subject = matches!(person.credential(), PersonCredential::SessionToken { .. })
+            .then(|| person.subject().as_str());
         let tenant: Option<Uuid7> = sqlx::query_scalar(sql::SELECT_WORKSPACE_TENANT)
             .bind(workspace)
+            .bind(session_subject)
             .fetch_optional(connection.as_mut())
             .await
             .map_err(error::query("resolve workspace tenant"))?;

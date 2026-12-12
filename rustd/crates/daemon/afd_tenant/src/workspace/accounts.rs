@@ -5,10 +5,10 @@
 //! terminal or an API key, because the access check gives each the same reach.
 
 use af_core::id::Uuid7;
-use afd_auth::principal::Person;
+use afd_auth::principal::{Person, PersonCredential};
 
+use super::Workspaces;
 use super::access::{ROLE_OWNER, Role};
-use super::{HeldRow, Workspaces};
 use crate::sql::workspace as sql;
 use crate::{Result, error};
 
@@ -52,15 +52,14 @@ impl Accounts {
 }
 
 impl Workspaces {
-    /// The accounts `person` holds, with their role in each, or `None` when
-    /// the subject names no user row.
+    /// The accounts `person` holds, or `None` when they have no memberships.
     ///
     /// A person, not a principal: a runner holds no account, and taking the
     /// type that cannot be one keeps callers honest.
     ///
     /// # Errors
-    /// Reports a datastore that would not answer, and a stored value this
-    /// build cannot read.
+    /// Refuses a browser session that outlived its user. Reports datastore
+    /// failures and stored values this build cannot read.
     pub async fn accounts_of(&self, person: &Person) -> Result<Option<Accounts>> {
         let mut connection = self.database.acquire().await?;
         let rows: Vec<AccountRow> = sqlx::query_as(sql::SELECT_SUBJECT_ACCOUNTS)
@@ -70,13 +69,26 @@ impl Workspaces {
             .await
             .map_err(error::query(CONTEXT_ACCOUNTS))?;
         let Some(first) = rows.first() else {
+            if matches!(person.credential(), PersonCredential::SessionToken { .. }) {
+                return Err(error::workspace_tenant_vanished());
+            }
             return Ok(None);
         };
         let home = first.home_tenant_id.clone();
-        let held = rows
-            .into_iter()
-            .map(AccountRow::parse)
-            .collect::<Result<_>>()?;
+        let mut held = Vec::with_capacity(rows.len());
+        for row in rows {
+            let (Some(tenant), Some(role), Some(owner_name)) =
+                (row.tenant_id, row.role, row.owner_name)
+            else {
+                // The left join preserves the user after their last membership is removed.
+                return Ok(None);
+            };
+            held.push(Account {
+                tenant,
+                role: Role::parse(&role)?,
+                owner_name,
+            });
+        }
         Ok(Some(Accounts { home, held }))
     }
 }
@@ -85,20 +97,8 @@ impl Workspaces {
 /// caller's own account, repeated on every row.
 #[derive(Debug, sqlx::FromRow)]
 struct AccountRow {
-    #[sqlx(flatten)]
-    held: HeldRow,
-    owner_name: String,
+    tenant_id: Option<Uuid7>,
+    role: Option<String>,
+    owner_name: Option<String>,
     home_tenant_id: Uuid7,
-}
-
-impl AccountRow {
-    /// The held account, held as the access check holds it.
-    fn parse(self) -> Result<Account> {
-        let (tenant, _user, role) = self.held.parse()?;
-        Ok(Account {
-            tenant,
-            role,
-            owner_name: self.owner_name,
-        })
-    }
 }

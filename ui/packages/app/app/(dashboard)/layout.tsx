@@ -1,7 +1,8 @@
 import { TooltipProvider } from "@agentsfleet/design-system";
 import { ShellFrame } from "@/components/layout/ShellFrame";
 import { credential } from "@/lib/auth/credential";
-import { listTenantWorkspacesCached } from "@/lib/workspace";
+import { dashboardWorkspaces } from "@/lib/auth/workspace-refusal";
+import { RejectedSession } from "@/components/layout/RejectedSession";
 import { getTenantBillingCached } from "@/lib/api/tenant_billing";
 import type { WaitingInvite } from "@/lib/api/invites";
 import { listWaitingInvitesCached } from "@/lib/invites";
@@ -15,10 +16,7 @@ function readShell(token: string) {
     // is the one place that walks the complete cursor-paginated list off
     // the page data path. `cache()` deduplicates that walk with the
     // `[workspaceId]` guard and the page that renders in this shell.
-    listTenantWorkspacesCached(token).catch(() => ({
-      items: [],
-      total: 0,
-    })),
+    dashboardWorkspaces(token),
     // The header's balance. Cached per request, so a page that reads
     // billing for itself shares this one round-trip. A failure resolves to
     // null and the header omits the figure — a shell that cannot render
@@ -39,7 +37,8 @@ export default async function DashboardLayout({
   const token = await credential();
   const [listResult, billing, waitingInvites] = token
     ? await readShell(token)
-    : [{ items: [], total: 0 }, null, NO_WAITING_INVITES];
+    : [null, null, NO_WAITING_INVITES];
+  if (listResult?.kind === "rejected") return <RejectedSession sessionId={listResult.sessionId} />;
 
   // Shell controls derive the active workspace from `/w/<id>/…`; no
   // `activeWorkspaceId` prop or cookie owns navigation state. ShellFrame wraps
@@ -59,7 +58,7 @@ export default async function DashboardLayout({
   return (
     <TooltipProvider>
       <ShellFrame
-        workspaces={listResult.items}
+        workspaces={listResult?.items ?? []}
         billing={billing}
         waitingInvites={waitingInvites}
       >
