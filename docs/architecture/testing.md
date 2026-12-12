@@ -104,7 +104,8 @@ A `src/` test that needs a datastore sits in a `mod integration_<subject>`.
 If a new test never runs, check the crate's `Cargo.toml` for `autotests = false`.
 In those crates, declare each new `tests/*.rs` file in the crate's `*_suite.rs`.
 An undeclared file can leave the suite green without compiling the test.
-Unit tests that need a private item stay in `src/` behind `#[cfg(test)]`; everything reachable through the public surface belongs in `tests/`.
+
+Keep tests for private items in `src/` behind `#[cfg(test)]`. Put tests for the public API in `tests/`.
 
 A new test function is named as a sentence with no `test_` prefix (TNM).
 A new test in an existing file follows that file's style.

@@ -33,6 +33,7 @@ The browser app and the `agentsfleet` command line talk only to `agentsfleetd`.
 
 Operational work outlives the prompt that started it.
 It needs durable state, evidence from real systems and a person's approval before risky steps.
+
 The runtime stores progress and enforces access rules. The conversation tells the fleet what to do next.
 
 ## How it behaves
@@ -70,13 +71,14 @@ The GitHub App ignores `deployment_status` events.
 > Check the export service every five minutes for six checks. Use the approved test data. Report any timeout with the release ID and elapsed time.
 
 Give the fleet read access to the relevant service or monitoring tool. Verify the [schedule](data_flow.md#schedules) and check the first result.
-If the service refuses access, the fleet needs help. A missing result tells you nothing about service health.
+
+If the service denies access, restore read access and try again. A missing result tells you nothing about service health.
 
 #### When the first check passes and the second fails
 
 Keep the schedule separate from the repair task. Finishing the task leaves the schedule free to catch a later regression.
 
-The watching fleet can send the failing example to another fleet for investigation. The second fleet can send its findings back.
+The watching fleet can ask another fleet to investigate the failing example and report back.
 Start a new repair for the regression, then repeat the same test after the next deployment.
 The six checks end the watch unless someone schedules more.
 

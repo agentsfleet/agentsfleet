@@ -6,7 +6,7 @@ import { PlayIcon } from "@phosphor-icons/react/dist/ssr/Play";
 import { ShieldCheckIcon } from "@phosphor-icons/react/dist/ssr/ShieldCheck";
 import { HeartbeatIcon } from "@phosphor-icons/react/dist/ssr/Heartbeat";
 import { linkTracking } from "../analytics/link-tracking";
-import { Agent, TEAM } from "./Guffy";
+import { Agent } from "./Guffy";
 
 export function Hero({ waitlistUrl, replay }: { waitlistUrl: string; replay: () => void }) {
   const demo = linkTracking("hero_demo", "hero", "release_demo");
@@ -32,22 +32,24 @@ export function Hero({ waitlistUrl, replay }: { waitlistUrl: string; replay: () 
   );
 }
 
+const HERO_TEAM = ["Build", "Watch"] as const;
+
 function Flight() {
   return (
     <figure className="flight">
       <svg viewBox="0 0 600 475" fill="none" aria-hidden="true" className="flight-path">
         <path className="trail" d="M112 98C-10 100 -18 230 86 192S77 90 54 203C21 370 412 435 510 275S420 99 458 177Q474 204 541 169" />
-        <path className="spark" d="M496 30q0 26 26 26-26 0-26 26 0-26-26-26 26 0 26-26ZM86 283q0 17 17 17-17 0-17 17 0-17-17-17 17 0 17-17Z" />
-        <path className="specks" d="M526 80v16m-8-8h16M107 272v10m-5-5h10M198 33v14m-7-7h14M562 251v14m-7-7h14" />
       </svg>
       <div className="bird">
-        <img src="/illustrations/guffy.webp" alt="Guffy, the bird in the headset, coordinating Build, Test and Watch." width="1080" height="1080" fetchPriority="high" />
+        <img src="/illustrations/guffy.webp" alt="Guffy, the bird in the headset, coordinating Build and Watch." width="1080" height="1080" fetchPriority="high" />
       </div>
-      <div className="squad" aria-hidden="true">{TEAM.map(role => <Agent key={role} role={role} />)}</div>
-      <figcaption>
-        <span className="build-badge"><CheckIcon weight="bold" aria-hidden="true" />Fix pushed</span>
-        <span className="sr-only"> then </span>
-        <span className="build-badge success"><HeartbeatIcon weight="bold" aria-hidden="true" />On watch</span>
+      <div className="squad" aria-hidden="true">
+        {HERO_TEAM.map(role => <Agent key={role} role={role} />)}
+      </div>
+      <figcaption className="flight-status">
+        <span className="sr-only">Fix pushed, then monitoring after deployment.</span>
+        <span className="pushed" aria-hidden="true"><CheckIcon weight="bold" />Fix pushed</span>
+        <span className="watching" aria-hidden="true"><HeartbeatIcon weight="bold" />On watch</span>
       </figcaption>
     </figure>
   );

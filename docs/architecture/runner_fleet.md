@@ -35,7 +35,7 @@ A runner is a host process, `agentsfleet-runner`, that runs fleet turns for `age
 
 A fleet has its own conversation, memory and access. See `research-chat` in [the fixture fleets](../../tests/fixtures/fleets/README.md).
 
-Each [execution lane](thread_model.md#execlanes-and-runnerparks) has at most one active attempt. A fleet can answer a chat message while a durable task runs in its own lane.
+Each [lane](thread_model.md#execlanes-and-runnerparks) has at most one active attempt. A fleet can answer a chat message while a durable task runs in its own lane.
 
 ## Why it exists
 

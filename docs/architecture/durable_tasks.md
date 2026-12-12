@@ -136,7 +136,7 @@ A task holds one wait on its own row (`fleet.durable_tasks.wait_*`), with the he
 Those are every app's latest check runs on that head: Actions, Vercel or Greptile alike.
 
 If all checks have finished, the task continues immediately.
-A failing check wakes a waiting task. A passing check leaves it waiting while other tracked checks still run.
+A failure wakes the task immediately, but one passing check leaves it waiting for the rest.
 A completion event without individual check details can wake the task directly.
 
 The daemon checks the head again after saving the wait. It also rechecks GitHub every 30 seconds.

@@ -14,6 +14,7 @@ This is the daemon's view. [User flow](user_flow.md) is the person's view, and [
 ## What it is
 
 A message enters `exec.inbox` on the lane that will handle it. A lane is the queue for a chat, a durable task or a subagent.
+
 When the work settles, `agentsfleetd` moves the turn to `exec.messages` with the same ID. It records the report, usage and any reply it owes in one transaction.
 
 | Question | Answer |
@@ -129,6 +130,7 @@ The Clerk sign-up events that create tenants arrive at `POST /v1/auth/identity-e
 ### Schedules
 
 The daemon checks `thread.timers` for work that is due. A fleet can use `schedule` to set a timer for itself. This creates a timer directly, with no `fleet.schedules` row.
+
 A person can also create a schedule through the API or the command line.
 `agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `thread.timers` row inside the same PostgreSQL transaction.
 
@@ -152,6 +154,7 @@ Every runner schedule write proves the run again, so a runner that lost its run 
 7. Send `Down::Run` over the [runner stream](runner_protocol.md).
 
 The lane holds one active attempt at a time. A late report from an earlier attempt cannot overwrite the result.
+
 A runner that disappears leaves the turn unsettled. Once its run expires, the next assignment runs the turn again under a higher fence, with the same turn and billing identities.
 
 The policy is read fresh on every run, so a model change, a toggle or a grant takes effect on the next run.

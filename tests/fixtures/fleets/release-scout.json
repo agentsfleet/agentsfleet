@@ -42,7 +42,7 @@
   ],
   "repository": "agentsfleet/linkwarden",
   "proves": [
-    "The fleet sets a timer, wakes once and answers in its chat.",
+    "The fleet sets a timer and answers in its chat when it wakes.",
     "A schedule a person creates wakes the fleet and appears in its chat.",
     "The person keeps chatting after a scheduled wake.",
     "A signed delivery to its webhook wakes it once, replays wake nothing, and a wrong signature is refused.",

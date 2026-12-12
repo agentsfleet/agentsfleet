@@ -42,53 +42,57 @@
 .flight::before {
   content: "";
   position: absolute;
-  inset: 3% 13% 5%;
+  inset: 3% 14% 8%;
   background: radial-gradient(circle at 55% 75%, var(--tint), transparent 64%), color-mix(in srgb, var(--mint) 11%, var(--tint));
   border-radius: 50%;
 }
 .flight::after {
   content: "";
   position: absolute;
-  inset: 90% 9% 0;
-  background: radial-gradient(ellipse, #12291e40, transparent 69%);
+  inset: 85% 13% 4%;
+  background: radial-gradient(ellipse, #12291e2d, transparent 69%);
   border-radius: 50%;
   z-index: -1;
 }
 .flight-path { position: absolute; inset: 0; width: 100%; color: var(--green); }
-.trail, .specks { stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
-.trail { stroke-dasharray: 4 9; opacity: .56; }
-.spark { fill: currentColor; }
-.bird { position: absolute; width: 73%; top: -9%; left: 14.5%; }
+.trail { stroke: currentColor; stroke-width: 2.3; stroke-linecap: round; stroke-linejoin: round; }
+.trail { stroke-dasharray: 4 9; opacity: .38; }
+.bird { position: absolute; width: 75%; top: -10%; left: 12.5%; }
 .bird img { width: 100%; height: auto; }
-.build-badge {
+.flight-status {
   position: absolute;
-  top: 10%;
-  left: 1%;
-  display: inline-flex;
-  align-items: center;
-  gap: .6em;
-  padding: .7em 1em .7em .8em;
-  font-size: clamp(.84rem, 1.32vw, 1.1rem);
+  bottom: 1%;
+  left: 50%;
+  transform: translateX(-50%);
+  display: grid;
+  padding: .63em 1.12em;
+  white-space: nowrap;
+  font-size: clamp(.78rem, 1.13vw, .98rem);
   font-weight: 760;
   line-height: 1.25;
   letter-spacing: -.02em;
   background: var(--surface);
   border: 1px solid var(--line);
-  border-radius: .85em;
+  border-radius: 5em;
   box-shadow: 0 .7em 1.65em -.68em #12281f38, 0 2px 2px #14251f09;
-  transform: rotate(-6deg);
 }
-.build-badge svg {
-  background: #ffce9e;
-  color: #552b0a;
+.flight-status > [aria-hidden] {
+  grid-area: 1/1;
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  gap: .65em;
+}
+.flight-status .pushed { opacity: 0; }
+.flight-status svg {
+  background: var(--mint);
+  color: var(--forest);
   width: 1.45em;
   height: 1.45em;
   padding: .21em;
   border-radius: 50%;
   flex: none;
 }
-.build-badge.success { top: 53%; left: auto; right: 0; transform: rotate(5deg); }
-.success svg { background: var(--mint); color: var(--forest); }
 @media screen and (prefers-reduced-motion: no-preference) {
   .flight-path .trail { animation: flight-line 4.2s linear; }
   .bird { animation: glide 2.15s ease-in-out 2; }
@@ -101,8 +105,15 @@
     opacity: 0;
   }
   .guffy-flight .bird img { animation: hide-pose 2.15s steps(1) 2; }
-  .spark { transform-origin: center; animation: sparkle 2.15s ease 2; }
-  .success { animation: confirm .55s .85s ease backwards; }
+  .flight-status .pushed { animation: show-push 2.1s ease; }
+  .flight-status .watching { animation: start-watch .32s 2.1s ease backwards; }
+}
+@keyframes show-push {
+  0%, 90% { opacity: 1; }
+  100% { opacity: 0; transform: translateY(-12%); }
+}
+@keyframes start-watch {
+  from { opacity: 0; transform: translateY(12%); }
 }
 @keyframes flight-line {
   to { stroke-dashoffset: -143; }
@@ -118,13 +129,6 @@
 }
 @keyframes hide-pose {
   0%, 100% { opacity: 0; }
-}
-@keyframes sparkle {
-  50% { opacity: .28; transform: scale(.96); }
-}
-@keyframes confirm {
-  0% { transform: translateY(-20%) scale(.92) rotate(-2deg); }
-  55% { transform: translateY(4%) scale(1.02) rotate(6deg); }
 }
 @media (max-width: 62rem) {
   .hero-actions { gap: .6rem .95rem; }
@@ -147,16 +151,15 @@
   .hero-actions { gap: .1rem; flex-direction: column; }
   .hero-actions .button { min-height: 3rem; padding-inline: 1.2rem; }
   .assurance { margin-top: 0; }
-  .build-badge { font-size: min(3.44vw, .95rem); }
 }
 
 .squad {
   position: absolute;
-  inset: 65% 10% 0;
+  inset: 59% 10% 0;
   display: flex;
   justify-content: center;
   align-items: flex-start;
-  gap: 0;
+  gap: 23%;
 }
 .desk-bot {
   position: relative;
@@ -166,8 +169,11 @@
   flex: none;
   background: transparent;
 }
-.squad .desk-bot { width: 33%; filter: drop-shadow(0 .5rem .35rem #0e352122); }
-.squad .role-test { margin-top: 4%; }
+.squad .desk-bot { width: 37%; filter: drop-shadow(0 .5rem .35rem #0e352122); }
+@media (max-width: 23.5rem) {
+  .squad { gap: 31%; }
+  .flight-status { bottom: -2%; padding: .55em .9em; }
+}
 .desk-bot::after { content: ""; position: absolute; inset: 0; background: var(--still) center/contain no-repeat; }
 
 .role-build { --still: url("/illustrations/agent-build.webp"); --motion: url("/illustrations/agent-build-motion.webp"); }
@@ -176,14 +182,12 @@
 @media screen and (prefers-reduced-motion: no-preference) {
   .squad .desk-bot { animation: arrive .56s cubic-bezier(.2,.78,.27,1.28) backwards; }
   .squad .role-build { animation-delay: .24s; }
-  .squad .role-test { animation-delay: .39s; }
   .squad .role-watch { animation-delay: .54s; }
   :is(.agent-build-motion .role-build, .agent-test-motion .role-test, .agent-watch-motion .role-watch).desk-bot::after {
-    animation: look 1.82s steps(8) 2;
+    animation: look 1.82s steps(8);
   }
   .squad .desk-bot.role-build::after { animation-delay: .38s; }
-  .squad .desk-bot.role-test::after { animation-delay: .65s; }
-  .squad .desk-bot.role-watch::after { animation-delay: .93s; }
+  .squad .desk-bot.role-watch::after { animation-delay: 2.1s; }
 }
 @keyframes look {
   0%,18%,95%,100% { background: var(--motion) 0 center/900% 100% no-repeat; }

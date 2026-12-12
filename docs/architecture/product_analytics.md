@@ -90,8 +90,9 @@ The site sends two explicit click events. Each names the control in `source`.
 
 All four **Try agentsfleet** links on the home page send `signup_started`.
 Group clicks by `source` to compare `header_signup`, `hero_signup`, `release_demo_signup` and `closing_signup`.
-On `/agents`, `agent_guide_signup` records a click on the link a teammate can use to get a workspace. It cannot tell whether an agent shared that link.
 Count each explicit click once and exclude the matching autocapture event.
+
+On `/agents`, `agent_guide_signup` records a click on the link a teammate can use to request access. It cannot tell whether an agent shared that link.
 
 Each event carries its `source`, `surface`, a fixed `target` or `mode`, and the pathname.
 A `before_send` filter strips URL, referrer, campaign, element and person-property data after PostHog enriches the event.

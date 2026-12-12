@@ -506,8 +506,9 @@ Reduced motion retains color and focus feedback without movement.
 
 Use `RouteLoading` for page navigation and initial page data. It centers the page variant of the shared Spinner with the accessible name “Loading page” and visible label “Loading…”. The first application load fills the viewport.
 
-Show the 48-pixel Guffy above the agentsfleet wordmark for page and full-screen waits. Keep the loading label still.
-The wordmark and mascot are decorative. The status announces the label once.
+For page and full-screen waits, place the 48-pixel Guffy above the `agentsfleet` wordmark. Keep any visible label still.
+
+The mascot and wordmark are decorative. Screen readers announce the loading status once.
 
 Guffy stays still when someone requests reduced motion or uses forced colors.
 

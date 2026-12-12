@@ -25,8 +25,7 @@ The hard layer is the run's policy, which the runner's supervisor enforces outsi
 
 ## Why it exists
 
-A model can misread its prompt, or a hostile web page can talk it into something.
-The soft layer is where a fleet learns what to do.
+A model can misread a request or follow instructions on a hostile web page.
 The runner enforces the fleet's access policy. Instructions in a prompt cannot grant access.
 
 ## How it behaves
@@ -66,6 +65,7 @@ They resolve in two places only: the `Authorization` header's value and the URL'
 
 A fleet can save instructions with `memory_store`, set a timer with `schedule`, add a trigger with `trigger_add` or ask for access with `request_access`.
 It can also start a durable task, send it new input or pause it. These actions still depend on the run's policy.
+
 A refused call returns to the model as `[kind] sentence`, and the model may correct it in the same run.
 
 ### A trigger's `kind` and a turn's `event_type`
