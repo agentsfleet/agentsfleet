@@ -226,7 +226,7 @@ async fn insert_task_rows(
         "INSERT INTO loops.threads \
          (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
           fencing_token, run_expires_at, ready_at, created_at, updated_at) \
-         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now()) \
+         VALUES ($1, $3, $2, $4, NULL, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now()) \
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(durable_task_id)

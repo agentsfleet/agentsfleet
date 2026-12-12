@@ -131,6 +131,61 @@ async fn verify_durable_child_usage_and_settle_rollup(
     assert!(used >= 25_000, "expected >= 25000 rolled up, got {used}");
 }
 
+async fn assert_task_isolated_from_chat_kill_all(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    task_id: &Uuid7,
+    guard: &afd_fleet::run::write_fence::WriteFence,
+) {
+    let task_parent: Option<Uuid7> =
+        sqlx::query_scalar("SELECT parent_thread_id FROM loops.threads WHERE id = $1")
+            .bind(task_id)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+            .await
+            .expect("task parent");
+    assert_eq!(task_parent, None);
+    let chat_kill_all = fixtures
+        .runs()
+        .kill_all_subagents(&tree.parent_standing, guard)
+        .await
+        .expect("chat kill_all must not touch sibling durable task");
+    assert_eq!(chat_kill_all.cancelled_ids, Vec::<Uuid7>::new());
+    let task_status: String = sqlx::query_scalar("SELECT status FROM loops.threads WHERE id = $1")
+        .bind(task_id)
+        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("task status");
+    assert_ne!(task_status, af_core::lane::status::CANCELLED);
+}
+
+async fn assert_cross_tree_message_refused(
+    fixtures: &Fixtures,
+    tree: &SeededTree,
+    standing_one: &afd_fleet::run::Standing,
+    run_one: &Uuid7,
+    fence_one: u64,
+) {
+    let child_one_guard = afd_fleet::run::write_fence::WriteFence::new(
+        tree.runner_id.clone(),
+        run_one.clone(),
+        fence_one,
+    );
+    let cross_tree = fixtures
+        .runs()
+        .send_subagent_message(
+            standing_one,
+            SendSubagentMessage {
+                recipient_lane_id: &tree.fleet,
+                message: "cross tree refusal",
+            },
+            &child_one_guard,
+            tree.now,
+        )
+        .await
+        .expect_err("cross-tree subagent message must refuse");
+    assert_eq!(cross_tree.code(), af_core::error_code::RUN_NOT_FOUND);
+}
+
 #[tokio::test]
 async fn integration_subagent_durable_rollup_and_overlay_handback() {
     let _capture = Capture::install();
@@ -138,28 +193,8 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
     let tree = seed_tree(&fixtures, &mut cleanup).await;
     let (task_id, task_standing) = bind_durable_task(&fixtures, &tree).await;
-    // Production durable-task threads are root task lanes (`parent_thread_id IS NULL`)
-    // so chat `kill_all` cannot touch them and child spend rolls up automatically.
-    let task_parent: Option<Uuid7> =
-        sqlx::query_scalar("SELECT parent_thread_id FROM loops.threads WHERE id = $1")
-            .bind(&task_id)
-            .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
-            .await
-            .expect("task parent");
-    assert_eq!(task_parent, None);
     let guard = tree.parent_guard();
-    let chat_kill_all = fixtures
-        .runs()
-        .kill_all_subagents(&tree.parent_standing, &guard)
-        .await
-        .expect("chat kill_all must not touch sibling durable task");
-    assert_eq!(chat_kill_all.cancelled_ids, Vec::<Uuid7>::new());
-    let task_status: String = sqlx::query_scalar("SELECT status FROM loops.threads WHERE id = $1")
-        .bind(&task_id)
-        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
-        .await
-        .expect("task status");
-    assert_ne!(task_status, af_core::lane::status::CANCELLED);
+    assert_task_isolated_from_chat_kill_all(&fixtures, &tree, &task_id, &guard).await;
 
     let child_one = invoke_child(
         &fixtures,
@@ -173,26 +208,7 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     .await;
     let (run_one, fence_one, standing_one) =
         open_child_run(&fixtures, &tree, &child_one.conversation_id).await;
-    // Cross-tree message (`child_one` root is `task_id`, while `tree.fleet` is a distinct root) refuses (`message.rs:99`).
-    let child_one_guard = afd_fleet::run::write_fence::WriteFence::new(
-        tree.runner_id.clone(),
-        run_one.clone(),
-        fence_one,
-    );
-    let cross_tree = fixtures
-        .runs()
-        .send_subagent_message(
-            &standing_one,
-            SendSubagentMessage {
-                recipient_lane_id: &tree.fleet,
-                message: "cross tree refusal",
-            },
-            &child_one_guard,
-            tree.now,
-        )
-        .await
-        .expect_err("cross-tree subagent message must refuse");
-    assert_eq!(cross_tree.code(), af_core::error_code::RUN_NOT_FOUND);
+    assert_cross_tree_message_refused(&fixtures, &tree, &standing_one, &run_one, fence_one).await;
     verify_durable_child_usage_and_settle_rollup(
         &fixtures,
         &tree,
@@ -204,7 +220,6 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     .await;
 
     verify_overlay_delivery(&fixtures, &tree, &task_id).await;
-
     cleanup.finish().await.expect("cleanup");
 }
 

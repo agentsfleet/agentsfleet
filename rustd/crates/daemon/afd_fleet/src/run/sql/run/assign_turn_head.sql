@@ -9,8 +9,9 @@ WITH fleet AS MATERIALIZED (
     AND (placed.platform_owned OR placed.tenant_id = f.tenant_id)
   FOR KEY SHARE OF f
 ), locked_lane AS MATERIALIZED (
-  SELECT s.id, s.thread_type, s.status FROM loops.threads s
-  WHERE s.id = COALESCE($15::uuid, $1)
+  SELECT s.id, s.thread_type, s.status
+  FROM fleet f
+  JOIN loops.threads s ON s.id = COALESCE($15::uuid, $1) AND s.fleet_id = f.id
   FOR NO KEY UPDATE OF s SKIP LOCKED
 ), instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM locked_lane) locked

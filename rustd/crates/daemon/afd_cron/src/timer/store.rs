@@ -72,6 +72,14 @@ impl TimerStore {
     ) -> Result<core::result::Result<Timer, Refused>> {
         let mut conn = self.database.acquire().await?;
         let mut tx = conn.begin().await.map_err(query(CONTEXT_INSERT))?;
+        if input.fleet_id.is_some() || input.thread_id.is_some() {
+            sqlx::query(queries::LOCK_GUARD_SCOPE)
+                .bind(input.fleet_id)
+                .bind(input.thread_id)
+                .execute(&mut *tx)
+                .await
+                .map_err(query(CONTEXT_INSERT))?;
+        }
         if !guard.holds(&mut tx).await.map_err(query(CONTEXT_INSERT))? {
             return Ok(Err(Refused::Unheld));
         }

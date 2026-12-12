@@ -72,15 +72,30 @@ impl Runs {
         }
         let mut connection = self.pool().acquire().await?;
         let mut tx = connection.begin().await.map_err(query(CONTEXT_DEFINE))?;
-        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
-            return Err(stale_fence());
-        }
-        let lineage: LaneLineage = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
+        let Some(lineage): Option<LaneLineage> = sqlx::query_as(sql::LOAD_LANE_LINEAGE)
             .bind(&standing.lane_id)
             .fetch_optional(&mut *tx)
             .await
             .map_err(query(CONTEXT_DEFINE))?
-            .ok_or(SubagentRefusal::LaneNotFound)?;
+        else {
+            if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
+                return Err(stale_fence());
+            }
+            return Err(SubagentRefusal::LaneNotFound.into());
+        };
+        // Lock `fleet.fleets -> loops.threads` before `guard.holds` (`loops.runs FOR SHARE`)
+        // to preserve the global lock DAG against fleet delete/archive.
+        let root_ids = [lineage.root_thread_id.clone()];
+        sqlx::query(sql::LOCK_LANES)
+            .bind(&root_ids[..])
+            .bind(&standing.fleet_id)
+            .bind(&standing.workspace_id)
+            .execute(&mut *tx)
+            .await
+            .map_err(query(CONTEXT_DEFINE))?;
+        if !guard.holds(&mut tx).await.map_err(query(CONTEXT_DEFINE))? {
+            return Err(stale_fence());
+        }
         let parent_caps =
             ParentCapabilities::from_spec(lineage.subagent_spec.as_ref().map(|json| &json.0));
         parent_caps.ensure_allows(role.write_tools, role.mcp_tools, role.subagent_tools)?;

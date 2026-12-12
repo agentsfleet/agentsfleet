@@ -43,47 +43,64 @@ pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCa
         (run_expiry, conn_expiry) => run_expiry.or(conn_expiry),
     };
     let lapse = first_expiry.map(|at| scheduler::deadline(dependencies, at));
-    let superseded = handle.is_superseded();
-    let draining_connection = handle.drain.is_cancelled();
-
-    if draining_connection {
-        if let Some(at) = first_expiry {
-            let owner = gateway.clone();
-            gateway.inner.tasks.spawn(async move {
-                if tokio::time::timeout(DRAIN_HANDOFF_TIMEOUT, arm_expiry_reaper(&owner, at))
-                    .await
-                    .is_err()
-                {
-                    let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
-                    tracing::warn!(event = "expiry_reaper_drain_handoff_timed_out", error_code);
-                }
-            });
-        }
+    if handle.drain.is_cancelled() {
+        spawn_drain_handoff(gateway, first_expiry);
         return;
     }
-
-    if superseded {
-        if let (Some(at), Some(deadline)) = (first_expiry, lapse) {
-            let draining = gateway.inner.registry.draining();
-            let owner = gateway.clone();
-            gateway.inner.tasks.spawn(async move {
-                let scheduled = async {
-                    tokio::join!(
-                        arm_expiry_reaper(&owner, at),
-                        lapsed(&owner, Some(deadline))
-                    );
-                };
-                tokio::select! {
-                    biased;
-                    () = draining.cancelled() => {}
-                    () = scheduled => {}
-                }
-            });
-        }
+    if handle.is_superseded() {
+        spawn_superseded_departure(gateway, first_expiry, lapse);
         return;
     }
+    spawn_normal_departure(gateway, handle.runner.clone(), first_expiry, lapse);
+}
 
-    let runner = handle.runner.clone();
+fn spawn_drain_handoff(gateway: &Gateway, first_expiry: Option<Timestamp>) {
+    let Some(at) = first_expiry else {
+        return;
+    };
+    let owner = gateway.clone();
+    gateway.inner.tasks.spawn(async move {
+        if tokio::time::timeout(DRAIN_HANDOFF_TIMEOUT, arm_expiry_reaper(&owner, at))
+            .await
+            .is_err()
+        {
+            let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+            tracing::warn!(event = "expiry_reaper_drain_handoff_timed_out", error_code);
+        }
+    });
+}
+
+fn spawn_superseded_departure(
+    gateway: &Gateway,
+    first_expiry: Option<Timestamp>,
+    lapse: Option<Instant>,
+) {
+    let (Some(at), Some(deadline)) = (first_expiry, lapse) else {
+        return;
+    };
+    let draining = gateway.inner.registry.draining();
+    let owner = gateway.clone();
+    gateway.inner.tasks.spawn(async move {
+        let scheduled = async {
+            tokio::join!(
+                arm_expiry_reaper(&owner, at),
+                lapsed(&owner, Some(deadline))
+            );
+        };
+        tokio::select! {
+            biased;
+            () = draining.cancelled() => {}
+            () = scheduled => {}
+        }
+    });
+}
+
+fn spawn_normal_departure(
+    gateway: &Gateway,
+    runner: Uuid7,
+    first_expiry: Option<Timestamp>,
+    lapse: Option<Instant>,
+) {
     let draining = gateway.inner.registry.draining();
     let owner = gateway.clone();
     gateway.inner.tasks.spawn(async move {

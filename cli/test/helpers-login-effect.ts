@@ -1,13 +1,18 @@
 // Shared fixtures and doubles for the loginEffect suites.
 
+import type { LoginFlags } from "../src/commands/auth/login.ts";
+import type { CliError } from "../src/errors/index.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+import type { HttpRequestInput } from "../src/services/http-client.ts";
+
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
-import { loginEffect, type LoginFlags } from "../src/commands/auth/login.ts";
+import { loginEffect } from "../src/commands/auth/login.ts";
 import { AUTH_CLI_CONFIG_PATH } from "../src/lib/api-paths.ts";
 import { Analytics } from "../src/services/telemetry/analytics.service.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { CliConfig } from "../src/services/config.ts";
 import { Credentials } from "../src/services/credentials.ts";
-import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
+import { HttpClient } from "../src/services/http-client.ts";
 import { Input } from "../src/services/input.ts";
 import { Output } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
@@ -17,8 +22,7 @@ import {
   telemetryRuntimeFromValuesLayer,
 } from "../src/services/telemetry/runtime.service.ts";
 import { Workspaces } from "../src/services/workspaces.ts";
-import { NetworkError, ServerError, type CliError } from "../src/errors/index.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
+import { NetworkError, ServerError } from "../src/errors/index.ts";
 
 export const OAUTH_ISSUER = "https://clerk.branch-test.local";
 export const OAUTH_CLIENT_ID = "cli_client_branch_test";
@@ -117,7 +121,7 @@ export const analyticsLayer: Layer.Layer<Analytics> = Layer.succeed(Analytics, {
   groupIdentify: () => Effect.void,
 });
 
-export const deniedDeviceFetch: FetchImpl = (async (url: string | URL | Request) => {
+export const deniedDeviceFetch: FetchImpl = async (url: string | URL | Request) => {
   const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
   if (target.endsWith("/oauth/device_authorization")) {
     return new Response(
@@ -135,7 +139,7 @@ export const deniedDeviceFetch: FetchImpl = (async (url: string | URL | Request)
     status: 400,
     headers: { "Content-Type": "application/json" },
   });
-}) as FetchImpl;
+};
 
 export const makeConfig = (
   over: Partial<{ jsonMode: boolean; noOpen: boolean; fetchImpl: FetchImpl }> = {},

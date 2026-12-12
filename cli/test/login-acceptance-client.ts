@@ -1,5 +1,11 @@
 // The client half of the login acceptance suite.
 
+import type { CliError } from "../src/errors/index.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+import type { OutputFormat } from "../src/services/output.ts";
+import type { Recorder } from "./login-acceptance-fixtures.ts";
+import type { OAuthAcceptanceFixture } from "./login-acceptance-server.ts";
+
 import { Effect, Layer, Option, Redacted } from "effect";
 import { loginEffect } from "../src/commands/auth/login.ts";
 import { Analytics } from "../src/services/telemetry/analytics.service.ts";
@@ -7,7 +13,7 @@ import { Browser } from "../src/services/browser.service.ts";
 import { CliConfig } from "../src/services/config.ts";
 import { Credentials } from "../src/services/credentials.ts";
 import { Input } from "../src/services/input.ts";
-import { Output, OUTPUT_FORMAT, type OutputFormat } from "../src/services/output.ts";
+import { Output, OUTPUT_FORMAT } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
 import { Stdin } from "../src/services/stdin.ts";
 import {
@@ -15,14 +21,10 @@ import {
   telemetryRuntimeFromValuesLayer,
 } from "../src/services/telemetry/runtime.service.ts";
 import { Workspaces } from "../src/services/workspaces.ts";
-import { type CliError } from "../src/errors/index.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
-import { type Recorder } from "./login-acceptance-fixtures.ts";
 import {
   ACCEPTANCE_APP_URL,
   httpLayer,
   oauthFetchImpl,
-  type OAuthAcceptanceFixture,
 } from "./login-acceptance-server.ts";
 
 const outputLayer = (

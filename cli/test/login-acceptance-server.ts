@@ -1,14 +1,16 @@
 // Mock daemon + OAuth issuer answers for the login acceptance suite.
 
+import type { FetchImpl } from "../src/lib/http.ts";
+import type { HttpRequestInput } from "../src/services/http-client.ts";
+
 import { Effect, Layer, Redacted } from "effect";
-import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
+import { HttpClient } from "../src/services/http-client.ts";
 import {
   AUTH_CLI_CONFIG_PATH,
   CLI_CREDENTIALS_PATH,
   USERS_ME_PATH,
 } from "../src/lib/api-paths.ts";
 import { NetworkError, ServerError } from "../src/errors/index.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
 import {
   IDENTITY,
   MINTED_CREDENTIAL,
@@ -33,7 +35,7 @@ export const oauthFetchImpl = (
   fixture: OAuthAcceptanceFixture,
   opts: { readonly pendingBeforeApprove?: number } = {},
 ): FetchImpl =>
-  (async (url: string | URL | Request) => {
+  async (url: string | URL | Request) => {
     const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
     if (target === `${ACCEPTANCE_ISSUER}/oauth/device_authorization`) {
       return new Response(
@@ -66,7 +68,7 @@ export const oauthFetchImpl = (
       );
     }
     return new Response(JSON.stringify({ error: "not_found" }), { status: 404 });
-  }) as FetchImpl;
+  };
 
 export const httpLayer = (
   fixture: OAuthAcceptanceFixture,

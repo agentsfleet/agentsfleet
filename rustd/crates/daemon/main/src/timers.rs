@@ -247,7 +247,7 @@ pub(crate) async fn spawn(
 ) -> afd_bus::Result<()> {
     let wake = bus.subscribe(&afd_bus::Subject::TimersWake).await?;
     let store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());
-    arm_initial_system_timers(&store, plane).await;
+    arm_initial_system_timers(supervisor, &store, plane).await;
     let turns = Turns::new(database.clone(), bus.clone(), Entropy::new());
     let handler = Arc::new(DaemonTimerHandler {
         turns: TurnTimerHandler::new(turns),
@@ -265,34 +265,68 @@ pub(crate) async fn spawn(
     Ok(())
 }
 
-async fn arm_initial_system_timers(store: &TimerStore, plane: &ServingPlane) {
+async fn arm_initial_system_timers(
+    supervisor: &mut Supervisor,
+    store: &TimerStore,
+    plane: &ServingPlane,
+) {
     let retry_at = af_core::clock::after(af_core::clock::now(), SYSTEM_RETRY_BACKOFF);
-    match earliest_connection_expiry(plane.runners(), &plane.runs().runs).await {
-        ExpiryProbe::Next(Some(next_expiry)) => {
-            store
-                .arm_system_timer(TimerType::ExpiryReaper, next_expiry)
-                .await;
-        }
-        ExpiryProbe::Next(None) => {}
-        ExpiryProbe::Failed => {
-            store
-                .arm_system_timer(TimerType::ExpiryReaper, retry_at)
-                .await;
-        }
+    let expiry_target = match earliest_connection_expiry(plane.runners(), &plane.runs().runs).await
+    {
+        ExpiryProbe::Next(next_expiry) => next_expiry,
+        ExpiryProbe::Failed => Some(retry_at),
+    };
+    if let Some(target) = expiry_target {
+        arm_or_retry_at_boot(
+            supervisor,
+            store,
+            TimerType::ExpiryReaper,
+            target,
+            "cron:timers:boot-expiry-reaper",
+        )
+        .await;
     }
-    match plane.approvals().next_expiring_gate().await {
-        Ok(Some(next_expiry)) => {
-            store
-                .arm_system_timer(TimerType::ApprovalSweep, next_expiry)
-                .await;
-        }
-        Ok(None) => {}
+    let approval_target = match plane.approvals().next_expiring_gate().await {
+        Ok(next_expiry) => next_expiry,
         Err(error) => {
             warn_timer_err("timer_approval_next_expiry_failed", &error);
-            store
-                .arm_system_timer(TimerType::ApprovalSweep, retry_at)
-                .await;
+            Some(retry_at)
         }
+    };
+    if let Some(target) = approval_target {
+        arm_or_retry_at_boot(
+            supervisor,
+            store,
+            TimerType::ApprovalSweep,
+            target,
+            "cron:timers:boot-approval-sweep",
+        )
+        .await;
+    }
+}
+
+async fn arm_or_retry_at_boot(
+    supervisor: &mut Supervisor,
+    store: &TimerStore,
+    timer_type: TimerType,
+    target: jiff::Timestamp,
+    task_name: &'static str,
+) {
+    if let Err(error) = store.ensure_system_timer(timer_type, target).await {
+        warn_timer_err("timer_boot_arm_failed", &error);
+        let retry_store = store.clone();
+        supervisor.spawn(task_name, async move |token| {
+            loop {
+                tokio::select! {
+                    () = token.cancelled() => return,
+                    () = tokio::time::sleep(SYSTEM_RETRY_BACKOFF) => {}
+                }
+                match retry_store.ensure_system_timer(timer_type, target).await {
+                    Ok(()) => return,
+                    Err(err) => warn_timer_err("timer_boot_arm_retry_failed", &err),
+                }
+            }
+        });
     }
 }
 

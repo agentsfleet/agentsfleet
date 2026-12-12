@@ -224,6 +224,8 @@ async fn lock_tree_and_check_fence(
     };
     let _root: Vec<Uuid7> = sqlx::query_scalar(sql::LOCK_ROOT_LANE)
         .bind(&lineage.root_thread_id)
+        .bind(&standing.fleet_id)
+        .bind(&standing.workspace_id)
         .fetch_all(&mut **tx)
         .await
         .map_err(query(CONTEXT_KILL))?;

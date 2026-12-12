@@ -2,12 +2,14 @@
 // passed --force. --no-input + no --force aborts loudly so scripts never
 // silently overwrite a credential. Interactive mode prompts Y/n.
 
+import type { CliError } from "../../errors/index.ts";
+
 import { Effect, Option } from "effect";
 import { CliConfig } from "../../services/config.ts";
 import { Credentials } from "../../services/credentials.ts";
 import { Input } from "../../services/input.ts";
 import { Output } from "../../services/output.ts";
-import { InterruptedError, type CliError } from "../../errors/index.ts";
+import { InterruptedError } from "../../errors/index.ts";
 
 export const idempotencyCheck = (
   opts: { readonly force: boolean; readonly noInput: boolean },

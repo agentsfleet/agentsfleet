@@ -1,11 +1,11 @@
 // Browser PKCE loopback login flow (RFC 7636 + RFC 8252).
 
+import type { CliError } from "../../errors/index.ts";
+import type { CallbackDecision } from "./login-callback.ts";
+import type { CliOAuthConfig } from "./login-oauth.ts";
+
 import { Effect } from "effect";
-import {
-  InterruptedError,
-  SessionAbortedError,
-  type CliError,
-} from "../../errors/index.ts";
+import { InterruptedError, SessionAbortedError } from "../../errors/index.ts";
 import { SIGINT } from "../../constants/signals.ts";
 import { Browser } from "../../services/browser.service.ts";
 import { CliConfig } from "../../services/config.ts";
@@ -14,13 +14,8 @@ import {
   buildAuthorizeUrl,
   exchangeAuthCode,
   generatePkcePair,
-  type CliOAuthConfig,
 } from "./login-oauth.ts";
-import {
-  CALLBACK_STATUS,
-  LoginCallback,
-  type CallbackDecision,
-} from "./login-callback.ts";
+import { CALLBACK_STATUS, LoginCallback } from "./login-callback.ts";
 import { withSigintAbort } from "./login-helpers.ts";
 
 interface TerminalInput {

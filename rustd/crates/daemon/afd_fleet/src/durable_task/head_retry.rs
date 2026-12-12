@@ -192,18 +192,29 @@ async fn mark_blocked_on(
 }
 
 async fn notify_blocked(tasks: &DurableTasks, scope: &DurableTaskScope, durable_task_id: &Uuid7) {
-    if let Ok(snapshot) = read::read(tasks, scope, durable_task_id).await {
-        tasks
-            .publish_changed(scope, durable_task_id, snapshot.resource_version)
-            .await;
+    match read::read(tasks, scope, durable_task_id).await {
+        Ok(snapshot) => {
+            tasks
+                .publish_changed(scope, durable_task_id, snapshot.resource_version)
+                .await;
+        }
+        Err(error) => {
+            let (event, task_id, error_code) = (
+                "dt_blocked_read_failed",
+                durable_task_id.as_str(),
+                error.code().as_str(),
+            );
+            tracing::warn!(event, durable_task_id = task_id, error_code);
+        }
     }
-    let (event, durable_task_id, state, reason) = (
+    let (event, durable_task_id, state, reason, error_code) = (
         "dt_transition",
         durable_task_id.as_str(),
         DurableTaskState::Blocked.as_str(),
         "head_refresh_unavailable",
+        af_core::error_code::DURABLE_TASK_LIMIT_EXHAUSTED.as_str(),
     );
-    tracing::warn!(event, durable_task_id, state, reason);
+    tracing::warn!(event, durable_task_id, state, reason, error_code);
 }
 
 /// Handles a claimed `head_refresh_retry` timer by waking the owning fleet if the task is still `ready`.

@@ -85,9 +85,9 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     let seenVerifier = "";
     let seenChallenge = "";
     const saved: { token: string | null } = { token: null };
-    let callbackResponse: Promise<Response> | null = null;
+    const callbackState: { response: Promise<Response> | null } = { response: null };
 
-    const oauthFetch: FetchImpl = (async (_url: string | URL | Request, init?: RequestInit) => {
+    const oauthFetch: FetchImpl = async (_url: string | URL | Request, init?: RequestInit) => {
       const params = new URLSearchParams(String(init?.body ?? ""));
       seenCode = params.get("code") ?? "";
       seenVerifier = params.get("code_verifier") ?? "";
@@ -98,18 +98,21 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
         status: 200,
         headers: { "Content-Type": "application/json" },
       });
-    }) as FetchImpl;
+    };
 
     const browser = Layer.succeed(Browser, {
       open: (authorizeUrl) =>
         Effect.promise(async () => {
           const parsed = new URL(authorizeUrl);
           seenChallenge = parsed.searchParams.get("code_challenge") ?? "";
-          const redirectUri = parsed.searchParams.get("redirect_uri")!;
-          const state = parsed.searchParams.get("state")!;
+          const redirectUri = parsed.searchParams.get("redirect_uri");
+          const state = parsed.searchParams.get("state");
+          if (redirectUri === null || state === null) {
+            throw new Error("missing redirect_uri or state in authorize URL");
+          }
           const bad = await fetch(`${redirectUri}?code=forged&state=tampered`);
           expect(bad.status).toBe(400);
-          callbackResponse = fetch(`${redirectUri}?code=real-pkce-code&state=${encodeURIComponent(state)}`);
+          callbackState.response = fetch(`${redirectUri}?code=real-pkce-code&state=${encodeURIComponent(state)}`);
           return true;
         }),
     });
@@ -169,8 +172,8 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       ),
     );
     if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
-    expect(callbackResponse).not.toBeNull();
-    const cbResp = await callbackResponse!;
+    if (callbackState.response === null) throw new Error("missing callback response");
+    const cbResp = await callbackState.response;
     expect(cbResp.status).toBe(200);
     expect(await cbResp.text()).toContain("Authorization granted");
     expect(seenCode).toBe("real-pkce-code");
@@ -185,12 +188,12 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
 
     const sleptMs: number[] = [];
     let attempt = 0;
-    const fetchPoll: FetchImpl = (async () => {
+    const fetchPoll: FetchImpl = async () => {
       attempt += 1;
       if (attempt === 1) return new Response(JSON.stringify({ error: "authorization_pending" }), { status: 400 });
       if (attempt === 2) return new Response(JSON.stringify({ error: "slow_down" }), { status: 400 });
       return new Response(JSON.stringify({ id_token: TEST_JWT }), { status: 200 });
-    }) as FetchImpl;
+    };
 
     const token = await Effect.runPromise(
       pollDeviceToken(
@@ -214,7 +217,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
 
     const deniedExit = await Effect.runPromiseExit(
       pollDeviceToken(
-        (async () => new Response(JSON.stringify({ error: "access_denied" }), { status: 400 })) as FetchImpl,
+        async () => new Response(JSON.stringify({ error: "access_denied" }), { status: 400 }),
         CFG,
         { device_code: "d", user_code: "u", verification_uri: "", expires_in: 60, interval: 1 },
         undefined,
@@ -227,7 +230,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
 
     const expiredExit = await Effect.runPromiseExit(
       exchangeAuthCode(
-        (async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 })) as FetchImpl,
+        async () => new Response(JSON.stringify({ error: "invalid_grant" }), { status: 400 }),
         CFG,
         { code: "bad", verifier: "v", redirectUri: "http://127.0.0.1:1/callback" },
       ),
@@ -240,7 +243,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
   test("device grant --no-open --json prints verification URL to stderr while stdout stays valid JSON", async () => {
     const rec = makeRec();
     const saved = { token: "" };
-    const fetchImpl: FetchImpl = (async (input) => {
+    const fetchImpl: FetchImpl = async (input) => {
       const url = String(input);
       if (url.endsWith("/oauth/device_authorization")) {
         return new Response(
@@ -255,7 +258,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
         );
       }
       return new Response(JSON.stringify({ id_token: TEST_JWT }), { status: 200 });
-    }) as FetchImpl;
+    };
     const http = Layer.succeed(HttpClient, {
       request: <T>(req: HttpRequestInput) => {
         if (req.path === AUTH_CLI_CONFIG_PATH) return Effect.succeed(CFG as T);
