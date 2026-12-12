@@ -13,7 +13,7 @@
 //! # Schedules and timers cascade in PostgreSQL
 //!
 //! Native PostgreSQL schedules (`fleet.schedules`) and their active timers
-//! (`thread.timers`) cascade from the fleet row inside the same transaction,
+//! (`loops.timers`) cascade from the fleet row inside the same transaction,
 //! with no external scheduler round-trips.
 //!
 //! # What goes, and what stays
@@ -39,7 +39,7 @@
 //! outlives the fleet still naming which fleet it paid for, beside the
 //! `fleet_name` captured when the money moved. Erasing one would falsify the
 //! reconciliation between the charges and the wallet. A create's retry key in
-//! `thread.replay_receipts` survives too, for the rest of its 24-hour
+//! `loops.replay_receipts` survives too, for the rest of its 24-hour
 //! window: it carries no foreign key, so a late retry finds its resource gone
 //! rather than creating it again (slot 1980).
 //!

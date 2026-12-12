@@ -32,8 +32,8 @@ async fn conn(case: &Case) -> sqlx::pool::PoolConnection<sqlx::Postgres> {
 pub(super) async fn thread_row(case: &Case, id: &Uuid7) -> Option<ThreadSnapshot> {
     sqlx::query_as(
         "SELECT s.fencing_token, s.run_expires_at, p.expires_at \
-         FROM exec.lanes s \
-         LEFT JOIN runner.parks p ON p.lane_id = s.id \
+         FROM loops.threads s \
+         LEFT JOIN runner.parks p ON p.thread_id = s.id \
          WHERE s.id = $1",
     )
     .bind(id)
@@ -134,9 +134,9 @@ async fn integration_two_rows_of_one_fleet_move_apart() {
 
         let chat_park = af_core::clock::after(af_core::clock::now(), Duration::from_mins(5));
         sqlx::query(
-            "INSERT INTO runner.parks (lane_id, runner_id, expires_at, created_at, updated_at) \
+            "INSERT INTO runner.parks (thread_id, runner_id, expires_at, created_at, updated_at) \
              VALUES ($1, $2, $3, now(), now()) \
-             ON CONFLICT (lane_id) DO UPDATE \
+             ON CONFLICT (thread_id) DO UPDATE \
              SET runner_id = EXCLUDED.runner_id, expires_at = EXCLUDED.expires_at, updated_at = now()",
         )
         .bind(&case.held.fleet)
@@ -243,7 +243,7 @@ async fn integration_memory_proves_the_calling_runs_fence() {
             .await
             .expect("task run loads memory concurrently on the same fleet and runner");
 
-        sqlx::query("UPDATE exec.lanes SET fencing_token = fencing_token + 1 WHERE id = $1")
+        sqlx::query("UPDATE loops.threads SET fencing_token = fencing_token + 1 WHERE id = $1")
             .bind(&task_id)
             .execute(&mut *conn(case).await)
             .await
@@ -273,7 +273,7 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
         assert_eq!(task_acquired.durable_task_id.as_ref(), Some(&task_id));
 
         let fleet_of_row: Uuid7 =
-            sqlx::query_scalar("SELECT fleet_id FROM exec.lanes WHERE id = $1")
+            sqlx::query_scalar("SELECT fleet_id FROM loops.threads WHERE id = $1")
                 .bind(&task_id)
                 .fetch_one(&mut *conn(case).await)
                 .await
@@ -282,8 +282,8 @@ async fn integration_a_task_row_is_written_only_for_the_fleets_task() {
 
         let other = case.sibling().await;
         let err = sqlx::query(
-            "INSERT INTO exec.inbox \
-                (id, lane_id, fleet_id, workspace_id, sequence, producer, producer_key, payload_digest, actor, kind, \
+            "INSERT INTO loops.inbox \
+                (id, thread_id, fleet_id, workspace_id, sequence, producer, producer_key, payload_digest, actor, kind, \
                  status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
              VALUES ($1, $2, $2, $3, 99, 'durable_task_continuation', $4, 'digest', 'task:test', 'continuation', \
                      'received', '{}'::jsonb, $5, 1, now(), now())",

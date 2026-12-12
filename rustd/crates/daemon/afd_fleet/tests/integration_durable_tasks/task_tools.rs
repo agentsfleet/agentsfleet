@@ -81,7 +81,7 @@ async fn started_with_op(case: &Case, op: &Uuid7) -> Uuid7 {
 
 /// The unsettled continuation turns `task` holds.
 pub(super) async fn continuations(case: &Case, task: &Uuid7) -> i64 {
-    sqlx::query_scalar("SELECT count(*) FROM exec.inbox WHERE durable_task_id = $1")
+    sqlx::query_scalar("SELECT count(*) FROM loops.inbox WHERE durable_task_id = $1")
         .bind(task)
         .fetch_one(
             &mut *case
@@ -133,7 +133,7 @@ async fn a_task_start_writes_a_ready_task_and_its_continuation() {
         assert_eq!(names, ["goal.fixed"]);
         assert_eq!(continuations(case, &task).await, 1);
         let bound: Option<Uuid7> =
-            sqlx::query_scalar("SELECT durable_task_id FROM exec.attempts WHERE id = $1")
+            sqlx::query_scalar("SELECT durable_task_id FROM loops.runs WHERE id = $1")
                 .bind(&case.held.run_key)
                 .fetch_one(
                     &mut *case

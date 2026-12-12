@@ -49,7 +49,7 @@ fn turn<'a>(lane: &'a TurnsLane, delivery: &'a str) -> IncomingTurn<'a> {
 async fn rows_for(lane: &TurnsLane) -> i64 {
     let mut connection = lane.connection().await;
     sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+        "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
     )
     .bind(&lane.fleet)
     .fetch_one(&mut *connection)

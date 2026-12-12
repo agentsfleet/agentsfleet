@@ -32,10 +32,10 @@ pub(super) async fn report_turns_for(case: &Case, task: &Uuid7) -> Vec<ReportRow
     let prefix = format!("{}:%", task.as_str());
     sqlx::query_as(
         "SELECT id, producer_key, reply_provider, reply_address FROM ( \
-             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.inbox \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.inbox \
              WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
              UNION ALL \
-             SELECT id, producer_key, reply_provider, reply_address, sequence FROM exec.messages \
+             SELECT id, producer_key, reply_provider, reply_address, sequence FROM loops.messages \
              WHERE fleet_id = $1 AND producer = $2 AND producer_key LIKE $3 AND durable_task_id IS NULL \
          ) t ORDER BY sequence",
     )
@@ -264,7 +264,7 @@ async fn verify_question_and_continue(case: &Case, question: bool) {
     let mut db = case.held.fixtures.database.acquire().await.expect("db");
     sqlx::query(
         "INSERT INTO runner.checkpoints \
-            (id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+            (id, thread_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
              format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
              logical_bytes, entry_count, manifest_root, durable_task_generation, stop_generation, \
              mode, repository, covered_input_sequence, effect_watermark, expires_at, ready_at, \

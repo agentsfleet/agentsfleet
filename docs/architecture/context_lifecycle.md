@@ -22,7 +22,7 @@ The `af_context` crate plans it; the runner makes the model call; the daemon onl
 | History read in pages of | 64 complete groups | `af_context::plan` |
 | Recent groups kept verbatim | Up to 2 | `af_context::plan` |
 | Summary output | At most 2,048 tokens; at most 32,768 bytes after validation | `af_context::summary` |
-| Saved summaries | One `thread.compactions` row per thread | `20261108123655_thread_compactions.sql` |
+| Saved summaries | One `loops.compactions` row per thread | `20261108123655_exec_compactions.sql` |
 | Who saves one | A fleet chat's root run, through the `context_load` and `context_save` stream verbs | `afr_agent` loop context |
 
 A group is one complete exchange: an assistant message with its tool results, or one authored message.

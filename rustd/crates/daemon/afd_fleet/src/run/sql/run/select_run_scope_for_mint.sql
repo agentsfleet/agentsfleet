@@ -8,10 +8,10 @@ SELECT l.workspace_id, l.fleet_id, l.turn_id,
        l.durable_task_id IS NOT NULL AS tasked,
        l.fencing_token AS run_fence,
        COALESCE(a.fencing_token, l.fencing_token) AS live_fence,
-       (a.active_attempt_id IS NULL OR a.active_attempt_id = l.id) AS attempt_matches,
+       (a.active_run_id IS NULL OR a.active_run_id = l.id) AS attempt_matches,
        (l.status = $3 AND l.cancel_requested_at IS NULL
         AND (CASE
-               WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+               WHEN l.active_connection_id IS NULL THEN l.run_expires_at
                WHEN c.closed_at IS NULL THEN LEAST(
                    c.lease_expires_at,
                    COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
@@ -22,8 +22,8 @@ SELECT l.workspace_id, l.fleet_id, l.turn_id,
                    COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
                )
              END) > instant.read_at) AS live
-FROM exec.attempts l
+FROM loops.runs l
 CROSS JOIN instant
-LEFT JOIN exec.lanes a ON a.id = l.lane_id
-LEFT JOIN runner.connections c ON c.id = l.active_conn_id
+LEFT JOIN loops.threads a ON a.id = l.thread_id
+LEFT JOIN runner.connections c ON c.id = l.active_connection_id
 WHERE l.id = $1 AND l.runner_id = $2

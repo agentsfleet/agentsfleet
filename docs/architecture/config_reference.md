@@ -280,7 +280,7 @@ Within the window, a create that repeats its `operation_id` answers the first fl
 
 #### `[schedules]`
 
-PostgreSQL (`thread.timers`) and `TimerDispatcher` run all scheduled wakes without idle polling (`MIN(fire_at)` sleep, indefinite when empty, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
+PostgreSQL (`loops.timers`) and `TimerDispatcher` run all scheduled wakes without idle polling (`MIN(fire_at)` sleep, indefinite when empty, `100 ms` NATS `af.timers.wake` debounce, `64` rows per batch); operators tune only the per-fleet schedule caps below.
 
 | Key | Default | Change it when… |
 |---|---|---|

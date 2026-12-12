@@ -115,7 +115,7 @@ pub(super) async fn seed_checkpoint(case: &Case, task_id: &Uuid7, commit_oid: &s
     sqlx::query(
         "WITH ins AS ( \
             INSERT INTO runner.checkpoints ( \
-                id, lane_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
+                id, thread_id, durable_task_id, fleet_id, workspace_id, generation, owner_run_id, owner_fence, \
                 format_version, cipher, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes, \
                 logical_bytes, entry_count, manifest_root, history_digest, durable_task_generation, \
                 stop_generation, mode, repository, commit_oid, covered_input_sequence, effect_watermark, \

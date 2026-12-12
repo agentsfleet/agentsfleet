@@ -1,10 +1,10 @@
 WITH sources AS (
     SELECT id, fleet_id, workspace_id, producer, request_json
-    FROM exec.inbox
+    FROM loops.inbox
     WHERE id = ANY($1) AND fleet_id = $2 AND workspace_id = $3
     UNION ALL
     SELECT id, fleet_id, workspace_id, producer, request_json
-    FROM exec.messages
+    FROM loops.messages
     WHERE id = ANY($1) AND fleet_id = $2 AND workspace_id = $3
 )
 SELECT i.turn_id AS source_turn_id,

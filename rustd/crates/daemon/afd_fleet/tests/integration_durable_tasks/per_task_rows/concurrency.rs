@@ -136,7 +136,7 @@ async fn integration_two_tasks_of_one_fleet_run_at_once() {
         for task_id in &tasks {
             assert!(
                 thread_row(case, task_id).await.is_some(),
-                "each task holds its own row in exec.lanes"
+                "each task holds its own row in loops.threads"
             );
         }
 

@@ -23,7 +23,7 @@ Each attempt is an ordinary run of a continuation turn, and a separate decision 
 | Tables | `fleet.durable_tasks`, `fleet.durable_task_items`, `fleet.durable_task_inputs`, `fleet.durable_task_effects` | `afd_db/schema` |
 | Decision tables | `runner.decision_calls`, `runner.decision_payloads` | `afd_db/schema` |
 | States | `ready`, `running`, `waiting`, `blocked`, `paused`, `done`, `cancelled` | `af_wire::durable_task::state` |
-| Runs per fleet at once | One chat run beside one active run per durable task; each owns a `thread.threads` row | [`data_flow.md`](./data_flow.md) |
+| Runs per fleet at once | One chat run beside one active run per durable task; each owns a `loops.threads` row | [`data_flow.md`](./data_flow.md) |
 | Slice per run | At most 10 minutes | `durable_task/run.rs` |
 | Example fleet | [`autonomy-tasks`](../../tests/fixtures/fleets/autonomy-tasks.json) | prime fixture set |
 
@@ -196,7 +196,7 @@ An operator selects one per runner with `decision_model_id` on the runner's assi
 
 ```text
 operator PATCH /v1/admin/runners/{id} {assigned_policy.decision_model_id}
-        ─► heartbeat ─► run issue freezes the profile in thread.runs.decision_snapshot
+        ─► heartbeat ─► run issue freezes the profile in loops.runs.decision_snapshot
         ─► each goal call uses that snapshot
 ```
 

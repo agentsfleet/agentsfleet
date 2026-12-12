@@ -1,7 +1,7 @@
 WITH owned AS MATERIALIZED (
   SELECT l.created_at,
          CASE
-           WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+           WHEN l.active_connection_id IS NULL THEN l.run_expires_at
            WHEN c.closed_at IS NULL THEN LEAST(
                c.lease_expires_at,
                COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
@@ -13,11 +13,11 @@ WITH owned AS MATERIALIZED (
            )
          END AS effective_expires_at,
          l.tenant_id, l.workspace_id, l.fleet_id, l.turn_id
-  FROM exec.attempts l
-  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
+  FROM loops.runs l
+  LEFT JOIN runner.connections c ON c.id = l.active_connection_id
   WHERE l.id = $1 AND l.runner_id = $2
-    AND (EXISTS (SELECT 1 FROM exec.inbox e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id)
-         OR EXISTS (SELECT 1 FROM exec.messages e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id))
+    AND (EXISTS (SELECT 1 FROM loops.inbox e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id)
+         OR EXISTS (SELECT 1 FROM loops.messages e WHERE e.id = l.turn_id AND e.fleet_id = l.fleet_id))
   FOR NO KEY UPDATE OF l
 ), instant AS MATERIALIZED (
   SELECT clock_timestamp() AS checked_at FROM (SELECT count(*) FROM owned) locked

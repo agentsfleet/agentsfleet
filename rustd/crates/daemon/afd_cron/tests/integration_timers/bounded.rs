@@ -79,7 +79,7 @@ async fn integration_bounded_and_task_scoped_crons_stop_cleanly() {
 }
 
 async fn backdate_timer(fixture: &TimerFixture, id: &Uuid7) {
-    sqlx::query("UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1")
+    sqlx::query("UPDATE loops.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1")
         .bind(id)
         .execute(&mut *fixture.database.acquire().await.expect("db conn"))
         .await
@@ -145,8 +145,8 @@ async fn seed_durable_task_for_timer_test(fixture: &TimerFixture) -> Uuid7 {
     .await
     .expect("seed durable task item");
     sqlx::query(
-        "INSERT INTO exec.lanes \
-         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+        "INSERT INTO loops.threads \
+         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
           fencing_token, run_expires_at, created_at, updated_at) \
          VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
          ON CONFLICT (id) DO NOTHING",
@@ -216,13 +216,13 @@ async fn verify_task_scoped_cron_cancellation(fixture: &TimerFixture, store: &Ti
         "only daemon = false timer cancels on task end"
     );
     let scoped_cancelled: Option<jiff_sqlx::Timestamp> =
-        sqlx::query_scalar("SELECT cancelled_at FROM thread.timers WHERE id = $1")
+        sqlx::query_scalar("SELECT cancelled_at FROM loops.timers WHERE id = $1")
             .bind(&task_scoped.id)
             .fetch_one(&mut *conn)
             .await
             .expect("read task-scoped timer");
     let daemon_cancelled: Option<jiff_sqlx::Timestamp> =
-        sqlx::query_scalar("SELECT cancelled_at FROM thread.timers WHERE id = $1")
+        sqlx::query_scalar("SELECT cancelled_at FROM loops.timers WHERE id = $1")
             .bind(&persistent.id)
             .fetch_one(&mut *conn)
             .await
@@ -258,7 +258,7 @@ async fn integration_once_schedule_timer_emits_schedule_fire_and_retires_row() {
         .expect("create once schedule accepted");
 
     sqlx::query(
-        "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE schedule_id = $1",
+        "UPDATE loops.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE schedule_id = $1",
     )
     .bind(&created.schedule_id)
     .execute(&mut *fixture.database.acquire().await.expect("db conn"))
@@ -283,7 +283,7 @@ async fn integration_once_schedule_timer_emits_schedule_fire_and_retires_row() {
 
 async fn assert_once_schedule_inbox(fixture: &TimerFixture, schedule_id: &Uuid7) {
     let (producer, producer_key, body): (String, String, serde_json::Value) = sqlx::query_as(
-        "SELECT producer, producer_key, request_json FROM exec.inbox WHERE fleet_id = $1",
+        "SELECT producer, producer_key, request_json FROM loops.inbox WHERE fleet_id = $1",
     )
     .bind(&fixture.fleet)
     .fetch_one(&mut *fixture.database.acquire().await.expect("db conn"))

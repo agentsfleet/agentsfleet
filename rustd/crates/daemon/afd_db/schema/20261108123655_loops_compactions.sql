@@ -3,12 +3,12 @@
 -- summary its compaction writes, fenced by the run. `resource_version` mirrors the document's
 -- generation and is written with it in the same statement. It goes with its thread, which goes
 -- with its fleet.
-CREATE TABLE thread.compactions (
-    thread_id           UUID PRIMARY KEY REFERENCES exec.lanes(id) ON DELETE CASCADE,
+CREATE TABLE loops.compactions (
+    thread_id           UUID PRIMARY KEY REFERENCES loops.threads(id) ON DELETE CASCADE,
     resource_version    BIGINT NOT NULL,
     document            JSONB NOT NULL,
     created_at          TIMESTAMPTZ(3) NOT NULL,
     updated_at          TIMESTAMPTZ(3) NOT NULL
 );
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON thread.compactions TO api_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON loops.compactions TO api_runtime;

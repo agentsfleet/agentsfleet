@@ -38,7 +38,7 @@ INSERT INTO billing.usage_events (
     requested_at, input_token_count, cached_input_token_count,
     cache_write_token_count, cache_write_5m_token_count, cache_write_1h_token_count,
     output_token_count, runtime_ms, unpriced_token_count, charged_nanos,
-    attempt_opened, created_at
+    run_opened, created_at
 )
 SELECT id, run_id, seq, kind, tenant, tenant,
        fleet, name, turn, model, model, posture, at::timestamptz, $14, 0, 0, 0, 0, $15,

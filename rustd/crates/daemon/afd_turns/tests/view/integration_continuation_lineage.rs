@@ -74,10 +74,10 @@ async fn insert(lane: &TurnsLane, turn_id: &Uuid7, resumes: Option<&Uuid7>) -> b
 async fn stored_predecessor(lane: &TurnsLane, turn_id: &Uuid7) -> Option<Uuid7> {
     let mut connection = lane.connection().await;
     sqlx::query(
-        "SELECT resumes_turn_id FROM exec.inbox
+        "SELECT resumes_turn_id FROM loops.inbox
          WHERE fleet_id = $1 AND id = $2
          UNION ALL
-         SELECT resumes_turn_id FROM exec.messages
+         SELECT resumes_turn_id FROM loops.messages
          WHERE fleet_id = $1 AND id = $2",
     )
     .bind(&lane.fleet)
@@ -96,8 +96,8 @@ async fn stored_predecessor(lane: &TurnsLane, turn_id: &Uuid7) -> Option<Uuid7> 
 async fn row_count(lane: &TurnsLane, turn_id: &Uuid7) -> i64 {
     let mut connection = lane.connection().await;
     sqlx::query(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND id = $2)
-              + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND id = $2)",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND id = $2)
+              + (SELECT count(*) FROM loops.messages WHERE fleet_id = $1 AND id = $2)",
     )
     .bind(&lane.fleet)
     .bind(turn_id)
@@ -250,10 +250,10 @@ async fn inserted_id(lane: &TurnsLane, turn_id: &Uuid7) -> Uuid7 {
         .await
         .expect("the narrative insert must run");
     sqlx::query(
-        "SELECT id AS turn_id FROM exec.inbox
+        "SELECT id AS turn_id FROM loops.inbox
          WHERE fleet_id = $1 AND id = $2
          UNION ALL
-         SELECT id AS turn_id FROM exec.messages
+         SELECT id AS turn_id FROM loops.messages
          WHERE fleet_id = $1 AND id = $2",
     )
     .bind(&lane.fleet)

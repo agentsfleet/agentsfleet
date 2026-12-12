@@ -5,8 +5,8 @@ use crate::report_seed::Held;
 use afd_fleet::run::sql::renew::ORIGINAL_REQUEST_OWNER as OWNER_SQL;
 use sqlx::PgConnection;
 
-const BACKLOG: &str = "INSERT INTO exec.inbox \
-    (id,lane_id,fleet_id,workspace_id,producer,producer_key,payload_digest,actor,kind,status, \
+const BACKLOG: &str = "INSERT INTO loops.inbox \
+    (id,thread_id,fleet_id,workspace_id,producer,producer_key,payload_digest,actor,kind,status, \
     request_json,created_at,updated_at) \
     SELECT uuidv7(),f.id,f.id,f.workspace_id,'steer','meter-plan-'||n,'fixture','fixture', \
     'chat','queued','{}',now(),now() FROM fleet.fleets f,generate_series(1,$2::integer) n \
@@ -24,13 +24,13 @@ pub(super) async fn assert_point_lookups(connection: &mut PgConnection, held: &H
             .execute(&mut *connection)
             .await
             .expect("per-fleet backlog");
-        run(connection, "ANALYZE exec.inbox").await;
+        run(connection, "ANALYZE loops.inbox").await;
         let plan = meter_plan(connection, held).await;
         assert_indexed_turn(&plan, size);
         run(connection, "ROLLBACK TO SAVEPOINT meter_backlog").await;
     }
     run(connection, "DEALLOCATE ledger_meter").await;
-    run(connection, "ANALYZE exec.inbox").await;
+    run(connection, "ANALYZE loops.inbox").await;
 }
 
 fn assert_indexed_turn(plan: &serde_json::Value, size: i32) {

@@ -1,7 +1,7 @@
 -- Re-arms a leased system timer (`lease_reaper`, `approval_sweep`) after its
 -- sweep runs. If a concurrent writer already pulled `fire_at` earlier than the
 -- claim lease (`$4`), the earlier instant is preserved via `LEAST`.
-UPDATE thread.timers
+UPDATE loops.timers
 SET fire_at = LEAST(CASE WHEN fire_at = $4 THEN $2 ELSE fire_at END, $2),
     fired_count = $3,
     updated_at = now()

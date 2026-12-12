@@ -160,7 +160,7 @@ async fn scalar(fixtures: &Fixtures, statement: &'static str, id: &Uuid7) -> i64
 async fn runs_of(fixtures: &Fixtures, runner: &Uuid7) -> i64 {
     scalar(
         fixtures,
-        "SELECT count(*) FROM exec.attempts WHERE runner_id = $1",
+        "SELECT count(*) FROM loops.runs WHERE runner_id = $1",
         runner,
     )
     .await
@@ -171,7 +171,7 @@ async fn runs_of(fixtures: &Fixtures, runner: &Uuid7) -> i64 {
 async fn thread_taken(fixtures: &Fixtures, fleet: &Uuid7) -> bool {
     scalar(
         fixtures,
-        "SELECT count(*) FROM exec.lanes WHERE fleet_id = $1 AND fencing_token > 0",
+        "SELECT count(*) FROM loops.threads WHERE fleet_id = $1 AND fencing_token > 0",
         fleet,
     )
     .await
@@ -181,7 +181,7 @@ async fn thread_taken(fixtures: &Fixtures, fleet: &Uuid7) -> bool {
 /// `fleet`'s thread as an assignment leaves it: its fence, deadline and holder.
 async fn thread(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, String, Option<Uuid7>) {
     sqlx::query_as(
-        "SELECT fencing_token, run_expires_at::text, last_runner_id FROM exec.lanes WHERE fleet_id = $1",
+        "SELECT fencing_token, run_expires_at::text, last_runner_id FROM loops.threads WHERE fleet_id = $1",
     )
     .bind(fleet)
     .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
@@ -192,7 +192,7 @@ async fn thread(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, String, Option<Uuid
 /// Lapses `fleet`'s assignment, as an expired run leaves it.
 async fn lapse(fixtures: &Fixtures, fleet: &Uuid7) {
     sqlx::query(
-        "UPDATE exec.lanes SET run_expires_at = now() - interval '1 hour' WHERE fleet_id = $1",
+        "UPDATE loops.threads SET run_expires_at = now() - interval '1 hour' WHERE fleet_id = $1",
     )
     .bind(fleet)
     .execute(&mut *fixtures.database.acquire().await.expect("a connection"))

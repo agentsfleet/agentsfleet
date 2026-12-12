@@ -43,7 +43,7 @@ const SETTLED: [&str; 5] = [
 ];
 
 /// A settled event's answer, NULL when no run produced one.
-const ANSWER: &str = "SELECT answer_text FROM exec.messages \
+const ANSWER: &str = "SELECT answer_text FROM loops.messages \
                       WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL";
 
 /// How one run's event ended.

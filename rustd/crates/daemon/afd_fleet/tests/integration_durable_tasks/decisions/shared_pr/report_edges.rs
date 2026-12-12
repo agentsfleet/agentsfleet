@@ -294,7 +294,7 @@ async fn race_report_with_mutation(
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.inbox WHERE id = $1 FOR UPDATE")
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM loops.inbox WHERE id = $1 FOR UPDATE")
         .bind(Uuid7::parse(&run.turn_id).expect("turn id"))
         .fetch_one(&mut *tx)
         .await

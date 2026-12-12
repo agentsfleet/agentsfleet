@@ -25,7 +25,7 @@ const BLOCKING: &str = "SELECT EXISTS(SELECT 1 FROM pg_stat_activity \
       AND $1 = ANY(pg_blocking_pids(pid)))";
 
 /// What a takeover writes on the thread: the next fence.
-const NEXT_FENCE: &str = "UPDATE exec.lanes SET fencing_token = fencing_token + 1, \
+const NEXT_FENCE: &str = "UPDATE loops.threads SET fencing_token = fencing_token + 1, \
     updated_at = now() WHERE fleet_id = $1";
 
 /// The three things a person's Cancel moves on the task (`durable_task/sql/control.sql`),
@@ -233,7 +233,7 @@ async fn a_fleet_delete_and_a_decision_reservation_both_finish() {
             "the issue statement waits at the fleet, its first lock"
         );
         for statement in [
-            "DELETE FROM exec.attempts WHERE fleet_id = $1",
+            "DELETE FROM loops.runs WHERE fleet_id = $1",
             "DELETE FROM fleet.fleets WHERE id = $1",
         ] {
             sqlx::query(statement)

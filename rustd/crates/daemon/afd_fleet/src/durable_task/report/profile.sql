@@ -1,6 +1,6 @@
 SELECT m.id FROM runner.decision_calls c
-JOIN exec.attempts l ON l.id = c.original_run_id AND l.runner_id = c.original_runner_id
-JOIN exec.lanes s ON s.id = l.lane_id AND s.last_runner_id = l.runner_id
+JOIN loops.runs l ON l.id = c.original_run_id AND l.runner_id = c.original_runner_id
+JOIN loops.threads s ON s.id = l.thread_id AND s.last_runner_id = l.runner_id
 JOIN runner.runners r ON r.id = l.runner_id AND r.status = $4
 JOIN fleet.fleets f ON f.id = c.fleet_id AND f.workspace_id = c.workspace_id AND f.status = $5
 JOIN model.platform_models m ON m.id = c.platform_model_id AND m.decision_enabled

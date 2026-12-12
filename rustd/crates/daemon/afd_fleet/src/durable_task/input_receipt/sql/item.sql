@@ -3,11 +3,11 @@ SELECT i.durable_task_id, t.generation, t.title, n.sequence, t.covered_input_seq
 FROM fleet.durable_task_items i
 LEFT JOIN LATERAL (
     SELECT i2.producer, i2.actor
-    FROM exec.inbox i2
+    FROM loops.inbox i2
     WHERE i2.id = i.turn_id AND i2.fleet_id = i.fleet_id AND i2.workspace_id = i.workspace_id
     UNION ALL
     SELECT m.producer, m.actor
-    FROM exec.messages m
+    FROM loops.messages m
     WHERE m.id = i.turn_id AND m.fleet_id = i.fleet_id AND m.workspace_id = i.workspace_id
     LIMIT 1
 ) p ON true

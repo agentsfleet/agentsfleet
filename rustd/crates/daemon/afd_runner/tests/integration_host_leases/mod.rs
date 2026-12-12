@@ -80,7 +80,7 @@ async fn snapshot_attempts(
     attempt_ids: &[Uuid7],
 ) -> Vec<(Uuid7, String, jiff_sqlx::Timestamp)> {
     sqlx::query_as(
-        "SELECT id, ctid::text, updated_at FROM exec.attempts WHERE id = ANY($1) ORDER BY id",
+        "SELECT id, ctid::text, updated_at FROM loops.runs WHERE id = ANY($1) ORDER BY id",
     )
     .bind(attempt_ids)
     .fetch_all(&mut *fixture.db.acquire().await.expect("pooled conn"))

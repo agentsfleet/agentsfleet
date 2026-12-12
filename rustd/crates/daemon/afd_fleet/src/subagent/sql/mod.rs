@@ -1,4 +1,4 @@
-//! Static SQL statements for cross-turn async subagents on `exec.lanes`.
+//! Static SQL statements for cross-turn async subagents on `loops.threads`.
 
 pub(super) const LOAD_LANE_LINEAGE: &str = include_str!("load_lane_lineage.sql");
 pub(super) const INSERT_ROLE: &str = include_str!("insert_role.sql");

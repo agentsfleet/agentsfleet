@@ -149,7 +149,7 @@ async fn lock_lane(
     workspace: &Uuid7,
     scope_key: &str,
 ) {
-    let locked: Uuid7 = sqlx::query_scalar("SELECT id FROM identity.lock_lane_storage($1, $2)")
+    let locked: Uuid7 = sqlx::query_scalar("SELECT id FROM identity.lock_thread_storage($1, $2)")
         .bind(workspace)
         .bind(scope_key)
         .fetch_one(&mut **tx)

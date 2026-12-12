@@ -16,7 +16,7 @@ WITH fleet AS MATERIALIZED (
 ), thread AS MATERIALIZED (
   -- In id order, as the renewal batch takes threads, locking chat and task rows alike.
   SELECT s.id, s.fleet_id
-  FROM exec.lanes s
+  FROM loops.threads s
   WHERE s.fleet_id IN (SELECT id FROM fleet)
   ORDER BY s.id
   FOR NO KEY UPDATE OF s
@@ -28,7 +28,7 @@ WITH fleet AS MATERIALIZED (
   SELECT g.id, g.status
   FROM connector.integration_grants g
   JOIN fleet.approval_gates ag
-    ON ag.grant_id = g.id
+    ON ag.integration_grant_id = g.id
   WHERE ag.action_id = $4 AND ag.resolved_at IS NULL
     AND (ag.fleet_id = $5 OR $5 IS NULL)
     AND ag.fleet_id IN (SELECT fleet_id FROM thread)
@@ -52,7 +52,7 @@ WITH fleet AS MATERIALIZED (
     -- An aggregate reads every `grant_lock` row, so the grant is locked before any gate is
     -- written, whatever `$12` is.
     AND (SELECT NOT $12 OR COALESCE(bool_or(gl.status != $8), false) FROM grant_lock gl)
-  RETURNING id, action_id, workspace_id, fleet_id, grant_id, status, resolved_at,
+  RETURNING id, action_id, workspace_id, fleet_id, integration_grant_id, status, resolved_at,
             resolved_by, detail, gate_type, evidence, turn_id
 ), granted AS (
   -- A card's answer is what its grant becomes: Approve moves the asked scope into force,
@@ -66,7 +66,7 @@ WITH fleet AS MATERIALIZED (
       revoked_at      = CASE WHEN r.status = $6 THEN NULL ELSE now() END,
       updated_at      = now()
   FROM resolved r
-  WHERE g.id = r.grant_id
+  WHERE g.id = r.integration_grant_id
     AND r.gate_type = $9
   RETURNING g.id
 )

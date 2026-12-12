@@ -10,8 +10,8 @@
 -- Keyed by its natural key (SQL-ID's exception): a row exists once per run,
 -- call number, vendor and operation, statements address it by that key or
 -- its effect key, and no table references it.
-CREATE TABLE thread.run_web_calls (
-    run_id      UUID NOT NULL REFERENCES exec.attempts(id) ON DELETE CASCADE,
+CREATE TABLE loops.run_web_calls (
+    run_id      UUID NOT NULL REFERENCES loops.runs(id) ON DELETE CASCADE,
     call_number BIGINT NOT NULL CHECK (call_number > 0),
     vendor      TEXT NOT NULL,
     operation   TEXT NOT NULL,
@@ -25,6 +25,6 @@ CREATE TABLE thread.run_web_calls (
 );
 
 -- A call's receipt is found by its key.
-CREATE INDEX idx_run_web_calls_effect_key ON thread.run_web_calls (effect_key);
+CREATE INDEX idx_run_web_calls_effect_key ON loops.run_web_calls (effect_key);
 
-GRANT SELECT, INSERT, UPDATE ON thread.run_web_calls TO api_runtime;
+GRANT SELECT, INSERT, UPDATE ON loops.run_web_calls TO api_runtime;

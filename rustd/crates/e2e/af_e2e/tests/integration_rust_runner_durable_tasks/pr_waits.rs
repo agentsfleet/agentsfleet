@@ -40,7 +40,7 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
          'runs', (SELECT jsonb_agg(jsonb_build_object('id', id, 'runner_id', runner_id, \
          'status', status, 'generation', durable_task_generation, \
          'settled_at', settled_at) ORDER BY created_at) \
-         FROM exec.attempts WHERE durable_task_id = $1), \
+         FROM loops.runs WHERE durable_task_id = $1), \
          'turns', (SELECT jsonb_agg(jsonb_build_object('id', id, 'actor', actor, \
          'status', status, 'failure_reason', failure_reason, \
          'failure_detail', failure_detail, 'answer_text', answer_text, \
@@ -48,11 +48,11 @@ pub(super) async fn evidence(scene: &Scenario, task: &Uuid7, github: &Server) ->
          FROM ( \
            SELECT id, sequence, actor, status, NULL::text AS failure_reason, \
                   NULL::text AS failure_detail, NULL::text AS answer_text, request_json \
-           FROM exec.inbox WHERE durable_task_id = $1 OR actor = $2 \
+           FROM loops.inbox WHERE durable_task_id = $1 OR actor = $2 \
            UNION ALL \
            SELECT id, sequence, actor, status, failure_reason, failure_detail, \
                   answer_text, request_json \
-           FROM exec.messages WHERE durable_task_id = $1 OR actor = $2 \
+           FROM loops.messages WHERE durable_task_id = $1 OR actor = $2 \
          ) t), \
          'effects', (SELECT jsonb_agg(jsonb_build_object('ordinal', ordinal, \
          'status', status, 'expected_head', expected_head, \
@@ -112,7 +112,7 @@ pub(super) async fn wait_for_chat_settled(scene: &Scenario, task: &Uuid7, github
     while !settled && tokio::time::Instant::now() < deadline {
         let mut conn = scene.booted.database.acquire().await.expect("connection");
         settled = sqlx::query_scalar(
-            "SELECT NOT EXISTS (SELECT 1 FROM exec.inbox \
+            "SELECT NOT EXISTS (SELECT 1 FROM loops.inbox \
               WHERE fleet_id = $1 AND durable_task_id IS NULL)",
         )
         .bind(&scene.fleet)

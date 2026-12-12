@@ -109,8 +109,8 @@ impl LeaseFixture {
             .await
             .expect("seed fleet");
             sqlx::query(
-                "INSERT INTO exec.attempts \
-                 (id, lane_id, runner_id, active_conn_id, fleet_id, workspace_id, tenant_id, turn_id, \
+                "INSERT INTO loops.runs \
+                 (id, thread_id, runner_id, active_connection_id, fleet_id, workspace_id, tenant_id, turn_id, \
                   turn_created_at, posture, provider, model, last_metered_at, fencing_token, \
                   run_expires_at, status, created_at, updated_at) \
                  VALUES ($1, $4, $2, $3, $4, $5, $6, $7, clock_timestamp(), 'platform', 'openai', \
@@ -131,8 +131,8 @@ impl LeaseFixture {
             .await
             .expect("seed active attempt");
             sqlx::query(
-                "UPDATE exec.lanes \
-                 SET last_runner_id = $2, active_conn_id = $3, active_attempt_id = $4, \
+                "UPDATE loops.threads \
+                 SET last_runner_id = $2, active_connection_id = $3, active_run_id = $4, \
                      status = $5, fencing_token = 1, \
                      run_expires_at = clock_timestamp() + interval '45 seconds', \
                      ready_at = NULL, updated_at = clock_timestamp() \

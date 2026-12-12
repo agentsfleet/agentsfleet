@@ -1,26 +1,18 @@
--- One capture plan, then one recoverable generation, of a turn's or a durable task's private state: exactly one owner.
--- Each owner draws `generation` under its own row's lock (turns' next_checkpoint_generation, tasks'
--- checkpoint_sequence). Allocation receipts live in `thread.replay_receipts`.
+-- One capture plan / recoverable generation per turn or durable task (generation drawn under owner lock).
 CREATE TABLE runner.checkpoints (
     id UUID PRIMARY KEY,
-    lane_id UUID NOT NULL REFERENCES exec.lanes (id) ON DELETE CASCADE,
+    thread_id UUID NOT NULL REFERENCES loops.threads (id) ON DELETE CASCADE,
     turn_id UUID,
     durable_task_id UUID,
-    -- No standalone FK to `fleet.fleets`: turn rows cascade through `turn_id` and task rows
-    -- cascade through `fk_checkpoints_durable_task` (`M265_002` KS6).
     fleet_id UUID NOT NULL,
     workspace_id UUID NOT NULL REFERENCES identity.workspaces (id) ON DELETE CASCADE,
     generation BIGINT NOT NULL CHECK (generation > 0),
-    -- No FK on `owner_run_id`: checkpoints outlive settled runs (`M265_002` KS6).
+    -- No FK on `owner_run_id`: checkpoints outlive settled runs.
     owner_run_id UUID NOT NULL,
     owner_fence BIGINT NOT NULL CHECK (owner_fence > 0),
     format_version INTEGER NOT NULL CHECK (format_version > 0),
-    -- What sealed this generation's new objects and its root; a restore opens with it.
     cipher TEXT NOT NULL,
-    -- NULL for an API-only turn: it saves no files.
     toolbox_digest TEXT,
-    -- The sandbox a restore lands the files only in: its engine and the SHA-256 of the image its
-    -- guest agent booted from; NULL engine when no sandbox ran, NULL digest when none is named.
     engine TEXT,
     guest_agent_digest TEXT,
     page_ids UUID[] NOT NULL,
@@ -30,16 +22,12 @@ CREATE TABLE runner.checkpoints (
     entry_count INTEGER NOT NULL CHECK (entry_count >= 0),
     manifest_root TEXT,
     history_digest TEXT,
-    -- The same-owner generation these pages are a delta against, NULL for a full manifest; no cascade keeps ancestors.
     parent_checkpoint_id UUID,
-    -- Turn only: the expected head, the covered folds, and the history root sealed under the workspace's checkpoint key.
     expected_head_checkpoint_id UUID,
     covered_fold_ids UUID[],
     covered_fold_sequences BIGINT[],
     root_nonce BYTEA,
     root_sealed BYTEA,
-    -- Task only, all or none: its planned generations, mode, external repository or internal scope_id,
-    -- and covered cursors; optional base and commit (`M265_002` KS5).
     durable_task_generation BIGINT CHECK (durable_task_generation > 0),
     stop_generation BIGINT CHECK (stop_generation >= 0),
     mode TEXT,
@@ -97,7 +85,7 @@ CREATE UNIQUE INDEX uq_checkpoints_turn_id_pending ON runner.checkpoints (turn_i
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND turn_id IS NOT NULL;
 CREATE UNIQUE INDEX uq_checkpoints_durable_task_id_pending ON runner.checkpoints (durable_task_id)
     WHERE ready_at IS NULL AND abandoned_at IS NULL AND durable_task_id IS NOT NULL;
-CREATE INDEX idx_checkpoints_lane_id ON runner.checkpoints (lane_id);
+CREATE INDEX idx_checkpoints_thread_id ON runner.checkpoints (thread_id);
 CREATE INDEX idx_checkpoints_parent_checkpoint_id ON runner.checkpoints (parent_checkpoint_id) WHERE parent_checkpoint_id IS NOT NULL;
 CREATE INDEX idx_checkpoints_checkpoint_base_id ON runner.checkpoints (checkpoint_base_id) WHERE checkpoint_base_id IS NOT NULL;
 

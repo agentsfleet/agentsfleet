@@ -1,4 +1,4 @@
-//! Durable PostgreSQL timers (`thread.timers`), deterministic Blake3 jitter,
+//! Durable PostgreSQL timers (`loops.timers`), deterministic Blake3 jitter,
 //! and multi-replica [`TimerDispatcher`].
 
 pub mod claim;

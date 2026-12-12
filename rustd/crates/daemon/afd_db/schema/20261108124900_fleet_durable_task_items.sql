@@ -29,8 +29,6 @@ CREATE TABLE fleet.durable_task_items (
         num_nulls(mode, operation_id, request_digest, response_text) IN (0, 4))
 );
 
-CREATE INDEX idx_durable_task_items_fleet_id ON fleet.durable_task_items (fleet_id);
-
 CREATE INDEX idx_durable_task_items_turn_id ON fleet.durable_task_items (turn_id, fleet_id, workspace_id);
 
 CREATE INDEX idx_durable_task_items_durable_task_scope ON fleet.durable_task_items (durable_task_id, fleet_id, workspace_id);

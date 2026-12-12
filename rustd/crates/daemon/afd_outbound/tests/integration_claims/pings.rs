@@ -111,7 +111,7 @@ async fn a_dead_replicas_claim_is_retaken_when_it_lapses() {
     // Another replica claimed it, then died: its claim lapses in two seconds.
     crate::ledger::sql(
         &ledger.database,
-        "UPDATE thread.deliveries SET receipt = $2, \
+        "UPDATE loops.deliveries SET receipt = $2, \
          claim_expires_at = clock_timestamp() + interval '2 seconds' WHERE turn_id = $1",
         &[&event, &crate::ledger::thief()],
     )
@@ -137,13 +137,13 @@ async fn the_lapse_leaves_out_the_deliveries_this_replica_holds() {
     let event = ledger.owe(&lane, "held here").await;
     crate::ledger::sql(
         &ledger.database,
-        "UPDATE thread.deliveries SET receipt = $2, \
+        "UPDATE loops.deliveries SET receipt = $2, \
          claim_expires_at = clock_timestamp() + interval '30 seconds' WHERE turn_id = $1",
         &[&event, &crate::ledger::thief()],
     )
     .await;
     let id: af_core::id::Uuid7 =
-        sqlx::query_scalar("SELECT id FROM thread.deliveries WHERE turn_id = $1")
+        sqlx::query_scalar("SELECT id FROM loops.deliveries WHERE turn_id = $1")
             .bind(&event)
             .fetch_one(&mut *ledger.database.acquire().await.expect("a connection"))
             .await
@@ -173,7 +173,7 @@ async fn a_claim_that_lapsed_during_the_claim_answers_zero() {
     let event = ledger.owe(&lane, "lapsed a moment ago").await;
     crate::ledger::sql(
         &ledger.database,
-        "UPDATE thread.deliveries SET receipt = $2, \
+        "UPDATE loops.deliveries SET receipt = $2, \
          claim_expires_at = clock_timestamp() - interval '1 second' WHERE turn_id = $1",
         &[&event, &crate::ledger::thief()],
     )

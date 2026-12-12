@@ -8,15 +8,15 @@ WITH instant AS MATERIALIZED (
 )
 SELECT EXISTS (
     SELECT 1
-    FROM exec.attempts l
-    JOIN exec.lanes t ON t.id = $4
-    LEFT JOIN runner.connections lc ON lc.id = l.active_conn_id
-    LEFT JOIN runner.connections tc ON tc.id = t.active_conn_id
+    FROM loops.runs l
+    JOIN loops.threads t ON t.id = $4
+    LEFT JOIN runner.connections lc ON lc.id = l.active_connection_id
+    LEFT JOIN runner.connections tc ON tc.id = t.active_connection_id
     CROSS JOIN instant i
     WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $3
       AND l.fencing_token = $5
       AND (CASE
-             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN lc.closed_at IS NULL THEN LEAST(
                  lc.lease_expires_at,
                  COALESCE(l.durable_task_execution_deadline_at, lc.lease_expires_at)
@@ -29,7 +29,7 @@ SELECT EXISTS (
            END) > i.checked_at
       AND t.last_runner_id = $2 AND t.fencing_token = $5
       AND (CASE
-             WHEN t.active_conn_id IS NULL THEN t.run_expires_at
+             WHEN t.active_connection_id IS NULL THEN t.run_expires_at
              WHEN tc.closed_at IS NULL THEN tc.lease_expires_at
              ELSE LEAST(tc.closed_at, tc.lease_expires_at)
            END) > i.checked_at

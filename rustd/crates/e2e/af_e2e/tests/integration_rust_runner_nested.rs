@@ -1,6 +1,6 @@
 //! The delegating fleet, end to end: installed from the corpus into a real
 //! daemon, held by the Rust runner's real loop, spawning cross-turn async
-//! subagent lanes with `invoke_subagent` on `exec.lanes`, letting each research
+//! subagent lanes with `invoke_subagent` on `loops.threads`, letting each research
 //! child read the checked-out repository in its own sandbox and wake the parent
 //! asynchronously on settle.
 //!

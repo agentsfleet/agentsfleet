@@ -34,20 +34,20 @@ WITH workspace AS MATERIALIZED (
 ), thread AS MATERIALIZED (
   SELECT s.id, s.fleet_id,
          CASE
-           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+           WHEN s.active_connection_id IS NULL THEN s.run_expires_at
            WHEN c.closed_at IS NULL THEN c.lease_expires_at
            ELSE LEAST(c.closed_at, c.lease_expires_at)
          END AS run_expires_at
-  FROM exec.lanes s
+  FROM loops.threads s
   JOIN fleet ON fleet.id = s.fleet_id
-  LEFT JOIN runner.connections c ON c.id = s.active_conn_id
+  LEFT JOIN runner.connections c ON c.id = s.active_connection_id
   WHERE s.id = COALESCE($34::uuid, $5) AND s.last_runner_id = $2 AND s.fencing_token = $10
-    AND (s.active_attempt_id IS NULL OR s.active_attempt_id = $3)
+    AND (s.active_run_id IS NULL OR s.active_run_id = $3)
   FOR SHARE OF s
 ), run AS MATERIALIZED (
   SELECT l.id, l.turn_id,
          CASE
-           WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+           WHEN l.active_connection_id IS NULL THEN l.run_expires_at
            WHEN c.closed_at IS NULL THEN LEAST(
                c.lease_expires_at,
                COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
@@ -59,9 +59,9 @@ WITH workspace AS MATERIALIZED (
            )
          END AS run_expires_at,
          l.durable_task_stop_generation
-  FROM exec.attempts l
-  JOIN thread ON thread.id = l.lane_id
-  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
+  FROM loops.runs l
+  JOIN thread ON thread.id = l.thread_id
+  LEFT JOIN runner.connections c ON c.id = l.active_connection_id
   WHERE l.id = $3 AND l.runner_id = $2 AND l.status = $30 AND l.fencing_token = $10
     AND l.decision_snapshot = $41::jsonb
     AND l.durable_task_id IS NOT DISTINCT FROM $34::uuid
@@ -78,21 +78,21 @@ WITH workspace AS MATERIALIZED (
 ), source_inbox AS MATERIALIZED (
   -- After the task, whatever it found: the run's own unsettled turn or one assigned to it.
   SELECT a.id
-  FROM exec.inbox a
+  FROM loops.inbox a
   JOIN run ON true
   CROSS JOIN (SELECT count(*) FROM task) ordered
   WHERE a.id = $4 AND a.fleet_id = $5 AND a.workspace_id = $6
     AND (a.id = run.turn_id OR (a.input_run_id = $3 AND a.input_fence = $10))
   FOR SHARE OF a
 ), source_waiting AS MATERIALIZED (
-  -- Or the waiting root asking turn already archived into append-only `exec.messages`.
+  -- Or the waiting root asking turn already archived into append-only `loops.messages`.
   SELECT m.id
-  FROM exec.messages m
+  FROM loops.messages m
   JOIN run ON true
   CROSS JOIN (SELECT count(*) FROM source_inbox) ordered
   WHERE m.id = $4 AND m.fleet_id = $5 AND m.workspace_id = $6
     AND m.status = $44
-    AND m.id = exec.root_asking_turn($5, run.turn_id, $43)
+    AND m.id = loops.root_asking_turn($5, run.turn_id, $43)
     AND NOT EXISTS (SELECT 1 FROM source_inbox)
 ), source AS MATERIALIZED (
   SELECT id FROM source_inbox

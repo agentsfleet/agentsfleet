@@ -256,8 +256,8 @@ async fn insert_past_timer(
 async fn seed_failing_and_exhausted_timers(timer_store: &TimerStore, cleanup: &mut OwnedRows) {
     let failing_id = mint_id();
     let exhausted_id = mint_id();
-    cleanup.record("DELETE FROM thread.timers WHERE id = $1", &failing_id);
-    cleanup.record("DELETE FROM thread.timers WHERE id = $1", &exhausted_id);
+    cleanup.record("DELETE FROM loops.timers WHERE id = $1", &failing_id);
+    cleanup.record("DELETE FROM loops.timers WHERE id = $1", &exhausted_id);
     insert_past_timer(
         timer_store,
         &failing_id,

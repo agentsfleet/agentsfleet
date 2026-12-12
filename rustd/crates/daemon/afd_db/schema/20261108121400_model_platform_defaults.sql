@@ -13,4 +13,7 @@ CREATE TABLE model.platform_defaults (
 CREATE INDEX idx_platform_defaults_platform_model_id
     ON model.platform_defaults (platform_model_id) WHERE platform_model_id IS NOT NULL;
 
+CREATE INDEX idx_platform_defaults_source_workspace_id
+    ON model.platform_defaults (source_workspace_id) WHERE source_workspace_id IS NOT NULL;
+
 GRANT SELECT, INSERT, UPDATE, DELETE ON model.platform_defaults TO api_runtime;

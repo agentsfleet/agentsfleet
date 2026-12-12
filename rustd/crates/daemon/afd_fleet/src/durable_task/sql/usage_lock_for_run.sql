@@ -1,5 +1,5 @@
 SELECT t.id
-  FROM exec.attempts l
+  FROM loops.runs l
   JOIN fleet.durable_tasks t
     ON t.id = l.durable_task_id
    AND t.fleet_id = l.fleet_id

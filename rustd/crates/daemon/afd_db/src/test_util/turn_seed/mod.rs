@@ -85,7 +85,7 @@ impl<'a> TurnSeed<'a> {
         self
     }
 
-    /// Sets `request_json` at insert time (append-only `exec.messages` refuses updates).
+    /// Sets `request_json` at insert time (append-only `loops.messages` refuses updates).
     pub const fn request_json(mut self, request_json: &'a str) -> Self {
         self.request_json = request_json;
         self

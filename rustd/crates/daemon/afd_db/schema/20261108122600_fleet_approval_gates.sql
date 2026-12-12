@@ -6,39 +6,39 @@ CREATE TABLE fleet.approval_gates (
     id                UUID PRIMARY KEY,
     fleet_id          UUID   NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
     workspace_id      UUID   NOT NULL REFERENCES identity.workspaces(id) ON DELETE CASCADE,
-    turn_id           UUID,
-    grant_id          UUID REFERENCES connector.integration_grants(id) ON DELETE CASCADE,
+    turn_id              UUID,
+    integration_grant_id UUID REFERENCES connector.integration_grants(id) ON DELETE CASCADE,
     -- Typed call provenance for access requests raised during a run (`M265_002` F12).
     -- No FK on `call_run_id`: gates outlive runs if settled runs are purged.
-    call_run_id       UUID,
-    call_number       BIGINT,
-    action_id         UUID   NOT NULL,
-    tool_name         TEXT   NOT NULL,
-    action_name       TEXT   NOT NULL,
-    gate_type         TEXT   NOT NULL,
-    proposed_action   TEXT   NOT NULL,
-    evidence          JSONB  NOT NULL,
-    blast_radius      TEXT   NOT NULL,
-    expires_at        TIMESTAMPTZ(3) NOT NULL,
-    status            TEXT   NOT NULL,
-    resolved_at       TIMESTAMPTZ(3),
-    resolved_by       TEXT,
-    resolved_by_name  TEXT,
-    detail            TEXT   NOT NULL,
-    connection_consent BOOLEAN NOT NULL,
-    created_at        TIMESTAMPTZ(3) NOT NULL,
-    updated_at        TIMESTAMPTZ(3) NOT NULL,
+    call_run_id          UUID,
+    call_number          BIGINT,
+    action_id            UUID   NOT NULL,
+    tool_name            TEXT   NOT NULL,
+    action_name          TEXT   NOT NULL,
+    gate_type            TEXT   NOT NULL,
+    proposed_action      TEXT   NOT NULL,
+    evidence             JSONB  NOT NULL,
+    blast_radius         TEXT   NOT NULL,
+    expires_at           TIMESTAMPTZ(3) NOT NULL,
+    status               TEXT   NOT NULL,
+    resolved_at          TIMESTAMPTZ(3),
+    resolved_by          TEXT,
+    resolved_by_name     TEXT,
+    detail               TEXT   NOT NULL,
+    connection_consent   BOOLEAN NOT NULL,
+    created_at           TIMESTAMPTZ(3) NOT NULL,
+    updated_at           TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT ck_approval_gates_call CHECK ((call_run_id IS NULL) = (call_number IS NULL))
 );
 
--- At most one open approval card per grant; `grant_id` stays populated after resolution so
+-- At most one open approval card per grant; `integration_grant_id` stays populated after resolution so
 -- history and audit queries join by id instead of JSON text (`M265_002` S11).
-CREATE UNIQUE INDEX uq_approval_gates_open_grant_id
-    ON fleet.approval_gates (grant_id) WHERE grant_id IS NOT NULL AND resolved_at IS NULL;
+CREATE UNIQUE INDEX uq_approval_gates_open_integration_grant_id
+    ON fleet.approval_gates (integration_grant_id) WHERE integration_grant_id IS NOT NULL AND resolved_at IS NULL;
 
 -- Backs `ON DELETE CASCADE` from `connector.integration_grants` and resolved-card lookups by grant.
-CREATE INDEX idx_approval_gates_grant_id
-    ON fleet.approval_gates (grant_id) WHERE grant_id IS NOT NULL;
+CREATE INDEX idx_approval_gates_integration_grant_id
+    ON fleet.approval_gates (integration_grant_id) WHERE integration_grant_id IS NOT NULL;
 
 CREATE INDEX idx_approval_gates_action_id ON fleet.approval_gates (action_id);
 

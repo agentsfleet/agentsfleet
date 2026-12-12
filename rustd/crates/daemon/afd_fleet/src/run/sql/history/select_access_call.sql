@@ -6,7 +6,7 @@
 -- for an exactly numbered call. Older cards must still match the waiting text.
 WITH records AS MATERIALIZED (
   SELECT turn_id, fencing_token, sequence, tool, status, arguments::text AS arguments, output
-    FROM thread.items
+    FROM loops.items
    WHERE workspace_id = $1 AND fleet_id = $2
      AND tool = 'request_access' AND status = $6 AND arguments->>'name' = $8
      AND (output = $7
@@ -21,8 +21,8 @@ UNION ALL
 -- Its call ID includes the fence of the very run that raised the card.
 SELECT t.id, r.fencing_token, $5, c.data->>'name', c.data->>'status',
        (c.data->'arguments')::text, COALESCE(c.data->>'output_head', '')
-  FROM exec.attempts r
-  JOIN exec.messages t ON t.id = r.turn_id AND t.fleet_id = r.fleet_id
+  FROM loops.runs r
+  JOIN loops.messages t ON t.id = r.turn_id AND t.fleet_id = r.fleet_id
     AND t.workspace_id = r.workspace_id AND t.run_fence = r.fencing_token
  CROSS JOIN LATERAL jsonb_array_elements(t.tool_calls->'calls') c(data)
  WHERE NOT EXISTS (SELECT 1 FROM records)

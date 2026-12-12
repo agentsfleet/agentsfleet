@@ -1,4 +1,4 @@
-UPDATE thread.timers
+UPDATE loops.timers
 SET fired_at = now(),
     fired_count = $2,
     updated_at = now()

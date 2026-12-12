@@ -70,11 +70,10 @@ impl Selected {
     }
 
     async fn assert_empty(&self) -> TestResult {
-        let runs: i64 =
-            sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE runner_id = $1")
-                .bind(&self.runner)
-                .fetch_one(&mut *self.fixtures.database.acquire().await?)
-                .await?;
+        let runs: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE runner_id = $1")
+            .bind(&self.runner)
+            .fetch_one(&mut *self.fixtures.database.acquire().await?)
+            .await?;
         assert_eq!(runs, 0, "a rejected issue writes no run");
         Ok(())
     }

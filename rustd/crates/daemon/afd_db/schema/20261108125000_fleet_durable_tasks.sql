@@ -27,10 +27,10 @@ CREATE TABLE fleet.durable_tasks (
     terminal_at             TIMESTAMPTZ(3),
     created_at              TIMESTAMPTZ(3) NOT NULL,
     updated_at              TIMESTAMPTZ(3) NOT NULL,
-    CONSTRAINT fk_durable_tasks_lane FOREIGN KEY (id)
-        REFERENCES exec.lanes (id) ON DELETE CASCADE,
-    CONSTRAINT fk_durable_tasks_fleet_scope FOREIGN KEY (fleet_id, workspace_id, tenant_id)
-        REFERENCES fleet.fleets (id, workspace_id, tenant_id) ON DELETE CASCADE,
+    CONSTRAINT fk_durable_tasks_thread FOREIGN KEY (id)
+        REFERENCES loops.threads (id) ON DELETE CASCADE,
+    CONSTRAINT fk_durable_tasks_fleet_scope FOREIGN KEY (fleet_id, workspace_id)
+        REFERENCES fleet.fleets (id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT fk_durable_tasks_item FOREIGN KEY (originating_durable_task_item_id, fleet_id, workspace_id)
         REFERENCES fleet.durable_task_items (id, fleet_id, workspace_id) ON DELETE CASCADE,
     CONSTRAINT uq_durable_tasks_originating_item UNIQUE (originating_durable_task_item_id),
@@ -72,6 +72,9 @@ CREATE INDEX idx_durable_tasks_unfinished_created
 
 CREATE INDEX idx_durable_task_checkpoint_cleanup ON fleet.durable_tasks (checkpoint_cleanup_at, id)
     WHERE checkpoint_cleanup_at IS NOT NULL;
+
+CREATE INDEX idx_durable_tasks_checkpoint_id ON fleet.durable_tasks (checkpoint_id, id)
+    WHERE checkpoint_id IS NOT NULL;
 
 -- Deferred, so an item's task is assigned in the transaction that creates the task.
 ALTER TABLE fleet.durable_task_items

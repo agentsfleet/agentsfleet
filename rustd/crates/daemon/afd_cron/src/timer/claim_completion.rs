@@ -1,5 +1,5 @@
 //! Post-handler completion, rescheduling, release, cancellation-race, and
-//! next-due delay queries for claimed `thread.timers` rows.
+//! next-due delay queries for claimed `loops.timers` rows.
 
 use std::time::Duration;
 

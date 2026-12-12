@@ -118,7 +118,7 @@ async fn empty_folds(native: &mut Native, run: &str, fence: u64) {
 }
 
 async fn cancellation(scene: &crate::e2e::Scenario, native: &mut Native, run: &str, fence: u64) {
-    sqlx::query("UPDATE exec.attempts SET cancel_requested_at=now() WHERE id=$1")
+    sqlx::query("UPDATE loops.runs SET cancel_requested_at=now() WHERE id=$1")
         .bind(af_core::id::Uuid7::parse(run).expect("issued UUIDv7"))
         .execute(
             &mut *scene

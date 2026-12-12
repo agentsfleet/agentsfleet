@@ -117,7 +117,7 @@ async fn a_retained_durable_task_generation_is_skipped_by_the_ordinary_fold() ->
     let later = send(&held, &workspace, Producer::Steer, STEER_JSON).await?;
     let mut connection = held.fixtures.database.acquire().await?;
     sqlx::query(
-        "UPDATE exec.inbox SET durable_task_generation=1 WHERE id=$1 AND durable_task_id IS NULL",
+        "UPDATE loops.inbox SET durable_task_generation=1 WHERE id=$1 AND durable_task_id IS NULL",
     )
     .bind(&skipped.id)
     .execute(&mut *connection)
@@ -130,7 +130,7 @@ async fn a_retained_durable_task_generation_is_skipped_by_the_ordinary_fold() ->
     assert_eq!(assign_as_holder(&held, later.sequence).await?, Vec::new());
     let mut connection = held.fixtures.database.acquire().await?;
     let untouched: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.inbox WHERE id = $1
+        "SELECT count(*) FROM loops.inbox WHERE id = $1
         AND input_run_id IS NULL AND input_fence IS NULL",
     )
     .bind(&skipped.id)

@@ -68,14 +68,14 @@ async fn verify_sweeps_and_runner_delete(case: &Case) {
 async fn age_task(case: &Case, task_id: &af_core::id::Uuid7) {
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
     sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
                 producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
                 resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
                 now(), durable_task_id, durable_task_generation, durable_task_activity, \
@@ -220,8 +220,8 @@ async fn seed_lapsed_run(
     let mut conn = case.held.fixtures.database.acquire().await.expect("conn");
     let seq: i64 = sqlx::query_scalar(
         "SELECT COALESCE(GREATEST( \
-             (SELECT max(sequence) FROM exec.inbox WHERE fleet_id = $1), \
-             (SELECT max(sequence) FROM exec.messages WHERE fleet_id = $1) \
+             (SELECT max(sequence) FROM loops.inbox WHERE fleet_id = $1), \
+             (SELECT max(sequence) FROM loops.messages WHERE fleet_id = $1) \
          ), 0) + 1",
     )
     .bind(&case.scope.fleet_id)
@@ -229,8 +229,8 @@ async fn seed_lapsed_run(
     .await
     .expect("next seq");
     sqlx::query(
-        "INSERT INTO exec.inbox \
-         (id, lane_id, fleet_id, workspace_id, sequence, actor, kind, request_json, status, \
+        "INSERT INTO loops.inbox \
+         (id, thread_id, fleet_id, workspace_id, sequence, actor, kind, request_json, status, \
           created_at, updated_at) \
          VALUES ($1, $2, $2, $3, $4, 'steer:fixture', 'chat', '{\"message\":\"lapsed\"}', \
                  'received', now() - interval '15 seconds', now())",
@@ -243,8 +243,8 @@ async fn seed_lapsed_run(
     .await
     .expect("seed turn");
     sqlx::query(
-        "INSERT INTO exec.attempts \
-         (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+        "INSERT INTO loops.runs \
+         (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
           posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
           status, created_at, updated_at) \
          VALUES ($1, $3, $2, $3, $4, (SELECT tenant_id FROM fleet.fleets WHERE id = $3), \
@@ -269,7 +269,7 @@ async fn assert_lapsed_run_billed(db: &afd_db::Db, lapsed_run: &af_core::id::Uui
     let mut conn = db.acquire().await.expect("conn");
     let (status, billed, metered_capped): (String, bool, bool) = sqlx::query_as(
         "SELECT status, billed_at IS NOT NULL, last_metered_at <= run_expires_at \
-         FROM exec.attempts WHERE id = $1",
+         FROM loops.runs WHERE id = $1",
     )
     .bind(lapsed_run)
     .fetch_one(&mut *conn)
@@ -398,7 +398,7 @@ async fn verify_backoff_and_immediate_cancel(case: &Case) {
 async fn age_head_refresh_retry_timer(db: &afd_db::Db, pr_task_id: &af_core::id::Uuid7) {
     let mut conn = db.acquire().await.expect("conn");
     sqlx::query(
-        "UPDATE thread.timers SET fire_at = $1 \
+        "UPDATE loops.timers SET fire_at = $1 \
          WHERE durable_task_id = $2 AND timer_type = 'head_refresh_retry' \
            AND fired_at IS NULL AND cancelled_at IS NULL",
     )
@@ -429,8 +429,8 @@ async fn verify_immediate_pause_and_cancel(
                 .await
                 .expect("mark task running");
             sqlx::query(
-                "INSERT INTO exec.attempts \
-                 (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
+                "INSERT INTO loops.runs \
+                 (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at, \
                   posture, provider, model, last_metered_at, fencing_token, run_expires_at, \
                   status, durable_task_id, created_at, updated_at) \
                  VALUES ($1, $9, $2, $3, $4, (SELECT tenant_id FROM fleet.fleets WHERE id = $3), \
@@ -474,7 +474,7 @@ async fn verify_immediate_pause_and_cancel(
             .expect("apply pause/cancel control");
 
         let cancel_stamped: bool = sqlx::query_scalar(
-            "SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id = $1",
+            "SELECT cancel_requested_at IS NOT NULL FROM loops.runs WHERE id = $1",
         )
         .bind(&active_run_id)
         .fetch_one(&mut *db.acquire().await.expect("conn"))
@@ -482,7 +482,7 @@ async fn verify_immediate_pause_and_cancel(
         .expect("read cancel_requested_at");
         assert!(
             cancel_stamped,
-            "{control:?} must stamp exec.attempts.cancel_requested_at inside control transaction"
+            "{control:?} must stamp loops.runs.cancel_requested_at inside control transaction"
         );
 
         let received = tokio::time::timeout(Duration::from_secs(2), runner_cmds.recv())

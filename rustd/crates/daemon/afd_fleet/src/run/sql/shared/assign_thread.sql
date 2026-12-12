@@ -7,23 +7,23 @@ WITH instant AS MATERIALIZED (
   SELECT pk.expires_at > instant.checked_at AS parked,
          pk.runner_id AS keeper
   FROM runner.parks pk, instant
-  WHERE pk.lane_id = $1::uuid
+  WHERE pk.thread_id = $1::uuid
 ), won AS (
-  UPDATE exec.lanes s
+  UPDATE loops.threads s
   SET last_runner_id = $2,
       fencing_token  = s.fencing_token + 1,
       run_expires_at = (SELECT checked_at FROM instant) + $3::interval,
-      active_conn_id = NULL,
-      active_attempt_id = NULL,
+      active_connection_id = NULL,
+      active_run_id = NULL,
       ready_at       = NULL,
       updated_at     = now()
   WHERE s.id = $1::uuid
     AND (CASE
-           WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+           WHEN s.active_connection_id IS NULL THEN s.run_expires_at
            ELSE COALESCE(
              (SELECT CASE WHEN c.closed_at IS NULL THEN c.lease_expires_at
                           ELSE LEAST(c.closed_at, c.lease_expires_at) END
-                FROM runner.connections c WHERE c.id = s.active_conn_id),
+                FROM runner.connections c WHERE c.id = s.active_connection_id),
              s.run_expires_at
            )
          END) < (SELECT checked_at FROM instant)
@@ -38,7 +38,7 @@ WITH instant AS MATERIALIZED (
   RETURNING s.fencing_token, s.run_expires_at
 ), cleared_park AS (
   DELETE FROM runner.parks pk
-  WHERE pk.lane_id = $1::uuid
+  WHERE pk.thread_id = $1::uuid
     AND EXISTS (SELECT 1 FROM won)
     AND (pk.runner_id <> $2 OR pk.expires_at <= (SELECT checked_at FROM instant))
 )

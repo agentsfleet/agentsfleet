@@ -68,7 +68,7 @@ async fn race_report_mutation(case: &Case, task: &Uuid7, sql: &'static str, at: 
         .fetch_one(&mut *tx)
         .await
         .expect("pid");
-    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM exec.inbox WHERE id = $1 FOR UPDATE")
+    let _: Uuid7 = sqlx::query_scalar("SELECT id FROM loops.inbox WHERE id = $1 FOR UPDATE")
         .bind(&case.held.turn_id)
         .fetch_one(&mut *tx)
         .await
@@ -183,18 +183,18 @@ async fn original_request_on_expired_run_keeps_heavy_task(case: &Case) {
     .execute(&mut *conn)
     .await
     .expect("a thousand running hours");
-    sqlx::query(
-        "UPDATE exec.attempts SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
-    )
-    .bind(&case.held.run_key)
-    .execute(&mut *conn)
-    .await
-    .expect("expire run");
-    sqlx::query("UPDATE exec.lanes SET run_expires_at = now() - interval '1 minute' WHERE id = $1")
-        .bind(&task)
+    sqlx::query("UPDATE loops.runs SET run_expires_at = now() - interval '1 minute' WHERE id = $1")
+        .bind(&case.held.run_key)
         .execute(&mut *conn)
         .await
-        .expect("expire task thread");
+        .expect("expire run");
+    sqlx::query(
+        "UPDATE loops.threads SET run_expires_at = now() - interval '1 minute' WHERE id = $1",
+    )
+    .bind(&task)
+    .execute(&mut *conn)
+    .await
+    .expect("expire task thread");
     drop(conn);
     let at = af_core::clock::after(case.held.now, Duration::from_secs(5));
     let lines = [RequestUsage {

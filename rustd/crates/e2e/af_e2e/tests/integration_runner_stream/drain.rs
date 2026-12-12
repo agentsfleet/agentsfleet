@@ -84,7 +84,7 @@ async fn hold_thread(scene: &Scenario, run: &str) -> (Transaction<'static, Postg
         .expect("owned blocker identity");
     let run = af_core::id::Uuid7::parse(run).expect("the assignment names a run");
     let _held: af_core::id::Uuid7 =
-        sqlx::query_scalar("SELECT id FROM exec.attempts WHERE id = $1 FOR UPDATE")
+        sqlx::query_scalar("SELECT id FROM loops.runs WHERE id = $1 FOR UPDATE")
             .bind(&run)
             .fetch_one(&mut *host)
             .await

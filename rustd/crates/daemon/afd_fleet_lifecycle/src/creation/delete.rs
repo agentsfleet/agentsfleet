@@ -4,7 +4,7 @@
 //!
 //! [`Creations::hold_delete`] locks the row and checks the tag first so a
 //! concurrent fleet change waits rather than staling the tag before the purge.
-//! Schedules (`fleet.schedules`) and timers (`thread.timers`) cascade cleanly
+//! Schedules (`fleet.schedules`) and timers (`loops.timers`) cascade cleanly
 //! when the fleet row is deleted inside [`Creations::delete`].
 
 use af_core::id::Uuid7;

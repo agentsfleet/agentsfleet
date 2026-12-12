@@ -1,6 +1,6 @@
 -- Atomically locks target lane `$1` (`FOR NO KEY UPDATE`), inserts a
--- `subagent_msg` into `exec.inbox`, cancels matching armed timers in
--- `thread.timers` (`any` or `sender = $11`), and marks an idle target lane
+-- `subagent_msg` into `loops.inbox`, cancels matching armed timers in
+-- `loops.timers` (`any` or `sender = $11`), and marks an idle target lane
 -- ready (`ready_at = LEAST(COALESCE(ready_at, now()), now())`).
 --
 -- $1 target_lane_id · $2 fleet_id · $3 workspace_id · $4 message_id ·
@@ -9,8 +9,8 @@
 -- $10 cancel_cond_any ('any') · $11 cancel_cond_sender ('sender') ·
 -- $12 sender_lane_id · $13 idle_lane_status ('idle') · $14 producer ('subagent_message')
 WITH locked_target AS (
-    SELECT l.id, l.fleet_id, l.workspace_id, l.status, l.active_attempt_id
-      FROM exec.lanes l
+    SELECT l.id, l.fleet_id, l.workspace_id, l.status, l.active_run_id
+      FROM loops.threads l
      WHERE l.id = $1::uuid
        AND l.fleet_id = $2::uuid
        AND l.workspace_id = $3::uuid
@@ -18,8 +18,8 @@ WITH locked_target AS (
 ), live_target AS (
     SELECT * FROM locked_target WHERE status <> $9::text
 ), inserted_msg AS (
-    INSERT INTO exec.inbox
-        (id, lane_id, fleet_id, workspace_id, kind, actor, status,
+    INSERT INTO loops.inbox
+        (id, thread_id, fleet_id, workspace_id, kind, actor, status,
          producer, payload_digest, request_json, created_at, updated_at)
     SELECT $4::uuid, lt.id, lt.fleet_id, lt.workspace_id, $5::text, $6::text,
            $7::text, $14::text, encode(sha256(convert_to($8::jsonb::text, 'UTF8')), 'hex'),
@@ -27,7 +27,7 @@ WITH locked_target AS (
       FROM live_target lt
     RETURNING id
 ), cancelled_timers AS (
-    UPDATE thread.timers t
+    UPDATE loops.timers t
        SET cancelled_at = now(),
            updated_at = now()
       FROM live_target lt
@@ -40,13 +40,13 @@ WITH locked_target AS (
        )
     RETURNING t.id
 ), woke_lane AS (
-    UPDATE exec.lanes l
+    UPDATE loops.threads l
        SET ready_at = LEAST(COALESCE(l.ready_at, now()), now()),
            status = $13::text,
            updated_at = now()
       FROM live_target lt
      WHERE l.id = lt.id
-       AND lt.active_attempt_id IS NULL
+       AND lt.active_run_id IS NULL
        AND EXISTS (SELECT 1 FROM inserted_msg)
     RETURNING l.id
 )

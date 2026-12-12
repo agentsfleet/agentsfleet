@@ -20,11 +20,11 @@ Every input to a fleet becomes one row in `thread.turns`, the turns ledger.
 |---|---|
 | Where does every input go? | One `thread.turns` row, written by one of nine producers |
 | How is a retried input kept from running twice? | Each row is unique on `(producer, producer_key)`, and a repeat returns the first turn |
-| How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `thread.threads` row |
+| How many runs can a fleet have at once? | One chat run plus one active run per durable task, each fenced on its own `loops.threads` row |
 | What carries the wake-ups? | Core NATS, the message bus; a lost signal costs latency, never work |
 | What happens to a person's message sent while a run is live? | It folds into a live chat run, or starts a chat run while only task runs are live |
 | What happens when a run asks a person something? | The turn settles `waiting`, and the person's answer writes a new turn |
-| How does an answer reach Slack? | The report writes a `thread.deliveries` row, and the outbound worker posts it |
+| How does an answer reach Slack? | The report writes a `loops.deliveries` row, and the outbound worker posts it |
 | Can the live view lose frames? | Yes; the client backfills from the turns list |
 
 [Thread model](thread_model.md) owns the tables and their columns.
@@ -60,7 +60,7 @@ Producer      agentsfleetd                 Postgres               Runner      Vi
 ```
 
 Turn assignment stays event-driven (woken by a thread wake, a bus gap or reconnect, or a runner gaining free slots).
-Scheduled crons, agent sleep timers, and liveness sweeps run through PostgreSQL `thread.timers` and `TimerDispatcher` (adaptive `MIN(fire_at)` sleep capped at 30 s plus `af.timers.wake` hints).
+Scheduled crons, agent sleep timers, and liveness sweeps run through PostgreSQL `loops.timers` and `TimerDispatcher` (adaptive `MIN(fire_at)` sleep capped at 30 s plus `af.timers.wake` hints).
 
 ### Create and recovery
 
@@ -69,7 +69,7 @@ Scheduled crons, agent sleep timers, and liveness sweeps run through PostgreSQL 
 
 1. The replay receipt, keyed by `operation_id` under `<workspace>:fleet:create:<person>`. It comes first, so two callers with one key create one fleet.
 2. The `fleet.fleets` row, `active`, with its name, its resolved `model_ref` and both network toggles off.
-3. The `thread.threads` row, whose ID is the fleet's ID.
+3. The `loops.threads` row, whose ID is the fleet's ID.
 4. Turn 1, `queued`, with actor `steer:<person>` and no reply destination.
 
 After the commit, the daemon publishes the thread's wake and the workspace's fleet notice.
@@ -103,8 +103,8 @@ Nine producers write turns. A producer that queues work commits its row, then at
 | `steer` (fleet) | `fleet_steer` run verb | `fleet:<sender_fleet_id>` | Target, sender turn and a digest of the text | Copied from the sender's turn |
 | `webhook` | `POST /v1/webhooks/{fleet_id}/{source}` | `webhook:<source>` | `{fleet}:{source}:{event_id}` | None |
 | `webhook_app` | `POST /v1/ingress/github` | `github-app` | `{fleet}:github:{event_id}` | None |
-| `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `cron:<schedule_id>` | `{fleet}:{schedule}:{fire_count}`; a `once` schedule uses a fixed word | None |
-| `timer_fire` | Native PostgreSQL `TimerDispatcher` (`thread.timers`) | `timer:<timer_id>` | `timer:{timer_id}:{fired_count}` | None |
+| `schedule_fire` | Native PostgreSQL `TimerDispatcher` (`loops.timers`) | `cron:<schedule_id>` | `{fleet}:{schedule}:{fire_count}`; a `once` schedule uses a fixed word | None |
+| `timer_fire` | Native PostgreSQL `TimerDispatcher` (`loops.timers`) | `timer:<timer_id>` | `timer:{timer_id}:{fired_count}` | None |
 | `question_answer` | Approve, Deny or an answer on a card | `continuation:<waiting_turn_id>` | The card's action | Inherited from the waiting turn |
 | `durable_task_continuation` | A task's start, input, completion or wake | `durable_task:<task_id>` | Task, generation and wake | None |
 | `durable_task_report` | Any task stop (`done`, `blocked`, `paused`, `cancelled`, question) | `durable_task_report:<task_id>` | `<task_id>:<generation>` | Copied from the task's origin |
@@ -128,15 +128,15 @@ The Clerk sign-up events that create tenants arrive at `POST /v1/auth/identity-e
 
 ### Schedules
 
-PostgreSQL (`thread.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with zero external scheduler dependency.
-`agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `thread.timers` row inside the same PostgreSQL transaction.
+PostgreSQL (`loops.timers`) and `agentsfleetd`'s `TimerDispatcher` own the clock with zero external scheduler dependency.
+`agentsfleetd` creates, edits, pauses, and deletes each `fleet.schedules` row and its backing `loops.timers` row inside the same PostgreSQL transaction.
 
 - **Two authors.** A person writes a schedule through the schedule routes (`source` `api`). The fleet writes its own through the runner schedule verbs (`source` `fleet`).
 - **A fleet edits only its own.** Configurable `[schedules]` caps default to 16 fleet-authored schedules (`UZ-SCHED-009`) and 64 total schedules (`UZ-SCHED-003`) per fleet, bounded by 100.
 - **Deterministic jitter and downtime skip.** When `exact_timing = false`, each cron boundary adds deterministic Blake3 jitter (`0..min(interval/4, 60s)`). After downtime, `TimerDispatcher` advances straight to the next future boundary rather than catching up missed ticks.
 - **Run now.** A person's or fleet's run-now goes through the same producer, keyed `run:<turn_id>`, so a reassigned run replays it rather than firing twice.
 - **A `once` or bounded schedule.** Retires once `fired_count >= max_iterations` (or after its single fire for `once`) and stamps `fired_at` atomically. Non-daemon (`daemon = false`) timers cancel when their owning durable task terminates.
-- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge; deleting the fleet row cascades all `fleet.schedules` and `thread.timers` rows cleanly in PostgreSQL.
+- **A fleet delete.** One transaction holds the fleet row `FOR UPDATE` from the `If-Match` check to the purge; deleting the fleet row cascades all `fleet.schedules` and `loops.timers` rows cleanly in PostgreSQL.
 
 Every runner schedule write proves the run again, so a runner that lost its run writes nothing (`UZ-RUN-005`).
 
@@ -145,13 +145,13 @@ Every runner schedule write proves the run again, so a runner that lost its run 
 1. Skip a runner whose isolation check is degraded or unreadable ([assigned policy](runner_fleet.md#assigned-policy-and-capability)).
 2. Read each eligible active fleet's oldest unsettled turn through `idx_turns_thread_id_sequence_unsettled`.
 3. Order the candidates by [placement](runner_fleet.md#placement); [scaling](scaling.md#assignment-cost) sets how many a pass tries.
-4. Lock the fleet's `thread.threads` row and its oldest turn with `SKIP LOCKED`. A locked oldest turn blocks the turns behind it.
+4. Lock the fleet's `loops.threads` row and its oldest turn with `SKIP LOCKED`. A locked oldest turn blocks the turns behind it.
 5. In one statement, raise the thread's `fencing_token`, stamp it on the turn as `run_fence`, and open the turn (`received`). The same statement expires a lapsed prior run.
 6. Resolve the payer's balance. An empty wallet settles the turn `balance_exhausted` with no run.
-7. Build the run's policy from the fleet row and its approved grants, then insert the `thread.runs` row under the new fence.
+7. Build the run's policy from the fleet row and its approved grants, then insert the `loops.runs` row under the new fence.
 8. Push `Down::Run` on the runner's stream ([runner protocol](runner_protocol.md)).
 
-Only the assignment writes `fencing_token`, so at most one run holds each `thread.threads` row (chat or active task).
+Only the assignment writes `fencing_token`, so at most one run holds each `loops.threads` row (chat or active task).
 A runner that disappears leaves the turn unsettled. Once its run expires, the next assignment runs the turn again under a higher fence, with the same turn and billing identities.
 
 The policy is read fresh on every run, so a model change, a toggle or a grant takes effect on the next run.
@@ -186,14 +186,14 @@ The person's answer or the connection's Approve writes a `question_answer` turn 
 The waiting row is never reopened, and the continuation actor never nests.
 A resumed `question_answer` run may bind durable tasks (`task_start`) against the asking turn by walking `resumes_turn_id`.
 
-Periodic `approval_sweep` timers in `thread.timers` transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
+Periodic `approval_sweep` timers in `loops.timers` transition overdue cards to `timed_out` with `resolved_at` stamped; unswept overdue rows also read under the `timed_out` filter ([access](user_flow.md#access)).
 Waiting durable-task pull request checks aggregate into `fleet.durable_tasks.wait_checks` JSONB (waking immediately on failure or once all checks settle) and carry a 30-second `wait_recheck` timer that commits its claim before calling GitHub outside any PostgreSQL transaction (`CNX`).
 
 A daemon gate that refuses a turn before it runs settles it `gate_blocked`, which is also never reopened.
 
 ### Outbound deliveries
 
-The report writes a `thread.deliveries` row only when the turn carries a reply destination.
+The report writes a `loops.deliveries` row only when the turn carries a reply destination.
 The row is unique on `(fleet_id, turn_id)`, so a replayed report owes one delivery.
 
 The outbound worker takes rows per lane, one `(provider, workspace_id)` lane at a time.
@@ -240,7 +240,7 @@ Frames that arrive before the answer names the turn wait in a small buffer, then
 
 ## Limits
 
-- Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` polls `thread.timers` at most every 30 s when idle to backstop lost `af.timers.wake` hints.
+- Turn assignment waits on wake signals or free runner capacity; `TimerDispatcher` polls `loops.timers` at most every 30 s when idle to backstop lost `af.timers.wake` hints.
 - A fleet runs one chat turn at a time. A locked or long-running oldest turn holds chat turns behind it (durable tasks run on their own thread rows).
 - A dead runner's turn waits until its earliest run lease (`MIN(run_expires_at)`) expires, enforced by the `lease_reaper` timer across reconnect supersedes and replica drains ([runner fleet](runner_fleet.md)).
 - Deliveries are at least once, so a person can see an answer twice. An abandoned delivery is never retried.

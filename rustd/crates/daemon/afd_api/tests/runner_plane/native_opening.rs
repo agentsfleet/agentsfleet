@@ -119,7 +119,7 @@ async fn a_runner_on_another_protocol_version_is_refused() {
         owner.is_none(),
         "an unsupported protocol cannot acquire ownership"
     );
-    let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE runner_id=$1")
+    let assigned: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE runner_id=$1")
         .bind(&enrolled.runner)
         .fetch_one(&mut *connection)
         .await

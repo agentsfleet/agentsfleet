@@ -11,7 +11,7 @@ WITH owner AS MATERIALIZED (
     SELECT l.id, l.runner_id, $8::text AS event_type, l.created_at,
            jsonb_build_object('run_id', l.id, 'fleet_id', l.fleet_id, 'turn_id', l.turn_id)::text AS metadata
     FROM owner o
-    JOIN exec.attempts l ON l.runner_id = o.id
+    JOIN loops.runs l ON l.runner_id = o.id
     WHERE ($2::text[] IS NULL OR $8::text = ANY($2::text[]))
       AND ($3::timestamptz IS NULL OR l.created_at >= $3::timestamptz)
       AND ($4::timestamptz IS NULL OR l.created_at <= $4::timestamptz)
@@ -19,7 +19,7 @@ WITH owner AS MATERIALIZED (
     SELECT l.id, l.runner_id, $9::text AS event_type, l.settled_at AS created_at,
            jsonb_build_object('run_id', l.id, 'fleet_id', l.fleet_id, 'turn_id', l.turn_id)::text AS metadata
     FROM owner o
-    JOIN exec.attempts l ON l.runner_id = o.id
+    JOIN loops.runs l ON l.runner_id = o.id
     WHERE l.settled_at IS NOT NULL
       AND ($2::text[] IS NULL OR $9::text = ANY($2::text[]))
       AND ($3::timestamptz IS NULL OR l.settled_at >= $3::timestamptz)

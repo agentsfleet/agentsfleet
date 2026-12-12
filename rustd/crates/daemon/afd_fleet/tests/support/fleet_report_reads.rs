@@ -103,7 +103,7 @@ impl Fixtures {
     /// Whether the turn can still be assigned after a report attempt.
     pub(crate) async fn turn_settled(&self, event: &Uuid7) -> bool {
         let mut connection = self.database.acquire().await.expect("a pooled connection");
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id = $1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id = $1)")
             .bind(event)
             .fetch_one(&mut *connection)
             .await
@@ -118,7 +118,7 @@ impl Fixtures {
     pub(crate) async fn end_event(&self, fleet: &Uuid7, event: &Uuid7, status: &str) {
         let mut connection = self.database.acquire().await.expect("a pooled connection");
         sqlx::query(
-            "UPDATE exec.inbox SET status = $3::text, updated_at = now() \
+            "UPDATE loops.inbox SET status = $3::text, updated_at = now() \
              WHERE fleet_id = $1 AND id = $2 AND opened_at IS NOT NULL",
         )
         .bind(fleet)

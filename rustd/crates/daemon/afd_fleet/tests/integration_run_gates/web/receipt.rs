@@ -63,7 +63,7 @@ async fn a_replacement_run_reuses_the_web_receipt_and_charges_no_vendor() {
     assert_eq!(again, first, "the replacement read the dead run's answer");
     assert_eq!(s.vendor.seen().len(), 1, "the vendor saw one request");
     let charged: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(call_count),0)::bigint FROM thread.run_web_calls WHERE run_id=$1",
+        "SELECT COALESCE(SUM(call_count),0)::bigint FROM loops.run_web_calls WHERE run_id=$1",
     )
     .bind(&run)
     .fetch_one(&mut *f.database.acquire().await.expect("ledger connection"))
@@ -130,7 +130,7 @@ async fn a_replacement_run_reuses_the_extract_receipt_and_charges_no_vendor() {
     assert_eq!(again.content, "## The page");
     assert_eq!(s.vendor.seen().len(), 1, "the vendor saw one request");
     let charged: i64 = sqlx::query_scalar(
-        "SELECT COALESCE(SUM(call_count),0)::bigint FROM thread.run_web_calls WHERE run_id=$1",
+        "SELECT COALESCE(SUM(call_count),0)::bigint FROM loops.run_web_calls WHERE run_id=$1",
     )
     .bind(&run)
     .fetch_one(&mut *f.database.acquire().await.expect("ledger connection"))

@@ -1,4 +1,4 @@
-//! Persisting reusable custom subagent roles in `exec.subagent_roles`.
+//! Persisting reusable custom subagent roles in `loops.subagent_roles`.
 
 use af_core::id::Uuid7;
 use afd_db::Precondition as _;
@@ -87,9 +87,7 @@ impl Runs {
 
         let inserted = sqlx::query_scalar::<_, Uuid7>(sql::INSERT_ROLE)
             .bind(role.role_id)
-            .bind(&standing.workspace_id)
-            .bind(&standing.fleet_id)
-            .bind(&lineage.root_lane_id)
+            .bind(&lineage.root_thread_id)
             .bind(name)
             .bind(role.description.trim())
             .bind(role.system_prompt.trim())

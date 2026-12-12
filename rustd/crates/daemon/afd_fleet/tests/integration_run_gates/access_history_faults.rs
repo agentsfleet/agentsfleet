@@ -82,9 +82,9 @@ async fn integration_access_replay_keeps_the_prompt_when_call_history_is_unavail
     let mut connection = owner.acquire().await.expect("the isolated database owner");
     // The columns that reconcile a run takeover remain readable.
     sqlx::raw_sql(
-        "REVOKE SELECT ON thread.items FROM api_runtime;
+        "REVOKE SELECT ON loops.items FROM api_runtime;
          GRANT SELECT (turn_id, fencing_token, sequence, tool, status, arguments, output, run_id)
-         ON thread.items TO api_runtime",
+         ON loops.items TO api_runtime",
     )
     .execute(&mut *connection)
     .await
@@ -104,7 +104,7 @@ async fn integration_access_replay_keeps_the_prompt_when_call_history_is_unavail
     drop(captured);
     assert_credential_continuation(&live, &resumed, "approved");
     assert_eq!(holds_sentry(&resumed), (true, false));
-    sqlx::query("GRANT SELECT ON thread.items TO api_runtime")
+    sqlx::query("GRANT SELECT ON loops.items TO api_runtime")
         .execute(&mut *connection)
         .await
         .expect("restore the isolated database's read privilege");

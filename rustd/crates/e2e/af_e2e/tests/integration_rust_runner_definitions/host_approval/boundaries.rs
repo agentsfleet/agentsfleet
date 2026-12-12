@@ -160,7 +160,7 @@ impl Vendors {
             .acquire()
             .await
             .expect("read reservations");
-        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM thread.run_web_calls w JOIN exec.attempts r ON r.id=w.run_id WHERE r.fleet_id=$1")
+        let count: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.run_web_calls w JOIN loops.runs r ON r.id=w.run_id WHERE r.fleet_id=$1")
             .bind(&scene.fleet).fetch_one(&mut *connection).await.expect("web reservations");
         assert_eq!(count, 0);
         assert_eq!(self.requests.load(Ordering::SeqCst), 0);

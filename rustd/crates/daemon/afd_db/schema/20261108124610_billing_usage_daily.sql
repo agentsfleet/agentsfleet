@@ -1,5 +1,5 @@
 -- Daily usage rollup per tenant, UTC day, fleet, and model, rebuildable from `billing.usage_events`.
--- No foreign keys: money outlives deletion. `run_count` counts once via `attempt_opened`.
+-- No foreign keys: money outlives deletion. `run_count` counts once via `run_opened`.
 CREATE TABLE billing.usage_daily (
     tenant_id             UUID   NOT NULL,
     day                   DATE   NOT NULL,
@@ -44,7 +44,7 @@ BEGIN
          output_token_count, runtime_ms, line_count, run_count, unpriced_token_count, created_at, updated_at)
     SELECT e.tenant_id, e.created_at::date, e.fleet_id, e.model, max(e.fleet_name), sum(e.charged_nanos),
            sum(e.input_token_count), sum(e.output_token_count), sum(e.runtime_ms), count(*),
-           count(*) FILTER (WHERE e.attempt_opened), sum(e.unpriced_token_count), v_now, v_now
+           count(*) FILTER (WHERE e.run_opened), sum(e.unpriced_token_count), v_now, v_now
       FROM inserted e
      GROUP BY e.tenant_id, e.created_at::date, e.fleet_id, e.model
      ORDER BY e.tenant_id, e.created_at::date, e.fleet_id, e.model

@@ -1,7 +1,7 @@
 -- Parent-first shared guard for replay/read durable-task verbs: workspace -> fleet -> thread -> run -> clock.
 WITH scope AS MATERIALIZED (
     SELECT l.fleet_id, l.workspace_id
-    FROM exec.attempts l
+    FROM loops.runs l
     WHERE l.id = $1 AND l.runner_id = $2
 ), workspace AS MATERIALIZED (
     SELECT w.id
@@ -15,15 +15,15 @@ WITH scope AS MATERIALIZED (
 ), thread AS MATERIALIZED (
     SELECT s.id, s.fencing_token,
            CASE
-             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN s.active_connection_id IS NULL THEN s.run_expires_at
              WHEN c.closed_at IS NULL THEN c.lease_expires_at
              ELSE LEAST(c.closed_at, c.lease_expires_at)
            END AS run_expires_at,
-           s.last_runner_id, s.active_attempt_id AS live_attempt_id
-    FROM exec.lanes s
-    JOIN exec.attempts l ON s.id = l.lane_id
+           s.last_runner_id, s.active_run_id AS live_attempt_id
+    FROM loops.threads s
+    JOIN loops.runs l ON s.id = l.thread_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
-    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
+    LEFT JOIN runner.connections c ON c.id = s.active_connection_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR SHARE OF s
 ), held AS MATERIALIZED (
@@ -37,7 +37,7 @@ WITH scope AS MATERIALIZED (
            l.decision_snapshot,
            COALESCE(r.capability_report @> jsonb_build_object($4::text, true), false) AS capable,
            CASE
-             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN LEAST(
                  c.lease_expires_at,
                  COALESCE(l.durable_task_execution_deadline_at, c.lease_expires_at)
@@ -49,18 +49,18 @@ WITH scope AS MATERIALIZED (
              )
            END AS run_expires_at,
            t.run_expires_at AS thread_expires_at
-    FROM exec.attempts l
+    FROM loops.runs l
     JOIN runner.runners r ON r.id = l.runner_id
-    JOIN thread t ON t.id = l.lane_id
+    JOIN thread t ON t.id = l.thread_id
     JOIN fleet f ON f.id = l.fleet_id AND f.workspace_id = l.workspace_id
-    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
+    LEFT JOIN runner.connections c ON c.id = l.active_connection_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR SHARE OF l
 ), instant AS MATERIALIZED (
     SELECT clock_timestamp() AS checked_at FROM held
 )
 SELECT held.run_id, held.fleet_id, held.workspace_id, held.tenant_id,
-       exec.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
+       loops.root_asking_turn(held.fleet_id, held.turn_id, $9) AS source_turn_id,
        held.durable_task_id, held.durable_task_generation, held.durable_task_stop_generation,
        held.fence, held.live_fence, held.live_attempt_id,
        held.run_active, held.runner_matches,

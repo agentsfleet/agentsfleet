@@ -139,7 +139,7 @@ async fn an_extract_whose_receipt_cannot_be_kept_still_answers_the_page_and_says
     for statement in [
         "CREATE FUNCTION thread.refuse_receipt() RETURNS trigger LANGUAGE plpgsql AS \
          $$ BEGIN RAISE EXCEPTION 'receipt refused' USING ERRCODE = 'P0001'; END $$",
-        "CREATE TRIGGER refuse_receipt BEFORE UPDATE OF response ON thread.run_web_calls \
+        "CREATE TRIGGER refuse_receipt BEFORE UPDATE OF response ON loops.run_web_calls \
          FOR EACH ROW EXECUTE FUNCTION thread.refuse_receipt()",
     ] {
         sqlx::query(statement)
@@ -174,7 +174,7 @@ async fn an_extract_whose_receipt_cannot_be_kept_still_answers_the_page_and_says
             .is_some()
     );
     let kept: bool = sqlx::query_scalar(
-        "SELECT bool_or(response IS NOT NULL) FROM thread.run_web_calls WHERE run_id = $1",
+        "SELECT bool_or(response IS NOT NULL) FROM loops.run_web_calls WHERE run_id = $1",
     )
     .bind(&run)
     .fetch_one(&mut *f.database.acquire().await.expect("ledger connection"))
@@ -268,7 +268,7 @@ async fn a_failed_reservation_sends_nothing_and_confers_no_fallback() {
         .open(afd_db::config::DbRole::Migrator, &[])
         .await;
     let mut connection = admin.acquire().await.expect("isolated table owner");
-    sqlx::query("REVOKE INSERT ON thread.run_web_calls FROM api_runtime")
+    sqlx::query("REVOKE INSERT ON loops.run_web_calls FROM api_runtime")
         .execute(&mut *connection)
         .await
         .expect("inject a reservation failure");

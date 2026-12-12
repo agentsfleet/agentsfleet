@@ -230,7 +230,7 @@ const fn is_target_refusal(fault: &crate::Error) -> bool {
 }
 
 /// Schedules a bounded exponential retry (`2s, 4s, 8s, 16s, 32s`, capped at `60s`) via
-/// `thread.timers` after transient `HeadRefresh::Unavailable`, or transitions the task to
+/// `loops.timers` after transient `HeadRefresh::Unavailable`, or transitions the task to
 /// `blocked` once `HEAD_REFRESH_MAX_RETRIES` attempts have elapsed (`M266_001` §4).
 pub(super) async fn schedule_retry(
     tasks: &DurableTasks,

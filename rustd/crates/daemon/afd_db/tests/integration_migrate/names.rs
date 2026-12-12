@@ -22,20 +22,6 @@ SELECT src.relname::text, src_col.attname::text, dst.relname::text, dst_col.attn
   JOIN pg_attribute dst_col ON dst_col.attrelid = con.confrelid AND dst_col.attnum = k.dst_attnum
  WHERE con.contype = 'f'";
 
-/// Pointers whose role name is not their table's name, each stated in its slot.
-const ROLE_NAMED: [(&str, &str); 5] = [
-    // An approval tied to a grant: the gate names the grant it answers.
-    ("grant_id", "integration_grants"),
-    // Active host-connection lease pointer on `exec.attempts` and `exec.lanes`.
-    ("active_conn_id", "connections"),
-    // Compaction and timer thread pointers bound onto unified `exec.lanes`.
-    ("thread_id", "lanes"),
-    // Tool item and web-call attempt pointers bound onto `exec.attempts`.
-    ("run_id", "attempts"),
-    // Settlement queue key naming its row in `billing.usage_events`.
-    ("event_id", "usage_events"),
-];
-
 /// The singular a pointer column is named for: `deliveries` → `delivery`.
 fn singular(table: &str) -> String {
     table.strip_suffix("ies").map_or_else(
@@ -98,17 +84,15 @@ fn key_names_match(
     arity: i32,
 ) -> bool {
     if target_column == "id" {
-        (column.ends_with("_id")
-            && (column.ends_with(&format!("{}_id", singular(target)))
-                || ROLE_NAMED.contains(&(column, target))))
+        (column.ends_with("_id") && column.ends_with(&format!("{}_id", singular(target))))
             // Shared primary key: each durable task input is keyed by its item's `id` (F15).
             || (table == "durable_task_inputs"
                 && column == "id"
                 && target == "durable_task_items")
-            // Shared primary key: each durable task is bound 1:1 onto its `exec.lanes` row.
+            // Shared primary key: each durable task is bound 1:1 onto its `loops.threads` row.
             || (table == "durable_tasks"
                 && column == "id"
-                && target == "lanes")
+                && target == "threads")
     } else {
         arity > 1
             && (column == target_column

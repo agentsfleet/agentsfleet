@@ -43,11 +43,12 @@ async fn retrying_an_image_first_message_preserves_the_turn_and_refuses_differen
         .await
         .expect_err("same operation with different image bytes");
     assert_eq!(changed.code(), error_code::FLEET_REPLAY);
-    let saved: String = sqlx::query_scalar("SELECT request_json::text FROM exec.inbox WHERE id=$1")
-        .bind(&first.turn_id)
-        .fetch_one(&mut *f.connection().await)
-        .await
-        .expect("stored first message");
+    let saved: String =
+        sqlx::query_scalar("SELECT request_json::text FROM loops.inbox WHERE id=$1")
+            .bind(&first.turn_id)
+            .fetch_one(&mut *f.connection().await)
+            .await
+            .expect("stored first message");
     assert_eq!(af_wire::turn::images_of(&saved), red.images);
     assert_eq!(f.counts().await, (1, 1, 1));
     f.cleanup().await;

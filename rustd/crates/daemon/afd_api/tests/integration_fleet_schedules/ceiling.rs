@@ -1,5 +1,5 @@
 //! Dimension 3.3: schedule caps return HTTP 409 `UZ-SCHED-009` / `UZ-SCHED-003`
-//! and fleet delete cascades all `fleet.schedules` and `thread.timers` cleanly.
+//! and fleet delete cascades all `fleet.schedules` and `loops.timers` cleanly.
 
 use af_core::error_code;
 use afd_api_tenant::services::TenantPlane as _;
@@ -133,7 +133,7 @@ async fn delete_fleet_and_verify_cascade(router: &axum::Router, fixture: &Fixtur
             .await
             .expect("count schedules");
     let remaining_timers: i64 =
-        sqlx::query_scalar("SELECT count(*) FROM thread.timers WHERE fleet_id = $1")
+        sqlx::query_scalar("SELECT count(*) FROM loops.timers WHERE fleet_id = $1")
             .bind(&fixture.fleet)
             .fetch_one(&mut *conn)
             .await

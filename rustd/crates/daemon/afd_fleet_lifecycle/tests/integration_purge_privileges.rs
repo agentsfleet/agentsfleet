@@ -75,7 +75,7 @@ async fn the_purge_statements_all_run_as_api_runtime() {
         .await;
     assert!(
         runs.is_ok(),
-        "api_runtime must hold DELETE on exec.attempts: {:?}",
+        "api_runtime must hold DELETE on loops.runs: {:?}",
         runs.err()
     );
     let deleted = sqlx::query(statements::DELETE_FLEET)

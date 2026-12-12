@@ -20,7 +20,7 @@ SELECT t.total,
        p.id AS id, p.host_id, p.sandbox_tier, p.status, p.cordon_reason, p.cordoned_at,
        p.labels, p.last_seen_at, p.created_at, statement_timestamp() AS checked_at,
        CASE WHEN p.id IS NULL THEN NULL ELSE EXISTS (
-         SELECT 1 FROM exec.attempts l
+         SELECT 1 FROM loops.runs l
          WHERE l.runner_id = p.id AND l.status = $1::text
            AND l.run_expires_at > statement_timestamp()
        ) END AS live_run,

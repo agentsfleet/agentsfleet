@@ -38,7 +38,7 @@ impl WakeFixture {
         let fleet = mint_id();
         let mut conn = database.acquire().await.expect("pooled connection");
         sqlx::query(
-            "UPDATE thread.timers SET cancelled_at = statement_timestamp() \
+            "UPDATE loops.timers SET cancelled_at = statement_timestamp() \
              WHERE fired_at IS NULL AND cancelled_at IS NULL",
         )
         .execute(&mut *conn)

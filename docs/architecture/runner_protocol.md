@@ -75,7 +75,7 @@ The connection authenticates once on the control stream. Three more streams then
 | Stream | Carries |
 |---|---|
 | `control` | Hello, credits, host-lease heartbeats (`Up::LeaseHeartbeat` / `Down::LeaseAck`), mid-run usage (`Up::UsageReport` / `Down::UsageAck`), inbox nudges (`Down::InboxReady`), saved-base nudges (`Down::BaseReady`), cancellation and drain |
-| `work` | Runs (`Down::Run`), folded input, and a chat run's context load and save |
+| `loops` | Runs (`Down::Run`), folded input, and a chat run's context load and save |
 | `reports` | Run completion and its acknowledgement |
 | `activity` | Live progress frames, with no acknowledgement |
 
@@ -97,11 +97,11 @@ The protocol has one version, `af_wire::protocol::VERSION`, today `agentsfleet.r
 ### Host-connection lease and streaming usage
 
 Liveness is tracked at the host-connection level (`runner.connections`), never per attempt.
-One periodic `Up::LeaseHeartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.lease_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `exec.attempts` or `exec.lanes`.
+One periodic `Up::LeaseHeartbeat { connection_id, host_facts, active_attempts, parked, closing }` updates `runner.connections.lease_expires_at` in a single Postgres write regardless of how many runs are active on that host, issuing zero mid-run updates on `loops.runs` or `loops.threads`.
 The daemon replies with `Down::LeaseAck { lease_expires_at, cancel_attempts }`, carrying any Stop, task-deadline, or balance-exhaustion cancellations.
 
 Mid-run model usage is decoupled from heartbeats: after each model completion, the runner sends `Up::UsageReport { attempt_id, fencing_token, seq, lines }` and the daemon acknowledges durability with `Down::UsageAck { attempt_id, recorded_through }`.
-When a new message arrives on an active lane's `exec.inbox`, the daemon pushes `Down::InboxReady { lane_id }` so the runner folds the input at its next safe boundary.
+When a new message arrives on an active lane's `loops.inbox`, the daemon pushes `Down::InboxReady { thread_id }` so the runner folds the input at its next safe boundary.
 When a task saves a repository base, the daemon pushes `Down::BaseReady` to each runner with a live task run in that workspace, so a capture waiting on that base plans again at once ([checkpoints](checkpoints.md)).
 
 | Timing | Value | Meaning |
@@ -122,12 +122,12 @@ Credit enforcement runs through fail-closed `LedgerBiller` balance checks (`bala
 A durable task's run is never permitted past its task deadline; `Down::LeaseAck.cancel_attempts` cancels expired tasks promptly.
 
 The runner self-fences all local sandboxes nine seconds before its last confirmed `lease_expires_at`. That leaves time to stop sandboxes and reap their processes before another host can claim the lane.
-If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `exec.attempts` row bound to the expired `active_conn_id`, writes bounded runtime events stamped with `billed_at`, sets `ready_at` on the affected `exec.lanes`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
+If a host dies silently (for example, `SIGKILL`), `TimerDispatcher` bulk-reaps every active `loops.runs` row bound to the expired `active_connection_id`, writes bounded runtime events stamped with `billed_at`, sets `ready_at` on the affected `loops.threads`, and broadcasts wakes (`agentsfleet_connection_reaps_total`).
 
 ### Reconnect, ownership and drain
 
 On a transient network blip within `STREAM_RECOVERY_BUDGET` (7 seconds), the runner reconnects presenting its existing `connection_id` in `Hello`.
-The daemon reuses that `runner.connections` row in place so live attempts retain their `active_conn_id` without false reap.
+The daemon reuses that `runner.connections` row in place so live attempts retain their `active_connection_id` without false reap.
 
 A clean restart (empty `connection_id`) or a newer process using the same runner token opens a fresh `runner.connections` row, immediately supersedes and bulk-reaps the prior connection's attempts, and closes the displaced socket with `UZ-RUN-021`.
 
@@ -158,7 +158,7 @@ Some run verbs stay HTTP routes under `/v1/runners/me/runs/{run_id}`, fenced by 
 
 A run sends one `POST /searches` or `POST /extracts` under that same run URL for each web tool call. Both carry `fencing_token` and `call_number`. Only a public fleet may use them.
 
-The daemon has a 12-second budget across all attempts. Each physical vendor dispatch first commits a reservation in `thread.run_web_calls`, for the run, call, vendor and operation. A search that falls back from Parallel to Exa reserves each call separately.
+The daemon has a 12-second budget across all attempts. Each physical vendor dispatch first commits a reservation in `loops.run_web_calls`, for the run, call, vendor and operation. A search that falls back from Parallel to Exa reserves each call separately.
 
 A lost response has an unknown outcome, and the runner does not resend it.
 

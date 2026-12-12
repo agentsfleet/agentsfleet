@@ -2,11 +2,11 @@
 -- through `FOR UPDATE SKIP LOCKED`. Enum columns (`timer_type`, `cancel_condition`)
 -- carry no SQL `CHECK (col IN (...))` or string `DEFAULT` literals (`STS`):
 -- Rust types and `garde` validate every spelling at the boundary.
-CREATE TABLE thread.timers (
+CREATE TABLE loops.timers (
     id                  UUID PRIMARY KEY,
     workspace_id        UUID REFERENCES identity.workspaces(id) ON DELETE CASCADE,
     fleet_id            UUID REFERENCES fleet.fleets(id) ON DELETE CASCADE,
-    thread_id           UUID REFERENCES exec.lanes(id) ON DELETE CASCADE,
+    thread_id           UUID REFERENCES loops.threads(id) ON DELETE CASCADE,
     schedule_id         UUID REFERENCES fleet.schedules(id) ON DELETE CASCADE,
     durable_task_id     UUID REFERENCES fleet.durable_tasks(id) ON DELETE CASCADE,
     timer_type          TEXT NOT NULL,
@@ -20,7 +20,7 @@ CREATE TABLE thread.timers (
     max_iterations      INTEGER,
     fired_count         INTEGER NOT NULL,
     daemon              BOOLEAN NOT NULL,
-    -- No FK: timers outlive pruned or reaped attempts, like `exec.inbox.input_run_id`.
+    -- No FK: timers outlive pruned or reaped runs, like `loops.inbox.input_run_id`.
     created_by_run_id   UUID,
     cancelled_at        TIMESTAMPTZ(3),
     fired_at            TIMESTAMPTZ(3),
@@ -34,32 +34,37 @@ CREATE TABLE thread.timers (
 
 -- Dispatcher claim and adaptive `MIN(fire_at)` sleep probe.
 CREATE INDEX idx_timers_due
-    ON thread.timers (fire_at)
+    ON loops.timers (fire_at, id)
     WHERE cancelled_at IS NULL AND fired_at IS NULL;
+
+-- Serves `identity.workspaces` cascade deletes.
+CREATE INDEX idx_timers_workspace_id
+    ON loops.timers (workspace_id)
+    WHERE workspace_id IS NOT NULL;
 
 -- Turn-intake early-cancel CTE lookup by thread, condition, and sender.
 CREATE INDEX idx_timers_thread_active
-    ON thread.timers (thread_id, cancel_condition, cancel_sender_id)
+    ON loops.timers (thread_id, cancel_condition, cancel_sender_id)
     WHERE cancelled_at IS NULL AND fired_at IS NULL AND thread_id IS NOT NULL;
 
 -- Serves `fleet.schedules` cascade and schedule mutation lookups.
 CREATE INDEX idx_timers_schedule_id
-    ON thread.timers (schedule_id)
+    ON loops.timers (schedule_id)
     WHERE schedule_id IS NOT NULL;
 
 -- Serves fleet listing and `fleet.fleets` cascade deletes.
 CREATE INDEX idx_timers_fleet_id
-    ON thread.timers (fleet_id)
+    ON loops.timers (fleet_id)
     WHERE fleet_id IS NOT NULL;
 
 -- Serves task-scoped (`daemon = false`) cancellation and `fleet.durable_tasks` cascade.
 CREATE INDEX idx_timers_durable_task_id
-    ON thread.timers (durable_task_id)
+    ON loops.timers (durable_task_id)
     WHERE durable_task_id IS NOT NULL;
 
 -- Deduplicates cluster-wide system timers (`workspace_id IS NULL`) per `timer_type`.
 CREATE UNIQUE INDEX uq_timers_cluster_system_active
-    ON thread.timers (timer_type)
+    ON loops.timers (timer_type)
     WHERE workspace_id IS NULL AND cancelled_at IS NULL AND fired_at IS NULL;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON thread.timers TO api_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON loops.timers TO api_runtime;

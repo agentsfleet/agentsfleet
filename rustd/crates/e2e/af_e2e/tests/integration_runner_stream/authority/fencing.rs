@@ -59,12 +59,12 @@ async fn stale_assignment(
 }
 
 async fn assert_unissued(fixture: &Fixture, replacement: Replacement) -> TestResult {
-    let issued: i64 = sqlx::query_scalar("SELECT count(*) FROM exec.attempts WHERE turn_id=$1")
+    let issued: i64 = sqlx::query_scalar("SELECT count(*) FROM loops.runs WHERE turn_id=$1")
         .bind(&fixture.scene.turn_id)
         .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
         .await?;
     assert_eq!(issued, 0, "a stale issue wrote a run: {replacement:?}");
-    let pending: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.inbox WHERE id=$1)")
+    let pending: bool = sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.inbox WHERE id=$1)")
         .bind(&fixture.scene.turn_id)
         .fetch_one(&mut *fixture.scene.booted.database.acquire().await?)
         .await?;

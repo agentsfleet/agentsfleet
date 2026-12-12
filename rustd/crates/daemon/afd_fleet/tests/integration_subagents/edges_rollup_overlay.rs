@@ -44,7 +44,7 @@ async fn verify_durable_child_usage_and_settle_rollup(
     fixtures
         .seed_model_rate(crate::seed::PROVIDER, crate::seed::MODEL)
         .await;
-    sqlx::query("UPDATE exec.attempts SET provider = $2, model = $3 WHERE id = $1")
+    sqlx::query("UPDATE loops.runs SET provider = $2, model = $3 WHERE id = $1")
         .bind(child_run_id)
         .bind(crate::seed::PROVIDER)
         .bind(crate::seed::MODEL)
@@ -139,7 +139,7 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     let tree = seed_tree(&fixtures, &mut cleanup).await;
     let (task_id, task_standing) = bind_durable_task(&fixtures, &tree).await;
     // Make `task_id` a root task lane so child lineage resolves `root_durable_task_id = Some(task_id)`.
-    sqlx::query("UPDATE exec.lanes SET parent_lane_id = NULL WHERE id = $1")
+    sqlx::query("UPDATE loops.threads SET parent_thread_id = NULL WHERE id = $1")
         .bind(&task_id)
         .execute(&mut *fixtures.database.acquire().await.expect("conn"))
         .await
@@ -196,7 +196,7 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
 async fn verify_overlay_delivery(fixtures: &Fixtures, tree: &SeededTree, task_id: &Uuid7) {
     // Wake and deliver `task_id` so `assign_selected` loads the pending `ShareOverlay` with `checkpoint_id` (`overlays.rs:49,173`).
     sqlx::query(
-        "UPDATE exec.lanes SET status = 'idle', active_attempt_id = NULL, active_conn_id = NULL, run_expires_at = '1970-01-01 00:00:00+00' WHERE id = $1",
+        "UPDATE loops.threads SET status = 'idle', active_run_id = NULL, active_connection_id = NULL, run_expires_at = '1970-01-01 00:00:00+00' WHERE id = $1",
     )
     .bind(task_id)
     .execute(&mut *fixtures.database.acquire().await.expect("conn"))

@@ -3,7 +3,7 @@ UPDATE fleet.durable_tasks SET checkpoint_sequence = COALESCE(checkpoint_sequenc
     checkpoint_cleanup_at = clock_timestamp() + make_interval(secs => $21), updated_at = now()
 WHERE id = $2 RETURNING id, checkpoint_sequence
 ), checkpoint AS (
-INSERT INTO runner.checkpoints (id, durable_task_id, lane_id, fleet_id, workspace_id, generation, durable_task_generation,
+INSERT INTO runner.checkpoints (id, durable_task_id, thread_id, fleet_id, workspace_id, generation, durable_task_generation,
     stop_generation, mode, repository, scope_id, checkpoint_base_id,
     commit_oid, format_version, toolbox_digest, page_ids, upload_budget_bytes, uploaded_bytes,
     logical_bytes, entry_count, covered_input_sequence, effect_watermark, owner_run_id, owner_fence,
@@ -18,5 +18,5 @@ SELECT $1, t.id, t.id, $3, $4,
 FROM counter t
 RETURNING id
 )
-INSERT INTO thread.replay_receipts (scope, operation_id, request_digest, resource_id, created_at)
+INSERT INTO loops.replay_receipts (scope, operation_id, request_digest, resource_id, created_at)
 SELECT $23, $7, $8, id, now() FROM checkpoint

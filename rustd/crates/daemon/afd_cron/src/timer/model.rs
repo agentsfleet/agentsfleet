@@ -1,4 +1,4 @@
-//! Typed domain model for `thread.timers` rows and dispatcher claims.
+//! Typed domain model for `loops.timers` rows and dispatcher claims.
 
 use std::time::Duration;
 
@@ -9,7 +9,7 @@ use jiff::Timestamp;
 
 use crate::error::{Result, row_unreadable};
 
-/// Closed set of `thread.timers.timer_type` values (`STS`: validated in Rust, never SQL `CHECK`).
+/// Closed set of `loops.timers.timer_type` values (`STS`: validated in Rust, never SQL `CHECK`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TimerType {
     /// Agent or user one-shot sleep timer.
@@ -84,7 +84,7 @@ impl TimerType {
     pub const USER_VISIBLE: &'static [&'static str] = &[timer_type::ONE_SHOT, timer_type::CRON];
 }
 
-/// Closed set of `thread.timers.cancel_condition` values.
+/// Closed set of `loops.timers.cancel_condition` values.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CancelCondition {
     /// Never cancels early when incoming turns arrive.
@@ -118,7 +118,7 @@ impl CancelCondition {
     }
 }
 
-/// Persisted `thread.timers` row decoded into typed Rust values.
+/// Persisted `loops.timers` row decoded into typed Rust values.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Timer {
     /// Primary identifier (`UUIDv7`).
@@ -167,7 +167,7 @@ pub struct Timer {
     pub updated_at: Timestamp,
 }
 
-/// Validated input for creating a new `thread.timers` row.
+/// Validated input for creating a new `loops.timers` row.
 #[derive(Debug, Clone)]
 pub struct NewTimer<'a> {
     /// Caller-supplied identifier (e.g. `item_id` for idempotent runner calls), or `None` to mint.

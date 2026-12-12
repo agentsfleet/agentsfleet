@@ -6,12 +6,12 @@
 -- $1 effect key · $2 this run · $3 this call number
 WITH mine AS (
     SELECT count(DISTINCT call_number) AS asked
-    FROM thread.run_web_calls
+    FROM loops.run_web_calls
     WHERE effect_key = $1 AND run_id = $2 AND call_number <> $3 AND response IS NOT NULL
 ), theirs AS (
     SELECT vendor, response::text AS response, run_id,
            row_number() OVER (PARTITION BY run_id ORDER BY call_number) AS nth
-    FROM thread.run_web_calls
+    FROM loops.run_web_calls
     WHERE effect_key = $1 AND run_id <> $2 AND response IS NOT NULL
 )
 SELECT t.vendor, t.response

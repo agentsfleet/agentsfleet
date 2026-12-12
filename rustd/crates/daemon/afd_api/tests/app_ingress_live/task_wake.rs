@@ -127,9 +127,9 @@ async fn observe(fixture: &Fixture, task: &Uuid7) -> Observed {
     let (state, generation, wait_live, continuations) = sqlx::query_as(
         "SELECT t.status, t.generation, \
                 (t.wait_sequence IS NOT NULL AND t.wait_cancelled_at IS NULL), \
-                ((SELECT count(*) FROM exec.inbox a WHERE a.durable_task_id = t.id \
+                ((SELECT count(*) FROM loops.inbox a WHERE a.durable_task_id = t.id \
                     AND a.producer = $2 AND a.durable_task_generation = t.generation) \
-                 + (SELECT count(*) FROM exec.messages a WHERE a.durable_task_id = t.id \
+                 + (SELECT count(*) FROM loops.messages a WHERE a.durable_task_id = t.id \
                     AND a.producer = $2 AND a.durable_task_generation = t.generation)) \
          FROM fleet.durable_tasks t WHERE t.id = $1",
     )

@@ -135,9 +135,9 @@ async fn verify_open_cap_and_kill_race(
     kill_res.expect("root kill succeeds");
     let open_in_subtree: i64 = sqlx::query_scalar(
         "WITH RECURSIVE sub AS ( \
-            SELECT id, status FROM exec.lanes WHERE id = $1 \
+            SELECT id, status FROM loops.threads WHERE id = $1 \
             UNION ALL \
-            SELECT l.id, l.status FROM exec.lanes l JOIN sub s ON l.parent_lane_id = s.id \
+            SELECT l.id, l.status FROM loops.threads l JOIN sub s ON l.parent_thread_id = s.id \
          ) SELECT count(*) FROM sub WHERE status <> 'cancelled'",
     )
     .bind(d1_id)
@@ -215,7 +215,7 @@ pub(super) async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) ->
     );
     let mut conn = fixtures.database.acquire().await.expect("conn");
     sqlx::query(
-        "UPDATE exec.lanes SET active_attempt_id = $2, fencing_token = $3, status = 'running' \
+        "UPDATE loops.threads SET active_run_id = $2, fencing_token = $3, status = 'running' \
           WHERE id = $1",
     )
     .bind(&task_id)
@@ -224,7 +224,7 @@ pub(super) async fn bind_durable_task(fixtures: &Fixtures, tree: &SeededTree) ->
     .execute(&mut *conn)
     .await
     .expect("activate task lane");
-    sqlx::query("UPDATE exec.attempts SET lane_id = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.runs SET thread_id = $2 WHERE id = $1")
         .bind(&tree.parent_run_id)
         .bind(&task_id)
         .execute(&mut *conn)
@@ -280,7 +280,7 @@ async fn verify_child_spend_rolls_up_without_cancelling_tree(
     assert_eq!(used, HEAVY_SPEND_NANOS, "child spend counts as task usage");
     assert!(!ended, "spend alone never ends the task (status {status})");
     let attempts: Vec<String> =
-        sqlx::query_scalar("SELECT status FROM exec.attempts WHERE id = ANY($1)")
+        sqlx::query_scalar("SELECT status FROM loops.runs WHERE id = ANY($1)")
             .bind([tree.parent_run_id.clone(), child_run_id.clone()])
             .fetch_all(&mut *conn)
             .await

@@ -172,7 +172,7 @@ async fn integration_a_task_with_an_unread_input_at_settle_becomes_ready() {
         assert_eq!(event.field("reason"), Some("unread_input"));
         assert!(case.held.fixtures.turn_settled(&case.held.turn_id).await);
         let continuations: i64 = sqlx::query_scalar(
-            "SELECT count(*) FROM exec.inbox WHERE durable_task_id = $1 AND durable_task_generation = 2",
+            "SELECT count(*) FROM loops.inbox WHERE durable_task_id = $1 AND durable_task_generation = 2",
         )
         .bind(&durable_task_id)
         .fetch_one(

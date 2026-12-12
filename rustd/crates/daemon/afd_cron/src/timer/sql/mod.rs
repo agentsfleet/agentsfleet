@@ -1,4 +1,4 @@
-//! Parameterized PostgreSQL statements for `thread.timers`.
+//! Parameterized PostgreSQL statements for `loops.timers`.
 
 pub(super) const INSERT_TIMER: &str = include_str!("insert_timer.sql");
 pub(super) const ENSURE_SYSTEM_TIMER: &str = include_str!("ensure_system_timer.sql");

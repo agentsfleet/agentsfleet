@@ -75,14 +75,14 @@ WITH workspaces AS (
       FROM workspaces, generate_series(1, $4) f
     RETURNING id, workspace_id, tenant_id
 ), lanes AS (
-    INSERT INTO exec.lanes
-      (id, workspace_id, fleet_id, tenant_id, lane_type, status, fencing_token,
+    INSERT INTO loops.threads
+      (id, workspace_id, fleet_id, tenant_id, thread_type, status, fencing_token,
        run_expires_at, created_at, updated_at)
     SELECT id, workspace_id, id, tenant_id, 'chat', 'idle', 0,
            $2::timestamptz, $2::timestamptz, $2::timestamptz FROM fleets
 )
-INSERT INTO exec.messages
-  (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json,
+INSERT INTO loops.messages
+  (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json,
    opened_at, settled_at, created_at)
 SELECT fleets.id, fleets.id, fleets.workspace_id, uuidv7(),
        CASE WHEN e % 4 = 0 THEN 'cron:' || fleets.id || ':' || (e % 8) ELSE 'steer:api' END,
@@ -94,7 +94,7 @@ SELECT fleets.id, fleets.id, fleets.workspace_id, uuidv7(),
 
 /// Refreshes the statistics every plan here is costed from, the dependency
 /// statistics among them.
-const ANALYZE_EVENTS: &str = "ANALYZE exec.messages";
+const ANALYZE_EVENTS: &str = "ANALYZE loops.messages";
 
 /// Runs one statement that returns nothing worth reading.
 async fn run(connection: &mut PgConnection, statement: &'static str) {
@@ -161,7 +161,7 @@ async fn generic_plans(
         .await
         .expect("the decoy spread must insert");
     run(&mut connection, ANALYZE_EVENTS).await;
-    run(&mut connection, "ANALYZE exec.inbox").await;
+    run(&mut connection, "ANALYZE loops.inbox").await;
 
     let mut plans = Vec::new();
     for (name, text) in READ_TEXTS {
@@ -179,8 +179,8 @@ fn labelled<'plan>(plan: &'plan str, label: &str) -> Vec<&'plan str> {
         .collect()
 }
 
-/// Lines of `plan` belonging to scans over cold `exec.messages` (stopping at
-/// the hot `exec.inbox` branch or `SubPlan` section, since `exec.inbox` holds at
+/// Lines of `plan` belonging to scans over cold `loops.messages` (stopping at
+/// the hot `loops.inbox` branch or `SubPlan` section, since `loops.inbox` holds at
 /// most one opened row per active fleet and intentionally avoids secondary
 /// history indexes to keep intake fast).
 fn messages_branch(plan: &str) -> String {
@@ -201,8 +201,8 @@ fn messages_branch(plan: &str) -> String {
     out
 }
 
-/// Every one of `bounds` is an index condition of the `exec.messages` scan,
-/// and none is left to a row-by-row filter on `exec.messages`.
+/// Every one of `bounds` is an index condition of the `loops.messages` scan,
+/// and none is left to a row-by-row filter on `loops.messages`.
 fn assert_bounds_are_index_conditions(name: &str, plan: &str, bounds: &[&str]) {
     let branch = messages_branch(plan);
     let conditions = labelled(&branch, "Index Cond:");
@@ -210,11 +210,11 @@ fn assert_bounds_are_index_conditions(name: &str, plan: &str, bounds: &[&str]) {
     for bound in bounds {
         assert!(
             conditions.iter().any(|line| line.contains(bound)),
-            "{name}: `{bound}` is not an index condition on exec.messages:\n{plan}"
+            "{name}: `{bound}` is not an index condition on loops.messages:\n{plan}"
         );
         assert!(
             !filters.iter().any(|line| line.contains(bound)),
-            "{name}: `{bound}` is filtered row by row on exec.messages:\n{plan}"
+            "{name}: `{bound}` is filtered row by row on loops.messages:\n{plan}"
         );
     }
 }

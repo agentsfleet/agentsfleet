@@ -41,7 +41,7 @@ async fn a_control_proceeds_while_a_turn_insert_holds_the_threads_key_share() {
             .await
             .expect("a connection");
         let mut admitting = holder.begin().await.expect("the admission's transaction");
-        sqlx::query("SELECT fleet_id FROM exec.lanes WHERE fleet_id = $1 FOR KEY SHARE")
+        sqlx::query("SELECT fleet_id FROM loops.threads WHERE fleet_id = $1 FOR KEY SHARE")
             .bind(&case.held.fleet)
             .execute(&mut *admitting)
             .await

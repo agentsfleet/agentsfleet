@@ -38,7 +38,7 @@ pub struct DeliveredMessage {
     pub direction: SubagentMessageDirection,
     /// Whether an idle target lane was immediately marked ready.
     pub woke: bool,
-    /// Count of armed `thread.timers` rows cancelled early by this delivery.
+    /// Count of armed `loops.timers` rows cancelled early by this delivery.
     pub cancelled_timers: i64,
 }
 
@@ -47,7 +47,7 @@ struct ResolvedRecipient {
     status: String,
     role_name: Option<String>,
     workspace_mode: Option<String>,
-    root_lane_id: Uuid7,
+    root_thread_id: Uuid7,
     sender_is_ancestor: bool,
     recipient_is_ancestor: bool,
 }
@@ -95,7 +95,7 @@ impl Runs {
             .await
             .map_err(query(CONTEXT_MESSAGE))?
             .ok_or(SubagentRefusal::LaneNotFound)?;
-        if recipient.root_lane_id != sender_lineage.root_lane_id {
+        if recipient.root_thread_id != sender_lineage.root_thread_id {
             return Err(SubagentRefusal::LaneNotFound.into());
         }
         if recipient.status == af_core::lane::status::CANCELLED {

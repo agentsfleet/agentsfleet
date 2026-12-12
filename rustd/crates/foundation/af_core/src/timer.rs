@@ -1,10 +1,10 @@
-//! Stored vocabulary for `thread.timers` shared across `afd_turns`, `afd_cron`,
+//! Stored vocabulary for `loops.timers` shared across `afd_turns`, `afd_cron`,
 //! `afd_fleet`, `afd_approval`, `afd_gateway`, and `afd_api_runner`.
 //!
 //! Single ownership site (`RULE UFS`, `STS`): PostgreSQL carries no `CHECK (col IN (...))`
 //! or string `DEFAULT` literals; every query binds these constants directly.
 
-/// Stored spellings of `thread.timers.timer_type`.
+/// Stored spellings of `loops.timers.timer_type`.
 pub mod timer_type {
     /// Agent or user one-shot sleep timer.
     pub const ONE_SHOT: &str = "one_shot";
@@ -20,7 +20,7 @@ pub mod timer_type {
     pub const HEAD_REFRESH_RETRY: &str = "head_refresh_retry";
 }
 
-/// Stored spellings of `thread.timers.cancel_condition`.
+/// Stored spellings of `loops.timers.cancel_condition`.
 pub mod cancel_condition {
     /// Timer never cancels early on incoming turns.
     pub const NEVER: &str = "never";

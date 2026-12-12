@@ -15,7 +15,7 @@ FROM (
           token_count, wall_ms, failure_reason, failure_detail, resumes_turn_id,
           created_at, settled_at AS updated_at, durable_task_id,
           request_json, answer_text, tool_calls, durable_task_activity
-     FROM exec.messages
+     FROM loops.messages
     WHERE workspace_id = $1 AND opened_at IS NOT NULL AND fleet_id = $2 AND kind = $3
     ORDER BY created_at DESC, id DESC
     LIMIT $4)
@@ -25,7 +25,7 @@ FROM (
           NULL::text AS failure_reason, NULL::text AS failure_detail, resumes_turn_id,
           created_at, updated_at, durable_task_id,
           request_json, NULL::text AS answer_text, NULL::jsonb AS tool_calls, durable_task_activity
-     FROM exec.inbox
+     FROM loops.inbox
     WHERE workspace_id = $1 AND opened_at IS NOT NULL AND fleet_id = $2 AND kind = $3
     ORDER BY created_at DESC, id DESC
     LIMIT $4)

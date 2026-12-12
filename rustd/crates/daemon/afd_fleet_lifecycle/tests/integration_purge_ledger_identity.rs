@@ -44,7 +44,7 @@ pub(crate) const SEEDED: [(&str, i64); 4] = [
     ("memory.entries", 1),
     ("fleet.approval_gates", 2),
     ("connector.integration_grants", 1),
-    ("exec.lanes", 1),
+    ("loops.threads", 1),
 ];
 
 /// Writes one usage line against a fleet, capturing the name the way the
@@ -165,7 +165,7 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
     .expect("seeding an integration grant");
 
     sqlx::query(
-        "UPDATE exec.lanes SET fencing_token = 0, run_expires_at = now(), updated_at = now()
+        "UPDATE loops.threads SET fencing_token = 0, run_expires_at = now(), updated_at = now()
          WHERE id = $1",
     )
     .bind(fleet)

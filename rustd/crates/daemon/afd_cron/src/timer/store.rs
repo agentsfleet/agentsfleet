@@ -1,4 +1,4 @@
-//! Durable CRUD operations over `thread.timers` with best-effort NATS wake hints.
+//! Durable CRUD operations over `loops.timers` with best-effort NATS wake hints.
 
 use af_core::clock;
 use af_core::id::Uuid7;

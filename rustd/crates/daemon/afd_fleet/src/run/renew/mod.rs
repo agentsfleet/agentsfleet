@@ -23,7 +23,7 @@ const CONTEXT_LOAD: &str = "usage report run load";
 /// The run a mid-run usage or decision check is about, as the row holds it.
 #[derive(Debug, Clone)]
 pub struct Renewing {
-    /// The `exec.lanes` row this attempt executes.
+    /// The `loops.threads` row this attempt executes.
     pub lane_id: Uuid7,
     /// The lane category (`chat`, `task`, `subagent`).
     pub lane_type: String,
@@ -107,8 +107,8 @@ impl Runs {
 /// [`sql::renew::SELECT_RUN_FOR_RENEW`]'s row, retaining native identifiers.
 #[derive(sqlx::FromRow)]
 struct RunForRenew {
-    lane_id: Uuid7,
-    lane_type: String,
+    thread_id: Uuid7,
+    thread_type: String,
     cancelled: bool,
     tenant_id: Uuid7,
     fleet_id: Uuid7,
@@ -129,8 +129,8 @@ struct RunForRenew {
 impl From<RunForRenew> for Renewing {
     fn from(row: RunForRenew) -> Self {
         Self {
-            lane_id: row.lane_id,
-            lane_type: row.lane_type,
+            lane_id: row.thread_id,
+            lane_type: row.thread_type,
             cancelled: row.cancelled,
             tenant_id: row.tenant_id,
             fleet_id: row.fleet_id,

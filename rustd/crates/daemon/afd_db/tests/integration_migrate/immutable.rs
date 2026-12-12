@@ -10,16 +10,16 @@ use super::*;
 const IMMUTABLE: [&str; 12] = [
     "billing.usage_events",
     "connector.oauth_nonces",
-    "exec.messages",
     "fleet.triggers",
     "identity.memberships",
     "identity.tenants",
     "identity.users",
     "identity.workspaces",
+    "loops.messages",
+    "loops.replay_receipts",
     "model.decision_revisions",
     "runner.checkpoint_object_refs",
     "runner.history",
-    "thread.replay_receipts",
 ];
 
 /// Every runtime role, none of which may update an immutable table.

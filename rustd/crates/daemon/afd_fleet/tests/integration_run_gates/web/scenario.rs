@@ -145,7 +145,7 @@ impl Scenario {
     pub(super) async fn reservations(&self, f: &Fixtures) -> i64 {
         let mut connection = f.database.acquire().await.expect("ledger connection");
         sqlx::query_scalar(
-            "SELECT COALESCE(SUM(call_count),0)::bigint FROM thread.run_web_calls WHERE run_id=$1",
+            "SELECT COALESCE(SUM(call_count),0)::bigint FROM loops.run_web_calls WHERE run_id=$1",
         )
         .bind(self.live.run_id())
         .fetch_one(&mut *connection)

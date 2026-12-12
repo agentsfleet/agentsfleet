@@ -41,8 +41,8 @@ REVOKE ALL ON FUNCTION identity.lock_workspace(UUID) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION identity.lock_workspace(UUID) TO api_runtime;
 
 -- Exclusive workspace checkpoint storage lock for key rotation and orphan GC.
--- Shares lock space `hashtextextended(workspace_id::text, 1)` with `lock_lane_storage`
--- so rotation and GC block until all active shared lane commits finish.
+-- Shares lock space `hashtextextended(workspace_id::text, 1)` with `lock_thread_storage`
+-- so rotation and GC block until all active shared thread commits finish.
 CREATE FUNCTION identity.lock_workspace_storage(workspace_id UUID) RETURNS TABLE (id UUID)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, identity AS $$
@@ -56,11 +56,11 @@ REVOKE ALL ON FUNCTION identity.lock_workspace_storage(UUID) FROM PUBLIC;
 
 GRANT EXECUTE ON FUNCTION identity.lock_workspace_storage(UUID) TO api_runtime;
 
--- Reader-writer checkpoint storage lock for normal per-lane (or repo-scoped) commits:
--- takes the shared workspace lock so different lanes commit concurrently, plus an
--- exclusive lock on `scope_key` (`lane_id` or `workspace_id:repository`) to serialize
--- writes within one lane or shared repository base.
-CREATE FUNCTION identity.lock_lane_storage(workspace_id UUID, scope_key TEXT) RETURNS TABLE (id UUID)
+-- Reader-writer checkpoint storage lock for normal per-thread (or repo-scoped) commits:
+-- takes the shared workspace lock so different threads commit concurrently, plus an
+-- exclusive lock on `scope_key` (`thread_id` or `workspace_id:repository`) to serialize
+-- writes within one thread or shared repository base.
+CREATE FUNCTION identity.lock_thread_storage(workspace_id UUID, scope_key TEXT) RETURNS TABLE (id UUID)
 LANGUAGE plpgsql VOLATILE SECURITY DEFINER
 SET search_path = pg_catalog, identity AS $$
 BEGIN
@@ -70,6 +70,6 @@ BEGIN
 END;
 $$;
 
-REVOKE ALL ON FUNCTION identity.lock_lane_storage(UUID, TEXT) FROM PUBLIC;
+REVOKE ALL ON FUNCTION identity.lock_thread_storage(UUID, TEXT) FROM PUBLIC;
 
-GRANT EXECUTE ON FUNCTION identity.lock_lane_storage(UUID, TEXT) TO api_runtime;
+GRANT EXECUTE ON FUNCTION identity.lock_thread_storage(UUID, TEXT) TO api_runtime;

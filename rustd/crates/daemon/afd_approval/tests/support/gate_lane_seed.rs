@@ -44,7 +44,7 @@ pub(crate) const DELETE_FLEET: &str =
     "DELETE FROM fleet.fleets WHERE id = $1 AND workspace_id = $2 RETURNING id";
 
 /// A queued fleet turn a run is answering, as admission leaves it.
-const QUEUED_TURN: &str = "INSERT INTO exec.inbox (id,lane_id,fleet_id,workspace_id,producer,producer_key,\
+const QUEUED_TURN: &str = "INSERT INTO loops.inbox (id,thread_id,fleet_id,workspace_id,producer,producer_key,\
 payload_digest,actor,kind,status,request_json,created_at,updated_at) VALUES \
 ($1,$2,$2,$3,'steer',$1,'fixture','steer:fixture','chat','queued','{}',now(),now())";
 

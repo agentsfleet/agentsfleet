@@ -139,9 +139,9 @@ impl Members {
     pub(crate) async fn admitted_actors(&self) -> Vec<String> {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_scalar(
-            "SELECT actor FROM exec.inbox WHERE fleet_id = $1 AND producer IS NOT NULL \
+            "SELECT actor FROM loops.inbox WHERE fleet_id = $1 AND producer IS NOT NULL \
              UNION ALL \
-             SELECT actor FROM exec.messages WHERE fleet_id = $1 AND producer IS NOT NULL",
+             SELECT actor FROM loops.messages WHERE fleet_id = $1 AND producer IS NOT NULL",
         )
         .bind(&self.fleet)
         .fetch_all(&mut *connection)

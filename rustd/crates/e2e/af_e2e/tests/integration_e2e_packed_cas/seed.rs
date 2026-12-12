@@ -56,19 +56,19 @@ pub(super) async fn installation_id(scene: &Scenario) -> u64 {
     raw.parse().expect("numeric GitHub installation id")
 }
 
-/// Moves the fixture's initial chat turn out of `exec.inbox` so the seeded
+/// Moves the fixture's initial chat turn out of `loops.inbox` so the seeded
 /// durable task claims immediately.
 pub(super) async fn settle_initial_turn(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("connection");
     sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, 'processed', \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, 'processed', \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 now(), interpreted_at, now(), durable_task_id, durable_task_generation, \
@@ -153,8 +153,8 @@ async fn insert_task_rows(
     .await
     .expect("seed task item");
     sqlx::query(
-        "INSERT INTO exec.lanes \
-         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+        "INSERT INTO loops.threads \
+         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
           fencing_token, run_expires_at, ready_at, created_at, updated_at) \
          VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now()) \
          ON CONFLICT (id) DO NOTHING",
@@ -207,8 +207,8 @@ async fn insert_continuation(
     .to_string();
     let actor = Cow::<str>::Owned(format!("durable_task:{durable_task_id}"));
     sqlx::query(
-        "INSERT INTO exec.inbox \
-         (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
+        "INSERT INTO loops.inbox \
+         (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, \
           status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
          VALUES ($1, $7, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', \
                  'queued', $6::jsonb, $7, 1, now(), now())",

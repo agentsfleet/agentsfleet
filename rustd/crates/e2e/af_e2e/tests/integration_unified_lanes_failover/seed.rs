@@ -36,8 +36,8 @@ pub(super) async fn seed_durable_task_lane(scene: &Scenario) -> (Uuid7, Uuid7) {
     .await
     .expect("seed task item");
     sqlx::query(
-        "INSERT INTO exec.lanes \
-         (id, workspace_id, fleet_id, tenant_id, parent_lane_id, lane_type, status, \
+        "INSERT INTO loops.threads \
+         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
           fencing_token, run_expires_at, ready_at, created_at, updated_at) \
          VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now(), now())",
     )
@@ -88,8 +88,8 @@ async fn insert_task_inbox(
     })
     .to_string();
     sqlx::query(
-        "INSERT INTO exec.inbox \
-         (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, \
+        "INSERT INTO loops.inbox \
+         (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, \
           kind, status, request_json, durable_task_id, durable_task_generation, created_at, updated_at) \
          VALUES ($1, $7, $2, $3, $8, $4, repeat('c', 64), $5, 'chat', 'queued', $6::jsonb, $7, 1, now(), now())",
     )
@@ -119,7 +119,7 @@ pub(super) async fn expire_and_wait_for_reap(scene: &Scenario, killed: &child::K
     .await
     .expect("expire runner 1 connection lease");
     sqlx::query(
-        "UPDATE thread.timers SET fire_at = clock_timestamp() - interval '1 second' \
+        "UPDATE loops.timers SET fire_at = clock_timestamp() - interval '1 second' \
          WHERE timer_type = 'lease_reaper' AND fired_at IS NULL AND cancelled_at IS NULL",
     )
     .execute(&mut *db)
@@ -135,7 +135,7 @@ pub(super) async fn expire_and_wait_for_reap(scene: &Scenario, killed: &child::K
     tokio::time::timeout(REAP_TIMEOUT, async {
         loop {
             let reaped: (String, bool) = sqlx::query_as(
-                "SELECT status, billed_at IS NOT NULL FROM exec.attempts WHERE id = $1",
+                "SELECT status, billed_at IS NOT NULL FROM loops.runs WHERE id = $1",
             )
             .bind(&run_id)
             .fetch_one(&mut *scene.booted.database.acquire().await.expect("db"))

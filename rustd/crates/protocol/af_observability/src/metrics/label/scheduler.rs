@@ -35,7 +35,7 @@ closed_set! {
     }
 }
 closed_set! {
-    /// Bounded `thread.timers.timer_type` label spellings.
+    /// Bounded `loops.timers.timer_type` label spellings.
     TimerType {
         /// Agent or user one-shot sleep timer.
         OneShot => "one_shot",

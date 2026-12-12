@@ -1,5 +1,5 @@
 INSERT INTO runner.checkpoints
-    (id, lane_id, turn_id, fleet_id, workspace_id, generation,
+    (id, thread_id, turn_id, fleet_id, workspace_id, generation,
      expected_head_checkpoint_id, owner_run_id, owner_fence, format_version,
      toolbox_digest, page_ids, upload_budget_bytes,
      uploaded_bytes, logical_bytes, entry_count, history_digest, expires_at,

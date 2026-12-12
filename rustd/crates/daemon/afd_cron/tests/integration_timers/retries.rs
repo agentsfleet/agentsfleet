@@ -123,7 +123,7 @@ impl afd_cron::TimerHandler for StaleTakeoverHandler {
     ) -> afd_cron::Result<afd_cron::TimerOutcome> {
         for _ in 0..=self.extra_advances {
             sqlx::query(
-                "UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1",
+                "UPDATE loops.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1",
             )
             .bind(&timer.id)
             .execute(&mut *self.database.acquire().await.expect("db conn"))
@@ -154,7 +154,7 @@ impl afd_cron::TimerHandler for StaleTakeoverHandler {
 
 async fn read_cron_state(database: &Db, id: &Uuid7) -> (Timestamp, i32) {
     let (fire_at, count): (jiff_sqlx::Timestamp, i32) =
-        sqlx::query_as("SELECT fire_at, fired_count FROM thread.timers WHERE id = $1")
+        sqlx::query_as("SELECT fire_at, fired_count FROM loops.timers WHERE id = $1")
             .bind(id)
             .fetch_one(&mut *database.acquire().await.expect("db conn"))
             .await
@@ -246,7 +246,7 @@ async fn assert_stale_ok_preserves_progress(
     timer_id: &Uuid7,
     takeover: Arc<TimerDispatcher>,
 ) {
-    sqlx::query("UPDATE thread.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1")
+    sqlx::query("UPDATE loops.timers SET fire_at = statement_timestamp() - interval '1 second' WHERE id = $1")
         .bind(timer_id)
         .execute(&mut *database.acquire().await.expect("db conn"))
         .await

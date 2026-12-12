@@ -18,7 +18,7 @@ use jiff::Timestamp;
 
 const SEEDED_AT: Timestamp = Timestamp::constant(1_760_000_000, 0);
 
-/// `TimerDispatcher` polls the shared `thread.timers` table cluster-wide, so
+/// `TimerDispatcher` polls the shared `loops.timers` table cluster-wide, so
 /// concurrent dispatcher tests inside one process must serialize their claims.
 pub(crate) static DISPATCHER_SERIAL: tokio::sync::Mutex<()> = tokio::sync::Mutex::const_new(());
 
@@ -41,7 +41,7 @@ impl TimerFixture {
         // Cancel any lingering due test timers left by earlier non-cleaning binaries
         // in the shared Postgres lane so dispatcher claim counts measure only this test.
         sqlx::query(
-            "UPDATE thread.timers SET cancelled_at = statement_timestamp() \
+            "UPDATE loops.timers SET cancelled_at = statement_timestamp() \
              WHERE fired_at IS NULL AND cancelled_at IS NULL",
         )
         .execute(&mut *conn)
@@ -75,8 +75,8 @@ impl TimerFixture {
     pub(crate) async fn turn_count(&self) -> i64 {
         let mut conn = self.database.acquire().await.expect("pooled connection");
         sqlx::query_scalar(
-            "SELECT (SELECT count(*) FROM exec.inbox WHERE fleet_id = $1 AND producer IS NOT NULL) \
-                  + (SELECT count(*) FROM exec.messages WHERE fleet_id = $1 AND producer IS NOT NULL)",
+            "SELECT (SELECT count(*) FROM loops.inbox WHERE fleet_id = $1 AND producer IS NOT NULL) \
+                  + (SELECT count(*) FROM loops.messages WHERE fleet_id = $1 AND producer IS NOT NULL)",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *conn)
@@ -137,7 +137,7 @@ pub(crate) async fn read_timer_fired(
     database: &Db,
     id: &Uuid7,
 ) -> (Option<jiff_sqlx::Timestamp>, i32) {
-    sqlx::query_as("SELECT fired_at, fired_count FROM thread.timers WHERE id = $1")
+    sqlx::query_as("SELECT fired_at, fired_count FROM loops.timers WHERE id = $1")
         .bind(id)
         .fetch_one(&mut *database.acquire().await.expect("pooled connection"))
         .await

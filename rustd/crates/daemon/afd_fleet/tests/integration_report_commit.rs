@@ -231,7 +231,7 @@ async fn test_a_report_over_an_ended_event_keeps_the_stored_result() {
 
 async fn assert_all_four_landed(held: &Held, slice: i64) {
     let settled: bool =
-        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM exec.messages WHERE id = $1)")
+        sqlx::query_scalar("SELECT EXISTS (SELECT 1 FROM loops.messages WHERE id = $1)")
             .bind(&held.turn_id)
             .fetch_one(&mut *held.fixtures.database.acquire().await.expect("database"))
             .await

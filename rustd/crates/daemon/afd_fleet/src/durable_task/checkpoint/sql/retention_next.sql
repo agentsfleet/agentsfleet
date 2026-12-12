@@ -1,5 +1,5 @@
 WITH swept AS (
-    DELETE FROM thread.replay_receipts r
+    DELETE FROM loops.replay_receipts r
     WHERE r.scope = $3
       AND EXISTS (
           SELECT 1 FROM fleet.durable_tasks t
@@ -18,6 +18,6 @@ UPDATE fleet.durable_tasks t SET checkpoint_cleanup_at = (
         UNION ALL
         SELECT t.terminal_at + make_interval(secs => $2) WHERE t.terminal_at > clock_timestamp() - make_interval(secs => $2)
             AND (EXISTS (SELECT 1 FROM runner.checkpoints c WHERE c.durable_task_id = t.id)
-                 OR EXISTS (SELECT 1 FROM thread.replay_receipts r WHERE r.scope = $3))
+                 OR EXISTS (SELECT 1 FROM loops.replay_receipts r WHERE r.scope = $3))
     ) due
 ), updated_at = now() WHERE t.id = $1

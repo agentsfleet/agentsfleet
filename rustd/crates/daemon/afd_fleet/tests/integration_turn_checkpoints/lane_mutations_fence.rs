@@ -1,5 +1,5 @@
 //! Every lane mutation (report, usage report, inbox fold, and checkpoint commit)
-//! refuses a stale `fencing_token` or mismatched `active_attempt_id` with HTTP
+//! refuses a stale `fencing_token` or mismatched `active_run_id` with HTTP
 //! 409 (`RUN_STALE_FENCING_TOKEN`) and leaves database state completely intact.
 
 use std::borrow::Cow;
@@ -20,7 +20,7 @@ use crate::{seed, support::Fixtures};
 #[derive(Debug, PartialEq, Eq, sqlx::FromRow)]
 struct LaneSnapshot {
     lane_fence: i64,
-    active_attempt_id: Option<Uuid7>,
+    active_run_id: Option<Uuid7>,
     attempt1_status: String,
     inbox_assigned: i64,
     message_count: i64,
@@ -33,18 +33,18 @@ async fn snapshot(case: &Case) -> Checked<LaneSnapshot> {
     let mut db = case.fixtures.database.acquire().await?;
     Ok(sqlx::query_as(
         "SELECT l.fencing_token AS lane_fence, \
-                l.active_attempt_id, \
+                l.active_run_id, \
                 a1.status AS attempt1_status, \
-                (SELECT count(*) FROM exec.inbox i \
-                  WHERE i.lane_id = $1 AND i.input_run_id = $2) AS inbox_assigned, \
-                (SELECT count(*) FROM exec.messages m WHERE m.lane_id = $1) AS message_count, \
+                (SELECT count(*) FROM loops.inbox i \
+                  WHERE i.thread_id = $1 AND i.input_run_id = $2) AS inbox_assigned, \
+                (SELECT count(*) FROM loops.messages m WHERE m.thread_id = $1) AS message_count, \
                 (SELECT count(*) FROM billing.usage_events u WHERE u.run_id = $2) AS usage_count, \
                 (SELECT count(*) FROM runner.checkpoints c \
-                  WHERE c.lane_id = $1 AND c.ready_at IS NOT NULL) AS ready_checkpoints, \
+                  WHERE c.thread_id = $1 AND c.ready_at IS NOT NULL) AS ready_checkpoints, \
                 (SELECT h.head_checkpoint_id FROM runner.checkpoint_heads h \
                   WHERE h.turn_id = $3) AS head_checkpoint_id \
-         FROM exec.lanes l \
-         JOIN exec.attempts a1 ON a1.id = $2 \
+         FROM loops.threads l \
+         JOIN loops.runs a1 ON a1.id = $2 \
          WHERE l.id = $1",
     )
     .bind(&case.acquired.fleet_id)
@@ -162,9 +162,9 @@ async fn assert_all_four_mutations_rejected_409(files: &Files, pending: &Pending
 async fn issue_attempt_two(files: &Files) -> Checked<Uuid7> {
     let mut db = files.case.fixtures.database.acquire().await?;
     sqlx::query(
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET run_expires_at = clock_timestamp() - interval '1 second', \
-             active_attempt_id = NULL, active_conn_id = NULL, \
+             active_run_id = NULL, active_connection_id = NULL, \
              ready_at = clock_timestamp() \
          WHERE id = $1",
     )
@@ -204,10 +204,10 @@ async fn issue_attempt_two(files: &Files) -> Checked<Uuid7> {
 async fn set_matching_fence_mismatched_attempt(files: &Files, attempt2_id: &Uuid7) -> Checked {
     let mut db = files.case.fixtures.database.acquire().await?;
     sqlx::query(
-        "UPDATE exec.lanes \
+        "UPDATE loops.threads \
          SET fencing_token = $2, last_runner_id = $3, \
              run_expires_at = clock_timestamp() + interval '1 minute', \
-             active_attempt_id = $4 \
+             active_run_id = $4 \
          WHERE id = $1",
     )
     .bind(&files.case.acquired.fleet_id)
@@ -217,7 +217,7 @@ async fn set_matching_fence_mismatched_attempt(files: &Files, attempt2_id: &Uuid
     .execute(&mut *db)
     .await?;
     sqlx::query(
-        "UPDATE exec.attempts \
+        "UPDATE loops.runs \
          SET status = 'active', run_expires_at = clock_timestamp() + interval '1 minute' \
          WHERE id = $1",
     )

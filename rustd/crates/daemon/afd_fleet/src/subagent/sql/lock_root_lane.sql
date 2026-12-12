@@ -1,5 +1,5 @@
--- Locks a single `exec.lanes` row by primary key (`FOR NO KEY UPDATE`).
+-- Locks a single `loops.threads` row by primary key (`FOR NO KEY UPDATE`).
 SELECT id
-  FROM exec.lanes
+  FROM loops.threads
  WHERE id = $1::uuid
    FOR NO KEY UPDATE

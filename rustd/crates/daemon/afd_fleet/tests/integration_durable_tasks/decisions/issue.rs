@@ -105,7 +105,7 @@ async fn a_reservation_issues_while_a_reader_holds_the_thread() {
             .await
             .expect("a connection");
         let mut reading = holder.begin().await.expect("the reader's transaction");
-        sqlx::query("SELECT fleet_id FROM exec.lanes WHERE fleet_id = $1 FOR SHARE")
+        sqlx::query("SELECT fleet_id FROM loops.threads WHERE fleet_id = $1 FOR SHARE")
             .bind(&case.held.fleet)
             .execute(&mut *reading)
             .await

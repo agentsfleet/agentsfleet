@@ -25,7 +25,7 @@ struct ActiveAttemptRow {
 }
 
 impl Runs {
-    /// Loads pending settled `share` child overlays embedded in `exec.inbox` for
+    /// Loads pending settled `share` child overlays embedded in `loops.inbox` for
     /// a waking parent lane.
     ///
     /// # Errors
@@ -116,7 +116,7 @@ impl Runs {
             return Ok(Vec::new());
         };
         let active: Vec<ActiveAttemptRow> = sqlx::query_as(sql::KILL_ROOT_AND_DESCENDANTS)
-            .bind(&lineage.root_lane_id)
+            .bind(&lineage.root_thread_id)
             .bind(af_core::lane::status::CANCELLED)
             .bind(run_sql::RUN_STATUS_ACTIVE)
             .bind(af_core::turn::status::CANCELLED)

@@ -29,10 +29,8 @@ CREATE TABLE fleet.fleets (
     CONSTRAINT fk_fleets_tenant_model
         FOREIGN KEY (tenant_model_id)
         REFERENCES model.tenant_models (id) DEFERRABLE INITIALLY DEFERRED,
-    -- Proves workspace scope on fleet children (`fleet.triggers`, `memory.entries`) (`M265_002` S12/NEW-1).
-    CONSTRAINT uq_fleets_id_workspace_id UNIQUE (id, workspace_id),
-    -- For runner runs, which must prove the fleet's workspace and tenant.
-    CONSTRAINT uq_fleets_id_workspace_id_tenant_id UNIQUE (id, workspace_id, tenant_id)
+    -- Proves workspace scope on fleet children; `(workspace_id, tenant_id)` uniquely determines `tenant_id`.
+    CONSTRAINT uq_fleets_id_workspace_id UNIQUE (id, workspace_id)
 );
 
 CREATE INDEX idx_fleets_tenant_model_id

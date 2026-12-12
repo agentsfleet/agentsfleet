@@ -30,8 +30,8 @@ pub(crate) const EVENT: TurnFacts<'static> = TurnFacts {
 };
 
 const INSERT_RUN: &str = "\
-INSERT INTO exec.attempts
-  (id, lane_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
+INSERT INTO loops.runs
+  (id, thread_id, runner_id, fleet_id, workspace_id, tenant_id, turn_id, turn_created_at,
    posture, provider, model, last_metered_at, fencing_token,
    run_expires_at, status, settled_at, billed_at, created_at, updated_at)
 VALUES ($1, $3, $2, $3, $4, $5, $6,

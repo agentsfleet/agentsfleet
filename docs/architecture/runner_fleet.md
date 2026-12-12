@@ -41,7 +41,7 @@ Fleets run tenant programs, so the platform must run them on hosts it may not fu
 
 Runners are replaceable. Correctness never waits on one runner being alive; any eligible runner can take the next turn.
 
-Two independent layers guard the runner tables (`runner.runners`, `thread.runs`, `thread.threads`):
+Two independent layers guard the runner tables (`runner.runners`, `loops.runs`, `loops.threads`):
 
 | Layer | Mechanism | Answers |
 |---|---|---|

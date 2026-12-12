@@ -118,7 +118,7 @@ A concurrent sibling's rows give correct answers to the wrong question, so isola
 |---|---|---|
 | ISO-1 | the assertion reads rows by identifier, or counts or lists them | mint every identifier the test writes or reads back; `Lane::isolated` mints and scopes a workspace and fleet |
 | ISO-2 | the assertion reads a deployment-wide set, such as assignment candidates | a private database, or runner labels no other test uses |
-| ISO-3 | a system-wide worker can change the premise, such as the outbound worker claiming `thread.deliveries` lanes | hold the same named lock as the worker for the whole test; `Scenario` holds the placement guard as its last field |
+| ISO-3 | a system-wide worker can change the premise, such as the outbound worker claiming `loops.deliveries` lanes | hold the same named lock as the worker for the whole test; `Scenario` holds the placement guard as its last field |
 
 ISO-3 costs wall time, so prefer a private database or scoped labels where a test can use one.
 

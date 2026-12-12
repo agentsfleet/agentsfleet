@@ -108,7 +108,7 @@ async fn retire_stale_captures(
         }
         Target::ApiOnly { .. } => task.as_str().to_owned(),
     };
-    super::lock_lane_storage(tx, &owned.current.workspace_id, &lock_scope).await?;
+    super::lock_thread_storage(tx, &owned.current.workspace_id, &lock_scope).await?;
     sqlx::query(include_str!("sql/abandon_capture.sql"))
         .bind(task)
         .bind(run.run_id)

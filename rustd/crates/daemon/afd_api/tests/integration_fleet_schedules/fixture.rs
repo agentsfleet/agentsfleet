@@ -114,7 +114,7 @@ impl Fixture {
             .await
             .expect("a seeded schedule row");
             sqlx::query(
-                "INSERT INTO thread.timers \
+                "INSERT INTO loops.timers \
                    (id, workspace_id, fleet_id, thread_id, schedule_id, timer_type, prompt, \
                     fire_at, cancel_condition, cron_expression, timezone, exact_timing, \
                     fired_count, daemon, created_at, updated_at) \

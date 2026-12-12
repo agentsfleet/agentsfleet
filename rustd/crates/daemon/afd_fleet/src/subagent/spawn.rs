@@ -1,4 +1,4 @@
-//! Spawning cross-turn async subagent lanes on `exec.lanes` with deterministic
+//! Spawning cross-turn async subagent lanes on `loops.threads` with deterministic
 //! tree locking, depth/fan-out caps, and strict parent-privilege intersection.
 
 use af_core::id::Uuid7;
@@ -31,7 +31,7 @@ pub struct InvokeSubagent<'a> {
     pub type_name: &'a str,
     /// Per-invocation instance label.
     pub role: &'a str,
-    /// Initial task prompt queued into the child's `exec.inbox`.
+    /// Initial task prompt queued into the child's `loops.inbox`.
     pub prompt: &'a str,
     /// Optional model override (validated against parent policy).
     pub model: Option<&'a str>,
@@ -42,7 +42,7 @@ pub struct InvokeSubagent<'a> {
 /// Newly opened cross-turn subagent lane returned immediately to the parent.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SpawnedSubagent {
-    /// Minted child `exec.lanes.id` (`conversation_id`).
+    /// Minted child `loops.threads.id` (`conversation_id`).
     pub conversation_id: Uuid7,
     /// Per-invocation role label.
     pub role: String,
@@ -64,12 +64,12 @@ struct LockedLaneRow {
 
 #[derive(Debug, sqlx::FromRow)]
 struct InsertedChild {
-    lane_id: Uuid7,
+    thread_id: Uuid7,
 }
 
 impl Runs {
-    /// Opens a child `exec.lanes` row under the caller's lane, queues its initial
-    /// prompt in `exec.inbox`, and wakes the scheduler immediately.
+    /// Opens a child `loops.threads` row under the caller's lane, queues its initial
+    /// prompt in `loops.inbox`, and wakes the scheduler immediately.
     ///
     /// # Errors
     /// Refuses stale fences (`409`), cancelled parent lanes (`409`), depth > 2 or
@@ -99,7 +99,7 @@ impl Runs {
 
         let parent_locked =
             lock_parent_and_check_caps(&mut tx, &lineage, ws_label, depth_label).await?;
-        let profile = resolve_profile(&mut tx, &lineage.root_lane_id, request.type_name).await?;
+        let profile = resolve_profile(&mut tx, &lineage.root_thread_id, request.type_name).await?;
         validate_privileges(
             &mut tx,
             standing,
@@ -123,7 +123,7 @@ impl Runs {
         tx.commit().await.map_err(query(CONTEXT_SPAWN))?;
 
         producers::fleet::subagent::invoked(ws_label, depth_label, SubagentInvokeOutcome::Spawned);
-        afd_bus::wake::publish(&self.streams(), inserted.lane_id.clone()).await;
+        afd_bus::wake::publish(&self.streams(), inserted.thread_id.clone()).await;
         let status = af_core::lane::status::IDLE;
         super::tail::publish_spawned(
             self,
@@ -131,7 +131,7 @@ impl Runs {
                 fleet_id: &standing.fleet_id,
                 turn_id: &standing.turn_id,
                 parent_lane_id: &standing.lane_id,
-                child_lane_id: &inserted.lane_id,
+                child_lane_id: &inserted.thread_id,
                 role: request.role,
                 workspace_mode: request.workspace.as_str(),
                 status,
@@ -140,7 +140,7 @@ impl Runs {
         .await;
 
         Ok(SpawnedSubagent {
-            conversation_id: inserted.lane_id,
+            conversation_id: inserted.thread_id,
             role: request.role.to_owned(),
             type_name: spec.type_name,
             workspace_mode: request.workspace,
@@ -155,10 +155,10 @@ async fn lock_parent_and_check_caps(
     ws_label: SubagentWorkspaceMode,
     depth_label: SubagentDepth,
 ) -> Result<LockedLaneRow> {
-    let lock_ids = if lineage.root_lane_id == lineage.id {
+    let lock_ids = if lineage.root_thread_id == lineage.id {
         vec![lineage.id.clone()]
     } else {
-        vec![lineage.root_lane_id.clone(), lineage.id.clone()]
+        vec![lineage.root_thread_id.clone(), lineage.id.clone()]
     };
     let locked: Vec<LockedLaneRow> = sqlx::query_as(sql::LOCK_LANES)
         .bind(&lock_ids)
@@ -182,7 +182,7 @@ async fn lock_parent_and_check_caps(
     }
     let open_statuses = [af_core::lane::status::IDLE, af_core::lane::status::RUNNING];
     let open_count: i64 = sqlx::query_scalar(sql::COUNT_OPEN_SUBAGENTS)
-        .bind(&lineage.root_lane_id)
+        .bind(&lineage.root_thread_id)
         .bind(&open_statuses[..])
         .fetch_one(&mut **tx)
         .await

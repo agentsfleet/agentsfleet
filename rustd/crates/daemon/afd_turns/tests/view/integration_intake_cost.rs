@@ -102,7 +102,7 @@ impl Private {
 
     async fn rows(&self) -> Result<i64, Box<dyn Error>> {
         Ok(sqlx::query_scalar(
-            "SELECT count(*) FROM exec.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
+            "SELECT count(*) FROM loops.inbox WHERE producer IS NOT NULL AND fleet_id = $1",
         )
         .bind(&self.fleet)
         .fetch_one(&mut *self.owner.acquire().await?)

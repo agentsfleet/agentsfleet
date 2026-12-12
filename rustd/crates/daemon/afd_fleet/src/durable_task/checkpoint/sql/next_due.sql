@@ -18,7 +18,7 @@ SELECT EXTRACT(EPOCH FROM (
             )
         )
          FROM runner.checkpoint_heads h
-         JOIN exec.messages a ON a.id = h.turn_id
+         JOIN loops.messages a ON a.id = h.turn_id
          WHERE a.settled_at IS NOT NULL),
         (SELECT MIN(
             GREATEST(

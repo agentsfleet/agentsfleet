@@ -26,7 +26,7 @@ pub(super) async fn wait_final_summary(scene: &Scenario) {
         let mut conn = scene.booted.database.acquire().await.expect("db conn");
         let found: bool = sqlx::query_scalar(
             "SELECT EXISTS ( \
-                SELECT 1 FROM exec.messages \
+                SELECT 1 FROM loops.messages \
                  WHERE fleet_id = $1 AND status = 'processed' AND answer_text = $2 \
              )",
         )
@@ -46,10 +46,10 @@ pub(super) async fn wait_final_summary(scene: &Scenario) {
 pub(super) async fn assert_wallet_and_subagent_rollup(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     let row = sqlx::query(
-        "SELECT count(*)::bigint AS rows, count(DISTINCT a.lane_id)::bigint AS lanes, \
+        "SELECT count(*)::bigint AS rows, count(DISTINCT a.thread_id)::bigint AS lanes, \
                 COALESCE(SUM(u.charged_nanos), 0)::bigint AS total_cost \
            FROM billing.usage_events u \
-           JOIN exec.attempts a ON a.id = u.run_id \
+           JOIN loops.runs a ON a.id = u.run_id \
           WHERE u.fleet_id = $1 AND u.tenant_id = $2",
     )
     .bind(&scene.fleet)
@@ -123,14 +123,14 @@ pub(super) fn assert_cli_logs(logs: &Value) {
 pub(super) async fn settle_initial_turn(scene: &Scenario) {
     let mut conn = scene.booted.database.acquire().await.expect("db conn");
     sqlx::query(
-        "WITH moved AS (DELETE FROM exec.inbox WHERE id = $1 RETURNING *) \
-         INSERT INTO exec.messages \
-           (id, sequence, lane_id, fleet_id, workspace_id, kind, actor, status, \
+        "WITH moved AS (DELETE FROM loops.inbox WHERE id = $1 RETURNING *) \
+         INSERT INTO loops.messages \
+           (id, sequence, thread_id, fleet_id, workspace_id, kind, actor, status, \
             producer, producer_key, payload_digest, request_json, reply_provider, reply_address, \
             resumes_turn_id, run_fence, input_run_id, input_fence, opened_at, interpreted_at, \
             settled_at, durable_task_id, durable_task_generation, durable_task_activity, \
             durable_task_activity_sequence, opening_counted, created_at) \
-         SELECT id, sequence, lane_id, fleet_id, workspace_id, kind, actor, 'processed', \
+         SELECT id, sequence, thread_id, fleet_id, workspace_id, kind, actor, 'processed', \
                 producer, producer_key, payload_digest, request_json, reply_provider, \
                 reply_address, resumes_turn_id, run_fence, input_run_id, input_fence, \
                 now(), interpreted_at, now(), durable_task_id, durable_task_generation, \

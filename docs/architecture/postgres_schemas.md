@@ -34,9 +34,9 @@ Constraint names follow one pattern, so a refusal is matched by name (SQL-FKSTAT
 |---|---|---|
 | Foreign key | `fk_<table>_<column>` | `fk_inbox_lane_id` |
 | Composite foreign key | `fk_<table>_<first column>_scope` | `fk_durable_task_items_task_id_scope` |
-| Unique | `uq_<table>_<columns>` | `uq_inbox_lane_id_producer_producer_key` |
+| Unique | `uq_<table>_<columns>` | `uq_inbox_thread_id_producer_producer_key` |
 | Index | `idx_<table>_<columns>` | `idx_messages_fleet_id_created_at_id` |
-| Partial index | `idx_<table>_<columns>_<state>` | `idx_lanes_ready_schedule` |
+| Partial index | `idx_<table>_<columns>_<state>` | `idx_threads_ready_schedule` |
 | Check | `ck_<table>_<rule>` | `ck_runners_owner` |
 | Trigger | `trg_<table>_<what>` | `trg_history_refuse_update` |
 
@@ -49,7 +49,7 @@ One file per table, its whole `CREATE`, and the single `ALTER` exception are in 
 Files apply in foreign-key order from the list in `afd_db/src/migration.rs`.
 
 Four foreign keys close a cycle, each in the later table's file.
-They run from `exec.lanes` to `runner.checkpoints`, `fleet.durable_tasks` to `runner.checkpoints`, `fleet.durable_task_items` to `fleet.durable_tasks`, and `model.platform_models` to `model.decision_revisions`.
+They run from `loops.threads` to `runner.checkpoints`, `fleet.durable_tasks` to `runner.checkpoints`, `fleet.durable_task_items` to `fleet.durable_tasks`, and `model.platform_models` to `model.decision_revisions`.
 
 SQLx's `Migrator` applies the files under a bounded advisory lock and keeps checksums in the `audit` schema, so an edited applied file is refused.
 
@@ -67,7 +67,7 @@ A domain store takes the caller's connection or transaction; there is no generic
 |---|---|
 | `identity` | Accounts, people, membership, credentials |
 | `fleet` | Fleets, their triggers, schedules, approval cards and durable tasks |
-| `exec` | Execution lanes (`lanes`), hot turn queue (`inbox`), append-only transcript (`messages`), and run attempts (`attempts`) |
+| `loops` | Execution lanes (`lanes`), hot turn queue (`inbox`), append-only transcript (`messages`), and run attempts (`attempts`) |
 | `thread` | Conversation side-artifacts: tool items, outbound deliveries, compactions, retry receipts, timers, and web call receipts |
 | `runner` | Enrolled hosts, host-connection leases (`connections`), warm sandbox parks (`parks`), history, decision calls, and checkpoints |
 | `connector` | Outside accounts, channel bindings, fleet-to-service grants |
@@ -89,7 +89,7 @@ A domain store takes the caller's connection or transaction; there is no generic
 | Table | Purpose | Notes |
 |---|---|---|
 | `tenants` | Billing and ownership root | Immutable; `identity.lock_tenant` locks it for model selection writes |
-| `workspaces` | Isolation unit inside a tenant | Immutable; `UNIQUE (id, tenant_id)` for composite references; `identity.lock_lane_storage` (shared workspace + exclusive lane/repo) and `identity.lock_workspace_storage` (exclusive key rotation and Garbage Collection (GC)) |
+| `workspaces` | Isolation unit inside a tenant | Immutable; `UNIQUE (id, tenant_id)` for composite references; `identity.lock_thread_storage` (shared workspace + exclusive lane/repo) and `identity.lock_workspace_storage` (exclusive key rotation and Garbage Collection (GC)) |
 | `users` | One person, bound to a sign-in subject | Immutable; `identity.lock_user` holds a person against deletion |
 | `memberships` | Person to tenant, with a role | Immutable; a role change is a delete and an insert |
 | `invites` | An emailed offer to join a tenant | `resolved_at` is NULL while pending |
@@ -100,9 +100,9 @@ A domain store takes the caller's connection or transaction; there is no generic
 
 ```
  identity.workspaces ◀── fleets
- fleet.fleets ◀── triggers, schedules, activity_counters (1:1), exec.lanes,
+ fleet.fleets ◀── triggers, schedules, activity_counters (1:1), loops.threads,
                   approval_gates ──▶ connector.integration_grants,
-                  durable_tasks (1:1 with exec.lanes via fk_durable_tasks_lane) ◀── durable_task_items, durable_task_inputs, durable_task_effects
+                  durable_tasks (1:1 with loops.threads via fk_durable_tasks_thread) ◀── durable_task_items, durable_task_inputs, durable_task_effects
 ```
 
 | Table | Purpose | Notes |
@@ -111,37 +111,37 @@ A domain store takes the caller's connection or transaction; there is no generic
 | `triggers` | One webhook source, GitHub App subscription or Slack channel that wakes a fleet | `trigger_type` and `source` select the row; `UNIQUE (fleet_id, trigger_type, source)` |
 | `schedules` | Cron or one-shot runs, synced to the external scheduler | `source` is `api` for a person's schedule, `fleet` for one added by `cron_add` |
 | `approval_gates` | A card waiting for a person: a run's question or a fleet's access request | No `DELETE` grant; goes only with its fleet |
-| `activity_counters` | Dashboard totals for event counts and budget spend | `exec.inbox` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` and `attempt_opened` counts synchronously |
-| `durable_tasks` | One durable objective, its limits, lifecycle and one exact-head wait | Attached 1:1 to an `exec.lanes` row (`id = lane_id`, `fk_durable_tasks_lane`, `lane_type = 'task'`); `checkpoint_id` points at its recovery generation |
+| `activity_counters` | Dashboard totals for event counts and budget spend | `loops.inbox` triggers count opened turns; `billing.usage_events_settle()` updates `budget_used_nanos` and `run_opened` counts synchronously |
+| `durable_tasks` | One durable objective, its limits, lifecycle and one exact-head wait | Attached 1:1 to an `loops.threads` row (`id = thread_id`, `fk_durable_tasks_thread`, `thread_type = 'task'`); `checkpoint_id` points at its recovery generation |
 | `durable_task_items` | Immutable interpretation receipts, each with one reply receipt | Survive turn cleanup |
 | `durable_task_inputs` | Accepted task input and its consumption order, with one apply receipt | Immutable; unique per task and item, and per task and sequence |
 | `durable_task_effects` | A publication's authority, acknowledgement, confirmed commit and private target | Only the acknowledgement and target may change; a purge clears the target |
 
 `triggers` is a table, because a run adds and removes one row at a time and ingress finds rows by workspace, trigger type and source.
-A durable task's accepted plan is its source turn's `plan` column (`exec.inbox` / `exec.messages`), and its retry keys live in `thread.replay_receipts`.
+A durable task's accepted plan is its source turn's `plan` column (`loops.inbox` / `loops.messages`), and its retry keys live in `loops.replay_receipts`.
 
 ### exec and thread
 
 ```
- fleet.fleets ◀── exec.lanes (chat 1:1 id = fleet_id; task 1:1 with fleet.durable_tasks; subagent via parent_lane_id)
- exec.lanes ◀── exec.inbox (hot queue, pruned on settle), exec.messages (append-only transcript),
-                runner.parks (1:1 sticky sandbox), thread.compactions (1:1)
- exec.lanes.head_checkpoint_id ──▶ runner.checkpoints;  exec.lanes.active_conn_id ──▶ runner.connections
- exec.attempts ──▶ runner.runners, runner.connections;  exec.attempts ··▶ fleets, lanes, turns: no foreign key
- thread.items ──▶ fleet.fleets;  thread.deliveries ──▶ fleet.fleets;  thread.timers ──▶ fleet.schedules (optional)
- thread.replay_receipts: no foreign keys
+ fleet.fleets ◀── loops.threads (chat 1:1 id = fleet_id; task 1:1 with fleet.durable_tasks; subagent via parent_thread_id)
+ loops.threads ◀── loops.inbox (hot queue, pruned on settle), loops.messages (append-only transcript),
+                runner.parks (1:1 sticky sandbox), loops.compactions (1:1)
+ loops.threads.head_checkpoint_id ──▶ runner.checkpoints;  loops.threads.active_connection_id ──▶ runner.connections
+ loops.runs ──▶ runner.runners, runner.connections;  loops.runs ··▶ fleets, lanes, turns: no foreign key
+ loops.items ──▶ fleet.fleets;  loops.deliveries ──▶ fleet.fleets;  loops.timers ──▶ fleet.schedules (optional)
+ loops.replay_receipts: no foreign keys
 ```
 
-[Thread model](thread_model.md) owns every column and key of the `exec` and `thread` tables; `exec.messages` and `thread.replay_receipts` are append-only.
+[Thread model](thread_model.md) owns every column and key of the `loops` and `thread` tables; `loops.messages` and `loops.replay_receipts` are append-only.
 After a fleet create's retry window ([API resources](./api_resources.md#shared-wire-rules)), the next claim deletes the expired receipt and files its own (`afd_fleet_lifecycle`'s `replay/sql/expire.sql`).
 
 ### runner
 
 ```
  runners ◀── connections (host lease, fillfactor = 50), parks (lane affinity, fillfactor = 70), history
- runners ◀── exec.attempts;  connections ◀── exec.attempts (active_conn_id)
+ runners ◀── loops.runs;  connections ◀── loops.runs (active_connection_id)
  runners ──▶ identity.tenants (NULL for a platform runner)
- checkpoints ──▶ exec.lanes (lane_id NOT NULL);  checkpoints ──▶ checkpoint_bases
+ checkpoints ──▶ loops.threads (thread_id NOT NULL);  checkpoints ──▶ checkpoint_bases
  checkpoints, checkpoint_bases ◀── checkpoint_pages, checkpoint_object_refs ──▶ checkpoint_objects
  checkpoints ◀── checkpoint_pins
  checkpoint_purges: no foreign key, written by the object delete trigger
@@ -151,11 +151,11 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 |---|---|---|
 | `runners` | An enrolled host: policy, health, self-test, the facts its latest beats read, and owner | `ck_runners_owner`: `tenant_id` is set exactly when `platform_owned` is false; `uq_runners_tenant_id_host_id` registers a host once per owner |
 | `connections` | Active host-connection lease (`lease_expires_at`, `worker_credits`, `closed_at`) | `fillfactor = 50`; one row renewed every 15 s covers all attempts on that host |
-| `parks` | Sticky warm sandbox affinity per lane (`lane_id`, `runner_id`, `expires_at`) | `fillfactor = 70`; keeps runner affinity off `exec.lanes` |
+| `parks` | Sticky warm sandbox affinity per lane (`thread_id`, `runner_id`, `expires_at`) | `fillfactor = 70`; keeps runner affinity off `loops.threads` |
 | `history` | Append-only runner events | One row per offline episode, keyed by the heartbeat it observed |
 | `decision_calls` | A decision call's identity, frozen prices, reservation and usage | Survives deletion of its attempt and turn |
 | `decision_payloads` | Private evidence and answers for a call | Fleet deletion removes them; accounting stays |
-| `checkpoints` | A lane's capture plan and recoverable generation | Bound directly via `lane_id NOT NULL` to `exec.lanes` (`chat`, `task`, or `subagent`) |
+| `checkpoints` | A lane's capture plan and recoverable generation | Bound directly via `thread_id NOT NULL` to `loops.threads` (`chat`, `task`, or `subagent`) |
 | `checkpoint_pages` | Immutable manifest pages | Owned by a checkpoint or a base |
 | `checkpoint_bases` | A verified repository base kept on its own | Outlives its first task |
 | `checkpoint_objects` | Sealed object custody for every checkpoint; each row records its cipher and nonce, never a key | Erasure records a purge |
@@ -163,7 +163,7 @@ After a fleet create's retry window ([API resources](./api_resources.md#shared-w
 | `checkpoint_pins` | A capture's or restore's hold on one checkpoint | `ck_checkpoint_pins_shape` |
 | `checkpoint_purges` | Remote-delete custody for a removed object | No owner foreign key |
 
-`idx_attempts_unbilled` lets a runner's retirement refuse a host that still owes an unbilled runtime tail (`delete_runner_if_in_state.sql`).
+`idx_runs_runner_id_unbilled` lets a runner's retirement refuse a host that still owes an unbilled runtime tail (`delete_runner_if_in_state.sql`).
 Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table holds them.
 
 ### connector
@@ -195,7 +195,7 @@ Run counts per runner are the metric `agentsfleet_runner_runs_total`; no table h
 | Table | Purpose | Notes |
 |---|---|---|
 | `wallets` | The tenant's balance (`balance_nanos`, `exhausted_at`) | `balance_nanos` goes negative while the tenant owes; leaf lock in `tenant_id` order |
-| `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (work_type, work_id, kind, seq)`; carries `attempt_opened` |
+| `usage_events` | Strictly append-only priced request or runtime event | Immutable (no `UPDATE`/`DELETE`); `UNIQUE (work_type, work_id, kind, seq)`; carries `run_opened` |
 | `usage_daily` | Usage and run counts per tenant, day, fleet and model | Upserted synchronously by `billing.usage_events_settle()`; rebuildable from `usage_events` |
 
 Money outlives every deletion.
@@ -225,7 +225,7 @@ These tables hold tenant, workspace, fleet and attempt ids with no foreign key.
 ## Limits
 
 - `identity.cli_credentials.tenant_id` restates `identity.users.tenant_id` with no consistency rule in its file.
-- `fleet.approval_gates.turn_id` and `thread.deliveries.turn_id` hold a turn id with no foreign key.
+- `fleet.approval_gates.turn_id` and `loops.deliveries.turn_id` hold a turn id with no foreign key.
 - No retention policy exists; nothing deletes settled runs or runner history.
 
 ## Related

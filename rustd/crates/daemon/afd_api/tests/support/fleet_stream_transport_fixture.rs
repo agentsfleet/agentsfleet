@@ -146,8 +146,8 @@ impl Watched {
     pub(super) async fn commit_without_publish(&self) -> String {
         let turn_id = afd_db::test_util::mint_id();
         sqlx::query(
-            "INSERT INTO exec.messages \
-            (lane_id, fleet_id, workspace_id, id, actor, kind, status, request_json, \
+            "INSERT INTO loops.messages \
+            (thread_id, fleet_id, workspace_id, id, actor, kind, status, request_json, \
              answer_text, token_count, wall_ms, opened_at, settled_at, created_at) \
             VALUES ($1, $1, $2, $3, 'steer:api', 'chat', $4, \
                     '{}', 'recovered answer', 7, 12, \

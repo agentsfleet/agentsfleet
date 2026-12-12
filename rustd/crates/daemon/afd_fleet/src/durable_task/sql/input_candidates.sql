@@ -13,7 +13,7 @@ LEFT JOIN LATERAL (
 ) pub ON true
 LEFT JOIN LATERAL (
     SELECT tr.answer_text
-    FROM exec.messages tr
+    FROM loops.messages tr
     WHERE tr.fleet_id = t.fleet_id AND tr.workspace_id = t.workspace_id
       AND tr.durable_task_id = t.id AND tr.answer_text IS NOT NULL
     ORDER BY tr.sequence DESC LIMIT 1

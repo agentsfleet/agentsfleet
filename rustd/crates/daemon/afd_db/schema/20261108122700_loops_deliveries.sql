@@ -2,7 +2,7 @@
 -- workspace) pair ordered by `sequence`. Every claim writes a fresh `receipt` and every later
 -- write matches it, so a lapsed holder's late write changes nothing. `workspace_id` names the
 -- lane and is no foreign key: a workspace's deletion reaches its deliveries through its fleets.
-CREATE TABLE thread.deliveries (
+CREATE TABLE loops.deliveries (
     id              UUID PRIMARY KEY,
     sequence        BIGINT GENERATED ALWAYS AS IDENTITY,
     fleet_id        UUID   NOT NULL REFERENCES fleet.fleets(id) ON DELETE CASCADE,
@@ -24,7 +24,7 @@ CREATE TABLE thread.deliveries (
 );
 
 CREATE INDEX idx_deliveries_open_lane
-    ON thread.deliveries (provider, workspace_id, sequence)
+    ON loops.deliveries (provider, workspace_id, sequence)
     WHERE delivered_at IS NULL AND abandoned_at IS NULL;
 
-GRANT SELECT, INSERT, UPDATE ON thread.deliveries TO api_runtime;
+GRANT SELECT, INSERT, UPDATE ON loops.deliveries TO api_runtime;

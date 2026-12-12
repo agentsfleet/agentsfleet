@@ -75,7 +75,7 @@ async fn verify_transient_reconnect_reuses_connection(
     assert_eq!(reconnected.superseded_connections, Vec::<Uuid7>::new());
 
     let active_after_reconnect: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM exec.attempts WHERE id = ANY($1) AND status = $2 AND active_conn_id = $3",
+        "SELECT count(*) FROM loops.runs WHERE id = ANY($1) AND status = $2 AND active_connection_id = $3",
     )
     .bind(attempt_ids)
     .bind(afd_state::sql::RUN_STATUS_ACTIVE)
@@ -118,10 +118,10 @@ async fn verify_expiry_bulk_reaps(
 
     let (expired_billed, released_threads): (i64, i64) = sqlx::query_as(
         "SELECT \
-           (SELECT count(*) FROM exec.attempts \
+           (SELECT count(*) FROM loops.runs \
              WHERE id = ANY($1) AND status = $2 AND settled_at IS NOT NULL AND billed_at IS NOT NULL), \
-           (SELECT count(*) FROM exec.lanes \
-             WHERE id = ANY($3) AND active_conn_id IS NULL AND run_expires_at < clock_timestamp())",
+           (SELECT count(*) FROM loops.threads \
+             WHERE id = ANY($3) AND active_connection_id IS NULL AND run_expires_at < clock_timestamp())",
     )
     .bind(attempt_ids)
     .bind(afd_state::sql::RUN_STATUS_EXPIRED)

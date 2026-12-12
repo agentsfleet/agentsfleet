@@ -17,7 +17,7 @@ A checkpoint is a saved copy of a run's progress. A replacement runner restores 
 | Question | Answer |
 |---|---|
 | What it holds | The conversation, accepted answers, finished child-agent results, memory changes and the folded messages it covers; workspace files when the run has a sandbox |
-| Who owns it | One execution lane (`runner.checkpoints.lane_id NOT NULL` referencing `exec.lanes`, covering chat, durable task, and subagent lanes uniformly) |
+| Who owns it | One execution lane (`runner.checkpoints.thread_id NOT NULL` referencing `loops.threads`, covering chat, durable task, and subagent lanes uniformly) |
 | Where history lives | Sealed under the workspace's checkpoint key, in Postgres |
 | Where files live | Sealed objects in Cloudflare R2 object storage, configured by `[checkpoint.storage]` |
 | What seals them | One key per workspace, in that workspace's vault; `[checkpoint] cipher` names the cipher |
@@ -78,14 +78,14 @@ A checkpoint names its turn and owner, never a version of the fleet. A restore u
 
 | Workload | Saved state | Owner |
 |---|---|---|
-| Chat lane, no files | Encrypted history root in Postgres | `exec.lanes.head_checkpoint_id` (and the turn's head reference) |
+| Chat lane, no files | Encrypted history root in Postgres | `loops.threads.head_checkpoint_id` (and the turn's head reference) |
 | Chat lane, with files | The same root, plus an ordered manifest and encrypted file chunks in R2 | The same lane head |
-| Durable task lane | Task history and a file manifest over a shared repository base | `exec.lanes.head_checkpoint_id` and `fleet.durable_tasks.checkpoint_id` |
+| Durable task lane | Task history and a file manifest over a shared repository base | `loops.threads.head_checkpoint_id` and `fleet.durable_tasks.checkpoint_id` |
 
 ```text
-exec.lanes.head_checkpoint_id ──┐        ┌── fleet.durable_tasks.checkpoint_id
+loops.threads.head_checkpoint_id ──┐        ┌── fleet.durable_tasks.checkpoint_id
                                 ▼        ▼
-                       runner.checkpoints (lane_id NOT NULL -> exec.lanes.id)
+                       runner.checkpoints (thread_id NOT NULL -> loops.threads.id)
                          │ pages · pins · object_refs
                          ▼
                        runner.checkpoint_objects        vault.secrets (checkpoint_key, one per workspace)
@@ -94,10 +94,10 @@ exec.lanes.head_checkpoint_id ──┐        ┌── fleet.durable_tasks.che
                        runner.checkpoint_purges
 
 runner.checkpoint_bases: a workspace's verified repository base, shared by task checkpoints
-thread.replay_receipts:  scope <workspace>:turn:<turn>:checkpoint, (scope, operation_id) unique
+loops.replay_receipts:  scope <workspace>:turn:<turn>:checkpoint, (scope, operation_id) unique
 ```
 
-The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) binds every checkpoint directly to one `exec.lanes` row through `lane_id NOT NULL` (eliminating polymorphic dual-owner constraints). A base outlives the task that first captured it ([bases](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql)).
+The [checkpoint schema](../../rustd/crates/daemon/afd_db/schema/20261122090200_runner_checkpoints.sql) binds every checkpoint directly to one `loops.threads` row through `thread_id NOT NULL` (eliminating polymorphic dual-owner constraints). A base outlives the task that first captured it ([bases](../../rustd/crates/daemon/afd_db/schema/20261122090100_runner_checkpoint_bases.sql)).
 
 Two tasks that start on one pull-request head share one base. The first plan allocates it and saves it. The daemon refuses a second plan for the same commit with `409 UZ-DT-011` and `current_state` `saving` until the first commits ([base selection](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/base.rs)).
 
@@ -117,7 +117,7 @@ Once the commit that makes a base ready is durable, the daemon publishes `Comman
 The next plan retires an unfinished base once no live run with an unexpired plan still saves it ([statement](../../rustd/crates/daemon/afd_fleet/src/durable_task/checkpoint/sql/retire_unfinished_base.sql)). The daemon refuses a commit over a retired base with `409 UZ-DT-002` and `current_state` `retired`, so it publishes no checkpoint over one.
 
 Checkpoint storage writes use a reader-writer advisory lock protocol ([workspace lock functions](../../rustd/crates/daemon/afd_db/schema/20261108120300_identity_workspaces.sql)):
-- **Normal commits and object registration** call `identity.lock_lane_storage(workspace_id, scope_key)`, taking the **shared** workspace lock `pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1))` plus an **exclusive** lock `pg_advisory_xact_lock(hashtextextended(scope_key, 2))` on `lane_id` (or `workspace_id:repository` for repo-scoped tasks sharing `checkpoint_bases`). Parallel lanes in the same workspace commit concurrently without blocking one another. If two concurrent saves in one repository register the same unverified chunk, the daemon returns `Busy` without inserting brand-new rows from that batch, and the runner waits out only the busy batch in ascending chunk-key order (bounded by the plan's `operation_deadline` and run cancellation) so concurrent saves neither fail transiently nor AB/BA deadlock.
+- **Normal commits and object registration** call `identity.lock_thread_storage(workspace_id, scope_key)`, taking the **shared** workspace lock `pg_advisory_xact_lock_shared(hashtextextended(workspace_id::text, 1))` plus an **exclusive** lock `pg_advisory_xact_lock(hashtextextended(scope_key, 2))` on `thread_id` (or `workspace_id:repository` for repo-scoped tasks sharing `checkpoint_bases`). Parallel lanes in the same workspace commit concurrently without blocking one another. If two concurrent saves in one repository register the same unverified chunk, the daemon returns `Busy` without inserting brand-new rows from that batch, and the runner waits out only the busy batch in ascending chunk-key order (bounded by the plan's `operation_deadline` and run cancellation) so concurrent saves neither fail transiently nor AB/BA deadlock.
 - **Workspace key rotation and orphan Garbage Collection (GC)** call `identity.lock_workspace_storage(workspace_id)`, taking the **exclusive** workspace lock `pg_advisory_xact_lock(hashtextextended(workspace_id::text, 1))` so rotation and GC block until all active lane commits finish, preventing split-key or tombstoned-attach races.
 
 ### Publication

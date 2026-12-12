@@ -28,10 +28,9 @@ CREATE TABLE billing.usage_events (
     platform_model_price_id     UUID,
     unpriced_token_count        BIGINT  NOT NULL,
     charged_nanos               BIGINT  NOT NULL,
-    -- Marks the one opening event of an attempt so the settlement trigger counts `run_count` without
-    -- scanning history. `event_counted` marks rows whose fleet turn was already counted on admit.
-    attempt_opened              BOOLEAN NOT NULL DEFAULT FALSE,
-    event_counted               BOOLEAN NOT NULL DEFAULT FALSE,
+    -- Marks the one opening event of a run so the settlement trigger counts `run_count` without
+    -- scanning history.
+    run_opened                  BOOLEAN NOT NULL DEFAULT FALSE,
     created_at                  TIMESTAMPTZ(3) NOT NULL,
     CONSTRAINT uq_usage_events_run_id_kind_seq UNIQUE (run_id, kind, seq),
     CONSTRAINT ck_usage_events_non_negative

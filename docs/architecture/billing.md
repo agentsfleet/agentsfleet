@@ -100,13 +100,13 @@ A catalogue read that fails still charges run time and logs the tokens as unpric
 2. `UPDATE`-first `fleet.activity_counters` (taking zero `fleet.fleets` lock on the hot path; inserts only if the counter row is missing).
 3. Leaf `billing.wallets` debit ordered by `tenant_id` (out-degree 0 — never acquires another table lock afterward).
 
-This lock order never deadlocks with concurrent `exec.lanes`, `exec.attempts`, or `fleet.fleets` deletes (verified by a 50-way concurrent single-tenant wallet stress test in Postgres 19).
+This lock order never deadlocks with concurrent `loops.threads`, `loops.runs`, or `fleet.fleets` deletes (verified by a 50-way concurrent single-tenant wallet stress test in Postgres 19).
 
 ### When the balance runs out
 
 | Moment | What happens |
 |---|---|
-| Assignment | `LedgerBiller::check` sees `balance_nanos <= 0` (`Funds::Short`); the turn settles into `exec.messages` with `status = 'failed', failure_reason = 'balance_exhausted'`; the fleet stays `active` |
+| Assignment | `LedgerBiller::check` sees `balance_nanos <= 0` (`Funds::Short`); the turn settles into `loops.messages` with `status = 'failed', failure_reason = 'balance_exhausted'`; the fleet stays `active` |
 | Mid-run (`Up::UsageReport`) | Synchronous debit pushes `balance_nanos <= 0`, stamps `exhausted_at`, and the daemon immediately pushes `Down::Cancel` to the runner |
 | Later grant | The grant repays any negative debt first; blocked turns are not replayed |
 
@@ -120,14 +120,14 @@ A continuation follows only a card's answer, and a balance block has no card.
 ### The usage report
 
 The dashboard's billing page (`/settings/billing`) reads one report covering the account across its workspaces.
-The report reads `billing.usage_daily`, maintained synchronously by `billing.usage_events_settle()` (counting runs via `attempt_opened` on `billing.usage_events`), never the raw ledger.
+The report reads `billing.usage_daily`, maintained synchronously by `billing.usage_events_settle()` (counting runs via `run_opened` on `billing.usage_events`), never the raw ledger.
 
 | Table | One row per |
 |---|---|
 | `billing.usage_daily` | tenant, Coordinated Universal Time (UTC) day, fleet and model: money, token quantities, runtime, line count, and run count |
 
 An event belongs to the UTC day it was created.
-A run counts once, on the UTC day of its first `attempt_opened` usage event.
+A run counts once, on the UTC day of its first `run_opened` usage event.
 The rollup has no foreign keys, so an event for a deleted fleet or payer still lands, and `billing.usage_daily` can be rebuilt from `billing.usage_events`.
 
 `public/openapi.json` lists the four `billing:read` routes: the wallet snapshot, the current report, the raw charges (`GET /v1/tenants/me/billing/charges`, served from `billing.usage_events`) and an activity's charges.

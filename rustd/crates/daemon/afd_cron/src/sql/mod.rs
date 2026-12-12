@@ -9,13 +9,13 @@ pub const LOCK_FLEET_IN_WORKSPACE: &str = include_str!("lock_fleet_in_workspace.
 /// Counts total and fleet-authored schedules under a locked fleet row.
 pub const COUNT_FOR_FLEET: &str = include_str!("count_for_fleet.sql");
 
-/// One schedule of this fleet's, joined with its active `thread.timers.fire_at`.
+/// One schedule of this fleet's, joined with its active `loops.timers.fire_at`.
 pub const SELECT_ONE: &str = include_str!("select_one.sql");
 
 /// Locks one scoped schedule row while checking conditional edits.
 pub(crate) const LOCK_ONE: &str = include_str!("lock_one.sql");
 
-/// This fleet's schedules, oldest first, joined with active `thread.timers.fire_at`.
+/// This fleet's schedules, oldest first, joined with active `loops.timers.fire_at`.
 pub const LIST_FOR_FLEET: &str = include_str!("list_for_fleet.sql");
 
 /// Writes a new native schedule row.

@@ -19,7 +19,7 @@ async fn a_fleet_admits_past_ten_thousand_unsettled() -> Fallible {
     let turns = over_lane(&lane).await?;
     let first = admit(&turns, steer(&lane, lane.fleet.as_str(), ReplyTo::None)).await?;
     let ids: Vec<_> = (1..OLD_FLEET_CAP).map(|_| mint_id()).collect();
-    sqlx::query("INSERT INTO exec.inbox (id, lane_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, request_json, created_at, updated_at) SELECT seed.id::uuid, a.lane_id, a.fleet_id, a.workspace_id, a.producer, seed.id, a.payload_digest, a.actor, a.kind, a.status, a.request_json, now(), now() FROM exec.inbox a CROSS JOIN unnest($2::text[]) AS seed(id) WHERE a.id=$1")
+    sqlx::query("INSERT INTO loops.inbox (id, thread_id, fleet_id, workspace_id, producer, producer_key, payload_digest, actor, kind, status, request_json, created_at, updated_at) SELECT seed.id::uuid, a.thread_id, a.fleet_id, a.workspace_id, a.producer, seed.id, a.payload_digest, a.actor, a.kind, a.status, a.request_json, now(), now() FROM loops.inbox a CROSS JOIN unnest($2::text[]) AS seed(id) WHERE a.id=$1")
         .bind(&first.stored.id).bind(&ids)
         .execute(&mut *lane.database.acquire().await?)
         .await?;

@@ -13,7 +13,7 @@ FROM (
   (SELECT fleet_id, id, workspace_id, actor, kind, status,
           token_count, wall_ms, failure_reason, failure_detail, resumes_turn_id,
           created_at, settled_at AS updated_at, durable_task_id
-     FROM exec.messages
+     FROM loops.messages
     WHERE workspace_id = $1 AND opened_at IS NOT NULL
       AND (created_at, id) < ($2::timestamptz, $3)
       AND created_at >= COALESCE($4::timestamptz, statement_timestamp() - $5::interval, '-infinity')
@@ -24,7 +24,7 @@ FROM (
           NULL::bigint AS token_count, NULL::bigint AS wall_ms,
           NULL::text AS failure_reason, NULL::text AS failure_detail, resumes_turn_id,
           created_at, updated_at, durable_task_id
-     FROM exec.inbox
+     FROM loops.inbox
     WHERE workspace_id = $1 AND opened_at IS NOT NULL
       AND (created_at, id) < ($2::timestamptz, $3)
       AND created_at >= COALESCE($4::timestamptz, statement_timestamp() - $5::interval, '-infinity')

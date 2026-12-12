@@ -17,7 +17,7 @@ use crate::model::DEFAULT_TIMEZONE;
 /// Maximum due timers claimed in one short PostgreSQL transaction.
 pub const CLAIM_BATCH_LIMIT: i64 = 64;
 
-/// Lease window held on `thread.timers.fire_at` while a claimed turn-admitting
+/// Lease window held on `loops.timers.fire_at` while a claimed turn-admitting
 /// timer (`one_shot` or `cron`) executes its handler before committing
 /// `fired_at` or its next cron fire instant. If the replica crashes mid-dispatch,
 /// another replica reclaims the row after this lease expires and turn admission

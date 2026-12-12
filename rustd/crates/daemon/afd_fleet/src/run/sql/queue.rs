@@ -1,6 +1,6 @@
 //! Ledger discovery and fenced transitions. Lock order is thread, turn, run.
 
-/// Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `exec.lanes`.
+/// Single-statement `FOR NO KEY UPDATE SKIP LOCKED` lane claim over `loops.threads`.
 pub const CLAIM_READY_LANE: &str = include_str!("run/claim_ready_lane.sql");
 
 /// Eligible fleets and their oldest unsettled turn (recovery and lapsed-lane fallback).

@@ -58,7 +58,7 @@ pub(super) async fn verify_kills_orphan_gc_and_cancelled_refusals(
         error_code::RUN_STALE_FENCING_TOKEN
     );
 
-    sqlx::query("UPDATE exec.lanes SET head_checkpoint_id = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.threads SET head_checkpoint_id = $2 WHERE id = $1")
         .bind(child_b)
         .bind(mint_id())
         .execute(&mut *fixtures.database.acquire().await.expect("conn"))
@@ -91,7 +91,7 @@ pub(super) async fn verify_kills_orphan_gc_and_cancelled_refusals(
             .code(),
         error_code::RUN_CANCELLED
     );
-    sqlx::query("UPDATE exec.lanes SET status = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.threads SET status = $2 WHERE id = $1")
         .bind(&tree.fleet)
         .bind(af_core::lane::status::CANCELLED)
         .execute(&mut *fixtures.database.acquire().await.expect("conn"))

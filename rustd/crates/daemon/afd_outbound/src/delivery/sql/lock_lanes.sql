@@ -6,12 +6,12 @@
 -- holds is skipped; a hash collision between two lanes only skips one a claim.
 WITH candidates AS MATERIALIZED (
     SELECT o.provider, o.workspace_id
-      FROM thread.deliveries o
+      FROM loops.deliveries o
      WHERE o.delivered_at IS NULL AND o.abandoned_at IS NULL
        AND o.claim_expires_at <= statement_timestamp()
        AND NOT EXISTS (
            SELECT 1
-             FROM thread.deliveries e
+             FROM loops.deliveries e
             WHERE e.provider = o.provider
               AND e.workspace_id = o.workspace_id
               AND e.delivered_at IS NULL AND e.abandoned_at IS NULL

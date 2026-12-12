@@ -16,7 +16,7 @@ WITH requested AS MATERIALIZED (
           AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)
                OR g.evidence->'scope' = $4::jsonb)) AS retry_connection_consent
   FROM fleet.approval_gates g
-  JOIN requested r ON g.grant_id = r.id
+  JOIN requested r ON g.integration_grant_id = r.id
   WHERE g.resolved_at IS NULL
 ), asked AS MATERIALIZED (
   SELECT r.id, r.status FROM requested r
@@ -43,7 +43,7 @@ WITH requested AS MATERIALIZED (
   SET connection_consent = false,
       updated_at         = now()
   FROM reopened
-  WHERE g.grant_id = reopened.id
+  WHERE g.integration_grant_id = reopened.id
     AND g.resolved_at IS NULL
     AND reopened.prior_status = $6
     AND g.connection_consent
@@ -51,7 +51,7 @@ WITH requested AS MATERIALIZED (
   INSERT INTO fleet.approval_gates
     (id, fleet_id, workspace_id, action_id, tool_name, action_name,
      gate_type, proposed_action, evidence, blast_radius, expires_at,
-     status, detail, connection_consent, created_at, updated_at, turn_id, grant_id,
+     status, detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id,
      call_run_id, call_number)
   SELECT $7, $1, $8, $9, $2, $2,
          $11, $12, $13::jsonb, $14, clock_timestamp() + $15::interval,
@@ -59,12 +59,12 @@ WITH requested AS MATERIALIZED (
          $19, $20
   FROM reopened
   WHERE NOT EXISTS (SELECT 1 FROM open_card)
-  ON CONFLICT (grant_id) WHERE grant_id IS NOT NULL AND resolved_at IS NULL DO NOTHING
+  ON CONFLICT (integration_grant_id) WHERE integration_grant_id IS NOT NULL AND resolved_at IS NULL DO NOTHING
   RETURNING id, action_id
 ), resolved_this_turn AS (
   SELECT g.id, g.action_id
   FROM fleet.approval_gates g
-  JOIN requested r ON g.grant_id = r.id
+  JOIN requested r ON g.integration_grant_id = r.id
   WHERE $17
     AND NOT EXISTS (SELECT 1 FROM asked)
     AND NOT EXISTS (SELECT 1 FROM open_card)

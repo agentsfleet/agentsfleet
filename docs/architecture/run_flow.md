@@ -133,17 +133,17 @@ A write binding also carries `RepositoryBinding.repair_branch` so the runner's p
 ### 5. Zero-token sleep, reactive waits, and async subagents
 
 When a run needs to wait for a delay or recurring schedule, the model calls the unified `schedule` tool (`POST /v1/runners/me/runs/{run_id}/timers`).
-For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`, writing a `thread.timers` row and releasing the runner slot immediately at zero token cost.
+For a one-shot wait, the tool returns `ToolOutput::yield_turn` and the loop settles with `Ending::Sleeping`, writing a `loops.timers` row and releasing the runner slot immediately at zero token cost.
 When `fire_at` arrives (or a matching early-cancel message arrives first via `admit_one.sql`), `TimerDispatcher` either admits the follow-up `timer_fire` turn or cancels the armed row atomically.
 
 Inside a live run, `guffbolt::drive` batches contiguous read-only tool calls concurrently (up to 8, covering `file_read`, `find`, `ls`, `grep`, `web_search`, and `manage_process(list | status)`) while preserving call index order and serializing mutating calls.
 When the model finishes a step with active non-daemon background processes, `EventWait` parks the loop at zero tokens until `ProcessEvent::StillRunning`, `ProcessEvent::Exited`, `Down::InboxReady`, or `Down::Cancel` arrives.
 Durable tasks defer decision-model calls (`assess_durable_task`) to answer, yield, and slice boundaries while still reconciling new inputs after every step.
 
-When a parent calls `invoke_subagent`, the daemon opens an independent child row in `exec.lanes` and returns `conversation_id` at once.
+When a parent calls `invoke_subagent`, the daemon opens an independent child row in `loops.threads` and returns `conversation_id` at once.
 The parent can then end its turn and sleep at zero tokens.
 
-When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_msg` into the parent's `exec.inbox`.
+When the child settles, asks a question or fails to boot, the daemon inserts a `[Source: subagent]` `subagent_msg` into the parent's `loops.inbox`.
 That message carries any `share` diff overlay, and the same transaction cancels matching sleep timers.
 If parallel children exhaust the shared wallet, the daemon broadcasts `Down::Cancel` to the parent and every active descendant.
 

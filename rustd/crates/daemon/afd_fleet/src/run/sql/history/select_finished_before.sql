@@ -10,7 +10,7 @@
 SELECT a.id AS turn_id, a.created_at, a.sequence, a.actor, a.kind, a.status, a.failure_reason,
        a.request_json::text AS request_json, a.answer_text, a.durable_task_id,
        t.title AS task_title
-  FROM exec.messages a
+  FROM loops.messages a
   LEFT JOIN fleet.durable_tasks t ON t.id = a.durable_task_id
  WHERE a.workspace_id = $1 AND a.fleet_id = $2 AND a.opened_at IS NOT NULL
    AND (a.created_at, a.id) < ($3::timestamptz, $4)

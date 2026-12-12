@@ -123,8 +123,8 @@ async fn assert_turns_http(
 
     let mut conn = scene.booted.database.acquire().await.expect("db");
     let (inbox_left, archived): (i64, i64) = sqlx::query_as(
-        "SELECT (SELECT count(*) FROM exec.inbox WHERE id IN ($1, $2)), \
-                (SELECT count(*) FROM exec.messages WHERE id IN ($1, $2))",
+        "SELECT (SELECT count(*) FROM loops.inbox WHERE id IN ($1, $2)), \
+                (SELECT count(*) FROM loops.messages WHERE id IN ($1, $2))",
     )
     .bind(&scene.turn_id)
     .bind(task_turn_id)
@@ -133,9 +133,12 @@ async fn assert_turns_http(
     .expect("check inbox vs messages");
     assert_eq!(
         inbox_left, 0,
-        "settled turns must be pruned from exec.inbox"
+        "settled turns must be pruned from loops.inbox"
     );
-    assert_eq!(archived, 2, "settled turns must archive into exec.messages");
+    assert_eq!(
+        archived, 2,
+        "settled turns must archive into loops.messages"
+    );
 }
 
 async fn assert_charges_and_ledger_reconciliation(

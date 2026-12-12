@@ -37,7 +37,7 @@ pub struct Turn<'a> {
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub images: Vec<crate::turn::MessageImage>,
     /// Every tool call the turn's run made, in the order it made them, as
-    /// `thread.items` keeps them; empty for a turn that called none. A task's
+    /// `loops.items` keeps them; empty for a turn that called none. A task's
     /// turn carries none, since its calls are the task's own work.
     #[serde(borrow, default, skip_serializing_if = "Vec::is_empty")]
     pub calls: Vec<EarlierCall<'a>>,

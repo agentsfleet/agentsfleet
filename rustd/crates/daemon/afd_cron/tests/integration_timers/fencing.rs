@@ -80,7 +80,7 @@ async fn integration_concurrent_arm_during_sweep_is_not_clobbered() {
         );
         let (fired_at, scheduled_at): (Option<jiff_sqlx::Timestamp>, jiff_sqlx::Timestamp) =
             sqlx::query_as(
-                "SELECT fired_at, fire_at FROM thread.timers \
+                "SELECT fired_at, fire_at FROM loops.timers \
                  WHERE timer_type = $1 AND workspace_id IS NULL AND cancelled_at IS NULL \
                  ORDER BY created_at DESC LIMIT 1",
             )

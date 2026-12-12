@@ -14,9 +14,9 @@ const COLUMNS: &str = "SELECT column_name::text, data_type::text, is_nullable::t
       AND column_name = ANY($1) ORDER BY column_name";
 /// The actual index expression, including its column order and partial predicate.
 const INDEX: &str = "SELECT indexdef FROM pg_indexes \
-    WHERE schemaname = 'exec' AND indexname = 'idx_lanes_ready_schedule'";
+    WHERE schemaname = 'exec' AND indexname = 'idx_threads_ready_schedule'";
 /// A zero-row update still checks privileges on the hot inbox table.
-const UPDATE: &str = "UPDATE exec.inbox \
+const UPDATE: &str = "UPDATE loops.inbox \
     SET run_fence = 1, opened_at = now() WHERE false";
 
 #[derive(sqlx::FromRow)]

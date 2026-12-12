@@ -54,8 +54,8 @@ The daemon runs no idle polling loops; long-lived workers wait on a socket, a NA
 | `accept_loop` | `serve::listen` | The listener; the router is cloned per connection | `select!` on the token and a blocked `accept()`, then joined |
 | One connection per socket | The accept loop | Its own request stream | The same token |
 | SSE response body | An HTTP handler | A stream permit and hub receivers, owned by the body | Dropping the body releases both |
-| `connector:outbound` | `outbound::spawn` | Lane heads of `thread.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
-| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `thread.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand lease reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
+| `connector:outbound` | `outbound::spawn` | Lane heads of `loops.deliveries`, under a per-lane advisory lock, `SKIP LOCKED` and the holder's token | `select!` on the token, a ping and a finished lane; lanes drain, then joined |
+| `cron:timers` | `timers::spawn`, after `connector:outbound` | Due rows of `loops.timers` (`FOR UPDATE SKIP LOCKED`) and `af.timers.wake` hints; runs one-shot wakes, crons, on-demand lease reaps, and approval sweeps | `select!` on the token, exact `MIN(fire_at)` sleep (indefinite when empty), and wake/gap hints, then joined |
 | NATS hub pump, one per subject with readers | `Bus::subscribe`, for the first local reader | The subject's one native subscription | The last reader's drop aborts it; `Bus::shutdown` joins every pump |
 | NATS gap watcher | `afd_bus::nats::connect` | Client events and the publish debt, under a short mutex | `Bus::shutdown` joins it before the client drains |
 | `checkpoint_maintenance` | `serve::start_workers`, after `cron:timers` | Wakes on `af.checkpoint.maintenance.wake` or exact next-due deadline (indefinite when empty); acquires `storage.session()` lazily only after claiming non-empty purges; takes exclusive `identity.lock_workspace_storage` for orphan Garbage Collection (GC) | `select!` on the token; a pass in flight is dropped and its transaction rolls back |
@@ -144,32 +144,32 @@ Tests use handshakes, not sleeps; `#[tokio::test(start_paused)]` makes the join 
 ### Row-lock and advisory-lock order
 
 Each write takes its row locks and advisory locks in one canonical order, so concurrent writers queue instead of deadlocking.
-Lane operations lock `exec.lanes` → `exec.inbox` → `exec.attempts` (never locking `fleet.fleets` on hot intake or durable-task continuations).
+Lane operations lock `loops.threads` → `loops.inbox` → `loops.runs` (never locking `fleet.fleets` on hot intake or durable-task continuations).
 
 | Operation | Locks, in order | Statement |
 |---|---|---|
-| Message intake | `exec.lanes` (`NO KEY UPDATE`), `exec.inbox` insert, `thread.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
-| Lane claim | `exec.lanes` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_lanes_ready_schedule`), `exec.inbox`, `exec.attempts` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
-| Host-lease heartbeat | Single `runner.connections` row (`lease_expires_at` update; zero `exec.attempts` updates) | `afd_runner`'s `connections/` |
-| Host-lease bulk reap | Expired `runner.connections`, `exec.attempts` on `active_conn_id`, `exec.lanes` (`ready_at`) | `afd_runner`'s `connections/` |
-| Stop | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`; then `exec.inbox`, `exec.attempts`, the turn's gate | `afd_turns`'s `view/stop/` |
-| Fold retry | `exec.lanes` `NO KEY UPDATE`, `exec.attempts` `FOR SHARE`, folded `exec.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
-| Gate answer | Fleet `KEY SHARE`, `exec.lanes` `NO KEY UPDATE`, gate, `exec.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
+| Message intake | `loops.threads` (`NO KEY UPDATE`), `loops.inbox` insert, `loops.timers` cancel; never locks `fleet.fleets` | `afd_turns`'s `sql/admit_one.sql` |
+| Lane claim | `loops.threads` (`FOR NO KEY UPDATE SKIP LOCKED` on `idx_threads_ready_schedule`), `loops.inbox`, `loops.runs` insert | `afd_fleet`'s `run/sql/run/claim_ready_lane.sql` |
+| Host-lease heartbeat | Single `runner.connections` row (`lease_expires_at` update; zero `loops.runs` updates) | `afd_runner`'s `connections/` |
+| Host-lease bulk reap | Expired `runner.connections`, `loops.runs` on `active_connection_id`, `loops.threads` (`ready_at`) | `afd_runner`'s `connections/` |
+| Stop | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`; then `loops.inbox`, `loops.runs`, the turn's gate | `afd_turns`'s `view/stop/` |
+| Fold retry | `loops.threads` `NO KEY UPDATE`, `loops.runs` `FOR SHARE`, folded `loops.inbox` rows | `afd_fleet`'s `run/sql/run/assign_inputs.sql` |
+| Gate answer | Fleet `KEY SHARE`, `loops.threads` `NO KEY UPDATE`, gate, `loops.inbox` | `afd_approval`'s `sql/resolve_gate.sql` |
 | Fleet `PATCH`, archive | Fleet `FOR UPDATE` | `afd_fleet_lifecycle`'s `creation/sql/lock.sql` |
-| Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `exec.lanes` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
-| Report & task continuation | `exec.lanes` (self + parent in `ORDER BY id`) → `exec.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `exec.attempts` → append `exec.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
+| Fleet delete | Fleet `FOR UPDATE`, then cascade to gates and `loops.threads` | `afd_fleet_lifecycle`'s `sql/delete_fleet.sql` |
+| Report & task continuation | `loops.threads` (self + parent in `ORDER BY id`) → `loops.inbox` (delete + optional continuation insert, zero `SAVEPOINT`, `fleet.fleets` unlocked) → `loops.runs` → append `loops.messages` + `billing.usage_events` | `afd_fleet`'s `run/sql/commit_report.sql` and `durable_task/continue_ready` |
 | Direct billing settle | `billing.usage_daily`, `UPDATE`-first `fleet.activity_counters` (zero `fleet.fleets` lock), leaf `billing.wallets` (`ORDER BY tenant_id`) | `billing.usage_events_settle()` trigger |
-| Checkpoint commit (normal) | Advisory `identity.lock_lane_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
+| Checkpoint commit (normal) | Advisory `identity.lock_thread_storage(workspace_id, scope_key)`: shared workspace lock `(workspace_id, 1)` + exclusive lane/repo lock `(scope_key, 2)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
 | Checkpoint key rotation / GC | Advisory `identity.lock_workspace_storage(workspace_id)`: exclusive workspace lock `(workspace_id, 1)` | `afd_db/schema/20261108120300_identity_workspaces.sql` |
-| Decision reservation | Workspace, fleet `KEY SHARE`, then `exec.lanes`, `exec.attempts`, `fleet.durable_tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
+| Decision reservation | Workspace, fleet `KEY SHARE`, then `loops.threads`, `loops.runs`, `fleet.durable_tasks` and source turn `FOR SHARE` | `afd_fleet`'s `durable_task/decision/sql/issue.sql` |
 | Memory capture, grant change | Fleet `FOR NO KEY UPDATE` | `afd_fleet`'s `run/fence/lock_memory_fleet.sql`, `afd_memory`'s `lock_capture.sql`, `lock_access.sql` |
 | Schedule create or edit | Fleet `KEY SHARE`, then an advisory lock on `uuid_hash(fleet_id)` | `afd_cron`'s `lock_fleet.sql`, `lock_fleet_in_workspace.sql` |
 | Revoked runner retire | Runner row; foreign keys clear its connections, parks, and attempt runner links | `afd_runner`'s `delete_runner_if_in_state.sql` |
 
-Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `exec.lanes`.
+Stop and a gate answer take the fleet before the lane, because delete holds the fleet `FOR UPDATE` and cascades to `loops.threads`.
 Taking the lane first would meet delete in the opposite order (`afd_approval`'s `integration_resolve_behind_stop.rs`).
 
-Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`) so settlement and continuation insert into `exec.inbox` commit in one flat transaction with zero `SAVEPOINT` subtransactions and without locking `fleet.fleets`.
+Durable-task continuations bypass `max_queued_turns` (matching `stage_without_fleet_lock`) so settlement and continuation insert into `loops.inbox` commit in one flat transaction with zero `SAVEPOINT` subtransactions and without locking `fleet.fleets`.
 
 Every item insert and schedule insert checks its foreign key with `FOR KEY SHARE` on the fleet row.
 Only `FOR UPDATE` blocks that, so memory capture takes `FOR NO KEY UPDATE`.

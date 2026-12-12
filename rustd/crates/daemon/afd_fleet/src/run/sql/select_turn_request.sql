@@ -1,3 +1,3 @@
 SELECT request_json::text
-  FROM exec.messages
+  FROM loops.messages
  WHERE id = $1

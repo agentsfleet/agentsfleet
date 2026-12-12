@@ -1,10 +1,10 @@
 //! Fleet schedules and durable PostgreSQL timers: stored intent in
-//! `fleet.schedules`, active clock state in `thread.timers`, deterministic
+//! `fleet.schedules`, active clock state in `loops.timers`, deterministic
 //! Blake3 jitter for recurring crons, and multi-replica dispatch via
 //! `TimerDispatcher`.
 //!
 //! ```text
-//!   API / runner ──► Schedules (fleet.schedules + thread.timers in 1 tx)
+//!   API / runner ──► Schedules (fleet.schedules + loops.timers in 1 tx)
 //!                       │ post-commit NATS `af.timers.wake` hint
 //!                       ▼
 //!                  TimerDispatcher (FOR UPDATE SKIP LOCKED, MIN(fire_at) sleep)

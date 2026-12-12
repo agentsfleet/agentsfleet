@@ -108,7 +108,7 @@ The mention's turn records a reply destination: provider `slack` and the address
 The `thread_ts` is the mention's thread, or the mention itself when it started one.
 An answer to a question or access card the run raised inherits the destination from the turn it resumes.
 
-When the run reports, the report transaction writes one `thread.deliveries` row for that destination.
+When the run reports, the report transaction writes one `loops.deliveries` row for that destination.
 The outbound worker posts it with `chat.postMessage`, under a 5 s deadline ([outbound deliveries](data_flow.md#outbound-deliveries)).
 A failed run with no answer, or a turn refused before it ran, owes the thread one fixed notice instead.
 

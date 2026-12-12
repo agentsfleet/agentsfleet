@@ -83,8 +83,8 @@ async fn seed_tagged_lane(
         .await
         .expect("set required_tags");
     sqlx::query(
-        "INSERT INTO exec.inbox \
-         (id, lane_id, fleet_id, workspace_id, actor, kind, status, request_json, \
+        "INSERT INTO loops.inbox \
+         (id, thread_id, fleet_id, workspace_id, actor, kind, status, request_json, \
           created_at, updated_at) \
          VALUES ($1, $2, $2, $3, 'steer:api', 'chat', $4, '{\"message\":\"work\"}'::jsonb, $5, $5)",
     )
@@ -96,7 +96,7 @@ async fn seed_tagged_lane(
     .execute(&mut *conn)
     .await
     .expect("seed inbox row");
-    sqlx::query("UPDATE exec.lanes SET ready_at = $2 WHERE id = $1")
+    sqlx::query("UPDATE loops.threads SET ready_at = $2 WHERE id = $1")
         .bind(&fleet_id)
         .bind(now.to_sqlx())
         .execute(&mut *conn)

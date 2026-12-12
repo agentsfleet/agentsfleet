@@ -4,7 +4,7 @@
 //!   report path ──► delivery::owe (inside the report's transaction)
 //!                        │  then a lossy af.delivery.wake ping
 //!                        ▼
-//!                   Worker::run ── claims lane heads from thread.deliveries
+//!                   Worker::run ── claims lane heads from loops.deliveries
 //!                        │         at start, on the ping, or when a job ends
 //!                        ▼
 //!                   dispatch by provider ──► the poster ──► the vendor

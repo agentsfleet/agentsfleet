@@ -14,11 +14,11 @@
 -- effect wrote: a replacement run asking a call a dead run landed finds its answer. `answer`
 -- is the body that effect answered, NULL for an item no effect wrote: a retry and a
 -- replacement replay it, and the run's record post, which rewrites `output`, never touches it.
-CREATE TABLE thread.items (
+CREATE TABLE loops.items (
     id                   UUID PRIMARY KEY,
     workspace_id         UUID    NOT NULL,
     fleet_id             UUID    NOT NULL,
-    lane_id              UUID    NOT NULL,
+    thread_id            UUID    NOT NULL,
     run_id               UUID,
     turn_id              UUID    NOT NULL,
     fencing_token        BIGINT  NOT NULL,
@@ -37,23 +37,23 @@ CREATE TABLE thread.items (
     sources              JSONB,
     created_at           TIMESTAMPTZ(3)  NOT NULL,
     updated_at           TIMESTAMPTZ(3)  NOT NULL,
-    -- An item outlives its attempt: the attempt's deletion leaves the item, naming no run.
+    -- An item outlives its run: the run's deletion leaves the item, naming no run.
     CONSTRAINT fk_items_run_id FOREIGN KEY (run_id)
-        REFERENCES exec.attempts (id) ON DELETE SET NULL,
-    -- Cascades when its execution lane is purged; survives `exec.inbox` -> `exec.messages` settlement.
-    CONSTRAINT fk_items_lane_id FOREIGN KEY (lane_id)
-        REFERENCES exec.lanes (id) ON DELETE CASCADE,
+        REFERENCES loops.runs (id) ON DELETE SET NULL,
+    -- Cascades when its execution thread is purged; survives `loops.inbox` -> `loops.messages` settlement.
+    CONSTRAINT fk_items_thread_id FOREIGN KEY (thread_id)
+        REFERENCES loops.threads (id) ON DELETE CASCADE,
     -- A retried post rewrites the rows it already wrote and adds none. NULLs are distinct,
-    -- so the key holds while the attempt exists, which is while posts can arrive.
+    -- so the key holds while the run exists, which is while posts can arrive.
     CONSTRAINT uq_items_run_id_sequence
         UNIQUE (run_id, sequence)
 );
 
-CREATE INDEX idx_items_lane_id ON thread.items (lane_id);
+CREATE INDEX idx_items_thread_id ON loops.items (thread_id);
 
-CREATE INDEX idx_items_turn_id ON thread.items (turn_id);
+CREATE INDEX idx_items_turn_id ON loops.items (turn_id);
 
 -- A replacement run finds what a dead run of the turn asked the same way.
-CREATE INDEX idx_items_effect_key ON thread.items (effect_key) WHERE effect_key IS NOT NULL;
+CREATE INDEX idx_items_effect_key ON loops.items (effect_key) WHERE effect_key IS NOT NULL;
 
-GRANT SELECT, INSERT, UPDATE, DELETE ON thread.items TO api_runtime;
+GRANT SELECT, INSERT, UPDATE, DELETE ON loops.items TO api_runtime;

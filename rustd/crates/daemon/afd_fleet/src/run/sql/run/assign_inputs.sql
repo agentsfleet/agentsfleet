@@ -1,14 +1,14 @@
--- Assigns, for a live chat attempt, foldable messages in `exec.inbox` after the attempt's cursor.
+-- Assigns, for a live chat attempt, foldable messages in `loops.inbox` after the attempt's cursor.
 -- Returns a `fenced = true` sentinel row (updating zero inbox rows) when the attempt belongs to
--- this runner but its fencing token or `exec.lanes.active_attempt_id` is stale or mismatched.
+-- this runner but its fencing token or `loops.threads.active_run_id` is stale or mismatched.
 --
 -- $1 attempt · $2 runner · $3 fence · $4 active run status · $5 read after sequence ·
 -- $6 steer producer · $7 machine actor · $8 person actor pattern · $9 Slack mention producer ·
 -- $10 Slack provider · $11 Slack person actor pattern · $12 Slack person actor separator ·
 -- $13 durable task report producer
 WITH attempt_lane AS MATERIALIZED (
-    SELECT l.id, l.lane_id, l.fleet_id, l.fencing_token
-    FROM exec.attempts l
+    SELECT l.id, l.thread_id, l.fleet_id, l.fencing_token
+    FROM loops.runs l
     WHERE l.id = $1 AND l.runner_id = $2
 ), fleet AS MATERIALIZED (
     SELECT f.id
@@ -16,42 +16,42 @@ WITH attempt_lane AS MATERIALIZED (
     JOIN attempt_lane al ON al.fleet_id = f.id
     FOR KEY SHARE OF f
 ), lane AS MATERIALIZED (
-    SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.active_attempt_id,
+    SELECT s.id, s.fleet_id, s.last_runner_id, s.fencing_token, s.active_run_id,
            CASE
-             WHEN s.active_conn_id IS NULL THEN s.run_expires_at
+             WHEN s.active_connection_id IS NULL THEN s.run_expires_at
              WHEN c.closed_at IS NULL THEN c.lease_expires_at
              ELSE LEAST(c.closed_at, c.lease_expires_at)
            END AS run_expires_at
-    FROM exec.lanes s
-    JOIN attempt_lane al ON al.lane_id = s.id
+    FROM loops.threads s
+    JOIN attempt_lane al ON al.thread_id = s.id
     JOIN fleet ON fleet.id = s.fleet_id
-    LEFT JOIN runner.connections c ON c.id = s.active_conn_id
+    LEFT JOIN runner.connections c ON c.id = s.active_connection_id
     FOR NO KEY UPDATE OF s
 ), fence_check AS MATERIALIZED (
     SELECT (al.fencing_token <> $3
             OR al.fencing_token < s.fencing_token
-            OR (s.active_attempt_id IS NOT NULL AND s.active_attempt_id <> al.id)) AS fenced
+            OR (s.active_run_id IS NOT NULL AND s.active_run_id <> al.id)) AS fenced
     FROM attempt_lane al
-    JOIN lane s ON s.id = al.lane_id
+    JOIN lane s ON s.id = al.thread_id
 ), run AS MATERIALIZED (
-    SELECT l.fleet_id, l.lane_id, head.sequence AS head_sequence,
+    SELECT l.fleet_id, l.thread_id, head.sequence AS head_sequence,
            head.reply_provider, head.reply_address,
            CASE
-             WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+             WHEN l.active_connection_id IS NULL THEN l.run_expires_at
              WHEN c.closed_at IS NULL THEN c.lease_expires_at
              ELSE LEAST(c.closed_at, c.lease_expires_at)
            END AS run_expires_at,
            s.run_expires_at AS thread_expires_at
-    FROM exec.attempts l
+    FROM loops.runs l
     JOIN lane s
-      ON s.id = l.lane_id AND s.last_runner_id = l.runner_id
+      ON s.id = l.thread_id AND s.last_runner_id = l.runner_id
      AND s.fencing_token = l.fencing_token
-     AND (s.active_attempt_id IS NULL OR s.active_attempt_id = l.id)
-    LEFT JOIN runner.connections c ON c.id = l.active_conn_id
+     AND (s.active_run_id IS NULL OR s.active_run_id = l.id)
+    LEFT JOIN runner.connections c ON c.id = l.active_connection_id
     JOIN (
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM exec.inbox
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.inbox
         UNION ALL
-        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM exec.messages
+        SELECT id, fleet_id, sequence, reply_provider, reply_address, producer, durable_task_generation FROM loops.messages
     ) head ON head.id = l.turn_id AND head.fleet_id = l.fleet_id AND head.producer IS NOT NULL
     WHERE l.id = $1 AND l.runner_id = $2
       AND l.fencing_token = $3 AND l.status = $4
@@ -66,8 +66,8 @@ WITH attempt_lane AS MATERIALIZED (
     CROSS JOIN LATERAL (
         (SELECT a.id, a.sequence, a.durable_task_id, a.durable_task_generation, a.producer, a.actor, a.workspace_id,
                 a.request_json ? 'images' AS has_images
-         FROM exec.inbox a
-         WHERE run.reply_provider IS NOT NULL AND a.lane_id = run.lane_id
+         FROM loops.inbox a
+         WHERE run.reply_provider IS NOT NULL AND a.thread_id = run.thread_id
            AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider = run.reply_provider AND a.reply_address = run.reply_address
            AND a.sequence > GREATEST(run.head_sequence, $5)
@@ -75,8 +75,8 @@ WITH attempt_lane AS MATERIALIZED (
         UNION ALL
         (SELECT a.id, a.sequence, a.durable_task_id, a.durable_task_generation, a.producer, a.actor, a.workspace_id,
                 a.request_json ? 'images' AS has_images
-         FROM exec.inbox a
-         WHERE run.reply_provider IS NULL AND a.lane_id = run.lane_id
+         FROM loops.inbox a
+         WHERE run.reply_provider IS NULL AND a.thread_id = run.thread_id
            AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL
            AND a.reply_provider IS NULL AND a.reply_address IS NULL
            AND a.sequence > GREATEST(run.head_sequence, $5)
@@ -97,7 +97,7 @@ WITH attempt_lane AS MATERIALIZED (
         FROM ahead
     ) f
 ), assigned AS (
-    UPDATE exec.inbox a
+    UPDATE loops.inbox a
     SET input_run_id = $1, input_fence = $3, updated_at = now()
     FROM judged
     WHERE a.id = judged.id AND judged.clear

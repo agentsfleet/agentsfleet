@@ -6,11 +6,11 @@
 --
 -- $1 the effect's key · $2 this run's fence
 WITH mine AS (
-  SELECT count(*) AS asked FROM thread.items WHERE effect_key = $1 AND fencing_token = $2
+  SELECT count(*) AS asked FROM loops.items WHERE effect_key = $1 AND fencing_token = $2
 ), theirs AS (
   SELECT arguments::text AS arguments, answer AS output, fencing_token,
          row_number() OVER (PARTITION BY fencing_token ORDER BY sequence) AS nth
-    FROM thread.items
+    FROM loops.items
    WHERE effect_key = $1 AND fencing_token <> $2 AND answer IS NOT NULL
 )
 SELECT t.arguments, t.output

@@ -4,7 +4,7 @@ WITH locked AS MATERIALIZED (
            l.durable_task_generation, l.durable_task_stop_generation,
            t.goal_digest, t.covered_input_sequence, t.input_sequence, t.effect_cursor, t.confirmed_effect_watermark,
            t.checkpoint_id, t.target
-    FROM exec.attempts l
+    FROM loops.runs l
     JOIN fleet.durable_tasks t ON t.id = l.durable_task_id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
     WHERE l.id = $1 AND l.runner_id = $2
     FOR UPDATE OF t

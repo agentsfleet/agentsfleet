@@ -27,7 +27,7 @@ pub(crate) const POSTED: &str = r#"{"delivered":true}"#;
 /// The tool a message's item names.
 const MESSAGE: &str = "message";
 
-/// An item id, minted as the runner mints one: `thread.items` is keyed by it
+/// An item id, minted as the runner mints one: `loops.items` is keyed by it
 /// alone, so tests sharing the lane never share an item.
 pub(crate) fn item() -> Uuid7 {
     afd_db::test_util::mint_id()
@@ -104,7 +104,7 @@ async fn items_of(held: &Held, run: &Uuid7) -> i64 {
         .acquire()
         .await
         .expect("a connection");
-    sqlx::query_scalar("SELECT count(*) FROM thread.items WHERE run_id = $1")
+    sqlx::query_scalar("SELECT count(*) FROM loops.items WHERE run_id = $1")
         .bind(run)
         .fetch_one(&mut *connection)
         .await
@@ -317,7 +317,7 @@ async fn an_effect_item_insert_does_not_wait_on_a_renewal() {
         .await
         .expect("the renewal's transaction");
     let cancelled: Option<bool> = sqlx::query_scalar(
-        "SELECT cancel_requested_at IS NOT NULL FROM exec.attempts WHERE id = $1 AND runner_id = $2 FOR NO KEY UPDATE",
+        "SELECT cancel_requested_at IS NOT NULL FROM loops.runs WHERE id = $1 AND runner_id = $2 FOR NO KEY UPDATE",
     )
         .bind(&held.issued.run_id)
         .bind(&held.runner)

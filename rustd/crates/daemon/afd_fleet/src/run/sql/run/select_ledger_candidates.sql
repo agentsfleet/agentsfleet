@@ -1,9 +1,9 @@
--- Recovery-page and lapsed-lane candidate scan over `exec.lanes` and `exec.inbox`.
+-- Recovery-page and lapsed-lane candidate scan over `loops.threads` and `loops.inbox`.
 -- Ordinary ready scheduling uses `claim_ready_lane.sql` (`FOR NO KEY UPDATE SKIP LOCKED`) directly.
 WITH instant AS MATERIALIZED (
   SELECT statement_timestamp() AS read_at
 ), has_work AS MATERIALIZED (
-  SELECT 1 FROM exec.inbox LIMIT 1
+  SELECT 1 FROM loops.inbox LIMIT 1
 ), host AS MATERIALIZED (
   SELECT id, platform_owned, tenant_id,
          (durable_tasks_enabled AND COALESCE(capability_report @> jsonb_build_object($8::text, true), false)) AS durable_task_capable,
@@ -13,7 +13,7 @@ WITH instant AS MATERIALIZED (
   FROM runner.runners
   WHERE id = $2 AND cordon_reason IS NULL
 ), eligible AS MATERIALIZED (
-  SELECT l.id AS lane_id, l.fleet_id, l.workspace_id, l.lane_type,
+  SELECT l.id AS thread_id, l.fleet_id, l.workspace_id, l.thread_type,
          CASE WHEN l.id <> l.fleet_id THEN l.id END AS durable_task_id,
          t.generation AS task_generation,
          l.last_runner_id,
@@ -22,23 +22,23 @@ WITH instant AS MATERIALIZED (
   FROM has_work
   CROSS JOIN instant
   CROSS JOIN host
-  JOIN exec.lanes l ON true
+  JOIN loops.threads l ON true
   JOIN fleet.fleets f ON f.id = l.fleet_id
-  LEFT JOIN runner.connections c ON c.id = l.active_conn_id
-  LEFT JOIN runner.parks pk ON pk.lane_id = l.id AND l.id = l.fleet_id
+  LEFT JOIN runner.connections c ON c.id = l.active_connection_id
+  LEFT JOIN runner.parks pk ON pk.thread_id = l.id AND l.id = l.fleet_id
   LEFT JOIN fleet.durable_tasks t ON t.id = l.id AND t.fleet_id = l.fleet_id AND t.workspace_id = l.workspace_id
   WHERE f.status = $1
     AND (host.platform_owned OR host.tenant_id = f.tenant_id)
     AND (host.platform_owned OR f.tenant_model_id IS NOT NULL)
     AND f.required_tags <@ host.tags
-    AND EXISTS (SELECT 1 FROM exec.inbox u WHERE u.lane_id = l.id)
+    AND EXISTS (SELECT 1 FROM loops.inbox u WHERE u.thread_id = l.id)
     AND ((CASE
-            WHEN l.active_conn_id IS NULL THEN l.run_expires_at
+            WHEN l.active_connection_id IS NULL THEN l.run_expires_at
             WHEN c.closed_at IS NULL THEN c.lease_expires_at
             ELSE LEAST(c.closed_at, c.lease_expires_at)
           END) < instant.read_at)
     AND (l.id <> l.fleet_id
-         OR pk.lane_id IS NULL
+         OR pk.thread_id IS NULL
          OR pk.expires_at <= instant.read_at
          OR pk.runner_id = $2
          OR NOT EXISTS (
@@ -47,7 +47,7 @@ WITH instant AS MATERIALIZED (
              AND r.last_seen_at > instant.read_at - $4::interval
              AND r.status = $5 AND r.degraded_reason IS NULL))
     AND (l.id = l.fleet_id
-         OR (l.lane_type = 'subagent' AND l.status <> 'cancelled')
+         OR (l.thread_type = 'subagent' AND l.status <> 'cancelled')
          OR (
            host.durable_task_capable
            AND t.id IS NOT NULL
@@ -60,13 +60,13 @@ JOIN LATERAL (
          (SELECT ch.head_checkpoint_id FROM runner.checkpoint_heads ch WHERE ch.turn_id = a.id) AS head_checkpoint_id
   FROM (
     SELECT a.id, a.created_at, a.durable_task_id, a.durable_task_generation
-    FROM exec.inbox a
-    WHERE a.lane_id = z.lane_id
+    FROM loops.inbox a
+    WHERE a.thread_id = z.thread_id
     ORDER BY a.sequence
     LIMIT 1
   ) a
-  WHERE ((z.lane_type <> 'task' AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
-      OR (z.lane_type = 'task' AND a.durable_task_id = z.durable_task_id
+  WHERE ((z.thread_type <> 'task' AND a.durable_task_id IS NULL AND a.durable_task_generation IS NULL)
+      OR (z.thread_type = 'task' AND a.durable_task_id = z.durable_task_id
           AND a.durable_task_generation = z.task_generation))
 ) head ON true
 WHERE ($12::timestamptz IS NULL OR (head.created_at, head.id) > ($12, $13::uuid))

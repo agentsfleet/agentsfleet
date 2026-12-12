@@ -34,10 +34,10 @@ fn progress(id: &str, completed: u32) -> DurableTaskActivity {
 async fn saved(run: &Held) -> DurableTaskActivityHistory {
     let Json(history) = sqlx::query_scalar::<_, Json<DurableTaskActivityHistory>>(
         "SELECT jsonb_build_object('items', durable_task_activity) \
-         FROM exec.inbox WHERE fleet_id=$1 AND id=$2 \
+         FROM loops.inbox WHERE fleet_id=$1 AND id=$2 \
          UNION ALL \
          SELECT jsonb_build_object('items', durable_task_activity) \
-         FROM exec.messages WHERE fleet_id=$1 AND id=$2",
+         FROM loops.messages WHERE fleet_id=$1 AND id=$2",
     )
     .bind(&run.fleet)
     .bind(&run.turn_id)
@@ -173,7 +173,7 @@ async fn contended_event_drops_progress_without_waiting_or_consuming_sequence() 
     let mut tx = sqlx::Connection::begin(&mut *connection)
         .await
         .expect("lock transaction");
-    sqlx::query("SELECT id FROM exec.inbox WHERE fleet_id=$1 AND id=$2 FOR UPDATE")
+    sqlx::query("SELECT id FROM loops.inbox WHERE fleet_id=$1 AND id=$2 FOR UPDATE")
         .bind(&run.fleet)
         .bind(&run.turn_id)
         .fetch_one(&mut *tx)
