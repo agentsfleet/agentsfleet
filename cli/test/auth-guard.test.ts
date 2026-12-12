@@ -7,7 +7,7 @@ import {
   UNBOUND_FAIL_MESSAGE,
 } from "../src/program/auth-guard.ts";
 
-const AFC = `afc_${"a".repeat(64)}`;
+const OIDC_TOKEN = "eyJhbGciOiJSUzI1NiJ9.eyJzdWIiOiJ1c2VyX2d1YXJkIn0.guard_sig";
 
 describe("requireAuth", () => {
   test("token present returns ok", () => {
@@ -46,7 +46,7 @@ describe("requireAuth", () => {
 describe("unboundTarget", () => {
   test("test_unbound_credential_refused_when_target_is_inferred", () => {
     const refusal = unboundTarget({
-      token: AFC,
+      token: OIDC_TOKEN,
       apiKey: null,
       apiUrl: "https://api.agentsfleet.net",
       storedApiUrl: null,
@@ -61,7 +61,7 @@ describe("unboundTarget", () => {
   test("a named target always wins — the operator said where to go", () => {
     expect(
       unboundTarget({
-        token: AFC,
+        token: OIDC_TOKEN,
         apiKey: null,
         apiUrl: "https://api.agentsfleet.net",
         storedApiUrl: null,
@@ -73,7 +73,7 @@ describe("unboundTarget", () => {
   test("a stored deployment IS what the ladder resolved, so it cannot disagree", () => {
     expect(
       unboundTarget({
-        token: AFC,
+        token: OIDC_TOKEN,
         apiKey: null,
         apiUrl: "https://api-dev.agentsfleet.net",
         storedApiUrl: "https://api-dev.agentsfleet.net",
@@ -85,8 +85,8 @@ describe("unboundTarget", () => {
   test("env API key is the credential in play, so the stored one is not judged", () => {
     expect(
       unboundTarget({
-        token: AFC,
-        apiKey: "agt_t_service_key",
+        token: OIDC_TOKEN,
+        apiKey: "ak_service_key",
         apiUrl: "https://api.agentsfleet.net",
         storedApiUrl: null,
         targetIsExplicit: false,
@@ -131,7 +131,7 @@ describe("guardCommand", () => {
   test("a deployment-exempt root passes authed even when unbound", () => {
     expect(
       guardCommand("doctor", {
-        token: AFC,
+        token: OIDC_TOKEN,
         apiKey: null,
         apiUrl: API_URL,
         storedApiUrl: null,
@@ -143,7 +143,7 @@ describe("guardCommand", () => {
   test("an unbound stored credential at an inferred target refuses with the DEPLOYMENT_UNKNOWN contract", () => {
     expect(
       guardCommand("list", {
-        token: AFC,
+        token: OIDC_TOKEN,
         apiKey: null,
         apiUrl: API_URL,
         storedApiUrl: null,
@@ -158,7 +158,7 @@ describe("guardCommand", () => {
   test("a bound credential passes: the stored deployment is the target", () => {
     expect(
       guardCommand("list", {
-        token: AFC,
+        token: OIDC_TOKEN,
         apiKey: null,
         apiUrl: API_URL,
         storedApiUrl: API_URL,

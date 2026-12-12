@@ -213,7 +213,7 @@ test.describe("workspace administration", () => {
     const revealField = page.getByLabel(/api key value/i);
     await expect(revealField).toBeVisible();
     const rawApiKey = await revealField.inputValue();
-    expect(rawApiKey.startsWith("agt_t")).toBe(true);
+    expect(rawApiKey.startsWith("ak_")).toBe(true);
 
     const { root: tempRoot, stateDir } = await makeCliStateDir(TEMP_DIR_PREFIX);
     createdTempRoot = tempRoot;

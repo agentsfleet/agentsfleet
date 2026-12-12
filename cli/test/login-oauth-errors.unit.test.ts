@@ -168,7 +168,7 @@ describe("login-oauth validation and error branches", () => {
         { ...baseAuth, interval: 0.001 },
       ),
     );
-    expect(quick).toBe("tok");
+    expect(quick.idToken).toBe("tok");
   });
 
   test("rejects oversized OAuth responses and maps in-flight SIGINT abort to InterruptedError", async () => {

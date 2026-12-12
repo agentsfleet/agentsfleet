@@ -5,15 +5,15 @@ import { Cause, Effect, Exit, Option } from "effect";
 import { AuthError, MeValidationError } from "../src/errors/index.ts";
 import {
   IDENTITY,
-  MINTED_CREDENTIAL,
   TEST_JWT,
+  TEST_REFRESH_TOKEN,
   makeRecorder,
 } from "./login-acceptance-fixtures.ts";
 import { freshFixture, runLogin } from "./login-acceptance-client.ts";
 import { ACCEPTANCE_APP_URL } from "./login-acceptance-server.ts";
 
 describe("login acceptance — RFC 8628 device grant end-to-end", () => {
-  test("cli-config → device_authorization → poll → mint afc_ → /v1/users/me → exit 0", async () => {
+  test("cli-config → device_authorization → poll → save OIDC tokens → /v1/users/me → exit 0", async () => {
     const rec = makeRecorder();
     const fixture = freshFixture();
 
@@ -21,11 +21,8 @@ describe("login acceptance — RFC 8628 device grant end-to-end", () => {
     if (Exit.isFailure(exit)) {
       throw new Error(`expected success, got: ${Cause.pretty(exit.cause)}`);
     }
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
-    expect(rec.savedToken).not.toBe(TEST_JWT);
-    expect(rec.savedSessionId).toBeNull();
-    expect(fixture.mintCalls.count).toBe(1);
-    expect(fixture.mintCalls.authorization).toBe(TEST_JWT);
+    expect(rec.savedToken).toBe(TEST_JWT);
+    expect(rec.savedRefreshToken).toBe(TEST_REFRESH_TOKEN);
     expect(
       rec.stdout.some((line) => line.includes(`${ACCEPTANCE_APP_URL}/oauth/device?user_code=ACPT-CODE`)),
     ).toBe(true);
@@ -39,7 +36,7 @@ describe("login acceptance — RFC 8628 device grant end-to-end", () => {
 });
 
 describe("login acceptance — jsonMode rendering + rollback", () => {
-  test("a 404 on the identity read rolls back the credential it just minted", async () => {
+  test("a 404 on the identity read rolls back the credential it just persisted", async () => {
     const rec = makeRecorder();
     const exit = await Effect.runPromiseExit(
       runLogin(rec, freshFixture(), { identityNotFound: true }),
@@ -49,7 +46,7 @@ describe("login acceptance — jsonMode rendering + rollback", () => {
       ? Option.getOrNull(Cause.findErrorOption(exit.cause))
       : null;
     expect(err).toBeInstanceOf(MeValidationError);
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
+    expect(rec.savedToken).toBe(TEST_JWT);
     expect(rec.cleared).toBe(true);
     expect(rec.stdout.some((line) => line.includes("login complete"))).toBe(false);
   });
@@ -62,7 +59,7 @@ describe("login acceptance — jsonMode rendering + rollback", () => {
       }),
     );
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
+    expect(rec.savedToken).toBe(TEST_JWT);
     expect(rec.stdout.some((line) => line.includes("login complete"))).toBe(true);
     expect(rec.stdout.some((line) => line.includes("signed in as"))).toBe(false);
   });
@@ -71,8 +68,7 @@ describe("login acceptance — jsonMode rendering + rollback", () => {
     const rec = makeRecorder();
     const exit = await Effect.runPromiseExit(runLogin(rec, freshFixture(), { jsonMode: true }));
     expect(Exit.isSuccess(exit)).toBe(true);
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
-    expect(rec.savedToken).not.toBe(TEST_JWT);
+    expect(rec.savedToken).toBe(TEST_JWT);
     expect(rec.stdout.some((l) => l.includes('"status":"complete"'))).toBe(true);
     expect(rec.stdout.some((l) => l.includes('"token_saved":true'))).toBe(true);
     expect(rec.stdout.some((l) => l.includes("login complete"))).toBe(false);
@@ -86,8 +82,7 @@ describe("login acceptance — jsonMode rendering + rollback", () => {
       ? Option.getOrNull(Cause.findErrorOption(exit.cause))
       : null;
     expect(err).toBeInstanceOf(MeValidationError);
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
-    expect(rec.savedToken).not.toBe(TEST_JWT);
+    expect(rec.savedToken).toBe(TEST_JWT);
     expect(rec.cleared).toBe(true);
   });
 
@@ -102,7 +97,7 @@ describe("login acceptance — jsonMode rendering + rollback", () => {
       : null;
     expect(err).toBeInstanceOf(MeValidationError);
     expect(rec.cleared).toBe(true);
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
+    expect(rec.savedToken).toBe(TEST_JWT);
   });
 
   test("authorization_pending poll retries until approved", async () => {
@@ -114,25 +109,22 @@ describe("login acceptance — jsonMode rendering + rollback", () => {
     if (Exit.isFailure(exit)) {
       throw new Error(`expected retry success, got: ${Cause.pretty(exit.cause)}`);
     }
-    expect(rec.savedToken).toBe(MINTED_CREDENTIAL);
+    expect(rec.savedToken).toBe(TEST_JWT);
     expect(fixture.deviceTokenPolls.count).toBe(2);
   });
-});
 
-describe("login acceptance — the credential exchange", () => {
-  test("test_failed_exchange_persists_nothing — refused mint writes nothing", async () => {
+  test("expired device token persists nothing", async () => {
     const rec = makeRecorder();
     const fixture = freshFixture();
     const exit = await Effect.runPromiseExit(
-      runLogin(rec, fixture, { mintFails: true }),
+      runLogin(rec, fixture, { tokenFails: true }),
     );
     expect(Exit.isFailure(exit)).toBe(true);
-    expect(fixture.mintCalls.count).toBe(1);
     expect(rec.savedToken).toBeNull();
     const err = Exit.isFailure(exit)
       ? Option.getOrNull(Cause.findErrorOption(exit.cause))
       : null;
     expect(err).toBeInstanceOf(AuthError);
-    expect((err as InstanceType<typeof AuthError>).code).toBe("UZ-AUTH-006");
+    expect((err as InstanceType<typeof AuthError>).code).toBe("UZ-AUTH-003");
   });
 });

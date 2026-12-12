@@ -38,15 +38,12 @@ export const STATE_STORE_SUGGESTION =
 
 export interface Credentials {
   token: string | null;
+  refresh_token: string | null;
+  expires_at: number | null;
+  issuer: string | null;
+  client_id: string | null;
   saved_at: number | null;
-  session_id: string | null;
   api_url: string | null;
-  // Server-side identifier of the credential in `token`, returned once at
-  // mint. Kept so this terminal can revoke its own credential by name
-  // without listing every credential the person owns. Null only in the
-  // signed-out record.
-  credential_id: string | null;
-  machine_name?: string;
 }
 
 export interface WorkspaceItem {
@@ -80,10 +77,12 @@ function resolveStatePaths(env: NodeJS.ProcessEnv): StatePaths {
 export function emptyCredentials(): Credentials {
   return {
     token: null,
+    refresh_token: null,
+    expires_at: null,
+    issuer: null,
+    client_id: null,
     saved_at: null,
-    session_id: null,
     api_url: null,
-    credential_id: null,
   };
 }
 

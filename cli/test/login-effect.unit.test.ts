@@ -156,10 +156,12 @@ describe("loginEffect — a terminal is required", () => {
         getAccessToken: Effect.sync(() => state.token),
         snapshot: Effect.succeed({
           accessToken: Option.none(),
+          refreshToken: Option.none(),
+          expiresAt: null,
+          issuer: null,
+          clientId: null,
           savedAt: null,
-          sessionId: null,
           apiUrl: null,
-          credentialId: null,
         }),
         saveAccessToken: (input) =>
           Effect.sync(() => {
@@ -207,7 +209,7 @@ describe("loginEffect — a terminal is required", () => {
   });
 
   test("a piped value is not read as a credential", async () => {
-    const { exit, browser, creds } = await nonTty("  agt_tpiped-value\n");
+    const { exit, browser, creds } = await nonTty("  ak_piped_value\n");
     expect(failureValue(exit)).toBeInstanceOf(InterruptedError);
     expect(creds.saves()).toBe(0);
     expect(browser.opens()).toBe(0);

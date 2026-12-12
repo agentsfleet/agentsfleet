@@ -73,11 +73,11 @@ describe("agentsfleet whoami", () => {
 
   it("refuses a stored credential that no longer loads, without asking the server", async () => {
     // The pre-action guard reads the raw stored string; the credentials service
-    // refuses a value that is not shaped like a credential. A `credentials.json`
-    // holding a stale session token therefore clears the guard and reaches the
-    // command, which must still report it as signed out rather than sending a
-    // request it knows will fail.
-    const stale = await makeStubbedStateDir({ token: "header.payload.signature" });
+    // refuses a value that is not shaped like a compact OIDC JWT. A
+    // `credentials.json` holding a retired `afc_` credential therefore clears
+    // the guard and reaches the command, which must still report it as signed
+    // out rather than sending a request it knows will fail.
+    const stale = await makeStubbedStateDir({ token: "afc_retired_legacy_credential" });
     try {
       const result = await runFleetctl(["whoami"], {
         env: composeEnv({

@@ -11,7 +11,12 @@
 
 import { Option } from "effect";
 import { Flag, Argument } from "effect/cli";
-import { EXAMPLE_UUIDV7, isValidId } from "../../lib/id.ts";
+import {
+  EXAMPLE_UUIDV7,
+  EXPECTED_API_KEY_ID,
+  isValidApiKeyId,
+  isValidId,
+} from "../../lib/id.ts";
 import {
   HTTPS_SCHEME_PREFIX,
   OPENAI_COMPATIBLE_PROVIDER,
@@ -21,6 +26,7 @@ import { eventTime } from "../../lib/event-time.ts";
 import { readFleetAddress } from "../../lib/fleet-address.ts";
 
 const NOT_A_UUIDV7 = `expected uuidv7 format (e.g. ${EXAMPLE_UUIDV7})` as const;
+const NOT_AN_API_KEY_ID = EXPECTED_API_KEY_ID;
 const NOT_A_FLEET_NAME = "expected @ and a fleet name of 1 to 64 a-z, 0-9 or - characters (e.g. @support-triage)" as const;
 const FLEET_NAME_PREFIX = "@" as const;
 const FLEET_ID_ARGUMENT = "fleet_id" as const;
@@ -243,11 +249,6 @@ export const fleetModelFlag = textFlag(
   METAVAR.ref,
 );
 
-export const tokenNameFlag = textFlag(
-  "token-name",
-  "Machine label for this CLI credential, shown in `whoami` (default: your hostname)",
-  METAVAR.label,
-);
 export const forceFlag = Flag.Boolean("force").pipe(
   Flag.withDescription("Replace the saved sign-in without asking"),
   Flag.withDefault(false),
@@ -301,7 +302,10 @@ export const modelRefArgument = Argument.String("model_ref").pipe(
 export const workspaceIdArgument = idArgument("workspace_id", WORKSPACE_ID_DESC);
 export const workspaceIdOptionalArgument = workspaceIdArgument.pipe(Argument.optional);
 export const gateIdArgument = idArgument("gate_id", "Request ID from `agentsfleet fleet approvals list`");
-export const apiKeyIdArgument = idArgument("api_key_id", "API key ID");
+export const apiKeyIdArgument = Argument.String("api_key_id").pipe(
+  Argument.withDescription("API key ID"),
+  Argument.filter((value: string) => isValidApiKeyId(value), () => NOT_AN_API_KEY_ID),
+);
 // An email or a user ID, and an invite ID or link: plain strings here, because
 // each takes two shapes, and the command resolves which before any request.
 export const memberArgument = Argument.String("member").pipe(

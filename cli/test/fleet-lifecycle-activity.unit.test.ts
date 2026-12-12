@@ -181,11 +181,13 @@ const runLogs = async (
       Effect.provide(Layer.succeed(Credentials, {
         getAccessToken: Effect.succeed(Option.some(Redacted.make("tok_test"))),
         snapshot: Effect.succeed({
-          accessToken: Option.none(),
+          accessToken: Option.some(Redacted.make("tok_test")),
+          refreshToken: Option.none(),
+          expiresAt: null,
+          issuer: null,
+          clientId: null,
           savedAt: null,
-          sessionId: null,
           apiUrl: null,
-          credentialId: null,
         }),
         saveAccessToken: () => Effect.void,
         clearAccessToken: Effect.void,

@@ -94,6 +94,7 @@ export interface RequiresIdentifierRow {
   readonly argName: string;
   readonly apiHits: boolean;
   readonly validatesClient: boolean;
+  readonly idKind?: "uuidv7" | "api_key";
   readonly expectedErrorCode?: string;
   readonly clientRejectCode?: string | null;
 }
@@ -126,13 +127,11 @@ export const REQUIRES_IDENTIFIER: ReadonlyArray<RequiresIdentifierRow> = [
   { args: ["fleet", "logs"], expectedErrorCode: "UZ-AGT-009", argName: "fleet_id", apiHits: false, validatesClient: true },
   { args: ["workspace", "use"], argName: "workspace_id", apiHits: false, validatesClient: true, clientRejectCode: "UNKNOWN_WORKSPACE" },
   { args: ["workspace", "delete"], argName: "workspace_id", apiHits: false, validatesClient: true, clientRejectCode: null },
-  // Measured, not assumed: `api-key delete not-a-uuid` answers INVALID_ARGUMENT
-  // with the uuidv7 example and issues no request against an unroutable API.
-  // It was marked validatesClient: false on the theory that its rejection came
-  // from the argument's own id check and omitted the `invalid <name>: ` stem;
-  // the stem is there. The server-side probe still applies: a well-formed but
-  // unknown key answers UZ-APIKEY-003 (ERR_APIKEY_NOT_FOUND).
-  { args: ["api-keys", "delete"], expectedErrorCode: "UZ-APIKEY-003", argName: "api_key_id", apiHits: true, validatesClient: true },
+  // Clerk API key IDs are opaque identifiers (`[A-Za-z0-9_-]{1,128}`), not
+  // UUIDv7s; malformed samples with spaces or punctuation are rejected
+  // client-side before dialling. A syntactically valid unknown key answers
+  // UZ-APIKEY-003 (ERR_APIKEY_NOT_FOUND).
+  { args: ["api-keys", "delete"], expectedErrorCode: "UZ-APIKEY-003", argName: "api_key_id", apiHits: true, validatesClient: true, idKind: "api_key" },
   // grant delete also requires --fleet <id>, so the generic single-ID matrix
   // cannot exercise the SERVER probe without a live fleet fixture. The
   // client-side half needs no fixture and was being skipped for no reason:
@@ -301,6 +300,12 @@ export const MALFORMED_ID_INVOCATIONS: ReadonlyArray<ReadonlyArray<string>> = [
 export const INVALID_ID_SAMPLES: ReadonlyArray<string> = [
   "not-a-uuid",
   "foo",
+  "abc def",
+];
+
+export const INVALID_API_KEY_ID_SAMPLES: ReadonlyArray<string> = [
+  "bad id!",
+  "foo/bar",
   "abc def",
 ];
 

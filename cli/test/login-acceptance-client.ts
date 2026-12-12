@@ -65,15 +65,17 @@ const credentialsLayer = (rec: Recorder): Layer.Layer<Credentials> =>
     getAccessToken: Effect.sync(() => Option.none<Redacted.Redacted<string>>()),
     snapshot: Effect.succeed({
       accessToken: Option.none(),
+      refreshToken: Option.none(),
+      expiresAt: null,
+      issuer: null,
+      clientId: null,
       savedAt: null,
-      sessionId: null,
       apiUrl: null,
-      credentialId: null,
     }),
     saveAccessToken: (input) =>
       Effect.sync(() => {
         rec.savedToken = Redacted.value(input.token);
-        rec.savedSessionId = input.sessionId;
+        rec.savedRefreshToken = input.refreshToken ? Redacted.value(input.refreshToken) : null;
         rec.saves += 1;
       }),
     clearAccessToken: Effect.sync(() => {
@@ -148,22 +150,20 @@ export const runLogin = (
     identityUnreadable?: boolean;
     identity?: Record<string, unknown>;
     pendingBeforeApprove?: number;
-    mintFails?: boolean;
+    tokenFails?: boolean;
   } = {},
 ): Effect.Effect<void, CliError, never> =>
   loginEffect({
     noOpen: true,
     noInput: false,
     force: true,
-    tokenName: undefined,
   }).pipe(
     Effect.provide(
-      httpLayer(fixture, {
+      httpLayer({
         identityFails: opts.identityFails ?? false,
         identityNotFound: opts.identityNotFound ?? false,
         identityUnreadable: opts.identityUnreadable ?? false,
         ...(opts.identity !== undefined ? { identity: opts.identity } : {}),
-        mintFails: opts.mintFails ?? false,
       }),
     ),
     Effect.provide(inputLayer),
@@ -180,7 +180,10 @@ export const runLogin = (
     Effect.provide(
       makeConfig(
         opts.jsonMode ?? false,
-        oauthFetchImpl(fixture, { pendingBeforeApprove: opts.pendingBeforeApprove ?? 0 }),
+        oauthFetchImpl(fixture, {
+          pendingBeforeApprove: opts.pendingBeforeApprove ?? 0,
+          tokenFails: opts.tokenFails ?? false,
+        }),
       ),
     ),
     Effect.provide(telemetryLayer),
@@ -189,5 +192,4 @@ export const runLogin = (
 
 export const freshFixture = (): OAuthAcceptanceFixture => ({
   deviceTokenPolls: { count: 0 },
-  mintCalls: { count: 0, authorization: null, machineName: null },
 });

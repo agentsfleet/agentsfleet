@@ -3,19 +3,17 @@
 import type { FetchImpl } from "../src/lib/http.ts";
 import type { HttpRequestInput } from "../src/services/http-client.ts";
 
-import { Effect, Layer, Redacted } from "effect";
+import { Effect, Layer } from "effect";
 import { HttpClient } from "../src/services/http-client.ts";
 import {
   AUTH_CLI_CONFIG_PATH,
-  CLI_CREDENTIALS_PATH,
   USERS_ME_PATH,
 } from "../src/lib/api-paths.ts";
 import { NetworkError, ServerError } from "../src/errors/index.ts";
 import {
   IDENTITY,
-  MINTED_CREDENTIAL,
-  MINTED_CREDENTIAL_ID,
   TEST_JWT,
+  TEST_REFRESH_TOKEN,
 } from "./login-acceptance-fixtures.ts";
 
 export const ACCEPTANCE_ISSUER = "https://clerk.acceptance.test";
@@ -24,16 +22,11 @@ export const ACCEPTANCE_APP_URL = "https://app.acceptance.test";
 
 export interface OAuthAcceptanceFixture {
   readonly deviceTokenPolls: { count: number };
-  readonly mintCalls: {
-    count: number;
-    authorization: string | null;
-    machineName: string | null;
-  };
 }
 
 export const oauthFetchImpl = (
   fixture: OAuthAcceptanceFixture,
-  opts: { readonly pendingBeforeApprove?: number } = {},
+  opts: { readonly pendingBeforeApprove?: number; readonly tokenFails?: boolean } = {},
 ): FetchImpl =>
   async (url: string | URL | Request) => {
     const target = typeof url === "string" ? url : url instanceof URL ? url.toString() : url.url;
@@ -51,6 +44,12 @@ export const oauthFetchImpl = (
     }
     if (target === `${ACCEPTANCE_ISSUER}/oauth/token`) {
       fixture.deviceTokenPolls.count += 1;
+      if (opts.tokenFails) {
+        return new Response(JSON.stringify({ error: "expired_token" }), {
+          status: 400,
+          headers: { "Content-Type": "application/json" },
+        });
+      }
       if (fixture.deviceTokenPolls.count <= (opts.pendingBeforeApprove ?? 0)) {
         return new Response(JSON.stringify({ error: "authorization_pending" }), {
           status: 400,
@@ -61,6 +60,7 @@ export const oauthFetchImpl = (
         JSON.stringify({
           access_token: "oauth_access_acceptance",
           id_token: TEST_JWT,
+          refresh_token: TEST_REFRESH_TOKEN,
           token_type: "Bearer",
           expires_in: 300,
         }),
@@ -71,13 +71,11 @@ export const oauthFetchImpl = (
   };
 
 export const httpLayer = (
-  fixture: OAuthAcceptanceFixture,
   opts: {
     identityFails?: boolean;
     identityNotFound?: boolean;
     identityUnreadable?: boolean;
     identity?: Record<string, unknown>;
-    mintFails?: boolean;
   } = {},
 ): Layer.Layer<HttpClient> =>
   Layer.succeed(HttpClient, {
@@ -88,31 +86,6 @@ export const httpLayer = (
           issuer: ACCEPTANCE_ISSUER,
           client_id: ACCEPTANCE_CLIENT_ID,
           app_url: ACCEPTANCE_APP_URL,
-        } as T);
-      }
-      if (method === "POST" && path === CLI_CREDENTIALS_PATH) {
-        const body = input.body as { machine_name: string };
-        fixture.mintCalls.count += 1;
-        fixture.mintCalls.machineName = body.machine_name;
-        fixture.mintCalls.authorization = input.token
-          ? Redacted.value(input.token)
-          : null;
-        if (opts.mintFails) {
-          return Effect.fail(
-            new ServerError({
-              detail: "session expired before the exchange",
-              suggestion: "sign in again",
-              code: "UZ-AUTH-006",
-              status: 401,
-              requestId: "req_mint_1",
-            }),
-          );
-        }
-        return Effect.succeed({
-          id: MINTED_CREDENTIAL_ID,
-          credential: MINTED_CREDENTIAL,
-          machine_name: body.machine_name,
-          deployment: "https://api.test.local",
         } as T);
       }
       if (method === "GET" && path.startsWith("/v1/tenants/me/workspaces?")) {

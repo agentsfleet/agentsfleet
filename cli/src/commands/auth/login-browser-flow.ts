@@ -2,7 +2,7 @@
 
 import type { CliError } from "../../errors/index.ts";
 import type { CallbackDecision } from "./login-callback.ts";
-import type { CliOAuthConfig } from "./login-oauth.ts";
+import type { CliOAuthConfig, OAuthTokens } from "./login-oauth.ts";
 
 import { Effect } from "effect";
 import { InterruptedError, SessionAbortedError } from "../../errors/index.ts";
@@ -94,7 +94,7 @@ export class TerminalLoginControls {
 
 export const browserLogin = <A, E, R>(
   oauthConfig: CliOAuthConfig,
-  complete: (idToken: string) => Effect.Effect<A, E, R>,
+  complete: (tokens: OAuthTokens) => Effect.Effect<A, E, R>,
   createCallback: (state: string) => LoginCallback = (state) => new LoginCallback(state),
   createControls: (callback: LoginCallback) => TerminalLoginControls = (callback) =>
     new TerminalLoginControls(callback),
@@ -138,14 +138,14 @@ const finalizeBrowserApproval = <A, E, R>(
   pkce: ReturnType<typeof generatePkcePair>,
   callback: LoginCallback,
   code: string,
-  complete: (idToken: string) => Effect.Effect<A, E, R>,
+  complete: (tokens: OAuthTokens) => Effect.Effect<A, E, R>,
 ): Effect.Effect<A, CliError | E, CliConfig | Output | R> =>
   Effect.gen(function* () {
     const config = yield* CliConfig;
     const output = yield* Output;
     if (output.format === OUTPUT_FORMAT.text) yield* output.info("Finalizing sign-in…");
     const fetchFn = config.fetchImpl ?? fetch;
-    const idToken = yield* withSigintAbort((signal) =>
+    const tokens = yield* withSigintAbort((signal) =>
       exchangeAuthCode(fetchFn, oauthConfig, {
         code,
         verifier: pkce.verifier,
@@ -153,7 +153,7 @@ const finalizeBrowserApproval = <A, E, R>(
         signal,
       }),
     );
-    const result = yield* complete(idToken);
+    const result = yield* complete(tokens);
     callback.finish(true);
     return result;
   });
@@ -162,7 +162,7 @@ const runBrowserCallback = <A, E, R>(
   oauthConfig: CliOAuthConfig,
   pkce: ReturnType<typeof generatePkcePair>,
   callback: LoginCallback,
-  complete: (idToken: string) => Effect.Effect<A, E, R>,
+  complete: (tokens: OAuthTokens) => Effect.Effect<A, E, R>,
   createControls: (callback: LoginCallback) => TerminalLoginControls,
 ): Effect.Effect<A, CliError | E, Browser | CliConfig | Output | R> =>
   Effect.acquireUseRelease(

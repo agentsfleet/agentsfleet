@@ -37,7 +37,7 @@ import {
 } from "./global-setup.ts";
 import { attachJwt } from "./fixtures/clerk-admin.ts";
 import { completeCliAuthHandoff } from "./fixtures/browser.ts";
-import { CLI_CREDENTIAL_PATTERN } from "../../src/constants/cli-credential.ts";
+import { OIDC_TOKEN_PATTERN } from "../../src/constants/cli-credential.ts";
 
 const target = process.env.AGENTSFLEET_ACCEPTANCE_TARGET ?? "";
 const isLive = target.startsWith("https://");
@@ -142,7 +142,7 @@ if (!isLive) {
 
         const creds = JSON.parse(await fs.readFile(credentialsPath, "utf8")) as { token: string };
         assert.equal(typeof creds.token, "string");
-        assert.match(creds.token, CLI_CREDENTIAL_PATTERN, "persisted token is not a CLI credential");
+        assert.match(creds.token, OIDC_TOKEN_PATTERN, "persisted token is not an OIDC JWT");
 
         const authStatus = await spawn(["whoami", "--json"]);
         assert.equal(authStatus.code, 0,

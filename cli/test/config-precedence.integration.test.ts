@@ -39,12 +39,8 @@ import { describe, test, expect } from "bun:test";
 
 import { runCli } from "../src/cli.ts";
 import { saveCredentials, saveWorkspaces } from "../src/lib/state.ts";
-import { bufferStream, withAuthedStateDir, withFreshStateDir, cliEnv } from "./helpers-cli-state.ts";
+import { FIXTURE_CREDENTIAL, bufferStream, withAuthedStateDir, withFreshStateDir, cliEnv } from "./helpers-cli-state.ts";
 import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.ts";
-import {
-  CLI_CREDENTIAL_BODY_LEN,
-  CLI_CREDENTIAL_PREFIX,
-} from "../src/constants/cli-credential.ts";
 
 // `list` (top-level, cli-tree-fleet.ts) is the authed, workspace-scoped
 // surface under test — it GETs /v1/workspaces/<wsId>/fleets with a Bearer
@@ -63,8 +59,8 @@ const WS_OVERRIDE = "01900000-0000-7000-8000-0000000fffff";
 // The on-disk value is a minted credential, so it carries the afc_ shape
 // services/credentials.ts validates on load. Built by repetition so this
 // file holds no high-entropy literal.
-const DISK_TOKEN = `${CLI_CREDENTIAL_PREFIX}${"c".repeat(CLI_CREDENTIAL_BODY_LEN)}`;
-const ENV_API_KEY = "agt_t_envkey";
+const DISK_TOKEN = FIXTURE_CREDENTIAL;
+const ENV_API_KEY = "ak_envkey_fixture";
 
 // A creds.api_url that can never answer: if a precedence rung wrongly lets it
 // win, the request never reaches the mock and `calls` is empty — a louder,
@@ -99,13 +95,15 @@ function listRoutes(...wsIds: ReadonlyArray<string>): MockRoutes {
 // Seed credentials.json with an explicit api_url. withAuthedStateDir seeds a
 // token + workspace; this overwrites the credential so a test can pin the
 // api_url rung deterministically.
-async function seedCreds(apiUrl: string | null, sessionId: string): Promise<void> {
+async function seedCreds(apiUrl: string | null, _label: string): Promise<void> {
   await saveCredentials(process.env, {
     token: DISK_TOKEN,
+    refresh_token: null,
+    expires_at: null,
+    issuer: null,
+    client_id: null,
     saved_at: Date.now(),
-    session_id: sessionId,
     api_url: apiUrl,
-    credential_id: null,
   });
 }
 

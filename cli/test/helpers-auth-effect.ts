@@ -79,10 +79,12 @@ export const analyticsLayer = (rec: Recorder): Layer.Layer<Analytics> =>
 
 export interface FakeCredsState {
   token: Option.Option<Redacted.Redacted<string>>;
+  refreshToken?: Option.Option<Redacted.Redacted<string>>;
+  expiresAt?: number | null;
+  issuer?: string | null;
+  clientId?: string | null;
   savedAt: number | null;
-  sessionId: string | null;
   apiUrl: string | null;
-  credentialId?: string | null;
 }
 
 export const credentialsLayer = (
@@ -93,23 +95,31 @@ export const credentialsLayer = (
     getAccessToken: Effect.sync(() => state.token),
     snapshot: Effect.sync(() => ({
       accessToken: state.token,
+      refreshToken: state.refreshToken ?? Option.none(),
+      expiresAt: state.expiresAt ?? null,
+      issuer: state.issuer ?? null,
+      clientId: state.clientId ?? null,
       savedAt: state.savedAt,
-      sessionId: state.sessionId,
       apiUrl: state.apiUrl,
-      credentialId: state.credentialId ?? null,
     })),
     saveAccessToken: (input) =>
       Effect.sync(() => {
         state.token = Option.some(input.token);
+        state.refreshToken = input.refreshToken ? Option.some(input.refreshToken) : Option.none();
+        state.expiresAt = input.expiresAt ?? null;
+        state.issuer = input.issuer ?? null;
+        state.clientId = input.clientId ?? null;
         state.savedAt = Date.now();
-        state.sessionId = input.sessionId;
         state.apiUrl = input.apiUrl ?? null;
         rec.credentialOps.push("save");
       }),
     clearAccessToken: Effect.sync(() => {
       state.token = Option.none();
+      state.refreshToken = Option.none();
+      state.expiresAt = null;
+      state.issuer = null;
+      state.clientId = null;
       state.savedAt = null;
-      state.sessionId = null;
       rec.credentialOps.push("clear");
     }),
   });

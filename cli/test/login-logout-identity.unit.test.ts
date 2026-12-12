@@ -97,10 +97,12 @@ const credentialsLayer = (rec: IdentityRecorder): Layer.Layer<Credentials> => {
     getAccessToken: Effect.sync(() => state.token),
     snapshot: Effect.sync(() => ({
       accessToken: state.token,
+      refreshToken: Option.none(),
+      expiresAt: null,
+      issuer: null,
+      clientId: null,
       savedAt: state.savedAt,
-      sessionId: state.sessionId,
       apiUrl: null,
-      credentialId: null,
     })),
     saveAccessToken: (input) =>
       Effect.sync(() => {

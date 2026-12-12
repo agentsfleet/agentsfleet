@@ -19,7 +19,7 @@ import {
   deviceVerificationUrl,
   pollDeviceToken,
 } from "../src/commands/auth/login-oauth-device.ts";
-import { AUTH_CLI_CONFIG_PATH, CLI_CREDENTIALS_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
+import { AUTH_CLI_CONFIG_PATH, USERS_ME_PATH } from "../src/lib/api-paths.ts";
 import { AuthError, SessionAbortedError } from "../src/errors/index.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
@@ -36,7 +36,7 @@ import {
   telemetryLayer,
   workspacesLayer,
 } from "./helpers-login-effect.ts";
-import { IDENTITY, MINTED_CREDENTIAL, MINTED_CREDENTIAL_ID, TEST_JWT } from "./login-acceptance-fixtures.ts";
+import { IDENTITY, TEST_JWT, TEST_REFRESH_TOKEN } from "./login-acceptance-fixtures.ts";
 
 const CFG: CliOAuthConfig = {
   issuer: "https://clerk.oauth-unit.test",
@@ -80,11 +80,11 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     }
   });
 
-  test("exchanges PKCE authorization code with matching verifier and saves durable afc_", async () => {
+  test("exchanges PKCE authorization code with matching verifier and saves OIDC tokens", async () => {
     let seenCode = "";
     let seenVerifier = "";
     let seenChallenge = "";
-    const saved: { token: string | null } = { token: null };
+    const saved: { token: string | null; refreshToken: string | null } = { token: null, refreshToken: null };
     const callbackState: { response: Promise<Response> | null } = { response: null };
 
     const oauthFetch: FetchImpl = async (_url: string | URL | Request, init?: RequestInit) => {
@@ -94,16 +94,17 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       expect(pkceChallenge(seenVerifier)).toBe(seenChallenge);
       expect(params.get("grant_type")).toBe("authorization_code");
       expect(params.get("client_id")).toBe(CFG.client_id);
-      return new Response(JSON.stringify({ id_token: TEST_JWT, access_token: "at" }), {
-        status: 200,
-        headers: { "Content-Type": "application/json" },
-      });
+      return new Response(
+        JSON.stringify({ id_token: TEST_JWT, refresh_token: TEST_REFRESH_TOKEN, access_token: "at", expires_in: 300 }),
+        { status: 200, headers: { "Content-Type": "application/json" } },
+      );
     };
 
     const browser = Layer.succeed(Browser, {
       open: (authorizeUrl) =>
         Effect.promise(async () => {
           const parsed = new URL(authorizeUrl);
+          expect(parsed.searchParams.get("scope")).toContain("offline_access");
           seenChallenge = parsed.searchParams.get("code_challenge") ?? "";
           const redirectUri = parsed.searchParams.get("redirect_uri");
           const state = parsed.searchParams.get("state");
@@ -120,15 +121,10 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     const http = Layer.succeed(HttpClient, {
       request: <T>(input: HttpRequestInput) => {
         if (input.path === AUTH_CLI_CONFIG_PATH) return Effect.succeed(CFG as T);
-        if (input.path === CLI_CREDENTIALS_PATH) {
+        if (input.path === USERS_ME_PATH) {
           expect(input.token ? Redacted.value(input.token) : null).toBe(TEST_JWT);
-          return Effect.succeed({
-            id: MINTED_CREDENTIAL_ID,
-            credential: MINTED_CREDENTIAL,
-            machine_name: "test-host",
-          } as T);
+          return Effect.succeed(IDENTITY as T);
         }
-        if (input.path === USERS_ME_PATH) return Effect.succeed(IDENTITY as T);
         if (input.path.startsWith("/v1/tenants/me/workspaces?")) {
           return Effect.succeed({ items: [], tenant_id: "t", total: null, next_cursor: null } as T);
         }
@@ -140,21 +136,24 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       getAccessToken: Effect.succeed(Option.none()),
       snapshot: Effect.succeed({
         accessToken: Option.none(),
+        refreshToken: Option.none(),
+        expiresAt: null,
+        issuer: null,
+        clientId: null,
         savedAt: null,
-        sessionId: null,
         apiUrl: null,
-        credentialId: null,
       }),
       saveAccessToken: (input) =>
         Effect.sync(() => {
           saved.token = Redacted.value(input.token);
+          saved.refreshToken = input.refreshToken ? Redacted.value(input.refreshToken) : null;
         }),
       clearAccessToken: Effect.void,
     });
 
     const rec = makeRec();
     const exit = await Effect.runPromiseExit(
-      loginEffect({ noOpen: false, noInput: false, force: true, tokenName: undefined }).pipe(
+      loginEffect({ noOpen: false, noInput: false, force: true }).pipe(
         Effect.provide(
           Layer.mergeAll(
             http,
@@ -178,7 +177,8 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     expect(await cbResp.text()).toContain("Authorization granted");
     expect(seenCode).toBe("real-pkce-code");
     expect(seenVerifier.length).toBeGreaterThan(20);
-    expect(saved.token).toBe(MINTED_CREDENTIAL);
+    expect(saved.token).toBe(TEST_JWT);
+    expect(saved.refreshToken).toBe(TEST_REFRESH_TOKEN);
   });
 
   test("device grant points at <app_url>/oauth/device and handles authorization_pending, slow_down, and errors", async () => {
@@ -195,7 +195,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       return new Response(JSON.stringify({ id_token: TEST_JWT }), { status: 200 });
     };
 
-    const token = await Effect.runPromise(
+    const tokens = await Effect.runPromise(
       pollDeviceToken(
         fetchPoll,
         CFG,
@@ -212,7 +212,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
         },
       ),
     );
-    expect(token).toBe(TEST_JWT);
+    expect(tokens.idToken).toBe(TEST_JWT);
     expect(sleptMs).toEqual([2000, 2000, 7000]);
 
     const deniedExit = await Effect.runPromiseExit(
@@ -262,9 +262,6 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     const http = Layer.succeed(HttpClient, {
       request: <T>(req: HttpRequestInput) => {
         if (req.path === AUTH_CLI_CONFIG_PATH) return Effect.succeed(CFG as T);
-        if (req.path === CLI_CREDENTIALS_PATH) {
-          return Effect.succeed({ id: MINTED_CREDENTIAL_ID, credential: MINTED_CREDENTIAL, machine_name: "test-host" } as T);
-        }
         if (req.path === USERS_ME_PATH) return Effect.succeed(IDENTITY as T);
         return Effect.succeed({ items: [], tenant_id: "t", total: null, next_cursor: null } as T);
       },
@@ -273,10 +270,12 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       getAccessToken: Effect.succeed(Option.none()),
       snapshot: Effect.succeed({
         accessToken: Option.none(),
+        refreshToken: Option.none(),
+        expiresAt: null,
+        issuer: null,
+        clientId: null,
         savedAt: null,
-        sessionId: null,
         apiUrl: null,
-        credentialId: null,
       }),
       saveAccessToken: (p) =>
         Effect.sync(() => {
@@ -291,7 +290,7 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
       success: (_msg, data) => Effect.sync(() => rec.stdout.push(JSON.stringify(data))),
     });
     const exit = await Effect.runPromiseExit(
-      loginEffect({ noOpen: true, noInput: false, force: true, tokenName: undefined }).pipe(
+      loginEffect({ noOpen: true, noInput: false, force: true }).pipe(
         Effect.provide(
           Layer.mergeAll(
             jsonOut,
@@ -311,6 +310,6 @@ describe("cli_oauth_pkce_and_device_login_unit", () => {
     if (Exit.isFailure(exit)) throw new Error(Cause.pretty(exit.cause));
     expect(rec.stderr.some((l) => l.includes("JSON-9999"))).toBe(true);
     expect(() => JSON.parse(rec.stdout.join(""))).not.toThrow();
-    expect(saved.token).toBe(MINTED_CREDENTIAL);
+    expect(saved.token).toBe(TEST_JWT);
   });
 });

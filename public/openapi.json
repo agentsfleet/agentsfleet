@@ -1751,7 +1751,7 @@
           "API Keys"
         ],
         "summary": "List account API keys",
-        "description": "Lists your account's API key details without key hashes. Continue with `next_cursor`, keeping the same sort order.",
+        "description": "Lists your API key metadata from the identity provider without secrets. Continue with `next_cursor`, keeping the same sort order.",
         "operationId": "list_api_keys",
         "parameters": [
           {
@@ -1863,7 +1863,7 @@
           "API Keys"
         ],
         "summary": "Create an account API key",
-        "description": "Creates an API key beginning with `agt_t` that acts as you: as owner in this account, and with your role in every account you joined. The key is returned once; save it securely. Only its hash is stored.",
+        "description": "Creates an identity-provider API key beginning with `ak_` that acts as you. The key secret is returned once; save it securely. No key hashes are stored in the platform database.",
         "operationId": "create_api_key",
         "requestBody": {
           "content": {
@@ -1980,7 +1980,7 @@
           "API Keys"
         ],
         "summary": "Delete a revoked account API key",
-        "description": "Deletes a revoked tenant API key. An active key returns 409 `UZ-APIKEY-008`. ",
+        "description": "Deletes a revoked API key from the identity provider. An active key returns 409 `UZ-APIKEY-008`.",
         "operationId": "delete_api_key",
         "parameters": [
           {
@@ -2089,7 +2089,7 @@
           "API Keys"
         ],
         "summary": "Revoke an account API key",
-        "description": "Set `active` to false to revoke a key and set `revoked_at` and `updated_at`. Revoked keys cannot be reactivated; create a new key instead.",
+        "description": "Set `active` to false to revoke the key at the identity provider and evict it from cache immediately. Revoked keys cannot be reactivated; create a new key instead.",
         "operationId": "revoke_api_key",
         "parameters": [
           {
@@ -2393,214 +2393,6 @@
           }
         },
         "security": []
-      }
-    },
-    "/v1/cli-credentials": {
-      "post": {
-        "tags": [
-          "CLI Credentials"
-        ],
-        "summary": "Create a command-line credential",
-        "description": "Creates your machine's `afc_` credential and revokes its previous credential with the same machine name. Save the returned value securely; it cannot be read again. Requires a fresh browser session. Existing command-line credentials and account API keys are refused.",
-        "operationId": "create_cli_credential",
-        "requestBody": {
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/MintCliCredentialRequest"
-              }
-            }
-          },
-          "required": true
-        },
-        "responses": {
-          "201": {
-            "description": "Created",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/MintedCliCredentialResponse"
-                }
-              }
-            }
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The user is not recognized in this account",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "413": {
-            "description": "The request body exceeds this endpoint's size limit",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
-      }
-    },
-    "/v1/cli-credentials/{id}": {
-      "delete": {
-        "tags": [
-          "CLI Credentials"
-        ],
-        "summary": "Revoke a command-line credential",
-        "description": "Revokes one of your command-line credentials. Its next request returns `UZ-AUTH-023`. `agentsfleet logout` revokes the current machine's credential. Browser sessions stay signed in.",
-        "operationId": "revoke_cli_credential",
-        "parameters": [
-          {
-            "name": "id",
-            "in": "path",
-            "description": "Resource identifier (version 7 universally unique identifier, or UUID).",
-            "required": true,
-            "schema": {
-              "type": "string"
-            }
-          }
-        ],
-        "responses": {
-          "204": {
-            "description": "No content"
-          },
-          "400": {
-            "description": "The request is invalid",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "401": {
-            "description": "Authentication is missing, invalid, or not accepted by this endpoint",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "403": {
-            "description": "The user is not recognized in this account",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "404": {
-            "description": "The resource was not found or is not accessible to you",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "429": {
-            "description": "A request or capacity limit has been reached",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "500": {
-            "description": "An internal server error occurred",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          },
-          "503": {
-            "description": "A required service is unavailable",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemBody"
-                }
-              }
-            }
-          }
-        },
-        "security": [
-          {
-            "BearerAuth": []
-          }
-        ]
       }
     },
     "/v1/connectors/{provider}/callback": {
@@ -12749,7 +12541,7 @@
           "Users"
         ],
         "summary": "Read the current user",
-        "description": "Returns your user, account, credential type, and permissions. Accepts browser sessions, account API keys, and command-line credentials. API keys identify their creator. Use this endpoint to check whether a credential works; no additional permission is required.",
+        "description": "Returns your user, account, credential type, and permissions. Accepts OIDC sessions (browser and CLI) and account API keys. API keys identify their owner. Use this endpoint to check whether a credential works; no additional permission is required.",
         "operationId": "get_current_user",
         "responses": {
           "200": {
@@ -20982,7 +20774,6 @@
           "input_tokens",
           "output_tokens",
           "runtime_ms",
-          "line_count",
           "unpriced_tokens"
         ],
         "properties": {
@@ -21003,11 +20794,6 @@
             "type": "integer",
             "format": "int64",
             "description": "Recorded input tokens, including the cached subset."
-          },
-          "line_count": {
-            "type": "integer",
-            "format": "int64",
-            "description": "Number of individually settled usage lines."
           },
           "output_tokens": {
             "type": "integer",
@@ -22858,7 +22644,7 @@
         "properties": {
           "credential": {
             "type": "string",
-            "description": "How you signed in: `session_token`, `tenant_api_key`, or `cli_credential`."
+            "description": "How you signed in: `session_token` or `tenant_api_key`."
           },
           "display_name": {
             "type": [
@@ -23643,8 +23429,7 @@
           "call_id",
           "state",
           "replayed",
-          "disposition",
-          "reserved_nanos"
+          "disposition"
         ],
         "properties": {
           "call_id": {
@@ -23662,20 +23447,9 @@
             "$ref": "#/components/schemas/DecisionRecordDisposition",
             "description": "Current semantic usability; never an authority grant."
           },
-          "overage_nanos": {
-            "type": [
-              "string",
-              "null"
-            ],
-            "description": "Known cost above this call's provisional credit; related paid work stops."
-          },
           "replayed": {
             "type": "boolean",
             "description": "Identical saved receipt, with no new charge or counter movement."
-          },
-          "reserved_nanos": {
-            "type": "string",
-            "description": "Remaining provisional credit, without claiming an unknown cost is zero."
           },
           "state": {
             "$ref": "#/components/schemas/DecisionCallState",
@@ -27420,20 +27194,6 @@
         },
         "additionalProperties": false
       },
-      "MintCliCredentialRequest": {
-        "type": "object",
-        "description": "Request to create this machine's command-line credential.",
-        "required": [
-          "machine_name"
-        ],
-        "properties": {
-          "machine_name": {
-            "type": "string",
-            "description": "The terminal's own label, as an operator will read it back."
-          }
-        },
-        "additionalProperties": false
-      },
       "MintCredentialRequest": {
         "type": "object",
         "description": "Requests a tool credential for the current work assignment. `run_id` determines\nworkspace access; the body cannot select another workspace and contains no token.",
@@ -27530,34 +27290,6 @@
           "key_name": {
             "type": "string",
             "description": "What it is called."
-          }
-        }
-      },
-      "MintedCliCredentialResponse": {
-        "type": "object",
-        "description": "The only response that returns a command-line credential in plaintext.\n\nSave the value when you receive it. No later call returns it again.",
-        "required": [
-          "id",
-          "credential",
-          "machine_name",
-          "deployment"
-        ],
-        "properties": {
-          "credential": {
-            "type": "string",
-            "description": "The credential itself. Shown once and never stored in this shape."
-          },
-          "deployment": {
-            "type": "string",
-            "description": "Deployment that issued this credential, assigned by the server."
-          },
-          "id": {
-            "type": "string",
-            "description": "The credential row's identifier, which the revoke addresses it by."
-          },
-          "machine_name": {
-            "type": "string",
-            "description": "The terminal's label, echoed back as it was stored."
           }
         }
       },

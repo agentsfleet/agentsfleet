@@ -69,10 +69,10 @@ it("keeps the key and its revoke action together in Security", () => {
 // fails_when=the list uses a digest or prints an unvalidated suffix; seam=API row; no_claim=authentication or last-use tracking.
 it("shows the real public suffix with the tenant-key prefix", () => {
   renderList(makeResponse({display_suffix: "7f2a"}));
-  expect(screen.getByText("agt_t••••••••7f2a")).toBeTruthy();
+  expect(screen.getByText("ak_••••••••7f2a")).toBeTruthy();
 });
 it.each([null, "too-long", "<img>"])("does not invent an identifier for legacy or malformed suffix %s", display_suffix => {
   renderList(makeResponse({display_suffix}));
   expect(screen.getByText("Identifier unavailable")).toBeTruthy();
-  expect(screen.queryByText(/agt_t/)).toBeNull();
+  expect(screen.queryByText(/ak_/)).toBeNull();
 });

@@ -1,6 +1,6 @@
 // Standard OAuth 2.0 PKCE browser login (default) and RFC 8628 Device
-// Authorization Grant (`--no-open`), exchanging the resulting OIDC `id_token`
-// at `POST /v1/cli-credentials` for a durable `afc_` credential.
+// Authorization Grant (`--no-open`), persisting Clerk's OIDC `id_token` and
+// rotating `refresh_token` directly in `credentials.json` (`0600`).
 
 import { Effect, Redacted } from "effect";
 import { Analytics } from "../../services/telemetry/analytics.service.ts";
@@ -24,6 +24,7 @@ import { idempotencyCheck } from "./login-idempotency.ts";
 import {
   fetchCliOAuthConfig,
   type CliOAuthConfig,
+  type OAuthTokens,
 } from "./login-oauth.ts";
 import {
   deviceVerificationUrl,
@@ -35,10 +36,6 @@ import {
   hydrateWorkspacesAfterLogin,
   withSigintAbort,
 } from "./login-helpers.ts";
-import {
-  exchangeForCredential,
-  type MintedCredential,
-} from "./login-exchange.ts";
 import { rollbackOnIdentityFailure } from "./login-identity-rollback.ts";
 import { browserLogin } from "./login-browser-flow.ts";
 import { readIdentity, type CallerIdentity } from "../../lib/me-ping.ts";
@@ -47,14 +44,12 @@ export interface LoginFlags {
   readonly noOpen: boolean;
   readonly noInput: boolean;
   readonly force: boolean;
-  readonly tokenName: string | undefined;
 }
 
 export interface LoginFlagsRaw {
   readonly noOpen: boolean | undefined;
   readonly noInput: boolean | undefined;
   readonly force: boolean | undefined;
-  readonly tokenName: string | undefined;
 }
 
 type MainLayerCarry =
@@ -83,7 +78,6 @@ export const loginEffectFromFlags = (
     noOpen: raw.noOpen ?? false,
     noInput: raw.noInput ?? false,
     force: raw.force ?? false,
-    tokenName: raw.tokenName,
   });
 
 const renderSuccess = Effect.fnUntraced(function* (identity: CallerIdentity) {
@@ -102,38 +96,42 @@ const renderSuccess = Effect.fnUntraced(function* (identity: CallerIdentity) {
   );
 });
 
-const persistSuccess = Effect.fnUntraced(function* (minted: MintedCredential) {
+const persistSuccess = Effect.fnUntraced(function* (
+  oauthConfig: CliOAuthConfig,
+  tokens: OAuthTokens,
+) {
   const config = yield* CliConfig;
   const credentials = yield* Credentials;
+  const redacted = Redacted.make(tokens.idToken);
   yield* credentials.saveAccessToken({
-    token: minted.credential,
-    sessionId: null,
+    token: redacted,
+    refreshToken: tokens.refreshToken !== null ? Redacted.make(tokens.refreshToken) : null,
+    expiresAt: tokens.expiresAt,
+    issuer: oauthConfig.issuer,
+    clientId: oauthConfig.client_id,
     apiUrl: config.apiUrl,
-    credentialId: minted.id,
-    machineName: minted.machineName,
   });
-  return minted.credential;
+  return redacted;
 });
 
-const completeLogin = Effect.fnUntraced(function* (idToken: string, tokenName?: string) {
-  const minted = yield* exchangeForCredential(Redacted.make(idToken), tokenName);
-  const redacted = yield* persistSuccess(minted);
+const completeLogin = Effect.fnUntraced(function* (
+  oauthConfig: CliOAuthConfig,
+  tokens: OAuthTokens,
+) {
+  const redacted = yield* persistSuccess(oauthConfig, tokens);
   const identity = yield* readIdentity(redacted).pipe(
     Effect.catch(rollbackOnIdentityFailure),
   );
   yield* hydrateWorkspacesAfterLogin(redacted);
-  yield* captureLoginCompleted(idToken);
+  yield* captureLoginCompleted(tokens.idToken);
   return identity;
 });
 
-const deviceGrantLogin = Effect.fnUntraced(function* (
-  oauthConfig: CliOAuthConfig,
-  tokenName?: string,
-) {
+const deviceGrantLogin = Effect.fnUntraced(function* (oauthConfig: CliOAuthConfig) {
   const config = yield* CliConfig;
   const output = yield* Output;
   const fetchFn = config.fetchImpl ?? fetch;
-  const idToken = yield* withSigintAbort((signal) =>
+  const tokens = yield* withSigintAbort((signal) =>
     Effect.gen(function* () {
       const auth = yield* startDeviceAuthorization(fetchFn, oauthConfig, signal);
       const verifyUrl = deviceVerificationUrl(oauthConfig, auth.user_code);
@@ -150,7 +148,7 @@ const deviceGrantLogin = Effect.fnUntraced(function* (
       return yield* pollDeviceToken(fetchFn, oauthConfig, auth, signal);
     }),
   );
-  return yield* completeLogin(idToken, tokenName);
+  return yield* completeLogin(oauthConfig, tokens);
 });
 
 const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
@@ -164,15 +162,15 @@ const loginCore = Effect.fnUntraced(function* (flags: LoginFlags) {
     return yield* Effect.fail(
       new InterruptedError({
         detail: "`agentsfleet login` needs an interactive terminal and browser authorization",
-        suggestion: `set ${API_KEY_ENV} to a tenant API key for unattended use`,
+        suggestion: `set ${API_KEY_ENV} to an API key for unattended use`,
       }),
     );
   }
 
   const oauthConfig = yield* fetchCliOAuthConfig();
   const identity = yield* flags.noOpen || config.noOpen
-    ? deviceGrantLogin(oauthConfig, flags.tokenName)
-    : browserLogin(oauthConfig, (idToken) => completeLogin(idToken, flags.tokenName));
+    ? deviceGrantLogin(oauthConfig)
+    : browserLogin(oauthConfig, (tokens) => completeLogin(oauthConfig, tokens));
   yield* renderSuccess(identity);
 });
 

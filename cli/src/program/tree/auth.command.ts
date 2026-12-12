@@ -5,7 +5,7 @@ import { guardedHandler } from "./guarded-handler.ts";
 import { whoamiEffect } from "../../commands/auth/whoami.ts";
 import { logoutEffect } from "../../commands/auth/logout.ts";
 import { loginEffectFromFlags } from "../../commands/auth/login.ts";
-import { forceFlag, logoutAllFlag, opt, tokenNameFlag } from "./flags.ts";
+import { forceFlag, logoutAllFlag } from "./flags.ts";
 
 // What logout actually does, at its true scope: it revokes THIS machine's
 // credential and aborts unfinished sign-ins. Other machines stay signed in,
@@ -15,7 +15,6 @@ const LOGOUT_DESCRIPTION =
   "Sign out on this computer (other computers stay signed in)" as const;
 
 const loginCommand = Command.make("login", {
-  tokenName: tokenNameFlag,
   force: forceFlag,
   noOpen: Flag.Boolean("no-open").pipe(
     Flag.withDescription("Don't open the browser on its own"),
@@ -27,8 +26,8 @@ const loginCommand = Command.make("login", {
   ),
 }).pipe(
   Command.withDescription("Sign in through your browser"),
-  guardedHandler(({ tokenName, force, noOpen, noInput }) =>
-    loginEffectFromFlags({ noOpen, noInput, force, tokenName: opt(tokenName) }),
+  guardedHandler(({ force, noOpen, noInput }) =>
+    loginEffectFromFlags({ noOpen, noInput, force }),
   ),
 );
 

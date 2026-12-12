@@ -45,7 +45,6 @@ import {
 } from "./global-setup.ts";
 import { attachJwt } from "./fixtures/clerk-admin.ts";
 import { completeCliAuthHandoff } from "./fixtures/browser.ts";
-import { mintCliCredential } from "./fixtures/workspace-hydration.ts";
 import {
   CREDENTIALS_FILENAME,
   assertPersistedCredential,
@@ -131,27 +130,23 @@ if (!isLive) {
 
     // Seeds a persisted credential without going through `login`. The
     // scenarios below used to reach this state with `login --token <jwt>`;
-    // that flag is gone, and the device flow needs a human, so the file is
-    // written directly after performing the same exchange as production
-    // login, so scenarios that call `/me` hold a real CLI credential.
+    // that flag is gone, and the device flow needs a human, so the Clerk
+    // session JWT is written directly matching pure OIDC login persistence.
     async function seedCredential(): Promise<string> {
-      const seeded = await mintCliCredential(
-        apiUrl,
-        sessionJwt,
-        `acceptance-${path.basename(stateDir)}`,
-      );
       await fs.writeFile(
         credentialsPath,
         JSON.stringify({
-          token: seeded.credential,
+          token: sessionJwt,
+          refresh_token: null,
+          expires_at: null,
+          issuer: null,
+          client_id: null,
           saved_at: Date.now(),
-          session_id: null,
           api_url: apiUrl,
-          credential_id: seeded.id,
         }),
         { mode: 0o600 },
       );
-      return seeded.credential;
+      return sessionJwt;
     }
 
     beforeAll(async () => {
@@ -202,7 +197,7 @@ if (!isLive) {
       beforeEach(freshStateDir);
 
       it("is rejected as an unknown option and persists nothing", async () => {
-        const result = await spawn([CMD_LOGIN, FLAG_TOKEN, "afc_whatever", FLAG_JSON]);
+        const result = await spawn([CMD_LOGIN, FLAG_TOKEN, "ak_whatever", FLAG_JSON]);
         assert.notEqual(result.code, 0, `removed flag must not succeed: ${result.stdout}`);
         // Asserted on the stable `--json` code rather than the parser's English.
         // The invocation asks for JSON, so the code is the contract a caller

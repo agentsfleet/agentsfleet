@@ -5,8 +5,8 @@ import { bufferStream, withAuthedStateDir, cliEnv } from "./helpers-cli-state.ts
 import { withMockApi, jsonResponse, type MockRoutes } from "./helpers-mock-api.ts";
 
 const WS_ID = "01900000-0000-7000-8000-000000a91eaf";
-const KEY_ID = "01900000-0000-7000-8000-000000a91e90";
-const RAW_KEY = "agt_t_test_raw_key_value_only_shown_once";
+const KEY_ID = "ak_id_01900000";
+const RAW_KEY = "ak_test_raw_key_value_only_shown_once";
 const authedScope = <T>(fn: () => Promise<T>): Promise<T> =>
   withAuthedStateDir({ workspaceId: WS_ID, sessionId: "sess_api_key" }, fn);
 
@@ -44,7 +44,7 @@ describe("api-key commands", () => {
     });
   });
 
-  const SECOND_KEY_ID = "01900000-0000-7000-8000-000000a91e91";
+  const SECOND_KEY_ID = "ak_id_01900001";
   const WALK_CURSOR = "cur_page_boundary";
   const walkKeyRow = (id: string, name: string) => ({
     id,
@@ -182,7 +182,7 @@ describe("api-key commands", () => {
       const invalidCases: ReadonlyArray<ReadonlyArray<string>> = [
         ["api-keys", "create"],
         ["api-keys", "list", "--sort", "name"],
-        ["api-keys", "revoke", "not-a-uuid"],
+        ["api-keys", "revoke", "bad id!"],
       ];
       for (const argv of invalidCases) {
         await withMockApi({}, async (apiUrl, calls) => {
@@ -195,7 +195,7 @@ describe("api-key commands", () => {
           });
 
           expect(code).not.toBe(0);
-          expect(`${out.read()}\n${err.read()}`).toMatch(/required|integer|uuidv7|one of|name|≤ 100/i);
+          expect(`${out.read()}\n${err.read()}`).toMatch(/required|integer|api key id|one of|name|≤ 100/i);
           expect(calls).toEqual([]);
         });
       }

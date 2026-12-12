@@ -18,11 +18,6 @@ export const QUERY_PROVIDER = "provider";
 // CLI mirror.
 export const HEALTHZ_PATH = "/healthz";
 export const AUTH_CLI_CONFIG_PATH = "/v1/auth/cli-config";
-// Durable per-user credential minted by `login` from the recovered session
-// token. Mirrors the daemon's route, declared in
-// rustd/crates/daemon/afd_http/src/route/tenant.rs and served by
-// afd_api_tenant/src/handler/tenant/cli_credential.rs.
-export const CLI_CREDENTIALS_PATH = "/v1/cli-credentials";
 export const WORKSPACES_COLLECTION_PATH = "/v1/workspaces";
 export const TENANT_API_KEYS_PATH = "/v1/api-keys";
 export const TENANT_BILLING_PATH = "/v1/tenants/me/billing";

@@ -6,7 +6,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { Schema } from "effect";
 import { v7 as uuidv7 } from "uuid";
-import { CLI_CREDENTIAL_PATTERN } from "../../src/constants/cli-credential.ts";
+import { OIDC_TOKEN_PATTERN } from "../../src/constants/cli-credential.ts";
 import { RunnerDetailSchema } from "../../src/commands/platform/runner-schema.ts";
 import { composeEnv, runFleetctl } from "./fixtures/cli.js";
 import { attachJwt, dropScopes } from "./fixtures/clerk-admin.ts";
@@ -47,13 +47,13 @@ else describe("Platform operator commands", () => {
     env = composeEnv({AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_STATE_DIR: state, NO_COLOR: "1"});
     await hydrateWorkspacesForToken({apiUrl, token: operator.sessionJwt, stateDir: state});
     const ctx = await readAuthContext(env);
-    assert.ok(CLI_CREDENTIAL_PATTERN.test(ctx.token), "operator fixture must use an issued CLI credential");
+    assert.ok(OIDC_TOKEN_PATTERN.test(ctx.token), "operator fixture must use an OIDC JWT");
     const ordinary = await attachJwt(resolveClerkSecret(), {email});
     ordinaryState = await mkdtemp(join(tmpdir(), "agentsfleet-platform-refusal-"));
     ordinaryEnv = composeEnv({AGENTSFLEET_API_URL: apiUrl, AGENTSFLEET_STATE_DIR: ordinaryState, NO_COLOR: "1"});
     await hydrateWorkspacesForToken({apiUrl, token: ordinary.sessionJwt, stateDir: ordinaryState});
     const ordinaryContext = await readAuthContext(ordinaryEnv);
-    assert.ok(CLI_CREDENTIAL_PATTERN.test(ordinaryContext.token), "tenant fixture must use an issued CLI credential");
+    assert.ok(OIDC_TOKEN_PATTERN.test(ordinaryContext.token), "tenant fixture must use an OIDC JWT");
   });
 
   afterAll(async () => {
@@ -76,7 +76,7 @@ else describe("Platform operator commands", () => {
       assert.equal(result.code, 0, result.stderr);
       const identity = Schema.decodeUnknownSync(signedIn)(JSON.parse(result.stdout));
       assert.equal(identity.authenticated, true);
-      assert.equal(identity.credential, "cli_credential");
+      assert.equal(identity.credential, "session_token");
       assert.equal(identity.source, "file");
       for (const scope of [...SCOPES, "runner:read"]) assert.equal(identity.scopes.includes(scope), operator, scope);
     }

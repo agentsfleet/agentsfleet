@@ -152,7 +152,7 @@ export default async function globalTeardown(): Promise<void> {
   }
   try {
     // Last, and the only sweep whose leak is a live credential rather than a
-    // row: an `agt_t` key the CLI specs mint. Its own `finally` covers a thrown
+    // row: an `ak_` key the CLI specs mint. Its own `finally` covers a thrown
     // test and cannot cover a killed run.
     if (fs.existsSync(JWT_CACHE_PATH)) {
       await sweepLeakedFixtureKeys();

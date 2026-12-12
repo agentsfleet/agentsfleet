@@ -96,7 +96,7 @@ const configLayer = (
 // the env token surfaced via CliConfig.accessToken above.
 const credentialsLayer: Layer.Layer<Credentials> = Layer.succeed(Credentials, {
   getAccessToken: Effect.succeed(Option.none()),
-  snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+  snapshot: Effect.succeed({ accessToken: Option.none(), refreshToken: Option.none(), expiresAt: null, issuer: null, clientId: null, savedAt: null, apiUrl: null }),
   saveAccessToken: () => Effect.void,
   clearAccessToken: Effect.void,
 });

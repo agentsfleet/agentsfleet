@@ -108,7 +108,15 @@ export interface FakeCredsState {
 export const credentialsLayer = (state: FakeCredsState): Layer.Layer<Credentials> =>
   Layer.succeed(Credentials, {
     getAccessToken: Effect.sync(() => state.token),
-    snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+    snapshot: Effect.sync(() => ({
+      accessToken: state.token,
+      refreshToken: Option.none(),
+      expiresAt: null,
+      issuer: null,
+      clientId: null,
+      savedAt: null,
+      apiUrl: null,
+    })),
     saveAccessToken: () => Effect.void,
     clearAccessToken: Effect.void,
   });

@@ -14,13 +14,14 @@ import { isString } from "../../lib/guards.ts";
 import { CliConfig } from "../../services/config.ts";
 import { Credentials } from "../../services/credentials.ts";
 import { Workspaces } from "../../services/workspaces.ts";
-import { resolveToken } from "../../services/http-client.ts";
-import { validateRequiredId } from "../../lib/id.ts";
+import { validateRequiredApiKeyId, validateRequiredId } from "../../lib/id.ts";
 import {
   ConfigError,
   ValidationError,
+  type AuthError,
   type UnexpectedError,
 } from "../../errors/index.ts";
+import { refreshStoredTokenIfNeeded } from "../auth/token-refresh.ts";
 
 export const WORKSPACE_CREATE_USAGE =
   "agentsfleet workspace create <name>" as const;
@@ -158,10 +159,27 @@ export const requireValidId = (
   );
 };
 
+export const requireValidApiKeyId = (
+  value: string | undefined,
+  fieldName: string,
+  usage: string,
+): Effect.Effect<string, ValidationError> => {
+  const check = validateRequiredApiKeyId(value, fieldName);
+  if (check.ok) return Effect.succeed(value as string);
+  const typed = isString(value) && value.trim().length > 0;
+  return Effect.fail(
+    new ValidationError({
+      detail: check.message,
+      suggestion: typed ? API_KEY_ID_SUGGESTION : usage,
+    }),
+  );
+};
+
 /** The usage line a bad `--workspace` points at. */
 const WORKSPACE_OVERRIDE_USAGE = "pass --workspace <workspace_id>" as const;
 const WORKSPACE_ID_FIELD = "workspace_id" as const;
 const UUIDV7_SUGGESTION = "pass a valid uuidv7" as const;
+const API_KEY_ID_SUGGESTION = "pass a valid API key ID from `agentsfleet api-keys list`" as const;
 
 /**
  * The workspace a command acts on: the caller's `--workspace` when it named
@@ -184,14 +202,14 @@ export const resolveWorkspaceId = (
 
 export const resolveAuthToken: Effect.Effect<
   Redacted.Redacted<string>,
-  ConfigError | UnexpectedError,
+  AuthError | ConfigError | UnexpectedError,
   CliConfig | Credentials
 > = Effect.gen(function* () {
   const config = yield* CliConfig;
+  if (Option.isSome(config.accessToken)) return config.accessToken.value;
   const credentials = yield* Credentials;
-  const stored = yield* credentials.getAccessToken;
-  const merged = resolveToken(config.accessToken, stored);
-  if (Option.isNone(merged)) {
+  const stored = yield* credentials.snapshot;
+  if (Option.isNone(stored.accessToken)) {
     return yield* Effect.fail(
       new ConfigError({
         detail: "not authenticated",
@@ -199,5 +217,5 @@ export const resolveAuthToken: Effect.Effect<
       }),
     );
   }
-  return merged.value;
+  return yield* refreshStoredTokenIfNeeded(stored, stored.accessToken.value);
 });

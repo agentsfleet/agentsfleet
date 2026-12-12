@@ -1,9 +1,9 @@
-// Standard OAuth 2.0 PKCE (RFC 7636) discovery and authorization-code exchange
-// helpers for `agentsfleet login`.
+// Standard OAuth 2.0 PKCE (RFC 7636) discovery, authorization-code exchange,
+// refresh-token rotation, and token revocation helpers for `agentsfleet login`
+// and `agentsfleet logout`.
 //
 // Zero custom cryptography: uses Node/Web standard SHA-256 + base64url PKCE
-// (`S256`) and Clerk's standard `/oauth/{authorize,token}` endpoints, exchanging
-// the resulting OIDC `id_token` at `POST /v1/cli-credentials`.
+// (`S256`) and Clerk's standard `/oauth/{authorize,token,revoke}` endpoints.
 
 import type { FetchImpl } from "../../lib/http.ts";
 import type { NetworkError, ServerError } from "../../errors/index.ts";
@@ -14,6 +14,7 @@ import { HTTP_METHOD } from "../../constants/http-method.ts";
 import { AuthError, InterruptedError } from "../../errors/index.ts";
 import { AUTH_CLI_CONFIG_PATH } from "../../lib/api-paths.ts";
 import { isRecord, isString } from "../../lib/guards.ts";
+import { decodeTokenPayload } from "../../program/auth-token.ts";
 import { HttpClient } from "../../services/http-client.ts";
 
 export interface CliOAuthConfig {
@@ -28,7 +29,13 @@ export interface PkcePair {
   readonly state: string;
 }
 
-export const OAUTH_SCOPE = "openid profile email" as const;
+export interface OAuthTokens {
+  readonly idToken: string;
+  readonly refreshToken: string | null;
+  readonly expiresAt: number | null;
+}
+
+export const OAUTH_SCOPE = "openid profile email offline_access" as const;
 export const RETRY_LOGIN = "retry `agentsfleet login`";
 const FORM_CONTENT_TYPE = "application/x-www-form-urlencoded";
 const OAUTH_REQUEST_TIMEOUT_MS = 15_000;
@@ -141,6 +148,27 @@ export const oauthErrorDetail = (body: Record<string, unknown>, fallback: string
   return fallback;
 };
 
+export const extractOAuthTokens = (
+  status: number,
+  body: Record<string, unknown>,
+): OAuthTokens | null => {
+  const idToken = body["id_token"];
+  if (status < 200 || status >= 300 || !isString(idToken) || idToken.length === 0) {
+    return null;
+  }
+  const rawRefresh = body["refresh_token"];
+  const refreshToken = isString(rawRefresh) && rawRefresh.length > 0 ? rawRefresh : null;
+  const jwtExp = decodeTokenPayload(idToken)?.exp;
+  const expiresIn = body["expires_in"];
+  const expiresAt =
+    typeof jwtExp === "number" && Number.isFinite(jwtExp) && jwtExp > 0
+      ? jwtExp * 1000
+      : typeof expiresIn === "number" && Number.isFinite(expiresIn) && expiresIn > 0
+        ? Date.now() + expiresIn * 1000
+        : null;
+  return { idToken, refreshToken, expiresAt };
+};
+
 export const exchangeAuthCode = (
   fetchFn: FetchImpl,
   cfg: CliOAuthConfig,
@@ -150,7 +178,7 @@ export const exchangeAuthCode = (
     readonly redirectUri: string;
     readonly signal?: AbortSignal;
   },
-): Effect.Effect<string, AuthError | InterruptedError> =>
+): Effect.Effect<OAuthTokens, AuthError | InterruptedError> =>
   Effect.tryPromise({
     try: () =>
       postOAuthForm(
@@ -175,13 +203,66 @@ export const exchangeAuthCode = (
     },
   }).pipe(
     Effect.flatMap(({ status, body }) => {
-      const idToken = body["id_token"];
-      if (status >= 200 && status < 300 && isString(idToken) && idToken.length > 0) {
-        return Effect.succeed(idToken);
-      }
+      const tokens = extractOAuthTokens(status, body);
+      if (tokens !== null) return Effect.succeed(tokens);
       return Effect.fail(
         oauthAuthError(oauthErrorDetail(body, `OAuth token exchange failed (HTTP ${status})`)),
       );
+    }),
+  );
+
+export const refreshIdToken = (
+  fetchFn: FetchImpl,
+  params: {
+    readonly issuer: string;
+    readonly clientId: string;
+    readonly refreshToken: string;
+  },
+): Effect.Effect<OAuthTokens, AuthError> =>
+  Effect.tryPromise({
+    try: () =>
+      postOAuthForm(fetchFn, `${trimSlash(params.issuer)}/oauth/token`, {
+        grant_type: "refresh_token",
+        client_id: params.clientId,
+        refresh_token: params.refreshToken,
+      }),
+    catch: (err) =>
+      oauthAuthError(
+        `OAuth session refresh failed: ${err instanceof Error ? err.message : String(err)}`,
+      ),
+  }).pipe(
+    Effect.flatMap(({ status, body }) => {
+      const tokens = extractOAuthTokens(status, body);
+      if (tokens !== null) return Effect.succeed(tokens);
+      return Effect.fail(
+        oauthAuthError(oauthErrorDetail(body, `OAuth session refresh failed (HTTP ${status})`)),
+      );
+    }),
+  );
+
+export const revokeRefreshToken = (
+  fetchFn: FetchImpl,
+  params: {
+    readonly issuer: string;
+    readonly clientId: string;
+    readonly refreshToken: string;
+  },
+): Effect.Effect<string | null> =>
+  Effect.tryPromise({
+    try: () =>
+      postOAuthForm(fetchFn, `${trimSlash(params.issuer)}/oauth/revoke`, {
+        client_id: params.clientId,
+        token: params.refreshToken,
+        token_type_hint: "refresh_token",
+      }),
+    catch: (err) => (err instanceof Error ? err.message : String(err)),
+  }).pipe(
+    Effect.match({
+      onSuccess: ({ status, body }) =>
+        status >= 200 && status < 300
+          ? null
+          : oauthErrorDetail(body, `OAuth token revoke failed (HTTP ${status})`),
+      onFailure: (message) => message,
     }),
   );
 

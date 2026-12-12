@@ -2,7 +2,7 @@
 
 import type { CliError } from "../../errors/index.ts";
 import type { FetchImpl } from "../../lib/http.ts";
-import type { CliOAuthConfig } from "./login-oauth.ts";
+import type { CliOAuthConfig, OAuthTokens } from "./login-oauth.ts";
 
 import { Effect } from "effect";
 import { AuthError, InterruptedError, SessionAbortedError } from "../../errors/index.ts";
@@ -10,6 +10,7 @@ import { isString } from "../../lib/guards.ts";
 import {
   OAUTH_SCOPE,
   RETRY_LOGIN,
+  extractOAuthTokens,
   oauthAuthError,
   oauthErrorDetail,
   postOAuthForm,
@@ -78,9 +79,9 @@ export const pollDeviceToken = (
   auth: DeviceAuthorizationResponse,
   signal?: AbortSignal,
   sleepFn: SleepFn = defaultSleep,
-): Effect.Effect<string, CliError> =>
+): Effect.Effect<OAuthTokens, CliError> =>
   Effect.tryPromise({
-    try: async (): Promise<string> => {
+    try: async (): Promise<OAuthTokens> => {
       let intervalSec = Math.max(1, auth.interval);
       const deadline = Date.now() + auth.expires_in * 1000;
       const tokenUrl = `${trimSlash(cfg.issuer)}/oauth/token`;
@@ -97,8 +98,8 @@ export const pollDeviceToken = (
           { grant_type: DEVICE_GRANT_TYPE, client_id: cfg.client_id, device_code: auth.device_code },
           signal,
         );
-        const idToken = body["id_token"];
-        if (status >= 200 && status < 300 && isString(idToken) && idToken.length > 0) return idToken;
+        const tokens = extractOAuthTokens(status, body);
+        if (tokens !== null) return tokens;
         const outcome = classifyDevicePollError(status, body);
         if (outcome === "pending") continue;
         if (outcome === "slow_down") {

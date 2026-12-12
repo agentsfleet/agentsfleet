@@ -1,17 +1,16 @@
-// `agentsfleet logout` — revoke this machine's durable CLI credential and clear
-// local state without touching any browser session.
+// `agentsfleet logout` — revoke this machine's OAuth refresh token at the
+// identity provider and clear local state without touching browser sessions.
 
-import { Effect, Option } from "effect";
+import { Effect, Option, Redacted } from "effect";
 import { Analytics } from "../../services/telemetry/analytics.service.ts";
 import { getConfigDir } from "../../services/telemetry/consent.ts";
 import { clearDistinctId } from "../../services/telemetry/identity.ts";
 import { CliConfig } from "../../services/config.ts";
 import { Credentials } from "../../services/credentials.ts";
-import { HttpClient } from "../../services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../../services/output.ts";
 import { ValidationError, type CliError } from "../../errors/index.ts";
 import { EVT_LOGOUT_COMPLETED } from "../../constants/analytics-events.ts";
-import { revokeCredential } from "./login-exchange.ts";
+import { revokeRefreshToken } from "./login-oauth.ts";
 
 export interface LogoutFlags {
   readonly all: boolean;
@@ -36,7 +35,7 @@ const renderLogoutOutcome = (
     }
     if (credentialError) {
       yield* output.warn(
-        `this machine's credential could not be revoked (${credentialError}) — it stays live until you revoke it from the dashboard`,
+        `this machine's refresh token could not be revoked (${credentialError}) — it stays live until you revoke it from the dashboard`,
       );
     }
     yield* output.success("logout complete");
@@ -55,20 +54,25 @@ export const logoutEffect = (
 ): Effect.Effect<
   void,
   CliError,
-  CliConfig | Credentials | HttpClient | Output | Analytics
+  CliConfig | Credentials | Output | Analytics
 > =>
   Effect.gen(function* () {
     if (flags.all) return yield* rejectAllFlag;
+    const config = yield* CliConfig;
     const credentials = yield* Credentials;
     const analytics = yield* Analytics;
     const configDir = yield* getConfigDir;
 
     const stored = yield* credentials.snapshot;
-    const existing = stored.accessToken;
-    const credentialId = stored.credentialId;
     const credentialError =
-      Option.isSome(existing) && credentialId !== null
-        ? yield* revokeCredential(credentialId, existing.value)
+      Option.isSome(stored.refreshToken) &&
+      stored.issuer !== null &&
+      stored.clientId !== null
+        ? yield* revokeRefreshToken(config.fetchImpl ?? fetch, {
+            issuer: stored.issuer,
+            clientId: stored.clientId,
+            refreshToken: Redacted.value(stored.refreshToken.value),
+          })
         : null;
 
     yield* credentials.clearAccessToken;

@@ -177,7 +177,7 @@ describe("--api / AGENTSFLEET_API_URL precedence", () => {
   // Synthetic identity served only by the local HTTP fixture; no live account is used.
   const identity = {user_id: "0193c5e1-0000-7000-8000-00000000abcd",
     tenant_id: "0193c5e0-0000-7000-8000-000000001234", email: "routing@example.test",
-    display_name: null, tenant_name: "Routing probe", credential: "cli_credential", scopes: []};
+    display_name: null, tenant_name: "Routing probe", credential: "session_token", scopes: []};
   const requests: Array<{url: string; authorization: string}> = [];
   const server = http.createServer((request, response) => {
     requests.push({url: request.url ?? "", authorization: request.headers.authorization ?? ""});

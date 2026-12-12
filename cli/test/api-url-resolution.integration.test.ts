@@ -236,10 +236,12 @@ describe("api url resolution drives every fetch from runCli", () => {
         await withFreshStateDir(async () => {
           await saveCredentials(process.env, {
             token: FIXTURE_CREDENTIAL,
+            refresh_token: null,
+            expires_at: null,
+            issuer: null,
+            client_id: null,
             saved_at: Date.now(),
-            session_id: "sess_matrix",
             api_url: c.set.creds === 1 ? CREDS : null,
-            credential_id: null,
           });
           const env: NodeJS.ProcessEnv = cliEnv();
           if (c.set.zenv === 1) env.AGENTSFLEET_API_URL = ZENV;

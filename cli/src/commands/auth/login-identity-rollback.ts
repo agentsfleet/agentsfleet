@@ -2,7 +2,7 @@
  * login-identity-rollback.ts — what a failed post-mint identity read costs.
  *
  * Split from `login.ts`, which keeps its orchestrator linear under the 350-line
- * cap the way `login-helpers.ts` and `login-exchange.ts` already do. The policy
+ * cap the way `login-helpers.ts` already does. The policy
  * here is the whole content of the file, so it lives where it can be read whole.
  */
 

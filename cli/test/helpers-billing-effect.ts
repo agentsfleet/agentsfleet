@@ -79,7 +79,15 @@ export const outputLayer = (
 export const credentialsLayer = (): Layer.Layer<Credentials> =>
   Layer.succeed(Credentials, {
     getAccessToken: Effect.succeed(Option.some(Redacted.make("test-token"))),
-    snapshot: Effect.succeed({ accessToken: Option.none(), savedAt: null, sessionId: null, apiUrl: null, credentialId: null }),
+    snapshot: Effect.succeed({
+      accessToken: Option.some(Redacted.make("test-token")),
+      refreshToken: Option.none(),
+      expiresAt: null,
+      issuer: null,
+      clientId: null,
+      savedAt: null,
+      apiUrl: null,
+    }),
     saveAccessToken: () => Effect.void,
     clearAccessToken: Effect.void,
   });
