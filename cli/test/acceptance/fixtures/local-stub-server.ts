@@ -31,39 +31,8 @@ export interface LocalStubHandle {
 
 export async function startLocalStubServer(opts?: LocalStubPolicy): Promise<LocalStubHandle> {
   const policy: LocalStubPolicy = opts ?? {};
-  let identityReads = 0;
-  let baseUrl = "";
-  const server = http.createServer((req, res) => {
-    const reqUrl = req.url ?? "";
-    if (req.method === "GET" && reqUrl === "/v1/users/me" && policy.scopes !== undefined) {
-      identityReads += 1;
-      respondJson(res, 200, { scopes: policy.scopes });
-      return;
-    }
-    if (req.method === "GET" && reqUrl === "/v1/auth/cli-config") {
-      respondJson(res, 200, {
-        issuer: baseUrl,
-        client_id: policy.clientId ?? "stub_cli_client_id",
-        app_url: policy.appUrl ?? "https://app.stub.local",
-      });
-      return;
-    }
-    if (req.method === "POST" && reqUrl === "/oauth/device_authorization") {
-      respondJson(res, 200, {
-        device_code: "dev_code_stub",
-        user_code: "STUB-CODE",
-        verification_uri: `${policy.appUrl ?? "https://app.stub.local"}/oauth/device`,
-        expires_in: 600,
-        interval: 1,
-      });
-      return;
-    }
-    if (req.method === "POST" && reqUrl === "/oauth/token") {
-      respondJson(res, 400, { error: "authorization_pending" });
-      return;
-    }
-    respondJson(res, 404, { error_code: "NOT_FOUND", detail: `no route: ${req.method} ${reqUrl}` });
-  });
+  const state = { identityReads: 0, baseUrl: "" };
+  const server = http.createServer((req, res) => handleStubRequest(req, res, policy, state));
 
   await new Promise<void>((resolve, reject) => {
     server.once("error", reject);
@@ -71,13 +40,50 @@ export async function startLocalStubServer(opts?: LocalStubPolicy): Promise<Loca
   });
 
   const address = server.address() as AddressInfo;
-  baseUrl = `http://127.0.0.1:${address.port}`;
+  state.baseUrl = `http://127.0.0.1:${address.port}`;
 
   return {
-    baseUrl,
-    identityReads: () => identityReads,
+    baseUrl: state.baseUrl,
+    identityReads: () => state.identityReads,
     close: () => new Promise<void>((resolve) => server.close(() => resolve())),
   };
+}
+
+function handleStubRequest(
+  req: http.IncomingMessage,
+  res: http.ServerResponse,
+  policy: LocalStubPolicy,
+  state: { identityReads: number; baseUrl: string },
+): void {
+  const reqUrl = req.url ?? "";
+  if (req.method === "GET" && reqUrl === "/v1/users/me" && policy.scopes !== undefined) {
+    state.identityReads += 1;
+    respondJson(res, 200, { scopes: policy.scopes });
+    return;
+  }
+  if (req.method === "GET" && reqUrl === "/v1/auth/cli-config") {
+    respondJson(res, 200, {
+      issuer: state.baseUrl,
+      client_id: policy.clientId ?? "stub_cli_client_id",
+      app_url: policy.appUrl ?? "https://app.stub.local",
+    });
+    return;
+  }
+  if (req.method === "POST" && reqUrl === "/oauth/device_authorization") {
+    respondJson(res, 200, {
+      device_code: "dev_code_stub",
+      user_code: "STUB-CODE",
+      verification_uri: `${policy.appUrl ?? "https://app.stub.local"}/oauth/device`,
+      expires_in: 600,
+      interval: 1,
+    });
+    return;
+  }
+  if (req.method === "POST" && reqUrl === "/oauth/token") {
+    respondJson(res, 400, { error: "authorization_pending" });
+    return;
+  }
+  respondJson(res, 404, { error_code: "NOT_FOUND", detail: `no route: ${req.method} ${reqUrl}` });
 }
 
 function respondJson(res: http.ServerResponse, status: number, body: unknown): void {

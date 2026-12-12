@@ -202,12 +202,10 @@ pub(super) async fn publish_after_commit(tasks: &DurableTasks, post: PostCommit<
             wake.confirm(tasks).await;
         }
         let event = "dt_transition";
-        tracing::info!(
-            event,
-            durable_task_id = post.durable_task_id.as_str(),
-            state = post.control.requested().as_str(),
-            reason = post.reason
-        );
+        let durable_task_id = post.durable_task_id.as_str();
+        let state = post.control.requested().as_str();
+        let reason = post.reason;
+        tracing::info!(event, durable_task_id, state, reason);
     }
 }
 

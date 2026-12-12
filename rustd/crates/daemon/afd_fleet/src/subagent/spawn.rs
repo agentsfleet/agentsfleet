@@ -17,7 +17,7 @@ use crate::run::Standing;
 use crate::run::store::Runs;
 use crate::run::write_fence::WriteFence;
 
-use super::policy::{ParentCapabilities, RoleProfile, intersect_tools, resolve_profile};
+use super::policy::{ParentCapabilities, RoleProfile, build_child_spec, resolve_profile};
 use super::{
     LaneLineage, MAX_OPEN_SUBAGENTS, MAX_SUBAGENT_DEPTH, SubagentRefusal, SubagentSpec, sql,
 };
@@ -116,33 +116,25 @@ impl Runs {
         let (child_id, turn_id) = (self.entropy().uuid7(now)?, self.entropy().uuid7(now)?);
         let spec = build_child_spec(
             &child_id,
-            &lineage,
-            &parent_locked,
+            parent_locked.subagent_spec.as_ref().map(|json| &json.0),
+            parent_locked.head_checkpoint_id.as_ref(),
+            lineage.root_durable_task_id(),
             &profile,
-            request,
+            request.workspace,
             next_depth,
         );
         let inserted =
             insert_child_row(&mut tx, standing, (&child_id, &turn_id), request, &spec).await?;
         tx.commit().await.map_err(query(CONTEXT_SPAWN))?;
-
-        producers::fleet::subagent::invoked(ws_label, depth_label, SubagentInvokeOutcome::Spawned);
-        afd_bus::wake::publish(&self.streams(), inserted.thread_id.clone()).await;
         let status = af_core::lane::status::IDLE;
-        super::tail::publish_spawned(
-            self,
-            super::tail::SubagentEvent {
-                fleet_id: &standing.fleet_id,
-                turn_id: &standing.turn_id,
-                parent_lane_id: &standing.lane_id,
-                child_lane_id: &inserted.thread_id,
-                role: request.role,
-                workspace_mode: request.workspace.as_str(),
-                status,
-            },
+        self.publish_spawn_notifications(
+            standing,
+            request,
+            &inserted.thread_id,
+            status,
+            (ws_label, depth_label),
         )
         .await;
-
         Ok(SpawnedSubagent {
             conversation_id: inserted.thread_id,
             role: request.role.to_owned(),
@@ -150,6 +142,31 @@ impl Runs {
             workspace_mode: request.workspace,
             status: status.to_owned(),
         })
+    }
+
+    async fn publish_spawn_notifications(
+        &self,
+        standing: &Standing,
+        request: InvokeSubagent<'_>,
+        child_lane_id: &Uuid7,
+        status: &str,
+        (ws_label, depth_label): (SubagentWorkspaceMode, SubagentDepth),
+    ) {
+        producers::fleet::subagent::invoked(ws_label, depth_label, SubagentInvokeOutcome::Spawned);
+        afd_bus::wake::publish(&self.streams(), child_lane_id.clone()).await;
+        super::tail::publish_spawned(
+            self,
+            super::tail::SubagentEvent {
+                fleet_id: &standing.fleet_id,
+                turn_id: &standing.turn_id,
+                parent_lane_id: &standing.lane_id,
+                child_lane_id,
+                role: request.role,
+                workspace_mode: request.workspace.as_str(),
+                status,
+            },
+        )
+        .await;
     }
 }
 
@@ -167,6 +184,8 @@ async fn lock_parent_and_check_caps(
     };
     let locked: Vec<LockedLaneRow> = sqlx::query_as(sql::LOCK_LANES)
         .bind(&lock_ids)
+        .bind(&lineage.fleet_id)
+        .bind(&lineage.workspace_id)
         .fetch_all(&mut **tx)
         .await
         .map_err(query(CONTEXT_SPAWN))?;
@@ -188,10 +207,20 @@ async fn lock_parent_and_check_caps(
         );
         return Err(SubagentRefusal::DepthCapReached.into());
     }
+    ensure_open_subagent_cap(tx, &lineage.root_thread_id, (ws_label, depth_label)).await?;
+    Ok(parent_locked)
+}
+
+async fn ensure_open_subagent_cap(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    root_thread_id: &Uuid7,
+    (ws_label, depth_label): (SubagentWorkspaceMode, SubagentDepth),
+) -> Result<()> {
     let open_statuses = [af_core::lane::status::IDLE, af_core::lane::status::RUNNING];
     let open_count: i64 = sqlx::query_scalar(sql::COUNT_OPEN_SUBAGENTS)
-        .bind(&lineage.root_thread_id)
+        .bind(root_thread_id)
         .bind(&open_statuses[..])
+        .bind(af_core::lane::lane_type::SUBAGENT)
         .fetch_one(&mut **tx)
         .await
         .map_err(query(CONTEXT_SPAWN))?;
@@ -203,7 +232,7 @@ async fn lock_parent_and_check_caps(
         );
         return Err(SubagentRefusal::OpenCapReached.into());
     }
-    Ok(parent_locked)
+    Ok(())
 }
 
 async fn validate_privileges(
@@ -246,44 +275,6 @@ async fn validate_privileges(
         }
     }
     Ok(())
-}
-
-fn build_child_spec(
-    child_id: &Uuid7,
-    lineage: &LaneLineage,
-    parent_locked: &LockedLaneRow,
-    profile: &RoleProfile,
-    request: InvokeSubagent<'_>,
-    next_depth: u8,
-) -> SubagentSpec {
-    let parent_spec = parent_locked.subagent_spec.as_ref().map(|json| &json.0);
-    let parent_caps = ParentCapabilities::from_spec(parent_spec);
-    let requested_write = profile.write_tools && request.workspace != WorkspaceMode::Inherit;
-    let parent_checkpoint_id = match request.workspace {
-        WorkspaceMode::Inherit | WorkspaceMode::Share => parent_locked.head_checkpoint_id.clone(),
-        WorkspaceMode::Branch => None,
-    };
-    let share_branch = (request.workspace == WorkspaceMode::Share)
-        .then(|| format!("agentsfleet/subagent/{child_id}"));
-    let allowed_tools = intersect_tools(
-        parent_spec.map(|spec| spec.allowed_tools.as_slice()),
-        profile,
-        request.workspace,
-        next_depth,
-    );
-    SubagentSpec {
-        type_name: profile.type_name.clone(),
-        system_prompt: profile.system_prompt.clone(),
-        allowed_tools,
-        write_tools: requested_write && parent_caps.write_tools,
-        mcp_tools: profile.mcp_tools && parent_caps.mcp_tools,
-        subagent_tools: profile.subagent_tools
-            && parent_caps.subagent_tools
-            && next_depth < MAX_SUBAGENT_DEPTH,
-        parent_checkpoint_id,
-        share_branch,
-        root_durable_task_id: lineage.root_durable_task_id(),
-    }
 }
 
 async fn insert_child_row(

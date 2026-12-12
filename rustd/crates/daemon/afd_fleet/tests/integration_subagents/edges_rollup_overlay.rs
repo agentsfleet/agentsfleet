@@ -138,13 +138,28 @@ async fn integration_subagent_durable_rollup_and_overlay_handback() {
     let mut cleanup = OwnedRows::new(&fixtures.shared_lane());
     let tree = seed_tree(&fixtures, &mut cleanup).await;
     let (task_id, task_standing) = bind_durable_task(&fixtures, &tree).await;
-    // Make `task_id` a root task lane so child lineage resolves `root_durable_task_id = Some(task_id)`.
-    sqlx::query("UPDATE loops.threads SET parent_thread_id = NULL WHERE id = $1")
-        .bind(&task_id)
-        .execute(&mut *fixtures.database.acquire().await.expect("conn"))
-        .await
-        .expect("root task lane");
+    // Production durable-task threads are root task lanes (`parent_thread_id IS NULL`)
+    // so chat `kill_all` cannot touch them and child spend rolls up automatically.
+    let task_parent: Option<Uuid7> =
+        sqlx::query_scalar("SELECT parent_thread_id FROM loops.threads WHERE id = $1")
+            .bind(&task_id)
+            .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+            .await
+            .expect("task parent");
+    assert_eq!(task_parent, None);
     let guard = tree.parent_guard();
+    let chat_kill_all = fixtures
+        .runs()
+        .kill_all_subagents(&tree.parent_standing, &guard)
+        .await
+        .expect("chat kill_all must not touch sibling durable task");
+    assert_eq!(chat_kill_all.cancelled_ids, Vec::<Uuid7>::new());
+    let task_status: String = sqlx::query_scalar("SELECT status FROM loops.threads WHERE id = $1")
+        .bind(&task_id)
+        .fetch_one(&mut *fixtures.database.acquire().await.expect("conn"))
+        .await
+        .expect("task status");
+    assert_ne!(task_status, af_core::lane::status::CANCELLED);
 
     let child_one = invoke_child(
         &fixtures,

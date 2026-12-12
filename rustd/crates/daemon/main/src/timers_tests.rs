@@ -129,7 +129,7 @@ async fn daemon_timer_handler_logs_and_survives_unreachable_db_across_system_tim
         );
     }
     let mut exhausted_retry = system_timer(TimerType::HeadRefreshRetry);
-    exhausted_retry.fired_count = afd_fleet::durable_task::HEAD_REFRESH_MAX_RETRIES;
+    exhausted_retry.fired_count = super::HEAD_REFRESH_DB_ERROR_MAX_RETRIES;
     assert_eq!(
         handler
             .handle_system(&exhausted_retry)

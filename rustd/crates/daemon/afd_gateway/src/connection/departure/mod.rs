@@ -1,6 +1,6 @@
 //! Connection departure liveness: earliest-deadline heartbeat reaping across normal
 //! disconnects, immediate runner reconnect supersedes, and replica drains, plus
-//! immediate wake of parked chats when a runner goes silent (`M266_001` §4).
+//! immediate wake of parked chats when a runner goes silent.
 
 use std::time::Duration;
 
@@ -54,7 +54,8 @@ pub(crate) fn depart(gateway: &Gateway, handle: &ConnectionHandle, cache: &RunCa
                     .await
                     .is_err()
                 {
-                    tracing::warn!(event = "expiry_reaper_drain_handoff_timed_out");
+                    let error_code = af_core::error_code::INTERNAL_OPERATION_FAILED.as_str();
+                    tracing::warn!(event = "expiry_reaper_drain_handoff_timed_out", error_code);
                 }
             });
         }

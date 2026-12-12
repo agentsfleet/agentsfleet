@@ -17,7 +17,7 @@ WITH target AS MATERIALIZED (
     INSERT INTO loops.threads
         (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status,
          fencing_token, run_expires_at, ready_at, created_at, updated_at)
-    SELECT tgt.new_lane_id, tgt.workspace_id, tgt.fleet_id, tgt.tenant_id, tgt.fleet_id,
+    SELECT tgt.new_lane_id, tgt.workspace_id, tgt.fleet_id, tgt.tenant_id, NULL,
            $3, $4, 0, '-infinity'::timestamptz, tgt.created_at, now(), now()
     FROM target tgt
     ON CONFLICT (id) DO UPDATE

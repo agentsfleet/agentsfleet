@@ -32,7 +32,7 @@ CREATE FUNCTION billing.usage_events_settle() RETURNS trigger
     SET timezone TO UTC
 AS $$
 DECLARE
-    v_now           TIMESTAMPTZ(3) := clock_timestamp();
+    v_now           TIMESTAMPTZ(3) := now();
     v_fleet_ids     UUID[];
     v_event_deltas  BIGINT[];
     v_budget_deltas BIGINT[];
@@ -72,7 +72,6 @@ BEGIN
     PERFORM 1 FROM billing.wallets w
      WHERE w.tenant_id IN (SELECT e.tenant_id FROM inserted e WHERE e.charged_nanos > 0)
      ORDER BY w.tenant_id FOR NO KEY UPDATE OF w;
-    v_now := clock_timestamp();
     UPDATE billing.wallets w
        SET balance_nanos = w.balance_nanos - spent.nanos,
            exhausted_at = CASE WHEN w.balance_nanos - spent.nanos <= 0 THEN COALESCE(w.exhausted_at, v_now) ELSE NULL END,

@@ -98,7 +98,7 @@ WITH instant AS MATERIALIZED (
               WHERE a.id = s.active_run_id AND a.status = $1
           )
       )
-    RETURNING s.fleet_id
+    RETURNING c.id AS conn_id, c.runner_id, s.fleet_id
 )
 SELECT c.id AS conn_id,
        c.runner_id,
@@ -107,3 +107,9 @@ SELECT c.id AS conn_id,
 FROM closed_conns c
 LEFT JOIN reaped_runs r ON r.active_connection_id = c.id
 LEFT JOIN billed_lines bl ON bl.run_id = r.id
+UNION ALL
+SELECT rl.conn_id,
+       rl.runner_id,
+       NULL::uuid AS run_id,
+       rl.fleet_id
+FROM released_lanes rl

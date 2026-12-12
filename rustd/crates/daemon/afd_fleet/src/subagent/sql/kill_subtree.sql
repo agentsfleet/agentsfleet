@@ -4,19 +4,21 @@
 -- receive `Down::Cancel`.
 --
 -- $1 target_ids::uuid[] · $2 caller_lane_id · $3 fleet_id · $4 workspace_id ·
--- $5 lane_cancelled · $6 attempt_active · $7 attempt_cancelled
+-- $5 lane_cancelled · $6 attempt_active · $7 attempt_cancelled · $8 subagent_thread_type
 WITH RECURSIVE caller_descendants AS (
     SELECT l.id
       FROM loops.threads l
      WHERE l.parent_thread_id = $2::uuid
        AND l.fleet_id = $3::uuid
        AND l.workspace_id = $4::uuid
+       AND l.thread_type = $8::text
     UNION ALL
     SELECT c.id
       FROM loops.threads c
       JOIN caller_descendants cd ON c.parent_thread_id = cd.id
      WHERE c.fleet_id = $3::uuid
        AND c.workspace_id = $4::uuid
+       AND c.thread_type = $8::text
 ), subtree AS (
     SELECT l.id
       FROM loops.threads l
@@ -28,6 +30,7 @@ WITH RECURSIVE caller_descendants AS (
       JOIN subtree s ON c.parent_thread_id = s.id
      WHERE c.fleet_id = $3::uuid
        AND c.workspace_id = $4::uuid
+       AND c.thread_type = $8::text
 ), locked_lanes AS (
     SELECT l.id, l.parent_thread_id, l.role_name, l.workspace_mode, l.head_checkpoint_id
       FROM loops.threads l

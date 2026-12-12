@@ -51,6 +51,7 @@ use crate::sql;
 
 /// The contexts a failed statement on this path reports under.
 const CONTEXT_PARENT: &str = "purge fleet row";
+const CONTEXT_THREADS: &str = "lock fleet threads for purge";
 const CONTEXT_RUNS: &str = "purge fleet live runs";
 
 /// Deletes `fleet`'s live runs, then its row, inside the caller's
@@ -68,6 +69,11 @@ pub async fn delete_locked(
     workspace: &Uuid7,
     fleet: &Uuid7,
 ) -> Result<()> {
+    sqlx::query(sql::LOCK_FLEET_THREADS)
+        .bind(fleet)
+        .execute(&mut *connection)
+        .await
+        .map_err(error::query(CONTEXT_THREADS))?;
     sqlx::query(sql::DELETE_ACTIVE_RUNS)
         .bind(fleet)
         .bind(RUN_STATUS_ACTIVE)

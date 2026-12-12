@@ -88,6 +88,7 @@ WITH instant AS MATERIALIZED (
            l.ready_at ASC,
            l.id ASC
   LIMIT 1
+  FOR KEY SHARE OF f SKIP LOCKED
   FOR NO KEY UPDATE OF l SKIP LOCKED
 ), head AS MATERIALIZED (
   SELECT a.id

@@ -11,7 +11,7 @@ use afd_cron::{
     TurnTimerHandler,
 };
 use afd_db::Db;
-use afd_fleet::durable_task::{DurableTasks, HEAD_REFRESH_MAX_RETRIES, head_refresh_retry_delay};
+use afd_fleet::durable_task::{DurableTasks, head_refresh_retry_delay};
 use afd_fleet::run::Runs;
 use afd_gateway::Gateway;
 use afd_runner::Runners;
@@ -28,6 +28,8 @@ pub const TIMER_DISPATCHER: &str = "cron:timers";
 const SYSTEM_RETRY_BACKOFF: Duration = Duration::from_secs(2);
 /// Minimum floor between consecutive system timer sweeps so contended lanes never spin at 0ms.
 const SYSTEM_REARM_FLOOR: Duration = Duration::from_secs(1);
+/// Maximum DB-error reschedules for one `head_refresh_retry` timer (~11m with 2s..=60s backoff).
+const HEAD_REFRESH_DB_ERROR_MAX_RETRIES: u32 = 15;
 
 /// Composite daemon timer handler routing `one_shot`/`cron` to turn admission and
 /// internal system timers to their domain owners.
@@ -107,6 +109,32 @@ impl DaemonTimerHandler {
                 TimerOutcome::RescheduleAt(af_core::clock::after(now, SYSTEM_RETRY_BACKOFF))
             }
         }
+    }
+
+    async fn retry_or_exhaust_head_refresh(
+        &self,
+        timer: &ClaimedTimer,
+        error: &(impl af_core::error_code::Coded + Sync),
+    ) -> TimerOutcome {
+        let Logged { error_code, reason } = error.logged();
+        if timer.fired_count < HEAD_REFRESH_DB_ERROR_MAX_RETRIES {
+            tracing::warn!(
+                event = "timer_head_refresh_retry_failed",
+                error_code,
+                reason
+            );
+            let delay = head_refresh_retry_delay(timer.fired_count.saturating_sub(1));
+            return TimerOutcome::RescheduleAt(af_core::clock::after(af_core::clock::now(), delay));
+        }
+        tracing::warn!(
+            event = "timer_head_refresh_retry_exhausted",
+            error_code,
+            reason
+        );
+        if let Some(fleet_id) = timer.fleet_id.as_ref() {
+            afd_bus::wake::publish(&self.bus, fleet_id.clone()).await;
+        }
+        TimerOutcome::Fired
     }
 }
 
@@ -198,24 +226,7 @@ impl TimerHandler for DaemonTimerHandler {
             TimerType::HeadRefreshRetry => {
                 match self.durable_tasks.handle_head_refresh_retry(timer).await {
                     Ok(outcome) => Ok(outcome),
-                    Err(error) => {
-                        let Logged { error_code, reason } = error.logged();
-                        tracing::warn!(
-                            event = "timer_head_refresh_retry_failed",
-                            error_code,
-                            reason
-                        );
-                        if timer.fired_count < HEAD_REFRESH_MAX_RETRIES {
-                            let delay =
-                                head_refresh_retry_delay(timer.fired_count.saturating_sub(1));
-                            Ok(TimerOutcome::RescheduleAt(af_core::clock::after(
-                                af_core::clock::now(),
-                                delay,
-                            )))
-                        } else {
-                            Ok(TimerOutcome::Fired)
-                        }
-                    }
+                    Err(error) => Ok(self.retry_or_exhaust_head_refresh(timer, &error).await),
                 }
             }
             TimerType::OneShot | TimerType::Cron => Ok(TimerOutcome::Fired),
@@ -236,22 +247,7 @@ pub(crate) async fn spawn(
 ) -> afd_bus::Result<()> {
     let wake = bus.subscribe(&afd_bus::Subject::TimersWake).await?;
     let store = TimerStore::new(database.clone(), bus.clone(), Entropy::new());
-    if let ExpiryProbe::Next(Some(next_expiry)) =
-        earliest_connection_expiry(plane.runners(), &plane.runs().runs).await
-    {
-        store
-            .arm_system_timer(TimerType::ExpiryReaper, next_expiry)
-            .await;
-    }
-    match plane.approvals().next_expiring_gate().await {
-        Ok(Some(next_expiry)) => {
-            store
-                .arm_system_timer(TimerType::ApprovalSweep, next_expiry)
-                .await;
-        }
-        Ok(None) => {}
-        Err(error) => warn_timer_err("timer_approval_next_expiry_failed", &error),
-    }
+    arm_initial_system_timers(&store, plane).await;
     let turns = Turns::new(database.clone(), bus.clone(), Entropy::new());
     let handler = Arc::new(DaemonTimerHandler {
         turns: TurnTimerHandler::new(turns),
@@ -267,6 +263,37 @@ pub(crate) async fn spawn(
         dispatcher.run(Some(wake), token)
     });
     Ok(())
+}
+
+async fn arm_initial_system_timers(store: &TimerStore, plane: &ServingPlane) {
+    let retry_at = af_core::clock::after(af_core::clock::now(), SYSTEM_RETRY_BACKOFF);
+    match earliest_connection_expiry(plane.runners(), &plane.runs().runs).await {
+        ExpiryProbe::Next(Some(next_expiry)) => {
+            store
+                .arm_system_timer(TimerType::ExpiryReaper, next_expiry)
+                .await;
+        }
+        ExpiryProbe::Next(None) => {}
+        ExpiryProbe::Failed => {
+            store
+                .arm_system_timer(TimerType::ExpiryReaper, retry_at)
+                .await;
+        }
+    }
+    match plane.approvals().next_expiring_gate().await {
+        Ok(Some(next_expiry)) => {
+            store
+                .arm_system_timer(TimerType::ApprovalSweep, next_expiry)
+                .await;
+        }
+        Ok(None) => {}
+        Err(error) => {
+            warn_timer_err("timer_approval_next_expiry_failed", &error);
+            store
+                .arm_system_timer(TimerType::ApprovalSweep, retry_at)
+                .await;
+        }
+    }
 }
 
 #[cfg(test)]

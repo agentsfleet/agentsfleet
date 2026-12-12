@@ -138,6 +138,31 @@ const announceBrowserLogin = Effect.fnUntraced(function* (url: string) {
   yield* output.info("Waiting for authorization… (Esc to cancel)");
 });
 
+const finalizeBrowserApproval = <A, E, R>(
+  oauthConfig: CliOAuthConfig,
+  pkce: ReturnType<typeof generatePkcePair>,
+  callback: LoginCallback,
+  code: string,
+  complete: (idToken: string) => Effect.Effect<A, E, R>,
+): Effect.Effect<A, CliError | E, CliConfig | Output | R> =>
+  Effect.gen(function* () {
+    const config = yield* CliConfig;
+    const output = yield* Output;
+    if (output.format === OUTPUT_FORMAT.text) yield* output.info("Finalizing sign-in…");
+    const fetchFn = config.fetchImpl ?? fetch;
+    const idToken = yield* withSigintAbort((signal) =>
+      exchangeAuthCode(fetchFn, oauthConfig, {
+        code,
+        verifier: pkce.verifier,
+        redirectUri: callback.callbackUrl,
+        signal,
+      }),
+    );
+    const result = yield* complete(idToken);
+    callback.finish(true);
+    return result;
+  });
+
 const runBrowserCallback = <A, E, R>(
   oauthConfig: CliOAuthConfig,
   pkce: ReturnType<typeof generatePkcePair>,
@@ -156,7 +181,6 @@ const runBrowserCallback = <A, E, R>(
     }),
     (controls) =>
       Effect.gen(function* () {
-        const config = yield* CliConfig;
         const output = yield* Output;
         const browser = yield* Browser;
         const authorizeUrl = buildAuthorizeUrl(oauthConfig, callback.callbackUrl, pkce);
@@ -174,19 +198,13 @@ const runBrowserCallback = <A, E, R>(
         if (decision.status !== CALLBACK_STATUS.approved) {
           return yield* Effect.fail(decisionFailure(decision));
         }
-        if (output.format === OUTPUT_FORMAT.text) yield* output.info("Finalizing sign-in…");
-        const fetchFn = config.fetchImpl ?? fetch;
-        const idToken = yield* withSigintAbort((signal) =>
-          exchangeAuthCode(fetchFn, oauthConfig, {
-            code: decision.code,
-            verifier: pkce.verifier,
-            redirectUri: callback.callbackUrl,
-            signal,
-          }),
+        return yield* finalizeBrowserApproval(
+          oauthConfig,
+          pkce,
+          callback,
+          decision.code,
+          complete,
         );
-        const result = yield* complete(idToken);
-        callback.finish(true);
-        return result;
       }),
     (controls) => Effect.sync(() => controls.close()),
   );

@@ -81,6 +81,11 @@ impl Creations {
             workspace,
             fleet,
         } = held;
+        sqlx::query(crate::sql::LOCK_FLEET_THREADS)
+            .bind(&fleet)
+            .execute(&mut *transaction)
+            .await
+            .map_err(query(CONTEXT))?;
         let cancelled = super::cancel_runs(&mut transaction, &fleet).await?;
         crate::delete_locked(&mut transaction, &workspace, &fleet).await?;
         transaction.commit().await.map_err(query(CONTEXT))?;

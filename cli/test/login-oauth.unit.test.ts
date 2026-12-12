@@ -1,6 +1,10 @@
 // Standard OAuth 2.0 PKCE (`S256`) loopback + RFC 8628 Device Grant login tests.
 // RFC 8628 Device Authorization Grant pointing at `<app_url>/oauth/device`.
 
+import type { CliOAuthConfig } from "../src/commands/auth/login-oauth.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+import type { HttpRequestInput } from "../src/services/http-client.ts";
+
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { loginEffect } from "../src/commands/auth/login.ts";
@@ -10,7 +14,6 @@ import {
   exchangeAuthCode,
   generatePkcePair,
   pkceChallenge,
-  type CliOAuthConfig,
 } from "../src/commands/auth/login-oauth.ts";
 import {
   deviceVerificationUrl,
@@ -20,10 +23,9 @@ import { AUTH_CLI_CONFIG_PATH, CLI_CREDENTIALS_PATH, USERS_ME_PATH } from "../sr
 import { AuthError, SessionAbortedError } from "../src/errors/index.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
-import { HttpClient, type HttpRequestInput } from "../src/services/http-client.ts";
+import { HttpClient } from "../src/services/http-client.ts";
 import { OUTPUT_FORMAT, Output } from "../src/services/output.ts";
 import { outputDouble } from "./helpers-output-double.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
 import {
   analyticsLayer,
   inputAlwaysEmpty,

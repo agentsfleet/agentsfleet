@@ -40,7 +40,7 @@ async fn seed_task_lane(tx: &mut sqlx::PgConnection, task: &Uuid7, spec: &Seeded
         "INSERT INTO loops.threads \
          (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
           fencing_token, run_expires_at, created_at, updated_at) \
-         VALUES ($1, $3, $2, $4, $2, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
+         VALUES ($1, $3, $2, $4, NULL, 'task', 'idle', 0, '-infinity'::timestamptz, now(), now()) \
          ON CONFLICT (id) DO NOTHING",
     )
     .bind(task)

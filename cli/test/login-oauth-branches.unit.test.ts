@@ -1,6 +1,9 @@
 // Complete branch coverage for loopback callback, terminal controls,
 // and overwrite prompts.
 
+import type { CliOAuthConfig } from "../src/commands/auth/login-oauth.ts";
+import type { CliError } from "../src/errors/index.ts";
+
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option, Redacted } from "effect";
 import { idempotencyCheck } from "../src/commands/auth/login-idempotency.ts";
@@ -9,8 +12,7 @@ import {
   TerminalLoginControls,
 } from "../src/commands/auth/login-browser-flow.ts";
 import { LoginCallback, CALLBACK_STATUS } from "../src/commands/auth/login-callback.ts";
-import type { CliOAuthConfig } from "../src/commands/auth/login-oauth.ts";
-import { InterruptedError, SessionAbortedError, type CliError } from "../src/errors/index.ts";
+import { InterruptedError, SessionAbortedError } from "../src/errors/index.ts";
 import { Browser } from "../src/services/browser.service.ts";
 import { Credentials } from "../src/services/credentials.ts";
 import { Input } from "../src/services/input.ts";

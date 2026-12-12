@@ -1,5 +1,9 @@
 // Validation, transport-security, and error branches for OAuth 2.0 CLI helpers.
 
+import type { CliOAuthConfig } from "../src/commands/auth/login-oauth.ts";
+import type { CliError } from "../src/errors/index.ts";
+import type { FetchImpl } from "../src/lib/http.ts";
+
 import { describe, expect, test } from "bun:test";
 import { Cause, Effect, Exit, Layer, Option } from "effect";
 import {
@@ -7,15 +11,13 @@ import {
   decodeCliOAuthConfig,
   exchangeAuthCode,
   fetchCliOAuthConfig,
-  type CliOAuthConfig,
 } from "../src/commands/auth/login-oauth.ts";
 import {
   pollDeviceToken,
   startDeviceAuthorization,
 } from "../src/commands/auth/login-oauth-device.ts";
-import { AuthError, InterruptedError, type CliError } from "../src/errors/index.ts";
+import { AuthError, InterruptedError } from "../src/errors/index.ts";
 import { HttpClient } from "../src/services/http-client.ts";
-import type { FetchImpl } from "../src/lib/http.ts";
 
 const CFG: CliOAuthConfig = {
   issuer: "https://clerk.branches.test",
@@ -47,14 +49,14 @@ describe("login-oauth validation and error branches", () => {
   });
 
   test("handles non-JSON errors, network throws, expired_token, abort, and defaultSleep", async () => {
-    const networkThrow: FetchImpl = (async () => {
+    const networkThrow: FetchImpl = async () => {
       throw new Error("ECONNRESET");
-    }) as FetchImpl;
-    const nonJson500: FetchImpl = (async () => new Response("gateway error", { status: 502 })) as FetchImpl;
-    const errorDesc: FetchImpl = (async () =>
+    };
+    const nonJson500: FetchImpl = async () => new Response("gateway error", { status: 502 });
+    const errorDesc: FetchImpl = async () =>
       new Response(JSON.stringify({ error: "bad", error_description: "detailed failure" }), {
         status: 400,
-      })) as FetchImpl;
+      });
 
     const ac = new AbortController();
     expect(
@@ -82,7 +84,7 @@ describe("login-oauth validation and error branches", () => {
       errOf(
         await Effect.runPromiseExit(
           startDeviceAuthorization(
-            (async () => new Response(JSON.stringify({ device_code: "" }), { status: 200 })) as FetchImpl,
+            async () => new Response(JSON.stringify({ device_code: "" }), { status: 200 }),
             CFG,
           ),
         ),
@@ -90,7 +92,7 @@ describe("login-oauth validation and error branches", () => {
     ).toBeInstanceOf(AuthError);
     const completeStart = await Effect.runPromise(
       startDeviceAuthorization(
-        (async () =>
+        async () =>
           new Response(
             JSON.stringify({
               device_code: "d1",
@@ -98,7 +100,7 @@ describe("login-oauth validation and error branches", () => {
               verification_uri_complete: "https://app.test/oauth/device?user_code=U1",
             }),
             { status: 200 },
-          )) as FetchImpl,
+          ),
         CFG,
       ),
     );
@@ -116,7 +118,7 @@ describe("login-oauth validation and error branches", () => {
       errOf(
         await Effect.runPromiseExit(
           pollDeviceToken(
-            (async () => new Response(JSON.stringify({ error: "expired_token" }), { status: 400 })) as FetchImpl,
+            async () => new Response(JSON.stringify({ error: "expired_token" }), { status: 400 }),
             CFG,
             baseAuth,
             undefined,
@@ -161,7 +163,7 @@ describe("login-oauth validation and error branches", () => {
 
     const quick = await Effect.runPromise(
       pollDeviceToken(
-        (async () => new Response(JSON.stringify({ id_token: "tok" }), { status: 200 })) as FetchImpl,
+        async () => new Response(JSON.stringify({ id_token: "tok" }), { status: 200 }),
         CFG,
         { ...baseAuth, interval: 0.001 },
       ),
@@ -170,21 +172,19 @@ describe("login-oauth validation and error branches", () => {
   });
 
   test("rejects oversized OAuth responses and maps in-flight SIGINT abort to InterruptedError", async () => {
-    const oversizedHeader: FetchImpl = (async () =>
+    const oversizedHeader: FetchImpl = async () =>
       new Response("{}", {
         status: 200,
         headers: { "content-length": String(MAX_OAUTH_RESPONSE_BYTES + 1) },
-      })) as FetchImpl;
-    const oversizedStream: FetchImpl = (async () =>
-      new Response("x".repeat(MAX_OAUTH_RESPONSE_BYTES + 16), { status: 200 })) as FetchImpl;
-    const oversizedBodyless: FetchImpl = (async () =>
-      ({
-        status: 200,
-        headers: new Headers(),
-        body: null,
-        text: async () => "x".repeat(MAX_OAUTH_RESPONSE_BYTES + 16),
-      }) as Response) as FetchImpl;
-    const emptyBody: FetchImpl = (async () => new Response(null, { status: 204 })) as FetchImpl;
+      });
+    const oversizedStream: FetchImpl = async () =>
+      new Response("x".repeat(MAX_OAUTH_RESPONSE_BYTES + 16), { status: 200 });
+    const oversizedBodyless: FetchImpl = async () => {
+      const response = new Response("x".repeat(MAX_OAUTH_RESPONSE_BYTES + 16), { status: 200 });
+      Object.defineProperty(response, "body", { value: null });
+      return response;
+    };
+    const emptyBody: FetchImpl = async () => new Response(null, { status: 204 });
 
     for (const fetchImpl of [oversizedHeader, oversizedStream, oversizedBodyless, emptyBody]) {
       expect(
@@ -197,19 +197,19 @@ describe("login-oauth validation and error branches", () => {
     }
 
     const startAbort = new AbortController();
-    const abortingFetch: FetchImpl = (async () => {
+    const abortingFetch: FetchImpl = async () => {
       startAbort.abort();
       throw new DOMException("aborted", "AbortError");
-    }) as FetchImpl;
+    };
     expect(
       errOf(await Effect.runPromiseExit(startDeviceAuthorization(abortingFetch, CFG, startAbort.signal))),
     ).toBeInstanceOf(InterruptedError);
 
     const pollAbort = new AbortController();
-    const abortingPollFetch: FetchImpl = (async () => {
+    const abortingPollFetch: FetchImpl = async () => {
       pollAbort.abort();
       throw new DOMException("aborted", "AbortError");
-    }) as FetchImpl;
+    };
     const baseAuth = {
       device_code: "d",
       user_code: "u",
@@ -226,10 +226,10 @@ describe("login-oauth validation and error branches", () => {
     ).toBeInstanceOf(InterruptedError);
 
     const exchangeAbort = new AbortController();
-    const abortingExchange: FetchImpl = (async () => {
+    const abortingExchange: FetchImpl = async () => {
       exchangeAbort.abort();
       throw new DOMException("aborted", "AbortError");
-    }) as FetchImpl;
+    };
     expect(
       errOf(
         await Effect.runPromiseExit(

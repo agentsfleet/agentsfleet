@@ -30,6 +30,8 @@ export type SleepFn = (ms: number, signal?: AbortSignal) => Promise<void>;
 const DEVICE_GRANT_TYPE = "urn:ietf:params:oauth:grant-type:device_code";
 const DEFAULT_POLL_INTERVAL_SECONDS = 5;
 const SLOW_DOWN_INCREMENT_SECONDS = 5;
+const ERR_DEVICE_CODE_EXPIRED = "UZ-AUTH-003" as const;
+const DETAIL_DEVICE_CODE_EXPIRED = "device code expired before authorization completed" as const;
 
 export const deviceVerificationUrl = (
   cfg: CliOAuthConfig,
@@ -105,7 +107,7 @@ export const pollDeviceToken = (
         }
         throw outcome;
       }
-      throw oauthAuthError("device code expired before authorization completed", "UZ-AUTH-003");
+      throw oauthAuthError(DETAIL_DEVICE_CODE_EXPIRED, ERR_DEVICE_CODE_EXPIRED);
     },
     catch: (err): CliError =>
       err instanceof AuthError || err instanceof InterruptedError || err instanceof SessionAbortedError
@@ -171,7 +173,7 @@ const classifyDevicePollError = (
     });
   }
   if (errCode === "expired_token") {
-    return oauthAuthError("device code expired before authorization completed", "UZ-AUTH-003");
+    return oauthAuthError(DETAIL_DEVICE_CODE_EXPIRED, ERR_DEVICE_CODE_EXPIRED);
   }
   return oauthAuthError(oauthErrorDetail(body, `device token exchange failed (HTTP ${status})`));
 };

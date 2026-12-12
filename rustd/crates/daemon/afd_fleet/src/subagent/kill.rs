@@ -116,6 +116,7 @@ impl Runs {
             .bind(&lineage.root_thread_id)
             .bind(&standing.fleet_id)
             .bind(&standing.workspace_id)
+            .bind(af_core::lane::lane_type::SUBAGENT)
             .fetch_all(&mut *connection)
             .await
             .map_err(query(CONTEXT_LIST))?;
@@ -165,6 +166,7 @@ impl Runs {
             .bind(af_core::lane::status::CANCELLED)
             .bind(run_sql::RUN_STATUS_ACTIVE)
             .bind(af_core::turn::status::CANCELLED)
+            .bind(af_core::lane::lane_type::SUBAGENT)
             .fetch_all(&mut *tx)
             .await
             .map_err(query(CONTEXT_KILL))?;
@@ -193,6 +195,7 @@ impl Runs {
             .bind(af_core::lane::status::CANCELLED)
             .bind(run_sql::RUN_STATUS_ACTIVE)
             .bind(af_core::turn::status::CANCELLED)
+            .bind(af_core::lane::lane_type::SUBAGENT)
             .fetch_all(&mut *tx)
             .await
             .map_err(query(CONTEXT_KILL))?;
@@ -228,6 +231,7 @@ async fn lock_tree_and_check_fence(
         .bind(&lineage.root_thread_id)
         .bind(&standing.fleet_id)
         .bind(&standing.workspace_id)
+        .bind(af_core::lane::lane_type::SUBAGENT)
         .fetch_all(&mut **tx)
         .await
         .map_err(query(CONTEXT_KILL))?;

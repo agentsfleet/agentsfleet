@@ -12,13 +12,16 @@ WITH scope AS MATERIALIZED (
     AND ($46::text IS NULL OR (r.token_hash = $46 AND r.connection_id IS NOT DISTINCT FROM $47::uuid))
   FOR SHARE OF r
 ), target_lanes AS MATERIALIZED (
-  -- Lock child and parent lanes in canonical `id` order before billing usage writes.
+  -- Lock child, parent, and durable-task chat lanes in canonical `id` order before billing writes.
   SELECT l.thread_id AS id FROM loops.runs l
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4
   UNION
   SELECT s.parent_thread_id AS id FROM loops.runs l
   JOIN loops.threads s ON s.id = l.thread_id
   WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4 AND s.parent_thread_id IS NOT NULL
+  UNION
+  SELECT l.fleet_id AS id FROM loops.runs l
+  WHERE l.id = $1 AND l.runner_id = $2 AND l.status = $4 AND l.durable_task_id IS NOT NULL
 ), locked_lanes AS MATERIALIZED (
   SELECT s.id, s.fleet_id, s.thread_type, s.fencing_token, s.active_run_id,
          s.active_connection_id, s.run_expires_at

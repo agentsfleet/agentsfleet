@@ -66,11 +66,8 @@ CREATE TRIGGER trg_messages_refuse_update
 CREATE FUNCTION loops.messages_count_opened() RETURNS trigger
     LANGUAGE plpgsql SECURITY DEFINER SET search_path TO pg_catalog, fleet AS $$
 BEGIN
-    INSERT INTO fleet.activity_counters (fleet_id, event_count, budget_used_nanos, created_at, updated_at)
-    SELECT f.id, 1, 0, f.created_at, NEW.settled_at FROM fleet.fleets f WHERE f.id = NEW.fleet_id
-    ON CONFLICT (fleet_id) DO UPDATE
-       SET event_count = fleet.activity_counters.event_count + 1,
-           updated_at = GREATEST(fleet.activity_counters.updated_at, EXCLUDED.updated_at);
+    PERFORM fleet.apply_activity_counter_deltas(
+        ARRAY[NEW.fleet_id], ARRAY[1::bigint], ARRAY[0::bigint], ARRAY[NEW.settled_at]);
     RETURN NULL;
 END;
 $$;

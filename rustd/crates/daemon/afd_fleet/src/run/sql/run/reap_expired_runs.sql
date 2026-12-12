@@ -4,7 +4,7 @@
 -- $1 active status · $2 expired status · $3 ms per sec · $4 run nanos per sec ·
 -- $5 runtime line kind · $6 max runtime ms · $7 batch limit · $8 lane status 'idle'
 WITH instant AS MATERIALIZED (
-    SELECT clock_timestamp() AS checked_at
+    SELECT statement_timestamp() AS checked_at
 ), candidates AS MATERIALIZED (
     SELECT l.id, l.thread_id,
            CASE
@@ -18,15 +18,14 @@ WITH instant AS MATERIALIZED (
            END AS effective_expires_at
     FROM loops.runs l
     LEFT JOIN runner.connections c ON c.id = l.active_connection_id
-    CROSS JOIN instant i
     WHERE l.status = $1
       AND l.settled_at IS NULL
       AND (
-        (l.active_connection_id IS NULL AND l.run_expires_at <= i.checked_at)
+        (l.active_connection_id IS NULL AND l.run_expires_at <= statement_timestamp())
         OR (l.active_connection_id IS NOT NULL AND (
           c.closed_at IS NOT NULL
           OR (l.durable_task_execution_deadline_at IS NOT NULL
-              AND l.durable_task_execution_deadline_at <= i.checked_at)
+              AND l.durable_task_execution_deadline_at <= statement_timestamp())
         ))
       )
     ORDER BY l.run_expires_at ASC, l.id ASC

@@ -2,7 +2,7 @@
 -- when the durable task's running time or the tenant wallet exhausts,
 -- returning every active `(runner_id, run_id)` that must receive `Down::Cancel`.
 --
--- $1 root_thread_id · $2 lane_cancelled · $3 attempt_active · $4 attempt_cancelled
+-- $1 root_thread_id · $2 lane_cancelled · $3 attempt_active · $4 attempt_cancelled · $5 subagent_thread_type
 WITH RECURSIVE tree AS (
     SELECT l.id
       FROM loops.threads l
@@ -11,6 +11,7 @@ WITH RECURSIVE tree AS (
     SELECT c.id
       FROM loops.threads c
       JOIN tree t ON c.parent_thread_id = t.id
+     WHERE c.thread_type = $5::text
 ), locked_lanes AS (
     SELECT l.id
       FROM loops.threads l

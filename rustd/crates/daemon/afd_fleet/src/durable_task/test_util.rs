@@ -83,7 +83,7 @@ impl super::DurableTasks {
                 (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status, \
                  fencing_token, active_run_id, last_runner_id, active_connection_id, \
                  run_expires_at, created_at, updated_at) \
-             SELECT $2, l.workspace_id, l.fleet_id, l.tenant_id, l.fleet_id, $3, $4, \
+             SELECT $2, l.workspace_id, l.fleet_id, l.tenant_id, NULL, $3, $4, \
                     l.fencing_token, l.id, l.runner_id, l.active_connection_id, \
                     l.run_expires_at, now(), now() \
              FROM loops.runs l WHERE l.id = $1 \

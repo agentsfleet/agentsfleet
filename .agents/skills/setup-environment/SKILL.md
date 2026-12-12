@@ -73,25 +73,37 @@ Stop and confirm with the owner before:
    ```text
    ✓ <varies> created
    ```
-3. Select the default model and verify:
+3. Select the default model:
    ```bash
    agentsfleet platform models default use \
      --provider blazeinfer --model qwen/qwen4-35b-a3b --workspace "$WS_ID"
+   ```
+   ```text
+   provider: blazeinfer  model: qwen/qwen4-35b-a3b
+   ```
+4. Verify the active default model:
+   ```bash
    agentsfleet platform models default list
    ```
    ```text
    provider: blazeinfer  model: qwen/qwen4-35b-a3b
    ```
-4. Seed the `typesafe` decision model per `playbooks/operations/model_catalogue/001_playbook.md#seed-the-decision-model` if missing from `agentsfleet platform models list --json`.
+5. Seed the `typesafe` decision model per `playbooks/operations/model_catalogue/001_playbook.md#seed-the-decision-model` if missing from `agentsfleet platform models list --json`.
 
 ### 5. Enroll runner and redeploy
 1. Follow `playbooks/operations/runner_onboarding/001_playbook.md` step 2–3 to register the runner host and store `runner-token` in 1Password via `op item edit --template`.
-2. For `dev`, enable the runner pipeline and redeploy (the restart also loads startup-read bags like `github-app` and `posthog-analytics`):
+2. For `dev`, enable the runner pipeline variable:
    ```bash
    gh variable set DEV_RUNNER_READY --body true
+   ```
+   ```text
+   ✓ Updated variable DEV_RUNNER_READY for agentsfleet/agentsfleet
+   ```
+3. Redeploy `dev` so the daemon restarts and loads startup-read vault bags (`github-app`, `posthog-analytics`):
+   ```bash
    gh workflow run deploy-dev.yml
    ```
    ```text
    ✓ Created workflow_dispatch event for deploy-dev.yml
    ```
-3. Verify `agentsfleet platform runners list` shows `online` and `agentsfleet secrets list` lists all 17 bags.
+4. Verify `agentsfleet platform runners list` shows `online` and `agentsfleet secrets list` lists all 17 bags.

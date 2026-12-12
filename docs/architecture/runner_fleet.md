@@ -196,7 +196,7 @@ A recovery pass ignores locality and takes the oldest eligible head first ([reco
 
 A fleet's `required_tags` must be a subset of the runner's labels. Tenant ownership, cordon state and capacity are checked again under the host lock.
 
-The `loops.inbox` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-turns-ledger-is-the-queue)).
+The `loops.inbox` queue owns the work; the wake hint only orders candidates ([datastore design](datastore_scaling.md#the-hot-inbox-and-ready-lane-queue)).
 
 ### Failure recovery model
 

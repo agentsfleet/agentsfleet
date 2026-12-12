@@ -9,7 +9,7 @@ WITH instant AS MATERIALIZED (
     INSERT INTO loops.threads
       (id, workspace_id, fleet_id, tenant_id, parent_thread_id, thread_type, status,
        fencing_token, run_expires_at, ready_at, created_at, updated_at)
-    SELECT $1, $3, $2, $4, $2, $14, $15, 0, '-infinity'::timestamptz, NULL,
+    SELECT $1, $3, $2, $4, NULL, $14, $15, 0, '-infinity'::timestamptz, NULL,
            instant.admitted_at, instant.admitted_at
     FROM instant
     ON CONFLICT (id) DO NOTHING

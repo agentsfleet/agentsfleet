@@ -115,9 +115,9 @@ impl DurableTaskReportOwner for DurableTasks {
         durable_task_id: Uuid7,
         now: jiff::Timestamp,
     ) -> DurableTaskFuture<'_, super::HeadRefreshRetryOutcome> {
-        Box::pin(
-            async move { super::head::schedule_retry(self, &scope, &durable_task_id, now).await },
-        )
+        Box::pin(async move {
+            super::head_retry::schedule_retry(self, &scope, &durable_task_id, now).await
+        })
     }
 }
 

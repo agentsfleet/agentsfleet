@@ -210,6 +210,8 @@ impl Runs {
         }
         sqlx::query(sql::LOCK_LANES)
             .bind(&lock_ids)
+            .bind(&lineage.fleet_id)
+            .bind(&lineage.workspace_id)
             .execute(&mut *tx)
             .await
             .map_err(query(CONTEXT_ROLLUP))?;

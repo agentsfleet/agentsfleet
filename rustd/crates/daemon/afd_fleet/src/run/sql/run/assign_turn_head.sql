@@ -7,6 +7,7 @@ WITH fleet AS MATERIALIZED (
   JOIN runner.runners placed ON placed.id = $2
   WHERE f.id = $1 AND f.status = $11
     AND (placed.platform_owned OR placed.tenant_id = f.tenant_id)
+  FOR KEY SHARE OF f
 ), locked_lane AS MATERIALIZED (
   SELECT s.id, s.thread_type, s.status FROM loops.threads s
   WHERE s.id = COALESCE($15::uuid, $1)
