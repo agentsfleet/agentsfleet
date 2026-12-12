@@ -1,4 +1,4 @@
--- Earliest expiry among unanswered approval gates for on-demand `approval_sweep` scheduling.
+-- Earliest expiry among unanswered approvals for on-demand `approval_sweep` scheduling.
 SELECT MIN(expires_at)
-FROM fleet.approval_gates
+FROM fleet.approvals
 WHERE resolved_at IS NULL

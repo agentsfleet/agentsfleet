@@ -84,9 +84,10 @@ WITH target_row AS MATERIALIZED (
       updated_at = now()
   WHERE l.id IN (SELECT DISTINCT thread_id FROM cancelled_inbox)
 ), closed AS (
-  UPDATE fleet.approval_gates g
-  SET status = $6, resolved_at = clock_timestamp(), resolved_by = $7, detail = $8,
-      updated_at = now()
+  UPDATE fleet.approvals g
+  SET status = $6, resolved_at = clock_timestamp(),
+      resolution = jsonb_build_object('by', $7::text, 'by_name', NULL),
+      detail = $8, updated_at = now()
   FROM archived c
   WHERE g.fleet_id = $2 AND g.turn_id = c.id AND g.resolved_at IS NULL
   RETURNING g.id

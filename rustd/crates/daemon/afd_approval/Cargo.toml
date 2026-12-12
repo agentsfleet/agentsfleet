@@ -47,7 +47,8 @@ af_wire.workspace = true
 jiff.workspace = true
 jiff-sqlx.workspace = true
 # The live-tail frames a resolve and a sweep announce are built as values and
-# rendered once; nothing here parses JSON.
+# rendered once; `serde` decodes the typed `resolution` JSONB column.
+serde.workspace = true
 serde_json.workspace = true
 sqlx.workspace = true
 thiserror.workspace = true

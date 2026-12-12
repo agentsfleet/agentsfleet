@@ -51,7 +51,7 @@ async fn a_host_request_raises_one_card_and_waits() {
     let first = request_host(&fixtures, &live).await;
     assert!(matches!(first, Requested::Raised { .. }));
     let (turn, evidence): (af_core::id::Uuid7, sqlx::types::Json<Value>) =
-        sqlx::query_as("SELECT turn_id, evidence FROM fleet.approval_gates WHERE id = $1")
+        sqlx::query_as("SELECT turn_id, evidence FROM fleet.approvals WHERE id = $1")
             .bind(first.gate())
             .fetch_one(&mut *fixtures.database.acquire().await.expect("connection"))
             .await

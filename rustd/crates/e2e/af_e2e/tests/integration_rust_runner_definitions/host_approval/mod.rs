@@ -81,7 +81,7 @@ async fn assert_no_approval_cards(scene: &Scenario) {
         .await
         .expect("gate connection");
     let pending: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM fleet.approval_gates WHERE fleet_id = $1 AND turn_id = $2",
+        "SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND turn_id = $2",
     )
     .bind(&scene.fleet)
     .bind(&scene.turn_id)

@@ -256,7 +256,7 @@ async fn integration_task_question_keeps_its_original_card_and_delivers_once_wit
         ).bind(&report.0).fetch_one(&mut *db).await.expect("read notification");
         assert_eq!(state, ("processed".into(), true, true));
         let cards: Vec<(Uuid7, String)> = sqlx::query_as(
-            "SELECT turn_id, proposed_action FROM fleet.approval_gates WHERE fleet_id=$1 AND gate_type='question' AND status='pending'",
+            "SELECT turn_id, summary FROM fleet.approvals WHERE fleet_id=$1 AND kind='question' AND status='pending'",
         ).bind(&case.scope.fleet_id).fetch_all(&mut *db).await.expect("read answerable cards");
         assert_eq!(cards, vec![(case.held.turn_id.clone(), waiting.response_text.to_string())]);
         let deliveries: Vec<(Uuid7, String, String)> = sqlx::query_as(

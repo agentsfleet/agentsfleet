@@ -178,7 +178,7 @@ async fn assert_revocation_stands(fixtures: &Fixtures, grant: &Uuid7, action: &U
         "revoked grant must remain revoked"
     );
     let gate_status: String =
-        sqlx::query_scalar("SELECT status FROM fleet.approval_gates WHERE action_id = $1")
+        sqlx::query_scalar("SELECT status FROM fleet.approvals WHERE action_id = $1")
             .bind(action)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
             .await

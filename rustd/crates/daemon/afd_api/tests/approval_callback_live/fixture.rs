@@ -239,7 +239,7 @@ impl Fixture {
         );
         let gate = requested.gate().cloned().expect("a raised card is named");
         let mut connection = self.database.acquire().await.expect("an API connection");
-        let action = sqlx::query_scalar("SELECT action_id FROM fleet.approval_gates WHERE id = $1")
+        let action = sqlx::query_scalar("SELECT action_id FROM fleet.approvals WHERE id = $1")
             .bind(&gate)
             .fetch_one(&mut *connection)
             .await
@@ -290,7 +290,7 @@ impl Fixture {
     pub(super) async fn gate_state(&self, gate: &Uuid7) -> (String, String) {
         let mut connection = self.database.acquire().await.expect("an API connection");
         sqlx::query_as(
-            "SELECT status, coalesce(resolved_by, '') FROM fleet.approval_gates \
+            "SELECT status, coalesce(resolution->>'by', '') FROM fleet.approvals \
              WHERE id = $1",
         )
         .bind(gate)

@@ -129,12 +129,12 @@ impl Fixture {
             .await
             .expect("the gated turn seeds");
         sqlx::query(
-            "INSERT INTO fleet.approval_gates \
-               (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
-                proposed_action, evidence, blast_radius, expires_at, resolved_by, status, \
+            "INSERT INTO fleet.approvals \
+               (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+                summary, evidence, impact, expires_at, status, \
                 detail, connection_consent, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'git', 'push', 'tool', \
-                     'open a pull request', '{}', 'one repository', $6::timestamptz, '', \
+                     'open a pull request', '{}', 'one repository', $6::timestamptz, \
                      'pending', '', false, '1970-01-01T00:00:00.001Z', \
                      '1970-01-01T00:00:00.001Z', $5)",
         )
@@ -178,12 +178,12 @@ impl Fixture {
             .await
             .expect("the gated turn seeds");
         sqlx::query(
-            "INSERT INTO fleet.approval_gates \
-               (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
-                proposed_action, evidence, blast_radius, expires_at, resolved_by, status, \
+            "INSERT INTO fleet.approvals \
+               (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+                summary, evidence, impact, expires_at, status, \
                 detail, connection_consent, created_at, updated_at, turn_id) \
              VALUES ($1, $2, $3, $4, 'stripe', 'charge', $7, \
-                     'refund a customer', '{}', 'one account', $6::timestamptz, '', \
+                     'refund a customer', '{}', 'one account', $6::timestamptz, \
                      'pending', '', false, to_timestamp($8::bigint / 1000.0), \
                      to_timestamp($8::bigint / 1000.0), $5)",
         )

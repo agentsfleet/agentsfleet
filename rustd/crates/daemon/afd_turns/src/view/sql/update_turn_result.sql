@@ -47,7 +47,7 @@ SELECT c.fleet_id, c.turn_id, c.workspace_id,
          WHERE charge.turn_id = c.turn_id
            AND charge.fleet_id = c.fleet_id) AS cost_nanos,
        f.status AS fleet_status,
-       (SELECT COUNT(*) FROM fleet.approval_gates g
+       (SELECT COUNT(*) FROM fleet.approvals g
          WHERE g.fleet_id = c.fleet_id AND g.status = $10) AS pending_approvals,
        COALESCE((SELECT k.event_count FROM fleet.activity_counters k
                   WHERE k.fleet_id = c.fleet_id), 0) AS event_count,

@@ -99,7 +99,7 @@ const GRANTS: [(&str, &str, &[Verb]); 59] = [
     ("loops.inbox", "api_runtime", READ_WRITE),
     ("loops.messages", "api_runtime", APPEND_ONLY),
     ("loops.items", "api_runtime", READ_WRITE),
-    ("fleet.approval_gates", "api_runtime", KEPT),
+    ("fleet.approvals", "api_runtime", KEPT),
     ("loops.deliveries", "api_runtime", KEPT),
     ("fleet.schedules", "api_runtime", READ_WRITE),
     ("fleet.triggers", "api_runtime", WRITE_ONCE),

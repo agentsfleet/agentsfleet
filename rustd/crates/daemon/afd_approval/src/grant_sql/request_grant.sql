@@ -15,7 +15,7 @@ WITH requested AS MATERIALIZED (
           AND g.connection_consent
           AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)
                OR g.evidence->'scope' = $4::jsonb)) AS retry_connection_consent
-  FROM fleet.approval_gates g
+  FROM fleet.approvals g
   JOIN requested r ON g.integration_grant_id = r.id
   WHERE g.resolved_at IS NULL
 ), asked AS MATERIALIZED (
@@ -39,7 +39,7 @@ WITH requested AS MATERIALIZED (
   -- A person revoked this grant while its card was open: clear connection
   -- consent on that card in the same statement that moves the grant back to
   -- pending, so neither this retry nor any later retry can auto-approve it.
-  UPDATE fleet.approval_gates g
+  UPDATE fleet.approvals g
   SET connection_consent = false,
       updated_at         = now()
   FROM reopened
@@ -48,9 +48,9 @@ WITH requested AS MATERIALIZED (
     AND reopened.prior_status = $6
     AND g.connection_consent
 ), raised AS (
-  INSERT INTO fleet.approval_gates
+  INSERT INTO fleet.approvals
     (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-     gate_type, proposed_action, evidence, blast_radius, expires_at,
+     kind, summary, evidence, impact, expires_at,
      status, detail, connection_consent, created_at, updated_at, turn_id, integration_grant_id,
      call_run_id, call_number)
   SELECT $7, $1, $8, $9, $2, $2,
@@ -63,14 +63,14 @@ WITH requested AS MATERIALIZED (
   RETURNING id, action_id
 ), resolved_this_turn AS (
   SELECT g.id, g.action_id
-  FROM fleet.approval_gates g
+  FROM fleet.approvals g
   JOIN requested r ON g.integration_grant_id = r.id
   WHERE $17
     AND NOT EXISTS (SELECT 1 FROM asked)
     AND NOT EXISTS (SELECT 1 FROM open_card)
     AND g.fleet_id = $1
     AND g.turn_id = $10
-    AND g.gate_type = $11
+    AND g.kind = $11
     AND g.status = $18
     AND g.connection_consent
     AND (($4::jsonb IS NULL AND g.evidence->'scope' = 'null'::jsonb)

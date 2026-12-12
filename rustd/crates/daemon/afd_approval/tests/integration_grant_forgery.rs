@@ -35,9 +35,9 @@ const QUESTION_WINDOW: Duration = Duration::from_hours(1);
 
 /// A question gate carrying the grant's service in its evidence.
 const QUESTION_NAMING_THE_SERVICE: &str = "\
-INSERT INTO fleet.approval_gates
+INSERT INTO fleet.approvals
   (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-   gate_type, proposed_action, evidence, blast_radius, expires_at,
+   kind, summary, evidence, impact, expires_at,
    status, detail, connection_consent, created_at, updated_at, turn_id)
 VALUES ($1, $2, $3, $4, $5, $5, $5, 'May I run the routine check?',
         $6::jsonb, '', now() + $7::interval, $8, '', false, now(), now(), $9)";

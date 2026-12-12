@@ -30,19 +30,18 @@ async fn integration_access_replay_keeps_the_prompt_when_the_card_lacks_a_servic
         &[(json!({"name": SENTRY}), &waiting)],
     )
     .await;
-    let updated = sqlx::query(
-        "UPDATE fleet.approval_gates SET evidence = evidence - 'service' WHERE id = $1",
-    )
-    .bind(&gate)
-    .execute(
-        &mut *fixtures
-            .database
-            .acquire()
+    let updated =
+        sqlx::query("UPDATE fleet.approvals SET evidence = evidence - 'service' WHERE id = $1")
+            .bind(&gate)
+            .execute(
+                &mut *fixtures
+                    .database
+                    .acquire()
+                    .await
+                    .expect("the isolated database"),
+            )
             .await
-            .expect("the isolated database"),
-    )
-    .await
-    .expect("remove the service from the legacy card");
+            .expect("remove the service from the legacy card");
     assert_eq!(updated.rows_affected(), 1);
     let _ = live.report_waiting(&fixtures).await;
     answer(&fixtures, &live.ready.fleet, &gate, Decision::Denied).await;

@@ -211,13 +211,13 @@ async fn seed_gate(run: &report_seed::Held, status: &str) {
             .await
             .expect("the held fleet has a workspace");
     sqlx::query(
-        "INSERT INTO fleet.approval_gates
+        "INSERT INTO fleet.approvals
            (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-            gate_type, proposed_action, evidence, blast_radius, expires_at,
-            resolved_by, status, detail, connection_consent, created_at, updated_at, turn_id)
+            kind, summary, evidence, impact, expires_at,
+            status, detail, connection_consent, created_at, updated_at, turn_id)
          VALUES ($1, $2, $3, $4, 'git', 'push',
                  'repository_write', 'open a pull request', '{}'::jsonb,
-                 'one repository', now(), '', $5, '', false, now(), now(), $6)",
+                 'one repository', now(), $5, '', false, now(), now(), $6)",
     )
     .bind(afd_db::test_util::mint_id())
     .bind(&run.fleet)

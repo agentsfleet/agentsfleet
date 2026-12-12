@@ -42,7 +42,7 @@ const MODEL: &str = "claude-opus-5";
 /// [`seed_everything_the_purge_destroys`] gives it.
 pub(crate) const SEEDED: [(&str, i64); 4] = [
     ("memory.entries", 1),
-    ("fleet.approval_gates", 2),
+    ("fleet.approvals", 2),
     ("connector.integration_grants", 1),
     ("loops.threads", 1),
 ];
@@ -181,9 +181,9 @@ pub(crate) async fn seed_everything_the_purge_destroys(lane: &Lane, fleet: &Uuid
 async fn seed_approval_gates(connection: &mut sqlx::PgConnection, lane: &Lane, fleet: &Uuid7) {
     for action in ["deploy", "rollback"] {
         sqlx::query(
-            "INSERT INTO fleet.approval_gates
+            "INSERT INTO fleet.approvals
                (id, fleet_id, workspace_id, action_id, tool_name, action_name,
-                gate_type, proposed_action, evidence, blast_radius, expires_at,
+                kind, summary, evidence, impact, expires_at,
                 status, detail, connection_consent, created_at, updated_at)
              VALUES ($1, $2, $3, $4, 'shell', $5,
                      'confirm', $5, '{}'::jsonb, 'workspace', now() + interval '1 hour',

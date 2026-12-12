@@ -115,9 +115,9 @@ async fn verify_approval_gate_sweep(case: &Case) {
     {
         let mut conn = db.acquire().await.expect("conn");
         sqlx::query(
-            "INSERT INTO fleet.approval_gates \
-             (id, fleet_id, workspace_id, action_id, tool_name, action_name, gate_type, \
-              proposed_action, evidence, blast_radius, expires_at, status, detail, \
+            "INSERT INTO fleet.approvals \
+             (id, fleet_id, workspace_id, action_id, tool_name, action_name, kind, \
+              summary, evidence, impact, expires_at, status, detail, \
               connection_consent, created_at, updated_at) \
              VALUES ($1, $2, $3, $4, 'shell', 'run', 'tool_action', 'echo hi', '{}'::jsonb, \
                      'workspace', now() - interval '10 seconds', 'pending', '', false, now(), now())",
@@ -139,13 +139,11 @@ async fn verify_approval_gate_sweep(case: &Case) {
     assert_eq!(swept_gates, 1, "overdue approval gate swept once");
     let (status, resolved): (String, bool) = {
         let mut conn = db.acquire().await.expect("conn");
-        sqlx::query_as(
-            "SELECT status, resolved_at IS NOT NULL FROM fleet.approval_gates WHERE id = $1",
-        )
-        .bind(&gate_id)
-        .fetch_one(&mut *conn)
-        .await
-        .expect("swept gate row")
+        sqlx::query_as("SELECT status, resolved_at IS NOT NULL FROM fleet.approvals WHERE id = $1")
+            .bind(&gate_id)
+            .fetch_one(&mut *conn)
+            .await
+            .expect("swept gate row")
     };
     assert_eq!(status, GateStatus::TimedOut.as_str());
     assert!(resolved, "swept gate must stamp resolved_at");

@@ -206,7 +206,7 @@ fn linkwarden() -> Value {
 async fn statuses(fixtures: &Fixtures, card: &Card) -> (String, String) {
     sqlx::query_as(
         "SELECT (SELECT status FROM connector.integration_grants WHERE id = $1), \
-                (SELECT status FROM fleet.approval_gates WHERE id = $2)",
+                (SELECT status FROM fleet.approvals WHERE id = $2)",
     )
     .bind(&card.grant)
     .bind(&card.gate)

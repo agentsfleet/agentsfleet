@@ -26,7 +26,7 @@ const NO_EVIDENCE: &str = "{}";
 /// A question reaches nothing beyond the person asked.
 const NO_BLAST_RADIUS: &str = "";
 
-/// The deadline a question's card shows: `fleet.approval_gates.expires_at`
+/// The deadline a question's card shows: `fleet.approvals.expires_at`
 /// is `NOT NULL`, and nothing enforces it, so the gate stays answerable until
 /// it is answered. The hour the gate policy defaulted to before it was removed.
 pub(super) const QUESTION_DEADLINE: Duration = Duration::from_hours(1);

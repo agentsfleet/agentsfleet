@@ -186,7 +186,7 @@ async fn settle_and_lapse(fixtures: &Fixtures, ready: &Ready) {
 pub(super) async fn rows(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, i64) {
     sqlx::query_as(
         "SELECT (SELECT count(*) FROM connector.integration_grants WHERE fleet_id = $1), \
-         (SELECT count(*) FROM fleet.approval_gates WHERE fleet_id = $1 AND gate_type = $2)",
+         (SELECT count(*) FROM fleet.approvals WHERE fleet_id = $1 AND kind = $2)",
     )
     .bind(fleet)
     .bind(KIND_INTEGRATION_GRANT)
@@ -198,7 +198,7 @@ pub(super) async fn rows(fixtures: &Fixtures, fleet: &Uuid7) -> (i64, i64) {
 /// A person's answer to the card `gate`.
 pub(super) async fn answer(fixtures: &Fixtures, fleet: &Uuid7, gate: &Uuid7, decision: Decision) {
     let action: String =
-        sqlx::query_scalar("SELECT action_id::text FROM fleet.approval_gates WHERE id = $1")
+        sqlx::query_scalar("SELECT action_id::text FROM fleet.approvals WHERE id = $1")
             .bind(gate)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
             .await
@@ -276,7 +276,7 @@ async fn a_request_access_raises_one_card_and_waits() {
         ("secret".to_owned(), "pending".to_owned())
     );
     let turn: Option<Uuid7> =
-        sqlx::query_scalar("SELECT turn_id FROM fleet.approval_gates WHERE id = $1")
+        sqlx::query_scalar("SELECT turn_id FROM fleet.approvals WHERE id = $1")
             .bind(&gate)
             .fetch_one(&mut *fixtures.database.acquire().await.expect("a connection"))
             .await
@@ -290,8 +290,8 @@ async fn a_request_access_raises_one_card_and_waits() {
     let settled = live.report_waiting(&fixtures).await;
     assert!(matches!(settled, Committed::Settled { .. }), "{settled:?}");
     let (status, questions): (String, i64) = sqlx::query_as(
-        "SELECT status, (SELECT count(*) FROM fleet.approval_gates \
-           WHERE turn_id = $1 AND gate_type = $2) FROM loops.messages WHERE id = $1",
+        "SELECT status, (SELECT count(*) FROM fleet.approvals \
+           WHERE turn_id = $1 AND kind = $2) FROM loops.messages WHERE id = $1",
     )
     .bind(&live.ready.turn_id)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)

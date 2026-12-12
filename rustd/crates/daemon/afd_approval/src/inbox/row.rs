@@ -153,6 +153,13 @@ pub struct Resolved {
     pub(super) refused_tool: Option<String>,
 }
 
+/// Resolver attribution stored in `fleet.approvals.resolution`.
+#[derive(Debug, serde::Deserialize)]
+struct GateResolution {
+    by: String,
+    by_name: Option<String>,
+}
+
 /// One inbox row as the page and the by-id read return it.
 #[derive(Debug, sqlx::FromRow)]
 pub(super) struct StoredGate {
@@ -163,10 +170,10 @@ pub(super) struct StoredGate {
     action_id: Uuid7,
     tool_name: String,
     action_name: String,
-    gate_type: String,
-    proposed_action: String,
+    kind: String,
+    summary: String,
     evidence_json: String,
-    blast_radius: String,
+    impact: String,
     status: String,
     detail: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
@@ -174,12 +181,15 @@ pub(super) struct StoredGate {
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     expires_at: Timestamp,
     resolved_at: Option<jiff_sqlx::Timestamp>,
-    resolved_by: Option<String>,
-    resolved_by_name: Option<String>,
+    resolution: Option<sqlx::types::Json<GateResolution>>,
 }
 
 impl From<StoredGate> for GateRow {
     fn from(stored: StoredGate) -> Self {
+        let (resolved_by, resolved_by_name) = match stored.resolution {
+            Some(sqlx::types::Json(res)) => (Some(res.by), res.by_name),
+            None => (None, None),
+        };
         Self {
             gate_id: stored.gate_id,
             fleet_id: stored.fleet_id,
@@ -188,17 +198,17 @@ impl From<StoredGate> for GateRow {
             action_id: stored.action_id,
             tool_name: stored.tool_name,
             action_name: stored.action_name,
-            gate_type: stored.gate_type,
-            proposed_action: stored.proposed_action,
+            gate_type: stored.kind,
+            proposed_action: stored.summary,
             evidence_json: stored.evidence_json,
-            blast_radius: stored.blast_radius,
+            blast_radius: stored.impact,
             status: stored.status,
             detail: stored.detail,
             created_at: stored.created_at,
             expires_at: stored.expires_at,
             resolved_at: stored.resolved_at.map(jiff_sqlx::Timestamp::to_jiff),
-            resolved_by: stored.resolved_by,
-            resolved_by_name: stored.resolved_by_name,
+            resolved_by,
+            resolved_by_name,
         }
     }
 }
@@ -213,10 +223,10 @@ pub(super) struct StoredResolution {
     status: String,
     #[sqlx(try_from = "jiff_sqlx::Timestamp")]
     resolved_at: Timestamp,
-    resolved_by: String,
+    resolution: Option<sqlx::types::Json<GateResolution>>,
     detail: String,
     turn_id: Option<Uuid7>,
-    gate_type: String,
+    kind: String,
     approved_host: Option<String>,
     refused_tool: Option<String>,
 }
@@ -230,10 +240,10 @@ impl From<StoredResolution> for Resolved {
             fleet_id: stored.fleet_id,
             status: stored.status,
             resolved_at: stored.resolved_at,
-            resolved_by: stored.resolved_by,
+            resolved_by: stored.resolution.map(|r| r.0.by).unwrap_or_default(),
             detail: stored.detail,
             turn_id: stored.turn_id,
-            gate_type: stored.gate_type,
+            gate_type: stored.kind,
             continuation_turn_id: None,
             approved_host: stored.approved_host,
             refused_tool: stored.refused_tool,

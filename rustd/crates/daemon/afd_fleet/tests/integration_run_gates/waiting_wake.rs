@@ -48,7 +48,7 @@ async fn a_checkpoint_free_question_answer_carries_what_the_fleet_asked() {
     .await
     .expect("the question is reported");
     let action: String = sqlx::query_scalar(
-        "SELECT action_id::text FROM fleet.approval_gates WHERE turn_id = $1 AND gate_type = $2",
+        "SELECT action_id::text FROM fleet.approvals WHERE turn_id = $1 AND kind = $2",
     )
     .bind(&live.ready.turn_id)
     .bind(afd_api_wire::approval::GATE_TYPE_QUESTION)

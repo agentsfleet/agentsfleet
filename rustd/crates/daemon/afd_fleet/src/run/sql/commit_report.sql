@@ -301,7 +301,7 @@ SELECT
               + ad.nanos
     END AS cost_nanos,
     f.status AS fleet_status,
-    (SELECT COUNT(*) FROM fleet.approval_gates g
+    (SELECT COUNT(*) FROM fleet.approvals g
       WHERE g.fleet_id = c.fleet_id AND g.status = $34) AS pending_approvals,
     COALESCE((SELECT k.event_count FROM fleet.activity_counters k
                WHERE k.fleet_id = c.fleet_id), 0) AS event_count,

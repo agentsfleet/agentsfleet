@@ -141,7 +141,7 @@ pub static MIGRATIONS: &[Migration] = &[
     migration!("20261108122100_connector_integration_grants.sql"),
     migration!("20261108122200_connector_installs.sql"),
     migration!("20261108122300_connector_channels.sql"),
-    migration!("20261108122600_fleet_approval_gates.sql"),
+    migration!("20261108122600_fleet_approvals.sql"),
     migration!("20261108122700_loops_deliveries.sql"),
     migration!("20261108122800_fleet_schedules.sql"),
     migration!("20261108123000_fleet_activity_counters.sql"),

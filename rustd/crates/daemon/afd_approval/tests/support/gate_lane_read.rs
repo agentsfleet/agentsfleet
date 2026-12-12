@@ -10,7 +10,7 @@ use af_core::id::Uuid7;
 impl Lane {
     /// The status column of one gate, by action.
     pub(crate) async fn status_of(&self, action: &Uuid7) -> String {
-        sqlx::query_scalar("SELECT status FROM fleet.approval_gates WHERE action_id = $1")
+        sqlx::query_scalar("SELECT status FROM fleet.approvals WHERE action_id = $1")
             .bind(action)
             .fetch_one(&mut *self.connection().await)
             .await
@@ -21,7 +21,7 @@ impl Lane {
     pub(crate) async fn gate_column(&self, action: &Uuid7, column: &str) -> String {
         // The column name is a literal from this suite, never input.
         let statement = sqlx::AssertSqlSafe(format!(
-            "SELECT {column}::text FROM fleet.approval_gates WHERE action_id = $1"
+            "SELECT {column}::text FROM fleet.approvals WHERE action_id = $1"
         ));
         sqlx::query_scalar(statement)
             .bind(action)

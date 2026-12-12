@@ -1,7 +1,7 @@
 //! The statement a raised gate is written through.
 //!
 //! A gate is PENDING while `resolved_at` is NULL — the schema's one marker
-//! (`afd_db/schema/20261108122600_fleet_approval_gates.sql`) — and every
+//! (`afd_db/schema/20261108122600_fleet_approvals.sql`) — and every
 //! instant on it is the database's: the row is stamped `now()`, and its
 //! deadline, which a card shows and nothing enforces, is `now()` plus the
 //! caller's window. The resolve is the tenant plane's.
